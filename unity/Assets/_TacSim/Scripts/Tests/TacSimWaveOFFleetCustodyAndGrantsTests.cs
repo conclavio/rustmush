@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NUnit.Framework;
+using TacSim.Core;
 using TacSim.UI;
 using UnityEngine;
 
@@ -24,11 +25,8 @@ namespace TacSim.Tests
             Assert.AreEqual("@asset/writeoff #412=total hull loss", TacSimEconomyParsers.FormatAssetWriteoffCommand("412", "total hull loss"));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatAssetWriteoffCommand("412", "   "));
 
-            Assert.AreEqual("@vault/list", TacSimEconomyParsers.FormatVaultListCommand());
-            Assert.AreEqual("@vault/show #7", TacSimEconomyParsers.FormatVaultShowCommand("7"));
             Assert.AreEqual("@vault/deposit #55=#7", TacSimEconomyParsers.FormatVaultDepositCommand("#55", "#7"));
-            Assert.AreEqual("@vault/withdraw #55=#7", TacSimEconomyParsers.FormatVaultWithdrawCommand("55", "7", false));
-            Assert.AreEqual("@vault/withdraw #55=#7 to=here", TacSimEconomyParsers.FormatVaultWithdrawCommand("55", "7", true));
+            Assert.AreEqual("@vault/withdraw #55=#7", TacSimEconomyParsers.FormatVaultWithdrawCommand("55", "7"));
             Assert.AreEqual("@vault/close #7", TacSimEconomyParsers.FormatVaultCloseCommand("7"));
 
             Assert.AreEqual("@unitgrant/list", TacSimEconomyParsers.FormatUnitGrantListCommand());
@@ -47,10 +45,6 @@ namespace TacSim.Tests
                 "  assigned to Alice (mining charter)",
                 "  encumbrances: 1",
                 "  REPORTED STOLEN (public) by Alice at 1796226000 — hijacked",
-                "#7 Main Locker — owner Alice [Active]",
-                "vault #7 \"Main Locker\" — owner Alice [Active]",
-                "  backing #201 (Ceres Bay Locker)",
-                "  holds #55 (Core Module)",
                 "{\"id\":19,\"revision\":1,\"grantor\":42,\"grantee\":{\"Character\":88},\"capability\":\"maintain_refit\",\"scope\":{\"Units\":{\"units\":[412]}},\"valid_from\":null,\"valid_until\":1900000000,\"delegable\":true,\"recovery\":\"return_only\",\"parent\":{\"PersonalTitle\":{\"unit\":412,\"owner\":42,\"lineage\":{\"journal_seq\":1,\"effect_index\":0}}},\"status\":\"active\"}",
                 "More: @unitgrant/list 19",
                 "Unit permission is currently allowed."
@@ -64,11 +58,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, desk.AssetDetail.EncumbranceCount);
             Assert.IsTrue(desk.AssetDetail.StolenText.Contains("hijacked"));
 
-            Assert.AreEqual(1, desk.Vaults.Count);
-            Assert.IsTrue(desk.Vaults[0].IsActive);
-            Assert.IsNotNull(desk.VaultDetail);
-            Assert.AreEqual(1, desk.VaultDetail.HeldObjects.Count);
-            Assert.AreEqual("@vault/withdraw #55=#7 to=here", desk.VaultDetail.HeldObjects[0].WithdrawHereCommand);
 
             Assert.AreEqual(1, desk.UnitGrants.Count);
             Assert.AreEqual("maintain_refit", desk.UnitGrants[0].Capability);
@@ -85,8 +74,6 @@ namespace TacSim.Tests
         {
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@asset/list"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@asset/show #412"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@vault/list"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@vault/show #7"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@unitgrant/list 19"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@unitgrant/check #412=operate_crew"));
 
@@ -113,7 +100,8 @@ namespace TacSim.Tests
                 panels.SetFleetCustodyOpen(true);
                 Assert.IsTrue(panels.IsFleetCustodyOpen);
 
-                // 2-click armed title transfer & 1-click deposit
+                // 2-click armed title transfer & 1-click deposit into a vault of the list
+                BookFeed.Give(panels, TradeTerminalTab.History, ("vaults", BookFeed.List(JsonNode.Parse(@"{""vault_id"":7,""vault_name"":""Main Locker"",""is_personal"":true,""status"":""active""}"))));
                 panels.SetFleetCustodyInputsForTests("412", "org:house_kestrel", "charter", "12", "7", "covert");
                 int beforeXfer = sent.Count;
                 Assert.IsTrue(panels.TriggerFleetCustodyActionForTests("transfer"));
@@ -135,22 +123,15 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerFleetCustodyActionForTests("issue_grant"));
                 Assert.AreEqual("@unitgrant/issue #412=#88 maintain_refit delegate return-only", sent[sent.Count - 1]);
 
-                // Feed authoritative server lines and test vault withdraw + 2-click grant revoke
+                // Feed authoritative server lines and test 2-click grant revoke
                 panels.IngestTabEchoLines(TradeTerminalTab.History, new[]
                 {
                     "#412 M/V Kestrel — org:house_kestrel [Active]",
-                    "#7 Main Locker — owner Alice [Active]",
-                    "vault #7 \"Main Locker\" — owner Alice [Active]",
-                    "  holds #55 (Core Module)",
                     "{\"id\":19,\"revision\":1,\"grantor\":42,\"grantee\":{\"Character\":88},\"capability\":\"maintain_refit\",\"scope\":{\"Units\":{\"units\":[412]}},\"valid_from\":null,\"valid_until\":null,\"delegable\":true,\"recovery\":\"return_only\",\"parent\":{\"PersonalTitle\":{\"unit\":412,\"owner\":42,\"lineage\":{\"journal_seq\":1,\"effect_index\":0}}},\"status\":\"active\"}"
                 });
 
                 Assert.AreEqual(1, panels.ParsedFleetAssetCount);
-                Assert.AreEqual(1, panels.ParsedFleetVaultCount);
                 Assert.AreEqual(1, panels.ParsedUnitGrantCount);
-
-                Assert.IsTrue(panels.ClickCustodyCardButtonForTests("vault_withdraw", "55"));
-                Assert.AreEqual("@vault/withdraw #55=#7", sent[sent.Count - 1]);
 
                 int beforeRev = sent.Count;
                 Assert.IsTrue(panels.ClickCustodyCardButtonForTests("grant_revoke", "19"));

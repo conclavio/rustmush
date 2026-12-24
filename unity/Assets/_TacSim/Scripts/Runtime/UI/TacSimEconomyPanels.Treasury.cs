@@ -107,7 +107,6 @@ namespace TacSim.UI
         private void FollowTreasury(PortFeedStore feeds, bool history, bool advisor)
         {
             _treasuryFeed.Follow((history && IsTreasuryDeskOpen) || advisor, feeds);
-            _lotsFeed.Follow(history && IsLotInspectorOpen, feeds);
             if (!_treasuryFeed.IsShown) return;
             bool due = false;
             foreach (string list in TacSimTreasury.Lists) due |= _treasuryAgain[list].IsDue(_treasuryFeed.View(list));
@@ -154,9 +153,7 @@ namespace TacSim.UI
                 Local = () =>
                 {
                     SetPersonalPostOpen(true);
-                    _postPricingGoodRef = row.Str("good", string.Empty);
-                    if (_postTargetInput != null) _postTargetInput.text = lot;
-                    RefreshPersonalPostPricingAssistant();
+                    _postTarget.Choose(lot);
                 }
             };
             yield return TacSimAct.Free("LINEAGE", TacSimEconomyParsers.FormatInvLotInspectCommand(lot));

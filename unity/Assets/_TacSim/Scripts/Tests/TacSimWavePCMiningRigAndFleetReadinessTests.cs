@@ -104,7 +104,6 @@ namespace TacSim.Tests
 
             Assert.AreEqual(2, plan.TotalAssets);
             Assert.AreEqual(1, plan.FrozenAssetCount);
-            Assert.AreEqual(1, plan.ActiveVaultCount);
             Assert.IsTrue(plan.HullDamaged);
             Assert.IsTrue(plan.OrdnanceShort);
             Assert.IsTrue(plan.ShipMindSealed);

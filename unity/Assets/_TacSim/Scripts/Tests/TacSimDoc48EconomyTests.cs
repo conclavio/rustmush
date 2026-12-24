@@ -3138,14 +3138,13 @@ namespace TacSim.Tests
                 hud.EconomyPanels.SetPersonalPostOpen(true);
                 Assert.IsTrue(hud.EconomyPanels.IsPersonalPostOpen);
 
-                // 1. Bare goods slug ("metals") is rejected as a post target (Review B-58); valid 16-hex lot ID with metals pricing ref works
+                // 1. A good is none of the choices (Review B-58), so nothing goes out.
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("lots", BookFeed.List(JsonNode.Parse(@"{""lot"":""lot#0123456789abcdef"",""good"":""metals"",""is_listed"":false}"))));
                 hud.EconomyPanels.SetPersonalPostTargetAndPriceForTests("metals", 275m, 7);
-                StringAssert.Contains("16-hex lot ID", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
                 Assert.IsFalse(hud.EconomyPanels.TriggerPersonalPostSubmitForTests());
                 Assert.AreEqual(0, emitted.Count);
 
-                // 2. Valid 16-hex lot ID + metals pricing ref flags Above best ask (+10%) and shows fee-net hold proceeds (~2613cr = 2750cr minus 1% listing + 3% cut + 1% levy)
-                hud.EconomyPanels.SetPersonalPostPricingGoodRefForTests("metals");
+                // 2. A lot of metals flags Above best ask (+10%) and shows fee-net hold proceeds (~2613cr = 2750cr minus 1% listing + 3% cut + 1% levy)
                 hud.EconomyPanels.SetPersonalPostTargetAndPriceForTests("lot#0123456789abcdef", 275m, 7);
                 StringAssert.Contains("Best Ask 250.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);
                 StringAssert.Contains("Best Bid 210.00cr", hud.EconomyPanels.PersonalPostPricingHintSnapshot);

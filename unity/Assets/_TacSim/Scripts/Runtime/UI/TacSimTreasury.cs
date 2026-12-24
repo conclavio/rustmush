@@ -49,24 +49,24 @@ namespace TacSim.UI
         private static string Esc(string text) => MushProtocol.EscapeUnityRichText(text);
 
         /// <summary>A field in plain text. A second press shows its words plain, and a card escapes them.</summary>
-        private static string Plain(JsonNode row, string key, string whenNull = "none") =>
+        internal static string Plain(JsonNode row, string key, string whenNull = "none") =>
             !row.ContainsKey(key) ? Unknown : row[key].IsNull ? whenNull : row[key].AsString(Unknown);
 
-        private static bool IsText(JsonNode row, string key) => row[key].Kind == JsonKind.String;
-        private static bool IsTrue(JsonNode row, string key) => row[key].Kind == JsonKind.Bool && row.Bool(key);
-        private static bool IsFalse(JsonNode row, string key) => row[key].Kind == JsonKind.Bool && !row.Bool(key);
-        private static bool IsNullField(JsonNode row, string key) => row.ContainsKey(key) && row[key].IsNull;
+        internal static bool IsText(JsonNode row, string key) => row[key].Kind == JsonKind.String;
+        internal static bool IsTrue(JsonNode row, string key) => row[key].Kind == JsonKind.Bool && row.Bool(key);
+        internal static bool IsFalse(JsonNode row, string key) => row[key].Kind == JsonKind.Bool && !row.Bool(key);
+        internal static bool IsNullField(JsonNode row, string key) => row.ContainsKey(key) && row[key].IsNull;
         private static List<JsonNode> Array(JsonNode list) => list.AsArray();
         private static string Span(long seconds) => TacSimFeedWords.Ago(JsonNode.FromLong(0), seconds);
 
         /// <summary>The number of a row as a command takes it, or null.</summary>
         private static string Id(JsonNode row) => row["id"].IsNumber ? row.Long("id").ToString(CultureInfo.InvariantCulture) : null;
 
-        private static TacSimActCard Card(string title, IEnumerable<string> lines, IEnumerable<TacSimAct> acts) =>
+        internal static TacSimActCard Card(string title, IEnumerable<string> lines, IEnumerable<TacSimAct> acts) =>
             new TacSimActCard(string.Join("\n", new[] { $"<b>{Esc(title)}</b>" }.Concat(lines.Select(Esc))), acts.ToArray());
 
         /// <summary>The reader, or the organization that they act for.</summary>
-        private static string Whose(JsonNode row, string mine, Func<string, string> of)
+        internal static string Whose(JsonNode row, string mine, Func<string, string> of)
         {
             if (IsTrue(row, "is_personal")) return mine;
             return of(IsFalse(row, "is_personal") ? Plain(row, "organization_name", "an organization that is hidden from you") : Unknown);
@@ -123,7 +123,7 @@ namespace TacSim.UI
         /// An act that spends or ends something. Nobody agrees to what they were not told (Q-53-7), so it is off unless the
         /// server said every figure.
         /// </summary>
-        private static TacSimAct Ends(string label, PortGateButton gate, string command, string names, bool isComplete = true) =>
+        internal static TacSimAct Ends(string label, PortGateButton gate, string command, string names, bool isComplete = true) =>
             gate.Interactable && command != null && !isComplete
                 ? TacSimAct.Off(label, "The server did not say all of its terms.")
                 : TacSimAct.From(label, gate, command, names);

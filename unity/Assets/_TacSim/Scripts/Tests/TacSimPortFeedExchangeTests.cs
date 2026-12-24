@@ -686,7 +686,7 @@ namespace TacSim.Tests
 
         [TestCase("WITHDRAW", "+market/withdraw 87")]
         [TestCase("ACCEPT QUOTE", "+market/accept #6")]
-        [TestCase("Post Ask", "+market/post #99 price=25000 days=7")]
+        [TestCase("Post Ask", "+market/post lot#")]
         [TestCase("Post Bid", "+market/bid tacsim:")]
         public void WhatThePlayerChangesOnTheBoard_StandsOnTheExchangeTabToo(string act, string sends)
         {
@@ -696,7 +696,13 @@ namespace TacSim.Tests
             Button button = act == "WITHDRAW" ? Button("MyListingCard_87", act)
                 : act == "ACCEPT QUOTE" ? Button("OpenQuoteCard_6", act)
                 : Button(act == "Post Ask" ? "PostAskInputsRow" : "PostBidInputsRow", act);
-            if (act == "Post Ask") Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true)[0].text = "#99";
+            if (act == "Post Ask")
+            {
+                Desk.SetPersonalPostOpen(true);
+                Follow();
+                Desk.PostTarget.Buttons[0].onClick.Invoke();
+                _server.Asked.Clear();
+            }
             button.onClick.Invoke();
             Follow();
             Assert.AreEqual(0, _server.Asked.Count(ask => ask.StartsWith("port.trade")), "the first press changes nothing");

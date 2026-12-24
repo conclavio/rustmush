@@ -4902,7 +4902,7 @@ namespace TacSim.UI
             return cmd;
         }
 
-        // ── Wave OF: Fleet Asset Title/Custody, Vaults & Hull Unit-Grants Console ──
+        // ── Wave OF: Fleet Asset Title/Custody & Hull Unit-Grants Console ──
 
         public static readonly (string id, string label)[] UnitGrantCapabilities =
         {
@@ -4918,10 +4918,7 @@ namespace TacSim.UI
             @"^(?:#[1-9]\d*|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+|[A-Za-z][A-Za-z0-9_.-]{0,47})$",
             RegexOptions.Compiled);
 
-        private static readonly Regex RxFleetVaultRow = new Regex(
-            @"^#(\d+)\s+(.+?)\s+[—-]\s+owner\s+(.+?)\s+\[([^\]]+)\]$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
+        // A row of a typed `@vault/list` has `— owner `, and is no asset.
         private static readonly Regex RxFleetAssetRow = new Regex(
             @"^#(\d+)\s+(.+?)\s+[—-]\s+(?!owner\s+)(.+?)\s+\[([^\]]+)\](\s+FROZEN)?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -4946,24 +4943,12 @@ namespace TacSim.UI
             @"^\(more\s+[—-]\s+@asset/list\s+after=#(\d+)\)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly Regex RxFleetVaultShowHead = new Regex(
-            @"^vault\s+#(\d+)\s+""([^""]+)""\s+[—-]\s+owner\s+(.+?)\s+\[([^\]]+)\]$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxFleetVaultBacking = new Regex(
-            @"^backing\s+#(\d+)\s+\((.+)\)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxFleetVaultHolds = new Regex(
-            @"^holds\s+#(\d+)\s+\((.+)\)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         private static readonly Regex RxFleetGrantMore = new Regex(
             @"^More:\s+@unitgrant/list\s+(\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxFleetCustodyNotice = new Regex(
-            @"^(?:No assets\.|No vaults\.|No visible unit grants\.|Unit permission is (?:currently allowed|unavailable)\.|Title transferred\b|Assigned\b|Unassigned\b|Maintenance payer\b|Reported stolen\b|Written off\b|Deposited\b|Withdrawn\b|Vault #\d+|Asset #\d+|Created vault #\d+|unassigned|empty|\(\d+\s+more\)|contents unavailable)",
+            @"^(?:No assets\.|No visible unit grants\.|Unit permission is (?:currently allowed|unavailable)\.|Title transferred\b|Assigned\b|Unassigned\b|Maintenance payer\b|Reported stolen\b|Written off\b|Asset #\d+|unassigned|\(\d+\s+more\))",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static string NormalizePrincipalToken(string raw)
@@ -5071,14 +5056,6 @@ namespace TacSim.UI
             return $"@asset/writeoff #{id}={cleanReason}";
         }
 
-        public static string FormatVaultListCommand() => "@vault/list";
-
-        public static string FormatVaultShowCommand(string vaultId)
-        {
-            string id = NormalizePositiveNumericId(vaultId);
-            return string.IsNullOrEmpty(id) ? string.Empty : $"@vault/show #{id}";
-        }
-
         public static string FormatVaultDepositCommand(string objId, string vaultId)
         {
             string obj = NormalizePositiveNumericId(objId);
@@ -5087,12 +5064,12 @@ namespace TacSim.UI
             return $"@vault/deposit #{obj}=#{v}";
         }
 
-        public static string FormatVaultWithdrawCommand(string objId, string vaultId, bool toHere = false)
+        public static string FormatVaultWithdrawCommand(string objId, string vaultId)
         {
             string obj = NormalizePositiveNumericId(objId);
             string v = NormalizePositiveNumericId(vaultId);
             if (string.IsNullOrEmpty(obj) || string.IsNullOrEmpty(v)) return string.Empty;
-            return toHere ? $"@vault/withdraw #{obj}=#{v} to=here" : $"@vault/withdraw #{obj}=#{v}";
+            return $"@vault/withdraw #{obj}=#{v}";
         }
 
         public static string FormatVaultCloseCommand(string vaultId)
@@ -5235,16 +5212,12 @@ namespace TacSim.UI
             string s = TacSimEconomyPanels.StripRichTags(rawLine).Trim();
             if (string.IsNullOrEmpty(s)) return false;
             return IsUnitGrantJsonLine(s) ||
-                   RxFleetVaultRow.IsMatch(s) ||
                    RxFleetAssetRow.IsMatch(s) ||
                    RxFleetAssetShowHead.IsMatch(s) ||
                    RxFleetAssetAssigned.IsMatch(s) ||
                    RxFleetAssetEnc.IsMatch(s) ||
                    RxFleetAssetStolen.IsMatch(s) ||
                    RxFleetAssetMore.IsMatch(s) ||
-                   RxFleetVaultShowHead.IsMatch(s) ||
-                   RxFleetVaultBacking.IsMatch(s) ||
-                   RxFleetVaultHolds.IsMatch(s) ||
                    RxFleetGrantMore.IsMatch(s) ||
                    RxFleetCustodyNotice.IsMatch(s);
         }
@@ -5256,8 +5229,6 @@ namespace TacSim.UI
 
             var assetMap = new Dictionary<string, ParsedFleetAssetRow>(StringComparer.Ordinal);
             var assetOrder = new List<string>();
-            var vaultMap = new Dictionary<string, ParsedFleetVaultRow>(StringComparer.Ordinal);
-            var vaultOrder = new List<string>();
             var grantMap = new Dictionary<string, ParsedUnitGrantRow>(StringComparer.Ordinal);
             var grantOrder = new List<string>();
 
@@ -5277,13 +5248,6 @@ namespace TacSim.UI
                         assetOrder.Clear();
                         desk.AssetsRead = true;
                         desk.AssetsNextAfter = string.Empty;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-                    if (string.Equals(s, "No vaults.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        vaultMap.Clear();
-                        vaultOrder.Clear();
                         desk.LatestNotice = s;
                         continue;
                     }
@@ -5323,46 +5287,6 @@ namespace TacSim.UI
                     {
                         desk.AssetsNextAfter = mAssetMore.Groups[1].Value;
                         continue;
-                    }
-
-                    var mVaultHead = RxFleetVaultShowHead.Match(s);
-                    if (mVaultHead.Success)
-                    {
-                        desk.VaultDetail = new ParsedFleetVaultDetail
-                        {
-                            Id = mVaultHead.Groups[1].Value,
-                            Name = mVaultHead.Groups[2].Value.Trim(),
-                            Owner = mVaultHead.Groups[3].Value.Trim(),
-                            Status = mVaultHead.Groups[4].Value.Trim()
-                        };
-                        continue;
-                    }
-                    if (desk.VaultDetail != null)
-                    {
-                        var mBack = RxFleetVaultBacking.Match(s);
-                        if (mBack.Success)
-                        {
-                            desk.VaultDetail.BackingText = $"#{mBack.Groups[1].Value} ({mBack.Groups[2].Value.Trim()})";
-                            continue;
-                        }
-                        var mHolds = RxFleetVaultHolds.Match(s);
-                        if (mHolds.Success)
-                        {
-                            string oid = mHolds.Groups[1].Value;
-                            desk.VaultDetail.HeldObjects.Add(new ParsedFleetVaultHeldObject
-                            {
-                                Id = oid,
-                                Name = mHolds.Groups[2].Value.Trim(),
-                                WithdrawCommand = $"@vault/withdraw #{oid}=#{desk.VaultDetail.Id}",
-                                WithdrawHereCommand = $"@vault/withdraw #{oid}=#{desk.VaultDetail.Id} to=here"
-                            });
-                            continue;
-                        }
-                        if (string.Equals(s, "empty", StringComparison.OrdinalIgnoreCase))
-                        {
-                            desk.VaultDetail.IsEmpty = true;
-                            continue;
-                        }
                     }
 
                     var mAssetHead = RxFleetAssetShowHead.Match(s);
@@ -5407,25 +5331,6 @@ namespace TacSim.UI
                         }
                     }
 
-                    var mVaultRow = RxFleetVaultRow.Match(s);
-                    if (mVaultRow.Success)
-                    {
-                        string id = mVaultRow.Groups[1].Value;
-                        string status = mVaultRow.Groups[4].Value.Trim();
-                        if (!vaultMap.ContainsKey(id)) vaultOrder.Add(id);
-                        vaultMap[id] = new ParsedFleetVaultRow
-                        {
-                            Id = id,
-                            Name = mVaultRow.Groups[2].Value.Trim(),
-                            Owner = mVaultRow.Groups[3].Value.Trim(),
-                            Status = status,
-                            IsActive = status.IndexOf("active", StringComparison.OrdinalIgnoreCase) >= 0,
-                            ShowCommand = $"@vault/show #{id}",
-                            CloseCommand = $"@vault/close #{id}"
-                        };
-                        continue;
-                    }
-
                     var mAssetRow = RxFleetAssetRow.Match(s);
                     if (mAssetRow.Success)
                     {
@@ -5451,19 +5356,16 @@ namespace TacSim.UI
 
             for (int i = 0; i < assetOrder.Count; i++) desk.Assets.Add(assetMap[assetOrder[i]]);
             desk.AssetsRead |= desk.Assets.Count > 0;
-            for (int i = 0; i < vaultOrder.Count; i++) desk.Vaults.Add(vaultMap[vaultOrder[i]]);
             for (int i = 0; i < grantOrder.Count; i++) desk.UnitGrants.Add(grantMap[grantOrder[i]]);
             desk.HasData = desk.Assets.Count > 0 ||
-                           desk.Vaults.Count > 0 ||
                            desk.UnitGrants.Count > 0 ||
                            desk.AssetDetail != null ||
-                           desk.VaultDetail != null ||
                            !string.IsNullOrEmpty(desk.PermissionCheckNotice) ||
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
 
-        // ── Wave OI: Wreck Stranded-Lot Salvage Recovery, Inv Reservations/Pool Ledger & Ship-Mind Berth Sealing ──
+        // ── Wave OI: the commands on a vault, and Ship-Mind Berth Sealing ──
 
         private static readonly Regex RxInvLotId = new Regex(
             @"^(?:lot#)?([0-9a-f]{16})$",
@@ -5472,42 +5374,6 @@ namespace TacSim.UI
         private static readonly Regex RxSafeOrgSlug = new Regex(
             @"^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$",
             RegexOptions.Compiled);
-
-        private static readonly Regex RxWreckSite = new Regex(
-            @"^Wreck\s+#(\d+)\s+\(in\s+#(\d+)\):\s+endpoint\s+(\d+)\s+[—-]\s+@salvage/recover\s+(\d+/\d+)/<lot>=<endpoint>$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxWreckTrunc = new Regex(
-            @"^\(more than \d+ recoverable sites;.*$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxInvShowHead = new Regex(
-            @"^(?:vault#)?(\d+)\s+[—-]\s+([A-Za-z][A-Za-z0-9_\s-]{0,32})$",
-            RegexOptions.Compiled);
-
-        private static readonly Regex RxInvQuarantine = new Regex(
-            @"^QUARANTINED:\s+(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxInvPoolRow = new Regex(
-            @"^([A-Za-z0-9_.:-]+)\s+[—-]\s+(\d+)\s+held\s+reservation\(s\)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxInvResHead = new Regex(
-            @"^Reservations\s+at\s+([^:]+):$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxInvResRow = new Regex(
-            @"^([A-Za-z0-9_.:-]+)\s+([\d,]+)\s+[×x]\s+([0-9a-f]+)\s+[—-]\s+([A-Za-z0-9_]+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxInvContShow = new Regex(
-            @"continue\s+with\s+@inv/show\s+\d+\s+after=([^\s]+)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxInvContRes = new Regex(
-            @"continue\s+with\s+@inv/reservations\s+\d+\s+after=([^\s]+)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxShipMindAboard = new Regex(
             @"^(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+under\s+license\s+(\d+),\s+at\s+Class\s+(I{1,3})\.?$",
@@ -5550,19 +5416,13 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex RxWreckLedgerNotice = new Regex(
-            @"^(?:\(nothing to recover\)|\(nothing pooled here\)|\(none\)|Seal license \d+ aboard|Unseal the mind aboard|The .+ has no mind sealed aboard|Minds cannot be sealed aboard)",
+            @"^(?:Seal license \d+ aboard|Unseal the mind aboard|The .+ has no mind sealed aboard|Minds cannot be sealed aboard)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static string NormalizeInventoryLotId(string raw)
         {
             var m = RxInvLotId.Match((raw ?? string.Empty).Trim());
             return m.Success ? $"lot#{m.Groups[1].Value.ToLowerInvariant()}" : string.Empty;
-        }
-
-        public static string FormatInvSalvageStatusCommand(string wreckId = null)
-        {
-            string id = NormalizePositiveNumericId(wreckId);
-            return string.IsNullOrEmpty(id) ? "@salvage/status" : $"@salvage/status #{id}";
         }
 
         public static string FormatInvSalvageRecoverCommand(string wreckId, string fromEndpointId, string lotId, string toEndpointId)
@@ -5576,20 +5436,16 @@ namespace TacSim.UI
             return $"@salvage/recover {wreck}/{fromEp}/{lot}={toEp}";
         }
 
-        public static string FormatInvShowCommand(string endpointId, string afterCursor = null)
+        public static string FormatInvShowCommand(string endpointId)
         {
             string ep = NormalizePositiveNumericId(endpointId);
-            if (string.IsNullOrEmpty(ep)) return string.Empty;
-            string cur = Regex.Replace((afterCursor ?? string.Empty).Trim(), @"\s+", string.Empty);
-            return string.IsNullOrEmpty(cur) ? $"@inv/show {ep}" : $"@inv/show {ep} after={cur}";
+            return string.IsNullOrEmpty(ep) ? string.Empty : $"@inv/show {ep}";
         }
 
-        public static string FormatInvReservationsCommand(string endpointId, string afterCursor = null)
+        public static string FormatInvReservationsCommand(string endpointId)
         {
             string ep = NormalizePositiveNumericId(endpointId);
-            if (string.IsNullOrEmpty(ep)) return string.Empty;
-            string cur = Regex.Replace((afterCursor ?? string.Empty).Trim(), @"\s+", string.Empty);
-            return string.IsNullOrEmpty(cur) ? $"@inv/reservations {ep}" : $"@inv/reservations {ep} after={cur}";
+            return string.IsNullOrEmpty(ep) ? string.Empty : $"@inv/reservations {ep}";
         }
 
         public static string FormatShipMindStatusCommand() => "+ship/mind";
@@ -5614,9 +5470,6 @@ namespace TacSim.UI
             var desk = new ParsedWreckAndLedgerDesk();
             if (rawLines == null || rawLines.Count == 0) return desk;
 
-            var wreckMap = new Dictionary<string, ParsedWreckSalvageSite>(StringComparer.Ordinal);
-            var wreckOrder = new List<string>();
-
             for (int i = 0; i < rawLines.Count; i++)
             {
                 string block = TacSimEconomyPanels.StripRichTags(rawLines[i]);
@@ -5626,109 +5479,6 @@ namespace TacSim.UI
                 {
                     string s = parts[p].Trim();
                     if (string.IsNullOrEmpty(s)) continue;
-
-                    if (string.Equals(s, "(nothing to recover)", StringComparison.OrdinalIgnoreCase))
-                    {
-                        wreckMap.Clear();
-                        wreckOrder.Clear();
-                        desk.WreckTruncatedNotice = string.Empty;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    var mWreck = RxWreckSite.Match(s);
-                    if (mWreck.Success)
-                    {
-                        string token = mWreck.Groups[4].Value;
-                        if (!wreckMap.ContainsKey(token)) wreckOrder.Add(token);
-                        wreckMap[token] = new ParsedWreckSalvageSite
-                        {
-                            WreckId = mWreck.Groups[1].Value,
-                            SiteId = mWreck.Groups[2].Value,
-                            EndpointId = mWreck.Groups[3].Value,
-                            SiteToken = token,
-                            ListLotsCommand = $"@inv/lots {mWreck.Groups[3].Value}"
-                        };
-                        continue;
-                    }
-
-                    if (RxWreckTrunc.IsMatch(s))
-                    {
-                        desk.WreckTruncatedNotice = s;
-                        continue;
-                    }
-
-                    var mResHead = RxInvResHead.Match(s);
-                    if (mResHead.Success)
-                    {
-                        desk.ReservationsHeader = mResHead.Groups[1].Value.Trim();
-                        desk.Reservations.Clear();
-                        desk.ReservationsNextAfter = string.Empty;
-                        desk.ReservationsEmpty = false;
-                        continue;
-                    }
-                    var mResRow = RxInvResRow.Match(s);
-                    if (mResRow.Success)
-                    {
-                        desk.Reservations.Add(new ParsedInvReservationRow
-                        {
-                            Commodity = mResRow.Groups[1].Value,
-                            Amount = mResRow.Groups[2].Value,
-                            ReservationHex = mResRow.Groups[3].Value,
-                            State = mResRow.Groups[4].Value
-                        });
-                        continue;
-                    }
-                    var mContRes = RxInvContRes.Match(s);
-                    if (mContRes.Success)
-                    {
-                        desk.ReservationsNextAfter = mContRes.Groups[1].Value;
-                        continue;
-                    }
-
-                    var mPoolHead = RxInvShowHead.Match(s);
-                    if (mPoolHead.Success && s.IndexOf("held reservation", StringComparison.OrdinalIgnoreCase) < 0)
-                    {
-                        desk.EndpointHeader = $"Vault #{mPoolHead.Groups[1].Value} — {mPoolHead.Groups[2].Value.Trim()}";
-                        desk.QuarantineReason = string.Empty;
-                        desk.PoolRows.Clear();
-                        desk.PoolNextAfter = string.Empty;
-                        desk.PoolEmpty = false;
-                        continue;
-                    }
-                    var mQuar = RxInvQuarantine.Match(s);
-                    if (mQuar.Success)
-                    {
-                        desk.QuarantineReason = mQuar.Groups[1].Value.Trim();
-                        continue;
-                    }
-                    var mPoolRow = RxInvPoolRow.Match(s);
-                    if (mPoolRow.Success)
-                    {
-                        int.TryParse(mPoolRow.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int holds);
-                        desk.PoolRows.Add(new ParsedInvPoolCommodityRow
-                        {
-                            Commodity = mPoolRow.Groups[1].Value,
-                            HeldReservations = holds
-                        });
-                        continue;
-                    }
-                    if (string.Equals(s, "(nothing pooled here)", StringComparison.OrdinalIgnoreCase))
-                    {
-                        desk.PoolEmpty = true;
-                        continue;
-                    }
-                    if (string.Equals(s, "(none)", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(desk.ReservationsHeader))
-                    {
-                        desk.ReservationsEmpty = true;
-                        continue;
-                    }
-                    var mContShow = RxInvContShow.Match(s);
-                    if (mContShow.Success)
-                    {
-                        desk.PoolNextAfter = mContShow.Groups[1].Value;
-                        continue;
-                    }
 
                     var mAboard = RxShipMindAboard.Match(s);
                     if (mAboard.Success)
@@ -5839,11 +5589,7 @@ namespace TacSim.UI
                 }
             }
 
-            for (int i = 0; i < wreckOrder.Count; i++) desk.WreckSites.Add(wreckMap[wreckOrder[i]]);
-            desk.HasData = desk.WreckSites.Count > 0 ||
-                           !string.IsNullOrEmpty(desk.EndpointHeader) ||
-                           !string.IsNullOrEmpty(desk.ReservationsHeader) ||
-                           desk.ShipMind.State != "unknown" ||
+            desk.HasData = desk.ShipMind.State != "unknown" ||
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
         }
@@ -11607,15 +11353,12 @@ namespace TacSim.UI
 
             int totalAssets = 0;
             int frozenAssets = 0;
-            int activeVaults = 0;
             int activeGrants = 0;
             if (custodyDesk != null)
             {
                 totalAssets = custodyDesk.Assets.Count;
                 for (int i = 0; i < custodyDesk.Assets.Count; i++)
                     if (custodyDesk.Assets[i].Frozen) frozenAssets++;
-                for (int i = 0; i < custodyDesk.Vaults.Count; i++)
-                    if (custodyDesk.Vaults[i].IsActive) activeVaults++;
                 for (int i = 0; i < custodyDesk.UnitGrants.Count; i++)
                     if (custodyDesk.UnitGrants[i].IsActive) activeGrants++;
             }
@@ -11636,7 +11379,6 @@ namespace TacSim.UI
                 HullRef = hullRef,
                 TotalAssets = totalAssets,
                 FrozenAssetCount = frozenAssets,
-                ActiveVaultCount = activeVaults,
                 ActiveGrantCount = activeGrants,
                 BayInspected = bayInspected,
                 HullDamaged = hullDamaged,
@@ -12027,83 +11769,6 @@ namespace TacSim.UI
                 PriorityContractLabel = top != null ? top.PrimaryLabel : string.Empty,
                 PriorityContractCommand = top != null ? top.PrimaryCommand : string.Empty
             };
-        }
-
-        // ── Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner ──
-
-        public static WreckRecoveryLogisticsPlan BuildWreckRecoveryLogisticsAdvisor(
-            ParsedWreckAndLedgerDesk wreckDesk,
-            ParsedFleetCustodyDesk custodyDesk = null,
-            TacSimTradeAndShipState trade = null)
-        {
-            var plan = new WreckRecoveryLogisticsPlan();
-            if (wreckDesk != null)
-            {
-                for (int i = 0; i < wreckDesk.WreckSites.Count; i++)
-                {
-                    var ws = wreckDesk.WreckSites[i];
-                    plan.Sites.Add(new WreckRecoverySiteSummary
-                    {
-                        WreckId = ws.WreckId,
-                        SiteId = ws.SiteId,
-                        EndpointId = ws.EndpointId,
-                        ListLotsCommand = ws.ListLotsCommand
-                    });
-                }
-                plan.ActivePoolCount = wreckDesk.PoolRows.Count;
-                plan.HeldReservationCount = wreckDesk.Reservations.Count;
-                plan.QuarantineReason = wreckDesk.QuarantineReason ?? string.Empty;
-                plan.Quarantined = !string.IsNullOrEmpty(plan.QuarantineReason);
-            }
-
-            string destEp = string.Empty;
-            if (trade != null && trade.PortLockerOpen && trade.PortLockerVaultId > 0UL)
-            {
-                destEp = trade.PortLockerVaultId.ToString(CultureInfo.InvariantCulture);
-            }
-            else if (custodyDesk != null && custodyDesk.Vaults.Count > 0)
-            {
-                ParsedFleetVaultRow chosen = null;
-                for (int i = 0; i < custodyDesk.Vaults.Count; i++)
-                {
-                    if (custodyDesk.Vaults[i].IsActive) { chosen = custodyDesk.Vaults[i]; break; }
-                }
-                if (chosen == null) chosen = custodyDesk.Vaults[0];
-                if (chosen != null) destEp = chosen.Id;
-            }
-
-            plan.WreckSiteCount = plan.Sites.Count;
-            plan.RecommendedDestEndpointId = destEp;
-            plan.InspectDestPoolCommand = !string.IsNullOrEmpty(destEp) ? $"@inv/show {destEp}" : string.Empty;
-            plan.TopWreckListLotsCommand = plan.Sites.Count > 0 ? plan.Sites[0].ListLotsCommand : string.Empty;
-
-            if (plan.Quarantined)
-            {
-                plan.Status = "quarantined";
-                plan.StatusLabel = "Endpoint Quarantined";
-                plan.AdvisoryNote = $"Inventory endpoint is quarantined ({plan.QuarantineReason}) — resolve hold before moving pooled lots.";
-            }
-            else if (plan.WreckSiteCount > 0)
-            {
-                plan.Status = "wrecks_available";
-                plan.StatusLabel = $"{plan.WreckSiteCount} Wreck Site(s)";
-                plan.AdvisoryNote = !string.IsNullOrEmpty(destEp)
-                    ? $"{plan.WreckSiteCount} wreck endpoint(s) accessible — inspect lots and recover into vault #{destEp}."
-                    : $"{plan.WreckSiteCount} wreck endpoint(s) accessible — list vaults to choose a recovery destination endpoint.";
-            }
-            else if (plan.ActivePoolCount > 0 || plan.HeldReservationCount > 0)
-            {
-                plan.Status = "pools_active";
-                plan.StatusLabel = $"{plan.ActivePoolCount} Pool(s) · {plan.HeldReservationCount} Res";
-                plan.AdvisoryNote = $"Endpoint ledger tracks {plan.ActivePoolCount} commodity pool(s) and {plan.HeldReservationCount} reservation(s).";
-            }
-            else
-            {
-                plan.Status = "idle";
-                plan.StatusLabel = "No Wrecks Tracked";
-                plan.AdvisoryNote = "Run @salvage/status to scan nearby wreck endpoints or check vaults for destination stowage.";
-            }
-            return plan;
         }
 
         // ── Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor ──
@@ -19819,29 +19484,6 @@ namespace TacSim.UI
         }
     }
 
-    public sealed class ParsedWreckSalvageSite
-    {
-        public string WreckId = string.Empty;
-        public string SiteId = string.Empty;
-        public string EndpointId = string.Empty;
-        public string SiteToken = string.Empty;
-        public string ListLotsCommand = string.Empty;
-    }
-
-    public sealed class ParsedInvPoolCommodityRow
-    {
-        public string Commodity = string.Empty;
-        public int HeldReservations;
-    }
-
-    public sealed class ParsedInvReservationRow
-    {
-        public string Commodity = string.Empty;
-        public string Amount = string.Empty;
-        public string ReservationHex = string.Empty;
-        public string State = string.Empty;
-    }
-
     public sealed class ParsedShipMindStatus
     {
         public string State = "unknown";
@@ -19856,19 +19498,8 @@ namespace TacSim.UI
     public sealed class ParsedWreckAndLedgerDesk
     {
         public bool HasData;
-        public string WreckTruncatedNotice = string.Empty;
-        public string EndpointHeader = string.Empty;
-        public string QuarantineReason = string.Empty;
-        public string PoolNextAfter = string.Empty;
-        public bool PoolEmpty;
-        public string ReservationsHeader = string.Empty;
-        public string ReservationsNextAfter = string.Empty;
-        public bool ReservationsEmpty;
         public string LatestNotice = string.Empty;
         public ParsedShipMindStatus ShipMind { get; } = new ParsedShipMindStatus();
-        public List<ParsedWreckSalvageSite> WreckSites { get; } = new List<ParsedWreckSalvageSite>();
-        public List<ParsedInvPoolCommodityRow> PoolRows { get; } = new List<ParsedInvPoolCommodityRow>();
-        public List<ParsedInvReservationRow> Reservations { get; } = new List<ParsedInvReservationRow>();
     }
 
     public sealed class ParsedRigPostureRow
@@ -21064,7 +20695,6 @@ namespace TacSim.UI
         public string HullRef = string.Empty;
         public int TotalAssets;
         public int FrozenAssetCount;
-        public int ActiveVaultCount;
         public int ActiveGrantCount;
         public bool BayInspected;
         public bool HullDamaged;
@@ -21202,32 +20832,6 @@ namespace TacSim.UI
         internal TacSimAct Priority;
     }
 
-    public sealed class WreckRecoverySiteSummary
-    {
-        public string WreckId = string.Empty;
-        public string SiteId = string.Empty;
-        public string EndpointId = string.Empty;
-        public string ListLotsCommand = string.Empty;
-    }
-
-    public sealed class WreckRecoveryLogisticsPlan
-    {
-        public int WreckSiteCount;
-        public int ActivePoolCount;
-        public int HeldReservationCount;
-        public bool Quarantined;
-        public string QuarantineReason = string.Empty;
-        public string RecommendedDestEndpointId = string.Empty;
-        public string Status = "idle";
-        public string StatusLabel = "No Wrecks Tracked";
-        public string AdvisoryNote = string.Empty;
-        public string RefreshWrecksCommand = "@salvage/status";
-        public string RefreshVaultsCommand = "@vault/list";
-        public string InspectDestPoolCommand = string.Empty;
-        public string TopWreckListLotsCommand = string.Empty;
-        public List<WreckRecoverySiteSummary> Sites { get; } = new List<WreckRecoverySiteSummary>();
-    }
-
     public sealed class HullVariantRefitAdvisorPlan
     {
         public string HullRef = string.Empty;
@@ -21288,36 +20892,6 @@ namespace TacSim.UI
         public string StolenText = string.Empty;
     }
 
-    public sealed class ParsedFleetVaultRow
-    {
-        public string Id = string.Empty;
-        public string Name = string.Empty;
-        public string Owner = string.Empty;
-        public string Status = string.Empty;
-        public bool IsActive;
-        public string ShowCommand = string.Empty;
-        public string CloseCommand = string.Empty;
-    }
-
-    public sealed class ParsedFleetVaultHeldObject
-    {
-        public string Id = string.Empty;
-        public string Name = string.Empty;
-        public string WithdrawCommand = string.Empty;
-        public string WithdrawHereCommand = string.Empty;
-    }
-
-    public sealed class ParsedFleetVaultDetail
-    {
-        public string Id = string.Empty;
-        public string Name = string.Empty;
-        public string Owner = string.Empty;
-        public string Status = string.Empty;
-        public string BackingText = string.Empty;
-        public bool IsEmpty;
-        public List<ParsedFleetVaultHeldObject> HeldObjects { get; } = new List<ParsedFleetVaultHeldObject>();
-    }
-
     public sealed class ParsedUnitGrantRow
     {
         public string Id = string.Empty;
@@ -21343,9 +20917,7 @@ namespace TacSim.UI
         public string PermissionCheckNotice = string.Empty;
         public string LatestNotice = string.Empty;
         public ParsedFleetAssetDetail AssetDetail;
-        public ParsedFleetVaultDetail VaultDetail;
         public List<ParsedFleetAssetRow> Assets { get; } = new List<ParsedFleetAssetRow>();
-        public List<ParsedFleetVaultRow> Vaults { get; } = new List<ParsedFleetVaultRow>();
         public List<ParsedUnitGrantRow> UnitGrants { get; } = new List<ParsedUnitGrantRow>();
     }
 
