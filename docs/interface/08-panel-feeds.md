@@ -1303,8 +1303,8 @@ and the number, with what they cost, when the line is sent. So a line can be ref
   the reason counts the seconds.
 - In a bubble `+helm/thrust` is about a burn without `force`.
 - `+helm/approach derelict` and `+helm/dock derelict` are about the first derelict in `contacts`. They judge only
-  the ships and shots that her sensors hold. The command can still answer that the bubble is not secure, or that
-  ordnance is in flight, although the row says yes.
+  the ships and shots that her sensors hold. The command can still answer that the bubble is not secure, that
+  ordnance is in flight, or that another ship has the derelict by clamp or tow, although the row says yes.
 - `+mine/laser` and `+mine/drones` are about the rock that she is matched to, and one drone. They say no when
   nothing is left in it, and yes when one family of its ore is. A line without a family asks for the main one, so it
   can still be refused. Whether the hold has room and the rock has ore is read only in a frame that the server sends
