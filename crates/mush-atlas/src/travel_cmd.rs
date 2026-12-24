@@ -617,6 +617,21 @@ fn cmd_stakeout(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 // +intercept
 // ---------------------------------------------------------------------------
 
+/// Whether `who` waits for `target` or holds it, on the road or at a stop. They can let go of it then,
+/// whatever has been hidden, of the traveler or of the road. A refusal would tell of it.
+fn waits_or_holds(st: &AtlasState, w: &World, who: ObjId, target: ObjId) -> bool {
+    let journey = st.travel.journey_of(target);
+    let mut services = st.travel.services.iter();
+    st.travel.intercepts.contains_key(&(target, who))
+        || journey
+            .is_some_and(|j| matches!(&j.state, JourneyState::Held { by, .. } if by.by() == who))
+        || services.any(|(conn, service)| {
+            let conn = st.records.connections.get(conn);
+            service.held_by == Some(who)
+                && conn.and_then(|conn| service_vehicle(w, conn)) == Some(target)
+        })
+}
+
 /// Whether `viewer` is allowed to resolve `target` by name for `+intercept`
 /// without leaking `Flags::DARK`/`Flags::GOING` actors or enumerating NPCs in
 /// hidden/restricted/inaccessible rooms (P2-MOD-34).
@@ -627,13 +642,7 @@ fn can_see_traveler(st: &AtlasState, w: &mush_core::World, viewer: ObjId, target
     if o.flags.contains(mush_core::Flags::GOING) {
         return false;
     }
-    // Whom one waits for or holds, one can let go, hidden since or not. A refusal would tell of it.
-    let waited_for = st.travel.intercepts.contains_key(&(target, viewer));
-    let held = st
-        .travel
-        .journey_of(target)
-        .is_some_and(|j| matches!(&j.state, JourneyState::Held { by, .. } if by.by() == viewer));
-    if target == viewer || is_staff(w, viewer) || waited_for || held {
+    if target == viewer || is_staff(w, viewer) || waits_or_holds(st, w, viewer, target) {
         return true;
     }
     if o.flags.contains(mush_core::Flags::DARK)
@@ -671,13 +680,16 @@ fn can_see_traveler(st: &AtlasState, w: &mush_core::World, viewer: ObjId, target
     true
 }
 
-/// Find a traveler by what the actor typed: a public service vehicle or a
-/// visible character (`Player`/`Npc`), independent of whether they are
+/// Find a traveler by what the actor typed: a public service vehicle, a
+/// visible character (`Player`/`Npc`), or whatever the actor waits for or
+/// holds, independent of whether they are
 /// currently on a journey (so `+intercept` is neither a global travel-status
 /// oracle nor a `Flags::DARK`/hidden-NPC existence oracle).
 fn find_traveler(ctx: &Ctx<'_>, raw: &str) -> Result<ObjId, CmdError> {
     let st = state(ctx)?;
+    let theirs = |o: ObjId| waits_or_holds(st, ctx.w, ctx.actor, o);
     let vehicles: Vec<ObjId> = known_vehicles(st, ctx.w, is_staff(ctx.w, ctx.actor))
+        .chain(known_vehicles(st, ctx.w, true).filter(|(_, vehicle)| theirs(*vehicle)))
         .map(|(_, vehicle)| vehicle)
         .filter(|o| can_see_traveler(st, ctx.w, ctx.actor, *o))
         .collect();
@@ -685,7 +697,9 @@ fn find_traveler(ctx: &Ctx<'_>, raw: &str) -> Result<ObjId, CmdError> {
         .ok()
         .filter(|o| can_see_traveler(st, ctx.w, ctx.actor, *o));
     if let Some(obj) = matched
-        && (vehicles.contains(&obj) || ctx.w.get(obj).is_some_and(|o| o.kind.is_actor()))
+        && (vehicles.contains(&obj)
+            || theirs(obj)
+            || ctx.w.get(obj).is_some_and(|o| o.kind.is_actor()))
     {
         return Ok(obj);
     }
@@ -823,6 +837,16 @@ fn intercept_release(ctx: &mut Ctx<'_>, traveler: ObjId, here: ObjId) -> Result<
     let actor = ctx.actor;
     let staff = is_staff(ctx.w, actor);
     let name = display_name(ctx.w, traveler);
+    // One's own order first, whoever holds them. A hold of one's own beside it is one that was left
+    // to somebody else at a checkpoint: where one stands, a hold spends the order.
+    let order = (traveler, actor);
+    if state(ctx)?.travel.intercepts.contains_key(&order) {
+        travel::write_watch(ctx, |travel| {
+            travel.intercepts.remove(&order);
+        });
+        say(ctx, vec![format!("You stop waiting for the {name}.")]);
+        return Ok(());
+    }
     // A standing service vehicle held at its stop (by me, visible here, or overridden by staff).
     let held_service = {
         let st = state(ctx)?;
@@ -859,9 +883,8 @@ fn intercept_release(ctx: &mut Ctx<'_>, traveler: ObjId, here: ObjId) -> Result<
         }
         return Ok(());
     }
-    let (held_by_me_or_staff, pending_mine, pending_any_for_staff, held_here_by_other) = {
+    let (held_by_me_or_staff, pending_any_for_staff, held_here_by_other) = {
         let st = state(ctx)?;
-        let pending_mine = st.travel.intercepts.contains_key(&(traveler, actor));
         let pending_any = staff
             && st
                 .travel
@@ -880,20 +903,16 @@ fn intercept_release(ctx: &mut Ctx<'_>, traveler: ObjId, here: ObjId) -> Result<
             },
             None => (None, false),
         };
-        (release_id, pending_mine, pending_any, other_here)
+        (release_id, pending_any, other_here)
     };
     if let Some(id) = held_by_me_or_staff {
         travel::release(ctx, id, Some(actor)).map_err(CmdError::msg)?;
         say(ctx, vec![format!("You let the {name} go on.")]);
         return Ok(());
     }
-    if pending_mine || pending_any_for_staff {
+    if pending_any_for_staff {
         travel::write_watch(ctx, |travel| {
-            if pending_mine {
-                travel.intercepts.remove(&(traveler, actor));
-            } else {
-                travel.intercepts.retain(|&(t, _), _| t != traveler);
-            }
+            travel.intercepts.retain(|&(t, _), _| t != traveler);
         });
         say(ctx, vec![format!("You stop waiting for the {name}.")]);
         return Ok(());

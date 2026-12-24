@@ -734,9 +734,11 @@ one object each, and `journey` is null when the player is on no journey. Staff t
 - **An order to wait says nothing about the other.** Do not show that they are on their way, near or late,
   and do not say so when the order ends. It ends when the player releases it, waits for another, leaves the
   room or the game, or has them, and when the other is deleted from the game.
-- **The commands that end something have no flag,** because they refuse nobody who has the row:
-  `+stakeout/end` while `watching` is not null, and `+intercept/release` for `waiting_for` and each row of
-  `holding`.
+- **The commands that end something have no flag:** `+stakeout/end` while `watching` is not null, and
+  `+intercept/release` for `waiting_for` and each row of `holding`. Only a scene, a fight or a captor can be in the
+  way, which the feed cannot tell: they can keep the player at the checkpoint, or whoever they hold on foot. The
+  server then refuses with a line, so show it, and the row stays. Nothing keeps a player from ending an order to
+  wait.
 - **`can_watch` does not cover everything that the command checks.** A scene, a fight or a captor can keep
   the player where they are, and only so many can watch at once. The server then refuses with a line, so
   show it.

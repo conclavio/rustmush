@@ -878,9 +878,12 @@ checkpoint and holds the bus, which has no end, a player who blocks the bus at i
 And B waits for A, and A arrives somewhere else: the `watch` of B and its revision stay as they were.
 
 **Built, with these differences:**
-- **There is no `can_end` and no `can_release`.** `+stakeout/end` refuses nobody who watches, and
-  `+intercept/release` nobody who holds, so both flags would always be true, like `can_leave` of `home`. The page
-  says so.
+- **There is no `can_end` and no `can_release`.** Only the hooks of a move can refuse `+stakeout/end` to somebody who
+  watches, or `+intercept/release` to somebody who holds a traveler on foot, and the feed cannot ask them. Both flags
+  would always be true, like `can_leave` of `home`. The page says so, and that a client shows the line of a refusal.
+- **`+intercept/release` ends one's own order first, whoever holds the other by then,** so that `waiting_for` can
+  always be ended. It takes whatever one waits for or holds, the vehicle of a hidden road too, so that every row can
+  be ended.
 - **A hold is a row only while its maker stands there.** When they leave a checkpoint where somebody else stays, the
   hold goes on in their name. A row, or a hint at its end, would tell them from afar when the other goes on.
 - **`vehicle_here` names the vehicles of public roads alone,** and to staff every one, as `+intercept` does. `+travel`

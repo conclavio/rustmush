@@ -1745,6 +1745,107 @@ fn blocking_a_vehicle_spends_the_order_to_wait_for_it() {
     assert!(atlas(&tw).travel.intercepts.is_empty());
 }
 
+/// **CL.44**: whoever waits for a vehicle that somebody else holds by now can stop waiting. The hold
+/// is not theirs and stands, for staff too, whose second word is the one that lifts it.
+#[test]
+fn an_order_to_wait_ends_though_somebody_else_holds_the_vehicle() {
+    let mut tw = lot();
+    let bus = room(&tw, "Studio Tour Bus");
+    let forecourt = room(&tw, "Forecourt & Bus Stop");
+    let zed = online(&mut tw, "Zed", forecourt);
+    let ann = player(&mut tw, "Ann", forecourt);
+    let _ = run(&mut tw, GOD, &format!("@teleport {GOD}={forecourt}"));
+    for who in [zed, GOD] {
+        let out = run(&mut tw, who, "+intercept bus");
+        assert!(out.contains("You wait for the Studio Tour Bus"), "{out}");
+    }
+    let _ = tick_until(&mut tw, T0 + 1, |tw| {
+        mush_atlas::travel::vehicle_stop(atlas(tw), tw.world(), bus) == Some(forecourt)
+    });
+    let _ = run(&mut tw, ann, "+intercept bus");
+    let holder = |tw: &TestWorld| {
+        let services = &atlas(tw).travel.services;
+        services.values().find_map(|service| service.held_by)
+    };
+    assert_eq!(holder(&tw), Some(ann));
+
+    let release = format!("+intercept/release {bus}");
+    let waiting_for = |tw: &mut TestWorld| feed(tw, zed)["watch"]["waiting_for"].clone();
+    assert_eq!(waiting_for(&mut tw)["id"], bus.to_string());
+    for who in [zed, GOD] {
+        let out = run(&mut tw, who, &release);
+        assert_eq!(out, "You stop waiting for the Studio Tour Bus.");
+        assert_eq!(holder(&tw), Some(ann));
+    }
+    assert_eq!(waiting_for(&mut tw), Value::Null);
+    assert!(atlas(&tw).travel.intercepts.is_empty());
+    let out = run(&mut tw, zed, &release);
+    assert_eq!(out, "You are not the one holding the Studio Tour Bus.");
+    let out = run(&mut tw, GOD, &release);
+    assert!(out.contains("You release the hold on"), "{out}");
+    assert_eq!(holder(&tw), None);
+}
+
+/// **CL.44**: whoever watches where a hidden road passes too, and stops its vehicle there, lets it go
+/// by its row or by its name. To anybody else it is no traveler.
+#[test]
+fn a_vehicle_of_a_hidden_road_is_let_go_by_whoever_holds_it() {
+    let mut region: Value = serde_json::from_str(starter::REGION_JSON).expect("the region parses");
+    // A public road past the same checkpoints as the tour, which is hidden here and has the bus.
+    let mut walk = region["entries"]["connection.lot_tour"].clone();
+    walk["def"]["name"] = json!("Lot Walk");
+    walk["def"]["service"] = Value::Null;
+    let last = walk["def"]["legs"]
+        .as_array_mut()
+        .and_then(|l| l.last_mut());
+    last.expect("a leg")["to"] = json!("connection.lot_walk");
+    region["entries"]["connection.lot_walk"] = walk;
+    region["entries"]["connection.lot_tour"]["def"]["visibility"] = json!("hidden");
+    for by_name in [false, true] {
+        let rest = [starter::OOC_AREA_JSON, starter::STAFF_LOBBY_JSON].map(str::to_string);
+        let packs = [vec![signed(region.clone())], rest.to_vec()].concat();
+        let mut tw = TestWorld::with_modules(modules(packs));
+        let _ = tick_at(&mut tw, T0);
+        let bus = room(&tw, "Studio Tour Bus");
+        let forecourt = room(&tw, "Forecourt & Bus Stop");
+        let watcher = online(&mut tw, "Watcher", forecourt);
+        let zed = player(&mut tw, "Zed", forecourt);
+        let out = run(&mut tw, watcher, "+stakeout Water Tower");
+        assert!(out.contains("You settle in"), "{out}");
+        let _ = tick_until(&mut tw, T0 + 1, |tw| is_held(tw, bus));
+        let row = feed(&mut tw, watcher)["watch"]["holding"]["rows"][0].clone();
+        assert_eq!(row["id"], bus.to_string());
+        let which = if by_name {
+            "bus"
+        } else {
+            row["id"].as_str().expect("an id")
+        };
+        let release = format!("+intercept/release {which}");
+        assert_eq!(run(&mut tw, zed, &release), "No such traveler.");
+        let out = run(&mut tw, watcher, &release);
+        assert!(out.contains("You let the Studio Tour Bus go on."), "{out}");
+        assert!(!is_held(&tw, bus));
+    }
+}
+
+/// **CL.44**: a thing that travels and is stopped by a stake-out has a row too, and is let go by it.
+#[test]
+fn a_thing_on_the_road_is_let_go_by_whoever_holds_it() {
+    let mut tw = valley();
+    let west_gate = room(&tw, "West Gate");
+    let parcel = thing(&mut tw, "Parcel", west_gate);
+    let bob = online(&mut tw, "Bob", west_gate);
+    let _ = run(&mut tw, bob, "+stakeout First Milestone");
+    let send = format!("@atlas/journey send {parcel}=East End");
+    let _ = run(&mut tw, GOD, &send);
+    let _ = tick_until(&mut tw, T0 + 1, |tw| is_held(tw, parcel));
+    let row = feed(&mut tw, bob)["watch"]["holding"]["rows"][0].clone();
+    assert_eq!(row["id"], parcel.to_string());
+    let out = run(&mut tw, bob, &format!("+intercept/release {parcel}"));
+    assert!(out.contains("You let the Parcel go on."), "{out}");
+    assert!(!is_held(&tw, parcel));
+}
+
 /// **CL.44**: `+stakeout` takes the whole name of a checkpoint before a part of another's that the
 /// road passes first.
 #[test]
@@ -2263,6 +2364,16 @@ fn a_holder_who_has_left_does_not_learn_when_the_hold_ends() {
     assert!(is_held(&tw, alice), "Carol stands there");
     let before = feed(&mut tw, bob);
     assert_eq!(before["watch"]["holding"]["total"], 0);
+
+    // An order to wait is all that they read of Alice, so that is what they end.
+    let _ = run(&mut tw, bob, "+intercept Alice");
+    assert_eq!(feed(&mut tw, bob)["watch"]["waiting_for"]["name"], "Alice");
+    let out = run(&mut tw, bob, &format!("+intercept/release {alice}"));
+    assert_eq!(out, "You stop waiting for the Alice.");
+    assert!(is_held(&tw, alice));
+    let before = feed(&mut tw, bob);
+    assert_eq!(before["watch"]["waiting_for"], Value::Null);
+
     let _ = run(&mut tw, carol, "+stakeout/end");
     let _ = tick_at(&mut tw, T0 + 64);
     assert!(!is_held(&tw, alice));
