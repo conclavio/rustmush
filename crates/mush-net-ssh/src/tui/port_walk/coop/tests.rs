@@ -172,3 +172,55 @@ fn nobody_signs_terms_that_do_not_fit_on_the_screen() {
     }
     assert_eq!(out.commands, [""; 0]);
 }
+
+#[test]
+fn under_a_picture_an_offer_that_is_gone_says_why_on_the_next_press() {
+    for (gone, why) in [
+        (false, "Sign On: No free ship."),
+        (true, "Sign On: No answer."),
+    ] {
+        let (mut state, _) = under_a_picture();
+        let mut out = WalkKeyOutcome::default();
+        let now = Instant::now();
+        state.press_sign_on(now, &mut out);
+        assert!(panel(&state, 30).contains("Press Enter again"));
+        if gone {
+            state.coop.offer = None;
+            state.coop.trouble = "No answer.".to_owned();
+        } else {
+            let offer = state.coop.offer.as_mut().unwrap();
+            offer["can_enroll"] = json!(false);
+            offer["enroll_blocked_text"] = json!("No free ship.");
+        }
+        state.press_sign_on(now + Duration::from_secs(1), &mut out);
+        let said = panel(&state, 30);
+        assert!(!said.contains("Press Enter again"), "{said}");
+        assert!(said.contains(&format!("[Co-op] {why}")), "{said}");
+        assert_eq!(out.commands, [""; 0]);
+    }
+}
+
+#[test]
+fn terms_that_changed_leave_the_screen_before_the_next_press() {
+    let (mut server, offer) = tab(true);
+    server.press(b"\r");
+    server.pass(ANSWERED);
+    let asks = "Press Enter again to send:";
+    assert!(
+        screen(&mut server).contains(asks),
+        "the same offer keeps the press"
+    );
+    let next = &mut server.frames.get_mut(FINANCE_FEED).unwrap()["coop_offer"];
+    next["buyout_text"] = json!(format!("1{}", word(&offer, "buyout_text")));
+    server.change(&["port.finance/coop_offer"]);
+    server.pass(ANSWERED);
+    let said = screen(&mut server);
+    assert!(!said.contains(asks), "{said}");
+    assert!(
+        said.contains("The offer has changed. Press Enter to read it."),
+        "{said}"
+    );
+    server.press(b"\r");
+    assert!(screen(&mut server).contains(asks));
+    assert_eq!(server.commands, [""; 0]);
+}

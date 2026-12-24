@@ -76,6 +76,22 @@ impl PortWalkState {
     pub(super) fn observe_coop(&mut self, feeds: &PortFeedStore) {
         if self.drawer == Some(PortDrawerKind::Coop) {
             self.coop.observe(feeds);
+            self.drop_stale_terms();
+        }
+    }
+
+    /// An offer that no longer gives the terms of the first press asks anew.
+    fn drop_stale_terms(&mut self) {
+        let Some(terms) = self.armed_sign_on() else {
+            return;
+        };
+        let offer = self.coop.offer.as_ref();
+        let now = offer.and_then(|offer| sign_on(offer, &self.custom_hull_input).ok());
+        if now.is_none_or(|(_, now)| now != terms) {
+            self.armed_drawer_action = None;
+            self.push_drawer_log(
+                "[Co-op] The offer has changed. Press Enter to read it.".to_owned(),
+            );
         }
     }
 
@@ -157,11 +173,16 @@ impl PortWalkState {
             return;
         }
         let Some(offer) = &self.coop.offer else {
+            // The log has no rows while a press waits.
+            self.armed_drawer_action = None;
             self.push_drawer_log(format!("[Co-op] Sign On: {}", self.coop.trouble));
             return;
         };
         match sign_on(offer, &self.custom_hull_input) {
-            Err(why) => self.push_drawer_log(format!("[Co-op] Sign On: {why}")),
+            Err(why) => {
+                self.armed_drawer_action = None;
+                self.push_drawer_log(format!("[Co-op] Sign On: {why}"));
+            }
             Ok((command, terms)) => {
                 let armed = self.armed_drawer_action.as_ref();
                 let second = armed == Some(&format!("{command}\n{terms}"));

@@ -1922,7 +1922,8 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - **Signing on is in the drawer in the terminal,** where the ship gets her name. The rest is a desk of its own, Treasury,
   over the drawer. Its key on the Co-op tab is `s`. Under a picture the drawer has five or six rows, so the terms of the
   second press, the ship's name and the keys come first, and the log makes room for the terms. The offer is cut there, and
-  says so. Where the terms do not fit whole, nobody signs.
+  says so. Where the terms do not fit whole, nobody signs. An offer that changes takes the old
+  terms off the screen, and the log says so.
 - **In Unity** the charter is on the character sheet, the offer in the window of the Co-op's desk, and the treasury and
   the lots on the History tab. A press in the box of the name is a press of the button.
 - **No hint tells that a time has passed.** The clients ask once, one minute after a request lapses, a hold is given back,
