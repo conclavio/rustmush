@@ -50,7 +50,7 @@ use crate::store::TacsimStore;
 /// The verb.
 pub const CHART_VERB: &str = "+chart";
 /// Its help.
-pub const CHART_HELP: &str = "+chart                  the sky now, from the port you stand at: every lane body's                    distance, longitude and latitude, how far it is from here and the light lag;                    then each port this one clears for, planned now at your hull's load and empty,                    and what the direct chord would cost beside the listed route.
+pub const CHART_HELP: &str = "+chart                  the sky now, from the port where your ship is docked, else the port you stand at: every lane body's                    distance, longitude and latitude, how far it is from here and the light lag;                    then each port this one clears for, planned now at your hull's load and empty,                    and what the direct chord would cost beside the listed route.
                    +chart <port>           the window: the passage to that port planned on every                    IC day of the next year — the fastest day, the cheapest and the worst, against                    now. A season that is not worth the fuel is a season to wait out.
                    +chart/body <body>      one body's row and the elements it moves on.
                    Without a charter the port's Dray is planned empty. Nothing is written.
@@ -403,9 +403,22 @@ pub(crate) fn vantage_reading<'w>(
     vantage_for_world(w, actor)
 }
 
-/// **The vantage without a helm** (doc 19 cut A.3b, for the `sky.chart` panel,
-/// which answers from a `World` and an actor): the port whose domain host or
-/// gallery the actor stands in (the port map's rooms), else the lane's first
+/// **The port that `actor` stands in** (B-562): the one whose domain their room hosts, else the
+/// one that owns the room, a corridor or an observation deck as much as a counter.
+pub(crate) fn port_stood_in(w: &World, actor: ObjId) -> Option<&PortDef> {
+    let here = w.get(actor)?.location?;
+    crate::port::voyage::lane_ports(w)
+        .into_iter()
+        .find(|(_, map)| map.is_some_and(|map| map.host == Some(here.0)))
+        .map(|(def, _)| def)
+        .or_else(|| crate::port::market::port_of_room(w, here))
+}
+
+/// **The vantage for an empty hull** (doc 19 cut A.3b, for the `sky.chart` panel,
+/// which answers from a `World` and an actor): the port where the actor's helm is
+/// docked, which is the one `+ship/plan` plans from (53a B-063), else the port that they
+/// stand in ([`port_stood_in`]), else the port where the ship they are aboard is docked
+/// (B-562), else the lane's first
 /// station (never a site, doc 20 cut SM.2), planned with the port's programme hull — else the game's Dray — empty.
 /// `+chart` from a docked charter's helm plans the charter's load instead
 /// ([`vantage`]); the panel never reads a hold.
@@ -421,15 +434,18 @@ pub(crate) fn vantage_for_world(w: &World, actor: mush_core::ObjId) -> Result<Va
     let pack = pack.ok_or_else(|| CHART_NO_LANE.to_owned())?;
     let goods = store.goods().ok_or_else(|| CHART_NO_LANE.to_owned())?;
     let sky_entry = cached_sky(pack, &store.config().time.ephemeris);
-    let here = w.get(actor).and_then(|o| o.location).map(|room| room.0);
-    let standing = crate::port::voyage::lane_ports(w)
-        .into_iter()
-        .find(|(_, map)| {
-            map.is_some_and(|map| {
-                here.is_some_and(|room| map.host == Some(room) || map.presentation == Some(room))
-            })
-        })
-        .map(|(def, _)| def);
+    let docked_at = |hull| match berth_of(w, hull) {
+        Berth::Docked { def, .. } => Some(def),
+        Berth::UnderWay | Berth::Elsewhere => None,
+    };
+    let standing = helm_of(w, actor)
+        .and_then(|helm| docked_at(helm.hull))
+        .or_else(|| port_stood_in(w, actor))
+        .or_else(|| {
+            let here = w.get(actor)?.location?;
+            let (ship, _) = crate::port::ship::hull_of_room(w, here)?;
+            docked_at(ship.hull())
+        });
     // Doc 20 cut SM.2: the fallback is the lane's first **station** — the site ports'
     // ids sort before `ceres_port`, and a walker nowhere reads the sky from a port.
     let def = match standing {

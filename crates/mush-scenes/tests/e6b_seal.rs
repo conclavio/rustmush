@@ -1471,3 +1471,67 @@ fn timestop_log_anonymizes_other_participants_consent_votes() {
         "{staff_log}"
     );
 }
+
+/// The keyframe names who gave which answer to the facilitator and staff alone, as `+timestop/who`
+/// does, in the frame that is pushed and in the one that is asked for. A participant reads the counts,
+/// and not even which vote is their own.
+#[test]
+fn the_keyframe_names_the_voters_to_the_facilitator_and_staff_alone() {
+    let mut r = rig();
+    let dee = r
+        .engine
+        .world
+        .create(ObjKind::Player, "Dee", GOD, Some(r.bar))
+        .unwrap();
+    r.engine.world.set_flag(dee, Flags::ROYALTY, true).unwrap();
+    r.engine.world.set_connected(dee, true);
+    run(&mut r.engine, r.nick, "+timestop");
+    run(&mut r.engine, r.nick, "+timestop/next");
+    let out = run(&mut r.engine, r.nick, "+timestop/rewind");
+    let asked = requests(&out);
+    let id = asked.iter().find(|(who, _, _)| *who == r.ann).unwrap().1;
+    let pushed = respond(&mut r.engine, r.ann, id, RespondChoice::Confirm(false));
+
+    let sent = |out: &Outbox, who: ObjId| {
+        let frame = out.events().iter().find_map(|(aud, e)| match (aud, e) {
+            (Audience::Actor(a), OutputEvent::Panel { feed, data, .. })
+                if *a == who && feed == "scenes" =>
+            {
+                Some(data.clone())
+            }
+            _ => None,
+        });
+        frame.expect("a keyframe")
+    };
+    let asked_for = |r: &Rig, who: ObjId| {
+        let (_, handler) = r.engine.registry.query_handler("scenes").unwrap();
+        match handler.query(&r.engine.world, who, &serde_json::json!({})) {
+            Ok(OutputEvent::Panel { data, .. }) => data,
+            other => panic!("the scenes query answers: {other:?}"),
+        }
+    };
+    for (who, told) in [(r.nick, true), (dee, true), (r.ann, false)] {
+        let frame = asked_for(&r, who);
+        assert_eq!(sent(&pushed, who), frame, "#{}", who.0);
+        assert_eq!(frame["consent"]["rewind"]["disagree"], 1, "{frame}");
+        let votes = if told {
+            serde_json::json!([{
+                "who": { "id": r.ann.to_string(), "name": "Ann" },
+                "about": "rewind",
+                "choice": "disagree",
+                "round": 1,
+            }])
+        } else {
+            serde_json::Value::Null
+        };
+        assert_eq!(frame.get("votes"), Some(&votes), "#{}: {frame}", who.0);
+        let printed = texts(&run(&mut r.engine, who, "+timestop/who"));
+        assert_eq!(printed.contains("Ann — disagree"), told, "{printed}");
+    }
+    // A voter who has gone dark is nobody to the facilitator, and staff still see them.
+    r.engine.world.set_flag(r.ann, Flags::DARK, true).unwrap();
+    let vote = |who| asked_for(&r, who)["votes"][0].clone();
+    assert_eq!(vote(r.nick).get("who"), Some(&serde_json::Value::Null));
+    assert_eq!(vote(r.nick)["choice"], "disagree");
+    assert_eq!(vote(dee)["who"]["name"], "Ann");
+}

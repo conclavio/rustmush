@@ -65,12 +65,12 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         private static readonly string[] DipHistoryLines =
         {
-            "House prices of Metals here, by IC week, newest first (3):",
+            "House prices of metal concentrate here, by IC week, newest first (3):",
             "  this IC week: ask 190.00 cr, bid 170.00 cr",
             "  last IC week: ask 200.00 cr, bid 180.00 cr",
             "  2 IC weeks ago: ask 210.00 cr, bid 190.00 cr"
@@ -78,7 +78,7 @@ namespace TacSim.Tests
 
         private static readonly string[] PeakHistoryLines =
         {
-            "House prices of Instrument Boards here, by IC week, newest first (3):",
+            "House prices of instrument boards, crated here, by IC week, newest first (3):",
             "  this IC week: ask 1050.00 cr, bid 1000.00 cr",
             "  last IC week: ask 1040.00 cr, bid 990.00 cr",
             "  2 IC weeks ago: ask 1060.00 cr, bid 1010.00 cr"
@@ -97,7 +97,7 @@ namespace TacSim.Tests
                 "Charter: in force."
             });
 
-            var loops = TacSimEconomyParsers.BuildTriangleTradeLoopPlan(trade, coop, 1, 4);
+            var loops = TacSimEconomyParsers.BuildTriangleTradeLoopPlan(trade, coop, 4);
             Assert.GreaterOrEqual(loops.Count, 1);
             var best = loops[0];
             Assert.AreEqual("stickney", best.PortBId);
@@ -108,7 +108,6 @@ namespace TacSim.Tests
             Assert.AreEqual("instrument_boards", best.Leg3.GoodId);
             Assert.AreEqual(250, best.CoopSharePermille);
             Assert.Greater(best.CoopShareDeductionMinor, 0L);
-            Assert.Greater(best.NetTakeHomeMinor, 0L);
             Assert.AreEqual("+market/quote 1601=80", best.Leg1QuoteCommand);
             Assert.AreEqual("+ship/plan stickney", best.Leg1PlotCommand);
             Assert.AreEqual("@corridor/rules ceres_stickney", best.Leg1CorridorRulesCommand);

@@ -30,8 +30,9 @@ Sailing and supplies count people currently inside the carrier, including
 operators in its rigs. A plan read ashore includes the captain as well.
 
 Every room aboard shows the ship's status line when you look: docked and where,
-cleared for a port, or under way with the leg and the time it is due. The rooms
-with instruments show their readings as well.
+cleared for a port, or under way with the leg and the time it is due. In free
+flight and at an orbital cluster it says only that she is under way. The rooms with
+instruments show their readings as well.
 
 While you are aboard, the ship is where you are: the exits of Limbo (`o`, `s`)
 and `home` do not take you off it, and nothing you do crosses the hull under
@@ -99,7 +100,8 @@ plan's departure refuse a tank short of the burn or a locker short of the stores
 in the same words as ever. Pass the throttle yourself (`throttle=` on either).
 Titan's lanes fit the tank only throttled (`help trade`).
 
-  +chart                  the sky now from the port you stand at: every body's
+  +chart                  the sky now from the port where your ship is docked, or
+                          else from the port you stand at: every body's
                           distance, longitude and latitude, the light lag, and
                           each port's passage now (this load, empty, and the
                           direct chord beside the listed route)

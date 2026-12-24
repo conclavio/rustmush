@@ -2019,25 +2019,24 @@ pub(crate) fn claims_step(
         let PrincipalId::Object(holder) = claim.holder else {
             return finish(ctx, &log, Step::Worked);
         };
-        if claim.refund.is_some() && claim.registered_ic == claim.term_start_ic {
+        crate::port_operations_feed::claim_recorded(ctx.w, holder);
+        if let Some(refund) = claim.just_won() {
             let line = claims::CONTEST_RECORDED
                 .replace("{issuer}", &registry.name)
                 .replace("{block}", &block)
                 .replace("{site}", &site_name)
                 .replace("{until}", &until);
             crate::port_tick::notify(ctx, holder, &line);
-            if let Some(refund) = &claim.refund {
-                let template = if fee_paid(ctx.w, refund.paid_by) {
-                    claims::CONTEST_LOST
-                } else {
-                    claims::CONTEST_LOST_UNPAID
-                };
-                let line = template
-                    .replace("{contester}", &crate::port::coop::name_of(ctx.w, holder))
-                    .replace("{block}", &block)
-                    .replace("{site}", &site_name);
-                crate::port_tick::notify(ctx, refund.to, &line);
-            }
+            let template = if fee_paid(ctx.w, refund.paid_by) {
+                claims::CONTEST_LOST
+            } else {
+                claims::CONTEST_LOST_UNPAID
+            };
+            let line = template
+                .replace("{contester}", &crate::port::coop::name_of(ctx.w, holder))
+                .replace("{block}", &block)
+                .replace("{site}", &site_name);
+            crate::port_tick::notify(ctx, refund.to, &line);
         } else if claim.term_start_ic > claim.registered_ic {
             let mut line = claims::RENEW_RECORDED
                 .replace("{issuer}", &registry.name)

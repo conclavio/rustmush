@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -334,6 +335,10 @@ namespace TacSim.UI
             {
                 AddGate(report, "preflight", "Source Drift", "block", $"Upstream drift or error detected against {preflight.BaseBranch} @ {preflight.BaseSha}.");
             }
+            else if (!string.IsNullOrEmpty(preflight.BaseStale))
+            {
+                AddGate(report, "preflight", "Source Drift", "warn", $"Clean against {preflight.BaseBranch} @ {preflight.BaseSha}. {preflight.BaseStale}");
+            }
             else
             {
                 AddGate(report, "preflight", "Source Drift", "pass", $"Clean against {preflight.BaseBranch} @ {preflight.BaseSha}.");
@@ -404,6 +409,17 @@ namespace TacSim.UI
             return result;
         }
 
+        /// <summary>The words of a verdict. The server alone says what is ready (Q-53-20).</summary>
+        internal static string VerdictLabel(string verdict)
+        {
+            switch (verdict)
+            {
+                case "ready": return "Clear";
+                case "needs_review": return "Needs Review";
+                default: return "Blocked";
+            }
+        }
+
         public static string ComposeStructuredPrBody(
             IReadOnlyList<StagedContentFile> files,
             StudioPrReadinessReport report,
@@ -411,10 +427,9 @@ namespace TacSim.UI
             string qualitySectionMarkdown = null)
         {
             var sb = new StringBuilder();
-            string verdictLabel = report.Verdict == "ready" ? "Ready" : report.Verdict == "blocked" ? "Blocked" : "Needs Review";
             sb.AppendLine("## Content Studio Change Summary");
             sb.AppendLine();
-            sb.AppendLine($"- **Readiness:** {verdictLabel} ({report.Score}%)");
+            sb.AppendLine($"- **Readiness:** {VerdictLabel(report.Verdict)} ({report.Score}%)");
             sb.AppendLine($"- **Highest Risk:** {report.HighestRisk.ToUpperInvariant()}");
             sb.AppendLine($"- **Staged Files:** {(files != null ? files.Count : 0)}");
             if (report.PublishOrder.Count > 0)
@@ -1022,7 +1037,6 @@ namespace TacSim.UI
             public readonly List<string> BreakingRemovalFileIds = new List<string>();
             public int BreakingRemovedEntriesCount;
             public int PrepScore = 100;
-            public string PrepGrade = "A";
             public bool NeedsAutoPrep;
         }
 
@@ -1053,15 +1067,6 @@ namespace TacSim.UI
             public int ScoreBefore = 100;
             public int ScoreAfter = 100;
             public string Summary = string.Empty;
-        }
-
-        private static string GradeForPrepScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         private static int CountRemovedTopLevelEntries(JsonNode beforeDoc, JsonNode afterDoc)
@@ -1202,7 +1207,6 @@ namespace TacSim.UI
             penalty += Math.Min(12, rep.BreakingRemovalFileIds.Count * 6);
 
             rep.PrepScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.PrepGrade = GradeForPrepScore(rep.PrepScore);
             rep.NeedsAutoPrep =
                 rep.LatchedNeedsBumpIds.Count > 0 ||
                 rep.LatchedNeedsSnapshotIds.Count > 0 ||
@@ -1240,7 +1244,7 @@ namespace TacSim.UI
             {
                 ScoreBefore = before.PrepScore,
                 ScoreAfter = before.PrepScore,
-                Summary = "Workspace versions, historical snapshots, and dependency pins are already PR-ready.",
+                Summary = "Workspace versions, historical snapshots, and dependency pins need no preparation.",
             };
             if (!before.NeedsAutoPrep)
             {
@@ -1456,7 +1460,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int PlanScore;
-            public string Grade = "F";
             public readonly List<StudioPrWaveBundle> Waves = new List<StudioPrWaveBundle>();
             public readonly List<StudioPrWavePlanFinding> Findings = new List<StudioPrWavePlanFinding>();
             public string Summary = string.Empty;
@@ -1479,15 +1482,6 @@ namespace TacSim.UI
             if (lower.EndsWith(".envelope.json", StringComparison.Ordinal)) return normPath.Substring(0, normPath.Length - 14);
             if (lower.EndsWith(".rhai", StringComparison.Ordinal)) return normPath.Substring(0, normPath.Length - 5);
             return string.Empty;
-        }
-
-        private static string ComputePrWaveGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         private static string FormatBytesCompact(int bytes)
@@ -1561,7 +1555,6 @@ namespace TacSim.UI
             {
                 rep.ErrorCount = 1;
                 rep.PlanScore = 0;
-                rep.Grade = "F";
                 rep.Findings.Add(new StudioPrWavePlanFinding
                 {
                     Severity = "error",
@@ -1569,10 +1562,10 @@ namespace TacSim.UI
                     TargetId = "workspace",
                     Message = "No staged workspace files are available to split into PR waves.",
                 });
-                rep.Summary = "PR Wave Plan Grade F (0%) · 0 file(s) -> 0 wave(s) (0 parallel, 0 stacked) · 0/0 ready · 1e/0w";
+                rep.Summary = "PR Wave Plan: advice score 0% · 0 file(s) -> 0 wave(s) (0 parallel, 0 stacked) · 0/0 clear · 1e/0w";
                 rep.MarkdownPlan =
                     "## Dependency-Safe Multi-PR Workspace Wave Plan\n\n" +
-                    "- **Score:** Grade F (0%) — 1 error(s), 0 warning(s)\n" +
+                    "- **Advice score:** 0% — 1 error(s), 0 warning(s)\n" +
                     $"- **Budget:** max {capFiles} file(s)/wave · max {FormatBytesCompact(capBytes)}/wave · base `{normBase}`\n" +
                     "- **Summary:** 0 file(s) across 0 PR wave(s)\n\n" +
                     "### Findings\n\n" +
@@ -1994,15 +1987,14 @@ namespace TacSim.UI
             }
 
             rep.PlanScore = Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 20 - rep.WarningCount * 8));
-            rep.Grade = ComputePrWaveGrade(rep.PlanScore);
 
-            rep.Summary = $"PR Wave Plan Grade {rep.Grade} ({rep.PlanScore}%) · {rep.TotalFiles} file(s) -> {rep.TotalWaves} wave(s) ({rep.IndependentWaveCount} parallel, {rep.StackedWaveCount} stacked) · {rep.ReadyWaveCount}/{rep.TotalWaves} ready · {rep.ErrorCount}e/{rep.WarningCount}w";
+            rep.Summary = $"PR Wave Plan: advice score {rep.PlanScore}% · {rep.TotalFiles} file(s) -> {rep.TotalWaves} wave(s) ({rep.IndependentWaveCount} parallel, {rep.StackedWaveCount} stacked) · {rep.ReadyWaveCount}/{rep.TotalWaves} clear · {rep.ErrorCount}e/{rep.WarningCount}w";
 
             var sb = new StringBuilder();
             sb.Append("## Dependency-Safe Multi-PR Workspace Wave Plan\n\n");
-            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.PlanScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Advice score:** {rep.PlanScore}% — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
             sb.Append($"- **Budget:** max {capFiles} file(s)/wave · max {FormatBytesCompact(capBytes)}/wave · base `{normBase}` · splitByDomain={(splitByDomain ? "true" : "false")}\n");
-            sb.Append($"- **Waves:** {rep.TotalFiles} file(s) ({FormatBytesCompact(rep.TotalBytes)}) -> {rep.TotalWaves} wave(s) ({rep.IndependentWaveCount} parallel, {rep.StackedWaveCount} stacked · max depth {rep.MaxDependencyDepth}) · {rep.ReadyWaveCount}/{rep.TotalWaves} ready\n");
+            sb.Append($"- **Waves:** {rep.TotalFiles} file(s) ({FormatBytesCompact(rep.TotalBytes)}) -> {rep.TotalWaves} wave(s) ({rep.IndependentWaveCount} parallel, {rep.StackedWaveCount} stacked · max depth {rep.MaxDependencyDepth}) · {rep.ReadyWaveCount}/{rep.TotalWaves} clear\n");
             sb.Append($"- **Atomic Guards:** {rep.MindTriadGroupsKeptAtomic} mind triad(s) kept atomic · {rep.CycleGroupCount} dependency cycle group(s)\n\n");
             sb.Append("### PR Wave Schedule\n\n");
             sb.Append("| Wave | Branch | Base | Domains | Files | Size | Depends On | Status |\n");
@@ -2012,7 +2004,7 @@ namespace TacSim.UI
             {
                 var w = rep.Waves[wi];
                 string depCol = w.RequiresWaveIds.Count > 0 ? string.Join(", ", w.RequiresWaveIds) : "none";
-                string statusCol = w.ReadyToOpen ? "Ready" : "Blocked";
+                string statusCol = w.ReadyToOpen ? "Clear" : "Blocked";
                 sb.Append($"\n| {w.WaveIndex} | `{w.SuggestedBranch}` | `{w.BaseBranch}` | {string.Join(", ", w.Domains)} | {w.FileCount} | {FormatBytesCompact(w.TotalBytes)} | {depCol} | {statusCol} |");
             }
 
@@ -2098,7 +2090,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int ExportScore;
-            public string Grade = "F";
             public readonly List<StudioWorkspacePrWaveExportStep> Steps = new List<StudioWorkspacePrWaveExportStep>();
             public readonly List<StudioWorkspacePrWaveStackFinding> Findings = new List<StudioWorkspacePrWaveStackFinding>();
             public string BashScript = string.Empty;
@@ -2116,6 +2107,16 @@ namespace TacSim.UI
         {
             return (val ?? string.Empty).Replace("'", "''");
         }
+
+        /// <summary>The same JSON in ASCII, since Windows PowerShell reads a script without a byte order mark as ANSI text.</summary>
+        private static string AsciiJson(string json)
+        {
+            return Regex.Replace(json, "[\u0080-\uffff]", m => $"\\u{(int)m.Value[0]:x4}");
+        }
+
+        /// <summary>The second half of both scripts. A refusal stops the first half with nothing pushed, so the
+        /// whole script can be run again.</summary>
+        private const string PublishWavesNote = "# The waves are committed. Push them, and open the pull requests.";
 
         private static string BlockedWaveNote(StudioWorkspacePrWaveExportStep s)
         {
@@ -2198,7 +2199,7 @@ namespace TacSim.UI
                 StackedWaveCount = plan.StackedWaveCount,
             };
 
-            var filesOfStep = new List<List<(string path, string content)>>();
+            var bundleOfStep = new List<string>();
             var executableBranches = new HashSet<string>(StringComparer.Ordinal) { normBase };
             int executableWaveCount = 0;
             int unsignedTotalCount = 0;
@@ -2238,10 +2239,13 @@ namespace TacSim.UI
 
                     var waveFiles = new List<StagedContentFile>(w.FileIds.Count);
                     for (int fi = 0; fi < w.FileIds.Count; fi++) waveFiles.Add(fileById[w.FileIds[fi]]);
-                    var prFiles = TacSimContentPrCoordinator.BuildStagedPrFiles(waveFiles);
-                    filesOfStep.Add(prFiles);
+                    var prFiles = TacSimContentPrCoordinator.BuildPreflightFiles(waveFiles);
+                    var bundle = JsonNode.NewObject();
+                    bundle["schema"] = JsonNode.FromLong(1);
+                    bundle["files"] = prFiles;
+                    bundleOfStep.Add(bundle.ToJson());
                     var sourcePaths = new List<string>(prFiles.Count);
-                    for (int pi = 0; pi < prFiles.Count; pi++) sourcePaths.Add(prFiles[pi].path);
+                    for (int pi = 0; pi < prFiles.Count; pi++) sourcePaths.Add(prFiles[pi].Str("path"));
 
                     string commitMessage = $"content(studio): {w.SuggestedTitle}";
                     string after = w.RequiresWaveIds.Count > 0 ? $" (after {string.Join(", ", w.RequiresWaveIds)})" : string.Empty;
@@ -2328,13 +2332,14 @@ namespace TacSim.UI
             int exportScore = totalWaves == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - errorCount * 20 - warningCount * 8));
-            string grade = ComputePrWaveGrade(exportScore);
 
             // Bash script (LF)
             var bashSb = new StringBuilder();
             bashSb.Append("#!/usr/bin/env bash\n");
             bashSb.Append("set -euo pipefail\n");
-            bashSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')");
+            bashSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')\n");
+            bashSb.Append("bundle=\"$(mktemp)\"");
+            var bashPublish = new StringBuilder();
             for (int i = 0; i < rep.Steps.Count; i++)
             {
                 var s = rep.Steps[i];
@@ -2350,23 +2355,22 @@ namespace TacSim.UI
                     continue;
                 }
                 bashSb.Append($"\ngit checkout -B '{EscapeShellSingleQuote(s.SuggestedBranch)}' '{EscapeShellSingleQuote(s.BaseBranch)}'");
-                foreach (var (path, content) in filesOfStep[i])
-                {
-                    string target = EscapeShellSingleQuote(path);
-                    bashSb.Append($"\nmkdir -p '{target.Substring(0, target.LastIndexOf('/'))}'");
-                    bashSb.Append($"\nprintf '%s' '{EscapeShellSingleQuote(content)}' > '{target}'");
-                }
+                bashSb.Append($"\nprintf '%s' '{EscapeShellSingleQuote(bundleOfStep[i])}' > \"$bundle\"");
+                bashSb.Append($"\n{TacSimContentPrCoordinator.ApplyBundleProgram} \"$bundle\" .");
                 bashSb.Append($"\ngit add -- {string.Join(" ", addParts)}");
                 bashSb.Append($"\ngit commit -m '{EscapeShellSingleQuote(s.CommitMessage)}'");
-                bashSb.Append($"\ngit push -u '{EscapeShellSingleQuote(normRemote)}' '{EscapeShellSingleQuote(s.SuggestedBranch)}'");
-                bashSb.Append("\nsleep 3");
-                bashSb.Append($"\ngh pr create --base '{EscapeShellSingleQuote(s.BaseBranch)}' --head '{EscapeShellSingleQuote(s.SuggestedBranch)}' --title '{EscapeShellSingleQuote(s.SuggestedTitle)}' --body '{EscapeShellSingleQuote(bodySummary)}'{draftFlag}");
+                bashPublish.Append($"\ngit push -u '{EscapeShellSingleQuote(normRemote)}' '{EscapeShellSingleQuote(s.SuggestedBranch)}'");
+                bashPublish.Append("\nsleep 3");
+                bashPublish.Append($"\ngh pr create --base '{EscapeShellSingleQuote(s.BaseBranch)}' --head '{EscapeShellSingleQuote(s.SuggestedBranch)}' --title '{EscapeShellSingleQuote(s.SuggestedTitle)}' --body '{EscapeShellSingleQuote(bodySummary)}'{draftFlag}");
             }
+            if (bashPublish.Length > 0) bashSb.Append("\n\n").Append(PublishWavesNote).Append(bashPublish);
 
             // Windows PowerShell 5.1 script (LF)
             var psSb = new StringBuilder();
             psSb.Append("$ErrorActionPreference = 'Stop'\n");
-            psSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')");
+            psSb.Append($"# Content Studio Stacked PR Wave Export ({totalWaves} wave(s), {plan.TotalFiles} file(s), base '{normBase}')\n");
+            psSb.Append("$bundle = [IO.Path]::GetTempFileName()");
+            var psPublish = new StringBuilder();
             for (int i = 0; i < rep.Steps.Count; i++)
             {
                 var s = rep.Steps[i];
@@ -2382,19 +2386,15 @@ namespace TacSim.UI
                     continue;
                 }
                 psSb.Append($"\ngit checkout -B '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' '{EscapePowerShellSingleQuote(s.BaseBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
-                foreach (var (path, content) in filesOfStep[i])
-                {
-                    string target = EscapePowerShellSingleQuote(path);
-                    psSb.Append($"\n[void](New-Item -ItemType Directory -Force -Path '{target.Substring(0, target.LastIndexOf('/'))}')");
-                    // Base64, since Windows PowerShell reads a script without a byte order mark as ANSI text.
-                    psSb.Append($"\n[IO.File]::WriteAllBytes((Join-Path $PWD '{target}'), [Convert]::FromBase64String('{Convert.ToBase64String(Encoding.UTF8.GetBytes(content))}'))");
-                }
+                psSb.Append($"\n[IO.File]::WriteAllText($bundle, '{EscapePowerShellSingleQuote(AsciiJson(bundleOfStep[i]))}')");
+                psSb.Append($"\n{TacSimContentPrCoordinator.ApplyBundleProgram} $bundle .; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\ngit add -- {string.Join(", ", addParts)}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\ngit commit -m '{EscapePowerShellSingleQuote(s.CommitMessage)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
-                psSb.Append($"\ngit push -u '{EscapePowerShellSingleQuote(normRemote)}' '{EscapePowerShellSingleQuote(s.SuggestedBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
-                psSb.Append("\nStart-Sleep -Seconds 3");
-                psSb.Append($"\ngh pr create --base '{EscapePowerShellSingleQuote(s.BaseBranch)}' --head '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' --title '{EscapePowerShellSingleQuote(s.SuggestedTitle)}' --body '{EscapePowerShellSingleQuote(bodySummary)}'{draftFlag}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psPublish.Append($"\ngit push -u '{EscapePowerShellSingleQuote(normRemote)}' '{EscapePowerShellSingleQuote(s.SuggestedBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psPublish.Append("\nStart-Sleep -Seconds 3");
+                psPublish.Append($"\ngh pr create --base '{EscapePowerShellSingleQuote(s.BaseBranch)}' --head '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' --title '{EscapePowerShellSingleQuote(s.SuggestedTitle)}' --body '{EscapePowerShellSingleQuote(bodySummary)}'{draftFlag}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
             }
+            if (psPublish.Length > 0) psSb.Append("\n\n").Append(PublishWavesNote).Append(psPublish);
 
             // Manifest JSON (matches JS JSON.stringify(obj, null, 2) byte-for-byte)
             var mj = new StringBuilder();
@@ -2452,11 +2452,10 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.ExportScore = exportScore;
-            rep.Grade = grade;
             rep.BashScript = bashSb.ToString();
             rep.PowershellScript = psSb.ToString();
             rep.ManifestJson = mj.ToString();
-            rep.Summary = $"PR Wave Stack Export Grade {grade} ({exportScore}%) · {executableWaveCount}/{totalWaves} executable ({plan.IndependentWaveCount} parallel, {plan.StackedWaveCount} stacked) · {plan.TotalFiles} file(s) · {unsignedTotalCount} unsigned · {errorCount}e/{warningCount}w";
+            rep.Summary = $"PR Wave Stack Export: advice score {exportScore}% · {executableWaveCount}/{totalWaves} executable ({plan.IndependentWaveCount} parallel, {plan.StackedWaveCount} stacked) · {plan.TotalFiles} file(s) · {unsignedTotalCount} unsigned · {errorCount}e/{warningCount}w";
             return rep;
         }
     }

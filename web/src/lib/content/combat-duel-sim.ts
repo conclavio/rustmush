@@ -719,7 +719,6 @@ export interface FleetRoundRobinReport {
   underpoweredIds: string[];
   winRateSpreadPct: number;
   metaBalanceScore: number;
-  metaGrade: "A" | "B" | "C" | "D";
 }
 
 function resolveHeadToHeadPair(
@@ -897,7 +896,6 @@ export function runFleetRoundRobinTournament(
       underpoweredIds: [],
       winRateSpreadPct: 0,
       metaBalanceScore: 100,
-      metaGrade: "A",
     };
   }
 
@@ -997,14 +995,6 @@ export function runFleetRoundRobinTournament(
     0,
     100 - overtunedIds.length * 18 - underpoweredIds.length * 15 - spreadPenalty,
   );
-  const metaGrade: "A" | "B" | "C" | "D" =
-    metaBalanceScore >= 90
-      ? "A"
-      : metaBalanceScore >= 75
-        ? "B"
-        : metaBalanceScore >= 55
-          ? "C"
-          : "D";
 
   return {
     rangeM,
@@ -1016,7 +1006,6 @@ export function runFleetRoundRobinTournament(
     underpoweredIds,
     winRateSpreadPct,
     metaBalanceScore,
-    metaGrade,
   };
 }
 

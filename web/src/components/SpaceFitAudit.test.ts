@@ -72,7 +72,7 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
     expect(queryByTestId("space-fit-heal-pack-btn")).toBeTruthy();
   });
 
-  it("flags unbalanced RCS damping, balances to 50%, upgrades hauler screen, and pins the mounts pack in one click", async () => {
+  it("flags unbalanced RCS damping, balances to 50%, upgrades hauler screen, and pins the mounts pack", async () => {
     const onChange = vi.fn();
     const { getByRole, getByTestId, getByText } = render(CatalogStudio, {
       props: {
@@ -84,15 +84,22 @@ describe("CatalogStudio Space Fit Screen & RCS Damping Audit", () => {
 
     expect(getByText(/Salvo Screen: Hauler Screen/i)).toBeTruthy();
     expect(getByText(/RCS_DAMPING_UNBALANCED/i)).toBeTruthy();
-    expect(getByTestId("space-fit-pack-readiness-bar").textContent).toMatch(/Fleet Readiness Grade/i);
+    expect(getByTestId("space-fit-pack-readiness-bar").textContent).toMatch(/Fleet advice score \d+%/);
 
     await fireEvent.click(getByRole("button", { name: /Balance RCS Damping/i }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
 
     await fireEvent.click(getByRole("button", { name: /Flip Laser to Defense/i }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(2);
 
     await fireEvent.click(getByTestId("space-fit-heal-pack-btn"));
+    expect(onChange).toHaveBeenCalledTimes(2);
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(3);
     const healedDoc = onChange.mock.calls[2]![0] as JsonValue;
     const after = analyzeSpaceFitPackReadiness(healedDoc);

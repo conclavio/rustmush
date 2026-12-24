@@ -785,7 +785,6 @@ namespace TacSim.UI
             public int BottleneckTrafficCount;
             public double BottleneckSharePct;
             public int SafetyScore = 100;
-            public string SafetyGrade = "A";
             public readonly List<StudioEvacuationRoomRow> Rooms = new List<StudioEvacuationRoomRow>();
         }
 
@@ -1012,7 +1011,6 @@ namespace TacSim.UI
             else if (rep.MaxEvacuationS > 60.0) penalty += 10;
             if (rep.BottleneckSharePct >= 75.0 && rep.BottleneckTrafficCount >= 3) penalty += 10;
             rep.SafetyScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.SafetyGrade = rep.SafetyScore >= 90 ? "A" : rep.SafetyScore >= 75 ? "B" : rep.SafetyScore >= 60 ? "C" : rep.SafetyScore >= 40 ? "D" : "F";
 
             for (int i = 0; i < publicRooms.Count; i++)
             {
@@ -1140,7 +1138,6 @@ namespace TacSim.UI
             public int RedundantRoomCount;
             public double RedundancyPct = 100.0;
             public int ResilienceScore = 100;
-            public string ResilienceGrade = "A";
             public StudioStationBypassRecommendation RecommendedBypass;
         }
 
@@ -1442,7 +1439,6 @@ namespace TacSim.UI
                 Math.Min(30, rep.BridgeCorridors.Count * 8) +
                 (rep.SingleEgressRisk ? 10 : 0);
             rep.ResilienceScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.ResilienceGrade = rep.ResilienceScore >= 90 ? "A" : rep.ResilienceScore >= 75 ? "B" : rep.ResilienceScore >= 60 ? "C" : rep.ResilienceScore >= 40 ? "D" : "F";
             return rep;
         }
 

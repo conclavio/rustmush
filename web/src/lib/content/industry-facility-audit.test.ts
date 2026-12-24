@@ -285,7 +285,6 @@ describe("industry-facility-audit", () => {
     const hullsReady = analyzeIndustryPackReadiness(hullsDoc, shippedGoods);
     expect(hullsReady.recipeCount).toBe(17);
     expect(hullsReady.readinessScore).toBe(100);
-    expect(hullsReady.grade).toBe("A");
     expect(hullsReady.readyForRelease).toBe(true);
 
     // 2) relays/manufacture-v1.json (one unpriced relay_pair warning)
@@ -296,7 +295,7 @@ describe("industry-facility-audit", () => {
     expect(relayReady.recipeCount).toBe(2);
     expect(relayReady.maxChainDepth).toBe(2);
     expect(relayReady.totalErrors).toBe(0);
-    expect(relayReady.grade).toBe("A");
+    expect(relayReady.readinessScore).toBeGreaterThanOrEqual(90);
     expect(relayReady.readyForRelease).toBe(true);
 
     // 3) recipes-v2.json shows underwater, outliers and bottleneck as advice

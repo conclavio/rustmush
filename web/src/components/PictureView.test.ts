@@ -94,6 +94,7 @@ const HEADING = 45;
 function mount(
   cockpit: CockpitFrame | null = null,
   extraProps: { targetTerrainCover?: string | null; mayFire?: () => boolean } = {},
+  picture = new PictureStore(),
 ): {
   picture: PictureStore;
   helm: ReturnType<typeof vi.fn>;
@@ -101,7 +102,6 @@ function mount(
   frame: HTMLElement;
   unmount: () => void;
 } {
-  const picture = new PictureStore();
   const helm = vi.fn();
   const prefill = vi.fn();
   // Doc 21 cut G.3c: the picture reads its own store and orders through
@@ -1564,7 +1564,7 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     mountedWreck.unmount();
   });
 
-  it("Wave HY: 6-DOF docking HUD displays target collar label, the wall countdown (B-118), and live dampener tooltip", async () => {
+  it("Wave HY: 6-DOF docking HUD displays target collar label, the server's countdown (B-118), and live dampener tooltip", async () => {
     const sp = mount(fixtureFrame());
     await settle();
     sp.picture.observeSpaceDocking({
@@ -1577,15 +1577,18 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
       vz_mmps: 450,
       dampeners_on: false,
       max_frames: 3600,
+      seconds_left: 42,
     });
     await tick();
 
     expect(screen.getByLabelText("docking target collar").textContent).toBe("Ceres Bay 4");
+    // The page was opened partway through the approach.
     const remainEl = screen.getByLabelText("docking time remaining");
-    expect(remainEl.textContent).toBe("At most 60s left");
+    expect(remainEl.textContent).toBe("42s left");
     expect(remainEl.classList.contains("danger")).toBe(false);
-    // A pose for the same session does not wind it back.
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(remainEl.textContent).toBe("30s left");
+    // Each frame brings the server's own figure.
     sp.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.hy.web",
@@ -1596,14 +1599,31 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
       vz_mmps: 450,
       dampeners_on: false,
       max_frames: 3600,
+      seconds_left: 28,
     });
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(remainEl.textContent).toBe("At most 10s left");
+    await vi.advanceTimersByTimeAsync(18_000);
+    expect(remainEl.textContent).toBe("10s left");
     expect(remainEl.classList.contains("danger")).toBe(true);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(remainEl.textContent).toBe("0s left");
     const dampBtn = screen.getByRole("button", { name: "Dampeners (X)" }) as HTMLButtonElement;
     expect(dampBtn.getAttribute("aria-pressed")).toBe("false");
     expect(dampBtn.title).toContain("Dampeners free");
     sp.unmount();
+  });
+
+  it("B-118: the docking countdown goes on while the view is closed", async () => {
+    const first = mount(fixtureFrame());
+    await settle();
+    first.picture.observeSpaceDocking({ active: true, session_id: "dock.b118", dz_mm: 900, seconds_left: 60 });
+    await tick();
+    expect(screen.getByLabelText("docking time remaining").textContent).toBe("60s left");
+    first.unmount();
+    await vi.advanceTimersByTimeAsync(25_000);
+    const again = mount(fixtureFrame(), {}, first.picture);
+    await settle();
+    expect(screen.getByLabelText("docking time remaining").textContent).toBe("35s left");
+    again.unmount();
   });
 
   it("Wave IC: PictureView enforces Compact odds floor and blocks weapon slots & motion hotkeys when power is offline or starting", async () => {

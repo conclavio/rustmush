@@ -79,7 +79,6 @@ namespace TacSim.UI
         public int UncontestableModeCount;
         public readonly List<StudioArenaHoldContestationWindow> HoldWindows = new List<StudioArenaHoldContestationWindow>();
         public int MatchFairnessScore = 100;
-        public string FairnessGrade = "A";
         public readonly List<StudioArenaRouteFinding> Findings = new List<StudioArenaRouteFinding>();
     }
 
@@ -790,9 +789,6 @@ namespace TacSim.UI
             }
 
             rep.MatchFairnessScore = Math.Max(0, score);
-            rep.FairnessGrade = rep.MatchFairnessScore >= 90 ? "A"
-                : rep.MatchFairnessScore >= 75 ? "B"
-                : rep.MatchFairnessScore >= 60 ? "C" : "D";
             return rep;
         }
 
@@ -911,18 +907,8 @@ namespace TacSim.UI
             public int AutoFixableCount;
             public int ManualActionCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public readonly List<StudioArenaReadinessFinding> Findings = new List<StudioArenaReadinessFinding>();
-        }
-
-        private static string ComputeArenaReadinessGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         public static StudioArenaReadinessReport AnalyzeArenaReadiness(JsonNode doc)
@@ -1058,7 +1044,6 @@ namespace TacSim.UI
             res.AutoFixableCount = autoCount;
             res.ManualActionCount = res.Findings.Count - autoCount;
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            res.Grade = ComputeArenaReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
         }
@@ -1102,7 +1087,6 @@ namespace TacSim.UI
             public int RouteHealthScore;
             public int MatchFairnessScore;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -1133,7 +1117,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int PlaylistScore;
-            public string Grade = "F";
             public readonly List<StudioArenaSuiteMapEntry> Maps = new List<StudioArenaSuiteMapEntry>();
             public readonly List<StudioArenaSuiteFinding> Findings = new List<StudioArenaSuiteFinding>();
             public string Summary = string.Empty;
@@ -1314,7 +1297,6 @@ namespace TacSim.UI
                         RouteHealthScore = readiness.RouteHealthScore,
                         MatchFairnessScore = readiness.MatchFairnessScore,
                         ReadinessScore = readiness.ReadinessScore,
-                        Grade = readiness.Grade,
                         ReadyForRelease = readiness.ReadyForRelease,
                         ErrorCount = readiness.TotalErrors,
                         WarningCount = readiness.TotalWarnings,
@@ -1379,7 +1361,7 @@ namespace TacSim.UI
                             Severity = "error",
                             Code = "ARENA_NOT_READY",
                             ArenaId = m.EntryId,
-                            Message = $"Arena '{m.Label}' ({m.EntryId}) is not release-ready (Grade {m.Grade} {m.ReadinessScore}%, {m.ErrorCount}e/{m.WarningCount}w).",
+                            Message = $"Arena '{m.Label}' ({m.EntryId}) needs work (advice score {m.ReadinessScore}%, {m.ErrorCount}e/{m.WarningCount}w).",
                         });
                     }
                 }
@@ -1509,14 +1491,13 @@ namespace TacSim.UI
             rep.PlaylistScore = rep.TotalMaps == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6));
-            rep.Grade = ComputeArenaReadinessGrade(rep.PlaylistScore);
 
-            rep.Summary = $"Arena Suite Grade {rep.Grade} ({rep.PlaylistScore}%) · {rep.TotalMaps} map(s) · {rep.ReadyMapCount}/{rep.TotalMaps} ready · {rep.CoveredScaleTiers.Count}/3 scales · {rep.CoveredPacingTiers.Count}/3 pacings · {rep.DistinctUnitHulls.Count} hull(s) · {rep.ErrorCount}e/{rep.WarningCount}w";
+            rep.Summary = $"Arena Suite: advice score {rep.PlaylistScore}% · {rep.TotalMaps} map(s) · {rep.ReadyMapCount}/{rep.TotalMaps} clear · {rep.CoveredScaleTiers.Count}/3 scales · {rep.CoveredPacingTiers.Count}/3 pacings · {rep.DistinctUnitHulls.Count} hull(s) · {rep.ErrorCount}e/{rep.WarningCount}w";
 
             var sb = new StringBuilder();
             sb.Append("## Arena Map Suite Diversity & Balance Benchmark\n\n");
-            sb.Append($"- **Score:** Grade {rep.Grade} ({rep.PlaylistScore}%) — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
-            sb.Append($"- **Playlist:** {rep.TotalMaps} arena(s) · {rep.ReadyMapCount}/{rep.TotalMaps} release-ready · {rep.TotalSpawns} spawn(s) · avg readiness {rep.AverageReadinessScore}% · avg fairness {rep.AverageFairnessScore}% · avg route {rep.AverageRouteScore}%\n");
+            sb.Append($"- **Advice score:** {rep.PlaylistScore}% — {rep.ErrorCount} error(s), {rep.WarningCount} warning(s)\n");
+            sb.Append($"- **Playlist:** {rep.TotalMaps} arena(s) · {rep.ReadyMapCount}/{rep.TotalMaps} clear · {rep.TotalSpawns} spawn(s) · avg readiness {rep.AverageReadinessScore}% · avg fairness {rep.AverageFairnessScore}% · avg route {rep.AverageRouteScore}%\n");
             sb.Append($"- **Scale Coverage:** {rep.CoveredScaleTiers.Count}/3 ({(rep.CoveredScaleTiers.Count > 0 ? string.Join(", ", rep.CoveredScaleTiers) : "none")})\n");
             sb.Append($"- **Hold Pacing:** {rep.CoveredPacingTiers.Count}/3 ({(rep.CoveredPacingTiers.Count > 0 ? string.Join(", ", rep.CoveredPacingTiers) : "none")})\n");
             sb.Append($"- **Unit Hull Roster:** {rep.DistinctUnitHulls.Count} distinct hull(s){(rep.DistinctUnitHulls.Count > 0 ? $" ({string.Join(", ", rep.DistinctUnitHulls)})" : string.Empty)}");
@@ -1524,13 +1505,13 @@ namespace TacSim.UI
             if (rep.Maps.Count > 0)
             {
                 sb.Append("\n\n### Arena Map Matrix (Weakest First)\n\n");
-                sb.Append("| Arena | Scale | Pacing | Spawns | Hulls | Route | Fairness | Readiness |\n");
+                sb.Append("| Arena | Scale | Pacing | Spawns | Hulls | Route | Fairness | Advice score |\n");
                 sb.Append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |");
                 for (int i = 0; i < rep.Maps.Count; i++)
                 {
                     var m = rep.Maps[i];
                     string pacingCell = m.PrimaryHoldSeconds > 0 ? $"{m.PacingTier} ({m.PrimaryHoldSeconds}s)" : m.PacingTier;
-                    sb.Append($"\n| `{m.EntryId}` ({m.Label}) | {m.ScaleTier} ({m.WidthM}x{m.HeightM}m) | {pacingCell} | {m.RedSpawns}v{m.BlueSpawns} | {m.DistinctUnitHulls.Count} | {m.RouteHealthScore}% | {m.MatchFairnessScore}% | {m.Grade} ({m.ReadinessScore}%) |");
+                    sb.Append($"\n| `{m.EntryId}` ({m.Label}) | {m.ScaleTier} ({m.WidthM}x{m.HeightM}m) | {pacingCell} | {m.RedSpawns}v{m.BlueSpawns} | {m.DistinctUnitHulls.Count} | {m.RouteHealthScore}% | {m.MatchFairnessScore}% | {m.ReadinessScore}% |");
                 }
             }
 

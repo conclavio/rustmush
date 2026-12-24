@@ -81,7 +81,7 @@ use crate::port::families::{PortHandles, StockIssueId, StockReceipt};
 use crate::port::map::PortMap;
 use crate::port::readiness::report_ports;
 use crate::port_tick::{
-    Fire, PortTickState, Step, SwapRefused, gone, notify, port_error, read_pool,
+    Fire, PortTickState, Reads, Step, SwapRefused, gone, notify, port_error, read_pool,
 };
 use crate::store::TacsimStore;
 
@@ -1131,19 +1131,20 @@ pub(crate) struct StoreLot {
 /// clean and intact (doc 48e, production G12), held by nothing but its own lot ask and claimed
 /// by no open bay order (`claimed`), lowest grade first.
 pub(crate) fn store_lots(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     row: &crate::port::map::VendorRow,
     good: &CanonicalId,
     claimed: &std::collections::BTreeSet<LotId>,
 ) -> Vec<StoreLot> {
-    let Some(handles) = ctx.w.module_state::<PortHandles>().cloned() else {
+    let w = ctx.world();
+    let Some(handles) = w.module_state::<PortHandles>().cloned() else {
         return Vec::new();
     };
     let Some(inventory) = handles.inventory.clone() else {
         return Vec::new();
     };
     let storefront = EndpointRef(VaultId(row.vault));
-    let market = ctx.w.module_state::<MarketStore>();
+    let market = w.module_state::<MarketStore>();
     let mut found = Vec::new();
     for here in storefront_lots(ctx, &inventory, storefront, good) {
         let lot = here.id();
@@ -1165,7 +1166,7 @@ pub(crate) fn store_lots(
                 .find(|l| l.source.exact_lot() == Some(lot))
                 .map(|l| l.id)
         });
-        let holder = ctx.action_state(&inventory.lot_holds, &lot).ok();
+        let holder = ctx.record(&inventory.lot_holds, &lot).ok();
         let free = match (holder.flatten(), listing) {
             (None, _) => true,
             (Some(hold), Some(listing)) => {
@@ -1187,12 +1188,12 @@ pub(crate) fn store_lots(
 
 /// The lots of `good` at `storefront` (doc 39 cut IN.7).
 fn storefront_lots<'a>(
-    ctx: &'a Ctx<'_>,
+    ctx: &'a impl Reads,
     inventory: &mush_inventory::InventoryFamilies,
     storefront: EndpointRef,
     good: &CanonicalId,
 ) -> Vec<&'a mush_inventory::Lot> {
-    let mut lots = mush_inventory::lots_at(ctx, inventory, storefront).unwrap_or_default();
+    let mut lots = crate::port::works::lots_at(ctx, inventory, storefront).unwrap_or_default();
     lots.retain(|lot| lot.commodity() == good);
     lots
 }

@@ -60,7 +60,7 @@
     type StationWalkabilityReport,
   } from "$lib/content/station-walkability";
   import {
-    autoSanitizeStationProse,
+    cutLongStationProse,
     lintStationProse,
     type StationProseLintReport,
   } from "$lib/content/station-prose-linter";
@@ -84,19 +84,21 @@
   import {
     analyzeStationDetailReadiness,
     auditCatalogStationAtmosphere,
-    healStationDetails,
-    seedMissingStationDetails,
     type CatalogStationAtmosphereBenchmark,
     type StationDetailAuditReport,
     type StationDetailReadinessReport,
   } from "$lib/content/station-detail-audit";
   import {
+    addPortRoom,
     analyzeStationPortAccessReadiness,
+    missingPortRooms,
     optimizeStationPortAccess,
     repairStationPortBindings,
+    type PortBindingFinding,
     type StationPortAccessReadinessReport,
     type StationPortBindingReport,
   } from "$lib/content/station-port-binding-audit";
+  import { SUITE_SCOPE_NOTE } from "$lib/content/shipped-guns";
   import {
     analyzeStationReleaseGate,
     auditCatalogStationPortfolioMatrix,
@@ -106,6 +108,7 @@
     type StationPortfolioPackInput,
     type StationReleaseGateReport,
   } from "$lib/content/station-release-gate";
+  import HealButton from "./HealButton.svelte";
 
   type CanvasTool = "select" | "add-room" | "connect-exit";
   type InspectorTab = "layout" | "npcs" | "storefronts";
@@ -272,6 +275,15 @@
     analyzeStationPortAccessReadiness(blueprint, catalog),
   );
   const portBindingAudit = $derived<StationPortBindingReport>(portAccessReadiness.audit);
+  // What each repair of an open drawer would write. A room that the port names and the station lacks is
+  // the author's to add with its own button, so a repair may have nothing to offer.
+  const portBindingRepair = $derived(
+    showPortBindingAudit && documentJson ? repairStationPortBindings(documentJson, blueprint, catalog) : null,
+  );
+  const portAccessRepair = $derived(
+    showPortBindingAudit && documentJson ? optimizeStationPortAccess(documentJson, blueprint, catalog) : null,
+  );
+  const proseCut = $derived(showProseLinter && documentJson ? cutLongStationProse(documentJson) : null);
   const overlays = $derived<StationOverlays | null>(
     blueprint ? buildStationOverlays(blueprint, catalog, castDoc, laneDoc) : null,
   );
@@ -335,7 +347,7 @@
     if (!catalogStationPortfolio) return;
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(catalogStationPortfolio.markdownReport);
+        await navigator.clipboard.writeText(`${catalogStationPortfolio.markdownReport}\n\n${SUITE_SCOPE_NOTE}`);
         stationPortfolioCopyNote = "Copied Station Portfolio (.md)";
         return;
       } catch {
@@ -618,6 +630,18 @@
     onChange(created.doc);
     selectedRoomId = created.roomId;
     activeTool = "select";
+    onStatus?.(`Added ${created.roomId} on Deck ${activeDeck}.`);
+  }
+
+  function handleAddPortRoom(missing: PortBindingFinding): void {
+    if (!documentJson) return;
+    const created = addPortRoom(documentJson, missing, activeDeck);
+    if (!created.roomId) {
+      onError?.(created.error ?? `Could not add ${missing.roomId}.`);
+      return;
+    }
+    onChange(created.doc);
+    selectedRoomId = created.roomId;
     onStatus?.(`Added ${created.roomId} on Deck ${activeDeck}.`);
   }
 
@@ -1170,17 +1194,15 @@
     onStatus?.(`Auto-arranged ${res.movedCount} room(s) on Deck ${activeDeck} with zero overlaps.`);
   }
 
-  function handleAutoPackAllDecks(): void {
-    if (!documentJson) return;
-    const res = autoPackAndRepairStationGeometry(documentJson);
-    if (!res.changed) {
-      onStatus?.(`All station decks pass spatial geometry & lift alignment (${res.afterReport.grade} ${res.afterReport.geometryScore}%).`);
-      return;
-    }
-    onChange(res.doc);
-    onStatus?.(
-      `Repaired station geometry (${res.fixesApplied} fix(es): ${res.packedDecks} deck(s) packed, ${res.addedLiftExits} lift(s), ${res.alignedShafts} shaft(s) -> Grade ${res.afterReport.grade} ${res.afterReport.geometryScore}%).`,
-    );
+  /** A repair that the author looked at and accepted (Q-53-21 of doc 53). */
+  function acceptRepair(next: JsonValue, note: string): void {
+    onChange(next);
+    onStatus?.(note);
+  }
+
+  function geometryRepairNote(): string {
+    const res = autoPackAndRepairStationGeometry(documentJson!);
+    return `Repaired station geometry (${res.fixesApplied} fix(es): ${res.packedDecks} deck(s) packed, ${res.addedLiftExits} lift(s), ${res.alignedShafts} shaft(s) -> ${res.afterReport.geometryScore}%).`;
   }
 
   function handleStampWing(): void {
@@ -1210,6 +1232,13 @@
     onStatus?.(`Exported Deck ${activeDeck} technical floorplan SVG.`);
   }
 </script>
+
+<!-- Add Room numbers its rooms, and a port finds a room by the id that it names. -->
+{#snippet portRoomButtons()}
+  {#each missingPortRooms(portBindingAudit) as missing (missing.roomId)}
+    <button type="button" onclick={() => handleAddPortRoom(missing)}>Add {missing.roomId}</button>
+  {/each}
+{/snippet}
 
 {#if !blueprint}
   <div class="empty-state">
@@ -1319,16 +1348,17 @@
             data-testid="station-geometry-pill"
             title={geometryAudit.summary}
           >
-            Geo {geometryAudit.grade} ({geometryAudit.geometryScore}%)
+            Geo {geometryAudit.geometryScore}%
           </span>
-          {#if geometryAudit.autoFixableCount > 0}
-            <button
-              type="button"
+          {#if geometryAudit.autoFixableCount > 0 && documentJson}
+            <HealButton
               data-testid="station-geometry-repair-btn"
-              onclick={handleAutoPackAllDecks}
+              doc={documentJson}
+              heal={() => autoPackAndRepairStationGeometry(documentJson!).doc}
+              onAccept={(next) => acceptRepair(next, geometryRepairNote())}
             >
               Pack &amp; Align All ({geometryAudit.autoFixableCount})
-            </button>
+            </HealButton>
           {/if}
         {/if}
         <select aria-label="Wing template" bind:value={wingTemplateKind}>
@@ -1442,24 +1472,17 @@
             data-testid="station-release-gate-pill"
             onclick={() => (showReleaseGateDrawer = !showReleaseGateDrawer)}
           >
-            Release Gate {releaseGate.grade} ({releaseGate.readinessScore}% · {releaseGate.errorCount} err · {releaseGate.warningCount} warn)
+            Station advice ({releaseGate.readinessScore}% · {releaseGate.errorCount} err · {releaseGate.warningCount} warn)
           </button>
           {#if releaseGate.autoFixableCount > 0 && documentJson}
-            <button
-              type="button"
-              class="walk-fix-btn"
+            <HealButton
               data-testid="station-heal-full-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = healStationReleaseGateFull(documentJson, catalog);
-                if (res.healed) {
-                  onChange(res.doc);
-                  onStatus?.(res.summary);
-                }
-              }}
+              doc={documentJson}
+              heal={() => healStationReleaseGateFull(documentJson!, catalog).doc}
+              onAccept={(next) => acceptRepair(next, healStationReleaseGateFull(documentJson!, catalog).summary)}
             >
               Heal Station Full ({releaseGate.autoFixableCount})
-            </button>
+            </HealButton>
           {/if}
         {/if}
         <span class="walk-score" class:warn={walkability.walkabilityScore < 90}>
@@ -1472,7 +1495,7 @@
           data-testid="station-evac-pill"
           onclick={() => (showEvacuationDrawer = !showEvacuationDrawer)}
         >
-          Evac {evacuation.safetyGrade} ({evacuation.safetyScore}% · max {evacuation.maxEvacuationS}s{evacuation.trappedRoomIds.length > 0 ? ` · ${evacuation.trappedRoomIds.length} trapped` : ""})
+          Evac {evacuation.safetyScore}% (max {evacuation.maxEvacuationS}s{evacuation.trappedRoomIds.length > 0 ? ` · ${evacuation.trappedRoomIds.length} trapped` : ""})
         </button>
         <button
           type="button"
@@ -1481,7 +1504,7 @@
           data-testid="station-resilience-pill"
           onclick={() => (showResilienceDrawer = !showResilienceDrawer)}
         >
-          Resilience {resilience.resilienceGrade} ({resilience.resilienceScore}% · {resilience.articulationPoints.length} choke{resilience.articulationPoints.length === 1 ? "" : "s"} · {resilience.bridgeCorridors.length} bridge{resilience.bridgeCorridors.length === 1 ? "" : "s"})
+          Resilience {resilience.resilienceScore}% ({resilience.articulationPoints.length} choke{resilience.articulationPoints.length === 1 ? "" : "s"} · {resilience.bridgeCorridors.length} bridge{resilience.bridgeCorridors.length === 1 ? "" : "s"})
         </button>
         <button
           type="button"
@@ -1567,46 +1590,28 @@
           </span>
         {/if}
         {#if walkability.walkabilityScore < 100 && documentJson}
-          <button
-            type="button"
-            class="walk-fix-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              const { doc: healed, fixedCount } = repairAllWalkabilityIssues(
-                documentJson,
-                walkability.startRoomId,
-              );
-              if (fixedCount > 0) {
-                onChange(healed);
-                onStatus?.(`Healed station walkability (${fixedCount} fix(es)).`);
-              }
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => repairAllWalkabilityIssues(documentJson!, walkability.startRoomId).doc}
+            onAccept={(next) =>
+              acceptRepair(
+                next,
+                `Healed station walkability (${repairAllWalkabilityIssues(documentJson!, walkability.startRoomId).fixedCount} fix(es)).`,
+              )}
           >
             Heal All Walkability
-          </button>
+          </HealButton>
         {/if}
         {#if walkability.asymmetricExits.length > 0 && documentJson}
           {@const asym = walkability.asymmetricExits[0]!}
-          <button
-            type="button"
-            class="walk-fix-btn"
-            onclick={() => {
-              if (!documentJson) return;
-              onChange(
-                repairMissingReturnExit(
-                  documentJson,
-                  asym.fromRoomId,
-                  asym.toRoomId,
-                  asym.suggestedReturnName,
-                ),
-              );
-              onStatus?.(
-                `Added return exit '${asym.suggestedReturnName}' from ${asym.toRoomId} to ${asym.fromRoomId}.`,
-              );
-            }}
+          <HealButton
+            doc={documentJson}
+            heal={() => repairMissingReturnExit(documentJson!, asym.fromRoomId, asym.toRoomId, asym.suggestedReturnName)}
+            onAccept={(next) =>
+              acceptRepair(next, `Added return exit '${asym.suggestedReturnName}' from ${asym.toRoomId} to ${asym.fromRoomId}.`)}
           >
             Fix 1-Way Exit ({asym.toRoomId} -> {asym.fromRoomId})
-          </button>
+          </HealButton>
         {/if}
       </div>
     {/if}
@@ -1615,29 +1620,23 @@
       <div class="prose-lint-drawer" data-testid="station-release-gate-drawer" aria-label="Station unified release gate scorecard and full healer">
         <div class="prose-drawer-head">
           <strong>
-            Station Release Gate: Grade {releaseGate.grade} ({releaseGate.readinessScore}% · {releaseGate.readyForRelease ? "Ready for PR" : "Blocked"}) · Layout {releaseGate.layoutScore}% · Topology {releaseGate.topologyScore}% · Prose {releaseGate.proseScore}% · Details {releaseGate.detailScore}% · Port {releaseGate.portAccessScore}% · Advisory Resilience {releaseGate.resilienceGrade} ({releaseGate.resilienceScore}%)
+            Station advice: {releaseGate.readinessScore}% · {releaseGate.errorCount === 0 ? "no error found here" : "errors found"} · Layout {releaseGate.layoutScore}% · Topology {releaseGate.topologyScore}% · Prose {releaseGate.proseScore}% · Details {releaseGate.detailScore}% · Port {releaseGate.portAccessScore}% · Resilience {releaseGate.resilienceScore}%
           </strong>
           {#if releaseGate.autoFixableCount > 0 && documentJson}
-            <button
-              type="button"
-              class="walk-fix-btn"
+            <HealButton
               data-testid="station-drawer-heal-full-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = healStationReleaseGateFull(documentJson, catalog);
-                if (res.healed) {
-                  onChange(res.doc);
-                  onStatus?.(res.summary);
-                }
-              }}
+              doc={documentJson}
+              heal={() => healStationReleaseGateFull(documentJson!, catalog).doc}
+              onAccept={(next) => acceptRepair(next, healStationReleaseGateFull(documentJson!, catalog).summary)}
             >
               Run 5-Stage Station Healer ({releaseGate.autoFixableCount})
-            </button>
+            </HealButton>
           {/if}
         </div>
         <div class="muted" data-testid="station-release-gate-next">
           Next action: {releaseGate.nextPriorityAction}
         </div>
+        {@render portRoomButtons()}
         {#if releaseGate.findings.length > 0}
           <div class="prose-findings-list">
             {#each releaseGate.findings as f (`${f.code}-${f.focusId}`)}
@@ -1666,9 +1665,9 @@
         <div class="prose-drawer-head">
           <span>
             <strong>
-              Station Portfolio Matrix: Grade {catalogStationPortfolio.grade} ({catalogStationPortfolio.portfolioScore}%)
+              Station portfolio advice score: {catalogStationPortfolio.portfolioScore}%
             </strong>
-            · {catalogStationPortfolio.readyStationCount}/{catalogStationPortfolio.stationPackCount} stations ({catalogStationPortfolio.totalRooms} rooms, {catalogStationPortfolio.populatedHubCount}/{catalogStationPortfolio.majorHubCount} hubs) · {catalogStationPortfolio.placedNpcCount}/{catalogStationPortfolio.totalNpcs} cast placed
+            · {catalogStationPortfolio.readyStationCount}/{catalogStationPortfolio.stationPackCount} stations clear ({catalogStationPortfolio.totalRooms} rooms, {catalogStationPortfolio.populatedHubCount}/{catalogStationPortfolio.majorHubCount} hubs) · {catalogStationPortfolio.placedNpcCount}/{catalogStationPortfolio.totalNpcs} cast placed{catalogStationPortfolio.uncheckedNpcCount > 0 ? ` (${catalogStationPortfolio.uncheckedNpcCount} not checked)` : ""} · {SUITE_SCOPE_NOTE}
           </span>
           <button
             type="button"
@@ -1689,25 +1688,19 @@
       <div class="prose-lint-drawer" data-testid="station-evac-drawer" aria-label="Station emergency evacuation and airlock bottleneck simulator">
         <div class="prose-drawer-head">
           <strong>
-            Emergency Evacuation Safety: Grade {evacuation.safetyGrade} ({evacuation.safetyScore}%) · Egress: {evacuation.egressRoomIds.join(", ") || "none"} · Max {evacuation.maxEvacuationS}s (Avg {evacuation.averageEvacuationS}s){evacuation.bottleneckRoomId ? ` · Choke-point: ${evacuation.bottleneckRoomId} (${evacuation.bottleneckTrafficCount} rooms, ${evacuation.bottleneckSharePct}%)` : ""}
+            Emergency Evacuation Safety: {evacuation.safetyScore}% · Egress: {evacuation.egressRoomIds.join(", ") || "none"} · Max {evacuation.maxEvacuationS}s (Avg {evacuation.averageEvacuationS}s){evacuation.bottleneckRoomId ? ` · Choke-point: ${evacuation.bottleneckRoomId} (${evacuation.bottleneckTrafficCount} rooms, ${evacuation.bottleneckSharePct}%)` : ""}
           </strong>
           {#if evacuation.priorityFixRoomId && documentJson}
-            <button
-              type="button"
-              class="walk-fix-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = addEmergencyBulkheadEscape(documentJson, evacuation.priorityFixRoomId);
-                if (res.exitId) {
-                  onChange(res.doc);
-                  onStatus?.(
-                    `Wired emergency escape hatch (${res.exitId}) from ${res.fromRoomId} to ${res.toEgressId}.`,
-                  );
-                }
+            <HealButton
+              doc={documentJson}
+              heal={() => addEmergencyBulkheadEscape(documentJson!, evacuation.priorityFixRoomId).doc}
+              onAccept={(next) => {
+                const res = addEmergencyBulkheadEscape(documentJson!, evacuation.priorityFixRoomId);
+                acceptRepair(next, `Wired emergency escape hatch (${res.exitId}) from ${res.fromRoomId} to ${res.toEgressId}.`);
               }}
             >
               Add Emergency Escape Hatch ({evacuation.priorityFixRoomId})
-            </button>
+            </HealButton>
           {/if}
         </div>
         <div class="prose-findings-list">
@@ -1737,26 +1730,20 @@
       <div class="prose-lint-drawer" data-testid="station-resilience-drawer" aria-label="Station structural resilience, choke rooms, and bypass corridor linker">
         <div class="prose-drawer-head">
           <strong>
-            Structural Resilience: Grade {resilience.resilienceGrade} ({resilience.resilienceScore}%) · {resilience.articulationPoints.length} choke room(s) · {resilience.bridgeCorridors.length} bridge corridor(s) · {resilience.redundancyPct}% 2-connected{resilience.singleEgressRisk ? " · Single-egress risk" : ""}
+            Structural Resilience: {resilience.resilienceScore}% · {resilience.articulationPoints.length} choke room(s) · {resilience.bridgeCorridors.length} bridge corridor(s) · {resilience.redundancyPct}% 2-connected{resilience.singleEgressRisk ? " · Single-egress risk" : ""}
           </strong>
           {#if resilience.recommendedBypass && documentJson}
-            <button
-              type="button"
-              class="walk-fix-btn"
+            <HealButton
               data-testid="station-link-bypass-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = linkRedundantBypassCorridor(documentJson);
-                if (res.exitId) {
-                  onChange(res.doc);
-                  onStatus?.(
-                    `Linked bypass corridor (${res.exitId}) between ${res.fromRoomId} and ${res.toRoomId} around ${res.bypassedChokeId}.`,
-                  );
-                }
+              doc={documentJson}
+              heal={() => linkRedundantBypassCorridor(documentJson!).doc}
+              onAccept={(next) => {
+                const res = linkRedundantBypassCorridor(documentJson!);
+                acceptRepair(next, `Linked bypass corridor (${res.exitId}) between ${res.fromRoomId} and ${res.toRoomId} around ${res.bypassedChokeId}.`);
               }}
             >
               Link Bypass Corridor ({resilience.recommendedBypass.fromRoomId} &lt;-&gt; {resilience.recommendedBypass.toRoomId})
-            </button>
+            </HealButton>
           {/if}
         </div>
         <div class="prose-findings-list">
@@ -1893,49 +1880,33 @@
             Port Role &amp; Berth Gallery Bindings: {portBindingAudit.matchedPortVenue} ({portBindingAudit.boundRoles}/{portBindingAudit.totalRoles} roles · {portBindingAudit.vendorCount} vendors · Dock {portBindingAudit.galleryHasDockMarker ? "tagged" : "missing"})
           </strong>
           <div class="btn-row">
-            {#if portAccessReadiness.needsOptimization && documentJson && blueprint}
-              <button
-                type="button"
-                class="walk-fix-btn"
+            {#if portAccessRepair?.optimized && documentJson}
+              <HealButton
                 data-testid="station-optimize-port-access-btn"
-                onclick={() => {
-                  if (!documentJson || !blueprint) return;
-                  const res = optimizeStationPortAccess(documentJson, blueprint, catalog);
-                  if (res.optimized) {
-                    onChange(res.doc);
-                    onStatus?.(res.summary);
-                  }
-                }}
+                doc={documentJson}
+                heal={() => portAccessRepair!.doc}
+                onAccept={(next) => acceptRepair(next, portAccessRepair!.summary)}
               >
                 Optimize Port Access
-              </button>
+              </HealButton>
             {/if}
-            {#if portBindingAudit.findings.length > 0 && documentJson && blueprint}
-              <button
-                type="button"
-                class="walk-fix-btn"
-                onclick={() => {
-                  if (!documentJson || !blueprint) return;
-                  const { doc: fixed, fixedCount } = repairStationPortBindings(
-                    documentJson,
-                    blueprint,
-                    catalog,
-                  );
-                  if (fixedCount > 0) {
-                    onChange(fixed);
-                    onStatus?.(
-                      `Repaired ${fixedCount} port role / berth gallery binding(s) for ${portBindingAudit.matchedPortId}.`,
-                    );
-                  }
-                }}
+            {#if portBindingRepair && portBindingRepair.fixedCount > 0 && documentJson}
+              <HealButton
+                doc={documentJson}
+                heal={() => portBindingRepair!.doc}
+                onAccept={(next) =>
+                  acceptRepair(
+                    next,
+                    `Repaired ${portBindingRepair!.fixedCount} port role / berth gallery binding(s) for ${portBindingAudit.matchedPortId}.`,
+                  )}
               >
-                Repair Port Bindings ({portBindingAudit.findings.length})
-              </button>
+                Repair Port Bindings ({portBindingRepair.fixedCount})
+              </HealButton>
             {/if}
           </div>
         </div>
         <div class="hint" data-testid="station-port-access-readiness-bar">
-          Port Access {portAccessReadiness.readinessGrade} ({portAccessReadiness.readinessScore}%) ·
+          Port Access {portAccessReadiness.readinessScore}% ·
           Berth Hops: max {portAccessReadiness.maxHopsFromBerth} (avg {portAccessReadiness.avgHopsFromBerth})
           {#if portAccessReadiness.farthestRole}
             · Farthest: {portAccessReadiness.farthestRole}
@@ -1950,6 +1921,7 @@
             · Cross-Deck Doors: {portAccessReadiness.crossDeckDoorExitIds.length}
           {/if}
         </div>
+        {@render portRoomButtons()}
         {#if portBindingAudit.findings.length === 0}
           <div class="prose-ok">
             All port role rooms resolve, public roles are reachable, and berth gallery carries port.dock.
@@ -1983,49 +1955,9 @@
           <strong>
             Examine Detail Coverage ({detailAudit.roomsWithDetails}/{detailAudit.totalRooms} rooms · {detailAudit.totalDetails} keywords · avg {detailAudit.avgDetailsPerRoom}/room)
           </strong>
-          <div class="btn-row">
-            {#if detailReadiness.needsHealing && documentJson && blueprint}
-              <button
-                type="button"
-                class="walk-fix-btn"
-                data-testid="station-heal-details-btn"
-                onclick={() => {
-                  if (!documentJson || !blueprint) return;
-                  const res = healStationDetails(documentJson, blueprint);
-                  if (res.healed) {
-                    onChange(res.doc);
-                    onStatus?.(res.summary);
-                  }
-                }}
-              >
-                Polish &amp; Heal All Details
-              </button>
-            {/if}
-            {#if detailAudit.emptyRoomCount > 0 && documentJson && blueprint}
-              <button
-                type="button"
-                class="walk-fix-btn"
-                onclick={() => {
-                  if (!documentJson || !blueprint) return;
-                  const { updated, seededRoomCount, addedDetailCount } = seedMissingStationDetails(
-                    documentJson,
-                    blueprint,
-                  );
-                  if (seededRoomCount > 0) {
-                    onChange(updated);
-                    onStatus?.(
-                      `Seeded ${addedDetailCount} starter detail(s) across ${seededRoomCount} empty room(s).`,
-                    );
-                  }
-                }}
-              >
-                Seed Missing Details ({detailAudit.emptyRoomCount})
-              </button>
-            {/if}
-          </div>
         </div>
         <div class="hint" data-testid="station-detail-readiness-bar">
-          Detail Readiness {detailReadiness.readinessGrade} ({detailReadiness.readinessScore}%) ·
+          Detail Readiness {detailReadiness.readinessScore}% ·
           Tiers: {detailReadiness.richRoomCount} rich / {detailReadiness.standardRoomCount} std / {detailReadiness.sparseRoomCount} sparse / {detailReadiness.emptyRoomCount} empty ·
           Uniqueness {detailReadiness.uniquenessPct}%
           {#if detailReadiness.crossRoomDuplicateCount > 0}
@@ -2034,7 +1966,7 @@
         </div>
         {#if catalogAtmosphere && catalogAtmosphere.totalStations > 0}
           <div class="hint" data-testid="catalog-station-atmosphere-bar">
-            Catalog Atmosphere {catalogAtmosphere.overallGrade} ({catalogAtmosphere.meanAtmosphereScore}%) ·
+            Catalog Atmosphere {catalogAtmosphere.meanAtmosphereScore}% ·
             {catalogAtmosphere.flagshipCount} flagship / {catalogAtmosphere.solidCount} solid / {catalogAtmosphere.sparseCount} sparse / {catalogAtmosphere.hollowCount} hollow ·
             Top: {catalogAtmosphere.topStationPackId} · Needs polish: {catalogAtmosphere.weakestStationPackId}
           </div>
@@ -2125,24 +2057,16 @@
           <strong>
             Theme Prose Linter ({proseLint.roomsChecked} rooms, {proseLint.detailsChecked} details · Score {proseLint.proseScore}%)
           </strong>
-          {#if proseLint.findings.length > 0 && documentJson}
-            <button
-              type="button"
-              class="mini-btn"
-              data-testid="station-prose-sanitize-btn"
-              onclick={() => {
-                if (!documentJson) return;
-                const res = autoSanitizeStationProse(documentJson);
-                if (res.totalFixes > 0) {
-                  onChange(res.doc);
-                  onStatus?.(
-                    `Sanitized ${res.totalFixes} theme prose issue(s) across ${res.roomsTouched} room(s).`,
-                  );
-                }
-              }}
+          {#if documentJson && proseCut && proseCut.totalFixes > 0}
+            <HealButton
+              data-testid="station-prose-cut-btn"
+              doc={documentJson}
+              heal={() => proseCut!.doc}
+              onAccept={(next) =>
+                acceptRepair(next, `Cut ${proseCut!.totalFixes} overlong text(s) in ${proseCut!.roomsTouched} room(s).`)}
             >
-              Auto-Sanitize Prose
-            </button>
+              Cut Overlong Text ({proseCut.totalFixes})
+            </HealButton>
           {/if}
         </div>
         {#if proseLint.findings.length === 0}

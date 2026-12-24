@@ -44,6 +44,7 @@
     upgradeToEightFacings,
     validateSpriteSheet,
   } from "$lib/content/sprite-sheet-editor";
+  import HealButton from "./HealButton.svelte";
 
   let {
     documentJson,
@@ -235,15 +236,18 @@
       <div class="issue-box" role="status">
         <div class="toolbar-row">
           <strong>{errorCount} Sheet Validation Issue(s)</strong>
-          <button
-            type="button"
-            onclick={() => {
-              const { sheet: fixed, fixedCount } = repairSpriteSheet(sheet);
-              if (fixedCount > 0) commit(fixed, `Repaired ${fixedCount} sprite sheet issue(s).`);
-            }}
-          >
-            Repair Sheet
-          </button>
+          {#if documentJson}
+            <HealButton
+              doc={documentJson}
+              heal={() => applySpriteSheetToDoc(documentJson, repairSpriteSheet(sheet).sheet)}
+              onAccept={() => {
+                const { sheet: fixed, fixedCount } = repairSpriteSheet(sheet);
+                commit(fixed, `Repaired ${fixedCount} sprite sheet issue(s).`);
+              }}
+            >
+              Repair Sheet
+            </HealButton>
+          {/if}
         </div>
         {#each issues as iss, idx (idx)}
           <div class="issue-line">
@@ -741,15 +745,18 @@
               <div class="issue-box" data-testid="sprite-muzzle-audit">
                 <div class="toolbar-row">
                   <span>Muzzle Sync: {muzzleAudit.score}% ({muzzleAudit.findings.length} mismatch)</span>
-                  <button
-                    type="button"
-                    onclick={() => {
-                      const { sheet: synced, fixedCount } = syncSpriteMuzzlesToUnits(sheet, boundWeaponSlots);
-                      if (fixedCount > 0) commit(synced, `Synced ${fixedCount} sprite muzzle pin(s) to bound unit weapons.`);
-                    }}
-                  >
-                    Sync Muzzles
-                  </button>
+                  {#if documentJson}
+                    <HealButton
+                      doc={documentJson}
+                      heal={() => applySpriteSheetToDoc(documentJson, syncSpriteMuzzlesToUnits(sheet, boundWeaponSlots).sheet)}
+                      onAccept={() => {
+                        const { sheet: synced, fixedCount } = syncSpriteMuzzlesToUnits(sheet, boundWeaponSlots);
+                        commit(synced, `Synced ${fixedCount} sprite muzzle pin(s) to bound unit weapons.`);
+                      }}
+                    >
+                      Sync Muzzles
+                    </HealButton>
+                  {/if}
                 </div>
               </div>
             {/if}

@@ -585,16 +585,39 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 var fields = new List<InputField>();
                 var starts = new List<string>();
-                foreach (var body in new[] { hud.EconomyPanels.HistoryTabBody, hud.EconomyPanels.JobsTabBody, hud.EconomyPanels.IndustryTabBody })
+                foreach (var body in new[] { hud.EconomyPanels.HistoryTabBody, hud.EconomyPanels.JobsTabBody, hud.EconomyPanels.IndustryTabBody,
+                    Part(root, "SailingTabBody"), Part(root, "ExchangeTabBody") })
                     foreach (var f in body.GetComponentsInChildren<InputField>(true))
                     {
                         fields.Add(f);
                         starts.Add(f.text);
                     }
                 Assert.Greater(fields.Count, 100);
+                string leg = hud.SailingLegPreviewCommandSnapshot;
                 foreach (var f in fields) f.text = "Old Name";
                 hud.EconomyPanels.SetEscortModeForTests("field", "ahuna_mons");
                 Assert.IsTrue(hud.EconomyPanels.SetJobsVenueForTests("stickney", "haul"));
+                Click(root, "Cryst: Hold");
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
+                hud.AppendModalResponseLine("No recovery house has a hull for sale.");
+                Click(root, "Ground: Auto");
+                Assert.IsTrue(Shows(root, "Ground: recovery"));
+                // The leg builder: a departure at the next preset hour and throttle, then a wait for the next rig.
+                Click(root, "Sched Depart");
+                Click(root, "At: Now");
+                Click(root, "Thr: 100%");
+                Click(root, "LEG: DEPART");
+                Click(root, "Good: metals");
+                Click(root, "LEG: BUY");
+                Click(root, "Mode: Qty");
+                Click(root, "LEG: SELL");
+                Click(root, "All Rigs");
+                Assert.AreNotEqual(leg, hud.SailingLegPreviewCommandSnapshot);
+                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.SellBids);
+                hud.SetExchangeOnlyInHold(true);
+                hud.SetExchangeOnlyProfitable(true);
+                hud.SetExchangeSpreadsFromHereOnly(true);
 
                 hud.ResetSessionState();
 
@@ -603,6 +626,23 @@ namespace TacSim.Tests
                 Assert.AreEqual("passage", hud.EconomyPanels.SelectedEscortMode);
                 Assert.AreEqual(string.Empty, hud.EconomyPanels.SelectedJobsVenue);
                 Assert.IsTrue(Shows(root, "Board: Here"));
+                Assert.IsTrue(Shows(root, "Cryst: Hold"));
+                Assert.AreEqual(leg, hud.SailingLegPreviewCommandSnapshot);
+                Click(root, "Sched Depart");
+                Assert.IsTrue(Shows(root, "Thr: 100%"));
+                Click(root, "At: Now");
+                Assert.IsTrue(Shows(root, "At: +15m"));
+                Click(root, "LEG: DEPART");
+                Click(root, "LEG: BUY");
+                Click(root, "LEG: SELL");
+                Assert.IsTrue(Shows(root, "All Rigs"));
+                Assert.AreEqual(TacSimHudController.ExchangeListingFilter.All, hud.ActiveExchangeListingFilter);
+                Assert.AreEqual(string.Empty, hud.ActiveExchangeSearchQuery);
+                Assert.IsFalse(hud.ExchangeOnlyInHold || hud.ExchangeOnlyProfitable || hud.ExchangeSpreadsFromHereOnly);
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
+                hud.AppendModalResponseLine("No recovery house has a hull for sale.");
+                Assert.IsTrue(Shows(root, "Ground: Auto"));
                 var sent = new List<string>();
                 hud.OnCommandSubmitted += sent.Add;
                 hud.EconomyPanels.SetJobsVenueForTests("stickney");

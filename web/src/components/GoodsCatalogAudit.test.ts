@@ -77,7 +77,7 @@ describe("CatalogStudio Goods Catalog Density & Economy Audit", () => {
     });
 
     const panel = getByTestId("goods-value-chain-panel");
-    expect(panel.textContent).toContain("Grade B (75%)");
+    expect(panel.textContent).toContain("Value-Chain Price Tiers: advice score 75%");
     expect(panel.textContent).toContain("1 inverted");
 
     expect(panel.querySelector("button")).toBeNull();
@@ -96,8 +96,8 @@ describe("CatalogStudio Goods Catalog Density & Economy Audit", () => {
     });
 
     const barBefore = getByTestId("goods-catalog-readiness-bar");
-    expect(barBefore.textContent).toContain("Goods Catalog Readiness:");
-    expect(barBefore.textContent).not.toContain("Grade A (100%)");
+    expect(barBefore.textContent).toContain("Goods catalog advice score:");
+    expect(barBefore.textContent).not.toContain("score: 100%");
 
     expect(queryByTestId("goods-heal-full-btn")).toBeNull();
   });

@@ -103,6 +103,7 @@
     type UnitCatalogPackInput,
     type UnitReleaseGateReport,
   } from "$lib/content/unit-release-gate";
+  import { copyText } from "./copyText";
   import HealButton from "./HealButton.svelte";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
 
@@ -136,6 +137,9 @@
     onChange(next);
     onStatus?.(note);
   }
+
+  /** What the last shown tuning would do. The goal and the opponent may change before the author accepts it. */
+  let tuneNote = "";
 
   let activeSectionTab = $state<EditorSection>("armor");
   let selectedSectionId = $state<string>("");
@@ -590,9 +594,9 @@
       <div class="diag-bar" data-testid="catalog-unit-fleet-matrix-bar" role="region" aria-label="Multi-pack unit fleet release matrix">
         <span>
           <strong>
-            Multi-Pack Fleet Matrix: Grade {catalogUnitFleetMatrix.grade} ({catalogUnitFleetMatrix.fleetScore}%)
+            Multi-Pack Fleet Matrix: advice score {catalogUnitFleetMatrix.fleetScore}%
           </strong>
-          · {catalogUnitFleetMatrix.readyPackCount}/{catalogUnitFleetMatrix.totalPacks} ready ({catalogUnitFleetMatrix.shipCount} ship / {catalogUnitFleetMatrix.groundCount} ground) · Classes {catalogUnitFleetMatrix.coveredClasses.length}/6 · Avg {catalogUnitFleetMatrix.averageReadinessScore}% · {SUITE_SCOPE_NOTE}
+          · {catalogUnitFleetMatrix.readyPackCount}/{catalogUnitFleetMatrix.totalPacks} clear ({catalogUnitFleetMatrix.shipCount} ship / {catalogUnitFleetMatrix.groundCount} ground) · Classes {catalogUnitFleetMatrix.coveredClasses.length}/6 · Avg {catalogUnitFleetMatrix.averageReadinessScore}% · {SUITE_SCOPE_NOTE}
         </span>
         <button
           type="button"
@@ -972,7 +976,7 @@
               <div class="hp-audit-box" aria-label="Hardpoint thermal and manifest audit" data-testid="unit-loadout-readiness-bar">
                 <div class="hp-audit-head">
                   <strong>
-                    Hardpoint Readiness: {hardpointAudit.readinessScore}% (Loadout {loadoutReadiness.loadoutReadinessGrade} · {loadoutReadiness.loadoutReadinessScore}%) · Heat {hardpointAudit.totalHeatPerS}/s vs {hardpointAudit.heatDissipationPerS}/s cooling ({hardpointAudit.sustainableDutyPct}% duty)
+                    Hardpoint Readiness: {hardpointAudit.readinessScore}% (Loadout {loadoutReadiness.loadoutReadinessScore}%) · Heat {hardpointAudit.totalHeatPerS}/s vs {hardpointAudit.heatDissipationPerS}/s cooling ({hardpointAudit.sustainableDutyPct}% duty)
                   </strong>
                   <div class="hp-audit-btns">
                     {#if loadoutReadiness.needsHealing && documentJson}
@@ -1137,7 +1141,7 @@
                 {#if flightReadiness}
                   <div class="hp-head" data-testid="ship-flight-readiness-bar">
                     <strong>
-                      Flight Readiness Grade {flightReadiness.grade} ({flightReadiness.readinessScore}%) · {flightReadiness.nextPriorityAction}
+                      Flight advice score {flightReadiness.readinessScore}% · {flightReadiness.nextPriorityAction}
                     </strong>
                     {#if flightReadiness.autoFixableCount > 0 && documentJson}
                       <HealButton
@@ -1199,7 +1203,7 @@
               <div class="perf-box" data-testid="ship-mission-envelope">
                 <div class="hp-head">
                   <strong>
-                    Mission Endurance &amp; Delta-V Envelope: Grade {missionEnvelope.enduranceGrade} ({missionEnvelope.enduranceScore}%) · Full-Load {missionEnvelope.fullLoadDeltaVKms} km/s ({missionEnvelope.fullLoadMaxRangeAu} AU 1-way / {missionEnvelope.fullLoadRoundTripAu} AU RT) · Unladen {missionEnvelope.unladenMaxRangeAu} AU
+                    Mission Endurance &amp; Delta-V Envelope: advice score {missionEnvelope.enduranceScore}% · Full-Load {missionEnvelope.fullLoadDeltaVKms} km/s ({missionEnvelope.fullLoadMaxRangeAu} AU 1-way / {missionEnvelope.fullLoadRoundTripAu} AU RT) · Unladen {missionEnvelope.unladenMaxRangeAu} AU
                   </strong>
                   <div class="inline-nums">
                     <select aria-label="Target mission profile" bind:value={missionProfileId}>
@@ -1600,7 +1604,7 @@
               </div>
               {#if interiorResilience}
                 <div class="hint" data-testid="ship-interior-resilience-bar">
-                  Resilience {interiorResilience.resilienceGrade} ({interiorResilience.resilienceScore}%) ·
+                  Resilience {interiorResilience.resilienceScore}% ·
                   Airlock Hops: max {interiorResilience.maxHopsFromAirlock} (avg {interiorResilience.avgHopsFromAirlock})
                   {#if interiorResilience.farthestRoomId}
                     · Farthest: {interiorResilience.farthestRoomId}
@@ -1755,9 +1759,8 @@
                 <button
                   type="button"
                   class="primary-btn"
-                  onclick={() => {
-                    const md = exportFleetBalanceMarkdown(fleetBalance);
-                    void navigator.clipboard?.writeText(md);
+                  onclick={async () => {
+                    if (!(await copyText(exportFleetBalanceMarkdown(fleetBalance)))) return;
                     onStatus?.(`Copied Markdown balance table (${fleetBalance.rows.length} designs).`);
                   }}
                 >
@@ -1788,26 +1791,21 @@
                   ({classTierAudit.activeEhpDeltaPct >= 0 ? "+" : ""}{classTierAudit.activeEhpDeltaPct}% vs peer EHP {classTierAudit.peerMedianEhp})
                 </span>
                 {#if (classTierAudit.activeVerdict === "overtuned" || classTierAudit.activeVerdict === "undertuned") && documentJson}
-                  <button
-                    type="button"
-                    class="mini-btn"
-                    onclick={() => {
-                      if (!documentJson) return;
+                  <HealButton
+                    doc={documentJson}
+                    heal={() => {
                       const res = normalizeUnitToClassBudget(
-                        documentJson,
+                        documentJson!,
                         classTierAudit.peerMedianArmor,
                         classTierAudit.peerMedianInternals,
                       );
-                      if (res.changedFields > 0) {
-                        onChange(res.doc);
-                        onStatus?.(
-                          `Normalized unit to class median (${res.newTotalArmor} armor / ${res.newTotalInternals} internals).`,
-                        );
-                      }
+                      tuneNote = `Normalized unit to class median (${res.newTotalArmor} armor / ${res.newTotalInternals} internals).`;
+                      return res.doc;
                     }}
+                    onAccept={(next) => acceptHeal(next, tuneNote)}
                   >
                     Normalize to Class Median
-                  </button>
+                  </HealButton>
                 {/if}
               </div>
             {/if}
@@ -1914,9 +1912,8 @@
               <button
                 type="button"
                 class="primary-btn"
-                onclick={() => {
-                  const md = formatUnitComparisonMarkdown(unitComparison);
-                  void navigator.clipboard?.writeText(md);
+                onclick={async () => {
+                  if (!(await copyText(formatUnitComparisonMarkdown(unitComparison)))) return;
                   onStatus?.(`Copied side-by-side comparison Markdown (${unitComparison.leftLabel} vs ${unitComparison.rightLabel}).`);
                 }}
               >
@@ -1999,7 +1996,7 @@
               >
                 <div class="matchup-parity-head">
                   <span class="chip accent">
-                    Matchup Grade {matchupParity.grade} ({matchupParity.matchupScore}%)
+                    Matchup advice score {matchupParity.matchupScore}%
                   </span>
                   <label class="field compact">
                     <span>Goal</span>
@@ -2011,14 +2008,12 @@
                   </label>
                   <span class="matchup-summary">{matchupParity.summary}</span>
                   {#if matchupParity.autoFixableCount > 0 && documentJson}
-                    <button
-                      type="button"
-                      class="primary-btn"
+                    <HealButton
                       data-testid="unit-matchup-autotune-btn"
-                      onclick={() => {
-                        if (!documentJson) return;
+                      doc={documentJson}
+                      heal={() => {
                         const res = autoTuneUnitDocForMatchup(
-                          documentJson,
+                          documentJson!,
                           resolvedCompareOpponent.unit,
                           {
                             rangeM: compareRangeM,
@@ -2028,16 +2023,13 @@
                             guns: gunCatalog,
                           },
                         );
-                        if (res.changed) {
-                          onChange(res.doc);
-                          onStatus?.(
-                            `Auto-tuned unit for ${compareGoalMode} vs ${resolvedCompareOpponent.unit.label} (${res.fixesApplied} fix(es), Grade ${res.afterReport.grade} ${res.afterReport.matchupScore}%).`,
-                          );
-                        }
+                        tuneNote = `Auto-tuned unit for ${compareGoalMode} vs ${resolvedCompareOpponent.unit.label} (${res.fixesApplied} fix(es), advice score ${res.afterReport.matchupScore}%).`;
+                        return res.doc;
                       }}
+                      onAccept={(next) => acceptHeal(next, tuneNote)}
                     >
                       Auto-Tune Matchup ({matchupParity.autoFixableCount})
-                    </button>
+                    </HealButton>
                   {/if}
                 </div>
                 <div class="matchup-bands">

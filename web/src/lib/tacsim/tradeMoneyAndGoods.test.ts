@@ -53,7 +53,7 @@ import {
   matchesExchangeSearchAndFilter,
   planPortLockerBulkMoves,
   type PortTradeSnapshot,
-} from "./trade";
+} from "./tradePlans";
 
 type Json = Record<string, unknown>;
 
@@ -263,6 +263,7 @@ describe("a best price covers only the units at it (B-041)", () => {
       const bulletin = (cargo["market_bulletins"] as { by_good: Record<string, Json[]> }).by_good;
       const rows = [...bulletin["structural_alloys"]!, cheap];
       const trade = decode({ ...cargo, market_bulletins: { by_good: { structural_alloys: rows } } });
+      trade.clearedVenues = ["stickney"];
       expect(buildCommoditySpreadMatrixAdvisor(trade).rows[0]).toMatchObject({
         cheapestAskPortId: "ceres",
         bestBidPortId: "stickney",
@@ -331,8 +332,9 @@ describe("sales and deliveries take from where the server takes them (B-042)", (
   const signal = (trade: PortTradeSnapshot) => {
     const week = { week: "w1", askMajor: null, bidMajor: 1 };
     return buildHistoryPriceSignalAdvisor(
-      { goodLabel: "metals", rowsNewestFirst: [week, week], askAvgMajor: null, bidAvgMajor: 100 } as never,
+      { goodLabel: "metal concentrate", rowsNewestFirst: [week, week], askAvgMajor: null, bidAvgMajor: 100 } as never,
       trade,
+      { goodId: "metals", venueId: trade.venueId },
     );
   };
 
@@ -502,7 +504,7 @@ describe("a zero balance is a balance (B-043)", () => {
 
   it("stacks no job whose bond the player cannot pay", () => {
     const job = {
-      id: "1", kind: "Haul", subject: "10 t to stickney", payText: "100.00cr", bondText: "50.00cr",
+      id: "1", kind: "Haul", subject: "carry 10 metal concentrate to Stickney Yards", payText: "100.00cr", bondText: "50.00cr",
       termText: "", poster: "", takeCommand: "", primaryLabel: "", primaryCommand: "", previewCommand: null,
     };
     expect(buildJobAndTradeStackPlan([job], trade(0), "stickney").matchedJobCount).toBe(0);

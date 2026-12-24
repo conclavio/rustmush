@@ -355,6 +355,11 @@ pub fn rows(w: &World) -> impl Iterator<Item = &OwnedHull> {
         .flat_map(|book| book.owned.iter().filter_map(|(_, held)| held.present()))
 }
 
+/// **Every yard-built rig whose register row reads**, in order.
+pub(crate) fn rigs(w: &World) -> impl Iterator<Item = ObjId> + '_ {
+    book(w).into_iter().flat_map(|book| book.owned.rigs())
+}
+
 /// **Everybody whose title may be `actor`'s to act on**: themselves, and each organization that
 /// could let them act for it.
 pub(crate) fn parties_in_reach(w: &World, actor: ObjId) -> Vec<PrincipalId> {
@@ -385,6 +390,14 @@ fn rows_in_reach(w: &World, pilot: ObjId) -> Vec<&OwnedHull> {
         .collect();
     held.into_iter()
         .filter_map(|craft| owned(w, craft))
+        .collect()
+}
+
+/// **Every commissioned ship that may be `pilot`'s**, in hull order ([`rows_in_reach`]).
+pub(crate) fn ships_in_reach(w: &World, pilot: ObjId) -> Vec<ObjId> {
+    let rows = rows_in_reach(w, pilot).into_iter();
+    rows.filter(|row| row.ship().is_some())
+        .map(|row| row.hull)
         .collect()
 }
 
@@ -545,10 +558,8 @@ pub fn org_flyer(w: &World, hull: ObjId) -> Option<ObjId> {
 /// [`may_take_out`], less an organization's ship another member is flying ([`org_flyer`]).
 #[must_use]
 pub fn helm_hulls(w: &World, pilot: ObjId) -> Vec<ObjId> {
-    rows_in_reach(w, pilot)
+    ships_in_reach(w, pilot)
         .into_iter()
-        .filter(|row| row.ship().is_some())
-        .map(|row| row.hull)
         .filter(|hull| may_take_out(w, *hull, pilot))
         .filter(|hull| org_flyer(w, *hull).is_none_or(|flyer| flyer == pilot))
         .collect()
@@ -705,8 +716,7 @@ pub fn title_view(w: &World, tv: ObjId) -> Option<crate::port::tv::TvLease> {
 /// **Every titled rig's view on `carrier`** — `live_on_hull`'s register arm.
 #[must_use]
 pub fn title_views_on(w: &World, carrier: ObjId) -> Vec<crate::port::tv::TvLease> {
-    rows(w)
-        .filter_map(|row| row.rig().map(|_| row.hull))
+    rigs(w)
         .filter(|tv| home_of(w, *tv).is_some_and(|(on, _)| on == carrier))
         .filter_map(|tv| title_view(w, tv))
         .collect()
@@ -732,14 +742,13 @@ pub(crate) fn title_views_dark(w: &World, pilot: ObjId) -> bool {
             && w.module_state::<TacsimStore>()
                 .is_some_and(|store| matches!(store.tv_rec(tv), Some(TvRecState::Unreadable)))
     };
+    let rigs = rows_in_reach(w, pilot).into_iter();
+    let rigs = rigs.filter(|row| row.rig().is_some() && lost(row.hull));
     book(w)
         .into_iter()
-        .flat_map(|book| book.owned.iter())
-        .filter(|(craft, held)| {
-            held.present()
-                .is_none_or(|row| row.rig().is_some() && lost(*craft))
-        })
-        .any(|(craft, _)| titled_for(w, craft, pilot))
+        .flat_map(|book| book.owned.dark())
+        .chain(rigs.map(|row| row.hull))
+        .any(|craft| titled_for(w, craft, pilot))
 }
 
 /// **A carrier `obj`'s title holder holds docked at port `entry`** (doc 39 cut IN.9): the
@@ -750,18 +759,18 @@ pub fn titled_carrier_at(w: &World, obj: ObjId, entry: &CanonicalId) -> Option<O
     owned(w, obj)?;
     let economy = w.module_state::<EconomyStore>()?;
     let owner = economy.snapshot().asset(obj)?.title_owner.clone();
-    let mut hulls: Vec<ObjId> = crate::port::coop::programme_ports(w)
+    let listed: BTreeSet<ObjId> = crate::port::coop::programme_ports(w)
         .iter()
         .flat_map(|port| port.map.hulls.iter().map(|row| ObjId(row.hull)))
-        .chain(ships(w))
         .collect();
-    hulls.sort();
-    hulls.into_iter().find(|hull| {
-        economy
-            .snapshot()
-            .asset(*hull)
-            .is_some_and(|asset| asset.title_owner == owner)
-            && matches!(crate::port::ship::berth_of(w, *hull),
+    let titled = economy.snapshot().assets_of(&owner);
+    let ships = titled
+        .map(|asset| asset.object)
+        .filter(|hull| listed.contains(hull) || ship_row(w, *hull).is_some());
+    ships
+        .filter(|hull| {
+            matches!(crate::port::ship::berth_of(w, *hull),
                 crate::port::ship::Berth::Docked { map, .. } if &map.entry == entry)
-    })
+        })
+        .min()
 }

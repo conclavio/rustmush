@@ -801,6 +801,38 @@ fn cmd_orders(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// The most envelopes `+orders` and `@prop/envelopes` render in one page.
 pub const MAX_ORDERS_LISTED: usize = 32;
 
+/// **The envelope that `+orders/ack <wanted>` would answer for `actor`**, or the line it refuses
+/// with. An order that they did not receive and one that does not exist are the same refusal. The
+/// `port.network` feed asks this too. Whether the acknowledgement can be sent now is
+/// [`crate::admission::check`]'s to say.
+pub fn acknowledgeable(
+    read: &PropagationStore,
+    actor: ObjId,
+    wanted: u64,
+) -> Result<&Envelope, String> {
+    let original = read
+        .envelope(wanted)
+        .filter(|original| {
+            original.recipient() == actor
+                && original.dispatch_ref().is_none()
+                && original.state() == EnvelopeState::Delivered
+                && original.kind() != crate::record::DispatchKind::Acknowledgement
+        })
+        .ok_or(NO_SUCH_ENVELOPE)?;
+    // A duplicate ack is a HIT: the existing acknowledgement envelope stands and
+    // nothing is written twice.
+    match read
+        .envelopes()
+        .find(|envelope| envelope.ack_of() == Some(wanted))
+    {
+        Some(existing) => Err(format!(
+            "Already acknowledged; envelope #{} carries it.",
+            existing.id()
+        )),
+        None => Ok(original),
+    }
+}
+
 fn order_ack(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let wanted: u64 = ctx
         .args
@@ -815,33 +847,13 @@ fn order_ack(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         info(ctx, UNAVAILABLE);
         return Ok(());
     };
-    let Some(original) = read.envelope(wanted).cloned() else {
-        info(ctx, NO_SUCH_ENVELOPE);
-        return Ok(());
+    let original = match acknowledgeable(read, actor, wanted) {
+        Ok(original) => original.clone(),
+        Err(refusal) => {
+            info(ctx, refusal);
+            return Ok(());
+        }
     };
-    let duplicate = read
-        .envelopes()
-        .find(|envelope| envelope.ack_of() == Some(wanted))
-        .map(Envelope::id);
-    // An order the actor did not receive, and one that does not exist, are the
-    // same refusal.
-    if original.recipient() != actor
-        || original.dispatch_ref().is_some()
-        || original.state() != EnvelopeState::Delivered
-        || original.kind() == crate::record::DispatchKind::Acknowledgement
-    {
-        info(ctx, NO_SUCH_ENVELOPE);
-        return Ok(());
-    }
-    // A duplicate ack is a HIT: the existing acknowledgement envelope stands and
-    // nothing is written twice.
-    if let Some(existing) = duplicate {
-        info(
-            ctx,
-            format!("Already acknowledged; envelope #{existing} carries it."),
-        );
-        return Ok(());
-    }
     let Some(slot) = ctx.w.module_state_mut::<PropagationStore>() else {
         info(ctx, UNAVAILABLE);
         return Ok(());

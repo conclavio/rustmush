@@ -193,21 +193,49 @@ owner = ""
 reason = "Test-only negative control replaces the bare World's UnitStore with an empty store, proving a Thing with a station alone cannot pass tactical-unit readiness."
 
 [[site]]
-path = "crates/tacsim/src/port_network_feed.rs"
+path = "crates/tacsim/src/port_network_feed/mod.rs"
 accessor = "World::module_state_mut"
 slot = "FactionState"
 owner = "faction"
 reason = "Q-53-2 port.network in-source test: seeds a public and a hidden faction, a covert membership, a region and its control records in a test world, to pin which rows an outsider, a member and staff may read. The feed itself only reads; production factions are written only by the faction module."
 
 [[site]]
-path = "crates/tacsim/src/port_network_feed.rs"
+path = "crates/tacsim/src/port_network_feed/factions.rs"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "B-554 port.network in-source test: seeds forty factions whose charters and aliases are at full length, to pin that the frame is cut and not refused. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/my_memberships.rs"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "Q-53-2 port.network in-source test: seeds a membership under each visibility label, to pin which of its fields the member may read. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/regions.rs"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "B-519 port.network in-source test: seeds a covert hold on a region, to pin that an officer reads it and that it changes nothing for a member or an outsider. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/stances.rs"
+accessor = "World::module_state_mut"
+slot = "FactionState"
+owner = "faction"
+reason = "B-550 port.network in-source test: seeds a stance of a hidden organization, to pin that a suspended member does not read it. The feed itself only reads; production factions are written only by the faction module."
+
+[[site]]
+path = "crates/tacsim/src/port_network_feed/envelopes.rs"
 accessor = "World::module_state_mut"
 slot = "PropagationStore"
 owner = "propagation"
 reason = "Q-53-2 port.network in-source test: puts envelopes in chosen states into a test world, to pin what the sender and the recipient of an order may each read before an acknowledgement. The feed itself only reads; production envelopes are written only by the propagation module."
 
 [[site]]
-path = "crates/tacsim/src/port_finance_feed.rs"
+path = "crates/tacsim/src/port_finance_feed/coop.rs"
 accessor = "World::module_state_mut"
 slot = "AccountOracle"
 owner = "sim"

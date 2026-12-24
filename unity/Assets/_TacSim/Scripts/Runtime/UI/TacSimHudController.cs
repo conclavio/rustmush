@@ -1366,6 +1366,10 @@ namespace TacSim.UI
 
             if (_sailingPlanOutputText != null)
                 _sailingPlanOutputText.text = "Select a corridor destination above to dry-run burn/stores (+ship/plan) or queue automated captain's orders (+ship/order).";
+            ResetSailingLegBuilder();
+            _exchangeListingFilter = ExchangeListingFilter.All;
+            ResetExchangeSearchFilters(rebuild: false);
+            RefreshExchangeFilterVisuals();
 
             EconomyPanels?.ResetSessionState();
             Overlays?.ResetSessionState();
@@ -3218,6 +3222,11 @@ namespace TacSim.UI
                     ? _boundTradeState.ShipHullId
                     : _activeHullRef,
                 () => _boundTradeState);
+            EconomyPanels.FillInputLine = line =>
+            {
+                _tradePanel.SetActive(false);
+                FillChatInput(line);
+            };
             EconomyPanels.BuildSubPanels(_tradePanel.transform);
             EconomyPanels.OnIndustryQuestTurnInDispatched += () =>
             {
@@ -4263,7 +4272,13 @@ namespace TacSim.UI
         private void HandleChatOfferClicked(int slotIdx)
         {
             if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count || _chatInput == null) return;
-            string command = _activeChatOffers[slotIdx].Command;
+            FillChatInput(_activeChatOffers[slotIdx].Command);
+        }
+
+        /// <summary>Puts a command in the input line and sends nothing (Q-53-6). What was typed there goes to the history.</summary>
+        private void FillChatInput(string command)
+        {
+            if (_chatInput == null) return;
             string typed = _chatInput.text.Trim();
             if (!string.Equals(typed, command, StringComparison.Ordinal))
                 RecordCommandHistory(typed);
@@ -6822,7 +6837,6 @@ namespace TacSim.UI
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
             bool isInBubble = sp != null && sp.IsInActiveSpaceBubble();
             // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
-            // Free flight is known from the server's lines. After a reconnect, DECOUPLE brings such a line again.
             string noGuidance = isInBubble ? "NO GUIDANCE IN BUBBLE"
                 : sp != null && sp.HasClusterMiningTelemetry ? "NO GUIDANCE AT CLUSTER"
                 : isDocked || (Overlays != null && Overlays.IsSpaceDecoupledSnapshot) ? string.Empty
@@ -8122,6 +8136,8 @@ namespace TacSim.UI
             EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
             EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
             EconomyPanels?.RefreshIndustryMarginStrip(_boundTradeState);
+            EconomyPanels?.RefreshIndustryCards();
+            if (EconomyPanels != null && EconomyPanels.IsPersonalBidOpen) EconomyPanels.RefreshPersonalBidEscrowPreview();
             RefreshSailingLegPreview();
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
@@ -10344,6 +10360,26 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>Puts the leg builder back to what it opens with.</summary>
+        private void ResetSailingLegBuilder()
+        {
+            _sailingLegAction = "buy";
+            _sailingLegIsBuy = true;
+            _sailingLegGoodIndex = 0;
+            _sailingLegQtyMode = "count";
+            _sailingLegSavedQtyText = "10";
+            _sailingLegSavedAwaitHoursText = string.Empty;
+            _sailingAwaitRigSlot = 0;
+            _sailingAwaitUntilHours = 0;
+            _sailingDepartAtIndex = 0;
+            _sailingDepartThrottleIndex = 0;
+            _sailingDepartAtCustom = string.Empty;
+            _sailingDepartUntilCustom = string.Empty;
+            if (_sailingLegQtyInput != null) _sailingLegQtyInput.text = _sailingLegSavedQtyText;
+            if (_sailingLegLimitInput != null) _sailingLegLimitInput.text = string.Empty;
+            RefreshSailingLegPreview();
+        }
+
         private void RefreshSailingLegPreview()
         {
             bool queueFull = IsSailingPlanQueueFull;
@@ -10982,6 +11018,7 @@ namespace TacSim.UI
                 {
                     _twice.Disarm();
                     OnCommandSubmitted?.Invoke(skipCmd);
+                    OnCommandSubmitted?.Invoke("+ship/orders");
                 };
                 void ShowStrikeWaits(bool waits)
                 {
@@ -11408,6 +11445,17 @@ namespace TacSim.UI
             LayoutRebuilder.ForceRebuildLayoutImmediate(_modalBodyText.rectTransform);
             if (_modalScrollRect != null)
                 _modalScrollRect.verticalNormalizedPosition = 0f;
+        }
+
+        /// <summary>
+        /// The mind terminal saves by RPC, so no line of the server says it. The mind desk of the Industry tab gets
+        /// the words that `@mind/save` prints, and gives up the revision that it read before (53a B-093).
+        /// </summary>
+        public void ObserveMindSaved(long revision, string digest)
+        {
+            var lines = _tabEchoLines[TradeTerminalTab.Industry];
+            lines.Add($"Saved revision {revision} ({digest})");
+            EconomyPanels?.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
         }
 
         /// <summary>

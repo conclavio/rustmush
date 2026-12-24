@@ -336,16 +336,16 @@ fn enclosing_room(w: &World, start: ObjId) -> Option<ObjId> {
     None
 }
 
-/// The port venue that owns `room`, covering public port rooms, staff spines, authored facility
+/// The port that owns `room`, covering public port rooms, staff spines, authored facility
 /// rooms (`refinery`, `works`, `yard`, `workshop`, `medical`), and neighborhood `RoomGeo`.
-fn room_port_venue(w: &World, room: ObjId) -> Option<String> {
+pub(crate) fn port_of_room(w: &World, room: ObjId) -> Option<&PortDef> {
     let geo_pack = w
         .module_state::<mush_atlas::AtlasState>()
         .and_then(|atlas| atlas.records.roomgeo.get(&room))
         .map(|geo| geo.neighborhood.pack.as_str());
     for (entry, def, _) in ports(w) {
         if port_rooms(w, def).contains(&room) {
-            return Some(def.venue.as_str().to_owned());
+            return Some(def);
         }
         if let Some(spine) = def
             .rooms
@@ -355,7 +355,7 @@ fn room_port_venue(w: &World, room: ObjId) -> Option<String> {
             .and_then(|k| room_by_key(w, &k))
             && spine == room
         {
-            return Some(def.venue.as_str().to_owned());
+            return Some(def);
         }
         for block in ["refinery", "works", "yard"] {
             if crate::port::plant::block_room(w, &entry, def, block)
@@ -363,19 +363,24 @@ fn room_port_venue(w: &World, room: ObjId) -> Option<String> {
                 .flatten()
                 == Some(room)
             {
-                return Some(def.venue.as_str().to_owned());
+                return Some(def);
             }
         }
         if crate::port::workshop::room(w, &entry, def).ok().flatten() == Some(room)
             || crate::port::medical::room(w, &entry, def).ok().flatten() == Some(room)
         {
-            return Some(def.venue.as_str().to_owned());
+            return Some(def);
         }
         if geo_pack == Some(def.area.as_str()) {
-            return Some(def.venue.as_str().to_owned());
+            return Some(def);
         }
     }
     None
+}
+
+/// The venue of the port that owns `room` ([`port_of_room`]).
+fn room_port_venue(w: &World, room: ObjId) -> Option<String> {
+    port_of_room(w, room).map(|def| def.venue.as_str().to_owned())
 }
 
 /// The facility object backed by `vault` when `vault` is a facility's stores vault.

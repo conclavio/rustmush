@@ -1,13 +1,34 @@
 {
   "aboard_docked_port_name": "Stickney Yards",
   "active_hull_id": "#430",
+  "captives": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
   "commanded_hull_id": "#430",
-  "crew_status": null,
+  "crew_status": {
+    "at_ic": null,
+    "awaiting_pickup": false,
+    "can_extract": false,
+    "condition": "fit",
+    "extract_blocked_text": "You are not stranded: extraction is for a character left in a hull that cannot bring them home.",
+    "extraction": null,
+    "hold": null,
+    "in_custody": false,
+    "location": null,
+    "record_unreadable": false,
+    "treatment": null
+  },
   "enabled": true,
+  "hull_refused_text": null,
   "hulls": {
     "record_unreadable": false,
     "rows": [
       {
+        "aboard": true,
+        "berth": "docked",
         "berth_arrears": {
           "ports": [],
           "total_minor": 0,
@@ -17,7 +38,6 @@
         "can_undock": false,
         "class": "Dray",
         "damage_summary": null,
-        "docked": true,
         "hull_id": "#430",
         "hull_name": "Passenger Moth",
         "is_active": true,
@@ -33,12 +53,12 @@
           "inflight": {
             "attempt": 1,
             "contract_id": null,
-            "issued_ic": 292607,
+            "issued_ic": 292619,
             "line": null,
             "qty": 0,
             "quote_id": null,
             "restaged": 0,
-            "staged_utc": 292607,
+            "staged_utc": 292619,
             "step_id": 1,
             "ticket": "430:2",
             "want": 0
@@ -57,12 +77,16 @@
               {
                 "attempt": 1,
                 "awaited_ic": null,
+                "due_utc": null,
                 "id": 1,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
                 "position": 1,
                 "refusals": 0,
                 "retry_utc": null,
                 "state": "inflight",
                 "summary": "depart for Ceres Freeport now",
+                "venue": "stickney",
                 "what": {
                   "crew_ids": [
                     "#801"
@@ -93,7 +117,7 @@
         "port": "stickney_port",
         "port_name": "Stickney Yards",
         "standing": "charter",
-        "status_line": "Aboard the Passenger Moth (FPC-D-0402), cleared for Ceres Freeport.",
+        "status_line": "Passenger Moth (Dray): cleared for Ceres Freeport; the lock is sealing.",
         "undock_blocked_text": "The Passenger Moth already has clearance for Ceres Freeport; the lock is sealing.",
         "unit": "tacsim.unit.dray",
         "venue": "stickney",
@@ -109,8 +133,8 @@
           "pending": {
             "attempt": 1,
             "carried_rig_count": 0,
-            "filed_ic": 292607,
-            "filed_utc": 292607,
+            "filed_ic": 292619,
+            "filed_utc": 292619,
             "left_behind_count": 0,
             "occupants": 2,
             "payload_kg": 128784,
@@ -118,7 +142,7 @@
             "plan": {
               "burn_t": 41,
               "crew_days": 8,
-              "depart_ic": 292607,
+              "depart_ic": 292619,
               "landed_crew_days": 0,
               "law": "flip",
               "leg_count": 1,
@@ -141,12 +165,13 @@
     "total": 1,
     "truncated": false
   },
-  "now_ic": 292607,
-  "now_utc": 292607,
+  "now_ic": 292619,
+  "now_utc": 292619,
   "params": {
     "sections": [
       "hulls",
       "passengers",
+      "captives",
       "crew_status"
     ]
   },
@@ -154,13 +179,18 @@
     "record_unreadable": false,
     "rows": [
       {
-        "accepted_ic": 292421,
+        "accepted_ic": 292433,
+        "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+        "can_board": false,
+        "can_cancel": false,
+        "cancel_blocked_text": "Cancel before departure, alongside the original port.",
         "canceled_at_ic": null,
         "captain_id": "#893",
         "contract_id": 12,
-        "deadline_ic": 31828421,
+        "deadline_ic": 31828433,
         "delivered_at_ic": null,
         "fare_minor": 35000,
+        "fare_reserved": true,
         "fare_text": "350.00cr",
         "from": {
           "port": "stickney_port",
@@ -173,6 +203,7 @@
         "journey": null,
         "npc_id": "#801",
         "npc_name": "Leila Mensah-Kovács",
+        "paid": false,
         "phase": "aboard",
         "remaining_deadline_ic_secs": 31535814,
         "to": {

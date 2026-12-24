@@ -18,9 +18,10 @@
 //!   with no composer of its own prints the server's text.
 //!
 //! Pulled, never pushed: a `PanelSubscribe` on the feed answers one keyframe for
-//! the asker's vantage (doc 19 §5: the docked charter's port, else the port whose
-//! room they stand in, else the first lane port; the panel plans the port's
-//! programme hull **empty** — `+chart` from a helm plans the charter's load). The
+//! the asker's vantage (doc 19 §5: the port where their own ship is docked, else the port whose
+//! room they stand in, else the port where the ship they are aboard is docked, else the first
+//! lane port; the panel plans the
+//! port's programme hull **empty** — `+chart` from a helm plans the charter's load). The
 //! sky moves by the IC day, so a client asks again when it wants a newer one.
 
 use std::collections::BTreeSet;

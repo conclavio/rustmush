@@ -672,7 +672,6 @@ namespace TacSim.UI
             public int AutoFixableCount;
             public int ManualActionCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioMindSuiteReadinessFinding> Findings = new List<StudioMindSuiteReadinessFinding>();
         }
@@ -689,15 +688,6 @@ namespace TacSim.UI
         private static bool IsValidMindClass(string cls)
         {
             return cls == "0" || cls == "I" || cls == "II" || cls == "III";
-        }
-
-        private static string ComputeMindSuiteGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         private static long ClassOpsCap(string declaredClass)
@@ -885,7 +875,6 @@ namespace TacSim.UI
             res.AutoFixableCount = autoFix;
             res.ManualActionCount = res.Findings.Count - autoFix;
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            res.Grade = ComputeMindSuiteGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
         }
@@ -963,7 +952,6 @@ namespace TacSim.UI
             public bool TriadComplete;
             public int PresetCount;
             public int ReadinessScore;
-            public string ReadinessGrade = "F";
             public int ErrorCount;
             public int WarningCount;
             public bool ReadyForFleet;
@@ -999,7 +987,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int FleetScore;
-            public string Grade = "F";
             public readonly List<StudioMindFleetClassCoverageRow> ClassCoverage = new List<StudioMindFleetClassCoverageRow>();
             public readonly List<StudioMindDoctrineFleetRow> Rows = new List<StudioMindDoctrineFleetRow>();
             public readonly List<StudioMindFleetFinding> Findings = new List<StudioMindFleetFinding>();
@@ -1012,15 +999,6 @@ namespace TacSim.UI
         private static int RoundIntAwayMind(double val)
         {
             return val >= 0.0 ? (int)Math.Floor(val + 0.5) : -(int)Math.Floor(-val + 0.5);
-        }
-
-        private static string MindFleetGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         public static StudioMindDoctrineFleetMatrixReport AuditMindDoctrineFleetMatrix(
@@ -1109,7 +1087,6 @@ namespace TacSim.UI
                 bool abiAligned = string.IsNullOrEmpty(mindAbi) || string.Equals(mindAbi, CanonicalMindAbi, StringComparison.Ordinal);
                 int presetCount = env != null ? env.PresetNames.Count : (man != null ? man.ProfileCount : 0);
                 int readinessScore = readiness != null ? readiness.ReadinessScore : 0;
-                string readinessGrade = readiness != null ? readiness.Grade : "F";
                 int readinessErrors = readiness != null ? readiness.TotalErrors : 1;
                 int readinessWarnings = readiness != null ? readiness.TotalWarnings : 0;
 
@@ -1225,7 +1202,6 @@ namespace TacSim.UI
                     TriadComplete = triadComplete,
                     PresetCount = presetCount,
                     ReadinessScore = readinessScore,
-                    ReadinessGrade = readinessGrade,
                     ErrorCount = readinessErrors,
                     WarningCount = readinessWarnings,
                     ReadyForFleet = readyForFleet,
@@ -1351,14 +1327,13 @@ namespace TacSim.UI
             rep.ErrorCount = errCount;
             rep.WarningCount = warnCount;
             rep.FleetScore = rep.Rows.Count == 0 ? 0 : Math.Max(0, Math.Min(100, 100 - errCount * 18 - warnCount * 6));
-            rep.Grade = MindFleetGrade(rep.FleetScore);
             rep.Summary = $"Mind fleet advice score {rep.FleetScore}% · {rep.TotalDoctrines} doctrine(s) · {abiAlignedCount}/{rep.TotalDoctrines} ABI OK · {completeTriadCount}/{rep.TotalDoctrines} full triad · {coveredClassCount}/3 classes · avg {rep.AvgReadinessScore}% · {errCount}e/{warnCount}w";
 
             var md = new StringBuilder();
             md.Append("## Mind Doctrine Fleet Compatibility & ABI Matrix\n\n");
             md.Append($"- **Advice score:** {rep.FleetScore}% — {errCount} error(s), {warnCount} warning(s)\n");
             md.Append($"- **Canonical ABI:** `{CanonicalMindAbi}` ({abiAlignedCount}/{rep.TotalDoctrines} aligned, {abiDriftedCount} drifted)\n");
-            md.Append($"- **Triads & Readiness:** {completeTriadCount}/{rep.TotalDoctrines} complete triad(s) · {readyDoctrineCount}/{rep.TotalDoctrines} fleet-ready · avg readiness {rep.AvgReadinessScore}%\n");
+            md.Append($"- **Triads & Readiness:** {completeTriadCount}/{rep.TotalDoctrines} complete triad(s) · {readyDoctrineCount}/{rep.TotalDoctrines} clear · avg readiness {rep.AvgReadinessScore}%\n");
             string classSuffix = rep.MissingClasses.Count > 0
                 ? $" (missing: Class {string.Join(", Class ", rep.MissingClasses)})"
                 : " (Class I, II, III covered)";

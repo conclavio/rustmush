@@ -49,8 +49,10 @@
     buildOfflinePrBundle,
     describePrResult,
     submitContentPr,
+    type SubmitContentPrRequest,
     type SubmitContentPrResponse,
   } from "$lib/content/workspace-pr";
+  import { copyText } from "./copyText";
   import { localCapable, pixelModule } from "$lib/pixel/local";
   import type { LookCheck, PixelModule } from "$lib/pixel/wasm";
 
@@ -282,13 +284,8 @@
     if (prOpen && prSummary) fillPrDefaults(prSummary);
   }
 
-  async function submitDesignPr(dryRun: boolean): Promise<void> {
-    if (!draft || checkedPack === null) return;
-    prBusy = true;
-    prError = "";
-    prStatus = "";
-    const [design, pack] = [draft, checkedPack];
-    const payload = await buildDesignPrRequest(design, pack, {
+  function designPrRequest(design: Draft, pack: Json, dryRun: boolean): Promise<SubmitContentPrRequest> {
+    return buildDesignPrRequest(design, pack, {
       branchSlug: prBranchSlug,
       title: prTitle,
       body: prBody,
@@ -296,6 +293,14 @@
       dryRun,
       submissions: loadSubmissions(storage, buildDesignPrSummary(design, pack).rulesPath),
     });
+  }
+
+  async function submitDesignPr(dryRun: boolean): Promise<void> {
+    if (!draft || checkedPack === null) return;
+    prBusy = true;
+    prError = "";
+    prStatus = "";
+    const payload = await designPrRequest(draft, checkedPack, dryRun);
     const res = await submitPrFn(prToken, payload);
     prBusy = false;
     if (!res.ok) {
@@ -312,13 +317,14 @@
       : describePrResult(res.data);
   }
 
-  function downloadPrBundle(): void {
-    if (!prSummary) return;
-    const { bundleJson } = buildOfflinePrBundle(prSummary.files, {
-      branchSlug: prBranchSlug || prSummary.defaultBranchSlug,
-      title: prTitle || prSummary.defaultTitle,
-      body: prBody || prSummary.defaultBody,
-      baseBranch: prBaseBranch || "main",
+  async function downloadPrBundle(): Promise<void> {
+    if (!draft || checkedPack === null) return;
+    const request = await designPrRequest(draft, checkedPack, false);
+    const { bundleJson } = buildOfflinePrBundle(request.files, {
+      branchSlug: request.branch_slug,
+      title: request.title,
+      body: request.body,
+      baseBranch: request.base_branch ?? "main",
     });
     const blob = new Blob([bundleJson], { type: "application/json" });
     const a = document.createElement("a");
@@ -326,7 +332,9 @@
     a.download = "content-studio-pr-bundle.json";
     a.click();
     URL.revokeObjectURL(a.href);
-    prStatus = "Downloaded content-studio-pr-bundle.json.";
+    // The next bundle of this design is held to what a checkout has by then, which may be this one.
+    saveSubmission(storage, request.files);
+    prStatus = "Downloaded content-studio-pr-bundle.json. Put it at the root of a checkout, and run the commands of Copy PR Commands there.";
   }
 
   async function copyPrCommands(): Promise<void> {
@@ -337,21 +345,13 @@
       body: prBody || prSummary.defaultBody,
       baseBranch: prBaseBranch || "main",
     });
-    try {
-      await navigator.clipboard?.writeText(applyScript);
-      prStatus = "Copied git and PR commands to clipboard.";
-    } catch {
-      prStatus = "Clipboard unavailable; download the PR bundle instead.";
-    }
+    prStatus = (await copyText(applyScript))
+      ? "Copied git and PR commands to clipboard. Run them in Git Bash or another POSIX shell, at the root of the checkout that has the downloaded bundle."
+      : "Clipboard unavailable; download the PR bundle instead.";
   }
 
-  async function copyText(text: string, label: string): Promise<void> {
-    try {
-      await navigator.clipboard?.writeText(text);
-      prStatus = `Copied ${label} to clipboard.`;
-    } catch {
-      prStatus = `Clipboard unavailable for ${label}.`;
-    }
+  async function copyPrText(text: string, label: string): Promise<void> {
+    prStatus = (await copyText(text)) ? `Copied ${label} to clipboard.` : `Clipboard unavailable for ${label}.`;
   }
 
   function num(e: Event): number {
@@ -420,9 +420,9 @@
         <button type="button" onclick={() => submitDesignPr(false)} disabled={prBusy}>
           {prBusy ? "Working…" : "Create Branch & Open PR"}
         </button>
-        <button type="button" onclick={downloadPrBundle}>Download PR Bundle</button>
+        <button type="button" onclick={() => void downloadPrBundle()}>Download PR Bundle</button>
         <button type="button" onclick={copyPrCommands}>Copy PR Commands</button>
-        <button type="button" onclick={() => copyText(prSummary.registrationSnippet, "Rust registration snippet")}>
+        <button type="button" onclick={() => copyPrText(prSummary.registrationSnippet, "Rust registration snippet")}>
           Copy Rust Snippet
         </button>
       </div>
@@ -446,7 +446,7 @@
           {#if prResponse.diff}
             <div class="pr-diff-head">
               <strong>Server Git Diff{prResponse.diff_truncated ? " (truncated)" : ""}</strong>
-              <button type="button" onclick={() => copyText(prResponse!.diff, "server diff")}>Copy Server Diff</button>
+              <button type="button" onclick={() => copyPrText(prResponse!.diff, "server diff")}>Copy Server Diff</button>
             </div>
             <pre class="code-box">{prResponse.diff}</pre>
           {/if}

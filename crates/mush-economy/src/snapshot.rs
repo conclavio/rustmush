@@ -57,13 +57,6 @@ pub struct EconomySnapshot {
     assets_by_owner: HashMap<PrincipalId, BTreeSet<ObjId>>,
     /// Derived: one vault per backing.
     vaults_by_backing: BTreeMap<CustodyRef, VaultId>,
-    /// Derived: the vaults each principal owns, in id order (E6b independent verify
-    /// fold, R2). `Vault.owner` changes only through [`EconomySnapshot::put_vault`]
-    /// (`rehome_vault`, doc 18 cut IC13), which re-indexes, and `vault_mut` touches
-    /// `status`/`revision` only, so this cannot drift. It is
-    /// the indexed answer to "where does this principal's property go home to",
-    /// which `owner_home` asked by walking every vault.
-    vaults_by_owner: HashMap<PrincipalId, BTreeSet<VaultId>>,
     // ---- E4a ----
     holds: BTreeMap<HoldId, Hold>,
     /// Derived: every hold on an account, in id order — the `held_amount`
@@ -74,9 +67,6 @@ pub struct EconomySnapshot {
     held_reservations_by_kind: BTreeMap<SmolStr, BTreeSet<HoldId>>,
     cadences: BTreeMap<CadenceId, CadenceClock>,
     obligations: BTreeMap<ObligationId, Obligation>,
-    /// Derived: the unfinished obligations each principal owes or is owed. The finished ones are
-    /// kept for good and nobody asks for them by party, so they are not in it.
-    open_obligations_by_party: PartyIndex<ObligationId>,
     /// Derived active services and terminal services with unpaid installments.
     service_obligations_by_owner: BTreeMap<SmolStr, BTreeSet<ObligationId>>,
     contracts: BTreeMap<ContractId, EconomicContract>,
@@ -84,8 +74,6 @@ pub struct EconomySnapshot {
     /// a pending recovery transition (P2-MOD-14), keeping sweep and attestation
     /// scans O(live) regardless of historical settled contracts.
     live_contracts: BTreeSet<ContractId>,
-    /// Derived: the contracts each principal is a party to, the terminal ones last.
-    contracts_by_party: PartyIndex<ContractId>,
     /// Immutable creator object stamped when a contract is first drafted
     /// (P2-MOD-11). Persisted alongside `contract:{id}` and never mutated by
     /// `@contract/role author`.
@@ -99,6 +87,25 @@ pub struct EconomySnapshot {
     /// condition holds, and which contract holds each. Only that contract's own
     /// settlement or refund may withdraw the object (§3.5).
     contract_locks: BTreeMap<(ObjId, VaultId), ContractId>,
+    /// Derived: what each principal has. It lies on the heap, because a boot holds several snapshots
+    /// on its stack.
+    by_principal: Box<ByPrincipal>,
+}
+
+/// Indexes of an [`EconomySnapshot`] by principal.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct ByPrincipal {
+    /// Derived: the vaults each principal owns, in id order (E6b independent verify
+    /// fold, R2). `Vault.owner` changes only through [`EconomySnapshot::put_vault`]
+    /// (`rehome_vault`, doc 18 cut IC13), which re-indexes, and `vault_mut` touches
+    /// `status`/`revision` only, so this cannot drift. It is
+    /// the indexed answer to "where does this principal's property go home to",
+    /// which `owner_home` asked by walking every vault.
+    vaults: HashMap<PrincipalId, BTreeSet<VaultId>>,
+    /// The obligations each principal owes or is owed, the satisfied and the cancelled ones last.
+    obligations: PartyIndex<ObligationId>,
+    /// The contracts each principal is a party to, the terminal ones last.
+    contracts: PartyIndex<ContractId>,
 }
 
 /// Hand out one record, and count it as read ([`mush_core::read_count`]).
@@ -237,7 +244,8 @@ impl EconomySnapshot {
     /// owner filter, so an org whose vault sorted past the bound had no home at all
     /// and its deposit stayed in the counterparty's vault for ever.
     pub fn vaults_of(&self, owner: &PrincipalId) -> impl Iterator<Item = &Vault> {
-        self.vaults_by_owner
+        self.by_principal
+            .vaults
             .get(owner)
             .into_iter()
             .flat_map(|set| set.iter().filter_map(|id| self.vaults.get(id)))
@@ -343,8 +351,18 @@ impl EconomySnapshot {
     /// The obligations `party` owes or is owed that are neither satisfied nor cancelled, in id
     /// order.
     pub fn open_obligations_of(&self, party: &PrincipalId) -> impl Iterator<Item = &Obligation> {
-        self.open_obligations_by_party
-            .of(party, false)
+        self.obligations_of(party, false)
+    }
+    /// The obligations of [`Self::open_obligations_of`], and with `finished` the satisfied and the
+    /// cancelled ones after them. Those are kept for good.
+    pub fn obligations_of(
+        &self,
+        party: &PrincipalId,
+        finished: bool,
+    ) -> impl Iterator<Item = &Obligation> {
+        self.by_principal
+            .obligations
+            .of(party, finished)
             .filter_map(|id| self.obligations.get(&id))
             .map(read)
     }
@@ -374,7 +392,8 @@ impl EconomySnapshot {
         party: &PrincipalId,
         terminal: bool,
     ) -> impl Iterator<Item = &EconomicContract> {
-        self.contracts_by_party
+        self.by_principal
+            .contracts
             .of(party, terminal)
             .filter_map(|id| self.contracts.get(&id))
             .map(read)
@@ -503,18 +522,19 @@ impl EconomySnapshot {
             // same way `accounts_by_owner` does — a re-owned vault leaves its old
             // owner's set, and an emptied set leaves the map.
             if prev.owner != vault.owner
-                && let Some(set) = self.vaults_by_owner.get_mut(&prev.owner)
+                && let Some(set) = self.by_principal.vaults.get_mut(&prev.owner)
             {
                 set.remove(&vault.id);
                 if set.is_empty() {
                     let owner = prev.owner.clone();
-                    self.vaults_by_owner.remove(&owner);
+                    self.by_principal.vaults.remove(&owner);
                 }
             }
         }
         self.vaults_by_backing
             .insert(vault.backing.clone(), vault.id);
-        self.vaults_by_owner
+        self.by_principal
+            .vaults
             .entry(vault.owner.clone())
             .or_default()
             .insert(vault.id);
@@ -624,7 +644,7 @@ impl EconomySnapshot {
     }
     /// Take `contract` out of the party index, as it was written.
     fn unindex_parties(&mut self, contract: &EconomicContract) {
-        self.contracts_by_party.remove(
+        self.by_principal.contracts.remove(
             &contract.consent.parties,
             contract.state.is_terminal(),
             contract.id,
@@ -652,18 +672,22 @@ impl EconomySnapshot {
     }
     /// Insert/replace an obligation.
     pub fn put_obligation(&mut self, obligation: Obligation) {
+        let finished = |of: &Obligation| {
+            matches!(
+                of.status,
+                ObligationStatus::Satisfied | ObligationStatus::Cancelled
+            )
+        };
         if let Some(old) = self.obligations.get(&obligation.id) {
             let sides = [&old.debtor, &old.creditor];
-            self.open_obligations_by_party.remove(sides, false, old.id);
+            self.by_principal
+                .obligations
+                .remove(sides, finished(old), old.id);
         }
-        if !matches!(
-            obligation.status,
-            ObligationStatus::Satisfied | ObligationStatus::Cancelled
-        ) {
-            let sides = [&obligation.debtor, &obligation.creditor];
-            self.open_obligations_by_party
-                .insert(sides, false, obligation.id);
-        }
+        let sides = [&obligation.debtor, &obligation.creditor];
+        self.by_principal
+            .obligations
+            .insert(sides, finished(&obligation), obligation.id);
         if let Some(old) = self.obligations.get(&obligation.id)
             && let crate::ObligationCause::Ruleset { namespace } = &old.cause
             && let Some(ids) = self.service_obligations_by_owner.get_mut(namespace)
@@ -718,7 +742,7 @@ impl EconomySnapshot {
         } else {
             self.live_contracts.remove(&contract.id);
         }
-        self.contracts_by_party.insert(
+        self.by_principal.contracts.insert(
             &contract.consent.parties,
             contract.state.is_terminal(),
             contract.id,

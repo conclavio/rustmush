@@ -316,6 +316,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("[x] SEL", Label(Part(hud, "BayJob_1").GetComponentInChildren<Button>()), "B-100: the pick is lost");
                 sent.Clear();
                 Click(hud, "FIT PART");
+                Click(hud, "CONFIRM");
                 CollectionAssert.AreEqual(new[] { "+bay/fit #77=plant 0123456789abcdef" }, sent, "B-100: the boxes are empty");
 
                 coord.Hud.AppendModalResponseLine("Phoenix (#77) stands in a workshop.\n  mend reactor                           650.00cr  3h30\n  unjam autocannon                       150.00cr  0h30");
@@ -323,6 +324,7 @@ namespace TacSim.Tests
                 coord.Hud.AppendModalResponseLine("The Lark docks at Ceres.");
                 sent.Clear();
                 Click(hud, "ORDER SELECTED (1)");
+                Click(hud, "CONFIRM ORDER");
                 CollectionAssert.AreEqual(new[] { "+bay/order #77=autocannon" }, sent);
 
                 coord.Hud.AppendModalResponseLine("Heron (#78) stands in a workshop.\n  unjam autocannon                       150.00cr  0h30");
@@ -360,6 +362,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Full service est. 630cr (4h30), leaves out 1 without a part in the stores", Part(hud, "BaySummaryCard").GetComponentInChildren<Text>().text);
                 sent.Clear();
                 Click(hud, "FULL SVC");
+                Click(hud, "CONFIRM");
                 CollectionAssert.AreEqual(new[] { "+bay/order #77=radar,hull.cannon" }, sent, "B-104");
 
                 // Every part is missing: there is nothing to order.
@@ -452,6 +455,7 @@ namespace TacSim.Tests
                     coord.Hud.AppendModalResponseLine($"Ceres Yard Supply lists you 1 {good} at 700.00cr each for order 12; buy again to take it.");
                     sent.Clear();
                     Click(coord.Hud.gameObject, "TAKE ASK");
+                    Click(coord.Hud.gameObject, "CONFIRM");
                     CollectionAssert.AreEqual(new[] { $"+{front}/buy 12={good}" }, sent, "B-101");
                 }
                 finally

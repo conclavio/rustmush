@@ -22,12 +22,12 @@ use mush_inventory::{EndpointRef, InventoryHandles};
 use mush_market::MarketStore;
 use mush_org::PrincipalId;
 
-use crate::client_sync::resolve_actor_venue;
 use crate::port::credit::own_account;
 use crate::port::locker::{Locker, locker_of};
 use crate::port::market::governed_hold;
 use crate::port::ship::{Berth, Sails, berth_of, gallery_names, gallery_port};
 use crate::port::voyage::Voyage;
+use crate::port_trade_feed::resolve_actor_venue;
 use crate::store::TacsimStore;
 
 /// The sections with a mark.
@@ -383,13 +383,14 @@ mod tests {
             .map(|(section, _)| section.to_string())
             .filter(|section| section.starts_with("port."))
             .collect();
-        let feeds: [(&str, &[&str]); 6] = [
-            ("port.trade", &crate::client_sync::TRADE_SECTIONS),
+        let feeds: [(&str, &[&str]); 7] = [
+            ("port.trade", &crate::port_trade_feed::TRADE_SECTIONS),
             ("port.industry", &crate::port_industry_feed::SECTIONS),
             ("port.finance", &crate::port_finance_feed::SECTIONS),
             ("port.fleet", &crate::port_fleet_feed::SECTIONS),
             ("port.operations", &crate::port_operations_feed::SECTIONS),
             ("port.network", &crate::port_network_feed::SECTIONS),
+            ("port.jobs", &crate::port_jobs_feed::SECTIONS),
         ];
         // The header of `port.trade` holds the balance.
         let mut every = BTreeSet::from(["port.trade/balance".to_owned()]);

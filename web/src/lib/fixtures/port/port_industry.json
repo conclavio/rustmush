@@ -3,23 +3,115 @@
   "bay": {
     "rows": [
       {
-        "active_order": null,
         "bale": null,
+        "bale_return": {
+          "can_return": false,
+          "credit_minor": null,
+          "credit_text": null,
+          "return_blocked_text": "Only the hull's title holder may scrap it."
+        },
+        "berth_blocked_text": "There is no such hull here.",
         "berthed": null,
+        "can_berth": false,
+        "can_cancel": false,
+        "can_order": true,
+        "cancel_blocked_text": "That hull has no open order.",
         "class": "Dray",
-        "damage_summary": null,
+        "components": [
+          {
+            "can_strip": false,
+            "component": "power",
+            "condition": "intact",
+            "part": {
+              "good": "tacsim.part.plant.hauler_mk1",
+              "good_label": "hauler power plant",
+              "price_minor": 3000000,
+              "price_text": "30000.00cr"
+            },
+            "rounds": null,
+            "rounds_max": null,
+            "section": "hull",
+            "strip_blocked_text": "Your right over that hull does not reach taking parts off it."
+          }
+        ],
+        "condition": "operational",
         "docked": true,
+        "facility": {
+          "away": false,
+          "class": "workshop",
+          "facility_id": "#151",
+          "multiplier_permille": 1000
+        },
+        "facility_blocked_text": null,
+        "held_for": null,
         "hull_id": "#430",
         "hull_name": "Passenger Moth",
+        "last_order": null,
         "loaded_kg": 0,
+        "magazines": [
+          {
+            "good": "pd_box",
+            "good_label": "point-defense rounds, boxed",
+            "mount": "pdc_dorsal",
+            "rounds": 2000,
+            "rounds_max": 2000
+          },
+          {
+            "good": "pd_box",
+            "good_label": "point-defense rounds, boxed",
+            "mount": "pdc_ventral",
+            "rounds": 2000,
+            "rounds_max": 2000
+          }
+        ],
         "mark": "FPC-D-0402",
+        "needs_repair": false,
+        "order_blocked_text": null,
         "orders_total": 0,
         "port": "stickney_port",
         "port_name": "Stickney Yards",
+        "quote": {
+          "bale_after": null,
+          "berth_cost_minor": null,
+          "berth_cost_text": null,
+          "draws": [],
+          "jobs": [],
+          "total": null
+        },
         "record_unreadable": false,
         "repaired_kg": 0,
+        "right": {
+          "kind": "lessee",
+          "text": "lessee (repair and rearm)"
+        },
+        "scrap": {
+          "can_scrap": false,
+          "credit_minor": null,
+          "credit_text": null,
+          "scrap_blocked_text": "Only the hull's title holder may scrap it."
+        },
         "scrapped_ic": null,
         "scrapped_kg": 0,
+        "sections": [
+          {
+            "condition": "intact",
+            "points": 250,
+            "points_max": 250,
+            "section": "drive"
+          },
+          {
+            "condition": "intact",
+            "points": 570,
+            "points_max": 570,
+            "section": "hold"
+          },
+          {
+            "condition": "intact",
+            "points": 1000,
+            "points_max": 1000,
+            "section": "hull"
+          }
+        ],
         "settling": false,
         "shop_bale": {
           "alloys_kg": 0,
@@ -31,6 +123,8 @@
           "venue": "stickney"
         },
         "standing": "charter",
+        "stow_targets": null,
+        "structure_damage": null,
         "under_sale": false,
         "unit": "tacsim.unit.dray",
         "venue": "stickney"
@@ -88,8 +182,8 @@
     }
   },
   "max_open_contracts": 16,
-  "now_ic": 292505,
-  "now_utc": 292505,
+  "now_ic": 292517,
+  "now_utc": 292517,
   "open_contract_count": 1,
   "orders": {
     "record_unreadable": false,
@@ -117,7 +211,7 @@
             "shortfall": 1
           }
         ],
-        "booked_ic": 292445,
+        "booked_ic": 292457,
         "booking_minor": 84700,
         "booking_text": "847.00cr",
         "can_cancel": true,

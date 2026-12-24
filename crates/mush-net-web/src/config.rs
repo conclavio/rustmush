@@ -88,7 +88,8 @@ pub struct WebConfig {
     /// upgrade), milliseconds. `0` disables the age cap.
     pub max_http_conn_age_ms: u64,
     /// Maximum time allowed for non-upgrade HTTP handlers (excludes `/ws`),
-    /// milliseconds. `0` disables the handler timeout.
+    /// milliseconds. The `/api/content-studio/*` routes are held to it only while
+    /// they read a request body. `0` disables the handler timeout.
     pub request_timeout_ms: u64,
     /// Whether `GET /metrics` (Prometheus text exposition) is served.
     /// Default **`false`**: the endpoint binds to this same (possibly public)

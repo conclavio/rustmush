@@ -8019,11 +8019,59 @@ const MAX_READS_A_CRAFT: u64 = 10;
 /// **The records that a pull of each feed reads for `who`**, every section asked for, and what is
 /// over too when `finished`.
 fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static str, u64> {
-    let feeds: [(&'static str, &[&str], &[&str]); 3] = [
+    let feeds: [(&'static str, &[&str], &[&str]); 7] = [
+        (
+            tacsim::client_sync::PORT_TRADE_FEED,
+            &[
+                "ship",
+                "locker",
+                "berth",
+                "market_bulletins",
+                "simulator",
+                "open_quotes",
+                "listings",
+            ],
+            &[],
+        ),
         (
             tacsim::port_fleet_feed::PORT_FLEET_FEED,
-            &["hulls", "passengers", "crew_status"],
+            &["hulls", "passengers", "captives", "crew_status"],
             &["include_completed_orders", "include_completed_passengers"],
+        ),
+        (
+            tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+            &[
+                "license",
+                "rigs",
+                "stations",
+                "claims",
+                "salvage",
+                "open_fields",
+                "active_fields",
+                "tickets",
+            ],
+            &[
+                "include_lapsed_claims",
+                "include_returned_leases",
+                "include_closed_tickets",
+            ],
+        ),
+        (
+            tacsim::port_network_feed::PORT_NETWORK_FEED,
+            &[
+                "relays",
+                "envelopes",
+                "factions",
+                "my_memberships",
+                "regions",
+                "stances",
+            ],
+            &["include_terminal_envelopes"],
+        ),
+        (
+            tacsim::port_jobs_feed::PORT_JOBS_FEED,
+            &["board", "work", "crew_for_hire", "crew"],
+            &[],
         ),
         (
             tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
@@ -8195,8 +8243,7 @@ fn put_ship(rig: &mut Rig, n: u32) {
 
 /// **A pull costs what the reader has now and not what the world has ever done** (doc 53c §3.2,
 /// B-555). A captain with a charter, a leased rig in its bay, a debt, an order at the works and one
-/// that waits there to be collected pulls the fleet, the industry and the finance feed. They do it
-/// in a fresh world and in one with 5,000 finished contracts, orders, debts and rig leases, half of
+/// that waits there to be collected pulls every port feed. They do it in a fresh world and in one with 5,000 finished contracts, orders, debts and rig leases, half of
 /// them their own, 5,000 lots in other places and 5,000 yard-built ships that are none of theirs.
 /// Both pulls read as many records. So do those of somebody with no business at all who asks for
 /// finished business too: other people's costs them nothing.
@@ -8272,8 +8319,10 @@ fn a_pull_does_not_read_finished_business() {
     ];
     let industry = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
     let fresh_staff = feed_reads(&mut rig, GOD, false)[industry];
+    // What `port.network` sends is in none of the tables that count.
+    let network = tacsim::port_network_feed::PORT_NETWORK_FEED;
     for (feed, read) in &fresh[0] {
-        assert!(*read > 0, "{feed} reads nothing");
+        assert_eq!(*read > 0, *feed != network, "{feed}: {read}");
     }
     for n in 1..=FINISHED {
         let id = 1_000_000 + n;
@@ -8324,11 +8373,12 @@ fn a_pull_does_not_read_finished_business() {
     assert_eq!(store(&rig.tw).works_contracts().len(), finished + 2);
     assert!(books.contracts().filter(|c| c.state.is_terminal()).count() >= finished);
     assert!(books.obligations().count() > finished);
-    // The count sees a walk of the leases or of the register: neither feed may do one.
+    // The count sees a read of all the captain's leases, and a walk of the register: no feed may do
+    // either.
     let _ = mush_core::read_count::take();
     let mine = store(&rig.tw).tv_leases_of(captain).count();
     assert_eq!(mine, finished / 2 + 1);
-    assert!(mush_core::read_count::take() > FINISHED);
+    assert_eq!(mush_core::read_count::take(), FINISHED / 2 + 1);
     assert!(tacsim::port::owned::ships(rig.tw.world()).len() >= finished);
     assert!(mush_core::read_count::take() >= FINISHED);
 
@@ -8352,6 +8402,7 @@ fn a_pull_does_not_read_finished_business() {
     // The count does see those tables: the captain's own finished business is read when asked for.
     let all = feed_reads(&mut rig, captain, true);
     for feed in [
+        tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
     ] {

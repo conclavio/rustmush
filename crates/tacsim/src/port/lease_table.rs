@@ -1,4 +1,5 @@
-//! [`LeaseTable`] — the rig leases, with the rig each one is on (doc 53c §3.2).
+//! [`LeaseTable`] — the rig leases, with the rig each one is on and the pilot who took it (doc 53c
+//! §3.2).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +17,27 @@ pub(crate) struct LeaseTable {
     live: BTreeSet<u64>,
     /// Those that read, by rig. A rig's returned ones stand apart from the others.
     by_rig: BTreeSet<(ObjId, bool, u64)>,
+    /// Those that read, by pilot. Theirs that are not over stand first, then the returned ones of a
+    /// rig that was written off, which bar another lease for a while, and then the rest.
+    by_pilot: BTreeSet<(ObjId, Over, u64)>,
+    /// Those whose document does not read.
+    dark: BTreeSet<u64>,
+}
+
+/// How far a lease is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Over {
+    Live,
+    WrittenOff,
+    Returned,
+}
+
+fn over(lease: &TvLease) -> Over {
+    match (lease.live(), lease.written_off) {
+        (true, _) => Over::Live,
+        (false, true) => Over::WrittenOff,
+        (false, false) => Over::Returned,
+    }
 }
 
 impl LeaseTable {
@@ -24,12 +46,17 @@ impl LeaseTable {
         if let Some(TvLeaseState::Present(old)) = self.rows.get(&id) {
             self.live.remove(&id);
             self.by_rig.remove(&(old.tv, !old.live(), id));
+            self.by_pilot.remove(&(old.pilot, over(old), id));
         }
+        self.dark.remove(&id);
         if let TvLeaseState::Present(lease) = &state {
             if lease.live() {
                 self.live.insert(id);
             }
             self.by_rig.insert((lease.tv, !lease.live(), id));
+            self.by_pilot.insert((lease.pilot, over(lease), id));
+        } else {
+            self.dark.insert(id);
         }
         self.rows.insert(id, state);
     }
@@ -54,6 +81,34 @@ impl LeaseTable {
     /// The leases not returned, by number.
     pub(crate) fn live(&self) -> impl Iterator<Item = &TvLease> {
         self.live.iter().filter_map(|id| self.present(*id))
+    }
+
+    /// The leases whose document does not read, by number.
+    pub(crate) fn dark(&self) -> impl Iterator<Item = &TvLeaseState> {
+        self.dark.iter().filter_map(|id| self.get(*id))
+    }
+
+    /// The leases that `pilot` took, by number, those included that are over as far as `most`.
+    fn taken_by(&self, pilot: ObjId, most: Over) -> impl Iterator<Item = &TvLease> {
+        let of_theirs = (pilot, Over::Live, 0)..=(pilot, most, u64::MAX);
+        let mut ids: Vec<u64> = self.by_pilot.range(of_theirs).map(|(.., id)| *id).collect();
+        ids.sort_unstable();
+        ids.into_iter().filter_map(|id| self.present(id))
+    }
+
+    /// Every lease that `pilot` ever took, by number.
+    pub(crate) fn all_of(&self, pilot: ObjId) -> impl Iterator<Item = &TvLease> {
+        self.taken_by(pilot, Over::Returned)
+    }
+
+    /// The leases of `pilot` that are not returned, by number.
+    pub(crate) fn live_of(&self, pilot: ObjId) -> impl Iterator<Item = &TvLease> {
+        self.taken_by(pilot, Over::Live)
+    }
+
+    /// The leases of `pilot` that are not returned and those of a rig that was written off, by number.
+    pub(crate) fn live_or_written_off_of(&self, pilot: ObjId) -> impl Iterator<Item = &TvLease> {
+        self.taken_by(pilot, Over::WrittenOff)
     }
 
     fn on(&self, rig: ObjId, returned: bool) -> impl DoubleEndedIterator<Item = u64> + '_ {
@@ -108,11 +163,39 @@ mod tests {
             assert_eq!(id(table.live_on(rig)), live.first().copied(), "{when}");
             assert_eq!(id(table.last_on(rig)), on.last().copied(), "{when}");
         }
+        let ids = |leases: &mut dyn Iterator<Item = &TvLease>| -> Vec<u64> {
+            leases.map(|lease| lease.lease).collect()
+        };
+        for pilot in [7, 8].map(ObjId) {
+            let theirs = |lease: &TvLease| lease.pilot == pilot;
+            let kept = |lease: &TvLease| theirs(lease) && (lease.live() || lease.written_off);
+            assert_eq!(ids(&mut table.all_of(pilot)), walk(&theirs), "{when}");
+            let live = walk(&|lease| theirs(lease) && lease.live());
+            assert_eq!(ids(&mut table.live_of(pilot)), live, "{when}");
+            let found = ids(&mut table.live_or_written_off_of(pilot));
+            assert_eq!(found, walk(&kept), "{when}");
+        }
+        let unread = |state: &&TvLeaseState| matches!(state, TvLeaseState::Unreadable { .. });
+        let dark: Vec<&TvLeaseState> = table.dark().collect();
+        let walked: Vec<&TvLeaseState> = table.values().filter(unread).collect();
+        assert_eq!(dark, walked, "{when}: unreadable");
         let mut again = LeaseTable::default();
         for (id, state) in &table.rows {
             again.insert(*id, state.clone());
         }
         assert_eq!(&again, table, "{when}: after a restart");
+    }
+
+    /// `state`, taken by another pilot, and written off when `written_off`.
+    fn of_another(state: TvLeaseState, written_off: bool) -> TvLeaseState {
+        match state {
+            TvLeaseState::Present(lease) => TvLeaseState::Present(TvLease {
+                pilot: ObjId(8),
+                written_off,
+                ..lease
+            }),
+            dark @ TvLeaseState::Unreadable { .. } => dark,
+        }
     }
 
     #[test]
@@ -131,6 +214,13 @@ mod tests {
             ("run out", 9, lease(9, 1, Forfeit)),
             ("an older one that is late", 7, lease(7, 1, Returned)),
             ("another rig now", 6, lease(6, 3, Active)),
+            ("another pilot's", 4, of_another(lease(4, 2, Active), false)),
+            ("written off", 4, of_another(lease(4, 2, Returned), true)),
+            (
+                "a later one of theirs",
+                11,
+                of_another(lease(11, 2, Active), false),
+            ),
             ("unreadable", 9, dark.clone()),
             ("repaired", 9, lease(9, 1, Returned)),
             ("never read", 10, dark),
@@ -152,5 +242,11 @@ mod tests {
         let _ = read_count::take();
         assert!(table.live_on(ObjId(1)).is_some() && table.last_on(ObjId(1)).is_some());
         assert_eq!((table.live().count(), read_count::take()), (1, 3));
+        let pilot = ObjId(7);
+        assert_eq!((table.live_of(pilot).count(), read_count::take()), (1, 1));
+        assert_eq!(
+            (table.all_of(pilot).count(), read_count::take()),
+            (501, 501)
+        );
     }
 }

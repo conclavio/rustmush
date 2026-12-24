@@ -647,8 +647,6 @@ export function healShipInterior(
   return { doc: fixedCount > 0 ? next : doc, fixedCount };
 }
 
-export type ShipInteriorResilienceGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface ShipInteriorResilienceReport {
   audit: ShipInteriorAuditReport;
   hasInterior: boolean;
@@ -663,7 +661,6 @@ export interface ShipInteriorResilienceReport {
   aliasCollisionCount: number;
   payloadOverCeiling: boolean;
   resilienceScore: number;
-  resilienceGrade: ShipInteriorResilienceGrade;
   needsHealing: boolean;
 }
 
@@ -686,14 +683,6 @@ function cmpOrdinal(a: string, b: string): number {
 
 function round1(val: number): number {
   return Math.round(val * 10) / 10;
-}
-
-function gradeForResilience(score: number): ShipInteriorResilienceGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 export function analyzeShipInteriorResilience(
@@ -734,7 +723,6 @@ export function analyzeShipInteriorResilience(
       aliasCollisionCount,
       payloadOverCeiling,
       resilienceScore: score,
-      resilienceGrade: gradeForResilience(score),
       needsHealing: payloadOverCeiling,
     };
   }
@@ -868,7 +856,6 @@ export function analyzeShipInteriorResilience(
   const penalty =
     Math.min(72, audit.errorCount * 16) + Math.min(28, audit.warningCount * 7);
   const resilienceScore = Math.max(0, Math.min(100, 100 - penalty));
-  const resilienceGrade = gradeForResilience(resilienceScore);
   const needsHealing = mendShipInterior(doc).totalFixes > 0;
 
   return {
@@ -885,7 +872,6 @@ export function analyzeShipInteriorResilience(
     aliasCollisionCount,
     payloadOverCeiling,
     resilienceScore,
-    resilienceGrade,
     needsHealing,
   };
 }

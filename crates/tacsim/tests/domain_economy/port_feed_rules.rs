@@ -309,6 +309,22 @@ fn a_bid_counts_for_what_its_house_can_pay() {
     let spread = traded["best_ask_minor"].as_i64().map(|ask| ask - available);
     assert_eq!(traded["spread_minor"], json!(spread), "{traded}");
 
+    // The board that the clients trade from says the same of each bid.
+    for (id, buys) in [(900_001, 0), (900_002, 1), (bid.id.0, paid)] {
+        let page = pull(
+            &mut rig,
+            who,
+            tacsim::client_sync::PORT_TRADE_FEED,
+            json!({ "after": id + 1 }),
+        );
+        // The page starts at the newest listing before `after`.
+        let row = &page["listings"][0];
+        assert_eq!(row["id"], json!(id), "{row}");
+        assert_eq!(row["available_qty"], json!(buys), "{row}");
+        assert_eq!(row["wanted_qty"], json!(wanted), "{row}");
+        assert_eq!(row["funded"], json!(buys > 0), "{row}");
+    }
+
     // The daily bulletin, which the other ports read, counts them alike.
     let bulletin = tacsim::port::bulletin::build_snapshot(rig.tw.world());
     let row = bulletin
@@ -385,7 +401,7 @@ fn captain_at_the_exchange(rig: &mut Rig) -> ObjId {
     captain
 }
 
-/// **A request that names no section gets the header alone** (doc 53c §3.1), from each of the five
+/// **A request that names no section gets the header alone** (doc 53c §3.1), from each of the
 /// feeds, for somebody who has a ship and a market to read of.
 #[test]
 fn an_empty_request_gets_the_header_alone() {
@@ -419,10 +435,11 @@ fn an_empty_request_gets_the_header_alone() {
         ),
         (
             tacsim::port_fleet_feed::PORT_FLEET_FEED,
-            &["active_hull_id", "commanded_hull_id"],
+            &["active_hull_id", "commanded_hull_id", "hull_refused_text"],
         ),
         (tacsim::port_operations_feed::PORT_OPERATIONS_FEED, &[]),
         (tacsim::port_network_feed::PORT_NETWORK_FEED, &[]),
+        (tacsim::port_jobs_feed::PORT_JOBS_FEED, &[]),
     ] {
         let mut all = [&header[..], more].concat();
         all.sort_unstable();
@@ -963,4 +980,121 @@ fn the_header_carries_the_numbers_of_its_sections() {
         assert_eq!(frame["started_utc"], json!(began), "{feed}");
     }
     assert!(number(&rig, captain, "port.trade/balance") > 0);
+}
+
+/// The gates of no table: what they are, and the test that holds each to its command, or to who may do
+/// it where no command answers.
+const HELD_BY_A_TEST: [(&str, &str, &str); 23] = [
+    ("port.industry/facilities/works/may_order", WORKS, PRECHECKS),
+    ("port.industry/facilities/yard/may_order", WORKS, PRECHECKS),
+    (
+        "port.industry/facilities/works/may_order_for_operator",
+        BALANCE,
+        MOTHBALLS,
+    ),
+    (
+        "port.industry/facilities/yard/may_order_for_operator",
+        BALANCE,
+        MOTHBALLS,
+    ),
+    ("port.industry/orders/can_deliver", ORDERS, COLLEAGUE),
+    ("port.industry/orders/can_collect", ORDERS, COLLEAGUE),
+    ("port.industry/orders/can_cancel", ORDERS, COLLEAGUE),
+    (
+        "port.finance/obligations/can_pay",
+        "tacsim/tests/domain_economy/coop.rs",
+        "b495_the_debts_are_those_that_the_debts_command_lists_and_pays",
+    ),
+    ("port.fleet/hulls/can_order", PASSENGERS, SHIP),
+    ("port.fleet/hulls/can_undock", PASSENGERS, SHIP),
+    (
+        "port.fleet/hulls/may_trade_hold",
+        "tacsim/src/port_fleet_feed/hulls.rs",
+        "a_pilot_without_office_is_told_that_the_ship_does_not_read",
+    ),
+    (
+        "port.network/relays/pairs/can_use",
+        "mush-server/tests/split_boundary/relay_registry.rs",
+        "port_network_says_when_a_link_does_not_serve_the_reader",
+    ),
+    (
+        "port.network/envelopes/can_acknowledge",
+        "tacsim/src/port_network_feed/envelopes.rs",
+        "what_a_reader_can_acknowledge_is_what_the_command_takes",
+    ),
+    (
+        "port.network/my_memberships/can_read_intel",
+        "tacsim/src/port_network_feed/mod.rs",
+        "faction_lists_are_cut_at_their_caps_and_count_only_what_is_listed",
+    ),
+    ("party/can_create", PARTY, PARTY_GATES),
+    ("party/parties/can_invite", PARTY, PARTY_GATES),
+    ("party/parties/can_uninvite", PARTY, PARTY_GATES),
+    ("party/parties/can_set_role", PARTY, PARTY_GATES),
+    ("party/parties/can_leave", PARTY, PARTY_GATES),
+    ("party/parties/can_disband", PARTY, PARTY_GATES),
+    ("party/parties/members/can_kick", PARTY, PARTY_GATES),
+    ("party/invitations/can_accept", PARTY, PARTY_GATES),
+    ("party/invitations/can_decline", PARTY, PARTY_GATES),
+];
+const WORKS: &str = "tacsim/tests/domain_economy/security_t1b_port.rs";
+const PRECHECKS: &str =
+    "high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders";
+const BALANCE: &str = "tacsim/tests/domain_economy/ex9_balance.rs";
+const MOTHBALLS: &str = "ex9_the_running_cost_follows_the_work_and_an_insolvent_house_mothballs";
+const ORDERS: &str = "tacsim/tests/domain_economy/in3_order_contract.rs";
+const COLLEAGUE: &str = "b484_a_colleague_is_told_what_they_may_do_with_an_order";
+const PASSENGERS: &str = "tacsim/tests/domain_world/passengers.rs";
+const SHIP: &str = "the_feed_says_which_ship_the_commands_take_and_why_not";
+const PARTY: &str = "mush-party/tests/e6a_party.rs";
+const PARTY_GATES: &str = "every_gate_answers_as_its_command_does";
+
+/// **Every `can_` and `may_` in the clients' samples is held to its command** (doc 53c §3, rule 3): it
+/// has a row in exactly one of the tables, and no row is of a gate that no sample shows. A gate that
+/// is asked by a test of its own names it, and that test is there.
+#[test]
+fn every_gate_of_a_sample_is_in_the_table() {
+    use crate::gate_names::{name_of, names_in};
+    use std::collections::BTreeSet;
+
+    let bay = crate::bay_gates::GATES.map(|(path, act, _)| name_of("port.industry/bay", path, act));
+    let operations =
+        crate::operations_gates::GATES.map(|(path, act, ..)| name_of("port.operations", path, act));
+    let jobs = crate::port_feed_gates_jobs::GATES
+        .map(|(section, _, path, act, _)| name_of("port.jobs", &format!("{section}/{path}"), act));
+    let people =
+        crate::people_gates::GATES.map(|(section, act, ..)| name_of("port.fleet", section, act));
+    let own = HELD_BY_A_TEST.map(|(gate, ..)| gate.to_owned());
+    let tables: [(&str, BTreeSet<String>); 5] = [
+        ("bay_gates.rs", bay.into()),
+        ("operations_gates.rs", operations.into()),
+        ("port_feed_gates_jobs.rs", jobs.into()),
+        ("people_gates.rs", people.into()),
+        ("HELD_BY_A_TEST", own.into()),
+    ];
+
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let samples = crates.join("../web/src/lib/fixtures/port");
+    let mut shown = Vec::new();
+    for file in std::fs::read_dir(samples).expect("the samples") {
+        let path = file.expect("a sample").path();
+        let text = std::fs::read_to_string(&path).expect("the sample");
+        let sample: Value = serde_json::from_str(&text).expect("json");
+        // `port_industry_bay.json` is of `port.industry`. One of them has no header to say so.
+        let name = path.file_stem().and_then(|name| name.to_str());
+        let words = name.expect("a name").split('_').take(2);
+        names_in(&sample, &words.collect::<Vec<_>>().join("."), &mut shown);
+    }
+    let shown: BTreeSet<String> = shown.into_iter().collect();
+    for gate in &shown {
+        let of = tables.iter().filter(|(_, gates)| gates.contains(gate));
+        let of: Vec<&str> = of.map(|(table, _)| *table).collect();
+        assert_eq!(of.len(), 1, "{gate} is in {of:?}");
+    }
+    let rows: BTreeSet<String> = tables.into_iter().flat_map(|(_, gates)| gates).collect();
+    assert_eq!(rows, shown, "a row is of a gate that no sample shows");
+    for (gate, file, test) in HELD_BY_A_TEST {
+        let text = std::fs::read_to_string(crates.join(file)).expect("the test's file");
+        assert!(text.contains(&format!("fn {test}(")), "{gate}: {test}");
+    }
 }

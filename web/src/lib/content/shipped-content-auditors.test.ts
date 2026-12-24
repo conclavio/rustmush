@@ -123,8 +123,8 @@ describe("T-8: Studio auditors and simulators on real shipped crates/tacsim/cont
         : undefined;
       const prose = lintStationProse(bp!, packBanned);
       expect(
-        prose.findings.filter((f) => f.severity === "error"),
-        `${path.basename(file)} prose errors`,
+        prose.findings.filter((f) => f.severity === "error" || f.matchedTerm),
+        `${path.basename(file)} prose errors and banned terms`,
       ).toEqual([]);
     }
 

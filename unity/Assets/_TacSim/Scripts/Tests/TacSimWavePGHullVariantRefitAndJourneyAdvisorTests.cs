@@ -44,7 +44,7 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            return trade;
+            return trade.Charted();
         }
 
         private static readonly string[] PlannedJourneyLines =
@@ -56,25 +56,21 @@ namespace TacSim.Tests
         };
 
         [Test]
-        public void BuildHullVariantRefitAdvisor_EvaluatesDrydockGatesAndRecommendsProspectorOnHighMiningYield()
+        public void BuildHullVariantRefitAdvisor_EvaluatesDrydockGatesAndRecommendsNoPermanentRefit()
         {
             var trade = BuildDrydockReadyTradeFixture();
             var drydock = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(trade, null);
             var mining = TacSimEconomyParsers.BuildMiningYieldAdvisor(trade);
 
-            var plan = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(drydock, mining, new List<RoundTripCircuitRow>(), "#77");
+            var plan = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(drydock, mining, "#77");
             Assert.AreEqual("standard", plan.CurrentVariant);
             Assert.IsTrue(plan.AllDrydockChecksGreen);
-            Assert.AreEqual("prospector", plan.RecommendedVariant);
             Assert.IsTrue(plan.CanRefitProspector);
             Assert.AreEqual("+coop/refit prospector", plan.RefitProspectorCommand);
             Assert.AreEqual(string.Empty, plan.RefitStandardCommand);
 
             // With freight not priced there is nothing to compare, so the permanent refit is not recommended.
-            var uncompared = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(drydock, mining, null, "#77");
-            Assert.AreEqual("keep", uncompared.RecommendedVariant);
-            Assert.AreEqual("Not Compared", uncompared.RecommendationLabel);
-            Assert.IsNull(uncompared.BestFreightLoopNetMinor);
+            Assert.AreEqual("Not Compared", plan.RecommendationLabel);
         }
 
         [Test]

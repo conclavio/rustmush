@@ -232,6 +232,35 @@ namespace TacSim.Tests
             Assert.AreEqual("npc.nadia old ceres stickney", Wire("npc.nadia"));
         }
 
+        /// <summary>B-193: the catalog lists the names of a running station as the game folds them.</summary>
+        [Test]
+        public void AutoWire_LeavesAFilledInDetailAsTheAuthorWroteIt()
+        {
+            var catalog = ContentStudioCatalog.Empty();
+            var hall = new StudioRoomEntry { Id = "room.c07_exchange", Name = "Exchange Hall" };
+            hall.Details.AddRange(new[] { "price_board", "sample_tap" });
+            var station = new StudioStationEntry { PackId = Freeport };
+            station.Rooms.Add(hall);
+            catalog.Stations.Add(station);
+            string Wire(string detail, string room = "room.c07_exchange")
+            {
+                var quest = new StudioQuestModel { EntryId = "quest.a", Npc = "npc.akintola", NpcPack = Freeport };
+                quest.Checkpoints.Add(new StudioQuestCheckpoint
+                {
+                    Id = "step_1", RoomPack = Freeport, RoomEntry = room, Detail = detail,
+                    Objective = new StudioQuestObjective { Kind = "observation" },
+                });
+                int changed = TacSimContentStudioModel.AutoWireQuestCheckpoints(quest, catalog);
+                return $"{changed} {quest.Checkpoints[0].Detail}";
+            }
+            Assert.AreEqual("0 sample tap", Wire("sample tap"));
+            // The audit reports an unknown one, and the author mends it.
+            Assert.AreEqual("0 sample tab", Wire("sample tab"));
+            Assert.AreEqual("1 price_board", Wire(" "));
+            Assert.AreEqual("1 Sample Tap", Wire("Sample Tap", "room.gone"));
+            Assert.AreEqual("1 price_board", Wire("sample tab", "room.gone"));
+        }
+
         [Test]
         public void Catalog_ReadsTheRouteOfATraveler()
         {
@@ -275,6 +304,25 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""goals"":[""Next""]}"), catalog));
             CollectionAssert.AreEqual(new[] { "Next" }, station.Goals);
             Assert.IsFalse(TacSimContentStudioModel.ApplyAssistPatchToNpc(station, JsonNode.Parse(@"{""note"":""sorry""}"), catalog));
+        }
+
+        [Test]
+        public void B417_ANewPersonIsWrittenWithoutTheFieldsThatAreEmpty()
+        {
+            var doc = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.people.test"",""version"":1,""requires"":[]},""entries"":{}}");
+            var npc = new StudioNpcModel { Slug = "new", EntryId = "npc.new", Name = "New" };
+            string Written() => TacSimContentStudioModel.ApplyNpcModelToDoc(doc, npc)["entries"]["npc.new"]["def"].ToJson();
+            string Same(string json) => JsonNode.Parse(json).ToJson();
+            Assert.AreEqual(
+                Same($@"{{""name"":""New"",""room"":""room.c04_concourse"",""room_pack"":""{Freeport}"",""tier"":""minor"",""profile"":{{}}}}"),
+                Written());
+
+            npc.Enabled = false;
+            npc.Watch.Add("arrivals");
+            npc.Tags.Add("dock");
+            Assert.AreEqual(
+                Same($@"{{""name"":""New"",""room"":""room.c04_concourse"",""room_pack"":""{Freeport}"",""tier"":""minor"",""tags"":[""dock""],""profile"":{{""watch"":[""arrivals""],""enabled"":false}}}}"),
+                Written());
         }
 
         [Test]

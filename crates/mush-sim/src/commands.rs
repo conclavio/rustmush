@@ -6,6 +6,7 @@ use std::sync::Arc;
 use mush_core::output::display_name;
 use std::collections::BTreeSet;
 
+use crate::billets::{Billet, Billets, billets_of};
 use crate::data::{
     CapacitySpec, DomainId, DomainStatus, HostAssignments, HostMounts, HostStations, MountId,
     MountSpec, PASSIVE_DRIVER, Pose, RECOVERY_LOG, RulesValue, SlotId, SpaceAnchor,
@@ -1640,8 +1641,15 @@ pub(crate) fn focused_station_of(
 
 /// Whether `actor` holds the seat `station` on `unit` (a billet), and the unit
 /// actually defines that station. No focus implied — billet is eligibility.
-pub(crate) fn holds_billet(ctx: &Ctx<'_>, actor: ObjId, unit: ObjId, station: &StationId) -> bool {
-    let s = st(ctx);
+pub(crate) fn holds_billet(
+    w: &mush_core::World,
+    actor: ObjId,
+    unit: ObjId,
+    station: &StationId,
+) -> bool {
+    let Some(s) = w.module_state::<SpatialState>() else {
+        return false;
+    };
     s.stations
         .get(&unit)
         .is_some_and(|hs| hs.stations.contains_key(station))
@@ -1657,24 +1665,30 @@ pub(crate) fn holds_billet(ctx: &Ctx<'_>, actor: ObjId, unit: ObjId, station: &S
 /// units (unless the actor is physically aboard that unit or holds `station`'s
 /// billet at its live console), `HookPoint::Perceive` concealment (including
 /// `mush-atlas` transit concealment), and out-of-band carrier transit units.
-pub(crate) fn can_see_station_unit(ctx: &Ctx<'_>, unit: ObjId, station: &StationId) -> bool {
-    let Some(obj) = ctx.w.get(unit) else {
+///
+/// `perceives` answers whether the first may perceive the second, by the live hooks.
+pub(crate) fn can_see_station_unit(
+    w: &mush_core::World,
+    perceives: &dyn Fn(ObjId, ObjId) -> bool,
+    actor: ObjId,
+    unit: ObjId,
+    station: &StationId,
+) -> bool {
+    let (Some(obj), Some(s)) = (w.get(unit), w.module_state::<SpatialState>()) else {
         return false;
     };
     if obj.flags.contains(Flags::GOING) {
         return false;
     }
-    let actor = ctx.actor;
-    let s = st(ctx);
     let aboard = matches!(
         s.parent_of(actor),
         SpatialParent::Interior { space, .. } if crate::aboard_host(s, space) == unit
     );
-    let holds_this_billet = holds_billet(ctx, actor, unit, station);
+    let holds_this_billet = holds_billet(w, actor, unit, station);
     let at_station_console = holds_this_billet
-        && console_room_of(ctx.w, unit, station)
-            .is_some_and(|room| ReachProof::Console { room }.is_reachable(ctx.w, actor));
-    let deployed = crate::deployed::excluded(ctx.w, crate::deployed::Shown::Unit(unit));
+        && console_room_of(w, unit, station)
+            .is_some_and(|room| ReachProof::Console { room }.is_reachable(w, actor));
+    let deployed = crate::deployed::excluded(w, crate::deployed::Shown::Unit(unit));
     if deployed && !aboard && !at_station_console {
         return false;
     }
@@ -1684,40 +1698,33 @@ pub(crate) fn can_see_station_unit(ctx: &Ctx<'_>, unit: ObjId, station: &Station
     // billeted pilot at the live console to reclaim `+focus` / `@station`
     // while keeping `can_perceive` (including `mush-atlas` transit concealment)
     // enforced on all non-deployed targets and non-console callers.
-    if unit != actor && !(deployed && at_station_console) && !ctx.can_perceive(actor, unit) {
+    if unit != actor && !(deployed && at_station_console) && !perceives(actor, unit) {
         return false;
     }
-    if let Some(book) = ctx.w.module_state::<JourneyBook>() {
+    if let Some(book) = w.module_state::<JourneyBook>() {
         let unit_root = crate::journey::under_way_root_of(s, book, unit);
         if unit_root.is_some() && crate::journey::under_way_root_of(s, book, actor) != unit_root {
             return false;
         }
     }
-    let see_hidden = perm::has_power(ctx.w, actor, Powers::SEE_HIDDEN);
-    if !see_hidden && !perm::controls(ctx.w, actor, unit) && !holds_this_billet {
+    let see_hidden = perm::has_power(w, actor, Powers::SEE_HIDDEN);
+    if !see_hidden && !perm::controls(w, actor, unit) && !holds_this_billet {
         if obj.flags.contains(Flags::DARK) {
             return false;
         }
-        let carried = ctx.w.contents_of(actor).contains(&unit);
+        let carried = w.contents_of(actor).contains(&unit);
         let in_dark_room = !carried
             && unit != actor
-            && ctx
-                .w
-                .get(actor)
-                .and_then(|a| a.location)
-                .is_some_and(|loc| {
-                    loc != unit
-                        && ctx
-                            .w
-                            .get(loc)
-                            .is_some_and(|r| r.flags.contains(Flags::DARK))
-                        && !perm::controls(ctx.w, actor, loc)
-                });
+            && w.get(actor).and_then(|a| a.location).is_some_and(|loc| {
+                loc != unit
+                    && w.get(loc).is_some_and(|r| r.flags.contains(Flags::DARK))
+                    && !perm::controls(w, actor, loc)
+            });
         if in_dark_room {
             return false;
         }
     }
-    is_nearby(ctx.w, actor, unit) || aboard || holds_this_billet
+    is_nearby(w, actor, unit) || aboard || holds_this_billet
 }
 
 /// The live, valid console room a station is operated from (`P2-MOD-62`):
@@ -1792,11 +1799,6 @@ pub(crate) fn console_room_of(
             .filter(|o| !o.flags.contains(Flags::GOING))
             .map(|_| loc)
     }
-}
-
-/// The console room a station is operated from: delegates to [`console_room_of`].
-pub(crate) fn console_room(ctx: &Ctx<'_>, unit: ObjId, station: &StationId) -> Option<ObjId> {
-    console_room_of(ctx.w, unit, station)
 }
 
 /// Relinquish an ordinary (non-proxy) focus whose console reach proof broke,
@@ -1898,24 +1900,18 @@ fn cmd_focus(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
 }
 
-/// `+focus <unit>/<station>` — take foreground control of one billet, atomically
-/// relinquishing the account's prior focus (invariant 1).
-fn focus_acquire(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let raw = ctx.args.raw().trim().to_string();
-    let (unit_ref, station_ref) = raw
-        .split_once('/')
-        .ok_or_else(|| CmdError::msg("Usage: +focus <unit>/<station>"))?;
-    // P2-MOD-61: validate `<station>` syntax BEFORE resolving `<unit>` so an
-    // invalid/empty station never acts as a unit existence oracle.
-    let station = StationId::new(station_ref)
-        .ok_or_else(|| CmdError::msg("Usage: +focus <unit>/<station>"))?;
+/// **Whether `actor` may take foreground control of any billet**: the account whose one focus it is.
+pub(crate) fn may_focus(
+    w: &mush_core::World,
+    actor: ObjId,
+) -> Result<mush_core::AccountId, CmdError> {
     // ---- E7c11: B0 (T11's guardrail, call site 1 of 4) ----
     // **Assumption of another station.** A proxy driver's `+focus` would
     // otherwise `claim` over the account's one foreground focus and silently
     // drop the seat it is driving — the seat's give-back never runs, the NPC's
     // station stays narrowed and the grant stays `Active`. T11 names this act
     // outright; the exit is `+seat/leave`.
-    crate::focus::seat_restriction(ctx.w, ctx.actor, crate::focus::ProxyAct::StationAssumption)
+    crate::focus::seat_restriction(w, actor, crate::focus::ProxyAct::StationAssumption)
         .map_err(CmdError::msg)?;
     // **Fold F4/B4, the account's one focus slot.** `seat_restriction` above is
     // DRIVER-scoped, so an alt of the driver's account is not narrowed by it —
@@ -1923,8 +1919,8 @@ fn focus_acquire(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // with none of a stand-down's work (D1's harm through a second door). The
     // refusal names no T11 act, because the reason is the occupied slot rather
     // than a discretion the alt was granted.
-    if let Some(seat) = crate::focus::account_proxy_seat(ctx.w, ctx.actor)
-        && seat.driver != ctx.actor
+    if let Some(seat) = crate::focus::account_proxy_seat(w, actor)
+        && seat.driver != actor
     {
         return Err(CmdError::msg(format!(
             "Another character on your account is driving a seat at `{}`; they must +seat/leave              before this account can take foreground control.",
@@ -1938,36 +1934,69 @@ fn focus_acquire(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // nothing, and no staff verb relinks. The map learns of a character in the
     // world-task turn that creates it now, so reaching this means the character
     // genuinely belongs to no account and there is nothing to type.
-    let account = account_oracle(ctx).account_of(ctx.actor).ok_or_else(|| {
-        CmdError::msg("This character has no account on record, so focus is unavailable.")
+    w.module_state::<AccountOracle>()
+        .and_then(|oracle| oracle.account_of(actor))
+        .ok_or_else(|| {
+            CmdError::msg("This character has no account on record, so focus is unavailable.")
+        })
+}
+
+/// **The console of `actor`'s billet `station` on `unit`, when they stand at it.**
+pub(crate) fn console_in_reach(
+    w: &mush_core::World,
+    actor: ObjId,
+    unit: ObjId,
+    station: &StationId,
+) -> Result<ObjId, CmdError> {
+    // Ownership alone never satisfies control (invariant 5): a billet is required.
+    if !holds_billet(w, actor, unit, station) {
+        return Err(CmdError::msg(format!(
+            "You hold no billet `{station}` on {}.",
+            display_name(w, unit)
+        )));
+    }
+    // Reach: a console must be co-located (cut 5's stub; cut 7 tightens it).
+    let room = console_room_of(w, unit, station).ok_or_else(|| {
+        CmdError::msg("That station has no console you can reach (it is nowhere placed).")
     })?;
+    if !(ReachProof::Console { room }).is_reachable(w, actor) {
+        return Err(CmdError::msg(format!(
+            "You are not at {}'s console; move there first.",
+            display_name(w, unit)
+        )));
+    }
+    Ok(room)
+}
+
+/// `+focus <unit>/<station>` — take foreground control of one billet, atomically
+/// relinquishing the account's prior focus (invariant 1).
+fn focus_acquire(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let raw = ctx.args.raw().trim().to_string();
+    let (unit_ref, station_ref) = raw
+        .split_once('/')
+        .ok_or_else(|| CmdError::msg("Usage: +focus <unit>/<station>"))?;
+    // P2-MOD-61: validate `<station>` syntax BEFORE resolving `<unit>` so an
+    // invalid/empty station never acts as a unit existence oracle.
+    let station = StationId::new(station_ref)
+        .ok_or_else(|| CmdError::msg("Usage: +focus <unit>/<station>"))?;
+    let account = may_focus(ctx.w, ctx.actor)?;
     // P2-MOD-61: non-staff unit resolution enforces perception, !DARK,
     // !deployed, non-transit, and locality BEFORE revealing any object name.
     let unit = if is_admin(ctx.w, ctx.actor) {
         match_object(ctx.w, ctx.actor, unit_ref.trim())?
     } else {
         match_object_visible(ctx.w, ctx.actor, unit_ref.trim(), |id| {
-            can_see_station_unit(ctx, id, &station)
+            can_see_station_unit(
+                ctx.w,
+                &|observer, subject| ctx.can_perceive(observer, subject),
+                ctx.actor,
+                id,
+                &station,
+            )
         })?
     };
-    // Ownership alone never satisfies control (invariant 5): a billet is required.
-    if !holds_billet(ctx, ctx.actor, unit, &station) {
-        return Err(CmdError::msg(format!(
-            "You hold no billet `{station}` on {}.",
-            display_name(ctx.w, unit)
-        )));
-    }
-    // Reach: a console must be co-located (cut 5's stub; cut 7 tightens it).
-    let room = console_room(ctx, unit, &station).ok_or_else(|| {
-        CmdError::msg("That station has no console you can reach (it is nowhere placed).")
-    })?;
+    let room = console_in_reach(ctx.w, ctx.actor, unit, &station)?;
     let reach = ReachProof::Console { room };
-    if !reach.is_reachable(ctx.w, ctx.actor) {
-        return Err(CmdError::msg(format!(
-            "You are not at {}'s console; move there first.",
-            display_name(ctx.w, unit)
-        )));
-    }
     // Preflight every bump BEFORE touching focus. The prior focus (if any, on a
     // different unit) is released; both witness bumps are checked here so an
     // exhausted epoch refuses with zero mutation and no focus is left behind.
@@ -2131,78 +2160,54 @@ fn focus_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// on records **visited** (D-LBK-5) and disclosing nothing about a unit's
 /// location the viewer may not perceive.
 fn cmd_stations(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let actor = ctx.actor;
-    let focused = focused_station(ctx, actor);
-    let mut lines: Vec<String> = Vec::new();
-    let mut truncated = false;
-    {
-        let s = st(ctx);
-        // B3: iterate the actor's OWN seats via `seats_by_actor`, so the scan cost
-        // is bounded by their own billet count and the `MAX_BILLETS_LISTED` cap —
-        // never a walk of every unit's whole (uncapped) `seats` map to skip other
-        // actors' seats.
-        let own: Vec<(ObjId, StationId)> = s
-            .derived
-            .seats_by_actor
-            .get(&actor)
-            .map(|seats| seats.iter().cloned().collect())
-            .unwrap_or_default();
-        for (unit, station) in own {
-            if lines.len() >= MAX_BILLETS_LISTED {
-                truncated = true;
-                break;
-            }
-            let role = s
-                .stations
-                .get(&unit)
-                .and_then(|hs| hs.stations.get(&station))
-                .map_or_else(|| "?".to_string(), |spec| spec.role.to_string());
-            let mark = if focused.as_ref() == Some(&(unit, station.clone())) {
-                " [FOCUSED]"
-            } else {
-                ""
-            };
-            // Name the unit (the crew member knows their own billet) but never its
-            // location.
-            lines.push(format!(
-                "  {} — `{station}` ({role}){mark}",
-                display_name(ctx.w, unit)
-            ));
-        }
+    let Billets { rows, total } = billets_of(ctx.w, ctx.actor);
+    if rows.is_empty() {
+        info(ctx, "You hold no billets.");
+        return Ok(());
     }
+    info(ctx, "Your billets:");
+    let shown = rows.len();
+    for billet in rows {
+        let line = billet_line(ctx.w, &billet);
+        info(ctx, line);
+    }
+    if shown < total {
+        info(
+            ctx,
+            format!("(only the first {MAX_BILLETS_LISTED} billets are shown.)"),
+        );
+    }
+    Ok(())
+}
+
+/// One row of `+stations`.
+fn billet_line(w: &mush_core::World, billet: &Billet) -> String {
+    let Billet { unit, station, .. } = billet;
     // ---- E7c11 independent verify fold, D8 ----
     // A live proxy seat is not one of the driver's OWN billets — it is keyed on
     // the NPC — so cut 11 rendered the driver's own list with `[FOCUSED]` on
     // nothing and the thing they were actually steering nowhere on it, while
     // `+focus` reported the seat and `@station/show` denied it. The seat is
-    // named here, with the represented NPC identified (T12). An actor with no
-    // proxy drive gets byte-identical output.
-    let seat_line = crate::focus::proxy_drive_of(ctx.w, ctx.actor).map(|drive| {
-        format!(
+    // named here, with the represented NPC identified (T12).
+    if let Some(npc) = billet.directs {
+        return format!(
             "  {} — `{}` (seat: you are directing {}) [FOCUSED]",
-            display_name(ctx.w, drive.unit),
-            drive.station,
-            display_name(ctx.w, drive.npc)
-        )
-    });
-    if lines.is_empty() && seat_line.is_none() {
-        info(ctx, "You hold no billets.");
-    } else {
-        info(ctx, "Your billets:");
-        for l in lines {
-            info(ctx, l);
-        }
-        if let Some(l) = seat_line {
-            info(ctx, l);
-        }
-        if truncated {
-            info(
-                ctx,
-                format!("(only the first {MAX_BILLETS_LISTED} billets are shown.)"),
-            );
-        }
+            display_name(w, *unit),
+            station,
+            display_name(w, npc)
+        );
     }
-    Ok(())
+    let role = billet.role.as_deref().unwrap_or("?");
+    let mark = if billet.focused { " [FOCUSED]" } else { "" };
+    // Name the unit (the crew member knows their own billet) but never its
+    // location. The number goes with it: from inside a cab or a bridge the
+    // unit's name matches nothing in the room, so `+focus` and `@station`
+    // find it by number alone (53a B-080).
+    format!(
+        "  {} (#{}) — `{station}` ({role}){mark}",
+        display_name(w, *unit),
+        unit.0
+    )
 }
 
 /// `@identity/audit <a>=<b>` — staff: do two characters share an account?
@@ -2816,7 +2821,7 @@ fn crews(ctx: &Ctx<'_>, actor: ObjId, unit: ObjId) -> bool {
     st(ctx).stations.get(&unit).is_some_and(|hs| {
         hs.stations
             .keys()
-            .any(|s| holds_billet(ctx, actor, unit, s))
+            .any(|s| holds_billet(ctx.w, actor, unit, s))
     })
 }
 
@@ -2943,13 +2948,13 @@ fn journey_plan(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     for l in lines {
         info(ctx, l);
     }
-    info(
-        ctx,
-        format!(
-            "Nothing was written. @journey/depart #{}={spec} commits it.",
-            carrier.0
-        ),
-    );
+    // The dry run ends as `/depart` would (53a B-242): with the game layer's own words where
+    // it refuses the route.
+    let refused = journey::carrier_hooks(ctx.w)
+        .and_then(|hooks| hooks.refuse_manual_departure(ctx.w, carrier, probe.route()));
+    let end =
+        refused.unwrap_or_else(|| format!("@journey/depart #{}={spec} commits it.", carrier.0));
+    info(ctx, format!("Nothing was written. {end}"));
     Ok(())
 }
 

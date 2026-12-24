@@ -45,6 +45,7 @@
   "delta_v_mps": 662576,
   "disabled": false,
   "emcon": "STD",
+  "free_flight": false,
   "heat_permille": 0,
   "hull_pct": 100,
   "hull_status": "operational",

@@ -91,7 +91,6 @@ namespace TacSim.UI
         public int ErrorCount;
         public int WarnCount;
         public int WorkloadBalanceScore = 100;
-        public string Grade = "A";
         public bool Balanced;
         public readonly List<StudioQuestGiverWorkloadRow> GiverRows = new List<StudioQuestGiverWorkloadRow>();
         public readonly List<StudioQuestWorkloadFinding> Findings = new List<StudioQuestWorkloadFinding>();
@@ -391,15 +390,6 @@ namespace TacSim.UI
         private static double Round1AwayQng(double v) =>
             v >= 0 ? Math.Floor(v * 10.0 + 0.5) / 10.0 : -Math.Floor(-v * 10.0 + 0.5) / 10.0;
 
-        private static string GradeFromQngScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
-        }
-
         private static List<(string entryId, string npcPack)> SelectEligibleCatalogGivers(ContentStudioCatalog catalog)
         {
             var outList = new List<(string entryId, string npcPack)>();
@@ -599,7 +589,6 @@ namespace TacSim.UI
             rep.ErrorCount = errCount;
             rep.WarnCount = warnCount;
             rep.WorkloadBalanceScore = Math.Max(0, Math.Min(100, 100 - errCount * 20 - warnCount * 8));
-            rep.Grade = GradeFromQngScore(rep.WorkloadBalanceScore);
             rep.Balanced = errCount == 0 && overloadedCount == 0;
             rep.Findings.AddRange(findings);
             rep.Summary = $"Giver workload: advice score {rep.WorkloadBalanceScore}% \u00b7 {rep.QuestCount} quests / {rep.DistinctGiverCount} givers \u00b7 max {rep.MaxGiverLoad} (cap {cap}) \u00b7 {rep.ErrorCount}e/{rep.WarnCount}w";

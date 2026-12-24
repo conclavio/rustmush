@@ -417,10 +417,7 @@ pub enum Berth<'a> {
 pub fn berth_of(w: &World, hull: ObjId) -> Berth<'_> {
     if w.module_state::<mush_sim::JourneyBook>()
         .is_some_and(|book| book.under_way(hull))
-        || w.module_state::<crate::space::tick::SpaceBubbleBook>()
-            .is_some_and(|book| {
-                book.free_flights.contains_key(&hull) || book.cluster_sessions.contains_key(&hull)
-            })
+        || off_the_lanes(w, hull)
     {
         return Berth::UnderWay;
     }
@@ -441,6 +438,15 @@ pub fn berth_of(w: &World, hull: ObjId) -> Berth<'_> {
         Some((_, def)) => Berth::Docked { map, def },
         None => Berth::Elsewhere,
     }
+}
+
+/// **Whether `hull` has left the lanes**: in free flight, or at an orbital cluster. Her journey is
+/// only paused then, so [`berth_of`] has her `UnderWay` and `voyage::passage_of` still reads it.
+pub(crate) fn off_the_lanes(w: &World, hull: ObjId) -> bool {
+    w.module_state::<crate::space::tick::SpaceBubbleBook>()
+        .is_some_and(|book| {
+            book.free_flights.contains_key(&hull) || book.cluster_sessions.contains_key(&hull)
+        })
 }
 
 /// **Whether a port entry is a hangar port** (doc 23 cut S.2, the lead's V3; D-23-1, D-23-3; §9's
@@ -655,15 +661,14 @@ fn readings_with(
 }
 
 /// **The hull room's status line** (18a §3; L18): `{name}` is the hull Thing's
-/// current name.
+/// current name. Off the lanes it names no passage, as `ship_line` does not (B-540).
 #[must_use]
 pub fn status_line(w: &World, view: &HullView<'_>) -> String {
     // Doc 18 cut IC9: a hull on passage — departing (a clearance filed) or under
     // way (its leg and ETA) — reads its passage first.
-    let template = match (
-        crate::port::voyage::passage_of(w, view.hull()),
-        berth_of(w, view.hull()),
-    ) {
+    let passage =
+        crate::port::voyage::passage_of(w, view.hull()).filter(|_| !off_the_lanes(w, view.hull()));
+    let template = match (passage, berth_of(w, view.hull())) {
         (Some(passage), _) => crate::port::voyage::status_passage_line(w, &passage),
         (None, Berth::Docked { def, .. }) => {
             // Doc 20 cut SM.2: on a site's pad the hull is settled, not docked.
@@ -694,10 +699,13 @@ pub fn status_line(w: &World, view: &HullView<'_>) -> String {
         .replace("{mark}", &view.row.mark)
 }
 
-/// `+ship`'s first line (doc 18 §2 step 5's form; L19).
-fn ship_line(w: &World, view: &HullView<'_>) -> String {
+/// `+ship`'s first line (doc 18 §2 step 5's form; L19). `port.fleet` sends it too. Off the lanes it
+/// names no passage: hers is only paused, and its arrival moves back with the clock (B-540).
+pub(crate) fn ship_line(w: &World, view: &HullView<'_>) -> String {
     // Doc 18 cut IC9: departing and under way read the passage.
-    if let Some(passage) = crate::port::voyage::passage_of(w, view.hull()) {
+    if let Some(passage) = crate::port::voyage::passage_of(w, view.hull())
+        && !off_the_lanes(w, view.hull())
+    {
         return crate::port::voyage::ship_passage_line(w, &passage)
             .replace("{name}", &name_of(w, view.hull()))
             .replace("{class}", view.class_word());
@@ -2169,7 +2177,9 @@ pub(crate) fn hull_stowage_json(
 }
 
 /// Projects the actor's port storage locker at `venue` (capacity, daily rent, arrears,
-/// vault endpoint id, and itemized stored lots) for the `port.trade` feed (Wave H).
+/// vault endpoint id, and itemized stored lots) for the `port.trade` feed (Wave H). `None` when a
+/// good in it does not read, as [`hull_stowage_json`] answers for a hold: at a port the clients take
+/// a null locker for one that cannot be read, not for none (B-432).
 pub(crate) fn locker_stowage_json(
     ctx: &HookReadContext<'_>,
     w: &World,
@@ -2211,7 +2221,7 @@ pub(crate) fn locker_stowage_json(
     let mut volume_l: u64 = 0;
     let mut items = Vec::new();
     for good in &goods.goods {
-        let qty = crate::port_tick::read_held_in(ctx, endpoint, &good.id).unwrap_or(0);
+        let qty = crate::port_tick::read_held_in(ctx, endpoint, &good.id).ok()?;
         if qty == 0 {
             continue;
         }

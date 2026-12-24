@@ -295,7 +295,6 @@ namespace TacSim.UI
             public readonly List<string> OverCapCommandNpcIds = new List<string>();
             public readonly List<StudioCastTokenConsumerRow> TopConsumers = new List<StudioCastTokenConsumerRow>();
             public int OpsReadinessScore = 100;
-            public string OpsReadinessGrade = "A";
         }
 
         public static StudioCastTokenAndLoreBudgetReport AnalyzeTokenAndLoreBudget(
@@ -394,7 +393,6 @@ namespace TacSim.UI
             penalty += Math.Min(15, rep.DriftedCommandCount * 5 + rep.OverCapCommandNpcIds.Count * 10);
 
             rep.OpsReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.OpsReadinessGrade = rep.OpsReadinessScore >= 90 ? "A" : rep.OpsReadinessScore >= 75 ? "B" : rep.OpsReadinessScore >= 60 ? "C" : rep.OpsReadinessScore >= 40 ? "D" : "F";
             return rep;
         }
 
@@ -429,7 +427,6 @@ namespace TacSim.UI
             public int EnabledCount;
             public int LorePoolCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public int ErrorCount;
             public int WarningCount;
@@ -449,15 +446,6 @@ namespace TacSim.UI
                 case "lore_interfaces": return 2;
                 default: return 4;
             }
-        }
-
-        private static string GradeForCastScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         public static StudioCastReleaseGateReport AnalyzeReleaseGate(
@@ -702,7 +690,6 @@ namespace TacSim.UI
 
             int rawWeighted = (int)Math.Round((p1Score * 30 + p2Score * 25 + p3Score * 25) / 80.0, MidpointRounding.AwayFromZero);
             int readinessScore = totalErrors > 0 ? Math.Min(rawWeighted, 74) : rawWeighted;
-            string grade = GradeForCastScore(readinessScore);
             bool readyForRelease = totalErrors == 0 && readinessScore >= 80;
 
             var rep = new StudioCastReleaseGateReport
@@ -711,7 +698,6 @@ namespace TacSim.UI
                 EnabledCount = audit.EnabledCount,
                 LorePoolCount = pools.Count,
                 ReadinessScore = readinessScore,
-                Grade = grade,
                 ReadyForRelease = readyForRelease,
                 ErrorCount = totalErrors,
                 WarningCount = totalWarnings,
@@ -808,7 +794,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int CoverageScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease = true;
             public readonly List<StudioCatalogHubStaffingRow> Hubs = new List<StudioCatalogHubStaffingRow>();
             public readonly List<StudioCatalogCastCoverageFinding> Findings = new List<StudioCatalogCastCoverageFinding>();
@@ -1105,7 +1090,6 @@ namespace TacSim.UI
             {
                 rep.StationCoveragePct = 100;
                 rep.CoverageScore = 100;
-                rep.Grade = "A";
                 rep.ReadyForRelease = true;
                 rep.Summary = "No stations or NPCs in catalog to audit.";
             }
@@ -1116,7 +1100,6 @@ namespace TacSim.UI
                     : 100;
                 int rawScore = Math.Max(0, 100 - rep.ErrorCount * 18 - rep.WarningCount * 6);
                 rep.CoverageScore = rep.ErrorCount > 0 ? Math.Min(rawScore, 74) : rawScore;
-                rep.Grade = GradeForCastScore(rep.CoverageScore);
                 rep.ReadyForRelease = rep.ErrorCount == 0 && rep.CoverageScore >= 80;
                 rep.Summary = $"Catalog cast coverage: advice score {rep.CoverageScore}%: {rep.TotalNpcs} NPC(s) ({rep.StationRoleNpcs} station / {rep.CrewNpcs} crew / {rep.PassengerNpcs} pax) across {rep.StaffedStationCount}/{rep.TotalStations} station(s) · {rep.ErrorCount} err / {rep.WarningCount} warn.";
             }
