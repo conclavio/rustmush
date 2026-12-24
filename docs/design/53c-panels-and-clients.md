@@ -611,7 +611,7 @@ typed rows, 32 at most.
 - A haul or an escort that a member posted for an organization is in that member's `work` alone, as in `+haul` and
   `+escort`. The other officers may withdraw it by its number, and none of their own lists shows it to them.
 - `crew_for_hire` is what `+sortie/crew` offers in the room where the reader stands, and not the whole port's.
-- The index of the hires is in RAM, `T/detachment/crew/hires.rs`. It is filled at the first port fire after a boot.
+- The index of the hires is in RAM, `T/detachment/crew/hires.rs`. It is filled at the boot.
 - The captor and the place of a hire in custody are left out, and so is a ship that is not the employer's. Where a
   lost hull lies is left out once Tycho Mutual has the job, because no command tells it then.
 - Whose board a player reads (Q-53-33) is one function, `board_to_read` in `crates/mush-market/src/services.rs`, for

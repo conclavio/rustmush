@@ -1402,6 +1402,7 @@ impl GameModule for TacsimRuleset {
         space::reacquire_custody_after_boot(ctx);
         // Doc 53c unit CL.26: what the sites hold now, so that only what changes later is told.
         port_operations_feed::loaded(ctx);
+        detachment::crew::hires::fill(ctx);
         match_::selection_refs::reconcile(ctx);
         let ejected = match_::cockpit::eject_all_at_boot(ctx);
         if !ejected.is_empty() {
