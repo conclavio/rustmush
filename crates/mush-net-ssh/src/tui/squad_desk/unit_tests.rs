@@ -498,6 +498,76 @@ fn a_lease_names_its_whole_price_and_goes_out_once() {
 }
 
 #[test]
+fn what_is_owed_for_late_rigs_stands_in_a_lease_and_a_return() {
+    let opened = |row: &str, change: fn(&mut Value)| {
+        let mut server = RecordedServer::new();
+        let list = &mut frame(&mut server, OPERATIONS)["rigs"];
+        let mut second = list["rows"][0].clone();
+        for (key, value) in [
+            ("tv_id", json!("#565")),
+            ("slot", json!(2)),
+            ("mark", json!("OWP-TV-02")),
+            ("can_return", json!(true)),
+            (
+                "return_terms",
+                json!({
+                    "is_write_off": false, "restoration_minor": 0, "restoration_text": "0.00cr",
+                    "deposit_released_text": "5000.00cr", "debt_minor": 0, "debt_text": "0.00cr",
+                }),
+            ),
+        ] {
+            second[key] = value;
+        }
+        // A rig held by title has no term.
+        let mut titled = second.clone();
+        titled["tv_id"] = json!("#566");
+        titled["standing"] = json!("title");
+        titled["past_term"] = Value::Null;
+        let late = &mut list["rows"][0];
+        late["past_term"] = json!(true);
+        late["owed_minor"] = json!(140_000);
+        late["owed_text"] = json!("1400.00cr");
+        list["rows"]
+            .as_array_mut()
+            .unwrap()
+            .extend([second, titled]);
+        list["lease_offers"][1]["can_lease"] = json!(true);
+        change(list);
+        desk(&mut server, b"6");
+        go_to(&mut server, row);
+        server
+    };
+    let settles = [
+        "First Occator takes what you owe for rigs past their term: 1400.00cr for rig 1 (OWP-TV-01).",
+        "It keeps the deposit",
+    ];
+    let (lease, back) = ("escort", "Hand rig 2 (OWP-TV-02) back to Occator");
+    let mut server = opened(lease, |_| {});
+    shows(&mut server, &["Enter: Lease it for 18900cr: 2500.00cr"]);
+    shows(&mut server, &settles);
+    let mut server = opened(back, |_| {});
+    shows(&mut server, &["5000.00cr of the deposit comes back."]);
+    shows(&mut server, &settles);
+    for change in [
+        (|list| without(&mut list["rows"][0], "owed_minor")) as fn(&mut Value),
+        |list| without(&mut list["rows"][0], "owed_text"),
+        |list| without(&mut list["rows"][0], "past_term"),
+        |list| list["truncated"] = json!(true),
+        |list| list["record_unreadable"] = json!(true),
+    ] {
+        for row in [lease, back] {
+            let mut server = opened(row, change);
+            shows(
+                &mut server,
+                &["It is not known what Occator takes first for rigs past their term."],
+            );
+            server.press(b"\r\r");
+            assert_eq!(server.commands, [""; 0]);
+        }
+    }
+}
+
+#[test]
 fn soundings_are_turned_off_and_on_by_what_the_server_says() {
     for (quiet, row, sends) in [
         (json!(false), "Mute the soundings", "+tv/quiet on"),
