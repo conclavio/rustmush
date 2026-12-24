@@ -1135,8 +1135,6 @@ namespace TacSim.UI
             {
                 var st = _arena.State;
                 var ti = _arena.CurrentTerrainIntel;
-                int shots = st.MatchHits + st.MatchMisses;
-                int accPct = shots > 0 ? Mathf.RoundToInt((st.MatchHits * 100f) / shots) : 0;
                 bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
                 bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
@@ -1171,8 +1169,8 @@ namespace TacSim.UI
                     MushProtocol.EscapeUnityRichText((st.Mode ?? "skirmish").ToUpperInvariant()),
                     st.RedAliveCount,
                     st.BlueAliveCount);
-                sb.AppendFormat("• Combat: <b>{0}</b> kills · <b>{1}/{2}</b> hits ({3}%)  |  {4}\n",
-                    st.MatchKills, st.MatchHits, shots, accPct, lockDesc);
+                sb.AppendFormat("• Combat: <b>{0}</b>  |  {1}\n",
+                    string.IsNullOrEmpty(st.ScoreText) ? "no shots" : st.ScoreText, lockDesc);
                 sb.AppendFormat("• Terrain &amp; Sensors: Cover <b>{0}</b>{1} · Sight {2:0}m · Scope {3}\n",
                     MushProtocol.EscapeUnityRichText(coverDesc),
                     MushProtocol.EscapeUnityRichText(losDesc),

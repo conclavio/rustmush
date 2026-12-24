@@ -1262,6 +1262,8 @@ none is named:
 - **Every purchase at a named price shows its total and takes a second press** (Q-53-7): on the board, in the hold, on
   the sky chart and in the talk window of Unity. The plan left single purchases to CL.11. A sale from the board stays one
   press, because it spends nothing. After the second press the button is off until the board was read again.
+- A listing and a bid cost a fee at once, and a bid holds its whole sum. So the forms of the web and Unity name both and
+  take a second press too. The terminal has no form for them.
 - The balance has a number but is no section, since it stands in the header of `port.trade`. The request layers count it
   beside the sections and ask for it with an answer that has none.
 - The clients read `my_orders` and not `open_quotes`, because the orders have the open ones too. The terminal's board

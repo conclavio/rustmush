@@ -339,6 +339,7 @@ pub mod rules;
 pub(crate) mod runtime;
 pub mod runtime_card;
 pub mod schema;
+pub mod score;
 pub mod slope;
 pub mod snapshot;
 pub mod snapshot_capacity;

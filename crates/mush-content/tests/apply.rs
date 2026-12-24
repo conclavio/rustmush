@@ -231,6 +231,22 @@ fn an_unchanged_pack_applied_twice_creates_nothing_and_plans_nothing() {
 }
 
 #[test]
+fn a_newer_version_with_the_same_entries_is_work_until_the_latch_has_it() {
+    let mut h = Harness::new();
+    let old = load_pack(&signed("lot", 1, TWO)).expect("loads");
+    let ((first, _), _) = h.with_ctx(|ctx, l, a| apply(ctx, l, a, &old).expect("applies"));
+    let new = load_pack(&signed("lot", 2, TWO)).expect("loads");
+    let p = plan(&new, h.latches.applied(&id("lot"))).expect("plan");
+    assert!(p.keeps_every_entry() && !p.is_noop());
+    assert_eq!((p.latched, p.version), (Some(1), 2));
+    let ((second, report), _) = h.with_ctx(|ctx, l, a| apply(ctx, l, a, &new).expect("applies"));
+    assert_eq!(report.unchanged, 2);
+    assert_eq!((second.version(), second.placed()), (2, first.placed()));
+    let p = plan(&new, h.latches.applied(&id("lot"))).expect("plan");
+    assert!(p.is_noop());
+}
+
+#[test]
 fn boot_deferral_is_opt_in_and_only_for_older_active_dependencies() {
     // A new seed can wait for an explicit dependency upgrade, but the same
     // policy must not turn missing/newer/corrupt content into a successful boot.

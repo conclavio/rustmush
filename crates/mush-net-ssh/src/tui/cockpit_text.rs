@@ -33,7 +33,7 @@ use mush_pixel::look;
 
 use super::pixel::picture_area;
 use super::render::{
-    NOT_IN_A_COCKPIT, PaneRows, readiness_word, rule_summary_lines, section_words,
+    NOT_IN_A_COCKPIT, PaneRows, readiness_word, rule_summary_lines, score_words, section_words,
 };
 
 /// The armour column's width: the doll and a section a row.
@@ -713,7 +713,7 @@ pub fn draw_replay_panel(
             .into_iter()
             .map(|r| r.line)
             .collect();
-        column(frame, *col, title, lines, false);
+        column(frame, *col, title, lines, true);
     }
     let block = header("COMMS");
     let inner = block.inner(right);
@@ -1231,6 +1231,9 @@ pub fn weapon_rows_with_elapsed(
         lines.push(Line::from(spans));
     }
 
+    // The server's count of the pilot's fire, as screen 0's status pane prints it.
+    lines.extend(score_words(cockpit).map(Line::from));
+
     // The active mind profile (`> Line`), then screen 0's rule summary.
     let active_profile = cockpit.get("mind").and_then(|m| {
         let active = usize::try_from(m.get("active")?.as_i64()?).ok()?;
@@ -1558,6 +1561,7 @@ mod tests {
                 "heat 40/100  \u{2588}\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}",
                 "cannon      ready   14/20    62%",
                 "machine_gun 1 s    380/500   21%",
+                "2/3 shots hit (66%), 0 kills",
                 "> Sniper",
                 "rules: S1 fire; MIND RULES",
             ]
@@ -1576,7 +1580,10 @@ mod tests {
         cold["weapons"][0]["rounds"] = 0.into();
         let rows = texts(&weapon_rows(&cold, true));
         assert_eq!(rows[0], "cannon      ready    0/20    62%");
-        assert_eq!(rows[3], "rules: S1 fire; MIND RULES");
+        assert_eq!(rows[4], "rules: S1 fire; MIND RULES");
+        // Nothing has come down yet: no score row.
+        cold["score"] = Value::Null;
+        assert_eq!(texts(&weapon_rows(&cold, true))[2], "> Sniper");
         // The rule summary is screen 0's: one per slot, sorted, bounded.
         let mut ruled = c.clone();
         ruled["rules"] = serde_json::json!([

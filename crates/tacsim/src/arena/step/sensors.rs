@@ -307,6 +307,7 @@ impl Arena {
                 // internals: which section the round found. The gate is
                 // `classified` and not merely `held`, because a section id is a
                 // chassis vocabulary — see `FrameNotice::Hit`'s `section`.
+                self.count_shot(unit, target, true);
                 let held = self.named_target(unit, target);
                 let classified = held.is_some() && self.target_classified(unit, target);
                 let named_section = classified.then(|| section.clone());
@@ -380,6 +381,7 @@ impl Arena {
             }
             EventKind::Miss { ref reason, .. } => {
                 if let Some((shooter, target)) = *in_flight {
+                    self.count_shot(shooter, target, false);
                     let held = self.named_target(shooter, target);
                     // **16b cut AE.2**: the reason is the platform's only while
                     // it holds the target. `moved`, `blocked`, `cover`, `wreck`
@@ -463,6 +465,7 @@ impl Arena {
             // the section arm above reads it.
             EventKind::UnitDestroyed { unit, by } => {
                 if let Some(shooter) = by {
+                    self.count_kill(shooter, unit);
                     let held = self.named_target(shooter, unit);
                     self.stage_notice(shooter, FrameNotice::Kill { contact: held });
                     // **16b cut E.2** (`B-45`; 16c §5's Q11): the shooter's own

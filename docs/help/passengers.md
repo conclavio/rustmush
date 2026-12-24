@@ -113,15 +113,15 @@ the current asker (`passenger.status` and `passenger.offer`, whose optional
 fallback lines useful with the model disabled, without asserting that an
 agreement, payment or boarding has already happened.
 
-The shipped `tacsim.passengers.stickney@2` is a separate pack. A current world
+The shipped `tacsim.passengers.stickney@3` is a separate pack. A current world
 installs it at its next boot; a world with older Ceres or Stickney content waits
 for staff to upgrade those dependencies. Use `@atlas/pack plan <pack>` and
 `@atlas/pack apply <fingerprint>`, then apply the passenger pack or restart.
 Existing station versions are never upgraded automatically.
-The independent `tacsim.passengers.ceres@1` adds Nadia at the Slack Line using
+The independent `tacsim.passengers.ceres@2` adds Nadia at the Slack Line using
 the same traveler template and dependency rules. It does not require the
 optional `tacsim.quests.first_steps` pack.
-Worlds that already applied passenger version 1 can plan and apply version 2
+Worlds that already applied passenger version 1 can plan and apply version 3
 through the same commands. The upgrade adds Leila's quest role to her existing
 identity, including if she has already reached Ceres.
 
