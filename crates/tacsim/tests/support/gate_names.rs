@@ -1,7 +1,8 @@
 //! **What the tables of gates share** (doc 53c §3, rule 3). A gate is a `can_` or a `may_` of a feed.
 //! Each unit keeps a table of the gates that it asks, with the command behind each:
-//! `bay_gates.rs`, `operations_gates.rs`, `people_gates.rs` and `port_feed_gates_jobs.rs`. The rule
-//! over them all is `every_gate_of_a_sample_is_in_the_table` in `port_feed_rules.rs`.
+//! `bay_gates.rs`, `operations_gates.rs`, `people_gates.rs`, `port_feed_gates_jobs.rs` and
+//! `port_feed_gates_finance.rs`. The rule over them all is `every_gate_of_a_sample_is_in_the_table` in
+//! `port_feed_rules.rs`.
 
 // Each binary uses its share of these.
 #![allow(dead_code)]

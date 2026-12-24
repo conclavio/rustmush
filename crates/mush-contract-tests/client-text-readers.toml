@@ -140,7 +140,7 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "a ticket's own words" = { functions = ["observeSys"], tests = 1, units = ["CL.40"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }
-marketHistory = { functions = ["observeSys"], tests = 1, units = ["CL.31"] }
+marketHistory = { functions = ["observeSys"], tests = 2, units = ["CL.31"] }
 journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/chatOffers.ts"]

@@ -1701,8 +1701,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       expect(codes.has(expected), `HISTORY_GOODS missing ${expected}`).toBe(true);
     }
 
-    // 2. Multi-venue history, multi-venue jobs (incl. crew), & remote quote formatters
-    expect(formatMarketHistoryCommand("metal_ore", "stickney")).toBe("+market/history tacsim:metal_ore market=stickney");
+    // 2. History, multi-venue jobs (incl. crew), & remote quote formatters
     expect(formatMarketHistoryCommand("torpedo")).toBe("+market/history tacsim:torpedo");
     expect(formatMarketJobsCommand("crew", "ceres")).toBe("+market/jobs crew market=ceres");
     expect(formatMarketJobsCommand("all", "stickney")).toBe("+market/jobs market=stickney");

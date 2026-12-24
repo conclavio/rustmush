@@ -170,11 +170,33 @@ pub fn sells_quantity(listing: &crate::Listing, quantity: u64) -> bool {
 /// it, which is E6b's D1 fix carried forward.
 #[must_use]
 pub fn is_current(ctx: &Ctx<'_>, q: &Quote) -> bool {
-    let now = ctx.w.now();
+    // **The hold's own deadline** (doc 18 cut IC0). A `Supply::Lot` listing is backed
+    // by a `mush-inventory` reservation with a deadline of its own, on the world's IC
+    // clock, and nothing here read it: a quote taken against a lapsed hold passed every
+    // declared-stamp check of `terms_stand`, the money leg came into force, and the matter leg
+    // then refused inside the settling bundle — the buyer paid and held nothing. The
+    // hold is read through the typed-state seam the composition delegated to this
+    // crate (the sweep's own reconcile read), and **anything but a live hold refuses**:
+    // lapsed, consumed, released, never placed, on another clock generation (K4a
+    // refuses the comparison rather than expiring early, and so does the settle), or
+    // unreadable from this context. Fail closed, because this is the point money moves.
+    let held = |listing| {
+        crate::lot::hold_standing(ctx, listing)
+            .is_none_or(|standing| standing == crate::lot::HoldStanding::Live)
+    };
+    let store = ctx.w.module_state::<MarketStore>();
+    terms_stand(ctx.w, q) && store.and_then(|s| s.listing(q.listing)).is_some_and(held)
+}
+
+/// **Whether the terms of a quote still stand**: [`is_current`] but for the hold behind a lot,
+/// which only the market's own contexts read.
+#[must_use]
+pub fn terms_stand(w: &World, q: &Quote) -> bool {
+    let now = w.now();
     if now >= q.expires.at {
         return false;
     }
-    let Some(store) = ctx.w.module_state::<MarketStore>() else {
+    let Some(store) = w.module_state::<MarketStore>() else {
         return false;
     };
     let Some(listing) = store.listing(q.listing) else {
@@ -192,21 +214,6 @@ pub fn is_current(ctx: &Ctx<'_>, q: &Quote) -> bool {
     if crate::projection::lapsed(listing.expires.at, listing.expires.clock, now) {
         return false;
     }
-    // **The hold's own deadline** (doc 18 cut IC0). A `Supply::Lot` listing is backed
-    // by a `mush-inventory` reservation with a deadline of its own, on the world's IC
-    // clock, and nothing here read it: a quote taken against a lapsed hold passed every
-    // declared-stamp check above, the money leg came into force, and the matter leg
-    // then refused inside the settling bundle — the buyer paid and held nothing. The
-    // hold is read through the typed-state seam the composition delegated to this
-    // crate (the sweep's own reconcile read), and **anything but a live hold refuses**:
-    // lapsed, consumed, released, never placed, on another clock generation (K4a
-    // refuses the comparison rather than expiring early, and so does the settle), or
-    // unreadable from this context. Fail closed, because this is the point money moves.
-    if crate::lot::hold_standing(ctx, listing)
-        .is_some_and(|standing| standing != crate::lot::HoldStanding::Live)
-    {
-        return false;
-    }
     let Some(entry) = store.entry_of(&q.catalog) else {
         return false;
     };
@@ -219,7 +226,7 @@ pub fn is_current(ctx: &Ctx<'_>, q: &Quote) -> bool {
         return false;
     }
     // Doc 48 cut EX.2 (Q-48-52): the titled object is still in the state the quote priced.
-    if asset_state(ctx.w, listing) != q.observed.state {
+    if asset_state(w, listing) != q.observed.state {
         return false;
     }
     // A retired vendor and a halted maker both stop honouring quotes; both are
@@ -227,7 +234,7 @@ pub fn is_current(ctx: &Ctx<'_>, q: &Quote) -> bool {
     // personal seller has no vendor row, and stops honouring them when it may no longer
     // trade (a person gone, an organization DL-06 has stopped).
     if listing.is_personal() {
-        if !crate::seller::personal_trading(ctx.w, listing) {
+        if !crate::seller::personal_trading(w, listing) {
             return false;
         }
     } else if store.vendor(listing.vendor).is_none_or(|v| !v.is_trading()) {

@@ -704,10 +704,9 @@ export function formatJobCommand(verb: string, jobId: string, go: boolean): stri
   return go ? `${verb} ${id} go` : `${verb} ${id}`;
 }
 
-export function formatMarketHistoryCommand(goodCode: string, venueId?: string | null): string {
-  const clean = goodCode.trim().replace(/^tacsim:/i, "") || "volatiles";
-  const ven = (venueId ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-  return ven ? `+market/history tacsim:${clean} market=${ven}` : `+market/history tacsim:${clean}`;
+/** Past prices are read at the port here alone: of another the server tells only its daily bulletin (Q-53-10). */
+export function formatMarketHistoryCommand(goodCode: string): string {
+  return `+market/history tacsim:${goodCode.trim().replace(/^tacsim:/i, "") || "volatiles"}`;
 }
 
 export function formatMarketDepthCommand(goodCode: string, venueId?: string | null): string {
@@ -12541,7 +12540,7 @@ export function buildHistoryPriceSignalAdvisor(
       loadLockerQty: 0,
       loadLockerCommand: null,
       depthCommand: goodId ? formatMarketDepthCommand(goodId, at) : null,
-      refreshHistoryCommand: goodId ? formatMarketHistoryCommand(goodId, at) : null,
+      refreshHistoryCommand: goodId ? formatMarketHistoryCommand(goodId) : null,
       quickScanGoods,
     };
   }
