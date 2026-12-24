@@ -1,6 +1,7 @@
 // DOM-free Unit Look, Damage Paper-Doll Grid Painter, and Baked Model Studio
 // model (mirrors `crates/mush-pixel/src/look.rs` invariants).
 import type { JsonValue } from "../proto";
+import type { LookCheck } from "../pixel/wasm";
 import type { CatalogData, ModelCatalogEntry, UnitCatalogEntry } from "./store";
 
 export const DOLL_MAX_W = 24;
@@ -124,17 +125,24 @@ export function parseUnitLook(doc: JsonValue | null): UnitLookModel | null {
   };
 }
 
-/** Serialize a structured look model back into canonical JSON, preserving unknown fields like `sprites`. */
+/** Write a structured look model into the document it was read from. A field that the model does not know stays. */
 export function applyUnitLookToDoc(
   originalDoc: JsonValue | null,
   next: UnitLookModel,
 ): JsonValue {
-  const out: Record<string, JsonValue> = {};
+  const out = (isRecord(originalDoc) ? JSON.parse(JSON.stringify(originalDoc)) : {}) as Record<
+    string,
+    JsonValue
+  >;
+  const oldDoll = isRecord(out.doll) ? (out.doll as Record<string, JsonValue>) : {};
+  const oldLegend = isRecord(oldDoll.legend) ? (oldDoll.legend as Record<string, JsonValue>) : {};
   out.units = [...next.units];
   out.label = next.label;
   out.short = next.short;
   if (next.model.trim().length > 0) {
     out.model = next.model.trim();
+  } else {
+    delete out.model;
   }
   const safeW = Number.isFinite(next.sizeWidthCm) ? Math.round(next.sizeWidthCm) : 400;
   const safeH = Number.isFinite(next.sizeHeightCm) ? Math.round(next.sizeHeightCm) : 200;
@@ -151,27 +159,70 @@ export function applyUnitLookToDoc(
       wObj[k.trim()] = v.trim();
     }
     out.weapons = wObj;
+  } else {
+    delete out.weapons;
   }
   if (next.doll) {
     const legendObj: Record<string, JsonValue> = {};
     for (const item of next.doll.legend) {
       if (item.glyph.length !== 1 || item.glyph === "." || item.glyph === " ") continue;
-      const entry: Record<string, JsonValue> = { section: item.section };
+      const old = oldLegend[item.glyph];
+      const entry: Record<string, JsonValue> = {
+        ...(isRecord(old) ? (old as Record<string, JsonValue>) : {}),
+        section: item.section,
+      };
       if (item.facet && item.facet.trim().length > 0) {
         entry.facet = item.facet.trim();
+      } else {
+        delete entry.facet;
       }
       legendObj[item.glyph] = entry;
     }
     out.doll = {
+      ...oldDoll,
       view: next.doll.view,
       rows: [...next.doll.rows],
       legend: legendObj,
     };
-  }
-  if (isRecord(originalDoc) && isRecord(originalDoc.sprites)) {
-    out.sprites = JSON.parse(JSON.stringify(originalDoc.sprites)) as JsonValue;
+  } else {
+    delete out.doll;
   }
   return out;
+}
+
+/**
+ * What the picture module says of a look beside the units it draws: the rules that a repository test holds
+ * every shipped look to (`check_look` in crates/mush-pixel/src/design.rs). `check` judges one unit at a
+ * time, so a fault that does not name the unit counts only when the look has it with every one of them.
+ */
+export function checkLookAgainstUnits(
+  look: JsonValue | null,
+  catalogUnits: ReadonlyArray<UnitCatalogEntry>,
+  check: (look: unknown, rules: unknown) => LookCheck,
+): LookCheck {
+  const bound = isRecord(look) && Array.isArray(look.units) ? look.units : [];
+  const found = bound.flatMap((id) => {
+    const unit = catalogUnits.find((u) => u.unit_id === id);
+    // Without its sections a row cannot be judged: the audit names a unit that the catalog lacks.
+    if (!unit?.sections) return [];
+    const rules = {
+      sections: unit.sections.map((s) => ({
+        id: s,
+        facets: (unit.section_facets?.[s] ?? []).map((facet) => ({ id: facet })),
+      })),
+      components: (unit.weapon_slots ?? []).map((slot) => ({ id: slot, role: { kind: "weapon" } })),
+    };
+    return [{ unitId: unit.unit_id, ...check({ ...(look as object), units: [unit.unit_id] }, rules) }];
+  });
+  const refusals = found.flatMap((one) =>
+    one.refusals.filter(
+      (line) => line.startsWith(one.unitId) || found.every((other) => other.refusals.includes(line)),
+    ),
+  );
+  return {
+    refusals: [...new Set(refusals)],
+    notes: [...new Set(found.flatMap((one) => one.notes))],
+  };
 }
 
 /** Paint a single pixel cell in the paper-doll grid, optionally mirroring horizontally. */

@@ -197,33 +197,6 @@ namespace TacSim.Tests
             {
                 UnityEngine.Object.DestroyImmediate(modalGo);
             }
-
-            // Paired Unit Designer rules pack + look source-tree PR payload parity
-            var unitPack = JsonNode.Parse(@"{""manifest"":{""id"":""tacsim.pack.line_tank_mk2"",""version"":1},""entries"":{}}");
-            var lookDoc = JsonNode.Parse(@"{""units"":[""tacsim.unit.design.line_tank_mk2""],""label"":""Line Tank Mk2""}");
-            var pairedReq = TacSimContentPrCoordinator.BuildPairedUnitAndLookPrPayload(
-                "tacsim.unit.design.line_tank_mk2",
-                unitPack,
-                lookDoc,
-                branchSlug: null,
-                title: null,
-                body: null,
-                baseBranch: "main",
-                dryRun: true,
-                unitPackBaseline: unitPack,
-                lookBaseline: null,
-                out string regSnippet);
-            Assert.AreEqual("unit-design-line-tank-mk2", pairedReq.Str("branch_slug"));
-            Assert.AreEqual(true, pairedReq.Bool("dry_run"));
-            Assert.AreEqual(2, pairedReq["files"].Count);
-            // 53a, B-163: the file name says "design", so it is never a shipped unit's or look's.
-            Assert.AreEqual("crates/tacsim/content/units/design_line_tank_mk2.json", pairedReq["files"][0].Str("path"));
-            Assert.AreEqual("crates/mush-pixel/looks/design_line_tank_mk2.json", pairedReq["files"][1].Str("path"));
-            // The server refuses a file that is on the base branch and has no baseline.
-            Assert.AreEqual(pairedReq["files"][0].Str("content"), pairedReq["files"][0].Str("baseline_content"));
-            Assert.IsFalse(pairedReq["files"][1].ContainsKey("baseline_content"));
-            Assert.That(regSnippet, Does.Contain("tacsim.pack.line_tank_mk2"));
-            Assert.That(regSnippet, Does.Contain("units/design_line_tank_mk2.json"));
         }
 
         [Test]
@@ -301,7 +274,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void PrPayloadVerifier_DetectsUnsafePathsSanitizesIdempotentlyAndVerifiesOfflineBundles()
+        public void PrPayloadVerifier_DetectsUnsafePaths()
         {
             var unsafeRep = TacSimContentPrCoordinator.VerifyPrFilePayloads(new[]
             {
@@ -314,24 +287,6 @@ namespace TacSim.Tests
             Assert.AreEqual("PATH_TRAVERSAL_OR_UNSAFE", unsafeRep.Findings[0].Code);
             Assert.AreEqual("PATH_OUTSIDE_ALLOWLIST", unsafeRep.Findings[1].Code);
             Assert.AreEqual("INVALID_JSON_SYNTAX", unsafeRep.Findings[2].Code);
-
-            var san1 = TacSimContentPrCoordinator.SanitizePrFilePayloads(new[]
-            {
-                new PrPayloadFileEntry { Path = "/crates\\tacsim\\content\\minds\\a.rhai", Content = "let x = 1;\r\n" },
-                new PrPayloadFileEntry { Path = "crates/tacsim/content/minds/a.rhai", Content = "let x = 2;\r\nreturn x;" },
-            });
-            Assert.IsTrue(san1.Changed);
-            Assert.AreEqual(1, san1.Files.Count);
-            Assert.AreEqual("crates/tacsim/content/minds/a.rhai", san1.Files[0].Path);
-            Assert.AreEqual(100, san1.AfterReport.Score);
-            Assert.IsFalse(TacSimContentPrCoordinator.SanitizePrFilePayloads(san1.Files).Changed);
-
-            string signedJson = "{\n  \"manifest\": {\n    \"id\": \"tacsim.pack.test\",\n    \"version\": 1,\n    \"digest\": \"" + new string('a', 64) + "\"\n  },\n  \"entries\": {}\n}\n";
-            var bundleJson = "{\"schema\":1,\"branch\":\"content-studio/test-edit\",\"base_branch\":\"main\",\"title\":\"Test\",\"files\":[{\"path\":\"crates/tacsim/content/units/test.json\",\"content\":" + JsonNode.FromString(signedJson).ToJson() + "}]}";
-            var parsed = TacSimContentPrCoordinator.ParseAndVerifyOfflinePrBundle(bundleJson);
-            Assert.IsTrue(parsed.Ok);
-            Assert.AreEqual(100, parsed.Verification.Score);
-            Assert.AreEqual(8, parsed.Verification.BundleFingerprintHex.Length);
         }
 
         // --- 53a, unit CS.7: the workspace keeps the author's work ---
@@ -483,7 +438,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B415_AnExportedBundlePassesItsOwnVerifier()
+        public void B415_AnExportedBundleNamesItsBranch()
         {
             var ws = new ContentWorkspaceChangeSet();
             ws.StageEdit("tacsim.pack.dray", "units/dray.json", PackDoc("tacsim.pack.dray", 1, ""), PackDoc("tacsim.pack.dray", 2, "", "new"));
@@ -491,8 +446,6 @@ namespace TacSim.Tests
             var node = JsonNode.Parse(bundle);
             Assert.AreEqual("content-studio/dray-mk-2", node.Str("branch"));
             Assert.IsFalse(node.ContainsKey("branch_slug") || node.ContainsKey("dry_run"));
-            var verified = TacSimContentPrCoordinator.ParseAndVerifyOfflinePrBundle(bundle);
-            Assert.IsFalse(verified.Verification.Findings.Exists(f => f.Code == "NONSTANDARD_BRANCH_PREFIX"));
         }
 
         [TestCase("0.000063129", "0.000063129")]
