@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use super::panels::{ARENA_MAP_FEED, ChanMsg, PanelStore, rich_plain};
 use super::port_walk::QuestExitBreadcrumb;
-use super::quests::QuestMarker;
+use super::quests::{QuestMarker, recover_rig_command};
 use super::replay::{self, Picture};
 use super::sheet::{Glyphs, SheetRow, sheet_rows};
 use super::voyage_strip::ShipPlace;
@@ -1140,6 +1140,13 @@ fn ic_days(seconds: i64) -> i64 {
     seconds.max(0).saturating_add(IC_DAY_SECONDS - 1) / IC_DAY_SECONDS
 }
 
+/// For whom a pane of the market has its rows, while that is an organization.
+fn acts_for_row(organization: Option<u64>, width: Option<usize>) -> Option<PaneRow> {
+    let whose = super::market::acts_for(organization)?;
+    let line = Span::styled(fitted(&whose, width), Style::default().fg(Color::Yellow));
+    Some(PaneRow::plain(Line::from(line)))
+}
+
 /// **The `mind.market` pane** (17g cut C3b; the C3 plan §2.4): a header and
 /// one row per listing at [`MARKET_COLUMN_STARTS`], keyed by the listing's
 /// code, then under the header the actor's own strip — `quote <code>
@@ -1158,6 +1165,7 @@ pub fn render_market_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         return PaneRows::one(super::market::NO_PAGE);
     };
     let width = ctx.pane.map(|(w, _)| usize::from(w));
+    let whose = acts_for_row(view.organization, width);
     // The own strip: a line per quote, then per waiting purchase. A code this
     // page lists is reached by its listing row, so its strip line is plain;
     // a code off the page — a purchase paid into escrow whose listing was
@@ -1197,7 +1205,8 @@ pub fn render_market_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         // The plan's "notice alone", unless the actor has something of its
         // own here: then the strip follows the notice.
         let notice = view.notice.as_deref().unwrap_or(super::market::NO_PAGE);
-        let mut rows = PaneRows::one(&fitted(notice, width)).rows;
+        let mut rows: Vec<PaneRow> = whose.into_iter().collect();
+        rows.extend(PaneRows::one(&fitted(notice, width)).rows);
         rows.extend(strip);
         return PaneRows { rows };
     }
@@ -1248,7 +1257,7 @@ pub fn render_market_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
             Some(4),
         )
     };
-    let mut rows = Vec::new();
+    let mut rows: Vec<PaneRow> = whose.into_iter().collect();
     if let Some(notice) = &view.notice {
         rows.push(PaneRow::plain(Line::from(dim_span_owned(&fitted(
             notice, width,
@@ -1299,6 +1308,16 @@ pub fn render_holdings_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         fitted(&format!("{this} section (h: {other})"), width),
         Style::default().add_modifier(Modifier::BOLD),
     )))];
+    rows.extend(acts_for_row(view.organization, width));
+    let more = view
+        .more_offers
+        .then(|| super::market::MORE_OFFERS.to_owned());
+    let offers = view.offers.iter().map(super::market::license_offer_text);
+    rows.extend(
+        offers
+            .chain(more)
+            .map(|offer| PaneRow::plain(Line::from(dim_span_owned(&fitted(&offer, width))))),
+    );
     if view.rows.is_empty() {
         rows.push(PaneRow::plain(Line::from(dim_span_owned(&fitted(
             "(nothing in this section)",
@@ -5328,6 +5347,7 @@ pub fn render_chart_table_rows_with_quest_context(
         ])));
     }
     if qc.ore_stowed == Some(false) {
+        let recover = recover_rig_command(qc.quest_mining.and_then(|m| m.rig_out));
         let ore = qc
             .quest_mining
             .map(|m| m.target_ore_slug.replace('_', " "))
@@ -5340,7 +5360,7 @@ pub fn render_chart_table_rows_with_quest_context(
             Span::styled("[RECOVER RIG FIRST] ", recover_style),
             Span::styled(
                 clean(&format!(
-                    "Stow mined {ore} (+tv/1 recover go) before returning to {port}{step_badge}"
+                    "Stow mined {ore} ({recover}) before returning to {port}{step_badge}"
                 )),
                 recover_style,
             ),
@@ -5999,6 +6019,7 @@ pub fn render_quarry_side_rows_with_quest_context(
     let active_mine = qc.quest_mining.filter(|m| !m.mine_done);
     let post_mine_banner = || -> Option<PaneRow> {
         let m = qc.quest_mining.filter(|m| m.mine_done)?;
+        let recover = recover_rig_command(m.rig_out);
         let ore = m.target_ore_slug.replace('_', " ");
         let port_label = qc
             .return_dest
@@ -6014,7 +6035,7 @@ pub fn render_quarry_side_rows_with_quest_context(
                 Span::styled("[RECOVER RIG FIRST] ", recover_style),
                 Span::styled(
                     clean(&format!(
-                        "Stow mined {ore} (+tv/1 recover go) before returning to {port_label}{step_badge}"
+                        "Stow mined {ore} ({recover}) before returning to {port_label}{step_badge}"
                     )),
                     recover_style,
                 ),
@@ -6032,7 +6053,7 @@ pub fn render_quarry_side_rows_with_quest_context(
                 Span::styled("[QUEST] ", quest_style),
                 Span::styled(
                     clean(&format!(
-                        "Recover rig (+tv/1 recover go) then return: {port_label} (+ship/plan {port_id}){step_badge}"
+                        "Recover rig ({recover}) then return: {port_label} (+ship/plan {port_id}){step_badge}"
                     )),
                     quest_style,
                 ),
@@ -9687,6 +9708,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         };
         let row_texts = |rows: PaneRows| -> Vec<String> {
             rows.rows
@@ -9839,6 +9861,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         };
         let mine_rows = row_texts(render_chart_table_rows_with_quest(
             &chart_data,
@@ -9945,6 +9968,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         };
         let rec_pane = render_chart_table_rows_with_quest_context(
             &chart_data,
@@ -10013,6 +10037,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         };
         let ceres = super::super::quests::QuestDestinationHint {
             quest_title: "Scan, Sound, and Mine".into(),

@@ -8,7 +8,7 @@ use mush_economy::{EconomySnapshot, EconomyStore, Hold, HoldAct, HoldPurpose};
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
-use super::accounts::share_of_account;
+use super::accounts::{accounts_that_wait, share_of_account};
 use super::known_whose_json;
 use crate::port_feed_wire::{
     Reader, Share, capped, deadline_json, gate_json, known_principal_json, merged,
@@ -65,7 +65,9 @@ fn standing_holds<'a>(w: &World, economy: &'a EconomySnapshot, reader: Reader) -
         let holds: Vec<&Hold> = on_theirs.chain(economy.standing_holds_for(party)).collect();
         holds
     };
-    parties.iter().flat_map(of).collect()
+    let to_sign = accounts_that_wait(economy);
+    let to_sign = to_sign.flat_map(|account| economy.standing_holds_on(account.id));
+    parties.iter().flat_map(of).chain(to_sign).collect()
 }
 
 /// What `@hold/list` lists of the reader's own that still stands, by [`Share`], the newest first.

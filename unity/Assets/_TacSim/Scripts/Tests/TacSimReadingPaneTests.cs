@@ -56,7 +56,6 @@ namespace TacSim.Tests
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) world.SelectTab(tab);
             world.SetOpen(false);
             foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) squad.SetOpen(true, tab);
-            CollectionAssert.Contains(_sent, "+enduser");
             string[] read = { "+clocks", "+operation", "+chronicle", "+recap", "+record", "+npc/", "+hull/box", "+relay/receipts", "+law", "+notes" };
             CollectionAssert.IsEmpty(_sent.Where(c => read.Any(r => c.StartsWith(r, StringComparison.Ordinal))));
         }
@@ -165,12 +164,11 @@ namespace TacSim.Tests
             var world = _coord.Hud.SceneIntelModal;
             world.SetOpen(true);
             world.SelectTab(SceneIntelTab.RecordTickets);
-            Server("The Registry lists you as a Class III end user, account #309.");
-            StringAssert.Contains("REGISTERED #309", world.EndUserSummarySnapshot);
+            string register = world.EndUserSummarySnapshot;
             world.SelectTab(SceneIntelTab.RpScene);
             Press(world, "RECAP");
             Server("Recap of Docking Bay Confrontation (scene #42) — as you witnessed it:", "  The Registry has suspended your Class III end-user registration, account #309.");
-            StringAssert.Contains("REGISTERED #309", world.EndUserSummarySnapshot);
+            Assert.AreEqual(register, world.EndUserSummarySnapshot);
             StringAssert.Contains("The Registry has suspended", world.RecapSnapshot);
         }
 

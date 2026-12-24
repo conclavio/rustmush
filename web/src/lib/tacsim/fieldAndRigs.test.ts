@@ -16,9 +16,10 @@ import {
 
 describe("the commands of a field and of the rigs", () => {
   it("are safe, and none is hidden from the log", () => {
-    expect(buildFieldMarkContactCommand("NE", "close")).toBe("+field/mark ne close=hostile");
+    expect(buildFieldMarkContactCommand("NE", "close")).toBe("+field/mark bearing ne close=hostile");
+    expect(buildFieldMarkContactCommand("E")).toBe("+field/mark bearing e=hostile");
     expect(buildFieldFireContactCommand("sw")).toBe("+field/fire sw");
-    expect(buildFieldMarkPartyCommand("b", "hostile")).toBe("+field/mark B=hostile");
+    expect(buildFieldMarkPartyCommand("ahuna_port", 2, "b", "hostile")).toBe("+field/mark ahuna_port#2/B=hostile");
     expect(buildFieldVoidCommand()).toBe("+field/void");
     expect(buildTvLeaseCommand(null)).toBe("+tv/lease go");
     expect(buildTvLeaseCommand("escort")).toBe("+tv/lease escort go");
@@ -30,7 +31,9 @@ describe("the commands of a field and of the rigs", () => {
     expect(buildTvPlanClearCommand(1)).toBe("+tv/1 plan clear");
     expect(buildTvBayCommand(true)).toBe("+tv/bay in");
     expect(buildTvQuietCommand(true)).toBe("+tv/quiet on");
-    expect(buildFieldMarkPartyCommand("BB", "hostile")).toBeNull();
+    expect(buildFieldMarkPartyCommand("ahuna_port", 2, "BB", "hostile")).toBeNull();
+    expect(buildFieldMarkPartyCommand("ahuna_port", null, "B", "hostile")).toBeNull();
+    expect(buildFieldMarkPartyCommand("a b", 2, "B", "hostile")).toBeNull();
 
     expect(isBackgroundUiQuery("+field")).toBe(false);
     expect(isBackgroundUiQuery("+field/fire ne")).toBe(false);

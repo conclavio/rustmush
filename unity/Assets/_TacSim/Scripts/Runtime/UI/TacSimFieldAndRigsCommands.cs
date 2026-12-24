@@ -20,12 +20,13 @@ namespace TacSim.UI
             "close", "near", "far", "distant"
         };
 
+        /// <summary>It says that it is a bearing, so inside a field it marks nobody: there a lone N, E, S or W is a party.</summary>
         public static string BuildFieldMarkContactCommand(string bearing, string band = null)
         {
             string b = NormalizeBearing(bearing);
             if (b == null) return null;
             string bd = NormalizeBand(band);
-            return bd != null ? $"+field/mark {b} {bd}=hostile" : $"+field/mark {b}=hostile";
+            return bd != null ? $"+field/mark bearing {b} {bd}=hostile" : $"+field/mark bearing {b}=hostile";
         }
 
         public static string BuildFieldFireContactCommand(string bearing, string band = null)
@@ -36,14 +37,17 @@ namespace TacSim.UI
             return bd != null ? $"+field/fire {b} {bd}" : $"+field/fire {b}";
         }
 
-        public static string BuildFieldMarkPartyCommand(string partyLetter, string mark)
+        /// <summary>It names the field, by its site and its number there, so it marks nobody anywhere else.</summary>
+        /// <param name="ordinal">0 when it is not known.</param>
+        public static string BuildFieldMarkPartyCommand(string site, long ordinal, string partyLetter, string mark)
         {
+            if (site == null || !Regex.IsMatch(site, @"^[a-z0-9_.]+\z") || ordinal < 1) return null;
             if (string.IsNullOrWhiteSpace(partyLetter) || string.IsNullOrWhiteSpace(mark)) return null;
             string p = partyLetter.Trim().ToUpperInvariant();
             if (p.Length != 1 || p[0] < 'A' || p[0] > 'Z') return null;
             string m = mark.Trim().ToLowerInvariant();
             if (m != "hostile" && m != "friendly" && m != "clear") return null;
-            return $"+field/mark {p}={m}";
+            return $"+field/mark {site}#{ordinal}/{p}={m}";
         }
 
         public static string BuildFieldVoidCommand() => "+field/void";

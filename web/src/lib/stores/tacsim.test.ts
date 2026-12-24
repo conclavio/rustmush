@@ -102,7 +102,7 @@ describe("what comes with a hint", () => {
     room("#1");
     expect(refreshed).toHaveLength(1);
     room("#2");
-    expect(refreshed.slice(1).map(([feed]) => feed)).toEqual(["port.trade", "port.finance"]);
+    expect(refreshed.slice(1).map(([feed]) => feed)).toEqual(["port.trade", "port.finance", "port.industry", "port.jobs", "port.fleet", "port.operations"]);
     // The simulator center and the bay of a ship have lists of their own.
     expect(refreshed[1]![1]).toContain("simulator_history");
   });
@@ -168,27 +168,17 @@ describe("tacsim.content pack sync (48e L8, clients:G1)", () => {
 describe("the desk that a reply feeds", () => {
   // Every parser family with the verbs that print its lines. A new family does not compile without a row.
   const VERBS: Record<PendingSysParserFamily, string[]> = {
-    jobBoard: ["+market/jobs", "+sortie/crew"],
-    industry: ["+works", "+works/order", "+yard", "+yard/order"],
     coopStatement: ["+coop", "+coop/statement"],
-    activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
-    activeContracts: ["+haul", "+escort", "+survey", "+salvage", "+salvage/jobs"],
-    salvageDesk: ["+salvage", "+salvage/forsale"],
     treasuryDesk: ["@account", "@econ/pay", "@hold", "@obligation", "@contract"],
     fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
-    wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1", "+ship/mind", "+bay"],
+    wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1"],
     autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
-    mindMarket: ["+minds", "+minds/mine", "@mind/publish"],
-    stations: ["@station/show", "+stations"],
-    journeyWorkshop: ["@journey", "@mind", "@mind/show 1"],
+    journeyWorkshop: ["@journey", "@journey/show #1"],
     campaignForcesOps: ["@op", "@op/full op1"],
     inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
-    bayReport: ["+bay", "+bay/order #1=all"],
-    coreDesk: ["+core", "+core/offers", "+enduser", "+enduser/show", "+enduser/apply"],
     accountStanding: ["+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
-    complianceAndTickets: ["+enduser", "+enduser/apply"],
   };
 
   it("is reached from each of its own verbs (B-125)", () => {
@@ -207,23 +197,17 @@ describe("the desk that a reply feeds", () => {
       "+travel", "+travel/status", "+travel/cancel", "+stakeout", "+stakeout/end", "+intercept Ann", "+intercept/release #2",
       "+seat/list", "+seat/accept op1/seat4", "+crewcall/list", "+muster op1", "+muster/lock op1",
       "+relaypair", "+relaypair/stock", "+relayfleet", "+relayfleet/fund",
-      "+home", "+home/leave 4", "+guest", "+guest/add Ilse", "+party", "+party/leave 4", "+field", "+field/void", "+focus", "+focus/release",
+      "+home", "+home/leave 4", "+guest", "+guest/add Ilse", "+party", "+party/leave 4", "+field", "+field/void", "+focus", "+focus/release", "+stations", "@station/show", "+ship/mind", "+bay",
       "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
       "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",
+      "+market/jobs", "+haul", "+haul/deliver 1 go", "+escort", "+survey", "+sortie/crew", "+sortie/contract #1", "+sortie/hire #1", "+passage",
+      "+salvage", "+salvage/jobs", "+salvage/forsale",
+      "+works", "+works/order metals", "+yard", "+yard/fund dray=org:3", "+core", "+core/offers", "+enduser", "+enduser/apply go",
+      "+minds", "+minds/holdings", "@mind", "@mind/list", "@mind/publish 7 form=open", "@mind/attest 7", "@mind/rate scout@4",
       "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",
       "+build", "+build/status", "+build/show 14", "+build/place shop=Hi",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);
-  });
-
-  it("offers to confirm the end-user registration once the server shows its fee (B-125)", () => {
-    const { store } = storeWithCalls();
-    store.recordOutboundCommand("+enduser/apply");
-    store.observeSys(
-      "The Registry registers you as a Class III end user for 2500.00cr, once. To register, type: +enduser/apply go",
-    );
-    expect(store.complianceAndTickets.endUserPreviewArmed).toBe(true);
-    expect(store.coreDeskLines).toHaveLength(1);
   });
 });

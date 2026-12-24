@@ -286,7 +286,12 @@ pub(super) fn takes(gate: Gate, act: String, command: Option<String>, complete: 
         (Gate::Open, Some(_)) if !complete => (Gate::Shut(UNPRICED.to_owned()), String::new()),
         (gate, command) => (gate, command.unwrap_or_default()),
     };
-    RowAct::Send { gate, act, command }
+    RowAct::Send {
+        gate,
+        act,
+        command,
+        terms: String::new(),
+    }
 }
 
 fn number(text: Option<&str>) -> Option<&str> {

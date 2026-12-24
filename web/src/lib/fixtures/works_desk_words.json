@@ -1,0 +1,1974 @@
+{
+ "about": "What the works, the yard, the fitting shop and the register say in every client (doc 53 unit CL.36). A line with an act has the act below it: what it does -> its command, `(one press)` for one that does not ask again, and `off` with the reason when it cannot be done.",
+ "cases": [
+  {
+   "name": "the fronts of the sample",
+   "desk": "fronts",
+   "sample": "port_industry.json",
+   "frame": null,
+   "words": [
+    "== The works and the yard",
+    "The works: Yard Maintenance Spine, 2 of 2 slots free, booking fee 847.00cr.",
+    "The yard: Yard Observation Gallery, a heavy yard, 2 of 2 slots free, booking fee 1631.00cr.",
+    "Your open orders: 1 of the 16 that you may have."
+   ]
+  },
+  {
+   "name": "a front that takes no order, and one that nobody knows of",
+   "desk": "fronts",
+   "sample": null,
+   "frame": {
+    "facilities": {
+     "works": {
+      "front": "works",
+      "name": "Maintenance Spine",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "free_slots": null,
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "may_order": false,
+      "order_blocked_text": "Your account cannot cover the booking fee."
+     }
+    },
+    "max_open_contracts": 16,
+    "open_contract_count": null
+   },
+   "words": [
+    "== The works and the yard",
+    "The works: Maintenance Spine, unknown of 2 slots free, booking fee 847.00cr.",
+    "Your account cannot cover the booking fee.",
+    "Whether there is a yard here is unknown.",
+    "Your open orders: unknown of the 16 that you may have."
+   ]
+  },
+  {
+   "name": "no front",
+   "desk": "fronts",
+   "sample": null,
+   "frame": {
+    "facilities": {
+     "works": null,
+     "yard": null
+    },
+    "max_open_contracts": 16,
+    "open_contract_count": 3
+   },
+   "words": [
+    "== The works and the yard",
+    "There is no works and no yard here.",
+    "Your open orders: 3 of the 16 that you may have."
+   ]
+  },
+  {
+   "name": "the orders of the sample",
+   "desk": "orders",
+   "sample": "port_industry.json",
+   "frame": null,
+   "words": [
+    "== Order 170: fittings x1 at the works",
+    "Yard Maintenance Spine: booked, short 1 carbon_ore.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "carbon ore, run-of-mine: 0 of 1 delivered. Stickney Yards can list 1 for you, for 60.00cr",
+    "  Have Stickney Yards list 1 of carbon ore, run-of-mine for you at 60.00cr each -> +works/buy 170=carbon_ore (one press)",
+    "What you hold for it",
+    "  off: Deliver what order 170 still needs -> +works/deliver 170=all (one press): That hold carries none of order 170's short bill goods.",
+    "Its cancellation",
+    "  Cancel order 170 and lose the booking fee of 847.00cr -> +works/cancel 170"
+   ]
+  },
+  {
+   "name": "an open ask, a private one, and goods in the hold",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 7,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [
+        {
+         "good": "carbon_ore",
+         "good_label": "carbon ore, run-of-mine",
+         "delivered": 0,
+         "required": 10,
+         "shortfall": 10,
+         "deliverable_units": 4,
+         "next_purchase": {
+          "seller_name": "Stickney Yards",
+          "quantity": 10,
+          "unit_minor": 600,
+          "unit_text": "6.00cr",
+          "total_minor": 6000,
+          "total_text": "60.00cr",
+          "offer": "open",
+          "offer_expires_utc": null
+         },
+         "can_buy": true,
+         "buy_blocked_text": null
+        },
+        {
+         "good": "tacsim.part.plant.light_mk1",
+         "good_label": "light power plant",
+         "delivered": 0,
+         "required": 1,
+         "shortfall": 1,
+         "deliverable_units": 0,
+         "next_purchase": {
+          "seller_name": "Stickney Yards",
+          "quantity": 1,
+          "unit_minor": 120000,
+          "unit_text": "1200.00cr",
+          "total_minor": 120000,
+          "total_text": "1200.00cr",
+          "offer": "private",
+          "offer_expires_utc": 9
+         },
+         "can_buy": true,
+         "buy_blocked_text": null
+        },
+        {
+         "good": "metals",
+         "good_label": "metal concentrate",
+         "delivered": 5,
+         "required": 5,
+         "shortfall": 0,
+         "deliverable_units": 0,
+         "next_purchase": null,
+         "can_buy": false,
+         "buy_blocked_text": "Order 7's bill is covered."
+        }
+       ],
+       "can_deliver": true,
+       "deliver_blocked_text": null,
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Order 7: fittings x2 at the works",
+    "Maintenance Spine: booked, short 10 carbon_ore.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "carbon ore, run-of-mine: 0 of 10 delivered. Next: 10 from Stickney Yards for 60.00cr",
+    "  Buy 10 of carbon ore, run-of-mine from Stickney Yards for 60.00cr -> +works/buy 7=carbon_ore",
+    "light power plant: 0 of 1 delivered. Next: 1 from Stickney Yards for 1200.00cr",
+    "  Buy 1 of light power plant from Stickney Yards for 1200.00cr -> +works/buy 7=tacsim.part.plant.light_mk1",
+    "What you hold for it: 4 of carbon ore, run-of-mine",
+    "  Deliver what order 7 still needs: 4 of carbon ore, run-of-mine -> +works/deliver 7=all (one press)",
+    "Its cancellation",
+    "  Cancel order 7 and lose the booking fee of 847.00cr -> +works/cancel 7"
+   ]
+  },
+  {
+   "name": "a purchase without its price, and one that is refused",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 7,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [
+        {
+         "good": "carbon_ore",
+         "good_label": "carbon ore, run-of-mine",
+         "delivered": 0,
+         "required": 10,
+         "shortfall": 10,
+         "deliverable_units": 0,
+         "next_purchase": {
+          "seller_name": "Stickney Yards",
+          "quantity": 10,
+          "unit_minor": 600,
+          "unit_text": "6.00cr",
+          "total_text": "60.00cr",
+          "offer": "open",
+          "offer_expires_utc": null
+         },
+         "can_buy": true,
+         "buy_blocked_text": null
+        },
+        {
+         "good": "metals",
+         "good_label": "metal concentrate",
+         "delivered": null,
+         "required": 5,
+         "shortfall": null,
+         "deliverable_units": 0,
+         "next_purchase": null,
+         "can_buy": false,
+         "buy_blocked_text": "Nobody here sells metals."
+        }
+       ],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Order 7: fittings x2 at the works",
+    "Maintenance Spine: booked, short 10 carbon_ore.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "carbon ore, run-of-mine: 0 of 10 delivered",
+    "  off: Buy carbon ore, run-of-mine -> +works/buy 7=carbon_ore: The server did not say how much it is.",
+    "metal concentrate: unknown of 5 delivered",
+    "  off: Buy metal concentrate -> +works/buy 7=metals: Nobody here sells metals.",
+    "What you hold for it",
+    "  off: Deliver what order 7 still needs -> +works/deliver 7=all (one press): That hold carries none of order 7's short bill goods.",
+    "Its cancellation",
+    "  Cancel order 7 and lose the booking fee of 847.00cr -> +works/cancel 7"
+   ]
+  },
+  {
+   "name": "a fee that has risen, booked by a colleague for an organization",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 7,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": false,
+       "requester": null,
+       "beneficiary": {
+        "kind": "organization",
+        "id": 30,
+        "name": "Meridiani"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "supplied",
+       "phase_text": "supplied, waiting for a slot",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": true,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 30000,
+       "live_fee_text": "300.00cr",
+       "fee_risen": true,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": false,
+       "cancel_blocked_text": "That order is not yours to cancel.",
+       "cancel_forfeit_minor": null,
+       "cancel_forfeit_text": null
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Order 7: fittings x2 at the works",
+    "Maintenance Spine: supplied, waiting for a slot.",
+    "A colleague booked it.",
+    "What it makes goes to Meridiani.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "The fee is 300.00cr now. For that the order will be canceled once it has its materials, and the booking fee and the materials come back.",
+    "The counter is still settling its last step.",
+    "Its cancellation",
+    "  off: Cancel order 7 -> +works/cancel 7: That order is not yours to cancel."
+   ]
+  },
+  {
+   "name": "work under way, which costs its share to cancel",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 7,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "running",
+       "phase_text": "running, 2 of 12 work units",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": null,
+       "live_fee_text": null,
+       "fee_risen": null,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 4417,
+       "cancel_forfeit_text": "44.17cr"
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Order 7: fittings x2 at the works",
+    "Maintenance Spine: running, 2 of 12 work units.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "Its cancellation",
+    "  Cancel order 7 and lose the booking fee of 847.00cr, and 44.17cr for the work done -> +works/cancel 7"
+   ]
+  },
+  {
+   "name": "work under way, whose cancellation has no price",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 7,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "running",
+       "phase_text": "running, 2 of 12 work units",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": null,
+       "live_fee_text": null,
+       "fee_risen": null,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_text": "44.17cr"
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Order 7: fittings x2 at the works",
+    "Maintenance Spine: running, 2 of 12 work units.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "Its cancellation",
+    "  off: Cancel order 7 -> +works/cancel 7: The server did not say how much it is."
+   ]
+  },
+  {
+   "name": "an order at another port",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 7,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": false,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [
+        {
+         "good": "carbon_ore",
+         "good_label": "carbon ore, run-of-mine",
+         "delivered": 0,
+         "required": 10,
+         "shortfall": 10,
+         "deliverable_units": 0,
+         "next_purchase": null,
+         "can_buy": false,
+         "buy_blocked_text": "Order 7's bill is covered."
+        }
+       ],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Order 7: fittings x2 at the works",
+    "Maintenance Spine: booked, short 10 carbon_ore.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "carbon ore, run-of-mine: 0 of 10 delivered",
+    "Its counter is at another port, and what you do with it is done there."
+   ]
+  },
+  {
+   "name": "output, a hull and the materials of a canceled order to collect",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 7,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "delivered",
+       "phase_text": "delivered, ready to collect",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": 172805,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": true,
+       "collect_blocked_text": null,
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 8,
+       "front": "yard",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "dray",
+       "quantity": 1,
+       "phase": "delivered",
+       "phase_text": "delivered, ready to collect",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": 0,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": true,
+       "collect_blocked_text": null,
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 9,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "canceled",
+       "phase_text": "canceled",
+       "closed": null,
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "No hold of yours is docked here.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      }
+     ],
+     "total": 3,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Order 7: fittings x2 at the works",
+    "Maintenance Spine: delivered, ready to collect.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "Ready to collect: what it made",
+    "  Collect what it made for order 7 into your docked hold -> +works/collect 7 (one press)",
+    "Storage is free for 2 IC days more.",
+    "== Order 8: dray x1 at the yard",
+    "Maintenance Spine: delivered, ready to collect.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "Ready to collect: the hull that it made",
+    "  Take over the hull of order 8 -> +yard/collect 8 (one press)",
+    "Storage costs a slot-day for each IC day now.",
+    "== Order 9: fittings x2 at the works",
+    "Maintenance Spine: canceled.",
+    "Fee 265.00cr, booking fee 847.00cr.",
+    "Ready to collect: the materials that are left",
+    "  off: Collect the materials that are left for order 9 into your docked hold -> +works/collect 9 (one press): No hold of yours is docked here."
+   ]
+  },
+  {
+   "name": "orders that are over, and their hulls",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 3,
+       "front": "yard",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "dray",
+       "quantity": 1,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": "collected",
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": {
+        "record_unreadable": false,
+        "mark": "FPC-D-0403",
+        "is_ship": true,
+        "is_done": true,
+        "hull_id": "#44",
+        "hull_name": "Salt Moth"
+       },
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 4,
+       "front": "yard",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "dray",
+       "quantity": 1,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": "collected",
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": {
+        "record_unreadable": false,
+        "mark": "FPC-D-0404",
+        "is_ship": true,
+        "is_done": false,
+        "hull_id": null,
+        "hull_name": null
+       },
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 5,
+       "front": "yard",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "dray",
+       "quantity": 1,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": "collected",
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": {
+        "record_unreadable": false,
+        "mark": "FPC-D-0405",
+        "is_ship": true,
+        "is_done": true,
+        "hull_id": null,
+        "hull_name": null
+       },
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 6,
+       "front": "yard",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "dray",
+       "quantity": 1,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": "collected",
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": {
+        "record_unreadable": true
+       },
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 10,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": "collected",
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 11,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": "collected",
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 12,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": "collected",
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 13,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": "collected",
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      },
+      {
+       "id": 14,
+       "front": "works",
+       "facility_name": "Maintenance Spine",
+       "at_current_port": true,
+       "is_requester": true,
+       "requester": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "beneficiary": {
+        "kind": "object",
+        "id": "#5",
+        "name": "Captain"
+       },
+       "recipe": "fittings",
+       "quantity": 2,
+       "phase": "booked",
+       "phase_text": "booked, short 10 carbon_ore",
+       "closed": "collected",
+       "record_unreadable": false,
+       "settling": false,
+       "booking_minor": 84700,
+       "booking_text": "847.00cr",
+       "pinned_fee_minor": 26500,
+       "pinned_fee_text": "265.00cr",
+       "live_fee_minor": 26500,
+       "live_fee_text": "265.00cr",
+       "fee_risen": false,
+       "storage_grace_remaining_ic_secs": null,
+       "commission": null,
+       "bill": [],
+       "can_deliver": false,
+       "deliver_blocked_text": "That hold carries none of order 7's short bill goods.",
+       "can_collect": false,
+       "collect_blocked_text": "That order has nothing to collect yet.",
+       "can_cancel": true,
+       "cancel_blocked_text": null,
+       "cancel_forfeit_minor": 0,
+       "cancel_forfeit_text": "0.00cr"
+      }
+     ],
+     "total": null,
+     "truncated": true,
+     "record_unreadable": true
+    }
+   },
+   "words": [
+    "== Your orders",
+    "You have no open order.",
+    "A record cannot be read, so there can be more.",
+    "There are more, which are not shown.",
+    "== Finished orders",
+    "Order 3: dray x1 at the yard: collected. It made FPC-D-0403: Salt Moth (#44).",
+    "Order 4: dray x1 at the yard: collected. The yard is laying up FPC-D-0404.",
+    "Order 5: dray x1 at the yard: collected. It made FPC-D-0405.",
+    "Order 6: dray x1 at the yard: collected. The record of its hull cannot be read.",
+    "Order 10: fittings x2 at the works: collected.",
+    "Order 11: fittings x2 at the works: collected.",
+    "Order 12: fittings x2 at the works: collected.",
+    "Order 13: fittings x2 at the works: collected.",
+    "1 more not shown."
+   ]
+  },
+  {
+   "name": "no orders",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [],
+     "total": 0,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Your orders",
+    "You have no open order."
+   ]
+  },
+  {
+   "name": "orders that were not sent",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "total": 2
+    }
+   },
+   "words": [
+    "== Your orders",
+    "What is in this list is unknown."
+   ]
+  },
+  {
+   "name": "an order with nothing but its number",
+   "desk": "orders",
+   "sample": null,
+   "frame": {
+    "orders": {
+     "rows": [
+      {
+       "id": 7
+      }
+     ],
+     "total": 1,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== Order 7: unknown xunknown at the unknown",
+    "unknown: unknown.",
+    "Fee unknown, booking fee unknown.",
+    "What it needs is unknown.",
+    "Its cancellation",
+    "  off: Cancel order 7 -> +works/cancel 7: The server did not say whether you can."
+   ]
+  },
+  {
+   "name": "the recipe of the sample, without its yard",
+   "desk": "quote",
+   "sample": "port_industry_recipe.json",
+   "frame": null,
+   "words": [
+    "== What an order takes: dray x1",
+    "It takes 163 of structural alloy stock, 55 of yard fittings, crated, 1 of hauler power plant.",
+    "Each run makes 1 of Dray hull kit.",
+    "Fee 24459.00cr, booking fee 1631.00cr, 12 IC days, 288 units of work",
+    "  off: Book dray x1 -> +yard/order dray: The server did not say whether you can.",
+    "For Meridiani, from its treasury: 165582.00cr",
+    "  Order dray for Meridiani from its treasury for 165582.00cr, in 32 IC days -> +yard/fund dray=org:30"
+   ]
+  },
+  {
+   "name": "ten runs in one order",
+   "desk": "quote",
+   "sample": null,
+   "frame": {
+    "facilities": {
+     "works": {
+      "front": "works",
+      "name": "Maintenance Spine",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "free_slots": 1,
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "may_order": true,
+      "order_blocked_text": null
+     }
+    },
+    "recipes": {
+     "works": {
+      "rows": [
+       {
+        "recipe": "metals",
+        "outputs": [
+         {
+          "good": "metals",
+          "good_label": "metal concentrate",
+          "units": 4
+         }
+        ],
+        "fund": null,
+        "quote_blocked_text": null,
+        "quote": {
+         "quantity": 10,
+         "bill": [
+          {
+           "good": "metal_ore",
+           "good_label": "metal ore, run-of-mine",
+           "units": 100
+          }
+         ],
+         "work_units": 20,
+         "ic_days": 1,
+         "fee_minor": 88200,
+         "fee_text": "882.00cr",
+         "booking_fee_minor": 84700,
+         "booking_fee_text": "847.00cr"
+        }
+       }
+      ],
+      "total": 1,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== What an order takes: metals x10",
+    "It takes 100 of metal ore, run-of-mine.",
+    "Each run makes 4 of metal concentrate.",
+    "Fee 882.00cr, booking fee 847.00cr, 1 IC day, 20 units of work",
+    "  Book metals x10: a booking fee of 847.00cr now and a fee of 882.00cr when the work starts, in 1 IC day -> +works/order metals 10"
+   ]
+  },
+  {
+   "name": "ten runs for an organization",
+   "desk": "quote",
+   "sample": null,
+   "organization": "Meridiani",
+   "frame": {
+    "facilities": {
+     "works": {
+      "front": "works",
+      "name": "Maintenance Spine",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "free_slots": 1,
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "may_order": true,
+      "order_blocked_text": null
+     }
+    },
+    "recipes": {
+     "works": {
+      "rows": [
+       {
+        "recipe": "metals",
+        "outputs": [
+         {
+          "good": "metals",
+          "good_label": "metal concentrate",
+          "units": 4
+         }
+        ],
+        "fund": null,
+        "quote_blocked_text": null,
+        "quote": {
+         "quantity": 10,
+         "bill": [
+          {
+           "good": "metal_ore",
+           "good_label": "metal ore, run-of-mine",
+           "units": 100
+          }
+         ],
+         "work_units": 20,
+         "ic_days": 1,
+         "fee_minor": 88200,
+         "fee_text": "882.00cr",
+         "booking_fee_minor": 84700,
+         "booking_fee_text": "847.00cr"
+        }
+       }
+      ],
+      "total": 1,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== What an order takes: metals x10",
+    "It takes 100 of metal ore, run-of-mine.",
+    "Each run makes 4 of metal concentrate.",
+    "Fee 882.00cr, booking fee 847.00cr, 1 IC day, 20 units of work",
+    "  Book metals x10 for Meridiani: a booking fee of 847.00cr now and a fee of 882.00cr when the work starts, in 1 IC day -> +works/order metals 10=org:Meridiani"
+   ]
+  },
+  {
+   "name": "an organization with its prefix",
+   "desk": "quote",
+   "sample": null,
+   "organization": "org:Meridiani",
+   "frame": {
+    "facilities": {
+     "works": {
+      "front": "works",
+      "name": "Maintenance Spine",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "free_slots": 1,
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "may_order": true,
+      "order_blocked_text": null
+     }
+    },
+    "recipes": {
+     "works": {
+      "rows": [
+       {
+        "recipe": "metals",
+        "outputs": [
+         {
+          "good": "metals",
+          "good_label": "metal concentrate",
+          "units": 4
+         }
+        ],
+        "fund": null,
+        "quote_blocked_text": null,
+        "quote": {
+         "quantity": 10,
+         "bill": [
+          {
+           "good": "metal_ore",
+           "good_label": "metal ore, run-of-mine",
+           "units": 100
+          }
+         ],
+         "work_units": 20,
+         "ic_days": 1,
+         "fee_minor": 88200,
+         "fee_text": "882.00cr",
+         "booking_fee_minor": 84700,
+         "booking_fee_text": "847.00cr"
+        }
+       }
+      ],
+      "total": 1,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== What an order takes: metals x10",
+    "It takes 100 of metal ore, run-of-mine.",
+    "Each run makes 4 of metal concentrate.",
+    "Fee 882.00cr, booking fee 847.00cr, 1 IC day, 20 units of work",
+    "  Book metals x10 for org:Meridiani: a booking fee of 847.00cr now and a fee of 882.00cr when the work starts, in 1 IC day -> +works/order metals 10=org:Meridiani"
+   ]
+  },
+  {
+   "name": "a hull at a yard that is up for sale",
+   "desk": "quote",
+   "sample": null,
+   "frame": {
+    "facilities": {
+     "works": null,
+     "yard": {
+      "front": "yard",
+      "name": "Maintenance Spine",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "free_slots": 1,
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "may_order": false,
+      "order_blocked_text": "That facility is up for sale and takes no new order until the sale closes or is withdrawn."
+     }
+    },
+    "recipes": {
+     "yard": {
+      "rows": [
+       {
+        "recipe": "dray",
+        "outputs": [
+         {
+          "good": "kit",
+          "good_label": "Dray hull kit",
+          "units": 1
+         }
+        ],
+        "fund": {
+         "price_minor": null,
+         "price_text": null,
+         "ic_days": null,
+         "organizations": {
+          "rows": [
+           {
+            "organization_id": 30,
+            "organization_name": "Meridiani",
+            "can_fund": false,
+            "fund_blocked_text": "No house sells a hauler power plant now."
+           }
+          ],
+          "total": 1,
+          "truncated": false
+         }
+        },
+        "quote_blocked_text": null,
+        "quote": {
+         "quantity": 1,
+         "bill": [
+          {
+           "good": "metal_ore",
+           "good_label": "metal ore, run-of-mine",
+           "units": 100
+          }
+         ],
+         "work_units": 20,
+         "ic_days": 1,
+         "fee_minor": 88200,
+         "fee_text": "882.00cr",
+         "booking_fee_minor": 84700,
+         "booking_fee_text": "847.00cr"
+        }
+       }
+      ],
+      "total": 1,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== What an order takes: dray x1",
+    "It takes 100 of metal ore, run-of-mine.",
+    "Each run makes 1 of Dray hull kit.",
+    "Fee 882.00cr, booking fee 847.00cr, 1 IC day, 20 units of work",
+    "  off: Book dray x1 -> +yard/order dray: That facility is up for sale and takes no new order until the sale closes or is withdrawn.",
+    "For Meridiani, from its treasury: unknown",
+    "  off: Order dray for Meridiani -> +yard/fund dray=org:30: No house sells a hauler power plant now."
+   ]
+  },
+  {
+   "name": "too many runs",
+   "desk": "quote",
+   "sample": null,
+   "frame": {
+    "facilities": {
+     "works": {
+      "front": "works",
+      "name": "Maintenance Spine",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "free_slots": 1,
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "may_order": true,
+      "order_blocked_text": null
+     }
+    },
+    "recipes": {
+     "works": {
+      "rows": [
+       {
+        "recipe": "metals",
+        "outputs": [
+         {
+          "good": "metals",
+          "good_label": "metal concentrate",
+          "units": 4
+         }
+        ],
+        "fund": null,
+        "quote_blocked_text": "One order takes 1 to 100 runs.",
+        "quote": null
+       }
+      ],
+      "total": 1,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== What an order takes: metals",
+    "One order takes 1 to 100 runs."
+   ]
+  },
+  {
+   "name": "a price that was not sent",
+   "desk": "quote",
+   "sample": null,
+   "frame": {
+    "facilities": {
+     "works": {
+      "front": "works",
+      "name": "Maintenance Spine",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "free_slots": 1,
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "may_order": true,
+      "order_blocked_text": null
+     }
+    },
+    "recipes": {
+     "works": {
+      "rows": [
+       {
+        "recipe": "metals",
+        "outputs": [
+         {
+          "good": "metals",
+          "good_label": "metal concentrate",
+          "units": 4
+         }
+        ],
+        "fund": null,
+        "quote_blocked_text": null,
+        "quote": {
+         "quantity": 10,
+         "bill": [
+          {
+           "good": "metal_ore",
+           "good_label": "metal ore, run-of-mine",
+           "units": 100
+          }
+         ],
+         "work_units": 20,
+         "ic_days": 1,
+         "fee_text": "882.00cr",
+         "booking_fee_minor": 84700,
+         "booking_fee_text": "847.00cr"
+        }
+       }
+      ],
+      "total": 1,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== What an order takes: metals x10",
+    "It takes 100 of metal ore, run-of-mine.",
+    "Each run makes 4 of metal concentrate.",
+    "Fee unknown, booking fee 847.00cr, 1 IC day, 20 units of work",
+    "  off: Book metals x10 -> +works/order metals 10: The server did not say how much it is."
+   ]
+  },
+  {
+   "name": "a recipe that the port does not make",
+   "desk": "quote",
+   "sample": null,
+   "frame": {
+    "facilities": {
+     "works": {
+      "front": "works",
+      "name": "Maintenance Spine",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "free_slots": 1,
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "may_order": true,
+      "order_blocked_text": null
+     }
+    },
+    "recipes": {
+     "works": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== What an order takes",
+    "This port does not make it."
+   ]
+  },
+  {
+   "name": "the shop of the sample",
+   "desk": "cores",
+   "sample": "port_industry_core_shop.json",
+   "frame": null,
+   "words": [
+    "== The shop",
+    "Basin fitting shop, at Visiting Berth Gallery.",
+    "== Cores to order",
+    "Class I: 3000.00cr, made in 24 IC hours",
+    "  Order a Class I core for 3000.00cr, made in 24 IC hours -> +core/buy I go",
+    "Class II: 8000.00cr, made in 48 IC hours",
+    "  Order a Class II core for 8000.00cr, made in 48 IC hours -> +core/buy II go",
+    "Class III: 25000.00cr, made in 96 IC hours",
+    "  off: Order a Class III core -> +core/buy III go: A Class III core is built only for a registered end user; +enduser/apply registers you.",
+    "== Cores in your hands",
+    "Reserved Mind core (#902), Class II: the shop pays nothing now",
+    "  off: Sell core #902 to the shop -> +core/sell #902=go: The fitting shop cannot pay for that core just now.",
+    "Fit it to Salt Moth (#411): 100.00cr, 2 IC hours",
+    "  Fit core #902 to Salt Moth (#411) for 100.00cr, in 2 IC hours -> +core/fit #902=#411 go",
+    "== Private offers",
+    "You offer core #902 to Core Buyer for 90.00cr. The venue takes 2.70cr and the levy is 0.90cr, so you get 86.40cr. It stands for 28 IC days more.",
+    "  Withdraw your offer of core #902 to Core Buyer -> +core/offer #902=withdraw"
+   ]
+  },
+  {
+   "name": "a core to sell and to fit, work under way, and an offer to the player",
+   "desk": "cores",
+   "sample": null,
+   "frame": {
+    "now_ic": 100000,
+    "core_shop": {
+     "record_unreadable": false,
+     "shop_name": "Basin fitting shop",
+     "place_name": "Visiting Berth Gallery",
+     "classes": [
+      {
+       "class": "I",
+       "ic_hours": 24,
+       "price_minor": 300000,
+       "price_text": "3000.00cr",
+       "can_buy": true,
+       "buy_blocked_text": null
+      }
+     ],
+     "cores": [
+      {
+       "core_id": "#90",
+       "core_name": "governed core",
+       "class": "II",
+       "fit_ic_hours": 2,
+       "sale_credit_minor": 400000,
+       "sale_credit_text": "4000.00cr",
+       "can_sell": true,
+       "sell_blocked_text": null,
+       "can_offer": true,
+       "offer_blocked_text": null
+      }
+     ],
+     "fit": {
+      "fee_minor": 10000,
+      "fee_text": "100.00cr",
+      "can_fit": true,
+      "fit_blocked_text": null,
+      "hulls": [
+       {
+        "hull_id": "#41",
+        "hull_name": "Salt Moth",
+        "can_fit": true,
+        "fit_blocked_text": null
+       },
+       {
+        "hull_id": "#42",
+        "hull_name": "Dunnage",
+        "can_fit": false,
+        "fit_blocked_text": "A mind is sealed aboard her."
+       }
+      ]
+     },
+     "work_under_way": {
+      "kind": "buy",
+      "class": "I",
+      "core_id": null,
+      "hull_id": null,
+      "work_text": "a Class I core",
+      "stage_text": "the works is making it"
+     },
+     "offers": {
+      "record_unreadable": true,
+      "rows": [
+       {
+        "object_id": "#90",
+        "core_id": "#90",
+        "hull_id": null,
+        "hull_name": null,
+        "role": "buyer",
+        "counterparty": {
+         "kind": "object",
+         "id": "#8",
+         "name": "Vex"
+        },
+        "lapses_ic": 1000000,
+        "price_minor": 9000,
+        "price_text": "90.00cr",
+        "venue_cut_minor": 270,
+        "venue_cut_text": "2.70cr",
+        "levy_minor": 90,
+        "levy_text": "0.90cr",
+        "seller_net_minor": 8640,
+        "seller_net_text": "86.40cr",
+        "can_accept": true,
+        "accept_blocked_text": null,
+        "can_withdraw": null,
+        "withdraw_blocked_text": null
+       },
+       {
+        "object_id": "#41",
+        "core_id": "#90",
+        "hull_id": "#41",
+        "hull_name": "Salt Moth",
+        "role": "buyer",
+        "counterparty": {
+         "kind": "object",
+         "id": "#8",
+         "name": "Vex"
+        },
+        "lapses_ic": 1000000,
+        "price_minor": 9000,
+        "price_text": "90.00cr",
+        "venue_cut_minor": 270,
+        "venue_cut_text": "2.70cr",
+        "levy_minor": 90,
+        "levy_text": "0.90cr",
+        "seller_net_minor": 8640,
+        "seller_net_text": "86.40cr",
+        "can_accept": false,
+        "accept_blocked_text": "You are short of credit.",
+        "can_withdraw": null,
+        "withdraw_blocked_text": null
+       }
+      ],
+      "total": null,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== The shop",
+    "Basin fitting shop, at Visiting Berth Gallery.",
+    "The counter works for you: a Class I core, the works is making it.",
+    "== Cores to order",
+    "Class I: 3000.00cr, made in 24 IC hours",
+    "  Order a Class I core for 3000.00cr, made in 24 IC hours -> +core/buy I go",
+    "== Cores in your hands",
+    "governed core (#90), Class II: the shop pays 4000.00cr",
+    "  Sell core #90 to the shop for 4000.00cr -> +core/sell #90=go",
+    "Fit it to Salt Moth (#41): 100.00cr, 2 IC hours",
+    "  Fit core #90 to Salt Moth (#41) for 100.00cr, in 2 IC hours -> +core/fit #90=#41 go",
+    "Fit it to Dunnage (#42): 100.00cr, 2 IC hours",
+    "  off: Fit core #90 to Dunnage (#42) -> +core/fit #90=#42 go: A mind is sealed aboard her.",
+    "== Private offers",
+    "Vex offers you core #90 for 90.00cr. It stands for 10 IC days more.",
+    "  Buy core #90 from Vex for 90.00cr -> +core/accept #90=go",
+    "Vex offers you Salt Moth (#41) with core #90 for 90.00cr. It stands for 10 IC days more.",
+    "  off: Buy Salt Moth (#41) with core #90 from Vex -> +core/accept #41=go: You are short of credit.",
+    "A record cannot be read, so there can be more."
+   ]
+  },
+  {
+   "name": "away from the shop",
+   "desk": "cores",
+   "sample": null,
+   "frame": {
+    "now_ic": 100000,
+    "core_shop": {
+     "record_unreadable": false,
+     "shop_name": "Basin fitting shop",
+     "place_name": null,
+     "classes": [
+      {
+       "class": "I",
+       "ic_hours": 24,
+       "price_minor": 300000,
+       "price_text": "3000.00cr",
+       "can_buy": true,
+       "buy_blocked_text": null
+      }
+     ],
+     "cores": [
+      {
+       "core_id": "#90",
+       "core_name": "governed core",
+       "class": "II",
+       "fit_ic_hours": 2,
+       "sale_credit_minor": null,
+       "sale_credit_text": null,
+       "can_sell": false,
+       "sell_blocked_text": "Come to the fitting shop.",
+       "can_offer": true,
+       "offer_blocked_text": null
+      }
+     ],
+     "fit": {
+      "fee_minor": 10000,
+      "fee_text": "100.00cr",
+      "can_fit": false,
+      "fit_blocked_text": "Stand where the fitting shop is.",
+      "hulls": []
+     },
+     "work_under_way": null,
+     "offers": {
+      "record_unreadable": false,
+      "rows": [],
+      "total": 0,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== The shop",
+    "Basin fitting shop, nobody can go there.",
+    "== Cores to order",
+    "Class I: 3000.00cr, made in 24 IC hours",
+    "  Order a Class I core for 3000.00cr, made in 24 IC hours -> +core/buy I go",
+    "== Cores in your hands",
+    "governed core (#90), Class II: the shop pays nothing now",
+    "  off: Sell core #90 to the shop -> +core/sell #90=go: Come to the fitting shop.",
+    "A fitting costs 100.00cr and takes 2 IC hours. Stand where the fitting shop is.",
+    "== Private offers",
+    "No offer stands to you or from you."
+   ]
+  },
+  {
+   "name": "a shop whose records do not read",
+   "desk": "cores",
+   "sample": null,
+   "frame": {
+    "core_shop": {
+     "record_unreadable": true
+    }
+   },
+   "words": [
+    "== The shop",
+    "The shop's records cannot be read."
+   ]
+  },
+  {
+   "name": "a shop of which nothing was sent",
+   "desk": "cores",
+   "sample": null,
+   "frame": {
+    "core_shop": {}
+   },
+   "words": [
+    "== The shop",
+    "unknown, at unknown.",
+    "What the counter does for you now is unknown.",
+    "== Cores to order",
+    "What the shop makes is unknown.",
+    "== Cores in your hands",
+    "Which cores you hold is unknown.",
+    "== Private offers",
+    "Which offers stand is unknown."
+   ]
+  },
+  {
+   "name": "the register of the sample",
+   "desk": "register",
+   "sample": "port_operations_end_user.json",
+   "frame": null,
+   "words": [
+    "== Class III end user",
+    "You are not registered as a Class III end user, so no shop makes you a Class III core. It costs 2500.00cr, once.",
+    "  Register as a Class III end user for 2500.00cr, once -> +enduser/apply go"
+   ]
+  },
+  {
+   "name": "a registration that the player cannot pay",
+   "desk": "register",
+   "sample": null,
+   "frame": {
+    "end_user": {
+     "status": "unlisted",
+     "entitlement_account_id": null,
+     "fee_minor": 250000,
+     "fee_text": "2500.00cr",
+     "can_apply": false,
+     "apply_blocked_text": "You are short of credit."
+    }
+   },
+   "words": [
+    "== Class III end user",
+    "You are not registered as a Class III end user, so no shop makes you a Class III core. It costs 2500.00cr, once.",
+    "  off: Register as a Class III end user -> +enduser/apply go: You are short of credit."
+   ]
+  },
+  {
+   "name": "somebody who is registered",
+   "desk": "register",
+   "sample": null,
+   "frame": {
+    "end_user": {
+     "status": "registered",
+     "entitlement_account_id": 309,
+     "fee_minor": 250000,
+     "fee_text": "2500.00cr",
+     "can_apply": false,
+     "apply_blocked_text": "The Registry already lists you."
+    }
+   },
+   "words": [
+    "== Class III end user",
+    "You are registered as a Class III end user, account #309."
+   ]
+  },
+  {
+   "name": "somebody who is suspended",
+   "desk": "register",
+   "sample": null,
+   "frame": {
+    "end_user": {
+     "status": "suspended",
+     "entitlement_account_id": 309,
+     "fee_minor": 250000,
+     "fee_text": "2500.00cr",
+     "can_apply": false,
+     "apply_blocked_text": "Suspended."
+    }
+   },
+   "words": [
+    "== Class III end user",
+    "The Registry has suspended your registration as a Class III end user, account #309."
+   ]
+  },
+  {
+   "name": "a register of which nothing was sent",
+   "desk": "register",
+   "sample": null,
+   "frame": {
+    "end_user": {}
+   },
+   "words": [
+    "== Class III end user",
+    "Your standing with the Registry is unknown."
+   ]
+  }
+ ]
+}

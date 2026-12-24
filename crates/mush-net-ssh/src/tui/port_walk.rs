@@ -10,6 +10,7 @@
 //! Quote-to-Accept buy state machine, and the interactive Ratatui Port Drawers
 //! (`Exchange`, `Jobs`, `Works`, `Sailing`, `Co-op`, `Simulator`, `Talk`).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -31,15 +32,15 @@ mod spending;
 mod voyage;
 
 pub use self::feeds::TRADE_SECTIONS;
-use self::feeds::{JOB_ROWS, RowDoes, WORKS_ROWS, is_market_room};
+use self::feeds::{HAULAGE, JOB_ROWS, RowDoes, SURVEYS, WORKS_ROWS, is_market_room};
 use super::backend::sanitize_control_sequences as sanitize;
 use super::desk::DeskTab;
-use super::exchange_desk::ExchangeTab;
+use super::exchange_desk::{ExchangeTab, JobsTab};
 use super::keys::{Arrow, Key};
 use super::passage::{Destination, Passages, departure_style};
 use super::quests::{
     QuestDestinationHint, QuestMarker, QuestSuggestedAction, QuestSurfaceMiningStatus,
-    QuestTradeNeed, infer_station_port_from_room_entry, port_label,
+    QuestTradeNeed, infer_station_port_from_room_entry, port_label, recover_rig_command,
 };
 
 /// Panel/query name for port trade & stowage telemetry.
@@ -129,6 +130,8 @@ pub struct WalkKeyOutcome {
     pub ask_passages: bool,
     /// A list of the Exchange desk to open, on this good.
     pub open_list: Option<(ExchangeTab, Option<String>)>,
+    /// A tab of the Jobs desk to open, the board with the jobs of one kind.
+    pub open_jobs: Option<(JobsTab, Option<String>)>,
     pub enter_helm_cockpit: bool,
     pub close_pixel_view: bool,
     /// When `[E]` targets an NPC with an `available` or `turn_in` quest marker,
@@ -1059,6 +1062,8 @@ pub struct PortWalkState {
     quest_ship_target: Option<String>,
     quest_coop_action: Option<QuestSuggestedAction>,
     quest_mining_status: Option<QuestSurfaceMiningStatus>,
+    /// The rig that is out, which the recover command names.
+    rig_out: Option<u8>,
     quest_step_badge: String,
     quest_ready_turn_in: Option<QuestReadyTurnIn>,
     secondary_quest_ready_turn_in: Option<QuestReadyTurnIn>,
@@ -1112,8 +1117,8 @@ pub struct PortWalkState {
 
     // Interactive Ratatui Drawer
     drawer: Option<PortDrawerKind>,
-    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85).
-    armed_drawer_action: Option<String>,
+    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85), and since when.
+    armed_drawer_action: Option<(String, Instant)>,
     trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids, 2 = Hold/Locker, 3 = Arbitrage
     trade_filter: super::trade_desk::TradeFilterKind,
     inv_category: super::trade_desk::InventoryCategoryFilter,
@@ -1220,6 +1225,7 @@ impl PortWalkState {
             quest_ship_target: None,
             quest_coop_action: None,
             quest_mining_status: None,
+            rig_out: None,
             quest_step_badge: String::new(),
             quest_ready_turn_in: None,
             secondary_quest_ready_turn_in: None,
@@ -1710,6 +1716,11 @@ impl PortWalkState {
         self.quest_coop_action = action;
     }
 
+    /// Which rig is out. Call it before [`Self::observe_quest_mining_status`], which draws the bay anew.
+    pub fn observe_rig_out(&mut self, rig_out: Option<u8>) {
+        self.rig_out = rig_out;
+    }
+
     /// Sync active surface prospecting quest status for Vehicle Bay HUD guidance.
     pub fn observe_quest_mining_status(&mut self, status: Option<QuestSurfaceMiningStatus>) {
         self.quest_mining_status = status;
@@ -1848,7 +1859,8 @@ impl PortWalkState {
             let ore = qm.target_ore_slug.replace('_', " ");
             return Some((
                 format!(
-                    "[RECOVER RIG FIRST] Stow mined {ore} before turn-in! (f:+tv/1 recover go){step_suffix}"
+                    "[RECOVER RIG FIRST] Stow mined {ore} before turn-in! (f:{}){step_suffix}",
+                    recover_rig_command(self.rig_out)
                 ),
                 Color::LightRed,
             ));
@@ -1881,8 +1893,9 @@ impl PortWalkState {
 
     fn try_trigger_quest_ready_turn_in(&mut self, out: &mut WalkKeyOutcome) -> bool {
         if self.quest_mining_ore_stowed() == Some(false) {
-            out.commands.push("+tv/1 recover go".to_string());
-            self.push_drawer_log("> +tv/1 recover go".to_string());
+            out.commands
+                .push(recover_rig_command(self.rig_out).to_string());
+            self.push_drawer_log(format!("> {}", recover_rig_command(self.rig_out)));
             self.drawer = None;
             return true;
         }
@@ -5512,12 +5525,18 @@ impl PortWalkState {
 
     /// contextual quick-action buttons for Step 5 refit & Step 6 rig recovery).
     #[must_use]
-    pub fn walk_quest_quick_action_label(&self) -> Option<&'static str> {
+    pub fn walk_quest_quick_action_label(&self) -> Option<Cow<'static, str>> {
         if self.quest_mining_ore_stowed() == Some(false)
             || (self.aboard_ship && self.is_step7_missing_mined_ore())
         {
-            return Some("[!] f:Recover Rig (+tv/1 recover go)");
+            let recover = recover_rig_command(self.rig_out);
+            return Some(format!("[!] f:Recover Rig ({recover})").into());
         }
+        self.walk_quest_other_action_label().map(Cow::Borrowed)
+    }
+
+    /// The quick action of a quest that waits for no rig.
+    fn walk_quest_other_action_label(&self) -> Option<&'static str> {
         if self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some() {
             return Some("[!] f:Step Ashore to Restock (+ship/leave)");
         }
@@ -5568,7 +5587,8 @@ impl PortWalkState {
         if self.quest_mining_ore_stowed() == Some(false)
             || (self.aboard_ship && self.is_step7_missing_mined_ore())
         {
-            out.commands.push("+tv/1 recover go".to_string());
+            out.commands
+                .push(recover_rig_command(self.rig_out).to_string());
             return;
         }
         if self.is_docked_at_station_port()
@@ -5667,7 +5687,8 @@ impl PortWalkState {
             let lower = target_comp.to_ascii_lowercase();
             if lower == "bay" && needs_rig_recovery {
                 top.push_str(&format!(
-                    "  |  [RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)]{step_suffix}"
+                    "  |  [RECOVER RIG FIRST -> Deck: Vehicle Bay ({})]{step_suffix}",
+                    recover_rig_command(self.rig_out)
                 ));
             } else {
                 let deck_lbl = match lower.as_str() {
@@ -5711,7 +5732,7 @@ impl PortWalkState {
             let rig_cmd = if qm.mine_done && (ore_hold_ready || !qm.recover_rig) {
                 "+tv/bay out"
             } else if qm.mine_done {
-                "+tv/1 recover go"
+                recover_rig_command(self.rig_out)
             } else if docked_restock.is_some() {
                 "+ship/leave"
             } else if docked_pre_mine && self.stowage_loaded {
@@ -5778,7 +5799,8 @@ impl PortWalkState {
                     .is_some_and(|p| p.eq_ignore_ascii_case(&dest.port_id));
             if needs_rig_recovery {
                 top.push_str(&format!(
-                    "  |  [RECOVER RIG FIRST] Recover Rig (+tv/1 recover go){step_suffix}"
+                    "  |  [RECOVER RIG FIRST] Recover Rig ({}){step_suffix}",
+                    recover_rig_command(self.rig_out)
                 ));
             } else if arrived_dest {
                 top.push_str(&format!(
@@ -5810,8 +5832,9 @@ impl PortWalkState {
                     ));
                 } else if !pf.cargo_ok && !pf.cargo_needs_buy {
                     top.push_str(&format!(
-                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Recover Rig (+tv/1 recover go)",
-                        dest.port_label
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Recover Rig ({})",
+                        dest.port_label,
+                        recover_rig_command(self.rig_out)
                     ));
                 } else {
                     top.push_str(&format!(
@@ -6232,22 +6255,19 @@ impl PortWalkState {
                     if recover_rig || can_finish_here {
                         self.try_trigger_quest_ready_turn_in(&mut out);
                     } else if self.quest_mining_status.is_some() {
-                        out.commands.push("+market/jobs survey".to_string());
-                        self.push_drawer_log("> +market/jobs survey".to_string());
+                        self.press_row(SURVEYS, &mut out);
                     } else if self.quest_dest_port.is_some() || self.quest_tour_mastered {
-                        out.commands.push("+market/jobs haul".to_string());
-                        self.push_drawer_log("> +market/jobs haul".to_string());
+                        self.press_row(HAULAGE, &mut out);
                     }
                 }
                 Key::Char('s' | 'S') => {
                     if self.quest_tour_mastered {
-                        out.commands.push("+market/jobs survey".to_string());
-                        self.push_drawer_log("> +market/jobs survey".to_string());
+                        self.press_row(SURVEYS, &mut out);
                     }
                 }
                 Key::Enter => {
-                    if let Some(row) = JOB_ROWS.get(self.cursor_row) {
-                        self.press_row("Jobs", *row, &mut out);
+                    if let Some((_, does)) = JOB_ROWS.get(self.cursor_row) {
+                        self.press_row(*does, &mut out);
                     }
                 }
                 _ => {}
@@ -6294,8 +6314,8 @@ impl PortWalkState {
                     }
                 }
                 Key::Enter => {
-                    if let Some(row) = WORKS_ROWS.get(self.cursor_row) {
-                        self.press_row("Works", *row, &mut out);
+                    if let Some((_, does)) = WORKS_ROWS.get(self.cursor_row) {
+                        self.press_row(*does, &mut out);
                     }
                 }
                 _ => {}
@@ -6335,21 +6355,24 @@ impl PortWalkState {
                 }
                 Key::Char('v' | 'V') => {
                     if self.quest_mining_ore_stowed() == Some(false) {
-                        out.commands.push("+tv/1 recover go".to_string());
-                        self.push_drawer_log("[Sailing] Recover Rig: +tv/1 recover go".to_string());
+                        out.commands
+                            .push(recover_rig_command(self.rig_out).to_string());
+                        self.push_drawer_log(format!(
+                            "[Sailing] Recover Rig: {}",
+                            recover_rig_command(self.rig_out)
+                        ));
                     }
                 }
-                Key::Char('u') => self.undock(&mut out),
+                Key::Char('u') => self.undock(now, &mut out),
                 Key::Char('o') => Self::open_plan(&mut out),
                 Key::Char('p') => self.act_on_plan("Pause", &mut out),
                 Key::Char('P') => self.act_on_plan("Resume", &mut out),
                 Key::Char('x') => {
                     const ARM_KEY: &str = "sailing:clear";
-                    if self.armed_drawer_action.as_deref() == Some(ARM_KEY) {
-                        self.armed_drawer_action = None;
+                    if self.is_second(ARM_KEY, now) {
                         self.act_on_plan("Clear", &mut out);
                     } else {
-                        self.armed_drawer_action = Some(ARM_KEY.to_string());
+                        self.armed_drawer_action = Some((ARM_KEY.to_string(), now));
                         self.push_drawer_log(
                             "[Confirm] Press x again to run +ship/order clear (any other key cancels)."
                                 .to_string(),
@@ -7669,6 +7692,8 @@ impl PortWalkState {
                     let mut bay_exit_promoted = false;
                     if let Some(qm) = &self.quest_mining_status {
                         let docked_pre_mine = !qm.mine_done && self.is_docked_at_station_port();
+                        let recover_label =
+                            format!("[Q] Recover Rig ({})", recover_rig_command(self.rig_out));
                         let (lbl, cmd, y_m) = if qm.mine_done
                             && (!qm.recover_rig || self.quest_mining_ore_stowed() == Some(true))
                         {
@@ -7680,8 +7705,8 @@ impl PortWalkState {
                             )
                         } else if qm.mine_done {
                             (
-                                "[Q] Recover Rig (+tv/1 recover go)",
-                                "+tv/1 recover go",
+                                recover_label.as_str(),
+                                recover_rig_command(self.rig_out),
                                 rmax_y - 1.0,
                             )
                         } else if docked_pre_mine && self.origin_port_restock_desk().is_some() {
@@ -8974,7 +8999,7 @@ impl PortWalkState {
                 let can_finish_here = self
                     .effective_ready_turn_in()
                     .is_some_and(|(r, _)| r.can_finish_now && !r.finish_cmd.is_empty());
-                let quest_job_cmd: Option<&str> = if (recover_rig || can_finish_here)
+                let quest_jobs: Option<RowDoes> = if (recover_rig || can_finish_here)
                     && let Some((ready_txt, ready_col)) =
                         self.format_quest_ready_banner(step_suffix)
                 {
@@ -8987,7 +9012,7 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "[QUEST] Surface Surveys (f: +market/jobs survey){step_suffix}"
+                                "[QUEST] Surface Surveys (f: Survey Commissions){step_suffix}"
                             ),
                             inner_w,
                         ),
@@ -8995,12 +9020,12 @@ impl PortWalkState {
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    Some("+market/jobs survey")
+                    Some(SURVEYS)
                 } else if let Some(ref dest) = self.quest_dest_port {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "[QUEST] Corridor Haul -> {} (f: +market/jobs haul){step_suffix}",
+                                "[QUEST] Corridor Haul -> {} (f: Haulage Contracts){step_suffix}",
                                 dest.port_label
                             ),
                             inner_w,
@@ -9009,7 +9034,7 @@ impl PortWalkState {
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    Some("+market/jobs haul")
+                    Some(HAULAGE)
                 } else if let Some((ready_txt, ready_col)) =
                     self.format_quest_ready_banner(step_suffix)
                 {
@@ -9021,19 +9046,19 @@ impl PortWalkState {
                 } else if self.quest_tour_mastered {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
-                            "[★ CORRIDOR CAPTAIN 7/7] Tour Complete — f:+market/jobs haul | s:+market/jobs survey",
+                            "[★ CORRIDOR CAPTAIN 7/7] Tour Complete — f: Haulage Contracts | s: Survey Commissions",
                             inner_w,
                         ),
                         Style::default()
                             .fg(Color::Green)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    Some("+market/jobs haul")
+                    Some(HAULAGE)
                 } else {
                     None
                 };
                 lines.push(Line::from(Span::styled(
-                    truncate_str("Jobs & Crew — Up/Dn Enter:run  o:+locker/open", inner_w),
+                    truncate_str("Jobs & Crew — Up/Dn Enter:open  o:+locker/open", inner_w),
                     Style::default().fg(Color::Cyan),
                 )));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
@@ -9041,7 +9066,7 @@ impl PortWalkState {
                 for idx in visible_window(JOB_ROWS.len(), cur, list_rows) {
                     if let Some(&(label, does)) = JOB_ROWS.get(idx) {
                         let sel = idx == cur;
-                        let is_quest_row = quest_job_cmd.map(RowDoes::Run) == Some(does);
+                        let is_quest_row = quest_jobs == Some(does);
                         let mark = if sel { "> " } else { "  " };
                         let tag = if is_quest_row { "[Q] " } else { "" };
                         let st = if sel {
@@ -9213,8 +9238,9 @@ impl PortWalkState {
                         if !pf.stocked {
                             let restock_line = if !pf.cargo_ok && !pf.cargo_needs_buy {
                                 Some(format!(
-                                    "[ORE] Stow/mine {} (+tv/1 recover go | +chart/ground)",
-                                    pf.cargo_label
+                                    "[ORE] Stow/mine {} ({} | +chart/ground)",
+                                    pf.cargo_label,
+                                    recover_rig_command(self.rig_out)
                                 ))
                             } else if self.settled_pad {
                                 Some(
@@ -9263,7 +9289,8 @@ impl PortWalkState {
                 {
                     let ore = qm.target_ore_slug.replace('_', " ");
                     let qline = format!(
-                        "[RECOVER RIG FIRST] Stow mined {ore} before return! (v:+tv/1 recover go){step_suffix}"
+                        "[RECOVER RIG FIRST] Stow mined {ore} before return! (v:{}){step_suffix}",
+                        recover_rig_command(self.rig_out)
                     );
                     lines.push(Line::from(Span::styled(
                         truncate_str(&qline, inner_w),
@@ -12267,7 +12294,8 @@ mod tests {
         let now = Instant::now();
         st.open_drawer(PortDrawerKind::Jobs, &[], &mut Vec::new());
         let jobs_out = st.handle_key(Key::Enter, false, false, &[], now);
-        assert_eq!(jobs_out.commands, vec!["+market/jobs"]);
+        assert_eq!(jobs_out.commands, [""; 0]);
+        assert_eq!(jobs_out.open_jobs, Some((JobsTab::Board, None)));
 
         let locker_out = st.handle_key(Key::Char('o'), false, false, &[], now);
         assert_eq!(locker_out.commands, vec!["+locker/open"]);
@@ -13627,6 +13655,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         }));
         let (bay_top, _) = st.hud_lines("kitty");
         assert!(
@@ -13645,6 +13674,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
         let (bay_done_top, _) = st.hud_lines("kitty");
         assert!(
@@ -14105,6 +14135,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         }));
 
         // 1. Standing right in Rosalind's Exchange Hall ashore -> routes to Berth Gallery (Board Ship)
@@ -14146,6 +14177,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
         let lift_off = st.next_quest_hop().expect("expected Bridge lift-off route");
         assert_eq!(lift_off.next_room_entry, "bridge");
@@ -14396,7 +14428,7 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered.contains("[QUEST] 24w Trend: METALS (h: Price History)"),
+            rendered.contains("[QUEST] 24w Trend: METALS (h: Prices)"),
             "{rendered}"
         );
         assert!(rendered.contains("[Q] 24-Week Metals Trend"), "{rendered}");
@@ -14446,13 +14478,16 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered.contains("[QUEST] Corridor Haul -> Stickney Yards (f: +market/jobs haul)"),
+            rendered.contains("[QUEST] Corridor Haul -> Stickney Yards (f: Haulage Contracts)"),
             "{rendered}"
         );
         assert!(rendered.contains("[Q] Haulage Contracts"), "{rendered}");
 
         let out_haul = st.handle_key(Key::Char('f'), false, false, &[], now);
-        assert_eq!(out_haul.commands, vec!["+market/jobs haul"]);
+        assert_eq!(
+            out_haul.open_jobs,
+            Some((JobsTab::Board, Some("haul".to_owned())))
+        );
 
         // Step 6 surface mining switches cross-link to Survey Commissions
         st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
@@ -14463,6 +14498,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         }));
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
             .expect("draw jobs drawer mining");
@@ -14474,13 +14510,16 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered2.contains("[QUEST] Surface Surveys (f: +market/jobs survey)"),
+            rendered2.contains("[QUEST] Surface Surveys (f: Survey Commissions)"),
             "{rendered2}"
         );
         assert!(rendered2.contains("[Q] Survey Commissions"), "{rendered2}");
 
         let out_survey = st.handle_key(Key::Char('f'), false, false, &[], now);
-        assert_eq!(out_survey.commands, vec!["+market/jobs survey"]);
+        assert_eq!(
+            out_survey.open_jobs,
+            Some((JobsTab::Board, Some("survey".to_owned())))
+        );
     }
 
     #[test]
@@ -14730,6 +14769,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         }));
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
         assert_eq!(
@@ -14902,6 +14942,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         }));
         assert_eq!(
             st.interactables[0].label,
@@ -14978,6 +15019,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
 
         let mut bay_amb = std::collections::BTreeMap::new();
@@ -15727,6 +15769,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
 
         // 1. Mined ore still in rig hopper (hold 0t) -> [RECOVER RIG FIRST]
@@ -15854,9 +15897,15 @@ mod tests {
             "{master_txt}"
         );
         let out_haul = st.handle_drawer_key(Key::Char('f'), &[], Instant::now());
-        assert_eq!(out_haul.commands, vec!["+market/jobs haul"]);
+        assert_eq!(
+            out_haul.open_jobs,
+            Some((JobsTab::Board, Some("haul".to_owned())))
+        );
         let out_survey = st.handle_drawer_key(Key::Char('s'), &[], Instant::now());
-        assert_eq!(out_survey.commands, vec!["+market/jobs survey"]);
+        assert_eq!(
+            out_survey.open_jobs,
+            Some((JobsTab::Board, Some("survey".to_owned())))
+        );
     }
 
     #[test]
@@ -15901,6 +15950,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
 
         // 1. Landed at Freeport Commons with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] + v emits +tv/1 recover go
@@ -15991,6 +16041,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
         if !st.ship_rooms.iter().any(|r| r.entry_id == "bay") {
             st.ship_rooms.push(RoomGeom {
@@ -16168,6 +16219,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
 
         // 1. Post-mine with 0t ore stowed while on bridge -> [RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 6/7]
@@ -16256,6 +16308,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
@@ -16370,6 +16423,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
         st.observe_port_trade(
             &json!({
@@ -16567,6 +16621,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
             recover_rig: true,
+            rig_out: None,
         }));
 
         // 1. Step 6 post-mine with 0t ore stowed -> Vehicle Bay HUD suppresses premature Return:,
@@ -16870,6 +16925,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         }));
         st.observe_quest_step_badge("[Step 6/7]".into());
         st.observe_port_trade(
@@ -16991,6 +17047,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         }));
         st.observe_quest_step_badge("[Step 6/7]".into());
         st.observe_port_trade(
@@ -17045,7 +17102,7 @@ mod tests {
         }
         st.observe_room(&make_ship_room("bay", true, false, "ceres"), Some("Pilot"));
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[!] f:Step Ashore to Restock (+ship/leave)")
         );
         let mut out_restock = WalkKeyOutcome::default();
@@ -17077,7 +17134,7 @@ mod tests {
         st.stowage.stores_days = 10;
         st.observe_room(&make_ship_room("bay", true, false, "ceres"), Some("Pilot"));
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[Q] f:Plan Freeport Commons (+ship/plan commons)")
         );
         let mut out_plan = WalkKeyOutcome::default();
@@ -17097,7 +17154,7 @@ mod tests {
 
         // 4. Settled on Freeport Commons surface pad -> restores normal Launch Surface Rig & [Q] Enter Vehicle Bay
         st.observe_room(&make_ship_room("bay", true, true, "commons"), Some("Pilot"));
-        assert_eq!(st.walk_quest_quick_action_label(), None);
+        assert_eq!(st.walk_quest_quick_action_label().as_deref(), None);
         let (pad_top, _) = st.hud_lines("kitty");
         assert!(
             pad_top.contains("[QUEST] Rig Bay:") && pad_top.contains("(+tv/1 launch go)"),
@@ -17270,7 +17327,7 @@ mod tests {
             now,
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[!] f:Step Ashore to Clear Hold (+ship/leave)")
         );
         let out_clear = st.handle_key(Key::Char('f'), false, false, &[], now);
@@ -17295,7 +17352,7 @@ mod tests {
             now,
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[Q] f:Step Ashore to Refit (+ship/leave)")
         );
         let out_refit = st.handle_key(Key::Char('f'), false, false, &[], now);
@@ -17322,7 +17379,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[!] f:Step Ashore to Buy Cargo (+ship/leave)")
         );
 
@@ -17346,7 +17403,7 @@ mod tests {
             now,
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[Q] f:Step Ashore (+ship/leave)")
         );
         let out_arr = st.handle_key(Key::Char('f'), false, false, &[], now);
@@ -17462,7 +17519,7 @@ mod tests {
             "expected Step 7 missing ore HUD guard:\n{top_s7}"
         );
         assert_eq!(
-            st.walk_quest_quick_action_label(),
+            st.walk_quest_quick_action_label().as_deref(),
             Some("[!] f:Recover Rig (+tv/1 recover go)")
         );
         let out_s7 = st.handle_key(Key::Char('f'), false, false, &[], now);

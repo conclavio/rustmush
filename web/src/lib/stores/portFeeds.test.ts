@@ -234,6 +234,87 @@ describe("no answer", () => {
     expect(data("port.fleet", "hulls").old).toBe(false);
   });
 
+  it("takes no trouble from a read that went out before the one that is due", () => {
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    server.latencyMs = GATHER_MS;
+    server.refusal = "Not now.";
+    feeds().refresh("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(2 * GATHER_MS - 10);
+    server.refusal = null;
+    feeds().refresh("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(10);
+    expect(data("port.fleet", "hulls")).toMatchObject({ old: true, trouble: null });
+    vi.advanceTimersByTime(2 * GATHER_MS);
+    expect(data("port.fleet", "hulls")).toMatchObject({ old: false, trouble: null });
+  });
+
+  it("takes no answer to an earlier request for the one that is due while no window shows it", () => {
+    for (const refusal of [null, "Not now."]) {
+      const close = feeds().show("port.fleet", ["hulls"]);
+      vi.advanceTimersByTime(ANSWERED_MS);
+      server.latencyMs = 2 * GATHER_MS;
+      server.refusal = refusal;
+      feeds().refresh("port.fleet", ["hulls"]);
+      vi.advanceTimersByTime(GATHER_MS);
+      feeds().refresh("port.fleet", ["hulls"]);
+      close();
+      vi.advanceTimersByTime(2 * GATHER_MS);
+      server.latencyMs = LATENCY_MS;
+      server.refusal = null;
+      expect(data("port.fleet", "hulls")).toMatchObject({ old: true, trouble: null });
+      const again = feeds().show("port.fleet", ["hulls"]);
+      expect(data("port.fleet", "hulls").old).toBe(true);
+      vi.advanceTimersByTime(ANSWERED_MS);
+      expect(data("port.fleet", "hulls").old).toBe(false);
+      again();
+    }
+  });
+
+  // The three stores have this story and the next.
+  it("takes an older answer after a newer refusal, but says that it is old, and why", () => {
+    feeds().show("port.operations", ["notes"]);
+    feeds().show("intel", [WHOLE]);
+    server.latencyMs = 4 * GATHER_MS;
+    vi.advanceTimersByTime(GATHER_MS);
+    server.latencyMs = LATENCY_MS;
+    server.refusal = "You're doing that too fast.";
+    server.change("port.operations/notes");
+    feeds().refresh("intel", [WHOLE]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    const trouble = { state: "refused", text: server.refusal };
+    expect(view("port.operations", "notes")).toEqual(trouble);
+    vi.advanceTimersByTime(4 * GATHER_MS);
+    const { notes } = sample("port_operations.json");
+    expect(data("port.operations", "notes")).toMatchObject({ data: notes, old: true, trouble });
+    expect(data("intel", WHOLE)).toMatchObject({ old: true, trouble });
+    // It has the number of the refusal still, so a hint for something else asks nothing.
+    server.change("port.finance/credit");
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(4);
+    server.refusal = null;
+    feeds().refresh("port.operations", ["notes"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(data("port.operations", "notes")).toMatchObject({ old: false, trouble: null });
+  });
+
+  it("drops an older answer after a newer one", () => {
+    const now = () => data("port.operations", "notes").frame["now_utc"];
+    const operations = server.frames["port.operations"]!;
+    operations["now_utc"] = 1;
+    feeds().show("port.operations", ["notes"]);
+    server.latencyMs = 4 * GATHER_MS;
+    vi.advanceTimersByTime(GATHER_MS);
+    operations["now_utc"] = 2;
+    server.latencyMs = LATENCY_MS;
+    feeds().refresh("port.operations", ["notes"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(now()).toBe(2);
+    vi.advanceTimersByTime(4 * GATHER_MS);
+    expect(now()).toBe(2);
+    expect(data("port.operations", "notes")).toMatchObject({ old: false, trouble: null });
+  });
+
   it("does not ask a second time for a window that closed", () => {
     server.silent = true;
     const close = feeds().show("port.fleet", ["hulls"]);
@@ -392,6 +473,39 @@ describe("panel.changed", () => {
     vi.advanceTimersByTime(ANSWERED_MS);
     expect(server.asked).toEqual([{ feed: "port.fleet", params: { sections: ["hulls"] } }]);
     expect(data("port.fleet", "hulls").old).toBe(false);
+  });
+
+  it("compares an answer from before the first hint by the start that it tells", () => {
+    server.numbersInHeader = true;
+    feeds().show("port.operations", ["notes"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    // The server was restarted, and the numbers agree.
+    server.startedUtc += 60;
+    server.change();
+    expect(data("port.operations", "notes").old).toBe(true);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
+    expect(data("port.operations", "notes")).toMatchObject({ old: false, frame: { started_utc: server.startedUtc } });
+    server.change();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
+  });
+
+  it("asks nothing twice when the first hint tells of the same start", () => {
+    server.numbersInHeader = true;
+    feeds().show("port.operations", ["notes"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    server.change();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(1);
+
+    // After a login all is asked for anyway, so the hint finds that request out and asks for no other.
+    server.startedUtc += 60;
+    server.login("#7");
+    vi.advanceTimersByTime(GATHER_MS);
+    server.change();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
   });
 });
 
@@ -564,6 +678,10 @@ describe("a desk that has moved", () => {
   const network = (...sections: string[]) => ({ feed: "port.network", params: { sections } });
   const envelopes = { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } };
   const exchange = { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship", "locker"] } };
+  const works = [
+    { feed: "port.industry", params: { sections: ["facilities", "bay"] } },
+    { feed: "port.industry", params: { sections: ["orders"], include_closed: true } },
+  ];
   const hulls = { feed: "port.fleet", params: { sections: ["hulls"] } };
   const passage = (to?: string) => ({ feed: PASSAGE_FEED, params: to ? { to } : {} });
   const finance = (sections: string[], good?: string) => ({ feed: "port.finance", params: { sections, ...(good && { good }) } });
@@ -576,8 +694,9 @@ describe("a desk that has moved", () => {
       [
         { feed: "port.finance", params: { sections: ["obligations"] } },
         { feed: "port.operations", params: { sections: ["tickets"], include_closed_tickets: true } },
+        { feed: "port.operations", params: { sections: ["end_user"] } },
       ],
-      ["+enduser"],
+      [],
     ],
     ["world", [/^Scene/], [{ feed: "scenes", params: {} }], []],
     ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
@@ -607,7 +726,8 @@ describe("a desk that has moved", () => {
     ["squad", [/^Field/], [{ feed: "port.operations", params: { sections: ["active_fields", "open_fields", "rigs"] } }], []],
     ["squad", [/^Customs/], [network("law_receipts")], []],
     ["squad", [/^Captain's/], [{ feed: "port.operations", params: { sections: ["notes"] } }], []],
-    ["trade", ["Works & Yard", "Contacts"], [{ feed: "tactics.contacts", params: {} }, envelopes], []],
+    ["trade", ["Works & Yard"], works, []],
+    ["trade", ["Works & Yard", "Contacts"], [...works, { feed: "tactics.contacts", params: {} }, envelopes], []],
   ])("opens %s %s with one request and no command of its own", async (kind, way, asked, commands) => {
     server.app.tacsim.openModal(kind);
     render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });

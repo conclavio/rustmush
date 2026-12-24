@@ -12,6 +12,7 @@ use mush_proto::{
 };
 use serde_json::{Map, Value, json};
 
+use super::desk::FIRST_REPEAT;
 use super::passage::PASSAGE_FEED;
 use super::pixel::FRAME_INTERVAL;
 use super::port_feeds::{GATHER, PANEL_CHANGED_FEED, PortRequest};
@@ -63,9 +64,16 @@ pub struct RecordedServer {
 
 impl RecordedServer {
     pub fn new() -> RecordedServer {
-        let mut frames: BTreeMap<_, _> = ["industry", "finance", "fleet", "operations", "network"]
-            .map(|name| (format!("port.{name}"), sample(&format!("port_{name}.json"))))
-            .into();
+        let mut frames: BTreeMap<_, _> = [
+            "industry",
+            "finance",
+            "fleet",
+            "operations",
+            "network",
+            "jobs",
+        ]
+        .map(|name| (format!("port.{name}"), sample(&format!("port_{name}.json"))))
+        .into();
         for name in ["scenes", "intel", "party", "home", "campaign"] {
             frames.insert(name.to_owned(), sample(&format!("{name}.json")));
         }
@@ -118,8 +126,16 @@ impl RecordedServer {
         }
     }
 
-    /// Keys of the player.
+    /// Keys of the player, who lets go of each Enter.
     pub fn press(&mut self, keys: &[u8]) {
+        for keys in keys.split_inclusive(|key| *key == b'\r') {
+            self.app.let_go();
+            self.hold(keys);
+        }
+    }
+
+    /// Keys that come faster than anybody presses them.
+    pub fn hold(&mut self, keys: &[u8]) {
         let result = self.app.feed_input(keys);
         self.commands.extend(result.submit);
         let names = result.queries.into_iter().map(|(name, _)| name);
@@ -164,6 +180,9 @@ impl RecordedServer {
 
     /// Time passes, at the rate of the pump's clock.
     pub fn pass(&mut self, time: Duration) {
+        if time >= FIRST_REPEAT {
+            self.app.let_go();
+        }
         let end = self.now + time;
         while self.now + FRAME_INTERVAL <= end {
             self.now += FRAME_INTERVAL;
@@ -198,9 +217,13 @@ impl RecordedServer {
         let Value::Object(frame) = frame else {
             panic!("{feed} has no frame");
         };
-        if feed == PASSAGE_FEED && self.refusal.is_none() {
+        if feed == PASSAGE_FEED {
+            if let Some(line) = self.refusal {
+                return OutputEvent::Sys(RichText::plain(line));
+            }
             let mut frame = frame.clone();
             frame.insert("params".to_owned(), request.params.clone());
+            frame.insert("started_utc".to_owned(), json!(self.started_utc));
             if request.params.get("to").is_none() {
                 frame.insert("passage".to_owned(), Value::Null);
             }

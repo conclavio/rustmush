@@ -104,6 +104,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -129,7 +130,6 @@ namespace TacSim.Tests
                         "+ship/plan stickney",
                         "+market",
                         "+works/quote pod_ecm",
-                        "+bay ship",
                         "+market/vendors"
                     },
                     emitted);

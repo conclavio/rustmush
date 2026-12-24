@@ -34,34 +34,8 @@ namespace TacSim.Tests
             return trade.Charted();
         }
 
-        private static readonly string[] HighMarkupBayLines =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: operational.",
-            "hull  damaged  60/100",
-            "      thruster  damaged",
-            "mend hull  120.00cr  1h00",
-            "mend thruster  300.00cr  2h00"
-        };
 
         private static JsonNode ThinWall => BookFeed.Depth("metals", new[] { (18000L, 10), (18300L, 15), (21500L, 40) });
-
-        [Test]
-        public void BuildWorkshopTariffAuditor_BenchmarksQuotesAgainstWorkshopTariffSchedule()
-        {
-            var bay = TacSimEconomyParsers.ParseBayLines(HighMarkupBayLines);
-            var audit = TacSimEconomyParsers.BuildWorkshopTariffAuditor(bay, BuildWavePKTradeFixture(), "#77");
-
-            Assert.AreEqual(40, audit.StructuralPointsMissing);
-            Assert.AreEqual(1, audit.DamagedComponentsCount);
-            Assert.AreEqual(24000L, audit.BaselineTariffMinor, "40*100 + 20,000 = 24,000 minor (240.00cr).");
-            Assert.AreEqual(12000L, audit.MinBandMinor);
-            Assert.AreEqual(48000L, audit.MaxBandMinor);
-            Assert.AreEqual(42000L, audit.ActualQuotedLaborMinor);
-            Assert.AreEqual(1750, audit.ImpliedMultiplierPermille, "42,000 / 24,000 = 1.75x (1750 permille).");
-            Assert.AreEqual("markup", audit.Verdict);
-            Assert.AreEqual("+ship/plan stickney", audit.AltWorkshopPlanCommand);
-        }
 
         [Test]
         public void BuildMarketDepthSlippageAdvisor_ComputesVwapSlippageAndSafeLowSlipBuyQty()
@@ -99,16 +73,10 @@ namespace TacSim.Tests
                 var panels = hud.EconomyPanels;
                 panels.SelectHistoryGoodForTests("metals");
                 BookFeed.Give(panels, TradeTerminalTab.History, ("order_depth", ThinWall));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, HighMarkupBayLines);
                 panels.SetProfitAdvisorOpen(true);
 
-                Assert.IsNotNull(panels.LatestWorkshopTariffAudit);
-                Assert.AreEqual("markup", panels.LatestWorkshopTariffAudit.Verdict);
                 Assert.IsNotNull(panels.LatestMarketDepthSlippage);
                 Assert.AreEqual("thin_slippage", panels.LatestMarketDepthSlippage.LiquidityGrade);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("tariff_audit_alt", string.Empty));
-                Assert.AreEqual("+ship/plan stickney", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("depth_slip_refresh", string.Empty));
                 BookFeed.AssertShows(hud, emitted, "metals");

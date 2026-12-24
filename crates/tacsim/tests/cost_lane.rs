@@ -8348,8 +8348,8 @@ fn closed_ticket(id: u64, opener: ObjId) -> mush_jobs::Job {
 }
 
 /// **A pull costs what the reader has now and not what the world has ever done** (doc 53c §3.2,
-/// B-555). A captain with a charter, a leased rig in its bay, a debt, an order at the works and one
-/// that waits there to be collected pulls every port feed. They do it in a fresh world and in one with 5,000 finished contracts, orders, debts and rig leases, half of
+/// B-555). A captain with a charter, a leased rig in its bay, a debt, an order at the works, one
+/// that waits there to be collected and a vault of their own that they may close pulls every port feed. They do it in a fresh world and in one with 5,000 finished contracts, orders, debts and rig leases, half of
 /// them their own, 5,000 lots in other places and 5,000 yard-built ships that are none of theirs.
 /// Both pulls read as many records. So do those of somebody with no business at all who asks for
 /// finished business too: other people's costs them nothing.
@@ -8372,6 +8372,15 @@ fn a_pull_does_not_read_finished_business() {
     lease_one(&mut rig, captain);
     let stranger = pilot(&mut rig, "Stranger", 2);
     let own = PrincipalId::Object(captain);
+    let room = rig.tw.world().get(captain).and_then(|o| o.location);
+    let thing = mush_core::ObjKind::Thing;
+    let chest = rig.tw.world_mut().create(thing, "chest", GOD, room);
+    let chest = chest.expect("a chest").0;
+    let vault = format!(
+        "@vault/create chest=container:#{chest} owner=#{}",
+        captain.0
+    );
+    let _ = run(&mut rig.tw, GOD, &vault);
     let rented = store(&rig.tw).tv_leases_of(captain).next().cloned();
     let rented = rented.expect("the rig's lease");
     let snapshot = |rig: &Rig| {
@@ -8442,9 +8451,11 @@ fn a_pull_does_not_read_finished_business() {
         &mut rig.tw,
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
-        json!({ "sections": ["lots"] }),
+        json!({ "sections": ["lots", "vaults"] }),
     );
     assert_eq!(lots["lots"]["total"], 4, "{lots}");
+    let vaults = lots["vaults"]["rows"].as_array().expect("the vaults");
+    assert!(vaults.iter().any(|row| row["can_close"] == true), "{lots}");
     let fresh = [
         feed_reads(&mut rig, captain, &[], false),
         feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),

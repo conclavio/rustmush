@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TacSim.Character;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.UI;
 using TMPro;
 using UnityEngine;
 
@@ -2709,7 +2710,7 @@ namespace TacSim.World
                         if (isRecoverRig)
                         {
                             wi.promptTitle = $"[!] {safeActorName} — Recover Rig First{stepSuffix}";
-                            wi.promptSubtitle = $"Stow mined ore (+tv/1 recover go) before turning in{moreSuffix}";
+                            wi.promptSubtitle = $"Stow mined ore ({TacSimRecoverRig.Command}) before turning in{moreSuffix}";
                         }
                         else if (string.Equals(marker.Marker, "passenger", StringComparison.OrdinalIgnoreCase))
                         {

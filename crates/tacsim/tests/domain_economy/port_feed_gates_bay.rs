@@ -186,6 +186,7 @@ async fn port_feed_gates_match_the_commands() {
         );
         assert_eq!(fit["can_fit"], true, "{fit}");
         assert_eq!(fit["condition"], condition, "{fit}");
+        assert_eq!(fit["duration_ic_secs"], replace["duration_ic_secs"]);
     }
     // The armor draws on a hold that carries no alloys, and says how much of what.
     let armor = quote["jobs"].as_array().expect("the jobs").iter();

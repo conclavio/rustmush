@@ -235,7 +235,7 @@ with the data. These sections have a number:
 | Section | Its number goes up when |
 | --- | --- |
 | `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. Also when the account is opened, closed or frozen. The header of every answer of `port.trade` holds the balance |
-| `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
+| `port.trade/open_quotes` | As `port.finance/my_orders`, which has the open quotes too |
 | `port.trade/ship` | The voyage of the ship changes: she is cleared, her launch is held, she leaves, passes a waypoint, is stopped, goes on again or docks, in tow too, or staff place her somewhere else or take her away. For those who may read her hold, also when goods come aboard, leave or are set aside |
 | `port.trade/locker` | The player opens the locker of the port where they stand, or goods come into it, leave or are set aside |
 | `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer, or staff take her from a berth, and so she is no longer theirs to take out, or when she is theirs again, wherever she is |
@@ -366,7 +366,15 @@ into another room: from ashore `can_depart` is always false, and no number tells
 - **While the server cannot write its store, no frame comes.** After a new login or a refused resume,
   take what you hold for old until the first frame has come.
 - **An answer from before the first frame has a `started_utc` of its own.** When that frame brings
-  another one, the server was restarted in between, and the answer is old too.
+  another one, the server was restarted in between, and the answer is old too. An answer of `party` has
+  none, so nobody can tell.
+- **Answers can come in another order than their requests.** A refusal can come at once while the server still
+  works on an earlier request. When an answer comes after the refusal or the loss of a newer request, show it,
+  but as old and with that line. When it comes after the answer to a newer request, drop it.
+  An answer of `port.passage` with `ask_again_utc` is no refusal and has no voyage: what you hold stays, as old but
+  without a line, and so does the answer to an earlier request that comes after it.
+- **One answer starts one timer.** Where a section says to ask again when a time in it has passed, ask once.
+  A refusal of that request starts no other one: show its line and a Refresh button.
 - **An answer is at least as new as the frame that you ask on,** even when you ask at once.
 - **At most one frame comes in a second.** Apart from the first frame of a new connection, which goes
   to the player's other connections too, none comes when nothing has changed.
@@ -720,7 +728,9 @@ Every line with `go` can be sent without it first. It then says what the act wou
   settled at the counter, before the next lease or return of any rig, for every row with `past_term`. The
   price in `lease_offers` and `return_terms` do not have it, so name it beside them before the player
   agrees. Do not add it to the price. It is taken only when the account can pay all that is owed for that rig.
-  Otherwise nothing is taken from the account for it, and Occator keeps its deposit.
+  Otherwise nothing is taken from the account for it, and Occator keeps its deposit. **No hint says that a term
+  has ended.** Ask again when `term_ends_ic` passes, and for a rig that is late at the end of each further term,
+  `(term_ends_ic - leased_at_ic) / terms_paid` long. Offer no lease and no return until that answer is there.
 - **`return_terms`** is what a return would come to now, and null while it is refused:
   `restoration_minor` is what Occator charges for the damage, `deposit_released_minor` what of the
   deposit comes back, and `debt_minor` what is owed beyond it. `restoration_minor` is null for a rig past
@@ -779,7 +789,7 @@ These rules are for `port.operations` too. The flags are as they are for the rig
 | A row of `custody` in `salvage` | `can_file`, for the custodian | `+salvage/claim <hull_id> go` |
 | | `can_contest`, for anybody else with a row | `+salvage/contest <hull_id> go` |
 | A row of `used_hulls` | `can_buy` | `+salvage/buy <hull_id> go` |
-| A row of `parties` in `active_fields` | `can_mark` | `+field/mark <party>=hostile`, `=friendly` or `=clear` |
+| A row of `parties` in `active_fields` | `can_mark` | `+field/mark <site>#<ordinal>/<party>=hostile`, `=friendly` or `=clear` |
 | `void_offer` in `active_fields` | `can_void` | `+field/void` |
 
 Those with `go` show what they would do when it is left out. The other two act at once.
@@ -800,8 +810,12 @@ Those with `go` show what they would do when it is left out. The other two act a
   be hostile, because it fired. The other side's marks are never told. `is_hostile_by_stance` says that
   `=clear` returns the mark to `"hostile"`, because an organization of theirs declared it.
 - **`+field/mark` marks in one field only**, the first in which the player leads a party. For the parties
-  of another one `can_mark` is false, and the text names the field that the command would reach. Do not send
-  it: it would mark a party with the same letter there.
+  of another one `can_mark` is false, and the text names the field that the command would reach.
+- **Send the form of `+field/mark` that has one meaning.** A party goes with the `site` and the `ordinal` of its
+  row, because each site counts its own fields. A contact on open ground goes as
+  `+field/mark bearing <bearing> [<band>]=hostile`. The server refuses either one where it does not fit. The
+  short forms are for people who type: `E` is a party inside a field and a bearing outside, and it names no field.
+  Offer neither mark while the list is old or its last read failed.
 - **`void_offer`** is there after a field in which the player's party fired on a friend, and null otherwise.
   Only the leader who may take it has it. **It ends with the next command that the player types, whatever
   that is,** or at `until_ic`. To ask for a feed is no command, so asking leaves it open. While it is there,
@@ -1526,8 +1540,9 @@ work them out. Send `hull_id` to get them for another hull.
   Do not show the sum as the price. The price of everything together is in `total`.
 - **`fits`** of a `replace` has the loose parts in the carrier's hold that are made for the slot, in the
   shape of [a list that can be cut](#lists). A row's `selector` is what `+bay/fit <hull>=` takes. Such an
-  order pays `cost_minor` alone. `fits` is null for other jobs, while the `can_order` of the hull's row is
-  false, and where no hold serves the player and her.
+  order pays `cost_minor` alone, and takes the row's own `duration_ic_secs`: away from port that is twice
+  what the job has, which is a workshop's time. `fits` is null for other jobs, while the `can_order` of the
+  hull's row is false, and where no hold serves the player and her.
 - **`total`** is for `+bay/order <hull>=all`, which is all that this place can do. `draws` is what that
   takes, and `source` says from where: `"hold"` or `"stores"`. Rounds of which the two together are
   short are not in it. `bale_after` is the loose material that is hers when it is done. `total` is null
@@ -1679,7 +1694,7 @@ A captain's own terms were frozen when they signed. Take them from `coop`, and n
 
 `organization_name` in a row of `accounts`, `approvals` or `holds` is null when `is_personal` is false and
 the organization is hidden from the player: somebody can be asked to sign for an account without being
-told whose it is.
+told whose it is. So it is, and `organization_id` too, when the account is another person's.
 
 **`approvals`** has the payments that wait for the player's signature, as `@econ/approvals` lists them. The
 one who asked for the payment does not find it there, unless they may sign too.
@@ -1785,7 +1800,7 @@ offer this list, so that nobody types a number.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
-| A row of `vaults` | `can_close` | `close_blocked_text` | `@vault/close <vault_id>`. A hold, a locker, an order's escrow and the stores of a facility never close for a player |
+| A row of `vaults` | `can_close` | `close_blocked_text` | `@vault/close <vault_id>`. A hold, a locker, an order's escrow and the stores of a facility never close for a player, and while staff have a vault frozen, only staff close it |
 | A row of its `objects` | `can_withdraw` | `withdraw_blocked_text` | `@vault/withdraw <object_id>=<vault_id>`, into the player's hands |
 
 **The cargo of a lost ship** is chosen from `lots`, where the rows that lie aboard her have `lost_ship_id`.

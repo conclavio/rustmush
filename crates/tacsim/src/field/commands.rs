@@ -8,6 +8,12 @@
 //!   mark on the party of the flight seen there on the presence picture: it promotes the site.
 //! - `+field/mark <letter>=hostile|friendly|clear` inside a field — the mark the leader's party
 //!   holds on another party, private (it reaches only the kernel's book of the marking party).
+//! - `+field/mark <site>#<n>/<letter>=…` and `+field/mark bearing <bearing> [<band>]=hostile` — the
+//!   same two marks as the clients send them. A lone `N`, `E`, `S` or `W` is a party inside a field
+//!   and a bearing outside, and a letter says nothing of its field, so a line that was written before
+//!   a field opened or ended could mark somebody else. These have one meaning each, and one that does
+//!   not fit where the leader stands does nothing. Fields are counted by site, so the number alone
+//!   would not name one.
 //! - `+field/fire <bearing> [<band>]` on the unpromoted surface — the pilot's fire order at a
 //!   presence row: it promotes the site, and the shot resolves in the field's first pulses under
 //!   the normal lock rules (the host's [`super::FIRE_WINDOW_MS`]).
@@ -48,7 +54,8 @@ pub const HELP: &str = "+field shows the field your party stands in. On a site's
 +field/mark <bearing> [near|far|close|distant]=hostile marks the party of the flight you see there \
 Hostile, and +field/fire <bearing> [band] orders the unit you fly to fire at it: either opens a \
 field on the site. Inside a field, +field/mark <letter>=hostile|friendly|clear sets your party's \
-own mark on another party. Only a party's leader marks; marks are private. After a field, +field/void cancels the standing your party's fire on a friendly party cost, until your next command or ten IC minutes.";
+own mark on another party. A client sends +field/mark bearing <bearing> [band]=hostile and \
++field/mark <site>#<field number>/<letter>=<mark>, which are refused where they do not fit. Only a party's leader marks; marks are private. After a field, +field/void cancels the standing your party's fire on a friendly party cost, until your next command or ten IC minutes.";
 
 /// `Usage`.
 const USAGE: &str = "Usage: +field | +field/mark <bearing> [<band>]=hostile | \
@@ -264,13 +271,26 @@ fn mark(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
         _ => return Err(CmdError::msg(USAGE)),
     };
     let actor = ctx.actor;
+    if let Some((field, letter)) = target.split_once('/') {
+        let (site, ordinal) = field
+            .split_once('#')
+            .and_then(|(site, ordinal)| Some((site, ordinal.parse().ok()?)))
+            .ok_or_else(|| CmdError::msg(USAGE))?;
+        let party = party_letter(letter)?;
+        marks_in(ctx, actor, site, ordinal)?;
+        return mark_in_field(ctx, actor, party, mark);
+    }
+    let bearing_words = target
+        .split_once(char::is_whitespace)
+        .filter(|(word, _)| word.eq_ignore_ascii_case("bearing"))
+        .map(|(_, words)| words);
+    if bearing_words.is_some() && stands_in_field(ctx, actor) {
+        return Err(CmdError::msg(BEARING_IN_FIELD));
+    }
     // Inside a field: a party letter. On open ground a lone `N`, `E`, `S` or `W` is an octant
     // (doc 32 cut CF.6: the two readings of one letter split on where the leader stands).
     if target.len() == 1 && in_field(ctx, actor).is_some() {
-        let letter = target.as_bytes().first().copied().unwrap_or(0);
-        let party = PartyId::from_letter(char::from(letter.to_ascii_uppercase()))
-            .ok_or_else(|| CmdError::msg(USAGE))?;
-        return mark_in_field(ctx, actor, party, mark);
+        return mark_in_field(ctx, actor, party_letter(target)?, mark);
     }
     if mark != Some(Mark::Hostile) {
         return Err(CmdError::msg(
@@ -278,14 +298,44 @@ fn mark(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
              Hostile mark means anything, and it opens a field.",
         ));
     }
-    let (bearing, band) = row_words(target)?;
+    let (bearing, band) = row_words(bearing_words.unwrap_or(target))?;
     open_by(ctx, actor, "mark", bearing, band)
+}
+
+/// `B` → the party.
+fn party_letter(text: &str) -> Result<PartyId, CmdError> {
+    let mut letters = text.chars();
+    match (letters.next(), letters.next()) {
+        (Some(letter), None) => PartyId::from_letter(letter.to_ascii_uppercase()),
+        _ => None,
+    }
+    .ok_or_else(|| CmdError::msg(USAGE))
+}
+
+/// Whether a mark of `actor`'s goes to field `ordinal` on `site`, or the refusal. It says nothing of a
+/// field that they lead nothing in, not even whether there is one.
+fn marks_in(ctx: &Ctx<'_>, actor: ObjId, site: &str, ordinal: u32) -> Result<(), CmdError> {
+    let led = in_field(ctx, actor).map(|(site, _)| site);
+    if let Some(other) = led.as_ref().filter(|led| led.as_str() != site) {
+        let name = crate::surface::act::site_name(ctx.w, other);
+        return Err(CmdError::msg(MARKS_ELSEWHERE.replace("{site}", &name)));
+    }
+    let hosted = led.and_then(|site| {
+        ctx.w
+            .module_state::<super::FieldBook>()
+            .and_then(|book| book.hosted(&site))
+    });
+    if hosted.is_some_and(|hosted| hosted.live.field.ordinal == ordinal) {
+        Ok(())
+    } else {
+        Err(CmdError::msg("You lead no party in that field."))
+    }
 }
 
 /// `+field/fire …`.
 fn fire(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
     let actor = ctx.actor;
-    if in_field(ctx, actor).is_some() || seated_in_field(ctx, actor) {
+    if stands_in_field(ctx, actor) {
         return Err(CmdError::msg(
             "You are in a field: fire from your cockpit (LOCK, then FIRE).",
         ));
@@ -334,9 +384,12 @@ fn own_books(
     std::iter::once(by).chain(led).chain(seated).collect()
 }
 
-/// **`+field/mark <letter>` names a party of another field than the one asked about**: `{site}`. The
-/// command never says it: it marks in the first field that the actor leads a party in.
+/// **`+field/mark` names a party of another field than the one that it marks in**: `{site}`, the first in
+/// which the actor leads a party. The short form names no field, so it never says it.
 const MARKS_ELSEWHERE: &str = "+field/mark marks from your party in the field on {site} now.";
+
+/// `+field/mark bearing …` inside a field.
+const BEARING_IN_FIELD: &str = "You are in a field: mark a party by its letter, not by a bearing.";
 
 /// **One party of a field, as the leader of another reads it**: their own party's mark on it, and
 /// never anybody else's (Q-CF-7).
@@ -392,6 +445,11 @@ pub(crate) fn party_rows(
         }
     });
     Some(rows.collect())
+}
+
+/// Whether `actor` leads a party or sits in a unit in a running field.
+fn stands_in_field(ctx: &Ctx<'_>, actor: ObjId) -> bool {
+    in_field(ctx, actor).is_some() || seated_in_field(ctx, actor)
 }
 
 /// Whether a running field holds a unit `actor` sits in (doc 36a §11 row 7): a seated

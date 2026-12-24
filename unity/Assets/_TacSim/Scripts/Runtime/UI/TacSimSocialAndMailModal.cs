@@ -1276,6 +1276,8 @@ namespace TacSim.UI
             _modalRoot.SetActive(open);
             if (open)
             {
+                // The trade terminal can open it and stays open itself.
+                _modalRoot.transform.SetAsLastSibling();
                 if (tabOverride.HasValue) SelectTab(tabOverride.Value, autoRefresh: true);
                 else
                 {

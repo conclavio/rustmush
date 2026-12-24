@@ -3856,15 +3856,15 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(open).toBe(false);
   });
 
-  it("tells the quests where the server puts rig 1 (B-456)", () => {
+  it("tells the quests where the server puts each rig (B-456, B-469)", () => {
     const { app, ws } = boot(["tacsim.quests"]);
     ws.deliver(panel(10, "tacsim.quests", "keyframe", { schema: 1, active: [{ key: "q", title: "Mine" }] }));
-    ws.deliver(panel(11, "tv.status", "keyframe", { rig: { slot: 2, state: "out" } }));
-    expect(app.quests.active[0]?.rigOut).toBe(false);
+    ws.deliver(panel(11, "tv.status", "keyframe", { rig: { slot: 2, state: "bay" } }));
+    expect(app.quests.active[0]?.rigOut).toBeNull();
     ws.deliver(panel(12, "tv.status", "keyframe", { rig: { slot: 1, state: "parked" } }));
-    expect(app.quests.active[0]?.rigOut).toBe(true);
+    expect(app.quests.active[0]?.rigOut).toBe(1);
     ws.deliver(panel(13, "tv.status", "keyframe", { rig: { slot: 1, state: "bay" } }));
-    expect(app.quests.active[0]?.rigOut).toBe(false);
+    expect(app.quests.active[0]?.rigOut).toBeNull();
   });
 
   it("defers Step 6 ready milestone until 1t carbon_ore is stowed and guards Exchange Hall arrival toast", () => {

@@ -21,21 +21,6 @@ namespace TacSim.Tests
             Assert.AreEqual("@journey/plan #77=ceres_stickney", TacSimEconomyParsers.FormatJourneyPlanCommand("#77", "ceres_stickney", " "));
             Assert.AreEqual("@journey/plan #77=staff_hop #91:3600", TacSimEconomyParsers.FormatJourneyPlanCommand("#77", "staff_hop", "#91:3600"));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatJourneyPlanCommand("#77", string.Empty, string.Empty));
-            Assert.AreEqual("@mind/list", TacSimEconomyParsers.FormatMindListCommand());
-            Assert.AreEqual("@mind/info scout", TacSimEconomyParsers.FormatMindInfoCommand("scout"));
-            Assert.AreEqual("@mind/new scout FROM Standard", TacSimEconomyParsers.FormatMindNewCommand("scout", "Standard"));
-            Assert.AreEqual("@mind/localcopy scout@2=scout-v2", TacSimEconomyParsers.FormatMindLocalcopyCommand("scout@2", "scout-v2"));
-            Assert.AreEqual("@mind/rename scout=scout-mk2", TacSimEconomyParsers.FormatMindRenameCommand("scout", "scout-mk2"));
-            Assert.AreEqual("@mind/remove scout", TacSimEconomyParsers.FormatMindRemoveCommand("scout"));
-            Assert.AreEqual("@mind/check scout", TacSimEconomyParsers.FormatMindCheckCommand("scout"));
-            Assert.AreEqual("@mind/save scout=tuned firing odds", TacSimEconomyParsers.FormatMindSaveCommand("scout", "tuned firing odds"));
-            Assert.AreEqual("@mind/prune 128", TacSimEconomyParsers.FormatMindPruneCommand(200));
-            Assert.AreEqual("@mind/launch meridiani=merid-1", TacSimEconomyParsers.FormatMindLaunchCommand("meridiani", "merid-1"));
-            Assert.AreEqual("@mind/rate scout@4", TacSimEconomyParsers.FormatMindRateCommand("scout", "4"));
-            Assert.AreEqual("@mind/file scout@4=Belt Scout", TacSimEconomyParsers.FormatMindFileCommand("scout", "4", "Belt Scout"));
-            Assert.AreEqual("@mind/update 12 scout@5", TacSimEconomyParsers.FormatMindUpdateCommand("12", "scout", "5"));
-            Assert.AreEqual("@mind/withdraw 12", TacSimEconomyParsers.FormatMindWithdrawCommand("12"));
-            Assert.AreEqual("@mind/claim #77 #91 Matches my Line quirk", TacSimEconomyParsers.FormatMindClaimCommand("77, #91, 77", "Matches my Line quirk"));
             Assert.AreEqual("@mind/doctrine Hunter", TacSimEconomyParsers.FormatMindDoctrineCommand("hunter"));
             Assert.AreEqual("@mind/doctrine", TacSimEconomyParsers.FormatMindDoctrineCommand());
             Assert.AreEqual("@mind/prove \"my scout@2\" VS Standard/Hunter 32 HOLD 3v3 SEED 42",
@@ -45,16 +30,15 @@ namespace TacSim.Tests
 
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey/plan #77=ceres_stickney stickney:3600"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/list"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/doctrine Hunter"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey/depart #77=ceres_stickney stickney:3600"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/file scout@4=Belt Scout"));
         }
 
         [Test]
-        public void Parser_ExtractsJourneysDryRunsDraftInfoChecksAndReserveFile()
+        public void Parser_ExtractsJourneysAndDryRuns()
         {
-            var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(new[]
+            var desk = TacSimEconomyParsers.ParseJourneyLines(new[]
             {
                 "Carrier journeys:",
                 "  #4 Phoenix on `ceres_stickney` — Cruising, leg 1/2",
@@ -63,12 +47,7 @@ namespace TacSim.Tests
                 "    leg 2 → Stickney Dock (2400s, IC 53600)",
                 "  destination: Stickney Dock (#88)",
                 "  ANOMALY: Gravity well shear",
-                "Nothing was written. @journey/depart #77=ceres_stickney stickney:3600 commits it.",
-                "scout, patrol-v2",
-                "scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions.",
-                "Muster armed: ops 420; fees 12; 3 intents; fault none.",
-                "Reserving a charter for this filing first. Once that is confirmed, type @mind/file scout@4=Belt Scout again.",
-                "Run 9: Complete; 30 games; 4.250 unit-minutes."
+                "Nothing was written. @journey/depart #77=ceres_stickney stickney:3600 commits it."
             });
 
             Assert.IsTrue(desk.HasData);
@@ -80,15 +59,10 @@ namespace TacSim.Tests
             Assert.IsTrue(desk.JourneyDetail.Legs[0].Completed);
             Assert.AreEqual("Gravity well shear", desk.JourneyDetail.Anomaly);
             Assert.AreEqual("@journey/depart #77=ceres_stickney stickney:3600", desk.JourneyDetail.CommitDepartCommand);
-            Assert.AreEqual(2, desk.DraftNames.Count);
-            Assert.IsNotNull(desk.DraftInfo);
-            Assert.AreEqual("4", desk.DraftInfo.Revision);
-            Assert.AreEqual(1, desk.CheckReports.Count);
-            Assert.AreEqual("@mind/file scout@4=Belt Scout", desk.PendingReserveFileCommand);
         }
 
         [Test]
-        public void EconomyPanels_DispatchesJourneysWorkshopFilingProvingAndEnforcesTwoClickConfirms()
+        public void EconomyPanels_DispatchesJourneysAndProvingAndEnforcesTwoClickConfirms()
         {
             var root = new GameObject("WaveONRoot");
             try
@@ -111,23 +85,14 @@ namespace TacSim.Tests
                     routeId: "ceres_stickney",
                     legsSpec: string.Empty,
                     draftName: "scout",
-                    sourceRef: "Standard",
-                    rev: "4",
-                    charterName: "Belt Scout",
-                    filedId: "12",
                     opponent: "Standard/Hunter",
                     proveGames: 30,
                     proveScenarioIndex: 2, // HOLD
                     proveTeamSize: 2,
-                    doctrineIndex: 4, // Hunter
-                    claimHulls: "77, #91",
-                    claimText: "Observed shared quirk");
+                    doctrineIndex: 4); // Hunter
 
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("journey_plan"));
                 Assert.AreEqual("@journey/plan #77=ceres_stickney", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-                Assert.AreEqual("@mind/rate scout@4", emitted[emitted.Count - 1]);
 
                 int beforeProve = emitted.Count;
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_prove"));
@@ -135,20 +100,13 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_prove"));
                 Assert.AreEqual("@mind/prove scout VS Standard/Hunter 30 HOLD 2v2", emitted[emitted.Count - 1]);
 
-                int beforeClaim = emitted.Count;
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_claim"));
-                Assert.AreEqual(beforeClaim, emitted.Count);
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_claim"));
-                Assert.AreEqual("@mind/claim #77 #91 Observed shared quirk", emitted[emitted.Count - 1]);
-
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_doctrine"));
                 Assert.AreEqual("@mind/doctrine Hunter", emitted[emitted.Count - 1]);
 
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
                 {
                     "Planned journey #0 for Phoenix on route `ceres_stickney` — Cruising, leg 0/1.",
-                    "Nothing was written. @journey/depart #77=ceres_stickney stickney:3600 commits it.",
-                    "Reserving a charter for this filing first. Once that is confirmed, type @mind/file scout@4=Belt Scout again."
+                    "Nothing was written. @journey/depart #77=ceres_stickney stickney:3600 commits it."
                 });
                 BookFeed.Give(panels, TradeTerminalTab.Industry, ("runs", JsonNode.Parse(@"[
                     {""run"":10,""state"":""running"",""games"":20,""charged_unit_ms"":66000,""can_cancel"":true,""can_forget"":false},
@@ -158,19 +116,12 @@ namespace TacSim.Tests
                 Assert.IsFalse(panels.TriggerJourneyWorkshopActionForTests("run_forget", "10"), "and one that runs is not forgotten");
 
                 Assert.IsTrue(panels.HasPlannedJourneyCommit);
-                Assert.IsTrue(panels.HasPendingReserveFile);
 
                 int beforeCommit = emitted.Count;
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("journey_commit_planned"));
                 Assert.AreEqual(beforeCommit, emitted.Count);
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("journey_commit_planned"));
                 Assert.AreEqual("@journey/depart #77=ceres_stickney stickney:3600", emitted[emitted.Count - 1]);
-
-                int beforeResFile = emitted.Count;
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_complete_reserve_file"));
-                Assert.AreEqual(beforeResFile, emitted.Count);
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_complete_reserve_file"));
-                Assert.AreEqual("@mind/file scout@4=Belt Scout", emitted[emitted.Count - 1]);
 
                 int beforeCancel = emitted.Count;
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("run_cancel", "10"));

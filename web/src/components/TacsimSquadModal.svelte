@@ -11,6 +11,7 @@
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
   import type { Shown } from "$lib/stores/portFeeds.svelte";
+  import { askWhenPast } from "$lib/tacsim/askWhenPast.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, type SentWords, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
@@ -41,6 +42,7 @@
     quietAct,
     removeNames,
     rigCards,
+    rigTermTimes,
     unreadLine,
     voidCard,
     whyOff,
@@ -119,10 +121,13 @@
   let {
     app,
     onCmd,
+    opensOn = null,
     onClose,
   }: {
     app: GameApp;
     onCmd: (cmd: string) => void;
+    /** The tab that whoever opened the window points to. */
+    opensOn?: "field" | "law" | null;
     onClose: () => void;
   } = $props();
 
@@ -138,7 +143,7 @@
     | "law"
     | "notes";
   // An open void offer lasts seconds, so the desk opens on the tab that takes it.
-  let activeTab = $state<SquadTab>(untrack(() => app.voidOffer.open) ? "field" : "party");
+  let activeTab = $state<SquadTab>(untrack(() => (app.voidOffer.open ? "field" : (opensOn ?? "party"))));
 
   const FIELD_BEARINGS = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
   const FIELD_BANDS = ["", "close", "near", "far", "distant"] as const;
@@ -205,34 +210,23 @@
   );
   const makeParty = $derived(partiesView.state === "data" ? createParty(partiesView.frame) : null);
   // An invitation that runs out on the screen is asked for again, once: a hint comes only a minute later.
-  $effect(() => {
-    if (activeTab !== "party" || partiesView.state !== "data" || invitationsView.state !== "data") return;
-    // The newer of the two answers has the clock of now.
-    const [one, other] = [partiesView.frame, invitationsView.frame];
-    const newer = Number(one["now_utc"]) > Number(other["now_utc"]) ? one : other;
-    return askWhenOut(invitationTimes(partiesView.data, invitationsView.data), newer, PARTY_FEED, ["parties", "invitations"]);
-  });
-  /** An effect that asks again once the next of these times has passed. */
-  function askWhenOut(
-    times: Parameters<typeof nextExpiry>[0],
-    frame: Record<string, unknown>,
-    feed: string,
-    sections: readonly string[],
-  ): (() => void) | undefined {
-    const left = nextExpiry(times, frame);
-    if (left === null) return;
-    // A timer takes no more than 24 days.
-    const wait = Math.min((left + 1) * 1_000, 2 ** 31 - 1);
-    const timer = setTimeout(() => app.portFeeds.refresh(feed, sections), wait);
-    return () => clearTimeout(timer);
-  }
+  askWhenPast(
+    () => app.portFeeds,
+    PARTY_FEED,
+    ["parties", "invitations"],
+    () => activeTab === "party",
+    (now, parties, invitations) => nextExpiry(invitationTimes(parties!["parties"], invitations!["invitations"]), now),
+  );
   const seatsView = $derived(app.portFeeds.view(CAMPAIGN_FEED, "seats"));
   const seats = $derived(seatsView.state === "data" ? seatCards(seatsView.data, seatsView.frame) : []);
   // No hint says that the offer of a seat has run out.
-  $effect(() => {
-    if (activeTab !== "command" || seatsView.state !== "data") return;
-    return askWhenOut(seatTimes(seatsView.data, seatsView.frame), seatsView.frame, CAMPAIGN_FEED, ["seats"]);
-  });
+  askWhenPast(
+    () => app.portFeeds,
+    CAMPAIGN_FEED,
+    ["seats"],
+    () => activeTab === "command",
+    (now, seats) => nextExpiry(seatTimes(seats!["seats"], now), now),
+  );
   const operationsView = $derived(app.portFeeds.view(CAMPAIGN_FEED, "operations"));
   const hullsView = $derived(app.portFeeds.view(FLEET_FEED, "hulls"));
   const operations = $derived(
@@ -262,11 +256,39 @@
   const billetsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "stations"));
   const billets = $derived(billetsView.state === "data" ? billetCards(billetsView.data) : []);
   const fieldsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "active_fields"));
-  const fields = $derived(fieldsView.state === "data" ? fieldCards(fieldsView.data) : []);
+  const fields = $derived(fieldCards(fieldsView));
   const openFieldsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "open_fields"));
   const contactOff = $derived(noContactAct(fieldsView));
   const rigsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "rigs"));
-  const rigs = $derived(rigsView.state === "data" ? rigCards(rigsView.data) : []);
+  const rigsFrame = $derived(rigsView.state === "data" ? rigsView.frame : null);
+  /** The answer that was held when the term of a rig ended. */
+  let termEndedIn = $state.raw<unknown>(null);
+  const termEnded = $derived(rigsFrame !== null && termEndedIn === rigsFrame);
+  const rigs = $derived(rigsView.state === "data" ? rigCards(rigsView.data, termEnded) : []);
+  const offers = $derived(rigsView.state === "data" ? leaseOffers(rigsView.data, termEnded) : null);
+  // No hint says that the term of a rig has ended. Whoever hands back or leases one then pays for the next term too, so
+  // both are off until the list has been read again. It is asked for once, whether or not that read fails.
+  $effect(() => {
+    const frame = rigsFrame;
+    if (frame === null) return;
+    const left = nextExpiry(rigTermTimes(frame["rigs"], frame), frame);
+    if (left === null) return;
+    // A timer takes no more than 24 days.
+    const wait = Math.min(Math.max(0, left - secondsSince(frame, Date.now())) * 1_000, 2 ** 31 - 1_001);
+    const timers = [
+      setTimeout(() => (termEndedIn = frame), wait),
+      setTimeout(() => app.portFeeds.refresh(OPERATIONS_FEED, ["rigs"]), wait + 1_000),
+    ];
+    return () => timers.forEach(clearTimeout);
+  });
+  /** All that Hand Back and Lease say and send. When it changes, a first press asks again. */
+  const rigTerms = $derived(
+    JSON.stringify([rigs.map((rig) => [rig.handBack, rig.handBackNames]), offers?.map((offer) => [offer.lease, offer.names])]),
+  );
+  $effect(() => {
+    void rigTerms;
+    return () => twice.disarm();
+  });
 
   // What the player may do here goes by where they stand, and no hint says that they came to another place.
   const BY_PLACE: Partial<Record<SquadTab, Shown>> = {
@@ -1430,7 +1452,6 @@
         <PortSection view={rigsView} onRefresh={refreshFeeds}>
           {#snippet children(list)}
             {@const quiet = quietAct(list)}
-            {@const offers = leaseOffers(list)}
             <div class="sq-card-row">
               <div class="sq-sub">{bayLine(list)}</div>
               <div class="sq-actions">{@render actButton(quiet, OPERATIONS_FEED, "rigs")}</div>

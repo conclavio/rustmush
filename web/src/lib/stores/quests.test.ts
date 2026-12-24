@@ -302,6 +302,7 @@ describe("QuestsStore", () => {
       hasMineStep: true,
       mineDone: false,
       recoverRig: false,
+      recoverCommand: "+tv/1 recover go",
       nextStepText: "Sound a detected mineral pocket on the surface",
     });
   });
@@ -563,6 +564,7 @@ describe("QuestsStore", () => {
       hasMineStep: true,
       mineDone: false,
       recoverRig: false,
+      recoverCommand: "+tv/1 recover go",
       nextStepText: "Scan site",
     });
     expect(beforeScan.map((a) => a.command)).toEqual(["+license", "+tv/lease", "+chart/ground"]);
@@ -579,6 +581,7 @@ describe("QuestsStore", () => {
         hasMineStep: true,
         mineDone: false,
         recoverRig: false,
+        recoverCommand: "+tv/1 recover go",
         nextStepText: "Sound pocket",
       },
       2,
@@ -596,6 +599,7 @@ describe("QuestsStore", () => {
       hasMineStep: true,
       mineDone: true,
       recoverRig: true,
+      recoverCommand: "+tv/1 recover go",
       nextStepText: "Recover rig",
     });
     expect(afterMine.map((a) => a.command)).toEqual(["+tv/1 recover go"]);

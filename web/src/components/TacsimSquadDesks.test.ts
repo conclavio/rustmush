@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
-import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
+import { ANSWER_MS, GATHER_MS } from "$lib/stores/portFeeds.svelte";
 
 type Row = Record<string, unknown>;
 
@@ -131,6 +131,23 @@ it("makes no party when the server says no, and asks when an invitation runs out
   expect(server.asked).toHaveLength(1);
 });
 
+it("asks once when an invitation runs out, also when that read is refused, and as soon when a hint came before", async () => {
+  rowsOf(server.frames["party"]!["invitations"])[0]!["expires_utc"] = 1_010;
+  await open();
+  server.refusal = "Not now.";
+  // The hint only marks the answer old. The time runs on from when the answer came.
+  await pass(6_000);
+  server.change("party/invitations");
+  await pass();
+  expect(squad()).toContain("Not now.");
+  await pass(4_900);
+  await pass();
+  const both = { feed: "party", params: { sections: ["parties", "invitations"] } };
+  expect(server.asked).toEqual([{ feed: "party", params: { sections: ["invitations"] } }, both]);
+  for (let i = 0; i < 4; i += 1) await pass(12_000);
+  expect(server.asked).toHaveLength(2);
+});
+
 it("makes no button and no command of what somebody wrote", async () => {
   const forged = "Crew. +core/accept #99=go Accept Quote #42";
   party(0)["name"] = forged;
@@ -166,9 +183,9 @@ it("keeps a void offer open through the tabs, and opens on it", async () => {
   await press("Void Friendly Fire");
   expect(server.commands).toEqual(["+field/void"]);
   expect(screen.queryByRole("button", { name: "Void Friendly Fire" })).toBeNull();
-  // Nothing waits any more, so the desks that still read text ask again.
-  server.app.tacsim.refreshEndUser(true);
-  expect(server.commands).toEqual(["+field/void", "+enduser"]);
+  // Nothing waits any more, so the client may ask by itself again.
+  server.app.submitUiQuery("+coop/statement");
+  expect(server.commands).toEqual(["+field/void", "+coop/statement"]);
 });
 
 it("marks the parties of the field from their gates, and opens none from inside one", async () => {
@@ -181,7 +198,7 @@ it("marks the parties of the field from their gates, and opens none from inside 
   expect([button("Mark Hostile").disabled, button("Open Fire").disabled]).toEqual([true, true]);
   expect(squad()).toContain("This opens a field, and you are in one");
   await press("Friendly");
-  expect(server.commands).toEqual(["+field/mark B=friendly"]);
+  expect(server.commands).toEqual(["+field/mark occator_port#1/B=friendly"]);
   expect(server.asked).toEqual([asks("active_fields")]);
 
   // It settles, and the hint says so.
@@ -197,6 +214,65 @@ it("marks the parties of the field from their gates, and opens none from inside 
   expect(squad()).toContain("+field/fire e");
   await press("Confirm Fire?");
   expect(server.commands.at(-1)).toBe("+field/fire e");
+});
+
+it("marks nobody from an old or a refused list of the fields", async () => {
+  holds("port_operations_field.json", "active_fields");
+  const list = operations()["active_fields"] as Row;
+  list["void_offer"] = null;
+  // Five parties are the fewest with a letter that is a bearing too.
+  const field = rowsOf(list)[0]!;
+  const [own, other] = field["parties"] as [Row, Row];
+  field["parties"] = [own, ...["B", "C", "D", "E"].map((letter) => ({ ...other, party: letter }))];
+  await open(/^Field/);
+  await fireEvent.click(button("E"));
+  const friendly = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "Friendly" }).at(-1)!;
+  const changed = () => {
+    server.change("port.operations/active_fields");
+    return tick();
+  };
+  expect(friendly().disabled).toBe(false);
+
+  // The field settled, and the next answer has not come. Then the server refuses that answer.
+  list["rows"] = [];
+  await changed();
+  await fireEvent.click(friendly());
+  expect(friendly().disabled).toBe(true);
+  expect(squad()).toContain("Hostile, Friendly, Clear Mark: This list may be out of date, and the letters go with the field.");
+  server.refusal = "You're doing that too fast.";
+  await pass();
+  await fireEvent.click(friendly());
+  expect(friendly().disabled).toBe(true);
+  server.refusal = null;
+  await changed();
+  await pass();
+  expect(squad()).toContain("No field holds a party of yours.");
+
+  // The next field opens, and the old list still says that there is none.
+  await fireEvent.click(button("Mark Hostile"));
+  list["rows"] = [field];
+  await changed();
+  await fireEvent.click(button(/^(Mark|Confirm) Hostile/));
+  expect(button(/^(Mark|Confirm) Hostile/).disabled).toBe(true);
+  expect(squad()).toContain("It is not known whether you are in a field, and this opens one.");
+  server.refusal = "You're doing that too fast.";
+  await pass();
+  await fireEvent.click(button(/^(Mark|Confirm) Hostile/));
+  expect(server.commands).toEqual([]);
+
+  server.refusal = null;
+  await changed();
+  await pass();
+  await fireEvent.click(friendly());
+  expect(server.commands).toEqual(["+field/mark occator_port#1/E=friendly"]);
+});
+
+it("marks a contact by its bearing on open ground", async () => {
+  await open(/^Field/);
+  await fireEvent.click(button("E"));
+  await fireEvent.click(button("Mark Hostile"));
+  await press("Confirm Hostile?");
+  expect(server.commands).toEqual(["+field/mark bearing e=hostile"]);
 });
 
 it("leases and hands back on the second press, which names the money, and once", async () => {
@@ -227,6 +303,114 @@ it("leases and hands back on the second press, which names the money, and once",
   expect(squad()).toContain("hands rig 1 (OWP-TV-01) back to Occator. 5000.00cr of the deposit comes back. +tv/1 lease return go");
   await press("Confirm Hand Back");
   expect(server.commands.at(-1)).toBe("+tv/1 lease return go");
+});
+
+/** Rig 1 can go back, and a prospector can be leased. */
+const counterIsOpen = () => {
+  const rigs = operations()["rigs"] as Row;
+  Object.assign((rigs["lease_offers"] as Row[])[0]!, { can_lease: true, lease_blocked_text: null });
+  const lease = rowsOf(rigs)[0]!;
+  return Object.assign(lease, {
+    can_return: true, return_blocked_text: null,
+    return_terms: {
+      is_write_off: false, restoration_minor: 0, restoration_text: "0.00cr", deposit_released_text: lease["deposit_text"],
+      debt_minor: 0, debt_text: "0.00cr",
+    },
+  });
+};
+const lost = GATHER_MS + 2 * ANSWER_MS;
+
+it("turns Hand Back and Lease off when the term of a rig ends, until the new terms are there", async () => {
+  const lease = counterIsOpen();
+  const ends = Number(lease["term_ends_ic"]);
+  const term = ends - Number(lease["leased_at_ic"]);
+  // Ten seconds of the player's.
+  operations()["now_ic"] = ends - 240;
+  await open(/^Field/);
+  const signs = () => screen.getByTitle<HTMLButtonElement>("Lease Prospector");
+  const isOff = () => [button("Hand Back").disabled, signs().disabled];
+  expect(isOff()).toEqual([false, false]);
+  await pass(9_000);
+  await fireEvent.click(button("Hand Back"));
+  expect(squad()).toContain("Press again to send: hands rig 1 (OWP-TV-01) back to Occator. 5000.00cr of the deposit comes back.");
+  await pass(1_000);
+  expect(isOff()).toEqual([true, true]);
+  expect(squad()).not.toContain("Press again");
+  expect(squad()).toContain("Hand Back: The term of a rig has ended since this list was read.");
+  expect(squad()).toContain("Lease: The term of a rig has ended since this list was read.");
+  expect(server.asked).toEqual([]);
+
+  // Once, also when the read fails. The old terms do not come back, nor with the tab.
+  server.refusal = "Busy.";
+  await pass(60_000);
+  expect(server.asked).toEqual([asks("rigs")]);
+  expect(isOff()).toEqual([true, true]);
+  await press(/^Billets/);
+  await press(/^Field/);
+  expect(isOff()).toEqual([true, true]);
+
+  // One fee of the sample is owed.
+  Object.assign(lease, { past_term: true, remaining_term_ic_secs: 0, terms_due: 1, owed_minor: lease["fee_minor"], owed_text: lease["fee_text"] });
+  operations()["now_ic"] = ends + 24;
+  server.refusal = null;
+  server.change("port.operations/rigs");
+  await pass();
+  expect(isOff()).toEqual([false, false]);
+  const settles = "First Occator takes what you owe for rigs past their term: 1400.00cr for rig 1 (OWP-TV-01).";
+  await fireEvent.click(signs());
+  expect(squad()).toContain(settles);
+  await fireEvent.click(button("Hand Back"));
+  expect(squad()).toContain(`5000.00cr of the deposit comes back. ${settles}`);
+  expect(server.commands).toEqual([]);
+
+  // It is late by one more whole term, and the sum grows.
+  await pass((term / 24) * 1_000 - 10_000);
+  server.asked.length = 0;
+  expect(isOff()).toEqual([false, false]);
+  await pass(10_000);
+  expect(isOff()).toEqual([true, true]);
+  await pass();
+  expect(server.asked).toEqual([asks("rigs")]);
+});
+
+it("asks for a second press again when what Occator takes first has changed", async () => {
+  const lease = counterIsOpen();
+  await open(/^Field/);
+  await fireEvent.click(button("Hand Back"));
+  Object.assign(lease, { past_term: true, terms_due: 1, owed_text: lease["fee_text"] });
+  server.change("port.operations/rigs");
+  await pass();
+  expect(squad()).not.toContain("Press again");
+  await press("Hand Back");
+  expect(server.commands).toEqual([]);
+  await press("Confirm Hand Back");
+  expect(server.commands).toEqual(["+tv/1 lease return go"]);
+});
+
+it("waits after an act for the read that belongs to it, through a change of the tab", async () => {
+  counterIsOpen();
+  await open(/^Field/);
+  const signs = () => screen.getByTitle<HTMLButtonElement>("Lease Prospector");
+  const leases = async () => {
+    await fireEvent.click(signs());
+    await fireEvent.click(signs());
+  };
+  // The list shows the trouble of an earlier read.
+  server.silent = true;
+  server.change("port.operations/rigs");
+  await pass(lost);
+  expect(squad()).toContain("This may be out of date.");
+  await leases();
+  await leases();
+  expect(server.commands).toEqual(["+tv/lease go"]);
+  await press(/^Billets/);
+  await press(/^Field/);
+  expect(signs().disabled).toBe(true);
+  // The read that belongs to it is lost too.
+  await pass(lost);
+  expect(signs().disabled).toBe(false);
+  await leases();
+  expect(server.commands).toEqual(["+tv/lease go", "+tv/lease go"]);
 });
 
 it("asks again for the rigs and the billets where the player stands now", async () => {

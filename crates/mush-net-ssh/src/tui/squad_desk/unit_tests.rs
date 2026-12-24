@@ -260,7 +260,7 @@ fn a_field_shows_the_marks_to_its_leader_and_opens_no_other() {
     go_to(&mut server, "Party B: hostile");
     server.press(b"\r");
     server.press(b"clear\r");
-    assert_eq!(server.commands, ["+field/mark B=clear"]);
+    assert_eq!(server.commands, ["+field/mark occator_port#1/B=clear"]);
 
     let field = |change: fn(&mut Value)| {
         let mut server = RecordedServer::new();
@@ -282,6 +282,16 @@ fn a_field_shows_the_marks_to_its_leader_and_opens_no_other() {
     assert!(text.contains("The other parties: unknown"), "{text}");
     let text = field(|fields| fields["rows"][0]["parties"][1]["mark"] = Value::Null);
     assert!(text.contains("Party B: no mark"), "{text}");
+    for key in ["site", "ordinal"] {
+        let mut server = RecordedServer::new();
+        let fields = ["active_fields"];
+        holds(&mut server, "port_operations_field.json", &fields);
+        let fields = &mut frame(&mut server, OPERATIONS)["active_fields"];
+        without(&mut fields["rows"][0], key);
+        desk(&mut server, b"6");
+        go_to(&mut server, "Party B: hostile");
+        shows(&mut server, &["The server did not say which one it is."]);
+    }
     let text = field(|fields| {
         fields["rows"] = json!([]);
         fields["record_unreadable"] = json!(true);
@@ -296,12 +306,21 @@ fn a_field_shows_the_marks_to_its_leader_and_opens_no_other() {
 /// Outside a field both commands open one, and nobody knows it while the list is not there.
 #[test]
 fn a_contact_is_marked_only_when_no_field_is_known_to_hold_the_player() {
-    let mut server = RecordedServer::new();
-    desk(&mut server, b"6");
-    go_to(&mut server, "Open fire on a contact");
-    server.press(b"\r");
-    server.press(b"n\r");
-    assert_eq!(server.commands, ["+field/fire n"]);
+    for (row, typed, command) in [
+        ("Open fire on a contact", "n\r", "+field/fire n"),
+        (
+            "Mark a contact hostile",
+            "e near=hostile\r",
+            "+field/mark bearing e near=hostile",
+        ),
+    ] {
+        let mut server = RecordedServer::new();
+        desk(&mut server, b"6");
+        go_to(&mut server, row);
+        server.press(b"\r");
+        server.press(typed.as_bytes());
+        assert_eq!(server.commands, [command]);
+    }
     for change in [(|fields| *fields = json!({})) as fn(&mut Value), |fields| {
         fields["record_unreadable"] = json!(true)
     }] {
@@ -310,6 +329,42 @@ fn a_contact_is_marked_only_when_no_field_is_known_to_hold_the_player() {
         desk(&mut server, b"6");
         go_to(&mut server, "Open fire on a contact");
         shows(&mut server, &["It is not known whether you are in a field"]);
+    }
+}
+
+/// The list was read before a field opened or ended, and the next answer has not come, or the server refused it.
+#[test]
+fn an_old_list_of_fields_marks_nobody() {
+    const PARTY: (&str, &str) = ("Party B: hostile", "This list may be out of date");
+    const CONTACT: (&str, &str) = (
+        "Mark a contact hostile",
+        "It is not known whether you are in a field",
+    );
+    for (is_in_field, (row, why)) in [(true, PARTY), (false, CONTACT)] {
+        for refusal in [None, Some("You're doing that too fast.")] {
+            let mut server = RecordedServer::new();
+            if is_in_field {
+                let fields = ["active_fields"];
+                holds(&mut server, "port_operations_field.json", &fields);
+            }
+            desk(&mut server, b"6");
+            go_to(&mut server, row);
+            hides(&mut server, &[why]);
+            server.refusal = refusal;
+            server.change(&["port.operations/active_fields"]);
+            if refusal.is_some() {
+                server.pass(ANSWERED);
+            }
+            shows(&mut server, &[why]);
+            server.press(b"\r");
+            // The desk is still open: nothing went into the input box.
+            shows(&mut server, &["Squad & Ops", why]);
+            // The next answer opens it again.
+            server.refusal = None;
+            server.change(&["port.operations/active_fields"]);
+            server.pass(ANSWERED);
+            hides(&mut server, &[why]);
+        }
     }
 }
 
@@ -825,4 +880,256 @@ fn what_is_not_said_of_a_home_is_unknown_and_nobody_moves_out_blind() {
         "Guests: unknown",
     ];
     shows(&mut server, &unknown);
+}
+
+// ---- what a second press agrees to, and when it goes out ----
+
+/// Rig 1 can go back and every design can be leased. The term of the rig ends ten seconds after the answer.
+fn a_term_ends_soon(server: &mut RecordedServer) {
+    let operations = frame(server, OPERATIONS);
+    operations["now_utc"] = json!(1_000);
+    let ends = operations["now_ic"].as_i64().unwrap() + 240;
+    let rigs = &mut operations["rigs"];
+    let row = &mut rigs["rows"][0];
+    let term = row["term_ends_ic"].as_i64().unwrap() - row["leased_at_ic"].as_i64().unwrap();
+    row["term_ends_ic"] = json!(ends);
+    row["leased_at_ic"] = json!(ends - term);
+    row["can_return"] = json!(true);
+    row["return_terms"] = json!({
+        "is_write_off": false, "restoration_minor": 0, "restoration_text": "0.00cr",
+        "deposit_released_text": row["deposit_text"], "debt_minor": 0, "debt_text": "0.00cr",
+    });
+    for offer in rigs["lease_offers"].as_array_mut().unwrap() {
+        offer["can_lease"] = json!(true);
+    }
+}
+
+/// What the server says after the term. The sum is one fee of the sample.
+fn the_term_has_ended(server: &mut RecordedServer) -> String {
+    let operations = frame(server, OPERATIONS);
+    operations["now_utc"] = json!(1_012);
+    operations["now_ic"] = json!(operations["now_ic"].as_i64().unwrap() + 12 * 24);
+    let row = &mut operations["rigs"]["rows"][0];
+    row["past_term"] = json!(true);
+    row["terms_due"] = json!(1);
+    row["owed_minor"] = row["fee_minor"].clone();
+    row["owed_text"] = row["fee_text"].clone();
+    let owed = row["owed_text"].as_str().unwrap();
+    format!("First Occator takes what you owe for rigs past their term: {owed} for rig 1")
+}
+
+const HAND_BACK: &str = "Hand rig 1 (OWP-TV-01) back";
+const AGAIN: &str = "Press Enter again to";
+
+#[test]
+fn a_lease_and_a_return_wait_for_the_new_terms_when_the_term_of_a_rig_ends() {
+    let ended = "The term of a rig has ended since this list was read.";
+    let rigs = |server: &mut RecordedServer| {
+        let asked = asked(server).into_iter();
+        let field = json!(["active_fields", "open_fields", "rigs"]);
+        asked
+            .map(|ask| assert_eq!(ask, (OPERATIONS, field.clone())))
+            .count()
+    };
+    let mut server = RecordedServer::new();
+    a_term_ends_soon(&mut server);
+    desk(&mut server, b"6");
+    server.app.set_clock(|| 1_009);
+    go_to(&mut server, HAND_BACK);
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+tv/1 lease return"]);
+    shows(
+        &mut server,
+        &[AGAIN, "5000.00cr of the deposit comes back."],
+    );
+
+    server.app.set_clock(|| 1_010);
+    server.pass(ANSWERED);
+    shows(&mut server, &[ended]);
+    hides(&mut server, &[AGAIN]);
+    server.press(b"\r\r");
+    go_to(&mut server, "escort");
+    shows(&mut server, &[ended]);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+tv/1 lease return"]);
+    assert_eq!(rigs(&mut server), 0);
+
+    // Once, also when the read fails. The old terms do not come back.
+    server.refusal = Some("Busy.");
+    server.app.set_clock(|| 1_012);
+    server.pass(ANSWERED * 4);
+    assert_eq!(rigs(&mut server), 1);
+    shows(&mut server, &[ended]);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+tv/1 lease return"]);
+
+    server.refusal = None;
+    let settles = the_term_has_ended(&mut server);
+    server.press(b"r");
+    server.pass(ANSWERED);
+    assert_eq!(rigs(&mut server), 1);
+    shows(&mut server, &[&settles]);
+    hides(&mut server, &[ended]);
+    go_to(&mut server, HAND_BACK);
+    shows(&mut server, &[&settles]);
+    server.commands.clear();
+    server.press(b"\r\r");
+    assert_eq!(
+        server.commands,
+        ["+tv/1 lease return", "+tv/1 lease return go"]
+    );
+    server.pass(ANSWERED);
+    assert_eq!(rigs(&mut server), 1);
+
+    // It is late by one more whole term, and the sum grows. The term of the sample is seven real days.
+    let term = frame(&mut server, OPERATIONS)["rigs"]["lease_offers"][0]["term_ic_days"].clone();
+    assert_eq!(term, json!(7 * 24));
+    server.app.set_clock(|| 1_009 + 7 * 86_400);
+    server.pass(ANSWERED);
+    hides(&mut server, &[ended]);
+    assert_eq!(rigs(&mut server), 0);
+    server.app.set_clock(|| 1_012 + 7 * 86_400);
+    server.pass(ANSWERED);
+    shows(&mut server, &[ended]);
+    assert_eq!(rigs(&mut server), 1);
+}
+
+#[test]
+fn a_lease_that_is_over_ends_no_term() {
+    for (key, value) in [
+        ("lease_ended", json!(true)),
+        ("status", json!("forfeit")),
+        ("past_term", Value::Null),
+    ] {
+        let mut server = RecordedServer::new();
+        a_term_ends_soon(&mut server);
+        rig(&mut server)[key] = value;
+        desk(&mut server, b"6");
+        server.app.set_clock(|| 1_012);
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server), [], "{key}");
+        go_to(&mut server, "escort");
+        shows(&mut server, &["Enter: Lease it for"]);
+    }
+}
+
+#[test]
+fn other_terms_ask_for_a_second_press_again() {
+    for (row, first, sends) in [
+        ("escort", "+tv/lease escort", "+tv/lease escort go"),
+        (HAND_BACK, "+tv/1 lease return", "+tv/1 lease return go"),
+    ] {
+        let mut server = RecordedServer::new();
+        a_term_ends_soon(&mut server);
+        desk(&mut server, b"6");
+        go_to(&mut server, row);
+        server.press(b"\r");
+        shows(&mut server, &[AGAIN]);
+        // The answer says no more than what Occator takes first.
+        let settles = the_term_has_ended(&mut server);
+        server.change(&["port.operations/rigs"]);
+        server.pass(ANSWERED);
+        shows(&mut server, &[&settles]);
+        hides(&mut server, &[AGAIN]);
+        server.press(b"\r");
+        assert_eq!(server.commands, [first, first]);
+        server.press(b"\r");
+        assert_eq!(server.commands, [first, first, sends]);
+    }
+}
+
+#[test]
+fn a_first_press_runs_out_after_eight_seconds() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"1");
+    go_to(&mut server, "Leave party #0");
+    server.press(b"\r");
+    server.app.set_clock(|| 1_007);
+    server.pass(ANSWERED);
+    shows(&mut server, &[AGAIN]);
+    server.app.set_clock(|| 1_008);
+    server.press(b"\r");
+    assert_eq!(server.commands, [""; 0]);
+    server.app.set_clock(|| 1_016);
+    server.pass(ANSWERED);
+    hides(&mut server, &[AGAIN]);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+party/leave 0"]);
+}
+
+/// The trouble of an earlier read says nothing of the one that follows the act.
+#[test]
+fn a_stale_failure_is_no_answer_to_the_next_purchase() {
+    let mut server = RecordedServer::new();
+    a_term_ends_soon(&mut server);
+    desk(&mut server, b"6");
+    go_to(&mut server, "prospector");
+    server.refusal = Some("Busy.");
+    server.press(b"r");
+    server.pass(ANSWERED);
+    let sent = ["+tv/lease", "+tv/lease go"];
+    server.press(b"\r\r\r\r");
+    assert_eq!(server.commands, sent);
+    // The read that belongs to it fails too. Nobody waits any more.
+    server.pass(ANSWERED);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, [sent, sent].concat());
+}
+
+/// The answer to an earlier read comes while another tab is open, and the read after the act has not gone out.
+#[test]
+fn an_earlier_read_is_no_answer_to_an_act_while_another_tab_is_open() {
+    for refusal in [None, Some("Busy.")] {
+        let mut server = RecordedServer::new();
+        a_term_ends_soon(&mut server);
+        desk(&mut server, b"6");
+        go_to(&mut server, "prospector");
+        let latency = server.latency;
+        server.latency = 2 * ANSWERED;
+        server.refusal = refusal;
+        server.press(b"r");
+        server.pass(ANSWERED);
+        server.press(b"\r\r1");
+        let sent = ["+tv/lease", "+tv/lease go"];
+        assert_eq!(server.commands, sent);
+        server.pass(2 * ANSWERED);
+        (server.latency, server.refusal) = (latency, None);
+        server.press(b"j6");
+        go_to(&mut server, "prospector");
+        server.press(b"\r\r");
+        assert_eq!(server.commands, sent);
+        server.pass(ANSWERED);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [sent, sent].concat());
+    }
+}
+
+#[test]
+fn an_act_goes_out_once_through_a_change_of_the_tab() {
+    let mut server = RecordedServer::new();
+    a_term_ends_soon(&mut server);
+    desk(&mut server, b"5");
+    server.press(b"1");
+    server.pass(ANSWERED);
+    server.press(b"6");
+    server.pass(ANSWERED);
+    go_to(&mut server, "prospector");
+    let sent = ["+tv/lease", "+tv/lease go"];
+    // The player leaves before the list is asked for, and the other tab has been read.
+    server.press(b"\r\r1");
+    server.pass(ANSWERED);
+    server.press(b"j6");
+    go_to(&mut server, "prospector");
+    server.press(b"\r\r");
+    assert_eq!(server.commands, sent);
+    server.pass(ANSWERED);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, [sent, sent].concat());
+
+    // An act of another tab does not wait for it.
+    server.press(b"1");
+    go_to(&mut server, "Leave party #0");
+    server.pass(ANSWERED);
+    server.press(b"\r\r");
+    assert_eq!(server.commands.last().unwrap(), "+party/leave 0");
 }

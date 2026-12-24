@@ -14,8 +14,7 @@ namespace TacSim.Tests
 {
     /// <summary>
     /// The World and the Squad window on the feeds (doc 53c unit CL.40), in a whole client that talks to the recorded
-    /// server. A moved desk asks for its sections once when it opens and sends no command. The commands that still go out
-    /// are those of desks that wait for their own units.
+    /// server. A moved desk asks for its sections once when it opens and sends no command.
     /// </summary>
     public sealed partial class TacSimPortFeedTests
     {
@@ -92,22 +91,22 @@ namespace TacSim.Tests
 
         // ---- Opening ----------------------------------------------------------------------------------------
 
-        [TestCase(SceneIntelTab.RpScene, "", "scenes {}")]
-        [TestCase(SceneIntelTab.SignalContacts, "", "tactics.contacts {}")]
-        [TestCase(SceneIntelTab.FactionsClocks, "", @"port.network {""sections"":[""factions"",""my_memberships"",""regions"",""stances""]}")]
-        [TestCase(SceneIntelTab.TerritoryChronicle, "", @"port.network {""sections"":[""regions"",""isidis_operation""]}")]
-        [TestCase(SceneIntelTab.RecordTickets, "+enduser", @"port.finance {""sections"":[""obligations""]}|port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}")]
-        [TestCase(SceneIntelTab.NpcIntel, "", "intel {}")]
-        [TestCase(SceneIntelTab.FieldRigs, "", @"port.operations {""sections"":[""active_fields"",""open_fields"",""rigs""]}")]
-        [TestCase(SceneIntelTab.SiteBuilder, "", @"build {""sections"":[""proposals"",""standing"",""places""]}")]
-        public void AWorldTabAsksOnceWhenItOpens_AndSendsNoCommand(SceneIntelTab tab, string stillText, string asks)
+        [TestCase(SceneIntelTab.RpScene, "scenes {}")]
+        [TestCase(SceneIntelTab.SignalContacts, "tactics.contacts {}")]
+        [TestCase(SceneIntelTab.FactionsClocks, @"port.network {""sections"":[""factions"",""my_memberships"",""regions"",""stances""]}")]
+        [TestCase(SceneIntelTab.TerritoryChronicle, @"port.network {""sections"":[""regions"",""isidis_operation""]}")]
+        [TestCase(SceneIntelTab.RecordTickets, @"port.finance {""sections"":[""obligations""]}|port.operations {""sections"":[""end_user""]}|port.operations {""include_closed_tickets"":true,""sections"":[""tickets""]}")]
+        [TestCase(SceneIntelTab.NpcIntel, "intel {}")]
+        [TestCase(SceneIntelTab.FieldRigs, @"port.operations {""sections"":[""active_fields"",""open_fields"",""rigs""]}")]
+        [TestCase(SceneIntelTab.SiteBuilder, @"build {""sections"":[""proposals"",""standing"",""places""]}")]
+        public void AWorldTabAsksOnceWhenItOpens_AndSendsNoCommand(SceneIntelTab tab, string asks)
         {
             OpenClient();
             World.SelectTab(tab);
             World.SetOpen(true);
             _server.Pass(60_000);
             CollectionAssert.AreEqual(asks.Split('|'), _server.Asked);
-            Assert.AreEqual(stillText, string.Join("|", _sent));
+            CollectionAssert.IsEmpty(_sent);
 
             World.SetOpen(false);
             _server.Asked.Clear();
@@ -119,18 +118,18 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(_server.Asked, "a window that closed asks for nothing");
         }
 
-        [TestCase(SocialModalTab.PartySquad, "", @"party {""sections"":[""parties"",""invitations""]}")]
-        [TestCase(SocialModalTab.QuartersRelay, "", @"home {""sections"":[""homes"",""guest_of""]}|port.network {""sections"":[""relays"",""relay_foundry"",""relay_fleet""]}|port.operations {""sections"":[""stations""]}")]
-        [TestCase(SocialModalTab.LogAndLaw, "", @"port.network {""sections"":[""law_receipts""]}|port.operations {""sections"":[""notes""]}")]
-        [TestCase(SocialModalTab.TravelWatch, "", @"atlas.travel {""sections"":[""journey"",""watch""]}")]
-        [TestCase(SocialModalTab.SeatsOrders, "", @"port.network {""include_terminal_envelopes"":true,""sections"":[""envelopes""]}|campaign {""sections"":[""operations"",""seats""]}|port.fleet {""sections"":[""hulls""]}")]
-        public void ASquadTabAsksOnceWhenItOpens_AndSendsNoCommand(SocialModalTab tab, string stillText, string asks)
+        [TestCase(SocialModalTab.PartySquad, @"party {""sections"":[""parties"",""invitations""]}")]
+        [TestCase(SocialModalTab.QuartersRelay, @"home {""sections"":[""homes"",""guest_of""]}|port.network {""sections"":[""relays"",""relay_foundry"",""relay_fleet""]}|port.operations {""sections"":[""stations""]}")]
+        [TestCase(SocialModalTab.LogAndLaw, @"port.network {""sections"":[""law_receipts""]}|port.operations {""sections"":[""notes""]}")]
+        [TestCase(SocialModalTab.TravelWatch, @"atlas.travel {""sections"":[""journey"",""watch""]}")]
+        [TestCase(SocialModalTab.SeatsOrders, @"port.network {""include_terminal_envelopes"":true,""sections"":[""envelopes""]}|campaign {""sections"":[""operations"",""seats""]}|port.fleet {""sections"":[""hulls""]}")]
+        public void ASquadTabAsksOnceWhenItOpens_AndSendsNoCommand(SocialModalTab tab, string asks)
         {
             OpenClient();
             Squad.SetOpen(true, tab);
             _server.Pass(60_000);
             CollectionAssert.AreEqual(asks.Split('|'), _server.Asked);
-            Assert.AreEqual(stillText, string.Join("|", _sent));
+            CollectionAssert.IsEmpty(_sent);
 
             Squad.SetOpen(false);
             _server.Asked.Clear();
@@ -178,7 +177,7 @@ namespace TacSim.Tests
                 foreach (string empty in new[] { "You hold no contacts", "You owe no fine", "You have opened no ticket", "You have no intel", "No factions are known" })
                     StringAssert.DoesNotContain(empty, shown, tab.ToString());
             }
-            CollectionAssert.IsEmpty(_sent.Except(new[] { "+enduser" }));
+            CollectionAssert.IsEmpty(_sent);
         }
 
         // ---- Factions and territory -------------------------------------------------------------------------
@@ -426,11 +425,19 @@ namespace TacSim.Tests
             Assert.IsTrue(World.HoldsVoidOffer);
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public void AtALoginTheLookAndTheStepOutOfLimboWaitUntilNoVoidOfferIsOpen(bool offered)
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void AtALoginTheLookAndTheStepOutOfLimboWaitUntilNoVoidOfferIsOpen(bool offered, bool hadTheTabOpen)
         {
             OpenClient();
+            if (hadTheTabOpen)
+            {
+                // The store keeps the section of a closed tab, and nobody asks for it.
+                Open(SceneIntelTab.FieldRigs);
+                World.SetOpen(false);
+            }
             var client = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", client).SetValue(_coord, true);
             var update = typeof(TacSimGameCoordinator).GetMethod("Update", client);
@@ -478,20 +485,19 @@ namespace TacSim.Tests
             _server.Frames["port.finance"]["obligations"]["rows"].Add(Debt(44, "charge", canPay: true));
             Open(SceneIntelTab.RecordTickets);
             string intro = World.AnswerSnapshot;
-            Say("The Registry does not list you as a Class III end user. +enduser/apply registers you: 500.00cr, once.");
             Press("PAY CHARGE #44 (500.00cr)");
             Press("CONFIRM PAY #44 (500.00cr)");
             Say("You pay 500.00cr.");
             _server.Pass(AnsweredMs);
 
-            // The window's own query for the register is no press of the player's.
+            // A window that reads its feeds again sends nothing.
             _sent.Clear();
             _coord.Hud.GetComponentsInChildren<Button>(true).Last(b => b.gameObject.activeInHierarchy && Label(b) == "REFRESH").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+enduser" }, _sent);
+            CollectionAssert.IsEmpty(_sent);
             StringAssert.Contains("You pay 500.00cr.", World.AnswerSnapshot);
 
-            Press("CHECK CLASS III ELIGIBILITY");
-            Say("Your account is short of 500.00cr.");
+            _coord.ExecutePlayerCommand("+where");
+            Say("You stand in the Berth Gallery.");
             _server.Pass(0);
             Assert.AreEqual(intro, World.AnswerSnapshot);
 

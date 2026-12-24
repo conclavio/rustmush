@@ -13,7 +13,6 @@ import { GameApp } from "$lib/game.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
 import type { OutputEvent } from "$lib/proto";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
-import { emptyComplianceAndTicketsState } from "$lib/tacsim/complianceAndTickets";
 
 class FakeSocket {
   url: string;
@@ -101,13 +100,14 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     let seq = 1;
     const sendSys = (text: string) => socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     app.tacsim.openModal("squad");
+    app.submit("+coop/statement");
     app.submit("+recap");
     const recap = [
       "Recap of Dockside Meeting (scene #42) — as you witnessed it:",
-      "  The Registry takes no end-user registrations on this world.",
+      "  Statement: the Salt Moth (DR-01), First Captain program.",
     ];
     recap.forEach(sendSys);
-    expect(app.tacsim.complianceAndTickets).toEqual(emptyComplianceAndTicketsState());
+    expect(app.tacsim.coopStatementLines).toEqual([]);
     expect(app.tacsim.modalLog.slice(-3)).toEqual(recap);
   });
 
@@ -150,15 +150,15 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
     await tick();
-    app.tacsim.refreshEndUser(true);
-    sendSys("The Registry takes no end-user registrations on this world.");
+    app.submitUiQuery("+coop/statement");
+    sendSys("Statement: the Salt Moth (DR-01), First Captain program.");
     sendSys("You're doing that too fast.");
     sendSys("Too many commands queued.");
     sendSys("Too many actions are committing right now.");
     const scrollAfter = app.scrollback.entries
       .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
       .join("\n");
-    expect(scrollAfter).not.toContain("takes no end-user registrations");
+    expect(scrollAfter).not.toContain("First Captain program");
     expect(scrollAfter).toContain("You're doing that too fast.");
     expect(scrollAfter).toContain("Too many commands queued.");
     expect(scrollAfter).toContain("Too many actions are committing right now.");

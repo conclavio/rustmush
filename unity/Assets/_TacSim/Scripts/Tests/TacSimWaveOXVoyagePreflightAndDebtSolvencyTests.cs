@@ -51,15 +51,7 @@ namespace TacSim.Tests
             return trade.Charted();
         }
 
-        private static readonly string[] DamagedBayLines =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: operational.",
-            "hull  damaged  300/400",
-            "      cannon_105  intact  10/40 rounds",
-            "armor hull  400.00cr  2h00",
-            "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30"
-        };
+        private static JsonNode DamagedBay => TacSimBayRows.Row(@"""needs_repair"":true,""components"":[{""component"":""cannon"",""rounds"":10,""rounds_max"":40}]");
 
         private static JsonNode Debts => BookFeed.List(
             BookFeed.Debt(19, 100000, "Ceres Port"), BookFeed.Debt(42, 300000, "Co-op Trust", "delinquent"), BookFeed.Debt(50, 777, "Ceres Port", canPay: false));
@@ -94,7 +86,8 @@ namespace TacSim.Tests
 
                 var panels = hud.EconomyPanels;
                 BookFeed.Give(panels, TradeTerminalTab.History, ("obligations", Debts));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, DamagedBayLines);
+                panels.SetProfitAdvisorOpen(true);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("obligations", Debts), ("bay", BookFeed.List(DamagedBay)));
                 panels.SetProfitAdvisorOpen(true);
                 panels.SetPreflightTargetForTests("stickney");
 

@@ -34,7 +34,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// True strictly for read-only UI hydration commands (never for state-mutating commands
-        /// like `+works/buy`, `+debts/pay`, `+market/buy`, `+ship/undock`, or player chat).
+        /// like `+debts/pay`, `+market/buy`, `+ship/undock`, or player chat).
         /// </summary>
         public static bool IsBackgroundUiQuery(string command)
         {
@@ -46,21 +46,7 @@ namespace TacSim.UI
 
             switch (verb)
             {
-                case "+market/jobs":
-                case "+works":
-                case "+yard":
-                case "+core":
-                case "+bay":
-                case "+salvage":
-                case "+salvage/forsale":
-                case "+salvage/inspect":
-                case "+salvage/jobs":
-                case "+sortie/crew":
-                case "+sortie/contract":
                 case "+coop/statement":
-                case "+stations":
-                case "+enduser":
-                case "+enduser/show":
                 case "@account/list":
                 case "@account/show":
                 case "@econ/approvals":
@@ -81,26 +67,14 @@ namespace TacSim.UI
                 case "@inv/show":
                 case "@inv/reservations":
                 case "+ship/captives":
-                case "+minds":
-                case "+minds/next":
-                case "+minds/holdings":
-                case "@station/show":
                 case "@journey":
                 case "@journey/show":
                 case "@journey/plan":
-                case "@mind/list":
-                case "@mind/info":
-                case "@mind/check":
                 case "@op/list":
                 case "@op/show":
                 case "@op/brief":
                 case "@op/full":
                     return true;
-                case "+haul":
-                case "+escort":
-                case "+survey":
-                case "+passage":
-                case "+ship/mind":
                 case "+ship/posture":
                 case "+tv/permissions":
                 case "+tv/1/permissions":

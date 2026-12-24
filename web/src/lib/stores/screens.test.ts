@@ -456,14 +456,14 @@ describe("the quarry screen (doc 20 cut SM.9)", () => {
 });
 
 // 17g cut C3c: the mind market, the third letter-hotkey screen — the TUI's `MARKET_SCREEN`
-// (17g cut C3b) and its ten keys, byte for byte.
+// (17g cut C3b) and its twelve keys, byte for byte.
 describe("the market screen (17g cut C3c)", () => {
   const marketServer: GateInput = {
     ...full,
     panels: [...full.panels, "sky.chart", "site.map", "mind.market", "mind.holdings"],
   };
 
-  it("is lettered m on the mind.market feed, with the TUI's ten keys, none run or prefill", () => {
+  it("is lettered m on the mind.market feed, with the TUI's twelve keys, none run or prefill", () => {
     expect(MARKET_SCREEN.suffix).toBe("mind.market");
     expect(MARKET_SCREEN.def.id).toBe("market");
     expect(MARKET_SCREEN.def.digit).toBeNull();
@@ -479,6 +479,8 @@ describe("the market screen (17g cut C3c)", () => {
       { key: "a", label: "accept", action: { kind: "local", action: "marketAccept" } },
       { key: "l", label: "publish", action: { kind: "local", action: "marketPublish" } },
       { key: "x", label: "withdraw", action: { kind: "local", action: "marketWithdraw" } },
+      { key: "f", label: "fork", action: { kind: "local", action: "marketFork" } },
+      { key: "o", label: "organization", action: { kind: "local", action: "marketOrganization" } },
       { key: "h", label: "section", action: { kind: "local", action: "marketSection" } },
       { key: "r", label: "refresh", action: { kind: "local", action: "refresh" } },
       { key: "]", label: "next page", action: { kind: "local", action: "marketPageNext" } },
@@ -515,7 +517,7 @@ describe("the market screen (17g cut C3c)", () => {
     expect(store.switchHotkey("m", full)).toBe(false);
     expect(store.switchHotkey("m", marketServer)).toBe(true);
     expect(store.active).toBe("market");
-    expect(store.bindingKeys(marketServer)).toEqual(new Set(["b", "k", "t", "a", "l", "x", "h", "r", "]", "["]));
+    expect(store.bindingKeys(marketServer)).toEqual(new Set(["b", "k", "t", "a", "l", "x", "f", "o", "h", "r", "]", "["]));
     // `registerFeedScreen` is not idempotent — GameApp registers once.
     expect(store.registerFeedScreen(MARKET_SCREEN)).toContain("declared twice");
   });

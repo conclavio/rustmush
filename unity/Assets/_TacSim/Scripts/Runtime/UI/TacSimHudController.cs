@@ -874,6 +874,7 @@ namespace TacSim.UI
         private GameObject _emptyListingsRow;
         private Text _emptyListingsText;
         private GameObject _loadMoreListingsRow;
+        private Text _loadMoreListingsText;
         private GameObject _exchangeQuestBanner;
         private Image _exchangeQuestBannerImg;
         private Text _exchangeQuestBannerText;
@@ -1439,6 +1440,7 @@ namespace TacSim.UI
             _emptyListingsRow = null;
             _emptyListingsText = null;
             _loadMoreListingsRow = null;
+            _loadMoreListingsText = null;
             _loadMoreAction = null;
             _lastListingsSignature = null;
             _lastQuickActionKey = null;
@@ -3165,6 +3167,13 @@ namespace TacSim.UI
             EconomyPanels.OnPassageRequested += port => PlotCorridorPortFromExchange(port);
             EconomyPanels.OnDraftRequested += (label, commands) => DraftRun(label, commands);
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
+            EconomyPanels.OnTabRequested += tab => SwitchTradeTerminalTab(tab);
+            EconomyPanels.OnWorldTabRequested += tab =>
+            {
+                SceneIntelModal.SetOpen(true);
+                SceneIntelModal.SelectTab(tab);
+            };
+            EconomyPanels.OnLawReceiptsRequested += () => SocialModal.SetOpen(true, SocialModalTab.LogAndLaw);
 
             _sailingTabBody.SetActive(false);
             BuildTradeHelpView();
@@ -4469,7 +4478,7 @@ namespace TacSim.UI
             if (QuestJournal == null) return;
             if (_roomQuestBannerIsRecoverRig)
             {
-                PrefillChatInput("+tv/1 recover go");
+                PrefillChatInput(TacSimRecoverRig.Command);
                 return;
             }
             if (!string.IsNullOrEmpty(_roomQuestBannerNpcId) && QuestJournal.OpenNpcQuestDialog(_roomQuestBannerNpcId))
@@ -4537,7 +4546,7 @@ namespace TacSim.UI
                 if (_roomQuestBannerBtn != null)
                 {
                     if (_roomQuestBannerLabel != null)
-                        _roomQuestBannerLabel.text = $"[!] RECOVER RIG FIRST — +tv/1 recover go{stepSuffix}";
+                        _roomQuestBannerLabel.text = $"[!] RECOVER RIG FIRST — {TacSimRecoverRig.Command}{stepSuffix}";
                     if (_roomQuestBannerBg != null)
                         _roomQuestBannerBg.color = new Color(0.56f, 0.20f, 0.16f, 0.94f);
                     _roomQuestBannerBtn.gameObject.SetActive(!_isCinematicHudActive);
@@ -6351,7 +6360,7 @@ namespace TacSim.UI
                 bool isUnderWay = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
                 AddQuickBtn("Stand Up", () => OnStandFromHelmRequested?.Invoke());
                 if (needsRigRecoveryNow)
-                    AddQuickBtn("[!] Recover Rig 1", () => OnCommandSubmitted?.Invoke("+tv/1 recover go"), tone: QuickActionTone.Recover);
+                    AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover);
                 else if (originRestockBlockedNow)
                     AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                 else if (hasStepAshoreNow)
@@ -6426,7 +6435,7 @@ namespace TacSim.UI
                     AddQuickBtn("Return to Station", () => OnCommandSubmitted?.Invoke("+ic"));
                     break;
                 case "room.p11_service":
-                    AddQuickBtn("Shipyard", () => OnCommandSubmitted?.Invoke("+yard"));
+                    AddQuickBtn("Shipyard", () => OnCommandSubmitted?.Invoke("ui:open_industry"));
                     AddQuickBtn("Shipyard Bay", () => OnCommandSubmitted?.Invoke("+bay ship"));
                     AddQuickBtn(questWantsTrade ? "[Q] Visual Trade Board" : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
@@ -6457,7 +6466,7 @@ namespace TacSim.UI
                     break;
                 case "room.c07_exchange":
                     if (needsRigRecoveryNow)
-                        AddQuickBtn("[!] Recover Rig 1", () => OnCommandSubmitted?.Invoke("+tv/1 recover go"), tone: QuickActionTone.Recover);
+                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover);
                     AddQuickBtn(questWantsTrade ? "[Q] Visual Trade Board" : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
                     if (questWantsMining || questWantsLease)
                     {
@@ -6555,7 +6564,7 @@ namespace TacSim.UI
                 case "interior:bay":
                     if (needsRigRecoveryNow)
                     {
-                        AddQuickBtn("[!] Recover Rig 1", () => OnCommandSubmitted?.Invoke("+tv/1 recover go"), tone: QuickActionTone.Recover);
+                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover);
                         AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
                     }
@@ -6595,7 +6604,7 @@ namespace TacSim.UI
                     break;
                 case "interior:bridge":
                     if (needsRigRecoveryNow)
-                        AddQuickBtn("[!] Recover Rig 1", () => OnCommandSubmitted?.Invoke("+tv/1 recover go"), tone: QuickActionTone.Recover);
+                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover);
                     else if (originRestockBlockedNow)
                         AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                     else if (stepAshoreReasonNow != DockedStepAshoreReason.None)
@@ -7021,7 +7030,7 @@ namespace TacSim.UI
                 string oreName = hasMining && !string.IsNullOrEmpty(miningStatus.TargetOreSlug)
                     ? miningStatus.TargetOreSlug.Replace('_', ' ')
                     : "ore";
-                recoverRigSummary = $"[RECOVER RIG FIRST] Stow mined {oreName} before turn-in (+tv/1 recover go)";
+                recoverRigSummary = $"[RECOVER RIG FIRST] Stow mined {oreName} before turn-in ({TacSimRecoverRig.Command})";
             }
             string destPortLabel = QuestJournal.TryGetActiveDestinationPort(out var destHint)
                 ? destHint.PortLabel
@@ -7109,10 +7118,6 @@ namespace TacSim.UI
             {
                 if (tab == TradeTerminalTab.History)
                     EconomyPanels?.SelectQuestHistoryCommodityIfAvailable();
-                else if (tab == TradeTerminalTab.Jobs)
-                    OnCommandSubmitted?.Invoke("+market/jobs");
-                else if (tab == TradeTerminalTab.Industry)
-                    OnCommandSubmitted?.Invoke("+works");
             }
 
             if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs || tab == TradeTerminalTab.Industry)
@@ -7593,7 +7598,7 @@ namespace TacSim.UI
             if (_sailingExchangeJumpIsRecoverRig)
             {
                 if (_tradePanel != null) _tradePanel.SetActive(false);
-                OnCommandSubmitted?.Invoke("+tv/1 recover go");
+                OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command);
                 return;
             }
             if (_sailingExchangeJumpIsStepAshore)
@@ -7629,7 +7634,7 @@ namespace TacSim.UI
                     return QuestJournal != null && QuestJournal.TriggerTrackerWayfinder();
                 case SailingQuestActionMode.RecoverRig:
                     if (_tradePanel != null) _tradePanel.SetActive(false);
-                    OnCommandSubmitted?.Invoke("+tv/1 recover go");
+                    OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command);
                     return true;
                 default:
                     return ApplyQuestDestinationPort();
@@ -7689,7 +7694,7 @@ namespace TacSim.UI
             if (_exchangeJumpMode != ExchangeQuestJumpMode.RecoverRig)
                 return false;
             if (_tradePanel != null) _tradePanel.SetActive(false);
-            OnCommandSubmitted?.Invoke("+tv/1 recover go");
+            OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command);
             return true;
         }
 
@@ -7835,7 +7840,7 @@ namespace TacSim.UI
                 {
                     _sailingActionMode = SailingQuestActionMode.RecoverRig;
                     if (_sailingQuestActionBtnLbl != null) _sailingQuestActionBtnLbl.text = "RECOVER RIG";
-                    _sailingQuestBannerText.text = $"[RECOVER RIG FIRST] Stow mined ore (+tv/1 recover go) before returning to {hint.PortLabel.ToUpperInvariant()}{stepSuffix}";
+                    _sailingQuestBannerText.text = $"[RECOVER RIG FIRST] Stow mined ore ({TacSimRecoverRig.Command}) before returning to {hint.PortLabel.ToUpperInvariant()}{stepSuffix}";
                 }
                 else if (arrivedAtDest)
                 {
@@ -7888,7 +7893,7 @@ namespace TacSim.UI
                             QuestJournal.TryGetOriginPortRestockNeed(tracked, out originRestock, curPort);
                         if (!preflight.CargoOk && !preflight.CargoNeedsBuy && !hasOriginRestock)
                         {
-                            restockSuffix = $"  |  Stow/mine {preflight.CargoLabel} (+tv/1 recover go or +chart/ground)";
+                            restockSuffix = $"  |  Stow/mine {preflight.CargoLabel} ({TacSimRecoverRig.Command} or +chart/ground)";
                         }
                         else if (isSurfacePad)
                         {
@@ -8460,7 +8465,7 @@ namespace TacSim.UI
         {
             if (_boundTradeState == null) return string.Empty;
             var sb = new StringBuilder(256);
-            sb.Append(_boundTradeState.BoardNotice).Append(_boundTradeState.TradesOut).Append('|')
+            sb.Append(_boundTradeState.BoardNotice).Append('|').Append(_boundTradeState.FurtherPageNotice).Append('|').Append(_boundTradeState.TradesOut).Append('|')
               .Append(_boundTradeState.Listings.Count).Append('|')
               .Append((int)_exchangeListingFilter).Append('|')
               .Append(_exchangeSearchQuery ?? string.Empty).Append('|')
@@ -8884,7 +8889,9 @@ namespace TacSim.UI
                 moreLe.preferredHeight = 42f;
                 moreLe.flexibleHeight = 0f;
                 var moreBtn = CreateButton(_loadMoreListingsRow.transform, "LOAD MORE LISTINGS", new Color(0.16f, 0.42f, 0.58f), () => _loadMoreAction?.Invoke());
-                SetRect(moreBtn.GetComponent<RectTransform>(), new Vector2(0.25f, 0f), new Vector2(0.75f, 1f), new Vector2(0f, 4f), new Vector2(0f, -4f));
+                SetRect(moreBtn.GetComponent<RectTransform>(), new Vector2(0.25f, 0f), new Vector2(0.75f, 0f), new Vector2(0f, 4f), new Vector2(0f, 38f));
+                _loadMoreListingsText = CreateText(_loadMoreListingsRow.transform, string.Empty, 14, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.75f, 0.88f, 0.98f));
+                SetRect(_loadMoreListingsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 42f), new Vector2(-12f, 0f));
                 _loadMoreListingsRow.SetActive(false);
             }
         }
@@ -9173,7 +9180,7 @@ namespace TacSim.UI
                             : "ore";
                         string stepTag = ResolveActiveQuestStepTag();
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FF9988>{stepTag}</color>";
-                        _exchangeQuestBannerText.text = $"<color=#FF7766><b>[RECOVER RIG FIRST]</b></color> Stow mined <b>{MushProtocol.EscapeUnityRichText(oreName)}</b> before turn-in (+tv/1 recover go){stepSuffix}";
+                        _exchangeQuestBannerText.text = $"<color=#FF7766><b>[RECOVER RIG FIRST]</b></color> Stow mined <b>{MushProtocol.EscapeUnityRichText(oreName)}</b> before turn-in ({TacSimRecoverRig.Command}){stepSuffix}";
                     }
                 }
                 else if (hasReadyTurnIn)
@@ -10054,12 +10061,23 @@ namespace TacSim.UI
             }
 
             bool showLoadMore = _boundTradeState.NextAfterListingId.HasValue;
+            float loadMoreHeight = 42f;
             if (showLoadMore)
             {
                 ulong afterId = _boundTradeState.NextAfterListingId.Value;
                 _loadMoreAction = () => OnLoadMoreTradeRequested?.Invoke(afterId);
                 _loadMoreListingsRow.SetActive(true);
                 _loadMoreListingsRow.transform.SetAsLastSibling();
+                // The words of a page that failed stand over its button, where the player pressed.
+                string failed = _boundTradeState.FurtherPageNotice;
+                _loadMoreListingsText.text = failed == null ? string.Empty : MushProtocol.EscapeUnityRichText(failed);
+                if (failed != null) loadMoreHeight += 36f;
+                var moreLe = _loadMoreListingsRow.GetComponent<LayoutElement>();
+                float grows = loadMoreHeight - moreLe.preferredHeight;
+                moreLe.minHeight = moreLe.preferredHeight = loadMoreHeight;
+                // A player at the end of the list stays there, so the button does not leave the view.
+                if (grows > 0f && contentRt != null && _listingsScrollRect != null && _listingsScrollRect.verticalNormalizedPosition < 0.01f)
+                    contentRt.anchoredPosition += new Vector2(0f, grows);
             }
             else
             {
@@ -10077,7 +10095,7 @@ namespace TacSim.UI
                     _emptyListingsRow.SetActive(true);
                     _emptyListingsRow.transform.SetAsFirstSibling();
                 }
-                float computedHeight = 16f + (stale != null ? 64f : 0f) + visibleCount * 58f + Math.Max(0, visibleCount - 1) * 6f + (showLoadMore ? 48f : 0f);
+                float computedHeight = 16f + (stale != null ? 64f : 0f) + visibleCount * 58f + Math.Max(0, visibleCount - 1) * 6f + (showLoadMore ? loadMoreHeight + 6f : 0f);
                 contentRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, computedHeight);
                 LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
             }
@@ -10864,9 +10882,9 @@ namespace TacSim.UI
 
             if (recoverRigFirst)
             {
-                CreateButton(_modalButtonsRoot, "RECOVER RIG (+tv/1 recover go)", new Color(0.68f, 0.22f, 0.20f), () =>
+                CreateButton(_modalButtonsRoot, $"RECOVER RIG ({TacSimRecoverRig.Command})", new Color(0.68f, 0.22f, 0.20f), () =>
                 {
-                    OnCommandSubmitted?.Invoke("+tv/1 recover go");
+                    OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command);
                     if (_modalPanel != null) _modalPanel.SetActive(false);
                 });
             }
@@ -10977,17 +10995,6 @@ namespace TacSim.UI
             LayoutRebuilder.ForceRebuildLayoutImmediate(_modalBodyText.rectTransform);
             if (_modalScrollRect != null)
                 _modalScrollRect.verticalNormalizedPosition = 0f;
-        }
-
-        /// <summary>
-        /// The mind terminal saves by RPC, so no line of the server says it. The mind desk of the Industry tab gets
-        /// the words that `@mind/save` prints, and gives up the revision that it read before (53a B-093).
-        /// </summary>
-        public void ObserveMindSaved(long revision, string digest)
-        {
-            var lines = _tabEchoLines[TradeTerminalTab.Industry];
-            lines.Add($"Saved revision {revision} ({digest})");
-            EconomyPanels?.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
         }
 
         /// <summary>

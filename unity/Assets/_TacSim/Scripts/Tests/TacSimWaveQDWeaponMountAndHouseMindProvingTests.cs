@@ -72,6 +72,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -88,8 +89,7 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+works/quote mount_mg",
-                        "+works/quote mount_laser",
-                        "+bay ship"
+                        "+works/quote mount_laser"
                     },
                     emitted);
 
