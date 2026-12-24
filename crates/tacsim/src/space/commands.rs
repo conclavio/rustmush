@@ -47,6 +47,7 @@ use super::tick::{
     ActiveInterdictionBubble, FreeFlightGuidanceMode, SpaceBubbleBook, SpaceFreeFlightRecord,
     apply_bubble_command,
 };
+use super::view::MountFamily;
 use super::weapons::LaserMode;
 use crate::arena::party::Relation;
 
@@ -423,14 +424,14 @@ pub fn seat_role_for_actor(w: &World, hull: ObjId, actor: ObjId) -> Option<Bridg
 }
 
 /// Require that `ctx.actor` is physically aboard a ship and holds a bridge station on it
-/// that grants `required_channel` (when `Some`).
+/// that grants one of `channels`, or any station when there are none.
 fn require_aboard_and_seat(
     ctx: &Ctx<'_>,
-    required_channel: Option<&str>,
+    channels: &[&str],
 ) -> Result<(ObjId, BridgeRole), CmdError> {
     let hull =
         hull_aboard_for_actor(ctx.w, ctx.actor).ok_or_else(|| CmdError::msg(NOT_ABOARD_SHIP))?;
-    let role = require_seat(ctx.w, hull, ctx.actor, required_channel)?;
+    let role = require_seat(ctx.w, hull, ctx.actor, channels)?;
     Ok((hull, role))
 }
 
@@ -439,8 +440,15 @@ fn require_seat(
     w: &World,
     hull: ObjId,
     actor: ObjId,
-    required_channel: Option<&str>,
+    channels: &[&str],
 ) -> Result<BridgeRole, CmdError> {
+    let role = station_of(w, hull, actor)?;
+    require_channel(role, channels)?;
+    Ok(role)
+}
+
+/// The station that `actor`, who is aboard `hull`, gives orders from.
+pub(super) fn station_of(w: &World, hull: ObjId, actor: ObjId) -> Result<BridgeRole, CmdError> {
     if let Some(book) = w.module_state::<SpaceBubbleBook>()
         && (book.quarantined_hulls.contains(&hull)
             || book
@@ -452,17 +460,19 @@ fn require_seat(
             hull.0
         )));
     }
-    let role =
-        seat_role_for_actor(w, hull, actor).ok_or_else(|| CmdError::msg(NO_BRIDGE_STATION))?;
-    if let Some(channel) = required_channel
-        && !role.grants_channel(channel)
-    {
-        return Err(CmdError::msg(format!(
-            "Your bridge station ({}) does not control the {channel} channel.",
-            role.station_token()
-        )));
+    seat_role_for_actor(w, hull, actor).ok_or_else(|| CmdError::msg(NO_BRIDGE_STATION))
+}
+
+/// Refuse a station that grants none of `channels`, unless there are none.
+pub(super) fn require_channel(role: BridgeRole, channels: &[&str]) -> Result<(), CmdError> {
+    if channels.is_empty() || channels.iter().any(|channel| role.grants_channel(channel)) {
+        return Ok(());
     }
-    Ok(role)
+    Err(CmdError::msg(format!(
+        "Your bridge station ({}) does not control the {} channel.",
+        role.station_token(),
+        channels.join(" or ")
+    )))
 }
 
 /// Resolve the active `(DomainId, generation, tick)` for recording a `mush-sim` [`StandingOrder`]
@@ -1635,7 +1645,7 @@ pub fn helm_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn helm_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, role) = require_aboard_and_seat(ctx, None)?;
+    let (hull, role) = require_aboard_and_seat(ctx, &[])?;
     let hull_name = display_name(ctx.w, hull);
     let mut lines = vec![format!(
         "Helm status aboard {hull_name} (#{}) — your station: `{}` ({}).",
@@ -1852,6 +1862,18 @@ fn resolve_crew_aboard_hull(
     ))
 }
 
+/// Only the ship's captain or current `command` station holder may assign bridge stations.
+pub(super) fn may_assign_stations(w: &World, hull: ObjId, actor: ObjId) -> Result<(), CmdError> {
+    if seat_role_for_actor(w, hull, actor) == Some(BridgeRole::Command)
+        || is_hull_captain(w, hull, actor)
+    {
+        return Ok(());
+    }
+    Err(CmdError::msg(
+        "Only the ship's captain or command station may assign bridge stations.",
+    ))
+}
+
 fn helm_station(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let hull =
         hull_aboard_for_actor(ctx.w, ctx.actor).ok_or_else(|| CmdError::msg(NOT_ABOARD_SHIP))?;
@@ -1903,13 +1925,7 @@ fn helm_station(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         )
     })?;
 
-    // Only the ship's captain or current `command` station holder may assign bridge stations.
-    let caller_role = seat_role_for_actor(ctx.w, hull, ctx.actor);
-    if caller_role != Some(BridgeRole::Command) && !is_hull_captain(ctx.w, hull, ctx.actor) {
-        return Err(CmdError::msg(
-            "Only the ship's captain or command station may assign bridge stations.",
-        ));
-    }
+    may_assign_stations(ctx.w, hull, ctx.actor)?;
 
     let assignee = match target_token {
         None | Some("me") | Some("self") => ctx.actor,
@@ -1968,7 +1984,7 @@ fn helm_station(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn helm_heading(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     let raw = ctx.args.raw().trim();
     if raw.is_empty() {
         return Err(CmdError::msg(
@@ -2053,7 +2069,7 @@ fn point_nose(
 }
 
 fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     ensure_hull_can_maneuver(ctx.w, hull)?;
     let raw = ctx.args.raw().trim();
     if raw.is_empty() {
@@ -2147,9 +2163,7 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 ..
             } = ev
             {
-                return Err(CmdError::msg(format!(
-                    "RETURN_RESERVE warning: burn refused; remaining Δv ({remaining_dv_mps} m/s) is at or below the {return_reserve_dv_mps} m/s return reserve. Pass `force` to override."
-                )));
+                return Err(reserve_warning(*remaining_dv_mps, *return_reserve_dv_mps));
             }
         }
         bubble_cmd = Some(cmd);
@@ -2244,8 +2258,15 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// The refusal of a burn that would go into the return reserve in an encounter.
+pub(super) fn reserve_warning(remaining_dv_mps: i64, return_reserve_dv_mps: i64) -> CmdError {
+    CmdError::msg(format!(
+        "RETURN_RESERVE warning: burn refused; remaining Δv ({remaining_dv_mps} m/s) is at or below the {return_reserve_dv_mps} m/s return reserve. Pass `force` to override."
+    ))
+}
+
 /// Refuse a burn in an encounter that `hull`'s main drive cannot give now.
-fn ensure_encounter_burn(w: &World, hull: ObjId) -> Result<(), CmdError> {
+pub(super) fn ensure_encounter_burn(w: &World, hull: ObjId) -> Result<(), CmdError> {
     let Some(book) = w.module_state::<SpaceBubbleBook>() else {
         return Ok(());
     };
@@ -2281,7 +2302,7 @@ fn standing_emcon(w: &World, hull: ObjId) -> Option<EmconPosture> {
 }
 
 fn helm_emcon(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("sensors"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["sensors"])?;
     let raw = ctx.args.raw().trim();
     let (level, posture) = parse_emcon_token(raw)
         .ok_or_else(|| CmdError::msg("Usage: +helm/emcon <ghost|passive|standard|combat>"))?;
@@ -2321,7 +2342,7 @@ fn helm_emcon(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn helm_roll(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     let roll_deg: i32 = ctx
         .args
         .raw()
@@ -2370,7 +2391,7 @@ pub(super) fn guidance_gate(
         return Err(CmdError::msg(held));
     }
     require_space_state_healthy(w)?;
-    require_seat(w, hull, actor, Some("movement"))?;
+    require_seat(w, hull, actor, &["movement"])?;
     let book = w.module_state::<SpaceBubbleBook>();
     if book.is_some_and(|book| book.active_for_hull(hull).is_some()) {
         return match mode {
@@ -2395,7 +2416,7 @@ pub(super) fn guidance_gate(
 }
 
 fn helm_guidance(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     let raw = ctx.args.raw().trim().to_owned();
     if let Some(mode) = FreeFlightGuidanceMode::parse(&raw) {
         guidance_gate(ctx.w, hull, ctx.actor, mode)?;
@@ -3112,7 +3133,7 @@ pub(crate) fn cut_unpaid_passage(ctx: &mut Ctx<'_>, hull: ObjId) -> bool {
     decouple_carrier_into_free_flight(ctx, hull, false).is_ok()
 }
 
-fn ensure_hull_can_maneuver(w: &World, hull: ObjId) -> Result<(), CmdError> {
+pub(super) fn ensure_hull_can_maneuver(w: &World, hull: ObjId) -> Result<(), CmdError> {
     if let Some(book) = w.module_state::<SpaceBubbleBook>() {
         if book.derelicts.contains_key(&hull) {
             return Err(CmdError::msg(
@@ -3157,26 +3178,32 @@ fn ensure_hull_can_maneuver(w: &World, hull: ObjId) -> Result<(), CmdError> {
     Ok(())
 }
 
-fn helm_decouple(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
-    ensure_hull_can_maneuver(ctx.w, hull)?;
-    if ctx
-        .w
-        .module_state::<SpaceBubbleBook>()
-        .is_some_and(|b| b.active_for_hull(hull).is_some())
-    {
+/// Whether `hull` is on a corridor that `+helm/decouple` can take her off.
+pub(super) fn decouple_gate(w: &World, hull: ObjId) -> Result<(), CmdError> {
+    let book = w.module_state::<SpaceBubbleBook>();
+    if book.is_some_and(|b| b.active_for_hull(hull).is_some()) {
         return Err(CmdError::msg(
             "Cannot decouple from transit while in an active interdiction bubble.",
         ));
     }
-    if ctx
-        .w
-        .module_state::<SpaceBubbleBook>()
-        .is_some_and(|b| b.free_flight_for_hull(hull).is_some())
-    {
+    if book.is_some_and(|b| b.free_flight_for_hull(hull).is_some()) {
         return Err(CmdError::msg("Ship is already decoupled in free flight."));
     }
+    journey_under_way(w, hull).map(|_| ())
+}
 
+/// The corridor journey that `hull` is under way on.
+fn journey_under_way(w: &World, hull: ObjId) -> Result<&mush_sim::CarrierJourney, CmdError> {
+    w.module_state::<JourneyBook>()
+        .and_then(|jb| jb.get(hull))
+        .filter(|j| j.state().is_under_way())
+        .ok_or_else(|| CmdError::msg("Ship is not under way on a transit corridor."))
+}
+
+fn helm_decouple(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
+    ensure_hull_can_maneuver(ctx.w, hull)?;
+    decouple_gate(ctx.w, hull)?;
     let (origin_place, target_place, pos_km, vel_mps) =
         decouple_carrier_into_free_flight(ctx, hull, true)?;
     ctx.out.sys_to_actor(
@@ -3212,12 +3239,7 @@ fn decouple_carrier_into_free_flight(
     ),
     CmdError,
 > {
-    let journey = ctx
-        .w
-        .module_state::<JourneyBook>()
-        .and_then(|jb| jb.get(hull).cloned())
-        .filter(|j| j.state().is_under_way())
-        .ok_or_else(|| CmdError::msg("Ship is not under way on a transit corridor."))?;
+    let journey = journey_under_way(ctx.w, hull)?.clone();
 
     let now = ctx.w.world_ic_now();
     let (basis, _) = live_hull_basis_and_propellant_kg(ctx, hull)?;
@@ -3477,6 +3499,18 @@ fn update_departed_burn(ctx: &mut Ctx<'_>, hull: ObjId, burn_t: u64, crew_days: 
     }
 }
 
+/// Refuse a burn in free flight while a docking session holds `hull`'s main drive.
+pub(super) fn refuse_while_docking(w: &World, hull: ObjId) -> Result<(), CmdError> {
+    if w.module_state::<SpaceBubbleBook>()
+        .is_some_and(|b| b.is_hull_paused_for_docking(hull))
+    {
+        return Err(CmdError::msg(
+            "Main drive is locked during an active docking session (`docking_hold`).",
+        ));
+    }
+    Ok(())
+}
+
 struct EngagedFreeFlightBurn {
     flown_mmps2: [i64; 3],
     flown_mag_mmps2: i64,
@@ -3512,15 +3546,8 @@ fn engage_free_flight_burn(
         + i128::from(asked_mmps2[2]).pow(2);
     let asked_mag_mmps2 = libm::sqrt(accel_sq as f64).round() as i64;
 
-    if asked_mag_mmps2 > 0
-        && ctx
-            .w
-            .module_state::<SpaceBubbleBook>()
-            .is_some_and(|b| b.is_hull_paused_for_docking(hull))
-    {
-        return Err(CmdError::msg(
-            "Main drive is locked during an active docking session (`docking_hold`).",
-        ));
+    if asked_mag_mmps2 > 0 {
+        refuse_while_docking(ctx.w, hull)?;
     }
 
     let (basis, live_kg) = live_hull_basis_and_propellant_kg(ctx, hull)?;
@@ -3650,7 +3677,7 @@ fn burn_way(w: &World, hull: ObjId, word: &str) -> Option<[i32; 3]> {
 }
 
 fn helm_burn(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     ensure_hull_can_maneuver(ctx.w, hull)?;
     let raw = ctx.args.raw().trim();
     if raw.is_empty() {
@@ -3867,30 +3894,34 @@ pub(crate) fn promote_departed_hull_to_space_free_flight(
     push_space_panels(ctx, hull);
 }
 
-fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
-    ensure_hull_can_maneuver(ctx.w, hull)?;
-    let port_word = ctx.args.raw().trim().to_owned();
-    if port_word.is_empty() {
-        return Err(CmdError::msg("Usage: +helm/autopilot <port|cluster_id>"));
-    }
+/// Whether `hull` is where `+helm/autopilot` can take her from.
+pub(super) fn autopilot_gate(w: &World, hull: ObjId) -> Result<(), CmdError> {
     if matches!(
-        crate::port::ship::berth_of(ctx.w, hull),
+        crate::port::ship::berth_of(w, hull),
         crate::port::ship::Berth::Docked { .. }
     ) {
         return Err(CmdError::msg(
             "Ship is docked at a berth; undock first (+ship/undock).",
         ));
     }
-    if ctx
-        .w
-        .module_state::<SpaceBubbleBook>()
+    if w.module_state::<SpaceBubbleBook>()
         .is_some_and(|b| b.active_for_hull(hull).is_some())
     {
         return Err(CmdError::msg(
             "Cannot engage autopilot while in an active interdiction bubble.",
         ));
     }
+    Ok(())
+}
+
+fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
+    ensure_hull_can_maneuver(ctx.w, hull)?;
+    let port_word = ctx.args.raw().trim().to_owned();
+    if port_word.is_empty() {
+        return Err(CmdError::msg("Usage: +helm/autopilot <port|cluster_id>"));
+    }
+    autopilot_gate(ctx.w, hull)?;
     // Doc 35 cut SF.R26b (doc 35d §9a): the passage's debit must be admitted. The engine
     // holds one submission an actor, and a burn submitted behind another is turned away; a
     // passage engaged on such a burn would be flown for nothing.
@@ -4741,13 +4772,7 @@ pub fn tac_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn tac_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, role) = require_aboard_and_seat(ctx, None)?;
-    if !role.grants_channel("sensors") && !role.grants_channel("fire") {
-        return Err(CmdError::msg(format!(
-            "Your bridge station ({}) does not control the sensors or fire channel.",
-            role.station_token()
-        )));
-    }
+    let (hull, _) = require_aboard_and_seat(ctx, &["sensors", "fire"])?;
     let Some(book) = ctx.w.module_state::<SpaceBubbleBook>() else {
         return Err(CmdError::msg("No active space bubble."));
     };
@@ -4830,7 +4855,7 @@ pub fn fire_status_lines(picture: &super::view::FirePicture) -> Vec<String> {
 }
 
 fn tac_scan(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("sensors"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["sensors"])?;
     let at_ic = ctx.w.world_ic_now().at;
     let lines = {
         let Some(book) = ctx.w.module_state::<SpaceBubbleBook>() else {
@@ -4893,8 +4918,22 @@ pub const HAIL_CHANNEL_BUSY: &str =
 pub const HAIL_NO_CONTACT: &str =
     "No such contact to hail: name a contact on your scope, or an open port from free flight.";
 
+/// Refuse a hail while [`MAX_PENDING_HAILS_PER_HULL`] are in flight on `hull`'s channel.
+pub(super) fn refuse_busy_channel(w: &World, hull: ObjId) -> Result<(), CmdError> {
+    if w.module_state::<SpaceBubbleBook>().is_some_and(|b| {
+        b.pending_light_lag_hails
+            .iter()
+            .filter(|h| h.hull == hull)
+            .count()
+            >= MAX_PENDING_HAILS_PER_HULL
+    }) {
+        return Err(CmdError::msg(HAIL_CHANNEL_BUSY));
+    }
+    Ok(())
+}
+
 fn tac_hail(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, None)?;
+    let (hull, _) = require_aboard_and_seat(ctx, &[])?;
     let raw = ctx.args.raw().trim().to_owned();
     if raw.is_empty() {
         return Err(CmdError::msg("Usage: +tac/hail <target>[=<message>]"));
@@ -4959,15 +4998,7 @@ fn tac_hail(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let Some((dest_hull, distance_m)) = found else {
         return Err(CmdError::msg(HAIL_NO_CONTACT));
     };
-    if ctx.w.module_state::<SpaceBubbleBook>().is_some_and(|b| {
-        b.pending_light_lag_hails
-            .iter()
-            .filter(|h| h.hull == dest_hull)
-            .count()
-            >= MAX_PENDING_HAILS_PER_HULL
-    }) {
-        return Err(CmdError::msg(HAIL_CHANNEL_BUSY));
-    }
+    refuse_busy_channel(ctx.w, dest_hull)?;
 
     let (lag_s, lag_ms) = super::picket::queue_or_deliver_light_lagged_hail(
         ctx,
@@ -5021,27 +5052,43 @@ fn hail_range_to_port_m(w: &World, hull: ObjId, word: &str) -> Option<i64> {
     i64::try_from(range_km.saturating_mul(1_000)).ok()
 }
 
-fn resolve_detected_contact(
+/// `hull`'s encounter and her own ship in it.
+pub(super) fn own_ship_in_bubble(
+    w: &World,
+    hull: ObjId,
+) -> Result<(&ActiveInterdictionBubble, &SpaceShipState), CmdError> {
+    let active = w
+        .module_state::<SpaceBubbleBook>()
+        .ok_or_else(|| CmdError::msg("No active space bubble."))?
+        .active_for_hull(hull)
+        .ok_or_else(|| CmdError::msg("No active space bubble for this ship."))?;
+    let ship = active
+        .bubble
+        .ships
+        .get(active.carrier_ship_id_for(hull))
+        .ok_or_else(|| CmdError::msg("Carrier ship state missing from bubble."))?;
+    Ok((active, ship))
+}
+
+/// [`own_ship_in_bubble`] of a ship that can lock a contact and fire at it.
+pub(super) fn ship_that_can_lock(
+    w: &World,
+    hull: ObjId,
+) -> Result<(&ActiveInterdictionBubble, &SpaceShipState), CmdError> {
+    let (active, ship) = own_ship_in_bubble(w, hull)?;
+    if matches!(ship.status, HullStatus::DisabledDerelict { .. }) {
+        return Err(CmdError::msg("This ship is disabled."));
+    }
+    Ok((active, ship))
+}
+
+pub(super) fn resolve_detected_contact(
     w: &World,
     hull: ObjId,
     explicit_target: Option<&str>,
 ) -> Result<(String, String), CmdError> {
     let at_ic = w.world_ic_now().at;
-    let book = w
-        .module_state::<SpaceBubbleBook>()
-        .ok_or_else(|| CmdError::msg("No active space bubble."))?;
-    let active = book
-        .active_for_hull(hull)
-        .ok_or_else(|| CmdError::msg("No active space bubble for this ship."))?;
-    let own_ship_id = active.carrier_ship_id_for(hull);
-    let own_ship = active
-        .bubble
-        .ships
-        .get(own_ship_id)
-        .ok_or_else(|| CmdError::msg("Carrier ship state missing from bubble."))?;
-    if matches!(own_ship.status, HullStatus::DisabledDerelict { .. }) {
-        return Err(CmdError::msg("This ship is disabled."));
-    }
+    let (active, own_ship) = ship_that_can_lock(w, hull)?;
 
     let wanted = explicit_target
         .map(str::trim)
@@ -5059,10 +5106,13 @@ fn resolve_detected_contact(
         })
         .ok_or_else(|| CmdError::msg(NO_SUCH_CONTACT))?;
 
-    Ok((own_ship_id.to_owned(), matched.ship_id.clone()))
+    Ok((
+        active.carrier_ship_id_for(hull).to_owned(),
+        matched.ship_id.clone(),
+    ))
 }
 
-fn verify_hostile_fire_allowed(
+pub(super) fn verify_hostile_fire_allowed(
     w: &World,
     hull: ObjId,
     attacker_id: &str,
@@ -5095,7 +5145,7 @@ fn verify_hostile_fire_allowed(
 }
 
 fn tac_lock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("sensors"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["sensors"])?;
     let raw = ctx.args.raw().trim();
     if raw.is_empty() {
         return Err(CmdError::msg("Usage: +tac/lock <contact_id|off>"));
@@ -5147,33 +5197,27 @@ fn end_fire_order(ctx: &mut Ctx<'_>, hull: ObjId, refused: Option<String>) {
 }
 
 fn tac_beam(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("fire"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["fire"])?;
     let raw = ctx.args.raw().trim();
     let (shooter_id, target_id) =
         resolve_detected_contact(ctx.w, hull, (!raw.is_empty()).then_some(raw))?;
     verify_hostile_fire_allowed(ctx.w, hull, &shooter_id, &target_id)?;
 
-    let held = mount_hold(ctx.w, hull, &shooter_id, super::view::MountFamily::Laser);
+    let held = mount_hold(ctx.w, hull, &shooter_id, MountFamily::Laser);
     let cmd = BubbleInputCommand::FireOffensiveLasers {
         shooter_id,
         target_id,
     };
     let refused = apply_bubble_command(ctx.w, hull, cmd.clone())
         .is_empty()
-        .then(|| {
-            let why = match held {
-                None => "she has none in offense".to_owned(),
-                held => held_words(held),
-            };
-            format!("No laser fired: {why}.")
-        });
+        .then(|| not_fired(MountFamily::Laser, held));
     let _ = super::tick::submit_bubble_input(ctx, hull, "beam", Some(cmd));
     end_fire_order(ctx, hull, refused);
     Ok(())
 }
 
 fn tac_torp(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("fire"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["fire"])?;
     let raw = ctx.args.raw().trim();
     let (target_arg, count) = match raw.split_once('=') {
         Some((lhs, rhs)) => {
@@ -5191,7 +5235,7 @@ fn tac_torp(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (shooter_id, target_id) = resolve_detected_contact(ctx.w, hull, target_arg)?;
     verify_hostile_fire_allowed(ctx.w, hull, &shooter_id, &target_id)?;
 
-    let held = mount_hold(ctx.w, hull, &shooter_id, super::view::MountFamily::Tubes);
+    let held = mount_hold(ctx.w, hull, &shooter_id, MountFamily::Tubes);
     let cmd = BubbleInputCommand::FireTorpedoSalvo {
         shooter_id,
         target_id,
@@ -5199,34 +5243,34 @@ fn tac_torp(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     };
     let refused = apply_bubble_command(ctx.w, hull, cmd.clone())
         .is_empty()
-        .then(|| format!("No torpedo left her tubes: {}.", held_words(held)));
+        .then(|| not_fired(MountFamily::Tubes, held));
     let _ = super::tick::submit_bubble_input(ctx, hull, "torp", Some(cmd));
     end_fire_order(ctx, hull, refused);
     Ok(())
 }
 
 fn tac_railgun(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("fire"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["fire"])?;
     let raw = ctx.args.raw().trim();
     let (shooter_id, target_id) =
         resolve_detected_contact(ctx.w, hull, (!raw.is_empty()).then_some(raw))?;
     verify_hostile_fire_allowed(ctx.w, hull, &shooter_id, &target_id)?;
 
-    let held = mount_hold(ctx.w, hull, &shooter_id, super::view::MountFamily::Spinal);
+    let held = mount_hold(ctx.w, hull, &shooter_id, MountFamily::Spinal);
     let cmd = BubbleInputCommand::FireRailgun {
         shooter_id,
         target_id,
     };
     let refused = apply_bubble_command(ctx.w, hull, cmd.clone())
         .is_empty()
-        .then(|| format!("No round left her spinal gun: {}.", held_words(held)));
+        .then(|| not_fired(MountFamily::Spinal, held));
     let _ = super::tick::submit_bubble_input(ctx, hull, "railgun", Some(cmd));
     end_fire_order(ctx, hull, refused);
     Ok(())
 }
 
 fn tac_pdc(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("fire"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["fire"])?;
     let raw = ctx.args.raw().trim().to_ascii_lowercase();
     let Some((ship_id, _)) = active_carrier_ship_and_roll(ctx.w, hull) else {
         return Err(CmdError::msg("No active space bubble for this ship."));
@@ -5286,30 +5330,12 @@ fn tac_pdc(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 /// Deploy an active thermal/radar ECM decoy canister (`+tac/decoy`, `SF.15`, `D-35-8`).
 fn tac_decoy(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, role) = require_aboard_and_seat(ctx, None)?;
-    if !role.grants_channel("fire") && !role.grants_channel("sensors") {
-        return Err(CmdError::msg(format!(
-            "Your bridge station ({}) does not control the fire or sensors channel.",
-            role.station_token()
-        )));
+    let (hull, _) = require_aboard_and_seat(ctx, &["fire", "sensors"])?;
+    let (active, ship) = own_ship_in_bubble(ctx.w, hull)?;
+    if let Some(refusal) = ship.decoy_refusal() {
+        return Err(CmdError::msg(refusal));
     }
-    let ship_id = {
-        let Some(active) = ctx
-            .w
-            .module_state::<SpaceBubbleBook>()
-            .and_then(|b| b.active_for_hull(hull))
-        else {
-            return Err(CmdError::msg("No active space bubble for this ship."));
-        };
-        let ship_id = active.carrier_ship_id_for(hull).to_owned();
-        let Some(ship) = active.bubble.ships.get(&ship_id) else {
-            return Err(CmdError::msg("Ship not found in active space bubble."));
-        };
-        if let Some(refusal) = ship.decoy_refusal() {
-            return Err(CmdError::msg(refusal));
-        }
-        ship_id
-    };
+    let ship_id = active.carrier_ship_id_for(hull).to_owned();
 
     let cmd = BubbleInputCommand::LaunchDecoy {
         ship_id: ship_id.clone(),
@@ -5400,22 +5426,61 @@ fn set_laser_modes(
 }
 
 /// **What holds her first mount of `family` back**, read before the order (doc 48e kernel G4):
-/// the state the fire picture gives it, and the seconds to its next cycle. A laser in point defense
-/// answers no order to fire, so it is not one of them.
+/// the state the fire picture gives it, and the time to its next cycle.
 fn mount_hold(
     w: &World,
     hull: ObjId,
     ship_id: &str,
-    family: super::view::MountFamily,
+    family: MountFamily,
 ) -> Option<(super::view::MountState, u32)> {
     let book = w.module_state::<SpaceBubbleBook>()?;
     let active = book.active_for_hull(hull)?;
     let picture = super::view::fire_picture(&active.bubble, ship_id)?;
+    first_hold(&picture, family)
+}
+
+/// The mounts that an order to fire asks: every laser in offense, or the first of another `family`.
+/// A laser in point defense answers no order to fire, so it is not one of them.
+pub(super) fn mounts_to_fire(
+    picture: &super::view::FirePicture,
+    family: MountFamily,
+) -> impl Iterator<Item = &super::view::MountFacts> {
+    let asked = if family == MountFamily::Laser {
+        usize::MAX
+    } else {
+        1
+    };
     picture
         .mounts
         .iter()
-        .find(|m| m.family == family && m.mode != Some(LaserMode::Defense))
-        .map(|m| (m.state, m.ready_in_ms))
+        .filter(move |m| m.family == family && m.mode != Some(LaserMode::Defense))
+        .take(asked)
+}
+
+/// The state of the first of [`mounts_to_fire`], and the milliseconds to its next cycle.
+pub(super) fn first_hold(
+    picture: &super::view::FirePicture,
+    family: MountFamily,
+) -> Option<(super::view::MountState, u32)> {
+    let first = mounts_to_fire(picture, family).next();
+    first.map(|m| (m.state, m.ready_in_ms))
+}
+
+/// The line for an order to fire that no mount of `family` answered, with what held back the first.
+pub(super) fn not_fired(
+    family: MountFamily,
+    held: Option<(super::view::MountState, u32)>,
+) -> String {
+    let nothing = match family {
+        MountFamily::Laser => "No laser fired",
+        MountFamily::Tubes => "No torpedo left her tubes",
+        MountFamily::Spinal | MountFamily::PointDefence => "No round left her spinal gun",
+    };
+    let why = match (family, held) {
+        (MountFamily::Laser, None) => "she has none in offense".to_owned(),
+        _ => held_words(held),
+    };
+    format!("{nothing}: {why}.")
 }
 
 /// The words for what held a mount back.
@@ -5530,7 +5595,7 @@ pub(crate) fn debit_hull_propellant_for_dv(
 /// Friendly post-kill ordnance still in flight (e.g. a Customs Corvette's final
 /// rounds after the raider goes down) does not refuse queuing the order, though
 /// `step_derelict_approach_in_bubble` holds closing until all ordnance clears.
-fn validate_derelict_approach_gates(w: &World, hull: ObjId) -> Result<(), CmdError> {
+pub(super) fn validate_derelict_approach_gates(w: &World, hull: ObjId) -> Result<(), CmdError> {
     let Some(book) = w.module_state::<SpaceBubbleBook>() else {
         return Err(CmdError::msg("No active space bubble."));
     };
@@ -5595,7 +5660,7 @@ fn validate_derelict_approach_gates(w: &World, hull: ObjId) -> Result<(), CmdErr
 }
 
 fn helm_approach(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     ensure_hull_can_maneuver(ctx.w, hull)?;
     let raw = ctx.args.raw().trim().to_owned();
     if raw.is_empty() {
@@ -5763,7 +5828,7 @@ fn helm_approach(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn helm_match(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     ensure_hull_can_maneuver(ctx.w, hull)?;
     let raw = ctx.args.raw().trim();
     if raw.is_empty() {
@@ -5849,21 +5914,15 @@ pub const CUSTOMS_SEIZURE_HELD: &str =
     "Republic Customs cannot take the unlicensed ore off you here, and you are not cleared";
 
 fn helm_submit(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     submit_hull_to_customs(ctx, hull)
 }
 
-/// Submit `hull` to the customs picket that is hailing her, as `ctx.actor`: `+helm/submit`'s
-/// whole ruling, which the link-loss backup seat asks for as well (doc 35 §11 `B-5`).
-///
-/// # Errors
-///
-/// No picket is hailing her, she is cleared or has run already, she is not hove to, or the
-/// seizure could not be taken.
-pub(crate) fn submit_hull_to_customs(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), CmdError> {
+/// Whether the customs picket that hails `hull` takes `+helm/submit` from her now: the ids of the
+/// corvette and of her own ship.
+pub(super) fn submit_gate(w: &World, hull: ObjId) -> Result<(String, String), CmdError> {
     let (corvette_ship_id, carrier_ship_id, rel_speed_mmps, status) = {
-        let book = ctx
-            .w
+        let book = w
             .module_state::<SpaceBubbleBook>()
             .ok_or_else(|| CmdError::msg("No active space bubble."))?;
         let active = book
@@ -5918,9 +5977,19 @@ pub(crate) fn submit_hull_to_customs(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(
 
     // Doc 35 cut SF.R26c (doc 35d §9a): one ruling at a time. An earlier ruling on this ship
     // is still on its way to the store, and the picket's verdict follows it.
-    if super::customs::ruling_pending(ctx.w, hull) {
-        return Err(CmdError::msg(super::customs::CUSTOMS_RULING_PENDING));
-    }
+    super::customs::refuse_while_ruling(w, hull)?;
+    Ok((corvette_ship_id, carrier_ship_id))
+}
+
+/// Submit `hull` to the customs picket that is hailing her, as `ctx.actor`: `+helm/submit`'s
+/// whole ruling, which the link-loss backup seat asks for as well (doc 35 §11 `B-5`).
+///
+/// # Errors
+///
+/// No picket is hailing her, she is cleared or has run already, she is not hove to, or the
+/// seizure could not be taken.
+pub(crate) fn submit_hull_to_customs(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), CmdError> {
+    let (corvette_ship_id, carrier_ship_id) = submit_gate(ctx.w, hull)?;
 
     let customs_principal = super::picket::resolve_hull_customs_principal(ctx.w, hull, ctx.actor);
     let (finding, found) = customs_finding(ctx, hull, customs_principal)?;
@@ -6038,10 +6107,10 @@ pub(crate) fn customs_finding(
     })
 }
 
-fn helm_run(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
-    let (status, corvette_ship_id, carrier_ship_id) = ctx
-        .w
+/// Whether the customs picket that hails `hull` takes `+helm/run` from her now: the ids of the
+/// corvette and of her own ship.
+pub(super) fn run_gate(w: &World, hull: ObjId) -> Result<(String, String), CmdError> {
+    let (status, corvette_ship_id, carrier_ship_id) = w
         .module_state::<SpaceBubbleBook>()
         .and_then(|b| b.active_for_hull(hull))
         .and_then(|a| {
@@ -6069,6 +6138,13 @@ fn helm_run(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "You already ran the Republic Customs picket.",
         ));
     }
+    super::customs::refuse_while_ruling(w, hull)?;
+    Ok((corvette_ship_id, carrier_ship_id))
+}
+
+fn helm_run(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
+    let (corvette_ship_id, carrier_ship_id) = run_gate(ctx.w, hull)?;
 
     // Doc 35 cut SF.R26c (doc 35d §9a): the run is filed and submitted as one
     // `tacsim_space_customs`. The incident on the front, and the corvette turning on the ship,
@@ -6214,8 +6290,8 @@ fn apply_collar_scrape_damage(ctx: &mut Ctx<'_>, hull: ObjId, front_armor_damage
 
 fn unpause_hull_after_docking(_ctx: &mut Ctx<'_>, _hull: ObjId, _now: &ClockStamp) {}
 
-fn resolve_docking_target(
-    ctx: &Ctx<'_>,
+pub(super) fn resolve_docking_target(
+    w: &World,
     hull: ObjId,
     token: &str,
 ) -> Result<super::docking::DockingTargetKind, CmdError> {
@@ -6223,7 +6299,7 @@ fn resolve_docking_target(
     let lower = trimmed.to_ascii_lowercase();
 
     // 1. Check disabled contacts in the hull's active bubble or `SpaceBubbleBook::derelicts`.
-    if let Some(book) = ctx.w.module_state::<SpaceBubbleBook>() {
+    if let Some(book) = w.module_state::<SpaceBubbleBook>() {
         if let Some(active) = book.active_for_hull(hull) {
             let own_ship_id = active.carrier_ship_id_for(hull);
             let own_ship = active.bubble.ships.get(own_ship_id);
@@ -6284,12 +6360,12 @@ fn resolve_docking_target(
             .copied()
             .or_else(|| book.active_tows.get(&hull).map(|t| t.derelict_hull));
         for (&derelict_hull, record) in &book.derelicts {
-            if ctx.w.get(derelict_hull).is_none()
+            if w.get(derelict_hull).is_none()
                 || (Some(record.domain) != own_domain && Some(derelict_hull) != held)
             {
                 continue;
             }
-            let dname = display_name(ctx.w, derelict_hull);
+            let dname = display_name(w, derelict_hull);
             if trimmed.eq_ignore_ascii_case("derelict")
                 || parsed_obj == Some(derelict_hull)
                 || dname.to_ascii_lowercase().contains(&lower)
@@ -6303,7 +6379,7 @@ fn resolve_docking_target(
     }
 
     // 2. Check open ports / berths (`open_port_places`).
-    let open_ports = open_port_places(ctx.w);
+    let open_ports = open_port_places(w);
     if let Some((place_id, port_label, _, _)) =
         open_ports.into_iter().find(|(place_id, label, _, def)| {
             place_id.as_str().eq_ignore_ascii_case(&lower)
@@ -6369,7 +6445,7 @@ fn resolve_port_destination_parent(
 pub const DOCK_REFUSED_UNSECURED: &str =
     "Cannot initiate collar docking: traffic control reports the tactical bubble is not secure.";
 
-fn validate_docking_initiation_gates(
+pub(super) fn validate_docking_initiation_gates(
     w: &World,
     hull: ObjId,
     target: &super::docking::DockingTargetKind,
@@ -6599,8 +6675,20 @@ fn validate_docking_initiation_gates(
     }
 }
 
+/// Refuse to open a docking session while `hull` has one.
+pub(super) fn refuse_second_docking(w: &World, hull: ObjId) -> Result<(), CmdError> {
+    if w.module_state::<SpaceBubbleBook>()
+        .is_some_and(|b| b.docking_sessions.contains_key(&hull))
+    {
+        return Err(CmdError::msg(
+            "A docking session is already open for this ship; submit its tape or run `+helm/dock abort` first.",
+        ));
+    }
+    Ok(())
+}
+
 fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     ensure_hull_can_maneuver(ctx.w, hull)?;
     let raw = ctx.args.raw().trim().to_owned();
     let now = ctx.w.world_ic_now();
@@ -7065,17 +7153,9 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
 
     // Initiate a new `DockingSession` (`+helm/dock <port|derelict>` or `+helm/dock start <port|derelict>`):
-    if ctx
-        .w
-        .module_state::<SpaceBubbleBook>()
-        .is_some_and(|b| b.docking_sessions.contains_key(&hull))
-    {
-        return Err(CmdError::msg(
-            "A docking session is already open for this ship; submit its tape or run `+helm/dock abort` first.",
-        ));
-    }
+    refuse_second_docking(ctx.w, hull)?;
     let target_token = raw.strip_prefix("start ").unwrap_or(raw.as_str()).trim();
-    let target = resolve_docking_target(ctx, hull, target_token)?;
+    let target = resolve_docking_target(ctx.w, hull, target_token)?;
     validate_docking_initiation_gates(ctx.w, hull, &target, now.at)?;
 
     let (session_id, session_seed) = ctx
@@ -7249,8 +7329,45 @@ pub(crate) fn withdraw_undelivered_custody(
     Ok(filed)
 }
 
+/// The derelict in `hull`'s collar, which `+helm/tow` puts on the line.
+pub(super) fn derelict_to_tow(w: &World, hull: ObjId) -> Result<ObjId, CmdError> {
+    let book = w.module_state::<SpaceBubbleBook>();
+    let clamped_derelict = book
+        .and_then(|b| b.clamped_derelicts.get(&hull).copied())
+        .ok_or_else(|| {
+            CmdError::msg(
+                "Must complete a 6-DOF hard-dock clamp (`+helm/dock <derelict>` then `+helm/dock tape ...`) before attaching a tow line.",
+            )
+        })?;
+    if book.is_some_and(|b| {
+        b.active_tows
+            .iter()
+            .any(|(&tug, t)| tug != hull && t.derelict_hull == clamped_derelict)
+    }) {
+        return Err(CmdError::msg(format!(
+            "Derelict #{} is already under tow by another ship.",
+            clamped_derelict.0
+        )));
+    }
+    Ok(clamped_derelict)
+}
+
+/// The dry masses of `hull` and of `derelict`, tonnes, when her tow line takes the derelict.
+pub(super) fn tow_masses(w: &World, hull: ObjId, derelict: ObjId) -> Result<(u32, u32), CmdError> {
+    let tug_dry_mass_t = canonical_hull_dry_mass_t(w, hull, 240);
+    let derelict_dry_mass_t = canonical_hull_dry_mass_t(w, derelict, 180);
+    let max_tow_mass_t = tug_dry_mass_t.saturating_mul(MAX_TOW_DRY_MASS_RATIO);
+    if derelict_dry_mass_t > max_tow_mass_t {
+        return Err(CmdError::msg(format!(
+            "Derelict #{} dry mass ({derelict_dry_mass_t} t) exceeds 2x tug dry-mass cap ({max_tow_mass_t} t for {tug_dry_mass_t} t tug; `doc 27/27a`).",
+            derelict.0
+        )));
+    }
+    Ok((tug_dry_mass_t, derelict_dry_mass_t))
+}
+
 fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     let raw = ctx.args.raw().trim().to_owned();
     let now = ctx.w.world_ic_now();
 
@@ -7287,26 +7404,7 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
 
-    let clamped_derelict = ctx
-        .w
-        .module_state::<SpaceBubbleBook>()
-        .and_then(|b| b.clamped_derelicts.get(&hull).copied())
-        .ok_or_else(|| {
-            CmdError::msg(
-                "Must complete a 6-DOF hard-dock clamp (`+helm/dock <derelict>` then `+helm/dock tape ...`) before attaching a tow line.",
-            )
-        })?;
-
-    if ctx.w.module_state::<SpaceBubbleBook>().is_some_and(|b| {
-        b.active_tows
-            .iter()
-            .any(|(&tug, t)| tug != hull && t.derelict_hull == clamped_derelict)
-    }) {
-        return Err(CmdError::msg(format!(
-            "Derelict #{} is already under tow by another ship.",
-            clamped_derelict.0
-        )));
-    }
+    let clamped_derelict = derelict_to_tow(ctx.w, hull)?;
 
     if !raw.is_empty()
         && let Some(parsed_id) = raw
@@ -7322,15 +7420,7 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         )));
     }
 
-    let tug_dry_mass_t = canonical_hull_dry_mass_t(ctx.w, hull, 240);
-    let derelict_dry_mass_t = canonical_hull_dry_mass_t(ctx.w, clamped_derelict, 180);
-    let max_tow_mass_t = tug_dry_mass_t.saturating_mul(MAX_TOW_DRY_MASS_RATIO);
-    if derelict_dry_mass_t > max_tow_mass_t {
-        return Err(CmdError::msg(format!(
-            "Derelict #{} dry mass ({derelict_dry_mass_t} t) exceeds 2x tug dry-mass cap ({max_tow_mass_t} t for {tug_dry_mass_t} t tug; `doc 27/27a`).",
-            clamped_derelict.0
-        )));
-    }
+    let (tug_dry_mass_t, derelict_dry_mass_t) = tow_masses(ctx.w, hull, clamped_derelict)?;
 
     // Doc 41 cut RS.8 (Q-36-46): one salvage path. The tow puts the derelict in the tug's
     // custody (a `SalvageCustody` row in the domain's `tacsim:space:custody` document) and files
@@ -7473,40 +7563,39 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Refuse damage control on a ship that is out of the fight.
+fn refuse_repair_of_a_wreck(ship: &SpaceShipState) -> Result<(), CmdError> {
+    if ship.status != HullStatus::Operational {
+        return Err(CmdError::msg(
+            "Cannot execute underway damage control while hull is disabled.",
+        ));
+    }
+    Ok(())
+}
+
+/// The system that `+helm/repair` takes when none is named: the first damaged one with no patch in
+/// hand.
+pub(super) fn next_repair(ship: &SpaceShipState) -> Result<SubsystemCrit, CmdError> {
+    refuse_repair_of_a_wreck(ship)?;
+    ship.crits
+        .iter()
+        .find(|crit| !ship.patch_in_hand(**crit))
+        .or_else(|| ship.crits.first())
+        .copied()
+        .ok_or_else(|| CmdError::msg("No damaged subsystems require damage-control repair."))
+}
+
 /// Damage control's patch on an active subsystem critical hit (`+helm/repair`, `SF.15`, `D-35-1`;
 /// Q-53-12). Asking for one already in hand reads how it stands.
 fn helm_repair(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, Some("damage_control"))?;
+    let (hull, _) = require_aboard_and_seat(ctx, &["damage_control"])?;
     let raw = ctx.args.raw().trim();
     let (ship_id, crit, ordered) = {
-        let Some(active) = ctx
-            .w
-            .module_state::<SpaceBubbleBook>()
-            .and_then(|b| b.active_for_hull(hull))
-        else {
-            return Err(CmdError::msg("No active space bubble for this ship."));
-        };
+        let (active, ship) = own_ship_in_bubble(ctx.w, hull)?;
         let ship_id = active.carrier_ship_id_for(hull).to_owned();
-        let Some(ship) = active.bubble.ships.get(&ship_id) else {
-            return Err(CmdError::msg("Ship not found in active space bubble."));
-        };
-        if ship.status != HullStatus::Operational {
-            return Err(CmdError::msg(
-                "Cannot execute underway damage control while hull is disabled.",
-            ));
-        }
+        refuse_repair_of_a_wreck(ship)?;
         let target = if raw.is_empty() {
-            let waiting = ship
-                .crits
-                .iter()
-                .find(|crit| !ship.patch_in_hand(**crit))
-                .or_else(|| ship.crits.first());
-            let Some(&next) = waiting else {
-                return Err(CmdError::msg(
-                    "No damaged subsystems require damage-control repair.",
-                ));
-            };
-            next
+            next_repair(ship)?
         } else {
             let parsed = SubsystemCrit::parse(raw).ok_or_else(|| {
                 CmdError::msg("Usage: +helm/repair [<radiator|drive|pdc|sensor>]")
@@ -7599,44 +7688,32 @@ fn patch_line(ship: &SpaceShipState, crit: SubsystemCrit) -> Option<String> {
     ))
 }
 
+/// Whether `ship` has heat to vent and the mass to vent it with.
+pub(super) fn coolant_gate(ship: &SpaceShipState) -> Result<(), CmdError> {
+    if ship.status != HullStatus::Operational {
+        return Err(CmdError::msg("Cannot vent coolant while hull is disabled."));
+    }
+    if ship.heat_permille == 0 {
+        return Err(CmdError::msg(
+            "Thermal load is already 0‰; coolant blowdown not needed.",
+        ));
+    }
+    if ship.propellant_kg < 250 {
+        return Err(CmdError::msg(format!(
+            "Insufficient coolant/propellant reserve ({} kg left; requires 250 kg).",
+            ship.propellant_kg
+        )));
+    }
+    Ok(())
+}
+
 /// Emergency open-cycle coolant blowdown (`+helm/coolant`, `SF.15`, `D-35-1`):
 /// expends `250 kg` of reaction mass to immediately dump `450 permille` of hull heat.
 fn helm_coolant(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, role) = require_aboard_and_seat(ctx, None)?;
-    if !role.grants_channel("damage_control") && !role.grants_channel("movement") {
-        return Err(CmdError::msg(format!(
-            "Your bridge station ({}) does not control the damage_control or movement channel.",
-            role.station_token()
-        )));
-    }
-    let ship_id = {
-        let Some(active) = ctx
-            .w
-            .module_state::<SpaceBubbleBook>()
-            .and_then(|b| b.active_for_hull(hull))
-        else {
-            return Err(CmdError::msg("No active space bubble for this ship."));
-        };
-        let ship_id = active.carrier_ship_id_for(hull).to_owned();
-        let Some(ship) = active.bubble.ships.get(&ship_id) else {
-            return Err(CmdError::msg("Ship not found in active space bubble."));
-        };
-        if ship.status != HullStatus::Operational {
-            return Err(CmdError::msg("Cannot vent coolant while hull is disabled."));
-        }
-        if ship.heat_permille == 0 {
-            return Err(CmdError::msg(
-                "Thermal load is already 0‰; coolant blowdown not needed.",
-            ));
-        }
-        if ship.propellant_kg < 250 {
-            return Err(CmdError::msg(format!(
-                "Insufficient coolant/propellant reserve ({} kg left; requires 250 kg).",
-                ship.propellant_kg
-            )));
-        }
-        ship_id
-    };
+    let (hull, _) = require_aboard_and_seat(ctx, &["damage_control", "movement"])?;
+    let (active, ship) = own_ship_in_bubble(ctx.w, hull)?;
+    coolant_gate(ship)?;
+    let ship_id = active.carrier_ship_id_for(hull).to_owned();
 
     let cmd = BubbleInputCommand::BlowdownCoolant {
         ship_id: ship_id.clone(),
@@ -7706,7 +7783,7 @@ pub fn mine_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn mine_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, None)?;
+    let (hull, _) = require_aboard_and_seat(ctx, &[])?;
     let used_t = super::mining::hull_hold_used_tonnes(ctx, hull);
     let hold_cap_t = super::mining::hull_hold_capacity_tonnes(ctx.w, hull);
     let hold_cap_kg = super::mining::hull_hold_capacity_kg(ctx.w, hull);
@@ -7766,13 +7843,7 @@ fn mine_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn mine_ping(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, role) = require_aboard_and_seat(ctx, None)?;
-    if !role.grants_channel("sensors") && !role.grants_channel("flight_ops") {
-        return Err(CmdError::msg(format!(
-            "Your bridge station ({}) does not control the sensors or flight_ops channel.",
-            role.station_token()
-        )));
-    }
+    let (hull, _) = require_aboard_and_seat(ctx, &["sensors", "flight_ops"])?;
     let raw = ctx.args.raw().trim().to_owned();
     let now_ic = ctx.w.world_ic_now().at;
 
@@ -7863,7 +7934,10 @@ fn mine_ping(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-fn require_prospecting_licence(w: &mush_core::World, actor: ObjId) -> Result<(), CmdError> {
+pub(super) fn require_prospecting_licence(
+    w: &mush_core::World,
+    actor: ObjId,
+) -> Result<(), CmdError> {
     let now_ic = w.world_ic_now().at;
     crate::port::licence::licence_gate(w, actor, now_ic).map_err(|standing| {
         CmdError::msg(
@@ -7874,7 +7948,7 @@ fn require_prospecting_licence(w: &mush_core::World, actor: ObjId) -> Result<(),
 }
 
 fn mine_stake(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, None)?;
+    let (hull, _) = require_aboard_and_seat(ctx, &[])?;
     // Enforce the Freeport Registry prospecting licence (2,500 cr / 168 IC days, `D-35-13`).
     require_prospecting_licence(ctx.w, ctx.actor)?;
     if ctx.authoritative_pending(ctx.actor) {
@@ -8007,7 +8081,7 @@ fn mine_stake(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 }
 
 fn mine_contest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, _) = require_aboard_and_seat(ctx, None)?;
+    let (hull, _) = require_aboard_and_seat(ctx, &[])?;
     require_prospecting_licence(ctx.w, ctx.actor)?;
     if ctx.authoritative_pending(ctx.actor) {
         return Err(CmdError::msg(
@@ -8144,25 +8218,110 @@ fn mine_contest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-fn mine_laser(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, role) = require_aboard_and_seat(ctx, None)?;
-    if !role.grants_channel("flight_ops") && !role.grants_channel("fire") {
+/// How `+mine/laser` begins and ends the lines that refuse it.
+pub(super) const LASER_REQUIRES: &str = "Mining laser requires";
+pub(super) const BEFORE_LASER: &str = "before firing the mining laser";
+/// The same for `+mine/drones`.
+pub(super) const DRONES_REQUIRE: &str = "Collector drones require";
+pub(super) const BEFORE_DRONES: &str = "before launching collector drones";
+
+/// Refuse a hull that has no gear to mine a cluster with. `what` begins the line.
+pub(super) fn require_prospector(w: &World, hull: ObjId, what: &str) -> Result<(), CmdError> {
+    if crate::port::ship::hull_view(w, hull).is_some_and(|v| v.is_prospector()) {
+        return Ok(());
+    }
+    Err(CmdError::msg(format!(
+        "{what} a `Dray-P` prospector hull (`+coop/refit prospector`)."
+    )))
+}
+
+/// The refusal of work on `rock` that waits for a velocity match with it.
+pub(super) fn not_matched(rock: &str, before: &str) -> CmdError {
+    CmdError::msg(format!(
+        "Must lock RCS velocity match (`+helm/match {rock}`) {before}."
+    ))
+}
+
+/// Refuse work on the rock `spec` while she is not matched to it.
+pub(super) fn require_match(
+    session: &super::mining::ActiveClusterMiningSession,
+    spec: &super::mining::ClusterRockSpec,
+    before: &str,
+) -> Result<(), CmdError> {
+    if session.matched_rock != Some(spec.letter) {
+        return Err(not_matched(&spec.letter.to_string(), before));
+    }
+    super::mining::check_velocity_match_gate(
+        session.ship_pos_m,
+        session.ship_vel_mmps,
+        spec.pos_m,
+        spec.vel_mmps,
+    )
+    .map(|_| ())
+    .map_err(CmdError::msg)
+}
+
+/// Refuse a second cycle of the mining laser while one runs.
+pub(super) fn refuse_second_laser(
+    session: &super::mining::ActiveClusterMiningSession,
+) -> Result<(), CmdError> {
+    if session.active_laser.is_some() {
+        return Err(CmdError::msg(
+            "Mining laser is already running an extraction cycle on this ship.",
+        ));
+    }
+    Ok(())
+}
+
+/// The bay slots that `count` drones can be launched from onto the rock `spec`.
+pub(super) fn drone_slots(
+    session: &super::mining::ActiveClusterMiningSession,
+    spec: &super::mining::ClusterRockSpec,
+    count: usize,
+) -> Result<Vec<u8>, CmdError> {
+    // Doc 44 unit MW.12: a drone lands by leaving its bay's reach and coming back, so she
+    // launches from outside her drones' reach of the rock.
+    if let Some(range_m) = super::sortie::too_close_to_launch(session.ship_pos_m, spec.pos_m) {
         return Err(CmdError::msg(format!(
-            "Your bridge station ({}) does not control the flight_ops or fire channel.",
-            role.station_token()
+            "Too close to Block {} to launch collector drones ({range_m} m): stand off {} m or more (`+helm/approach {}`).",
+            spec.letter,
+            super::sortie::DRONE_LAUNCH_STANDOFF_M,
+            spec.letter
         )));
     }
+
+    // Doc 44 unit MW.12: a bay slot's drone is one object, so a slot is launched again only
+    // once its drone is back. The drones go out of the lowest free slots.
+    let active_count = session.active_drones.len();
+    let free_slots = session.free_drone_slots();
+    if count > free_slots.len() {
+        return Err(CmdError::msg(format!(
+            "Drone bay cap exceeded: {active_count} collector drone(s) already in flight (max {} under `MAX_EXCURSIONS_PER_OPERATOR`).",
+            crate::surface::excursion::MAX_EXCURSIONS_PER_OPERATOR
+        )));
+    }
+    Ok(free_slots)
+}
+
+/// The tonnes that `hull`'s ore hold still takes, or the refusal of a full one.
+pub(super) fn refuse_full_hold(ctx: &Ctx<'_>, hull: ObjId) -> Result<u64, CmdError> {
+    let used_t = super::mining::hull_hold_used_tonnes(ctx, hull);
+    let hold_cap_t = super::mining::hull_hold_capacity_tonnes(ctx.w, hull);
+    if used_t >= hold_cap_t {
+        return Err(CmdError::msg(format!(
+            "`stow.ore` hold is at capacity ({used_t}/{hold_cap_t} t)."
+        )));
+    }
+    Ok(hold_cap_t - used_t)
+}
+
+fn mine_laser(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let (hull, _) = require_aboard_and_seat(ctx, &["flight_ops", "fire"])?;
     // Enforce the Freeport Registry prospecting licence (`D-35-13`).
     require_prospecting_licence(ctx.w, ctx.actor)?;
 
     // Verify the hull is a `Dray-P` (`dray_p`) prospector variant (`D-35-13`, `SF.R23`).
-    let is_prospector =
-        crate::port::ship::hull_view(ctx.w, hull).is_some_and(|v| v.is_prospector());
-    if !is_prospector {
-        return Err(CmdError::msg(
-            "Mining laser requires a `Dray-P` prospector hull (`+coop/refit prospector`).",
-        ));
-    }
+    require_prospector(ctx.w, hull, LASER_REQUIRES)?;
 
     let raw = ctx.args.raw().trim();
     let parts: Vec<&str> = raw.split_whitespace().collect();
@@ -8194,25 +8353,9 @@ fn mine_laser(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ))
     })?;
 
-    if session.matched_rock != Some(spec.letter) {
-        return Err(CmdError::msg(format!(
-            "Must lock RCS velocity match (`+helm/match {}`) before firing the mining laser.",
-            spec.letter
-        )));
-    }
-    let _ = super::mining::check_velocity_match_gate(
-        session.ship_pos_m,
-        session.ship_vel_mmps,
-        spec.pos_m,
-        spec.vel_mmps,
-    )
-    .map_err(CmdError::msg)?;
+    require_match(&session, spec, BEFORE_LASER)?;
 
-    if session.active_laser.is_some() {
-        return Err(CmdError::msg(
-            "Mining laser is already running an extraction cycle on this ship.",
-        ));
-    }
+    refuse_second_laser(&session)?;
 
     let family = match parts.get(1) {
         Some(tok) => {
@@ -8234,13 +8377,7 @@ fn mine_laser(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         None => spec.spectral.primary_family(),
     };
 
-    let used_t = super::mining::hull_hold_used_tonnes(ctx, hull);
-    let hold_cap_t = super::mining::hull_hold_capacity_tonnes(ctx.w, hull);
-    if used_t >= hold_cap_t {
-        return Err(CmdError::msg(format!(
-            "`stow.ore` hold is at capacity ({used_t}/{hold_cap_t} t)."
-        )));
-    }
+    let hold_left_t = refuse_full_hold(ctx, hull)?;
     let rock_vault = *site
         .vaults
         .get(&spec.letter)
@@ -8257,7 +8394,7 @@ fn mine_laser(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let now_ic = ctx.w.world_ic_now().at;
     let due_ic = now_ic.saturating_add(super::mining::LASER_CYCLE_IC_SECS);
     let yield_t = super::mining::LASER_CYCLE_YIELD_T
-        .min(hold_cap_t.saturating_sub(used_t))
+        .min(hold_left_t)
         .min(avail_t);
 
     // Check if this is unleased/claim-jumped frontier extraction (`doc 35` §7.4, `SF.R23`):
@@ -8332,7 +8469,7 @@ pub const DRONES_OUT: &str =
 /// is the rock a match would hold her on; a match on the rock she is already matched to
 /// moves nothing and is let through. Leaving the cluster is not refused: the drones are left
 /// behind, and their sorties end.
-fn refuse_while_drones_are_out(
+pub(super) fn refuse_while_drones_are_out(
     w: &World,
     hull: ObjId,
     staying_on: Option<char>,
@@ -8351,24 +8488,12 @@ fn refuse_while_drones_are_out(
 }
 
 fn mine_drones(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (hull, role) = require_aboard_and_seat(ctx, None)?;
-    if !role.grants_channel("flight_ops") {
-        return Err(CmdError::msg(format!(
-            "Your bridge station ({}) does not control the flight_ops channel.",
-            role.station_token()
-        )));
-    }
+    let (hull, _) = require_aboard_and_seat(ctx, &["flight_ops"])?;
     // Enforce the Freeport Registry prospecting licence (`D-35-13`).
     require_prospecting_licence(ctx.w, ctx.actor)?;
 
     // Verify the hull is a `Dray-P` (`dray_p`) prospector variant (`D-35-13`).
-    let is_prospector =
-        crate::port::ship::hull_view(ctx.w, hull).is_some_and(|v| v.is_prospector());
-    if !is_prospector {
-        return Err(CmdError::msg(
-            "Collector drones require a `Dray-P` prospector hull (`+coop/refit prospector`).",
-        ));
-    }
+    require_prospector(ctx.w, hull, DRONES_REQUIRE)?;
 
     let raw = ctx.args.raw().trim().to_owned();
     let parts: Vec<&str> = raw.split_whitespace().collect();
@@ -8416,41 +8541,9 @@ fn mine_drones(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ))
     })?;
 
-    if session.matched_rock != Some(spec.letter) {
-        return Err(CmdError::msg(format!(
-            "Must lock RCS velocity match (`+helm/match {}`) before launching collector drones.",
-            spec.letter
-        )));
-    }
-    let _ = super::mining::check_velocity_match_gate(
-        session.ship_pos_m,
-        session.ship_vel_mmps,
-        spec.pos_m,
-        spec.vel_mmps,
-    )
-    .map_err(CmdError::msg)?;
+    require_match(&session, spec, BEFORE_DRONES)?;
 
-    // Doc 44 unit MW.12: a drone lands by leaving its bay's reach and coming back, so she
-    // launches from outside her drones' reach of the rock.
-    if let Some(range_m) = super::sortie::too_close_to_launch(session.ship_pos_m, spec.pos_m) {
-        return Err(CmdError::msg(format!(
-            "Too close to Block {} to launch collector drones ({range_m} m): stand off {} m or more (`+helm/approach {}`).",
-            spec.letter,
-            super::sortie::DRONE_LAUNCH_STANDOFF_M,
-            spec.letter
-        )));
-    }
-
-    // Doc 44 unit MW.12: a bay slot's drone is one object, so a slot is launched again only
-    // once its drone is back. The drones go out of the lowest free slots.
-    let active_count = session.active_drones.len();
-    let free_slots = session.free_drone_slots();
-    if count > free_slots.len() {
-        return Err(CmdError::msg(format!(
-            "Drone bay cap exceeded: {active_count} collector drone(s) already in flight (max {} under `MAX_EXCURSIONS_PER_OPERATOR`).",
-            crate::surface::excursion::MAX_EXCURSIONS_PER_OPERATOR
-        )));
-    }
+    let free_slots = drone_slots(&session, spec, count)?;
 
     let family = match family_token {
         Some(tok) => {
@@ -8472,13 +8565,7 @@ fn mine_drones(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         None => spec.spectral.primary_family(),
     };
 
-    let used_t = super::mining::hull_hold_used_tonnes(ctx, hull);
-    let hold_cap_t = super::mining::hull_hold_capacity_tonnes(ctx.w, hull);
-    if used_t >= hold_cap_t {
-        return Err(CmdError::msg(format!(
-            "`stow.ore` hold is at capacity ({used_t}/{hold_cap_t} t)."
-        )));
-    }
+    let _ = refuse_full_hold(ctx, hull)?;
     let rock_vault = *site
         .vaults
         .get(&spec.letter)
