@@ -5966,7 +5966,8 @@ namespace TacSim.UI
                         _mindOpponentInput != null ? _mindOpponentInput.text : "Standard/Line",
                         _mindProveGames,
                         TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex],
-                        _mindProveTeamSize));
+                        _mindProveTeamSize),
+                onSent: () => _provingFeed.Refresh());
             _mindClaimHullsInput = CreateMiniInput(jmRow3, "Hulls #77", string.Empty);
             _mindClaimTextInput = CreateMiniInput(jmRow3, "Claim text", string.Empty);
             _mindClaimBtn = CreateConfirmButton(
@@ -6556,8 +6557,8 @@ namespace TacSim.UI
         private readonly PortFeedPane _pricesFeed = new PortFeedPane(TacSimMarketBooks.Feed, "market_history", "order_depth");
         private readonly PortFeedPane _provingFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
         private readonly PortFeedPane _reportFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
-        private float _askBooksAt = float.MaxValue;
-        private JsonNode _timedFrame;
+        /// <summary>When a time in each list has passed, and the frame that it was reckoned from.</summary>
+        private readonly Dictionary<string, (JsonNode Frame, float At)> _askBooksAt = new Dictionary<string, (JsonNode Frame, float At)>(StringComparer.Ordinal);
         private JsonNode _pricesOf;
         private JsonNode _reportOf;
         private GameObject _bookCardsPanel;
@@ -6571,10 +6572,11 @@ namespace TacSim.UI
             _feedsHere = feeds;
             bool books = tab == TradeTerminalTab.History || (tab == TradeTerminalTab.Industry && _profitAdvisorOpen);
             _booksFeed.Follow(books, feeds);
-            if (books && Time.unscaledTime >= _askBooksAt)
+            foreach (string section in new[] { "obligations", "my_orders" })
             {
-                _askBooksAt = float.MaxValue;
-                _booksFeed.Refresh();
+                if (!books || !_askBooksAt.TryGetValue(section, out var next) || Time.unscaledTime < next.At) continue;
+                _askBooksAt[section] = (next.Frame, float.MaxValue);
+                feeds?.Refresh(TacSimMarketBooks.Feed, section);
             }
             if (_pricesOf == null || _pricesOf.Str("good") != SelectedHistoryGood)
             {
@@ -6631,12 +6633,14 @@ namespace TacSim.UI
                     Listings = TacSimMarketBooks.ListingsOf(listings),
                     Quotes = TacSimMarketBooks.OrdersOf(orders.Data)
                 };
-                // A frame tells the time at which it was made, so its times are reckoned once, when it comes.
-                if (orders.Frame != null && !ReferenceEquals(orders.Frame, _timedFrame))
+                // A frame tells the time at which it was made, so its times are reckoned once, when it comes. A hint can bring
+                // one of the two lists alone.
+                foreach (string section in new[] { "obligations", "my_orders" })
                 {
-                    _timedFrame = orders.Frame;
-                    double? next = TacSimMarketBooks.NextTimeIn(orders.Data, debts, orders.Frame);
-                    _askBooksAt = next.HasValue ? Time.unscaledTime + (float)next.Value : float.MaxValue;
+                    var view = _booksFeed.View(section);
+                    if (view.Frame == null || (_askBooksAt.TryGetValue(section, out var held) && ReferenceEquals(held.Frame, view.Frame))) continue;
+                    double? next = TacSimMarketBooks.NextTimeIn(view.Data, view.Frame);
+                    _askBooksAt[section] = (view.Frame, next.HasValue ? Time.unscaledTime + (float)next.Value : float.MaxValue);
                 }
             }
             // The cards weigh the player's money and the board, which `port.trade` brings.
@@ -7903,6 +7907,13 @@ namespace TacSim.UI
             if (IsShown(IndustryTabBody)) RebuildIndustryOrderCards(_lastIndustryEchoLines, onlyIfChanged: true);
         }
 
+        /// <summary>What the bench shows of a feed: the line in its place, and what is in it.</summary>
+        private static string DrawnFrom(PortFeedPane feed)
+        {
+            var view = feed.View(PortFeedStore.WholeFrame);
+            return $"{view.Notice}\n{view.Data?.ToJson()}";
+        }
+
         private void RebuildIndustryOrderCards(IReadOnlyList<string> echoLines, bool onlyIfChanged = false)
         {
             var orders = TacSimEconomyParsers.ParseIndustryOrderLines(echoLines, out string slotsSummary);
@@ -7931,7 +7942,7 @@ namespace TacSim.UI
                 mindMktDesk, stationDesk, journeyMindDesk, campaignDesk, _orderIsAtYard,
                 _resolveTradeState != null ? _resolveTradeState() : null,
                 // What the advisor takes from the other tabs, and what the player chose.
-                IsJourneyWorkshopOpen ? _provingFeed.View(PortFeedStore.WholeFrame) : null, IsJourneyWorkshopOpen && _reportOf != null ? _reportFeed.View(PortFeedStore.WholeFrame) : null,
+                IsJourneyWorkshopOpen ? DrawnFrom(_provingFeed) : null, IsJourneyWorkshopOpen && _reportOf != null ? DrawnFrom(_reportFeed) : null,
                 _lastParsedDebts, _lastJobsEchoLines, LatestHistory, LatestFleetCustody, _lastPersonalMarketDesk, LatestTreasuryDesk, LatestMarketDepth,
                 _profitAdvisorOpen, TacSimFeatureSwitches.TradeLoops, _selectedIndustryCategory, _bomRecipeId, _bomBatches, _preflightDestPortId,
                 custodyDesk, _keptBay.Age, _keptAssets.Age, _keptAssets.Report, _keptMind.Age,

@@ -221,6 +221,7 @@ namespace TacSim.Net
         private readonly Func<double> _nowMs;
         private readonly List<Slot> _slots = new List<Slot>();
         private readonly List<Ask> _asks = new List<Ask>();
+        private readonly Dictionary<string, (int Id, JsonNode Frame)> _newest = new Dictionary<string, (int Id, JsonNode Frame)>();
         private int _nextAsk = 1;
         private double? _asksAt;
         /// <summary>The last `panel.changed`, and null before the first one of a connection.</summary>
@@ -276,6 +277,12 @@ namespace TacSim.Net
             Find(feed, section, queryParams)?.View ?? PortSectionView.Loading;
 
         /// <summary>
+        /// The answer to the newest request for this feed, whichever sections it named, or null. Read the header of the feed
+        /// from it: every answer has the whole of it.
+        /// </summary>
+        public JsonNode NewestAnswer(string feed) => _newest.TryGetValue(feed, out var held) ? held.Frame : null;
+
+        /// <summary>
         /// Ask again, whatever the parameters: after the player's own act, once when a time on the screen has
         /// passed, and for a Refresh button.
         /// </summary>
@@ -317,6 +324,7 @@ namespace TacSim.Net
             bool off = !frame.Bool("enabled", true);
             if (!off && !whole && KeyOf(frame["params"]) != KeyOf(ask.Params)) return;
             _asks.Remove(ask);
+            if (!off && (!_newest.TryGetValue(ask.Feed, out var held) || held.Id < ask.Id)) _newest[ask.Feed] = (ask.Id, frame);
             var revisions = frame["revisions"].IsObject ? frame["revisions"] : ask.Revisions;
             foreach (var slot in ask.Slots)
             {
@@ -361,6 +369,7 @@ namespace TacSim.Net
         public void Clear()
         {
             foreach (var slot in _slots) SetView(slot, PortSectionView.Loading);
+            _newest.Clear();
             Connected();
         }
 

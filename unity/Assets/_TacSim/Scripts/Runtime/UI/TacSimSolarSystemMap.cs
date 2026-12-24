@@ -656,6 +656,7 @@ namespace TacSim.UI
             else
             {
                 _overlay.SetActive(false);
+                _twice.Disarm();
             }
         }
 
@@ -1627,8 +1628,12 @@ namespace TacSim.UI
             }
             if (_inlineTurnaroundCmds.Count > 0)
             {
-                if (_twice.PressToPay(string.Join("\n", _inlineTurnaroundCmds), _inlineTurnaroundTotal, _pfFixBtnLbl))
-                    OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
+                string sends = string.Join("\n", _inlineTurnaroundCmds);
+                if (_boundTradeState.IsTradeOut(sends)) return false;
+                if (!_twice.PressToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl)) return true;
+                OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
+                _boundTradeState.NoteTradeSent(sends);
+                DrawInlineFixAsSent(sends);
                 return true;
             }
             if (_inlineFixStepsAshore)
@@ -1645,6 +1650,14 @@ namespace TacSim.UI
             return false;
         }
 
+        private bool DrawInlineFixAsSent(string sends)
+        {
+            bool isOut = _boundTradeState.IsTradeOut(sends);
+            if (isOut && _pfFixBtnLbl != null) _pfFixBtnLbl.text = TacSimHudController.SentLabel;
+            if (_pfFixBtn != null) _pfFixBtn.interactable = !isOut;
+            return isOut;
+        }
+
         private void RefreshPreflightDrawer(SolarChartRoute route)
         {
             _inlineTurnaroundCmds.Clear();
@@ -1654,6 +1667,7 @@ namespace TacSim.UI
             PreflightStoresReady = true;
 
             if (_preflightDrawerBar == null) return;
+            if (_pfFixBtn != null) _pfFixBtn.interactable = true;
 
             Color okBg = new Color(0.08f, 0.32f, 0.22f, 0.95f);
             Color warnBg = new Color(0.46f, 0.20f, 0.12f, 0.96f);
@@ -1747,7 +1761,8 @@ namespace TacSim.UI
                 {
                     string what = both ? "FUEL & STORES" : fuel ? $"FUEL +{plan.FuelBuy.BuyQuantity}t" : $"STORES +{plan.StoresBuy.BuyQuantity}d";
                     _pfFixBtnLbl.text = $"TOP UP {what} ({_inlineTurnaroundTotal})";
-                    _twice.RedrawnToPay(string.Join("\n", _inlineTurnaroundCmds), _inlineTurnaroundTotal, _pfFixBtnLbl);
+                    string sends = string.Join("\n", _inlineTurnaroundCmds);
+                    if (!DrawInlineFixAsSent(sends)) _twice.RedrawnToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl);
                 }
             }
             else if (!string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint))

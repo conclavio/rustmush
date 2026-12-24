@@ -95,16 +95,16 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// In how many real seconds a time in these lists has passed that no hint tells of, or null: the price of an open order
-        /// runs out, and the server takes a charge that repeats, within a minute after it falls due.
+        /// In how many real seconds a time in this list has passed that no hint tells of, or null: in `my_orders` the price of an
+        /// open order runs out, and the server takes a charge of `obligations` within a minute after it falls due.
         /// </summary>
-        public static double? NextTimeIn(JsonNode orders, JsonNode obligations, JsonNode frame)
+        /// <param name="frame">The answer that the list came with.</param>
+        public static double? NextTimeIn(JsonNode list, JsonNode frame)
         {
             var times = new List<double>();
-            foreach (var row in TacSimFeedWords.Rows(orders))
-                if (row.Str("state") == "open" && row["expires_utc"].IsNumber) times.Add(row.Long("expires_utc") - frame.Long("now_utc"));
-            foreach (var row in TacSimFeedWords.Rows(obligations))
+            foreach (var row in TacSimFeedWords.Rows(list))
             {
+                if (row.Str("state") == "open" && row["expires_utc"].IsNumber) times.Add(row.Long("expires_utc") - frame.Long("now_utc"));
                 string clock = row["due"].Str("clock");
                 if (clock == "utc") times.Add(row["due"].Long("at") - frame.Long("now_utc") + 60);
                 else if (clock == "ic") times.Add((row["due"].Long("at") - frame.Long("now_ic")) / IcRate + 60);

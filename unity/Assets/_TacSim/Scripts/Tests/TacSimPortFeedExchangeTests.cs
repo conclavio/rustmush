@@ -122,6 +122,57 @@ namespace TacSim.Tests
             Assert.AreEqual((0, 20, "25000.00cr"), (Trade.TankTonnes, Trade.Listings.Count, Trade.CreditsText));
         }
 
+        [Test]
+        public void ALaunchAndAnArrivalMoveThePlayerWithTheShip_ThoughTheHintNamesNoMore()
+        {
+            var trade = _server.Frames["port.trade"];
+            void Aboard(string dockedAt, string ship)
+            {
+                trade["venue"] = trade["port_name"] = JsonNode.Null;
+                trade["aboard_docked_port"] = dockedAt == null ? JsonNode.Null : JsonNode.FromString(dockedAt);
+                trade["listings"] = JsonNode.NewArray();
+                foreach (var key in JsonNode.Parse(ship).AsObject()) trade["ship"][key.Key] = key.Value;
+            }
+            Aboard("Ceres Freeport", "{}");
+            OpenTrade(TradeTerminalTab.Exchange);
+            StringAssert.Contains("You are aboard your hull at <b>Ceres Freeport</b>", Words("EmptyNotice"));
+            void ShipAlone()
+            {
+                _server.Asked.Clear();
+                _server.Change("port.trade/ship");
+                Follow();
+                CollectionAssert.AreEqual(new[] { @"port.trade {""sections"":[""ship""]}" }, _server.Asked);
+            }
+            Aboard(null, @"{""docked"":false,""port"":null,""voyage"":{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}}");
+            ShipAlone();
+            Assert.AreEqual((string.Empty, true), (Trade.AboardDockedPortHint, Trade.HasActiveVoyage));
+            StringAssert.DoesNotContain("Ceres Freeport", Words("EmptyNotice"));
+            Aboard("Stickney Yards", @"{""docked"":true,""port"":""stickney_yards"",""voyage"":null}");
+            ShipAlone();
+            Assert.AreEqual(("Stickney Yards", false), (Trade.AboardDockedPortHint, Trade.HasActiveVoyage));
+            StringAssert.Contains("You are aboard your hull at <b>Stickney Yards</b>", Words("EmptyNotice"));
+
+            // A section that is not for the player says where they stand all the same.
+            trade["ship"] = JsonNode.Null;
+            trade["aboard_docked_port"] = JsonNode.Null;
+            ShipAlone();
+            Assert.AreEqual(string.Empty, Trade.AboardDockedPortHint);
+        }
+
+        [Test]
+        public void ALockerThatWasOpened_IsReadAgain()
+        {
+            Section("port.trade", "locker")["open"] = JsonNode.FromBool(false);
+            OpenTrade(TradeTerminalTab.History);
+            Assert.IsFalse(Trade.PortLockerOpen);
+            Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);
+            Press("Open Locker");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { "+locker/open" }, _sent);
+            CollectionAssert.AreEqual(new[] { @"port.trade {""sections"":[""locker""]}" }, _server.Asked);
+            Assert.IsTrue(Trade.PortLockerOpen);
+        }
+
         [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}")]
         [TestCase(TradeTerminalTab.History, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|" + Books + "|port.finance {\"good\":\"volatiles\",\"sections\":[\"market_history\",\"order_depth\"]}")]
         [TestCase(TradeTerminalTab.Sailing, "+ship/orders", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}")]
@@ -236,6 +287,127 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AButtonThatNowBuysMore_KeepsItsOwnLabelWhenTheFirstPressRunsOut()
+        {
+            OpenTrade(TradeTerminalTab.Exchange);
+            Button Buy() => Card("Listing_63").GetComponentsInChildren<Button>(true)[0];
+            void RunOut()
+            {
+                Time.unscaledTime += TacSimSecondPress.WindowSeconds + 1f;
+                TacSimSecondPress.Tick();
+            }
+            Buy().onClick.Invoke();
+            Assert.AreEqual("CONFIRM (200.00cr)", Label(Buy()));
+            _coord.Hud.StepListingQuantityForTests(63, +1);
+            Assert.AreEqual("BUY 2\n(400cr)", Label(Buy()));
+            RunOut();
+            Assert.AreEqual("BUY 2\n(400cr)", Label(Buy()));
+
+            // The cards are used again, so after a search the same label can be that of another row.
+            Buy().onClick.Invoke();
+            var card = Card("Listing_63");
+            _coord.Hud.SetExchangeSearchQuery("reaction mass");
+            string other = Label(Card("Listing_65").GetComponentsInChildren<Button>(true)[0]);
+            StringAssert.StartsWith("BUY 1", other);
+            RunOut();
+            Assert.AreEqual(other, Label(Card("Listing_65").GetComponentsInChildren<Button>(true)[0]));
+
+            // A button that was not drawn again goes back to its label.
+            Card("Listing_65").GetComponentsInChildren<Button>(true)[0].onClick.Invoke();
+            StringAssert.StartsWith("CONFIRM", Label(Card("Listing_65").GetComponentsInChildren<Button>(true)[0]));
+            RunOut();
+            Assert.AreEqual(other, Label(Card("Listing_65").GetComponentsInChildren<Button>(true)[0]));
+        }
+
+        [Test]
+        public void SuppliesSayThatTheyAreOnTheirWay_AndTwoPurchasesGoOutInTurn()
+        {
+            OpenClient();
+            Follow();
+            var hold = _coord.Hud.InventoryModal;
+            hold.SetOpen(true);
+            Follow();
+            _sent.Clear();
+            Button Of(string field) => (Button)typeof(TacSimInventoryModal).GetField(field, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(hold);
+            Button fuel = Of("_turnaroundFuelBtn"), stores = Of("_turnaroundStoresBtn"), all = Of("_turnaroundAllBtn");
+            string[] rest = { Label(fuel), Label(stores), Label(all) };
+            fuel.onClick.Invoke();
+            StringAssert.StartsWith("CONFIRM", Label(fuel));
+            fuel.onClick.Invoke();
+            Assert.AreEqual(("SENT", false), (Label(fuel), fuel.interactable));
+            Assert.AreEqual(("SENT", false), (Label(all), all.interactable), "it buys the fuel too");
+            Assert.AreEqual((rest[1], true), (Label(stores), stores.interactable));
+            stores.onClick.Invoke();
+            stores.onClick.Invoke();
+            Assert.AreEqual(("SENT", false), (Label(stores), stores.interactable));
+            Assert.AreEqual(1, _sent.Count, "the second one waits for the first");
+            void Lands()
+            {
+                Say("Queued.");
+                Say("Done.");
+                Follow();
+            }
+            Lands();
+            Assert.AreEqual((2, "SENT"), (_sent.Count, Label(fuel)));
+            StringAssert.StartsWith("+market/buy #65=", _sent[0]);
+            StringAssert.StartsWith("+market/buy #66=", _sent[1]);
+            Lands();
+            CollectionAssert.AreEqual(rest, new[] { fuel, stores, all }.Select(Label));
+            Assert.IsTrue(fuel.interactable && stores.interactable && all.interactable);
+
+            // A refusal stops what waits behind it, and the log says so.
+            all.onClick.Invoke();
+            all.onClick.Invoke();
+            Say("You have not enough credits.");
+            Follow();
+            Assert.AreEqual((3, rest[2]), (_sent.Count, Label(all)));
+            StringAssert.Contains("Not sent: 1.", string.Join("\n", _coord.Hud.GetRecentCommsLogLines()));
+
+            // A press does not outlive the window.
+            fuel.onClick.Invoke();
+            hold.SetOpen(false);
+            hold.SetOpen(true);
+            Assert.AreEqual(rest[0], Label(fuel));
+            fuel.onClick.Invoke();
+            Assert.AreEqual(3, _sent.Count);
+        }
+
+        [Test]
+        public void TheSolarMapBuysSuppliesOnce_AndSaysSo()
+        {
+            OpenClient();
+            Follow();
+            var map = _coord.Hud.SolarMap;
+            map.SetOpen(true);
+            map.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{""chart"":{""vantage"":{""body"":""ceres"",""port"":""Ceres Freeport""},
+                ""bodies"":[{""id"":""ceres"",""label"":""Ceres"",""r_au"":2.77,""here"":true},{""id"":""phobos"",""label"":""Phobos"",""r_au"":1.52}],
+                ""routes"":[{""to"":""stickney"",""venue"":""stickney"",""body"":""phobos"",""loaded"":{""total_s"":356451,""burn_t"":50,""crew_days"":5}}]}}")));
+            map.SelectBody("phobos", "stickney");
+            Follow();
+            _sent.Clear();
+            string rest = map.InlineFixButtonLabelSnapshot;
+            StringAssert.StartsWith("TOP UP FUEL & STORES", rest);
+            map.TriggerInlineTurnaroundFix();
+            map.SetOpen(false);
+            map.SetOpen(true);
+            Assert.AreEqual(rest, map.InlineFixButtonLabelSnapshot, "a press does not outlive the window");
+            map.TriggerInlineTurnaroundFix();
+            CollectionAssert.IsEmpty(_sent);
+            map.TriggerInlineTurnaroundFix();
+            Assert.AreEqual("SENT", map.InlineFixButtonLabelSnapshot);
+            Assert.IsFalse(map.TriggerInlineTurnaroundFix());
+            Assert.AreEqual(1, _sent.Count);
+            foreach (int landed in new[] { 1, 2 })
+            {
+                Assert.AreEqual((landed, "SENT"), (_sent.Count, map.InlineFixButtonLabelSnapshot));
+                Say("Queued.");
+                Say("Done.");
+                Follow();
+            }
+            Assert.AreEqual((2, rest), (_sent.Count, map.InlineFixButtonLabelSnapshot));
+        }
+
+        [Test]
         public void ASaleGoesOutOnOnePress_AndOnce()
         {
             var trade = _server.Frames["port.trade"];
@@ -266,17 +438,44 @@ namespace TacSim.Tests
             Time.unscaledTime += 4f;
             _server.LatencyMs = 2000;
             for (int i = 0; i < 12; i++) Follow();
-            Assert.AreEqual(1, _server.Asked.Count(ask => ask == Books));
+            Assert.AreEqual(1, _server.Asked.Count(ask => ask.Contains("my_orders")));
             Assert.AreEqual(0, Desk.ParsedOpenQuoteCount);
             Time.unscaledTime += 3600f;
             Follow();
-            Assert.AreEqual(1, _server.Asked.Count(ask => ask == Books), "once, and not on a timer");
+            Assert.AreEqual(1, _server.Asked.Count(ask => ask.Contains("my_orders")), "once, and not on a timer");
 
             // A charge that repeats is taken without a hint, on the clock of the game.
             var frame = JsonNode.Parse(@"{""now_ic"":1000,""now_utc"":50}");
             var charge = JsonNode.Parse(@"{""rows"":[{""due"":{""clock"":""ic"",""at"":3400}},{""due"":{""clock"":""manual"",""at"":3}},{""due"":null}]}");
-            Assert.AreEqual(161.0, TacSimMarketBooks.NextTimeIn(null, charge, frame));
-            Assert.IsNull(TacSimMarketBooks.NextTimeIn(null, null, frame));
+            Assert.AreEqual(161.0, TacSimMarketBooks.NextTimeIn(charge, frame));
+            Assert.IsNull(TacSimMarketBooks.NextTimeIn(null, frame));
+        }
+
+        [Test]
+        public void ADebtThatAHintBroughtAlone_SetsItsOwnTime_AndLeavesThatOfTheOrders()
+        {
+            const string debtsAlone = @"port.finance {""sections"":[""obligations""]}";
+            var finance = _server.Frames["port.finance"];
+            float run = Row("port.finance", "my_orders", 0).Long("expires_utc") - finance.Long("now_utc");
+            Rows("obligations");
+            OpenTrade(TradeTerminalTab.History);
+            var rent = BookFeed.Debt(70, 500, "Ceres Freeport", canPay: false);
+            rent["due"] = JsonNode.Parse($@"{{""clock"":""utc"",""at"":{finance.Long("now_utc") + 60}}}");
+            Rows("obligations", rent);
+            _server.Change("port.finance/obligations");
+            Follow();
+            CollectionAssert.AreEqual(new[] { debtsAlone }, _server.Asked);
+            _server.Asked.Clear();
+            Time.unscaledTime += 119f;
+            Follow();
+            CollectionAssert.IsEmpty(_server.Asked);
+            Time.unscaledTime += 3f;
+            Follow();
+            CollectionAssert.AreEqual(new[] { debtsAlone }, _server.Asked);
+            Time.unscaledTime += run - 120f;
+            Rows("obligations");
+            Follow();
+            StringAssert.Contains("my_orders", string.Join("|", _server.Asked));
         }
 
         [Test]
@@ -568,6 +767,45 @@ namespace TacSim.Tests
             Button("ProvingRunCard_10", "CANCEL").onClick.Invoke();
             Button("ProvingRunCard_10", "CONFIRM").onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "@mind/cancel 10" }, _sent);
+            _server.Pass(AnsweredMs);
+
+            // No hint tells of a run, so the bench reads its list again after the act.
+            _sent.Clear();
+            var started = _server.Frames["mind.bulk"].Clone();
+            started["runs"].Add(JsonNode.Parse(@"{""run"":12,""state"":""queued"",""games"":20,""can_cancel"":true,""can_forget"":false}"));
+            _server.Frames["mind.bulk"] = started;
+            _coord.Hud.GetComponentsInChildren<InputField>(true).First(input => input.GetComponentsInChildren<Text>(true).Any(t => t.text == "Draft")).text = "scout";
+            Press("Prove");
+            Press("CONFIRM RUN");
+            StringAssert.StartsWith("@mind/prove ", _sent.Single());
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("[PROVE #12] queued", Words("ProvingRunCard_12"));
+        }
+
+        [Test]
+        public void AnAnswerThatChangesNothingOnTheIndustryTab_LeavesItsCardsAndThePicksAlone()
+        {
+            OpenTrade(TradeTerminalTab.Industry);
+            foreach (string line in new[]
+            {
+                "Salt Moth (#411) stands in a workshop.", "Condition: operational.", "  hull           damaged   42/100",
+                "  armor hull                           120.00cr  2h30", "  replace laser_mount                  600.00cr  4h00",
+                "  all                                  720.00cr  6h30", "  Your right: title (everything)."
+            })
+                Say(line);
+            _server.Pass(AnsweredMs);
+            Assert.IsTrue(Desk.ToggleBayQuotedJobForTests(0));
+            int drawn = Desk.IndustryDrawCount;
+            _server.Change("port.trade/ship", "port.trade/locker", "port.trade/balance", "port.fleet/hulls");
+            Follow();
+            _server.Panel("scenes", "keyframe", JsonNode.Parse("null"));
+            Follow();
+            Desk.RefreshIndustryCards();
+            Assert.AreEqual(drawn, Desk.IndustryDrawCount);
+            Section("port.trade", "ship")["stowage"]["tank_kg"] = JsonNode.FromLong(9_000);
+            _server.Change("port.trade/ship");
+            Follow();
+            Assert.Greater(Desk.IndustryDrawCount, drawn);
         }
     }
 }

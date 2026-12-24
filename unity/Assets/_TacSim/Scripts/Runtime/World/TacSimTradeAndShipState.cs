@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.UI;
 using UnityEngine;
 using Ref = TacSim.World.TacSimReference;
 
@@ -5828,6 +5829,9 @@ namespace TacSim.World
         private readonly Dictionary<string, PortSectionView> _feedRead = new Dictionary<string, PortSectionView>(StringComparer.Ordinal);
         private List<JsonNode> _boardRead = new List<JsonNode>();
         private PortFeedStore _feedStore;
+        /// <summary>The answer that said where the player stands.</summary>
+        private JsonNode _portRead;
+        private readonly TacSimSentTrades _sentTrades = new TacSimSentTrades();
         private readonly List<TradeStateDelta> _lastTradeDeltas = new List<TradeStateDelta>();
 
         public IReadOnlyList<TradeStateDelta> LastTradeDeltas => _lastTradeDeltas;
@@ -5913,6 +5917,7 @@ namespace TacSim.World
             _lastTradeDeltas.Clear();
             _feedRead.Clear();
             _boardRead.Clear();
+            _portRead = null;
             _knowsHoldMass = _knowsHoldVolume = _knowsTank = _knowsStores = false;
             OnStateChanged?.Invoke();
         }
@@ -5939,6 +5944,22 @@ namespace TacSim.World
             _barFeed.Refresh();
             _deskFeed.Refresh();
             _berthFeed.Refresh();
+        }
+
+        /// <summary>No hint tells of a locker that was opened.</summary>
+        public void RefreshLocker() => _feedStore?.Refresh("port.trade", "locker");
+
+        /// <summary>Whether a purchase or a sale of this press is on its way. Several commands stand on a line each.</summary>
+        public bool IsTradeOut(string sends) => _sentTrades.IsOut(sends, BoardView);
+        /// <summary>All that is on its way, or nothing.</summary>
+        public string TradesOut => _sentTrades.All(BoardView);
+        /// <summary>Call it after the commands.</summary>
+        public void NoteTradeSent(string sends) => _sentTrades.Send(sends, BoardView);
+
+        /// <summary>The buttons are free again when the board has been read after the trade. Call it when no batch is under way.</summary>
+        public void SettleTrades()
+        {
+            if (_sentTrades.Settle(BoardView)) OnStateChanged?.Invoke();
         }
 
         /// <summary>Asks for the page of the board after this listing, or for the same page again.</summary>
@@ -5987,6 +6008,10 @@ namespace TacSim.World
             See(_barFeed, "market_bulletins");
             See(_deskFeed, "locker");
             See(_berthFeed, "berth");
+            // Every answer says where the player stands, whichever sections it has. A launch changes no more than the ship.
+            var newest = _feedStore?.NewestAnswer("port.trade");
+            bool moved = newest != null && !ReferenceEquals(newest, _portRead) && ReadPort(newest);
+            _portRead = newest ?? _portRead;
             foreach (var (frame, sections) in fresh) Apply(frame, false, sections);
             foreach (string section in gone)
             {
@@ -5995,7 +6020,9 @@ namespace TacSim.World
                 Apply(none, false, new[] { section });
             }
             bool board = ReadBoard();
-            return board || fresh.Count > 0 || gone.Count > 0;
+            bool applied = board || fresh.Count > 0 || gone.Count > 0;
+            if (moved && !applied) OnStateChanged?.Invoke();
+            return applied || moved;
         }
 
         /// <summary>
@@ -6182,7 +6209,8 @@ namespace TacSim.World
                 }
             }
 
-            if (sections == null || sections.Contains(PortFeedStore.Balance)) ReadHeader(data);
+            if (sections == null || sections.Contains(PortFeedStore.Balance)) ReadMoney(data);
+            if (sections == null) ReadPort(data);
             var listArr = Has("listings") ? data["listings"].AsArray() : null;
             if (listArr != null)
             {
@@ -6429,8 +6457,7 @@ namespace TacSim.World
             OnStateChanged?.Invoke();
         }
 
-        /// <summary>The player's money, and where they stand.</summary>
-        private void ReadHeader(JsonNode data)
+        private void ReadMoney(JsonNode data)
         {
             string balTxt = data.Str("balance_text", string.Empty);
             if (string.IsNullOrEmpty(balTxt))
@@ -6449,10 +6476,16 @@ namespace TacSim.World
                 CreditsMinor = RoundHalfUp(parsedCr * 100m);
                 _hasExplicitCredits = true;
             }
+        }
 
+        /// <summary>Where the player stands. False when that is no news.</summary>
+        private bool ReadPort(JsonNode data)
+        {
+            var before = (ActiveVenue, _portName, AboardDockedPortHint);
             ActiveVenue = data.Str("venue", string.Empty);
             _portName = data.Str("port_name", string.Empty);
             AboardDockedPortHint = data.Str("aboard_docked_port", string.Empty);
+            return before != (ActiveVenue, _portName, AboardDockedPortHint);
         }
 
         private void ReadShip(JsonNode shipObj)

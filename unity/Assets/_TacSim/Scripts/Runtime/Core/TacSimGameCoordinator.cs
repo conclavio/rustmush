@@ -683,12 +683,7 @@ namespace TacSim.Core
                 };
                 Hud.SolarMap.OnOpenExchangeRequested += () =>
                     OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
-                Hud.SolarMap.OnTurnaroundCommandsRequested += cmds =>
-                {
-                    if (cmds == null || cmds.Count == 0 || _coordinatorBatchQueue.IsInFlight) return;
-                    // Review B-154: Pace Fuel + Stores turnaround buys sequentially on server commits.
-                    _coordinatorBatchQueue.Enqueue(cmds, ExecutePlayerCommand, RequestPortTradeRefresh);
-                };
+                Hud.SolarMap.OnTurnaroundCommandsRequested += BuySupplies;
             }
 
             if (Hud.GroundChart != null)
@@ -790,12 +785,7 @@ namespace TacSim.Core
                         TradeState.SelectedDestinationPort = portId.Trim();
                     OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
                 };
-                Hud.InventoryModal.OnTurnaroundCommandsRequested += cmds =>
-                {
-                    if (cmds == null || cmds.Count == 0 || _coordinatorBatchQueue.IsInFlight) return;
-                    // Review B-154: Pace Fuel + Stores turnaround buys sequentially on server commits.
-                    _coordinatorBatchQueue.Enqueue(cmds, ExecutePlayerCommand, RequestPortTradeRefresh);
-                };
+                Hud.InventoryModal.OnTurnaroundCommandsRequested += BuySupplies;
                 Hud.InventoryModal.OnTransferCommandRequested += cmd =>
                 {
                     if (cmd == "+debts")
@@ -4753,6 +4743,7 @@ namespace TacSim.Core
             TradeState.FollowFeed(feeds, Hud.ShowsPrices, InBerthGallery);
             _simulatorFeed.Follow(InSimulatorLobby, feeds);
             Hud.FollowPortFeeds(feeds);
+            SettleTrades();
         }
 
         private bool InBerthGallery => !_isAboardShip &&
@@ -4777,6 +4768,22 @@ namespace TacSim.Core
             FollowPortFeeds();
             TradeState?.RefreshFeed();
             _simulatorFeed.Refresh();
+        }
+
+        /// <summary>Buys fuel and stores, each when the server has finished the one before it (B-154). A refusal stops the rest.</summary>
+        private void BuySupplies(IReadOnlyList<string> buys)
+        {
+            _coordinatorBatchQueue.Enqueue(buys, ExecutePlayerCommand, RequestPortTradeRefresh, (reason, dropped) =>
+            {
+                if (dropped > 0) Hud.ShowTradeNote($"Stopped: {reason} Not sent: {dropped}.");
+                RequestPortTradeRefresh();
+            });
+        }
+
+        /// <summary>A trade is on its way until its batch is over and the board has been read after it.</summary>
+        private void SettleTrades()
+        {
+            if (!_coordinatorBatchQueue.IsInFlight && !Hud.BatchQueue.IsInFlight) TradeState.SettleTrades();
         }
 
         private static bool TryResolveVendorShopInfo(string npcName, out string shopTitle, out string[] preferredGoods)
@@ -5451,6 +5458,7 @@ namespace TacSim.Core
                 _navWalker.Cancel();
                 LogDisconnectedCommandNotice();
             }
+            if (cmd.TrimStart().StartsWith("+locker/open", StringComparison.OrdinalIgnoreCase)) TradeState?.RefreshLocker();
         }
 
         private void SitAtBridgeHelm()
@@ -6775,6 +6783,7 @@ namespace TacSim.Core
             bool wasUnderWay = TradeState.HasActiveVoyage;
             bool wasDocked = _hullIsDocked;
             bool read = TradeState.ReadFeed();
+            if (Hud != null) SettleTrades();
             ReadSimulatorFeed();
             Hud?.ReadPortFeeds(read);
             if (!read) return;

@@ -182,7 +182,6 @@ namespace TacSim.UI
         public void ReadPortFeeds(bool trade)
         {
             if (trade) NoteShipAndPort();
-            _sentTrade.Settle(_boundTradeState.BoardView);
             EconomyPanels?.ReadFeeds(trade);
             if (IsTradePanelOpen) RefreshTradeTerminal();
         }
@@ -8341,20 +8340,12 @@ namespace TacSim.UI
             _exchangeProfitLoadPlan.Ask.ListingId, _exchangeProfitLoadPlan.Quantity, _exchangeProfitLoadPlan.Ask.UnitPriceMinor);
 
         /// <summary>Until the board has been read again, a purchase is on its way, and its button says so.</summary>
-        private readonly TacSimSentWords _sentTrade = new TacSimSentWords((_, _) => new List<string>());
-        private string _sentTradeCommands = string.Empty;
-        private const string SentLabel = "SENT";
+        internal const string SentLabel = "SENT";
 
-        private bool IsTradeOut(string sends) =>
-            sends == _sentTradeCommands && _boundTradeState != null && _sentTrade.IsOut(_boundTradeState.BoardView);
+        private bool IsTradeOut(string sends) => _boundTradeState != null && _boundTradeState.IsTradeOut(sends);
 
         /// <summary>Call it after the command, which asks for the board again.</summary>
-        private void NoteTradeSent(string sends)
-        {
-            if (_boundTradeState == null || _boundTradeState.BoardView.State != PortSectionState.Data) return;
-            _sentTradeCommands = sends;
-            _sentTrade.Send(sends, _boundTradeState.BoardView, () => { });
-        }
+        private void NoteTradeSent(string sends) => _boundTradeState?.NoteTradeSent(sends);
 
         /// <summary>A sale goes out on one press, and once: until the board has been read again its button does nothing.</summary>
         private void Sell(MarketListingRow bid, int quantity, bool sellAll)
@@ -8532,7 +8523,7 @@ namespace TacSim.UI
             }
         }
 
-        private void ShowTradeNote(string text)
+        public void ShowTradeNote(string text)
         {
             string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
             AppendLogLine(rich);
@@ -8771,7 +8762,7 @@ namespace TacSim.UI
         {
             if (_boundTradeState == null) return string.Empty;
             var sb = new StringBuilder(256);
-            sb.Append(_boundTradeState.BoardNotice).Append(IsTradeOut(_sentTradeCommands) ? _sentTradeCommands : string.Empty).Append('|')
+            sb.Append(_boundTradeState.BoardNotice).Append(_boundTradeState.TradesOut).Append('|')
               .Append(_boundTradeState.Listings.Count).Append('|')
               .Append((int)_exchangeListingFilter).Append('|')
               .Append(_exchangeSearchQuery ?? string.Empty).Append('|')

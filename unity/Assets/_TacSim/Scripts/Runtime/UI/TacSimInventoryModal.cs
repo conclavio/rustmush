@@ -764,6 +764,7 @@ namespace TacSim.UI
             {
                 // Review B-155: Never leave a locker transfer batch wedged after modal close.
                 BatchQueue.Clear();
+                _twice.Disarm();
                 return;
             }
             _modalRoot.transform.SetAsLastSibling();
@@ -1273,12 +1274,22 @@ namespace TacSim.UI
         /// <summary>The first press shows the total, and the second one buys (Q-53-7).</summary>
         private bool BuySupplies(List<string> buys, long totalMinor, Text label)
         {
-            if (_twice.PressToPay(string.Join("\n", buys), FormatCredits(totalMinor), label)) OnTurnaroundCommandsRequested?.Invoke(buys);
+            string sends = string.Join("\n", buys);
+            if (_trade.IsTradeOut(sends)) return false;
+            if (!_twice.PressToPay(sends, FormatCredits(totalMinor), label)) return true;
+            OnTurnaroundCommandsRequested?.Invoke(buys);
+            _trade.NoteTradeSent(sends);
+            RefreshTurnaroundBar();
             return true;
         }
 
-        private void DrawSupplies(List<string> buys, long totalMinor, Text label) =>
-            _twice.RedrawnToPay(string.Join("\n", buys), FormatCredits(totalMinor), label);
+        private void DrawSupplies(List<string> buys, long totalMinor, Button button, Text label)
+        {
+            string sends = string.Join("\n", buys);
+            button.interactable = !_trade.IsTradeOut(sends);
+            if (button.interactable) _twice.RedrawnToPay(sends, FormatCredits(totalMinor), label);
+            else label.text = TacSimHudController.SentLabel;
+        }
 
         public bool TriggerTurnaroundFuel()
         {
@@ -1470,7 +1481,7 @@ namespace TacSim.UI
                     _turnaroundFuelBtnLbl.text = p.HasFuelBuy
                         ? $"FUEL +{p.FuelBuy.BuyQuantity}t ({FormatCredits(p.FuelBuy.CostMinor)})"
                         : $"FUEL (-{p.FuelMissingTonnes}t · EXCHANGE)";
-                    DrawSupplies(FuelBuys, p.FuelBuy.CostMinor, _turnaroundFuelBtnLbl);
+                    DrawSupplies(FuelBuys, p.FuelBuy.CostMinor, _turnaroundFuelBtn, _turnaroundFuelBtnLbl);
                 }
             }
 
@@ -1483,7 +1494,7 @@ namespace TacSim.UI
                     _turnaroundStoresBtnLbl.text = p.HasStoresBuy
                         ? $"STORES +{p.StoresBuy.BuyQuantity}d ({FormatCredits(p.StoresBuy.CostMinor)})"
                         : $"STORES (-{p.StoresMissingDays}d · EXCHANGE)";
-                    DrawSupplies(StoresBuys, p.StoresBuy.CostMinor, _turnaroundStoresBtnLbl);
+                    DrawSupplies(StoresBuys, p.StoresBuy.CostMinor, _turnaroundStoresBtn, _turnaroundStoresBtnLbl);
                 }
             }
 
@@ -1494,7 +1505,7 @@ namespace TacSim.UI
                 if (showAll && _turnaroundAllBtnLbl != null)
                 {
                     _turnaroundAllBtnLbl.text = $"TURNAROUND ALL ({FormatCredits(p.TotalCostMinor)})";
-                    DrawSupplies(AllBuys, p.TotalCostMinor, _turnaroundAllBtnLbl);
+                    DrawSupplies(AllBuys, p.TotalCostMinor, _turnaroundAllBtn, _turnaroundAllBtnLbl);
                 }
             }
         }

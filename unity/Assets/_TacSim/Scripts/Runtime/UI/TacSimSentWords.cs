@@ -56,4 +56,36 @@ namespace TacSim.UI
         /// </summary>
         public bool IsOut(PortSectionView view) => _words != null && (view.Trouble == null || view == _atSend);
     }
+
+    /// <summary>
+    /// The purchases and sales of every window that are on their way, until the board of the port has been read again. A button
+    /// whose command is among them says so and does nothing.
+    /// </summary>
+    internal sealed class TacSimSentTrades
+    {
+        private readonly TacSimSentWords _sent = new TacSimSentWords((_, _) => new List<string>());
+        private readonly List<string> _commands = new List<string>();
+
+        public bool IsOut(string sends, PortSectionView board) =>
+            _sent.IsOut(board) && !string.IsNullOrEmpty(sends) && Array.Exists(sends.Split('\n'), _commands.Contains);
+
+        public string All(PortSectionView board) => _sent.IsOut(board) ? string.Join("\n", _commands) : string.Empty;
+
+        public void Send(string sends, PortSectionView board)
+        {
+            if (board.State != PortSectionState.Data) return;
+            if (!_sent.IsOut(board)) _commands.Clear();
+            _commands.AddRange(sends.Split('\n'));
+            _sent.Send(sends, board, () => { });
+        }
+
+        /// <summary>True when they were on their way until now.</summary>
+        public bool Settle(PortSectionView board)
+        {
+            _sent.Settle(board);
+            if (_commands.Count == 0 || _sent.IsOut(board)) return false;
+            _commands.Clear();
+            return true;
+        }
+    }
 }
