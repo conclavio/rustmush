@@ -378,17 +378,6 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
             schema: 1,
             room_id: "#19",
             room_name: "Exchange Hall",
-            room_markers: [
-              {
-                npc_id: "#31",
-                npc_name: "Rosalind Qureshi-Mbeki",
-                marker: here ? "turn_in" : "in_progress",
-                symbol: "?",
-                quest_key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                quest_title: "Scan, Sound, and Mine a Landing Site",
-                category: "guided",
-              },
-            ],
             active: [
               {
                 key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",

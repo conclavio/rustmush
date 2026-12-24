@@ -2547,21 +2547,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         atlas: { pack: "neighborhood.ceres_freeport", entry: "room.c05_registry" },
       },
     } as RoomView);
-    app.quests.applyFrame({
-      room_id: "#10",
-      room_name: "Registry",
-      room_markers: [
+    app.quests.applyMarks({ room_id: "#10", marks: [
         {
           npc_id: "#55",
           npc_name: "Ilse Oduya-Brandt",
           marker: "in_progress",
-          symbol: "?",
           quest_key: "q.prov",
-          quest_title: "Stock the Locker and Tanks",
+          title: "Stock the Locker and Tanks",
           category: "guided",
-          quest_count: 1,
+          count: 1,
         },
-      ],
+      ] });
+    app.quests.applyFrame({
+      room_id: "#10",
+      room_name: "Registry",
       active: [
         {
           key: "q.prov",
@@ -2644,7 +2643,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       schema: 1,
       room_id: "#17",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -2691,7 +2689,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       schema: 1,
       room_id: "#30",
       room_name: "Freeport Commons",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -2722,22 +2719,21 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       webSocketFactory: (u) => new FakeSocket(u),
       random: () => 1,
     });
-    app.quests.applyFrame({
-      schema: 1,
-      room_id: "#10",
-      room_name: "Port Watch Arrivals",
-      room_markers: [
+    app.quests.applyMarks({ room_id: "#10", marks: [
         {
           npc_id: "#42",
           npc_name: "Maren Halvorsen",
           marker: "available",
-          symbol: "!",
           quest_key: "q.enroll",
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
-          quest_count: 1,
+          count: 1,
         },
-      ],
+      ] });
+    app.quests.applyFrame({
+      schema: 1,
+      room_id: "#10",
+      room_name: "Port Watch Arrivals",
       available: [
         {
           key: "q.enroll",
@@ -2841,7 +2837,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       schema: 1,
       room_id: "#10",
       room_name: "Ceres Concourse",
-      room_markers: [],
       available: [],
       active: [
         {
@@ -2915,7 +2910,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       schema: 1,
       room_id: "#50",
       room_name: "M/V Starling - Bridge",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -3167,30 +3161,28 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.view3dOpen = true;
     app.tacsim.isAboardShip = false;
     app.tacsim.seatedAtBridgeHelm = false;
-    app.quests.applyFrame({
-      schema: 1,
-      room_id: "#15",
-      room_name: "Registry & Co-op Desk",
-      room_markers: [
+    app.quests.applyMarks({ room_id: "#15", marks: [
         {
           npc_id: "#99",
           npc_name: "Harbor Clerk",
           marker: "available",
-          symbol: "!",
           quest_key: "side.offer",
-          quest_title: "Side Offer",
+          title: "Side Offer",
           category: "optional",
         },
         {
           npc_id: "#18",
           npc_name: "Ilse Oduya-Brandt",
           marker: "turn_in",
-          symbol: "?",
           quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
         },
-      ],
+      ] });
+    app.quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Registry & Co-op Desk",
       active: [],
       available: [],
       completed: [],
@@ -3205,11 +3197,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(turnInPill.textContent).toContain("First Papers at the Registry");
 
     // Between Steps 1 and 2 with no markers in room -> 3D HUD renders Next Guided (2/7) pill
+    app.quests.applyMarks({ room_id: "#10", marks: [] });
     app.quests.applyFrame({
       schema: 1,
       room_id: "#10",
       room_name: "Port Watch Arrivals",
-      room_markers: [],
       active: [],
       available: [],
       completed: [
@@ -3542,20 +3534,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Idle in station room with multi-quest NPC marker -> appends (+2 more)
     app.tacsim.isAboardShip = false;
-    app.quests.applyFrame({
-      schema: 1,
-      room_markers: [
+    app.quests.applyMarks({ marks: [
         {
           npc_id: "#18",
           npc_name: "Ilse Oduya-Brandt",
           marker: "available",
-          symbol: "!",
           quest_key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
-          quest_title: "Stock the Locker and Tanks",
+          title: "Stock the Locker and Tanks",
           category: "guided",
-          quest_count: 3,
+          count: 3,
         },
-      ],
+      ] });
+    app.quests.applyFrame({
+      schema: 1,
       active: [],
       available: [],
       completed: [],
@@ -3564,10 +3555,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const multiPill = screen.getByRole("button", { name: /Ilse Oduya-Brandt/i });
     expect(multiPill.textContent).toContain("(+2 more)");
 
+    app.quests.applyMarks({ marks: [] });
     // 3. Between Steps 3 and 4 while still docked at Ceres -> shows off-port Sail cue and opens Completed tab
     app.quests.applyFrame({
       schema: 1,
-      room_markers: [],
       active: [],
       available: [],
       completed: [
@@ -3587,7 +3578,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.quests.closeModals();
     app.quests.applyFrame({
       schema: 1,
-      room_markers: [],
       active: [],
       available: [],
       completed: [
@@ -5263,16 +5253,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           kind: "keyframe",
           data: {
             schema: 1,
-            room_markers: [
-              {
-                npc_id: "#11",
-                npc_name: "Maren Halvorsen",
-                marker: "available",
-                symbol: "!",
-                quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                quest_title: "Charter a Hull",
-              },
-            ],
             active: [],
             available: [
               {

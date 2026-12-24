@@ -1,11 +1,13 @@
-// Live WoW-style Quest Store (`tacsim.quests` panel feed + `RoomView.ambient.quest_markers`).
-// Tracks NPC quest markers (`!`, gold `?`, silver `?`), active quests & objective progress,
+// Live WoW-style Quest Store (`tacsim.quests` and `tacsim.marks` panel feeds).
+// Tracks the marks over people (`!`, gold `?`, silver `?`, `$`, `#`), active quests & objective progress,
 // available room offers with server-signed `+quest/accept` tokens, completed quest history,
 // collapsible HUD tracker state, and NPC quest dialog state.
 
 import type { RoomView } from "../proto";
 
 export const QUESTS_FEED = "tacsim.quests";
+/** Who has something for the player where they stand. The server pushes it when it changes. */
+export const MARKS_FEED = "tacsim.marks";
 
 export type QuestMarkerKind =
   | "turn_in"
@@ -23,6 +25,8 @@ export interface NpcQuestMarker {
   questTitle: string;
   category: string;
   questCount: number;
+  /** What the mark leads to. The server made the mark from this command's own check. */
+  command: string;
 }
 
 export interface QuestCheckpointView {
@@ -1882,9 +1886,10 @@ export function parseQuestMarkers(raw: unknown): NpcQuestMarker[] {
       marker: markerRaw,
       symbol,
       questKey: asStr(o["quest_key"]),
-      questTitle: asStr(o["quest_title"]),
-      category: asStr(o["category"], "optional"),
-      questCount: Math.max(1, asNum(o["quest_count"], 1)),
+      questTitle: asStr(o["title"]),
+      category: asStr(o["category"], "service"),
+      questCount: Math.max(1, asNum(o["count"], 1)),
+      command: asStr(o["command"]),
     });
   }
   return out;
@@ -2085,6 +2090,7 @@ export class QuestsStore {
   pendingAutoFinishKey = $state<string | null>(null);
   pendingAutoChainCommand = $state<string | null>(null);
 
+  #marksRoomId = "";
   #pendingAutoFinishSteps = 0;
   #pendingChainNpcId: string | null = null;
   #pendingChainCompletedKey: string | null = null;
@@ -2340,7 +2346,6 @@ export class QuestsStore {
     this.loaded = true;
     this.roomId = asStr(o["room_id"]);
     this.roomName = asStr(o["room_name"]);
-    this.roomMarkers = parseQuestMarkers(o["room_markers"]);
     this.active = nextActive;
     this.available = nextAvailable;
     this.completed = nextCompleted;
@@ -2455,8 +2460,16 @@ export class QuestsStore {
   observeRoom(view: RoomView): void {
     this.roomId = view.id;
     this.roomName = view.name;
-    const amb = asObj(view.ambient);
-    this.roomMarkers = parseQuestMarkers(amb?.["quest_markers"]);
+    // The marks of a room can come before its view or after it, and never go with another room.
+    if (this.#marksRoomId !== view.id) this.roomMarkers = [];
+  }
+
+  /** A `tacsim.marks` keyframe: everybody who has something for the player in one room. */
+  applyMarks(data: unknown): void {
+    const o = asObj(data);
+    if (!o) return;
+    this.#marksRoomId = asStr(o["room_id"]);
+    this.roomMarkers = parseQuestMarkers(o["marks"]);
   }
 
   track(key: string): void {
@@ -2545,6 +2558,7 @@ export class QuestsStore {
     this.roomId = "";
     this.roomName = "";
     this.roomMarkers = [];
+    this.#marksRoomId = "";
     this.active = [];
     this.#rigOut = false;
     this.available = [];

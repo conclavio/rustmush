@@ -242,12 +242,10 @@
         data-marker={qm.marker}
         title={`${qm.npcName} — ${qm.questTitle}${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}${qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ""}`}
         onclick={() => {
-          if (qm.marker === "passenger") {
-            addressNpcInComposer(qm.npcName);
-          } else if (qm.marker === "crew_hire") {
-            onCmd("+sortie/crew");
-          } else {
+          if (QUEST_MARKERS.has(qm.marker)) {
             app.quests?.openNpcDialog(qm.npcId);
+          } else {
+            onCmd(qm.command);
           }
         }}
       >
