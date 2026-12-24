@@ -1195,7 +1195,7 @@ namespace TacSim.UI
                         {
                             continue;
                         }
-                        requires[r]["version"] = JsonNode.FromLong(version);
+                        TacSimPackDependencyDagModel.SetPinVersion(requires[r], version);
                         drifted = true;
                     }
                     if (!drifted) continue;
@@ -1241,7 +1241,7 @@ namespace TacSim.UI
             {
                 if (!draftReqs[i].IsObject ||
                     !pinUpdates.TryGetValue(draftReqs[i].Str("id", string.Empty), out long nextVer)) continue;
-                draftReqs[i]["version"] = JsonNode.FromLong(nextVer);
+                TacSimPackDependencyDagModel.SetPinVersion(draftReqs[i], nextVer);
                 pinned = true;
             }
             if (!pinned) return merged;
@@ -1306,7 +1306,7 @@ namespace TacSim.UI
                 foreach (var req in nextDoc["manifest"]["requires"].AsArray())
                 {
                     if (req.Str("id", string.Empty) != goneId || req.Long("version") == version) continue;
-                    req["version"] = JsonNode.FromLong(version);
+                    TacSimPackDependencyDagModel.SetPinVersion(req, version);
                     released = true;
                 }
                 if (!released) continue;

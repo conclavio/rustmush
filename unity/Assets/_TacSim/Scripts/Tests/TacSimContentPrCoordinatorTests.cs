@@ -364,6 +364,38 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void R10907_APinWhoseVersionIsWrittenLosesItsDigest()
+        {
+            string old = new string('a', 64);
+            string Signed(string id, int version) => Pin(id, version).Replace("}", $@",""digest"":""{old}""}}");
+            string Requires(ContentWorkspaceChangeSet set, string id) => set.Get(id).CurrentDoc["manifest"]["requires"].ToJson();
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("root", "atlas/root.json", PackDoc("root", 1, ""), PackDoc("root", 2, ""));
+            ws.StageEdit("mid", "cast/mid.json", PackDoc("mid", 1, Signed("root", 1)), PackDoc("mid", 2, Signed("root", 1) + "," + Signed("other", 1)));
+            ws.StageEdit("top", "cast/top.json", PackDoc("top", 1, Signed("mid", 1)), PackDoc("top", 2, Signed("mid", 1)));
+            // The answer raises `mid`, and `top` must follow it.
+            ws.MarkChecked("root", "atlas/root.json", PackDoc("root", 2, ""), "r", null,
+                new[] { Cascade(PackDoc("mid", 2, Pin("root", 2)), PackDoc("mid", 1, Signed("root", 1)), "m") }, ws.RevisionOf("root"));
+            // A pin that stays keeps its digest.
+            Assert.AreEqual(JsonNode.Parse("[" + Pin("root", 2) + "," + Signed("other", 1) + "]").ToJson(), Requires(ws, "mid"));
+            Assert.AreEqual(JsonNode.Parse("[" + Pin("mid", 2) + "]").ToJson(), Requires(ws, "top"));
+
+            ws.StageEdit("mid", "cast/mid.json", PackDoc("mid", 1, ""), PackDoc("mid", 2, Signed("root", 2)));
+            ws.Remove("root");
+            Assert.AreEqual(JsonNode.Parse("[" + Pin("root", 1) + "]").ToJson(), Requires(ws, "mid"));
+
+            ws.Remove("top");
+            ws.StageEdit("mid", "cast/mid.json", PackDoc("mid", 1, ""), PackDoc("mid", 2, Signed("root", 1)));
+            var held = new[] { new StudioPackSummary { Id = "root", RepoPath = "atlas/root.json", Version = 3 } };
+            string raised = JsonNode.Parse("[" + Pin("root", 3) + "]").ToJson();
+            var prepared = TacSimPrReadinessModel.PrepareWorkspaceForPr(ws.GetAllFiles(), held);
+            Assert.AreEqual(raised, prepared.UpdatedDocs[0].NextDoc["manifest"]["requires"].ToJson());
+            TacSimPackDependencyDagModel.SyncStagedRequiresVersions(ws, held, out int synced);
+            Assert.AreEqual(1, synced);
+            Assert.AreEqual(raised, Requires(ws, "mid"));
+        }
+
+        [Test]
         public void B047_ARequirementTheAuthorTookOutIsNotBroughtBack()
         {
             var ws = new ContentWorkspaceChangeSet();

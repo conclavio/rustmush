@@ -3693,6 +3693,13 @@ fn validate_document(
     })
 }
 
+/// Pin `version`. The digest that a pin may hold is that of the version it named before, and a load compares
+/// the two.
+fn set_pin_version(pin: &mut serde_json::Map<String, Value>, version: u64) {
+    pin.insert("version".to_owned(), json!(version));
+    pin.remove("digest");
+}
+
 /// Automatically ensure `manifest.requires` includes any `room_pack` or `npc_pack`
 /// referenced by `entries`, and that no pin is older than what the repository holds. A newer pin is
 /// the author's own: it may name a pack that is staged and not published yet.
@@ -3797,7 +3804,7 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
         needed.remove(id);
         let held = repository_version(content_state, id).unwrap_or(1);
         if version < u64::from(held) {
-            pin.insert("version".to_owned(), json!(held));
+            set_pin_version(pin, u64::from(held));
         }
     }
 
@@ -3910,7 +3917,7 @@ fn compute_cascade(pack: &mush_content::Pack) -> Vec<Value> {
                 if let (Some(new_version), Some(pinned)) = (new_version, pinned)
                     && new_version != pinned
                 {
-                    req.insert("version".to_owned(), json!(new_version));
+                    set_pin_version(req, new_version);
                     repinned = true;
                 }
             }
@@ -5657,6 +5664,30 @@ mod tests {
                     .all(|line| line.contains("does not match sibling")
                         && line.contains("envelope_sha256"))),
                 "{refusals:?}"
+            );
+            Ok(())
+        })
+    }
+
+    /// R1-09-07: Check raises an old pin, and the digest beside it is of the version it named before.
+    #[test]
+    fn a_pin_that_check_raises_loses_its_digest() -> Result<(), Box<dyn std::error::Error>> {
+        with_staff_studio_ctx(|ctx| {
+            let old = "a".repeat(64);
+            let region = "region.ceres_freeport";
+            let (version, _) = shipped_text(region).ok_or("the region ships")?;
+            let mut doc = json!({ "manifest": { "id": "tacsim.quests.new", "requires": [
+                { "id": region, "version": version - 1, "digest": old },
+                { "id": "region.nowhere", "version": 9, "digest": old },
+            ] } });
+            reconcile_requires(ctx, &mut doc);
+            check_eq!(
+                doc["manifest"]["requires"],
+                json!([
+                    { "id": region, "version": version },
+                    // One that stays keeps its digest.
+                    { "id": "region.nowhere", "version": 9, "digest": old },
+                ])
             );
             Ok(())
         })
