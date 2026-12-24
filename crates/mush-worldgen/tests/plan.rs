@@ -2136,6 +2136,78 @@ fn a_place_held_by_a_stale_proposal_is_free() {
     ok(&mut tw, rae, "+build/place shop=A shop.");
 }
 
+/// The documents that were written since the last call, by namespace and key. One that was deleted is
+/// null.
+fn written(tw: &mut TestWorld) -> HashMap<String, Value> {
+    let ops = tw.take_module_ops().into_iter();
+    ops.filter_map(|op| match op.op {
+        ModuleWrite::JsonSet { key, value } => Some((format!("{}/{key}", op.ns), value)),
+        ModuleWrite::Del { key } => Some((format!("{}/{key}", op.ns), Value::Null)),
+        ModuleWrite::StreamAppend { .. } => None,
+    })
+    .collect()
+}
+
+/// **What a refused command did is written, or it did nothing.** Dispatch drops the writes of a
+/// refusal, and memory stays changed. A refused `+build/place` still sweeps what nobody touched for a
+/// week, and `+build/go` on ground that changed still says that the proposal needs work.
+#[tokio::test]
+async fn a_refused_command_leaves_memory_and_documents_alike() {
+    let mut rig = rig();
+    let [rae, bob] = ["Rae", "Bob"].map(|name| green_player(&mut rig.0, name));
+    ready_site(&mut rig, rae, "park", "Rae's Park").await;
+    let site = site_entries("The Depot", "site.shop", reserved_rect(&rig.0));
+    let line = "@atlas/propose The Block=A depot.";
+    planned(&mut rig, GOD, line, propose_and_validate(site, 0.50)).await;
+    let tw = &mut rig.0;
+    ok(tw, GOD, "+build/go 2");
+    written(tw);
+    let answer = sys_to(&step(tw, rae, "+build/go 1").0, rae);
+    assert!(answer.contains("no longer validates"), "{answer}");
+    let stored = written(tw).remove("worldgen/proposal:1").expect("it");
+    let stored: mush_worldgen::ProposalRec = serde_json::from_value(stored).expect("a proposal");
+    assert_eq!(stored.status, proposal(tw, 1).status);
+    assert!(matches!(stored.status, ProposalStatus::NeedsWork { .. }));
+
+    let request = proposal(tw, 1).request_id().expect("a request").to_owned();
+    ok(tw, GOD, &format!("@atlas/cap #{}=0", bob.0));
+    let now = tw.world().now();
+    tw.set_now(now + mush_worldgen::STALE_PROPOSAL_TTL_SECS);
+    written(tw);
+    let answer = sys_to(&step(tw, bob, "+build/place shop=A shop.").0, bob);
+    assert!(answer.contains("allows no requests"), "{answer}");
+    let wg = tw.world().module_state::<mush_worldgen::WorldgenState>();
+    assert!(!wg.expect("wg").proposals.contains_key(&1));
+    let docs = written(tw);
+    assert_eq!(docs.get("worldgen/proposal:1"), Some(&Value::Null));
+    let request = docs.get(&format!("atlas/request:{request}")).expect("it");
+    assert!(
+        request["status"].to_string().contains("withdrawn"),
+        "{request}"
+    );
+}
+
+/// **A proposal whose first run cannot begin is withdrawn with its request.** It stood in memory as
+/// being planned, where nobody planned it, and was gone after a restart.
+#[test]
+fn a_place_that_cannot_be_planned_holds_nothing() {
+    let (mut tw, _mock, _llm) = rig();
+    let rae = green_player(&mut tw, "Rae");
+    let wg = tw
+        .world_mut()
+        .module_state_mut::<mush_worldgen::WorldgenState>();
+    wg.expect("wg").plan.cap_usd = 0.0;
+    written(&mut tw);
+    let answer = sys_to(&step(&mut tw, rae, "+build/place park=A park.").0, rae);
+    assert!(answer.contains("has spent its cap"), "{answer}");
+    let mine = everything(&mut tw, rae);
+    assert_eq!(mine["proposals"]["rows"][0]["status"], "withdrawn");
+    assert_eq!(mine["standing"]["used"], 0);
+    let docs = written(&mut tw);
+    let stored = serde_json::to_value(proposal(&tw, 1)).expect("json");
+    assert_eq!(docs.get("worldgen/proposal:1"), Some(&stored));
+}
+
 /// `build.json`, the clients' sample, by Rae: one proposal whole, which needs work, with a question
 /// answered and one open. Her standing has a request of each kind that she can still do something
 /// about, one that waits for review and one that she withdrew.

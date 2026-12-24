@@ -1008,10 +1008,13 @@ pub fn request(
         Err(err) => {
             if !staff {
                 record_request_timestamp(ctx, who, now);
+                // The probe counts after a restart too, though the command is refused.
+                ctx.out.pin_deferred();
             }
             return Err(err);
         }
     };
+    book_gate(state(ctx)?)?;
     // STRAG-M9: prune terminal requests before enforcing the global MAX_REQUESTS
     // cap so withdrawn/struck entries cannot permanently brick new requests.
     let need_prune = state(ctx).is_ok_and(|st| st.hydration.requests.len() >= MAX_REQUESTS);
@@ -1020,7 +1023,6 @@ pub fn request(
         if state(ctx).is_ok_and(|st| st.hydration.requests.len() >= MAX_REQUESTS) {
             prune_requests(ctx, 0);
         }
-        book_gate(state(ctx)?)?;
     }
     if let Ok(st) = state_mut(ctx) {
         st.hydration.requests.insert(rec.id.clone(), rec.clone());
