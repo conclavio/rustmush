@@ -198,7 +198,7 @@ it("marks the parties of the field from their gates, and opens none from inside 
   expect([button("Mark Hostile").disabled, button("Open Fire").disabled]).toEqual([true, true]);
   expect(squad()).toContain("This opens a field, and you are in one");
   await press("Friendly");
-  expect(server.commands).toEqual(["+field/mark B=friendly"]);
+  expect(server.commands).toEqual(["+field/mark occator_port#1/B=friendly"]);
   expect(server.asked).toEqual([asks("active_fields")]);
 
   // It settles, and the hint says so.
@@ -214,6 +214,65 @@ it("marks the parties of the field from their gates, and opens none from inside 
   expect(squad()).toContain("+field/fire e");
   await press("Confirm Fire?");
   expect(server.commands.at(-1)).toBe("+field/fire e");
+});
+
+it("marks nobody from an old or a refused list of the fields", async () => {
+  holds("port_operations_field.json", "active_fields");
+  const list = operations()["active_fields"] as Row;
+  list["void_offer"] = null;
+  // Five parties are the fewest with a letter that is a bearing too.
+  const field = rowsOf(list)[0]!;
+  const [own, other] = field["parties"] as [Row, Row];
+  field["parties"] = [own, ...["B", "C", "D", "E"].map((letter) => ({ ...other, party: letter }))];
+  await open(/^Field/);
+  await fireEvent.click(button("E"));
+  const friendly = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "Friendly" }).at(-1)!;
+  const changed = () => {
+    server.change("port.operations/active_fields");
+    return tick();
+  };
+  expect(friendly().disabled).toBe(false);
+
+  // The field settled, and the next answer has not come. Then the server refuses that answer.
+  list["rows"] = [];
+  await changed();
+  await fireEvent.click(friendly());
+  expect(friendly().disabled).toBe(true);
+  expect(squad()).toContain("Hostile, Friendly, Clear Mark: This list may be out of date, and the letters go with the field.");
+  server.refusal = "You're doing that too fast.";
+  await pass();
+  await fireEvent.click(friendly());
+  expect(friendly().disabled).toBe(true);
+  server.refusal = null;
+  await changed();
+  await pass();
+  expect(squad()).toContain("No field holds a party of yours.");
+
+  // The next field opens, and the old list still says that there is none.
+  await fireEvent.click(button("Mark Hostile"));
+  list["rows"] = [field];
+  await changed();
+  await fireEvent.click(button(/^(Mark|Confirm) Hostile/));
+  expect(button(/^(Mark|Confirm) Hostile/).disabled).toBe(true);
+  expect(squad()).toContain("It is not known whether you are in a field, and this opens one.");
+  server.refusal = "You're doing that too fast.";
+  await pass();
+  await fireEvent.click(button(/^(Mark|Confirm) Hostile/));
+  expect(server.commands).toEqual([]);
+
+  server.refusal = null;
+  await changed();
+  await pass();
+  await fireEvent.click(friendly());
+  expect(server.commands).toEqual(["+field/mark occator_port#1/E=friendly"]);
+});
+
+it("marks a contact by its bearing on open ground", async () => {
+  await open(/^Field/);
+  await fireEvent.click(button("E"));
+  await fireEvent.click(button("Mark Hostile"));
+  await press("Confirm Hostile?");
+  expect(server.commands).toEqual(["+field/mark bearing e=hostile"]);
 });
 
 it("leases and hands back on the second press, which names the money, and once", async () => {

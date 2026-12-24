@@ -256,7 +256,7 @@
   const billetsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "stations"));
   const billets = $derived(billetsView.state === "data" ? billetCards(billetsView.data) : []);
   const fieldsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "active_fields"));
-  const fields = $derived(fieldsView.state === "data" ? fieldCards(fieldsView.data) : []);
+  const fields = $derived(fieldCards(fieldsView));
   const openFieldsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "open_fields"));
   const contactOff = $derived(noContactAct(fieldsView));
   const rigsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "rigs"));

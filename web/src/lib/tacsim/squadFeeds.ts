@@ -375,7 +375,10 @@ const MARKS = [
   ["Clear Mark", "clear"],
 ] as const;
 
-function fieldParty(row: Row): FieldParty {
+/** On the marks of the parties while their list is not the last word. */
+export const FIELD_OLD = "This list may be out of date, and the letters go with the field.";
+
+function fieldParty(row: Row, field: Row, old: boolean): FieldParty {
   const letter = said(row["party"]);
   const mark = said(row["mark"], "no mark");
   const gate = gateButton(row, "can_mark");
@@ -385,7 +388,11 @@ function fieldParty(row: Row): FieldParty {
     letter,
     mark: `${mark}${stance}`,
     tone: mark === "hostile" || mark === "friendly" ? mark : "",
-    acts: MARKS.map(([label, word]) => actOf(label, gate, buildFieldMarkPartyCommand(letter, word))),
+    acts: MARKS.map(([label, word]) =>
+      old && !gate.disabled
+        ? offAct(label, FIELD_OLD)
+        : actOf(label, gate, buildFieldMarkPartyCommand(field["site"], field["ordinal"], letter, word)),
+    ),
   };
 }
 
@@ -398,9 +405,11 @@ function fieldUnit(row: Row): string {
   return `${said(row["unit_name"])}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
 }
 
-export function fieldCards(fields: unknown): FieldCard[] {
-  return (listOf(fields) ?? []).map((row) => {
-    const others = listOf(row["parties"])?.filter((party) => party["is_own"] !== true).map(fieldParty) ?? null;
+export function fieldCards(fields: SectionView): FieldCard[] {
+  if (fields.state !== "data") return [];
+  return (listOf(fields.data) ?? []).map((row) => {
+    const others =
+      listOf(row["parties"])?.filter((party) => party["is_own"] !== true).map((party) => fieldParty(party, row, fields.old)) ?? null;
     return {
       title: `Field #${said(row["ordinal"])} is open on ${said(row["port_name"])}`,
       detail: `Your party is ${said(row["party"])}; ${said(row["party_count"])} parties are on the ground.`,
@@ -423,13 +432,13 @@ export function fieldCards(fields: unknown): FieldCard[] {
 export const openFieldNames = (fields: unknown): string[] =>
   (listOf(fields) ?? []).map((row) => `${said(row["port_name"])} (field #${said(row["ordinal"])})`);
 
-/** Inside a field the server refuses the fire, and reads N, E, S and W as parties. */
+/** Inside a field the server refuses both. */
 export const IN_FIELD = "This opens a field, and you are in one: mark a party of it, and fire from your cockpit.";
 export const FIELD_UNKNOWN = "It is not known whether you are in a field, and this opens one.";
 
 /** Why no contact can be marked or fired on from the window, or null. Both open a field. */
 export function noContactAct(fields: SectionView): string | null {
-  if (fields.state !== "data") return FIELD_UNKNOWN;
+  if (fields.state !== "data" || fields.old) return FIELD_UNKNOWN;
   const rows = listOf(fields.data);
   if (rows !== null && rows.length > 0) return IN_FIELD;
   return rows === null || unreadLine(fields.data) ? FIELD_UNKNOWN : null;
