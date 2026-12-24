@@ -1824,8 +1824,16 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
   so does the test over the folder. The build writes the lists into the code.
 - **Tests that build an old version** of the lane, of Ceres or of Stickney start from a copy of it. They started from the
   shipped file, so every edit of that file broke them.
+- **A trial** raised all 96 packs that can be raised, edited four of them, and added a quest pack and a unit
+  through the program. The game built. The tests of `tacsim`, and those of the server's boot and relays, passed but for
+  the first gap. The gap of the samples is what failed on the web and in the test of Check.
+- **Gap:** some tests list the units of the game by class or by what `SIM UNIT` offers. So a new vehicle fails one test,
+  and a new unit that an arena can field fails about eight. A developer adds it to those lists.
+- **Gap:** the governed hardware pack stays at version 1. The economy takes a core recipe at no other version.
 - **Gap:** a new mind, relay, arena or crew pack is pinned, and a developer still names it in the code. So is a new look, by one
   row in `crates/mush-pixel/src/look.rs`.
+- **Gap:** five web tests hold a copy or a sample of shipped content. Two of them, and one Rust test that reads a sample, are
+  mended by `UPDATE_STUDIO_FIXTURES=1`.
 - **Gap:** a test that holds a number or a text of the design fails when a set changes it. That is its purpose, and it
   needs a developer.
 
