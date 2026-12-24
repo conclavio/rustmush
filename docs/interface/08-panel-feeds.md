@@ -73,10 +73,11 @@ Rust structs, so a set of types would be a second copy that nothing compares wit
 sample files are the contract.
 
 The feeds that clients already read are older than this page and do not follow all of it.
-[A section below](#porttrade) says where `port.trade`, the nearest of them, differs. Others are about [two
-keys of `scenes`](#scenes), and [what to read in the frames of the quarry](#sitemap-and-bodyground) in
-place of their text, and [the last one](#the-bridge-in-spacecockpit) describes the bridge in
-`space.cockpit`. The others are not covered here.
+[A section below](#porttrade) says where `port.trade`, the nearest of them, differs. Others are about a
+few keys of [`mail`](#mail) and [`scenes`](#scenes), and [what to read in the frames of the
+quarry](#sitemap-and-bodyground) in place of their text, and [the last
+one](#the-bridge-in-spacecockpit) describes the bridge in `space.cockpit`. The others are not covered
+here.
 
 ## Asking
 
@@ -1033,6 +1034,28 @@ them.
 A frame that is too large even with every list empty is refused with one line, such as
 `Port fleet payload too large.`
 
+## mail
+
+`mail` lists one folder of the player's own box. The parameter `folder` names it, and it is the inbox
+without one. A second parameter, `message_id`, takes the `id` of a row in `entries`, and the frame then
+has `message` beside the list:
+
+| Key | Value |
+| --- | --- |
+| `id` | The number of the letter |
+| `from`, `to` | A person as `{ "id": "#12", "name": "Ann" }`, and a whole array of them. `name` is `"(vanished)"` when they are gone from the game |
+| `sent_utc` | When it was sent |
+| `subject`, `body` | Whole. They are the sender's words, as [`player_text`](#money-and-text) is |
+| `reply_to` | The number of the letter that this one answers, or null |
+| `delivery_text` | To the sender: what they know of each copy. Null for everybody else, and for a notice that the game put in the box at once |
+
+- **`message` is null when the letter is not in the player's box**, whether somebody else has it or
+  nobody does. That holds for staff too, and for a letter that is still on its way. Any folder counts,
+  also one that is not listed in the same frame, and the trash.
+- **`message` is absent when no `message_id` was sent.**
+- **Asking does not mark the letter as read.** Send `@mail id:<id>` when the player opens it.
+- Ask with `PanelSubscribe`. The older `MailList` request takes only a folder.
+
 ## scenes
 
 `scenes` is pushed to each member of a scene when something in it changes, and it can be asked for. It
@@ -1061,11 +1084,12 @@ used to read out of them:
 ## port.trade
 
 `port.trade` keeps the names its clients read. Its sections are `listings`, `open_quotes`,
-`market_bulletins`, `ship`, `locker`, `berth` and `simulator`. It breaks these rules:
+`market_bulletins`, `ship`, `locker`, `berth`, `simulator` and
+[`simulator_history`](#the-last-matches). It breaks these rules:
 
-- **Asking.** A request without `sections` gets every section, and no `params` in the header. One that
-  names some gets those and `params`, and `[]` gives the header alone. `next_after` comes with
-  `listings`.
+- **Asking.** A request without `sections` gets every section but `simulator_history`, and no `params`
+  in the header. One that names some gets those and `params`, and `[]` gives the header alone.
+  `next_after` comes with `listings`.
 - **Ports.** The header has `venue` and `port_name` but no `port`, and `aboard_docked_port` is a name.
   An open quote's port is `market`, which is the `venue` word. The `port` key is `port_entry` in
   `berth` and `port_id` in a market bulletin.
@@ -1087,6 +1111,40 @@ used to read out of them:
 | `eta_real_seconds` | `remaining_utc_secs` | Whole seconds |
 | `eta_ic_days` | `eta_ic_days_text` | Text |
 | `eta_utc` | `eta_text` | Text such as `14:05 UTC today`, not a moment |
+
+### The last matches
+
+`simulator_history` is what `SIM HISTORY` tells where the player stands. It is null away from a
+simulator. In one, it has two arrays: one is null, and the other is whole and newest first:
+
+- **`matches`**, in the simulator center: at most 20. Everybody there reads the same rows, but for
+  `you_flew` and the replay.
+- **`runs`**, in the simulator bay of a ship: at most 10, of this ship alone. A run has no replay.
+
+| Key of a match | Value |
+| --- | --- |
+| `match_id` | Its number, as `SIM REPLAY <match>` takes it |
+| `outcome` | `red`, `blue`, `draw`, `timeout`, `abort` or `void` |
+| `outcome_text` | The same with the reason, such as `blue won (red eliminated)` |
+| `mode` | `skirmish`, `hold` or `range`. Null when the record does not say, as after a restart |
+| `arena_ms` | How long it lasted, in milliseconds of the simulator's own clock |
+| `red_count`, `blue_count` | How many units each side had. Both are 0 when a restart ended it |
+| `ended_utc` | When it ended |
+| `you_flew` | Whether the player flew in it |
+| `can_replay`, `replay_blocked_text` | Whether `SIM REPLAY <match>` shows it, and if not, the line that it answers with |
+
+A replay can still be refused when `can_replay` is true: the server looks at the ground of a match only
+when somebody asks for its replay. Ask for the section again after a refusal, and it is told.
+
+| Key of a run | Value |
+| --- | --- |
+| `label` | What was flown, ready to show |
+| `outcome` | How it ended, ready to show |
+| `elapsed_ms` | How long it lasted, as `arena_ms` |
+| `score` | Points of a drill. Null for any other run, and for a drill that was aborted |
+
+No change of this section is told. Ask when the player opens the list, and give them a way to refresh.
+The samples are `port_trade_matches.json` and `port_trade_ship_runs.json`, beside those of the other feeds.
 
 ## The bridge in space.cockpit
 
