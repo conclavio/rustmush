@@ -53,7 +53,7 @@ namespace TacSim.Tests
                 var marks = MushProtocol.ParseQuestMarkers(data["marks"]);
                 CollectionAssert.AreEquivalent(new[] { "!", "$", "#", "#", "#" }, marks.Select(m => m.Symbol).ToArray());
 
-                MushRoomView View(string id)
+                MushRoomView View(string id, MushNpcQuestMarker only = null)
                 {
                     var rv = new MushRoomView
                     {
@@ -61,7 +61,7 @@ namespace TacSim.Tests
                         Name = "The Slack Line",
                         Atlas = new AtlasRoomAmbient { Pack = "neighborhood.ceres_freeport", Entry = "room.c05_registry" }
                     };
-                    foreach (var mark in marks)
+                    foreach (var mark in only == null ? marks : new List<MushNpcQuestMarker> { only })
                     {
                         rv.Contents.Add(new MushObjRef { Id = mark.NpcId, Name = mark.NpcName });
                         rv.NpcIds.Add(mark.NpcId);
@@ -102,6 +102,20 @@ namespace TacSim.Tests
                     sent.Clear();
                     card.TriggerTargetAction(1);
                     CollectionAssert.AreEqual(new[] { mark.Command }, sent);
+                }
+
+                // The list of who is here calls neither of them a quest, and its button talks to them.
+                var directory = coord.Hud.OpsDirectory;
+                directory.SetOpen(true);
+                directory.SelectTab(OpsDirectoryTab.RoomPresence);
+                foreach (var mark in new[] { hire, traveler })
+                {
+                    directory.UpdateLiveRoom(View(roomId, mark), TacSimActiveStage.StationWalk);
+                    StringAssert.Contains($"[{mark.Symbol}]", directory.FirstPresenceRowLabel);
+                    StringAssert.Contains(mark.QuestTitle, directory.FirstPresenceRowLabel);
+                    StringAssert.DoesNotContain("QUEST", directory.FirstPresenceRowLabel);
+                    Assert.AreEqual("COMMS", directory.FirstPresenceRowButtonLabel);
+                    Assert.AreEqual(0, directory.HighlightedQuestPresenceRowCount);
                 }
 
                 // The marks of one room never go with another.
