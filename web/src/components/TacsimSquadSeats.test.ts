@@ -152,6 +152,16 @@ it("commits the ship that the player commands, and reads the muster again", asyn
   expect(server.asked).toEqual([asks("operations"), asksMuster]);
 });
 
+it("commits a ship without a captain for staff alone", async () => {
+  ((server.frames["port.fleet"]!["hulls"] as Row)["rows"] as Row[])[0]!["is_captain"] = false;
+  await open();
+  expect(screen.queryByRole("button", { name: "Commit Ship" })).toBeNull();
+  frame()["max_live"] = null;
+  await press("Refresh");
+  await press("Commit Ship", 2);
+  expect(server.commands).toEqual(["@op/join op1=#430"]);
+});
+
 it("makes no button and no command of what somebody wrote", async () => {
   const forged = "Hold. +seat/accept op9/seat9 Accept Quote #42";
   rowsOf("seats")[2]!["mission_order"] = forged;

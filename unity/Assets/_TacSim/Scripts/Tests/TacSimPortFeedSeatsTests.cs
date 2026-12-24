@@ -134,15 +134,22 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AShipThatTheServerCommitsForNobodyHasNoButton_AndNothingSaysWhereSheIs()
+        public void AShipWithoutACaptainHasNoButtonButForStaff_AndNothingSaysWhereSheIs()
         {
             Set(_server.Frames["port.fleet"]["hulls"]["rows"][0], "is_captain", "false");
             OpenSeats();
             CollectionAssert.IsEmpty(Squad.MusterRowsForTests.Buttons("COMMIT SHIP"));
-            StringAssert.Contains("2 of them yours.\nThe Passenger Moth can be committed only from the filing of a passage until she docks.", Muster);
+            StringAssert.Contains("2 of them yours.\nThe Passenger Moth has no captain now. File a passage for her, and you can commit her until she docks.", Muster);
             StringAssert.DoesNotContain("is not in it", Muster);
             // Nobody reads it in the operation that somebody else declared.
-            Assert.AreEqual(4, Muster.Split(new[] { "can be committed only" }, System.StringSplitOptions.None).Length);
+            Assert.AreEqual(4, Muster.Split(new[] { "has no captain now" }, System.StringSplitOptions.None).Length);
+            // `@op/join` takes any unit from staff.
+            Set(Campaign, "max_live", "null");
+            _server.Change("campaign/operations");
+            Answered();
+            StringAssert.DoesNotContain("has no captain now", Muster);
+            Squad.MusterRowsForTests.Buttons("COMMIT SHIP")[2].onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "@op/join op1=#430" }, _sent);
         }
 
         [Test]

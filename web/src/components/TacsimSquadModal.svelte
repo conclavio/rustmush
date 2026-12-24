@@ -240,7 +240,7 @@
   const hullsView = $derived(app.portFeeds.view(FLEET_FEED, "hulls"));
   const operations = $derived(
     operationsView.state === "data"
-      ? operationCards(operationsView.data, hullsView.state === "data" ? hullsView.data : null)
+      ? operationCards(operationsView.data, hullsView.state === "data" ? hullsView.data : null, operationsView.frame)
       : [],
   );
   const musterShown = $derived(operations.some((operation) => operation.id === musterOf) ? musterOf : null);

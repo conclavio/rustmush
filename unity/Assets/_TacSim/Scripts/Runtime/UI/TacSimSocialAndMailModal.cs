@@ -1786,7 +1786,7 @@ namespace TacSim.UI
                 _musterOf = null;
                 _musterFeed.Close();
             }
-            var cards = TacSimCampaignFeeds.OperationCards(operations.Data, _hullsFeed.View("hulls").Data, _musterOf, ShowMuster, _musterFeed.View("muster"));
+            var cards = TacSimCampaignFeeds.OperationCards(operations, _hullsFeed.View("hulls").Data, _musterOf, ShowMuster, _musterFeed.View("muster"));
             string line = TacSimFeedWords.ListLine(operations, null);
             if (line == null && cards.Count == 0) line = "You take part in no operation.";
             _musterRows.Draw(cards, line);

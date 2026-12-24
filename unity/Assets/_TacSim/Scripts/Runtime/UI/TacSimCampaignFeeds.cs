@@ -96,14 +96,16 @@ namespace TacSim.UI
 
         /// <summary>
         /// A card for each operation, and below the <paramref name="shown"/> one its muster. <paramref name="show"/> turns to
-        /// another. `hulls` is the list of `port.fleet`, for the ship that the player commands. An organization's ship in port
-        /// with nothing filed has no captain: the server commits her for nobody, and does not name her among theirs when she is in it.
+        /// another. `hulls` is the list of `port.fleet`, for the ship that the player commands. A captain commits their ship,
+        /// and staff any unit: the header has no `max_live` for them. An organization's ship in port with nothing filed has no
+        /// captain, and is not named among the player's when she is in it.
         /// </summary>
-        public static List<TacSimActCard> OperationCards(JsonNode operations, JsonNode hulls, JsonNode shown, Action<JsonNode> show, PortSectionView muster)
+        public static List<TacSimActCard> OperationCards(PortSectionView operations, JsonNode hulls, JsonNode shown, Action<JsonNode> show, PortSectionView muster)
         {
             var ship = TacSimFeedWords.Rows(hulls).Find(hull => hull.Bool("is_commanded"));
             var cards = new List<TacSimActCard>();
-            foreach (var row in Operations(operations))
+            bool isStaff = operations.Frame != null && operations.Frame.ContainsKey("max_live") && operations.Frame["max_live"].IsNull;
+            foreach (var row in Operations(operations.Data))
             {
                 var units = row["units"].AsArray();
                 string text = $"<b>Operation #{Of(row, "id")}: {Of(row, "objective")}</b> <color=#8EB0CA>[{Of(row, "state")}]</color>\n"
@@ -113,9 +115,10 @@ namespace TacSim.UI
                 // Only the declarer moves the roster, and only they and staff read the terms.
                 bool movesRoster = row["terms"].IsObject || !row.ContainsKey("terms");
                 bool offers = ship != null && !isIn && movesRoster;
-                if (offers && ship["is_captain"].Kind == JsonKind.Bool && !ship.Bool("is_captain"))
-                    text += $"\nThe {Of(ship, "hull_name")} can be committed only from the filing of a passage until she docks.";
-                if (offers && ship.Bool("is_captain"))
+                bool commits = offers && (isStaff || ship.Bool("is_captain"));
+                if (offers && !commits && ship["is_captain"].Kind == JsonKind.Bool)
+                    text += $"\nThe {Of(ship, "hull_name")} has no captain now. File a passage for her, and you can commit her until she docks.";
+                if (commits)
                 {
                     text += $"\nThe {Of(ship, "hull_name")}, which you command, is not in it.";
                     acts.Add(TacSimAct.From("COMMIT SHIP", PortGateButton.From(row, "can_join"), TacSimEconomyParsers.FormatOpJoinCommand(row.Str("id"), ship.Str("hull_id"))));

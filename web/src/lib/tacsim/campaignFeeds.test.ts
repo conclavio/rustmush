@@ -60,7 +60,7 @@ describe("the muster of an operation", () => {
   const declarer = (own: number | null) => ({ own, movesRoster: true });
 
   it("lists the operations whose plan the player reads and that are not over", () => {
-    const cards = operationCards(frame["operations"], null);
+    const cards = operationCards(frame["operations"], null, frame);
     expect(cards.map(({ id, title, state, lines }) => [id, title, state, ...lines])).toEqual([
       [3, "Operation #3: hold the refinery", "resolving", "0 units in it, 0 of them yours."],
       [2, "Operation #2: hold the refinery", "activated", "0 units in it, 0 of them yours."],
@@ -68,7 +68,7 @@ describe("the muster of an operation", () => {
       [4, "Operation #4: hold the refinery", "declared", "0 units in it, 0 of them yours."],
     ]);
     const over = ["resolved", "aborted"].map((state) => ({ id: 9, lens: "plan", state }));
-    expect(operationCards({ rows: [...over, { lens: "plan" }] }, null)).toMatchObject([
+    expect(operationCards({ rows: [...over, { lens: "plan" }] }, null, frame)).toMatchObject([
       { id: null, state: "unknown", lines: ["unknown units in it, unknown of them yours."], own: null, commit: null },
     ]);
   });
@@ -76,25 +76,32 @@ describe("the muster of an operation", () => {
   it("commits the ship that the player commands to an operation of their own", () => {
     const closed = "That operation is no longer taking units.";
     // Nobody is offered it in an operation that somebody else declared.
-    expect(operationCards(frame["operations"], hulls).map(({ commit }) => sends(commit))).toEqual([
+    expect(operationCards(frame["operations"], hulls, frame).map(({ commit }) => sends(commit))).toEqual([
       ["Commit Ship", null, closed],
       ["Commit Ship", "@op/join op2=#91", null],
       ["Commit Ship", "@op/join op1=#91", null],
       null,
     ]);
-    expect(operationCards(frame["operations"], hulls)[2]!.lines[1]).toBe("The Phoenix, which you command, is not in it.");
+    expect(operationCards(frame["operations"], hulls, frame)[2]!.lines[1]).toBe("The Phoenix, which you command, is not in it.");
     const own = { ...rows(frame["operations"])[2]!, units: [{ id: "#91", name: "Phoenix" }] };
-    expect(operationCards({ rows: [own] }, hulls)[0]!.commit).toBeNull();
+    expect(operationCards({ rows: [own] }, hulls, frame)[0]!.commit).toBeNull();
   });
 
-  it("offers no ship that the server commits for nobody, and does not say where she is", () => {
-    const docked = (more: Row) => operationCards(frame["operations"], { rows: [{ ...hulls.rows[1], ...more }] });
+  it("offers no ship without a captain but to staff, and does not say where she is", () => {
+    const docked = (more: Row, header: Row = {}) =>
+      operationCards(frame["operations"], { rows: [{ ...hulls.rows[1], ...more }] }, { ...frame, ...header });
     const org = docked({ is_captain: false });
     expect(org.map(({ commit }) => commit)).toEqual([null, null, null, null]);
-    expect(org[2]!.lines.slice(1)).toEqual(["The Phoenix can be committed only from the filing of a passage until she docks."]);
+    expect(org[2]!.lines.slice(1)).toEqual([
+      "The Phoenix has no captain now. File a passage for her, and you can commit her until she docks.",
+    ]);
     // Whoever does not move the roster reads nothing of it.
     expect(org[3]!.lines).toHaveLength(1);
-    expect(docked({ is_captain: undefined })[2]).toMatchObject({ commit: null, lines: [expect.any(String)] });
+    expect(docked({ is_captain: undefined }, { max_live: undefined })[2]).toMatchObject({ commit: null, lines: [expect.any(String)] });
+    // `@op/join` takes any unit from staff.
+    const staff = docked({ is_captain: false }, { max_live: null })[2]!;
+    expect(sends(staff.commit)).toEqual(["Commit Ship", "@op/join op1=#91", null]);
+    expect(staff.lines.slice(1)).toEqual(["The Phoenix, which you command, is not in it."]);
   });
 
   it("says who is at each station, and locks from the gate", () => {
@@ -110,7 +117,7 @@ describe("the muster of an operation", () => {
     // It cannot be opened again.
     expect(musterCard({ ...asRow(frame["muster"]), is_locked: true }, declarer(2))).toMatchObject({ roster: "roster locked", lock: null });
     // Nor by anybody but its declarer.
-    const [own, sids] = operationCards(frame["operations"], null).slice(2);
+    const [own, sids] = operationCards(frame["operations"], null, frame).slice(2);
     expect(musterCard(frame["muster"], own!).lock).not.toBeNull();
     expect(musterCard(frame["muster"], sids!).lock).toBeNull();
   });

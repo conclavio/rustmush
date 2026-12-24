@@ -166,16 +166,25 @@ fn the_ship_that_the_player_commands_is_committed_to_an_operation_of_their_own()
 }
 
 #[test]
-fn a_ship_that_the_server_commits_for_nobody_has_no_row() {
+fn a_ship_without_a_captain_has_no_row_but_for_staff() {
     let mut server = RecordedServer::new();
     frame(&mut server, FLEET)["hulls"]["rows"][0]["is_captain"] = json!(false);
     desk(&mut server, b"5");
     let text = super::unit_tests::list(&server, SquadDeskTab::FoundryMuster);
-    let why =
-        "The Passenger Moth can be committed only from the filing of a passage until she docks.";
+    let why = "The Passenger Moth has no captain now. File a passage for her, and you can commit her until she docks.";
     // Nobody reads it in the operation that somebody else declared.
     assert_eq!(text.matches(why).count(), 3, "{text}");
     assert!(!text.contains("Commit the Passenger Moth"), "{text}");
+    // `@op/join` takes any unit from staff.
+    frame(&mut server, CAMPAIGN)["max_live"] = Value::Null;
+    server.press(b"r");
+    server.pass(ANSWERED);
+    let text = super::unit_tests::list(&server, SquadDeskTab::FoundryMuster);
+    assert!(!text.contains("has no captain now"), "{text}");
+    server.commands.clear();
+    go_to(&mut server, "Commit the Passenger Moth to operation #1");
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["@op/join op1=#430"]);
 }
 
 #[test]

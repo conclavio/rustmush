@@ -131,12 +131,14 @@ pub(super) fn muster_lines<'a>(feeds: DeskFeeds<'a>, opened: Option<&str>) -> Ve
         _ => None,
     };
     section_rows("Operation Muster & Roster Lock", view, |section| {
+        let header = section.frame();
+        let is_staff = header.get("max_live").is_some_and(Value::is_null);
         let empty = "You take part in no operation.";
         grouped_rows(section.data(), empty, |row| {
             if !has_muster(row) {
                 return Vec::new();
             }
-            let mut lines = operation(row, ship);
+            let mut lines = operation(row, ship, is_staff);
             let id = row["id"].as_u64().map(|id| id.to_string());
             if let Some(id) = id.filter(|id| opened == Some(id)) {
                 let view = feeds.port.view(CAMPAIGN, "muster", &of_operation(&id));
@@ -168,7 +170,8 @@ fn count(row: &Value, key: &str, one: &str, more: &str) -> String {
     }
 }
 
-fn operation<'a>(row: &'a Value, ship: Option<&Value>) -> Vec<DeskLine<'a>> {
+/// A captain commits their ship, and staff any unit: the header has no `max_live` for them.
+fn operation<'a>(row: &'a Value, ship: Option<&Value>, is_staff: bool) -> Vec<DeskLine<'a>> {
     let id = word(row, "id");
     let units = row["units"].as_array();
     let own = units.map_or_else(|| UNKNOWN.to_owned(), |all| all.len().to_string());
@@ -200,14 +203,7 @@ fn operation<'a>(row: &'a Value, ship: Option<&Value>) -> Vec<DeskLine<'a>> {
         return lines;
     };
     let hull = word(ship, "hull_name");
-    // An organization's ship in port with nothing filed has no captain: the server commits her for nobody, and
-    // does not name her among the player's when she is in it.
-    if ship["is_captain"] == false {
-        lines.push(DeskLine::Note(note(&format!(
-            "The {hull} can be committed only from the filing of a passage until she docks."
-        ))));
-    }
-    if ship["is_captain"] == true {
+    if is_staff || ship["is_captain"] == true {
         let numbers = row["id"].as_u64().zip(number_in(&ship["hull_id"]));
         let command = numbers.map(|(id, ship)| format!("@op/join op{id}={ship}"));
         let act = format!("Commit the {hull} to operation #{id}");
@@ -217,6 +213,11 @@ fn operation<'a>(row: &'a Value, ship: Option<&Value>) -> Vec<DeskLine<'a>> {
             sends(Gate::of(row, "can_join"), act, command),
             vec![format!("The {hull}, which you command, is not in it.")],
         ));
+    } else if ship["is_captain"] == false {
+        // An organization's ship in port with nothing filed. She is not named among the player's when she is in it.
+        lines.push(DeskLine::Note(note(&format!(
+            "The {hull} has no captain now. File a passage for her, and you can commit her until she docks."
+        ))));
     }
     lines
 }

@@ -114,10 +114,11 @@ const count = (value: unknown, one: string, more: string): string =>
 
 /**
  * The operations whose muster the player may read: those of which they read the plan. One that is over needs none.
- * `hulls` is the list of `port.fleet`, for the ship that they command. An organization's ship in port with nothing filed
- * has no captain: the server commits her for nobody, and does not name her among theirs when she is in it.
+ * `hulls` is the list of `port.fleet`, for the ship that they command. A captain commits their ship, and staff any unit:
+ * the header has no `max_live` for them. An organization's ship in port with nothing filed has no captain, and is not named
+ * among the player's when she is in it.
  */
-export function operationCards(operations: unknown, hulls: unknown): OperationCard[] {
+export function operationCards(operations: unknown, hulls: unknown, frame: Row): OperationCard[] {
   const ship = listOf(hulls)?.find((hull) => hull["is_commanded"] === true);
   return (listOf(operations) ?? [])
     .filter((row) => row["lens"] === "plan" && row["state"] !== "resolved" && row["state"] !== "aborted")
@@ -127,7 +128,7 @@ export function operationCards(operations: unknown, hulls: unknown): OperationCa
       const isIn = units?.some((unit) => unit["id"] === ship?.["hull_id"]);
       const movesRoster = row["terms"] !== null;
       const offered = movesRoster && !isIn ? ship : undefined;
-      const commits = offered?.["is_captain"] === true ? offered : undefined;
+      const commits = offered?.["is_captain"] === true || frame["max_live"] === null ? offered : undefined;
       return {
         id: numberIn(row["id"]),
         title: `Operation #${said(row["id"])}: ${said(row["objective"])}`,
@@ -135,8 +136,8 @@ export function operationCards(operations: unknown, hulls: unknown): OperationCa
         lines: [
           `${count(row["unit_count"], "unit", "units")} in it, ${own ?? UNKNOWN} of them yours.`,
           ...(commits ? [`The ${said(commits["hull_name"])}, which you command, is not in it.`] : []),
-          ...(offered?.["is_captain"] === false
-            ? [`The ${said(offered["hull_name"])} can be committed only from the filing of a passage until she docks.`]
+          ...(!commits && offered?.["is_captain"] === false
+            ? [`The ${said(offered["hull_name"])} has no captain now. File a passage for her, and you can commit her until she docks.`]
             : []),
         ],
         own,
