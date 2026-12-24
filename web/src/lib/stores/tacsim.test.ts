@@ -189,7 +189,6 @@ describe("the desk that a reply feeds", () => {
     accountStanding: ["+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
-    orbitalAssay: ["+mine/status"],
     worldAffairs: ["+operation"],
     quartersAndRelay: ["+home", "+guest"],
     complianceAndTickets: ["+enduser", "+enduser/apply"],

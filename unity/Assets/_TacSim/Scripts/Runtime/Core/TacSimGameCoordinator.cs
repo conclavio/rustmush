@@ -371,8 +371,8 @@ namespace TacSim.Core
                 }
                 else
                 {
-                    Hud?.FloatingCallouts?.ShowCallout($"HOLO LOCK: {safeId.ToUpperInvariant()}", new Color(1f, 0.42f, 0.30f, 1f), 1.5f);
-                    ExecutePlayerCommand($"+tac/lock {safeId}");
+                    if (GivePanelCommand($"+tac/lock {safeId}"))
+                        Hud?.FloatingCallouts?.ShowCallout($"HOLO LOCK: {safeId.ToUpperInvariant()}", new Color(1f, 0.42f, 0.30f, 1f), 1.5f);
                 }
             };
             ShipInterior.OnHoloPlanetClicked += bodyOrPortId =>
@@ -405,6 +405,13 @@ namespace TacSim.Core
             {
                 if (Hud != null)
                     Hud.AppendLogLine($"<color=#FFAA44>[HELM]</color> {MushProtocol.EscapeUnityRichText(msg)}");
+            };
+            SpaceStage.OnOrderRefused += why =>
+            {
+                Audio?.PlayUiClick();
+                string line = MushProtocol.EscapeUnityRichText(why);
+                Hud?.FloatingCallouts?.ShowCallout(line, new Color(1f, 0.72f, 0.24f, 1f), 2.4f);
+                Hud?.AppendLogLine($"<color=#FFAA44>[HELM]</color> {line}");
             };
             SpaceStage.OnSpaceCriticalAlarm += _ =>
             {
@@ -590,10 +597,9 @@ namespace TacSim.Core
                 };
                 Hud.Minimap.OnOrbitalBlipClicked += (id, isRock) =>
                 {
-                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     if (isRock) TryOrderSpaceRockApproach(safeId);
-                    else ExecutePlayerCommand($"+tac/lock {safeId}");
+                    else GivePanelCommand($"+tac/lock {safeId}");
                 };
                 Hud.Minimap.OnSurfaceCellClicked += (sx, sy) =>
                 {
@@ -623,7 +629,7 @@ namespace TacSim.Core
 
             if (Hud.Overlays != null)
             {
-                Hud.Overlays.OnCommandRequested += ExecutePlayerCommand;
+                Hud.Overlays.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.Overlays.OnExitSurfaceExcursionRequested += ExitPlanetarySurfaceStage;
                 Hud.Overlays.OnOpenGroundChartRequested += () => Hud.GroundChart?.SetOpen(true);
                 Hud.Overlays.OnArenaCockpitVerbRequested += HandleArenaCockpitVerb;
@@ -669,7 +675,7 @@ namespace TacSim.Core
                         "Requesting live <i>sky.chart</i> ephemeris from server...");
                     _ws.SendPanelSubscribe("sky.chart");
                 };
-                Hud.SolarMap.OnCommandRequested += ExecutePlayerCommand;
+                Hud.SolarMap.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.SolarMap.OnOpenSailingPlanRequested += destPort =>
                 {
                     if (!string.IsNullOrEmpty(destPort) && TradeState != null)
@@ -701,7 +707,7 @@ namespace TacSim.Core
                         _ws.SendPanelSubscribe("body.ground", q);
                     }
                 };
-                Hud.GroundChart.OnCommandRequested += ExecutePlayerCommand;
+                Hud.GroundChart.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.GroundChart.OnOpenSailingPlanRequested += destVenue =>
                 {
                     if (!string.IsNullOrEmpty(destVenue) && TradeState != null)
@@ -760,7 +766,7 @@ namespace TacSim.Core
                     if (_ws != null && _ws.IsConnected)
                         ExecutePlayerCommand("+avatar/reset");
                 };
-                Hud.CharacterSheet.OnCommandRequested += ExecutePlayerCommand;
+                Hud.CharacterSheet.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.CharacterSheet.OnArenaActionRequested += HandleArenaCockpitVerb;
                 Hud.CharacterSheet.OnOpenTradeTerminalRequested += () =>
                     OpenVisualTradeTerminal("CERES PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
@@ -827,7 +833,6 @@ namespace TacSim.Core
             {
                 Hud.TacticalBrackets.OnOrbitalBracketClicked += (id, isRock) =>
                 {
-                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     if (Audio != null) Audio.PlayRadarScanPing();
                     if (isRock)
@@ -836,7 +841,7 @@ namespace TacSim.Core
                     }
                     else
                     {
-                        ExecutePlayerCommand($"+tac/lock {safeId}");
+                        GivePanelCommand($"+tac/lock {safeId}");
                     }
                 };
                 Hud.TacticalBrackets.OnArenaBracketClicked += desig =>
@@ -859,7 +864,6 @@ namespace TacSim.Core
             {
                 Hud.TacticalOverview.OnSpaceRowClicked += (id, isRock) =>
                 {
-                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     if (Audio != null) Audio.PlayRadarScanPing();
                     if (isRock)
@@ -868,29 +872,26 @@ namespace TacSim.Core
                     }
                     else
                     {
-                        ExecutePlayerCommand($"+tac/lock {safeId}");
+                        GivePanelCommand($"+tac/lock {safeId}");
                     }
                 };
                 Hud.TacticalOverview.OnSpaceRowSecondaryAct += (id, isRock) =>
                 {
-                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
                     if (isRock)
-                        ExecutePlayerCommand($"+helm/match {safeId}");
+                        GivePanelCommand($"+helm/match {safeId}");
                     else
-                        ExecutePlayerCommand($"+tac/beam {safeId}");
+                        GivePanelCommand($"+tac/beam {safeId}");
                 };
                 Hud.TacticalOverview.OnSpaceDerelictTowClicked += id =>
                 {
-                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
-                    ExecutePlayerCommand(TacSimSpaceCombatTactics.BuildSalvageTowCommand(safeId, release: false));
+                    GivePanelCommand(TacSimSpaceCombatTactics.BuildSalvageTowCommand(safeId, release: false));
                 };
                 Hud.TacticalOverview.OnSpaceFriendlyHailClicked += id =>
                 {
-                    if (SpaceStage != null && SpaceStage.IsDockingActive) return;
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
-                    ExecutePlayerCommand($"+tac/hail {safeId}");
+                    GivePanelCommand($"+tac/hail {safeId}");
                 };
                 Hud.TacticalOverview.OnSurfaceBeaconDriveClicked += (sx, sy) =>
                 {
@@ -965,14 +966,14 @@ namespace TacSim.Core
                         });
                 };
                 Hud.OpsDirectory.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
-                Hud.OpsDirectory.OnCommandRequested += ExecutePlayerCommand;
+                Hud.OpsDirectory.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.OpsDirectory.OnArenaActionRequested += HandleArenaCockpitVerb;
                 Hud.OpsDirectory.OnOpenNpcQuestDialogRequested += npcId => Hud?.QuestJournal?.OpenNpcQuestDialog(npcId);
             }
 
             if (Hud.CommandPalette != null)
             {
-                Hud.CommandPalette.OnCommandRequested += ExecutePlayerCommand;
+                Hud.CommandPalette.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.CommandPalette.OnPrefillCommandRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.CommandPalette.OnPlotStationRoomRequested += roomId => PlotStationWayfinderRoute(roomId, autoWalk: true);
                 Hud.CommandPalette.OnPlotShipCompartmentRequested += compId => PlotShipWayfinderRoute(compId, autoWalk: true);
@@ -1051,7 +1052,7 @@ namespace TacSim.Core
 
             if (Hud.QuestJournal != null)
             {
-                Hud.QuestJournal.OnCommandRequested += ExecutePlayerCommand;
+                Hud.QuestJournal.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.QuestJournal.OnPrefillCommandRequested += cmd => Hud?.PrefillChatInput(cmd);
                 Hud.QuestJournal.OnWayfinderRoomRequested += targetRoom =>
                 {
@@ -1086,7 +1087,7 @@ namespace TacSim.Core
             {
                 Hud.SceneIntelModal.BindArena(ArenaStage);
                 Hud.SceneIntelModal.BindFeeds(_ws);
-                Hud.SceneIntelModal.OnCommandRequested += ExecutePlayerCommand;
+                Hud.SceneIntelModal.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.SceneIntelModal.OnOrdersDeskRequested += () =>
                 {
                     Hud.SceneIntelModal.SetOpen(false);
@@ -1948,96 +1949,20 @@ namespace TacSim.Core
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
-            if (SpaceStage.IsHullWrecked)
-            {
-                Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
-                return;
-            }
-            if (SpaceStage.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
-            {
-                if (SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict))
-                {
-                    string reason = lockedIsDerelict
-                        ? "SALVAGE HULK — FIRE BLOCKED"
-                        : (SpaceStage.IsLockedContactNeutral() ? "NEUTRAL CONTACT — FIRE BLOCKED" : "FRIENDLY TARGET — FIRE BLOCKED");
-                    Hud?.FloatingCallouts?.ShowCallout(
-                        reason,
-                        new Color(0.42f, 0.90f, 0.78f, 1f),
-                        1.2f);
-                    return;
-                }
-                if (TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked)
-                {
-                    Hud?.FloatingCallouts?.ShowCallout("BEAMS BLOCKED", new Color(1f, 0.72f, 0.24f, 1f), 1.2f);
-                    return;
-                }
-                ExecutePlayerCommand("+tac/beam");
+            if (GivePanelCommand("+tac/beam"))
                 Hud?.FloatingCallouts?.ShowCallout("WEAPONS FREE — FIRING", new Color(1f, 0.44f, 0.28f, 1f));
-            }
         }
 
         private void HandleSpaceCombatHotkey(string actionKey, bool shiftHeld)
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
-            if (SpaceStage.IsHullWrecked)
-            {
-                Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
-                return;
-            }
-            if ((actionKey == "beam" || actionKey == "torp" || actionKey == "railgun") &&
-                SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict))
-            {
-                string reason = lockedIsDerelict
-                    ? "SALVAGE HULK — FIRE BLOCKED"
-                    : (SpaceStage.IsLockedContactNeutral() ? "NEUTRAL CONTACT — FIRE BLOCKED" : "FRIENDLY TARGET — FIRE BLOCKED");
-                Hud?.FloatingCallouts?.ShowCallout(
-                    reason,
-                    new Color(0.42f, 0.90f, 0.78f, 1f),
-                    1.2f);
-                return;
-            }
-            if (actionKey == "beam")
-            {
-                var beamInv = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts);
-                if (beamInv.IsBlocked)
-                {
-                    string reason = !string.IsNullOrEmpty(beamInv.BadgeLabel) ? $"BEAMS {beamInv.BadgeLabel}" : "BEAMS BLOCKED";
-                    Hud?.FloatingCallouts?.ShowCallout(reason, new Color(1f, 0.72f, 0.24f, 1f), 1.2f);
-                    return;
-                }
-            }
-            if (actionKey == "torp")
-            {
-                var torpInv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(SpaceStage.FireMounts);
-                if (torpInv.IsBlocked)
-                {
-                    string reason = torpInv.IsDry
-                        ? "TORPEDOES DRY"
-                        : (!string.IsNullOrEmpty(torpInv.StatusSuffix) ? $"TORPEDOES {torpInv.StatusSuffix}" : "TORPEDOES BLOCKED");
-                    Hud?.FloatingCallouts?.ShowCallout(reason, new Color(1f, 0.48f, 0.28f, 1f), 1.2f);
-                    return;
-                }
-            }
-            if (actionKey == "railgun")
-            {
-                var spinalInv = TacSimSpaceCombatTactics.SummarizeSpinalInventory(SpaceStage.FireMounts);
-                if (spinalInv.IsBlocked)
-                {
-                    string reason = spinalInv.IsDry
-                        ? "RAILGUN DRY"
-                        : (!string.IsNullOrEmpty(spinalInv.StatusSuffix) ? $"RAILGUN {spinalInv.StatusSuffix}" : "RAILGUN BLOCKED");
-                    Hud?.FloatingCallouts?.ShowCallout(reason, new Color(1f, 0.48f, 0.28f, 1f), 1.2f);
-                    return;
-                }
-            }
             int salvo = Hud?.Overlays != null ? Hud.Overlays.SpaceTorpedoSalvoCount : 1;
             string lockId = SpaceStage.ActiveLock != null ? SpaceStage.ActiveLock.ShipId : SpaceStage.LockedContactId;
             string cmd = TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand(
                 actionKey, lockId, salvo, shiftHeld, SpaceStage.PdcModeLabel);
-            if (string.IsNullOrEmpty(cmd)) return;
+            if (string.IsNullOrEmpty(cmd) || !GivePanelCommand(cmd)) return;
 
-            ExecutePlayerCommand(cmd);
             string callout = actionKey == "beam"
                 ? "BEAM LASER FIRED [F1]"
                 : (actionKey == "torp"
@@ -2109,17 +2034,8 @@ namespace TacSim.Core
         private bool TryOrderSpaceRockApproach(string safeId)
         {
             if (RefusedAsMatchedAlready(safeId)) return false;
-            if (SpaceStage != null && SpaceStage.IsHullWrecked)
-            {
-                Hud?.FloatingCallouts?.ShowCallout("HULL WRECKED — SYSTEMS OFFLINE", new Color(1f, 0.34f, 0.28f, 1f), 1.4f);
-                return false;
-            }
-            if (SpaceStage != null && SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0)
-            {
-                Hud?.FloatingCallouts?.ShowCallout("OUT OF PROPELLANT (0 m/s dV)", new Color(1f, 0.48f, 0.28f, 1f), 1.4f);
-                return false;
-            }
-            SpaceStage?.NotifyApproachOrdered(safeId);
+            if (SpaceStage == null || !SpaceStage.MayOrder($"+helm/approach {safeId}")) return false;
+            SpaceStage.NotifyApproachOrdered(safeId);
             ExecutePlayerCommand($"+helm/approach {safeId}");
             return true;
         }
@@ -2129,12 +2045,12 @@ namespace TacSim.Core
             int dir = direction < 0 ? -1 : 1;
             if (ActiveStage == TacSimActiveStage.ShipHelmSeated && SpaceStage != null)
             {
-                if (SpaceStage.IsDockingActive || SpaceStage.IsHullWrecked)
+                if (SpaceStage.IsDockingActive)
                     return;
                 if (SpaceStage.TryCycleNextRadarContact(out string id, dir) &&
                     MushProtocol.TryValidateSafeCommandToken(id, out string safeId))
                 {
-                    ExecutePlayerCommand($"+tac/lock {safeId}");
+                    GivePanelCommand($"+tac/lock {safeId}");
                 }
             }
             else if (ActiveStage == TacSimActiveStage.PlanetarySurface && SurfaceStage != null)
@@ -2646,10 +2562,10 @@ namespace TacSim.Core
                             ownSpaceWrecked ? "RCS OFF" : (dock.DampenersOn ? "DAMP ON" : "DAMP OFF"),
                             () => SpaceStage.TriggerDockingDampenerToggle(),
                             "ABORT",
-                            () => SpaceStage.TriggerDockingAbort(),
-                            action1Interactable: !ownSpaceWrecked && dock.VzMmps > 0,
-                            action2Interactable: !ownSpaceWrecked,
-                            action3Interactable: !SpaceStage.IsDockingTapeWithServer);
+                            () => SpaceStage.TriggerDockingAbort());
+                        var session = SpaceStage.OrderGate("+helm/dock abort");
+                        Hud.UnitFrames.ShowTargetOrders(SpaceStage,
+                            (session, dock.VzMmps > 0), (session, true), (session, !SpaceStage.IsDockingTapeWithServer));
                     }
                     else if (SpaceStage?.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
                     {
@@ -2665,8 +2581,6 @@ namespace TacSim.Core
                             ? (closeMps > 0 ? $" · +{closeMps}m/s" : $" · {closeMps}m/s")
                             : string.Empty;
                         bool safeMatchToken = MushProtocol.TryValidateSafeCommandToken(lk.ShipId, out string safeMatchId, maxLen: 48);
-                        bool spaceBeamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked;
-                        bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
                         bool lockedIsTowed = lockedIsDerelict && SpaceStage.IsTowedContact(lk.ShipId);
                         string tgtCrest = lockedIsDerelict ? "HULK" : (lockedIsFriendly ? "ALLY" : (lockedIsNeutral ? "NEUT" : "LOCK"));
                         Color tgtCrestCol = lockedIsDerelict
@@ -2696,16 +2610,11 @@ namespace TacSim.Core
                         string act1Label = lockedIsDerelict
                             ? (lockedIsTowed ? "RELEASE" : "TOW")
                             : ((lockedIsFriendly || lockedIsNeutral) ? "HAIL" : "BEAM");
-                        Action act1Cb = lockedIsDerelict
-                            ? (lockedIsTowed
-                                ? (Action)(() => ExecutePlayerCommand("+helm/tow release"))
-                                : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/tow {safeMatchId}" : "+helm/tow")))
-                            : ((lockedIsFriendly || lockedIsNeutral)
-                                ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail"))
-                                : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/beam {safeMatchId}" : "+tac/beam")));
-                        bool spaceAct1Ok = !spaceWrecked && (lockedIsDerelict
-                            ? (lockedIsTowed || SpaceStage.CanTowContact(lk.ShipId))
-                            : ((lockedIsFriendly || lockedIsNeutral) || !spaceBeamsBlocked));
+                        string safeLock = safeMatchToken ? " " + safeMatchId : string.Empty;
+                        string act1 = lockedIsDerelict
+                            ? (lockedIsTowed ? "+helm/tow release" : "+helm/tow" + safeLock)
+                            : ((lockedIsFriendly || lockedIsNeutral) ? "+tac/hail" : "+tac/beam") + safeLock;
+                        string act3 = (lockedIsDerelict ? "+helm/approach" : "+tac/hail") + safeLock;
                         Hud.UnitFrames.SetTarget(
                             tgtCrest,
                             tgtCrestCol,
@@ -2715,22 +2624,20 @@ namespace TacSim.Core
                             tgtBarTxt,
                             tgtBarCol,
                             act1Label,
-                            act1Cb,
+                            () => GivePanelCommand(act1),
                             "SCAN",
-                            () => ExecutePlayerCommand("+tac/scan"),
+                            () => GivePanelCommand("+tac/scan"),
                             lockedIsDerelict ? "APPROACH" : "HAIL",
-                            lockedIsDerelict
-                                ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/approach {safeMatchId}" : "+helm/approach"))
-                                : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail")),
-                            action1Interactable: spaceAct1Ok,
-                            action2Interactable: !spaceWrecked,
-                            action3Interactable: !spaceWrecked && (!lockedIsDerelict || !spaceDryDv));
+                            () => GivePanelCommand(act3));
+                        Hud.UnitFrames.ShowTargetOrders(SpaceStage,
+                            (lockedIsDerelict && !lockedIsTowed ? SpaceStage.TowGate(lk.ShipId) : SpaceStage.OrderGate(act1), true),
+                            (SpaceStage.OrderGate("+tac/scan"), true),
+                            (SpaceStage.OrderGate(act3), true));
                     }
                     else if (!string.IsNullOrEmpty(SpaceStage?.SelectedRockId))
                     {
                         string rk = SpaceStage.SelectedRockId;
                         bool spaceWrecked = ownSpaceWrecked;
-                        bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
                         Hud.UnitFrames.SetTarget(
                             "ROCK",
                             new Color(0.56f, 0.42f, 0.14f, 0.96f),
@@ -2740,11 +2647,11 @@ namespace TacSim.Core
                             spaceWrecked ? "HULL WRECKED" : "MINING TARGET",
                             spaceWrecked ? new Color(0.76f, 0.18f, 0.16f, 0.95f) : new Color(0.86f, 0.66f, 0.22f, 0.95f),
                             "MATCH VEL",
-                            () => ExecutePlayerCommand($"+helm/match {rk}"),
+                            () => GivePanelCommand($"+helm/match {rk}"),
                             "LASER",
-                            () => ExecutePlayerCommand("space:mine_laser"),
-                            action1Interactable: !spaceWrecked && !spaceDryDv,
-                            action2Interactable: !spaceWrecked);
+                            () => ExecutePlayerCommand("space:mine_laser"));
+                        Hud.UnitFrames.ShowTargetOrders(SpaceStage,
+                            (SpaceStage.OrderGate("+helm/match"), true), (SpaceStage.OrderGate("+mine/laser"), true));
                     }
                     else
                     {
@@ -5022,6 +4929,17 @@ namespace TacSim.Core
                 ?? "ceres";
         }
 
+        /// <summary>
+        /// Gives what a panel or a click asks for. An order of the bridge whose row is off says why and is not sent
+        /// (Q-53-1). What a player types goes to the server as it is.
+        /// </summary>
+        private bool GivePanelCommand(string cmd)
+        {
+            if (TacSimSpaceOrders.IsOrder(cmd) && (SpaceStage == null || !SpaceStage.MayOrder(cmd))) return false;
+            ExecutePlayerCommand(cmd);
+            return true;
+        }
+
         public void ExecutePlayerCommand(string cmd)
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
@@ -5182,7 +5100,7 @@ namespace TacSim.Core
             }
             if (cmd == "space:mine_ping")
             {
-                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
+                if (SpaceStage == null || !SpaceStage.MayOrder("+mine/ping")) return;
                 if (Audio != null) Audio.PlayRadarScanPing();
                 SetCameraMode(CameraRigMode.OrbitalExterior);
                 RecordOutboundPendingParsers("+mine/ping", isSilent: false);
@@ -5192,7 +5110,6 @@ namespace TacSim.Core
             }
             if (cmd == "space:mine_status")
             {
-                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 if (Audio != null) Audio.PlayUiClick();
                 RecordOutboundPendingParsers("+mine/status", isSilent: false);
                 if (_ws != null && _ws.IsConnected) _ws.SendLine("+mine/status");
@@ -5210,12 +5127,12 @@ namespace TacSim.Core
             }
             if (cmd.StartsWith("space:rock:", StringComparison.OrdinalIgnoreCase))
             {
-                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
                 string rawRock = cmd.Substring("space:rock:".Length);
                 if (MushProtocol.TryValidateSafeCommandToken(rawRock, out string validRock))
                 {
                     string rId = validRock.ToUpperInvariant();
                     if (RefusedAsMatchedAlready(rId)) return;
+                    if (SpaceStage == null || !SpaceStage.MayOrder($"+helm/approach {rId}")) return;
                     if (Audio != null) Audio.PlayUiClick();
                     SpaceStage.NotifyApproachOrdered(rId);
                     RefreshOrbitalReadout();
@@ -5235,7 +5152,9 @@ namespace TacSim.Core
                 cmd.StartsWith("space:mine_laser:", StringComparison.OrdinalIgnoreCase) ||
                 cmd.StartsWith("space:mine_drones:", StringComparison.OrdinalIgnoreCase))
             {
-                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
+                string order = cmd == "space:helm_match" ? "+helm/match"
+                    : cmd.StartsWith("space:mine_laser", StringComparison.OrdinalIgnoreCase) ? "+mine/laser" : "+mine/drones";
+                if (SpaceStage == null || !SpaceStage.MayOrder(order)) return;
                 string wireCmd = ResolveOrbitalMiningCommand(
                     cmd,
                     SpaceStage.SelectedRockId,
@@ -5263,7 +5182,7 @@ namespace TacSim.Core
             }
             if (cmd == "space:mine_stake" || cmd.StartsWith("space:mine_stake:", StringComparison.OrdinalIgnoreCase))
             {
-                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
+                if (SpaceStage == null || !SpaceStage.MayOrder("+mine/stake")) return;
                 if (Audio != null) Audio.PlayUiClick();
                 if (!MushProtocol.TryValidateSafeCommandToken(SpaceStage.SelectedRockId, out string stakeRock))
                 {
@@ -5286,7 +5205,7 @@ namespace TacSim.Core
             }
             if (cmd == "space:mine_contest")
             {
-                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
+                if (SpaceStage == null || !SpaceStage.MayOrder("+mine/contest")) return;
                 if (Audio != null) Audio.PlayUiClick();
                 if (!MushProtocol.TryValidateSafeCommandToken(SpaceStage.SelectedRockId, out string contestRock))
                 {
@@ -5303,7 +5222,7 @@ namespace TacSim.Core
             }
             if (cmd.StartsWith("space:lock:", StringComparison.OrdinalIgnoreCase))
             {
-                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
+                if (SpaceStage == null || !SpaceStage.MayOrder("+tac/lock")) return;
                 string rawTgt = cmd.Substring("space:lock:".Length);
                 if (MushProtocol.TryValidateSafeCommandToken(rawTgt, out string tgt))
                 {
@@ -5319,7 +5238,9 @@ namespace TacSim.Core
             }
             if (cmd == "space:tac_beam" || cmd == "space:tac_railgun" || cmd == "space:tac_torp")
             {
-                if (SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive)) return;
+                string kind = cmd == "space:tac_railgun" ? "railgun" : (cmd == "space:tac_torp" ? "torp" : "beam");
+                string tacCmd = $"+tac/{kind}";
+                if (SpaceStage == null || !SpaceStage.MayOrder(tacCmd)) return;
                 if (Audio != null)
                 {
                     if (cmd == "space:tac_railgun") Audio.PlayRailgunCrack();
@@ -5327,8 +5248,6 @@ namespace TacSim.Core
                     else Audio.PlayLaserPulse();
                 }
                 SetCameraMode(CameraRigMode.OrbitalExterior);
-                string kind = cmd == "space:tac_railgun" ? "railgun" : (cmd == "space:tac_torp" ? "torp" : "beam");
-                string tacCmd = $"+tac/{kind}";
                 RecordOutboundPendingParsers(tacCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(tacCmd);
@@ -5341,7 +5260,7 @@ namespace TacSim.Core
                 string suffix = cmd.Substring("helm:thrust:".Length).Trim();
                 if (suffix.IndexOf(' ') < 0 && int.TryParse(suffix, out int permille) && permille >= 0 && permille <= 1000)
                 {
-                    if (SpaceStage != null && (SpaceStage.IsHullWrecked || (SpaceStage.IsDockingActive && permille > 0)))
+                    if (SpaceStage == null || !SpaceStage.MayOrder($"+helm/thrust {permille}"))
                         return;
                     if (Audio != null) Audio.PlayUiClick();
                     SpaceStage.SetLocalHelmPreview(SpaceStage.ShipYawDeg, SpaceStage.ShipPitchDeg, permille);
@@ -5394,7 +5313,7 @@ namespace TacSim.Core
                     inSpace ? null : (TradeState != null ? TradeState.ActiveVenue : null),
                     inSpace ? null : (StationWorld != null ? StationWorld.LoadedPackId : null),
                     TradeState != null ? TradeState.SelectedDestinationPort : null);
-                ExecutePlayerCommand($"+helm/dock {dockTarget}");
+                GivePanelCommand($"+helm/dock {dockTarget}");
                 return;
             }
 
@@ -5505,8 +5424,10 @@ namespace TacSim.Core
             Hud.UpdateVoyageTransitBar(TradeState, targetCam == CameraRigMode.OrbitalExterior || targetCam == CameraRigMode.OrbitalTacticalHigh, Time.unscaledTime, SpaceStage);
             Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
 
-            if (_ws != null && _ws.IsConnected)
-                _ws.SendLine("+helm/station command");
+            // Whoever may not assign the stations keeps the one they hold.
+            const string takeCommand = "+helm/station command";
+            if (_ws != null && _ws.IsConnected && (!SpaceStage.HasOrderFrame || SpaceStage.OrderGate(takeCommand).Interactable))
+                _ws.SendLine(takeCommand);
         }
 
         private void StandFromHelm()
@@ -6368,11 +6289,6 @@ namespace TacSim.Core
                                      _lastRoomView.NpcIds.Contains(nar.Actor.Id);
                 if (isDirectSpeech && isVerifiedNpc)
                     Hud.ObserveChatOfferLine(nar.Text, nar.Actor.Name, signedOnly: true);
-                // The server tells the whole hull of a contact and of the picket's hail as narration that names
-                // no actor.
-                if (nar.Kind == "emit" && nar.Actor == null &&
-                    TacSimSpaceCombatTactics.TryParsePicketEvent(nar.Text, out var picketEv))
-                    DispatchSpaceCombatEventFeedback(picketEv);
             }
 
             bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(nar.Text, out string cleanPlain);
@@ -6699,10 +6615,6 @@ namespace TacSim.Core
                 }
 
                 Hud?.Overlays?.ObserveRigPostureLine(plainLine);
-                if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
-                {
-                    DispatchSpaceCombatEventFeedback(spaceEv);
-                }
             }
 
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
@@ -7435,7 +7347,7 @@ namespace TacSim.Core
             Audio?.PlayFootstep(ActiveStage == TacSimActiveStage.ShipInteriorWalk, isSprinting, isStairStep);
         }
 
-        /// <summary>The combat rows of a `space.cockpit` frame feed the log, the tally, the hit mark and the sounds (Q-53-16).</summary>
+        /// <summary>A `space.cockpit` frame feeds the log, the tally, the hit mark and the sounds (Q-53-16).</summary>
         private void ApplySpaceCombatRows(JsonNode frame)
         {
             if (Hud == null || Hud.Overlays == null) return;
@@ -7443,13 +7355,7 @@ namespace TacSim.Core
                 ShowSpaceCombatEvent(ev);
         }
 
-        public void DispatchSpaceCombatEventFeedback(TacSim.Space.SpaceCombatEventItem spaceEv)
-        {
-            Hud?.Overlays?.AppendSpaceCombatEvent(spaceEv);
-            ShowSpaceCombatEvent(spaceEv);
-        }
-
-        private void ShowSpaceCombatEvent(TacSim.Space.SpaceCombatEventItem spaceEv)
+        public void ShowSpaceCombatEvent(TacSim.Space.SpaceCombatEventItem spaceEv)
         {
             if (SpaceStage == null) return;
 
@@ -7478,23 +7384,15 @@ namespace TacSim.Core
             }
             else if (spaceEv.Kind == "pdc")
             {
-                string pdcSum = (spaceEv.Summary ?? string.Empty).ToLowerInvariant();
-                bool isPdcConfigToggle = pdcSum.Contains("auto-intercept enabled") ||
-                                         pdcSum.Contains("auto-intercept disabled") ||
-                                         pdcSum.Contains("mode set");
-                if (isPdcConfigToggle)
-                {
-                    if (Audio != null) Audio.PlayUiClick();
-                    string toggleLbl = pdcSum.Contains("disabled") ? "PDC AUTO-INTERCEPT OFF" : "PDC AUTO-INTERCEPT ON";
-                    Hud?.FloatingCallouts?.ShowCallout(toggleLbl, new Color(0.55f, 0.88f, 0.96f, 1f), 1.3f);
-                }
-                else
-                {
-                    SpaceStage.TriggerNavalWeaponVfx("pdc");
-                    ShipInterior?.TriggerHoloTankCombatPulse("pdc");
-                    if (Audio != null) Audio.PlayHitConfirmTick(isCrit: false);
-                    Hud?.FloatingCallouts?.ShowCallout("POINT DEFENSE ACTIVE", new Color(0.35f, 0.92f, 1f, 1f));
-                }
+                SpaceStage.TriggerNavalWeaponVfx("pdc");
+                ShipInterior?.TriggerHoloTankCombatPulse("pdc");
+                if (Audio != null) Audio.PlayHitConfirmTick(isCrit: false);
+                Hud?.FloatingCallouts?.ShowCallout("POINT DEFENSE ACTIVE", new Color(0.35f, 0.92f, 1f, 1f));
+            }
+            else if (spaceEv.Kind == "pdc_mode")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                Hud?.FloatingCallouts?.ShowCallout(spaceEv.Summary, new Color(0.55f, 0.88f, 0.96f, 1f), 1.3f);
             }
             else if (spaceEv.Kind == "lock")
             {
@@ -7520,17 +7418,7 @@ namespace TacSim.Core
             }
             else if (spaceEv.Kind == "warning")
             {
-                // Review B-56: Ammo/order refusals must not sound the red-alert klaxon.
-                string sum = spaceEv.Summary ?? string.Empty;
-                bool isRefusal = sum.IndexOf("no torpedo left", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                 sum.IndexOf("no round left", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                 sum.IndexOf("no laser fired", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                 sum.IndexOf("refused", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (Audio != null)
-                {
-                    if (isRefusal) Audio.PlayUiClick();
-                    else Audio.PlayRedAlertKlaxon();
-                }
+                if (Audio != null) Audio.PlayRedAlertKlaxon();
             }
         }
     }
