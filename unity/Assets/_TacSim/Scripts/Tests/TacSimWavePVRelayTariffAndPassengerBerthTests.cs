@@ -93,6 +93,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -102,16 +103,10 @@ namespace TacSim.Tests
                 Assert.IsNotNull(panels.LatestPassengerBerthEconomics);
                 Assert.AreEqual("top_up_provisions", panels.LatestPassengerBerthEconomics.Status);
 
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_tariff_pair", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_tariff_stock", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_tariff_fleet", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pax_berth_passage", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pax_berth_ship", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pax_berth_stores", string.Empty));
 
-                Assert.AreEqual(2, emitted.FindAll(c => c == "+relaypair").Count, "The pair and stock buttons both read.");
-                Assert.IsFalse(emitted.Contains("+relaypair/stock"));
-                Assert.Contains("+relayfleet", emitted);
                 Assert.Contains("+passage", emitted);
                 Assert.Contains("+ship", emitted);
                 Assert.Contains("+market/buy provisions 2", emitted);

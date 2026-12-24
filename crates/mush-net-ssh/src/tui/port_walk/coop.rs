@@ -181,6 +181,10 @@ impl PortWalkState {
             self.push_drawer_log("[Co-op] Sent, waiting for the game.".to_owned());
             return;
         }
+        // As on a desk: a key that is held down is no second press.
+        if self.spending.key.repeats(now) {
+            return;
+        }
         let Some(offer) = &self.coop.offer else {
             // The log has no rows while a press waits.
             self.armed_drawer_action = None;
@@ -204,6 +208,8 @@ impl PortWalkState {
                     out.commands.push(command);
                     out.refresh = vec![shows()];
                     self.coop.sent = true;
+                } else {
+                    self.spending.key.press(now);
                 }
             }
         }

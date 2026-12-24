@@ -47,7 +47,7 @@ export class RecordedServer implements WebSocketLike {
    */
   readonly frames: Record<string, Frame | null> = {
     ...Object.fromEntries(
-      ["industry", "finance", "fleet", "operations", "network"].map((name) => [
+      ["industry", "finance", "fleet", "operations", "network", "jobs"].map((name) => [
         `port.${name}`,
         sample(`port_${name}.json`),
       ]),

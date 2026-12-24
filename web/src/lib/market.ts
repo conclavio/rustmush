@@ -46,7 +46,17 @@ export const WAITING = "Waiting for the server...";
 export const LOST =
   "A request whose result you have not seen is not a refusal; check your holdings before trying again.";
 /** `k` on a holding with no renewal action. */
-export const NOT_RENEWABLE = "This licence is not renewable now.";
+export const NOT_RENEWABLE = "This license is not renewable now.";
+/** `f` on a holding that is no Open license of the player's own. */
+export const NOT_FORKABLE = "Only an open license of your own can be forked.";
+/** A key for an act that the server takes for the character alone, while they act for an organization. */
+export const YOURS_ALONE = "This is not done for an organization. Press o to act for yourself.";
+/** The organization's number is not a number. */
+export const NO_ORGANIZATION = "Enter the organization's number, or nothing for yourself.";
+/** `pay` with no quote of the player's own that is open. */
+export const NO_QUOTE = "You have no open quote for this listing. Ask for one first.";
+/** `pay` for a renewal whose price is not here. */
+export const NO_RENEWAL_PRICE = "No renewal offer with a price waits. Request one first.";
 /** `t` on a holding with neither `resell` nor `charter`. */
 export const NOT_OFFERABLE = "This holding cannot be offered now.";
 /** `l` on a holding without `publish`. */
@@ -63,8 +73,16 @@ export const NO_NUMBER = "Enter the number the seller named.";
 export const UNEXPECTED = "Unexpected response; refresh the market.";
 /** The renew form's note: the renewal service answers on the ordinary output
  * (17g C2h; the C3 plan §0a item 1). */
-export const RENEW_NOTE =
-  "The renewal service answers on the scene screen; read the price there before you pay.";
+export const RENEW_NOTE = "No renewal offer waits. Request one; its price then stands here.";
+/** What the owner's license of a filed mind costs, and what its renewal ends. */
+export const ATTEST_NOTE =
+  "It is free, and it is due once the term has ended. Your open listings of this mind close, so list it again.";
+/** What a fork is. */
+export const FORK_NOTE = "It makes a working copy in your library under this name.";
+/** A fork without a name. */
+export const NO_FORK_NAME = "Enter a name for the fork.";
+/** The form that chooses for whom the screen acts. */
+export const ORGANIZATION_NOTE = "An empty number is yourself. An organization's treasury pays for what you buy for it.";
 /** The accept form's hint. */
 export const ACCEPT_HINT = "An empty price lists the offers that name you.";
 /** The form's foot while its request is out: closing it never cancels, and
@@ -86,6 +104,8 @@ export const OFFLINE = "Not connected — request dropped.";
 export const NO_PAGE_YET = "No page yet: r asks the server.";
 /** A holdings section with no rows and no notice. */
 export const EMPTY_SECTION = "Nothing in this section.";
+/** Under the offers when the server sent only some of them. */
+export const MORE_OFFERS = "There are more offers, which are not shown.";
 /** Under the FOCUSED pane when its page has a next one: `]` pages the focused pane only, so
  * the other pane never says this. */
 export const MORE_PAGES = "More: ] shows the next page.";
@@ -126,9 +146,25 @@ export interface MarketView {
   open: boolean;
   notice: string | null;
   rows: MarketRow[];
+  /** The organization whose quotes and purchases they are, null for the player's own. */
+  organization: number | null;
   /** The next page's cursor, passed back as `after`; `null` on the last page. */
   after: string | null;
   own: { quotes: OwnQuote[]; waiting: string[] };
+}
+
+/** What waits to be paid for a renewal. The time is of the IC clock. */
+export interface RenewalOffer {
+  priceText: string;
+  termDays: number;
+  leftIcSeconds: number;
+}
+
+/** A license that another player offers this one. The server names no seller. */
+export interface LicenseOffer {
+  licence: number;
+  priceText: string;
+  expiresInSeconds: number;
 }
 
 /** An owner licence's or a paid licence's phase; `daysLeft` is `null` only
@@ -139,11 +175,11 @@ export interface HoldingPhase {
 }
 
 /** The actions the server offers on an owner row (17g C3a `owner_actions`). */
-export type OwnerAction = "publish" | "withdraw" | "charter";
+export type OwnerAction = "publish" | "withdraw" | "charter" | "attest";
 /** The actions the server offers on a paid row (17g C3a `paid_actions`). */
 export type PaidAction = "renew" | "renew_pay" | "renew_decline" | "resell";
 
-const OWNER_ACTIONS: readonly OwnerAction[] = ["publish", "withdraw", "charter"];
+const OWNER_ACTIONS: readonly OwnerAction[] = ["publish", "withdraw", "charter", "attest"];
 const PAID_ACTIONS: readonly PaidAction[] = ["renew", "renew_pay", "renew_decline", "resell"];
 
 /** One row of a `mind.holdings` page. */
@@ -168,6 +204,8 @@ export type HoldingRow =
       revoked: boolean;
       selling: boolean;
       renewal: "offered" | "paid" | null;
+      /** Null also when the server could not read the offer that waits. */
+      renewalOffer: RenewalOffer | null;
       actions: PaidAction[];
     };
 
@@ -177,6 +215,11 @@ export interface HoldingsView {
   notice: string | null;
   section: MindHoldingsSection;
   rows: HoldingRow[];
+  /** The organization whose holdings they are, null for the player's own. */
+  organization: number | null;
+  /** The licenses that others offer the player, on the first page of their own paid section. Null elsewhere. */
+  offers: LicenseOffer[] | null;
+  moreOffers: boolean;
   /** The next page's cursor (a charter asset id or a licence number), passed
    * back as `after`; `null` on the last page. */
   after: number | null;
@@ -304,7 +347,25 @@ export function decodeMarketView(data: unknown): MarketView | null {
   if (quotes === null || waiting === null) {
     return null;
   }
-  return { open: data.open, notice: data.notice, rows, after: data.after, own: { quotes, waiting } };
+  const organization = data.organization ?? null;
+  if (organization !== null && !natural(organization)) {
+    return null;
+  }
+  return { open: data.open, notice: data.notice, rows, organization, after: data.after, own: { quotes, waiting } };
+}
+
+function decodeRenewalOffer(offer: unknown): RenewalOffer | null {
+  if (!object(offer) || !text(offer.price_text) || !natural(offer.term_days) || !natural(offer.expires_in_ic_seconds)) {
+    return null;
+  }
+  return { priceText: offer.price_text, termDays: offer.term_days, leftIcSeconds: offer.expires_in_ic_seconds };
+}
+
+function decodeLicenseOffer(offer: unknown): LicenseOffer | null {
+  if (!object(offer) || !natural(offer.licence) || !text(offer.price_text) || !natural(offer.expires_in_seconds)) {
+    return null;
+  }
+  return { licence: offer.licence, priceText: offer.price_text, expiresInSeconds: offer.expires_in_seconds };
 }
 
 function decodePhase(phase: unknown): HoldingPhase | null {
@@ -391,6 +452,7 @@ function decodeHolding(row: unknown): HoldingRow | null {
       revoked: row.revoked,
       selling: row.selling,
       renewal,
+      renewalOffer: decodeRenewalOffer(row.renewal_offer),
       actions,
     };
   }
@@ -409,10 +471,20 @@ export function decodeHoldingsView(data: unknown): HoldingsView | null {
     return null;
   }
   const rows = decodeList(data.rows, decodeHolding);
-  if (rows === null) {
+  const organization = data.organization ?? null;
+  if (rows === null || (organization !== null && !natural(organization))) {
     return null;
   }
-  return { open: data.open, notice: data.notice, section: data.section, rows, after: data.after };
+  return {
+    open: data.open,
+    notice: data.notice,
+    section: data.section,
+    rows,
+    organization,
+    offers: decodeList(data.offers, decodeLicenseOffer),
+    moreOffers: data.more_offers === true,
+    after: data.after,
+  };
 }
 
 // ---- what the screen paints -------------------------------------------------
@@ -482,6 +554,21 @@ export function ownStrip(view: MarketView): string[] {
   ];
 }
 
+/** For whom the screen acts, "" for the player alone. */
+export function actsFor(organization: number | null): string {
+  return organization === null ? "" : `Acting for organization ${organization}. Press o to change.`;
+}
+
+/** What a waiting renewal offer costs and buys. */
+export function renewalOfferText(offer: RenewalOffer): string {
+  return `The offer: ${offer.priceText} for ${offer.termDays} IC days, open for ${days(offer.leftIcSeconds)} more IC days.`;
+}
+
+/** One line of the offers that name the player. */
+export function licenseOfferText(offer: LicenseOffer): string {
+  return `offered: license ${offer.licence} ${offer.priceText} ${offer.expiresInSeconds}s`;
+}
+
 // ---- the typed request's own bounds ----------------------------------------
 
 /** The longest `player` a typed trade names (characters; mush-proto
@@ -537,7 +624,10 @@ export function marketActionError(action: MarketAction): string | null {
         ? null
         : "invalid market royalty";
     case "withdraw":
+    case "attest":
       return number(action.filed) ? null : "invalid market number";
+    case "fork":
+      return number(action.licence) ? null : "invalid market number";
     default:
       return "invalid market action";
   }

@@ -91,15 +91,6 @@ namespace TacSim.Tests
         }}");
 
         [Test]
-        public void TheMindDesk_KeepsTheLastCheckOnly()
-        {
-            string queued = One("tacsim/src/minds/workshop/commands.rs", @"format!\(""(Authoring job \{\} queued\.)""").Replace("{}", "4");
-            string Report(string fault) => $"Duel armed: ops 420; fees 0; 2 intents; fault {fault}.";
-            var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(new[] { queued, Report("line 3"), queued, Report("none") });
-            Assert.AreEqual("none", desk.CheckReports.Single().Fault, "B-248");
-        }
-
-        [Test]
         public void ARunOfCollects_GoesOnAfterAnEmptyEscrow()
         {
             string empty = One("tacsim/src/port/works.rs", @"""(Order \{\} is closed; its escrow was empty\.)""").Replace("{}", "5");
@@ -107,28 +98,6 @@ namespace TacSim.Tests
             queue.Enqueue(new[] { "+works/collect 5", "+works/collect 6" }, _sent.Add);
             queue.ObserveServerLine(empty);
             CollectionAssert.AreEqual(new[] { "+works/collect 5", "+works/collect 6" }, _sent, "B-260");
-        }
-
-        [Test]
-        public void TheAdvisor_TakesAnEscortInThePlayersHull_AndFilesASalvageClaim_OnTheSecondPress()
-        {
-            var panels = Open(TradeTerminalTab.Jobs, Trade(),
-                "Escort: escort Slack Water to Stickney Yards. Pays 900.00cr.",
-                "  3 IC days; posted by Capt. Take it: +escort/accept 402 with=<hull>",
-                "#901 the Prospector Alpha — recovered at Kerwan, in the Phoenix's bay; unfiled; salvor.");
-            panels.SetProfitAdvisorOpen(true);
-            panels.SetPreflightTargetForTests("stickney");
-            string key = panels.LatestJobAndTradeStack.StackedJobs.Single().Key;
-            _sent.Clear();
-            Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("stacked_job_take", key));
-            CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("stacked_job_take", key));
-            CollectionAssert.AreEqual(new[] { "+escort/accept 402 with=#77 go" }, _sent, "B-261");
-
-            _sent.Clear();
-            Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("salvage_claim_file", "#901"));
-            Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("salvage_claim_file", "#901"));
-            CollectionAssert.AreEqual(new[] { "+salvage/claim #901", "+salvage/claim #901 go" }, _sent, "B-262");
         }
 
         [Test]
@@ -145,7 +114,8 @@ namespace TacSim.Tests
             Assert.IsTrue(panels.SetJobsVenueForTests("stickney"));
             _sent.Clear();
             Assert.IsTrue(panels.TriggerJobsQuestFilterForTests());
-            CollectionAssert.AreEqual(new[] { "+market/jobs haul market=stickney" }, _sent, "B-265");
+            Assert.AreEqual(@"{""venue"":""stickney"",""kind"":""haul""}", panels.BoardAskedForTests, "B-265");
+            CollectionAssert.IsEmpty(_sent);
         }
 
         [Test]
@@ -169,9 +139,7 @@ namespace TacSim.Tests
         /// <summary>B-267: the buttons on the cards that spend or end something (Q-53-7), as the source writes their labels.</summary>
         private static readonly string[] AskAgain =
         {
-            @"""DISCHARGE""", @"""FILE CLAIM""", @"""BOOK QUOTED""", @"""TAKE ASK""",
-            @"""CANCEL BAY""", @"""REARM""", @"""BAY REARM""", @"""ARMOR""", @"""FULL SVC""", @"""RENEW""", @"$""MILL {qCnt}x""",
-            @"$""BUY {sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}""", @"""FIT""", @"""FIT PART""", "payLbl", "cpLbl", "c.PrimaryLabel"
+            @"""WITHDRAW""", @"""PROSPECTOR""", @"""STANDARD""", @"""DEPART""", @"""COMMIT GO""", @"""FORGET"""
         };
 
         [Test]
@@ -183,12 +151,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(Regex.IsMatch(source, $@"\bCreateConfirmButton\([\w.]+, {Regex.Escape(label)},"), $"no card has {label}");
                 Assert.IsFalse(Regex.IsMatch(source, $@"\bCreateButton\([\w.]+, {Regex.Escape(label)},"), $"{label} acts on one press");
             }
-            // The passenger's fare is given back, and only the cancel of a pending station change is plain.
-            Assert.IsFalse(Regex.IsMatch(source, @"\bCreateButton\([^;]*cancelCmd\)"));
-            foreach (string command in new[] { "+haul/accept 42 go", "+escort/withdraw 7 go", "+sortie/hire #802" })
-                Assert.IsTrue(TacSimEconomyParsers.BindsPlayer(command), command);
-            foreach (string command in new[] { "+passage/offer Leila", "+sortie/board #802", "page Mara=", "+haul/accept 42" })
-                Assert.IsFalse(TacSimEconomyParsers.BindsPlayer(command), command);
         }
 
         /// <summary>The same for the commands: whatever its label, no card of the bay and the works takes an order on one press.</summary>
@@ -197,15 +159,14 @@ namespace TacSim.Tests
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(Feed("stickney", items: @"{ ""good"": ""tacsim.part.sensor.thermal_mk1"", ""label"": ""Thermal sight"", ""qty"": 1, ""unit"": ""each"", ""mass_kg"": 1200 }"));
-            var panels = Open(TradeTerminalTab.Industry, trade,
-                "Lark (#77) stands in a workshop.", "Condition: damaged.", "hull  damaged  120/400", "      thermal_sensor  destroyed",
-                "armor hull  500.00cr  1h00", "replace thermal_sensor  900.00cr  2h00", "rearm hull.cannon (4 rounds, 4 shells)  30.00cr  0h30", "all  1,430.00cr  3h30");
+            var panels = Open(TradeTerminalTab.Industry, trade);
+            BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(TacSimBayRows.Row(string.Empty,
+                TacSimBayRows.Job("armor:hull", 500), TacSimBayRows.Job("replace:thermal_sensor", 900, @"""fits"":{""rows"":[{""selector"":""thermal_sensor lot#0000000000000009"",""condition"":""intact"",""can_fit"":true}]}")))));
             panels.SetProfitAdvisorOpen(true);
-            panels.SetBayFitInputsForTests("thermal_sensor", "0123456789abcdef");
             _sent.Clear();
-            var cards = Find("FIT PART").transform.parent.parent.GetComponentsInChildren<Button>(true);
+            var cards = Find("ORDER").transform.parent.parent.GetComponentsInChildren<Button>(true);
             var labels = cards.Select(b => b.GetComponentInChildren<Text>(true)?.text).ToArray();
-            CollectionAssert.IsSubsetOf(new[] { "FIT", "FIT PART", "REARM", "ARMOR", "FULL SVC" }, labels);
+            CollectionAssert.IsSubsetOf(new[] { "ORDER", "FIT" }, labels);
             foreach (var card in cards)
             {
                 TacSimSecondPress.DropWaiting();
@@ -236,29 +197,6 @@ namespace TacSim.Tests
             Assert.IsTrue(Shows("[PLANNED DRY-RUN] Lark on `ceres_stickney`"));
             Assert.IsNull(Find("COMMIT GO"), "B-242");
             Assert.IsTrue(Shows(why), "the tab says why");
-        }
-
-        [Test]
-        public void AnOrderThatEndedGivesItsGoodsBack()
-        {
-            Open(TradeTerminalTab.Industry, Trade(), "The works here: 3 slots, 1 free.", "  Order 5: smelt_metals x2, cancelled.");
-            Press("GET GOODS BACK");
-            CollectionAssert.AreEqual(new[] { "+works/collect 5" }, _sent, "B-268");
-        }
-
-        [Test]
-        public void ANumberBoxIsEmpty()
-        {
-            Open(TradeTerminalTab.History, Trade());
-            foreach (string label in new[] { "Buy Works Bill", "Buy Yard Bill", "Commission Hull", "Collect Works" })
-            {
-                Press(label);
-                Press(label);
-            }
-            CollectionAssert.IsEmpty(_sent, "B-270: no number was given");
-            _root.GetComponentsInChildren<InputField>(true).Single(i => i.gameObject.name == "Input_Order #").text = "12";
-            Press("Collect Works");
-            CollectionAssert.AreEqual(new[] { "+works/collect 12" }, _sent);
         }
 
         [Test]

@@ -66,15 +66,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("dark_port_private_relay_needed", panels.LatestRelayTrunkCoverage.Status);
 
                 emitted.Clear();
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_trunk_pair", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_trunk_fleet", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_trunk_chart", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
-                        "+relaypair",
-                        "+relayfleet",
                         "+chart"
                     },
                     emitted);

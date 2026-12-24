@@ -2,7 +2,7 @@
 // simulator's boards. It comes with those windows (doc 53 unit CL.15, B-135). What a store or a screen needs
 // as well is in `trade.ts`, which loads with the login page and may not import from here.
 
-import { bestPostedBid, CONSTANTS, type GoodId, goodRef, GOODS, lockerCrewDays, PORT_IDS, type PortId, portRef, PORTS, postedBid, UNITS } from "./reference";
+import { bestPostedBid, CONSTANTS, type GoodId, goodRef, GOODS, lockerCrewDays, type PortId, portRef, PORTS, postedBid, UNITS } from "./reference";
 import type { Passage } from "./passage";
 import { type CargoLine, type SimulatorDebriefSummary, type StowageSnapshot } from "./spatial";
 import {
@@ -115,14 +115,6 @@ export function isLockerUnread(
   trade: { venueId?: string | null; locker?: object | null } | null | undefined,
 ): boolean {
   return Boolean(trade?.venueId) && trade?.locker === null;
-}
-
-/** The port or site whose whole name stands last in `text`: where a job from the board goes, or where its work is. */
-export function lastVenueIn(text: string | null | undefined): { id: PortId; label: string } | null {
-  const low = (text ?? "").toLowerCase();
-  const at = (id: PortId): number => low.lastIndexOf(PORTS[id].name.toLowerCase());
-  const last = PORT_IDS.filter((id) => at(id) >= 0).sort((a, b) => at(b) - at(a))[0];
-  return last ? { id: last, label: PORTS[last].name } : null;
 }
 
 export function computeMaxFitQuantity(
@@ -1935,7 +1927,7 @@ function worksInputLevels(
 ): PricedUnits[] {
   const cheapestFirst = (a: PricedUnits, b: PricedUnits): number => a.unitMinor - b.unitMinor;
   const here = (trade?.asks ?? [])
-    .filter((row) => row?.side === "ask" && row.quantity > 0 && row.unitPriceMinor > 0)
+    .filter((row) => row?.side === "ask" && (!row.soldWhole || row.quantity === 1) && row.quantity > 0 && row.unitPriceMinor > 0)
     .filter((row) => (canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName)) === slug)
     .map((row) => ({ unitMinor: row.unitPriceMinor, qty: row.quantity }))
     .sort(cheapestFirst);

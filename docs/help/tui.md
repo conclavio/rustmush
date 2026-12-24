@@ -135,7 +135,11 @@ From either mode:
                below), and `o` on its Sailing tab opens it on the steps of your
                sailing plan. `H` on its Sim tab lists the last matches and their
                replays (`help simulator`).
-  F10          The mind workshop.
+  F10          The mind workshop. For the mind that is open, `R` asks the
+               Registry to rate a saved revision, `F` files a rated one and
+               `U` files a newer one of a filed mind. `C` claims that hulls
+               you saw run your mind. A filing costs a fee, so it and a
+               claim take a second Enter.
   F11          Your quests.
   F12          The World Affairs desk (see "The desks" below); again to close
                it. While a desk or your avatar's look is open, every key but
@@ -182,12 +186,13 @@ as you left it (`help cockpit`, "The picture").
 ## The desks
 
 F12 opens the World Affairs desk, Ctrl-B the Squad desk, and `e` on the Trade
-tab of the port drawer the Exchange desk. Each has tabs. A tab lists first what
+tab of the port drawer the Exchange desk. The rows of the drawer's Jobs tab
+open the Jobs desk. Each has tabs. A tab lists first what
 the game has for you on its subject, then rows that send a command or put one
 in the box. Below the list are the details of the row under the cursor, and
 below those the game's last answers.
 
-  1–6, Tab, Left/Right   Another tab.
+  1–8, Tab, Left/Right   Another tab.
   Up/Down, k/j           Another row. The list goes around at its ends.
   Enter                  What the row does, as below.
   r                      Ask the game again.
@@ -208,7 +213,9 @@ On the World Affairs desk:
   Enter takes one (`help ports`). Then who holds which territory, since when, and
   who contests it.
 - **Compliance**: what you owe, fines too, and the tickets that you opened or
-  that are assigned to you. Enter on a debt pays it. Enter on a ticket shows
+  that are assigned to you. Between them stands whether the Registry lists you
+  as a Class III end user, and Enter there registers you for the fee it names.
+  Enter on a debt pays it. Enter on a ticket shows
   every comment, yours and theirs, in the order in which they were written.
   `+job/comment <number>=<text>` answers it until it is closed. Staff find the
   rest of the queues they work under **Read Queues** (`+jobs`), and open one of
@@ -269,9 +276,9 @@ On the Squad desk:
 
 The Exchange desk has the lists that go with the board of the port drawer. It
 asks for each by itself, and again when something of yours has changed or has
-run out:
+run out. `r` asks for what the works take now, and for the register:
 
-- **Price History**: what the port's houses ask and bid for each good now, and
+- **Prices**: what the port's houses ask and bid for each good now, and
   a line of small bars for the last 24 IC weeks. "none" means that no house has
   that side on the board. Below are the prices week by week. The rows of the
   drawer's Works tab open it on their own good, or it says that no house here
@@ -285,7 +292,24 @@ run out:
   of the goods. Enter on an open one takes its price.
 - **Debts & Credit**: what you can spend, and the debts of the Compliance tab.
   Enter on a debt pays it.
-- **Sailing Plan**: the plan that you filed for your ship: what it does next, and
+- **Ship Bay**: the state of your ship, her parts, and what her work costs where
+  she stands (`help bay`). The last row of the drawer's Works tab opens it. Enter
+  on a job orders it, and on another row fits, strips, berths, stows or scraps.
+  With more than one hull in the bays they are listed first, and Enter on one
+  shows hers.
+  `+bay/order` takes several jobs at once.
+- **Works**: the works and the yard of the port, your open orders with what each
+  still lacks, and what is made here (`help works`). Enter on what an order
+  lacks buys it, from the seller and for the price in the row. On the other rows
+  it delivers, collects or cancels. Enter on a recipe shows what an order of it
+  takes and how long. The rows below it add runs, book it, or put the order in
+  the box for you to name an organization. The first row of the drawer's Works
+  tab opens it.
+- **Cores**: the fitting shop's counter: what a core costs, what the shop pays
+  for yours, what a fitting costs, and the private offers to and from you. The
+  last rows put an offer of your own in the box. The register of Class III end
+  users stands on top. The second row of the drawer's Works tab opens it.
+- **Plan**: the sailing plan that you filed for your ship: what it does next, and
   for each step the port where it runs, why it waits and what a buy or a sale
   would do as things stand. Enter on a step shows the rows that move, skip or
   strike it. Below the steps are the rows that pause, resume or clear the plan. A
@@ -295,13 +319,33 @@ run out:
 and `+credit` print the same in the scrollback (`help exchange`), and
 `+ship/orders` prints the plan with its log (`help orders`).
 
+The Jobs desk has the work of the port and the people who do it. It asks for each
+tab by itself. `r` asks for the board and for the people for hire again:
+
+- **Job Board**: the open jobs here, those you can take first. Enter takes one,
+  for the pay and the bond in the row. An escort has a row for each ship and rig
+  of yours that can guard her. Enter on a traveler asks what they pay, and on a
+  player who offers to work it puts a page to them in the box. The last rows
+  show one kind of job alone. `+market/jobs market=<port>` prints the board of
+  another port (`help exchange`).
+- **Your Work**: the jobs you posted or took, how far each is, and how long is
+  left. Enter delivers a haul at its port, takes back a job that nobody has
+  taken, or gives up a survey.
+- **Crew**: who is for hire in the room, for what wage, and whom you have hired,
+  with where they are and what you owe them (`help detachments`).
+- **Passengers**: the passages you agreed on and whether each fare is held
+  (`help passengers`).
+- **Salvage**: the claims on salvaged hulls that you have a part in, and the
+  restored hulls for sale (`help field`).
+
 Paying, withdrawing, taking a price, acknowledging, reporting, deleting and all
-that a row of the Squad desk sends take a second Enter: the first one says what
-the second will do. It goes out once: the row waits until the game has told the
-list again. Where you cannot do
-it, the reason stands in its place. What other people wrote in an order, a
-ticket or a note is only shown, whatever it looks like. "unknown" means that
-the game did not say, not that there is none.
+that a row of the Squad desk, of the Jobs desk or of the last three tabs of the
+Exchange desk sends take a second Enter: the first one says what the second will
+do. Let go of the key between them: on a row of a list, a second one within a
+second of the first is taken for the same key, still held down. It goes out once:
+the row waits until the game has told the list again. Where you cannot do it, the reason stands in its place. What
+other people wrote in an order, a ticket or a note is only shown, whatever it
+looks like. "unknown" means that the game did not say, not that there is none.
 
 ## The palette
 
@@ -495,7 +539,12 @@ reads the scene back, and is not taken as the line you were composing.
              your filed minds and the licenses you paid for). `b` buys the
              highlighted listing (quote, pay, complete or refund, the step
              set from where your purchase stands), `k` renews the highlighted
-             license (request, pay or decline), `t` offers it to a player for
+             license (request, pay or decline; the price stands in the form
+             once the renewal service has made an offer) or, on a filed
+             mind, its owner's license, which is free. `f` makes a working
+             copy of an open license's mind in your library, `o` takes the
+             number of an organization you buy or renew for, whose treasury
+             then pays, `t` offers it to a player for
              a price (a filed mind's charter, or a license you paid for), `a`
              accepts an offer someone made you (leave the price empty to see
              their offers first), `l` lists a filed mind for sale and `x`
@@ -505,11 +554,10 @@ reads the scene back, and is not taken as the line you were composing.
              press Enter inside the form, and Esc closes it. Once a request
              is sent, Esc only closes the window: the request still stands,
              and the other forms wait until its answer arrives. The status
-             line shows the server's answer. A renewal is handed to the
-             renewal service, whose answer — the price, or that it is not due
-             yet —
-             arrives on the scene screen's scrollback, as it does in line
-             mode; read it there before you renew again with pay.
+             line shows the server's answer. You pay a quote or a renewal
+             only while its price is on the screen. A renewal is handed to
+             the renewal service. Its answer comes in the scene screen's
+             scrollback, and `r` then brings the price.
 
 The two tactical screens are always in the tab strip, and they are honest
 when there is nothing to show: with no station and no unit of your own they

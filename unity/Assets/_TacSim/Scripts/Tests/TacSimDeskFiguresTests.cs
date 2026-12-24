@@ -70,41 +70,10 @@ namespace TacSim.Tests
             $@"{{ ""id"": {id}, ""side"": ""{side}"", ""good"": ""{good}"", ""good_label"": ""{good}"", ""available_qty"": {qty},
                 ""unit_price_minor"": {price}, ""is_personal"": false, ""funded"": true }}";
 
-        private static readonly string[] JammedBay =
-        {
-            "Line Tank (#44) stands in a workshop.",
-            "  hull      intact     100/100",
-            "      cannon    jammed"
-        };
-
-        /// <summary>One haul on the job board, in the server's own words, against a hold with this much free.</summary>
-        private static JobCardEconomics Haul(string label, int qty, long kg, long liters) =>
-            TacSimEconomyParsers.EvaluateAndRankJobCards(
-                TacSimEconomyParsers.ParseJobBoardLines(new[]
-                {
-                    $"Haul: carry {qty} {label} to Stickney Yards. Pays 100.00cr, bond 10.00cr.",
-                    "  due today; posted by Station. Take it: +haul/accept 7"
-                }),
-                string.Empty, string.Empty, 0, true, 100000L, out _, freeHoldKg: kg, freeHoldL: liters, freeTankKg: kg)[0].Economics;
-
         [Test]
-        public void AGoodHasItsShippedSizeWhileTheGoodsFeedIsNotRead()
+        public void AMunitionHasItsShippedSize()
         {
             var goods = Content("market/goods.json")["goods"].AsArray();
-            int sized = 0;
-            foreach (var good in goods)
-            {
-                string id = good.Str("id");
-                string label = good.Str("label");
-                long kg = good["measures"].Long("si.mass_kg");
-                long liters = good["measures"].Long("si.volume_l");
-                if (kg == 0L || id == "provisions" || id.EndsWith("_ore")) continue;
-                sized++;
-                Assert.IsTrue(Haul(label, 1, kg, liters).FitsHold, $"B-230: {label}");
-                Assert.IsFalse(Haul(label, 1, kg - 1L, liters).FitsHold, $"B-230: {label}, a kilogram short");
-                if (id != "propellant") Assert.IsFalse(Haul(label, 1, kg, liters - 1L).FitsHold, $"B-230: {label}, a liter short");
-            }
-            Assert.Greater(sized, 25);
             foreach (var munition in TacSimEconomyParsers.ShippedMunitions)
             {
                 var good = goods.Single(g => g.Str("id") == munition.GoodId);
@@ -112,10 +81,6 @@ namespace TacSim.Tests
                     (good["measures"].Long("si.mass_kg"), good["measures"].Long("si.volume_l"), good.Long("reference_major") * 100L),
                     ((long)munition.MassKg, (long)munition.VolumeL, munition.ReferenceMinor), $"B-230: {munition.GoodId}");
             }
-
-            // A hull kit has no size in the catalog, and none is made up.
-            var kit = Haul("Dray hull kit", 1, 5000L, 5000L);
-            Assert.AreEqual((false, 0, "Fit not known"), (kit.HasHoldCheck, kit.HaulTonnes, kit.HoldFitText), "B-230");
         }
 
         [Test]
@@ -125,14 +90,9 @@ namespace TacSim.Tests
             {
                 int rate = port.Value["workshop"].Int("multiplier_permille");
                 var tariff = TacSimEconomyParsers.BuildWorkshopLaborTariffSchedule(Trade(port.Key));
-                var schedule = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(Trade(port.Key));
-                Assert.AreEqual((rate, rate), (tariff.LocalMultiplierPermille, schedule.LocalMultiplierPermille), $"B-232, B-239: {port.Key}");
-                Assert.AreEqual((rate == 0, rate == 0), (tariff.Status == "no_workshop", schedule.Status == "no_workshop"), $"B-232, B-239: {port.Key}");
-                if (rate == 0) Assert.AreEqual(("No Workshop Here", "No Workshop Here"), (tariff.StatusLabel, schedule.StatusLabel), port.Key);
+                Assert.AreEqual((rate, rate == 0), (tariff.LocalMultiplierPermille, tariff.Status == "no_workshop"), $"B-232: {port.Key}");
+                if (rate == 0) Assert.AreEqual("No Workshop Here", tariff.StatusLabel, port.Key);
             }
-            var away = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(Trade("isidis"), TacSimEconomyParsers.ParseBayLines(JammedBay));
-            Assert.AreEqual(("no_workshop", 0L, 20000L), (away.Status, away.EstimatedLocalLaborMinor, away.EstimatedStickneyLaborMinor), "B-239");
-            StringAssert.Contains("about 200cr at Stickney", away.AdvisoryNote);
         }
 
         [Test]
@@ -148,18 +108,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(("", false, "no_port", "No Port Here"), (relay.LocalPortId, relay.IsLocalPortCovered, relay.Status, relay.StatusLabel), "B-233");
                 var tariff = TacSimEconomyParsers.BuildWorkshopLaborTariffSchedule(trade);
                 Assert.AreEqual(("", 0, "no_workshop", "No Port Here"), (tariff.LocalPortId, tariff.LocalMultiplierPermille, tariff.Status, tariff.StatusLabel), "B-232");
-                var schedule = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(trade);
-                Assert.AreEqual(("", 0, "no_workshop", "No Port Here"), (schedule.LocalPortId, schedule.LocalMultiplierPermille, schedule.Status, schedule.StatusLabel), "B-239");
             }
-        }
-
-        [Test]
-        public void AJammedPartIsBilledAsARepairOnBothCards()
-        {
-            var bay = TacSimEconomyParsers.ParseBayLines(JammedBay);
-            var schedule = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(Trade(), bay);
-            Assert.AreEqual((1, 24000L), (schedule.DamagedComponentsCount, schedule.EstimatedLocalLaborMinor), "B-239");
-            Assert.AreEqual(1, TacSimEconomyParsers.BuildWorkshopTariffAuditor(bay).DamagedComponentsCount, "B-239");
         }
 
         [Test]
@@ -258,35 +207,21 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AHullIsNotReadyToSellWhenThereIsNone()
-        {
-            var none = TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(Trade(ship: false));
-            Assert.AreEqual(("blocked", "1 Resale Blocker(s)"), (none.Status, none.StatusLabel), "B-281");
-            Assert.AreEqual(("hull_known", false, "No ship of yours is here."), (none.Gates[0].GateId, none.Gates[0].Passed, none.Gates[0].Detail), "B-281");
-            StringAssert.DoesNotContain("#<hull>", none.AdvisoryNote);
-            Assert.AreEqual("Ready to List", TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(Trade()).StatusLabel);
-        }
-
-        [Test]
         public void AQuoteIsNotCountedBesideTheOrderThatWaitsForItsGoods()
         {
-            int Need(string order)
-            {
-                var plan = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(
-                    Trade(),
-                    TacSimEconomyParsers.ParseIndustryOrderLines(new[] { "The works here: 4 slots, 1 free.", order }, out _),
-                    TacSimEconomyParsers.ParseIndustryQuoteLine(
-                        "structural_alloys x4: bill 20 metals; 1.5 IC days (36 work units); fee 50.00cr; booking fee 5.00cr."));
-                return plan.Materials.Single(row => row.GoodSlug == "metals").RequiredQty;
-            }
-            Assert.AreEqual(20, Need(""), "B-255");
-            Assert.AreEqual(20, Need("  Order 21: structural_alloys x4, booked, short 20 metals."), "B-255");
-            Assert.AreEqual(40, Need("  Order 21: fittings x1, booked, short 20 metals."), "B-255");
+            TacSimOrderFacts Order(string recipe, int units = 20) => new TacSimOrderFacts { OrderId = "21", Recipe = recipe, Shortfalls = { ("metals", units) } };
+            int Need(params TacSimOrderFacts[] orders) => TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(Trade(), orders, Order("structural_alloys"))
+                .Materials.Single(row => row.GoodSlug == "metals").RequiredQty;
+            Assert.AreEqual(20, Need(), "B-255");
+            Assert.AreEqual(20, Need(Order("structural_alloys")), "B-255");
+            Assert.AreEqual(40, Need(Order("fittings")), "B-255");
+            Assert.AreEqual("Orders Unknown", TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(Trade(), null).StatusLabel, "an order that was not read is not no order");
         }
 
         private static JobAndTradeStackPlan Stack(string goodId, int limitLiters, int qty = 20)
         {
-            string label = Content("market/goods.json")["goods"].AsArray().Single(g => g.Str("id") == goodId).Str("label");
+            var measures = Content("market/goods.json")["goods"].AsArray().Single(g => g.Str("id") == goodId)["measures"];
+            long? All(string measure) => measures.ContainsKey(measure) ? qty * measures.Long(measure) : (long?)null;
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{
                 ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""ceres"", ""balance_minor"": 10000000, ""balance_text"": ""1.00cr"", ""listings"": [],
@@ -294,11 +229,7 @@ namespace TacSim.Tests
                     ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": {limitLiters}, ""items"": [], ""supplies"": [] }} }}
             }}"));
             return TacSimEconomyParsers.BuildJobAndTradeStackPlan(
-                TacSimEconomyParsers.ParseJobBoardLines(new[]
-                {
-                    $"Haul: carry {qty} {label} to Stickney Yards (duty 40.00cr at Kirkwood). Pays 900.00cr, bond 10.00cr.",
-                    "  due today; posted by Station. Take it: +haul/accept 7"
-                }), trade, "stickney");
+                TacSimJobsDesk.FactsOfJobs(BookFeed.List(JobRows.Haul(goodId, All("si.mass_kg"), All("si.volume_l")))), trade, "stickney");
         }
 
         [Test]
@@ -334,36 +265,6 @@ namespace TacSim.Tests
             Assert.IsNotEmpty(TacSimEconomyParsers.BuildOptimalCargoMixPlan(aboard, "stickney").Allocations);
             // Before the first frame the ship is not known to be missing.
             Assert.IsFalse(new TacSimTradeAndShipState().HasNoShip, "B-276");
-        }
-
-        [Test]
-        public void TheTriageSaysNothingOfThePlayersMoneyBeforeABalanceIsRead()
-        {
-            string Summary(string balance)
-            {
-                var root = new GameObject("DeskFiguresRoot");
-                try
-                {
-                    var hud = root.AddComponent<TacSimHudController>();
-                    hud.BuildHud();
-                    hud.BindTradeState(Trade(balance: balance));
-                    hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                    {
-                        "Phoenix (#77) stands in a workshop.", "Condition: operational.", "armor hull  400.00cr  2h00", "all  400.00cr  2h00"
-                    });
-                    Assert.IsTrue(hud.EconomyPanels.TriggerBayTriageForTests("all"));
-                    return hud.EconomyPanels.BayTriageBudgetSnapshot;
-                }
-                finally
-                {
-                    Object.DestroyImmediate(root);
-                }
-            }
-            string unread = Summary("");
-            StringAssert.StartsWith("Selected: 1 job(s)", unread);
-            StringAssert.DoesNotContain("Short", unread, "B-271");
-            StringAssert.DoesNotContain("Fits credits", unread, "B-271");
-            StringAssert.Contains("Short 390cr", Summary(@"""balance_minor"": 1000, ""balance_text"": ""10.00cr"","));
         }
 
         private static string BidAt(string port, long price, int qty) =>
@@ -460,9 +361,6 @@ namespace TacSim.Tests
                 (plan.Ingredients[0].GoodId, plan.Ingredients[0].ShortfallQty, plan.Ingredients[0].EstimatedBuyCostMinor), "B-041");
             Assert.AreEqual(((long?)(Alloys(5) + Reference("carbon_ore")), false, false),
                 (plan.EstimatedShortfallCostMinor, plan.Affordable, plan.AllLocallyBuyable), "B-041");
-            var orders = TacSimEconomyParsers.ParseIndustryOrderLines(
-                new[] { "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys." }, out _);
-            Assert.AreEqual(Alloys(5), TacSimEconomyParsers.BuildIndustryQueueTracker(orders, trade).TotalEstimatedShortfallCostMinor, "B-041");
 
             Assert.AreEqual(Alloys(25) + 8L * parts + 2L * Reference("carbon_ore"),
                 TacSimEconomyParsers.BuildPowerPlantWorksAdvisor(trade).Rows.Single(row => row.RecipeId == "plant_hauler").BomCostMinor, "B-041");
@@ -471,11 +369,6 @@ namespace TacSim.Tests
             var relay = TacSimEconomyParsers.BuildTwoStageRelayChainPlanner(trade);
             Assert.AreEqual((Alloys(2) + boards, 2L * boards, Alloys(2) + 3L * boards),
                 (relay.Stage1BlankBomMinor, relay.Stage2AdditionalBomMinor, relay.TotalChainBomMinor), "B-041");
-            var sale = TacSimEconomyParsers.ParseSalvageDeskLines(new[]
-            {
-                "Hulls for sale by the recovery houses:", "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr."
-            });
-            Assert.AreEqual(Alloys(3) + parts, TacSimEconomyParsers.BuildSalvagePortfolioAdvisor(sale, trade).ForSaleDeals[0].EstNewBuildMaterialMinor, "B-041");
             var pods = TacSimEconomyParsers.BuildSensorEwRefitAdvisor(Trade(listings: Listing(1, "ask", "strategic_ore", 1, 100L)));
             Assert.AreEqual(100L + 2L * Reference("strategic_ore") + 2L * boards + 2L * parts, pods.Rows.Single(row => row.ShortId == "ecm_mk1").BatchBomMinor, "B-041");
         }
@@ -519,8 +412,8 @@ namespace TacSim.Tests
             Assert.AreEqual(100L + 4L * 1000L, TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(stores).LocalTraveler.ProvisionsCostMinor, "B-041");
             var fare = TacSimEconomyParsers.BuildPassengerBerthEconomicsAdvisor(stores).LocalTraveler;
             Assert.AreEqual(100L + (fare.EstTripDays - 1) * 1000L, fare.ExtraProvisionsCostMinor, "B-041");
-            var crew = new[] { new ParsedActiveCrewCard(), new ParsedActiveCrewCard() };
-            Assert.AreEqual(100L + 2L * 1000L, TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(crew, null, stores).DailyProvisionsCostMinor, "B-041");
+            var roster = new TacSimRosterFacts { CrewCount = 2 };
+            Assert.AreEqual(100L + 2L * 1000L, TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(roster, stores).DailyProvisionsCostMinor, "B-041");
 
             // 25 t of metals make 20 t of alloys, and those take 4 t of carbon ore.
             var run = TacSimEconomyParsers.BuildOreHaulPipelinePlan(Trade(hold: Lot("metals", 25), listings: string.Join(",",
@@ -535,8 +428,7 @@ namespace TacSim.Tests
             SupplyChainBottleneckPlan Card(string listings, string quotes)
             {
                 var trade = Trade(listings: listings, bulletins: $@"""structural_alloys"": [{quotes}]").Charted();
-                return TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(trade, TacSimEconomyParsers.ParseIndustryOrderLines(
-                    new[] { "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys." }, out _));
+                return TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(trade, new[] { new TacSimOrderFacts { OrderId = "21", Recipe = "fittings", Shortfalls = { ("structural_alloys", 5) } } });
             }
             string tonne = Listing(1, "ask", "structural_alloys", 1, 100L);
             string both = here + "," + AskAt("stickney", 45000L, 900);
@@ -661,8 +553,7 @@ namespace TacSim.Tests
             Assert.AreEqual(("not_read", "+ship/plan ceres"), (dear.Verdict, dear.PlanCheapestFuelPortCommand), "B-041");
             StringAssert.Contains("(1cr for 1, all that the bulletin prices here)", TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Aboard("provisions")).AdvisoryNote, "B-041");
 
-            var supply = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(Aboard("structural_alloys"), TacSimEconomyParsers.ParseIndustryOrderLines(
-                new[] { "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys." }, out _));
+            var supply = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(Aboard("structural_alloys"), new[] { new TacSimOrderFacts { OrderId = "21", Recipe = "fittings", Shortfalls = { ("structural_alloys", 5) } } });
             Assert.AreEqual(("1t at Bulletin Price, Rest Not Read", 1, ""),
                 (supply.Materials[0].CoverageLabel, supply.Materials[0].LocalFillQty, supply.Materials[0].ActionCommand), "B-041");
             StringAssert.Contains("(~1cr to buy what is priced here)", supply.AdvisoryNote, "B-041");
@@ -675,10 +566,7 @@ namespace TacSim.Tests
         public void OneCheapListingDoesNotPriceARestockOfTheMagazinesOrAWorksBatchBesideIt()
         {
             // The rotary lacks 8 boxes. One is for sale at 1 cr.
-            var bay = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Escort (#88) stands in a workshop.", "  hull      intact     400/400", "      pdc_rotary  intact  0/4000 rounds"
-            });
+            var bay = TacSimBayRows.Of(string.Empty, TacSimBayRows.Job("magazine:pdc_rotary", 20, @"""job"":{""kind"":""magazine"",""good"":""pd_box"",""rounds"":4000,""units"":8}"));
             string box = Listing(1, "ask", "pd_box", 1, 100L);
             MunitionsRestockPlan Restock(string listings) => TacSimEconomyParsers.BuildMunitionsRestockPlan(Trade(listings: listings), bay);
             MunitionsRestockRow Row(string listings) => Restock(listings).Rows.Single(row => row.GoodId == "pd_box");
@@ -700,11 +588,8 @@ namespace TacSim.Tests
                 stowage: @"""tank_kg"": 50000, ""tank_limit_kg"": 80000, ""stores_days"": 30, ""stores_limit_days"": 120,");
             long value = 100L + 49L * 4000L + 30L * 1000L;
             var charter = CharterFeed.Statement();
-            var release = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(trade, charter);
+            var release = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(trade, charter, TacSimBayRows.Of());
             Assert.AreEqual((value, "high_forfeit_exposure", "Forfeit Risk 2,261cr"), (release.ForfeitValueMinor, release.Status, release.StatusLabel), "B-041");
-            var resale = TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(trade);
-            Assert.AreEqual(value, resale.FuelAndStoresForfeitMinor, "B-041");
-            StringAssert.Contains("Include 2,261cr of onboard fuel/stores", resale.AdvisoryNote, "B-041");
         }
 
         [Test]
@@ -731,22 +616,17 @@ namespace TacSim.Tests
             Assert.AreEqual(("Check Works", (long?)null), Part(""), "B-041");
             Assert.AreEqual("Quote Works Fee", Part(mount + "," + Listing(2, "ask", "structural_alloys", 50, 40000L) + "," + Listing(3, "ask", "industrial_parts", 50, 45000L)).Item1, "B-041");
 
-            // The desk prints both.
+            // The desk prints it.
             var root = new GameObject("SoldHereRoot");
             try
             {
                 var hud = root.AddComponent<TacSimHudController>();
                 hud.BuildHud();
                 hud.BindTradeState(Trade());
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."
-                });
                 hud.EconomyPanels.SetProfitAdvisorOpen(true);
                 hud.EconomyPanels.SetBomProcurementSelectionForTests("fittings", 1);
                 var texts = root.GetComponentsInChildren<UnityEngine.UI.Text>(true).Select(text => text.text).ToList();
                 Assert.IsTrue(texts.Any(text => text.Contains($"Shortfall buy 2,050cr · None sold here, {from}")), "B-041: the recipe");
-                Assert.IsTrue(texts.Any(text => text.Contains("Buy 5 (2,000cr, 0 local)")), "B-041: the queue");
             }
             finally
             {
@@ -761,11 +641,6 @@ namespace TacSim.Tests
             Assert.AreEqual((63, 3, -2, -3), (
                 TacSimTradeAndShipState.RoundHalfUpInt(62.5), TacSimTradeAndShipState.RoundHalfUpInt(2.5),
                 TacSimTradeAndShipState.RoundHalfUpInt(-2.5), TacSimTradeAndShipState.RoundHalfUpInt(-2.51)), "B-231");
-            var bay = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Line Tank (#44) stands in a workshop.", "  hull      damaged    125/200", "      cannon    intact  125/200 rounds"
-            });
-            Assert.AreEqual((63, 63), (bay.Sections[0].Pct, bay.Components[0].AmmoPct), "B-231");
 
             // A bare Math.Round takes a half to the even number, which is one less than the web shows for 62.5.
             foreach (string path in new[] { "UI/TacSimEconomyParsers.cs", "Net/MushProtocol.cs" })

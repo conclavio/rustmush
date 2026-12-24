@@ -61,8 +61,8 @@ export interface ActiveQuestView {
   nextObjectiveReady: boolean;
   canCheckNow: boolean;
   canFinishNow: boolean;
-  /** The last `tv.status` of rig 1, which the recover command names, puts it outside the bay. */
-  rigOut?: boolean;
+  /** The rig that the last `tv.status` of each puts outside the bay, the lowest number of several. Null for none known. */
+  rigOut?: number | null;
   checkCmd: string;
   finishCmd: string;
   abandonCmd: string;
@@ -151,13 +151,15 @@ export function evaluateRefitHoldReadiness(
   };
 }
 
+/** The command that brings a rig home (53a B-469). The quest itself speaks of rig 1. */
+export const recoverRigCommand = (slot: number | null | undefined): string => `+tv/${slot ?? 1} recover go`;
+
 export function extractSurfaceMiningPrepActions(
   mining: QuestSurfaceMiningStatus | null,
-  rigSlot = 1,
+  rigSlot?: number,
 ): QuestSuggestedAction[] {
   if (!mining) return [];
-  const safeSlot = Number.isFinite(rigSlot) && rigSlot >= 1 ? Math.floor(rigSlot) : 1;
-  const recoverCmd = `+tv/${safeSlot} recover go`;
+  const recoverCmd = rigSlot ? recoverRigCommand(rigSlot) : mining.recoverCommand;
   if (!mining.scanDone) {
     return [
       { label: "License", command: "+license" },
@@ -403,7 +405,7 @@ export function formatQuestHoldReadinessSummary(
       text: ready
         ? `✓ ${label}: ${currentQty}/${targetQty} t`
         : recover
-          ? `○ ${label}: ${currentQty}/${targetQty} t · recover rig (+tv/1 recover go)`
+          ? `○ ${label}: ${currentQty}/${targetQty} t · recover rig (${mining.recoverCommand})`
           : `○ ${label}: ${currentQty}/${targetQty} t`,
       ready,
       primary,
@@ -913,8 +915,10 @@ export interface QuestSurfaceMiningStatus {
   soundDone: boolean;
   hasMineStep: boolean;
   mineDone: boolean;
-  /** The ore is mined, rig 1 is known to be out, and the quest cannot be finished or checked here. */
+  /** The ore is mined, a rig is known to be out, and the quest cannot be finished or checked here. */
   recoverRig: boolean;
+  /** Brings that rig home. */
+  recoverCommand: string;
   nextStepText: string;
 }
 
@@ -1205,7 +1209,7 @@ export function extractQuestSuggestedAction(
         0,
       );
       if (haveOre < 1) {
-        return { label: "Recover Rig", command: "+tv/1 recover go" };
+        return { label: "Recover Rig", command: miningGuard.recoverCommand };
       }
     }
   }
@@ -1267,7 +1271,7 @@ export function extractQuestSuggestedAction(
         retDest?.portLabel ?? (portId === "stickney" ? "Stickney Yards" : "Ceres Freeport");
       return { label: `Plan ${portLabel}`, command: `+ship/plan ${portId}` };
     }
-    return { label: "Recover Rig", command: "+tv/1 recover go" };
+    return { label: "Recover Rig", command: mining.recoverCommand };
   }
   if (
     stowage &&
@@ -1297,8 +1301,8 @@ export function extractQuestSuggestedAction(
       });
       if (!alreadyAtDest && holdCheck && !holdCheck.ready) {
         return {
-          label: "Recover Rig / Load Ore (+tv/1 recover go)",
-          command: "+tv/1 recover go",
+          label: `Recover Rig / Load Ore (${recoverRigCommand(quest.rigOut)})`,
+          command: recoverRigCommand(quest.rigOut),
         };
       }
     }
@@ -1726,7 +1730,7 @@ export function resolveQuestShipTargetCompartment(
       return dockedNorm && !settledPad ? "bridge" : "bay";
     }
     // Post-mine on surface pad: if live stowage is loaded and mined ore has not yet been recovered
-    // from the rig hopper into the ship hold, direct the pilot to Vehicle Bay (+tv/1 recover go).
+    // from the rig hopper into the ship hold, direct the pilot to Vehicle Bay.
     if (stowage && mining.recoverRig) {
       const targetSlug = normalizeGoodSlug(mining.targetOreSlug);
       const oreQty = (stowage.cargoLines ?? []).reduce(
@@ -1833,6 +1837,7 @@ export function extractActiveSurfaceMiningStatus(
         hasMineStep: hasMine,
         mineDone,
         recoverRig: mineDone && !q.canFinishNow && !q.canCheckNow && Boolean(q.rigOut),
+        recoverCommand: recoverRigCommand(q.rigOut),
         nextStepText: q.nextStep,
       };
     }
@@ -2188,14 +2193,27 @@ export class QuestsStore {
     return extractQuestSuggestedAction(this.trackedQuest);
   }
 
-  #rigOut = false;
+  /** Each rig outside the bay, with its state. */
+  #rigsOut = new Map<number, string>();
+  #rigOut = $state<number | null>(null);
 
-  /** Reads where rig 1 is from a `tv.status` frame. The server sends one only when a rig changes, so
+  /** The command that brings home a rig that is out. One that is parked cannot drive home, so it comes
+   * after each that is out. */
+  get recoverRigCommand(): string {
+    return recoverRigCommand(this.#rigOut);
+  }
+
+  /** Reads where a rig is from a `tv.status` frame. The server sends one only when a rig changes, so
    * until then no rig is asked for. */
   observeRigStatus(data: unknown): void {
     const rig = asObj(asObj(data)?.["rig"]);
-    if (rig?.["slot"] !== 1) return;
-    this.#rigOut = typeof rig["state"] === "string" && rig["state"] !== "bay";
+    const slot = rig?.["slot"];
+    if (typeof slot !== "number") return;
+    const state = rig?.["state"];
+    if (typeof state === "string" && state !== "bay") this.#rigsOut.set(slot, state);
+    else this.#rigsOut.delete(slot);
+    const all = [...this.#rigsOut.keys()].sort((a, b) => a - b);
+    this.#rigOut = all.find((n) => this.#rigsOut.get(n) === "out") ?? all[0] ?? null;
     for (const a of this.active) a.rigOut = this.#rigOut;
   }
 
@@ -2293,7 +2311,7 @@ export class QuestsStore {
             key: a.key,
             title: a.title,
             ...stepField,
-            detail: "+tv/1 recover go",
+            detail: recoverRigCommand(a.rigOut),
           });
         } else if (isReady && !this.#seenReady.has(a.key)) {
           const turnInHint = a.turnInName
@@ -2430,7 +2448,7 @@ export class QuestsStore {
 
   /**
    * Re-evaluates Step 6 rig-recovery readiness when live ship stowage updates (e.g. after
-   * `+tv/1 recover go` moves `carbon_ore` into the ship's hold), firing the deferred
+   * `+tv/<n> recover go` moves `carbon_ore` into the ship's hold), firing the deferred
    * `"ready"` milestone once mined ore is stowed.
    */
   observeStowage(
@@ -2575,7 +2593,8 @@ export class QuestsStore {
     this.#shownRoomId = null;
     this.#marks = { roomId: "", marks: [] };
     this.active = [];
-    this.#rigOut = false;
+    this.#rigsOut.clear();
+    this.#rigOut = null;
     this.available = [];
     this.completed = [];
     this.trackedKey = null;

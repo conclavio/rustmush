@@ -300,12 +300,10 @@ fn act(
     let (label, names) = (label.into(), names.into());
     // The reason stands after what the button is called on the other clients.
     let named = matches!(gate, Gate::Open).then_some(names);
-    let does = RowAct::Send {
+    let does = RowAct::Told {
         gate,
         act: named.unwrap_or_else(|| label.clone()),
         command,
-        // `names` has every figure.
-        terms: String::new(),
     };
     Some(Act { label, does })
 }
@@ -330,7 +328,7 @@ fn card<'a>(
     let head = row(key.to_owned(), column(&title, 110), RowAct::Read);
     let acts = acts.into_iter().map(|of| {
         let off = match &of.does {
-            RowAct::Send {
+            RowAct::Told {
                 gate: Gate::Shut(_),
                 ..
             } => " (off)",

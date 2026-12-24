@@ -74,8 +74,10 @@ pub(super) const MAX_ATTEMPTS: usize = 16;
 /// (`MAX_MARKET_PLAYER_CHARS` is 32 and `MAX_MARKET_PRICE_BYTES` 16; the form
 /// stops a little past them so `validate` gives the refusal).
 const MAX_FIELD_CHARS: usize = 40;
-/// A digits field (a licence or filed number, a royalty).
+/// A digits field (a license or filed number, a royalty).
 const MAX_DIGITS: usize = 20;
+/// The name of a fork. The server says when it is too long.
+const MAX_NAME_CHARS: usize = 64;
 
 /// The one-pending rule's refusal (the workshop's sentence).
 pub(super) const PENDING: &str = "An operation is pending; wait for its result.";
@@ -89,6 +91,32 @@ pub(super) const IDS_EXHAUSTED: &str = "Request IDs exhausted; reconnect.";
 pub(super) const LOST: &str = "A request whose result you have not seen is not a refusal; check your holdings before trying again.";
 /// `k` on a holding with no renewal action (the C3 plan §2.4).
 pub(super) const NOT_RENEWABLE: &str = "This license is not renewable now.";
+/// `f` on anything but an Open license that the player paid for.
+pub(super) const NOT_FORKABLE: &str = "Only an open license of your own can be forked.";
+/// A key for an act that the server takes for the character alone, while they act for an organization.
+pub(super) const YOURS_ALONE: &str =
+    "This is not done for an organization. Press o to act for yourself.";
+/// The organization's number is not a number.
+pub(super) const NO_ORGANIZATION: &str =
+    "Enter the organization's number, or nothing for yourself.";
+/// `pay` with no quote of the player's own that is open.
+pub(super) const NO_QUOTE: &str = "You have no open quote for this listing. Ask for one first.";
+/// `pay` for a renewal whose price is not here.
+pub(super) const NO_RENEWAL_PRICE: &str = "No renewal offer with a price waits. Request one first.";
+/// The fork has no name yet.
+pub(super) const NO_FORK_NAME: &str = "Enter a name for the fork.";
+/// A renewal form while no offer with a price waits.
+pub(super) const RENEW_NOTE: &str =
+    "No renewal offer waits. Request one; its price then stands here.";
+/// What the renewal of an owner's license does.
+pub(super) const ATTEST_NOTE: &str = "It is free, and it is due once the term has ended. Your open listings of this mind close, so list it again.";
+/// What a fork does.
+pub(super) const FORK_NOTE: &str = "It makes a working copy in your library under this name.";
+/// Whom the organization's number means, and who pays.
+pub(super) const ORGANIZATION_NOTE: &str =
+    "An empty number is yourself. An organization's treasury pays for what you buy for it.";
+/// The server cut the list of offers.
+pub(super) const MORE_OFFERS: &str = "There are more offers, which are not shown.";
 /// `t` on a holding with neither `resell` nor `charter` (the C3 plan §2.4).
 pub(super) const NOT_OFFERABLE: &str = "This holding cannot be offered now.";
 /// `l` on a holding without `publish`.
@@ -158,6 +186,8 @@ pub(super) struct MarketView {
     pub(super) after: Option<String>,
     pub(super) quotes: Vec<OwnQuote>,
     pub(super) waiting: Vec<String>,
+    /// The organization whose quotes and purchases they are, and none for the player's own.
+    pub(super) organization: Option<u64>,
 }
 
 /// The holdings section a `mind.holdings` page shows.
@@ -212,6 +242,7 @@ pub(super) enum HoldingAct {
     RenewPay,
     RenewDecline,
     Resell,
+    Attest,
 }
 
 impl HoldingAct {
@@ -224,9 +255,26 @@ impl HoldingAct {
             "renew_pay" => HoldingAct::RenewPay,
             "renew_decline" => HoldingAct::RenewDecline,
             "resell" => HoldingAct::Resell,
+            "attest" => HoldingAct::Attest,
             _ => return None,
         })
     }
+}
+
+/// A renewal offer that waits, with its price.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RenewalOffer {
+    pub(super) price_text: String,
+    pub(super) term_days: u64,
+    pub(super) left_ic_seconds: i64,
+}
+
+/// A license that somebody offers to the player.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct LicenseOffer {
+    pub(super) licence: u64,
+    pub(super) price_text: String,
+    pub(super) expires_in_seconds: u64,
 }
 
 /// One row of a `mind.holdings` page.
@@ -252,6 +300,7 @@ pub(super) enum Holding {
         revoked: bool,
         selling: bool,
         renewal: Option<Renewal>,
+        renewal_offer: Option<RenewalOffer>,
         actions: Vec<HoldingAct>,
     },
 }
@@ -287,6 +336,11 @@ pub(super) struct HoldingsView {
     pub(super) rows: Vec<Holding>,
     /// The next page's cursor, passed back as `after`.
     pub(super) after: Option<u64>,
+    /// The licenses that others offer to the player, and whether the server cut that list.
+    pub(super) offers: Vec<LicenseOffer>,
+    pub(super) more_offers: bool,
+    /// The organization whose holdings they are, and none for the player's own.
+    pub(super) organization: Option<u64>,
 }
 
 fn text(v: &Value, key: &str) -> Option<String> {
@@ -307,6 +361,13 @@ fn maybe_text(v: &Value, key: &str) -> Option<Option<String>> {
         Some(Value::Null) => Some(None),
         Some(Value::String(s)) => Some(Some(s.clone())),
         _ => None,
+    }
+}
+/// A number, or none for null and for a field that is not there.
+fn maybe_count(v: &Value, key: &str) -> Option<Option<u64>> {
+    match v.get(key) {
+        None | Some(Value::Null) => Some(None),
+        Some(number) => Some(Some(number.as_u64()?)),
     }
 }
 fn is_code(code: &str) -> bool {
@@ -379,6 +440,7 @@ pub(super) fn decode_market(data: &Value) -> Option<MarketView> {
         after,
         quotes,
         waiting,
+        organization: maybe_count(data, "organization")?,
     })
 }
 
@@ -441,6 +503,14 @@ pub(super) fn decode_holdings(data: &Value) -> Option<HoldingsView> {
                     Some("paid") => Some(Renewal::Paid),
                     Some(_) => return None,
                 },
+                renewal_offer: match row.get("renewal_offer") {
+                    None | Some(Value::Null) => None,
+                    Some(offer) => Some(RenewalOffer {
+                        price_text: text(offer, "price_text")?,
+                        term_days: count(offer, "term_days")?,
+                        left_ic_seconds: seconds(offer, "expires_in_ic_seconds")?,
+                    }),
+                },
                 actions: actions_of(row)?,
             },
             _ => return None,
@@ -450,13 +520,52 @@ pub(super) fn decode_holdings(data: &Value) -> Option<HoldingsView> {
         Value::Null => None,
         v => Some(v.as_u64()?),
     };
+    let mut offers = Vec::new();
+    let listed = data.get("offers").and_then(Value::as_array);
+    for offer in listed.into_iter().flatten().take(MAX_ROWS) {
+        offers.push(LicenseOffer {
+            licence: count(offer, "licence")?,
+            price_text: text(offer, "price_text")?,
+            expires_in_seconds: count(offer, "expires_in_seconds")?,
+        });
+    }
     Some(HoldingsView {
         open: flag(data, "open")?,
         notice: maybe_text(data, "notice")?,
         section,
         rows,
         after,
+        offers,
+        more_offers: data["more_offers"] == true,
+        organization: maybe_count(data, "organization")?,
     })
+}
+
+/// For whom the screen acts, while that is an organization.
+pub(super) fn acts_for(organization: Option<u64>) -> Option<String> {
+    organization.map(|number| format!("Acting for organization {number}. Press o to change."))
+}
+
+fn ic_days(seconds: i64) -> i64 {
+    seconds.max(0).saturating_add(86_399) / 86_400
+}
+
+/// What a waiting renewal offer costs and buys.
+fn renewal_offer_text(offer: &RenewalOffer) -> String {
+    format!(
+        "The offer: {} for {} IC days, open for {} more IC days.",
+        offer.price_text,
+        offer.term_days,
+        ic_days(offer.left_ic_seconds)
+    )
+}
+
+/// One line of the offers that name the player.
+pub(super) fn license_offer_text(offer: &LicenseOffer) -> String {
+    format!(
+        "offered: license {} {} {}s",
+        offer.licence, offer.price_text, offer.expires_in_seconds
+    )
 }
 
 // ---- the forms -----------------------------------------------------------
@@ -502,12 +611,12 @@ enum Kind {
 impl Kind {
     fn word(self) -> &'static str {
         match self {
-            Kind::Licence => "licence",
+            Kind::Licence => "license",
             Kind::Filed => "filed",
         }
     }
 }
-const KINDS: [(Kind, &str); 2] = [(Kind::Licence, "licence"), (Kind::Filed, "filed")];
+const KINDS: [(Kind, &str); 2] = [(Kind::Licence, "license"), (Kind::Filed, "filed")];
 const FORMS: [(MarketListingForm, &str); 3] = [
     (MarketListingForm::Sealed, "sealed"),
     (MarketListingForm::Open, "open"),
@@ -561,13 +670,28 @@ enum Form {
         name: String,
         step: usize,
         confirm: Vec<String>,
+        /// Whether a quote of the player's own is open, whose price then stands in `confirm`.
+        quoted: bool,
     },
     /// `k`: the three renewal steps of one paid licence.
     Renew {
         licence: u64,
         name: String,
         step: usize,
+        note: String,
+        /// Whether the offer's price stands in `note`.
+        priced: bool,
     },
+    /// `k` on a filed mind: the renewal of its owner's license.
+    Attest { filed: u64, name: String },
+    /// `f`: a working copy of a mind that the player holds an Open license for.
+    Fork {
+        licence: u64,
+        name: String,
+        copy: LineBuffer,
+    },
+    /// `o`: for whom the screen acts.
+    Organization { number: LineBuffer },
     /// `t`: a resale offer (`Licence`) or a charter offer (`Filed`).
     Offer {
         kind: Kind,
@@ -610,11 +734,14 @@ impl Form {
     /// The number of focusable fields.
     fn fields(&self) -> usize {
         match self {
-            Form::Buy { .. } | Form::Renew { .. } => 1,
+            Form::Buy { .. }
+            | Form::Renew { .. }
+            | Form::Fork { .. }
+            | Form::Organization { .. } => 1,
             Form::Offer { .. } => 2,
             Form::Accept { .. } | Form::Publish { .. } => 3,
             Form::Action(a) => a.fields.len(),
-            Form::Withdraw { .. } | Form::Notice { .. } => 0,
+            Form::Attest { .. } | Form::Withdraw { .. } | Form::Notice { .. } => 0,
         }
     }
     fn field_mut(&mut self) -> Option<&mut usize> {
@@ -889,6 +1016,8 @@ pub(super) struct MarketDesk {
     holdings_at: Option<u64>,
     /// The section asked for last, or shown by the last keyframe.
     section: Section,
+    /// The organization that the player acts for, by number, and none for themself.
+    organization: Option<u64>,
     form: Option<Form>,
     pending: Option<Pending>,
     attempts: Vec<Attempt>,
@@ -929,6 +1058,7 @@ impl MarketDesk {
             listings_at: None,
             holdings_at: None,
             section: Section::Owner,
+            organization: None,
             form: None,
             pending: None,
             attempts: Vec::new(),
@@ -987,6 +1117,11 @@ impl MarketDesk {
         self.pending.is_some()
     }
 
+    /// The organization that the screen acts for, and none for the player alone.
+    pub(super) fn organization(&self) -> Option<u64> {
+        self.organization
+    }
+
     /// Whether a form is open (it owns the keys while it is).
     pub(super) fn form_open(&self) -> bool {
         self.form.is_some()
@@ -1014,15 +1149,24 @@ impl MarketDesk {
 
     /// A `mind.market` or `mind.holdings` keyframe arrived: decode it closed.
     /// A bad shape is held as none, so no form opens on it (its pane paints
-    /// [`NO_PAGE`] from the same decoder).
-    pub(super) fn apply_keyframe(&mut self, feed: &str, data: &Value) {
+    /// [`NO_PAGE`] from the same decoder). `false` for a page of somebody for whom
+    /// the screen no longer acts, which nobody is to see.
+    pub(super) fn apply_keyframe(&mut self, feed: &str, data: &Value) -> bool {
         match feed {
             MARKET_FEED => {
-                self.market = decode_market(data);
+                let view = decode_market(data);
+                if (view.as_ref()).is_some_and(|v| v.organization != self.organization) {
+                    return false;
+                }
+                self.market = view;
                 self.out[0] = None;
             }
             HOLDINGS_FEED => {
-                self.holdings = decode_holdings(data);
+                let view = decode_holdings(data);
+                if (view.as_ref()).is_some_and(|v| v.organization != self.organization) {
+                    return false;
+                }
+                self.holdings = view;
                 if let Some(view) = &self.holdings {
                     self.section = view.section;
                 }
@@ -1030,6 +1174,7 @@ impl MarketDesk {
             }
             _ => {}
         }
+        true
     }
 
     /// These queries went out at `now`: the market's page asks among them are
@@ -1076,14 +1221,23 @@ impl MarketDesk {
     }
 
     fn listings_ask(&self) -> (String, Value) {
-        (MARKET_FEED.to_owned(), json!({ "after": self.listings_at }))
+        let args = json!({ "after": self.listings_at });
+        (MARKET_FEED.to_owned(), self.for_whom(args))
     }
 
     fn holdings_ask(&self) -> (String, Value) {
         (
             HOLDINGS_FEED.to_owned(),
-            json!({ "section": self.section.word(), "after": self.holdings_at }),
+            self.for_whom(json!({ "section": self.section.word(), "after": self.holdings_at })),
         )
+    }
+
+    /// The `organization` of a request, which is not there for the player alone.
+    fn for_whom(&self, mut args: Value) -> Value {
+        if let Some(organization) = self.organization {
+            args["organization"] = json!(organization);
+        }
+        args
     }
 
     /// The two pages the screen is on, asked again (`r`, and once after a
@@ -1132,6 +1286,8 @@ impl MarketDesk {
                 | LocalAction::MarketAccept
                 | LocalAction::MarketPublish
                 | LocalAction::MarketWithdraw
+                | LocalAction::MarketFork
+                | LocalAction::MarketOrganization
         );
         if form_key && self.pending.is_some() {
             self.say(PENDING);
@@ -1141,11 +1297,22 @@ impl MarketDesk {
             LocalAction::MarketBuy => self.open_buy(listing),
             LocalAction::MarketRenew => self.open_renew(holding),
             LocalAction::MarketOffer => self.open_offer(holding),
+            LocalAction::MarketFork => self.open_fork(holding),
+            LocalAction::MarketOrganization => {
+                let number = self.organization.map(|n| n.to_string());
+                let number = typed_line(&number.unwrap_or_default());
+                self.open(Form::Organization { number });
+                Ok(())
+            }
+            LocalAction::MarketAccept if self.organization.is_some() => Err(YOURS_ALONE),
             LocalAction::MarketAccept => {
+                // The first offer that names the player stands in the form.
+                let offer = self.holdings.as_ref().and_then(|view| view.offers.first());
+                let number = offer.map(|offer| offer.licence.to_string());
                 self.open(Form::Accept {
                     kind: 0,
                     field: 0,
-                    number: LineBuffer::new(0),
+                    number: typed_line(&number.unwrap_or_default()),
                     price: LineBuffer::new(0),
                     shown: Vec::new(),
                 });
@@ -1235,8 +1402,14 @@ impl MarketDesk {
                 )
             });
         }
+        let quoted = quote.is_some_and(|q| !q.expired);
+        if let Some(number) = self.organization {
+            let pays = "buys it, and its treasury pays.";
+            confirm.push(format!("Organization {number} {pays}"));
+        }
         let form = Form::Buy {
             code: code.to_owned(),
+            quoted,
             name: row.map(|row| clean(&row.name)).unwrap_or_default(),
             step: BUY_STEPS.iter().position(|(s, _)| *s == step).unwrap_or(0),
             confirm,
@@ -1247,10 +1420,18 @@ impl MarketDesk {
 
     fn open_renew(&mut self, holding: Option<&str>) -> Result<(), &'static str> {
         let row = self.holding(holding)?;
+        if let Holding::Owner { filed, name, .. } = row
+            && row.offers(HoldingAct::Attest)
+        {
+            let (filed, name) = (*filed, clean(name));
+            self.open(Form::Attest { filed, name });
+            return Ok(());
+        }
         let Holding::Paid {
             licence,
             name,
             renewal,
+            renewal_offer,
             ..
         } = row
         else {
@@ -1277,9 +1458,66 @@ impl MarketDesk {
                 .iter()
                 .position(|(s, _)| *s == step)
                 .unwrap_or(0),
+            note: renewal_offer.as_ref().map_or_else(
+                || RENEW_NOTE.to_owned(),
+                |offer| clean(&renewal_offer_text(offer)),
+            ),
+            priced: renewal_offer.is_some(),
         };
         self.open(form);
         Ok(())
+    }
+
+    /// Why a row does not take the act. For an organization's row the reason is whose it is.
+    fn or_yours_alone(&self, sentence: &'static str) -> &'static str {
+        self.organization.map_or(sentence, |_| YOURS_ALONE)
+    }
+
+    fn open_fork(&mut self, holding: Option<&str>) -> Result<(), &'static str> {
+        let row = self.holding(holding)?;
+        if self.organization.is_some() {
+            return Err(YOURS_ALONE);
+        }
+        let form = match row {
+            Holding::Paid {
+                licence,
+                house: false,
+                revoked: false,
+                name,
+                form,
+                ..
+            } if form.starts_with("open") => Form::Fork {
+                licence: *licence,
+                name: clean(name),
+                copy: LineBuffer::new(0),
+            },
+            _ => return Err(NOT_FORKABLE),
+        };
+        self.open(form);
+        Ok(())
+    }
+
+    /// Enter in the form of `o`: from now on the screen reads and acts for that
+    /// organization, or for the player alone.
+    fn choose_organization(&mut self, typed: &str) {
+        let typed = typed.trim();
+        let organization = match typed.parse::<u64>() {
+            Ok(number) if number <= MAX_VIEW_WIRE_INTEGER => Some(number),
+            _ if typed.is_empty() => None,
+            _ => {
+                self.say(NO_ORGANIZATION);
+                return;
+            }
+        };
+        self.organization = organization;
+        self.market = None;
+        self.holdings = None;
+        self.listings_at = None;
+        self.holdings_at = None;
+        self.form = None;
+        self.say("");
+        let asks = self.page_queries();
+        self.queries.extend(asks);
     }
 
     fn open_offer(&mut self, holding: Option<&str>) -> Result<(), &'static str> {
@@ -1287,7 +1525,7 @@ impl MarketDesk {
         let kind = match row {
             Holding::Paid { .. } if row.offers(HoldingAct::Resell) => Kind::Licence,
             Holding::Owner { .. } if row.offers(HoldingAct::Charter) => Kind::Filed,
-            _ => return Err(NOT_OFFERABLE),
+            _ => return Err(self.or_yours_alone(NOT_OFFERABLE)),
         };
         let form = Form::Offer {
             kind,
@@ -1304,7 +1542,7 @@ impl MarketDesk {
     fn open_publish(&mut self, holding: Option<&str>) -> Result<(), &'static str> {
         let row = self.holding(holding)?;
         if !matches!(row, Holding::Owner { .. }) || !row.offers(HoldingAct::Publish) {
-            return Err(NOT_LISTABLE);
+            return Err(self.or_yours_alone(NOT_LISTABLE));
         }
         let form = Form::Publish {
             filed: row.number(),
@@ -1321,7 +1559,7 @@ impl MarketDesk {
     fn open_withdraw(&mut self, holding: Option<&str>) -> Result<(), &'static str> {
         let row = self.holding(holding)?;
         if !matches!(row, Holding::Owner { .. }) || !row.offers(HoldingAct::Withdraw) {
-            return Err(NOT_WITHDRAWABLE);
+            return Err(self.or_yours_alone(NOT_WITHDRAWABLE));
         }
         let form = Form::Withdraw {
             filed: row.number(),
@@ -1422,9 +1660,48 @@ impl MarketDesk {
         let Some(form) = self.form.as_ref() else {
             return;
         };
-        // The screen acts for the character alone.
-        let organization = None;
+        let organization = self.organization;
         let (action, closing) = match form {
+            Form::Organization { number } => {
+                let typed = number.text();
+                self.choose_organization(&typed);
+                return;
+            }
+            // The player sees what they pay before the press (Q-53-7).
+            Form::Buy {
+                step,
+                quoted: false,
+                ..
+            } if BUY_STEPS.get(*step).map(|(s, _)| *s) == Some(BuyStep::Pay) => {
+                self.say(NO_QUOTE);
+                return;
+            }
+            Form::Renew {
+                step,
+                priced: false,
+                ..
+            } if RENEW_STEPS.get(*step).map(|(s, _)| *s) == Some(RenewStep::Pay) => {
+                self.say(NO_RENEWAL_PRICE);
+                return;
+            }
+            Form::Attest { filed, .. } => {
+                let filed = *filed;
+                (
+                    MarketAction::Attest {
+                        filed,
+                        organization,
+                    },
+                    None,
+                )
+            }
+            Form::Fork { licence, copy, .. } => {
+                let (licence, name) = (*licence, copy.text().trim().to_owned());
+                if name.is_empty() {
+                    self.say(NO_FORK_NAME);
+                    return;
+                }
+                (MarketAction::Fork { licence, name }, None)
+            }
             Form::Notice { .. } => {
                 self.form = None;
                 return;
@@ -1748,6 +2025,7 @@ impl MarketDesk {
                 name,
                 step,
                 confirm,
+                ..
             } => {
                 let names: Vec<&str> = BUY_STEPS.iter().map(|(_, n)| *n).collect();
                 rows.push(format!("> Step      {}", choices(&names, *step)));
@@ -1763,14 +2041,31 @@ impl MarketDesk {
                 licence,
                 name,
                 step,
+                note,
+                ..
             } => {
                 let names: Vec<&str> = RENEW_STEPS.iter().map(|(_, n)| *n).collect();
                 rows.push(format!("> Step      {}", choices(&names, *step)));
-                rows.push(
-                    "The renewal service answers on the scene screen; read the price there before you pay."
-                        .to_owned(),
-                );
+                rows.push(note.clone());
                 format!("Renew license {licence}: {name}")
+            }
+            Form::Attest { filed, name } => {
+                rows.push(ATTEST_NOTE.to_owned());
+                format!("Renew the owner's license of filed mind {filed}: {name}")
+            }
+            Form::Fork {
+                licence,
+                name,
+                copy,
+            } => {
+                rows.push(format!("> Name      {}", typed(copy, true)));
+                rows.push(FORK_NOTE.to_owned());
+                format!("Fork license {licence}: {name}")
+            }
+            Form::Organization { number } => {
+                rows.push(format!("> Number    {}", typed(number, true)));
+                rows.push(ORGANIZATION_NOTE.to_owned());
+                "Act for an organization".to_owned()
             }
             Form::Offer {
                 kind,
@@ -1963,10 +2258,19 @@ impl MarketDesk {
     }
 }
 
+/// A text field that starts with these digits.
+fn typed_line(digits: &str) -> LineBuffer {
+    let mut line = LineBuffer::new(0);
+    for digit in digits.chars() {
+        let _ = line.insert(digit);
+    }
+    line
+}
+
 /// Whether the focused field takes typed text (so Space types a space).
 fn typing(form: &Form) -> bool {
     match form {
-        Form::Offer { .. } => true,
+        Form::Offer { .. } | Form::Fork { .. } | Form::Organization { .. } => true,
         Form::Accept { field, .. } => *field != 0,
         Form::Publish { field, .. } => *field == 1,
         Form::Action(a) => a.fields.get(a.field).is_some_and(|f| {
@@ -2008,6 +2312,8 @@ fn choose(form: &mut Form, back: bool) {
 fn edit(form: &mut Form, key: Key) {
     let (line, digits, max, touched): (&mut LineBuffer, bool, usize, Option<&mut bool>) = match form
     {
+        Form::Fork { copy, .. } => (copy, false, MAX_NAME_CHARS, None),
+        Form::Organization { number } => (number, true, MAX_DIGITS, None),
         Form::Offer {
             field: 0, player, ..
         } => (player, false, MAX_FIELD_CHARS, None),
@@ -2074,6 +2380,8 @@ fn edit(form: &mut Form, key: Key) {
     }
 }
 
+#[cfg(test)]
+mod deals_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -29,6 +29,11 @@ fn screen(server: &mut RecordedServer) -> String {
         .join(" ")
 }
 
+/// The time passes in which a key that is held down comes again.
+fn lets_go(server: &mut RecordedServer) {
+    server.app.port_walk.spending.let_go();
+}
+
 #[test]
 fn the_tab_draws_the_charter_and_the_offer_and_sends_no_command() {
     let (mut server, offer) = tab(false);
@@ -69,7 +74,10 @@ fn a_captain_signs_on_with_the_servers_terms_on_the_second_press_and_once() {
     let asks = format!("Press Enter again to send: {terms}.");
     let said = screen(&mut server);
     assert!(said.contains(&asks), "{said}");
-    std::thread::sleep(std::time::Duration::from_millis(600));
+    server.press(b"\r");
+    assert_eq!(server.commands, [""; 0], "it is still held down");
+    screen(&mut server);
+    lets_go(&mut server);
     server.press(b"\r");
     assert_eq!(server.commands, ["+coop/enroll Lark"]);
     server.press(b"\r");
@@ -87,6 +95,7 @@ fn the_terms_leave_the_screen_after_eight_seconds() {
     server.pass(Duration::from_secs(4));
     let said = screen(&mut server);
     assert!(!said.contains(asks), "{said}");
+    lets_go(&mut server);
     server.press(b"\r");
     assert!(screen(&mut server).contains(asks));
     assert_eq!(server.commands, [""; 0]);
@@ -116,7 +125,7 @@ fn only_the_read_after_signing_on_ends_the_wait() {
         for _ in 0..2 {
             server.press(b"\r");
             server.screen();
-            std::thread::sleep(Duration::from_millis(600));
+            lets_go(server);
         }
         server.commands.len()
     };
@@ -275,6 +284,7 @@ fn terms_that_changed_leave_the_screen_before_the_next_press() {
         said.contains("The offer has changed. Press Enter to read it."),
         "{said}"
     );
+    lets_go(&mut server);
     server.press(b"\r");
     assert!(screen(&mut server).contains(asks));
     assert_eq!(server.commands, [""; 0]);

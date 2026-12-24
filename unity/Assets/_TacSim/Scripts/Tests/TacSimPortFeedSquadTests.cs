@@ -182,12 +182,16 @@ namespace TacSim.Tests
             Assert.IsTrue(World.HoldsVoidOffer);
             foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) Squad.SetOpen(true, tab);
             Squad.SetOpen(false);
+            _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
+            CloseTrade();
             World.ToggleOpen();
             Assert.AreEqual(SceneIntelTab.FieldRigs, World.ActiveTab, "the window opens on the offer");
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) World.SelectTab(tab);
             World.SelectTab(SceneIntelTab.FieldRigs);
             _server.Pass(AnsweredMs);
-            CollectionAssert.IsEmpty(_sent);
+            _coord.DispatchCommandForTests("+ship/captives");
+            CollectionAssert.IsEmpty(_sent, "the list of captives is still text, and its query waits");
             Assert.IsTrue(World.HoldsVoidOffer);
             StringAssert.Contains("A void cancels 1 change of standing. Yours:</color>\nField #1 on Occator Rim, party B: Skulk Syndicate -4\nYour next command ends this offer, whatever it is.", Fields);
 
@@ -196,9 +200,8 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+field/void" }, _sent);
             Assert.IsFalse(World.HoldsVoidOffer);
             CollectionAssert.IsEmpty(World.FieldRowsForTests.Buttons("VOID FRIENDLY FIRE"));
-            Time.unscaledTime += 60f;
-            World.SelectTab(SceneIntelTab.RecordTickets);
-            CollectionAssert.AreEqual(new[] { "+field/void", "+enduser" }, _sent, "nothing waits any more");
+            _coord.DispatchCommandForTests("+ship/captives");
+            CollectionAssert.AreEqual(new[] { "+field/void", "+ship/captives" }, _sent, "nothing waits any more");
         }
 
         [Test]

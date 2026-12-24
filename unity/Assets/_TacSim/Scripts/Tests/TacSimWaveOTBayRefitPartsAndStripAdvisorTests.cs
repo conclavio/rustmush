@@ -49,21 +49,9 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] CrippledBayLines =
-        {
-            "Vanguard (#88) stands in a workshop.",
-            "Condition: wreck.",
-            "hull  damaged  120/400",
-            "      laser  destroyed",
-            "      thermal_sensor  intact",
-            "      cannon  intact",
-            "      ecm_pod  destroyed",
-            "rebuild hull  45,000.00cr  18h00",
-            "replace thermal_sensor  15,000.00cr  4h00",
-            "The workshop has no thermal sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
-            "all  78,000.00cr  22h00",
-            "Her bale after it: 2000 kg of alloys and 1000 kg of fittings left."
-        };
+        private static JsonNode CrippledBay => TacSimBayRows.Row(@"""components"":[{""component"":""laser"",""part"":{""good"":""tacsim.part.weapon.laser_mk1""}},
+                {""component"":""thermal_sensor"",""part"":{""good"":""tacsim.part.sensor.thermal_mk1""}},{""component"":""power"",""part"":null}]",
+            TacSimBayRows.Job("replace:laser", 400), TacSimBayRows.Job("replace:thermal_sensor", 400), TacSimBayRows.Job("replace:power", 400));
 
         [Test]
         public void Parsers_ComputeRefitHardwareSourcingAndStripVsRepairAppraisal()
@@ -81,14 +69,16 @@ namespace TacSim.Tests
             }
 
             var trade = BuildTradeFixture();
-            var bay = TacSimEconomyParsers.ParseBayLines(CrippledBayLines);
+            var bay = TacSimBayDesk.FactsOf(CrippledBay);
 
-            var refit = TacSimEconomyParsers.BuildBayRefitPartsPlan(trade, bay, "#88", 16);
+            var refit = TacSimEconomyParsers.BuildBayRefitPartsPlan(trade, bay, 16);
             var laser = refit.Find(x => x.PartId == "tacsim.part.weapon.laser_mk1");
             Assert.IsNotNull(laser);
             Assert.IsTrue(laser.NeededByCurrentBay);
             Assert.AreEqual("stowed", laser.Verdict);
-            Assert.AreEqual("+bay/fit #88=laser tacsim.part.weapon.laser_mk1", laser.FitCommand);
+            Assert.AreEqual("laser", laser.MatchingBaySlot);
+            TacSimEconomyParsers.BayPartsNeeded(bay, out var unnamed);
+            CollectionAssert.AreEqual(new[] { "power" }, unnamed, "the workshop names no part for it");
 
             var thermal = refit.Find(x => x.PartId == "tacsim.part.sensor.thermal_mk1");
             Assert.IsNotNull(thermal);
@@ -96,36 +86,10 @@ namespace TacSim.Tests
             Assert.AreEqual("ask_fee", thermal.Verdict);
             Assert.AreEqual("+market/quote 902=1", thermal.MarketQuoteCommand);
             Assert.AreEqual("+works/quote sight_thermal", thermal.WorksQuoteCommand);
-
-            var strip = TacSimEconomyParsers.BuildBayStripVsRepairPlan(bay, trade, "#88");
-            Assert.AreEqual("strip_first", strip.Verdict);
-            Assert.AreEqual(2, strip.StrippableCount);
-            Assert.AreEqual(7800000L, strip.TotalRepairCostMinor);
-            Assert.AreEqual(4600000L, strip.TotalIntactPartsValueMinor);
-            Assert.AreEqual(125000L, strip.TotalBaleMetalsValueMinor);
-            var cannonStrip = strip.Parts.Find(x => x.ComponentName == "cannon");
-            Assert.IsNotNull(cannonStrip);
-            Assert.AreEqual("+bay/strip #88=cannon", cannonStrip.StripCommand);
-            var ecmStrip = strip.Parts.Find(x => x.ComponentName == "ecm_pod");
-            Assert.IsNotNull(ecmStrip);
-            Assert.IsFalse(ecmStrip.Strippable);
-            Assert.IsEmpty(ecmStrip.StripCommand);
-
-            var lightBay = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Vanguard (#88) stands in a workshop.",
-                "Condition: operational.",
-                "hull  damaged  360/400",
-                "      cannon  intact",
-                "armor hull  500.00cr  1h00",
-                "all  500.00cr  1h00"
-            });
-            var lightStrip = TacSimEconomyParsers.BuildBayStripVsRepairPlan(lightBay, trade, "#88");
-            Assert.AreEqual("repair", lightStrip.Verdict);
         }
 
         [Test]
-        public void EconomyPanels_PreservesBayContextAndDispatchesConfirmedStripAndRefitSourcingActions()
+        public void EconomyPanels_DispatchesRefitSourcingActions()
         {
             var root = new GameObject("WaveOTRoot");
             try
@@ -135,24 +99,16 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, CrippledBayLines);
-                Assert.IsNotNull(panels.LatestBayStripVsRepairPlan);
-                Assert.AreEqual("strip_first", panels.LatestBayStripVsRepairPlan.Verdict);
-
-                int beforeStrip = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bay_strip_part", "cannon"));
-                Assert.AreEqual(beforeStrip, emitted.Count);
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bay_strip_part", "cannon"));
-                Assert.AreEqual("+bay/strip #88=cannon", emitted[emitted.Count - 1]);
-
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(CrippledBay)));
                 panels.SetProfitAdvisorOpen(true);
                 Assert.AreEqual(8, panels.LatestBayRefitParts.Count);
+                int sent = emitted.Count;
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_fit", "tacsim.part.weapon.laser_mk1"));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_fit", "tacsim.part.weapon.laser_mk1"));
-                Assert.AreEqual("+bay/fit #88=laser tacsim.part.weapon.laser_mk1", emitted[emitted.Count - 1]);
+                Assert.AreEqual(sent, emitted.Count, "it shows the bay desk, which has the part, the price and the button");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("refit_buy", "tacsim.part.sensor.thermal_mk1"));
                 Assert.AreEqual("+market/quote 902=1", emitted[emitted.Count - 1]);

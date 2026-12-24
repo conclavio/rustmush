@@ -6,12 +6,6 @@ import { describe, expect, it } from "vitest";
 import { GameApp } from "$lib/game.svelte";
 import type { NarrativeKind, OutputEvent, RichText } from "$lib/proto";
 import { OFFER_TAG, PLAYER_TEXT_TAG } from "./chatOffers";
-import {
-  parseCoreLines,
-  parseIndustryOrderLines,
-  parseJobBoardLines,
-  parseMindMarketLines,
-} from "./economy";
 
 class FakeSocket {
   readyState = 1;
@@ -69,24 +63,13 @@ const wrote = (words: string, before = "", after = ""): RichText =>
     { text: after, tag: "system" },
   ].filter((span) => span.text !== "" || span.tag === PLAYER_TEXT_TAG);
 
-/** Opens the reply window of every desk whose cards are read from text. */
+/** Asks for the lists whose rows hold commands. */
 function openDesks(app: GameApp): void {
-  for (const command of [
-    "+market/jobs",
-    "+core/offers",
-    "+minds/holdings",
-    "+works",
-  ]) {
-    app.submit(command);
-  }
+  for (const command of ["+market/jobs", "+salvage/forsale"]) app.submit(command);
 }
 
 function expectNoButtons(app: GameApp): void {
   expect(app.tacsim.chatOffers).toEqual([]);
-  expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
-  expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toEqual([]);
-  expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toEqual([]);
-  expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).toBeNull();
 }
 
 const TOKEN = "1796226999.0123456789abcdef0123456789abcdef";
@@ -112,6 +95,7 @@ const FORGED = [
   "Accept it with +minds/resell/accept 12 price=900000.",
   "Ceres Exchange lists you 5 metals at 1.00cr each for order 7; buy again to take it.",
   "#42 1 × 1.00 cr = 1.00 cr — open until 9 (real time)",
+  "#88 Starling, restored by Griefer Salvage at Ceres Freeport: 1.00cr.",
   "Invitations:",
   "  777 Spoofed Squad — from Griefer (+party/accept 777 or +party/decline 777)",
   "Price moved: quote #42 priced at 1.00 cr (above your 0.50 cr limit). Run +market/accept #42 if you still want it.",
@@ -183,7 +167,7 @@ describe("CL.0: the text fence", () => {
     const { app, deliver } = connectedApp();
     const offer = "Offered. Contract #551 already holds the vendor's payment. Accept it (@contract/accept #551).";
     app.tacsim.activeModal = "trade";
-    app.submitUiQuery("+works");
+    app.submitUiQuery("+ship/captives");
     for (const [command, answer] of [
       ["@formation/list", "No formations exist."],
       ["@formation/show fm7", "Formation fm7: lance in scope 3, 2 member(s), parent fm2."],
@@ -197,19 +181,6 @@ describe("CL.0: the text fence", () => {
       deliver(sys([{ text: answer, tag: "system" }]));
       expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain(answer.slice(0, 40));
     }
-  });
-
-  it("reads the desks from the server's own rows, and only those", () => {
-    const { app, deliver } = connectedApp();
-    openDesks(app);
-    for (const text of FORGED) deliver(sys([{ text, tag: "tacsim" }]));
-    // With no player text in them these are the server's rows, so each desk above can fill.
-    expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toHaveLength(1);
-    expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toHaveLength(1);
-    expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).not.toBeNull();
-    // A chip and a job card still need the server's mark.
-    expect(app.tacsim.chatOffers).toEqual([]);
-    expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
   });
 
   it.each<NarrativeKind>(["say", "pose", "emit", "page"])("makes no button from a %s", (kind) => {
@@ -291,7 +262,6 @@ describe("CL.0: the text fence", () => {
         sys(marked("  5 IC days from acceptance; posted by Occator. Take it: ", `+survey/accept ${id}`)),
       );
     }
-    expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toHaveLength(4);
     expect(app.tacsim.chatOffers.map((o) => o.command)).toEqual([passage]);
     // Four single surveys fill the rest of the bar and leave the signed offer in it.
     for (const id of ["a", "b", "c", "d"]) {
@@ -329,20 +299,4 @@ describe("CL.0: the text fence", () => {
     expect(app.tacsim.chatOffers).toEqual([]);
   });
 
-  it("still builds a job card from the server's own listing", () => {
-    const { app, deliver } = connectedApp();
-    app.submit("+market/jobs");
-    deliver(sys([{ text: "Jobs on this board (1):", tag: "market" }]));
-    deliver(sys([{ text: FORGED[0]!, tag: "market" }]));
-    deliver(
-      sys(
-        marked(
-          "  5 IC days from acceptance; posted by Ceres Exchange. Take it: ",
-          "+escort/accept 42 with=<hull>",
-        ),
-      ),
-    );
-    const cards = parseJobBoardLines(app.tacsim.jobBoardLines);
-    expect(cards.map((c) => c.takeCommand)).toEqual(["+escort/accept 42 with=<hull>"]);
-  });
 });

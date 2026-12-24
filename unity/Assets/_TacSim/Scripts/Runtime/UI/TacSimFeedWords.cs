@@ -27,6 +27,9 @@ namespace TacSim.UI
         /// <summary>The rows of a list, and none while there is no list.</summary>
         public static List<JsonNode> Rows(JsonNode list) => list?["rows"].AsArray() ?? NoRows;
 
+        /// <summary>The same for a list that can be a plain array.</summary>
+        public static List<JsonNode> PlainRows(JsonNode list) => (list.IsArray ? list.AsArray() : list["rows"].AsArray()) ?? NoRows;
+
         public const string UnknownList = "What is in this list is unknown.";
 
         /// <summary>

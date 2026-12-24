@@ -119,7 +119,7 @@ namespace TacSim.UI
         public readonly bool SoundDone;
         public readonly bool HasMineStep;
         public readonly bool MineDone;
-        /// <summary>The ore is mined, nothing says that rig 1 is home, and the quest cannot be finished or checked here.</summary>
+        /// <summary>The ore is mined, a rig is known to be out, and the quest cannot be finished or checked here.</summary>
         public readonly bool RecoverRig;
         public readonly string NextStepText;
 
@@ -154,10 +154,10 @@ namespace TacSim.UI
             if (!ScanDone)
                 return "Prep: +license  |  +tv/lease  |  +chart/ground";
             if (!MineDone)
-                return "Prep: +chart/ground  |  Recover: +tv/1 recover go";
+                return $"Prep: +chart/ground  |  Recover: {TacSimRecoverRig.Command}";
             if (!RecoverRig)
                 return NextStepText;
-            return $"Recover: +tv/1 recover go (unload {TargetOreSlug} into hold)";
+            return $"Recover: {TacSimRecoverRig.Command} (unload {TargetOreSlug} into hold)";
         }
     }
 
@@ -409,17 +409,21 @@ namespace TacSim.UI
             }
         }
 
-        private bool _rigOut;
+        /// <summary>The rigs outside the bay. One that is parked cannot drive home, so it comes after each that is out.</summary>
+        private readonly SortedSet<(bool Stuck, int Slot)> _rigsOut = new SortedSet<(bool Stuck, int Slot)>();
 
         /// <summary>
-        /// Reads where rig 1, which the recover command names, is from a `tv.status` frame. The server sends one
-        /// only when a rig changes, so until then no rig is asked for.
+        /// Reads where a rig is from a `tv.status` frame. The server sends one only when a rig changes, so until then no rig
+        /// is asked for.
         /// </summary>
         public void ObserveRigStatus(JsonNode frame)
         {
-            if (frame == null || !frame.IsObject || frame["rig"].Int("slot", 0) != 1) return;
+            if (frame == null || !frame.IsObject || !frame["rig"]["slot"].IsNumber) return;
             string state = frame["rig"].Str("state", string.Empty);
-            _rigOut = state.Length > 0 && state != "bay";
+            int slot = frame["rig"].Int("slot", 0);
+            _rigsOut.RemoveWhere(rig => rig.Slot == slot);
+            if (state.Length > 0 && state != "bay") _rigsOut.Add((state != "out", slot));
+            TacSimRecoverRig.Slot = _rigsOut.Count > 0 ? _rigsOut.Min.Slot : (int?)null;
             MarkRigOut(LatestPanel);
             SyncStructuredTrackerCard();
         }
@@ -428,7 +432,7 @@ namespace TacSim.UI
         {
             if (panel == null) return;
             foreach (var q in panel.Active)
-                if (q != null) q.RigOut = _rigOut;
+                if (q != null) q.RigOut = _rigsOut.Count > 0;
         }
 
         private bool IsAboardHullWrecked => _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
@@ -1000,7 +1004,7 @@ namespace TacSim.UI
                 }
                 else if (qm.RecoverRig)
                 {
-                    summary = $"[RECOVER RIG FIRST] {oreLabel}: {oreCur}/1 t (run +tv/1 recover go)";
+                    summary = $"[RECOVER RIG FIRST] {oreLabel}: {oreCur}/1 t (run {TacSimRecoverRig.Command})";
                 }
                 else
                 {
@@ -3065,7 +3069,8 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
-            _rigOut = false;
+            _rigsOut.Clear();
+            TacSimRecoverRig.Slot = null;
             _questLines.Clear();
             _questPlainLines.Clear();
             LatestPanel = null;
@@ -3257,7 +3262,7 @@ namespace TacSim.UI
             {
                 if (QuestNeedsRigRecovery(active))
                 {
-                    OnCommandRequested?.Invoke("+tv/1 recover go");
+                    OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
                     CloseQuestDialog();
                     return true;
                 }
@@ -3690,7 +3695,7 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(_trackerRouteCommand))
                         OnCommandRequested?.Invoke(_trackerRouteCommand);
                     else
-                        OnCommandRequested?.Invoke("+tv/1 recover go");
+                        OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
                     return;
                 }
                 if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
@@ -4098,7 +4103,7 @@ namespace TacSim.UI
             if (TryGetSurfaceMiningStatusForQuest(active, out var miningStatus) && miningStatus.RecoverRig)
             {
                 label = "Recover Rig";
-                command = "+tv/1 recover go";
+                command = TacSimRecoverRig.Command;
                 return true;
             }
             if (TryGetDestinationPortForQuest(active, out var dest))
@@ -4150,7 +4155,7 @@ namespace TacSim.UI
                 _boundTradeState.GetHoldCommodityQuantity(qmGuard.TargetOreSlug) < 1)
             {
                 label = "Recover Rig";
-                command = "+tv/1 recover go";
+                command = TacSimRecoverRig.Command;
                 return true;
             }
             if (active.CanFinishNow || active.CanCheckNow || active.ReadyToFinish)
@@ -4250,8 +4255,8 @@ namespace TacSim.UI
                             if (!atDestPort &&
                                 string.Equals(need.CommoditySlug, "carbon_ore", StringComparison.OrdinalIgnoreCase))
                             {
-                                label = "Recover Rig / Load Ore (+tv/1 recover go)";
-                                command = "+tv/1 recover go";
+                                label = $"Recover Rig / Load Ore ({TacSimRecoverRig.Command})";
+                                command = TacSimRecoverRig.Command;
                                 return true;
                             }
                         }
@@ -4517,7 +4522,7 @@ namespace TacSim.UI
             {
                 var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
                 if (QuestNeedsRigRecovery(active))
-                    OnCommandRequested?.Invoke("+tv/1 recover go");
+                    OnCommandRequested?.Invoke(TacSimRecoverRig.Command);
                 else if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                     OnCommandRequested?.Invoke(active.FinishCmd);
                 else if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
@@ -4740,7 +4745,7 @@ namespace TacSim.UI
                             : (q.CanFinishNow ? "<color=#55EE99>[?]</color> " : string.Empty);
                         sb.Append($"{readyLead}<b><color=#FFDF77>[{sel + 1}/{LatestPanel.Active.Count}] {MushProtocol.EscapeUnityRichText(q.Title)}</color></b>{activeStepTag}\n");
                         if (jNeedsRigRecovery)
-                            sb.Append("<color=#FF7766><b>[!] RECOVER RIG FIRST — RUN +tv/1 recover go BEFORE TURNING IN</b></color>\n");
+                            sb.Append($"<color=#FF7766><b>[!] RECOVER RIG FIRST — RUN {TacSimRecoverRig.Command} BEFORE TURNING IN</b></color>\n");
                         else if (q.CanFinishNow)
                             sb.Append("<color=#55EE99><b>READY TO COMPLETE HERE</b></color>\n");
                         sb.Append($"<color=#77DDFF>Giver: {MushProtocol.EscapeUnityRichText(q.GiverName)}  ·  Turn in: {MushProtocol.EscapeUnityRichText(q.TurnInName)}</color>\n");

@@ -35,8 +35,7 @@ fn answered(server: &mut RecordedServer) {
 
 /// The time passes in which a key that is held down comes again.
 fn lets_go(server: &mut RecordedServer) {
-    let pressed = &mut server.app.port_walk.spending.pressed;
-    *pressed = pressed.and_then(|at| at.checked_sub(LET_GO));
+    server.app.port_walk.spending.let_go();
 }
 
 fn says(server: &mut RecordedServer, text: &str) {

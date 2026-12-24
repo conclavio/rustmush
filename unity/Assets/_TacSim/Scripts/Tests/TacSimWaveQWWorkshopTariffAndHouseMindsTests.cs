@@ -56,6 +56,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -66,14 +67,11 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_tariff_bay", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_tariff_quote", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_tariff_market", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
-                        "+bay ship",
-                        "+bay/quote ship",
                         "+market"
                     },
                     emitted);

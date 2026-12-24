@@ -9,7 +9,7 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave PC: Ground Mining Prospector Hopper Cycle Planner & Bay Readiness Advisor.
+    /// Wave PC: Ground Mining Prospector Hopper Cycle Planner.
     /// </summary>
     public sealed class TacSimWavePCMiningRigAndFleetReadinessTests
     {
@@ -50,13 +50,6 @@ namespace TacSim.Tests
             "Rig 1 now holds GUARD.",
             "Your order does not reach Rig 2: the relay to it is jammed. It still holds RETURN.",
             "Occator offers rig 1 operational loans under the recorded agreement. Confirm with +tv/1/permissions go",
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: operational.",
-            "hull  damaged  300/400",
-            "      cannon_105  intact  10/40 rounds",
-            "armor hull  400.00cr  2h00",
-            "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30",
-            "Sentinel is sealed aboard the Phoenix under license 12, at Class II."
         };
 
         [Test]
@@ -87,24 +80,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BuildFleetBayReadinessAdvisor_AggregatesBayAndMindBlockers()
-        {
-            var bay = TacSimEconomyParsers.ParseBayLines(IndustryEchoLines);
-            var wrk = TacSimEconomyParsers.ParseWreckAndLedgerLines(IndustryEchoLines);
-
-            var plan = TacSimEconomyParsers.BuildFleetBayReadinessAdvisor(bay, wrk, "#77");
-
-            Assert.IsTrue(plan.HullDamaged);
-            Assert.IsTrue(plan.OrdnanceShort);
-            Assert.IsTrue(plan.ShipMindSealed);
-            Assert.AreEqual("refit_locked", plan.Verdict);
-            Assert.AreEqual(20, plan.ReadinessScorePct);
-            Assert.AreEqual("+ship/mind off go", plan.UnsealMindConfirmCommand);
-            Assert.AreEqual("+bay/order #77=rearm", plan.RearmBayCommand);
-        }
-
-        [Test]
-        public void EconomyPanels_WavePCAdvisorEmitsRigCycleAndFleetReadinessActionsWithConfirmGuards()
+        public void EconomyPanels_WavePCAdvisorEmitsRigCycleActions()
         {
             var root = new GameObject("WavePCRoot");
             try
@@ -122,24 +98,9 @@ namespace TacSim.Tests
 
                 Assert.IsNotNull(panels.LatestMiningRigCyclePlanner);
                 Assert.AreEqual("strategic_ore", panels.LatestMiningRigCyclePlanner.BestOreGood);
-                Assert.IsNotNull(panels.LatestFleetBayReadiness);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("rig_cycle_bay_out", string.Empty));
                 Assert.AreEqual("+tv/bay out", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fleet_rearm", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fleet_rearm", string.Empty));
-                Assert.AreEqual("+bay/order #77=rearm", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fleet_unseal_preview", string.Empty));
-                Assert.AreEqual("+ship/mind off", emitted[emitted.Count - 1]);
-
-                // 2-click confirmation guard on unsealing ship mind:
-                int beforeUnseal = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fleet_unseal_confirm", string.Empty));
-                Assert.AreEqual(beforeUnseal, emitted.Count, "First click on UNSEAL must arm confirm only.");
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("fleet_unseal_confirm", string.Empty));
-                Assert.AreEqual("+ship/mind off go", emitted[emitted.Count - 1]);
             }
             finally
             {

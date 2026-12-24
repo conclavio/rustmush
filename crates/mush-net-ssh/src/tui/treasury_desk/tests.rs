@@ -330,10 +330,9 @@ fn a_term_of_the_license_is_bought_at_the_servers_price() {
         license["term_ic_days"]
     );
     shows(&mut server, &[&pays]);
-    // Without its `go` the command states the price and buys nothing.
-    assert_eq!(server.commands, ["+license/buy"]);
+    assert_eq!(server.commands, [""; 0], "the price is on the screen");
     server.press(b"\r");
-    assert_eq!(server.commands, ["+license/buy", "+license/buy go"]);
+    assert_eq!(server.commands, ["+license/buy go"]);
 }
 
 // ---- the treasury ----

@@ -121,10 +121,13 @@
   let {
     app,
     onCmd,
+    opensOn = null,
     onClose,
   }: {
     app: GameApp;
     onCmd: (cmd: string) => void;
+    /** The tab that whoever opened the window points to. */
+    opensOn?: "field" | "law" | null;
     onClose: () => void;
   } = $props();
 
@@ -140,7 +143,7 @@
     | "law"
     | "notes";
   // An open void offer lasts seconds, so the desk opens on the tab that takes it.
-  let activeTab = $state<SquadTab>(untrack(() => app.voidOffer.open) ? "field" : "party");
+  let activeTab = $state<SquadTab>(untrack(() => (app.voidOffer.open ? "field" : (opensOn ?? "party"))));
 
   const FIELD_BEARINGS = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
   const FIELD_BANDS = ["", "close", "near", "far", "distant"] as const;

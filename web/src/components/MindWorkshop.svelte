@@ -4,6 +4,7 @@
   import type { CardValue } from "$lib/mind-card";
   import MindCard from "./MindCard.svelte";
   import MindEditor from "./MindEditor.svelte";
+  import MindRegistry from "./MindRegistry.svelte";
   import MindBulkControls from "./MindBulkControls.svelte";
 
   let { minds, prefill }: { minds: MindsStore; prefill: (line: string) => void } = $props();
@@ -167,6 +168,7 @@
           <button type="button" disabled={!removeConfirmed || minds.readonly || minds.dirty} onclick={() => void minds.lifecycle({ kind: "remove" })}>Remove library entry</button>
         </details>
       {:else}<p>Select a mind or create a working copy from Standard.</p>{/if}
+      <MindRegistry {minds} />
       <details><summary>Proving ground and replay bench</summary><MindBulkControls {minds} prefill={command} /></details>
     </main>
   </div>

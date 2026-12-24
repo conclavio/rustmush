@@ -135,7 +135,7 @@
       return { label: "Under Way", reason: "Ship is already under way" };
     }
     if (needsRigRecovery) {
-      return { label: "Recover Rig First", reason: "Recover surface rig (+tv/1 recover go) before undocking" };
+      return { label: "Recover Rig First", reason: `Recover surface rig (${app.quests.recoverRigCommand}) before undocking` };
     }
     return null;
   });
@@ -516,7 +516,7 @@
         </span>
         {#if needsRigRecovery}
           <strong>Recover Rig First</strong>
-          <span class="muted">— stow mined ore (+tv/1 recover go) before returning to {questDest?.portLabel ?? "Ceres Freeport"}</span>
+          <span class="muted">— stow mined ore ({app.quests.recoverRigCommand}) before returning to {questDest?.portLabel ?? "Ceres Freeport"}</span>
         {:else if questDest && arrivedAtDest}
           <strong>At {questDest.portLabel}</strong>
           <span class="muted">— {questDest.questTitle}</span>
@@ -537,9 +537,9 @@
             <button
               type="button"
               class="qplan-btn recover"
-              onclick={() => app.focusComposer?.("+tv/1 recover go")}
+              onclick={() => app.focusComposer?.(app.quests.recoverRigCommand)}
             >
-              Recover Rig (+tv/1 recover go)
+              Recover Rig ({app.quests.recoverRigCommand})
             </button>
           {:else if questDest && arrivedAtDest}
             {#if app.quests?.trackedQuest?.canFinishNow && app.quests.trackedQuest.finishCmd}
@@ -578,9 +578,9 @@
                 <button
                   type="button"
                   class="qground-btn"
-                  onclick={() => app.focusComposer?.("+tv/1 recover go")}
+                  onclick={() => app.focusComposer?.(app.quests.recoverRigCommand)}
                 >
-                  Recover Rig (+tv/1 recover go)
+                  Recover Rig ({app.quests.recoverRigCommand})
                 </button>
                 <button
                   type="button"

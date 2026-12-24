@@ -29,9 +29,7 @@ describe("the commands of a home and of a station", () => {
   });
 
   it("hides no command whose desk reads a feed", () => {
-    // The trade window still asks for it.
-    expect(isBackgroundUiQuery("+stations")).toBe(true);
-    for (const typed of ["+home", "+guest", "+home/leave #14", "+focus", "+focus/release", "+relay", "+relay/receipts", "+relay/buy 9"]) {
+    for (const typed of ["+home", "+guest", "+home/leave #14", "+focus", "+focus/release", "+stations", "@station/show", "+relay", "+relay/receipts", "+relay/buy 9"]) {
       expect(isBackgroundUiQuery(typed), typed).toBe(false);
     }
   });

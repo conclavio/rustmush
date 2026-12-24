@@ -20,9 +20,7 @@ import {
   buildGroundMunitionsRefitAdvisor,
   buildGroundWeaponMountCraftAdvisor,
   buildHeavyRecoveryFleetAdvisor,
-  buildHullResaleReadinessAdvisor,
   buildHullSelfSmeltAdvisor,
-  buildIndustryQueueTracker,
   buildJobAndTradeStackPlan,
   buildModuleCraftVsBuyAdvisor,
   buildMunitionsRestockPlan,
@@ -35,25 +33,21 @@ import {
   buildRecipeProcurementPlan,
   buildRelayTrunkCoverageAtlas,
   buildRigLeaseVsBuildAdvisor,
-  buildSalvagePortfolioAdvisor,
   buildSensorEwRefitAdvisor,
   buildShipyardHullCommissionScheduler,
   buildSpaceOrdnanceReadinessAdvisor,
   buildSupplyChainBottleneckAdvisor,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildTwoStageRelayChainPlanner,
-  buildWorkshopLaborScheduleAdvisor,
   buildWorkshopLaborTariffSchedule,
-  buildWorkshopTariffAuditor,
-  evaluateAndRankJobBoardCards,
-  parseBayLines,
-  parseIndustryOrderLines,
-  parseJobBoardLines,
-  parseSalvageDeskLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
+import { haulRow } from "../fixtures/jobRows";
+import { jobFacts } from "./jobsDesk";
+import { bayJob, bayOf } from "../fixtures/heldFeeds";
 import { filedPlan, sell, step } from "../fixtures/hulls";
 import { portRef, postedBid } from "./reference";
+import type { OrderFacts } from "./worksDesk";
 import { planProfit } from "./sailingPlan";
 import {
   compareGroundWashFamilies,
@@ -107,33 +101,8 @@ const TO_STICKNEY = { port: "ceres", to: { stickney: { secs: 356_451, soloDays: 
 
 const FRAME = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/port/port_trade.json"), "utf8")) as Record<string, unknown>;
 
-/** One haul on the job board, in the server's own words, against a hold with `kg` and `liters` free. */
-const haul = (label: string, qty: number, kg: number, liters: number) =>
-  evaluateAndRankJobBoardCards({
-    cards: parseJobBoardLines([
-      `Haul: carry ${qty} ${label} to Stickney Yards. Pays 100.00cr, bond 10.00cr.`,
-      "  due today; posted by Station. Take it: +haul/accept 7",
-    ]),
-    hasHoldCapacity: true,
-    freeHoldKg: kg,
-    freeHoldL: liters,
-    freeTankKg: kg,
-    availCreditsMinor: 1_000_000,
-  }).cards[0]!.economics;
-
 describe("the size of a good", () => {
-  it("is the shipped one while the goods feed is not read (B-230)", () => {
-    const sized = GOODS.filter((good) => good.measures["si.mass_kg"] && good.id !== "provisions" && !good.id.endsWith("_ore"));
-    expect(sized.length).toBeGreaterThan(25);
-    for (const { label, measures } of sized) {
-      const kg = measures["si.mass_kg"]!;
-      const liters = measures["si.volume_l"]!;
-      expect(haul(label, 1, kg, liters).fitsHold, label).toBe(true);
-      expect(haul(label, 1, kg - 1, liters).fitsHold, `${label}, a kilogram short`).toBe(false);
-      if (label !== "reaction mass") {
-        expect(haul(label, 1, kg, liters - 1).fitsHold, `${label}, a liter short`).toBe(false);
-      }
-    }
+  it("of a munition is the shipped one (B-230)", () => {
     for (const munition of SHIPPED_MUNITIONS) {
       const good = GOODS.find((g) => g.id === munition.goodId)!;
       expect([munition.massKg, munition.volumeL, munition.referenceMinor], munition.goodId).toEqual([
@@ -144,39 +113,17 @@ describe("the size of a good", () => {
     }
   });
 
-  it("is not made up for a good that no table has (B-230)", () => {
-    const kit = GOODS.find((good) => good.id === "tacsim.hull_kit.dray")!;
-    expect(kit.measures).toEqual({});
-    expect(haul(kit.label, 1, 5_000, 5_000)).toMatchObject({ hasHoldCheck: false, haulTonnes: 0, holdFitText: "Fit not known" });
-  });
 });
 
 describe("the workshop cards", () => {
-  const JAMMED = [
-    "Line Tank (#44) stands in a workshop.",
-    "  hull      intact     100/100",
-    "      cannon    jammed",
-  ];
-
   it("give a rate only where there is a workshop (B-232, B-239)", () => {
     for (const { venue, workshop } of PORTS) {
       const rate = workshop?.multiplier_permille ?? 0;
       const tariff = buildWorkshopLaborTariffSchedule({ venueId: venue });
-      const schedule = buildWorkshopLaborScheduleAdvisor({ venueId: venue });
-      expect([tariff.localMultiplierPermille, schedule.localMultiplierPermille], venue).toEqual([rate, rate]);
-      expect([tariff.status === "no_workshop", schedule.status === "no_workshop"], venue).toEqual([!workshop, !workshop]);
-      if (!workshop) expect(`${tariff.statusLabel} ${schedule.statusLabel}`, venue).toBe("No Workshop Here No Workshop Here");
+      expect(tariff.localMultiplierPermille, venue).toBe(rate);
+      expect(tariff.status === "no_workshop", venue).toBe(!workshop);
+      if (!workshop) expect(tariff.statusLabel, venue).toBe("No Workshop Here");
     }
-    const away = buildWorkshopLaborScheduleAdvisor({ venueId: "isidis" }, parseBayLines(JAMMED));
-    expect(away).toMatchObject({ status: "no_workshop", estimatedLocalLaborMinor: 0, estimatedStickneyLaborMinor: 20_000 });
-    expect(away.advisoryNote).toContain("about 200cr at Stickney");
-  });
-
-  it("bill a jammed part as a repair, on both cards (B-239)", () => {
-    const bay = parseBayLines(JAMMED);
-    const schedule = buildWorkshopLaborScheduleAdvisor({ venueId: "ceres" }, bay);
-    expect(schedule).toMatchObject({ damagedComponentsCount: 1, estimatedLocalLaborMinor: 24_000 });
-    expect(buildWorkshopTariffAuditor(bay).damagedComponentsCount).toBe(1);
   });
 });
 
@@ -189,9 +136,7 @@ describe("the cards on the port here", () => {
     for (const trade of [flight, null]) {
       const relay = buildRelayTrunkCoverageAtlas(trade);
       expect(relay).toMatchObject({ localPortId: "", isLocalPortCovered: false, status: "no_port", statusLabel: "No Port Here" });
-      for (const card of [buildWorkshopLaborTariffSchedule(trade), buildWorkshopLaborScheduleAdvisor(trade)]) {
-        expect(card).toMatchObject({ localPortId: "", localMultiplierPermille: 0, status: "no_workshop", statusLabel: "No Port Here" });
-      }
+      expect(buildWorkshopLaborTariffSchedule(trade)).toMatchObject({ localPortId: "", localMultiplierPermille: 0, status: "no_workshop", statusLabel: "No Port Here" });
     }
   });
 });
@@ -295,16 +240,6 @@ describe("the customs card", () => {
     // 7 t at 40 cr, 5% of it.
     expect(card).toMatchObject({ isidisDutiableUnits: 7, isidisImportDutyMinor: 1_400 });
     expect(card.rows).toHaveLength(1);
-  });
-});
-
-describe("the hull resale card", () => {
-  it("is not ready for a player with no hull (B-281)", () => {
-    const none = buildHullResaleReadinessAdvisor({ venueId: "ceres", hullId: null });
-    expect(none).toMatchObject({ status: "blocked", statusLabel: "1 Resale Blocker(s)" });
-    expect(none.gates[0]).toMatchObject({ gateId: "hull_known", passed: false, detail: "No ship of yours is here." });
-    expect(none.advisoryNote).not.toContain("#<hull>");
-    expect(buildHullResaleReadinessAdvisor({ venueId: "ceres", hullId: "#77" }).statusLabel).toBe("Ready to List");
   });
 });
 
@@ -428,27 +363,33 @@ describe("the orbital mining card", () => {
   });
 });
 
+/** An order that waits for its materials. */
+const SHORT_OF_ALLOYS: OrderFacts = { orderId: "21", recipe: "fittings", shortfalls: [{ goodSlug: "structural_alloys", requiredQty: 5 }] };
+
 describe("the supply card", () => {
-  const need = (...lines: string[]): number =>
-    buildSupplyChainBottleneckAdvisor({ venueId: "ceres" }, parseIndustryOrderLines(["The works here: 4 slots, 1 free.", ...lines]))
-      .materials.find((row) => row.goodSlug === "metals")?.requiredQty ?? 0;
-  const QUOTE = "structural_alloys x4: bill 20 metals; 1.5 IC days (36 work units); fee 50.00cr; booking fee 5.00cr.";
+  const metals = [{ goodSlug: "metals", requiredQty: 20 }];
+  const quote = { recipe: "structural_alloys", bill: metals };
+  const card = (orders: OrderFacts[] | null) => buildSupplyChainBottleneckAdvisor({ venueId: "ceres" }, orders, quote);
+  const need = (...orders: OrderFacts[]): number => card(orders).materials.find((row) => row.goodSlug === "metals")?.requiredQty ?? 0;
 
   it("counts the bill of a quote once when an order waits for the same goods (B-255)", () => {
-    expect(need(QUOTE)).toBe(20);
-    expect(need("  Order 21: structural_alloys x4, booked, short 20 metals.", QUOTE)).toBe(20);
-    expect(need("  Order 21: fittings x1, booked, short 20 metals.", QUOTE)).toBe(40);
+    expect(need()).toBe(20);
+    expect(need({ orderId: "21", recipe: "structural_alloys", shortfalls: metals })).toBe(20);
+    expect(need({ orderId: "21", recipe: "fittings", shortfalls: metals })).toBe(40);
+  });
+
+  it("calls orders that were not read unknown, and not none", () => {
+    expect(buildSupplyChainBottleneckAdvisor({ venueId: "ceres" }, null).statusLabel).toBe("Orders Unknown");
+    expect(buildSupplyChainBottleneckAdvisor({ venueId: "ceres" }, []).statusLabel).toBe("No Active BOM");
   });
 });
 
 describe("the cargo mix beside a haul", () => {
   const stack = (goodId: string, cargoMaxL: number, qty = 20) => {
     const good = GOODS.find((g) => g.id === goodId)!;
+    const all = (measure: keyof typeof good.measures): number | null => (good.measures[measure] === undefined ? null : qty * good.measures[measure]);
     return buildJobAndTradeStackPlan(
-      parseJobBoardLines([
-        `Haul: carry ${qty} ${good.label} to Stickney Yards (duty 40.00cr at Kirkwood). Pays 900.00cr, bond 10.00cr.`,
-        "  due today; posted by Station. Take it: +haul/accept 7",
-      ]),
+      jobFacts({ rows: [haulRow({ good: goodId, massKg: all("si.mass_kg"), volumeL: all("si.volume_l") })] }),
       { venueId: "ceres", creditsMinor: 10_000_000, stowage: { cargoKg: 0, cargoMaxKg: 100_000, cargoL: 0, cargoMaxL } },
       "stickney",
     );
@@ -584,8 +525,6 @@ describe("one cheap listing (B-041)", () => {
     const plan = buildRecipeProcurementPlan(trade, "fittings", 1)!;
     expect(plan.ingredients[0]).toMatchObject({ goodId: "structural_alloys", shortfallQty: 5, estimatedBuyCostMinor: alloys(5) });
     expect(plan).toMatchObject({ estimatedShortfallCostMinor: alloys(5) + ref("carbon_ore"), affordable: false, allLocallyBuyable: false });
-    const orders = parseIndustryOrderLines(["The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."]).orders;
-    expect(buildIndustryQueueTracker(orders, trade).totalEstimatedShortfallCostMinor).toBe(alloys(5));
 
     const hauler = buildPowerPlantWorksAdvisor(trade).rows.find((row) => row.recipeId === "plant_hauler")!;
     expect(hauler.bomCostMinor).toBe(alloys(25) + 8 * parts + 2 * ref("carbon_ore"));
@@ -594,8 +533,6 @@ describe("one cheap listing (B-041)", () => {
     expect(buildTwoStageRelayChainPlanner(trade)).toMatchObject({
       stage1BlankBomMinor: alloys(2) + boards, stage2AdditionalBomMinor: 2 * boards, totalChainBomMinor: alloys(2) + 3 * boards,
     });
-    const sale = parseSalvageDeskLines(["Hulls for sale by the recovery houses:", "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr."]);
-    expect(buildSalvagePortfolioAdvisor(sale, trade).forSaleDeals[0]!.estNewBuildMaterialMinor).toBe(alloys(3) + parts);
     const pods = buildSensorEwRefitAdvisor({ venueId: "ceres", asks: [ask("strategic_ore", 1, 100)] }).rows.find((row) => row.shortId === "ecm_mk1")!;
     expect(pods.batchBomMinor).toBe(100 + 2 * ref("strategic_ore") + 2 * boards + 2 * parts);
   });
@@ -639,8 +576,8 @@ describe("one cheap listing (B-041)", () => {
     expect(buildCorridorPassengerDirectoryAdvisor(stores).localTraveler!.provisionsCostMinor).toBe(100 + 4 * 1_000);
     const fare = buildPassengerBerthEconomicsAdvisor(stores).localTraveler!;
     expect(fare.extraProvisionsCostMinor).toBe(100 + (fare.estTripDays! - 1) * 1_000);
-    const crew = [{}, {}] as unknown as NonNullable<Parameters<typeof buildCrewPayrollBurnAdvisor>[0]>["crew"];
-    expect(buildCrewPayrollBurnAdvisor({ crew } as Parameters<typeof buildCrewPayrollBurnAdvisor>[0], stores).dailyProvisionsCostMinor).toBe(100 + 2 * 1_000);
+    const roster = { crewCount: 2, dailyWageMinor: 0, passengers: [] };
+    expect(buildCrewPayrollBurnAdvisor(roster, stores)!.dailyProvisionsCostMinor).toBe(100 + 2 * 1_000);
 
     // 25 t of metals make 20 t of alloys, and those take 4 t of carbon ore.
     const run = (...asks: ReturnType<typeof ask>[]) =>
@@ -655,7 +592,7 @@ describe("one cheap listing (B-041)", () => {
     const card = (trade: Trade) =>
       buildSupplyChainBottleneckAdvisor(
         { venueId: "ceres", clearedVenues: ["stickney"], ...trade },
-        parseIndustryOrderLines(["The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."]),
+        [SHORT_OF_ALLOYS],
       );
     const here = { ...askQuote("ceres", 100, 1), isCurrentPort: true };
     const beside = card({
@@ -774,15 +711,14 @@ describe("one cheap listing (B-041)", () => {
     expect(buildFuelBunkeringAdvisor(aboard("propellant", 12_000))).toMatchObject({ verdict: "not_read", planCheapestFuelPortCommand: "+ship/plan ceres" });
     expect(buildFuelBunkeringAdvisor(aboard("provisions")).advisoryNote).toContain("(1cr for 1, all that the bulletin prices here)");
 
-    const orders = parseIndustryOrderLines(["The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."]);
-    const supply = buildSupplyChainBottleneckAdvisor(aboard("structural_alloys"), orders);
+    const supply = buildSupplyChainBottleneckAdvisor(aboard("structural_alloys"), [SHORT_OF_ALLOYS]);
     expect(supply.materials[0]).toMatchObject({ coverageLabel: "1t at Bulletin Price, Rest Not Read", localFillQty: 1, actionCommand: null });
     expect(supply.advisoryNote).toContain("(~1cr to buy what is priced here)");
   });
 
   it("does not price a restock of the magazines, or a works batch beside it", () => {
     // The rotary lacks 8 boxes. One is for sale at 1 cr.
-    const bay = parseBayLines(["Escort (#88) stands in a workshop.", "  hull      intact     400/400", "      pdc_rotary  intact  0/4000 rounds"]);
+    const bay = bayOf({}, bayJob("magazine:pdc_rotary", 20, { job: { kind: "magazine", good: "pd_box", rounds: 4_000, units: 8 } }));
     const ref = (good: string) => GOODS.find((g) => g.id === good)!.reference_major * 100;
     const restock = (...asks: ReturnType<typeof ask>[]) => {
       const plan = buildMunitionsRestockPlan({ venueId: "ceres", asks }, bay);
@@ -805,12 +741,9 @@ describe("one cheap listing (B-041)", () => {
       stowage: { propellantKg: 50_000, propellantMaxKg: 80_000, provisionsCrewDays: 30, provisionsMaxCrewDays: 120, cargoLines: [] },
     };
     const value = 100 + 49 * 4_000 + 30 * 1_000;
-    expect(buildCoopDormancyAndReleaseGuard(trade, charter())).toMatchObject({
+    expect(buildCoopDormancyAndReleaseGuard(trade, charter(), bayOf())).toMatchObject({
       forfeitValueMinor: value, status: "high_forfeit_exposure", statusLabel: "Forfeit Risk 2,261cr",
     });
-    const resale = buildHullResaleReadinessAdvisor(trade);
-    expect(resale.fuelAndStoresForfeitMinor).toBe(value);
-    expect(resale.advisoryNote).toContain("Include 2,261cr of onboard fuel/stores");
   });
 
   it("does not say that a good is sold here when its price is from elsewhere", () => {

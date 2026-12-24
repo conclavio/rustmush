@@ -78,7 +78,7 @@ namespace TacSim.Tests
             var highForfeit = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(
                 BuildWavePXTradeFixture("ceres", 50000L, 30, withCargo: false),
                 activeCoop,
-                null);
+                TacSimBayRows.Of());
             Assert.AreEqual(0, highForfeit.BlockerCount);
             Assert.AreEqual(230000L, highForfeit.ForfeitValueMinor); // 50*4,000 + 30*1,000
             Assert.AreEqual("high_forfeit_exposure", highForfeit.Status);
@@ -87,7 +87,7 @@ namespace TacSim.Tests
             var blockedAway = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(
                 BuildWavePXTradeFixture("stickney", 10000L, 5, withCargo: true),
                 activeCoop,
-                null);
+                TacSimBayRows.Of());
             Assert.AreEqual("release_blocked", blockedAway.Status);
             Assert.AreEqual(2, blockedAway.BlockerCount);
             Assert.AreEqual("+ship/plan ceres", blockedAway.PlanCeresCommand);
@@ -111,6 +111,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -134,7 +135,6 @@ namespace TacSim.Tests
                     {
                         panels.LatestGroundMunitionsRefit.QuoteWorksCommand,
                         "+market",
-                        "+bay ship",
                         "+coop",
                         "+ship/orders",
                         "+ship/plan ceres"

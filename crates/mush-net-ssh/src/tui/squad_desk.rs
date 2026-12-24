@@ -1055,9 +1055,6 @@ mod tests {
         for read in ["+hull/box #", "+relay/outbox", "+relay/receipts"] {
             let mut rows = SquadDeskTab::ALL.iter().flat_map(|tab| tab.actions());
             assert!(rows.any(|row| row.command == read), "{read} has no row");
-            for tab in SquadDeskTab::ALL {
-                assert!(!tab.refresh_queries().contains(&read), "{tab:?}");
-            }
         }
         let mut server = RecordedServer::new();
         server.press(CTRL_B);
@@ -1072,9 +1069,8 @@ mod tests {
         // `mush_atlas::travel_cmd::cmd_intercept`). None may be sent bare.
         const NEVER_BARE: &[&str] = &["+hull/box", "+intercept"];
         for &tab in SquadDeskTab::ALL {
-            for query in tab.refresh_queries() {
-                assert!(READ_ONLY_ALLOWLIST.contains(query), "{tab:?} asks {query}");
-            }
+            let opened = SquadDeskState::default().open_on(tab);
+            assert!(opened.commands.is_empty(), "{tab:?}");
             for (row, act) in tab.actions().iter().enumerate() {
                 assert!(
                     act.prefill_only || !NEVER_BARE.contains(&act.command),

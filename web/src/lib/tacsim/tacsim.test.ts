@@ -9362,10 +9362,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   });
 
   it("Wave A: classifies silent background UI queries and strips raw HMAC tokens from NPC chat prose", () => {
-    expect(isBackgroundUiQuery("+works")).toBe(true);
-    expect(isBackgroundUiQuery("+market/jobs haul")).toBe(true);
-    // No window sends these by itself any more (CL.31, CL.33).
+    expect(isBackgroundUiQuery("+ship/captives")).toBe(true);
+    // No window sends these by itself any more (CL.31, CL.33, CL.36, CL.37).
     expect(isBackgroundUiQuery("+ship/orders")).toBe(false);
+    expect(isBackgroundUiQuery("+market/jobs haul")).toBe(false);
+    expect(isBackgroundUiQuery("+salvage")).toBe(false);
+    expect(isBackgroundUiQuery("+works")).toBe(false);
     expect(isBackgroundUiQuery("+market/history tacsim:metals")).toBe(false);
     expect(isBackgroundUiQuery("+debts")).toBe(false);
     expect(isBackgroundUiQuery("+works/buy 1")).toBe(false);

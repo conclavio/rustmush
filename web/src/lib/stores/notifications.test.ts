@@ -126,7 +126,7 @@ describe("NotificationStore", () => {
     expect(gTurn.text[0]?.text).toBe("Quest Turn-In Here [Step 3/7]: Receiving Counter");
     const gBoard = s.fromQuestArrival("Visiting Berth Gallery", false, 1000, undefined, true, { step: 3 })!;
     expect(gBoard.text[0]?.text).toBe("Board Ship Here [Step 3/7]: Visiting Berth Gallery (+ship/board)");
-    const gBay = s.fromQuestArrival("Vehicle Bay", false, 1100, undefined, false, { step: 6, recoverRig: true })!;
+    const gBay = s.fromQuestArrival("Vehicle Bay", false, 1100, undefined, false, { step: 6, recoverRig: "+tv/1 recover go" })!;
     expect(gBay.text[0]?.text).toBe("Recover Rig Here [Step 6/7]: Vehicle Bay (+tv/1 recover go)");
     expect(gBay.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });

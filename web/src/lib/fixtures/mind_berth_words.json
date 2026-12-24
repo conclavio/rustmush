@@ -1,0 +1,671 @@
+{
+ "about": "What the berth for a mind says on the web and in Unity (doc 53 unit CL.36b). A line with an act has the act below it: what it does -> its command, and `off` with the reason when it cannot be done. `license` and `organization` are what the player typed.",
+ "cases": [
+  {
+   "name": "a ship of the sample that carries no core",
+   "sample": "port_fleet.json",
+   "frame": null,
+   "license": "21",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Passenger Moth (#449)",
+    "No mind is sealed aboard the Passenger Moth. If you lose your link, the house default takes her home.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Passenger Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Passenger Moth has no mind sealed aboard to unseal.",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license 21 aboard the Passenger Moth -> +ship/mind filed:21 go: The Passenger Moth carries no core; her drive ROM flies a filed plan and decides nothing."
+   ]
+  },
+  {
+   "name": "a claim of the sample that is on its way",
+   "sample": "port_fleet_held.json",
+   "frame": null,
+   "license": "",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "The Registry is admitting license 7's claim on the Salt Moth.",
+    "She is held as she is while the claim stands, so no yard changes her fit.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: A mind is sealed aboard the Salt Moth at her berth in a port, before she undocks.",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license (none) aboard the Salt Moth -> +ship/mind filed: go: A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth."
+   ]
+  },
+  {
+   "name": "a ship that takes a mind",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": false,
+        "state": "none",
+        "name": null,
+        "license_id": null,
+        "holds_hull": false
+       },
+       "can_seal": true,
+       "seal_blocked_text": null,
+       "can_unseal": false,
+       "unseal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": " #0021 ",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
+    "The number of a license names the mind to seal.",
+    "  Seal license 21 aboard the Salt Moth: its mind takes her helm and sensors while her crew has no link, and holds a seat of the license until she next docks at a port -> +ship/mind filed:21 go"
+   ]
+  },
+  {
+   "name": "a license of an organization",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": false,
+        "state": "none",
+        "name": null,
+        "license_id": null,
+        "holds_hull": false
+       },
+       "can_seal": true,
+       "seal_blocked_text": null,
+       "can_unseal": false,
+       "unseal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "21",
+   "organization": "house_kestrel",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
+    "The number of a license names the mind to seal.",
+    "  Seal license 21 aboard the Salt Moth for house_kestrel: its mind takes her helm and sensors while her crew has no link, and holds a seat of the license until she next docks at a port -> +ship/mind filed:21 org=house_kestrel go"
+   ]
+  },
+  {
+   "name": "no license typed",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": false,
+        "state": "none",
+        "name": null,
+        "license_id": null,
+        "holds_hull": false
+       },
+       "can_seal": true,
+       "seal_blocked_text": null,
+       "can_unseal": false,
+       "unseal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "scout",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license (none) aboard the Salt Moth -> +ship/mind filed: go: Type the number of a license."
+   ]
+  },
+  {
+   "name": "an organization that no command can name",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": false,
+        "state": "none",
+        "name": null,
+        "license_id": null,
+        "holds_hull": false
+       },
+       "can_seal": true,
+       "seal_blocked_text": null,
+       "can_unseal": false,
+       "unseal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "21",
+   "organization": "two words",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license 21 aboard the Salt Moth for two words -> +ship/mind filed:21 org=two words go: Write the organization in one word, or its number."
+   ]
+  },
+  {
+   "name": "a mind aboard",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": false,
+        "state": "aboard",
+        "name": "Line Sentry",
+        "license_id": 42,
+        "holds_hull": true
+       },
+       "can_seal": false,
+       "seal_blocked_text": "A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth.",
+       "can_unseal": true,
+       "unseal_blocked_text": null
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "21",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "Line Sentry is sealed aboard the Salt Moth under license 42. It has her helm and sensors while her crew has no link, until she next docks at a port.",
+    "She is held as she is while the claim stands, so no yard changes her fit.",
+    "Unsealing closes the claim.",
+    "  Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license 21 aboard the Salt Moth -> +ship/mind filed:21 go: A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth."
+   ]
+  },
+  {
+   "name": "a mind that no longer fits",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": false,
+        "state": "unfit",
+        "name": "Line Sentry",
+        "license_id": null,
+        "holds_hull": false
+       },
+       "can_seal": false,
+       "seal_blocked_text": "A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth.",
+       "can_unseal": true,
+       "unseal_blocked_text": null
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "Line Sentry was sealed aboard the Salt Moth. It no longer fits her; its claim is being closed.",
+    "Unsealing closes the claim.",
+    "  Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license (none) aboard the Salt Moth -> +ship/mind filed: go: A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth."
+   ]
+  },
+  {
+   "name": "a mind that the Registry refused",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": false,
+        "state": "refused",
+        "name": null,
+        "license_id": null,
+        "holds_hull": false
+       },
+       "can_seal": true,
+       "seal_blocked_text": null,
+       "can_unseal": false,
+       "unseal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "8",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "The Registry did not admit the last mind you asked to seal aboard the Salt Moth.",
+    "No mind is sealed aboard the Salt Moth. If you lose your link, the house default takes her home.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
+    "The number of a license names the mind to seal.",
+    "  Seal license 8 aboard the Salt Moth: its mind takes her helm and sensors while her crew has no link, and holds a seat of the license until she next docks at a port -> +ship/mind filed:8 go"
+   ]
+  },
+  {
+   "name": "a claim that is closing",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": false,
+        "state": "closing",
+        "name": null,
+        "license_id": null,
+        "holds_hull": false
+       },
+       "can_seal": false,
+       "seal_blocked_text": "A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth.",
+       "can_unseal": false,
+       "unseal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "The claim on the mind last sealed aboard the Salt Moth is closing.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license (none) aboard the Salt Moth -> +ship/mind filed: go: A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth."
+   ]
+  },
+  {
+   "name": "a state that a newer server knows",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": false,
+        "state": "dreaming",
+        "name": null,
+        "license_id": null,
+        "holds_hull": false
+       },
+       "can_seal": false,
+       "seal_blocked_text": "A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth.",
+       "can_unseal": false,
+       "unseal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "The mind aboard the Salt Moth: dreaming.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The Salt Moth has no mind sealed aboard to unseal.",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license (none) aboard the Salt Moth -> +ship/mind filed: go: A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth."
+   ]
+  },
+  {
+   "name": "a record that cannot be read",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": {
+        "record_unreadable": true
+       },
+       "can_seal": false,
+       "seal_blocked_text": "Minds cannot be sealed aboard a ship here.",
+       "can_unseal": false,
+       "unseal_blocked_text": "Minds cannot be sealed aboard a ship here."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "The record of the mind aboard the Salt Moth cannot be read.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: Minds cannot be sealed aboard a ship here.",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license (none) aboard the Salt Moth -> +ship/mind filed: go: Minds cannot be sealed aboard a ship here."
+   ]
+  },
+  {
+   "name": "a reader whom the command refuses",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "You are held captive.",
+       "can_unseal": false,
+       "unseal_blocked_text": "You are held captive."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "Whether a mind is aboard the Salt Moth is not told to you.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: You are held captive.",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license (none) aboard the Salt Moth -> +ship/mind filed: go: You are held captive."
+   ]
+  },
+  {
+   "name": "a server that says nothing of a mind",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "is_commanded": false,
+       "mind": null,
+       "can_seal": false,
+       "seal_blocked_text": "no",
+       "can_unseal": false,
+       "unseal_blocked_text": "no"
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "seal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal.",
+       "unseal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal."
+      }
+     ],
+     "total": 2,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "",
+   "organization": "",
+   "words": [
+    "== Mind aboard the Salt Moth (#3)",
+    "Whether a mind is aboard the Salt Moth is unknown.",
+    "Unsealing closes the claim.",
+    "  off: Unseal the mind aboard the Salt Moth: its claim closes and the license's seat is free -> +ship/mind off go: The server did not say whether you can.",
+    "The number of a license names the mind to seal.",
+    "  off: Seal license (none) aboard the Salt Moth -> +ship/mind filed: go: The server did not say whether you can."
+   ]
+  },
+  {
+   "name": "a player who commands no ship",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": null,
+    "no_ship_text": "You have no ship.",
+    "hulls": {
+     "rows": [],
+     "total": 0,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "",
+   "organization": "",
+   "words": [
+    "== Mind aboard",
+    "You have no ship."
+   ]
+  },
+  {
+   "name": "a ship that is not in the answer",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [],
+     "total": 0,
+     "truncated": false,
+     "record_unreadable": false
+    }
+   },
+   "license": "",
+   "organization": "",
+   "words": [
+    "== Mind aboard",
+    "Which ship you command is unknown."
+   ]
+  }
+ ]
+}

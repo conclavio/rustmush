@@ -65,48 +65,25 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import { departPorts, FLEET_FEED, planEndsAt, sailingPlan, whyNotFiled } from "$lib/tacsim/sailingPlan";
-  import { CONSTANTS, PORT_IDS, portRef, PORTS, UNITS } from "$lib/tacsim/reference";
+  import { jobFacts, JOBS_FEED, opensJobs, rosterFacts } from "$lib/tacsim/jobsDesk";
+  import { CONSTANTS, PORT_IDS, portRef, PORTS } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
-    auditIndustryOrder,
-    deskStockLines,
     shipDockedHere,
     buildArbitrageLoopCommands,
-    buildBayBerthCommand,
-    buildBayFitCommand,
-    buildBayReturnBaleCommand,
-    buildBayScrapCommand,
-    buildBayBulkOrder,
-    buildQuotedBayOrder,
-    buildBaySelectiveOrderCommand,
-    buildBayStowCommand,
-    buildBayStripCommand,
     buildCoopRefitCommand,
-    buildIndustryBuyShortfallCommand,
     buildPriceChartGeometry,
     BID_COMMODITY_GOODS,
-    buildWorksOrderCommand,
-    buildWorksQuoteCommand,
-    buildYardFundCommand,
-    buildYardOrderCommand,
-    CORE_CATALOGUE_TIERS,
     computeDeclaredHaulBondMinor,
-    creditsToMinorInt,
     DEPART_AT_PRESETS,
     DEPART_THROTTLE_PRESETS,
     DEPART_UNTIL_PRESETS,
     ESCORT_FIELD_SITES,
-    evaluateAndRankJobBoardCards,
     evaluateCoopDrydockReadiness,
-    formatCoreOfferCommand,
-    formatCoreOfferWithdrawCommand,
-    formatCoreSellCommand,
     formatEscortPostByModeCommand,
     formatHaulPostCommand,
     formatInvCrystallizeCommand,
     formatInvLotInspectCommand,
-    formatJobCommand,
-    formatMarketJobsCommand,
     formatMarketQuoteCommand,
     formatPersonalBidCommand,
     optionWordProblem,
@@ -118,28 +95,17 @@
     formatSalvageAskConsentCommand,
     formatSalvageAuthorizeCommand,
     salvageAuthorityEnd,
-    formatSalvageBuyCommand,
-    formatSalvageClaimCommand,
-    formatSalvageContestCommand,
-    formatSalvageInspectCommand,
     formatSalvageRefuseConsentCommand,
     formatSalvageRegistryLogCommand,
-    formatSalvageReportCommand,
     formatSalvageRetrieveCommand,
-    formatSurveyAcceptCommand,
     type EscortPostMode,
     type SailingOrderLegAction,
     type SailingOrderQtyMode,
     type SailingOrderShortPolicy,
-    type SalvageContestGround,
     HISTORY_GOODS,
     JOB_BOARD_FILTERS,
     MAX_AWAIT_RIG_IC_HOURS,
     MAX_BAY_RIG_SLOTS,
-    parseWreckAndLedgerLines,
-    formatShipMindSealCommand,
-    formatShipMindStatusCommand,
-    formatShipMindUnsealCommand,
     formatShipCaptivesCommand,
     formatShipPostureCommand,
     formatShipReleaseCaptiveCommand,
@@ -158,63 +124,24 @@
     formatRulesPackShowCommand,
     formatWorldTimeShowCommand,
     SHIPPED_CORRIDOR_PRESETS,
-    formatMindAttestCommand,
-    formatMindForkCommand,
-    formatMindPublishCommand,
-    formatMindsBuyStepCommand,
-    formatMindsCharterAcceptCommand,
-    formatMindsCharterOfferCommand,
-    formatMindsHoldingsCommand,
-    formatMindsListCommand,
-    formatMindsNextCommand,
-    formatMindsRenewCommand,
-    formatMindsResellAcceptCommand,
-    formatMindsResellOfferCommand,
-    parseMindMarketLines,
-    type MindPublishForm,
-    formatStationCancelCommand,
-    formatStationReleaseCommand,
-    formatStationShowCommand,
-    formatStationsListCommand,
-    parseStationLines,
     MIND_DOCTRINE_PRESETS,
-    MIND_LAUNCH_RECIPES,
     MIND_PROVING_SCENARIOS,
     formatJourneyListCommand,
     formatJourneyPlanCommand,
     formatJourneyShowCommand,
     formatMindCancelCommand,
-    formatMindCheckCommand,
-    formatMindClaimCommand,
     formatMindDoctrineCommand,
-    formatMindFileCommand,
     formatMindForgetCommand,
     type DebtPaydownItem,
     type SupplyChainMaterialRow,
-    formatMindInfoCommand,
-    formatMindLaunchCommand,
-    formatMindListCommand,
-    formatMindLocalcopyCommand,
-    formatMindNewCommand,
     formatMindProveCommand,
-    formatMindPruneCommand,
-    formatMindRateCommand,
-    formatMindRemoveCommand,
-    formatMindRenameCommand,
-    formatMindSaveCommand,
-    formatMindUpdateCommand,
-    formatMindWithdrawCommand,
-    parseJourneyAndMindWorkshopLines,
-    type MindLaunchRecipe,
+    parseJourneyLines,
     type MindProvingScenario,
     formatContactInspectCommand,
     formatOrderReportCommand,
     analyzeRefiningMargins,
-    buildActiveContractPortfolioAdvisor,
     bayPartsNeeded,
     buildBayRefitPartsPlan,
-    buildBayStripVsRepairPlan,
-    buildBayTriagePlan,
     buildBidVsAskNetProceedsAdvisor,
     buildCargoDensityCubeOutOptimizer,
     buildCargoLiquidationPlan,
@@ -224,14 +151,12 @@
     buildCoopBuyoutForecast,
     buildCoopDormancyAndReleaseGuard,
     buildCoreDrillAndMastEnergyPlanner,
-    buildCoreUpgradePlanner,
     buildCorridorPassengerDirectoryAdvisor,
     buildCrewPayrollBurnAdvisor,
     buildDebtSolvencyPlan,
     buildDrayPBayPairingPlanner,
     buildFieldRepairBalePlanner,
     buildFivePortPriceAtlas,
-    buildFleetBayReadinessAdvisor,
     buildEmergencyReachPremiumAdvisor,
     buildExportFaucetDemandSinkAdvisor,
     buildFacilityUpkeepOwnershipAdvisor,
@@ -241,10 +166,8 @@
     buildGroundWeaponMountCraftAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
-    buildHullResaleReadinessAdvisor,
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
-    buildIndustryQueueTracker,
     buildInterplanetaryCorridorMatrixPlanner,
     buildJobAndTradeStackPlan,
     buildLandingTwrAndThrottleOptimizer,
@@ -254,7 +177,6 @@
     MIN_DEPART_THROTTLE_PERMILLE,
     buildMarketDepthSlippageAdvisor,
     buildMarketMakerSpreadAdvisor,
-    buildMindLicenseEconomicsAdvisor,
     buildMiningRigCyclePlanner,
     buildOuterSystemArbitragePlanner,
     buildOuterSystemBodiesAtlas,
@@ -281,14 +203,12 @@
     buildPowerPlantWorksAdvisor,
     buildProcessMillFeedstockAdvisor,
     buildRecipeProcurementPlan,
-    buildRefitCashflowSequencer,
     buildRefitPlantAndCoreBudgetAdvisor,
     buildRelayManufacturingAdvisor,
     buildRelayServiceTariffAdvisor,
     buildRigBatteryEndurancePlanner,
     buildRigLeaseVsBuildAdvisor,
     buildRoundTripCircuitPlan,
-    buildSalvagePortfolioAdvisor,
     buildSensorEwRefitAdvisor,
     buildShipyardHullCommissionScheduler,
     buildSortieCrewAndSupportAdvisor,
@@ -299,32 +219,18 @@
     buildSurfaceMiningSiteDirectoryAdvisor,
     buildSurfaceRaiderThreatAdvisor,
     buildTreasuryLiquidityAdvisor,
-    buildWorkshopLaborScheduleAdvisor,
     buildTriangleTradeLoopPlan,
     buildTwoStageRelayChainPlanner,
     buildVendorOreIntakeSaturationAdvisor,
-    buildWorkshopTariffAuditor,
     buildWorkshopThroughputOptimizer,
     formatMinorCreditsCompact,
     parseMiningClaimsLines,
     rankCorridorTradeOpportunities,
     rankProcurementReadyRecipes,
-    parseActiveContractsLines,
-    parseActiveRosterLines,
-    isSoundCondition,
-    parseBayLines,
-    parseCoreLines,
-    parseIndustryOrderLines,
-    parseJobBoardLines,
     parsePilotConditionLines,
-    parseSalvageDeskLines,
-    bindsPlayer,
-    isPageTo,
     PASSAGE_NOT_KNOWN,
     planLabel,
-    resolveJobCommandWithHull,
     SIM_UNIT_CHASSIS,
-    SURVEY_OFFERS,
     WORKS_RECIPES,
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
@@ -355,8 +261,6 @@
     type BulletinCommoditySpreadRow,
     computeVendorQuickBuyPlan,
     type PassagesHere,
-    PERSONAL_SALE_CUT_PERMILLE,
-    PERSONAL_SALE_LEVY_PERMILLE,
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoNetPnl,
     evaluateCargoRefiningOpportunity,
@@ -371,7 +275,6 @@
     evaluateSailingOrderLegPreview,
     evaluateSailingTripEconomics,
     BEFORE_WORKS_FEE,
-    BULK_MATERIALS_ONLY,
     evaluateWorksRecipeMargin,
     filterAndSortInventoryItems,
     findBestOutboundArbitrageForPort,
@@ -450,10 +353,30 @@
     envelopeCards,
     EVERY_ENVELOPE,
     FINANCE_FEED,
+    listOf,
     MORE_DEBTS,
     NETWORK_FEED,
     OPERATIONS_FEED,
+    said,
   } from "$lib/tacsim/worldFeeds";
+  import {
+    type BayAct,
+    bayCondition,
+    bayDesk,
+    bayFacts,
+    type BayLine,
+    bayTitle,
+    INDUSTRY_FEED,
+    ofHull,
+    orderPicked,
+    repairBudget,
+  } from "$lib/tacsim/bayDesk";
+  import { EVERY_ORDER, ofRecipe, orderFacts, quotedIn, quoteFacts } from "$lib/tacsim/worksDesk";
+  import CoreDesk from "./CoreDesk.svelte";
+  import JobsDesk from "./JobsDesk.svelte";
+  import MindBerth from "./MindBerth.svelte";
+  import SalvageDesk from "./SalvageDesk.svelte";
+  import WorksDesk from "./WorksDesk.svelte";
 
   let {
     app,
@@ -471,14 +394,27 @@
    */
   function runQuery(cmd: string): void {
     twice.disarm();
+    // What an order takes is on the works desk, where the player books it too.
+    const recipe = quotedIn(cmd);
+    if (recipe) return askQuote(recipe.recipe, recipe.quantity);
+    if (opensJobs(cmd)) return openTrade("jobs");
+    if (deskOf[cmd]) return deskOf[cmd]();
     app.tacsim.logAsk(cmd);
     (onSilentCmd ?? sendCmd)(cmd);
   }
-  /** Reads what the open tab shows. The tab shows the answer, so the log leaves it out. */
-  function fillTab(cmd: string): void {
-    twice.disarm();
-    (onSilentCmd ?? sendCmd)(cmd);
+  /** The tab that another window opens on, when a card here points to it. */
+  let wantedTab = $state<"field" | "law" | "territory" | null>(null);
+  function openWindow(modal: "squad" | "world", tab: "field" | "law" | "territory"): void {
+    wantedTab = tab;
+    app.tacsim.activeModal = modal;
   }
+  /** The desks that show from a feed what these commands of the cards only print. The press opens the desk and sends nothing. */
+  const deskOf: Readonly<Record<string, () => void>> = {
+    "+market": () => openTrade(),
+    "+tv": () => openWindow("squad", "field"),
+    "+law": () => openWindow("squad", "law"),
+    "+territory": () => openWindow("world", "territory"),
+  };
 
   /** Keeps the newest line of a log in view. An answer that is only read stays where the reader put it. */
   function followTail(node: HTMLElement, lines: readonly string[]) {
@@ -504,6 +440,11 @@
   function sendTwice(cmd: string | null, names = "", termsCmd?: string): void {
     if (twice.press(cmd, names)) onCmd(cmd!);
     else if (cmd && termsCmd) sendCmd(termsCmd);
+  }
+  /** Posts a job. The board has no hint, so it is asked for again. */
+  function postJob(cmd: string): void {
+    onCmd(cmd);
+    app.portFeeds.refresh(JOBS_FEED, ["board", "work"]);
   }
   const RIG_LEASE = "+tv/lease go";
   const CONCEDE_NAMES = "gives the match to the other side";
@@ -551,11 +492,6 @@
   function sendNow(cmd: string | null): void {
     if (cmd) onCmd(cmd);
   }
-  /** An advisor's top action: `asks` is false when it is a plain act. */
-  function sendPriority(cmd: string | null, asks: boolean): void {
-    if (asks) sendTwice(cmd);
-    else sendNow(cmd);
-  }
 
   type TradeSubView = Exclude<TradeTab, "sailing">;
 
@@ -569,10 +505,7 @@
   /** The player asked for their listings and orders, so the desk shows also when there are none. */
   let deskOpen = $state(false);
   let wantsLocker = false;
-  let jobsVenueFilter = $state<string>("");
   let activeJobFilter = $state<string>("all");
-  let jobIdDraft = $state<string>("");
-  let surveyIdDraft = $state<string>(SURVEY_OFFERS[0]!.id);
   let haulQtyDraft = $state<number>(10);
   let haulFeeDraft = $state<number>(250);
   let haulDeclaredValueDraft = $state<string>("");
@@ -589,8 +522,6 @@
   function hideLines(lines: readonly string[]): void {
     hiddenLines = new Set([...hiddenLines, lines]);
   }
-  let shipMindLicDraft = $state<string>("");
-  let shipMindOrgDraft = $state<string>("");
   // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab & Permissions, and Ship Captives
   let autonomyCaptivesOpen = $state<boolean>(false);
   let autonomyRigSlotDraft = $state<number>(1);
@@ -600,35 +531,13 @@
   let corridorAtlasOpen = $state<boolean>(false);
   let corridorRouteDraft = $state<string>("ceres_stickney");
   let rulesPackRefDraft = $state<string>("");
-  // Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading & Counter Publishing
-  let mindMarketOpen = $state<boolean>(false);
-  let mindMarketOrgDraft = $state<string>("");
-  let mindTradeKindDraft = $state<"resale" | "charter">("resale");
-  let mindTradeSubjectDraft = $state<string>("");
-  let mindTradePlayerDraft = $state<string>("");
-  let mindTradePriceDraft = $state<string>("");
-  let mindPubFiledDraft = $state<string>("");
-  let mindPubFormDraft = $state<MindPublishForm>("sealed");
-  let mindPubRoyaltyDraft = $state<string>("0");
-  let mindPubTransferable = $state<boolean>(true);
-  let mindForkDraftName = $state<string>("");
-  // Wave OM: Station Control
-  let stationDeskOpen = $state<boolean>(false);
-  // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
+  // Wave ON: Carrier Journeys & the Proving Bench
   let journeyWorkshopOpen = $state<boolean>(false);
   let journeyCarrierDraft = $state<string>("");
   let journeyRouteDraft = $state<string>("ceres_stickney");
   let journeyLegsDraft = $state<string>("");
+  /** The mind that the proving bench flies. */
   let mindDraftName = $state<string>("");
-  let mindSourceRefDraft = $state<string>("Standard");
-  let mindTargetNameDraft = $state<string>("");
-  let mindSaveNoteDraft = $state<string>("checkpoint");
-  let mindRevDraft = $state<string>("");
-  let mindCharterDraft = $state<string>("");
-  let mindFiledIdDraft = $state<string>("");
-  let mindLaunchRecipeDraft = $state<MindLaunchRecipe>("meridiani");
-  let mindClaimHullsDraft = $state<string>("");
-  let mindClaimTextDraft = $state<string>("");
   let mindProveOpponentDraft = $state<string>("Standard/Line");
   let mindProveGamesDraft = $state<number>(30);
   let mindProveScenarioDraft = $state<MindProvingScenario>("MUSTER");
@@ -662,7 +571,6 @@
   let bomBatchesDraft = $state<string>("1");
   // Wave OX: Voyage Pre-Flight Supply Readiness Checklist & Debt Solvency Paydown Planner
   let preflightDestDraft = $state<string>("");
-  let workOrderIdDraft = $state<string>("");
   let debtIdDraft = $state<string>("");
   let postListingOpen = $state<boolean>(false);
   let postTargetDraft = $state<string>("");
@@ -703,10 +611,9 @@
   let worksBatchQtyDraft = $state<number>(1);
   let industryOrgDraft = $state<string>("");
   // Wave NW: Bay Workbench multi-hull target, selective jobs, part fitting & permanent Co-op drydock
-  let bayTargetOverrideDraft = $state<string>("");
-  let selectedBayWorkTokens = $state<string[]>([]);
-  let bayFitSlotDraft = $state<string>("");
-  let bayFitPartDraft = $state<string>("");
+  /** The hull that the bay desk is on, "" for the ship that the player acts from. */
+  let bayHullDraft = $state<string>("");
+  let bayPicked = $state<string[]>([]);
   let sailViaDraft = $state<string | null>(null);
   /** Full, unless the player flies slower to burn less. */
   let sailThrottle = $state<number>(1000);
@@ -736,15 +643,7 @@
   let lockerTransferQty = $state<number | "all">(1);
   let lockerSearchQuery = $state("");
   let selectedInvGood = $state<string | null>(null);
-  // Wave NZ: Governed Core Shop fit target & private resale offer composer drafts.
-  let coreFitTargetDraft = $state<string>("");
-  let coreOfferTargetDraft = $state<string>("");
-  let coreOfferBuyerDraft = $state<string>("");
-  let coreOfferPriceCreditsDraft = $state<string>("");
-  // Wave OA: Salvage Claims Desk, Legal Recovery & Restored Hull Dealership state.
-  let salvageDeskOpen = $state<boolean>(false);
-  let salvageContestGround = $state<SalvageContestGround>("");
-  let salvageReportWhoDraft = $state<string>("");
+  // Retrieval jobs and the authority to recover a hull.
   let salvageRetrieveHullDraft = $state<string>("");
   let salvageRetrievePortDraft = $state<string>("");
   let salvageRetrieveFeeDraft = $state<string>("");
@@ -857,6 +756,7 @@
         lockerSearchQuery = "";
       }
       wantedTradeView = null;
+      wantedTab = null;
     });
   });
 
@@ -881,6 +781,10 @@
   });
 
   function onWindowKeyDown(ev: KeyboardEvent): void {
+    // A key that is held down on a button presses it again and again: that is no second press.
+    if (app.tacsim.activeModal !== null && ev.repeat && (ev.key === "Enter" || ev.key === " ") && ev.target instanceof HTMLButtonElement) {
+      ev.preventDefault();
+    }
     if (app.tacsim.activeModal !== null && ev.key === "Escape") {
       ev.preventDefault();
       ev.stopPropagation();
@@ -899,6 +803,7 @@
   const showsHistory = $derived(onHistory || onAdvisor);
   const showsDepth = $derived((onHistory && depthOpen && historyDepthVenue === "") || onAdvisor);
   const showsMine = $derived(onBook || onAdvisor);
+  const onIndustry = $derived(app.tacsim.activeModal === "trade" && tradeSubView === "industry");
   const board = $derived(app.tacsim.tradePage ?? null);
   $effect(() => (atMarket ? app.portFeeds.show(PORT_TRADE_FEED, TRADE_DESK) : undefined));
   $effect(() => (atMarket && board !== null ? app.portFeeds.show(PORT_TRADE_FEED, ["listings"], { after: board }) : undefined));
@@ -911,6 +816,9 @@
   const canClearFor = (venue: string): boolean => clearsFor?.some((port) => port.venue === venue) ?? false;
   $effect(() => (showsPlan ? app.portFeeds.show(FLEET_FEED, ["hulls"]) : undefined));
   $effect(() => (app.tacsim.activeModal === "sim" ? app.portFeeds.show(PORT_TRADE_FEED, ["simulator", "simulator_history"]) : undefined));
+  $effect(() => (app.tacsim.activeModal === "coop" ? app.portFeeds.show(FINANCE_FEED, ["credit"]) : undefined));
+  $effect(() => (onAdvisor ? app.portFeeds.show(JOBS_FEED, ["board", "crew"]) : undefined));
+  $effect(() => (onAdvisor ? app.portFeeds.show(FLEET_FEED, ["passengers"]) : undefined));
   $effect(() => (showsMine ? app.portFeeds.show(FINANCE_FEED, ["my_listings", "my_orders"]) : undefined));
   $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["obligations"]) : undefined));
   $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["market_history"], ofGood(historyGood)) : undefined));
@@ -1004,7 +912,6 @@
     exchangeQuickFilter = preferInHold ? "in_hold" : "all";
     exchangeSearchQuery = goodSlug;
   }
-  let jobsTakeableOnly = $state(false);
   const hasKnownTradeBalance = $derived(
     Boolean(
       app.tacsim.trade.hasCreditBalance ||
@@ -1015,52 +922,6 @@
           app.tacsim.trade.creditsText !== "-- cr"),
     ),
   );
-  const parsedJobCards = $derived(parseJobBoardLines(app.tacsim.jobBoardLines ?? []));
-  const rankedJobBoard = $derived.by(() => {
-    const tr = app.tacsim.trade;
-    const st = tr.stowage;
-    // Review B-174: Never invent a phantom 100t free hold when `ship: null` or stowage is unhydrated.
-    const hasHoldCap =
-      tr.hasAuthoritativeStowage !== false &&
-      Boolean(st && typeof st.cargoMaxKg === "number" && st.cargoMaxKg > 0);
-    const freeHoldKg = hasHoldCap ? Math.max(0, (st?.cargoMaxKg ?? 0) - (st?.cargoKg ?? 0)) : 0;
-    const freeHoldL =
-      hasHoldCap && typeof st?.cargoMaxL === "number" && st.cargoMaxL > 0
-        ? Math.max(0, st.cargoMaxL - (st.cargoL ?? 0))
-        : null;
-    const freeTankKg =
-      hasHoldCap && typeof st?.propellantMaxKg === "number" && st.propellantMaxKg > 0
-        ? Math.max(0, st.propellantMaxKg - (st.propellantKg ?? 0))
-        : null;
-    const freeStoresDays =
-      hasHoldCap && typeof st?.provisionsMaxCrewDays === "number" && st.provisionsMaxCrewDays > 0
-        ? Math.max(0, st.provisionsMaxCrewDays - (st.provisionsCrewDays ?? 0))
-        : null;
-    const freeHoldT = hasHoldCap ? Math.floor(freeHoldKg / 1000) : 0;
-    const bestCargo =
-      hasHoldCap && st ? estimateBestDestinationCargoPayout(st, tr.marketBulletins) : null;
-    return evaluateAndRankJobBoardCards({
-      cards: parsedJobCards,
-      selectedDestPort: app.tacsim.selectedDestination,
-      bestCargoDestPort: bestCargo?.portId ?? null,
-      freeHoldTonnes: freeHoldT,
-      freeHoldKg,
-      freeHoldL,
-      freeTankKg,
-      freeStoresDays,
-      hasHoldCapacity: hasHoldCap,
-      hullClass: tr.hullClass ?? null,
-      hullUnit: tr.hullUnit ?? null,
-      activeHullRef: app.tacsim.activeHullRef ?? tr.hullId ?? "",
-      availCreditsMinor: tr.creditsMinor,
-      hasKnownBalance: hasKnownTradeBalance,
-      goodsById: app.tacsim.goodsById,
-    });
-  });
-  const visibleJobBoardCards = $derived(
-    jobsTakeableOnly ? rankedJobBoard.cards.filter((c) => c.economics.isTakeable) : rankedJobBoard.cards,
-  );
-  const parsedIndustryBoard = $derived(parseIndustryOrderLines(app.tacsim.industryOrderLines ?? []));
   const creditView = $derived(app.portFeeds.view(FINANCE_FEED, "credit"));
   const debtsView = $derived(app.portFeeds.view(FINANCE_FEED, "obligations"));
   const debts = $derived(readSection(debtsView, debtCards));
@@ -1088,8 +949,6 @@
   );
   const licenseStanding = $derived(licenseStands(sectionData(app.portFeeds.view(OPERATIONS_FEED, "license"))));
   const treasuryViews = $derived(TREASURY.map((list) => [list, app.portFeeds.view(FINANCE_FEED, list)] as const));
-  const parsedActiveRoster = $derived(parseActiveRosterLines(app.tacsim.activeRosterLines ?? []));
-  const parsedActiveContracts = $derived(parseActiveContractsLines(app.tacsim.activeContractLines ?? []));
   const listingsView = $derived(app.portFeeds.view(FINANCE_FEED, "my_listings"));
   const ordersView = $derived(app.portFeeds.view(FINANCE_FEED, "my_orders"));
   const ownListings = $derived(readSection(listingsView, myListings));
@@ -1154,7 +1013,6 @@
       onComplete?.();
     });
   }
-  const FORFEITS_ORDER = "ends the order and forfeits its booking fee and finished work";
   const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
   const withdrawing = sentWords(() => listingsView, () => []);
   /** Sends a command about my listings on the second press. It goes out once, and waits for the listings. */
@@ -1212,23 +1070,73 @@
     accepting.send(order.acceptCommand, () => {});
   }
   const orderNames = (order: MyOrder): string => `pays ${formatMinorCredits(order.totalMinor ?? 0)} for ${order.summary}`;
-  const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
-  const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
-  const parsedSalvageDesk = $derived(parseSalvageDeskLines(app.tacsim.salvageDeskLines ?? []));
-  const holdTracedPartSlugs = $derived.by(() => {
-    const out: string[] = [];
-    const seen = new Set<string>();
-    for (const line of app.tacsim.trade.stowage?.cargoLines ?? []) {
-      if (!line || line.qty <= 0) continue;
-      const g = (line.good ?? "").trim().replace(/^tacsim:/i, "");
-      if (!g.toLowerCase().includes("part.")) continue;
-      if (!seen.has(g.toLowerCase())) {
-        seen.add(g.toLowerCase());
-        out.push(g);
-      }
-    }
-    return out;
+  // ---- The bay desk (doc 53 unit CL.35) ----
+  const bayListView = $derived(app.portFeeds.view(INDUSTRY_FEED, "bay"));
+  const bayRows = $derived(readSection(bayListView, listOf) ?? []);
+  /** The hull that the player named: her number, "" for the first of the list, or null when nobody here has that name. */
+  const bayHullId = $derived.by((): string | null => {
+    const named = bayHullDraft.trim().toLowerCase();
+    if (/^#?\d+$/.test(named)) return `#${named.replace("#", "")}`;
+    if (named === "") return "";
+    const row = bayRows.find((hull) => [hull["hull_name"], hull["mark"]].some((name) => said(name).toLowerCase() === named));
+    return row ? said(row["hull_id"]) : null;
   });
+  /** Only the first row of a list is whole, so another hull is asked for by her number. */
+  const bayAsked = $derived(bayHullId && bayHullId !== said(bayRows[0]?.["hull_id"]) ? bayHullId : null);
+  const bayView = $derived(bayAsked ? app.portFeeds.view(INDUSTRY_FEED, "bay", ofHull(bayAsked)) : bayListView);
+  $effect(() => (onIndustry ? app.portFeeds.show(INDUSTRY_FEED, ["bay"]) : undefined));
+  $effect(() => (onIndustry && bayAsked ? app.portFeeds.show(INDUSTRY_FEED, ["bay"], ofHull(bayAsked)) : undefined));
+  /** The whole row of that hull. A name that is not here has none, not the first of the list. */
+  const deskRow = $derived(bayHullId === null ? null : (readSection(bayView, listOf)?.[0] ?? null));
+  const deskBay = $derived(bayFacts(deskRow));
+  /** The ship that the player acts from comes first. Without one the first is a rig. */
+  const shipBay = $derived(said(bayRows[0]?.["hull_id"]) === app.tacsim.trade.hullId ? bayFacts(bayRows[0]) : null);
+  const askBay = (): void => app.portFeeds.refresh(INDUSTRY_FEED, ["bay"]);
+  const bayWaits = sentWords(() => bayView, () => []);
+  /** An act that spends or ends something goes out on the second press, and none goes out while the last one is on its way. */
+  function pressBay(act: BayAct): void {
+    if (act.gate.disabled || bayWaits.out || (act.twice && !twice.press(act.command, act.names))) return;
+    onCmd(act.command);
+    askBay();
+    bayWaits.send(act.command, () => {});
+    bayPicked = [];
+  }
+  let bayDeskCard = $state<HTMLElement | null>(null);
+  /** Shows the bay desk on this hull, for the cards that point to it. */
+  function showBay(hull = ""): void {
+    bayHullDraft = hull;
+    bayPicked = [];
+    askBay();
+    bayDeskCard?.scrollIntoView?.({ block: "start" });
+  }
+  const showShipBay = (): void => showBay();
+  // ---- The works and the yard (doc 53 unit CL.36) ----
+  /** The recipe that the player asks about, and how many runs of it. */
+  let quoted = $state.raw<{ recipe: string; quantity: number } | null>(null);
+  let worksDeskCard = $state<HTMLElement | null>(null);
+  /** Shows what an order of it takes, for the tables below the desk. */
+  function askQuote(recipe: string, quantity: number): void {
+    if (!onIndustry) openTrade("industry");
+    quoted = { recipe, quantity };
+    worksDeskCard?.scrollIntoView?.({ block: "start" });
+  }
+  function showCoreShop(): void {
+    coreShopOpen = true;
+    worksDeskCard?.scrollIntoView?.({ block: "end" });
+  }
+  /** What the supply card reads: what the open orders lack, and what the order that the player asks about takes. */
+  const openOrders = $derived(readSection(app.portFeeds.view(INDUSTRY_FEED, "orders", EVERY_ORDER), orderFacts) ?? null);
+  const quoteTakes = $derived(
+    quoted === null ? null : (readSection(app.portFeeds.view(INDUSTRY_FEED, "recipes", ofRecipe(quoted.recipe, quoted.quantity)), quoteFacts) ?? null),
+  );
+  /** The Market screen and the Mind Workshop have what the desks of raw replies had. */
+  function openMindMarket(): void {
+    if (app.switchScreen("market")) app.tacsim.closeModal();
+  }
+  function openMindWorkshop(): void {
+    app.tacsim.closeModal();
+    void app.minds.show();
+  }
   const coopDrydockReadiness = $derived(
     evaluateCoopDrydockReadiness({
       hullClass: app.tacsim.trade.hullClass,
@@ -1236,23 +1144,11 @@
       hullDocked: Boolean(app.tacsim.trade.hullDocked || app.tacsim.ambient?.docked),
       voyageUnderWay: Boolean(app.tacsim.trade.voyage?.status === "under_way"),
       hold: evaluateRefitHoldReadiness(app.tacsim.trade.stowage),
-      bayReport: parsedBayReport.hasReport ? parsedBayReport : null,
+      bay: shipBay,
     }),
   );
-  function toggleBayWorkToken(token: string): void {
-    const clean = token.trim();
-    if (!clean) return;
-    if (selectedBayWorkTokens.includes(clean)) {
-      selectedBayWorkTokens = selectedBayWorkTokens.filter((t) => t !== clean);
-    } else {
-      selectedBayWorkTokens = [...selectedBayWorkTokens, clean];
-    }
-  }
   const oreRefiningChains = $derived(
     evaluateOreRefiningChains(app.tacsim.trade, app.tacsim.trade.stowage),
-  );
-  const isAtStickneyYard = $derived(
-    (app.tacsim.trade.venueId ?? "").trim().toLowerCase() === "stickney",
   );
   const normalizedWorksBatchQty = $derived(
     Math.max(1, Math.min(99, Math.trunc(Number(worksBatchQtyDraft) || 1))),
@@ -1272,21 +1168,6 @@
     if (yardCategoryFilter === "all") return YARD_RECIPES;
     return YARD_RECIPES.filter((y) => y.category === yardCategoryFilter);
   });
-  function holdQtyForSlug(slug: string): number {
-    const want = slug.trim().toLowerCase().replace(/^tacsim:/, "");
-    let total = 0;
-    for (const line of app.tacsim.trade.stowage?.cargoLines ?? []) {
-      const g = (line.good ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
-      if (g === want) total += Math.max(0, line.qty);
-    }
-    return total;
-  }
-  const parsedWreckAndLedger = $derived(
-    parseWreckAndLedgerLines(app.tacsim.wreckAndLedgerLines ?? []),
-  );
-  const shipMindSealPreviewCmd = $derived(
-    formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, true),
-  );
   const parsedAutonomyDesk = $derived(
     parseAutonomyAndCaptivesLines(app.tacsim.autonomyAndCaptivesLines ?? []),
   );
@@ -1301,28 +1182,8 @@
     const [ref = "", from] = rulesPackRefDraft.trim().split(/\s+/, 2);
     return formatRulesPackShowCommand(ref, from);
   });
-  const parsedMindMarket = $derived(parseMindMarketLines(app.tacsim.mindMarketLines ?? []));
-  const mindTradeOfferPreviewCmd = $derived(
-    mindTradeKindDraft === "resale"
-      ? formatMindsResellOfferCommand(mindTradeSubjectDraft, mindTradePlayerDraft, mindTradePriceDraft)
-      : formatMindsCharterOfferCommand(mindTradeSubjectDraft, mindTradePlayerDraft, mindTradePriceDraft),
-  );
-  const mindTradeAcceptCheckCmd = $derived(
-    mindTradeKindDraft === "resale"
-      ? formatMindsResellAcceptCommand(mindTradeSubjectDraft)
-      : formatMindsCharterAcceptCommand(mindTradeSubjectDraft),
-  );
-  const mindPublishPreviewCmd = $derived(
-    formatMindPublishCommand(
-      mindPubFiledDraft,
-      mindPubFormDraft,
-      mindPubFormDraft === "sealed" ? 0 : Number.parseInt(mindPubRoyaltyDraft || "0", 10),
-      mindPubTransferable,
-    ),
-  );
-  const parsedStations = $derived(parseStationLines(app.tacsim.stationLines ?? []));
   const parsedJourneyWorkshop = $derived(
-    parseJourneyAndMindWorkshopLines(app.tacsim.journeyWorkshopLines ?? []),
+    parseJourneyLines(app.tacsim.journeyWorkshopLines ?? []),
   );
   const effectiveJourneyCarrier = $derived(
     journeyCarrierDraft.trim() ||
@@ -1332,23 +1193,7 @@
       app.tacsim.trade.hullName ||
       "",
   );
-  const effectiveMindDraft = $derived(
-    mindDraftName.trim() ||
-      parsedJourneyWorkshop.draftInfo?.name ||
-      parsedJourneyWorkshop.draftNames[0] ||
-      "",
-  );
-  /** The saved revision that the server named for the chosen draft, or "" when it is not read yet. */
-  const readMindRev = $derived(
-    parsedJourneyWorkshop.draftInfo?.name === effectiveMindDraft &&
-      parsedJourneyWorkshop.draftInfo.revision !== "unsaved"
-      ? parsedJourneyWorkshop.draftInfo.revision
-      : "",
-  );
-  const effectiveMindRev = $derived(mindRevDraft.trim() || readMindRev);
-  const mindRevTitle = $derived(
-    effectiveMindRev ? undefined : "Read the draft's info, or give its saved revision",
-  );
+  const effectiveMindDraft = $derived(mindDraftName.trim() || app.minds.name || app.minds.names[0] || "");
   const contactLedger = $derived(app.portFeeds.view(CONTACTS_FEED, WHOLE));
   const effectiveContactId = $derived(
     contactInspectDraft.trim() ||
@@ -1364,17 +1209,6 @@
   const liveRefiningMargins = $derived(analyzeRefiningMargins(app.tacsim.trade));
   const liveCorridorTradeOpps = $derived(
     rankCorridorTradeOpportunities(app.tacsim.trade, 6, app.tacsim.goodsById),
-  );
-  const leavesOut = (order: { leftOut: string }): string => (order.leftOut ? ` · leaves out ${order.leftOut}` : "");
-  /** Until a balance is read, the triage says nothing of what the player can pay (53a B-271). */
-  const bayBalanceKnown = $derived(app.tacsim.trade.hasCreditBalance !== false);
-  const liveBayTriagePlan = $derived(
-    buildBayTriagePlan(
-      parsedBayReport,
-      app.tacsim.trade.creditsMinor ?? 0,
-      selectedBayWorkTokens,
-      app.tacsim.trade.hullId || "ship",
-    ),
   );
   const liveOreHaulPipelines = $derived(buildOreHaulPipelinePlan(app.tacsim.trade));
   const liveTopProcurementPlans = $derived(rankProcurementReadyRecipes(app.tacsim.trade, "all", 5));
@@ -1393,21 +1227,9 @@
     buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade),
   );
   const liveBayRefitParts = $derived(
-    buildBayRefitPartsPlan(
-      app.tacsim.trade,
-      parsedBayReport,
-      app.tacsim.trade.hullId || "ship",
-      8,
-    ),
+    buildBayRefitPartsPlan(app.tacsim.trade, deskBay, 8),
   );
-  const bayPartsUnnamed = $derived(bayPartsNeeded(parsedBayReport, app.tacsim.trade).unnamed);
-  const liveBayStripVsRepair = $derived(
-    buildBayStripVsRepairPlan(
-      parsedBayReport,
-      app.tacsim.trade,
-      app.tacsim.trade.hullId || "ship",
-    ),
-  );
+  const bayPartsUnnamed = $derived(bayPartsNeeded(deskBay).unnamed);
   const parsedMiningClaims = $derived(
     parseMiningClaimsLines(app.tacsim.miningClaimLines ?? []),
   );
@@ -1415,18 +1237,11 @@
     buildMiningYieldAdvisor(app.tacsim.trade, parsedMiningClaims),
   );
   const liveMunitionsRestock = $derived(
-    buildMunitionsRestockPlan(
-      app.tacsim.trade,
-      parsedBayReport,
-      app.tacsim.trade.hullId || "ship",
-    ),
+    buildMunitionsRestockPlan(app.tacsim.trade, deskBay),
   );
   const liveCargoLiquidation = $derived(buildCargoLiquidationPlan(app.tacsim.trade));
   const liveLockerEconomics = $derived(
     buildLockerEconomicsAdvisor(app.tacsim.trade, liveCargoLiquidation),
-  );
-  const liveIndustryQueueTracker = $derived(
-    buildIndustryQueueTracker(parsedIndustryBoard.orders, app.tacsim.trade),
   );
   const liveMarketMakerSpreads = $derived(
     buildMarketMakerSpreadAdvisor(app.tacsim.trade, 6),
@@ -1441,10 +1256,9 @@
   );
   const liveJobAndTradeStack = $derived(
     buildJobAndTradeStackPlan(
-      parsedJobCards,
+      readSection(app.portFeeds.view(JOBS_FEED, "board"), jobFacts) ?? [],
       app.tacsim.trade,
       advisorPort ?? "",
-      app.tacsim.goodsById,
     ),
   );
   const liveOptimalCargoMix = $derived(
@@ -1452,9 +1266,6 @@
       app.tacsim.trade,
       advisorPort ?? "",
     ),
-  );
-  const liveSalvageAdvisor = $derived(
-    buildSalvagePortfolioAdvisor(parsedSalvageDesk, app.tacsim.trade),
   );
   const liveTriangleTradeLoops = $derived(
     buildTriangleTradeLoopPlan(app.tacsim.trade, parsedCoopStatement, 4).filter((loop) => canClearFor(loop.portBId)),
@@ -1465,33 +1276,21 @@
       app.tacsim.trade,
     ),
   );
+  const dataOf = (view: SectionView): unknown => (view.state === "data" ? view.data : null);
   const liveCrewPayrollBurn = $derived(
-    buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade),
-  );
-  const liveCoreUpgradePlanner = $derived(
-    buildCoreUpgradePlanner(parsedCoreDesk, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
+    buildCrewPayrollBurnAdvisor(
+      rosterFacts(dataOf(app.portFeeds.view(JOBS_FEED, "crew")), dataOf(app.portFeeds.view(FLEET_FEED, "passengers"))),
+      app.tacsim.trade,
+    ),
   );
   const liveMiningRigCycles = $derived(
     buildMiningRigCyclePlanner(app.tacsim.trade, parsedAutonomyDesk),
-  );
-  const liveFleetBayReadiness = $derived(
-    buildFleetBayReadinessAdvisor(
-      parsedBayReport,
-      parsedWreckAndLedger,
-      app.tacsim.trade.hullId || "ship",
-    ),
   );
   const livePersonalOrderBook = $derived(
     buildPersonalOrderBookAdvisor(ownListings, ownOrders, app.tacsim.trade),
   );
   const liveFieldRepairBale = $derived(
-    buildFieldRepairBalePlanner(parsedBayReport, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
-  );
-  const liveMindLicenseAdvisor = $derived(
-    buildMindLicenseEconomicsAdvisor(parsedMindMarket, app.tacsim.trade, parsedWreckAndLedger),
-  );
-  const liveContractPortfolioAdvisor = $derived(
-    buildActiveContractPortfolioAdvisor(parsedActiveContracts),
+    buildFieldRepairBalePlanner(deskBay, app.tacsim.trade),
   );
   const liveTreasuryLiquidity = $derived.by(() => {
     const accounts = sectionData(app.portFeeds.view(FINANCE_FEED, "accounts"));
@@ -1514,7 +1313,6 @@
     buildHullVariantRefitAdvisor(
       coopDrydockReadiness,
       liveMiningYieldAdvisor,
-      app.tacsim.trade.hullId || "ship",
     ),
   );
   const liveCarrierJourneyAdvisor = $derived(
@@ -1524,7 +1322,7 @@
     buildCommoditySpreadMatrixAdvisor(app.tacsim.trade),
   );
   const liveSupplyChainBottleneck = $derived(
-    buildSupplyChainBottleneckAdvisor(app.tacsim.trade, parsedIndustryBoard, parsedBayReport),
+    buildSupplyChainBottleneckAdvisor(app.tacsim.trade, openOrders, quoteTakes, deskBay),
   );
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
@@ -1804,7 +1602,7 @@
         filterId: "survey" as const,
         portLabel: "",
         detail: "Check open survey commissions alongside your guided surface prospecting.",
-        btnLabel: "Filter Surveys (+market/jobs survey)",
+        btnLabel: "Filter Surveys",
       };
     }
     if (questDestPort) {
@@ -1812,7 +1610,7 @@
         filterId: "haul" as const,
         portLabel: questDestPort.portLabel,
         detail: `Check open haulage jobs bound for ${questDestPort.portLabel} to stack bonus freight along your route.`,
-        btnLabel: "Filter Haulage (+market/jobs haul)",
+        btnLabel: "Filter Haulage",
       };
     }
     return null;
@@ -1823,7 +1621,7 @@
     if (!questMining.soundDone) return { label: "Sound Pocket (+tv/1 sound go)", command: "+tv/1 sound go" };
     if (!questMining.mineDone) return { label: "Mine Ore (+tv/1 mine go)", command: "+tv/1 mine go" };
     if (!questMining.recoverRig) return null;
-    return { label: "Recover Rig (+tv/1 recover go)", command: "+tv/1 recover go" };
+    return { label: `Recover Rig (${app.quests.recoverRigCommand})`, command: app.quests.recoverRigCommand };
   });
   const trackedQuestStep = $derived.by((): number | null => {
     const key = app.quests?.trackedQuest?.key;
@@ -2297,28 +2095,6 @@
     if (!topRoundTripLoop || portSailBlocked || !topRoundTripLoop.startsAtCurrentPort) return;
     draftRun(`${topRoundTripLoop.portAName} → ${topRoundTripLoop.portBName} → ${topRoundTripLoop.portAName}`, topRoundTripLoopCmds, topRoundTripLoop.portAId);
   }
-  const bayHullTarget = $derived(
-    app.tacsim.activeHullRef ||
-      app.tacsim.ambient.ownHullName ||
-      app.tacsim.ambient.hullName ||
-      "ship",
-  );
-  const effectiveBayInspectTarget = $derived(
-    bayTargetOverrideDraft.trim() || bayHullTarget,
-  );
-  const fullRepair = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget));
-  const rearmMagazines = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget, ["rearm"]).command);
-  const effectiveCoreFitTarget = $derived(
-    coreFitTargetDraft.trim() || effectiveBayInspectTarget,
-  );
-  const coreOfferDraftPriceNum = $derived(Number.parseFloat(coreOfferPriceCreditsDraft));
-  const coreOfferDraftCommand = $derived(
-    formatCoreOfferCommand(
-      coreOfferTargetDraft.trim() || effectiveCoreFitTarget,
-      coreOfferBuyerDraft,
-      coreOfferDraftPriceNum,
-    ),
-  );
 
   const massPct = $derived(Math.min(100, Math.round((st.cargoKg / Math.max(1, st.cargoMaxKg)) * 100)));
   const volPct = $derived(Math.min(100, Math.round((st.cargoL / Math.max(1, st.cargoMaxL)) * 100)));
@@ -2382,19 +2158,8 @@
       liveCoopBuyoutForecast,
     ),
   );
-  const liveRefitCashflowSequence = $derived(
-    buildRefitCashflowSequencer(
-      parsedBayReport,
-      app.tacsim.trade.creditsMinor ?? 0,
-      app.tacsim.trade.hullId || "ship",
-    ),
-  );
-  const liveWorkshopTariffAudit = $derived(
-    buildWorkshopTariffAuditor(
-      parsedBayReport,
-      app.tacsim.trade,
-      app.tacsim.trade.hullId || "ship",
-    ),
+  const liveRepairBudget = $derived(
+    repairBudget(deskBay, app.tacsim.trade.hasCreditBalance === false ? null : (app.tacsim.trade.creditsMinor ?? null)),
   );
   const liveMarketDepthSlippage = $derived(
     buildMarketDepthSlippageAdvisor(depthHere, app.tacsim.trade),
@@ -2457,9 +2222,6 @@
       licenseStanding,
     ),
   );
-  const liveHullResaleReadiness = $derived(
-    buildHullResaleReadinessAdvisor(app.tacsim.trade, parsedBayReport, parsedCoopStatement),
-  );
   const liveExportFaucetSinks = $derived(
     buildExportFaucetDemandSinkAdvisor(app.tacsim.trade),
   );
@@ -2476,13 +2238,13 @@
     buildSortieCrewAndSupportAdvisor(app.tacsim.trade),
   );
   const livePortServicesRelease = $derived(
-    buildPortServicesAndReleaseFeeAdvisor(app.tacsim.trade, parsedBayReport),
+    buildPortServicesAndReleaseFeeAdvisor(app.tacsim.trade, deskBay),
   );
   const liveGroundMunitionsRefit = $derived(
     buildGroundMunitionsRefitAdvisor(app.tacsim.trade),
   );
   const liveCoopDormancyGuard = $derived(
-    buildCoopDormancyAndReleaseGuard(app.tacsim.trade, parsedCoopStatement, parsedBayReport),
+    buildCoopDormancyAndReleaseGuard(app.tacsim.trade, parsedCoopStatement, shipBay),
   );
   const liveProcessMillFeedstock = $derived(
     buildProcessMillFeedstockAdvisor(app.tacsim.trade),
@@ -2495,9 +2257,6 @@
   );
   const liveHeavyRecoveryFleet = $derived(
     buildHeavyRecoveryFleetAdvisor(app.tacsim.trade),
-  );
-  const liveWorkshopLaborSchedule = $derived(
-    buildWorkshopLaborScheduleAdvisor(app.tacsim.trade, parsedBayReport),
   );
   const liveGovernedCoreDieChain = $derived(
     buildGovernedCoreDieChainAdvisor(app.tacsim.trade),
@@ -2871,6 +2630,42 @@
 
 <svelte:window onkeydown={onWindowKeyDown} />
 
+{#snippet bayButton(act: BayAct)}
+  {@const armed = act.twice && twice.armed(act.command, act.names)}
+  <button
+    type="button"
+    class={armed ? "sellbtn sm" : "buybtn sm"}
+    disabled={act.gate.disabled || bayWaits.out}
+    title={act.gate.reason ?? `${act.names} (${act.command})`}
+    onclick={() => pressBay(act)}
+  >
+    {bayWaits.out ? SENT : armed ? `Confirm: ${act.names}` : act.label}
+  </button>
+{/snippet}
+
+{#snippet bayAct(act: BayAct)}
+  <div class="act-row">
+    {@render bayButton(act)}
+    {#if act.gate.reason}<span class="muted">{act.gate.reason}</span>{/if}
+  </div>
+{/snippet}
+
+{#snippet bayLine(item: BayLine)}
+  {@const picks = item.pick !== null && bayPicked.includes(item.pick)}
+  <div class="bay-job-row" class:selected={picks}>
+    {#if item.pick !== null}
+      <input
+        type="checkbox"
+        aria-label={`Pick ${item.text}`}
+        checked={picks}
+        onchange={() => (bayPicked = picks ? bayPicked.filter((word) => word !== item.pick) : [...bayPicked, item.pick!])}
+      />
+    {/if}
+    <span class:warn-txt={item.warn}>{item.text}</span>
+    {#if item.act}{@render bayAct(item.act)}{/if}
+  </div>
+{/snippet}
+
 <!-- An act that an advisor names. It is that of its own desk, with the same second press. -->
 {#snippet advisedButton(act: DeskAct)}
   {@const armed = twice.armed(act.command, act.names)}
@@ -3016,7 +2811,7 @@
           }
         }}
       >
-        <TacsimWorldModal {app} {onCmd} onClose={() => app.tacsim.closeModal()} />
+        <TacsimWorldModal {app} {onCmd} opensOn={wantedTab === "territory" ? wantedTab : null} onClose={() => app.tacsim.closeModal()} />
         {@render serverLines()}
       </div>
     {:else if modal === "squad"}
@@ -3031,7 +2826,7 @@
           }
         }}
       >
-        <TacsimSquadModal {app} {onCmd} onClose={() => app.tacsim.closeModal()} />
+        <TacsimSquadModal {app} {onCmd} opensOn={wantedTab === "territory" ? null : wantedTab} onClose={() => app.tacsim.closeModal()} />
         {@render serverLines()}
       </div>
     {:else}
@@ -3087,7 +2882,6 @@
               class:active={modal === "trade" && tradeSubView === "jobs"}
               onclick={() => {
                 openTrade("jobs");
-                fillTab("+market/jobs");
               }}
             >
               Jobs & Crew
@@ -3098,7 +2892,6 @@
               class:active={modal === "trade" && tradeSubView === "industry"}
               onclick={() => {
                 openTrade("industry");
-                fillTab("+works");
               }}
             >
               Works & Yard
@@ -3364,17 +3157,17 @@
               <div class="qb-text">
                 <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
                 <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
-                <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+                <span class="muted">— Recover surface rig ({app.quests.recoverRigCommand}) before returning to turn in</span>
               </div>
               <button
                 type="button"
                 class="qbtn-gold recover"
                 onclick={() => {
-                  onCmd("+tv/1 recover go");
+                  onCmd(app.quests.recoverRigCommand);
                   app.tacsim.closeModal();
                 }}
               >
-                Recover Rig (+tv/1 recover go)
+                Recover Rig ({app.quests.recoverRigCommand})
               </button>
             </div>
           {:else if questReadyTurnIn}
@@ -5289,17 +5082,17 @@
                 <div class="qb-text">
                   <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
                   <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
-                  <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+                  <span class="muted">— Recover surface rig ({app.quests.recoverRigCommand}) before returning to turn in</span>
                 </div>
                 <button
                   type="button"
                   class="qbtn-gold recover"
                   onclick={() => {
-                    onCmd("+tv/1 recover go");
+                    onCmd(app.quests.recoverRigCommand);
                     app.tacsim.closeModal();
                   }}
                 >
-                  Recover Rig (+tv/1 recover go)
+                  Recover Rig ({app.quests.recoverRigCommand})
                 </button>
               </div>
             {:else if questReadyTurnIn && questReadyTurnIn.canFinishNow}
@@ -5350,7 +5143,6 @@
                   class="qbtn-gold"
                   onclick={() => {
                     activeJobFilter = questJobGuidance.filterId;
-                    onCmd(formatMarketJobsCommand(questJobGuidance.filterId, jobsVenueFilter));
                   }}
                 >
                   {questJobGuidance.btnLabel}
@@ -5391,7 +5183,6 @@
                     class="qbtn-gold"
                     onclick={() => {
                       activeJobFilter = "haul";
-                      runQuery(formatMarketJobsCommand("haul", jobsVenueFilter));
                     }}
                   >
                     Haulage Contracts
@@ -5401,7 +5192,6 @@
                     class="ghost sm"
                     onclick={() => {
                       activeJobFilter = "survey";
-                      runQuery(formatMarketJobsCommand("survey", jobsVenueFilter));
                     }}
                   >
                     Survey Commissions
@@ -5409,512 +5199,22 @@
                 </div>
               </div>
             {/if}
-            <div class="qty-row">
-              <span class="muted">Board Filter:</span>
-              {#each JOB_BOARD_FILTERS as jf (jf.id)}
-                {@const isQuestFilter = questJobGuidance?.filterId === jf.id}
-                <button
-                  type="button"
-                  class="qchip"
-                  class:on={activeJobFilter === jf.id}
-                  class:quest-match={isQuestFilter}
-                  onclick={() => {
-                    activeJobFilter = jf.id;
-                    runQuery(formatMarketJobsCommand(jf.id, jobsVenueFilter));
-                  }}
-                >
-                  {isQuestFilter ? `[Q] ${jf.label}` : jf.label}
-                </button>
-              {/each}
-              <select
-                class="mini-input"
-                aria-label="job board venue"
-                bind:value={jobsVenueFilter}
-                onchange={() => runQuery(formatMarketJobsCommand(activeJobFilter, jobsVenueFilter))}
-              >
-                {#each DEPTH_VENUES as dv (`jv-${dv.id}`)}
-                  <option value={dv.id}>Board: {dv.label}</option>
-                {/each}
-              </select>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/crew")}>
-                Crew Terms
-              </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/contract")}>
-                My Crew
-              </button>
-            </div>
-
-            <div class="card-section" aria-label="open job board cards">
-              <div class="card-section-head">
-                <h3>Open Contracts &amp; Crew Roster</h3>
-                <div class="act-row">
-                  {#if rankedJobBoard.cards.length > 0}
-                    <button
-                      type="button"
-                      class="qchip"
-                      class:on={jobsTakeableOnly}
-                      aria-pressed={jobsTakeableOnly}
-                      onclick={() => (jobsTakeableOnly = !jobsTakeableOnly)}
-                    >
-                      Takeable Only ({rankedJobBoard.takeableCount}/{rankedJobBoard.cards.length})
-                    </button>
-                  {/if}
-                  <span class="muted">
-                    {parsedJobCards.length > 0
-                      ? `${parsedJobCards.length} active ${parsedJobCards.length === 1 ? "listing" : "listings"}`
-                      : "Choose a filter above to load live port contracts"}
-                  </span>
-                </div>
-              </div>
-              {#if rankedJobBoard.synergySummary}
-                <div class="jobs-synergy-bar" role="status" aria-label="route synergy jobs summary">
-                  <span>{rankedJobBoard.synergySummary}</span>
-                </div>
-              {/if}
-              {#if visibleJobBoardCards.length > 0}
-                <div class="action-cards">
-                  {#each visibleJobBoardCards as item (item.card.id)}
-                    {@const job = item.card}
-                    {@const econ = item.economics}
-                    {@const overHold = econ.hasHoldCheck && !econ.fitsHold}
-                    {@const resolvedPrimaryCmd = resolveJobCommandWithHull(job.primaryCommand, app.tacsim.activeHullRef)}
-                    {@const resolvedPreviewCmd = resolveJobCommandWithHull(job.previewCommand, app.tacsim.activeHullRef)}
-                    {@const missingHullForJob = resolvedPrimaryCmd === null && /<hull>/i.test(job.primaryCommand)}
-                    {@const canSubmitJob = econ.isTakeable && resolvedPrimaryCmd !== null}
-                    <div
-                      class="action-card"
-                      class:synergy={econ.isRouteSynergy && econ.isTakeable}
-                      class:over-hold={!canSubmitJob}
-                    >
-                      <div class="ac-main">
-                        <div class="ac-top">
-                          <span class="kind-pill">{job.kind.toUpperCase()}</span>
-                          {#if econ.isRouteSynergy}
-                            <span class="job-pill synergy" title={econ.synergyReason ?? "Route synergy"}>
-                              Route Synergy
-                            </span>
-                          {/if}
-                          {#if econ.payPerTonneCr > 0}
-                            <span class="job-pill yield">{econ.payPerTonneCr}cr/t</span>
-                          {/if}
-                          {#if econ.holdFitText}
-                            <span class="job-pill {econ.hasHoldCheck && econ.fitsHold ? 'fit' : 'warn'}">{econ.holdFitText}</span>
-                          {/if}
-                          {#if econ.hasBondCheck && econ.bondFitText}
-                            <span class="job-pill {econ.affordsBond ? 'fit' : 'warn'}">{econ.bondFitText}</span>
-                          {/if}
-                          <strong>{job.subject}</strong>
-                        </div>
-                        <span class="muted">
-                          Pays <strong class="cr">{job.payText}</strong>{#if job.bondText}{" "}· Bond {job.bondText}{/if} · {job.termText} · {job.poster}
-                        </span>
-                      </div>
-                      <div class="ac-btns">
-                        {#if job.previewCommand && resolvedPreviewCmd !== null}
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => runQuery(resolvedPreviewCmd)}
-                          >
-                            Terms
-                          </button>
-                        {/if}
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          disabled={!canSubmitJob}
-                          title={missingHullForJob
-                            ? "Board or charter a hull before accepting an escort contract"
-                            : !econ.isTakeable
-                              ? overHold
-                                ? econ.holdFitText ?? "Insufficient hold space"
-                                : econ.bondFitText ?? "Insufficient credits for hauler bond"
-                              : isPageTo(job.primaryCommand)
-                                ? `Writes a page to ${job.poster} in the input line, for you to finish`
-                                : resolvedPrimaryCmd ?? undefined}
-                          onclick={() => {
-                            if (!canSubmitJob || !resolvedPrimaryCmd) return;
-                            if (isPageTo(resolvedPrimaryCmd)) writePage(resolvedPrimaryCmd);
-                            else onCmd(resolvedPrimaryCmd);
-                          }}
-                        >
-                          {missingHullForJob
-                            ? "Need Hull"
-                            : !econ.isTakeable
-                              ? overHold
-                                ? "Over Hold"
-                                : "Short Bond"
-                              : job.primaryLabel}
-                        </button>
-                      </div>
-                    </div>
-                  {/each}
-                </div>
-              {:else if rankedJobBoard.cards.length > 0 && jobsTakeableOnly}
-                <p class="muted sailing-empty-hint">
-                  No contracts fit your current free hold and credit balance.
-                </p>
-              {/if}
-            </div>
-
-            {#if parsedActiveRoster.crew.length > 0 || parsedActiveRoster.passengers.length > 0 || parsedActiveRoster.noPassages}
-              <div class="card-section roster-section" aria-label="active crew and passenger roster">
-                <div class="card-section-head">
-                  <h3>Active Crew &amp; Passengers Roster</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>
-                      Refresh Passengers
-                    </button>
-                  </div>
-                </div>
-                {#if parsedActiveRoster.crew.length > 0 || parsedActiveRoster.passengers.length > 0}
-                  <div class="action-cards">
-                    {#each parsedActiveRoster.crew as c (c.npcId)}
-                      <div class="action-card roster-crew">
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill">CREW {c.npcId}</span>
-                            <strong>{c.roleSummary}</strong>
-                          </div>
-                          {#if c.wageSummary}
-                            <span class="muted">{c.wageSummary}</span>
-                          {/if}
-                        </div>
-                        <div class="ac-btns">
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            onclick={() => onCmd(c.boardCommand)}
-                          >
-                            Board Crew
-                          </button>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => onCmd(c.unseatCommand)}
-                          >
-                            Unseat
-                          </button>
-                          <button
-                            type="button"
-                            class="sellbtn sm"
-                            onclick={() => onCmd(c.dischargeCommand)}
-                          >
-                            Discharge
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                    {#each parsedActiveRoster.passengers as p (p.travelerName)}
-                      <div class="action-card roster-passenger" class:aboard={p.phase === "aboard"}>
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill">PASSENGER</span>
-                            <strong>{p.travelerName} → {p.destination}</strong>
-                            <span class="order-status-pill" data-status={p.phase === "aboard" ? "next" : p.phase === "canceled" ? "held" : "pending"}>
-                              {p.statusText}
-                            </span>
-                          </div>
-                          <span class="muted">
-                            Agreed fare <strong class="cr">{p.fareText}</strong> · Hull: {p.hullName}
-                          </span>
-                        </div>
-                        <div class="ac-btns">
-                          {#if p.canBoard}
-                            <button
-                              type="button"
-                              class="buybtn sm"
-                              onclick={() => onCmd(p.boardCommand)}
-                            >
-                              Invite Aboard
-                            </button>
-                          {/if}
-                          {#if p.canCancel}
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              onclick={() => onCmd(p.cancelCommand)}
-                            >
-                              Cancel Passage
-                            </button>
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else}
-                  <p class="muted sailing-empty-hint">
-                    No active passage bookings yet. Negotiate with travelers in port rooms to book passage.
-                  </p>
-                {/if}
-              </div>
-            {/if}
-
-            {#if parsedActiveContracts.contracts.length > 0 || parsedActiveContracts.emptyNotice}
-              <div class="card-section contracts-section" aria-label="active player contracts">
-                <div class="card-section-head">
-                  <h3>My Active Contracts ({parsedActiveContracts.contracts.length})</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+haul")}>Hauls</button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+escort")}>Escorts</button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+survey")}>Surveys</button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrievals</button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        salvageDeskOpen = true;
-                        runQuery("+salvage");
-                      }}>Salvage Claims</button
-                    >
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        salvageDeskOpen = true;
-                        runQuery("+salvage/forsale");
-                      }}>Used Hulls</button
-                    >
-                  </div>
-                </div>
-                {#if parsedActiveContracts.contracts.length > 0}
-                  <div class="action-cards">
-                    {#each parsedActiveContracts.contracts as c (c.kind + ":" + c.contractId)}
-                      <div class="action-card" class:contract-active={c.isUrgentOrActive}>
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill">{c.kind} {c.contractId}</span>
-                            <strong>{c.title}</strong>
-                          </div>
-                          <span class="muted">Status: {c.stage}</span>
-                        </div>
-                        <div class="ac-btns">
-                          {#if c.destinationPortId}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => {
-                                app.tacsim.selectedDestination = c.destinationPortId!;
-                                app.tacsim.activeModal = "sailing";
-                              }}
-                            >
-                              Plot → {c.destinationPort}
-                            </button>
-                          {/if}
-                          {#if c.primaryCommand && c.primaryLabel}
-                            <button
-                              type="button"
-                              class={c.primaryLabel.includes("Withdraw") || c.primaryLabel.includes("Cancel")
-                                ? "sellbtn sm"
-                                : "buybtn sm"}
-                              onclick={() => onCmd(c.primaryCommand!)}
-                            >
-                              {c.primaryLabel}
-                            </button>
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedActiveContracts.emptyNotice}
-                  <p class="muted sailing-empty-hint">{parsedActiveContracts.emptyNotice}</p>
-                {/if}
-              </div>
-            {/if}
-
-            {#if salvageDeskOpen || parsedSalvageDesk.hasData}
-              <section class="card-section salvage-desk-panel" aria-label="salvage claims and restored hull dealership">
-                <div class="card-section-head">
-                  <h3>Salvage Claims &amp; Restored Hull Dealership</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage")}>
-                      Refresh Claims
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/forsale")}>
-                      Used Hulls
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>
-                      Retrieval Jobs
-                    </button>
-                  </div>
-                </div>
-
-                {#if parsedSalvageDesk.blackBoxReadout}
-                  <div class="bay-order-strip ready" aria-label="salvage black box readout">
-                    <span>
-                      <strong>Black Box — {parsedSalvageDesk.blackBoxReadout.hullName}:</strong>{" "}
-                      {parsedSalvageDesk.blackBoxReadout.lines}
-                    </span>
-                  </div>
-                {/if}
-
-                {#if parsedSalvageDesk.buyPreview}
-                  {@const bp = parsedSalvageDesk.buyPreview}
-                  <div class="bay-order-strip ready" aria-label="restored hull buy preview">
-                    <span>
-                      <strong>{bp.house}</strong> sells <strong>{bp.hullName}</strong> ({bp.port}) for{" "}
-                      <strong>{bp.priceText}</strong> · Title passes at next settlement.
-                    </span>
-                  </div>
-                {/if}
-
-                {#if parsedSalvageDesk.latestNotice}
-                  <div class="bay-order-strip">
-                    <span>{parsedSalvageDesk.latestNotice}</span>
-                  </div>
-                {/if}
-
-                {#if parsedSalvageDesk.forSaleHulls.length > 0}
-                  <div class="action-cards" aria-label="restored hulls for sale">
-                    {#each parsedSalvageDesk.forSaleHulls as hull (hull.hullId)}
-                      <div class="action-card ready-card">
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill ready">Used Hull {hull.hullRef}</span>
-                            <strong>{hull.hullName}</strong>
-                            <span class="pill-info">{hull.priceText}</span>
-                          </div>
-                          <span class="muted">Restored by {hull.house} · Berthed at {hull.port}</span>
-                        </div>
-                        <div class="ac-btns">
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => runQuery(formatSalvageBuyCommand(hull.hullRef, false))}
-                          >
-                            Quote Sale
-                          </button>
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            onclick={() => sendTwice(formatSalvageBuyCommand(hull.hullRef, true), `pays ${hull.priceText}`)}
-                          >
-                            {twice.armed(formatSalvageBuyCommand(hull.hullRef, true), `pays ${hull.priceText}`)
-                              ? `Confirm Buy ${hull.hullRef}`
-                              : "Buy Restored Hull"}
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedSalvageDesk.noForSale}
-                  <p class="muted">No recovery house currently has a restored hull for sale.</p>
-                {/if}
-
-                {#if parsedSalvageDesk.claims.length > 0}
-                  <div class="bay-order-strip" aria-label="salvage contest and evidence controls">
-                    <div class="act-row">
-                      <span class="muted">Contest ground:</span>
-                      <select
-                        class="mini-input"
-                        aria-label="salvage contest ground"
-                        bind:value={salvageContestGround}
-                      >
-                        <option value="">Best Ground (Auto)</option>
-                        <option value="recovery">Unlawful Recovery</option>
-                        <option value="procedure">Defective Procedure</option>
-                        <option value="right">Prior Authorization Right</option>
-                      </select>
-                      <input
-                        type="text"
-                        class="mini-input"
-                        aria-label="evidence recipient"
-                        placeholder="Report evidence to player"
-                        bind:value={salvageReportWhoDraft}
-                      />
-                    </div>
-                  </div>
-                  <div class="action-cards" aria-label="active salvage claims">
-                    {#each parsedSalvageDesk.claims as claim (claim.hullId)}
-                      {@const claimPreviewCmd = formatSalvageClaimCommand(claim.hullRef, false)}
-                      {@const claimGoCmd = formatSalvageClaimCommand(claim.hullRef, true)}
-                      {@const contestPreviewCmd = formatSalvageContestCommand(claim.hullRef, salvageContestGround, false)}
-                      {@const contestGoCmd = formatSalvageContestCommand(claim.hullRef, salvageContestGround, true)}
-                      {@const reportGoCmd = formatSalvageReportCommand(claim.hullRef, salvageReportWhoDraft, true)}
-                      <div class="action-card" class:contract-active={claim.claimStage === "filed"}>
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill" class:ready={claim.claimStage === "owed"}>
-                              {claim.claimStage === "filed"
-                                ? `Claim #${claim.contractId ?? "?"}`
-                                : "Claim Owed"}
-                            </span>
-                            <strong>{claim.hullRef} {claim.hullName}</strong>
-                            {#each claim.roles as role (role)}
-                              <span class="pill-info">{role}</span>
-                            {/each}
-                          </div>
-                          <span class="muted">
-                            Recovered at {claim.site} · Bay: {claim.carrier} · {claim.windowText}{claim.claimStage === "filed"
-                              ? ` · ${claim.contestCount} contest(s)`
-                              : ""}
-                          </span>
-                        </div>
-                        <div class="ac-btns">
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => runQuery(formatSalvageInspectCommand(claim.hullRef))}
-                          >
-                            Inspect Box
-                          </button>
-                          {#if claim.isCustodian && claim.claimStage === "owed"}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => runQuery(claimPreviewCmd)}
-                            >
-                              Preview Claim
-                            </button>
-                            <button
-                              type="button"
-                              class="buybtn sm"
-                              onclick={() => sendTwice(claimGoCmd)}
-                            >
-                              {twice.armed(claimGoCmd)
-                                ? "Confirm File Claim"
-                                : "File Claim"}
-                            </button>
-                          {/if}
-                          {#if claim.claimStage === "filed"}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => runQuery(contestPreviewCmd)}
-                            >
-                              Preview Contest
-                            </button>
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              onclick={() => sendTwice(contestGoCmd)}
-                            >
-                              {twice.armed(contestGoCmd)
-                                ? "Confirm Contest"
-                                : "Contest Claim"}
-                            </button>
-                          {/if}
-                          {#if claim.holdsEvidence}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              disabled={!reportGoCmd}
-                              title={reportGoCmd || "Enter a recipient character name above to hand off recovery evidence"}
-                              onclick={() => sendTwice(reportGoCmd)}
-                            >
-                              {twice.armed(reportGoCmd) && reportGoCmd
-                                ? "Confirm Hand Off"
-                                : "Hand Off Evidence"}
-                            </button>
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedSalvageDesk.noClaims}
-                  <p class="muted">You currently stand in no active salvage claims.</p>
-                {/if}
-
+            <JobsDesk
+              {app}
+              {onCmd}
+              onPage={writePage}
+              onPlan={(venue) => {
+                app.tacsim.selectedDestination = venue;
+                app.tacsim.activeModal = "sailing";
+              }}
+              {twice}
+              kinds={JOB_BOARD_FILTERS}
+              venues={DEPTH_VENUES}
+              wanted={questJobGuidance?.filterId ?? null}
+              bind:kind={activeJobFilter}
+            />
+            <SalvageDesk {app} {onCmd} {twice} />
+            <section class="card-section salvage-desk-panel" aria-label="salvage jobs and authority">
                 <div class="bay-order-strip" aria-label="post retrieval job composer">
                   <div class="act-row">
                     <strong>Post Retrieval</strong>
@@ -5962,7 +5262,9 @@
                       type="button"
                       class="buybtn sm"
                       disabled={!salvageRetrieveHullDraft.trim()}
-                      onclick={() => sendTwice(salvageRetrieveCmd)}
+                      onclick={() => {
+                        if (twice.press(salvageRetrieveCmd)) postJob(salvageRetrieveCmd!);
+                      }}
                     >
                       {twice.armed(salvageRetrieveCmd)
                         ? "Confirm Post Retrieval"
@@ -6055,94 +5357,15 @@
                   </div>
                 </div>
               </section>
-            {/if}
 
             <div class="tables">
               <section class="tcol">
-                <h3>Surveys &amp; Active Contracts</h3>
+                <h3>Post Shipper Haul or Convoy Escort</h3>
                 <div class="act-row">
-                  <select
-                    class="mini-select"
-                    aria-label="survey commission id"
-                    bind:value={surveyIdDraft}
-                  >
-                    {#each SURVEY_OFFERS as s (s.id)}
-                      <option value={s.id}>{s.label}</option>
-                    {/each}
-                  </select>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => runQuery(formatSurveyAcceptCommand(surveyIdDraft, false))}
-                  >
-                    Preview Survey
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn"
-                    onclick={() => onCmd(formatSurveyAcceptCommand(surveyIdDraft, true))}
-                  >
-                    Accept Survey
-                  </button>
-                </div>
-                <div class="act-row">
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+haul")}>My Hauls</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+escort")}>My Escorts</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+survey")}>Surveys</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrieval</button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => {
-                      salvageDeskOpen = true;
-                      runQuery("+salvage");
-                    }}>Salvage Claims</button
-                  >
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => {
-                      salvageDeskOpen = true;
-                      runQuery("+salvage/forsale");
-                    }}>Used Hulls</button
-                  >
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>Passage</button>
                   <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/condition")}>
                     Medical Status
                   </button>
                 </div>
-                <details class="manual-fallback">
-                  <summary class="muted">Manual haul contract ID</summary>
-                  <div class="act-row">
-                    <input
-                      type="text"
-                      class="mini-input"
-                      aria-label="job contract id"
-                      bind:value={jobIdDraft}
-                      placeholder="Job #"
-                    />
-                    {#each [
-                      { label: "Accept Haul", cls: "buybtn", verb: "+haul/accept", go: true },
-                      { label: "Deliver Haul", cls: "sellbtn", verb: "+haul/deliver", go: true },
-                    ] as job (job.label)}
-                      {@const line = formatJobCommand(job.verb, jobIdDraft, job.go)}
-                      <button
-                        type="button"
-                        class={job.cls}
-                        disabled={line === null}
-                        onclick={() => {
-                          if (line !== null) onCmd(line);
-                        }}
-                      >
-                        {job.label}
-                      </button>
-                    {/each}
-                  </div>
-                </details>
-              </section>
-
-              <section class="tcol">
-                <h3>Post Shipper Haul or Convoy Escort</h3>
                 <div class="act-row">
                   <select
                     class="mini-select"
@@ -6228,7 +5451,7 @@
                       : haulPostCommitLine}
                     onclick={() => {
                       if (!haulPostCanSubmit || haulPostCommitLine === null) return;
-                      onCmd(haulPostCommitLine);
+                      postJob(haulPostCommitLine);
                     }}
                   >
                     Post Haul ({historyGood} → {app.tacsim.selectedDestination})
@@ -6299,7 +5522,7 @@
                           : "No active ship docked here — board or refresh vessel status first.")
                       : escortPostLine}
                     onclick={() => {
-                      if (escortPostLine !== null) onCmd(escortPostLine);
+                      if (escortPostLine !== null) postJob(escortPostLine);
                     }}
                   >
                     Post Escort ({escortModeDraft === "haul"
@@ -6429,17 +5652,17 @@
                 <div class="qb-text">
                   <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
                   <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
-                  <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+                  <span class="muted">— Recover surface rig ({app.quests.recoverRigCommand}) before returning to turn in</span>
                 </div>
                 <button
                   type="button"
                   class="qbtn-gold recover"
                   onclick={() => {
-                    onCmd("+tv/1 recover go");
+                    onCmd(app.quests.recoverRigCommand);
                     app.tacsim.closeModal();
                   }}
                 >
-                  Recover Rig (+tv/1 recover go)
+                  Recover Rig ({app.quests.recoverRigCommand})
                 </button>
               </div>
             {:else if questReadyTurnIn}
@@ -6484,82 +5707,17 @@
               </div>
             {/if}
             <div class="act-row">
+              <button type="button" class="ghost sm" onclick={showShipBay}>Ship Bay</button>
               <button
                 type="button"
-                class="ghost sm"
-                onclick={() => runQuery("+works")}
-              >Works Status</button>
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => runQuery("+yard")}
-              >Shipyard Status</button>
-              <input
-                type="text"
-                class="mini-input bay-target-mini"
-                aria-label="bay hull target"
-                placeholder={`Hull (${bayHullTarget})`}
-                bind:value={bayTargetOverrideDraft}
-              />
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => {
-                  selectedBayWorkTokens = [];
-                  runQuery(`+bay ${effectiveBayInspectTarget}`);
-                }}
-              >
-                Bay &amp; Magazines
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                disabled={!rearmMagazines}
-                title={rearmMagazines ? "Order every reload" : "No reload to order in the last bay report. Read Bay & Magazines again."}
-                onclick={() => rearmMagazines && onCmd(rearmMagazines)}
-              >
-                Rearm Magazines
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                disabled={!fullRepair.command}
-                title={fullRepair.leftOut
-                  ? `Leaves out ${fullRepair.leftOut}`
-                  : fullRepair.command
-                    ? "Order all the work"
-                    : "No work to order in the last bay report. Read Bay & Magazines again."}
-                onclick={() => fullRepair.command && onCmd(fullRepair.command)}
-              >
-                Full Repair
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => {
-                  coreShopOpen = true;
-                  runQuery("+core");
-                }}
+                onclick={() => (coreShopOpen = !coreShopOpen)}
               >
                 Core Shop
               </button>
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  coreShopOpen = true;
-                  runQuery("+core/offers");
-                }}
-              >
-                Core Offers
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => {
-                  shipMindOpen = true;
-                  runQuery(formatShipMindStatusCommand());
-                }}
+                onclick={() => (shipMindOpen = !shipMindOpen)}
               >
                 Ship Mind
               </button>
@@ -6583,10 +5741,7 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  mindMarketOpen = true;
-                  runQuery(formatMindsListCommand());
-                }}
+                onclick={openMindMarket}
               >
                 Mind Market
               </button>
@@ -6594,19 +5749,8 @@
                 type="button"
                 class="ghost sm"
                 onclick={() => {
-                  stationDeskOpen = true;
-                  runQuery(formatStationsListCommand());
-                }}
-              >
-                Stations
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => {
                   journeyWorkshopOpen = true;
                   runQuery(formatJourneyListCommand());
-                  runQuery(formatMindListCommand());
                   readRuns();
                 }}
               >
@@ -6637,64 +5781,8 @@
               </button>
             </div>
 
-            {#if shipMindOpen || (parsedWreckAndLedger.hasData && !hiddenLines.has(app.tacsim.wreckAndLedgerLines))}
-              <section class="card-section bay-panel" aria-label="ship mind berth sealing">
-                <div class="card-section-head">
-                  <h3>Ship Mind Berth (+ship/mind)</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatShipMindStatusCommand())}>
-                      Check Ship Mind
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => { shipMindOpen = false; hideLines(app.tacsim.wreckAndLedgerLines); }}>Hide</button>
-                  </div>
-                </div>
-
-                {#if parsedWreckAndLedger.shipMind.state !== "unknown"}
-                  <div class="bay-alert" class:warn-txt={parsedWreckAndLedger.shipMind.refitBlocked}>
-                    <strong>Ship Mind:</strong> {parsedWreckAndLedger.shipMind.summaryText}
-                    {#if parsedWreckAndLedger.shipMind.refitBlocked}
-                      {" "}· <em>Unseal before refitting, stripping, or scrapping this hull.</em>
-                    {/if}
-                  </div>
-                {/if}
-                {#if parsedWreckAndLedger.latestNotice && parsedWreckAndLedger.latestNotice !== parsedWreckAndLedger.shipMind.summaryText}
-                  <div class="bay-alert muted">{parsedWreckAndLedger.latestNotice}</div>
-                {/if}
-
-                <div class="act-row" aria-label="ship mind berth sealing controls">
-                  <input type="text" class="mini-input" placeholder="Mind License #" bind:value={shipMindLicDraft} />
-                  <input type="text" class="mini-input" placeholder="Org (opt)" bind:value={shipMindOrgDraft} />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, false) === null}
-                    onclick={() => {
-                      const c = formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, false);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Preview Seal
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    class:armed={twice.armed(shipMindSealPreviewCmd)}
-                    disabled={shipMindSealPreviewCmd === null}
-                    title={shipMindSealPreviewCmd ?? "Enter filed mind license # to seal aboard berthed hull"}
-                    onclick={() => sendTwice(shipMindSealPreviewCmd)}
-                  >
-                    {twice.armed(shipMindSealPreviewCmd) ? "Confirm Seal Mind" : "Seal Mind"}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    class:armed={twice.armed(formatShipMindUnsealCommand(true))}
-                    onclick={() => sendTwice(formatShipMindUnsealCommand(true))}
-                  >
-                    {twice.armed(formatShipMindUnsealCommand(true)) ? "Confirm Unseal" : "Unseal Mind"}
-                  </button>
-                </div>
-              </section>
+            {#if shipMindOpen}
+              <section class="card-section" aria-label="mind aboard"><MindBerth {app} {onCmd} {twice} /></section>
             {/if}
 
             {#if autonomyCaptivesOpen || parsedAutonomyDesk.hasData}
@@ -7003,460 +6091,16 @@
               </section>
             {/if}
 
-            {#if mindMarketOpen || parsedMindMarket.hasData}
-              <section class="card-section bay-panel" aria-label="mind license marketplace renewals resale and publishing">
-                <div class="card-section-head">
-                  <h3>Mind License Exchange, Renewals, Resale &amp; Publishing (+minds · @mind/publish)</h3>
-                  <div class="act-row">
-                    <input
-                      type="text"
-                      class="mini-input"
-                      aria-label="mind market org"
-                      placeholder="Org (opt)"
-                      bind:value={mindMarketOrgDraft}
-                    />
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatMindsListCommand())}>
-                      Counter Listings
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        const c = formatMindsHoldingsCommand(mindMarketOrgDraft);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      My Licenses
-                    </button>
-                    {#if parsedMindMarket.listingsNextCode}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => {
-                          const c = formatMindsNextCommand(parsedMindMarket.listingsNextCode!);
-                          if (c) runQuery(c);
-                        }}
-                      >
-                        Next Listings Page
-                      </button>
-                    {/if}
-                    {#if parsedMindMarket.holdingsMoreCommand}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => runQuery(parsedMindMarket.holdingsMoreCommand!)}
-                      >
-                        More Licenses
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-
-                {#if parsedMindMarket.latestNotice}
-                  <div class="bay-alert muted">{parsedMindMarket.latestNotice}</div>
-                {/if}
-
-                {#if parsedMindMarket.listings.length > 0}
-                  <div class="treasury-sublist" aria-label="mind market counter listings">
-                    {#each parsedMindMarket.listings as row (row.code)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{row.code}</strong> · {row.name} [{row.form} · Class {row.coreClass}] · {row.priceText} ({row.termDays}+{row.graceDays}d)
-                          {#if row.flags} · {row.flags}{/if}
-                        </span>
-                        <button type="button" class="ghost sm" onclick={() => runQuery(row.detailCommand)}>
-                          Terms
-                        </button>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => {
-                            const c = formatMindsBuyStepCommand(row.code, "quote", mindMarketOrgDraft);
-                            if (c) onCmd(c);
-                          }}
-                        >
-                          Quote
-                        </button>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedMindMarket.listingsEmpty}
-                  <div class="muted">No minds are for sale at this counter.</div>
-                {/if}
-
-                {#if parsedMindMarket.detail}
-                  <div class="bay-alert" aria-label="mind listing detail and escrow actions">
-                    <div>
-                      <strong>Listing {parsedMindMarket.detail.code}:</strong> {parsedMindMarket.detail.name}
-                      {#if parsedMindMarket.detail.form} · {parsedMindMarket.detail.form}{/if}
-                      {#if parsedMindMarket.detail.coreClass} · Class {parsedMindMarket.detail.coreClass}+{/if}
-                    </div>
-                    {#if parsedMindMarket.detail.termsText}
-                      <div class="muted">{parsedMindMarket.detail.termsText}</div>
-                    {/if}
-                    {#if parsedMindMarket.detail.splitText}
-                      <div class="muted">{parsedMindMarket.detail.splitText}</div>
-                    {/if}
-                    {#if parsedMindMarket.detail.quoteStatusText}
-                      <div class="muted">{parsedMindMarket.detail.quoteStatusText}</div>
-                    {/if}
-                    <div class="act-row">
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => {
-                          const c = formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "quote", mindMarketOrgDraft);
-                          if (c) onCmd(c);
-                        }}
-                      >
-                        Request Quote
-                      </button>
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() =>
-                          sendTwice(formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "pay", mindMarketOrgDraft))}
-                      >
-                        {twice.armed(formatMindsBuyStepCommand(parsedMindMarket.detail.code, "pay", mindMarketOrgDraft))
-                          ? "Confirm Pay Escrow"
-                          : "Pay Quote"}
-                      </button>
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() =>
-                          sendTwice(formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "complete", mindMarketOrgDraft))}
-                      >
-                        {twice.armed(formatMindsBuyStepCommand(parsedMindMarket.detail.code, "complete", mindMarketOrgDraft))
-                          ? "Confirm Take License"
-                          : "Complete"}
-                      </button>
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() =>
-                          sendTwice(formatMindsBuyStepCommand(parsedMindMarket.detail!.code, "refund", mindMarketOrgDraft))}
-                      >
-                        {twice.armed(formatMindsBuyStepCommand(parsedMindMarket.detail.code, "refund", mindMarketOrgDraft))
-                          ? "Confirm Refund"
-                          : "Refund"}
-                      </button>
-                    </div>
-                  </div>
-                {/if}
-
-                {#if parsedMindMarket.waitingPurchases.length > 0}
-                  <div class="treasury-sublist" aria-label="mind escrow purchases waiting">
-                    {#each parsedMindMarket.waitingPurchases as wp (wp.code)}
-                      <div class="act-row">
-                        <span><strong>Escrow {wp.code}:</strong> paid into escrow</span>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => sendTwice(wp.completeCommand)}
-                        >
-                          {twice.armed(wp.completeCommand) ? "Confirm Complete" : "Complete"}
-                        </button>
-                        <button
-                          type="button"
-                          class="sellbtn sm"
-                          onclick={() => sendTwice(wp.refundCommand)}
-                        >
-                          {twice.armed(wp.refundCommand) ? "Confirm Refund" : "Refund"}
-                        </button>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedMindMarket.holdings.length > 0}
-                  <div class="treasury-sublist" aria-label="owned and paid mind licenses">
-                    {#each parsedMindMarket.holdings as hold (`${hold.kind}:${hold.id}`)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{hold.kind === "owner" ? `Filed #${hold.id}` : `License #${hold.id}`}</strong>
-                          {" "}· {hold.name} ({hold.lineKind})
-                          {#if hold.form} · {hold.form}{/if}
-                          {" "}· {hold.phaseAndFlags}
-                        </span>
-                        {#if hold.kind === "paid"}
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              const c = formatMindsRenewCommand(hold.id, "check", mindMarketOrgDraft);
-                              if (c) onCmd(c);
-                            }}
-                          >
-                            Renew
-                          </button>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              mindTradeKindDraft = "resale";
-                              mindTradeSubjectDraft = hold.id;
-                            }}
-                          >
-                            Resell
-                          </button>
-                        {:else}
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              const c = formatMindAttestCommand(hold.id, mindMarketOrgDraft);
-                              if (c) onCmd(c);
-                            }}
-                          >
-                            Attest
-                          </button>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              mindPubFiledDraft = hold.id;
-                            }}
-                          >
-                            Publish
-                          </button>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedMindMarket.holdingsEmpty}
-                  <div class="muted">You hold no mind licenses.</div>
-                {/if}
-
-                {#if parsedMindMarket.renewalOffer}
-                  {@const renewNames = `pays ${parsedMindMarket.renewalOffer.priceText}`}
-                  <div class="bay-alert" aria-label="mind license renewal offer">
-                    <span>
-                      <strong>Renewal Offer (License #{parsedMindMarket.renewalOffer.licenseId}):</strong>
-                      {" "}{parsedMindMarket.renewalOffer.priceText} ({parsedMindMarket.renewalOffer.termDays}+{parsedMindMarket.renewalOffer.graceDays}d · {parsedMindMarket.renewalOffer.hoursLeft}h left)
-                    </span>
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() =>
-                        sendTwice(formatMindsRenewCommand(parsedMindMarket.renewalOffer!.licenseId, "pay", mindMarketOrgDraft), renewNames)}
-                    >
-                      {twice.armed(formatMindsRenewCommand(parsedMindMarket.renewalOffer.licenseId, "pay", mindMarketOrgDraft), renewNames)
-                        ? "Confirm Pay Renewal"
-                        : "Pay Renewal"}
-                    </button>
-                    <button
-                      type="button"
-                      class="sellbtn sm"
-                      onclick={() =>
-                        sendTwice(formatMindsRenewCommand(parsedMindMarket.renewalOffer!.licenseId, "decline", mindMarketOrgDraft))}
-                    >
-                      {twice.armed(formatMindsRenewCommand(parsedMindMarket.renewalOffer.licenseId, "decline", mindMarketOrgDraft))
-                        ? "Confirm Decline"
-                        : "Decline"}
-                    </button>
-                  </div>
-                {/if}
-
-                {#if parsedMindMarket.privateTradeOffers.length > 0}
-                  <div class="treasury-sublist" aria-label="incoming mind resale and charter offers">
-                    {#each parsedMindMarket.privateTradeOffers as offer (`${offer.kind}:${offer.subjectId}`)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{offer.kind === "resale" ? `License #${offer.subjectId} Resale` : `Filed #${offer.subjectId} Charter`}</strong>
-                          {" "}· {offer.priceText} ({offer.minutesLeft}m left)
-                        </span>
-                        {#if offer.acceptCommand}
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            onclick={() =>
-                              sendTwice(offer.acceptCommand, `pays ${offer.priceText}`)}
-                          >
-                            {twice.armed(offer.acceptCommand, `pays ${offer.priceText}`)
-                              ? "Confirm Accept"
-                              : "Accept Offer"}
-                          </button>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <div class="act-row" aria-label="peer mind resale and charter trading composer">
-                  <select class="mini-input" aria-label="mind trade kind" bind:value={mindTradeKindDraft}>
-                    <option value="resale">License Resale</option>
-                    <option value="charter">Charter Transfer</option>
-                  </select>
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder={mindTradeKindDraft === "resale" ? "License #" : "Filed #"}
-                    bind:value={mindTradeSubjectDraft}
-                  />
-                  <input type="text" class="mini-input" placeholder="Buyer player" bind:value={mindTradePlayerDraft} />
-                  <input type="text" class="mini-input" placeholder="Price (cr)" bind:value={mindTradePriceDraft} />
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!mindTradeOfferPreviewCmd}
-                    onclick={() => sendTwice(mindTradeOfferPreviewCmd)}
-                  >
-                    {twice.armed(mindTradeOfferPreviewCmd) ? "Confirm Offer" : "Offer Trade"}
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!mindTradeAcceptCheckCmd}
-                    onclick={() => {
-                      if (mindTradeAcceptCheckCmd) runQuery(mindTradeAcceptCheckCmd);
-                    }}
-                  >
-                    Check Offers
-                  </button>
-                </div>
-
-                <div class="act-row" aria-label="counter mind publish and fork controls">
-                  <input type="text" class="mini-input" placeholder="Filed # or Lic #" bind:value={mindPubFiledDraft} />
-                  <select class="mini-input" aria-label="mind publish form" bind:value={mindPubFormDraft}>
-                    <option value="sealed">sealed</option>
-                    <option value="open">open</option>
-                    <option value="open-resale">open-resale</option>
-                  </select>
-                  {#if mindPubFormDraft !== "sealed"}
-                    <input
-                      type="number"
-                      min="0"
-                      max="300"
-                      class="mini-input"
-                      placeholder="Royalty ‰"
-                      bind:value={mindPubRoyaltyDraft}
-                    />
-                  {/if}
-                  <label class="muted">
-                    <input type="checkbox" bind:checked={mindPubTransferable} /> Transferable
-                  </label>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!mindPublishPreviewCmd}
-                    onclick={() => sendTwice(mindPublishPreviewCmd)}
-                  >
-                    {twice.armed(mindPublishPreviewCmd) ? "Confirm Publish" : "Publish at Counter"}
-                  </button>
-                  <input type="text" class="mini-input" placeholder="Fork draft name" bind:value={mindForkDraftName} />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatMindForkCommand(mindPubFiledDraft, mindForkDraftName)}
-                    onclick={() => {
-                      const c = formatMindForkCommand(mindPubFiledDraft, mindForkDraftName);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Fork Open
-                  </button>
-                </div>
-              </section>
-            {/if}
-
-            {#if stationDeskOpen || parsedStations.hasData}
-              <section class="card-section bay-panel" aria-label="station control">
-                <div class="card-section-head">
-                  <h3>Station Control (+stations · @station)</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatStationsListCommand())}>
-                      My Billets
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatStationShowCommand())}>
-                      Driving Station
-                    </button>
-                  </div>
-                </div>
-
-                {#if parsedStations.latestNotice}
-                  <div class="bay-alert muted">{parsedStations.latestNotice}</div>
-                {/if}
-
-                {#if parsedStations.drivingStatusText}
-                  <div class="bay-alert" aria-label="active driving station lease">
-                    <strong>Station Control:</strong> {parsedStations.drivingStatusText}
-                    {#if parsedStations.drivingUnit && parsedStations.drivingStation}
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() =>
-                          sendTwice(
-                            formatStationReleaseCommand(
-                              parsedStations.drivingUnit!,
-                              parsedStations.drivingStation!,
-                            ),
-                          )}
-                      >
-                        {twice.armed(formatStationReleaseCommand( parsedStations.drivingUnit, parsedStations.drivingStation, ))
-                          ? "Confirm Release Lease"
-                          : "Release Lease"}
-                      </button>
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => {
-                          const c = formatStationCancelCommand(
-                            parsedStations.drivingUnit!,
-                            parsedStations.drivingStation!,
-                          );
-                          if (c) onCmd(c);
-                        }}
-                      >
-                        Cancel Handoff
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedStations.billets.length > 0}
-                  <div class="treasury-sublist" aria-label="station billets">
-                    {#each parsedStations.billets as b (`${b.unitLabel}:${b.station}`)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{b.unitLabel}</strong> · <code>{b.station}</code> ({b.role})
-                          {#if b.focused} · <strong>[FOCUSED]</strong>{/if}
-                        </span>
-                        {#if b.focusCommand}
-                          <button type="button" class="ghost sm" onclick={() => onCmd(b.focusCommand!)}>
-                            Focus
-                          </button>
-                        {/if}
-                        {#if b.releaseCommand}
-                          <button
-                            type="button"
-                            class="sellbtn sm"
-                            onclick={() =>
-                              sendTwice(b.releaseCommand)}
-                          >
-                            {twice.armed(b.releaseCommand) ? "Confirm Release" : "Release"}
-                          </button>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedStations.billetsEmpty}
-                  <div class="muted">You hold no billets.</div>
-                {/if}
-
-              </section>
-            {/if}
-
             {#if journeyWorkshopOpen || (parsedJourneyWorkshop.hasData && !hiddenLines.has(app.tacsim.journeyWorkshopLines))}
               <section class="card-section bay-panel" aria-label="carrier journeys and mind workshop desk">
                 <div class="card-section-head">
-                  <h3>Carrier Journeys &amp; Mind Workshop (@journey · @mind)</h3>
+                  <h3>Carrier Journeys &amp; Proving Bench (@journey · @mind/prove)</h3>
                   <div class="act-row">
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatJourneyListCommand())}>
                       List Journeys
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatMindListCommand())}>
-                      Mind Library
+                    <button type="button" class="ghost sm" onclick={openMindWorkshop}>
+                      Mind Workshop
                     </button>
                     <button type="button" class="ghost sm" onclick={() => readRuns()}>
                       Proving Runs
@@ -7586,279 +6230,10 @@
                 {/if}
 
                 <div class="card-section-head" style="margin-top: 0.6rem;">
-                  <h4>Mind Drafts, Registry Rating &amp; Filing (@mind/list · /rate · /file · /claim)</h4>
-                </div>
-
-                {#if parsedJourneyWorkshop.draftNames.length > 0}
-                  <div class="act-row" aria-label="authored mind drafts">
-                    <span class="muted">Drafts:</span>
-                    {#each parsedJourneyWorkshop.draftNames as name (`draft-${name}`)}
-                      <button
-                        type="button"
-                        class="qchip"
-                        class:on={effectiveMindDraft === name}
-                        onclick={() => {
-                          mindDraftName = name;
-                          const c = formatMindInfoCommand(name);
-                          if (c) runQuery(c);
-                        }}
-                      >
-                        {name}
-                      </button>
-                    {/each}
-                  </div>
-                {:else if parsedJourneyWorkshop.draftsEmpty}
-                  <p class="muted">No authored mind drafts in your library yet.</p>
-                {/if}
-
-                {#if parsedJourneyWorkshop.draftInfo}
-                  {@const di = parsedJourneyWorkshop.draftInfo}
-                  <div class="bay-alert muted">
-                    <strong>{di.name}</strong> · {di.bytes} B · Class {di.declaredClass} · Edit {di.edit} · Rev{" "}
-                    <strong>{di.revision}</strong> · {di.namedVersions} named versions
-                  </div>
-                {/if}
-
-                {#if parsedJourneyWorkshop.pendingReserveFileCommand}
-                  <div class="bay-alert warn">
-                    <strong>Charter Shell Reserved:</strong> Complete filing once confirmation settles.
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() =>
-                        sendTwice(parsedJourneyWorkshop.pendingReserveFileCommand)}
-                    >
-                      {twice.armed(parsedJourneyWorkshop.pendingReserveFileCommand)
-                        ? "Confirm Complete Filing"
-                        : `Complete Filing (${parsedJourneyWorkshop.pendingReserveFileCommand})`}
-                    </button>
-                  </div>
-                {/if}
-
-                <div class="act-row" aria-label="mind draft lifecycle controls">
-                  <input type="text" class="mini-input" placeholder="Draft name" bind:value={mindDraftName} />
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Source (Standard or owned)"
-                    bind:value={mindSourceRefDraft}
-                  />
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Target / Rename name"
-                    bind:value={mindTargetNameDraft}
-                  />
-                  <input type="text" class="mini-input" placeholder="Save note" bind:value={mindSaveNoteDraft} />
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatMindNewCommand(mindDraftName, mindSourceRefDraft)}
-                    onclick={() => {
-                      const c = formatMindNewCommand(mindDraftName, mindSourceRefDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    New Draft
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatMindInfoCommand(effectiveMindDraft)}
-                    onclick={() => {
-                      const c = formatMindInfoCommand(effectiveMindDraft);
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Info
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatMindCheckCommand(effectiveMindDraft)}
-                    onclick={() => {
-                      const c = formatMindCheckCommand(effectiveMindDraft);
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Check
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatMindSaveCommand(effectiveMindDraft, mindSaveNoteDraft)}
-                    onclick={() => {
-                      const c = formatMindSaveCommand(effectiveMindDraft, mindSaveNoteDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Save Rev
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatMindLocalcopyCommand(effectiveMindDraft, mindTargetNameDraft)}
-                    onclick={() => {
-                      const c = formatMindLocalcopyCommand(effectiveMindDraft, mindTargetNameDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Copy Draft
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatMindRenameCommand(effectiveMindDraft, mindTargetNameDraft)}
-                    onclick={() => {
-                      const c = formatMindRenameCommand(effectiveMindDraft, mindTargetNameDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Rename
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={!formatMindRemoveCommand(effectiveMindDraft)}
-                    onclick={() =>
-                      sendTwice(formatMindRemoveCommand(effectiveMindDraft))}
-                  >
-                    {twice.armed(formatMindRemoveCommand(effectiveMindDraft)) ? "Confirm Remove" : "Remove"}
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => sendTwice(formatMindPruneCommand(64))}
-                  >
-                    {twice.armed(formatMindPruneCommand(64)) ? "Confirm Prune (64)" : "Prune Old Revs"}
-                  </button>
-                </div>
-
-                <div class="act-row" aria-label="mind launch recipe and registry filing controls">
-                  <select class="mini-input" aria-label="launch recipe" bind:value={mindLaunchRecipeDraft}>
-                    {#each MIND_LAUNCH_RECIPES as r (r.id)}
-                      <option value={r.id}>Launch: {r.label}</option>
-                    {/each}
-                  </select>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatMindLaunchCommand(mindLaunchRecipeDraft, mindDraftName)}
-                    onclick={() => {
-                      const c = formatMindLaunchCommand(mindLaunchRecipeDraft, mindDraftName);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Import Launch Draft
-                  </button>
-                  <input
-                    type="text"
-                    class="mini-input"
-                    aria-label="mind revision"
-                    placeholder={readMindRev ? `Rev ${readMindRev}` : "Rev #"}
-                    bind:value={mindRevDraft}
-                  />
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Charter name (opt)"
-                    bind:value={mindCharterDraft}
-                  />
-                  <input type="text" class="mini-input" placeholder="Filed #" bind:value={mindFiledIdDraft} />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatMindRateCommand(effectiveMindDraft, effectiveMindRev)}
-                    title={mindRevTitle}
-                    onclick={() => {
-                      const c = formatMindRateCommand(effectiveMindDraft, effectiveMindRev);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Rate{effectiveMindRev ? ` @${effectiveMindRev}` : ""}
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft)}
-                    title={mindRevTitle}
-                    onclick={() =>
-                      sendTwice(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))}
-                  >
-                    {twice.armed(formatMindFileCommand(effectiveMindDraft, effectiveMindRev, mindCharterDraft))
-                      ? `Confirm File Revision @${effectiveMindRev}`
-                      : `File Revision${effectiveMindRev ? ` @${effectiveMindRev}` : ""}`}
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)}
-                    title={mindRevTitle}
-                    onclick={() =>
-                      sendTwice(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev))}
-                  >
-                    {twice.armed(formatMindUpdateCommand(mindFiledIdDraft, effectiveMindDraft, effectiveMindRev)) ? `Confirm Update Line @${effectiveMindRev}` : `Update Filed${effectiveMindRev ? ` @${effectiveMindRev}` : ""}`}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={!formatMindWithdrawCommand(mindFiledIdDraft)}
-                    onclick={() =>
-                      sendTwice(formatMindWithdrawCommand(mindFiledIdDraft))}
-                  >
-                    {twice.armed(formatMindWithdrawCommand(mindFiledIdDraft)) ? "Confirm Withdraw" : "Withdraw Filed"}
-                  </button>
-                </div>
-
-                <div class="act-row" aria-label="registry quirk claim testimony">
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Earned hulls (#77 #91)"
-                    bind:value={mindClaimHullsDraft}
-                  />
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Registry testimony text"
-                    bind:value={mindClaimTextDraft}
-                  />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatMindClaimCommand(mindClaimHullsDraft, mindClaimTextDraft)}
-                    onclick={() =>
-                      sendTwice(formatMindClaimCommand(mindClaimHullsDraft, mindClaimTextDraft))}
-                  >
-                    {twice.armed(formatMindClaimCommand(mindClaimHullsDraft, mindClaimTextDraft))
-                      ? "Confirm File Quirk Claim"
-                      : "File Quirk Claim"}
-                  </button>
-                </div>
-
-                {#if parsedJourneyWorkshop.checkReports.length > 0}
-                  {#if app.tacsim.mindCheckedDraft}
-                    <div class="muted">Check of draft {app.tacsim.mindCheckedDraft}</div>
-                  {/if}
-                  <div class="order-cards" aria-label="mind check reports">
-                    {#each parsedJourneyWorkshop.checkReports as rep, idx (`chk-${idx}`)}
-                      <div class="order-card">
-                        <div class="order-card-head">
-                          <strong>{rep.picture}</strong>
-                          <span class="badge">{rep.armed ? "Armed" : "Unarmed"}</span>
-                          <span class="muted">
-                            ops {rep.ops} · fees {rep.fees} · {rep.intents} intents · fault: {rep.fault}
-                          </span>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <div class="card-section-head" style="margin-top: 0.6rem;">
                   <h4>Private Proving Bench (@mind/prove · /proves · /report)</h4>
                 </div>
                 <div class="act-row" aria-label="proving run builder">
+                  <input type="text" class="mini-input" placeholder="Your mind" aria-label="mind to prove" bind:value={mindDraftName} />
                   <input
                     type="text"
                     class="mini-input"
@@ -8164,15 +6539,6 @@
                         <button type="button" class="ghost sm" onclick={() => runQuery(rm.quoteCommand)}>
                           Quote ×{rm.recommendedBatches}
                         </button>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => sendTwice(rm.orderCommand)}
-                        >
-                          {twice.armed(rm.orderCommand)
-                            ? `Confirm Order ×${rm.recommendedBatches}`
-                            : `Order ×${rm.recommendedBatches}`}
-                        </button>
                       </div>
                       <div class="muted">
                         {#if rm.smeltVsRawDeltaMinor !== null}
@@ -8260,15 +6626,6 @@
                         </span>
                         <button type="button" class="ghost sm" onclick={() => runQuery(pipe.stage1QuoteCommand)}>
                           Quote Stage 1 ×{pipe.stage1Batches}
-                        </button>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => sendTwice(pipe.stage1OrderCommand)}
-                        >
-                          {twice.armed(pipe.stage1OrderCommand)
-                            ? `Confirm Stage 1 ×${pipe.stage1Batches}`
-                            : `Order Stage 1 ×${pipe.stage1Batches}`}
                         </button>
                         {#if pipe.stage2QuoteCommand && pipe.stage2Batches > 0}
                           <button type="button" class="ghost sm" onclick={() => runQuery(pipe.stage2QuoteCommand!)}>
@@ -8370,15 +6727,6 @@
                       </span>
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveBomProcurementPlan.quoteRecipeCommand)}>
                         Quote Build
-                      </button>
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() => sendTwice(liveBomProcurementPlan.orderRecipeCommand)}
-                      >
-                        {twice.armed(liveBomProcurementPlan.orderRecipeCommand)
-                          ? "Confirm Build Order"
-                          : "Order Build"}
                       </button>
                     </div>
                     <div class="order-cards" style="margin-top: 0.35rem;">
@@ -8506,7 +6854,7 @@
                 </div>
                 {#if bayPartsUnnamed.length > 0}
                   <p class="muted" style="margin: 0.25rem 0;">
-                    The hull in the bay also needs a part for: {bayPartsUnnamed.join(", ")}. The report does not say which one fits.
+                    The hull in the bay also needs a part for: {bayPartsUnnamed.join(", ")}. The workshop does not say which one fits.
                   </p>
                 {/if}
                 <div class="order-cards" aria-label="refit hardware sourcing matrix">
@@ -8530,9 +6878,9 @@
                           {/if}
                           {" "}· Works {rp.worksBomReadinessPct}% BOM ({rp.worksWorkUnits} WU{#if rp.worksEstimatedCostMinor !== null}, {formatMinorCreditsCompact(rp.worksEstimatedCostMinor)} buy-in {BEFORE_WORKS_FEE}{/if})
                         </span>
-                        {#if rp.fitCommand}
-                          <button type="button" class="buybtn sm" onclick={() => onCmd(rp.fitCommand!)}>
-                            Fit to {rp.matchingBaySlot}
+                        {#if rp.stowedQty > 0 && rp.matchingBaySlot}
+                          <button type="button" class="buybtn sm" onclick={() => showBay(bayHullDraft)}>
+                            Fits {rp.matchingBaySlot}: Ship Bay
                           </button>
                         {/if}
                         {#if rp.marketQuoteCommand}
@@ -8612,11 +6960,7 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Ordnance &amp; Munitions Restock Planner</h4>
-                  {#if liveMunitionsRestock.bayRearmCommand}
-                    <button type="button" class="buybtn sm" onclick={() => onCmd(liveMunitionsRestock.bayRearmCommand!)}>
-                      Order Bay Rearm
-                    </button>
-                  {/if}
+                  <button type="button" class="ghost sm" onclick={() => showBay(bayHullDraft)}>Ship Bay</button>
                 </div>
                 <div class="order-cards" aria-label="munitions restock planner">
                   {#each liveMunitionsRestock.rows as mun (`munrestock-${mun.goodId}`)}
@@ -8788,68 +7132,6 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Active Works &amp; Yard Queue Aggregator</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryQueueTracker.refreshWorksCommand)}>
-                      Refresh Works
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveIndustryQueueTracker.refreshYardCommand)}>
-                      Refresh Yard
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="active industry queue aggregator">
-                  <div class="order-card-head">
-                    <strong>Active Queue ({liveIndustryQueueTracker.activeOrderCount})</strong>
-                    <span class="muted">
-                      Ready {liveIndustryQueueTracker.readyCount} · Needs Bill {liveIndustryQueueTracker.needsBillCount} · Running {liveIndustryQueueTracker.runningCount} · Queued {liveIndustryQueueTracker.queuedCount}
-                      {#if liveIndustryQueueTracker.consolidatedShortfalls.length > 0 && liveIndustryQueueTracker.totalEstimatedShortfallCostMinor !== null}
-                        {" "}· Queue Shortfall Buy Est. <strong>{formatMinorCreditsCompact(liveIndustryQueueTracker.totalEstimatedShortfallCostMinor)}</strong>
-                        {#if !liveIndustryQueueTracker.affordable}
-                          {" "}(short {formatMinorCreditsCompact(liveIndustryQueueTracker.creditShortfallMinor)})
-                        {/if}
-                      {/if}
-                    </span>
-                    {#if liveIndustryQueueTracker.priorityActionCommand && liveIndustryQueueTracker.priorityActionLabel}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() =>
-                          sendPriority(liveIndustryQueueTracker.priorityActionCommand, liveIndustryQueueTracker.priorityRequiresConfirm)}
-                      >
-                        {liveIndustryQueueTracker.priorityRequiresConfirm && twice.armed(liveIndustryQueueTracker.priorityActionCommand)
-                          ? `Confirm ${liveIndustryQueueTracker.priorityActionLabel}`
-                          : liveIndustryQueueTracker.priorityActionLabel}
-                      </button>
-                    {/if}
-                  </div>
-                  {#if liveIndustryQueueTracker.consolidatedShortfalls.length > 0}
-                    <div class="order-cards" style="margin-top: 0.35rem;">
-                      {#each liveIndustryQueueTracker.consolidatedShortfalls as qsf (`qsf-${qsf.goodId}`)}
-                        <div class="act-row muted">
-                          <strong>{qsf.goodId}</strong>: {qsf.stowedQty}/{qsf.totalNeededQty} stowed
-                          {#if qsf.netShortfallQty > 0}
-                            <span>
-                              · Net Need <strong>{qsf.netShortfallQty}</strong>
-                              {#if qsf.estimatedBuyCostMinor !== null}
-                                ({formatMinorCreditsCompact(qsf.estimatedBuyCostMinor)}, {qsf.localAvailableQty} avail)
-                              {/if}
-                            </span>
-                            {#if qsf.marketQuoteCommand}
-                              <button type="button" class="ghost sm" onclick={() => runQuery(qsf.marketQuoteCommand!)}>
-                                Quote Buy ×{qsf.quoteQty}
-                              </button>
-                            {/if}
-                          {:else}
-                            <span>· Covered in Hold/Locker</span>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Local Market-Making Spread Advisor</h4>
                 </div>
                 {#if liveMarketMakerSpreads.length > 0}
@@ -8957,7 +7239,7 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Optimal Dense/Bulky Cargo Mix &amp; Contract Stacker ({liveOptimalCargoMix.destPortName})</h4>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(liveJobAndTradeStack.refreshJobsCommand)}>
+                  <button type="button" class="ghost sm" onclick={() => app.portFeeds.refresh(JOBS_FEED, ["board"])}>
                     Refresh Jobs
                   </button>
                 </div>
@@ -9003,85 +7285,20 @@
                   {/if}
                   {#if liveJobAndTradeStack.stackedJobs.length > 0}
                     <div class="order-cards" style="margin-top: 0.35rem;">
-                      {#each liveJobAndTradeStack.stackedJobs as sj (`stackjob-${sj.key}`)}
+                      {#each liveJobAndTradeStack.stackedJobs as job (job.take.command)}
                         <div class="act-row muted">
-                          <strong>[{sj.kind}]</strong> {sj.subject} · Pays <strong>{sj.payText}</strong>
-                          {#if sj.primaryCommand}
-                            {@const takeCmd = resolveJobCommandWithHull(sj.primaryCommand, app.tacsim.activeHullRef)}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              disabled={takeCmd === null}
-                              title={takeCmd ?? "Board or charter a hull before accepting an escort contract"}
-                              onclick={() => {
-                                if (takeCmd && isPageTo(takeCmd)) writePage(takeCmd);
-                                else if (takeCmd && !bindsPlayer(takeCmd)) onCmd(takeCmd);
-                                else sendTwice(takeCmd);
-                              }}
-                            >
-                              {twice.armed(takeCmd) ? `Confirm ${sj.primaryLabel}` : sj.primaryLabel}
-                            </button>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Salvage Claims &amp; Restored Hull Deal Advisor</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSalvageAdvisor.refreshClaimsCommand)}>
-                      Refresh Claims
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSalvageAdvisor.refreshForSaleCommand)}>
-                      Hulls for Sale
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="salvage portfolio and restored hull deal advisor">
-                  <div class="order-card-head">
-                    <strong>Salvage Desk</strong>
-                    <span class="muted">
-                      Claims: {liveSalvageAdvisor.claimCount} ({liveSalvageAdvisor.unfiledClaimCount} unfiled, {liveSalvageAdvisor.contestedClaimCount} contested) ·
-                      Restored Hulls: {liveSalvageAdvisor.forSaleCount} ({liveSalvageAdvisor.affordableDealCount} affordable)
-                    </span>
-                  </div>
-                  {#if liveSalvageAdvisor.claims.length > 0}
-                    <div class="order-cards" style="margin-top: 0.35rem;">
-                      {#each liveSalvageAdvisor.claims as sc (`sclaim-${sc.hullRef}`)}
-                        <div class="act-row muted">
-                          <strong>{sc.hullName} ({sc.hullRef})</strong> [{sc.urgencyLabel}] · {sc.site}
-                          <button type="button" class="ghost sm" onclick={() => runQuery(sc.inspectCommand)}>Inspect</button>
-                          <button type="button" class="ghost sm" onclick={() => runQuery(sc.blackBoxCommand)}>Black Box</button>
-                          {#if sc.claimCommand}
-                            {@const fileCmd = formatSalvageClaimCommand(sc.hullRef, true)}
-                            <button type="button" class="buybtn sm" onclick={() => sendTwice(fileCmd, "", sc.claimCommand!)}>
-                              {twice.armed(fileCmd) ? "Confirm File Claim" : "File Claim"}
-                            </button>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-                  {#if liveSalvageAdvisor.forSaleDeals.length > 0}
-                    <div class="order-cards" style="margin-top: 0.35rem;">
-                      {#each liveSalvageAdvisor.forSaleDeals as hd (`hdeal-${hd.hullRef}`)}
-                        <div class="act-row muted">
-                          <strong>{hd.hullName} ({hd.hullRef})</strong>
-                          <span class="badge" data-tone="neutral">{hd.priceText}</span>
-                          {#if hd.estNewBuildMaterialMinor !== null}
-                            <span>
-                              A new build takes {formatMinorCreditsCompact(hd.estNewBuildMaterialMinor)} of {BULK_MATERIALS_ONLY}
-                            </span>
-                          {/if}
-                          <button type="button" class="ghost sm" onclick={() => runQuery(hd.previewCommand)}>Preview</button>
+                          {job.title} · Pays <strong>{job.payText}</strong>
                           <button
                             type="button"
-                            class={twice.armed(hd.buyCommand, `pays ${hd.priceText}`) ? "sellbtn sm" : "buybtn sm"}
-                            onclick={() => sendTwice(hd.buyCommand, `pays ${hd.priceText}`)}
+                            class="ghost sm"
+                            title={`${job.take.names} (${job.take.command})`}
+                            onclick={() => {
+                              if (!twice.press(job.take.command, job.take.names)) return;
+                              onCmd(job.take.command);
+                              app.portFeeds.refresh(JOBS_FEED, ["board", "work"]);
+                            }}
                           >
-                            {twice.armed(hd.buyCommand, `pays ${hd.priceText}`) ? `Confirm Buy ${hd.hullRef}` : `Buy ${hd.hullRef}`}
+                            {twice.armed(job.take.command, job.take.names) ? `Confirm: ${job.take.names}` : job.take.label}
                           </button>
                         </div>
                       {/each}
@@ -9237,15 +7454,22 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Crew Payroll &amp; Passage Burn Advisor</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewPayrollBurn.refreshCrewCommand)}>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        app.portFeeds.refresh(JOBS_FEED, ["crew"]);
+                        app.portFeeds.refresh(FLEET_FEED, ["passengers"]);
+                      }}
+                    >
                       Refresh Crew
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewPayrollBurn.refreshPassagesCommand)}>
-                      Refresh Passages
                     </button>
                   </div>
                 </div>
                 <div class="order-card" aria-label="crew payroll and passage burn economics">
+                  {#if liveCrewPayrollBurn === null}
+                    <p class="muted">What your crew and your passengers cost was not read.</p>
+                  {:else}
                   <div class="order-card-head">
                     <strong>{liveCrewPayrollBurn.totalSoulsAboard} Aboard ({liveCrewPayrollBurn.crewCount} crew · {liveCrewPayrollBurn.activePassengerCount} pax)</strong>
                     <span
@@ -9263,9 +7487,10 @@
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCrewPayrollBurn.advisoryNote}</p>
                   <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveCrewPayrollBurn.boardNextPassengerCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveCrewPayrollBurn.boardNextPassengerCommand!)}>
-                        Board Passenger ({liveCrewPayrollBurn.readyToBoardPassengerCount})
+                    {#if liveCrewPayrollBurn.inviteNextPassenger}
+                      {@const invite = liveCrewPayrollBurn.inviteNextPassenger}
+                      <button type="button" class="buybtn sm" title={`${invite.names} (${invite.command})`} onclick={() => onCmd(invite.command)}>
+                        {invite.label} ({liveCrewPayrollBurn.readyToBoardPassengerCount})
                       </button>
                     {/if}
                     {#if liveCrewPayrollBurn.topUpProvisionsCommand}
@@ -9274,108 +7499,7 @@
                       </button>
                     {/if}
                   </div>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Governed Core Upgrade &amp; End-User Registry Planner</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.refreshCoreShopCommand)}>
-                      Core Counter
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.refreshCoreOffersCommand)}>
-                      Offers ({liveCoreUpgradePlanner.standingOffersCount})
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.checkEndUserCommand)}>
-                      Registry
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="governed core shop upgrade and end user planner">
-                  <div class="order-card-head">
-                    <strong>Core Desk{liveCoreUpgradePlanner.shopLocation ? ` · ${liveCoreUpgradePlanner.shopLocation}` : ""}</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveCoreUpgradePlanner.endUserRegistered ? "ok" : liveCoreUpgradePlanner.endUserState === "suspended" ? "warn" : "neutral"}
-                    >
-                      {liveCoreUpgradePlanner.endUserLabel}
-                    </span>
-                    <span class="muted">
-                      In Hand: {liveCoreUpgradePlanner.coresInHandCount}
-                      {#if liveCoreUpgradePlanner.buyBackQuoteMinor > 0}
-                        {" "}· Trade-In Credit {formatMinorCreditsCompact(liveCoreUpgradePlanner.buyBackQuoteMinor)}
-                      {/if}
-                    </span>
-                    {#if liveCoreUpgradePlanner.applyEndUserCommand}
-                      <button
-                        type="button"
-                        class={liveCoreUpgradePlanner.applyEndUserRequiresConfirm && twice.armed(liveCoreUpgradePlanner.applyEndUserCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() =>
-                          sendPriority(liveCoreUpgradePlanner.applyEndUserCommand, liveCoreUpgradePlanner.applyEndUserRequiresConfirm)}
-                      >
-                        {liveCoreUpgradePlanner.applyEndUserRequiresConfirm && twice.armed(liveCoreUpgradePlanner.applyEndUserCommand)
-                          ? "Confirm Register Class III"
-                          : liveCoreUpgradePlanner.applyEndUserRequiresConfirm
-                            ? "Register Class III"
-                            : "Quote Class III Reg"}
-                      </button>
-                    {/if}
-                    {#if liveCoreUpgradePlanner.quoteTradeInCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.quoteTradeInCommand!)}>
-                        Quote Buy-Back ({liveCoreUpgradePlanner.firstCoreInHandRef})
-                      </button>
-                    {/if}
-                    {#if liveCoreUpgradePlanner.buyBackConfirmCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveCoreUpgradePlanner.buyBackConfirmCommand, `sells the core for ${formatMinorCredits(liveCoreUpgradePlanner.buyBackQuoteMinor)}`) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveCoreUpgradePlanner.buyBackConfirmCommand, `sells the core for ${formatMinorCredits(liveCoreUpgradePlanner.buyBackQuoteMinor)}`)}
-                      >
-                        {twice.armed(liveCoreUpgradePlanner.buyBackConfirmCommand, `sells the core for ${formatMinorCredits(liveCoreUpgradePlanner.buyBackQuoteMinor)}`) ? `Confirm Sell #${liveCoreUpgradePlanner.buyBackQuoteCoreId}` : `Trade-In #${liveCoreUpgradePlanner.buyBackQuoteCoreId}`}
-                      </button>
-                    {/if}
-                    {#if liveCoreUpgradePlanner.previewFitCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCoreUpgradePlanner.previewFitCommand!)}>
-                        Preview Fit
-                      </button>
-                    {/if}
-                  </div>
-                  <div class="order-cards" style="margin-top: 0.35rem;">
-                    {#each liveCoreUpgradePlanner.tiers as tier (`coretier-${tier.coreClass}`)}
-                      <div class="act-row muted">
-                        <strong>{tier.title}</strong>
-                        {#if tier.heldInHand}
-                          <span class="badge" data-tone="ok">In Hand</span>
-                        {/if}
-                        {#if tier.blockedByEndUser}
-                          <span class="badge" data-tone="warn">End-User Required</span>
-                        {/if}
-                        {#if tier.quotedPriceMinor !== null}
-                          <span>
-                            Quote {formatMinorCreditsCompact(tier.quotedPriceMinor)}
-                            {#if liveCoreUpgradePlanner.buyBackQuoteMinor > 0 && tier.netOutlayAfterBuyBackMinor !== null}
-                              {" "}(Net {formatMinorCreditsCompact(tier.netOutlayAfterBuyBackMinor)})
-                            {/if}
-                            {#if !tier.affordableNow && tier.shortfallMinor > 0}
-                              {" "}· Short {formatMinorCreditsCompact(tier.shortfallMinor)}
-                            {/if}
-                          </span>
-                        {/if}
-                        <button type="button" class="ghost sm" onclick={() => runQuery(tier.previewBuyCommand)}>
-                          Quote Class {tier.coreClass}
-                        </button>
-                        {#if tier.buyConfirmCommand}
-                          {@const tierNames = `pays ${formatMinorCredits(tier.quotedPriceMinor ?? 0)}`}
-                          <button
-                            type="button"
-                            class={twice.armed(tier.buyConfirmCommand, tierNames) ? "sellbtn sm" : "buybtn sm"}
-                            onclick={() => sendTwice(tier.buyConfirmCommand, tierNames)}
-                          >
-                            {twice.armed(tier.buyConfirmCommand, tierNames) ? `Confirm Order ${tier.coreClass}` : `Order ${tier.coreClass}`}
-                          </button>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
+                  {/if}
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -9420,60 +7544,6 @@
                         <strong>{ore.label}</strong>: {ore.rigHopperTonnes}t/trip ({ore.hopperConstraintLabel}) · {formatMinorCreditsCompact(ore.rigTripRevenueMinor)}/trip · {ore.tripsToFillCarrier} trips to fill ({formatMinorCreditsCompact(ore.carrierFillRevenueMinor)})
                       </div>
                     {/each}
-                  </div>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Carrier Bay Readiness</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.inspectBayCommand)}>
-                      Inspect Bay
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.checkMindCommand)}>
-                      Ship Mind
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="carrier bay readiness">
-                  <div class="order-card-head">
-                    <strong>
-                      {liveFleetBayReadiness.readinessScorePct === null ? "Readiness not known" : `Readiness ${liveFleetBayReadiness.readinessScorePct}%`}
-                    </strong>
-                    <span
-                      class="badge"
-                      data-tone={liveFleetBayReadiness.verdict === "fleet_ready" ? "ok" : "warn"}
-                    >
-                      {liveFleetBayReadiness.verdictLabel}
-                    </span>
-                    <span class="muted">
-                      {liveFleetBayReadiness.shipMindSummary}
-                    </span>
-                  </div>
-                  {#if liveFleetBayReadiness.blockers.length > 0}
-                    <p class="muted" style="margin: 0.25rem 0 0;">
-                      Blockers: {liveFleetBayReadiness.blockers.join(" · ")}
-                    </p>
-                  {/if}
-                  <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveFleetBayReadiness.rearmBayCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveFleetBayReadiness.rearmBayCommand!)}>
-                        Rearm Bay
-                      </button>
-                    {/if}
-                    {#if liveFleetBayReadiness.unsealMindPreviewCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.unsealMindPreviewCommand!)}>
-                        Preview Unseal
-                      </button>
-                    {/if}
-                    {#if liveFleetBayReadiness.unsealMindConfirmCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveFleetBayReadiness.unsealMindConfirmCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveFleetBayReadiness.unsealMindConfirmCommand)}
-                      >
-                        {twice.armed(liveFleetBayReadiness.unsealMindConfirmCommand) ? "Confirm Unseal Mind" : "Unseal Mind"}
-                      </button>
-                    {/if}
                   </div>
                 </div>
 
@@ -9544,7 +7614,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Field Repair Bale &amp; Workshop Spares Planner</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.inspectBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.craftAlloysCommand)}>
@@ -9557,32 +7627,22 @@
                 </div>
                 <div class="order-card" aria-label="field repair bale and workshop spares planner">
                   <div class="order-card-head">
-                    <strong>Field Spares ({liveFieldRepairBale.hullRef})</strong>
+                    <strong>Field Spares</strong>
                     <span
                       class="badge"
-                      data-tone={liveFieldRepairBale.status === "ready" ? "ok" : "warn"}
+                      data-tone={liveFieldRepairBale.status === "ready" ? "ok" : liveFieldRepairBale.status === "unknown" ? "neutral" : "warn"}
                     >
                       {liveFieldRepairBale.statusLabel}
                     </span>
                     <span class="muted">
                       Stowed {liveFieldRepairBale.stowedAlloysTonnes}t alloys / {liveFieldRepairBale.stowedPartsTonnes}t parts
                       {#if liveFieldRepairBale.hasBale}
-                        {" "}· Open Bale {liveFieldRepairBale.baleAlloysKg}kg/{liveFieldRepairBale.baleFittingsKg}kg ({formatMinorCreditsCompact(liveFieldRepairBale.baleLiquidationMinor)})
+                        {" "}· Her bale: {liveFieldRepairBale.baleText}
                       {/if}
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldRepairBale.advisoryNote}</p>
                   <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveFieldRepairBale.takeBerthCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldRepairBale.takeBerthCommand!)}>
-                        Take Workshop Berth
-                      </button>
-                    {/if}
-                    {#if liveFieldRepairBale.returnBaleCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldRepairBale.returnBaleCommand!)}>
-                        Return Bale to Hold
-                      </button>
-                    {/if}
                     {#if liveFieldRepairBale.quoteAlloysCommand}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.quoteAlloysCommand!)}>
                         Quote Alloys (+{liveFieldRepairBale.missingAlloysTonnes}t)
@@ -9591,82 +7651,6 @@
                     {#if liveFieldRepairBale.quotePartsCommand}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.quotePartsCommand!)}>
                         Quote Parts (+{liveFieldRepairBale.missingPartsTonnes}t)
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Mind License &amp; AI Fleet Operating Economics</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindLicenseAdvisor.refreshHoldingsCommand)}>
-                      My Licenses
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMindLicenseAdvisor.browseMarketCommand)}>
-                      Mind Market
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="mind license economics and renewal urgency">
-                  <div class="order-card-head">
-                    <strong>Mind Portfolio ({liveMindLicenseAdvisor.holdingsCount} held)</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveMindLicenseAdvisor.status === "healthy" ? "ok" : liveMindLicenseAdvisor.status === "empty" ? "neutral" : "warn"}
-                    >
-                      {liveMindLicenseAdvisor.statusLabel}
-                    </span>
-                    <span class="muted">
-                      Escrows {liveMindLicenseAdvisor.waitingEscrowCount} · Private Offers {liveMindLicenseAdvisor.privateOfferCount} · Listed {liveMindLicenseAdvisor.marketListingsCount}
-                    </span>
-                    {#if liveMindLicenseAdvisor.priorityActionCommand && liveMindLicenseAdvisor.priorityActionLabel}
-                      <button
-                        type="button"
-                        class={liveMindLicenseAdvisor.priorityRequiresConfirm && twice.armed(liveMindLicenseAdvisor.priorityActionCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() =>
-                          sendPriority(liveMindLicenseAdvisor.priorityActionCommand, liveMindLicenseAdvisor.priorityRequiresConfirm)}
-                      >
-                        {liveMindLicenseAdvisor.priorityRequiresConfirm && twice.armed(liveMindLicenseAdvisor.priorityActionCommand)
-                          ? `Confirm ${liveMindLicenseAdvisor.priorityActionLabel}`
-                          : liveMindLicenseAdvisor.priorityActionLabel}
-                      </button>
-                    {/if}
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMindLicenseAdvisor.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Active Contract Portfolio &amp; Escort Risk</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.refreshHaulsCommand)}>
-                      Hauls
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.refreshEscortsCommand)}>
-                      Escorts
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.findEscortsCommand)}>
-                      Hire Escort
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="active contract portfolio">
-                  <div class="order-card-head">
-                    <strong>Active Commitments ({liveContractPortfolioAdvisor.totalActiveCount})</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveContractPortfolioAdvisor.totalActiveCount > 0 ? "ok" : "neutral"}
-                    >
-                      {liveContractPortfolioAdvisor.statusLabel}
-                    </span>
-                    <span class="muted">
-                      Haul {liveContractPortfolioAdvisor.haulCount} · Escort {liveContractPortfolioAdvisor.escortCount} · Survey {liveContractPortfolioAdvisor.surveyCount} · Retrieval {liveContractPortfolioAdvisor.retrievalCount}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveContractPortfolioAdvisor.advisoryNote}</p>
-                  <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveContractPortfolioAdvisor.priorityContractCommand && liveContractPortfolioAdvisor.priorityContractLabel}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveContractPortfolioAdvisor.priorityContractCommand!)}>
-                        {liveContractPortfolioAdvisor.priorityContractLabel}
                       </button>
                     {/if}
                   </div>
@@ -9703,7 +7687,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Dray ↔ Prospector Variant Refit Economics</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullVariantRefit.inspectBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                   </div>
@@ -10040,71 +8024,20 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Bay Repair &amp; Refit Cashflow Sequencer</h4>
+                  <h4>Bay Repair Budget</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitCashflowSequence.inspectBayCommand)}>
-                      Inspect Bay
-                    </button>
-                    {#if liveRefitCashflowSequence.maxAffordableOrderCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveRefitCashflowSequence.maxAffordableOrderCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveRefitCashflowSequence.maxAffordableOrderCommand)}
-                      >
-                        {twice.armed(liveRefitCashflowSequence.maxAffordableOrderCommand)
-                          ? `Confirm Order (${liveRefitCashflowSequence.affordableJobCount})`
-                          : `Order Funded (${liveRefitCashflowSequence.affordableJobCount})`}
-                      </button>
+                    <button type="button" class="ghost sm" onclick={() => showBay(bayHullDraft)}>Ship Bay</button>
+                    {#if liveRepairBudget.order}
+                      {@render bayButton(liveRepairBudget.order)}
                     {/if}
                   </div>
                 </div>
-                <div class="order-card" aria-label="bay repair and refit cashflow sequencer">
+                <div class="order-card" aria-label="bay repair budget">
                   <div class="order-card-head">
-                    <strong>Repair Budget ({liveRefitCashflowSequence.affordableJobCount}/{liveRefitCashflowSequence.totalJobCount})</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveRefitCashflowSequence.status === "all_funded" ? "ok" : liveRefitCashflowSequence.status === "no_quotes" ? "neutral" : "warn"}
-                    >
-                      {liveRefitCashflowSequence.statusLabel}
-                    </span>
-                    {#if liveRefitCashflowSequence.totalJobCount > 0}
-                      <span class="muted">
-                        Funded {formatMinorCreditsCompact(liveRefitCashflowSequence.affordableBatchCostMinor)} / Total {formatMinorCreditsCompact(liveRefitCashflowSequence.totalSequenceCostMinor)} · Left {formatMinorCreditsCompact(liveRefitCashflowSequence.remainingCashAfterAffordableMinor)}
-                      </span>
-                    {/if}
+                    <strong>Repair Budget</strong>
+                    <span class="badge" data-tone={liveRepairBudget.tone}>{liveRepairBudget.label}</span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRefitCashflowSequence.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Workshop Tariff Multiplier Audit</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopTariffAudit.inspectBayCommand)}>
-                      Inspect Bay
-                    </button>
-                    {#if liveWorkshopTariffAudit.altWorkshopPlanCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopTariffAudit.altWorkshopPlanCommand!)}>
-                        Plan Alt Workshop
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                <div class="order-card" aria-label="workshop tariff multiplier auditor">
-                  <div class="order-card-head">
-                    <strong>Tariff Audit: {liveWorkshopTariffAudit.impliedMultiplierLabel}</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveWorkshopTariffAudit.verdict === "bargain" || liveWorkshopTariffAudit.verdict === "standard" ? "ok" : liveWorkshopTariffAudit.verdict === "undamaged" ? "neutral" : "warn"}
-                    >
-                      {liveWorkshopTariffAudit.verdictLabel}
-                    </span>
-                    {#if liveWorkshopTariffAudit.baselineTariffMinor > 0}
-                      <span class="muted">
-                        1.0x Base {formatMinorCreditsCompact(liveWorkshopTariffAudit.baselineTariffMinor)} (Band {formatMinorCreditsCompact(liveWorkshopTariffAudit.minBandMinor)}–{formatMinorCreditsCompact(liveWorkshopTariffAudit.maxBandMinor)})
-                      </span>
-                    {/if}
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopTariffAudit.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRepairBudget.note}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -10446,7 +8379,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Space Hull Ordnance &amp; Defensive Screen Readiness</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceReadiness.inspectBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Bay Ship
                     </button>
                     {#if liveSpaceOrdnanceReadiness.topBuyPreviewCommand}
@@ -10502,10 +8435,10 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Refit Power-Plant &amp; Mind Core Budget Matrix</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitPlantAndCore.coreShopCommand)}>
+                    <button type="button" class="ghost sm" onclick={showCoreShop}>
                       Core Shop
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitPlantAndCore.inspectBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Bay Ship
                     </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveRefitPlantAndCore.topPlantQuoteCommand)}>
@@ -10606,30 +8539,6 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Player-to-Player Hull Resale Admission Checklist</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullResaleReadiness.inspectBayCommand)}>
-                      Bay Ship
-                    </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullResaleReadiness.checkCoreCommand)}>
-                      Core Check
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="player to player hull resale readiness checklist">
-                  <div class="order-card-head">
-                    <strong>Hull Resale Gates</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveHullResaleReadiness.status === "ready_to_price" ? "ok" : "danger"}
-                    >
-                      {liveHullResaleReadiness.statusLabel}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullResaleReadiness.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>System Export Faucet &amp; Permanent Demand Sinks</h4>
                   <div class="act-row">
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveExportFaucetSinks.refreshMarketCommand)}>
@@ -10691,17 +8600,6 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Entanglement Relay Service Tariff &amp; Payback</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayServiceTariff.relayPairCommand)}>
-                      Relay Pairs
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayServiceTariff.relayStockCommand)}>
-                      Relay Stock
-                    </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayServiceTariff.relayFleetCommand)}>
-                      Relay Fleet
-                    </button>
-                  </div>
                 </div>
                 <div class="order-card" aria-label="entanglement relay service tariff and payback advisor">
                   <div class="order-card-head">
@@ -10772,7 +8670,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Port Release Reserve, Locker Arrears &amp; Workshop Tariffs</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortServicesRelease.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={showLocker}>
@@ -10807,7 +8705,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundMunitionsRefit.checkMarketCommand)}>
                       Ammo Market
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundMunitionsRefit.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                   </div>
@@ -10889,7 +8787,7 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSensorEwRefit.quoteTopPodCommand)}>
                       Quote Top Pod
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEwRefit.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEwRefit.checkVendorsCommand)}>
@@ -10965,44 +8863,15 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Workshop Labor Tariff Schedule &amp; Rebuild Estimator</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.inspectBayCommand)}>
-                      Inspect Bay
-                    </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopLaborSchedule.quoteBayCommand)}>
-                      Quote Work
-                    </button>
-                    {#if liveWorkshopLaborSchedule.planWorkshopCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.planWorkshopCommand)}>
-                        {planLabel(liveWorkshopLaborSchedule.planWorkshopCommand)}
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                <div class="order-card" aria-label="workshop labor tariff schedule and rebuild estimator">
-                  <div class="order-card-head">
-                    <strong>Workshop Labor Schedule</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveWorkshopLaborSchedule.status === "tariff_reference_ready" ? "ok" : "warn"}
-                    >
-                      {liveWorkshopLaborSchedule.statusLabel}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopLaborSchedule.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Governed Core Integration &amp; Monthly Die Quota</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoreDieChain.checkCoreCommand)}>
+                    <button type="button" class="ghost sm" onclick={showCoreShop}>
                       Core Shop
                     </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveGovernedCoreDieChain.quoteModuleCommand)}>
                       Quote Module
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGovernedCoreDieChain.checkMindsCommand)}>
+                    <button type="button" class="ghost sm" onclick={openMindMarket}>
                       Mind Market
                     </button>
                   </div>
@@ -11140,7 +9009,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponMountCraft.quoteLaserMountCommand)}>
                       Quote Laser
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponMountCraft.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Check Bay
                     </button>
                   </div>
@@ -11186,17 +9055,6 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Two-Stage Entanglement Relay Chain &amp; Exchange Coverage</h4>
-                  <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveTwoStageRelayChain.checkRelayPairCommand)}>
-                      Relay Pairs
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTwoStageRelayChain.checkRelayStockCommand)}>
-                      Relay Stock
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTwoStageRelayChain.checkRelayFleetCommand)}>
-                      Relay Fleet
-                    </button>
-                  </div>
                 </div>
                 <div class="order-card" aria-label="two-stage entanglement relay chain and exchange coverage planner">
                   <div class="order-card-head">
@@ -11217,7 +9075,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(livePowerPlantWorks.quoteVehiclePlantCommand)}>
                       Quote Vehicle
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(livePowerPlantWorks.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Check Bay
                     </button>
                   </div>
@@ -11241,7 +9099,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceWorks.quoteTorpedoCommand)}>
                       Quote Torpedoes
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceWorks.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Check Bay
                     </button>
                   </div>
@@ -11479,7 +9337,7 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveShipInteriorAndStowage.checkShipCommand)}>
                       Ship
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipInteriorAndStowage.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Ship Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveShipInteriorAndStowage.checkPassageCommand)}>
@@ -11500,11 +9358,8 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Bay Workshop Labor Tariff &amp; Repair/Refit Schedule</h4>
                   <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopLaborTariff.checkBayCommand)}>
+                    <button type="button" class="buybtn sm" onclick={showShipBay}>
                       Ship Bay
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborTariff.quoteBayCommand)}>
-                      Bay Quote
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborTariff.checkMarketCommand)}>
                       Market
@@ -11524,12 +9379,6 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Malapert Relay Trunk Network &amp; Station Room Coverage Atlas</h4>
                   <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayTrunkCoverage.checkRelayPairCommand)}>
-                      Relay Pair
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayTrunkCoverage.checkRelayFleetCommand)}>
-                      Relay Fleet
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveRelayTrunkCoverage.checkChartCommand)}>
                       Chart
                     </button>
@@ -11551,7 +9400,7 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceRcsAndMagazines.checkShipCommand)}>
                       Ship
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceRcsAndMagazines.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Ship Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceRcsAndMagazines.checkMarketCommand)}>
@@ -11572,437 +9421,69 @@
               </section>
             {/if}
 
-            {#if parsedBayReport.hasReport}
-              <!-- The reply to an order or a berth names no hull, and then no button here acts on the default one. -->
-              {@const bayTarget = parsedBayReport.hullRef ?? ""}
-              {@const selectiveBayCmd = buildBaySelectiveOrderCommand(bayTarget, selectedBayWorkTokens)}
-              {@const fullService = buildBayBulkOrder(parsedBayReport, bayTarget)}
-              {@const fullServiceCmd = buildQuotedBayOrder(parsedBayReport)}
-              {@const rebuildReplace = buildBayBulkOrder(parsedBayReport, bayTarget, ["rebuild", "replace"])}
-              {@const rearm = buildQuotedBayOrder(parsedBayReport, ["rearm"])}
-              {@const repairArmor = buildQuotedBayOrder(parsedBayReport, ["armor"])}
-              {@const mendUnjam = buildQuotedBayOrder(parsedBayReport, ["mend", "unjam"])}
-              {@const bayBerthCmd = buildBayBerthCommand(bayTarget)}
-              {@const bayStowCmd = buildBayStowCommand(
-                bayTarget,
-                parsedBayReport.berthState === "yard_floor" ? app.tacsim.trade.hullId : null,
-              )}
-              {@const bayReturnCmd = buildBayReturnBaleCommand(bayTarget)}
-              {@const bayScrapCmd = buildBayScrapCommand(bayTarget)}
-              {@const bayFitCmd = buildBayFitCommand(bayTarget, bayFitSlotDraft, bayFitPartDraft)}
-              <section class="card-section bay-panel" aria-label="ship bay and ordnance status">
-                <div class="card-section-head">
-                  <h3>
-                    Ship Bay &amp; Ordnance{#if bayTarget}{" "}— {parsedBayReport.hullName ?? bayTarget} ({bayTarget}){/if}
-                  </h3>
-                  <div class="act-row">
-                    {#if parsedBayReport.conditionState}
-                      <span
-                        class="bay-cond-pill"
-                        class:nominal={!parsedBayReport.hasDamage}
-                        class:warn={parsedBayReport.hasDamage}
-                      >
-                        {parsedBayReport.conditionState}
-                      </span>
-                    {/if}
-                    {#if parsedBayReport.facilitySummary}
-                      <span class="pill-info">{parsedBayReport.facilitySummary}</span>
-                    {/if}
-                    {#if parsedBayReport.berthState === "yard_floor"}
-                      <span class="works-pill batch">Built on Yard Floor</span>
-                    {:else if parsedBayReport.berthState === "workshop"}
-                      <span class="works-pill batch">Berthed in Workshop</span>
-                    {/if}
-                  </div>
+            <section class="card-section bay-panel" aria-label="ship bay and ordnance" bind:this={bayDeskCard}>
+              <div class="card-section-head">
+                <h3>Ship Bay &amp; Ordnance{#if deskRow}{" "}— {bayTitle(deskRow)}{/if}</h3>
+                <div class="act-row">
+                  <input
+                    type="text"
+                    class="mini-input bay-target-mini"
+                    aria-label="bay hull target"
+                    placeholder="Hull (#77)"
+                    value={bayHullDraft}
+                    onchange={(ev) => showBay(ev.currentTarget.value)}
+                  />
+                  <button type="button" class="ghost sm" onclick={askBay}>Refresh Bay</button>
                 </div>
-
-                {#if parsedBayReport.salvorAtRisk}
-                  <div class="bay-alert warn-txt" role="alert">
-                    At your risk: salvage claim on this hull is open — failed claim repays nothing.
-                  </div>
-                {/if}
-                {#if parsedBayReport.heldForOwner}
-                  <div class="bay-alert muted">Held for {parsedBayReport.heldForOwner}.</div>
-                {/if}
-                {#if parsedBayReport.isScrapped}
-                  <div class="bay-alert warn-txt">Scrapped: irrecoverable shell.</div>
-                {/if}
-                {#if parsedBayReport.isSettling}
-                  <div class="bay-alert muted">Bay stores are still settling previous work.</div>
-                {/if}
-                {#if parsedBayReport.actionNotice}
-                  <div class="bay-alert ready-txt">{parsedBayReport.actionNotice}</div>
-                {/if}
-
-                {#if parsedBayReport.activeOrderSummary}
-                  <div class="bay-order-strip">
-                    <span>{parsedBayReport.activeOrderSummary}</span>
-                    {#if bayTarget && parsedBayReport.activeOrderStatus === "open"}
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() => {
-                          onCmd(`+bay/cancel ${bayTarget}`);
-                          runQuery(`+bay ${bayTarget}`);
-                        }}
-                      >
-                        Cancel Bay Order
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.sections.length > 0}
-                  <div class="bay-sections-grid">
-                    {#each parsedBayReport.sections as sec (sec.name)}
-                      {@const secSelected = selectedBayWorkTokens.includes(sec.name)}
-                      <button
-                        type="button"
-                        class="bay-sec-card bay-sec-btn"
-                        class:bay-sec-selected={secSelected}
-                        title={`Toggle ${sec.name} in selective bay repair order`}
-                        onclick={() => toggleBayWorkToken(sec.name)}
-                      >
-                        <div class="bay-sec-head">
-                          <strong>{sec.name}</strong>
-                          <span class="muted">{sec.condition} · {sec.current}/{sec.max} ({sec.pct}%)</span>
-                        </div>
-                        <div class="bay-meter">
-                          <div
-                            class="bay-meter-fill"
-                            class:low={sec.pct < 50}
-                            class:mid={sec.pct >= 50 && sec.pct < 95}
-                            style={`width: ${sec.pct}%`}
-                          ></div>
-                        </div>
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.components.length > 0}
-                  <div class="bay-comp-list">
-                    {#each parsedBayReport.components as comp (`${comp.section ?? "hull"}-${comp.name}`)}
-                      {@const compStripCmd = buildBayStripCommand(bayTarget, comp.name)}
-                      <div class="bay-comp-chip" class:warn={!isSoundCondition(comp.condition) || (comp.ammoPct !== null && comp.ammoPct < 100)}>
-                        <strong>{comp.name}</strong>
-                        <span class="muted">{comp.condition}</span>
-                        {#if comp.ammoCurrent !== null && comp.ammoMax !== null}
-                          <span class="bay-ammo-badge">{comp.ammoCurrent}/{comp.ammoMax} rds</span>
-                        {/if}
-                        {#if parsedBayReport.inWorkshop && !parsedBayReport.isScrapped && compStripCmd}
-                          <button
-                            type="button"
-                            class={twice.armed(compStripCmd) ? "sellbtn sm" : "ghost sm"}
-                            title={twice.armed(compStripCmd) ? `Confirm strip ${comp.name} (${compStripCmd})` : `Strip ${comp.name} to carrier hold`}
-                            onclick={() => {
-                              sendTwice(compStripCmd);
-                            }}
-                          >
-                            {twice.armed(compStripCmd) ? "Confirm Strip?" : "Strip"}
-                          </button>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.quotedJobs.length > 0}
-                  <div class="bay-jobs-box" aria-label="bay quoted jobs">
-                    <div class="bay-jobs-head">
-                      <strong>Itemized Work Quote ({parsedBayReport.quotedJobs.length})</strong>
-                      <div class="act-row" aria-label="bay work selection">
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          disabled={liveBayTriagePlan.fullOverhaul.jobCount === 0}
-                          onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.fullOverhaul.tokens])}
-                        >
-                          All ({liveBayTriagePlan.fullOverhaul.jobCount} · {liveBayTriagePlan.fullOverhaul.estimatedCostText}{leavesOut(liveBayTriagePlan.fullOverhaul)})
-                        </button>
-                        {#if selectedBayWorkTokens.length > 0}
-                          <button type="button" class="ghost sm" onclick={() => (selectedBayWorkTokens = [])}>
-                            Clear
-                          </button>
-                        {/if}
-                        {#if selectiveBayCmd}
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            title={selectiveBayCmd}
-                            onclick={() => {
-                              onCmd(selectiveBayCmd);
-                              selectedBayWorkTokens = [];
-                            }}
-                          >
-                            Order Selected ({selectedBayWorkTokens.length})
-                          </button>
-                        {/if}
-                      </div>
-                    </div>
-                    {#if liveBayTriagePlan.selected.jobCount > 0}
-                      <div
-                        class="bay-alert"
-                        class:warn={(bayBalanceKnown && !liveBayTriagePlan.selected.affordable) || liveBayTriagePlan.selected.missingStorePartsCount > 0 || liveBayTriagePlan.selected.laterStorePartsCount > 0}
-                        aria-label="selected repair budget summary"
-                      >
-                        <strong>Selected Triage:</strong> {liveBayTriagePlan.selected.jobCount} job(s) · Est.{" "}
-                        {liveBayTriagePlan.selected.estimatedCostText} · {liveBayTriagePlan.selected.estimatedTimeText}
-                        {#if bayBalanceKnown && liveBayTriagePlan.selected.affordable}
-                          {" "}· Fits credits
-                        {:else if bayBalanceKnown}
-                          {" "}· Short {formatMinorCreditsCompact(liveBayTriagePlan.selected.shortfallMinor)}
-                        {/if}
-                        {#if liveBayTriagePlan.selected.missingStorePartsCount > 0}
-                          {" "}· {liveBayTriagePlan.selected.missingStorePartsCount} job(s) missing store part
-                        {/if}
-                        {#if liveBayTriagePlan.selected.laterStorePartsCount > 0}
-                          {" "}· one store part an order: order the other {liveBayTriagePlan.selected.laterStorePartsCount} after it
-                        {/if}
-                      </div>
-                    {/if}
-                    <div class="bay-jobs-list">
-                      {#each parsedBayReport.quotedJobs as job (`${job.kind}-${job.target}-${job.description}`)}
-                        {@const checked = selectedBayWorkTokens.includes(job.orderToken)}
-                        <label class="bay-job-row" class:selected={checked}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onchange={() => toggleBayWorkToken(job.orderToken)}
-                          />
-                          <span class="bay-job-desc">{job.description}</span>
-                          <span class="works-pill batch">{job.costText} · {job.hoursText}</span>
-                          {#if job.storePartCostText}
-                            <span class="works-pill ready">Part in stores: {job.storePartCostText}</span>
-                          {:else if job.storePartUnavailable}
-                            <span class="works-pill neg">NO_PART in stores</span>
-                          {/if}
-                        </label>
-                      {/each}
-                    </div>
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.elsewhereNotices.length > 0}
-                  <div class="bay-elsewhere-box" aria-label="workshop only jobs">
-                    <span class="warn-txt">Requires port workshop: {parsedBayReport.elsewhereNotices.join(" · ")}</span>
-                    {#if bayBerthCmd && parsedBayReport.inCarrierBay && !parsedBayReport.awayFromPort}
-                      <button type="button" class="buybtn sm" onclick={() => onCmd(bayBerthCmd)}>
-                        Berth in Workshop
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.floorCostText || parsedBayReport.holdDrawSummary || parsedBayReport.magazineSplitSummary || parsedBayReport.baleAlloysKg !== null}
-                  <div class="bay-telemetry-strip" aria-label="bay bale and materials">
-                    {#if parsedBayReport.floorCostText}
-                      <span class="muted">Berth floor: {parsedBayReport.floorCostText}</span>
-                    {/if}
-                    {#if parsedBayReport.holdDrawSummary}
-                      <span class="muted">Hold draw: {parsedBayReport.holdDrawSummary}</span>
-                    {/if}
-                    {#if parsedBayReport.magazineSplitSummary}
-                      <span class="muted">{parsedBayReport.magazineSplitSummary}</span>
-                    {/if}
-                    {#if parsedBayReport.baleAlloysKg !== null && parsedBayReport.baleFittingsKg !== null}
-                      <span class="works-pill ready">
-                        Bale after: {parsedBayReport.baleAlloysKg} kg alloys · {parsedBayReport.baleFittingsKg} kg fittings
-                      </span>
-                    {/if}
-                  </div>
-                {/if}
-
-                <div class="bay-drydock-bar" aria-label="bay drydock and fitting controls">
-                  <div class="ind-ctrl-group">
-                    {#if bayBerthCmd && parsedBayReport.inCarrierBay && !parsedBayReport.awayFromPort}
-                      <button type="button" class="ghost sm" onclick={() => onCmd(bayBerthCmd)}>
-                        Berth in Workshop
-                      </button>
-                    {/if}
-                    {#if bayStowCmd && (parsedBayReport.berthState === "workshop" || parsedBayReport.berthState === "yard_floor")}
-                      <button type="button" class="buybtn sm" title={bayStowCmd} onclick={() => onCmd(bayStowCmd)}>
-                        Stow to Carrier
-                      </button>
-                    {/if}
-                    {#if bayReturnCmd && parsedBayReport.inWorkshop && !parsedBayReport.isScrapped}
-                      <button type="button" class="ghost sm" title={bayReturnCmd} onclick={() => onCmd(bayReturnCmd)}>
-                        Return Bale
-                      </button>
-                    {/if}
-                    {#if bayScrapCmd && parsedBayReport.inWorkshop && parsedBayReport.hasTitleRight && !parsedBayReport.isScrapped}
-                      {@const bayScrapNames = `breaks up ${bayTarget} for good`}
-                      <button
-                        type="button"
-                        class={twice.armed(bayScrapCmd, bayScrapNames) ? "sellbtn sm" : "ghost sm"}
-                        title={twice.armed(bayScrapCmd, bayScrapNames) ? `Click again to permanently scrap ${bayTarget} (${bayScrapCmd})` : `Break up ${bayTarget} into alloys & parts`}
-                        onclick={() => {
-                          sendTwice(bayScrapCmd, bayScrapNames);
-                        }}
-                      >
-                        {twice.armed(bayScrapCmd, bayScrapNames) ? "Confirm Scrap?" : "Scrap Hull"}
-                      </button>
-                    {/if}
-                  </div>
-                  {#if (parsedBayReport.inWorkshop || parsedBayReport.awayFromPort) && !parsedBayReport.isScrapped}
-                    <div class="ind-ctrl-group">
-                      <input
-                        type="text"
-                        class="mini-input slot-mini"
-                        aria-label="bay fit slot"
-                        placeholder="Slot (e.g. plant)"
-                        list="bay-slot-options"
-                        bind:value={bayFitSlotDraft}
-                      />
-                      <datalist id="bay-slot-options">
-                        {#each parsedBayReport.components as c (c.name)}
-                          <option value={c.name}></option>
-                        {/each}
-                      </datalist>
-                      <input
-                        type="text"
-                        class="mini-input part-mini"
-                        aria-label="bay fit part or lot"
-                        placeholder="Part or lot#..."
-                        list="bay-part-options"
-                        bind:value={bayFitPartDraft}
-                      />
-                      <datalist id="bay-part-options">
-                        {#each holdTracedPartSlugs as slug (slug)}
-                          <option value={slug}></option>
-                        {/each}
-                      </datalist>
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        disabled={!bayFitCmd}
-                        title={bayFitCmd ?? "Enter slot and traced part/lot from hold"}
-                        onclick={() => {
-                          if (!bayFitCmd) return;
-                          onCmd(bayFitCmd);
-                        }}
-                      >
-                        Fit Part
-                      </button>
-                    </div>
-                  {/if}
+              </div>
+              {#if bayRows.length > 1 || cutLine(readSection(bayListView, (section) => section))}
+                <div class="act-row" role="group" aria-label="hulls in the bays">
+                  {#each bayRows as hull, at (`bayhull-${at}`)}
+                    <button
+                      type="button"
+                      class={hull["hull_id"] === deskRow?.["hull_id"] ? "buybtn sm" : "ghost sm"}
+                      title={bayCondition(hull)}
+                      onclick={() => showBay(at === 0 ? "" : said(hull["hull_id"]))}
+                    >
+                      {bayTitle(hull)}
+                    </button>
+                  {/each}
+                  <span class="muted">{cutLine(readSection(bayListView, (section) => section))}</span>
                 </div>
-
-                {#if liveBayStripVsRepair.parts.length > 0 || liveBayStripVsRepair.totalBaleMetalsValueMinor > 0}
-                  <div class="order-card" style="margin-top: 0.45rem;" aria-label="bay strip versus repair hardware appraisal">
-                    <div class="order-card-head">
-                      <strong>Strip vs Repair Hardware Appraisal</strong>
-                      <span
-                        class="badge"
-                        data-tone={liveBayStripVsRepair.verdict === "strip_first" ? "warn" : liveBayStripVsRepair.verdict === "unknown" ? "neutral" : "ok"}
-                      >
-                        {liveBayStripVsRepair.verdictLabel}
-                      </span>
-                      <span class="muted">
-                        Repair Est. {formatMinorCreditsCompact(liveBayStripVsRepair.totalRepairCostMinor)} · Intact Parts ~{formatMinorCreditsCompact(liveBayStripVsRepair.totalIntactPartsValueMinor)}
-                        {#if liveBayStripVsRepair.totalBaleMetalsValueMinor > 0}
-                          {" "}· Bale Metal ~{formatMinorCreditsCompact(liveBayStripVsRepair.totalBaleMetalsValueMinor)}
-                        {/if}
-                      </span>
-                    </div>
-                    <p class="muted" style="margin: 0.2rem 0 0.35rem;">{liveBayStripVsRepair.verdictNote}</p>
-                    <div class="order-cards">
-                      {#each liveBayStripVsRepair.parts as sp (`baystrip-${sp.componentName}`)}
-                        <div class="act-row muted">
-                          <strong>{sp.componentName}</strong> ({sp.condition})
-                          {#if sp.estimatedValueMinor > 0}
-                            <span>· Est. ~{formatMinorCreditsCompact(sp.estimatedValueMinor)} ({sp.massKg.toLocaleString("en-US")} kg)</span>
-                          {/if}
-                          {#if sp.stripCommand}
-                            <button
-                              type="button"
-                              class={twice.armed(sp.stripCommand) ? "sellbtn sm" : "ghost sm"}
-                              onclick={() => sendTwice(sp.stripCommand)}
-                            >
-                              {twice.armed(sp.stripCommand) ? `Confirm Strip ${sp.componentName}` : `Strip ${sp.componentName}`}
-                            </button>
-                          {/if}
+              {/if}
+              {#if bayHullId === null}
+                <p class="muted">No hull here has that name. Write her number, as #77.</p>
+              {:else}
+                <PortSection view={bayView} onRefresh={askBay}>
+                  {#snippet children(section)}
+                    {#if deskRow}
+                      {@const picked = orderPicked(deskRow, bayPicked)}
+                      {#each bayDesk(deskRow) as group (group.title)}
+                        <div class="bay-jobs-box" role="group" aria-label={group.title}>
+                          <div class="bay-jobs-head"><strong>{group.title}</strong></div>
+                          <div class="bay-jobs-list">
+                            {#each group.lines as item, at (`${group.title}-${at}`)}
+                              {@render bayLine(item)}
+                            {/each}
+                            {#if group.title === "Work" && picked.act}
+                              {@render bayAct(picked.act)}
+                            {/if}
+                          </div>
                         </div>
                       {/each}
-                    </div>
-                  </div>
-                {/if}
-
-                <div class="bay-footer-row">
-                  <span class="muted">
-                    {#if parsedBayReport.nothingNeedsDoing}
-                      Hull &amp; magazines nominal — nothing needs doing.
-                    {:else if parsedBayReport.allQuoteCost}
-                      Full service quote: <strong>{parsedBayReport.allQuoteCost}</strong> ({parsedBayReport.allQuoteHours ?? "—"})
-                    {:else if parsedBayReport.rightSummary}
-                      Right: {parsedBayReport.rightSummary}
                     {:else}
-                      Bay inspection active
+                      <p class="muted">
+                        {listOf(section) === null
+                          ? "What is in this list is unknown."
+                          : bayAsked
+                            ? "The bay tells you nothing of that hull."
+                            : "No ship and no rig of yours is here."}
+                      </p>
                     {/if}
-                  </span>
-                  <div class="act-row">
-                    {#if rearm}
-                      <button
-                        type="button"
-                        class="qbtn-gold"
-                        onclick={() => onCmd(rearm)}
-                      >
-                        Rearm ({bayTarget})
-                      </button>
-                    {/if}
-                    {#if repairArmor}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() => onCmd(repairArmor)}
-                      >
-                        Repair Armor
-                      </button>
-                    {/if}
-                    {#if mendUnjam}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => onCmd(mendUnjam)}
-                      >
-                        Mend &amp; Unjam
-                      </button>
-                    {/if}
-                    {#if parsedBayReport.hasDamage && parsedBayReport.inWorkshop}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        disabled={!rebuildReplace.command}
-                        title={rebuildReplace.leftOut ? `Leaves out ${rebuildReplace.leftOut}` : "Order the rebuilds and the replacements"}
-                        onclick={() => rebuildReplace.command && onCmd(rebuildReplace.command)}
-                      >
-                        Rebuild &amp; Replace
-                      </button>
-                    {/if}
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      disabled={!fullServiceCmd}
-                      title={bayTarget ? "Order all the work" : "The last reply names no hull. Read Bay & Magazines again."}
-                      onclick={() => fullServiceCmd && onCmd(fullServiceCmd)}
-                    >
-                      {#if fullService.leftOut}
-                        Full Service ({liveBayTriagePlan.fullOverhaul.estimatedCostText}{leavesOut(fullService)})
-                      {:else}
-                        {parsedBayReport.allQuoteCost ? `Full Service (${parsedBayReport.allQuoteCost})` : "Full Service"}
-                      {/if}
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => runQuery(`+bay ${bayTarget || effectiveBayInspectTarget}`)}
-                    >
-                      Refresh Bay
-                    </button>
-                  </div>
-                </div>
-              </section>
-            {/if}
+                  {/snippet}
+                </PortSection>
+              {/if}
+            </section>
 
             <section class="card-section coop-drydock-card" aria-label="coop drydock refit">
               <div class="card-section-head">
@@ -12058,624 +9539,12 @@
               </div>
             </section>
 
-            {#if coreShopOpen || parsedCoreDesk.hasData}
-              <section class="card-section core-shop-panel" aria-label="governed core shop">
-                <div class="card-section-head">
-                  <h3>
-                    Governed Core Shop{#if parsedCoreDesk.shopName}{" "}— {parsedCoreDesk.shopName}{/if}
-                  </h3>
-                  <div class="act-row">
-                    {#if parsedCoreDesk.shopLocation}
-                      <span class="pill-info">{parsedCoreDesk.shopLocation}</span>
-                    {/if}
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+core")}>Refresh Shop</button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+core/offers")}>Check Offers</button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+enduser/show")}>End-User Status</button>
-                  </div>
-                </div>
-
-                {#if parsedCoreDesk.endUserStatus}
-                  {@const eu = parsedCoreDesk.endUserStatus}
-                  <div class="bay-order-strip" class:ready={eu.state === "registered"} aria-label="class III end-user registration">
-                    <span>
-                      <span class="kind-pill" class:ready={eu.state === "registered"}>
-                        {eu.state === "registered"
-                          ? "Class III Registered"
-                          : eu.state === "suspended"
-                            ? "End-User Suspended"
-                            : "Class III Gate"}
-                      </span>
-                      {" "}{eu.detailText}
-                    </span>
-                    {#if eu.state === "unlisted" || eu.state === "preview"}
-                      <div class="act-row">
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          onclick={() => runQuery("+enduser/apply")}
-                        >
-                          Preview Fee
-                        </button>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => sendTwice("+enduser/apply go")}
-                        >
-                          {twice.armed("+enduser/apply go")
-                            ? "Confirm Register End-User"
-                            : "Register End-User"}
-                        </button>
-                      </div>
-                    {/if}
-                  </div>
-                {:else}
-                  <div class="bay-order-strip" aria-label="class III end-user registration">
-                    <span class="muted">
-                      Class III Command Cores require Registry end-user registration (one-time fee).
-                    </span>
-                    <div class="act-row">
-                      <button type="button" class="ghost sm" onclick={() => runQuery("+enduser/apply")}>
-                        Preview Registration
-                      </button>
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() => sendTwice("+enduser/apply go")}
-                      >
-                        {twice.armed("+enduser/apply go")
-                          ? "Confirm Register End-User"
-                          : "Register Class III"}
-                      </button>
-                    </div>
-                  </div>
-                {/if}
-
-                {#if parsedCoreDesk.counterStatus}
-                  <div class="bay-order-strip">
-                    <span>Counter: <strong>{parsedCoreDesk.counterStatus}</strong></span>
-                  </div>
-                {/if}
-
-                {#if parsedCoreDesk.offerStatusNotice}
-                  <div class="bay-order-strip ready">
-                    <span>{parsedCoreDesk.offerStatusNotice}</span>
-                  </div>
-                {/if}
-
-                {#if parsedCoreDesk.buyPreview}
-                  <div class="bay-order-strip ready">
-                    <span>
-                      Quote — Class {parsedCoreDesk.buyPreview.coreClass} Core: <strong>{parsedCoreDesk.buyPreview.priceText}</strong> ({parsedCoreDesk.buyPreview.hoursText} IC hrs)
-                    </span>
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() => onCmd(`+core/buy ${parsedCoreDesk.buyPreview!.coreClass} go`)}
-                    >
-                      Confirm Class {parsedCoreDesk.buyPreview.coreClass} Order
-                    </button>
-                  </div>
-                {/if}
-
-                {#if parsedCoreDesk.sellQuote}
-                  {@const sq = parsedCoreDesk.sellQuote}
-                  <div class="bay-order-strip ready" aria-label="core buy-back quote">
-                    <span>
-                      Buy-Back Quote — Core #{sq.coreId}: <strong>{sq.priceText}</strong>
-                    </span>
-                    <button
-                      type="button"
-                      class="sellbtn sm"
-                      onclick={() => sendTwice(sq.confirmCommand, `sells the core for ${sq.priceText}`)}
-                    >
-                      {twice.armed(sq.confirmCommand, `sells the core for ${sq.priceText}`)
-                        ? `Confirm Sell Core #${sq.coreId}`
-                        : `Sell Core #${sq.coreId}`}
-                    </button>
-                  </div>
-                {/if}
-
-                {#if parsedCoreDesk.fitPreviewText}
-                  <div class="bay-order-strip">
-                    <span>{parsedCoreDesk.fitPreviewText}</span>
-                  </div>
-                {/if}
-
-                <div class="core-tier-grid">
-                  {#each CORE_CATALOGUE_TIERS as tier (tier.coreClass)}
-                    <div class="core-tier-card">
-                      <div class="core-tier-meta">
-                        <strong>{tier.title}</strong>
-                        <span class="muted">{tier.roleSummary}</span>
-                      </div>
-                      <div class="act-row">
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          onclick={() => runQuery(`+core/buy ${tier.coreClass}`)}
-                        >
-                          Quote Class {tier.coreClass}
-                        </button>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() =>
-                            sendTwice(`+core/buy ${tier.coreClass} go`, "", `+core/buy ${tier.coreClass}`)}
-                        >
-                          {twice.armed(`+core/buy ${tier.coreClass} go`)
-                            ? `Confirm Order Class ${tier.coreClass}`
-                            : `Order Class ${tier.coreClass}`}
-                        </button>
-                      </div>
-                    </div>
-                  {/each}
-                </div>
-
-                {#if parsedCoreDesk.coresInHand.length > 0}
-                  <div class="bay-order-strip" aria-label="core fit target">
-                    <span class="muted">Fit target hull or rig:</span>
-                    <input
-                      type="text"
-                      class="mini-input bay-target-mini"
-                      aria-label="core fit target hull"
-                      placeholder={`Hull (${effectiveBayInspectTarget})`}
-                      bind:value={coreFitTargetDraft}
-                    />
-                  </div>
-                  <div class="action-cards" aria-label="governed cores in hand">
-                    {#each parsedCoreDesk.coresInHand as core (core.coreRef)}
-                      {@const sellQuoteCmd = formatCoreSellCommand(core.coreRef, false)}
-                      {@const sellConfirmCmd = formatCoreSellCommand(core.coreRef, true)}
-                      <div class="action-card ready-card">
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill ready">Class {core.coreClass}</span>
-                            <strong>{core.label}</strong>
-                          </div>
-                          <span class="muted">In your hands · target {effectiveCoreFitTarget}</span>
-                        </div>
-                        <div class="ac-btns">
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => runQuery(`+core/fit ${core.coreRef}=${effectiveCoreFitTarget}`)}
-                          >
-                            Quote Fit
-                          </button>
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            onclick={() =>
-                              sendTwice(`+core/fit ${core.coreRef}=${effectiveCoreFitTarget} go`)}
-                          >
-                            {twice.armed(`+core/fit ${core.coreRef}=${effectiveCoreFitTarget} go`)
-                              ? "Confirm Fit to Hull"
-                              : "Fit to Hull"}
-                          </button>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => runQuery(sellQuoteCmd)}
-                          >
-                            Quote Sell
-                          </button>
-                          <button
-                            type="button"
-                            class="sellbtn sm"
-                            onclick={() => sendTwice(sellConfirmCmd)}
-                          >
-                            {twice.armed(sellConfirmCmd)
-                              ? "Confirm Sell Core"
-                              : "Sell Core"}
-                          </button>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              coreOfferTargetDraft = core.coreRef;
-                            }}
-                          >
-                            Offer
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <div class="bay-order-strip" aria-label="private core resale offer composer">
-                  <div class="act-row">
-                    <strong>Private Offer</strong>
-                    <input
-                      type="text"
-                      class="mini-input bay-target-mini"
-                      aria-label="core offer target"
-                      placeholder={`#core or ${effectiveCoreFitTarget}`}
-                      bind:value={coreOfferTargetDraft}
-                    />
-                    <input
-                      type="text"
-                      class="mini-input"
-                      aria-label="core offer buyer"
-                      placeholder="Buyer name"
-                      bind:value={coreOfferBuyerDraft}
-                    />
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      class="mini-input"
-                      aria-label="core offer price credits"
-                      placeholder="Price (cr)"
-                      bind:value={coreOfferPriceCreditsDraft}
-                    />
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      disabled={!coreOfferDraftCommand}
-                      title={coreOfferDraftCommand || "Enter target #core/#hull, buyer name, and price in cr (3% venue + 1% Registry cut)"}
-                      onclick={() => {
-                        if (!coreOfferDraftCommand) return;
-                        sendTwice(coreOfferDraftCommand);
-                      }}
-                    >
-                      {twice.armed(coreOfferDraftCommand) && coreOfferDraftCommand
-                        ? "Confirm Post Offer"
-                        : "Post Private Offer"}
-                    </button>
-                  </div>
-                  {#if coreOfferDraftCommand && Number.isFinite(coreOfferDraftPriceNum) && coreOfferDraftPriceNum > 0}
-                    <span class="muted">
-                      28d standing offer · est. net ~{((coreOfferDraftPriceNum * (1000 - PERSONAL_SALE_CUT_PERMILLE - PERSONAL_SALE_LEVY_PERMILLE)) / 1000).toFixed(2)}cr after {PERSONAL_SALE_CUT_PERMILLE / 10}% venue + {PERSONAL_SALE_LEVY_PERMILLE / 10}% Registry
-                    </span>
-                  {/if}
-                </div>
-
-                {#if parsedCoreDesk.offers.length > 0}
-                  <div class="action-cards" aria-label="private core resale offers">
-                    {#each parsedCoreDesk.offers as offer (offer.coreId)}
-                      {@const withdrawCmd = offer.withdrawCommand ?? formatCoreOfferWithdrawCommand(offer.coreId)}
-                      <div class="action-card">
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill">Core #{offer.coreId}</span>
-                            <strong>{offer.priceText}</strong>
-                            {#if offer.withHull}
-                              <span class="muted">({offer.withHull})</span>
-                            {/if}
-                          </div>
-                          <span class="muted">{offer.seller} → {offer.buyer} · {offer.daysLeft}d left</span>
-                        </div>
-                        <div class="ac-btns">
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => runQuery(offer.inspectCommand)}
-                          >
-                            Inspect
-                          </button>
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            onclick={() =>
-                              sendTwice(offer.acceptCommand, `pays ${offer.priceText}`, offer.inspectCommand)}
-                          >
-                            {twice.armed(offer.acceptCommand, `pays ${offer.priceText}`)
-                              ? "Confirm Accept Offer"
-                              : "Accept Offer"}
-                          </button>
-                          <button
-                            type="button"
-                            class="sellbtn sm"
-                            onclick={() => sendTwice(withdrawCmd)}
-                          >
-                            {twice.armed(withdrawCmd)
-                              ? "Confirm Withdraw"
-                              : "Withdraw"}
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedCoreDesk.noOffers}
-                  <p class="muted">No private core resale offers currently stand to or from you.</p>
-                {/if}
-              </section>
+            {#if coreShopOpen}
+              <section class="card-section"><CoreDesk {app} {onCmd} {twice} /></section>
             {/if}
-
-            {#if parsedIndustryBoard.commissionedHull}
-              {@const comm = parsedIndustryBoard.commissionedHull}
-              {@const stowCmd = buildBayStowCommand(comm.mark, app.tacsim.trade.hullId)}
-              <section class="card-section industry-callout ready-card" aria-label="commissioned hull handoff">
-                <div class="card-section-head">
-                  <h3>Hull Commissioned — {comm.mark} (Order #{comm.orderId})</h3>
-                  <div class="industry-head-right">
-                    {#if stowCmd}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        title={stowCmd}
-                        onclick={() => onCmd(stowCmd)}
-                      >
-                        Stow to Carrier Bay
-                      </button>
-                    {/if}
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => onCmd(`+bay ${comm.mark}`)}
-                    >
-                      Inspect in Bay
-                    </button>
-                  </div>
-                </div>
-                <p class="muted">
-                  Commissioned onto the yard floor. Use <code>{stowCmd ?? `+bay/stow ${comm.mark}`}</code> to load a ground rig directly into your docked carrier bay.
-                </p>
-              </section>
-            {/if}
-
-            {#if parsedIndustryBoard.latestQuote}
-              {@const q = parsedIndustryBoard.latestQuote}
-              {@const bookQuotedCmd =
-                q.facility === "yard"
-                  ? buildYardOrderCommand(q.recipe, trimmedIndustryOrg)
-                  : buildWorksOrderCommand(q.recipe, q.quantity, trimmedIndustryOrg)}
-              <section class="card-section industry-quote-card" aria-label="industry bill of materials quote">
-                <div class="card-section-head">
-                  <h3>
-                    BoM Quote: {q.recipe} ×{q.quantity}
-                    <span class="kind-pill">{q.facility === "yard" ? "SHIPYARD" : "WORKS"}</span>
-                  </h3>
-                  <div class="industry-head-right">
-                    <span class="pill-info">{q.icDaysText} ICd ({q.workUnits} WU)</span>
-                    <span class="muted">Fee {q.feeText} · Booking {q.bookingFeeText}</span>
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      title={bookQuotedCmd}
-                      onclick={() => onCmd(bookQuotedCmd)}
-                    >
-                      Book Quoted{trimmedIndustryOrg ? ` (${trimmedIndustryOrg})` : ""}
-                    </button>
-                  </div>
-                </div>
-                <div class="bom-chips">
-                  {#each q.billItems as bi (`${bi.goodSlug}-${bi.requiredQty}`)}
-                    {@const held = holdQtyForSlug(bi.goodSlug)}
-                    <span class="works-pill {held >= bi.requiredQty ? 'ready' : held > 0 ? 'partial' : 'neg'}">
-                      {bi.isPart ? "[PART] " : ""}{bi.goodSlug}: {held}/{bi.requiredQty}
-                    </span>
-                  {/each}
-                </div>
-              </section>
-            {/if}
-
-            {#if parsedIndustryBoard.privateAskNotice}
-              {@const pa = parsedIndustryBoard.privateAskNotice}
-              {@const takeCmd = buildIndustryBuyShortfallCommand(parsedIndustryBoard.facilityKind, pa.orderId, pa.goodSlug)}
-              <section class="card-section industry-callout" aria-label="private ask listed notice">
-                <div class="card-section-head">
-                  <span>
-                    <strong>{pa.seller}</strong> listed <strong>{pa.quantity} {pa.goodSlug}</strong> at {pa.priceText} for Order #{pa.orderId}
-                  </span>
-                  {#if takeCmd}
-                    <button type="button" class="buybtn sm" title={takeCmd} onclick={() => onCmd(takeCmd)}>
-                      Take Listed Ask
-                    </button>
-                  {/if}
-                </div>
-              </section>
-            {/if}
-
-            {#if parsedIndustryBoard.slotsSummary || parsedIndustryBoard.orders.length > 0}
-              {@const readyIndustryOrders = parsedIndustryBoard.orders.filter((o) => o.phase === "ready")}
-              <div class="card-section" aria-label="active industry orders">
-                <div class="card-section-head">
-                  <h3>Active Works &amp; Shipyard Orders</h3>
-                  <div class="industry-head-right">
-                    {#if parsedIndustryBoard.slotsSummary}
-                      <span class="pill-info">{parsedIndustryBoard.slotsSummary}</span>
-                    {/if}
-                    {#if readyIndustryOrders.length >= 2}
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() => {
-                          dispatchPacedBatch(readyIndustryOrders.map((rOrd) => rOrd.collectCommand));
-                        }}
-                      >
-                        Collect All Ready ({readyIndustryOrders.length})
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                {#if parsedIndustryBoard.orders.length === 0}
-                  <p class="muted">No active orders booked here yet — start a recipe or hull below.</p>
-                {:else}
-                  <div class="action-cards">
-                    {#each parsedIndustryBoard.orders as ord (`${ord.facility}-${ord.orderId}`)}
-                      {@const pct =
-                        ord.progressTotal && ord.progressTotal > 0 && ord.progressDone !== null
-                          ? Math.min(100, Math.round((ord.progressDone / ord.progressTotal) * 100))
-                          : ord.phase === "ready" ||
-                              (ord.phase === "running" && ord.stateText.toLowerCase().includes("delivering"))
-                            ? 100
-                            : 0}
-                      {@const orderKey = `${ord.facility}-${ord.orderId}`}
-                      {@const orderAudit = auditIndustryOrder(
-                        ord,
-                        deskStockLines(app.tacsim.trade),
-                        app.tacsim.trade.asks,
-                        app.tacsim.trade.creditsMinor,
-                        hasKnownTradeBalance,
-                      )}
-                      <div class="action-card" class:ready-card={ord.phase === "ready"}>
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill" class:ready={ord.phase === "ready"}>
-                              {ord.facility === "yard" ? "YARD" : "WORKS"} #{ord.orderId}
-                            </span>
-                            <strong>{ord.recipe} ×{ord.quantity}</strong>
-                          </div>
-                          <span class="muted">{ord.stateText}</span>
-                          {#if orderAudit.summaryBadge}
-                            <span class={orderAudit.canAffordNextLine && !orderAudit.isCancelPastHalf ? "muted" : "warn-txt"}>
-                              {orderAudit.summaryBadge}
-                            </span>
-                          {/if}
-                          {#if ord.phase === "needs_bill" && ord.shortfalls.length > 0}
-                            <div class="shortfall-chip-row" aria-label={`shortfalls for order ${ord.orderId}`}>
-                              {#each ord.shortfalls as sf (`${ord.orderId}-${sf.goodSlug}`)}
-                                {@const lineBuyCmd = buildIndustryBuyShortfallCommand(ord.facility, ord.orderId, sf.goodSlug)}
-                                {#if lineBuyCmd}
-                                  <button
-                                    type="button"
-                                    class="ghost sm shortfall-buy-btn"
-                                    title={`Buy ${sf.goodSlug} directly into order #${ord.orderId} escrow (${lineBuyCmd})`}
-                                    onclick={() => onCmd(lineBuyCmd)}
-                                  >
-                                    Buy {sf.requiredQty} {sf.goodSlug}
-                                  </button>
-                                {/if}
-                              {/each}
-                            </div>
-                          {/if}
-                          {#if ord.phase === "running" || ord.phase === "ready"}
-                            <div class="ord-bar"><div class="ord-fill" style={`width: ${pct}%`}></div></div>
-                          {/if}
-                        </div>
-                        <div class="ac-btns">
-                          {#if orderAudit.deliverAllLabel && orderAudit.deliverAllCommands.length > 0}
-                            <button
-                              type="button"
-                              class="buybtn sm deliver-hold-btn"
-                              title={`Deliver from the hold docked here, or from your locker without one (${orderAudit.deliverAllCommands.join(" · ")})`}
-                              onclick={() => {
-                                dispatchPacedBatch(orderAudit.deliverAllCommands);
-                              }}
-                            >
-                              {orderAudit.deliverAllLabel}
-                            </button>
-                          {/if}
-                          {#if ord.phase === "needs_bill"}
-                            <button
-                              type="button"
-                              class="buybtn sm"
-                              disabled={!orderAudit.canAffordNextLine}
-                              title={!orderAudit.canAffordNextLine
-                                ? `Short ${(orderAudit.nextLineShortfallMinor / 100).toFixed(2)}cr for next bill line`
-                                : orderAudit.hasPricedShortfall
-                                  ? `Estimated bill ~${(orderAudit.fullBillAskMinor / 100).toFixed(2)}cr (${ord.buyCommand})`
-                                  : ord.buyCommand}
-                              onclick={() => {
-                                if (!orderAudit.canAffordNextLine) return;
-                                onCmd(ord.buyCommand);
-                              }}
-                            >
-                              {orderAudit.canAffordNextLine ? "Pay Bill" : "Short Bill"}
-                            </button>
-                          {/if}
-                          {#if ord.phase === "ready" || ord.phase === "closed"}
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              onclick={() => onCmd(ord.collectCommand)}
-                            >
-                              {ord.phase === "closed"
-                                ? "Collect Returned Goods"
-                                : ord.facility === "yard" ? "Commission Hull" : "Collect Output"}
-                            </button>
-                          {/if}
-                          {#if ord.phase !== "ready" && ord.phase !== "closed"}
-                            {#if orderAudit.isCancelPastHalf}
-                              <button
-                                type="button"
-                                class="ghost sm"
-                                disabled={true}
-                                title="Past 50% work units — server refuses cancel after halfway"
-                              >
-                                Past Half
-                              </button>
-                            {:else}
-                              <button
-                                type="button"
-                                class={twice.armed(ord.cancelCommand, FORFEITS_ORDER) ? "sellbtn sm" : "ghost sm"}
-                                title={twice.armed(ord.cancelCommand, FORFEITS_ORDER)
-                                  ? "Click again to cancel (forfeits booking fee & elapsed work)"
-                                  : "Cancel order (forfeits booking fee & elapsed work)"}
-                                onclick={() => {
-                                  sendTwice(ord.cancelCommand, FORFEITS_ORDER);
-                                }}
-                              >
-                                {twice.armed(ord.cancelCommand, FORFEITS_ORDER) ? "Confirm Cancel?" : "Cancel"}
-                              </button>
-                            {/if}
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-              </div>
-            {/if}
-
-            <details class="manual-fallback">
-              <summary class="muted">Manual order ID fallback</summary>
-              <div class="act-row">
-                <input
-                  type="text"
-                  class="mini-input"
-                  aria-label="work or yard order id"
-                  bind:value={workOrderIdDraft}
-                  placeholder="Order #"
-                />
-                <button
-                  type="button"
-                  class="buybtn sm"
-                  disabled={!/^\d+$/.test(workOrderIdDraft.trim())}
-                  onclick={() => {
-                    const id = workOrderIdDraft.trim();
-                    if (/^\d+$/.test(id)) onCmd(`+works/buy ${id}`);
-                  }}
-                >
-                  Pay Works Bill
-                </button>
-                <button
-                  type="button"
-                  class="sellbtn sm"
-                  disabled={!/^\d+$/.test(workOrderIdDraft.trim())}
-                  onclick={() => {
-                    const id = workOrderIdDraft.trim();
-                    if (/^\d+$/.test(id)) onCmd(`+works/collect ${id}`);
-                  }}
-                >
-                  Collect Works
-                </button>
-                <button
-                  type="button"
-                  class="buybtn sm"
-                  disabled={!/^\d+$/.test(workOrderIdDraft.trim())}
-                  onclick={() => {
-                    const id = workOrderIdDraft.trim();
-                    if (/^\d+$/.test(id)) onCmd(`+yard/buy ${id}`);
-                  }}
-                >
-                  Pay Yard Bill
-                </button>
-                <button
-                  type="button"
-                  class="sellbtn sm"
-                  disabled={!/^\d+$/.test(workOrderIdDraft.trim())}
-                  onclick={() => {
-                    const id = workOrderIdDraft.trim();
-                    if (/^\d+$/.test(id)) onCmd(`+yard/collect ${id}`);
-                  }}
-                >
-                  Commission Hull
-                </button>
-              </div>
-            </details>
+            <section class="card-section" bind:this={worksDeskCard}>
+              <WorksDesk {app} {onCmd} onBatch={dispatchPacedBatch} {twice} {quoted} organization={trimmedIndustryOrg} />
+            </section>
 
             <section class="card-section refining-chains-card" aria-label="ore refining chains">
               <div class="card-section-head">
@@ -12711,23 +9580,9 @@
                         <button
                           type="button"
                           class="ghost sm"
-                          onclick={() => onCmd(buildWorksQuoteCommand(ch.primaryRecipeId, Math.max(1, ch.craftableBatches)))}
+                          onclick={() => askQuote(ch.primaryRecipeId, Math.max(1, ch.craftableBatches))}
                         >
                           Quote {ch.craftableBatches >= 2 ? `${ch.craftableBatches}x` : "1x"}
-                        </button>
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() =>
-                            onCmd(
-                              buildWorksOrderCommand(
-                                ch.primaryRecipeId,
-                                Math.max(1, ch.craftableBatches),
-                                trimmedIndustryOrg,
-                              ),
-                            )}
-                        >
-                          Mill {ch.craftableBatches >= 2 ? `${ch.craftableBatches}x` : "1x"}
                         </button>
                       </div>
                     </div>
@@ -12769,7 +9624,7 @@
                 />
                 {#if trimmedIndustryOrg}
                   <span class="works-pill batch">
-                    {isAtStickneyYard ? "Org Order & Stickney Treasury Fund Ready" : "Org Beneficiary Active"}
+                    Orders are for {trimmedIndustryOrg}
                   </span>
                 {/if}
               </div>
@@ -12794,8 +9649,6 @@
                   {/if}
                   {#each filteredWorksRecipes as r (r.id)}
                     {@const margin = evaluateWorksRecipeMargin(r, app.tacsim.trade, app.tacsim.trade.stowage)}
-                    {@const quoteCmd = buildWorksQuoteCommand(r.id, normalizedWorksBatchQty)}
-                    {@const orderCmd = buildWorksOrderCommand(r.id, normalizedWorksBatchQty, trimmedIndustryOrg)}
                     <div class="lrow">
                       <div class="lmeta">
                         <strong>{r.label} <span class="muted">({r.workUnits} WU)</span></strong>
@@ -12826,30 +9679,17 @@
                         {/if}
                       </div>
                       <div class="lact">
-                        <button type="button" class="ghost sm" title={quoteCmd} onclick={() => onCmd(quoteCmd)}>
+                        <button type="button" class="buybtn" onclick={() => askQuote(r.id, normalizedWorksBatchQty)}>
                           Quote{normalizedWorksBatchQty > 1 ? ` ${normalizedWorksBatchQty}x` : ""}
-                        </button>
-                        <button type="button" class="buybtn" title={orderCmd} onclick={() => onCmd(orderCmd)}>
-                          Book{normalizedWorksBatchQty > 1 ? ` ${normalizedWorksBatchQty}x` : ""}
                         </button>
                         {#if margin && margin.maxCraftableBatches >= 2}
                           <button
                             type="button"
                             class="ghost sm"
                             aria-label={`Quote ${margin.maxCraftableBatches} batches of ${r.label}`}
-                            title={`+works/quote ${r.id} ${margin.maxCraftableBatches}`}
-                            onclick={() => onCmd(buildWorksQuoteCommand(r.id, margin.maxCraftableBatches))}
+                            onclick={() => askQuote(r.id, margin.maxCraftableBatches)}
                           >
                             Quote {margin.maxCraftableBatches}x
-                          </button>
-                          <button
-                            type="button"
-                            class="buybtn batch-max"
-                            aria-label={`Book max ${margin.maxCraftableBatches} batches of ${r.label}`}
-                            title={buildWorksOrderCommand(r.id, margin.maxCraftableBatches, trimmedIndustryOrg)}
-                            onclick={() => onCmd(buildWorksOrderCommand(r.id, margin.maxCraftableBatches, trimmedIndustryOrg))}
-                          >
-                            Book {margin.maxCraftableBatches}x
                           </button>
                         {/if}
                       </div>
@@ -12870,8 +9710,6 @@
                 <div class="rows">
                   {#each filteredYardRecipes as y (y.id)}
                     {@const yMargin = evaluateWorksRecipeMargin(y, app.tacsim.trade, app.tacsim.trade.stowage)}
-                    {@const yOrderCmd = buildYardOrderCommand(y.id, trimmedIndustryOrg)}
-                    {@const yFundCmd = trimmedIndustryOrg ? buildYardFundCommand(y.id, trimmedIndustryOrg) : null}
                     <div class="lrow">
                       <div class="lmeta">
                         <strong>
@@ -12896,30 +9734,7 @@
                         {/if}
                       </div>
                       <div class="lact">
-                        <button type="button" class="ghost sm" onclick={() => onCmd(`+yard/quote ${y.id}`)}>
-                          Quote
-                        </button>
-                        <button type="button" class="sellbtn" title={yOrderCmd} onclick={() => onCmd(yOrderCmd)}>
-                          Order Hull
-                        </button>
-                        {#if yFundCmd}
-                          <button
-                            type="button"
-                            class={twice.armed(yFundCmd) ? "buybtn sm" : "ghost sm"}
-                            disabled={!isAtStickneyYard}
-                            title={!isAtStickneyYard
-                              ? "Org treasury hull funding (+yard/fund) is available at Stickney Yards only"
-                              : twice.armed(yFundCmd)
-                                ? `Click again to fund ${y.label} from ${trimmedIndustryOrg} treasury (${yFundCmd})`
-                                : yFundCmd}
-                            onclick={() => {
-                              if (!isAtStickneyYard) return;
-                              sendTwice(yFundCmd);
-                            }}
-                          >
-                            {twice.armed(yFundCmd) ? "Confirm Org Fund?" : "Fund Org"}
-                          </button>
-                        {/if}
+                        <button type="button" class="buybtn" onclick={() => askQuote(y.id, 1)}>Quote</button>
                       </div>
                     </div>
                   {/each}
@@ -13034,9 +9849,9 @@
                   <button
                     type="button"
                     class="qbtn-gold recover"
-                    onclick={() => onCmd("+tv/1 recover go")}
+                    onclick={() => onCmd(app.quests.recoverRigCommand)}
                   >
-                    Recover Rig (+tv/1 recover go)
+                    Recover Rig ({app.quests.recoverRigCommand})
                   </button>
                   <button
                     type="button"
@@ -13076,14 +9891,14 @@
                   {#if !sailingPreflight.stocked}
                     {#if !sailingPreflight.cargoOk && !sailingPreflight.cargoNeedsBuy}
                       <span class="muted">
-                        · Stow/mine {sailingPreflight.cargoLabel} (+tv/1 recover go or +chart/ground) before undocking
+                        · Stow/mine {sailingPreflight.cargoLabel} ({app.quests.recoverRigCommand} or +chart/ground) before undocking
                       </span>
                       <button
                         type="button"
                         class="qbtn-gold"
-                        onclick={() => onCmd("+tv/1 recover go")}
+                        onclick={() => onCmd(app.quests.recoverRigCommand)}
                       >
-                        Recover Rig (+tv/1 recover go)
+                        Recover Rig ({app.quests.recoverRigCommand})
                       </button>
                       <button
                         type="button"
@@ -13196,9 +10011,9 @@
                     <button
                       type="button"
                       class="qbtn-gold recover"
-                      onclick={() => onCmd("+tv/1 recover go")}
+                      onclick={() => onCmd(app.quests.recoverRigCommand)}
                     >
-                      Recover Rig (+tv/1 recover go)
+                      Recover Rig ({app.quests.recoverRigCommand})
                     </button>
                     <button
                       type="button"
@@ -13799,17 +10614,17 @@
             <div class="qb-text">
               <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
               <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
-              <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+              <span class="muted">— Recover surface rig ({app.quests.recoverRigCommand}) before returning to turn in</span>
             </div>
             <button
               type="button"
               class="qbtn-gold recover"
               onclick={() => {
-                onCmd("+tv/1 recover go");
+                onCmd(app.quests.recoverRigCommand);
                 app.tacsim.closeModal();
               }}
             >
-              Recover Rig (+tv/1 recover go)
+              Recover Rig ({app.quests.recoverRigCommand})
             </button>
           </div>
         {:else if questReadyTurnIn}
@@ -14236,11 +11051,11 @@
                 type="button"
                 class="qbtn-gold recover"
                 onclick={() => {
-                  onCmd("+tv/1 recover go");
+                  onCmd(app.quests.recoverRigCommand);
                   app.tacsim.closeModal();
                 }}
               >
-                Recover Rig (+tv/1 recover go)
+                Recover Rig ({app.quests.recoverRigCommand})
               </button>
             {:else if npcActive?.canFinishNow && npcActive.finishCmd}
               <button
@@ -15112,9 +11927,9 @@
                 <button
                   type="button"
                   class="qbtn-gold recover"
-                  onclick={() => onCmd("+tv/1 recover go")}
+                  onclick={() => onCmd(app.quests.recoverRigCommand)}
                 >
-                  Recover Rig First (+tv/1 recover go)
+                  Recover Rig First ({app.quests.recoverRigCommand})
                 </button>
               {:else if rigDockedPreflight && !rigDockedPreflight.stocked}
                 {#if app.tacsim.isAboardShip && !portAshoreBlocked}
@@ -15226,8 +12041,8 @@
             {/if}
             <div class="cc-btns">
               {#if rigVitals.settledPad}
-                <button type="button" class="ghost sm" onclick={() => onCmd("+tv/1 recover go")}>
-                  Recover Rig 1 (+tv/1 recover go)
+                <button type="button" class="ghost sm" onclick={() => onCmd(app.quests.recoverRigCommand)}>
+                  Recover Rig ({app.quests.recoverRigCommand})
                 </button>
                 {#if !portSailBlocked}
                   {#if rigVitals.bestPayout}
@@ -15483,7 +12298,6 @@
               class="sys-jump-btn"
               onclick={() => {
                 openTrade("industry");
-                fillTab("+works");
               }}
             >
               Works &amp; Shipyard
@@ -15493,7 +12307,6 @@
               class="sys-jump-btn"
               onclick={() => {
                 openTrade("jobs");
-                fillTab("+market/jobs");
               }}
             >
               Crew Roster
@@ -16045,7 +12858,6 @@
                       class="buybtn sm"
                       onclick={() => {
                         openTrade("industry");
-                        fillTab("+works");
                       }}
                     >
                       Open Works
@@ -18581,26 +15393,6 @@
     width: 7.5rem;
   }
 
-  .slot-mini {
-    width: 7.5rem;
-  }
-
-  .part-mini {
-    width: 11rem;
-  }
-
-  .bay-sec-btn {
-    text-align: left;
-    cursor: pointer;
-    color: inherit;
-    width: 100%;
-  }
-
-  .bay-sec-btn.bay-sec-selected {
-    border-color: rgba(56, 189, 248, 0.85);
-    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
-  }
-
   .bay-alert {
     font-size: 0.78rem;
     padding: 0.25rem 0.45rem;
@@ -18650,13 +15442,6 @@
     background: rgba(14, 74, 110, 0.45);
   }
 
-  .bay-job-desc {
-    font-family: var(--font-mono);
-  }
-
-  .bay-elsewhere-box,
-  .bay-telemetry-strip,
-  .bay-drydock-bar,
   .drydock-checks {
     display: flex;
     align-items: center;
@@ -19235,7 +16020,6 @@
   }
 
   /* Wave J: Ship Bay & Ordnance, Governed Core Shop, and Credit/License Badges */
-  .bay-cond-pill,
   .lic-pill {
     display: inline-flex;
     align-items: center;
@@ -19249,13 +16033,11 @@
     color: #cbd5e1;
   }
 
-  .bay-cond-pill.nominal,
   .lic-pill.active {
     background: rgba(20, 83, 45, 0.72);
     color: #86efac;
   }
 
-  .bay-cond-pill.warn,
   .lic-pill.warn {
     background: rgba(120, 53, 15, 0.72);
     color: #fde68a;
@@ -19282,88 +16064,6 @@
   .bay-order-strip.ready {
     border-color: rgba(52, 211, 153, 0.5);
     background: rgba(10, 44, 34, 0.86);
-  }
-
-  .bay-sections-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-    gap: 0.4rem;
-  }
-
-  .bay-sec-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.38rem 0.5rem;
-    border-radius: 4px;
-    border: 1px solid rgba(71, 85, 105, 0.55);
-    background: rgba(9, 20, 34, 0.88);
-    font-size: 0.77rem;
-  }
-
-  .bay-sec-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.35rem;
-  }
-
-  .bay-meter {
-    height: 6px;
-    border-radius: 999px;
-    background: rgba(30, 41, 59, 0.9);
-    overflow: hidden;
-  }
-
-  .bay-meter-fill {
-    height: 100%;
-    background: #34d399;
-  }
-
-  .bay-meter-fill.mid {
-    background: #f59e0b;
-  }
-
-  .bay-meter-fill.low {
-    background: #ef4444;
-  }
-
-  .bay-comp-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
-  .bay-comp-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.22rem 0.5rem;
-    border-radius: 4px;
-    border: 1px solid rgba(56, 189, 248, 0.28);
-    background: rgba(12, 24, 38, 0.9);
-    font-size: 0.75rem;
-  }
-
-  .bay-comp-chip.warn {
-    border-color: rgba(245, 158, 11, 0.58);
-    background: rgba(66, 36, 10, 0.55);
-  }
-
-  .bay-ammo-badge {
-    padding: 0.06rem 0.32rem;
-    border-radius: 3px;
-    background: rgba(30, 64, 175, 0.45);
-    color: #bae6fd;
-    font-weight: 700;
-  }
-
-  .bay-footer-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-    font-size: 0.78rem;
   }
 
   .core-tier-grid {

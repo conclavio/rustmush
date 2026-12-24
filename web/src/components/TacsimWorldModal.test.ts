@@ -93,7 +93,7 @@ function makeConnectedApp(): { app: GameApp; socket: FakeSocket } {
 }
 
 describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
-  it("asks in text only for the register, once, and leaves the record to its button", async () => {
+  it("asks for nothing in text, and leaves the record to its button", async () => {
     const { app, socket } = makeConnectedApp();
     const onCmd = vi.fn((cmd: string) => app.submit(cmd));
     app.tacsim.openModal("world");
@@ -103,17 +103,12 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
 
     const complianceTab = screen.getByRole("button", { name: /Record & Tickets/i });
     await fireEvent.click(complianceTab);
-    expect(sentLineCommands(socket)).toEqual(["+enduser"]);
-    // Switching away and right back inside the throttle window must not send it again.
-    await fireEvent.click(screen.getByRole("button", { name: /Factions/i }));
-    await fireEvent.click(complianceTab);
-    expect(sentLineCommands(socket)).toEqual(["+enduser"]);
+    expect(sentLineCommands(socket)).toEqual([]);
 
     let seq = 20;
     const sendSys = (text: string) => socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
-    sendSys("The Registry takes no end-user registrations on this world.");
     await fireEvent.click(screen.getByRole("button", { name: "Read Record" }));
-    expect(sentLineCommands(socket)).toEqual(["+enduser", "+record"]);
+    expect(sentLineCommands(socket)).toEqual(["+record"]);
     sendSys("Restrictions in force:");
     // A fine in the words of a record, the server's or a copy of it, makes no button: the debts do.
     sendSys("  Martian Republic: its boards refuse your trade in restricted goods. It lifts on paying fine #44.");
@@ -222,8 +217,8 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, seq);
       await tick();
     };
-    await fireEvent.click(screen.getByRole("button", { name: /Record & Tickets/ }));
-    await say("The Registry takes no end-user registrations on this world.", 91);
+    app.submitUiQuery("+ship/captives");
+    await say("Vale Oru (#7): held aboard the Moth, fit, for 3 IC h.", 91);
     expect(app.tacsim.modalLog).toEqual([]);
     await say("Only the party's leader may do that.", 94);
     const strip = screen.getByLabelText("terminal output");
@@ -238,7 +233,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     vi.useFakeTimers();
     try {
       const { app, socket } = makeConnectedApp();
-      const register = ["The Registry takes no end-user registrations on this world."];
+      const captives = ["Vale Oru (#7): held aboard the Moth, fit, for 3 IC h."];
       let seq = 90;
       const say = async (lines: string[]) => {
         for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
@@ -247,21 +242,19 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       const strip = () => screen.getByLabelText("terminal output").textContent;
       app.tacsim.openModal("world");
       render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
-      await fireEvent.click(screen.getByRole("button", { name: /Record & Tickets/ }));
-      await say(register);
 
       socket.sent.length = 0;
       app.submit("+party/kick Kira");
       await say(["Only the party's leader may do that."]);
-      app.tacsim.refreshEndUser(true);
-      expect(sentLineCommands(socket)).toEqual(["+party/kick Kira", "+enduser"]);
-      await say(register);
+      app.submitUiQuery("+ship/captives");
+      expect(sentLineCommands(socket)).toEqual(["+party/kick Kira", "+ship/captives"]);
+      await say(captives);
       expect(strip()).toBe("Only the party's leader may do that.");
 
       app.submit("+order Kira=Hold here");
       await say(["Kira is out of reach."]);
-      app.tacsim.refreshEndUser(true);
-      await say(register);
+      app.submitUiQuery("+ship/captives");
+      await say(captives);
       expect(strip()).toBe("Only the party's leader may do that.Kira is out of reach.");
       // An answer that the player asked for still shows.
       app.submit("+orders");
@@ -439,7 +432,7 @@ describe("TacsimWorldModal on the feeds", () => {
 
   it("shows a player their own request after staff have replied, and sends a reply", async () => {
     await open(/Record & Tickets/);
-    expect(server.asked.at(-1)!.params).toEqual({ sections: ["tickets"], include_closed_tickets: true });
+    expect(server.asked.map(({ params }) => params)).toContainEqual({ sections: ["tickets"], include_closed_tickets: true });
     await press(/^#1 Rig lamp/);
     expect(body()).toContain("Ticket #1 [REQ] — Rig lamp");
     expect(body()).toContain("#1 Digger 30s ago The mast lamp is out. #2 God 12s ago Swap it at the Ceres yard.");

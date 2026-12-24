@@ -182,7 +182,7 @@ namespace TacSim.Tests
             var license = Section("port.operations", "license");
             OpenClient();
             Follow();
-            OpenBay();
+            OpenVehicleBay();
             var hud = _coord.Hud;
             StringAssert.Contains("License: not read yet", hud.DetailModalBodySnapshot);
             Follow();
@@ -209,7 +209,7 @@ namespace TacSim.Tests
             Assert.AreEqual("In memory of the first crew.", hud.DetailModalBodySnapshot);
         }
 
-        private void OpenBay()
+        private void OpenVehicleBay()
         {
             var bay = new GameObject("Bay").AddComponent<TacSim.World.WorldInteractable>();
             bay.kind = TacSim.World.InteractableKind.VehicleBayRig;
@@ -226,10 +226,10 @@ namespace TacSim.Tests
             var old = new List<Object>();
             hud.DestroysModalButton = old.Add;
             // The first button is hidden, because nothing was read yet.
-            OpenBay();
+            OpenVehicleBay();
             var first = hud.DetailModalButton(TacSimDetailLicense.Buy);
             Assert.IsFalse(first.gameObject.activeSelf);
-            OpenBay();
+            OpenVehicleBay();
             Assert.IsNotNull(hud.DetailModalButton(TacSimDetailLicense.Buy));
             Assert.AreNotSame(first, hud.DetailModalButton(TacSimDetailLicense.Buy));
             foreach (var button in old) Object.DestroyImmediate(button);
@@ -243,7 +243,7 @@ namespace TacSim.Tests
             Assert.AreEqual("In memory of the first crew.", hud.DetailModalBodySnapshot);
             Assert.IsFalse(hud.DetailLicense.IsOpen);
             foreach (var button in old) Object.DestroyImmediate(button);
-            OpenBay();
+            OpenVehicleBay();
             Assert.IsFalse(hud.DetailLicense.Press(), "the first press was for the other window");
             Assert.IsTrue(hud.DetailLicense.Press());
             CollectionAssert.AreEqual(new[] { "+license/buy go" }, _sent);

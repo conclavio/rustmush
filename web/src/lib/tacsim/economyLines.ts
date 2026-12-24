@@ -8,438 +8,6 @@ export function isValidHullDbref(hullRef: string | null | undefined): boolean {
   return typeof hullRef === "string" && /^#\d+$/.test(hullRef.trim());
 }
 
-export const JOB_LINE_RE =
-  /^\s*([A-Za-z][A-Za-z0-9 _-]{1,24}):\s*(.+?)\.\s*Pays\s+(.+?)(?:,\s*bond\s+(.+?))?\.?\s*$/i;
-/** A person who lists themselves for hire is taken on by a page to them: `Take it: page <name>` (`BOARD_TAKE`). */
-export const JOB_TAKE_RE = /^\s*(.+?);\s*posted by\s+(.+?)\.\s*Take it:\s*(\+\S+(?:\s+.*)?|page\s+\S.*)$/i;
-/** The start of a page. A button puts it in the input line, for the player to finish. */
-export const isPageTo = (command: string): boolean => /^page\s/i.test(command);
-export const CREW_HEADER_RE = /^\s*([^:()\r\n]{2,60}?)\s+\(#(\d+)\):\s*(.+)$/;
-export const CREW_HIRE_CMD_RE = /^\s*Accept:\s*(\+sortie\/hire\s+#\d+)\s*$/i;
-export const CREW_BOARD_CMD_RE = /^\s*Board:\s*(\+sortie\/board\s+#\d+)\s*$/i;
-
-export const FACILITY_HEAD_RE = /^The\s+(works|yard)\s+here:\s*(.+?)\.?$/i;
-export const ORDER_LINE_RE = /^\s*Order\s+(\d+):\s*([A-Za-z0-9_.-]+)\s+x(\d+),\s*(.+?)\.?$/i;
-// Wave NV: Matches `crates/tacsim/src/port/works.rs:1169` quote format:
-// `{word} x{quantity}: bill {bill}; {days} IC days ({units} work units); fee {fee}; booking fee {booking}.`
-export const INDUSTRY_QUOTE_RE =
-  /^([A-Za-z0-9_.-]+)\s+x(\d+):\s*bill\s+(.+?);\s*([^;()]+?)\s+IC\s+days?\s*\((\d+)\s+work\s+units?\);\s*fee\s+([^;]+?);\s*booking\s+fee\s+([^;]+?)\.?$/i;
-// Wave NV: Matches `crates/tacsim/src/port/works.rs:1969` (`COMMISSIONS_AS`):
-// `Order {n}: the yard commissions her as {mark}; she is handed over when the work is done.`
-export const YARD_COMMISSION_RE =
-  /^Order\s+(\d+):\s*the\s+yard\s+commissions\s+her\s+as\s+([^;]+?)(?:;|$)/i;
-// Wave NV: Matches `crates/tacsim/src/port/works.rs:180` (`LISTED_TO_YOU`):
-// `{seller} lists you {qty} {good} at {price} each for order {n}; buy again to take it.`
-export const PRIVATE_ASK_LISTED_RE =
-  /^(.+?)\s+lists\s+you\s+(\d+)\s+([A-Za-z0-9_.:-]+)\s+at\s+(.+?)\s+each\s+for\s+order\s+(\d+);/i;
-
-/**
- * Rolling line accumulator for `+market/jobs` & `+sortie/crew` replies. A line that names the
- * command to press is kept only when the server marked that command as its own offer
- * (`serverOffers`): a note or an order read in the same window can hold the same words.
- */
-export function foldJobBoardLines(
-  current: readonly string[],
-  rawLine: string,
-  serverOffers: readonly string[],
-): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  for (const l of trimmed.split(/\r?\n/)) {
-    const command =
-      JOB_TAKE_RE.exec(l)?.[3] ?? CREW_HIRE_CMD_RE.exec(l)?.[1] ?? CREW_BOARD_CMD_RE.exec(l)?.[1];
-    // The server marks no page as its offer: it is a talk, and the button only writes its first words.
-    if (command && !isPageTo(command) && !serverOffers.includes(command.trim())) return null;
-  }
-  if (/^Jobs on this board \(\d+\):/i.test(trimmed) || /^No jobs are posted on this board/i.test(trimmed)) {
-    return [trimmed];
-  }
-  if (/^No NPC crew available/i.test(trimmed)) {
-    return [trimmed];
-  }
-  const hasJobLine = trimmed
-    .split(/\r?\n/)
-    .some(
-      (l) =>
-        JOB_LINE_RE.test(l.trim()) ||
-        JOB_TAKE_RE.test(l.trim()) ||
-        CREW_HEADER_RE.test(l.trim()) ||
-        CREW_HIRE_CMD_RE.test(l.trim()) ||
-        CREW_BOARD_CMD_RE.test(l.trim()),
-    );
-  if (!hasJobLine) return null;
-  const next = [...current, trimmed];
-  if (next.length > 80) next.splice(0, next.length - 80);
-  return next;
-}
-
-/**
- * Rolling line accumulator for `+works` & `+yard` replies.
- */
-export function foldIndustryOrderLines(current: readonly string[], rawLine: string): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/);
-  if (sublines.some((l) => FACILITY_HEAD_RE.test(l.trim()))) {
-    // Keep latest quote/commission notices only if they appear in the same block; facility status refreshes board.
-    return [trimmed];
-  }
-  if (
-    sublines.some((l) => {
-      const s = l.trim();
-      return (
-        ORDER_LINE_RE.test(s) ||
-        INDUSTRY_QUOTE_RE.test(s) ||
-        YARD_COMMISSION_RE.test(s) ||
-        PRIVATE_ASK_LISTED_RE.test(s)
-      );
-    })
-  ) {
-    const next = [...current, trimmed];
-    if (next.length > 64) next.splice(0, next.length - 64);
-    return next;
-  }
-  return null;
-}
-
-export function parseCreditsMinor(raw: string): number {
-  const cleaned = (raw ?? "").replace(/[^\d.-]/g, "");
-  const major = Number.parseFloat(cleaned);
-  return Number.isFinite(major) ? Math.round(major * 100) : 0;
-}
-
-export const CREW_CONTRACT_HEAD_RE =
-  /^Crew\s+contract\s+[—-]\s+NPC\s+#(\d+);\s*employer\s+#(\d+);\s*(.+?)\.?$/i;
-/**
- * A hire that ended (`crates/tacsim/src/detachment/crew/discharge.rs`): `STANDING_DEBT` names the crew member by
- * number, and `RETURNED`, the answer to a discharge, by name.
- */
-const CREW_CONTRACT_ENDED_RE = /^(?:No crew contract with #(\d+) stands;|The contract is ended\. )/;
-export const CREW_WAGE_LINE_RE = /^(?:Wage:\s*.+|No\s+wage\s+is\s+charged:.+)$/i;
-export const PASSAGE_ROW_RE =
-  /^([^:\r\n]{2,64}):\s*(fare\s+reserved;\s*ready\s+to\s+board|awaiting\s+fare\s+reservation|aboard|arrived\s+and\s+paid|arrived;\s*payment\s+settling|canceled[^.]*)\.\s*Passage\s+to\s+(.+?)\s+aboard\s+([^;]+);\s*agreed\s+fare\s+(.+?)\.?$/i;
-export const NO_PASSAGE_RE = /^You\s+have\s+no\s+passage\s+agreement/i;
-
-/**
- * Wave F: Rolling line accumulator for `+sortie/contract` & `+passage` active roster updates.
- * `discharged`: the number of the crew member that the player discharged last.
- */
-export function foldActiveRosterLines(
-  current: readonly string[],
-  rawLine: string,
-  discharged = "",
-): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  if (sublines.some((l) => NO_PASSAGE_RE.test(l))) {
-    const crewOnly = current.filter(
-      (block) => !block.split(/\r?\n/).some((l) => PASSAGE_ROW_RE.test(l.trim()) || NO_PASSAGE_RE.test(l.trim())),
-    );
-    return [...crewOnly, "You have no passage agreement."];
-  }
-
-  const over = CREW_CONTRACT_ENDED_RE.exec(trimmed);
-  if (over) {
-    const ended = over[1] ?? discharged;
-    let theirs = false;
-    return current
-      .flatMap((block) => block.split(/\r?\n/))
-      .filter((l) => {
-        const head = CREW_CONTRACT_HEAD_RE.exec(l.trim());
-        if (head || !CREW_WAGE_LINE_RE.test(l.trim())) theirs = head?.[1] === ended;
-        return !theirs;
-      });
-  }
-
-  const relevant = sublines.some(
-    (l) =>
-      CREW_CONTRACT_HEAD_RE.test(l) ||
-      CREW_WAGE_LINE_RE.test(l) ||
-      PASSAGE_ROW_RE.test(l),
-  );
-  if (!relevant) return null;
-
-  const next = [
-    ...current.filter((block) => !NO_PASSAGE_RE.test(block.trim())),
-    trimmed,
-  ];
-  if (next.length > 48) next.splice(0, next.length - 48);
-  return next;
-}
-
-export const HAUL_ROW_RE =
-  /^([A-Za-z0-9_#-]+)\s+(\d+)\s+(.+?)\s+on\s+hire\s+from\s+(.+?)\s+to\s+([^:]+):\s*(.+)$/i;
-export const ESCORT_ROW_RE = /^([A-Za-z0-9_#-]+)\s+([^,]+),\s*escorted\s+on\s+([^:]+):\s*(.+)$/i;
-export const SURVEY_ROW_RE =
-  /^([a-z0-9][a-z0-9_-]{1,31}):\s+(.+?),\s+block\s+([A-Z])\s+[—-]\s+([^,]+),\s+(\d+)\s+IC\s+days;\s*(.+?)\.?$/i;
-export const RETRIEVAL_ROW_RE =
-  /^([A-Za-z0-9_#-]+)\s+(.+?)\s+[—-]\s+lies\s+([^;]+);\s*to\s+([^;]+);\s*fee\s+([^;]+);\s*(\d+)\s+IC\s+days\s+left(.*)$/i;
-
-/**
- * Wave G: Rolling accumulator for `+haul`, `+escort`, `+survey`, and `+salvage/jobs` replies.
- */
-export function foldActiveContractsLines(
-  current: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  const dropKind = (re: RegExp) =>
-    current.filter((blk) => !blk.split(/\r?\n/).some((l) => re.test(l.trim())));
-
-  // The server's reply is one block, and only one of its rows ends.
-  const dropRow = (re: RegExp, id: string) =>
-    current
-      .map((blk) => blk.split(/\r?\n/).filter((l) => re.exec(l.trim())?.[1] !== id).join("\n"))
-      .filter((blk) => blk.length > 0);
-
-  if (sublines.some((l) => /^You have no hauls\.?$/i.test(l))) {
-    return [...dropKind(HAUL_ROW_RE), "You have no hauls."];
-  }
-  if (sublines.some((l) => /^You have no escorts\.?$/i.test(l))) {
-    return [...dropKind(ESCORT_ROW_RE), "You have no escorts."];
-  }
-  if (sublines.some((l) => /^No retrieval jobs are open\.?$/i.test(l))) {
-    return [...dropKind(RETRIEVAL_ROW_RE), "No retrieval jobs are open."];
-  }
-
-  // Prune withdrawn or handed-over hauls/escorts immediately
-  const haulDone = /^(?:Haul\s+([A-Za-z0-9_#-]+)\s+is\s+withdrawn|The\s+goods\s+of\s+haul\s+([A-Za-z0-9_#-]+)\s+are\s+handed\s+over)/i.exec(
-    trimmed,
-  );
-  if (haulDone && (haulDone[1] || haulDone[2])) {
-    return dropRow(HAUL_ROW_RE, (haulDone[1] || haulDone[2])!);
-  }
-  const escortDone = /^Escort\s+([A-Za-z0-9_#-]+)\s+is\s+withdrawn/i.exec(trimmed);
-  if (escortDone && escortDone[1]) {
-    return dropRow(ESCORT_ROW_RE, escortDone[1]);
-  }
-
-  if (sublines.some((l) => /^Your hauls, posted and taken:?$/i.test(l))) {
-    return [...dropKind(HAUL_ROW_RE), trimmed];
-  }
-  if (sublines.some((l) => /^Your escorts:?$/i.test(l))) {
-    return [...dropKind(ESCORT_ROW_RE), trimmed];
-  }
-  if (sublines.some((l) => /^Occator survey commissions/i.test(l))) {
-    return [...dropKind(SURVEY_ROW_RE), trimmed];
-  }
-  if (sublines.some((l) => /^Open retrieval jobs:?$/i.test(l))) {
-    return [...dropKind(RETRIEVAL_ROW_RE), trimmed];
-  }
-
-  const relevant = sublines.some(
-    (l) =>
-      HAUL_ROW_RE.test(l) ||
-      ESCORT_ROW_RE.test(l) ||
-      SURVEY_ROW_RE.test(l) ||
-      RETRIEVAL_ROW_RE.test(l),
-  );
-  if (!relevant) return null;
-
-  const next = [...current, trimmed];
-  if (next.length > 64) next.splice(0, next.length - 64);
-  return next;
-}
-
-export const BAY_STANDS_RE = /^(.+?)\s*\((#\d+)\)\s+stands\s+in\s+a\s+(.+?)\.?$/i;
-/** `show` in `port/bay_work/command.rs` for a hull that no bay and no workshop works on: the reason is any sentence. */
-const BAY_REASON_HEAD_RE = /^(.+?)\s*\((#\d+)\):\s+(.+)$/;
-export const BAY_CONDITION_RE = /^Condition:\s*([a-z0-9_-]+)\.?$/i;
-export const BAY_SECTION_RE = /^([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s{2,}([a-z0-9_-]+)\s+(\d+)\s*\/\s*(\d+)$/i;
-export const BAY_SECTION_COMPACT_RE = /^([a-z0-9_.-]+)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)$/i;
-export const BAY_COMP_ROUNDS_RE = /^([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)\s+rounds$/i;
-export const BAY_COMP_INDENT_RE = /^\s{6,}([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s{2,}([a-z0-9_-]+)(?:\s+(\d+)\/(\d+)\s+rounds)?\s*$/i;
-export const BAY_ALL_QUOTE_RE = /^all\s{2,}(.+?)\s{2,}(\d+h\d{2})$/i;
-export const BAY_FLOOR_QUOTE_RE = /^floor\s{2,}(.+?)\s{2,}the\s+berth's\s+cost/i;
-export const BAY_JOB_QUOTE_RE =
-  /^(armor|rebuild|mend|unjam|replace|rearm|recharge|fit)\s+(.+?)\s{2,}(no\s+fee|[0-9,.]+\s*cr)\s{2,}(\d+h\d{2})$/i;
-export const BAY_STORE_PART_PRICE_RE = /^the\s+part\s{2,}(.+?)\s{2,}from\s+the\s+workshop's\s+stores$/i;
-/** `NO_PART` in `port/bay_work/mod.rs`, and the same line for a workshop that keeps no stores. */
-export const BAY_STORE_PART_NONE_RE = /^(?:The\s+workshop\s+has\s+no\s+.+\s+in\s+its\s+stores;|That\s+workshop\s+keeps\s+no\s+stores\.)/i;
-export const BAY_HOLD_DRAW_RE = /^From\s+the\s+carrier's\s+hold,\s+all\s+of\s+it:\s*(.+?)\.?$/i;
-export const BAY_MAG_SPLIT_RE = /^Rounds\s+(?:from\s+her\s+hold|bought\s+from\s+the\s+workshop's\s+stores):.+$/i;
-export const BAY_BALE_AFTER_RE = /^Her\s+bale\s+after\s+it:\s*(\d+)\s+kg\s+of\s+alloys\s+and\s+(\d+)\s+kg\s+of\s+fittings\s+left\.?$/i;
-export const BAY_ELSEWHERE_RE = /^(.+?)\s+needs\s+a\s+workshop\.?$/i;
-export const BAY_HELD_FOR_RE = /^(.+?)\s+is\s+held\s+for\s+(.+?):/i;
-export const BAY_AT_RISK_RE = /^At\s+your\s+risk:\s+the\s+claim\s+on\s+her\s+is\s+open/i;
-export const BAY_ACTION_NOTICE_RE =
-  /^(?:.+?\s+is\s+(?:towed\s+out\s+of\s+her\s+carrier's\s+bay|stowed\s+(?:back\s+)?in\s+the?\s*.+?'s\s+bay)|.+?\s+comes\s+off\s+#\d+\s+and\s+goes\s+to\s+the\s+carrier's\s+hold|#\d+\s+is\s+broken\s+up:|#\d+'s\s+bale\s+goes\s+back\s+to\s+the\s+workshop:)/i;
-export const BAY_RIGHT_RE = /^Your\s+right:\s*(.+?)\.?$/i;
-export const BAY_NO_RIGHT_RE = /^You\s+hold\s+no\s+right\s+to\s+have\s+this\s+hull\s+worked\s+on\.?$/i;
-export const BAY_ORDER_ROW_RE = /^Order\s+(\d+):\s+(.+?)\s+for\s+([^,]+),\s*(.+?)\.?$/i;
-export const BAY_ORDER_TAKEN_RE = /^Order\s+(\d+)\s+taken\s+in\s+the\s+([^:]+):\s*(.+)$/i;
-
-/** A crew list names its people the same way, so the line below decides: a report goes on with the hull itself. */
-export function matchBayReasonHead(line: string, below: string | undefined): RegExpExecArray | null {
-  const next = (below ?? "").trim();
-  return BAY_CONDITION_RE.test(next) || BAY_RIGHT_RE.test(next) || BAY_NO_RIGHT_RE.test(next)
-    ? BAY_REASON_HEAD_RE.exec(line)
-    : null;
-}
-
-/**
- * Wave J + Wave NW: Rolling accumulator for all `+bay` / `+bay/*` server lines.
- */
-export function foldBayLines(current: readonly string[], rawLine: string): string[] | null {
-  if (!rawLine || !rawLine.trim()) return null;
-  const sublines = rawLine.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (sublines.length === 0) return null;
-
-  if (
-    sublines.some((l, i) => BAY_STANDS_RE.test(l.trim()) || matchBayReasonHead(l.trim(), sublines[i + 1]) !== null)
-  ) {
-    return [rawLine];
-  }
-
-  if (
-    sublines.some((l) => {
-      const t = l.trim();
-      return (
-        BAY_CONDITION_RE.test(t) ||
-        BAY_SECTION_RE.test(t) ||
-        BAY_SECTION_COMPACT_RE.test(t) ||
-        BAY_COMP_ROUNDS_RE.test(t) ||
-        BAY_COMP_INDENT_RE.test(l) ||
-        BAY_ALL_QUOTE_RE.test(t) ||
-        BAY_FLOOR_QUOTE_RE.test(t) ||
-        BAY_JOB_QUOTE_RE.test(t) ||
-        BAY_STORE_PART_PRICE_RE.test(t) ||
-        // Without the quote's indent it is the refusal of an order, and no part of the quote.
-        (BAY_STORE_PART_NONE_RE.test(t) && /^\s/.test(l)) ||
-        BAY_HOLD_DRAW_RE.test(t) ||
-        BAY_MAG_SPLIT_RE.test(t) ||
-        BAY_BALE_AFTER_RE.test(t) ||
-        BAY_ELSEWHERE_RE.test(t) ||
-        BAY_HELD_FOR_RE.test(t) ||
-        BAY_AT_RISK_RE.test(t) ||
-        BAY_ACTION_NOTICE_RE.test(t) ||
-        BAY_RIGHT_RE.test(t) ||
-        BAY_NO_RIGHT_RE.test(t) ||
-        BAY_ORDER_ROW_RE.test(t) ||
-        BAY_ORDER_TAKEN_RE.test(t) ||
-        /^Built\s+on\s+this\s+floor;/i.test(t) ||
-        /^Berthed\s+in\s+this\s+workshop;/i.test(t) ||
-        /^Scrapped:/i.test(t) ||
-        /^The\s+bay's\s+stores\s+are\s+still\s+settling/i.test(t) ||
-        /^Nothing\s+needs\s+doing\.?$/i.test(t)
-      );
-    })
-  ) {
-    const next = [...current, rawLine];
-    if (next.length > 64) next.splice(0, next.length - 64);
-    return next;
-  }
-
-  return null;
-}
-
-export const CORE_SHOP_RE = /^The\s+(.+?)\s+stands\s+at\s+(.+?)\.?$/i;
-export const CORE_SHOP_WIRE_RE = /^The\s+(.+?)\s+takes\s+orders\s+by\s+wire;/i;
-export const CORE_IN_HAND_RE = /^In\s+your\s+hands:\s*(.+?),\s+a\s+governed\s+Class\s+(I{1,3})\s+core\.?$/i;
-export const CORE_DELIVERED_RE = /^The\s+shop\s+delivers\s+(.+?)\s+into\s+your\s+hands:\s+a\s+governed\s+Class\s+(I{1,3})\s+core/i;
-export const CORE_WORKING_RE = /^The\s+counter\s+is\s+(.+?):\s*(.+?)\.?$/i;
-export const CORE_NOTHING_RE = /^You\s+hold\s+no\s+governed\s+core\s+and\s+the\s+counter\s+is\s+doing\s+nothing\s+for\s+you\.?$/i;
-export const CORE_BUY_PREVIEW_RE = /^A\s+governed\s+Class\s+(I{1,3})\s+core:\s*(.+?),\s*made\s+in\s+([^\s]+)\s+IC\s+hours/i;
-export const CORE_BUY_QUEUED_RE = /^The\s+counter\s+takes\s+your\s+order\s+for\s+a\s+Class\s+(I{1,3})\s+core,\s*(.+?)\.(?:\s|$)/i;
-export const CORE_FIT_PREVIEW_RE = /^Fitting\s+(.+?)\s+to\s+the\s+(.+?):\s*([^,]+),\s*([^\s]+)\s+IC\s+hours/i;
-export const CORE_FIT_QUEUED_RE = /^The\s+counter\s+takes\s+the\s+(.+?)\s+in\s+hand\s+to\s+fit\s+(.+?),\s*(.+?)\.(?:\s|$)/i;
-export const CORE_OFFER_ROW_RE =
-  /^Core\s+#(\d+)([^:]*):\s*(.+?)\s+to\s+(.+?),\s*([^;]+);\s*(\d+)\s+days?\s+left\s+to\s+accept\s+it\.?$/i;
-export const CORE_NO_OFFERS_RE = /^No\s+core\s+offers\s+stand\s+to\s+or\s+from\s+you\.?$/i;
-export const CORE_SELL_QUOTE_RE =
-  /^The\s+fitting\s+shop\s+pays\s+(.+?)\s+for\s+core\s+#(\d+)\s+and\s+takes\s+its\s+title\./i;
-export const CORE_SELL_SUBMITTED_RE = /^You\s+hand\s+core\s+#(\d+)\s+across\s+the\s+counter\.?$/i;
-export const CORE_OFFER_POSTED_RE =
-  /^You\s+offer\s+(?:the\s+.+?\s+with\s+her\s+)?core\s+#(\d+)\s+to\s+(.+?)\s+for\s+([^;]+);/i;
-export const CORE_OFFER_WITHDRAWN_RE = /^Your\s+offer\s+of\s+core\s+#(\d+)\s+is\s+withdrawn\.?$/i;
-export const END_USER_UNLISTED_RE =
-  /^The\s+Registry\s+does\s+not\s+list\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\.\s*\+enduser\/apply\s+registers\s+you:\s*(.+?),\s+/i;
-export const END_USER_REQUIRED_RE =
-  /^A\s+Class\s+III\s+core\s+is\s+built\s+only\s+for\s+a\s+registered\s+end\s+user;\s*\+enduser\/apply\s+registers\s+you\.?$/i;
-export const END_USER_PREVIEW_RE =
-  /^The\s+Registry\s+registers\s+you\s+as\s+a\s+Class\s+III\s+end\s+user\s+for\s+(.+?),\s*once\./i;
-export const END_USER_LISTED_RE =
-  /^The\s+Registry\s+lists\s+you\s+as\s+a\s+Class\s+III\s+end\s+user,\s*account\s+#(\d+)\./i;
-export const END_USER_DONE_RE =
-  /^The\s+Registry\s+lists\s+you\s+as\s+a\s+Class\s+III\s+end\s+user:\s*([^\s]+)\s+paid,\s*account\s+#(\d+)\.?$/i;
-export const END_USER_SUSPENDED_RE =
-  /^The\s+Registry\s+has\s+suspended\s+your\s+Class\s+III\s+end-user\s+registration,\s*account\s+#(\d+)\./i;
-
-/**
- * Wave J: Rolling accumulator for `+core` and `+core/offers` server lines.
- */
-export function foldCoreLines(current: readonly string[], rawLine: string): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  if (sublines.some((l) => CORE_SHOP_RE.test(l) || CORE_SHOP_WIRE_RE.test(l))) {
-    // Keep any existing resale offers & end-user status while resetting the counter snapshot.
-    const keptMeta = current.filter((line) =>
-      line
-        .split(/\r?\n/)
-        .some((s) => {
-          const t = s.trim();
-          return (
-            CORE_OFFER_ROW_RE.test(t) ||
-            END_USER_UNLISTED_RE.test(t) ||
-            END_USER_PREVIEW_RE.test(t) ||
-            END_USER_LISTED_RE.test(t) ||
-            END_USER_DONE_RE.test(t) ||
-            END_USER_SUSPENDED_RE.test(t)
-          );
-        }),
-    );
-    return [...keptMeta, trimmed];
-  }
-
-  if (sublines.some((l) => CORE_NO_OFFERS_RE.test(l))) {
-    const keptShop = current.filter(
-      (line) => !line.split(/\r?\n/).some((s) => CORE_OFFER_ROW_RE.test(s.trim()) || CORE_NO_OFFERS_RE.test(s.trim())),
-    );
-    return [...keptShop, trimmed];
-  }
-
-  if (
-    sublines.some(
-      (l) =>
-        CORE_IN_HAND_RE.test(l) ||
-        CORE_DELIVERED_RE.test(l) ||
-        CORE_WORKING_RE.test(l) ||
-        CORE_NOTHING_RE.test(l) ||
-        CORE_BUY_PREVIEW_RE.test(l) ||
-        CORE_BUY_QUEUED_RE.test(l) ||
-        CORE_FIT_PREVIEW_RE.test(l) ||
-        CORE_FIT_QUEUED_RE.test(l) ||
-        CORE_OFFER_ROW_RE.test(l) ||
-        CORE_SELL_QUOTE_RE.test(l) ||
-        CORE_SELL_SUBMITTED_RE.test(l) ||
-        CORE_OFFER_POSTED_RE.test(l) ||
-        CORE_OFFER_WITHDRAWN_RE.test(l) ||
-        END_USER_UNLISTED_RE.test(l) ||
-        END_USER_REQUIRED_RE.test(l) ||
-        END_USER_PREVIEW_RE.test(l) ||
-        END_USER_LISTED_RE.test(l) ||
-        END_USER_DONE_RE.test(l) ||
-        END_USER_SUSPENDED_RE.test(l),
-    )
-  ) {
-    const next = [...current, trimmed];
-    if (next.length > 40) next.splice(0, next.length - 40);
-    return next;
-  }
-
-  return null;
-}
-
 export const CREW_FIT_CLEAR_RE = /^Crew:\s*fit;\s*the\s+field\s+has\s+nothing\s+on\s+you\.?$/i;
 export const CREW_STATUS_RE = /^Crew:\s*(fit|injured|incapacitated),\s*(.+?)\.?$/i;
 export const CREW_TREAT_BEGUN_RE =
@@ -989,73 +557,6 @@ export class SequentialBatchDispatcher {
   }
 }
 
-export const SALVAGE_NO_CLAIMS_RE = /^You\s+stand\s+in\s+no\s+salvage\s+claim\.?$/i;
-export const SALVAGE_CLAIM_ROW_RE =
-  /^#(\d+)\s+the\s+(.+?)\s+[—-]\s+recovered\s+at\s+(.+?),\s+in\s+the\s+(.+?)'s\s+bay;\s*(.+?);\s*([^;]+?)\.?$/i;
-export const SALVAGE_FORSALE_HEAD_RE = /^Hulls\s+for\s+sale\s+by\s+the\s+recovery\s+houses:?$/i;
-export const SALVAGE_NONE_FORSALE_RE = /^No\s+recovery\s+house\s+has\s+a\s+hull\s+for\s+sale\.?$/i;
-export const SALVAGE_FORSALE_ROW_RE =
-  /^#(\d+)\s+(.+?),\s+restored\s+by\s+(.+?)\s+at\s+(.+?):\s*(.+?)\.?$/i;
-export const SALVAGE_BUY_PREVIEW_RE =
-  /^(.+?)\s+sells\s+the\s+(.+?),\s+berthed\s+in\s+its\s+workshop\s+at\s+(.+?),\s+for\s+(.+?)\.\s+Her\s+title\s+passes/i;
-export const SALVAGE_BUY_FILED_RE =
-  /^The\s+Registry\s+writes\s+the\s+sale\s+of\s+the\s+(.+?):\s*(.+?)\s+is\s+held\s+against\s+it/i;
-export const SALVAGE_INSPECTED_RE =
-  /^You\s+read\s+the\s+(.+?)'s\s+black\s+box:\s*(.+?)\.\s+What\s+you\s+read\s+is\s+your\s+evidence/i;
-export const SALVAGE_NOTICE_RE =
-  /^(?:You\s+(?:would\s+(?:file|contest|hand|authorize|ask|refuse)|file\s+(?:a\s+salvage|your\s+contest)|hand\s+your\s+evidence|authorize)|The\s+registry\s+(?:has\s+sent|records\s+your\s+refusal|awards|vacates)|Post\s+a\s+retrieval\s+of|Retrieval\s+job\s+\S+\s+posted)/i;
-
-/** Wave OA: Rolling accumulator for `+salvage`, `+salvage/forsale`, and legal recovery replies. */
-export function foldSalvageDeskLines(current: readonly string[], rawLine: string): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  if (sublines.some((l) => SALVAGE_FORSALE_HEAD_RE.test(l) || SALVAGE_NONE_FORSALE_RE.test(l))) {
-    const keptClaims = current.filter(
-      (block) =>
-        !block
-          .split(/\r?\n/)
-          .some(
-            (s) =>
-              SALVAGE_FORSALE_HEAD_RE.test(s.trim()) ||
-              SALVAGE_FORSALE_ROW_RE.test(s.trim()) ||
-              SALVAGE_NONE_FORSALE_RE.test(s.trim()),
-          ),
-    );
-    return [...keptClaims, trimmed];
-  }
-
-  if (sublines.some((l) => SALVAGE_NO_CLAIMS_RE.test(l))) {
-    const keptRest = current.filter(
-      (block) =>
-        !block
-          .split(/\r?\n/)
-          .some((s) => SALVAGE_CLAIM_ROW_RE.test(s.trim()) || SALVAGE_NO_CLAIMS_RE.test(s.trim())),
-    );
-    return [...keptRest, trimmed];
-  }
-
-  if (
-    sublines.some(
-      (l) =>
-        SALVAGE_CLAIM_ROW_RE.test(l) ||
-        SALVAGE_FORSALE_ROW_RE.test(l) ||
-        SALVAGE_BUY_PREVIEW_RE.test(l) ||
-        SALVAGE_BUY_FILED_RE.test(l) ||
-        SALVAGE_INSPECTED_RE.test(l) ||
-        SALVAGE_NOTICE_RE.test(l),
-    )
-  ) {
-    const next = [...current, trimmed];
-    if (next.length > 48) next.splice(0, next.length - 48);
-    return next;
-  }
-
-  return null;
-}
-
 // ── Wave OB: Surface Mining Depth, Stealth Sounding, Route Plan Builder, Mind-Sealed Launch, Field Recovery & Claim Contestation ──
 
 export type SurfaceFieldRecoveryAction = "tow" | "release" | "load" | "pickup" | "scrap";
@@ -1192,55 +693,8 @@ export function formatClaimContestCommand(block: string, confirm: boolean): stri
   return confirm ? `+claim/contest ${clean} go` : `+claim/contest ${clean}`;
 }
 
-/** Adds the lines of one message that belong to a desk. The server can put several lines in one message (53a B-079). */
-function foldDeskLines(
-  prev: readonly string[],
-  raw: string,
-  belongs: (line: string) => boolean,
-): string[] | null {
-  const lines = (raw ?? "").split(/\r?\n/).map((line) => line.trim()).filter(belongs);
-  return lines.length > 0 ? [...prev, ...lines].slice(-80) : null;
-}
-
 /** The end of a list that was cut (`emit_list` in `crates/mush-economy/src/commands.rs`). It names no list. */
 const LIST_CUT_RE = /^\((\d+) more\)$/;
-
-export const SHIP_MIND_ABOARD_RE =
-  /^(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+under\s+license\s+(\d+),\s+at\s+Class\s+(I{1,3})\.?$/i;
-export const SHIP_MIND_SEALED_RE =
-  /^The\s+Registry\s+admits\s+the\s+claim:\s+(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+at\s+Class\s+(I{1,3})\.?$/i;
-export const SHIP_MIND_ADMITTING_RE =
-  /^The\s+Registry\s+is\s+admitting\s+license\s+(\d+)'s\s+claim\s+on\s+the\s+(.+?)\.?$/i;
-export const SHIP_MIND_NONE_RE = /^No\s+mind\s+is\s+sealed\s+aboard\s+the\s+(.+?)\./i;
-export const SHIP_MIND_UNSEALED_RE = /^The\s+mind\s+aboard\s+the\s+(.+?)\s+is\s+unsealed/i;
-export const SHIP_MIND_CLOSING_RE = /^The\s+claim\s+on\s+the\s+mind\s+last\s+sealed\s+aboard\s+the\s+(.+?)\s+is\s+closing\.?$/i;
-export const SHIP_MIND_UNFIT_RE = /^(.+?)\s+was\s+sealed\s+aboard\s+the\s+(.+?)\.?$/i;
-export const SHIP_MIND_NO_CORE_RE = /^The\s+(.+?)\s+carries\s+no\s+core;/i;
-export const SHIP_MIND_REFUSED_RE = /^The\s+Registry\s+(?:did|would)\s+not\s+admit\s+/i;
-export const SHIP_MIND_HOLDS_HER_RE = /^The\s+(.+?)\s+is\s+held\s+as\s+she\s+is\s+while\s+a\s+mind\s+is\s+sealed\s+aboard:/i;
-export const WRECK_LEDGER_NOTICE_RE =
-  /^(?:Seal license \d+ aboard|Unseal the mind aboard|The .+ has no mind sealed aboard|Minds cannot be sealed aboard)/i;
-
-export function isWreckAndLedgerLine(rawLine: string): boolean {
-  const s = (rawLine ?? "").trim();
-  if (!s) return false;
-  return (
-    SHIP_MIND_ABOARD_RE.test(s) ||
-    SHIP_MIND_SEALED_RE.test(s) ||
-    SHIP_MIND_ADMITTING_RE.test(s) ||
-    SHIP_MIND_NONE_RE.test(s) ||
-    SHIP_MIND_UNSEALED_RE.test(s) ||
-    SHIP_MIND_CLOSING_RE.test(s) ||
-    SHIP_MIND_UNFIT_RE.test(s) ||
-    SHIP_MIND_NO_CORE_RE.test(s) ||
-    SHIP_MIND_REFUSED_RE.test(s) ||
-    SHIP_MIND_HOLDS_HER_RE.test(s) ||
-    WRECK_LEDGER_NOTICE_RE.test(s)
-  );
-}
-
-export const foldWreckAndLedgerLines = (prev: readonly string[], raw: string): string[] | null =>
-  foldDeskLines(prev, raw, isWreckAndLedgerLine);
 
 export function normalizeTvSlot(slot: number): number | null {
   if (!Number.isFinite(slot)) return null;
@@ -1348,102 +802,6 @@ export function foldAutonomyAndCaptivesLines(
   return [...existing.slice(-79), s];
 }
 
-export const MIND_ROW_RE =
-  /^([A-Za-z0-9]{8})\s{2,}(.+?)\s{2,}(sealed|open-resale|open)\s+class\s+([A-Za-z0-9]+)\s+(\S+)\s+(\d+)\+(\d+)\s+days(?:\s+(.*))?$/i;
-export const MIND_MORE_RE = /^More:\s+\+minds\/next\s+([A-Za-z0-9]{8})$/i;
-export const MIND_DETAIL_RE = /^Listing\s+([A-Za-z0-9]{8}):\s+(.+?),\s+([^,]+),\s+class\s+([A-Za-z0-9]+)\s+and above\.$/i;
-export const MIND_TERMS_LINE_RE = /^One seat for\s+(\d+)\s+IC days plus\s+(\d+)\s+days of Grace;\s+(.+)$/i;
-export const MIND_SPLIT_RE = /^Price\s+([^:]+):\s+Registry\s+(.+)$/i;
-export const MIND_YOUR_QUOTE_RE =
-  /^Your quote:\s+([^,]+),\s+good for\s+(\d+)\s+more seconds\.\s+Pay it with\s+\+minds\/buy\/pay\s+([A-Za-z0-9]{8})\.$/i;
-export const MIND_QUOTE_EXPIRED_RE = /^Your quote has expired\.\s+Ask for a new one with\s+\+minds\/buy\s+([A-Za-z0-9]{8})\.$/i;
-export const MIND_YOUR_ESCROW_RE = /^Your payment is held in escrow\.\s+Take the licen[cs]e with\s+\+minds\/buy\/complete\s+([A-Za-z0-9]{8})\.$/i;
-export const MIND_HOLD_OWNER_RE = /^filed\s+(\d+)\s+(\S+)\s+(.+?)\s{2,}(.+)$/i;
-export const MIND_HOLD_PAID_RE = /^licen[cs]e\s+(\d+)\s+(\S+)\s+(.+?)\s{2,}(sealed|open-resale|open)\s+(.+)$/i;
-export const MIND_HOLD_MORE_RE = /^More:\s+(\+minds\/holdings\s+(?:owner|paid)\s+\S+)$/i;
-export const MIND_HOLD_WAIT_RE = /^listing\s+([A-Za-z0-9]{8})\s+paid into escrow:/i;
-export const MIND_RENEW_OFFER_RE =
-  /^Licen[cs]e\s+(\d+)\s+renews for\s+([^\s(]+)\s+\((\d+)\+(\d+)\s+IC days\);\s+the offer is open\s+(\d+)\s+more IC hours\.$/i;
-export const MIND_RESALE_OFFER_RE =
-  /^Licen[cs]e\s+(\d+)\s+is offered to you for\s+([^;]+);\s+the offer is open\s+(\d+)\s+more minutes\.$/i;
-export const MIND_RESALE_ACCEPT_HOW_RE = /^Accept it with\s+(\+minds\/resell\/accept\s+(\d+)\s+price=([0-9.]+))\.$/i;
-export const MIND_CHARTER_OFFER_RE =
-  /^Filed mind\s+(\d+)\s+and its charter are offered to you for\s+([^;]+);\s+the offer is open\s+(\d+)\s+more minutes\.$/i;
-export const MIND_CHARTER_ACCEPT_HOW_RE = /^Accept it with\s+(\+minds\/charter\/accept\s+(\d+)\s+price=([0-9.]+))\.$/i;
-export const MIND_MARKET_NOTICE_RE =
-  /^(?:The mind market is not open here\.|Listing and buying minds happen at a market counter\.|No minds are for sale at this counter\.|You hold no mind licen[cs]es\.|Asking for a quote on listing|Paying your quote on listing|Taking the licen[cs]e from listing|Asking for your payment on listing|Listing filed mind |Offering licen[cs]e |Offering filed mind |Once that is confirmed|Accepting the offer for licen[cs]e|Paying .+ for filed mind |Licen[cs]e \d+ is not due for renewal|Your renewal payment for licen[cs]e|Paying .+ for the renewal of licen[cs]e|Turning down the renewal offer on licen[cs]e|Renewing your owner's licen[cs]e|Forking licen[cs]e |You hold no licen[cs]e |You own no filed mind |You have no offer for |None of your offers for |No listing here has the code|Your last market request is still being recorded)/i;
-
-export function foldMindMarketLines(
-  existing: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!s) return null;
-  const recognized =
-    /^Minds for sale here/i.test(s) ||
-    /^Your mind licen[cs]es:$/i.test(s) ||
-    /^Purchases waiting:$/i.test(s) ||
-    MIND_ROW_RE.test(s) ||
-    MIND_MORE_RE.test(s) ||
-    MIND_DETAIL_RE.test(s) ||
-    MIND_TERMS_LINE_RE.test(s) ||
-    MIND_SPLIT_RE.test(s) ||
-    MIND_YOUR_QUOTE_RE.test(s) ||
-    MIND_QUOTE_EXPIRED_RE.test(s) ||
-    MIND_YOUR_ESCROW_RE.test(s) ||
-    MIND_HOLD_OWNER_RE.test(s) ||
-    MIND_HOLD_PAID_RE.test(s) ||
-    MIND_HOLD_MORE_RE.test(s) ||
-    MIND_HOLD_WAIT_RE.test(s) ||
-    MIND_RENEW_OFFER_RE.test(s) ||
-    MIND_RESALE_OFFER_RE.test(s) ||
-    MIND_RESALE_ACCEPT_HOW_RE.test(s) ||
-    MIND_CHARTER_OFFER_RE.test(s) ||
-    MIND_CHARTER_ACCEPT_HOW_RE.test(s) ||
-    MIND_MARKET_NOTICE_RE.test(s);
-  if (!recognized) return null;
-  if (/^Minds for sale here/i.test(s)) {
-    const filtered = existing.filter(
-      (line) => !MIND_ROW_RE.test(line.trim()) && !MIND_MORE_RE.test(line.trim()) && !/^No minds are for sale/i.test(line.trim()),
-    );
-    return [...filtered.slice(-95), s];
-  }
-  if (/^Your mind licen[cs]es:$/i.test(s)) {
-    const filtered = existing.filter(
-      (line) =>
-        !MIND_HOLD_OWNER_RE.test(line.trim()) &&
-        !MIND_HOLD_PAID_RE.test(line.trim()) &&
-        !MIND_HOLD_MORE_RE.test(line.trim()) &&
-        !MIND_HOLD_WAIT_RE.test(line.trim()) &&
-        !/^You hold no mind licen[cs]es\.$/i.test(line.trim()),
-    );
-    return [...filtered.slice(-95), s];
-  }
-  return [...existing.slice(-95), s];
-}
-
-export const STATION_BILLET_ROW_RE = /^(.+?)\s+[—-]\s+`([^`]+)`\s+\(([^)]+)\)(\s+\[FOCUSED\])?$/i;
-export const STATION_DRIVING_RE = /^You are (?:directing .+? at|driving)\s+`([^`]+)`\s+on\s+(.+?)\.$/i;
-export const STATION_NOTICE_RE = /^(?:You hold no billets\.|You are driving no station\.)/i;
-
-export function foldStationLines(existing: readonly string[], rawLine: string): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!s) return null;
-  const recognized =
-    /^Your billets:$/i.test(s) ||
-    STATION_BILLET_ROW_RE.test(s) ||
-    STATION_DRIVING_RE.test(s) ||
-    STATION_NOTICE_RE.test(s);
-  if (!recognized) return null;
-  if (/^Your billets:$/i.test(s)) {
-    const filtered = existing.filter(
-      (line) => !STATION_BILLET_ROW_RE.test(line.trim()) && !/^You hold no billets\.$/i.test(line.trim()),
-    );
-    return [...filtered.slice(-95), s];
-  }
-  return [...existing.slice(-95), s];
-}
-
 export interface ParsedCarrierJourneyRow {
   id: string;
   carrier: string;
@@ -1476,33 +834,10 @@ export interface ParsedCarrierJourneyDetail {
   commitDepartCommand: string | null;
 }
 
-export interface ParsedMindDraftInfo {
-  name: string;
-  bytes: number;
-  declaredClass: string;
-  edit: number;
-  revision: string;
-  namedVersions: number;
-}
-
-export interface ParsedMindCheckReport {
-  picture: string;
-  armed: boolean;
-  ops: number;
-  fees: number;
-  intents: number;
-  fault: string;
-}
-
-export interface ParsedJourneyAndMindWorkshopDesk {
+export interface ParsedJourneyDesk {
   journeys: ParsedCarrierJourneyRow[];
   journeysEmpty: boolean;
   journeyDetail: ParsedCarrierJourneyDetail | null;
-  draftNames: string[];
-  draftsEmpty: boolean;
-  draftInfo: ParsedMindDraftInfo | null;
-  checkReports: ParsedMindCheckReport[];
-  pendingReserveFileCommand: string | null;
   latestNotice: string | null;
   hasData: boolean;
 }
@@ -1513,12 +848,6 @@ export function cleanSingleLineToken(raw: string | null | undefined, maxLen = 80
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLen);
-}
-
-export function formatMindInfoCommand(name: string): string | null {
-  const clean = cleanSingleLineToken(name, 64);
-  if (!clean || /[=@/]/.test(clean)) return null;
-  return `@mind/info ${clean}`;
 }
 
 const JOURNEY_LIST_ROW_RE =
@@ -1533,22 +862,9 @@ const JOURNEY_COMMIT_HINT_RE = /^Nothing was written\.\s+(@journey\/depart\s+#\d
 const JOURNEY_DEPART_RECEIPT_RE =
   /^.+?\s+departs on journey\s+#\d+:\s+\d+\s+leg\(s\),\s+\d+\s+record\(s\)\s+aboard,\s+due at IC\s+.+\.$/i;
 
-const MIND_INFO_RE =
-  /^([^:\r\n]+?):\s+(\d+)\s+bytes;\s+class\s+([^;]+);\s+edit\s+(\d+);\s+revision\s+([^;]+);\s+(\d+)\s+named versions\.$/i;
-/** The answer to a save. It names no draft. */
-export const MIND_SAVED_RE = /^Saved revision \d+ \([0-9a-f]+\)$/i;
-export const MIND_JOB_QUEUED_RE = /^Authoring job \d+ queued\.$/;
-const MIND_CHECK_REPORT_RE =
-  /^(\S+)\s+(armed|unarmed):\s+ops\s+(\d+);\s+fees\s+(\d+);\s+(\d+)\s+intents;\s+fault\s+(.+?)\.?$/i;
-const MIND_RESERVE_FILE_RE =
-  /^Reserving a charter for this filing first\. Once that is confirmed, type\s+(@mind\/file\s+.+?)\s+again\.$/i;
-const MIND_LIST_LINE_RE =
-  /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?(?:,\s*[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?)*$/;
+const JOURNEY_NOTICE_RE = /^(?:No carrier journeys\.|No journey\.|Nothing was written\.|Carrier journeys:)/i;
 
-const JOURNEY_MIND_NOTICE_RE =
-  /^(?:No carrier journeys\.|No journey\.|Nothing was written\.|Carrier journeys:|No authored minds\.|Mind draft created\.|Owned draft copied\.|Working library entry removed\.|Draft removal requested\.|Library lifecycle change saved\.|Pruned \d+ unreferenced owned revisions|Launch draft imported\.|Authoring job \d+ queued\.|Reserving a charter for this filing first\.|Filing .+? as .+\.|Filing .+? on the line of filed mind \d+\.|Withdrawing filed revision \d+\.|Your claim is filed\.|The Registry is already working|The owned Registry computation is unavailable\.|You have no saved revision |.+? has no finished Registry rating\.|You own no filed mind \d+\.)/i;
-
-export function foldJourneyAndMindWorkshopLines(
+export function foldJourneyLines(
   prev: readonly string[],
   rawLine: string,
 ): string[] | null {
@@ -1563,35 +879,21 @@ export function foldJourneyAndMindWorkshopLines(
     JOURNEY_ANOMALY_RE.test(s) ||
     JOURNEY_COMMIT_HINT_RE.test(s) ||
     JOURNEY_DEPART_RECEIPT_RE.test(s) ||
-    MIND_INFO_RE.test(s) ||
-    MIND_SAVED_RE.test(s) ||
-    MIND_CHECK_REPORT_RE.test(s) ||
-    MIND_RESERVE_FILE_RE.test(s) ||
-    JOURNEY_MIND_NOTICE_RE.test(s);
+    JOURNEY_NOTICE_RE.test(s);
 
-  const looksLikeDraftList =
-    !isKnownStructured &&
-    MIND_LIST_LINE_RE.test(s) &&
-    !/^(?:Queued|Done|OK|Yes|No|None)$/i.test(s);
-
-  if (!isKnownStructured && !looksLikeDraftList) return null;
+  if (!isKnownStructured) return null;
 
   const next = prev.slice(-119);
   next.push(rawLine);
   return next;
 }
 
-export function parseJourneyAndMindWorkshopLines(
+export function parseJourneyLines(
   lines: readonly string[],
-): ParsedJourneyAndMindWorkshopDesk {
+): ParsedJourneyDesk {
   const journeyMap = new Map<string, ParsedCarrierJourneyRow>();
   let journeysEmpty = false;
   let journeyDetail: ParsedCarrierJourneyDetail | null = null;
-  let draftNames: string[] = [];
-  let draftsEmpty = false;
-  let draftInfo: ParsedMindDraftInfo | null = null;
-  const checkReports: ParsedMindCheckReport[] = [];
-  let pendingReserveFileCommand: string | null = null;
   let latestNotice: string | null = null;
 
   for (const raw of lines) {
@@ -1687,83 +989,9 @@ export function parseJourneyAndMindWorkshopLines(
       continue;
     }
 
-    if (/^No authored minds\.$/i.test(s)) {
-      draftNames = [];
-      draftsEmpty = true;
+    if (JOURNEY_NOTICE_RE.test(s)) {
       latestNotice = s;
       continue;
-    }
-
-    const mInfo = s.match(MIND_INFO_RE);
-    if (mInfo) {
-      draftsEmpty = false;
-      const name = mInfo[1]!.trim();
-      draftInfo = {
-        name,
-        bytes: Number.parseInt(mInfo[2]!, 10) || 0,
-        declaredClass: mInfo[3]!.trim(),
-        edit: Number.parseInt(mInfo[4]!, 10) || 0,
-        revision: mInfo[5]!.trim(),
-        namedVersions: Number.parseInt(mInfo[6]!, 10) || 0,
-      };
-      if (!draftNames.includes(name)) draftNames = [...draftNames, name];
-      continue;
-    }
-
-    if (MIND_SAVED_RE.test(s)) {
-      // The info read before a save has the revision before it (53a B-093).
-      if (draftInfo) draftInfo = { ...draftInfo, revision: "" };
-      latestNotice = s;
-      continue;
-    }
-
-    const mCheck = s.match(MIND_CHECK_REPORT_RE);
-    if (mCheck) {
-      checkReports.push({
-        picture: mCheck[1]!,
-        armed: mCheck[2]!.toLowerCase() === "armed",
-        ops: Number.parseInt(mCheck[3]!, 10) || 0,
-        fees: Number.parseInt(mCheck[4]!, 10) || 0,
-        intents: Number.parseInt(mCheck[5]!, 10) || 0,
-        fault: mCheck[6]!.trim(),
-      });
-      continue;
-    }
-
-    // A new job: the reports are of the one before it.
-    if (MIND_JOB_QUEUED_RE.test(s)) {
-      checkReports.length = 0;
-      latestNotice = s;
-      continue;
-    }
-
-    const mResFile = s.match(MIND_RESERVE_FILE_RE);
-    if (mResFile) {
-      pendingReserveFileCommand = mResFile[1]!.trim();
-      latestNotice = s;
-      continue;
-    }
-
-    if (/^Filing .+? as .+\.$/i.test(s)) {
-      pendingReserveFileCommand = null;
-      latestNotice = s;
-      continue;
-    }
-
-    if (JOURNEY_MIND_NOTICE_RE.test(s)) {
-      latestNotice = s;
-      continue;
-    }
-
-    if (MIND_LIST_LINE_RE.test(s)) {
-      const parsed = s
-        .split(",")
-        .map((item) => item.trim())
-        .filter((item) => item.length > 0);
-      if (parsed.length > 0) {
-        draftNames = parsed;
-        draftsEmpty = false;
-      }
     }
   }
 
@@ -1772,22 +1000,12 @@ export function parseJourneyAndMindWorkshopLines(
     journeys.length > 0 ||
     journeysEmpty ||
     journeyDetail !== null ||
-    draftNames.length > 0 ||
-    draftsEmpty ||
-    draftInfo !== null ||
-    checkReports.length > 0 ||
-    pendingReserveFileCommand !== null ||
     latestNotice !== null;
 
   return {
     journeys,
     journeysEmpty,
     journeyDetail,
-    draftNames,
-    draftsEmpty,
-    draftInfo,
-    checkReports,
-    pendingReserveFileCommand,
     latestNotice,
     hasData,
   };

@@ -682,25 +682,10 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
 }
 
 /// Read-only hydration verbs allowed with or without arguments during silent UI queries.
-const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
-    "+market/jobs",
-    "+works",
-    "+yard",
-    "+core",
-    "+core/offers",
-    "+bay",
-    "+salvage/jobs",
-    "+sortie/crew",
-    "+sortie/contract",
-    "+sortie/condition",
-    "+enduser",
-    "+enduser/show",
-    "+claim/list",
-    "+registry",
-];
+const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &["+sortie/condition", "+claim/list", "+registry"];
 
 /// Verbs that are read-only ONLY when invoked bare (with no arguments).
-const SILENT_BARE_ONLY_VERBS: &[&str] = &["+haul", "+escort", "+survey", "+passage", "+avatar"];
+const SILENT_BARE_ONLY_VERBS: &[&str] = &["+avatar"];
 
 /// Wave A: classifies read-only UI hydration queries so modal tab switches do not
 /// flood the player's RP scrollback with raw command echoes and ASCII tables.
@@ -867,8 +852,7 @@ mod tests {
 
     #[test]
     fn background_ui_query_classifier_and_urgent_sys_filter() {
-        assert!(is_background_ui_query("+works"));
-        assert!(is_background_ui_query("+market/jobs haul"));
+        assert!(is_background_ui_query("+sortie/condition"));
         assert!(!is_background_ui_query("+market/history tacsim:metals"));
         // Their desks read feeds, so who types one reads the answer in the log.
         for typed in [
@@ -886,6 +870,15 @@ mod tests {
             "+build",
             "+build/status",
             "+build/show 14",
+            "+works",
+            "+yard",
+            "+core",
+            "+enduser",
+            "+market/jobs haul",
+            "+haul",
+            "+sortie/contract",
+            "+salvage/jobs",
+            "+ship/orders",
         ] {
             assert!(!is_background_ui_query(typed), "{typed}");
         }

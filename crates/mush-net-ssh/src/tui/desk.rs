@@ -9,6 +9,7 @@
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -34,12 +35,39 @@ const DESK_HEIGHT: u16 = 40;
 const ANSWER_ROWS: usize = 4;
 /// Stands in place of an act that went out, until its list has been read again.
 const SENT: &str = "Sent, waiting for the game.";
+/// A key that is held down comes again sooner than this after the press. The usual keyboard settings wait
+/// for 250 to 660 ms, and the rest is for the way here.
+pub(super) const FIRST_REPEAT: Duration = Duration::from_secs(1);
+/// From then on it comes some 30 times a second, and sooner than this.
+const NEXT_REPEAT: Duration = Duration::from_millis(500);
 /// How many seconds a first press waits for the second one, as on the web.
 pub(super) const SECOND_PRESS_SECS: i64 = 8;
 /// How far Page Up and Page Down go.
 const PAGE: usize = 5;
 /// In the title of the pane that they scroll.
 const SCROLL: &str = " | PgUp/PgDn scroll";
+
+/// **A key that may still be held down**, and until when its next press is taken for the same one. Not every
+/// terminal says that a key repeats, or when it is let go.
+#[derive(Clone, Debug, Default)]
+pub(super) struct HeldKey(Option<Instant>);
+
+impl HeldKey {
+    pub(super) fn press(&mut self, now: Instant) {
+        self.0 = now.checked_add(FIRST_REPEAT);
+    }
+
+    /// Whether the key that comes now is that press, still held down.
+    pub(super) fn repeats(&mut self, now: Instant) -> bool {
+        let held = self.0.is_some_and(|until| now < until);
+        self.0 = now.checked_add(NEXT_REPEAT).filter(|_| held);
+        held
+    }
+
+    pub(super) fn let_go(&mut self) {
+        self.0 = None;
+    }
+}
 
 /// Where the rows of a desk come from.
 #[derive(Clone, Copy)]
@@ -77,7 +105,8 @@ pub enum RowAct {
         line: String,
     },
     /// The first press names what `command` does, and the second one sends it. A gate that is shut shows its
-    /// reason instead.
+    /// reason instead. A command that ends in `go` goes out without it at the first press, and the game says its
+    /// terms.
     Send {
         gate: Gate,
         act: String,
@@ -85,6 +114,12 @@ pub enum RowAct {
         /// What the act costs beside what `act` says, a line for each thing, or empty. It stands in the details, and
         /// the second press agrees to it too: with other terms it is a first press again.
         terms: String,
+    },
+    /// The same for a command whose terms stand in `act`: nothing goes out before the second press.
+    Told {
+        gate: Gate,
+        act: String,
+        command: String,
     },
 }
 
@@ -138,6 +173,16 @@ impl DeskLine<'_> {
                     },
                 ..
             }) => (command.clone(), act.clone(), terms.clone()),
+            // Its terms stand in the act.
+            DeskLine::Row(FeedRow {
+                act:
+                    RowAct::Told {
+                        gate: Gate::Open,
+                        act,
+                        command,
+                    },
+                ..
+            }) => (command.clone(), act.clone(), String::new()),
             DeskLine::Action(action) if action.confirm_required && !action.prefill_only => {
                 (action.command.to_owned(), String::new(), String::new())
             }
@@ -162,12 +207,6 @@ pub trait DeskTab: Copy + std::fmt::Debug + Default + PartialEq + 'static {
 
     fn label(self) -> &'static str;
 
-    /// The commands that entering this tab still sends, for a desk that reads text until its own unit
-    /// moves it.
-    fn refresh_queries(self) -> &'static [&'static str] {
-        &[]
-    }
-
     fn actions(self) -> &'static [DeskAction];
 
     /// The sections that the tab shows, with those of the row that is `opened`.
@@ -190,8 +229,6 @@ pub trait DeskTab: Copy + std::fmt::Debug + Default + PartialEq + 'static {
 #[derive(Debug, Default)]
 pub struct DeskOutcome {
     pub commands: Vec<String>,
-    /// Commands that no player typed.
-    pub silent_queries: Vec<String>,
     /// Sections to ask for again.
     pub refresh: Vec<PortSections>,
     /// Feeds beside the port feeds to ask for.
@@ -215,6 +252,8 @@ pub struct DeskState<T> {
     armed: Option<(Press, i64)>,
     /// The lists of the tabs from which an act of a row went out, until they have been read again.
     sent: Vec<PortSections>,
+    /// The Enter that asked a row of a feed for a second one, or sent its act.
+    enter: HeldKey,
     /// The row that Enter has opened.
     opened: Option<String>,
     detail_scroll: usize,
@@ -233,6 +272,13 @@ impl<T: DeskTab> DeskState<T> {
     pub fn open_on_row(&mut self, tab: T, row: Option<(String, String)>) -> DeskOutcome {
         let out = self.open_on(tab);
         (self.at, self.missing) = row.unzip();
+        out
+    }
+
+    /// Open on `tab` as Enter on a row with this [`RowAct::Open`] would leave it.
+    pub fn open_opened(&mut self, tab: T, id: Option<String>) -> DeskOutcome {
+        let out = self.open_on(tab);
+        self.opened = id;
         out
     }
 
@@ -327,12 +373,6 @@ impl<T: DeskTab> DeskState<T> {
     /// What a tab asks for that is no port section: the store asks for those by itself.
     fn ask(&self) -> DeskOutcome {
         DeskOutcome {
-            silent_queries: self
-                .tab
-                .refresh_queries()
-                .iter()
-                .map(|query| (*query).to_string())
-                .collect(),
             panels: self.tab.panels(),
             ..DeskOutcome::default()
         }
@@ -381,6 +421,10 @@ impl<T: DeskTab> DeskState<T> {
     pub fn handle_key(&mut self, key: Key, feeds: DeskFeeds<'_>) -> DeskOutcome {
         // Every key but a second Enter disarms.
         let armed = self.armed.take();
+        if self.is_held(&key, Instant::now()) {
+            self.armed = armed;
+            return DeskOutcome::default();
+        }
         let armed = armed.and_then(|(press, until)| (feeds.now < until).then_some(press));
         self.sent.retain(|of| {
             let mut sections = of.sections.iter();
@@ -414,6 +458,21 @@ impl<T: DeskTab> DeskState<T> {
             }
             _ => DeskOutcome::default(),
         }
+    }
+
+    /// **Whether this is the last Enter, still held down.** It is no second press. After an act the list is new, and
+    /// the key would do what stands in its row now.
+    fn is_held(&mut self, key: &Key, now: Instant) -> bool {
+        if *key != Key::Enter {
+            self.enter.let_go();
+        }
+        self.enter.repeats(now)
+    }
+
+    /// The key is let go, for a test whose clock is its own.
+    #[cfg(test)]
+    pub fn let_go(&mut self) {
+        self.enter.let_go();
     }
 
     /// A key that needs the list.
@@ -490,13 +549,13 @@ impl<T: DeskTab> DeskState<T> {
                     self.detail_scroll = 0;
                     return out;
                 }
-                RowAct::Send { .. } if self.waits(feeds) => return out,
+                RowAct::Send { .. } | RowAct::Told { .. } if self.waits(feeds) => return out,
                 RowAct::Fill {
                     gate: Gate::Open,
                     line,
                     ..
                 } => return self.fill(line),
-                RowAct::Read | RowAct::Fill { .. } | RowAct::Send { .. } => {}
+                RowAct::Read | RowAct::Fill { .. } | RowAct::Send { .. } | RowAct::Told { .. } => {}
             },
             DeskLine::Action(action) if action.prefill_only => return self.fill(action.command),
             DeskLine::Action(action) if !action.confirm_required => {
@@ -519,9 +578,13 @@ impl<T: DeskTab> DeskState<T> {
         } else {
             // Without its `go` such a command states the price and does nothing: the player reads that
             // before the second press (Q-53-7).
-            out.commands
-                .extend(press.command.strip_suffix(" go").map(str::to_owned));
+            let told = matches!(line, DeskLine::Row(row) if matches!(row.act, RowAct::Told { .. }));
+            let asks = press.command.strip_suffix(" go").filter(|_| !told);
+            out.commands.extend(asks.map(str::to_owned));
             self.armed = Some((press, feeds.now.saturating_add(SECOND_PRESS_SECS)));
+        }
+        if matches!(line, DeskLine::Row(_)) {
+            self.enter.press(Instant::now());
         }
         // The answer goes on at the end of the log: show it, not the page that was read.
         if !out.commands.is_empty() {
@@ -545,12 +608,19 @@ impl<T: DeskTab> DeskState<T> {
                 gate: Gate::Open,
                 act,
                 ..
+            }
+            | RowAct::Told {
+                gate: Gate::Open,
+                act,
+                ..
             } if waits => Gate::Shut(SENT.to_owned()).line("Enter", act),
             RowAct::Open { id, what } if self.opened.as_ref() != Some(id) => {
                 Gate::Open.line("Enter", what)
             }
             RowAct::Fill { gate, act, .. } => gate.line("Enter", act),
-            RowAct::Send { gate, act, .. } => gate.line("Enter", act),
+            RowAct::Send { gate, act, .. } | RowAct::Told { gate, act, .. } => {
+                gate.line("Enter", act)
+            }
             RowAct::Open { .. } | RowAct::Read => None,
         };
         let terms = match &row.act {
@@ -768,11 +838,7 @@ impl<T: DeskTab> DeskState<T> {
                 .map(|line| Line::styled(line.clone(), Style::default().fg(Color::Gray)))
                 .collect()
         } else {
-            let text = if self.tab.refresh_queries().is_empty() {
-                "Select an action and press Enter: the answer shows here."
-            } else {
-                "Awaiting server output (press r to refresh)..."
-            };
+            let text = "Select an action and press Enter: the answer shows here.";
             vec![Line::styled(text, Style::default().fg(Color::DarkGray))]
         };
         frame.render_widget(Paragraph::new(rows), inner);

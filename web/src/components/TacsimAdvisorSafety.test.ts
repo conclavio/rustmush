@@ -50,8 +50,6 @@ function makeApp(destination = "stickney", clears: readonly string[] = ["stickne
       goodsById: buildFallbackGoodsTable(),
       activeRosterLines: [],
       activeContractLines: [],
-      bayReportLines: [],
-      coreDeskLines: [],
       pilotConditionLines: [],
       modalLog: [],
       logAsk: vi.fn(),
@@ -319,7 +317,7 @@ describe("nothing named for a check can write (B-028)", () => {
       }
     }
     expect(bad).toEqual([]);
-    expect(seen).toBeGreaterThan(75);
+    expect(seen).toBeGreaterThan(55);
   });
 
   it("sends only reading commands from the advisor's check and stock buttons", async () => {
@@ -327,13 +325,8 @@ describe("nothing named for a check can write (B-028)", () => {
     const buttons = screen
       .getAllByRole("button")
       .filter((b) => /\bcheck\b|\bstock$/i.test((b.textContent ?? "").trim()));
-    const stock = buttons.filter((b) => /^(?:Relay|Foundry) Stock$/.test((b.textContent ?? "").trim()));
-    expect(stock).toHaveLength(2);
     for (const b of buttons) await fireEvent.click(b);
     const sent = onCmd.mock.calls.map((c) => String(c[0]));
     expect(sent.filter((c) => !READS.test(c))).toEqual([]);
-    onCmd.mockClear();
-    for (const b of stock) await fireEvent.click(b);
-    expect(onCmd.mock.calls.map((c) => c[0])).toEqual(Array(2).fill("+relaypair"));
   }, 60_000);
 });

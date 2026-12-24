@@ -1,22 +1,23 @@
 <script lang="ts">
   // The World window: factions, territory, the legal record with support tickets, the scene, intel and
-  // the site builder. All of it comes from the server's feeds (doc 53 units CL.40a, CL.60 and CL.61) but the
-  // end-user register, which still reads printed text. What is only read (clocks, chronicle, legal record, recap, relationships, lore) is asked
-  // for with a button, and the server's words show below the window.
+  // the site builder. All of it comes from the server's feeds (doc 53 units CL.36, CL.40a, CL.60 and CL.61). What is
+  // only read (clocks, chronicle, legal record, recap, relationships, lore) is asked for with a button, and the server's
+  // words show below the window.
 
+  import { untrack } from "svelte";
   import PortSection from "./PortSection.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { registerDesk } from "$lib/tacsim/coreDesk";
+  import DeskGroups from "./DeskGroups.svelte";
   import { WHOLE, type FeedParams, type Shown } from "$lib/stores/portFeeds.svelte";
   import { askWhenPast } from "$lib/tacsim/askWhenPast.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, SentWords, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
-    buildEndUserApplyCommand,
     buildNewRequestCommand,
     buildPayFineCommand,
     buildTicketCommentCommand,
-    type EndUserRegistryStatus,
   } from "$lib/tacsim/complianceAndTickets";
   import {
     buildIntelClearCommand,
@@ -80,10 +81,13 @@
   let {
     app,
     onCmd,
+    opensOn = null,
     onClose,
   }: {
     app: GameApp;
     onCmd: (cmd: string) => void;
+    /** The tab that whoever opened the window points to. */
+    opensOn?: "territory" | null;
     onClose: () => void;
   } = $props();
 
@@ -95,22 +99,22 @@
     | "scene"
     | "intel"
     | "build";
-  let activeTab = $state<WorldTab>("factions");
+  let activeTab = $state<WorldTab>(untrack(() => opensOn ?? "factions"));
 
-  const comp = $derived(app.tacsim.complianceAndTickets);
   const presentNpcs = $derived(app.tacsim.visibleActors.filter((a) => a.isNpc));
 
   let selectedFaction = $state("");
   let selectedTicket = $state("");
   let selectedProposal = $state("");
 
-  /** What each tab reads. The other desks on a tab still ask with a command. */
+  /** What each tab reads. */
   const TAB_SECTIONS: Partial<Record<WorldTab, readonly Shown[]>> = {
     factions: [[NETWORK_FEED, ["factions", "my_memberships"]]],
     territory: [[NETWORK_FEED, ["regions", OPERATION_SECTION]]],
     compliance: [
       [FINANCE_FEED, ["obligations"]],
       [OPERATIONS_FEED, ["tickets"], EVERY_TICKET],
+      [OPERATIONS_FEED, ["end_user"]],
     ],
     scene: [[SCENES_FEED, [WHOLE]]],
     intel: [[INTEL_FEED, [WHOLE]]],
@@ -222,21 +226,14 @@
     read(buildRecapCommand(page));
   }
 
-  /** The desk that still reads printed text. */
-  function askInText(tab: WorldTab, force: boolean): void {
-    if (tab === "compliance") app.tacsim.refreshEndUser(force);
-  }
-
   function refreshCurrentTab(): void {
     twice.disarm();
     refreshFeeds();
-    askInText(activeTab, true);
   }
 
   function selectTab(tab: WorldTab): void {
     activeTab = tab;
     twice.disarm();
-    askInText(tab, false);
   }
 
   /** Sends an act of the site builder. Each changes the proposals, the standing and the places. */
@@ -327,10 +324,6 @@
     if (cmd && twice.press(cmd, payNames(fine))) act(cmd, FINANCE_FEED, "obligations");
   }
 
-  function applyEndUser(confirm: boolean): void {
-    onCmd(buildEndUserApplyCommand(confirm));
-  }
-
   function submitSupportRequest(): void {
     const [title, body] = [reqTitle, reqBody];
     const cmd = buildNewRequestCommand(title, body);
@@ -343,6 +336,7 @@
     });
   }
 
+  const register = $derived(app.portFeeds.view(OPERATIONS_FEED, "end_user"));
   const request = sentWords(
     () => app.portFeeds.view(OPERATIONS_FEED, "tickets", EVERY_TICKET),
     (title, tickets) => ticketCards(tickets).filter((ticket) => ticket.title === title).map(({ id }) => id),
@@ -375,34 +369,6 @@
     sentReply.send(wordsOf(cmd), () => {
       if (replyBody === body) replyBody = "";
     });
-  }
-
-  function endUserLabel(status: EndUserRegistryStatus): string {
-    switch (status) {
-      case "registered":
-        return "Registered";
-      case "suspended":
-        return "Suspended";
-      case "unlisted":
-        return "Not Registered";
-      case "closed":
-        return "Closed";
-      default:
-        return "Unchecked";
-    }
-  }
-
-  function endUserBadgeClass(status: EndUserRegistryStatus): string {
-    switch (status) {
-      case "registered":
-        return "member";
-      case "suspended":
-        return "alert";
-      case "unlisted":
-        return "warn";
-      default:
-        return "muted";
-    }
   }
 
   /** A job or a sale goes out once, and waits for the operation to be read again. */
@@ -941,46 +907,16 @@
           </PortSection>
 
           <div class="wm-subhead">Class III End-User Registry</div>
-          <div class="wm-op-card" class:live={comp.endUserStatus === "registered"}>
-            <div class="wm-card-top">
-              <span class="wm-card-name">
-                {comp.endUserAccountId
-                  ? `End-User Account #${comp.endUserAccountId}`
-                  : "Class III End-User License"}
-              </span>
-              <span class={`wm-badge ${endUserBadgeClass(comp.endUserStatus)}`}>
-                {endUserLabel(comp.endUserStatus)}
-              </span>
-            </div>
-            {#if comp.endUserMessage}
-              <p class="wm-prose">{comp.endUserMessage}</p>
-            {:else}
-              <p class="wm-prose">
-                Required for licensed Class III ordnance and restricted hardware transfers.
-              </p>
-            {/if}
-            {#if comp.endUserStatus === "unlisted" || comp.endUserStatus === "unknown"}
-              <div class="wm-fine-actions">
-                {#if comp.endUserPreviewArmed}
-                  <button
-                    type="button"
-                    class="wm-btn-accent"
-                    onclick={() => applyEndUser(true)}
-                  >
-                    Confirm Registration {comp.endUserFeeText ? `(${comp.endUserFeeText})` : ""}
-                  </button>
-                {:else}
-                  <button
-                    type="button"
-                    class="wm-btn-ghost"
-                    onclick={() => applyEndUser(false)}
-                  >
-                    Check Fee &amp; Apply
-                  </button>
-                {/if}
-              </div>
-            {/if}
-          </div>
+          <PortSection view={register} onRefresh={refreshFeeds}>
+            {#snippet children(section)}
+              <DeskGroups
+                groups={[registerDesk(section)]}
+                {twice}
+                view={register}
+                send={(cmd) => act(cmd, OPERATIONS_FEED, "end_user")}
+              />
+            {/snippet}
+          </PortSection>
         </section>
 
         <section class="wm-pane detail">
