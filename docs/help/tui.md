@@ -127,11 +127,13 @@ From either mode:
                screen, which is a picture on its own (below).
   Ctrl-T       On the scene screen, open or close the drawer for the port
                service where you stand: the market, a locker, a sailing plan.
+               `e` on its Trade tab opens the Exchange desk (see "The desks"
+               below).
   F10          The mind workshop.
   F11          Your quests.
   F12          The World Affairs desk (see "The desks" below); again to close
-               it. While this desk, the Squad desk or your avatar's look is
-               open, every key but Ctrl-] is that window's own.
+               it. While a desk or your avatar's look is open, every key but
+               Ctrl-] is that window's own.
   Ctrl-]       Detach to line mode.
 
 A single key in nav mode never sends anything that changes the world: it
@@ -168,10 +170,11 @@ as you left it (`help cockpit`, "The picture").
 
 ## The desks
 
-F12 opens the World Affairs desk and Ctrl-B the Squad desk. Each has tabs. A
-tab lists first what the game has for you on its subject, then rows that send
-a command or put one in the box. Below the list are the details of the row
-under the cursor, and below those the game's last answers.
+F12 opens the World Affairs desk, Ctrl-B the Squad desk, and `e` on the Trade
+tab of the port drawer the Exchange desk. Each has tabs. A tab lists first what
+the game has for you on its subject, then rows that send a command or put one
+in the box. Below the list are the details of the row under the cursor, and
+below those the game's last answers.
 
   1–6, Tab, Left/Right   Another tab.
   Up/Down, k/j           Another row. The list goes around at its ends.
@@ -205,10 +208,31 @@ On the Squad desk, **Quarters & Relay** has the relays you know of and what a
 message costs (`help relay`), and **Travel & Cmd** the orders and reports you
 sent or got. Enter on one that waits for you acknowledges it.
 
-Paying and acknowledging take a second Enter: the first one says what the
-second will do. Where you cannot do it, the reason stands in its place. What
-other people wrote in an order or a ticket is only shown, whatever it looks
-like. "unknown" means that the game did not say, not that there is none.
+The Exchange desk has the lists that go with the board of the port drawer. It
+asks for each by itself, and again when something of yours has changed:
+
+- **Price History**: what the port's houses ask and bid for each good now, and
+  a line of small bars for the last 24 IC weeks. "none" means that no house has
+  that side on the board. Below are the prices week by week. The rows of the
+  drawer's Works tab open it on their own good.
+- **Public Depth**: the order book of the port where you stand: the last trade,
+  what is offered, what is sold only whole, and what the buyers can pay for.
+- **My Listings**: what you have for sale or want to buy at any port, and what
+  you listed for an organization. Enter withdraws a listing, which forfeits its
+  fee. `m` on the drawer's Works tab opens it.
+- **My Orders**: what you buy. An order stays here from its price to the arrival
+  of the goods. Enter on an open one takes its price.
+- **Debts & Credit**: what you can spend, and the debts of the Compliance tab.
+  Enter on a debt pays it.
+
+`+market/history`, `+market/depth`, `+market/mine`, `+market/orders`, `+debts`
+and `+credit` print the same in the scrollback (`help exchange`).
+
+Paying, withdrawing, taking a price and acknowledging take a second Enter: the
+first one says what the second will do. Where you cannot do it, the reason
+stands in its place. What other people wrote in an order or a ticket is only
+shown, whatever it looks like. "unknown" means that the game did not say, not
+that there is none.
 
 ## The palette
 
