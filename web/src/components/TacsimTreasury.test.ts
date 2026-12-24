@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
+import { IC_RATE } from "$lib/tacsim/trade";
 import { TREASURY, TREASURY_WORDS } from "$lib/tacsim/treasury";
 
 type Row = Record<string, unknown>;
@@ -37,7 +38,7 @@ const press = async (of: HTMLElement, name: string) => {
   await tick();
 };
 const asks = () => screen.queryByText(/^Press again to send/)?.textContent?.replace(/\s+/g, " ") ?? "";
-const open = async (kind: "coop" | "trade" = "coop") => {
+const open = async (kind: "coop" | "trade" | "rig" = "coop") => {
   server.app.tacsim.openModal(kind);
   render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
   await pass();
@@ -284,6 +285,17 @@ describe("the treasury", () => {
     expect(desk()).toContain("What is in this list is unknown.");
   });
 
+  it("asks when a request has lapsed, also when another list was read again meanwhile", async () => {
+    for (const name of TREASURY) if (name !== "approvals") finance()[name] = { rows: [], total: 0, truncated: false };
+    row("approvals")["expires_utc"] = (finance()["now_utc"] as number) + 100;
+    await open();
+    await pass(90_000);
+    await change("accounts");
+    server.asked.length = 0;
+    await pass(71_000);
+    expect(server.asked.filter((ask) => ask.feed === "port.finance")).toHaveLength(1);
+  });
+
   it("asks again once when a time on the screen has passed that no hint tells of", async () => {
     const request = row("approvals");
     for (const name of TREASURY) if (name !== "approvals") finance()[name] = { rows: [], total: 0, truncated: false };
@@ -293,6 +305,25 @@ describe("the treasury", () => {
     expect(server.asked).toEqual([]);
     await pass(61_000);
     expect(server.asked.filter((ask) => ask.feed === "port.finance")).toHaveLength(1);
+  });
+});
+
+describe("the license beside another desk", () => {
+  // The second one is longer than a day.
+  it.each([100, 100_000])("is asked for once when its term ended after %i seconds", async (secs) => {
+    const operations = server.frames["port.operations"]!;
+    Object.assign(operations["license"] as Row, {
+      status: "in_force",
+      expires_ic: (operations["now_ic"] as number) + secs * IC_RATE,
+      lapses_ic: (operations["now_ic"] as number) + 10 * secs * IC_RATE,
+    });
+    await open("rig");
+    expect(screen.queryByRole("region", { name: "prospecting license" })).toBeNull();
+    const asked = () => server.asked.filter((ask) => ask.feed === "port.operations");
+    await pass(secs * 1_000);
+    expect(asked()).toEqual([]);
+    await pass(61_000);
+    expect(asked()).toHaveLength(1);
   });
 });
 

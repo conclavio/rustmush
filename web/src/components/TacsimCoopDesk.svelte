@@ -3,9 +3,10 @@
   // prospecting license from `port.operations`.
   import type { Snippet } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { askWhenPassed } from "$lib/tacsim/askWhenPassed.svelte";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
   import { sentWords } from "$lib/tacsim/sentWords.svelte";
-  import { charterCard, licenseCard, nextDeskTime, NO_CHARTER, NO_OFFER, offerCard, savedShare } from "$lib/tacsim/treasury";
+  import { charterCard, licenseCard, NO_CHARTER, NO_OFFER, offerCard, savedShare } from "$lib/tacsim/treasury";
   import { FINANCE_FEED, OPERATIONS_FEED } from "$lib/tacsim/worldFeeds";
   import PortSection from "./PortSection.svelte";
   import TacsimDeskCards from "./TacsimDeskCards.svelte";
@@ -37,13 +38,7 @@
   const askLicense = (): void => app.portFeeds.refresh(OPERATIONS_FEED, ["license"]);
   const coopSent = sentWords(() => offer, () => []);
   const licenseSent = sentWords(() => license, () => []);
-  $effect(() => {
-    if (license.state !== "data" || license.old) return undefined;
-    const next = nextDeskTime(license.data, license.frame);
-    if (next === null || next > 86_400) return undefined;
-    const timer = setTimeout(askLicense, next * 1_000);
-    return () => clearTimeout(timer);
-  });
+  askWhenPassed(() => license, askLicense);
   function sendCoop(command: string): void {
     onCmd(command);
     askCoop();

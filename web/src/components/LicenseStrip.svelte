@@ -2,6 +2,7 @@
   // The prospecting license beside another desk (doc 53 unit CL.39): whether the player has one, and the button that buys
   // one. The words, the figures and the reason are those of the Co-op's desk.
   import type { GameApp } from "$lib/game.svelte";
+  import { askWhenPassed } from "$lib/tacsim/askWhenPassed.svelte";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, sentWords } from "$lib/tacsim/sentWords.svelte";
   import { licenseCard } from "$lib/tacsim/treasury";
@@ -24,6 +25,8 @@
 
   $effect(() => app.portFeeds?.show(OPERATIONS_FEED, ["license"]));
   const view = $derived(app.portFeeds?.view(OPERATIONS_FEED, "license") ?? ({ state: "loading" } as const));
+  const ask = (): void => app.portFeeds.refresh(OPERATIONS_FEED, ["license"]);
+  askWhenPassed(() => view, ask);
   const card = $derived(view.state === "data" ? licenseCard(view.data) : null);
   const act = $derived(card?.acts[0]);
   const armed = $derived(Boolean(act?.command) && twice.armed(act!.command, act!.names));
@@ -34,14 +37,14 @@
   function buy(): void {
     if (!act?.command || act.disabled || sent.out || !twice.press(act.command, act.names)) return;
     onCmd(act.command);
-    app.portFeeds.refresh(OPERATIONS_FEED, ["license"]);
+    ask();
     sent.send(act.command, () => {});
   }
 </script>
 
 <span class="lic {card?.tone ?? 'info'}" role="status" aria-label="prospecting license readiness">License: {words}</span>
 {#if view.state === "no_answer" || view.state === "refused"}
-  <button type="button" class={look} onclick={() => app.portFeeds.refresh(OPERATIONS_FEED, ["license"])}>Ask again</button>
+  <button type="button" class={look} onclick={ask}>Ask again</button>
 {/if}
 {#if act?.offered && (always || card?.tone !== "ok")}
   <button type="button" class={look} class:armed disabled={act.disabled || sent.out} title={act.reason ?? act.names} onclick={buy}>

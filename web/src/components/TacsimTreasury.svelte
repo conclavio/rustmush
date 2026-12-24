@@ -2,11 +2,12 @@
   // The treasury (doc 53 unit CL.39): the accounts, approvals, holds, debts and contracts of `port.finance`, and the two
   // forms that pay and set money aside.
   import type { GameApp } from "$lib/game.svelte";
+  import { askWhenPassed } from "$lib/tacsim/askWhenPassed.svelte";
   import { creditsToMinorInt, formatEconPayCommand, formatHoldPlaceCommand } from "$lib/tacsim/economy";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
   import { sentWords } from "$lib/tacsim/sentWords.svelte";
   import { formatMinorCredits } from "$lib/tacsim/trade";
-  import { deskAct, historyOf, nextDeskTime, offDesk, payFrom, TREASURY, TREASURY_WORDS, treasuryCards, type DeskCard } from "$lib/tacsim/treasury";
+  import { deskAct, historyOf, offDesk, payFrom, TREASURY, TREASURY_WORDS, treasuryCards, type DeskCard } from "$lib/tacsim/treasury";
   import { asRow, FINANCE_FEED, listOf } from "$lib/tacsim/worldFeeds";
   import PortSection from "./PortSection.svelte";
   import TacsimDeskCards from "./TacsimDeskCards.svelte";
@@ -49,16 +50,7 @@
     refresh();
   }
   // A time on the screen that no hint tells of asks once when it has passed.
-  $effect(() => {
-    const left = TREASURY.flatMap((list) => {
-      const view = viewOf(list);
-      return view.state === "data" && !view.old ? (nextDeskTime(view.data, view.frame) ?? []) : [];
-    });
-    const next = Math.min(...left);
-    if (next > 86_400) return undefined;
-    const timer = setTimeout(refresh, next * 1_000);
-    return () => clearTimeout(timer);
-  });
+  for (const list of TREASURY) askWhenPassed(() => viewOf(list), refresh);
 
   const amount = $derived(formatMinorCredits(creditsToMinorInt(credits)));
   const noteIsAsset = $derived(/^\s*#?\d+\s*$/.test(note));
