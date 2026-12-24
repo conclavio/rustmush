@@ -856,7 +856,9 @@ fn docked_at_stickney(rig: &mut Rig, cargo: &[(&str, u64)]) -> (ObjId, HullRow) 
 ///
 /// Doc 48 cut EX.3: with the shipped org roles kept, so Kasei still takes a quote.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut serde_json::Value)) -> String {
-    let shipped: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let shipped: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+            .expect("the lane is JSON");
     let mut doc = shipped.clone();
     crate::support::lane_chain::strip_industry(&mut doc);
     crate::support::lane_chain::keep_roles(&mut doc, &shipped);

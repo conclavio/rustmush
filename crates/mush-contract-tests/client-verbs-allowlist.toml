@@ -16,6 +16,10 @@ head = "ARMOR"
 reason = "a cockpit label in a format string (\"ARMOR {}\"), not a command"
 
 [[allow]]
+head = "PDC"
+reason = "the label of the point defense button on the web, not a command"
+
+[[allow]]
 head = "PIXEL"
 reason = "a picture label in a format string, not a command"
 

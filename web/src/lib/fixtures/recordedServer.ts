@@ -22,6 +22,14 @@ export function sample(file: string): Frame {
   return JSON.parse(readFileSync(path, "utf8")) as Frame;
 }
 
+/** The sample of `build` has one proposal whole. In a list the server leaves these out. */
+function listOfProposals(): Frame {
+  const frame = sample("build.json");
+  const proposals = frame["proposals"] as { rows: Frame[] };
+  const cut = { pack: null, changes: null, findings: null, questions: null, feedback: null };
+  return { ...frame, proposals: { ...proposals, rows: proposals.rows.map((row) => ({ ...row, ...cut })) } };
+}
+
 export class RecordedServer implements WebSocketLike {
   readyState = 0;
   onopen: (() => void) | null = null;
@@ -53,21 +61,26 @@ export class RecordedServer implements WebSocketLike {
     },
     party: sample("party.json"),
     "port.passage": sample("port_passage.json"),
+    home: sample("home.json"),
+    "atlas.travel": sample("atlas_travel.json"),
+    campaign: sample("campaign.json"),
     scenes: sample("scenes.json"),
     intel: sample("intel.json"),
     "tactics.contacts": sample("tactics_contacts.json"),
+    build: listOfProposals(),
   };
   /** The answers to a request that names one thing, by the parameter that names it. */
   readonly named: Record<string, Frame> = {
     faction: sample("port_network_faction.json"),
     ticket_id: sample("port_operations_ticket.json"),
+    proposal_id: sample("build.json"),
   };
   latencyMs = LATENCY_MS;
   /** Leave requests without an answer. */
   silent = false;
   /** Refuse every request with this line. */
   refusal: string | null = null;
-  /** Put the sections' numbers into the header of an answer. The sample's own never go out. */
+  /** Put the numbers of the feed's own sections into the header of an answer. The sample's own never go out. */
   numbersInHeader = false;
   startedUtc = STARTED_UTC;
   /** How often each section has changed, as `panel.changed` counts it. */
@@ -142,7 +155,8 @@ export class RecordedServer implements WebSocketLike {
     delete data["revisions"];
     delete data["started_utc"];
     if (this.numbersInHeader) {
-      Object.assign(data, { started_utc: this.startedUtc, revisions: { ...this.revisions } });
+      const own = Object.entries(this.revisions).filter(([key]) => key.startsWith(`${feed}/`));
+      Object.assign(data, { started_utc: this.startedUtc, revisions: Object.fromEntries(own) });
     }
     return { t: "panel", d: { feed, kind: "keyframe", data } };
   }

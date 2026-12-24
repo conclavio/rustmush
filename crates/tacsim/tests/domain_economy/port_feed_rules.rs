@@ -1353,7 +1353,12 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 49] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 54] = [
+    ("port.finance/credit/may_spend", TREASURY, SPENDS),
+    ("port.finance/accounts/may_spend", TREASURY, SPENDS),
+    ("port.finance/coop/can_buy_out", COOP, DESK),
+    ("port.finance/coop/can_release", COOP, DESK),
+    ("port.finance/coop_offer/can_enroll", COOP, DESK),
     (
         "port.trade/simulator_history/matches/can_replay",
         "tacsim/tests/domain_arena/cockpit.rs",
@@ -1492,6 +1497,10 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 49] = [
     ("build/proposals/questions/can_answer", BUILDER, BUILD_GATES),
     ("build/places/can_place", BUILDER, BUILD_GATES),
 ];
+const COOP: &str = "tacsim/tests/domain_economy/coop.rs";
+const DESK: &str = "the_coops_desk_answers_as_its_gates_say";
+const TREASURY: &str = "mush-economy/tests/e4b2.rs";
+const SPENDS: &str = "cl28c_who_may_spend_from_an_account_is_who_may_pay_from_it";
 const WORKS: &str = "tacsim/tests/domain_economy/security_t1b_port.rs";
 const PRECHECKS: &str =
     "high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders";

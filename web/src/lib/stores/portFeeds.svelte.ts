@@ -199,7 +199,7 @@ export class PortFeedStore {
     this.#close(ask);
     for (const slot of ask.slots) {
       if (slot.ask === ask) slot.ask = null;
-      slot.revision = numberOf(ask.feed === PASSAGE_FEED ? ask.revisions : (asObj(frame["revisions"]) ?? ask.revisions), slot);
+      slot.revision = numberOf((ask.feed === PASSAGE_FEED || goesBy(slot) ? null : asObj(frame["revisions"])) ?? ask.revisions, slot);
       if (!off && this.#toldToWait(frame, slot)) continue;
       this.#views.set(slot.key, sectionView(frame, off, slot));
     }
@@ -366,6 +366,17 @@ function wholeView(data: unknown, slot: Slot): SectionView {
 }
 
 /**
+ * The numbers that sections go by when nothing counts them. Which work of the operation the player may take depends on
+ * where their ship is docked. An answer's header has only the numbers of its own feed, so that one is not there. Whether
+ * they may ask for a site depends on their standing.
+ */
+const GOES_BY: Readonly<Record<string, string>> = {
+  "port.network/isidis_operation": "port.trade/ship",
+  "build/places": "build/standing",
+};
+const goesBy = ({ feed, section }: Slot): string | null => GOES_BY[`${feed}/${section}`] ?? null;
+
+/**
  * The section's number. One that is not there has not changed, and its number is 0. The header of an
  * answer may leave out the feed's name.
  */
@@ -373,7 +384,7 @@ function numberOf(revisions: Json, slot: Slot): number {
   if (slot.feed === PASSAGE_FEED) {
     return PASSAGE_GOES_BY.reduce((sum, key) => sum + (typeof revisions[key] === "number" ? revisions[key] : 0), 0);
   }
-  const told = revisions[`${slot.feed}/${slot.section}`] ?? revisions[slot.section];
+  const told = revisions[goesBy(slot) ?? `${slot.feed}/${slot.section}`] ?? revisions[slot.section];
   return typeof told === "number" ? told : 0;
 }
 

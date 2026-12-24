@@ -15,7 +15,7 @@ namespace TacSim.UI
         private const string Feed = "port.operations";
         private const string Section = "active_fields";
         /// <summary>The game's clock runs this much faster than the real one.</summary>
-        private const float IcRate = 24f;
+        internal const float IcRate = 24f;
 
         private readonly PortFeedStore _feeds;
         private JsonNode _offer;

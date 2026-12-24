@@ -149,6 +149,7 @@ namespace TacSim.UI
             }
 
             var allCodeBound = new HashSet<string>(StringComparer.Ordinal);
+            var heldVersions = new List<string>();
             int emptyDiffs = 0;
             int refused = 0;
             int unsignedFiles = 0;
@@ -248,8 +249,6 @@ namespace TacSim.UI
                     var ch = sem.Changes[c];
                     if (ch.Path.StartsWith("manifest.requires", StringComparison.Ordinal) || ch.Path == "manifest.id")
                         Elevate("high", "Manifest dependency or pack identity changed");
-                    else if (ch.Path == "manifest.version")
-                        Elevate("medium", "Manifest version bumped");
 
                     if (ch.Kind == SemanticChangeKind.Removed)
                         Elevate("high", "Removes existing schema keys or entries");
@@ -260,7 +259,8 @@ namespace TacSim.UI
                     {
                         meaningful++;
                         if (fr.SampleChanges.Count < 3) fr.SampleChanges.Add(ch.Summary);
-                        if (!ProseKeys.Contains(LastSegment(ch.Path))) nonProse = true;
+                        // Every changed pack has a higher version.
+                        if (ch.Path != "manifest.version" && !ProseKeys.Contains(LastSegment(ch.Path))) nonProse = true;
                     }
 
                     foreach (string cb in cbSet)
@@ -285,6 +285,10 @@ namespace TacSim.UI
                 {
                     emptyDiffs++;
                     report.UnchangedFileIds.Add(f.Id);
+                }
+                else if (f.BaselineVersion > 0 && f.CurrentVersion <= f.BaselineVersion)
+                {
+                    heldVersions.Add($"{f.Id} ships at version {f.BaselineVersion}");
                 }
                 if (fr.Reasons.Count == 0)
                     fr.Reasons.Add(meaningful == 0 ? "No semantic delta from baseline" : "Prose or label update");
@@ -326,6 +330,12 @@ namespace TacSim.UI
                 AddGate(report, "doctrine", "Doctrine Digests", "block", $"{string.Join("; ", stalePins)}. Correct the digest, publish the changed file, and check the manifest again.");
             else
                 AddGate(report, "doctrine", "Doctrine Digests", "pass", "Every staged manifest holds the digests of the files staged with it.");
+
+            // content-pr refuses content that moves without its version (Q-53-25).
+            if (heldVersions.Count > 0)
+                AddGate(report, "version", "Versions", "block", $"A changed text needs a higher version: {string.Join("; ", heldVersions)}. Prepare Pull Request raises it.");
+            else
+                AddGate(report, "version", "Versions", "pass", "Every changed file has a version above the one that ships.");
 
             if (preflight == null)
             {
@@ -479,17 +489,6 @@ namespace TacSim.UI
             return sb.ToString().TrimEnd();
         }
 
-        private static int? ReadManifestVersionInt(JsonNode doc)
-        {
-            if (doc == null || !doc.IsObject || !doc.ContainsKey("manifest")) return null;
-            var m = doc["manifest"];
-            if (m == null || !m.IsObject || !m.ContainsKey("version")) return null;
-            var v = m["version"];
-            if (v == null || v.Kind != JsonKind.Int) return null;
-            long val = v.AsLong(0);
-            return val >= 1 ? (int)val : (int?)null;
-        }
-
         public static StudioPrReleaseImpactReport AnalyzeReleaseImpact(
             IReadOnlyList<StagedContentFile> files,
             IReadOnlyList<StudioPackSummary> catalogPacks = null,
@@ -548,8 +547,7 @@ namespace TacSim.UI
 
                 if (file.LatchedVersion.HasValue && !file.PreserveHistorical)
                 {
-                    int? curVer = ReadManifestVersionInt(file.SignedDoc ?? file.CurrentDoc);
-                    if (curVer.HasValue && curVer.Value > file.LatchedVersion.Value)
+                    if (file.CurrentVersion > file.LatchedVersion.Value)
                         report.LatchedMissingSnapshotIds.Add(file.Id);
                 }
             }
@@ -1083,15 +1081,6 @@ namespace TacSim.UI
             return removed;
         }
 
-        private static int? ReadDocManifestVersion(JsonNode doc)
-        {
-            if (doc == null || !doc.IsObject || !doc["manifest"].IsObject) return null;
-            var vNode = doc["manifest"]["version"];
-            if (vNode.Kind != JsonKind.Int) return null;
-            int ver = doc["manifest"].Int("version", 0);
-            return ver >= 1 ? (int?)ver : null;
-        }
-
         private static List<KeyValuePair<string, int>> ReadDocManifestRequires(JsonNode doc)
         {
             var list = new List<KeyValuePair<string, int>>();
@@ -1132,22 +1121,23 @@ namespace TacSim.UI
                 var f = sortedFiles[i];
                 if (unchangedSet.Contains(f.Id)) continue;
                 var activeDoc = f.SignedDoc ?? f.CurrentDoc;
-                int? curVer = ReadDocManifestVersion(activeDoc);
+                int curVer = f.CurrentVersion;
+                int taken = f.TakenVersion;
                 bool willBump = false;
 
-                if (f.LatchedVersion.HasValue && curVer.HasValue && curVer.Value <= f.LatchedVersion.Value)
+                if (curVer > 0 && curVer <= taken)
                 {
                     rep.LatchedNeedsBumpIds.Add(f.Id);
-                    plannedVersions[f.Id] = f.LatchedVersion.Value + 1;
+                    plannedVersions[f.Id] = taken + 1;
                     willBump = true;
                 }
-                else if (curVer.HasValue)
+                else if (curVer > 0)
                 {
-                    plannedVersions[f.Id] = curVer.Value;
+                    plannedVersions[f.Id] = curVer;
                 }
 
                 if (f.LatchedVersion.HasValue && !f.PreserveHistorical &&
-                    (willBump || (curVer.HasValue && curVer.Value > f.LatchedVersion.Value)))
+                    (willBump || curVer > f.LatchedVersion.Value))
                 {
                     rep.LatchedNeedsSnapshotIds.Add(f.Id);
                 }
@@ -1273,20 +1263,18 @@ namespace TacSim.UI
             var remainingSortedIds = new List<string>(nextById.Keys);
             remainingSortedIds.Sort(StringComparer.Ordinal);
 
-            // Step 2: auto-bump edited latched packs whose manifest.version <= latchedVersion.
+            // Step 2: raise the version of each edited file that another text may be out under.
             for (int i = 0; i < remainingSortedIds.Count; i++)
             {
                 string id = remainingSortedIds[i];
                 var f = nextById[id];
-                if (!bumpSet.Contains(id) || !f.LatchedVersion.HasValue) continue;
-                var activeDoc = f.SignedDoc ?? f.CurrentDoc;
-                int? curVer = ReadDocManifestVersion(activeDoc);
-                if (!curVer.HasValue || curVer.Value > f.LatchedVersion.Value) continue;
-                int targetVer = f.LatchedVersion.Value + 1;
-                var clonedDoc = activeDoc.Clone();
-                var manifestObj = clonedDoc["manifest"].AsObject();
-                manifestObj["version"] = JsonNode.FromLong(targetVer);
-                manifestObj.Remove("digest");
+                if (!bumpSet.Contains(id)) continue;
+                int curVer = f.CurrentVersion;
+                int targetVer = f.TakenVersion + 1;
+                var clonedDoc = (f.SignedDoc ?? f.CurrentDoc).Clone();
+                var holder = TacSimContentPrCoordinator.VersionHolder(f.RepoPath, clonedDoc);
+                holder["version"] = JsonNode.FromLong(targetVer);
+                holder.RemoveKey("digest");
                 f.CurrentDoc = clonedDoc;
                 f.SignedDoc = null;
                 f.IsChecked = false;
@@ -1295,7 +1283,7 @@ namespace TacSim.UI
                 res.BumpedVersions.Add(new StudioWorkspaceVersionBumpEntry
                 {
                     Id = id,
-                    FromVersion = curVer.Value,
+                    FromVersion = curVer,
                     ToVersion = targetVer,
                 });
             }
@@ -1306,8 +1294,7 @@ namespace TacSim.UI
                 string id = remainingSortedIds[i];
                 var f = nextById[id];
                 if (!f.LatchedVersion.HasValue || f.PreserveHistorical) continue;
-                int? curVer = ReadDocManifestVersion(f.SignedDoc ?? f.CurrentDoc);
-                if (curVer.HasValue && curVer.Value > f.LatchedVersion.Value)
+                if (f.CurrentVersion > f.LatchedVersion.Value)
                 {
                     f.PreserveHistorical = true;
                     res.SnapshotsEnabledIds.Add(id);
@@ -1328,8 +1315,8 @@ namespace TacSim.UI
             for (int i = 0; i < remainingSortedIds.Count; i++)
             {
                 string id = remainingSortedIds[i];
-                int? ver = ReadDocManifestVersion(nextById[id].SignedDoc ?? nextById[id].CurrentDoc);
-                if (ver.HasValue) liveVersionByPack[id] = (ver.Value, true);
+                int ver = nextById[id].CurrentVersion;
+                if (ver > 0) liveVersionByPack[id] = (ver, true);
             }
 
             for (int i = 0; i < remainingSortedIds.Count; i++)
@@ -1397,7 +1384,7 @@ namespace TacSim.UI
 
             var summaryParts = new List<string>();
             if (res.PrunedIds.Count > 0) summaryParts.Add($"{res.PrunedIds.Count} unchanged file(s) pruned");
-            if (res.BumpedVersions.Count > 0) summaryParts.Add($"{res.BumpedVersions.Count} latched pack(s) version-bumped");
+            if (res.BumpedVersions.Count > 0) summaryParts.Add($"{res.BumpedVersions.Count} version(s) raised");
             if (res.SnapshotsEnabledIds.Count > 0) summaryParts.Add($"{res.SnapshotsEnabledIds.Count} historical snapshot(s) enabled");
             if (res.PinsSyncedCount > 0) summaryParts.Add($"{res.PinsSyncedCount} requires pin(s) cascaded");
 
@@ -2169,8 +2156,10 @@ namespace TacSim.UI
             string baseBranch = "main",
             bool splitByDomain = true,
             string remoteName = "origin",
-            bool draftPr = false)
+            bool draftPr = false,
+            string author = "")
         {
+            string byline = TacSimContentPrCoordinator.WrittenBy(author);
             string normBase = !string.IsNullOrWhiteSpace(baseBranch) ? baseBranch.Trim() : "main";
             string normRemote = !string.IsNullOrWhiteSpace(remoteName) ? remoteName.Trim() : "origin";
 
@@ -2347,7 +2336,8 @@ namespace TacSim.UI
                 var addParts = new List<string>(s.SourcePaths.Count);
                 for (int pi = 0; pi < s.SourcePaths.Count; pi++)
                     addParts.Add($"'{EscapeShellSingleQuote(s.SourcePaths[pi])}'");
-                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}).";
+                addParts.Add($"'{TacSimContentPrCoordinator.ShippedPinsPath}'");
+                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}). {byline}";
                 bashSb.Append($"\n\n# Wave {s.WaveIndex}/{totalWaves}: {s.SuggestedBranch} ({s.StackChainLabel})");
                 if (!s.Executable)
                 {
@@ -2356,9 +2346,9 @@ namespace TacSim.UI
                 }
                 bashSb.Append($"\ngit checkout -B '{EscapeShellSingleQuote(s.SuggestedBranch)}' '{EscapeShellSingleQuote(s.BaseBranch)}'");
                 bashSb.Append($"\nprintf '%s' '{EscapeShellSingleQuote(bundleOfStep[i])}' > \"$bundle\"");
-                bashSb.Append($"\n{TacSimContentPrCoordinator.ApplyBundleProgram} \"$bundle\" .");
+                bashSb.Append($"\n{TacSimContentPrCoordinator.ContentPrProgram} apply \"$bundle\" .");
                 bashSb.Append($"\ngit add -- {string.Join(" ", addParts)}");
-                bashSb.Append($"\ngit commit -m '{EscapeShellSingleQuote(s.CommitMessage)}'");
+                bashSb.Append($"\ngit commit -m '{EscapeShellSingleQuote(s.CommitMessage)}' -m '{EscapeShellSingleQuote(byline)}'");
                 bashPublish.Append($"\ngit push -u '{EscapeShellSingleQuote(normRemote)}' '{EscapeShellSingleQuote(s.SuggestedBranch)}'");
                 bashPublish.Append("\nsleep 3");
                 bashPublish.Append($"\ngh pr create --base '{EscapeShellSingleQuote(s.BaseBranch)}' --head '{EscapeShellSingleQuote(s.SuggestedBranch)}' --title '{EscapeShellSingleQuote(s.SuggestedTitle)}' --body '{EscapeShellSingleQuote(bodySummary)}'{draftFlag}");
@@ -2378,7 +2368,8 @@ namespace TacSim.UI
                 var addParts = new List<string>(s.SourcePaths.Count);
                 for (int pi = 0; pi < s.SourcePaths.Count; pi++)
                     addParts.Add($"'{EscapePowerShellSingleQuote(s.SourcePaths[pi])}'");
-                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}).";
+                addParts.Add($"'{TacSimContentPrCoordinator.ShippedPinsPath}'");
+                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}). {byline}";
                 psSb.Append($"\n\n# Wave {s.WaveIndex}/{totalWaves}: {s.SuggestedBranch} ({s.StackChainLabel})");
                 if (!s.Executable)
                 {
@@ -2387,9 +2378,9 @@ namespace TacSim.UI
                 }
                 psSb.Append($"\ngit checkout -B '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' '{EscapePowerShellSingleQuote(s.BaseBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\n[IO.File]::WriteAllText($bundle, '{EscapePowerShellSingleQuote(AsciiJson(bundleOfStep[i]))}')");
-                psSb.Append($"\n{TacSimContentPrCoordinator.ApplyBundleProgram} $bundle .; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psSb.Append($"\n{TacSimContentPrCoordinator.ContentPrProgram} apply $bundle .; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\ngit add -- {string.Join(", ", addParts)}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
-                psSb.Append($"\ngit commit -m '{EscapePowerShellSingleQuote(s.CommitMessage)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psSb.Append($"\ngit commit -m '{EscapePowerShellSingleQuote(s.CommitMessage)}' -m '{EscapePowerShellSingleQuote(byline)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psPublish.Append($"\ngit push -u '{EscapePowerShellSingleQuote(normRemote)}' '{EscapePowerShellSingleQuote(s.SuggestedBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psPublish.Append("\nStart-Sleep -Seconds 3");
                 psPublish.Append($"\ngh pr create --base '{EscapePowerShellSingleQuote(s.BaseBranch)}' --head '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' --title '{EscapePowerShellSingleQuote(s.SuggestedTitle)}' --body '{EscapePowerShellSingleQuote(bodySummary)}'{draftFlag}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");

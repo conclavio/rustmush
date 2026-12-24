@@ -129,42 +129,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MoveOut_AsksWhichOfTwoHomes_AndNamesIt()
-        {
-            var root = new GameObject("TwoHomesRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var sent = new List<string>();
-                hud.SocialModal.SetOpen(true, SocialModalTab.QuartersRelay);
-                hud.SocialModal.OnCommandRequested += sent.Add;
-                hud.SocialModal.IngestMailReadOutput(
-                    "Tenancy #14 — Berth Suite 4B (property #3) · active\n  tenants: Nadia\n" +
-                    "Tenancy #15 — Ring Loft (property #4) · active\n  tenants: Nadia",
-                    string.Empty);
-
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                Assert.AreEqual(0, sent.Count, "B-029: nobody chose a home yet");
-
-                Click(root, "CHOOSE A HOME (2)");
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                Assert.IsTrue(Shows(root, "CONFIRM: LEAVE Berth Suite 4B #14"));
-                Click(root, "Berth Suite 4B #14");
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                Assert.AreEqual(0, sent.Count, "another home is another act");
-                Assert.IsTrue(Shows(root, "CONFIRM: LEAVE Ring Loft #15"));
-                hud.SocialModal.TriggerHomeLeaveClickForTests();
-                Assert.AreEqual("+home/leave #15", sent[0]);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
         public void AnOrderIsFiledOnlyWhenTheServerSaysSo_AndItsErrorMarkStopsTheRest()
         {
             var sent = new List<string>();

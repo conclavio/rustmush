@@ -4762,17 +4762,31 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
 /// `act` changes the voyage of the ship that `who` sails, and their client is told to ask for her row
 /// again (doc 53, unit CL.19b).
 fn told_of_her_voyage<T>(rig: &mut Rig, who: ObjId, act: impl FnOnce(&mut Rig) -> T) -> T {
-    let number =
-        |rig: &Rig| mush_core::panel_changes::revision(rig.tw.world(), who, "port.fleet/hulls");
+    told_in("port.fleet/hulls", rig, who, act)
+}
+
+/// `act` changes what `who` reads in `section`, and they are told.
+fn told_in<T>(section: &str, rig: &mut Rig, who: ObjId, act: impl FnOnce(&mut Rig) -> T) -> T {
+    let number = |rig: &Rig| mush_core::panel_changes::revision(rig.tw.world(), who, section);
     let before = number(rig);
     let done = act(rig);
-    assert!(number(rig) > before, "nobody told #{} of it", who.0);
+    assert!(number(rig) > before, "nobody told #{} of {section}", who.0);
     done
 }
 
-/// The stories of doc 53 units CL.8a and CL.8b.
+/// `act` loses the ship of `who`, and they are told of her voyage and that her hold is that of a lost
+/// ship (CL.48a).
+fn told_that_she_is_lost(rig: &mut Rig, who: ObjId, act: impl FnOnce(&mut Rig)) {
+    told_of_her_voyage(rig, who, |rig| {
+        told_in("port.finance/vaults", rig, who, act)
+    });
+}
+
+/// The stories of doc 53 unit CL.8.
 #[path = "voyage_bridge.rs"]
 mod bridge;
+#[path = "voyage_orders.rs"]
+mod orders;
 
 /// The matter census line's terms, by name (doc 48 cut EX.0).
 fn matter_terms(tw: &mut TestWorld) -> BTreeMap<String, i128> {
@@ -6669,7 +6683,7 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         &mut rig3,
         pending3.plan.depart_ic + i64::from(pending3.plan.legs[0].secs),
     );
-    told_of_her_voyage(&mut rig3, pilot3, |rig3| {
+    told_that_she_is_lost(&mut rig3, pilot3, |rig3| {
         for _ in 0..120 {
             let next_real = rig3.tw.world().now() + 1;
             rig3.tw.set_now(next_real);
@@ -9679,7 +9693,7 @@ fn sfr18_multi_carrier_bubble_per_carrier_party_inspection_escort_disabled_settl
     // Step the bubble until the Raider disables the escort (`*Escort Hawk*`) into `SpaceBubbleBook::derelicts`
     // (`JourneyState::Failed`) and the Corvette disables the Raider so `*Salt Moth*` resumes (`Cruising`):
     let mut escort_frame = None;
-    told_of_her_voyage(&mut rig, pilot_escort, |rig| {
+    told_that_she_is_lost(&mut rig, pilot_escort, |rig| {
         for _ in 0..60 {
             let next_r = rig.tw.world().now() + 1;
             rig.tw.set_now(next_r);
@@ -9822,6 +9836,44 @@ struct TwoTugs {
     frame_b: Option<serde_json::Value>,
 }
 
+/// Staff `@unit/damage` puts `hull`'s drive at its floor, while she is not deployed.
+fn put_drive_down(rig: &mut Rig, hull: ObjId) {
+    let drive = mush_tactics::CellAddr::Section {
+        section: mush_tactics::SectionId::new("drive").expect("the drive section"),
+        cell: mush_tactics::CellId::new(tacsim::definitions::unit::INTERNALS_CELL)
+            .expect("the internals cell"),
+    };
+    let unit = mush_tactics::module::unit_of(rig.tw.world(), hull)
+        .expect("her unit")
+        .clone();
+    let floor = unit.cell(&drive).expect("the drive's internals").min;
+    let plan = mush_tactics::UnitMutationPlan::new(
+        vec![mush_tactics::UnitMutationOp::SetCell {
+            addr: drive.clone(),
+            value: floor,
+        }],
+        Some(unit.revision()),
+        Some("fixture: her drive down".into()),
+    )
+    .expect("the plan");
+    let damaged = run(
+        &mut rig.tw,
+        GOD,
+        &format!(
+            "@unit/damage #{}={}",
+            hull.0,
+            serde_json::to_string(&plan).expect("the plan's JSON")
+        ),
+    );
+    assert_eq!(
+        mush_tactics::module::unit_of(rig.tw.world(), hull)
+            .and_then(|u| u.cell(&drive))
+            .map(|c| c.current),
+        Some(floor),
+        "{damaged}"
+    );
+}
+
 #[allow(clippy::too_many_lines)]
 fn two_tugs_into_kirkwood(drive_down_b: bool) -> TwoTugs {
     let mut rig = stocked();
@@ -9859,40 +9911,7 @@ fn two_tugs_into_kirkwood(drive_down_b: bool) -> TwoTugs {
     let pending_b = undock_and_burn(&mut rig, pilot_b, hull_b);
     let _ = fire_quietly(&mut rig);
     if drive_down_b {
-        let drive = mush_tactics::CellAddr::Section {
-            section: mush_tactics::SectionId::new("drive").expect("the drive section"),
-            cell: mush_tactics::CellId::new(tacsim::definitions::unit::INTERNALS_CELL)
-                .expect("the internals cell"),
-        };
-        let unit = mush_tactics::module::unit_of(rig.tw.world(), hull_b)
-            .expect("SalvorB's unit")
-            .clone();
-        let floor = unit.cell(&drive).expect("the drive's internals").min;
-        let plan = mush_tactics::UnitMutationPlan::new(
-            vec![mush_tactics::UnitMutationOp::SetCell {
-                addr: drive.clone(),
-                value: floor,
-            }],
-            Some(unit.revision()),
-            Some("CR.6 fixture: SalvorB's drive down".into()),
-        )
-        .expect("the plan");
-        let damaged = run(
-            &mut rig.tw,
-            GOD,
-            &format!(
-                "@unit/damage #{}={}",
-                hull_b.0,
-                serde_json::to_string(&plan).expect("the plan's JSON")
-            ),
-        );
-        assert_eq!(
-            mush_tactics::module::unit_of(rig.tw.world(), hull_b)
-                .and_then(|u| u.cell(&drive))
-                .map(|c| c.current),
-            Some(floor),
-            "{damaged}"
-        );
+        put_drive_down(&mut rig, hull_b);
     }
     let flying: Vec<ObjId> = if drive_down_b {
         vec![pilot_a]
@@ -12146,6 +12165,11 @@ fn sfr23_mining_and_sensing_remainders() {
             .is_some(),
         "the emptying draw marks Block A worked out"
     );
+    // Doc 53 unit CL.8d: so the rows of both ways to mine it say that nothing is left.
+    for order in ["+mine/laser", "+mine/drones"] {
+        let line = orders::hold(&mut rig, pilot_1, order).expect("nothing is left");
+        assert!(line.contains("deposit is exhausted"), "{line}");
+    }
 
     // 5. Disconnect `pilot_2` (`Inbound::ConnDown` with `DisconnectKind::Lost`) while `hull_2` is in
     //    `kirkwood_gap_3_1` and verify `execute_linkdead_return_journey` launches `hull_2` back to

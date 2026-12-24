@@ -98,7 +98,7 @@ namespace TacSim.Tests
             Assert.IsNull(_trade.Passages.Ports);
             Pass(300);
             CollectionAssert.AreEquivalent(new[] { $@"{Feed} {{""to"":""ceres""}}", $"{Feed} {{}}" }, Asked);
-            Assert.AreEqual(50, _trade.Passages.To("ceres").TankNeededT);
+            Assert.AreEqual(RecordedPortServer.Sample("port_passage.json")["passage"].Int("tank_needed_t"), _trade.Passages.To("ceres").TankNeededT);
             Assert.AreEqual("stickney", _trade.Passages.From);
             CollectionAssert.AreEqual(new[] { "ceres", "isidis" }, _trade.Passages.Ports.Select(port => port.Venue));
             Assert.AreEqual("Kirkwood Depot", _trade.Passages.Ports[0].Via[0].Label);

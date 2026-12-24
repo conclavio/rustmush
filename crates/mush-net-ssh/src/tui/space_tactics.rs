@@ -196,13 +196,6 @@ impl OrbitalContact {
     pub fn is_hostile_ship(&self) -> bool {
         !self.is_non_threat() && !self.is_torpedo()
     }
-
-    /// True when `+helm/approach <id>` is legal on this contact (disabled derelict
-    /// or cluster asteroid pocket `A|B|C`, B-30).
-    #[must_use]
-    pub fn can_helm_approach(&self) -> bool {
-        self.is_derelict() || is_cluster_pocket_id(&self.id)
-    }
 }
 
 /// True when `id` names a cluster asteroid pocket (`A`, `B`, or `C`) accepted by
@@ -220,33 +213,10 @@ pub struct SpaceBridge {
     /// The player's own station; `None` for a person who holds none.
     pub seat: Option<String>,
     pub guidance: Option<String>,
-    /// Whether `+helm/guidance intercept` and `+helm/guidance match` work for the player now.
-    pub intercept: OrderGate,
-    pub match_lock: OrderGate,
     pub autopilot: Option<String>,
     /// The derelict on the tow line, and the one in the collar, as `#42`.
     pub tow: Option<String>,
     pub clamp: Option<String>,
-}
-
-/// Whether the server takes an order now, and the line with which it would refuse. Shut, with no
-/// line, when no frame speaks of it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct OrderGate {
-    pub can: bool,
-    pub why: Option<String>,
-}
-
-impl OrderGate {
-    fn decode(space: &Value, order: &str) -> Self {
-        let bridge = &space["bridge"];
-        Self {
-            can: bridge[format!("can_{order}")] == true,
-            why: bridge[format!("{order}_blocked_text")]
-                .as_str()
-                .map(str::to_owned),
-        }
-    }
 }
 
 impl SpaceBridge {
@@ -261,19 +231,10 @@ impl SpaceBridge {
             mode: word("/mode").unwrap_or_default(),
             seat: word("/bridge/seat"),
             guidance: word("/bridge/guidance"),
-            intercept: OrderGate::decode(space, "intercept"),
-            match_lock: OrderGate::decode(space, "match"),
             autopilot: word("/bridge/autopilot"),
             tow: word("/tow/hull_id"),
             clamp: word("/clamp/hull_id"),
         }
-    }
-
-    /// Whether `+helm/guidance` takes neither `prograde` nor `retrograde`, because the ship does not
-    /// fly free (B-007).
-    #[must_use]
-    pub fn takes_no_course_guidance(&self) -> bool {
-        !matches!(self.mode.as_str(), "" | "free_flight")
     }
 
     /// Whether the ship is in an encounter, where guidance steers against the lock (Q-53-15).
@@ -540,11 +501,6 @@ impl SpaceFireSnapshot {
     }
 
     #[must_use]
-    pub fn is_zero_dv(&self) -> bool {
-        self.delta_v_mps.is_some_and(|dv| dv <= 0.0)
-    }
-
-    #[must_use]
     pub fn heat_pct(&self) -> Option<i64> {
         self.heat_permille.map(|h| (h + 5) / 10)
     }
@@ -711,19 +667,17 @@ pub struct SpaceAlert {
     pub severity: SpaceAlertSeverity,
     pub label: String,
     pub detail: String,
-    pub action_command: Option<String>,
 }
 
 /// Waves AW, HD, LH, LM, LN, LR: evaluate prioritized Space Combat alerts.
 #[must_use]
-pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> Vec<SpaceAlert> {
+pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot) -> Vec<SpaceAlert> {
     if snap.is_wrecked() {
         let hull = snap.hull_pct.unwrap_or(0);
         return vec![SpaceAlert {
             severity: SpaceAlertSeverity::Danger,
             label: "Hull Wrecked".to_string(),
             detail: format!("{hull}% integrity — systems offline"),
-            action_command: None,
         }];
     }
     let mut alerts = Vec::new();
@@ -734,14 +688,11 @@ pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> 
             severity: SpaceAlertSeverity::Danger,
             label: "Hull Critical".to_string(),
             detail: format!("{hull}%"),
-            action_command: None,
         });
     }
     if let Some(heat) = snap.heat_permille
         && heat >= 850
     {
-        let cut =
-            (!docking_active && snap.thrust_permille > 0).then(|| "+helm/thrust 0".to_string());
         alerts.push(SpaceAlert {
             severity: if heat >= 950 {
                 SpaceAlertSeverity::Danger
@@ -750,7 +701,6 @@ pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> 
             },
             label: "Thermal Overload".to_string(),
             detail: format!("{}%", (heat + 5) / 10),
-            action_command: cut,
         });
     }
     let down: Vec<&str> = snap
@@ -764,7 +714,6 @@ pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> 
             severity: SpaceAlertSeverity::Danger,
             label: "Mount Offline".to_string(),
             detail: down.into_iter().take(2).collect::<Vec<_>>().join(", "),
-            action_command: None,
         });
     }
     // Wave HB / GR: zero-round mounts are dry, not hot.
@@ -779,8 +728,6 @@ pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> 
             severity: SpaceAlertSeverity::Warn,
             label: "Mounts Hot".to_string(),
             detail: hot.into_iter().take(2).collect::<Vec<_>>().join(", "),
-            action_command: (!docking_active && snap.thrust_permille > 0)
-                .then(|| "+helm/thrust 0".to_string()),
         });
     }
     let dry: Vec<&str> = snap
@@ -794,7 +741,6 @@ pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> 
             severity: SpaceAlertSeverity::Warn,
             label: "Ordnance Dry".to_string(),
             detail: dry.into_iter().take(2).collect::<Vec<_>>().join(", "),
-            action_command: None,
         });
     }
     if let Some(dv) = snap.delta_v_mps {
@@ -803,23 +749,18 @@ pub fn evaluate_space_alerts(snap: &SpaceFireSnapshot, docking_active: bool) -> 
                 severity: SpaceAlertSeverity::Danger,
                 label: "Propellant Exhausted".to_string(),
                 detail: "0 m/s".to_string(),
-                action_command: (!docking_active && snap.thrust_permille > 0)
-                    .then(|| "+helm/thrust 0".to_string()),
             });
         } else if dv < 35.0 {
             alerts.push(SpaceAlert {
                 severity: SpaceAlertSeverity::Danger,
                 label: "Bingo Delta-V".to_string(),
                 detail: format!("{dv:.0} m/s"),
-                action_command: (!docking_active && snap.thrust_permille > 0)
-                    .then(|| "+helm/thrust 0".to_string()),
             });
         } else if dv < 100.0 {
             alerts.push(SpaceAlert {
                 severity: SpaceAlertSeverity::Warn,
                 label: "Low Delta-V".to_string(),
                 detail: format!("{dv:.0} m/s"),
-                action_command: None,
             });
         }
     }
@@ -998,17 +939,11 @@ pub fn summarize_torpedo_threat(
     summary
 }
 
-/// Waves BE, HF, HT, LR: build Alpha Strike command list (`+tac/beam`, `+tac/railgun`,
-/// `+tac/torp`) for all ready offensive mounts, strictly guarded on wreck, docking,
-/// zero-round mounts, and non-threat locked contacts.
+/// Waves BE, HF, HT, LR: the orders of an alpha strike: one for each kind of mount that is ready.
+/// Whether each may be given is the answer of its row.
 #[must_use]
-pub fn evaluate_space_alpha_strike(
-    snap: &SpaceFireSnapshot,
-    locked_non_threat: bool,
-    docking_active: bool,
-    salvo: u8,
-) -> Vec<String> {
-    if snap.is_wrecked() || docking_active || locked_non_threat || snap.lock_id.is_none() {
+pub fn evaluate_space_alpha_strike(snap: &SpaceFireSnapshot, salvo: u8) -> Vec<String> {
+    if snap.lock_id.is_none() {
         return Vec::new();
     }
     let mut cmds = Vec::new();
@@ -1042,23 +977,6 @@ pub fn evaluate_space_alpha_strike(
         }
     }
     cmds
-}
-
-/// Check whether a specific weapon family (`"laser"`, `"tubes"`, `"spinal"`) has at least
-/// one ready, loaded, non-offline offensive mount (Wave GT/HB/HT/LR + B-145 guards).
-#[must_use]
-pub fn has_ready_offensive_family(
-    snap: &SpaceFireSnapshot,
-    family: &str,
-    locked_non_threat: bool,
-    docking_active: bool,
-) -> bool {
-    if snap.is_wrecked() || docking_active || locked_non_threat || snap.lock_id.is_none() {
-        return false;
-    }
-    snap.mounts
-        .iter()
-        .any(|m| m.family == family && m.is_offensive_ready())
 }
 
 /// The cluster rock `+helm/match` and `+helm/approach` act on: a pocket held as the lock, the
@@ -1314,44 +1232,109 @@ pub struct SpaceCombatEvent {
     pub text: String,
 }
 
-/// 24-entry ring buffer of the fight: the combat rows of `space.cockpit` (Q-53-16), and the lines
-/// that warn or refuse. The lines `[COMBAT]` say what the rows say, so the log does not take them.
+/// 24-entry ring buffer of the fight, from `space.cockpit` alone: its combat rows (Q-53-16), and what
+/// changed in it. No line of text is read for it.
 #[derive(Clone, Debug, Default)]
 pub struct SpaceEngagementLog {
     entries: VecDeque<SpaceCombatEvent>,
     /// The number of the last row taken, by ship.
     last_row: std::collections::BTreeMap<String, u64>,
+    last_frame: Value,
+}
+
+/// What the log says when a `space.cockpit` differs from the one `before` it, each line with its tag
+/// (CL.8e). The web and Unity hold the same rule, and all three read
+/// `web/src/lib/fixtures/space/bridge_changes.json` in their tests.
+#[must_use]
+pub fn cockpit_changes(before: &Value, after: &Value) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if !before.is_object() || !after.is_object() || before["callsign"] != after["callsign"] {
+        return out;
+    }
+    // The word of `path` in both frames, when both say it and it is another.
+    let changed = |path: &str| {
+        let was = before.pointer(path)?.as_str()?;
+        let is = after.pointer(path)?.as_str()?;
+        (was != is).then_some((was, is))
+    };
+    match changed("/mode") {
+        Some((_, "bubble")) => {
+            out.push((
+                "Contact",
+                "Contact: the ship is in an encounter.".to_owned(),
+            ));
+        }
+        Some((_, "adrift")) => {
+            out.push(("Contact", "Drive offline. The hull is adrift.".to_owned()))
+        }
+        Some(("bubble", _)) => out.push(("Contact", "The encounter is over.".to_owned())),
+        _ => {}
+    }
+    let (was, is) = (&before["picket"], &after["picket"]);
+    if was.is_object() && is.is_object() {
+        let hailed = is["hailed"] == true;
+        let now = |order: &str| is["pending"] == order && was["pending"] != order;
+        let line = if !hailed {
+            (was["hailed"] == true).then_some("The customs picket no longer holds the ship.")
+        } else if now("submit") {
+            Some("Inspection ordered: hold your heave-to for the ruling.")
+        } else if now("run") {
+            Some("Run ordered: the corvette is logging it.")
+        } else {
+            (was["hailed"] != true)
+                .then_some("Customs hails: heave to under 10 m/s and submit for inspection.")
+        };
+        out.extend(line.map(|line| ("Picket", line.to_owned())));
+    }
+    let (was, is) = (&before["fire"], &after["fire"]);
+    if was.is_object() && is.is_object() && was["lock_id"] != is["lock_id"] {
+        let id = is["lock_id"].as_str();
+        let line = id.map_or("Target lock cleared.".to_owned(), |id| {
+            format!(
+                "Target lock on {}.",
+                is["lock"]["label"].as_str().unwrap_or(id)
+            )
+        });
+        out.push(("Lock", line));
+    }
+    if let Some((_, mode)) = changed("/pdc_mode") {
+        let mode = if mode == "AUTO" {
+            "automatic"
+        } else {
+            "manual"
+        };
+        out.push(("Point Def", format!("Point defense is {mode}.")));
+    }
+    if let Some((_, posture)) = changed("/emcon") {
+        let posture = posture.to_ascii_lowercase();
+        let posture = if posture == "std" {
+            "standard"
+        } else {
+            &posture
+        };
+        out.push(("Helm", format!("EMCON is {posture}.")));
+    }
+    if let Some((_, mode)) = changed("/bridge/guidance") {
+        out.push(("Helm", format!("Guidance is {mode}.")));
+    }
+    out
 }
 
 impl SpaceEngagementLog {
     pub const CAP: usize = 24;
 
-    pub fn observe_sys(&mut self, plain: &str) {
-        let trimmed = plain.trim();
-        if trimmed.is_empty() {
-            return;
-        }
-        let low = trimmed.to_ascii_lowercase();
-        if low.starts_with("[combat]") {
-            return;
-        }
-        let alert = [
-            "picket",
-            "overheat",
-            "hull breach",
-            "warning",
-            "incoming",
-            "no laser fired",
-            "no torpedo left",
-            "no round left",
-        ];
-        if alert.iter().any(|word| low.contains(word)) {
-            self.push(SpaceEventCategory::Alert, trimmed);
-        }
-    }
-
-    /// Take the combat rows of a `space.cockpit` frame that it has not taken yet.
+    /// Take what a `space.cockpit` frame says that the last one did not: its changes, and the combat
+    /// rows that the log has not taken yet.
     pub fn observe_frame(&mut self, frame: &Value) {
+        for (tag, line) in cockpit_changes(&self.last_frame, frame) {
+            let category = match tag {
+                "Point Def" => SpaceEventCategory::Pdc,
+                "Lock" => SpaceEventCategory::Weapon,
+                _ => SpaceEventCategory::Alert,
+            };
+            self.push(category, &line);
+        }
+        self.last_frame = frame.clone();
         let ship = frame["callsign"].as_str().unwrap_or_default();
         let mut last = self.last_row.get(ship).copied().unwrap_or(0);
         for row in frame["combat"].as_array().into_iter().flatten() {
@@ -1411,7 +1394,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn space_wrecked_returns_sole_wreck_alert_and_blocks_alpha_strike() {
+    fn space_wrecked_returns_sole_wreck_alert() {
         let raw = json!({
             "hull_pct": 0,
             "heat_permille": 960,
@@ -1423,11 +1406,9 @@ mod tests {
             }
         });
         let snap = SpaceFireSnapshot::decode(&raw);
-        let alerts = evaluate_space_alerts(&snap, false);
+        let alerts = evaluate_space_alerts(&snap);
         assert_eq!(alerts.len(), 1);
         assert_eq!(alerts[0].label, "Hull Wrecked");
-        assert!(evaluate_space_alpha_strike(&snap, false, false, 1).is_empty());
-        assert!(!has_ready_offensive_family(&snap, "laser", false, false));
     }
 
     /// B-145: the server's `disabled` says when a ship is out of the fight, not its hull figure.
@@ -1437,7 +1418,7 @@ mod tests {
         let holed = read(json!({ "hull_pct": 43, "disabled": true, "hull_status": "disabled" }));
         assert!(holed.is_wrecked());
         assert_eq!(
-            evaluate_space_alerts(&holed, false)[0].detail,
+            evaluate_space_alerts(&holed)[0].detail,
             "43% integrity — systems offline"
         );
         assert!(read(json!({ "hull_pct": 43, "hull_status": "disabled" })).is_wrecked());
@@ -1477,7 +1458,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_round_mounts_excluded_and_non_threat_blocks_fire() {
+    fn zero_round_mounts_are_no_part_of_an_alpha_strike() {
         let raw = json!({
             "hull_pct": 90,
             "delta_v_mps": 250.0,
@@ -1492,10 +1473,8 @@ mod tests {
             }
         });
         let snap = SpaceFireSnapshot::decode(&raw);
-        let cmds = evaluate_space_alpha_strike(&snap, false, false, 2);
+        let cmds = evaluate_space_alpha_strike(&snap, 2);
         assert_eq!(cmds, vec!["+tac/beam", "+tac/railgun"]);
-        assert!(evaluate_space_alpha_strike(&snap, true, false, 2).is_empty());
-        assert!(!has_ready_offensive_family(&snap, "tubes", false, false));
     }
 
     #[test]
@@ -1529,17 +1508,6 @@ mod tests {
     #[test]
     fn engagement_log_takes_each_combat_row_once_and_exports_report() {
         let mut log = SpaceEngagementLog::default();
-        // B-117: an order about point defense and an approach to a wreck are no result of a shot, and
-        // the lines of the rows are the rows again.
-        for line in [
-            "[SALVAGE] Attached tow cable to Hulk-1.",
-            "PDC auto-intercept enabled.",
-            "Braking approach ordered toward disabled derelict `Hulk` (#42).",
-            "[COMBAT] A laser shot from your ship hit Raider.",
-        ] {
-            log.observe_sys(line);
-        }
-        assert!(log.entries().is_empty());
         let row = |seq: u64, stopped_by: Option<&str>, text: &str| json!({ "seq": seq, "stopped_by": stopped_by, "text": text });
         let hit = row(7, None, "A laser shot from your ship hit Raider.");
         let stop = row(8, Some("laser"), "Your ship's laser stopped a torpedo.");
@@ -1550,15 +1518,29 @@ mod tests {
         log.observe_frame(
             &json!({ "callsign": "Kestrel", "combat": [row(2, None, "Raider was hit.")] }),
         );
-        log.observe_sys("No torpedo left her tubes: the magazine is empty.");
+        log.observe_frame(&json!({ "callsign": "Kestrel", "pdc_mode": "MAN", "mode": "passage" }));
+        log.observe_frame(&json!({ "callsign": "Kestrel", "pdc_mode": "AUTO", "mode": "bubble" }));
         assert_eq!(
             log.format_export(),
             "Space Engagement Log:\n\
              [WPN] A laser shot from your ship hit Raider.\n\
              [PDC] Your ship's laser stopped a torpedo.\n\
              [WPN] Raider was hit.\n\
-             [ALT] No torpedo left her tubes: the magazine is empty.\n"
+             [ALT] Contact: the ship is in an encounter.\n\
+             [PDC] Point defense is automatic.\n"
         );
+    }
+
+    /// One table holds what the log says of a change in the frame, for the three clients.
+    #[test]
+    fn cl8e_the_log_says_what_changed_as_the_other_clients_do() {
+        let table = super::super::space_orders::testing::space_sample("bridge_changes.json");
+        let cases = table["cases"].as_array().expect("cases");
+        assert!(cases.len() > 12);
+        for case in cases {
+            let said = cockpit_changes(&case["before"], &case["after"]);
+            assert_eq!(json!(said), case["lines"], "{}", case["name"]);
+        }
     }
 
     /// The server's own frame fills the log.
@@ -1628,8 +1610,5 @@ mod tests {
         };
         assert!(neutral.is_non_threat());
         assert!(unknown.is_non_threat());
-
-        // B-145: no fire block / empty mounts blocks fire
-        assert!(!has_ready_offensive_family(&snap, "laser", false, false));
     }
 }

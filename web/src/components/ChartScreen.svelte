@@ -183,6 +183,14 @@
     isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
   );
   const chartUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
+  /** The autopilot to a cluster is an order of the bridge, so its row says whether it is on (Q-53-1). */
+  const clusterOrder = $derived.by(() => {
+    const gate = app.tacsim.spaceOrder("+helm/autopilot");
+    if (gate.offered) return { ...gate, label: null };
+    return isShipDockedAtBerth
+      ? { ...gate, label: "Undock First", reason: "Undock first (+ship/undock) before engaging cluster autopilot" }
+      : { ...gate, label: "Under Way" };
+  });
   const chartPlanBlocked = $derived(chartHullWrecked || chartDockingActive);
   const chartAshoreBlocked = $derived(chartPlanBlocked || chartUnderWay);
   const chartDepartBlock = $derived.by((): { label: string; reason: string } | null => {
@@ -930,25 +938,11 @@
                   type="button"
                   class="cluster-ap-btn bb-btn"
                   aria-label={`Autopilot Best (${bestOrbitalBelt.label})`}
-                  disabled={chartPlanBlocked || isShipDockedAtBerth || chartUnderWay}
-                  title={chartPlanBlocked
-                    ? chartDepartBlock?.reason
-                    : chartUnderWay
-                      ? "Finish current port voyage before engaging cluster autopilot"
-                      : isShipDockedAtBerth
-                        ? "Undock first (+ship/undock) before engaging cluster autopilot"
-                        : bestOrbitalBelt.autopilotCommand}
-                  onclick={() => {
-                    if (!chartPlanBlocked && !isShipDockedAtBerth && !chartUnderWay) {
-                      dispatchMapCommand(bestOrbitalBelt.autopilotCommand);
-                    }
-                  }}
+                  disabled={clusterOrder.disabled}
+                  title={clusterOrder.reason ?? bestOrbitalBelt.autopilotCommand}
+                  onclick={() => dispatchMapCommand(bestOrbitalBelt.autopilotCommand)}
                 >
-                  {chartUnderWay && !chartPlanBlocked
-                    ? "Under Way"
-                    : isShipDockedAtBerth && !chartPlanBlocked
-                      ? "Undock First"
-                      : `Autopilot Best (${bestOrbitalBelt.label})`}
+                  {clusterOrder.label ?? `Autopilot Best (${bestOrbitalBelt.label})`}
                 </button>
               </div>
             {/if}
@@ -1005,25 +999,11 @@
                     type="button"
                     class="cluster-ap-btn"
                     aria-label={`Autopilot to ${cl.label}`}
-                    disabled={chartPlanBlocked || isShipDockedAtBerth || chartUnderWay}
-                    title={chartPlanBlocked
-                      ? chartDepartBlock?.reason
-                      : chartUnderWay
-                        ? "Finish current port voyage before engaging cluster autopilot"
-                        : isShipDockedAtBerth
-                          ? "Undock first (+ship/undock) before engaging cluster autopilot"
-                          : cl.autopilotCommand}
-                    onclick={() => {
-                      if (!chartPlanBlocked && !isShipDockedAtBerth && !chartUnderWay) {
-                        dispatchMapCommand(cl.autopilotCommand);
-                      }
-                    }}
+                    disabled={clusterOrder.disabled}
+                    title={clusterOrder.reason ?? cl.autopilotCommand}
+                    onclick={() => dispatchMapCommand(cl.autopilotCommand)}
                   >
-                    {chartUnderWay && !chartPlanBlocked
-                      ? "Under Way"
-                      : isShipDockedAtBerth && !chartPlanBlocked
-                        ? "Undock First"
-                        : "Autopilot"}
+                    {clusterOrder.label ?? "Autopilot"}
                   </button>
                 </li>
               {/each}

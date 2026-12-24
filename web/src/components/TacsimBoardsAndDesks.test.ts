@@ -106,7 +106,8 @@ it("logs the answer of each read that a card asks for, also one that the scrollb
   const { app } = open("trade");
   for (const [asked, answered] of [
     ["+law", "You hold no receipts of private sales of restricted goods."],
-    ["+home", "You have no home and no standing invitation."],
+    ["+relaypair", "The lunar relay foundry has not been commissioned yet."],
+    ["+operation", "The Isidis operation (operation 4): Stickney water contract"],
     ["+core", "You hold no cores."],
   ] as const) {
     app.tacsim.modalLog = [];

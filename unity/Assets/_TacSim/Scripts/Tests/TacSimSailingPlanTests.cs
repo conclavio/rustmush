@@ -202,7 +202,8 @@ namespace TacSim.Tests
         [Test]
         public void TheForecasts_AreReadOnceMore_WhenTheServerSaysFromWhen()
         {
-            Files("port_fleet_plan", @"{ ""/hulls/rows/0/orders_plan/forecasts_from_utc"": 292735 }");
+            long now = Sample("port_fleet_plan.json")["now_utc"].AsStrictLong();
+            Files("port_fleet_plan", $@"{{ ""/hulls/rows/0/orders_plan/forecasts_from_utc"": {now + 2} }}");
             OpenTrade(TradeTerminalTab.Sailing);
             Time.unscaledTime += 1.9f;
             Follow();
@@ -227,7 +228,8 @@ namespace TacSim.Tests
             _sent.Clear();
             Follow();
             CollectionAssert.Contains(_server.Asked, Hulls);
-            const string Step = "• 3. depart for Ceres Freeport at 11:18 UTC today, via Kirkwood Depot [pending] at Stickney Yards";
+            var step = Sample("port_fleet_plan.json")["hulls"]["rows"][0]["orders_plan"]["steps"]["rows"][2];
+            string Step = $"• 3. {step.Str("summary")} [pending] at Stickney Yards";
             int Shown() => _coord.Hud.GetComponentsInChildren<UnityEngine.UI.Text>(true).Count(text => text.text.Contains(Step));
             Assert.AreEqual(1, Shown());
             _coord.Hud.OpsDirectory.SetOpen(true);

@@ -1002,7 +1002,7 @@
     const parts: string[] = [];
     if (adopted.length > 0) {
       parts.push(
-        `Now compared with the base branch: ${adopted.join(", ")}. Your text is unchanged. The diff shows as removed what the base branch has and your text has not, so put back what should stay, then submit again.`,
+        `Now compared with the base branch: ${adopted.join(", ")}. Your text is unchanged. The diff shows as removed what the base branch has and your text has not, so put back what should stay, then download the set again.`,
       );
     }
     if (missed.length > 0) {
@@ -1917,7 +1917,7 @@
         <span>Live-world version bump (keep historical <code>{historicalSnapshotPath(repoPath, historicalVersionOf(baselineJson, latchedVersion) ?? 1)}</code>)</span>
       </label>
       <details class="snippet-box">
-        <summary>New pack file Rust registration snippet (D-34-5)</summary>
+        <summary>What a new file needs in the repository (D-34-5)</summary>
         <pre>{newPackRegistrationSnippet(selectedPackId, repoPath)}</pre>
       </details>
     </div>
@@ -1970,6 +1970,7 @@
             syncWorkspaceSnapshot();
           }}
           onApplyBatchEdits={applyBatchWorkspaceEdits}
+          author={app.session.character?.name}
           onAdoptBase={adoptBaseTexts}
           onExportSnapshot={exportWorkspaceSnapshot}
           onImportSnapshot={(raw) => restoreWorkspaceSnapshot(raw)}

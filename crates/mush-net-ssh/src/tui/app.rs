@@ -48,9 +48,8 @@ use super::action_bar::{
 use super::backend::{DISABLE_MOUSE_REPORTING, ENABLE_MOUSE_REPORTING};
 use super::chat_offers::{
     CHAT_OFFER_LIFE_S, ChatOfferAction, OfferSource, consume_chat_offer_key,
-    fold_chat_offers_from_source, is_background_ui_query, looks_like_untrusted_sys_block,
-    osc52_copy_bytes, sanitize_chat_offer_prose, server_offers,
-    should_always_show_sys_in_scrollback,
+    fold_chat_offers_from_source, is_background_ui_query, osc52_copy_bytes,
+    sanitize_chat_offer_prose, server_offers, should_always_show_sys_in_scrollback,
 };
 use super::cockpit_text;
 use super::desk::{DeskFeeds, DeskOutcome, DeskTab};
@@ -65,7 +64,7 @@ use super::panels::{
 use super::passage::{PASSAGE, PASSAGE_FEED, bar_words, departure_style, tag_in};
 use super::pixel::{KeyUse, PictureKind, PixelView};
 use super::port_feeds::{
-    PANEL_CHANGED_FEED, PortFeedStore, PortRequest, PortSections, is_port_ask,
+    Gate, PANEL_CHANGED_FEED, PortFeedStore, PortRequest, PortSections, is_port_ask,
 };
 use super::port_walk::{
     PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED, TRADE_SECTIONS, WalkKeyOutcome,
@@ -92,6 +91,7 @@ use super::screen::{
     KeyBinding, LocalAction, MARKET_SCREEN, PaneContent, PaneId, PaneSlot, PaneSpec, QUARRY_SCREEN,
     Screen, ScreenId, builtin_screens, validate_screens,
 };
+use super::space_orders::{is_space_order, order_refusal, space_order};
 use super::squad_desk::{SquadDeskState, SquadDeskTab};
 use super::void_offer::{self, VoidOffer};
 use super::world_desk::{WorldDeskState, WorldDeskTab};
@@ -263,6 +263,28 @@ const SEQUENCE_VERBS: [&str; 11] = [
     "HEADING",
     "SPEED",
 ];
+
+/// A palette row of the bridge, when each of its `orders` is on (Q-53-1).
+fn order_entry(
+    frame: Option<&Value>,
+    words: &str,
+    label: &str,
+    orders: &[String],
+    consider: &mut dyn FnMut(&str, &dyn Fn() -> PaletteEntry),
+) {
+    if orders
+        .iter()
+        .any(|line| order_refusal(frame, line).is_some())
+    {
+        return;
+    }
+    consider(words, &|| PaletteEntry {
+        insert: orders.first().cloned().unwrap_or_default(),
+        label: label.to_owned(),
+        detail: orders.join(ORDER_JOINT),
+        quest_action: Some(PaletteQuestAction::SubmitCommands(orders.to_vec())),
+    });
+}
 
 /// The orders of a line that holds several (B-138): the palette's, edited or recalled. Any other
 /// line, such as speech that quotes them, is one line and gives `None`.
@@ -2648,6 +2670,7 @@ impl TuiApp {
         };
         let mut over = self.exchange_desk.run_out(feeds);
         over.extend(self.squad_desk.run_out(feeds));
+        over.extend(self.world_desk.run_out(feeds));
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
@@ -2815,12 +2838,21 @@ impl TuiApp {
                     self.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
                     let here = ["market_history", "order_depth"];
                     self.port_feeds.refresh(exchange_desk::FINANCE_FEED, &here);
-                    // A private sale is reported at its own port, and no hint says that the player came
-                    // to it.
-                    self.port_feeds.refresh("port.network", &["law_receipts"]);
+                    // A private sale is reported at its own port, and the work of an operation is taken
+                    // at some. No hint says that the player came to it. Nor to the foundry, or to a room
+                    // with a relay half in it.
+                    let here = [
+                        "law_receipts",
+                        "isidis_operation",
+                        "relay_foundry",
+                        "relay_fleet",
+                    ];
+                    self.port_feeds.refresh("port.network", &here);
                     // Nor that they came to another cab, counter or console.
                     self.port_feeds
                         .refresh("port.operations", &["rigs", "stations"]);
+                    // The place where the player stands comes first in the site builder.
+                    self.port_feeds.refresh("build", &["places"]);
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
                     self.known_offer_actors.clear();
@@ -3032,6 +3064,9 @@ impl TuiApp {
                 }
                 if feed.as_str() == mush_pixel::space_cockpit::SPACE_COCKPIT_FEED {
                     self.space_log.observe_frame(data);
+                    // The keys ask its rows, so they must not wait for the next picture.
+                    let holo = self.panels.get(mush_pixel::holotank::SPACE_HOLOTANK_FEED);
+                    self.pixel.observe_space(Some(data), holo);
                 }
                 if feed.as_str() == mush_pixel::docking::SPACE_DOCKING_FEED
                     && *kind == PanelFrameKind::Keyframe
@@ -3319,31 +3354,10 @@ impl TuiApp {
                     );
                     self.panels.push_cockpit_reply(&plain);
                     self.port_walk.show_in_drawer(&safe_plain);
-                    // B-145: only feed space engagement log when in space context and not mail/recap.
-                    // The last live frame is still held after the player leaves the ship. With no
-                    // space around it the server answers `active: false`; a live frame has no such
-                    // key. The picture keeps its kind after it closes.
-                    let in_space = self.port_walk.is_aboard_ship()
-                        && self
-                            .panels
-                            .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
-                            .is_some_and(|f| {
-                                f.get("active").and_then(Value::as_bool).unwrap_or(true)
-                            })
-                        || self.pixel.is_active()
-                            && matches!(
-                                self.pixel.kind(),
-                                PictureKind::SpaceCockpit
-                                    | PictureKind::Holotank
-                                    | PictureKind::Docking
-                            );
-                    if in_space && !looks_like_untrusted_sys_block(&safe_plain) {
-                        self.space_log.observe_sys(&safe_plain);
-                    }
                     // As it came: `sanitize` would join its lines, and the desk cleans each by itself.
-                    self.world_desk.observe_sys_line(&plain);
-                    self.squad_desk.observe_sys_line(&plain);
-                    self.exchange_desk.observe_sys_line(&plain);
+                    self.world_desk.append_lines(&plain);
+                    self.squad_desk.append_lines(&plain);
+                    self.exchange_desk.append_lines(&plain);
                     // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
                     // scrollback ONLY while a desk/drawer that consumes them is open
                     // and a background UI hydration query is active.
@@ -4612,10 +4626,8 @@ impl TuiApp {
                     && matches!(key, Key::Char('q' | 'Q'))))
         {
             // `SSH-C-05`: in 6-DOF `Docking`, `q` must reach `pixel.key()` for Roll CCW;
-            // only `Esc` stands up from Docking. Standing up notifies the server via
-            // `+helm/station off`.
-            self.port_walk.set_seated_at_helm(false);
-            r.push_submit("+helm/station off".to_string());
+            // only `Esc` stands up from Docking.
+            self.stand_from_helm(r);
             self.pixel.switch_kind_live(PictureKind::StationWalk);
             return true;
         }
@@ -4857,7 +4869,26 @@ impl TuiApp {
             let _ = self.pixel.key(Key::Char(key), Instant::now());
             r.extend_submits(self.pixel.take_orders());
         } else {
-            r.push_submit(format!("+helm/dock {order}"));
+            self.submit_ui_command(format!("+helm/dock {order}"), r);
+        }
+    }
+
+    /// The last `space.cockpit` of the ship that the player is aboard. The panel keeps the frame of a
+    /// ship that they have left.
+    fn bridge_frame(&self) -> Option<&Value> {
+        let frame = self
+            .panels
+            .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)?;
+        self.port_walk.is_aboard_ship().then_some(frame)
+    }
+
+    /// Get up from the helm view. Whoever holds a station gives it back; a captain who has the command
+    /// only because nobody else does has nothing to give.
+    fn stand_from_helm(&mut self, r: &mut InputResult) {
+        self.port_walk.set_seated_at_helm(false);
+        let order = "+helm/station off";
+        if space_order(self.bridge_frame(), order) != Gate::NotOffered {
+            r.push_submit(order.to_owned());
         }
     }
 
@@ -4932,6 +4963,24 @@ impl TuiApp {
     /// for the active gameplay stance (`Station Walk`, `Ship Deck`, `Space Helm`, `Surface Rig`, `Ground Combat`).
     #[must_use]
     pub fn context_action_bar(&self) -> Option<ContextActionBar> {
+        let mut bar = self.resolve_action_bar()?;
+        for slot in &mut bar.slots {
+            if let ActionSlotCommand::Prefill(cmd) = &slot.command {
+                slot.cooling |= self.order_off(cmd).is_some();
+            }
+        }
+        Some(bar)
+    }
+
+    /// Why an order of the bridge in a slot of the bar is off, or `None` for one that is on and for any
+    /// other command.
+    fn order_off(&self, cmd: &str) -> Option<String> {
+        is_space_order(cmd)
+            .then(|| order_refusal(self.bridge_frame(), cmd))
+            .flatten()
+    }
+
+    fn resolve_action_bar(&self) -> Option<ContextActionBar> {
         let context = if self.pixel.shown().is_some() {
             match self.pixel.kind() {
                 PictureKind::StationWalk => {
@@ -5265,6 +5314,10 @@ impl TuiApp {
         }
         match cmd {
             ActionSlotCommand::Prefill(cmd) => {
+                if let Some(why) = self.order_off(&cmd) {
+                    self.push_local_line(&why);
+                    return true;
+                }
                 if self.pixel.shown().is_some() {
                     self.port_walk.stop_motion();
                     self.pixel.chat_opened(Instant::now());
@@ -5294,8 +5347,7 @@ impl TuiApp {
                 true
             }
             ActionSlotCommand::StandFromHelm => {
-                self.port_walk.set_seated_at_helm(false);
-                r.push_submit("+helm/station off".to_string());
+                self.stand_from_helm(r);
                 if self.pixel.shown().is_some() {
                     self.pixel.switch_kind_live(PictureKind::StationWalk);
                 }
@@ -7503,7 +7555,11 @@ impl TuiApp {
                 });
             }
         } else if self.pixel.docking_active() {
-            if let Some(s) = self.pixel.docking_session() {
+            let session = self
+                .pixel
+                .docking_session()
+                .filter(|_| order_refusal(self.bridge_frame(), "+helm/dock tape").is_none());
+            if let Some(s) = session {
                 let overspeed = s.pose.vz_mmps > super::space_tactics::DOCK_GATE_CLOS_MAX_MMPS;
                 let lbl = if overspeed {
                     "[Docking] Emergency Closure Brake!"
@@ -7525,186 +7581,84 @@ impl TuiApp {
                     )),
                 });
             }
-            consider("abort 6-dof docking", &|| PaletteEntry {
-                insert: "+helm/dock abort".to_string(),
-                label: "[Docking] Abort 6-DOF Docking".to_string(),
-                detail: "+helm/dock abort".to_string(),
-                quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                    "+helm/dock abort".to_string(),
-                ])),
-            });
-        } else if let Some(space_val) = self
-            .panels
-            .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
-            .cloned()
-        {
+            let label = "[Docking] Abort 6-DOF Docking".to_string();
+            let orders = vec!["+helm/dock abort".to_string()];
+            let frame = self.bridge_frame();
+            order_entry(frame, "abort 6-dof docking", &label, &orders, &mut consider);
+        } else if let Some(frame) = self.bridge_frame() {
             use super::space_tactics as st;
-            let snap = st::SpaceFireSnapshot::decode(&space_val);
+            let snap = st::SpaceFireSnapshot::decode(frame);
             let holo = self.panels.get(mush_pixel::holotank::SPACE_HOLOTANK_FEED);
-            let contacts = st::extract_orbital_contacts(Some(&space_val), holo);
-            let non_threat = snap.lock_id.as_deref().is_none_or(|lid| {
-                contacts
-                    .iter()
-                    .find(|c| c.id.eq_ignore_ascii_case(lid))
-                    .is_none_or(st::OrbitalContact::is_non_threat)
-            });
-            if !snap.is_wrecked() {
-                let alpha = st::evaluate_space_alpha_strike(
-                    &snap,
-                    non_threat,
-                    false,
-                    self.pixel.space_salvo(),
-                );
-                if alpha.len() >= 2 {
-                    let det = alpha.join(" ; ");
-                    consider("alpha strike space fire all", &|| PaletteEntry {
-                        insert: alpha.first().cloned().unwrap_or_default(),
-                        label: format!("[Space] Alpha Strike ({} mounts)", alpha.len()),
-                        detail: det.clone(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(alpha.clone())),
-                    });
-                }
-                if st::has_ready_offensive_family(&snap, "laser", non_threat, false) {
-                    consider("fire space beam lasers", &|| PaletteEntry {
-                        insert: "+tac/beam".to_string(),
-                        label: "[Space] Fire Beam Lasers".to_string(),
-                        detail: "+tac/beam".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+tac/beam".to_string(),
-                        ])),
-                    });
-                }
-                if st::has_ready_offensive_family(&snap, "spinal", non_threat, false) {
-                    consider("fire space railgun spinal", &|| PaletteEntry {
-                        insert: "+tac/railgun".to_string(),
-                        label: "[Space] Fire Spinal Railgun".to_string(),
-                        detail: "+tac/railgun".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+tac/railgun".to_string(),
-                        ])),
-                    });
-                }
-                if st::has_ready_offensive_family(&snap, "tubes", non_threat, false) {
-                    consider("launch space torpedo", &|| PaletteEntry {
-                        insert: "+tac/torp".to_string(),
-                        label: "[Space] Launch Torpedo".to_string(),
-                        detail: "+tac/torp".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+tac/torp".to_string(),
-                        ])),
-                    });
-                }
-                consider("space tactical scan", &|| PaletteEntry {
-                    insert: "+tac/scan".to_string(),
-                    label: "[Space] Tactical Scan".to_string(),
-                    detail: "+tac/scan".to_string(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                        "+tac/scan".to_string(),
-                    ])),
-                });
-                let pdc_cmd = if snap.pdc_mode == Some(st::SpacePdcMode::Auto) {
-                    "+tac/pdc manual"
-                } else {
-                    "+tac/pdc auto"
-                };
-                consider("space pdc point defense auto", &|| PaletteEntry {
-                    insert: pdc_cmd.to_string(),
-                    label: format!("[Space] Switch PDC ({pdc_cmd})"),
-                    detail: pdc_cmd.to_string(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                        pdc_cmd.to_string(),
-                    ])),
-                });
-                let next_emcon = super::space_tactics::next_space_emcon(&snap.emcon);
-                let emcon_cmd = format!("+helm/emcon {next_emcon}");
-                consider("space cycle emcon posture", &|| PaletteEntry {
-                    insert: emcon_cmd.clone(),
-                    label: format!("[Space] EMCON -> {next_emcon}"),
-                    detail: emcon_cmd.clone(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![emcon_cmd.clone()])),
-                });
-                if snap.thrust_permille > 0 || snap.bridge.lock_guided() {
-                    consider("cut torch thrust 0", &|| PaletteEntry {
-                        insert: "+helm/thrust 0".to_string(),
-                        label: "[Space] Cut Torch Thrust".to_string(),
-                        detail: "+helm/thrust 0".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+helm/thrust 0".to_string(),
-                        ])),
-                    });
-                }
-                for (order, gate, label) in [
-                    (
-                        "+helm/guidance intercept",
-                        &snap.bridge.intercept,
-                        "[Space] Intercept the Target",
-                    ),
-                    (
-                        "+helm/guidance match",
-                        &snap.bridge.match_lock,
-                        "[Space] Match the Target's Velocity",
-                    ),
-                ] {
-                    if gate.can {
-                        consider(&format!("helm guidance {label}"), &|| PaletteEntry {
-                            insert: order.to_string(),
-                            label: label.to_string(),
-                            detail: order.to_string(),
-                            quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                                order.to_string(),
-                            ])),
-                        });
-                    }
-                }
-                if !snap.is_zero_dv() && !snap.bridge.takes_no_course_guidance() {
-                    consider("align prograde helm guidance", &|| PaletteEntry {
-                        insert: "+helm/guidance prograde".to_string(),
-                        label: "[Space] Align Prograde".to_string(),
-                        detail: "+helm/guidance prograde".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+helm/guidance prograde".to_string(),
-                        ])),
-                    });
-                    consider("flip retrograde helm guidance", &|| PaletteEntry {
-                        insert: "+helm/guidance retrograde".to_string(),
-                        label: "[Space] Flip Retrograde".to_string(),
-                        detail: "+helm/guidance retrograde".to_string(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                            "+helm/guidance retrograde".to_string(),
-                        ])),
-                    });
-                }
-                if !snap.is_zero_dv()
-                    && let Some(lid) = self.pixel.target_rock(&contacts, &snap)
-                {
-                    let mcmd = format!("+helm/match {lid}");
-                    consider(&format!("match velocity lock {lid}"), &|| PaletteEntry {
-                        insert: mcmd.clone(),
-                        label: format!("[Space] Match Pocket ({lid})"),
-                        detail: mcmd.clone(),
-                        quest_action: Some(PaletteQuestAction::SubmitCommands(vec![mcmd.clone()])),
-                    });
-                }
-                consider("battle stations doctrine", &|| PaletteEntry {
-                    insert: "+helm/emcon combat".to_string(),
-                    label: "[Space] Doctrine: Battle Stations".to_string(),
-                    detail: "+helm/emcon combat ; +tac/pdc auto ; +tac/scan".to_string(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                        "+helm/emcon combat".to_string(),
-                        "+tac/pdc auto".to_string(),
-                        "+tac/scan".to_string(),
-                    ])),
-                });
-                consider("silent running doctrine", &|| PaletteEntry {
-                    insert: "+helm/emcon ghost".to_string(),
-                    label: "[Space] Doctrine: Silent Running".to_string(),
-                    detail: "+helm/emcon ghost ; +helm/thrust 0".to_string(),
-                    quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
-                        "+helm/emcon ghost".to_string(),
-                        "+helm/thrust 0".to_string(),
-                    ])),
-                });
+            let contacts = st::extract_orbital_contacts(Some(frame), holo);
+            let mut entry = |words: &str, label: String, orders: Vec<String>| {
+                order_entry(Some(frame), words, &label, &orders, &mut consider);
+            };
+            let one = |order: &str| vec![order.to_string()];
+            let alpha = st::evaluate_space_alpha_strike(&snap, self.pixel.space_salvo());
+            if alpha.len() >= 2 {
+                let label = format!("[Space] Alpha Strike ({} mounts)", alpha.len());
+                entry("alpha strike space fire all", label, alpha);
             }
+            for (words, label, order) in [
+                ("fire space beam lasers", "Fire Beam Lasers", "+tac/beam"),
+                (
+                    "fire space railgun spinal",
+                    "Fire Spinal Railgun",
+                    "+tac/railgun",
+                ),
+                ("launch space torpedo", "Launch Torpedo", "+tac/torp"),
+                ("space tactical scan", "Tactical Scan", "+tac/scan"),
+            ] {
+                entry(words, format!("[Space] {label}"), one(order));
+            }
+            let pdc_cmd = if snap.pdc_mode == Some(st::SpacePdcMode::Auto) {
+                "+tac/pdc manual"
+            } else {
+                "+tac/pdc auto"
+            };
+            let label = format!("[Space] Switch PDC ({pdc_cmd})");
+            entry("space pdc point defense auto", label, one(pdc_cmd));
+            let next_emcon = st::next_space_emcon(&snap.emcon);
+            entry(
+                "space cycle emcon posture",
+                format!("[Space] EMCON -> {next_emcon}"),
+                one(&format!("+helm/emcon {next_emcon}")),
+            );
+            if snap.thrust_permille > 0 || snap.bridge.lock_guided() {
+                let label = "[Space] Cut Torch Thrust".to_string();
+                entry("cut torch thrust 0", label, one("+helm/thrust 0"));
+            }
+            for (order, label) in [
+                ("intercept", "[Space] Intercept the Target"),
+                ("match", "[Space] Match the Target's Velocity"),
+                ("prograde", "[Space] Align Prograde"),
+                ("retrograde", "[Space] Flip Retrograde"),
+            ] {
+                let words = format!("helm guidance {label}");
+                let order = one(&format!("+helm/guidance {order}"));
+                entry(&words, label.to_string(), order);
+            }
+            if let Some(lid) = self.pixel.target_rock(&contacts, &snap) {
+                entry(
+                    &format!("match velocity lock {lid}"),
+                    format!("[Space] Match Pocket ({lid})"),
+                    one(&format!("+helm/match {lid}")),
+                );
+            }
+            entry(
+                "battle stations doctrine",
+                "[Space] Doctrine: Battle Stations".to_string(),
+                ["+helm/emcon combat", "+tac/pdc auto", "+tac/scan"]
+                    .map(str::to_string)
+                    .to_vec(),
+            );
+            entry(
+                "silent running doctrine",
+                "[Space] Doctrine: Silent Running".to_string(),
+                ["+helm/emcon ghost", "+helm/thrust 0"]
+                    .map(str::to_string)
+                    .to_vec(),
+            );
             consider("copy space engagement log", &|| PaletteEntry {
                 insert: String::new(),
                 label: "[Space] Copy Engagement Log".to_string(),
@@ -9744,7 +9698,21 @@ impl TuiApp {
     /// read-only background UI hydration command, then push it onto `r`. Any other command
     /// ends the window, or its own reply would be hidden. While a void is on offer no such query goes
     /// out, because the server drops the offer at the next command.
+    ///
+    /// An order of the bridge goes out only when its row is on, and otherwise says why (Q-53-1). Taking
+    /// the helm asks for the command, which a person who may not assign the stations goes without.
     pub fn submit_ui_command(&mut self, cmd: String, r: &mut InputResult) {
+        if is_space_order(&cmd)
+            && let Some(why) = order_refusal(self.bridge_frame(), &cmd)
+        {
+            if !cmd.starts_with("+helm/station ") {
+                self.push_local_line(&why);
+                return;
+            }
+            if self.bridge_frame().is_some() {
+                return;
+            }
+        }
         let is_query = is_background_ui_query(&cmd);
         if is_query && self.void_offer.open(&self.port_feeds, self.now()).is_some() {
             return;
@@ -10061,7 +10029,7 @@ impl TuiApp {
                 }
                 // 4. A contact in the picture: the one drawn under the click (B-357)
                 if let Some(order) = self.pixel.lock_under(ev.col, ev.row) {
-                    r.push_submit(order);
+                    self.submit_ui_command(order, r);
                     return;
                 }
                 r.redraw = false;
@@ -11295,6 +11263,7 @@ mod tests {
 
     use super::super::quests::assert_ready_to_leave;
     use super::super::screen::COCKPIT_ROWS;
+    use super::super::space_orders::testing::{with_orders, without_orders};
     use super::*;
     use mush_proto::{
         ClientKind, ColorDepth, NarrativeKind, NoticeAction, NoticeSeverity, ObjRef, PromptSpec,
@@ -16484,6 +16453,7 @@ mod tests {
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
         // In SpaceCockpit on CHART_SCREEN, z/x/c submit +tac/beam, +tac/torp, +tac/railgun
+        app.apply_event(&cockpit_frame(with_orders(serde_json::json!({}), &[])));
         let r_z = app.feed_input(b"z");
         let r_x = app.feed_input(b"x");
         let r_c = app.feed_input(b"c");
@@ -16931,6 +16901,8 @@ mod tests {
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
         // Deliver active 60 Hz docking session -> enters Docking automatically
+        let held = serde_json::json!({ "bridge": { "seat": "command", "assigned": true } });
+        app.apply_event(&cockpit_frame(with_orders(held, &[])));
         let _ = app.apply_event(&OutputEvent::Panel {
             feed: mush_pixel::docking::SPACE_DOCKING_FEED.into(),
             kind: PanelFrameKind::Keyframe,
@@ -17727,6 +17699,24 @@ mod tests {
         assert_eq!(app.quests_overlay.selected, 0);
     }
 
+    /// The player on the bridge of a ship, where the rows of her orders count.
+    fn aboard(app: &mut TuiApp) {
+        let bridge = serde_json::json!({ "mode": "interior", "room": "bridge" });
+        app.apply_event(&OutputEvent::Room(RoomView {
+            name: "Lark - Bridge".into(),
+            id: "#2".into(),
+            desc: RichText::plain("A room."),
+            contents: vec![],
+            exits: vec![],
+            zone: None,
+            ambient: [(SmolStr::new_static("tacsim"), bridge)].into(),
+        }));
+    }
+
+    fn cockpit_frame(data: Value) -> OutputEvent {
+        panel(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED, data)
+    }
+
     fn panel(feed: &str, data: Value) -> OutputEvent {
         OutputEvent::Panel {
             feed: feed.into(),
@@ -17740,20 +17730,19 @@ mod tests {
     #[test]
     fn b138_a_palette_entry_of_several_orders_sends_them_all() {
         let mut app = app();
-        app.apply_event(&panel(
-            mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
-            serde_json::json!({ "hull_pct": 100, "emcon": "STD", "contacts": [] }),
-        ));
+        aboard(&mut app);
+        let flying = |posture: &str| {
+            let frame = serde_json::json!({ "hull_pct": 100, "emcon": posture, "contacts": [] });
+            cockpit_frame(with_orders(frame, &[]))
+        };
+        app.apply_event(&flying("STD"));
         let picked = app.feed_input(b"\x0bsilent running\r");
         assert!(picked.submit.is_empty(), "the line asks first");
         assert_eq!(app.line.text(), "+helm/emcon ghost ; +helm/thrust 0");
         let sent = app.feed_input(b"\r");
         assert_eq!(sent.submit, ["+helm/emcon ghost", "+helm/thrust 0"]);
         // B-137: the palette's next posture follows the feed's word.
-        app.apply_event(&panel(
-            mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
-            serde_json::json!({ "hull_pct": 100, "emcon": "GHOST", "contacts": [] }),
-        ));
+        app.apply_event(&flying("GHOST"));
         app.feed_input(b"\x0bcycle emcon\r");
         assert_eq!(app.line.text(), "+helm/emcon passive");
         app.feed_input(b"\x15");
@@ -17791,12 +17780,10 @@ mod tests {
     fn b007_the_palette_lists_guidance_in_free_flight_alone() {
         for (flight, free) in [("free_flight", true), ("passage", false)] {
             let mut app = app();
-            app.apply_event(&panel(
-                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
-                serde_json::json!({
-                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": flight, "contacts": []
-                }),
-            ));
+            aboard(&mut app);
+            let frame = serde_json::json!({ "hull_pct": 100, "mode": flight, "contacts": [] });
+            let gone: &[&str] = if free { &[] } else { &["+helm/guidance"] };
+            app.apply_event(&cockpit_frame(without_orders(frame, gone)));
             app.feed_input(b"\x0bhelm guidance");
             let listed = app.palette_entries();
             for mode in ["prograde", "retrograde"] {
@@ -17811,13 +17798,12 @@ mod tests {
     fn cl8b_the_palette_lists_the_guidance_that_the_frame_opens() {
         for (intercept, matching) in [(true, false), (false, true), (false, false)] {
             let mut app = app();
-            app.apply_event(&panel(
-                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
-                serde_json::json!({
-                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": "bubble", "contacts": [],
-                    "bridge": { "seat": "helm", "can_intercept": intercept, "can_match": matching }
-                }),
-            ));
+            aboard(&mut app);
+            let frame = serde_json::json!({
+                "hull_pct": 100, "delta_v_mps": 500.0, "mode": "bubble", "contacts": [],
+                "bridge": { "seat": "helm", "can_intercept": intercept, "can_match": matching }
+            });
+            app.apply_event(&cockpit_frame(with_orders(frame, &[])));
             app.feed_input(b"\x0bhelm guidance");
             let listed = app.palette_entries();
             for (mode, open) in [("intercept", intercept), ("match", matching)] {
@@ -17837,17 +17823,67 @@ mod tests {
             ("free_flight", "match", false),
         ] {
             let mut app = app();
-            app.apply_event(&panel(
-                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
-                serde_json::json!({
-                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": mode, "contacts": [],
-                    "thrust_permille": 0, "bridge": { "seat": "helm", "guidance": guidance }
-                }),
-            ));
+            aboard(&mut app);
+            let frame = serde_json::json!({
+                "hull_pct": 100, "delta_v_mps": 500.0, "mode": mode, "contacts": [],
+                "thrust_permille": 0, "bridge": { "seat": "helm", "guidance": guidance }
+            });
+            app.apply_event(&cockpit_frame(with_orders(frame, &[])));
             app.feed_input(b"\x0bcut torch");
             let order = "+helm/thrust 0".to_owned();
             assert_eq!(app.palette_entries().contains(&order), listed, "{mode}");
         }
+    }
+
+    /// **A slot of the bar and a line of the palette follow the rows** (CL.8e): the gunner of the
+    /// server's own frame fires and does not steer, and a slot whose order is off says why.
+    #[test]
+    fn cl8e_the_bar_and_the_palette_follow_the_rows_of_the_orders() {
+        let sample = super::super::space_orders::testing::space_sample("space_cockpit.json");
+        let mut app = app();
+        aboard(&mut app);
+        app.apply_event(&cockpit_frame(sample));
+        app.port_walk.set_seated_at_helm(true);
+        for (query, order, listed) in [
+            ("beam lasers", "+tac/beam", true),
+            ("space torpedo", "+tac/torp", false),
+            ("cut torch thrust", "+helm/thrust 0", false),
+            ("intercept the target", "+helm/guidance intercept", false),
+        ] {
+            app.feed_input(b"\x0b");
+            app.feed_input(query.as_bytes());
+            let entries = app.palette_entries();
+            assert_eq!(entries.contains(&order.to_owned()), listed, "{entries:?}");
+            app.feed_input(b"\x15\x1b");
+        }
+
+        let bar = app.context_action_bar().expect("the bar of the helm");
+        let dim = |command: &str| {
+            let slot = bar.slots.iter().find(|slot| {
+                matches!(&slot.command, ActionSlotCommand::Prefill(line) if line.starts_with(command))
+            });
+            slot.unwrap_or_else(|| panic!("no slot of {command}"))
+                .cooling
+        };
+        assert!(!dim("+tac/beam"));
+        assert!(dim("+tac/torp") && dim("+tac/railgun") && dim("+helm/dock"));
+        let torpedo = bar.slots.iter().find(|slot| slot.label == "Torp");
+        let torpedo = torpedo.expect("a slot").slot;
+        let mut r = InputResult::default();
+        assert!(app.trigger_context_action_slot(torpedo, &mut r));
+        assert!(r.submit.is_empty() && app.line.text().is_empty());
+        assert!(
+            super::super::frame_text(&mut app, 120, 34).contains("No torpedo left her tubes"),
+            "the reason is on the screen"
+        );
+
+        // A command of a window goes the same way, and typing one is up to the server.
+        let mut r = InputResult::default();
+        app.submit_ui_command("+helm/dock stickney".to_owned(), &mut r);
+        app.submit_ui_command("+helm/station command".to_owned(), &mut r);
+        assert!(r.submit.is_empty(), "{:?}", r.submit);
+        app.submit_ui_command("+tac/scan".to_owned(), &mut r);
+        assert_eq!(r.submit, ["+tac/scan"]);
     }
 
     /// B-138: every builder of several orders opens with a verb the split knows.
@@ -17873,7 +17909,7 @@ mod tests {
             gt::build_evade_break_commands(&ground(true)),
             gt::build_ground_stance_commands(&ground(true), "ambush"),
             gt::build_ground_stance_commands(&ground(false), "assault"),
-            st::evaluate_space_alpha_strike(&space, false, false, 1),
+            st::evaluate_space_alpha_strike(&space, 1),
         ] {
             assert!(orders.len() > 1, "{orders:?}");
             let line = orders.join(ORDER_JOINT);
@@ -17886,6 +17922,8 @@ mod tests {
     #[test]
     fn b139_the_docking_palette_needs_no_picture() {
         let mut app = app();
+        aboard(&mut app);
+        app.apply_event(&cockpit_frame(with_orders(serde_json::json!({}), &[])));
         app.apply_event(&panel(
             mush_pixel::docking::SPACE_DOCKING_FEED,
             serde_json::json!({
@@ -22009,44 +22047,24 @@ mod tests {
         );
     }
 
-    /// B-367: the space log takes the lines heard aboard. The server sends no frame to a player
-    /// who leaves the ship, so the last live one is still held; a closed space picture is no sign
-    /// of a ship either.
+    /// The space log follows the frames and takes no line of text (CL.8e), so neither mail nor a
+    /// person's words reach it (B-145, B-367).
     #[test]
-    fn the_space_log_stops_when_the_player_leaves_the_ship() {
-        let room = |name: &str, tacsim: Value| {
-            OutputEvent::Room(RoomView {
-                name: name.into(),
-                id: "#2".into(),
-                desc: RichText::plain("A room."),
-                contents: vec![],
-                exits: vec![],
-                zone: None,
-                ambient: [(SmolStr::new_static("tacsim"), tacsim)].into(),
-            })
-        };
-        let cockpit = |data: Value| OutputEvent::Panel {
-            feed: mush_pixel::space_cockpit::SPACE_COCKPIT_FEED.into(),
-            kind: PanelFrameKind::Keyframe,
-            data,
-        };
+    fn cl8e_the_space_log_takes_no_line_of_text() {
         let mut app = app();
-        app.pixel.switch_kind_live(PictureKind::SpaceCockpit);
-        let hit = OutputEvent::Sys(RichText::plain("[PICKET] Heave to for inspection."));
-        let mut logged = |event: OutputEvent| {
-            app.apply_event(&event);
-            app.apply_event(&hit);
-            app.space_log.entries().len()
+        aboard(&mut app);
+        let hailed = |hailed: bool| {
+            cockpit_frame(serde_json::json!({
+                "callsign": "Lark", "picket": { "hailed": hailed, "pending": null }
+            }))
         };
-        let bridge = serde_json::json!({ "mode": "interior", "room": "bridge" });
-        assert_eq!(logged(room("Lark - Bridge", bridge)), 0, "no frame yet");
-        let live = serde_json::json!({ "callsign": "Lark" });
-        assert_eq!(logged(cockpit(live.clone())), 1);
-        let no_space = serde_json::json!({ "active": false });
-        assert_eq!(logged(cockpit(no_space)), 1, "no space around the ship");
-        assert_eq!(logged(cockpit(live)), 2);
-        let ashore = serde_json::json!({ "mode": "berth_gallery" });
-        assert_eq!(logged(room("Concourse", ashore)), 2, "ashore");
+        app.apply_event(&hailed(false));
+        app.apply_event(&OutputEvent::Sys(RichText::plain(
+            "[PICKET] Heave to for inspection.",
+        )));
+        assert!(app.space_log.entries().is_empty());
+        app.apply_event(&hailed(true));
+        assert_eq!(app.space_log.entries().len(), 1);
     }
 
     /// A line the server marks as an offer, as it reaches the client.
@@ -22255,6 +22273,8 @@ mod tests {
         app.feed_input(b"\x07vvv");
         assert_eq!(app.pixel_kind(), PictureKind::Docking);
         assert!(app.pixel_active());
+        aboard(&mut app);
+        app.apply_event(&cockpit_frame(with_orders(serde_json::json!({}), &[])));
         app.pixel.observe_docking(&serde_json::json!({
             "session_id": "dock-42-1", "dy_mm": -420, "dz_mm": 2400, "dampeners": false,
             "rcs_authority": { "trans_dv_mmps_per_frame": 32 }

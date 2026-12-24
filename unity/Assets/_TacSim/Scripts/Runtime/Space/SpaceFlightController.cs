@@ -240,18 +240,14 @@ namespace TacSim.Space
         /// <summary>The time left on damage control's patch: 0 when it holds, -1 when there is none.</summary>
         public int SubsystemPatchRemainingMs(string slug) =>
             slug != null && _subsystemPatchMs.TryGetValue(slug, out int ms) ? ms : -1;
-        /// <summary>B-215: false when the server says that coolant, decoys and repairs do not work now.</summary>
-        public bool BubbleActionsAllowed { get; private set; } = true;
-        public bool CanRepairSubsystem(string slug) => BubbleActionsAllowed && SubsystemPatchRemainingMs(slug) <= 0;
-        public List<string> RepairableSubsystems() => _activeSubsystemCrits.FindAll(CanRepairSubsystem);
+        /// <summary>The faults without a patch. Whether damage control may work on them now is the row of `+helm/repair`.</summary>
+        public List<string> RepairableSubsystems() => _activeSubsystemCrits.FindAll(slug => SubsystemPatchRemainingMs(slug) <= 0);
         /// <summary>B-116: whether the server says what the customs picket does.</summary>
         public bool HasPicketState { get; private set; }
         /// <summary>A picket holds the ship: she is told to heave to, and is neither cleared nor run.</summary>
         public bool PicketHailed { get; private set; }
         /// <summary>`submit` or `run` while customs has not recorded that order; else empty.</summary>
         public string PicketPending { get; private set; } = string.Empty;
-        /// <summary>Whether the server can take `+helm/submit` and `+helm/run` now, as far as it says.</summary>
-        public bool PicketOrdersOpen => !HasPicketState || (PicketHailed && PicketPending.Length == 0);
         public string PdcModeLabel { get; private set; } = string.Empty;
         public string EmconPosture { get; private set; } = "standard";
         public string ActiveSiteId { get; private set; } = string.Empty;
@@ -262,6 +258,30 @@ namespace TacSim.Space
         public string SelectedRockId { get; private set; } = string.Empty;
         public string LockedContactId { get; private set; } = string.Empty;
         // The bridge, from the last `space.cockpit` frame and from nothing else.
+        private JsonNode _orderFrame;
+        public bool HasOrderFrame => _orderFrame != null;
+        /// <summary>The control of an order of the bridge: on, off with the server's reason, or not there (Q-53-1).</summary>
+        public PortGateButton OrderGate(string line) => TacSimSpaceOrders.Gate(_orderFrame, line);
+        /// <summary>One control that gives several orders: the first of them that is off, or on.</summary>
+        public PortGateButton OrderGate(IReadOnlyList<string> lines)
+        {
+            var gate = OrderGate(lines[0]);
+            for (int i = 1; i < lines.Count && gate.Interactable; i++) gate = OrderGate(lines[i]);
+            return gate;
+        }
+        /// <summary>Whether the server takes this order now. When it does not, the player is told why.</summary>
+        public bool MayOrder(string line)
+        {
+            var gate = OrderGate(line);
+            if (!gate.Interactable) TellRefusal(gate.Reason);
+            return gate.Interactable;
+        }
+        public void TellRefusal(string reason)
+        {
+            if (!string.IsNullOrEmpty(reason)) OnOrderRefused?.Invoke(reason);
+        }
+        /// <summary>An order was not sent. The text is the server's reason.</summary>
+        public event Action<string> OnOrderRefused;
         /// <summary>`docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`. Empty before a frame.</summary>
         public string FlightMode { get; private set; } = string.Empty;
         /// <summary>The derelict on the tow line, as `#42`.</summary>
@@ -271,21 +291,18 @@ namespace TacSim.Space
         /// <summary>The contact in the collar, by its id. `+helm/tow` takes no other (B-30).</summary>
         public string ClampedContactId { get; private set; } = string.Empty;
         public bool IsTowedContact(string contactId) => TowedContactId.Length > 0 && TowedContactId == contactId;
-        /// <summary>Whether `+helm/tow` can put this contact on the line now.</summary>
-        public bool CanTowContact(string contactId) =>
-            ClampedContactId.Length > 0 && ClampedContactId == contactId && ActiveTowTargetId.Length == 0;
+        /// <summary>The control that puts this contact on the tow line. The row judges the one in the collar.</summary>
+        public PortGateButton TowGate(string contactId)
+        {
+            var gate = OrderGate("+helm/tow");
+            return gate.Interactable && ClampedContactId != contactId ? gate.Off("The clamp holds another contact.") : gate;
+        }
         /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty where no mode is taken.</summary>
         public string GuidanceMode { get; private set; } = string.Empty;
         /// <summary>Whether `+helm/thrust 0` ends anything: a burn, or an order that steers her against her lock, also
         /// while she coasts.</summary>
         public bool CanCutThrust => ThrottlePermille > 0f
             || (FlightMode == "bubble" && (GuidanceMode == "intercept" || GuidanceMode == "match"));
-        /// <summary>Whether `+helm/guidance intercept` works for the player now, by the frame alone.</summary>
-        public bool CanIntercept { get; private set; }
-        /// <summary>The line with which the server would refuse it. Empty when it would not.</summary>
-        public string InterceptBlockedText { get; private set; } = string.Empty;
-        /// <summary>Whether `+helm/guidance match` works for the player now, by the frame alone.</summary>
-        public bool CanMatch { get; private set; }
         /// <summary>The place the ship flies to by itself.</summary>
         public string AutopilotDestination { get; private set; } = string.Empty;
         /// <summary>The player's own station, `none` without one. Empty before a frame.</summary>
@@ -3841,8 +3858,6 @@ namespace TacSim.Space
         {
             FlightMode = "docked";
             GuidanceMode = string.Empty;
-            CanIntercept = CanMatch = false;
-            InterceptBlockedText = string.Empty;
             AutopilotDestination = string.Empty;
             ClampedContactId = string.Empty;
         }
@@ -3850,6 +3865,7 @@ namespace TacSim.Space
         /// <summary>Every frame is whole, so what it does not say has ended.</summary>
         public void ApplyBridgeState(JsonNode cockpit)
         {
+            _orderFrame = cockpit;
             var bridge = cockpit?["bridge"];
             bool seated = bridge != null && bridge.IsObject;
             FlightMode = cockpit?.Str("mode", string.Empty) ?? string.Empty;
@@ -3858,9 +3874,6 @@ namespace TacSim.Space
                 : string.Empty;
             BridgeSeatAssigned = seated && bridge.Bool("assigned", false);
             GuidanceMode = seated ? bridge.Str("guidance", string.Empty) : string.Empty;
-            CanIntercept = seated && bridge.Bool("can_intercept", false);
-            InterceptBlockedText = seated ? bridge.Str("intercept_blocked_text", string.Empty) : string.Empty;
-            CanMatch = seated && bridge.Bool("can_match", false);
             AutopilotDestination = seated ? bridge.Str("autopilot", string.Empty) : string.Empty;
             string HullWord(string key, string word)
             {
@@ -3876,7 +3889,6 @@ namespace TacSim.Space
         {
             _damagedSubsystems.Clear();
             _subsystemPatchMs.Clear();
-            BubbleActionsAllowed = true;
             HasPicketState = false;
             PicketHailed = false;
             PicketPending = string.Empty;
@@ -3895,7 +3907,6 @@ namespace TacSim.Space
         private void ApplyBubbleAndPicketState(JsonNode cockpit)
         {
             ClearBubbleAndPicketState();
-            BubbleActionsAllowed = cockpit.Bool("bubble_active", true);
             // A server without the field says only what a repair takes.
             ReadSubsystemSlugs(cockpit.ContainsKey("damaged_subsystems") ? cockpit["damaged_subsystems"] : cockpit["crits"], _damagedSubsystems);
             var patches = cockpit["patches"];
@@ -4636,6 +4647,9 @@ namespace TacSim.Space
             if (ActiveDockingSession == null)
                 return;
 
+            bool flies = !SamplePilotDockingInput().Equals(default(DockingControlInput));
+            if (flies && !_dockingKeyHeld) MayOrder(DockingOrder);
+            _dockingKeyHeld = flies;
             ProcessDockingHotkeys(
                 Input.GetKeyDown(KeyCode.X),
                 Input.GetKeyDown(KeyCode.G),
@@ -4803,7 +4817,7 @@ namespace TacSim.Space
             }
 
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            if (!overUi && Input.GetMouseButtonDown(0) && !IsDockingActive && !IsHullWrecked)
+            if (!overUi && Input.GetMouseButtonDown(0) && !IsDockingActive)
             {
                 Camera cam = Camera.main;
                 if (cam != null && Vector3.Distance(cam.transform.position, OrbitalStageOrigin) < 280f)
@@ -4826,12 +4840,12 @@ namespace TacSim.Space
 
         public bool TryHandleOrbital3DClick(string targetKey)
         {
-            if (IsDockingActive || IsHullWrecked || string.IsNullOrWhiteSpace(targetKey))
+            if (IsDockingActive || string.IsNullOrWhiteSpace(targetKey))
                 return false;
             if (!MushProtocol.TryValidateSafeCommandToken(targetKey, out string safeKey))
                 return false;
             bool isRock = _knownRockIds.Contains(targetKey);
-            if (isRock && HasDeltaV && DeltaVMps <= 0)
+            if (!MayOrder(isRock ? $"+helm/approach {safeKey}" : $"+tac/lock {safeKey}"))
                 return false;
             if (isRock) SelectedRockId = safeKey;
             else LockedContactId = safeKey;
@@ -4839,9 +4853,13 @@ namespace TacSim.Space
             return true;
         }
 
+        /// <summary>One row stands for the whole session: its pulses, its tape and its end.</summary>
+        private const string DockingOrder = "+helm/dock abort";
+        private bool _dockingKeyHeld;
+
         public bool TriggerDockingBrakePulse()
         {
-            if (ActiveDockingSession == null || IsHullWrecked) return false;
+            if (ActiveDockingSession == null || !MayOrder(DockingOrder)) return false;
             _pendingBrakePulseFrames = 12;
             if (!Application.isPlaying)
             {
@@ -4853,7 +4871,7 @@ namespace TacSim.Space
 
         public bool TriggerDockingDampenerToggle()
         {
-            if (ActiveDockingSession == null || IsHullWrecked) return false;
+            if (ActiveDockingSession == null || !MayOrder(DockingOrder)) return false;
             _pendingDampenerToggle = true;
             if (!Application.isPlaying)
             {
@@ -4865,14 +4883,14 @@ namespace TacSim.Space
 
         public bool TriggerDockingAssistToggle()
         {
-            if (ActiveDockingSession == null || IsHullWrecked) return false;
+            if (ActiveDockingSession == null || !MayOrder(DockingOrder)) return false;
             GuidanceAssistEnabled = !GuidanceAssistEnabled;
             return true;
         }
 
         public bool TriggerDockingAbort()
         {
-            if (ActiveDockingSession == null || _tapeSubmittedAwaitingServer) return false;
+            if (ActiveDockingSession == null || _tapeSubmittedAwaitingServer || !MayOrder(DockingOrder)) return false;
             _pendingAbort = true;
             return true;
         }
@@ -4882,12 +4900,14 @@ namespace TacSim.Space
             if (KeyboardSuspended || ActiveDockingSession == null || _tapeSubmittedAwaitingServer)
                 return false;
             bool handled = false;
-            if (keyXDown && !IsHullWrecked)
+            if ((keyXDown || keyGDown || keyBackspaceDown) && !MayOrder(DockingOrder))
+                return true;
+            if (keyXDown)
             {
                 _pendingDampenerToggle = true;
                 handled = true;
             }
-            if (keyGDown && !IsHullWrecked)
+            if (keyGDown)
             {
                 GuidanceAssistEnabled = !GuidanceAssistEnabled;
                 handled = true;
@@ -4929,7 +4949,7 @@ namespace TacSim.Space
 
         public DockingControlInput ResolveEffectiveDockingInput(DockingControlInput manualInput)
         {
-            if (IsHullWrecked)
+            if (!OrderGate(DockingOrder).Interactable)
             {
                 GuidanceAssistEnabled = false;
                 return default;
@@ -4943,7 +4963,7 @@ namespace TacSim.Space
 
         public DockingControlInput SanitizePilotDockingInput(DockingControlInput inp)
         {
-            if (IsHullWrecked)
+            if (!OrderGate(DockingOrder).Interactable)
                 return default;
             if (inp.ClosurePulse > 0 &&
                 ActiveDockingSession != null &&

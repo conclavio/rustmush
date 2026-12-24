@@ -188,10 +188,10 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
     // ONLY while a desk is open to consume it, and still lets refusals/arrivals through.
     let mut r3 = InputResult::default();
     app.handle_key(Key::F(12), &mut r3); // open World Affairs Desk
-    app.submit_ui_command("+build".to_string(), &mut r3);
+    app.submit_ui_command("+enduser".to_string(), &mut r3);
     let before = app.scrollback.len();
     app.apply_event(&OutputEvent::Sys(RichText::plain(
-        "Your site proposals: a cantina",
+        "The Registry has you as an end user.",
     )));
     assert_eq!(
         app.scrollback.len(),

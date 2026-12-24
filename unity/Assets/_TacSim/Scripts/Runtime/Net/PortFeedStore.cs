@@ -77,7 +77,7 @@ namespace TacSim.Net
         /// <summary>The server's reason, in the words of the command, or null. Plain text.</summary>
         public readonly string Reason;
 
-        private PortGateButton(bool offered, bool interactable, string reason)
+        internal PortGateButton(bool offered, bool interactable, string reason)
         {
             Offered = offered;
             Interactable = interactable;
@@ -346,7 +346,7 @@ namespace TacSim.Net
             foreach (var slot in ask.Slots)
             {
                 if (slot.Ask == ask) slot.Ask = null;
-                slot.Revision = NumberOf(revisions, slot);
+                slot.Revision = NumberOf(GoesBy(slot) != null ? ask.Revisions : revisions, slot);
                 if (!off && ToldToWait(frame, slot)) continue;
                 SetView(slot, ViewOf(frame, off, slot));
             }
@@ -567,8 +567,23 @@ namespace TacSim.Net
                 foreach (string goesBy in PassageGoesBy) sum += revisions[goesBy].AsStrictLong();
                 return sum;
             }
-            var told = revisions[$"{slot.Feed}/{slot.Section}"];
+            var told = revisions[GoesBy(slot) ?? $"{slot.Feed}/{slot.Section}"];
             return (told.IsNull ? revisions[slot.Section] : told).AsStrictLong();
+        }
+
+        /// <summary>
+        /// The number that a section goes by when nothing counts it, or null. Which work of the operation the player may take
+        /// depends on where their ship is docked. An answer's header has only the numbers of its own feed, so that one is
+        /// not there. Whether they may ask for a site depends on their standing.
+        /// </summary>
+        private static string GoesBy(Slot slot)
+        {
+            switch ($"{slot.Feed}/{slot.Section}")
+            {
+                case "port.network/isidis_operation": return "port.trade/ship";
+                case "build/places": return "build/standing";
+                default: return null;
+            }
         }
 
         private static string KeyOf(JsonNode queryParams) =>

@@ -153,15 +153,8 @@ impl Roster {
             // This old-binary fixture predates both passenger v2 and its later
             // follow-ups; unlike production it has no dependency-upgrade wait.
             packs.retain(|pack| pack.manifest().id().as_str() != tacsim::quest::packs::LEILA_PACK);
-            let old =
-                mush_content::load_pack(include_str!("../../content/passengers/stickney_v1.json"))
-                    .expect("the immutable passenger v1 pack verifies");
-            assert_eq!(old.manifest().version(), 1);
-            let current = packs
-                .iter_mut()
-                .find(|pack| pack.manifest().id() == old.manifest().id())
-                .expect("the passenger pack is composed");
-            *current = old;
+            let old = include_str!("../../content/passengers/stickney_v1.json");
+            support::put_older(&mut packs, serde_json::from_str(old).expect("passenger v1"));
             let mut appliers = mush_content::Appliers::new();
             mush_atlas::register_appliers(&mut appliers).unwrap();
             mush_npc::content::register_appliers(&mut appliers).unwrap();

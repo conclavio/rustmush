@@ -789,8 +789,9 @@ namespace TacSim.Tests
             OpenTrade(TradeTerminalTab.History);
             Assert.AreEqual(3, Desk.ParsedDebtCount);
             // The berth's rent is taken by itself, and the server says so.
-            StringAssert.Contains("[DUE] Debt #52 · 5.00cr to Stickney Yards — #52 is taken from your account when it falls due.", Words("DebtCard_52"));
-            Assert.IsFalse(Button("DebtCard_52", "PAY NOW").interactable);
+            string rent = Section("port.finance", "obligations")["rows"].AsArray()[0].Str("id");
+            StringAssert.Contains($"[DUE] Debt #{rent} · 5.00cr to Stickney Yards — #{rent} is taken from your account when it falls due.", Words($"DebtCard_{rent}"));
+            Assert.IsFalse(Button($"DebtCard_{rent}", "PAY NOW").interactable);
             StringAssert.Contains("unknown to Ceres Freeport — The server did not say how much it is.", Words("DebtCard_63"));
             Assert.IsFalse(Button("DebtCard_63", "PAY NOW").interactable);
             StringAssert.Contains("[DELINQUENT] Debt #14 · 250.00cr", Words("DebtCard_14"));
@@ -818,7 +819,8 @@ namespace TacSim.Tests
                 _coord.Hud.CharacterSheet.RefreshContents();
                 return _coord.Hud.CharacterSheet.PilotSummarySnapshot.Split('\n').Single(l => l.Contains("CREDIT LINE:"));
             }
-            StringAssert.EndsWith("Posted 24490.00cr · Held 847.00cr · Available <b>23643.00cr</b>", Line());
+            string Sum(string name) => Section("port.finance", "credit").Str(name);
+            StringAssert.EndsWith($"Posted {Sum("posted_text")} · Held {Sum("held_text")} · Available <b>{Sum("available_text")}</b>", Line());
             Section("port.finance", "credit").RemoveKey("held_text");
             _server.Change("port.finance/credit");
             Follow();

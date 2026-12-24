@@ -48,6 +48,7 @@ mod sailing_plan;
 pub mod screen;
 pub mod sheet;
 pub mod sound;
+pub mod space_orders;
 pub mod space_tactics;
 pub mod squad_desk;
 pub mod trade_desk;

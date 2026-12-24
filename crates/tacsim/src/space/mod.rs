@@ -23,6 +23,7 @@ pub mod duty;
 pub mod guidance;
 pub mod mining;
 pub mod op_sides;
+pub mod orders;
 pub mod picket;
 pub mod save;
 pub mod sortie;
@@ -86,6 +87,7 @@ pub use mining::{
     lookup_orbital_cluster, ore_specific_volume_l_per_t, resolve_cluster_host_room,
     rock_uncommitted_pool_tonnes, unit_hold_capacity_kg, unit_hold_capacity_tonnes,
 };
+pub use orders::{OrderList, OrderRow};
 #[cfg(test)]
 pub use picket::build_kirkwood_picket_ships;
 #[cfg(test)]

@@ -178,12 +178,17 @@ fn the_sailing_tab_shows_the_verdict_and_the_reason_and_lets_her_leave_only_when
     server.press(b"uu");
     assert!(server.commands.is_empty(), "{:?}", server.commands);
 
-    server
-        .frames
-        .insert(PASSAGE_FEED.to_owned(), sample("port_passage.json"));
+    let passage = sample("port_passage.json");
+    let fuel = |key: &str| passage["passage"][key].to_string();
+    let ready = format!(
+        "[READY TO LEAVE] Fuel {}/{} t",
+        fuel("tank_t"),
+        fuel("tank_needed_t")
+    );
+    server.frames.insert(PASSAGE_FEED.to_owned(), passage);
     server.change(&["port.trade/ship"]);
     server.pass(ANSWERED);
-    assert!(server.screen().contains("[READY TO LEAVE] Fuel 108/50 t"));
+    assert!(server.screen().contains(&ready), "{ready}");
     server.press(b"uu");
     assert_eq!(server.commands, ["+ship/undock ceres"]);
 }

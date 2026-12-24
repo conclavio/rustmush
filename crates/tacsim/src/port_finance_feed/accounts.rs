@@ -5,7 +5,8 @@ use mush_economy::{Account, AccountStatus, Amount, EconomySnapshot, EconomyStore
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
-use crate::port_feed_wire::{Reader, Share, capped};
+use super::known_whose_json;
+use crate::port_feed_wire::{Reader, Share, capped, merged};
 use crate::port_trade_feed::format_price;
 
 /// Maximum visible accounts included in one frame.
@@ -23,12 +24,10 @@ fn account_status_label(status: AccountStatus) -> &'static str {
 pub(super) fn build_account_json(w: &World, actor: ObjId, account: &Account) -> Value {
     let available = account.available().unwrap_or(Amount::ZERO);
     let inst = Some(&account.instrument);
-    let is_personal = account.owner == PrincipalId::Object(actor);
-    json!({
+    let account_json = json!({
         "id": account.id.0,
         "name": account.name.as_str(),
         "instrument": account.instrument.as_str(),
-        "is_personal": is_personal,
         "scope_id": account.scope.map(|s| s.0),
         "status": account_status_label(account.status),
         "posted_minor": account.posted_balance.minor(),
@@ -37,7 +36,9 @@ pub(super) fn build_account_json(w: &World, actor: ObjId, account: &Account) -> 
         "held_text": format_price(w, inst, account.held_amount),
         "available_minor": available.minor(),
         "available_text": format_price(w, inst, available),
-    })
+        "may_spend": mush_economy::may_spend_from(w, actor, account.id),
+    });
+    merged(account_json, known_whose_json(w, actor, &account.owner))
 }
 
 /// Every account that may be the reader's to follow. Somebody whom an account's rule names may
@@ -61,15 +62,20 @@ fn accounts_to_ask_about<'a>(
         .collect()
 }
 
-/// The accounts that are the reader's to follow: open before closed, by [`Share`], then the lowest
-/// number.
-pub(super) fn build_accounts_json(w: &World, reader: Reader, include_closed: bool) -> Value {
-    let share = |account: &Account| match &account.owner {
+/// Whose account it is to the reader, `None` when it is not theirs to follow.
+pub(super) fn share_of_account(w: &World, reader: Reader, account: &Account) -> Option<Share> {
+    match &account.owner {
         PrincipalId::Organization(_) => reader.of_organization(|| {
             mush_economy::may_view_account_by_right(w, reader.actor, account.id)
         }),
         owner => reader.share(w, owner),
-    };
+    }
+}
+
+/// The accounts that are the reader's to follow: open before closed, by [`Share`], then the lowest
+/// number.
+pub(super) fn build_accounts_json(w: &World, reader: Reader, include_closed: bool) -> Value {
+    let share = |account: &Account| share_of_account(w, reader, account);
     let mut seen: Vec<(Share, &Account)> = w
         .module_state::<EconomyStore>()
         .map_or_else(Vec::new, |economy| {

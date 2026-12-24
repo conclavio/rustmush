@@ -812,6 +812,12 @@ impl SpaceShipState {
         self.patches.iter().any(|p| p.crit == crit && p.in_hand())
     }
 
+    /// Whether every burn from here on would go into her return reserve.
+    #[must_use]
+    pub const fn at_return_reserve(&self) -> bool {
+        self.delta_v_mps <= self.return_reserve_dv_mps
+    }
+
     /// **Why she can launch no decoy now** (Q-53-13; review 53a B-423), `None` when she can. One
     /// is up at a time: a second would spend a canister and add nothing.
     #[must_use]
@@ -2409,10 +2415,7 @@ impl LocalSpaceBubble {
             ship.thrust_mmps2 = [0, 0, 0];
             return Ok([0, 0, 0]);
         }
-        if requested_mag_mmps2 > 0
-            && !force_into_reserve
-            && ship.delta_v_mps <= ship.return_reserve_dv_mps
-        {
+        if requested_mag_mmps2 > 0 && !force_into_reserve && ship.at_return_reserve() {
             return Err(SpaceCombatEvent::TankReserveWarning {
                 ship_id: ship.id.clone(),
                 remaining_dv_mps: ship.delta_v_mps,
@@ -3751,6 +3754,7 @@ impl LocalSpaceBubble {
             mode: FlightMode::Bubble,
             bubble_active: true,
             bridge: None,
+            orders: super::orders::OrderList::default(),
             tow: None,
             clamp: None,
             yaw_deg,

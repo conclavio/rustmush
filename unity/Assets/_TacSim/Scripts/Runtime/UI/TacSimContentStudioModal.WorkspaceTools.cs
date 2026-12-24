@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Threading.Tasks;
 using TacSim.Core;
 using UnityEngine;
 
@@ -101,11 +100,11 @@ namespace TacSim.UI
                 var files = GetFilteredWorkspaceFiles();
                 return Lines($"{files.Count} file(s)", files.ConvertAll(f => $"{f.RepoPath} ({f.Id})"));
             }, Pick("State", "all", "unsigned", "refused", "new", "cascade"), MayBox("With the words")));
-            tools.Add(Tell("File Diff", "The diff of the selected file.", i =>
+            tools.Add(Tell("File Diff", "The diff of the selected file, as a patch for git. With a filter it is only for reading.", i =>
             {
                 SetWorkspaceFilters(WorkspaceStatusFilter, WorkspaceFilterQuery, i.Yes(0), i.Text(1));
                 return GetFilteredWorkspaceDiff(SelectedEntryId);
-            }, Pick("Changed lines only", "yes", "no"), MayBox("With the words")));
+            }, Pick("Changed lines only", "no", "yes"), MayBox("With the words")));
             tools.Add(Tell("Diff of All Files", "One diff of every staged file, to copy.", i => BuildCombinedWorkspaceDiff()));
             tools.Add(Do("Review Followers", "Opens the first file that a check staged because it requires another.", i =>
             {
@@ -217,33 +216,8 @@ namespace TacSim.UI
 
         // ---- The pull request ----
 
-        /// <summary>Asks the content pull request service how it stands. A test puts its own in here.</summary>
-        public Func<string, string, Task<ContentRepoStatus>> FetchRepoStatus = TacSimContentPrCoordinator.FetchRepoStatusAsync;
-
-        private async void ShowRepoStatus()
-        {
-            string text;
-            try
-            {
-                var st = await FetchRepoStatus(PrBaseUrl, _workspacePrToken.Trim());
-                text = $"Service: {(st.Enabled ? "on" : "off")}\nBase: {st.BaseBranch} @ {st.HeadSha}\nMay push: {(st.PushEnabled ? "yes" : "no")}\nCan open pull requests: {(st.GhAvailable ? "yes" : "no")}\n"
-                    + $"May change: {string.Join(", ", st.Allowlist)}\nOpen branches of the studio: {(st.OpenStudioBranches.Count > 0 ? string.Join(", ", st.OpenStudioBranches) : "none")}";
-            }
-            catch (Exception ex)
-            {
-                text = "The service did not answer: " + ex.Message;
-            }
-            ShowToolResult(text);
-        }
-
         private void AddPullRequestTools(List<StudioTool> tools)
         {
-            tools.Add(Tell("Repository Status", "Whether the pull request service is on, with the token of the form.", i =>
-            {
-                ShowToolResult($"Asking {PrBaseUrl}...");
-                ShowRepoStatus();
-                return _toolResult;
-            }));
             var fix = Do("Mend Simple Blocks", "Keeps the live text of changed packs, drops unchanged files and raises old pins.", i => AutoRemediateWorkspacePrIssues(out _, out _, out _));
             fix.AsksFirst = true;
             fix.Changes = i =>
@@ -287,7 +261,7 @@ namespace TacSim.UI
             tools.Add(Tell("Notes for the Reader", "The whole text of a pull request: changes, risks, advice and how to check them.", i => ComposeWorkspacePrReleaseNotes()));
             tools.Add(Tell("Reviewer Checklist", "Changes that can break what players have, and what to look at.", i => ExportWorkspaceMigrationMarkdown()));
             tools.Add(Tell("Commands to Verify", "The tests that cover the changed files.", i => ComposeWorkspaceVerificationCommands()));
-            tools.Add(Tell("Lines for New Packs", "What a new pack needs in the repository.", i => Lines("Rust registration", GetNewPackRegistrationSnippets().ConvertAll(s => $"{s.repoPath}\n{s.snippet}"))));
+            tools.Add(Tell("Lines for New Packs", "What a new pack needs in the repository.", i => Lines("New packs", GetNewPackRegistrationSnippets().ConvertAll(s => $"{s.repoPath}\n{s.snippet}"))));
 
             tools.Add(Tell("Split into Pull Requests", "How the files could go in several smaller pull requests.", i =>
                 PlanWorkspacePrWaves(i.Int(0), i.Int(1) * 1024, "main", i.Yes(2)).MarkdownPlan,

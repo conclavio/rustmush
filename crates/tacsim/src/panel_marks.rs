@@ -3,7 +3,8 @@
 //!
 //! The rules for a mark are in [`mush_core::panel_changes`]. A writer of this crate calls a
 //! function here after its write. For the records of a crate below, this module listens: to
-//! [`WorldEvent::ActionStateChanged`] for goods and to the economy's events for money and deals.
+//! [`WorldEvent::ActionStateChanged`] for goods and to the economy's word on its records for money and
+//! deals.
 //! Who gets a mark is asked of the functions that the feeds themselves ask who reads the row.
 //!
 //! A section with no mark is in the list "Sections with no number" of
@@ -15,15 +16,13 @@ use std::sync::Arc;
 use mush_core::{
     Ctx, ModError, ObjId, PanelSectionHandle, Registrar, World, WorldEvent, WorldEventKind,
 };
-use mush_economy::{
-    AccountId, EconomicEvent, EconomyObserver, EconomyStore, ObligationId, TransactionId, VaultId,
-};
+use mush_economy::{EconomicEvent, EconomyObserver, EconomyStore, ObligationId, VaultId, Written};
 use mush_inventory::{EndpointRef, InventoryHandles};
 use mush_market::MarketStore;
 use mush_org::PrincipalId;
 
 use crate::port::berth::{berth_billed, berth_debtor_for};
-use crate::port::credit::own_account;
+use crate::port::credit::own_account_of;
 use crate::port::epoch::EpochKey;
 use crate::port::families::PortHandles;
 use crate::port::locker::{Locker, locker_of};
@@ -44,8 +43,6 @@ struct Marks {
     berth: PanelSectionHandle,
     hulls: PanelSectionHandle,
     credit: PanelSectionHandle,
-    /// How many of the economy's posts since the boot [`money_moved`] has told of.
-    posts_told: u64,
 }
 
 /// Register the sections and listen for the goods. The composition wires [`PanelMoney`].
@@ -62,7 +59,6 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         berth: reg.panel_section("port.trade/berth")?,
         hulls: reg.panel_section("port.fleet/hulls")?,
         credit: reg.panel_section("port.finance/credit")?,
-        posts_told: 0,
     };
     reg.state(marks);
     reg.subscribe(WorldEventKind::ActionStateChanged, Arc::new(commit_landed));
@@ -319,9 +315,8 @@ fn berth_debt_changed(w: &mut World, id: ObligationId) {
 
 // ---- goods and money --------------------------------------------------------
 
-/// A commit is live: what it did to goods, to money, and to the mind aboard a ship.
+/// A commit is live: what it did to goods, and to the mind aboard a ship.
 fn commit_landed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
-    money_moved(ctx.w);
     for ship in minds_written(ctx.w, ev) {
         mind_changed(ctx.w, ship);
     }
@@ -331,6 +326,7 @@ fn commit_landed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     };
     if !places.is_empty() {
         goods_changed(ctx.w, &places);
+        crate::port_finance_feed::goods_changed(ctx.w, &places);
     }
 }
 
@@ -376,60 +372,14 @@ fn goods_changed(w: &mut World, places: &BTreeSet<EndpointRef>) {
     });
 }
 
-/// **Credits moved or were held**: for each player whose own credit account is in a transaction
-/// that nobody was told of yet.
-///
-/// The economy tells its observers of a transaction ([`PanelMoney`]), but not of one that lands
-/// with a composed commit, as the price of a refit or of a mind does. So every commit asks here.
-fn money_moved(w: &mut World) {
-    let (Some(economy), Some(marks)) =
-        (w.module_state::<EconomyStore>(), w.module_state::<Marks>())
-    else {
-        return;
-    };
-    let posts = economy.posts_since_boot();
-    let new = posts.saturating_sub(marks.posts_told);
-    if new == 0 {
-        return;
-    }
-    let next = economy.peek_next_transaction();
-    let accounts: BTreeSet<AccountId> = (next.saturating_sub(new)..next)
-        .filter_map(|id| economy.transaction(TransactionId(id)))
-        .flat_map(|post| {
-            let lines = post.lines.iter().map(|line| line.account);
-            lines.chain(post.hold_effects.iter().map(|effect| effect.hold.account))
-        })
-        .collect();
-    let players: Vec<ObjId> = accounts
-        .into_iter()
-        .filter_map(|account| {
-            let owner = match economy.snapshot().account(account)?.owner {
-                PrincipalId::Object(owner) => owner,
-                PrincipalId::Organization(_) | PrincipalId::System(_) => return None,
-            };
-            (own_account(w, owner)?.id == account).then_some(owner)
-        })
-        .collect();
-    let (balance, credit) = (marks.balance.clone(), marks.credit.clone());
-    if let Some(marks) = w.module_state_mut::<Marks>() {
-        marks.posts_told = posts;
-    }
-    for player in players {
-        balance.mark(w, player);
-        credit.mark(w, player);
-    }
-}
-
-/// **The economy's word on a player's money, their purchases and their berths.** The composition
-/// wires it before the market's own observer, which forgets a purchase that fell through.
+/// **The economy's word on a player's money, their purchases and their berths.** The composition wires
+/// it before the market's own observer, which forgets a purchase that fell through.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PanelMoney;
 
 impl EconomyObserver for PanelMoney {
     fn on_economic_event(&self, ctx: &mut Ctx<'_>, ev: &EconomicEvent) {
         match ev {
-            // A change of a hold is in the transaction that made it.
-            EconomicEvent::TransactionPosted { .. } => money_moved(ctx.w),
             EconomicEvent::ContractChanged { id, .. } => {
                 let buyer = ctx.w.module_state::<MarketStore>().and_then(|market| {
                     let quote = market.quote(market.quote_of_contract(*id)?)?;
@@ -441,10 +391,27 @@ impl EconomyObserver for PanelMoney {
                 }
             }
             EconomicEvent::ObligationChanged { id, .. } => berth_debt_changed(ctx.w, *id),
-            EconomicEvent::HoldChanged { .. }
+            EconomicEvent::TransactionPosted { .. }
+            | EconomicEvent::HoldChanged { .. }
             | EconomicEvent::AssetTitleChanged { .. }
             | EconomicEvent::EscalationOpened { .. } => {}
         }
+    }
+
+    /// **The player's own credit account was written**, also by a composed commit, as the price of a
+    /// refit or of a mind is: both sections that show it are told here and nowhere else.
+    fn on_written(&self, w: &mut World, record: Written<'_>) {
+        let Written::Account(account) = record else {
+            return;
+        };
+        let (Some(owner), Some(marks)) = (
+            own_account_of(w, account),
+            w.module_state::<Marks>().cloned(),
+        ) else {
+            return;
+        };
+        marks.balance.mark(w, owner);
+        marks.credit.mark(w, owner);
     }
 }
 
@@ -519,65 +486,77 @@ mod tests {
         mush_core::panel_changes::revision(tw.world(), who, section)
     }
 
-    /// **Money that comes with a composed commit is told of too.** The economy tells its observers
-    /// nothing then, as here, where nobody listens to it. The commit's own word on its records is
-    /// enough, and it is told once. What comes to another account of theirs is not their balance.
+    /// **A write of the player's own credit account is told once, and no other account of theirs is.** The
+    /// announcement of the commit adds nothing. A frozen one is told too: they have none to spend from
+    /// then.
     #[test]
-    fn a_payment_that_no_observer_heard_of_is_told_with_the_commit() -> TestResult {
+    fn a_write_of_the_own_credit_account_is_told_once() -> TestResult {
         let mut tw = TestWorld::with_modules(vec![
             Box::new(mush_org::OrgModule::new()),
-            Box::new(mush_economy::EconomyModule::new()),
+            Box::new(mush_economy::EconomyModule::new().with_observers(vec![Arc::new(PanelMoney)])),
             Box::new(crate::TacsimRuleset::with_config(crate::TacsimConfig {
                 enabled: true,
                 ..crate::TacsimConfig::default()
             })),
         ]);
         let [payee, other] = ["Payee", "Other"].map(|name| tw.spawn_player(name));
-        for (code, mint) in [
+        let kinds = [
             (crate::economy::CREDIT, "test.mint"),
             ("test.scrip", "test.press"),
-        ] {
+        ];
+        for (code, mint) in kinds {
             mush_testkit::funding::Funding::instrument(code, 2)
                 .system(mint)
                 .open(payee)
                 .open(other)
                 .run(&mut tw)?;
         }
-        // Pay the payee in `code`, and then say twice that a commit landed.
-        let mut pay = |code: &str| -> Result<[[[u64; 2]; 2]; 3], Box<dyn std::error::Error>> {
-            let numbers = |tw: &TestWorld| {
-                [payee, other].map(|who| {
-                    ["port.trade/balance", "port.finance/credit"].map(|s| number(tw, who, s))
-                })
-            };
+        let numbers = |tw: &TestWorld| {
+            [payee, other].map(|who| {
+                ["port.trade/balance", "port.finance/credit"].map(|s| number(tw, who, s))
+            })
+        };
+        // The opening of the one in credits is told to its owner.
+        check_eq!(numbers(&tw), [[1, 1]; 2]);
+        let mut told = Vec::new();
+        for (code, _) in kinds {
             let economy = tw.world().module_state::<EconomyStore>();
             let accounts = economy.ok_or("the economy")?.snapshot().accounts();
             let (mut from, mut to) = (None, None);
             for account in accounts.filter(|a| a.instrument.as_str() == code) {
                 match account.owner {
-                    PrincipalId::System(_) => from = Some(account.id.0),
-                    PrincipalId::Object(who) if who == payee => to = Some(account.id.0),
+                    PrincipalId::System(_) => from = Some(account.id),
+                    PrincipalId::Object(who) if who == payee => to = Some(account.id),
                     PrincipalId::Object(_) | PrincipalId::Organization(_) => {}
                 }
             }
             let (from, to) = from.zip(to).ok_or("the accounts")?;
-            tw.exec_ok(mush_core::GOD, &format!("@econ/mint {from}={to} 500"));
-            let mut told = [numbers(&tw); 3];
-            for after in told.iter_mut().skip(1) {
-                let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
-                let commit = WorldEvent::ActionStateChanged {
-                    owner: mush_core::mechanics::OwnerId::new("industry")?,
-                    family: mush_core::action_state::StateFamilyId::new("industry_work_orders")?,
-                    keys: Vec::new(),
-                };
-                tw.engine_mut().emit_world_event(&commit, &mut out, &mut fx);
-                *after = numbers(&tw);
-            }
-            Ok(told)
-        };
-        let (none, once) = ([[0, 0], [0, 0]], [[1, 1], [0, 0]]);
-        check_eq!(pay(crate::economy::CREDIT)?, [none, once, once]);
-        check_eq!(pay("test.scrip")?, [once; 3]);
+            let before = numbers(&tw)[0];
+            tw.exec_ok(
+                mush_core::GOD,
+                &format!("@econ/mint {}={} 500", from.0, to.0),
+            );
+            let paid = numbers(&tw)[0];
+            let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+            let commit = WorldEvent::ActionStateChanged {
+                owner: mush_core::mechanics::OwnerId::new("industry")?,
+                family: mush_core::action_state::StateFamilyId::new("industry_work_orders")?,
+                keys: Vec::new(),
+            };
+            tw.engine_mut().emit_world_event(&commit, &mut out, &mut fx);
+            let announced = numbers(&tw)[0];
+            let status = mush_economy::AccountStatus::Frozen;
+            check!(test_rig::with_ctx(&mut tw, |ctx| {
+                mush_economy::set_account_status(ctx, to, status)
+            }));
+            let frozen = numbers(&tw)[0];
+            told.push(
+                [(before, paid), (paid, announced), (announced, frozen)]
+                    .map(|(was, is)| [0, 1].map(|section| is[section] - was[section])),
+            );
+        }
+        check_eq!(told, [[[1, 1], [0, 0], [1, 1]], [[0, 0]; 3]]);
+        check_eq!(numbers(&tw)[1], [1, 1]);
         Ok(())
     }
 
@@ -628,11 +607,24 @@ mod tests {
         let [owner, tugs] = ["Owner", "Tugs"].map(|name| tw.spawn_player(name));
         let hull = test_rig::yard_ship(&mut tw, 1, "Quiet Finch", PrincipalId::Object(owner))?;
         let tug = test_rig::yard_ship(&mut tw, 2, "Grey Tern", PrincipalId::Object(tugs))?;
+        let room = mush_core::ObjKind::Room;
+        let hold = tw.world_mut().create(room, "Stowage", ObjId(1), None)?;
+        test_rig::lay_room(tw.world_mut(), hull, "stowage", hold)?;
         let dock = tw
             .world_mut()
             .create(mush_core::ObjKind::Room, "Dock", ObjId(1), None)?;
         let posture = mush_sim::passive_rules_value(serde_json::json!({}))?;
         test_rig::with_ctx(&mut tw, |ctx| -> Result<(), String> {
+            let hold = mush_economy::Vault {
+                id: VaultId(700),
+                owner: PrincipalId::Object(owner),
+                scope: None,
+                name: "her hold".into(),
+                backing: mush_economy::CustodyRef::SpatialInterior(hold),
+                status: mush_economy::VaultStatus::Active,
+                revision: 1,
+            };
+            mush_economy::create_vault(ctx, hold);
             let domain =
                 mush_sim::open_passive_domain(ctx, dock, dock).map_err(|e| e.to_string())?;
             mush_sim::place(ctx, tug, domain, mush_sim::data::Pose::passive(posture))
@@ -664,9 +656,12 @@ mod tests {
         })?;
         check!(matches!(berth_of(tw.world(), hull), Berth::Docked { .. }));
         let told = [owner, tugs].map(|who| {
-            ["port.fleet/hulls", "port.trade/ship", "port.jobs/work"].map(|s| number(&tw, who, s))
+            // Her hold was opened, and is that of a ship in port now (doc 53c, CL.48a).
+            let hold = number(&tw, who, "port.finance/vaults");
+            let seen = ["port.fleet/hulls", "port.trade/ship", "port.jobs/work"];
+            (seen.map(|s| number(&tw, who, s)), hold)
         });
-        check_eq!(told, [[1, 1, 1], [0, 0, 0]]);
+        check_eq!(told, [([1, 1, 1], 2), ([0, 0, 0], 0)]);
         Ok(())
     }
 }

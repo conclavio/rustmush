@@ -529,12 +529,17 @@ fn an_order_without_its_total_is_not_taken_up() {
 #[test]
 fn the_debts_stand_under_the_credit_line_and_are_paid_from_their_gate() {
     let mut server = at_the_sample();
-    finance(&mut server)["obligations"]["rows"][0]["can_pay"] = json!(true);
+    let frame = finance(&mut server);
+    frame["obligations"]["rows"][0]["can_pay"] = json!(true);
+    let sum = |name: &str| frame["credit"][name].as_str().unwrap().to_owned();
+    let (free, held, all) = (sum("available_text"), sum("held_text"), sum("posted_text"));
+    let account = frame["credit"]["id"].clone();
+    let pay = format!("+debts/pay {}", frame["obligations"]["rows"][0]["id"]);
     desk(&mut server, b"5");
     shows(
         &mut server,
         &[
-            "Captain (#43): 23643.00cr to spend, 847.00cr held, 24490.00cr in all — active",
+            &format!("Captain (#{account}): {free} to spend, {held} held, {all} in all — active"),
             "to Stickney Yards",
         ],
     );
@@ -542,10 +547,10 @@ fn the_debts_stand_under_the_credit_line_and_are_paid_from_their_gate() {
     server.press(b"\r");
     shows(
         &mut server,
-        &["Press Enter again to pay 5.00cr (+debts/pay 52)"],
+        &[&format!("Press Enter again to pay 5.00cr ({pay})")],
     );
     server.press(b"\r");
-    assert_eq!(server.commands, ["+debts/pay 52"]);
+    assert_eq!(server.commands, [pay]);
 
     let credit = finance(&mut server)["credit"].as_object_mut().unwrap();
     credit.remove("held_text");
@@ -602,12 +607,16 @@ fn the_prices_of_another_port_stand_under_its_name() {
 }
 
 /// No hint tells that a charge which repeats was taken or missed once more, so the desk asks once, a
-/// minute after it fell due. The sample's falls due at 378,803 by the IC clock, and was read at 292,589
-/// by both clocks: 3,592 real seconds later.
+/// minute after it fell due. This one falls due at 378,803 by the IC clock, and was read at 292,589 by
+/// both clocks: 3,592 real seconds later.
 #[test]
 fn a_charge_that_falls_due_on_the_screen_is_asked_for_once() {
     let debt = [json!(["credit", "obligations"])];
     let mut server = at_the_sample();
+    let frame = finance(&mut server);
+    frame["now_utc"] = json!(292_589);
+    frame["now_ic"] = json!(292_589);
+    frame["obligations"]["rows"][0]["due"]["at"] = json!(378_803);
     desk(&mut server, b"5");
     server.app.set_clock(|| 292_589 + 3_592 + 59);
     server.pass(ANSWERED);

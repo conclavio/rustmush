@@ -18,7 +18,9 @@ namespace TacSim.Tests
             _coord.Hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
             Follow();
             Follow();
-            StringAssert.Contains("[READY TO LEAVE] Fuel 108/50 t · Provisions 146/10 d", _coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+            var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
+            int needed = passage.Int("tank_needed_t");
+            StringAssert.Contains($"[READY TO LEAVE] Fuel {passage.Int("tank_t")}/{needed} t", _coord.Hud.CharacterSheet.ShipOrdersSnapshot);
 
             HasEmptyTanks();
             _server.Frames[PortFeedStore.PassageFeed]["passage"]["can_depart"] = JsonNode.FromBool(false);

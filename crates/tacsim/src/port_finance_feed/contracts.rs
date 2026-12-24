@@ -4,14 +4,16 @@ use std::cmp::Reverse;
 
 use mush_core::World;
 use mush_economy::{
-    AccountId, Amount, ContractState, EconomicContract, EconomicVisibility, EconomySnapshot,
-    EconomyStore,
+    AccountId, Amount, ContractAct, ContractState, EconomicContract, EconomicVisibility,
+    EconomySnapshot, EconomyStore, TypedCondition,
 };
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
-use super::{organization_name, whose_json};
-use crate::port_feed_wire::{Reader, Share, capped, deadline_json, merged, principal_json};
+use super::whose_json;
+use crate::port_feed_wire::{
+    Reader, Share, capped, deadline_json, gate_json, known_principal_json, merged,
+};
 use crate::port_trade_feed::format_price;
 
 /// Maximum contracts included in one frame.
@@ -74,25 +76,35 @@ pub(super) fn contracts_in_view<'a>(
 }
 
 /// **The parties of `c`**, each with whether they have accepted it as it stands, as
-/// `@contract/show` tells every party. Of a hidden organization that the reader does not act for it
-/// says only "an organization".
+/// `@contract/show` tells every party. Of an organization that is hidden from the reader it says only
+/// "an organization".
 fn parties_json(w: &World, reader: Reader, c: &EconomicContract) -> Vec<Value> {
     let party = |party: &PrincipalId| {
         let is_yours = reader.share(w, party).is_some();
-        let who = match party {
-            PrincipalId::Organization(id) if !is_yours && mush_market::is_hidden_org(w, *id) => {
-                json!({ "kind": "organization", "id": Value::Null, "name": Value::Null })
-            }
-            PrincipalId::Organization(id) => merged(
-                principal_json(w, party),
-                json!({ "name": organization_name(w, *id) }),
-            ),
-            PrincipalId::Object(_) | PrincipalId::System(_) => principal_json(w, party),
-        };
+        let who = known_principal_json(w, reader.actor, party);
         let stands = json!({ "is_yours": is_yours, "has_accepted": c.accepted_by(party) });
         merged(who, stands)
     };
     c.consent.parties.iter().map(party).collect()
+}
+
+/// **What has to be true before `c` pays**, in the words of `@contract/show`. The number is that of
+/// `@contract/attest`, whose answer is null for a condition that nobody attests.
+fn conditions_json(w: &World, reader: Reader, c: &EconomicContract) -> Vec<Value> {
+    let condition = |(n, condition): (usize, &TypedCondition)| {
+        let is_attested = matches!(condition, TypedCondition::Attestation { .. });
+        let act = ContractAct::Attest(n);
+        let may =
+            is_attested.then(|| mush_economy::may_act_on_contract(w, reader.actor, c.id, act));
+        let row = json!({
+            "number": n,
+            "text": mush_economy::condition_text(w, reader.actor, c, n),
+            "is_met": c.satisfied.get(n).is_some_and(Option::is_some),
+        });
+        merged(row, gate_json("attest", may))
+    };
+    let conditions = c.consent.conditions.iter().enumerate();
+    conditions.map(condition).collect()
 }
 
 fn sum(amounts: impl IntoIterator<Item = Amount>) -> Option<Amount> {
@@ -166,13 +178,30 @@ pub(super) fn build_contracts_json(w: &World, reader: Reader, include_terminal: 
             "party_count": c.consent.parties.len(),
             "accepted_by_you": c.accepted_by(party),
             "parties": parties_json(w, reader, c),
+            "conditions": conditions_json(w, reader, c),
             "conditions_total": c.consent.conditions.len(),
             "conditions_satisfied": conditions_satisfied,
             "escrow_hold_count": c.escrow.len(),
             "deadline": c.effective_deadline().map(deadline_json),
         });
-        let contract = merged(contract, stake_json(w, economy, party, c));
-        merged(contract, whose_json(w, party))
+        let may = |act| {
+            Some(mush_economy::may_act_on_contract(
+                w,
+                reader.actor,
+                c.id,
+                act,
+            ))
+        };
+        [
+            stake_json(w, economy, party, c),
+            gate_json("accept", may(ContractAct::Accept)),
+            gate_json("dispute", may(ContractAct::Dispute)),
+            gate_json("agree", may(ContractAct::Agree)),
+            gate_json("cancel", may(ContractAct::Cancel)),
+            whose_json(w, party),
+        ]
+        .into_iter()
+        .fold(contract, merged)
     })
 }
 

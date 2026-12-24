@@ -1,19 +1,21 @@
 {
   "about": [
     "Choosing a passage, in the same words on the web, in Unity and in the terminal (doc 53 unit CL.34).",
-    "Each case is a sample file of fixtures/port/, with the values of `set` put into it and those of `drop` taken out."
+    "Each case is a sample file of fixtures/port/, with the values of `set` put into it and those of `drop` taken out.",
+    "`set` also holds each figure that moves when the samples are written anew, so that the words here do not."
   ],
   "cases": [
     {"name":"she can leave","sample":"port_passage",
+      "set":{"/passage/burn_t":50,"/passage/tank_needed_t":50,"/passage/total_ic_secs":347044},
       "says": {"tag":"[READY TO LEAVE]","supplies":"Fuel 108/50 t · Provisions 146/10 d","time":"4.0 IC days, ~4h 01m real","reason":"","advice":"","short":[0,0]}},
     {"name":"53a B-574: 45 t of cargo and 42 t of fuel, seen from ashore","sample":"port_passage",
-      "set":{"/passage/burn_t":59,"/passage/tank_t":42,"/passage/tank_needed_t":59,"/passage/tank_short_t":17,"/passage/can_depart":false,"/passage/depart_blocked_text":"You undock from aboard the Passenger Moth.","/passage/throttle_that_fits":{"throttle_permille":520,"burn_t":42,"crew_days":14,"total_ic_secs":480000}},
+      "set":{"/passage/total_ic_secs":347044,"/passage/burn_t":59,"/passage/tank_t":42,"/passage/tank_needed_t":59,"/passage/tank_short_t":17,"/passage/can_depart":false,"/passage/depart_blocked_text":"You undock from aboard the Passenger Moth.","/passage/throttle_that_fits":{"throttle_permille":520,"burn_t":42,"crew_days":14,"total_ic_secs":480000}},
       "says": {"tag":"[FUEL SHORT]","supplies":"Fuel 42/59 t (17 t short) · Provisions 146/10 d","time":"4.0 IC days, ~4h 01m real","reason":"You undock from aboard the Passenger Moth.","advice":"At throttle 520 what is aboard is enough: 42 t of fuel and 14 d of provisions.","short":[17,0]}},
     {"name":"the server's own line names the throttle","sample":"port_passage",
-      "set":{"/passage/tank_t":42,"/passage/tank_needed_t":59,"/passage/tank_short_t":17,"/passage/stores_crew_days":4,"/passage/stores_short_crew_days":6,"/passage/can_depart":false,"/passage/depart_blocked_text":"The tank holds 42 t.\nThrottle: throttle=520 fits.","/passage/throttle_that_fits":{"throttle_permille":520,"burn_t":42,"crew_days":4,"total_ic_secs":480000}},
+      "set":{"/passage/burn_t":50,"/passage/total_ic_secs":347044,"/passage/tank_t":42,"/passage/tank_needed_t":59,"/passage/tank_short_t":17,"/passage/stores_crew_days":4,"/passage/stores_short_crew_days":6,"/passage/can_depart":false,"/passage/depart_blocked_text":"The tank holds 42 t.\nThrottle: throttle=520 fits.","/passage/throttle_that_fits":{"throttle_permille":520,"burn_t":42,"crew_days":4,"total_ic_secs":480000}},
       "says": {"tag":"[FUEL AND PROVISIONS SHORT]","supplies":"Fuel 42/59 t (17 t short) · Provisions 4/10 d (6 d short)","time":"4.0 IC days, ~4h 01m real","reason":"The tank holds 42 t.\nThrottle: throttle=520 fits.","advice":"","short":[17,6]}},
     {"name":"nothing is short, and she cannot leave all the same","sample":"port_passage",
-      "set":{"/passage/can_depart":false,"/passage/depart_blocked_text":"You undock from aboard the Passenger Moth."},
+      "set":{"/passage/burn_t":50,"/passage/tank_needed_t":50,"/passage/total_ic_secs":347044,"/passage/can_depart":false,"/passage/depart_blocked_text":"You undock from aboard the Passenger Moth."},
       "says": {"tag":"[NOT READY]","supplies":"Fuel 108/50 t · Provisions 146/10 d","time":"4.0 IC days, ~4h 01m real","reason":"You undock from aboard the Passenger Moth.","advice":"","short":[0,0]}},
     {"name":"there are no figures","sample":"port_passage",
       "set":{"/passage/burn_t":null,"/passage/tank_needed_t":null,"/passage/tank_short_t":null,"/passage/stores_needed_crew_days":null,"/passage/stores_short_crew_days":null,"/passage/total_ic_secs":null,"/passage/throttle_that_fits":null,"/passage/can_depart":false,"/passage/plan_blocked_text":"A rig is out.","/passage/depart_blocked_text":"The bay is open."},
@@ -21,7 +23,8 @@
     {"name":"there is no such passage","sample":"port_passage",
       "set":{"/passage":null,"/refused_text":"No passage leaves Stickney Yards for that port."},
       "says": {"tag":"[NO PASSAGE]","supplies":"","time":"","reason":"No passage leaves Stickney Yards for that port.","advice":"","short":[null,null]}},
-    {"name":"a field that is not there is unknown","sample":"port_passage","drop":["/passage/can_depart","/passage/tank_t"],
+    {"name":"a field that is not there is unknown","sample":"port_passage",
+      "set":{"/passage/burn_t":50,"/passage/tank_needed_t":50,"/passage/total_ic_secs":347044},"drop":["/passage/can_depart","/passage/tank_t"],
       "says": {"tag":"[UNKNOWN]","supplies":"Fuel ?/50 t · Provisions 146/10 d","time":"4.0 IC days, ~4h 01m real","reason":"","advice":"","short":[0,0]}}
   ]
 }

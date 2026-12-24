@@ -13,13 +13,10 @@ tls = ["dep:axum-server", "dep:rustls"]
 
 [dependencies]
 mush-config.workspace = true
-mush-content.workspace = true
 mush-proto.workspace = true
 axum.workspace = true
-getrandom.workspace = true
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "service"] }
-sha2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 futures.workspace = true

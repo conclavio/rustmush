@@ -5,7 +5,7 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { sampledHulls } from "$lib/fixtures/hulls";
-import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
+import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 
@@ -91,7 +91,8 @@ it("files nothing before the plan was read, and does so once it was", async () =
 });
 
 it("reads the forecasts once more when the server says from when", async () => {
-  const { pass, readsOfHulls, holds } = await opened("port_fleet_plan", { [`${PLAN}/forecasts_from_utc`]: 292_735 });
+  const from = Number(sample("port_fleet_plan.json")["now_utc"]) + 2;
+  const { pass, readsOfHulls, holds } = await opened("port_fleet_plan", { [`${PLAN}/forecasts_from_utc`]: from });
   await pass(1_500);
   expect(readsOfHulls()).toBe(1);
   holds("port_fleet_plan");

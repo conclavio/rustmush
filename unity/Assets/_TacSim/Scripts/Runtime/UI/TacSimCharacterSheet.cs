@@ -987,23 +987,16 @@ namespace TacSim.UI
 
         private bool DispatchSpaceFitAction(string actionKey)
         {
-            if (_space != null && (_space.IsHullWrecked || _space.IsDockingActive))
-                return false;
-            string k = (actionKey ?? string.Empty).Trim().ToLowerInvariant();
-            switch (k)
+            string line = (actionKey ?? string.Empty).Trim().ToLowerInvariant() switch
             {
-                case "scan":
-                    OnCommandRequested?.Invoke("+tac/scan");
-                    return true;
-                case "ghost":
-                    OnCommandRequested?.Invoke("+helm/emcon ghost");
-                    return true;
-                case "standard":
-                    OnCommandRequested?.Invoke("+helm/emcon standard");
-                    return true;
-                default:
-                    return false;
-            }
+                "scan" => "+tac/scan",
+                "ghost" => "+helm/emcon ghost",
+                "standard" => "+helm/emcon standard",
+                _ => null
+            };
+            if (line == null || _space == null || !_space.MayOrder(line)) return false;
+            OnCommandRequested?.Invoke(line);
+            return true;
         }
 
         private void BuildGroundArenaTab(Transform parent)
@@ -1857,9 +1850,9 @@ namespace TacSim.UI
             bool dockingActive = _space.IsDockingActive;
             bool spaceActionsBlocked = hullWrecked || dockingActive;
             bool dryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
-            ApplyActionButtonState(_spaceTacScanBtn, !spaceActionsBlocked, new Color(0.16f, 0.46f, 0.40f));
-            ApplyActionButtonState(_spaceEmconGhostBtn, !spaceActionsBlocked, new Color(0.18f, 0.28f, 0.46f));
-            ApplyActionButtonState(_spaceEmconStdBtn, !spaceActionsBlocked, new Color(0.16f, 0.36f, 0.42f));
+            ApplyOrderButtonState(_spaceTacScanBtn, "+tac/scan", new Color(0.16f, 0.46f, 0.40f));
+            ApplyOrderButtonState(_spaceEmconGhostBtn, "+helm/emcon ghost", new Color(0.18f, 0.28f, 0.46f));
+            ApplyOrderButtonState(_spaceEmconStdBtn, "+helm/emcon standard", new Color(0.16f, 0.36f, 0.42f));
 
             string emcon = string.IsNullOrEmpty(_space.EmconPosture) ? "STANDARD" : _space.EmconPosture.ToUpperInvariant();
             int throttlePct = Mathf.RoundToInt(Mathf.Clamp01(_space.ThrottlePermille / 1000f) * 100f);
@@ -2066,6 +2059,12 @@ namespace TacSim.UI
                 }
                 _arenaRigText.text = sb.ToString();
             }
+        }
+
+        private void ApplyOrderButtonState(Button btn, string line, Color activeColor)
+        {
+            ApplyActionButtonState(btn, _space.OrderGate(line).Interactable, activeColor);
+            TacSimOrderButton.Show(btn, _space, line, keepPlace: true);
         }
 
         private static void ApplyActionButtonState(Button btn, bool enabled, Color activeColor)

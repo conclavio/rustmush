@@ -439,6 +439,10 @@ namespace TacSim.UI
         private Button _helmMatchBtn;
         private Button _helmAutopilotBtn;
         private Button _helmRunPicketBtn;
+        private Button _helmBattleBtn;
+        private Button _helmSilentBtn;
+        private Button _helmScanBtn;
+        private Button _helmDecoupleBtn;
         private Button _helmDockBtn;
         private Text _helmDockBtnLbl;
         private bool _helmDockingActive;
@@ -1615,7 +1619,7 @@ namespace TacSim.UI
             // 0. Pooled 3D Screen-Space Tactical Brackets & Floating Callouts Layers (rendered behind HUD panels & modals)
             TacticalBrackets = gameObject.GetComponent<TacSimTacticalBrackets>() ?? gameObject.AddComponent<TacSimTacticalBrackets>();
             TacticalBrackets.BuildLayer(_hudRoot.transform, _uiFont);
-            TacticalBrackets.OnDockAbortClicked += () => OnCommandSubmitted?.Invoke("+helm/dock abort");
+            TacticalBrackets.OnDockAbortClicked += () => OnCommandSubmitted?.Invoke("ui:dock_abort");
 
             FloatingCallouts = gameObject.GetComponent<TacSimFloatingCallouts>() ?? gameObject.AddComponent<TacSimFloatingCallouts>();
             FloatingCallouts.BuildLayer(_hudRoot.transform, _uiFont);
@@ -2119,20 +2123,20 @@ namespace TacSim.UI
             _helmInterceptBtn = AddOpsCtrlBtn(controlsRowTop.transform, "INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.InterceptCommand), 1.04f);
 
             _helmMatchBtn = AddOpsCtrlBtn(controlsRowBot.transform, "MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.MatchCommand), 0.82f);
-            AddOpsCtrlBtn(controlsRowBot.transform, "BATTLE", new Color(0.56f, 0.20f, 0.18f), () =>
+            _helmBattleBtn = AddOpsCtrlBtn(controlsRowBot.transform, "BATTLE", new Color(0.56f, 0.20f, 0.18f), () =>
             {
                 foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("combat_ready"))
                     OnCommandSubmitted?.Invoke(cmd);
             }, 0.86f);
-            AddOpsCtrlBtn(controlsRowBot.transform, "SILENT", new Color(0.16f, 0.24f, 0.42f), () =>
+            _helmSilentBtn = AddOpsCtrlBtn(controlsRowBot.transform, "SILENT", new Color(0.16f, 0.24f, 0.42f), () =>
             {
                 foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("silent_running"))
                     OnCommandSubmitted?.Invoke(cmd);
             }, 0.84f);
-            AddOpsCtrlBtn(controlsRowBot.transform, "SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"), 0.76f);
+            _helmScanBtn = AddOpsCtrlBtn(controlsRowBot.transform, "SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"), 0.76f);
             var holoBtn = AddOpsCtrlBtn(controlsRowBot.transform, "HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.10f);
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
-            AddOpsCtrlBtn(controlsRowBot.transform, "DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 1.00f);
+            _helmDecoupleBtn = AddOpsCtrlBtn(controlsRowBot.transform, "DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 1.00f);
             _helmAutopilotBtn = AddOpsCtrlBtn(controlsRowBot.transform, "AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.04f);
             _helmRunPicketBtn = AddOpsCtrlBtn(controlsRowBot.transform, "RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () =>
             {
@@ -4855,7 +4859,7 @@ namespace TacSim.UI
         {
             if (Overlays == null || !Overlays.IsSpaceHelmCombatActive || IsDockingHudVisible)
                 return false;
-            if (_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive))
+            if (_boundSpaceStage != null && _boundSpaceStage.IsDockingActive)
                 return false;
             switch (key)
             {
@@ -4886,10 +4890,12 @@ namespace TacSim.UI
         public bool TryDispatchSpaceManeuverHotkey(KeyCode key)
         {
             if (Overlays == null || IsDockingHudVisible) return false;
-            if (_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive))
+            if (_boundSpaceStage != null && _boundSpaceStage.IsDockingActive)
                 return false;
             switch (key)
             {
+                case KeyCode.X:
+                    return Overlays.ClickSpaceCutThrustForTests();
                 case KeyCode.U:
                     return Overlays.ClickSpaceDecoupleForTests();
                 case KeyCode.B:
@@ -5143,10 +5149,9 @@ namespace TacSim.UI
                 {
                     Overlays.TriggerSpaceAlphaStrike();
                 }
-                else if (Input.GetKeyDown(KeyCode.X) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible &&
-                         !(_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive)))
+                else if (Input.GetKeyDown(KeyCode.X) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
-                    OnCommandSubmitted?.Invoke("+helm/thrust 0");
+                    TryDispatchSpaceManeuverHotkey(KeyCode.X);
                 }
                 else if (Input.GetKeyDown(KeyCode.U) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
                 {
@@ -6697,11 +6702,10 @@ namespace TacSim.UI
                 : string.Empty;
             bool isDryDv = sp != null && sp.HasDeltaV && sp.DeltaVMps <= 0;
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
-            bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
-            // PROGRADE and RETRO work in free flight only. INTERCEPT and MATCH follow the frame's own gates, and in
-            // a bubble the label gives the server's reason against INTERCEPT.
+            // In a bubble the label gives the server's reason against INTERCEPT.
             string flightMode = sp != null ? sp.FlightMode : string.Empty;
-            string noGuidance = flightMode == "bubble" ? MushProtocol.EscapeUnityRichText(sp.InterceptBlockedText)
+            string noGuidance = flightMode == "bubble"
+                ? MushProtocol.EscapeUnityRichText(sp.OrderGate(TacSimSpaceCombatTactics.InterceptCommand).Reason ?? string.Empty)
                 : flightMode == "cluster" ? "NO GUIDANCE AT CLUSTER"
                 : flightMode == "passage" ? "DECOUPLE FOR GUIDANCE"
                 : string.Empty;
@@ -6712,28 +6716,23 @@ namespace TacSim.UI
 
             bool isDocking = sp != null && sp.IsDockingActive;
             _helmDockingActive = isDocking;
-            string seat = sp != null ? sp.ActiveBridgeSeat : string.Empty;
-            bool seatCanMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "movement");
-            bool seatCanSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "sensors");
-            bool helmMotionBlocked = isWrecked || isDocking || isDocked || !seatCanMove;
-            bool canGuide = !helmMotionBlocked && !isDryDv && flightMode == "free_flight";
-
-            if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && (pct > 0 || (sp != null && sp.CanCutThrust));
-            if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !helmMotionBlocked && !isDryDv;
-            if (_helmThrust70Btn != null) _helmThrust70Btn.interactable = !helmMotionBlocked && !isDryDv;
-            if (_helmThrust100Btn != null) _helmThrust100Btn.interactable = !helmMotionBlocked && !isDryDv;
-            if (_helmProgradeBtn != null) _helmProgradeBtn.interactable = canGuide;
-            if (_helmRetroBtn != null) _helmRetroBtn.interactable = canGuide;
-            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = sp != null && sp.CanIntercept;
-            if (_helmMatchBtn != null) _helmMatchBtn.interactable = sp != null && sp.CanMatch;
-            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && flightMode != "bubble";
-            if (_helmRunPicketBtn != null)
-            {
-                _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || sp.PicketOrdersOpen);
-            }
+            TacSimOrderButton.Show(_helmThrust0Btn, sp, "+helm/thrust 0", also: pct > 0 || (sp != null && sp.CanCutThrust), keepPlace: true);
+            TacSimOrderButton.Show(_helmThrust35Btn, sp, "+helm/thrust 350", keepPlace: true);
+            TacSimOrderButton.Show(_helmThrust70Btn, sp, "+helm/thrust 700", keepPlace: true);
+            TacSimOrderButton.Show(_helmThrust100Btn, sp, "+helm/thrust 1000", keepPlace: true);
+            TacSimOrderButton.Show(_helmProgradeBtn, sp, "+helm/guidance prograde");
+            TacSimOrderButton.Show(_helmRetroBtn, sp, "+helm/guidance retrograde");
+            TacSimOrderButton.Show(_helmInterceptBtn, sp, TacSimSpaceCombatTactics.InterceptCommand);
+            TacSimOrderButton.Show(_helmMatchBtn, sp, TacSimSpaceCombatTactics.MatchCommand);
+            TacSimOrderButton.Show(_helmBattleBtn, sp, TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("combat_ready"));
+            TacSimOrderButton.Show(_helmSilentBtn, sp, TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("silent_running"));
+            TacSimOrderButton.Show(_helmScanBtn, sp, "+tac/scan");
+            TacSimOrderButton.Show(_helmDecoupleBtn, sp, "+helm/decouple");
+            TacSimOrderButton.Show(_helmAutopilotBtn, sp, "+helm/autopilot");
+            TacSimOrderButton.Show(_helmRunPicketBtn, sp, "+helm/run");
             if (_helmTransitSimBtn != null) _helmTransitSimBtn.interactable = !isWrecked && !isDocking;
 
-            if (_helmDockBtn != null) _helmDockBtn.interactable = isDocking || (!isWrecked && seatCanMove);
+            TacSimOrderButton.Show(_helmDockBtn, sp, isDocking ? "+helm/dock abort" : ResolveDockCommand());
             if (_helmDockBtnLbl != null)
                 _helmDockBtnLbl.text = isDocking ? "ABORT DOCK" : (isWrecked ? "HULL WRECKED" : "6-DOF Dock");
             if (_helmDockBtn != null && _helmDockBtn.GetComponent<Image>() != null)
@@ -6741,18 +6740,18 @@ namespace TacSim.UI
                     ? new Color(0.68f, 0.20f, 0.18f)
                     : (isWrecked ? new Color(0.36f, 0.14f, 0.14f) : new Color(0.16f, 0.42f, 0.52f));
 
-            static void TintEmcon(Button btn, bool active, bool blocked, Color activeCol, Color idleCol)
+            void TintEmcon(Button btn, string posture, Color activeCol, Color idleCol)
             {
                 if (btn == null) return;
-                btn.interactable = !blocked;
+                TacSimOrderButton.Show(btn, sp, "+helm/emcon " + posture, keepPlace: true);
+                bool active = emNorm == posture || (emNorm == "std" && posture == "standard");
                 var img = btn.GetComponent<Image>();
-                if (img != null) img.color = (!blocked && active) ? activeCol : idleCol;
+                if (img != null) img.color = (btn.interactable && active) ? activeCol : idleCol;
             }
-            bool emconBlocked = isWrecked || !seatCanSensors;
-            TintEmcon(_helmEmconGhostBtn, emNorm == "ghost", emconBlocked, new Color(0.28f, 0.56f, 0.82f), new Color(0.18f, 0.28f, 0.42f));
-            TintEmcon(_helmEmconPassiveBtn, emNorm == "passive", emconBlocked, new Color(0.24f, 0.58f, 0.72f), new Color(0.16f, 0.30f, 0.40f));
-            TintEmcon(_helmEmconStdBtn, emNorm == "standard" || emNorm == "std", emconBlocked, new Color(0.22f, 0.62f, 0.66f), new Color(0.16f, 0.34f, 0.38f));
-            TintEmcon(_helmEmconCombatBtn, emNorm == "combat", emconBlocked, new Color(0.76f, 0.28f, 0.20f), new Color(0.48f, 0.22f, 0.18f));
+            TintEmcon(_helmEmconGhostBtn, "ghost", new Color(0.28f, 0.56f, 0.82f), new Color(0.18f, 0.28f, 0.42f));
+            TintEmcon(_helmEmconPassiveBtn, "passive", new Color(0.24f, 0.58f, 0.72f), new Color(0.16f, 0.30f, 0.40f));
+            TintEmcon(_helmEmconStdBtn, "standard", new Color(0.22f, 0.62f, 0.66f), new Color(0.16f, 0.34f, 0.38f));
+            TintEmcon(_helmEmconCombatBtn, "combat", new Color(0.76f, 0.28f, 0.20f), new Color(0.48f, 0.22f, 0.18f));
         }
 
         private Button ResolveHelmOpsButtonForTests(string key) => (key ?? string.Empty).Trim().ToLowerInvariant() switch
@@ -11183,7 +11182,7 @@ namespace TacSim.UI
             float remainSec = Mathf.Max(0f, (session.EffectiveMaxFrames - session.FramesStepped) / 60f);
             if (dockHullWrecked)
             {
-                sb.Append("<color=#FF5544><b>HULL WRECKED · RCS OFFLINE — ABORT DOCK</b></color>\n");
+                sb.Append("<color=#FF5544><b>HULL WRECKED · RCS OFFLINE</b></color>\n");
                 sb.AppendFormat("Target: <b>{0}</b>   [<color=#FF5544><b>THRUSTERS OFFLINE</b></color>]  ({1:0.0}s left)\n",
                     MushProtocol.EscapeUnityRichText(session.TargetLabel), remainSec);
             }
@@ -11262,7 +11261,7 @@ namespace TacSim.UI
 
             if (_dockBrakeBtn != null)
             {
-                _dockBrakeBtn.interactable = !dockHullWrecked && session.VzMmps > 0;
+                TacSimOrderButton.Show(_dockBrakeBtn, _boundSpaceStage, "+helm/dock abort", also: session.VzMmps > 0, keepPlace: true);
                 var brakeImg = _dockBrakeBtn.GetComponent<Image>();
                 if (brakeImg != null)
                     brakeImg.color = dockHullWrecked
@@ -11271,7 +11270,7 @@ namespace TacSim.UI
                             ? new Color(0.82f, 0.18f, 0.16f)
                             : new Color(0.58f, 0.28f, 0.14f));
             }
-            if (_dockDampBtn != null) _dockDampBtn.interactable = !dockHullWrecked;
+            TacSimOrderButton.Show(_dockDampBtn, _boundSpaceStage, "+helm/dock abort", keepPlace: true);
             if (_dockDampLbl != null)
                 _dockDampLbl.text = dockHullWrecked ? "RCS OFFLINE" : (session.DampenersOn ? "DAMP: ON" : "DAMP: OFF");
             if (_dockDampBtn != null && _dockDampBtn.GetComponent<Image>() != null)
@@ -11280,14 +11279,15 @@ namespace TacSim.UI
                     : (session.DampenersOn
                         ? new Color(0.14f, 0.54f, 0.44f)
                         : new Color(0.36f, 0.28f, 0.16f));
-            if (_dockAssistBtn != null) _dockAssistBtn.interactable = !dockHullWrecked;
+            TacSimOrderButton.Show(_dockAssistBtn, _boundSpaceStage, "+helm/dock abort", keepPlace: true);
             if (_dockAssistLbl != null)
                 _dockAssistLbl.text = dockHullWrecked ? "ASSIST: OFF" : (assistOn ? "ASSIST: ON" : "ASSIST: OFF");
             if (_dockAssistBtn != null && _dockAssistBtn.GetComponent<Image>() != null)
                 _dockAssistBtn.GetComponent<Image>().color = (!dockHullWrecked && assistOn)
                     ? new Color(0.18f, 0.56f, 0.68f)
                     : new Color(0.16f, 0.30f, 0.42f);
-            if (_dockAbortBtn != null) _dockAbortBtn.interactable = _boundSpaceStage == null || !_boundSpaceStage.IsDockingTapeWithServer;
+            TacSimOrderButton.Show(_dockAbortBtn, _boundSpaceStage, "+helm/dock abort",
+                also: _boundSpaceStage == null || !_boundSpaceStage.IsDockingTapeWithServer, keepPlace: true);
         }
 
         private GameObject CreatePanel(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, Color bg)

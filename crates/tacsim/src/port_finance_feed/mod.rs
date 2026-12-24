@@ -14,15 +14,20 @@
 //! it until they explicitly query `port.finance`.
 
 mod accounts;
+mod approvals;
+mod assets;
 mod changes;
 mod contracts;
 mod coop;
 mod credit;
+mod holds;
+mod lots;
 mod market_history;
 mod my_listings;
 mod my_orders;
 mod obligations;
 mod order_depth;
+mod vaults;
 
 use std::sync::Arc;
 
@@ -30,29 +35,34 @@ use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::CatalogRef;
 use mush_market::{HISTORY_PERIODS, MarketStore, PERIOD_IC_SECS};
-use mush_org::{OrgId, OrgStore, PrincipalId};
+use mush_org::PrincipalId;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use self::accounts::build_accounts_json;
+use self::approvals::build_approvals_json;
+use self::assets::build_assets_json;
 pub use self::changes::FinanceWatch;
+pub(crate) use self::changes::{coop_changed, goods_changed, ship_lost_or_found};
 use self::contracts::build_contracts_json;
-use self::coop::build_coop_section;
+use self::coop::{build_coop_offer_section, build_coop_section};
 use self::credit::build_credit_section;
+use self::holds::build_holds_json;
+use self::lots::build_lots_json;
 use self::market_history::build_market_history_json;
 use self::my_listings::build_my_listings_json;
 use self::my_orders::build_my_orders_json;
 use self::obligations::build_obligations_json;
 use self::order_depth::build_order_depth_json;
+use self::vaults::build_vaults_json;
 use crate::port_feed_wire::{
-    Reader, Sections, decode_closed_params, disabled_frame, enabled_store, open_port_frame,
-    panel_reply,
+    Reader, Sections, decode_closed_params, disabled_frame, enabled_store, hides_org, merged,
+    open_port_frame, organization_name, panel_reply,
 };
 use crate::store::TacsimStore;
-use crate::surface::retrieval::principal_name;
 
-/// Pulled panel feed returning live credit accounts, Co-op statement, obligations, contracts, the
+/// Pulled panel feed returning live credit accounts, assets, vaults and the lots in them, Co-op statement, obligations, contracts, the
 /// reader's own listings and orders, 24-week price history, and venue order-book depth.
 pub const PORT_FINANCE_FEED: &str = "port.finance";
 
@@ -60,10 +70,16 @@ pub const PORT_FINANCE_FEED: &str = "port.finance";
 pub const PORT_FINANCE_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 9] = [
+pub(crate) const SECTIONS: [&str; 15] = [
     "credit",
     "accounts",
+    "approvals",
+    "holds",
+    "assets",
+    "vaults",
+    "lots",
     "coop",
+    "coop_offer",
     "obligations",
     "contracts",
     "my_listings",
@@ -129,24 +145,33 @@ fn good_named(w: &World, word: &str) -> Option<CatalogRef> {
         .map(|entry| entry.catalog.clone())
 }
 
+fn answer(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &Value,
+) -> Result<OutputEvent, RichText> {
+    const BAD_QUERY: &str = "Invalid port finance query.";
+    let mut parsed: PortFinanceParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+    parsed.sections.check(&SECTIONS, BAD_QUERY)?;
+    let word = validate_good_filter(parsed.good.take(), BAD_QUERY)?;
+    let good = match word.filter(|_| enabled_store(w).is_some()) {
+        Some(word) => Some(good_named(w, &word).ok_or_else(|| RichText::plain(BAD_QUERY))?),
+        None => None,
+    };
+    let reader = Reader::of(w, actor, parsed.include_every_organization, BAD_QUERY)?;
+    let data = build_port_finance_frame(ctx, w, reader, &parsed, good.as_ref());
+    panel_reply(
+        PORT_FINANCE_FEED,
+        params,
+        data,
+        "Port finance payload too large.",
+    )
+}
+
 impl QueryHandler for PortFinanceQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port finance query.";
-        let mut parsed: PortFinanceParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-        parsed.sections.check(&SECTIONS, BAD_QUERY)?;
-        let word = validate_good_filter(parsed.good.take(), BAD_QUERY)?;
-        let good = match word.filter(|_| enabled_store(w).is_some()) {
-            Some(word) => Some(good_named(w, &word).ok_or_else(|| RichText::plain(BAD_QUERY))?),
-            None => None,
-        };
-        let reader = Reader::of(w, actor, parsed.include_every_organization, BAD_QUERY)?;
-        let data = build_port_finance_frame(w, reader, &parsed, good.as_ref());
-        panel_reply(
-            PORT_FINANCE_FEED,
-            params,
-            data,
-            "Port finance payload too large.",
-        )
+        answer(None, w, actor, params)
     }
 
     fn query_with_context(
@@ -155,7 +180,7 @@ impl QueryHandler for PortFinanceQuery {
         actor: ObjId,
         params: &Value,
     ) -> Result<OutputEvent, RichText> {
-        self.query(context.world(), actor, params)
+        answer(Some(context), context.world(), actor, params)
     }
 }
 
@@ -164,16 +189,6 @@ fn good_label(store: &TacsimStore, code: &str) -> String {
         .goods()
         .and_then(|g| CanonicalId::new(code).ok().and_then(|cid| g.good(&cid)))
         .map_or_else(|| code.to_owned(), |row| row.label.clone())
-}
-
-/// The organization's own name, which `@contract/show` gives to a party of its contract.
-fn organization_name(w: &World, id: OrgId) -> String {
-    w.module_state::<OrgStore>()
-        .and_then(|orgs| orgs.state().org(id))
-        .map_or_else(
-            || principal_name(w, &PrincipalId::Organization(id)),
-            |org| org.name.to_string(),
-        )
 }
 
 /// **Whose business a row is** (B-496): the reader's own, or that of the organization they act for,
@@ -191,9 +206,22 @@ fn whose_json(w: &World, party: &PrincipalId) -> Value {
     })
 }
 
+/// [`whose_json`] where `party` can be somebody that `reader` does not act for: one who only signs for an
+/// account. It may be another person's, and an organization's that is hidden from them has no name.
+fn known_whose_json(w: &World, reader: ObjId, party: &PrincipalId) -> Value {
+    let whose = if hides_org(w, reader, party) {
+        json!({ "organization_id": Value::Null, "organization_name": Value::Null })
+    } else {
+        whose_json(w, party)
+    };
+    let is_personal = *party == PrincipalId::Object(reader);
+    merged(whose, json!({ "is_personal": is_personal }))
+}
+
 /// Build the structured `port.finance` keyframe JSON for `actor`.
 #[must_use]
 fn build_port_finance_frame(
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     reader: Reader,
     params: &PortFinanceParams,
@@ -217,7 +245,15 @@ fn build_port_finance_frame(
     frame.section("accounts", || {
         build_accounts_json(w, reader, params.include_closed_accounts.unwrap_or(false))
     });
-    frame.section("coop", || build_coop_section(w, store, actor));
+    frame.section("approvals", || build_approvals_json(w, reader));
+    frame.section("holds", || build_holds_json(w, reader));
+    frame.section("assets", || build_assets_json(ctx, w, reader));
+    frame.section("vaults", || build_vaults_json(ctx, w, reader));
+    frame.section("lots", || build_lots_json(ctx, w, store, reader));
+    frame.section("coop", || build_coop_section(ctx, w, store, actor));
+    frame.section("coop_offer", || {
+        build_coop_offer_section(ctx, w, store, actor)
+    });
     frame.section("obligations", || build_obligations_json(w, reader));
     frame.section("contracts", || {
         build_contracts_json(
@@ -430,6 +466,7 @@ mod tests {
             ["Officer", "Signer", "Stranger"].map(|name| tw.spawn_player(name));
         let mut run = |line: &str| drop(tw.run(ObjId(1), line));
         run("@org/create Guild");
+        run("@org/status Guild=active hidden=yes");
         for power in ["post", "view"] {
             run(&format!(
                 "@org/grant #{}=Guild economy.account.{power}",
@@ -438,7 +475,7 @@ mod tests {
         }
         let guild = tw
             .world()
-            .module_state::<OrgStore>()
+            .module_state::<mush_org::OrgStore>()
             .and_then(|orgs| orgs.state().orgs().find(|org| org.name == "Guild"))
             .ok_or("the guild")?;
         let (org, scope) = (PrincipalId::Organization(guild.id), guild.root_scope);
@@ -477,7 +514,8 @@ mod tests {
             },
             window: None,
         });
-        let purse = account_of(1_002, own)?;
+        let mut purse = account_of(1_002, own)?;
+        purse.approval = treasury.approval.clone();
         let mut docs = economy_docs(&[treasury, purse], &debts, &contracts)?;
         boot_economy(&mut tw, docs.clone())?;
         let request = mush_economy::ApprovalRequest {
@@ -491,6 +529,8 @@ mod tests {
             expires_at: i64::MAX,
             status: mush_economy::ApprovalStatus::Pending,
             revision: 1,
+            debits: Vec::new(),
+            payees: Vec::new(),
         };
 
         let ids = |tw: &mut mush_testkit::TestWorld,
@@ -523,12 +563,45 @@ mod tests {
                 (who, list, told)
             );
         }
-        let key = mush_economy::approval_key(request.id);
-        docs.push((key, serde_json::to_value(&request)?));
+        let of_the_purse = mush_economy::ApprovalRequest {
+            id: mush_economy::ApprovalRequestId(2),
+            plan_hash: [8; 32],
+            accounts: vec![AccountId(1_002)],
+            ..request.clone()
+        };
+        for request in [request, of_the_purse] {
+            let key = mush_economy::approval_key(request.id);
+            docs.push((key, serde_json::to_value(&request)?));
+        }
         boot_economy(&mut tw, docs)?;
         check_eq!(ids(&mut tw, signer, "accounts")?, [1_001]);
         check_eq!(ids(&mut tw, officer, "accounts")?, [1_001, 1_002]);
         check_eq!(ids(&mut tw, stranger, "accounts")?, Vec::<u64>::new());
+        // The guild is hidden: its officer reads its name, and one who only signs for it does not.
+        for (who, list, name) in [
+            (officer, "accounts", json!("Guild")),
+            (signer, "accounts", Value::Null),
+            (signer, "approvals", Value::Null),
+        ] {
+            let args = json!({ "sections": [list] });
+            let frame = pull(&mut tw, who, PORT_FINANCE_FEED, args).ok_or("answers")?;
+            let mut rows = rows(&frame[list])?.iter();
+            let row = rows.find(|row| row["is_personal"] == false);
+            let row = row.ok_or("the guild's")?;
+            check_eq!((list, &row["organization_name"]), (list, &name));
+            check_eq!(row["organization_id"].is_null(), name.is_null());
+        }
+        // Whom it was to pay was not kept when it was asked for.
+        let asked = json!({ "sections": ["approvals"] });
+        let frame = pull(&mut tw, signer, PORT_FINANCE_FEED, asked).ok_or("answers")?;
+        let waiting = rows(&frame["approvals"])?;
+        // The officer's purse is as little the signer's own as the guild's treasury.
+        let own: Vec<&Value> = waiting.iter().map(|row| &row["is_personal"]).collect();
+        check_eq!(own, [&json!(false); 2]);
+        let row = &waiting[0];
+        check_eq!(row["payees"], json!([]));
+        check_eq!(row["accounts"][0]["amount_minor"], Value::Null);
+        check_eq!(row["accounts"][0]["needed_count"], json!(1));
         Ok(())
     }
 

@@ -72,7 +72,7 @@ describe("asking for a passage", () => {
     server.app.portFeeds.show(...passageShown());
     vi.advanceTimersByTime(ANSWERED);
     expect(asked()).toEqual([{ to: "ceres" }, {}]);
-    expect(passageFor(server.app.portFeeds, { to: "ceres" }).tankNeededT).toBe(50);
+    expect(passageFor(server.app.portFeeds, { to: "ceres" }).tankNeededT).toBe((sample("port_passage.json")["passage"] as { tank_needed_t: number }).tank_needed_t);
     expect(leavesFrom(server.app.portFeeds)).toBe("stickney");
     expect(destinationsOf(server.app.portFeeds)).toHaveLength(2);
     vi.advanceTimersByTime(600_000);

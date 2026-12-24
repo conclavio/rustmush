@@ -56,8 +56,8 @@
 //!
 //! **The typed-family key rule** (lead 2c-iii): the receipt family's value validator
 //! cannot see the key, so a writer derives the key from the value (the prepare
-//! re-derives the [`StockIssueId`]) and every reader re-checks it (`receipt_at`,
-//! `receipt_in`); a mismatch reads as unreadable — fail closed, logged once.
+//! re-derives the [`StockIssueId`]) and every reader re-checks it
+//! (`receipt_at`); a mismatch reads as unreadable — fail closed, logged once.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -149,21 +149,11 @@ fn checked(found: Option<&StockReceipt>, id: &StockIssueId) -> Result<Option<Sto
 /// re-checked (`receipt.issue_id() == key`; lead 2c-iii). `Err` when the lens refuses or
 /// the receipt names another issue — never "absent".
 pub(crate) fn receipt_at(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     handle: &StateFamilyHandle<StockIssueId, StockReceipt>,
     id: &StockIssueId,
 ) -> Result<Option<StockReceipt>, ()> {
-    let found = ctx.action_state(handle, id).map_err(|_| ())?;
-    checked(found, id)
-}
-
-/// [`receipt_at`] from a hook (the boards).
-pub(crate) fn receipt_in(
-    hook: &mush_core::HookReadContext<'_>,
-    handle: &StateFamilyHandle<StockIssueId, StockReceipt>,
-    id: &StockIssueId,
-) -> Result<Option<StockReceipt>, ()> {
-    let found = hook.action_state(handle, id).map_err(|_| ())?;
+    let found = ctx.record(handle, id).map_err(|_| ())?;
     checked(found, id)
 }
 
