@@ -740,6 +740,8 @@ export class GameApp {
       // runs before this handler and resets there.
       if (env.d.replayed) {
         this.vitals.resetWatermarks();
+        // What was asked for on the last socket is never answered on this one.
+        this.portFeeds.connected();
       }
     });
     c.on("room", (env) => {

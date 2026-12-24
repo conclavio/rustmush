@@ -342,6 +342,20 @@ describe("no answer", () => {
     expect(data("port.fleet", "hulls")).toMatchObject({ data: hulls, old: true, trouble: lost });
   });
 
+  it("asks again at once after a resumed connection, on which the last request is never answered", () => {
+    server.silent = true;
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(GATHER_MS);
+    server.onclose?.({ code: 1006, wasClean: false });
+    vi.advanceTimersByTime(1_000);
+    server.onopen?.();
+    server.silent = false;
+    server.deliver("resumed", { replayed: true });
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked.filter(({ feed }) => feed === "port.fleet")).toHaveLength(2);
+    expect(data("port.fleet", "hulls").old).toBe(false);
+  });
+
   it("takes no answer to another question, no unknown version, and no section that was left out", () => {
     const sent = vi.spyOn(server, "send").mockImplementation(() => {});
     const answer = (frame: object) => {
