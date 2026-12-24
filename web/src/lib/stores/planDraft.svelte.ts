@@ -1,0 +1,197 @@
+// A sailing plan that is filed whole (doc 53 units CL.7 and CL.34, ruling Q-53-8). A button puts a run of orders here,
+// the player sees and changes its price limits, and the game takes all of them or none.
+//
+// The server says what a plan would spend (`+ship/order check`), and its answer comes as the pushed frame `port.plan`.
+// The second press is this client's own (Q-53-7): a plan that buys nothing is filed as soon as the check is good. The
+// twins are `TacSimPlanDraft.cs` and the terminal's `plan_draft.rs`; `fixtures/plan_draft.json` has the words of all three.
+
+import { forecastWords } from "../tacsim/forecast";
+import { asRow, listOf, numberIn, said, type Row } from "../tacsim/worldFeeds";
+
+export const PLAN_FEED = "port.plan";
+/** How long the store waits for the frame. */
+export const PLAN_ANSWER_MS = 5_000;
+
+export interface DraftOrder {
+  /** The order without its price limit, as `+ship/order` takes it. */
+  text: string;
+  /** `max` of a buy and `min` of a sale, and null for an order that has no price. */
+  limitWord: "max" | "min" | null;
+  /** The limit in credits for each unit, as it was typed. "" is none. */
+  limit: string;
+}
+
+export interface PlanAnswer {
+  filed: boolean;
+  /** Whether it can be filed as it stands. */
+  good: boolean;
+  spends: boolean;
+  /** What the buys can cost, or why nothing can be filed. */
+  summary: string;
+  /** For each order what it is and what it would do now, or why it is refused. */
+  rows: { head: string; note: string; refused: boolean }[];
+  rev: number | null;
+  from: string | null;
+}
+
+type State = "draft" | "checking" | "checked" | "filing" | "filed" | "no_answer";
+
+/** The price limit is the player's to change, so it stands beside the order and not in it. */
+export function draftOrder(command: string): DraftOrder {
+  const order = command.trim().replace(/^\+ship\/order\s+/i, "");
+  const kind = order.split(/\s+/)[0]?.toLowerCase();
+  const limitWord = kind === "buy" ? "max" : kind === "sell" ? "min" : null;
+  if (limitWord === null) return { text: order, limitWord, limit: "" };
+  const limit = order.split(/\s+/).find((word) => word.startsWith(`${limitWord}=`));
+  return { text: order.split(/\s+/).filter((word) => word !== limit).join(" "), limitWord, limit: limit?.slice(4) ?? "" };
+}
+
+/** Whether a limit can be sent: none, or whole credits. */
+export const goodLimit = (limit: string): boolean => limit === "" || /^[1-9]\d{0,8}$/.test(limit);
+
+export const orderText = ({ text, limitWord, limit }: DraftOrder): string =>
+  limitWord && limit ? `${text} ${limitWord}=${limit}` : text;
+
+export function planAnswer(raw: unknown): PlanAnswer | null {
+  const frame = asRow(raw);
+  const schema = asRow(frame["schema"]);
+  if (schema["id"] !== PLAN_FEED || schema["version"] !== 1) return null;
+  const orders = listOf(frame["orders"]) ?? [];
+  const refused = numberIn(frame["refused_count"]);
+  const whole = said(frame["refused_text"] ?? "");
+  const filed = frame["filed"] === true;
+  const good = !whole && refused === 0;
+  const spends = frame["act_kind"] !== "plain";
+  return {
+    filed,
+    good,
+    spends,
+    summary: whole || (good ? spendWords(frame, spends, filed) : `${refused ?? "Some"} of ${orders.length} orders are refused, so none is filed.`),
+    rows: orders.map((row) => {
+      const why = said(row["refused_text"] ?? "");
+      const words = said(row["summary"] ?? "") || said(row["typed_text"]);
+      return { head: `${said(row["number"])}. ${words}`, note: why || (row["forecast"] ? forecastWords(row) : ""), refused: why !== "" };
+    }),
+    rev: numberIn(frame["rev"]),
+    from: typeof asRow(frame["from"])["venue"] === "string" ? (asRow(frame["from"])["venue"] as string) : null,
+  };
+}
+
+function spendWords(frame: Row, spends: boolean, filed: boolean): string {
+  if (filed) return "Filed on the sailing plan.";
+  if (!spends) return "It buys nothing.";
+  const open = numberIn(frame["unlimited_buy_count"]) ?? 0;
+  if (frame["most_minor"] === null) return "The buys have no price limit, so they pay what the board asks.";
+  const most = said(frame["most_text"]);
+  return open === 0
+    ? `The buys spend ${most} at most.`
+    : `The buys with a price limit spend ${most} at most. ${open} without one pay what the board asks.`;
+}
+
+export class PlanDraftStore {
+  label = $state("");
+  orders = $state<DraftOrder[]>([]);
+  answer = $state<PlanAnswer | null>(null);
+  state = $state<State>("draft");
+  #sent: string[] = [];
+  #timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private send: (command: string) => void) {}
+
+  get open(): boolean {
+    return this.orders.length > 0;
+  }
+
+  get busy(): boolean {
+    return this.state === "checking" || this.state === "filing";
+  }
+
+  /** Whether the next press files it. */
+  get canFile(): boolean {
+    return this.state === "checked" && this.answer?.good === true;
+  }
+
+  get badLimit(): boolean {
+    return this.orders.some((order) => !goodLimit(order.limit));
+  }
+
+  /** What the window says of it. */
+  get words(): string {
+    switch (this.state) {
+      case "checking":
+        return "The game was asked what it would do.";
+      case "filing":
+        return "It was sent.";
+      case "no_answer":
+        return "The game did not answer. The log has what it said.";
+      case "draft":
+        return this.badLimit ? "A price limit is a whole number of credits, or nothing." : "Nothing is filed yet.";
+    }
+    return this.answer?.summary ?? "";
+  }
+
+  /** Puts a run of `+ship/order` commands here and asks what it would do. */
+  start(label: string, commands: readonly string[]): void {
+    if (commands.length === 0) return;
+    this.close();
+    this.label = label;
+    this.orders = commands.map(draftOrder);
+    this.check();
+  }
+
+  setLimit(index: number, limit: string): void {
+    const order = this.orders[index];
+    if (!order || this.busy || this.state === "filed" || order.limit === limit.trim()) return;
+    order.limit = limit.trim();
+    this.answer = null;
+    this.state = "draft";
+  }
+
+  check(): void {
+    if (!this.open || this.busy || this.badLimit) return;
+    this.answer = null;
+    this.#transmit("checking", "check");
+  }
+
+  file(): void {
+    if (!this.canFile || !this.answer) return;
+    const { rev, from } = this.answer;
+    this.#transmit("filing", `file${rev === null ? "" : ` rev=${rev}`}${from === null ? "" : ` from=${from}`}`);
+  }
+
+  close(): void {
+    this.#stop();
+    this.orders = [];
+    this.answer = null;
+    this.state = "draft";
+    this.label = "";
+  }
+
+  /** A `port.plan` frame. One that answers another command than the last of this store is not taken. */
+  observe(raw: unknown): void {
+    const act = asRow(raw)["act"];
+    const answer = planAnswer(raw);
+    if (!answer || !this.busy || act !== (this.state === "checking" ? "check" : "file")) return;
+    const typed = (listOf(asRow(raw)["orders"]) ?? []).map((row) => row["typed_text"]);
+    if (typed.length > 0 && typed.join(";") !== this.#sent.join(";")) return;
+    this.#stop();
+    this.answer = answer;
+    this.state = answer.filed ? "filed" : "checked";
+    // A plan that spends nothing needs no second press.
+    if (act === "check" && answer.good && !answer.spends) this.file();
+    else if (act === "file" && !answer.filed) this.state = "checked";
+  }
+
+  #transmit(state: State, act: string): void {
+    this.#stop();
+    this.state = state;
+    this.#sent = this.orders.map(orderText);
+    this.#timer = setTimeout(() => (this.state = "no_answer"), PLAN_ANSWER_MS);
+    this.send(`+ship/order ${act} ${this.#sent.join("; ")}`);
+  }
+
+  #stop(): void {
+    if (this.#timer !== null) clearTimeout(this.#timer);
+    this.#timer = null;
+  }
+}

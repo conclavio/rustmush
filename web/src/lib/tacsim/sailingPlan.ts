@@ -6,6 +6,7 @@
 import { gateButton, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
 import { CONSTANTS } from "./reference";
 import type { StowageSnapshot } from "./spatial";
+import { forecastWords } from "./forecast";
 import type { Act } from "./squadFeeds";
 import { canonicalCargoGoodSlug, type PortTradeSnapshot, resolveCanonicalVenuePortId } from "./trade";
 import { resolveOrderPortAsk, resolveOrderPortBid } from "./tradePlans";
@@ -185,23 +186,6 @@ function whyNext(hold: Row, next: Row, now: number | null): string {
       if (next["waits_for"] === "docking") return `waits until she docks${due === null ? "" : ", and for its hour of departure"}`;
   }
   return `waits for: ${UNKNOWN}`;
-}
-
-/** What `+ship/plan` says that a buy or a sale would do now. */
-function forecastWords(row: Row): string {
-  if (row["forecast"] === null) return "";
-  const it = asRow(row["forecast"]);
-  if (it["units"] === undefined) return `As things stand: ${UNKNOWN}`;
-  const cut = said(it["cut_by_text"]);
-  // Why the step is not carried out. Otherwise it names what runs short.
-  if (cut.startsWith("it would ")) return `As things stand, ${cut}`;
-  const verb = asRow(row["what"])["kind"] === "sell" ? "sell" : "buy";
-  const side = verb === "sell" ? "to" : "from";
-  const traded =
-    it["unit_price_text"] === null
-      ? "nothing"
-      : `${said(it["units"])} at ${said(it["unit_price_text"])} each ${side} ${said(it["vendor_name"], UNKNOWN)}`;
-  return `As things stand, it would ${verb} ${traded}${cut ? `, cut by ${cut}` : ""}.`;
 }
 
 /** Why `count` more steps cannot be filed now, or null when they can. */

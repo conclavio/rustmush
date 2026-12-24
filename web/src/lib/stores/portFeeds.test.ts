@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PortWindow from "../fixtures/PortWindow.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "../fixtures/recordedServer";
 import TacsimPortModals from "../../components/TacsimPortModals.svelte";
-import { ANSWER_MS, GATHER_MS, gateButton, WHOLE, type SectionView } from "./portFeeds.svelte";
+import { ANSWER_MS, GATHER_MS, gateButton, PASSAGE_FEED, WHOLE, type SectionView } from "./portFeeds.svelte";
 
 const ANSWERED_MS = GATHER_MS + LATENCY_MS;
 
@@ -53,6 +53,7 @@ describe("asking", () => {
 
   it("reads every section of every sample file", () => {
     for (const [feed, frame] of Object.entries(server.frames)) {
+      if (feed === PASSAGE_FEED) continue; // It has no sections: see passage.test.ts.
       const { sections } = (frame?.["params"] ?? { sections: [WHOLE] }) as { sections: string[] };
       feeds().show(feed, sections);
       vi.advanceTimersByTime(ANSWERED_MS);
@@ -563,6 +564,8 @@ describe("a desk that has moved", () => {
   const network = (...sections: string[]) => ({ feed: "port.network", params: { sections } });
   const envelopes = { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } };
   const exchange = { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship", "locker"] } };
+  const hulls = { feed: "port.fleet", params: { sections: ["hulls"] } };
+  const passage = (to?: string) => ({ feed: PASSAGE_FEED, params: to ? { to } : {} });
   const finance = (sections: string[], good?: string) => ({ feed: "port.finance", params: { sections, ...(good && { good }) } });
   it.each<["world" | "squad" | "trade" | "sailing" | "coop" | "sim", (string | RegExp)[], object[], string[]]>([
     ["world", [], [network("factions", "my_memberships")], []],
@@ -580,9 +583,10 @@ describe("a desk that has moved", () => {
     ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
     ["squad", [/^Relay Net/], [network("relays")], ["+relaypair", "+relayfleet"]],
     ["squad", [/^Seats/], [envelopes], ["+seat/list"]],
-    ["trade", [], [exchange, finance(["my_listings", "my_orders"])], []],
+    // What the passage takes is asked for once the ports are known that she can clear for.
+    ["trade", [], [exchange, passage(), hulls, finance(["my_listings", "my_orders"]), passage("ceres")], []],
     ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
-    ["sailing", [], [exchange, { feed: "port.fleet", params: { sections: ["hulls"] } }], []],
+    ["sailing", [], [exchange, passage(), hulls, passage("ceres")], []],
     ["coop", [], [exchange, finance(["credit"])], []],
     ["sim", [], [{ feed: "port.trade", params: { sections: ["simulator", "simulator_history"] } }], []],
     ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
@@ -600,7 +604,7 @@ describe("a desk that has moved", () => {
       vi.advanceTimersByTime(ANSWERED_MS);
       await tick();
     };
-    if (way.length > 0) await pass();
+    for (const _ of way.length > 0 ? [1, 2] : []) await pass();
     for (const [step, name] of way.entries()) {
       if (step === way.length - 1) {
         server.asked.length = 0;

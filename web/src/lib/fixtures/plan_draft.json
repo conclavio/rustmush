@@ -1,0 +1,31 @@
+{
+  "about": [
+    "A sailing plan that is filed whole, in the same words on the web, in Unity and in the terminal (doc 53 unit CL.34).",
+    "`orders` are commands of a client and what they are on the desk: the order, the word of its limit, and the limit.",
+    "Each case is a sample file of fixtures/port/, with the values of `set` put into it."
+  ],
+  "orders": [
+    ["+ship/order buy metals 20 max=210 short=hold","buy metals 20 short=hold","max","210"],
+    ["+ship/order buy propellant fill short=partial","buy propellant fill short=partial","max",""],
+    ["+ship/order sell metals all min=250","sell metals all","min","250"],
+    ["+ship/order depart ceres at=+2h via=kirkwood","depart ceres at=+2h via=kirkwood","",""]
+  ],
+  "limits": {"good":["","1","450"],"bad":["0","-5","12.5","ten"]},
+  "cases": [
+    {"name":"a check with a buy","sample":"port_plan",
+      "says":{"good":true,"spends":true,"filed":false,"rev":0,"from":"stickney","summary":"The buys spend 1000.00cr at most.","rows":[
+        ["1. buy structural alloy stock, 2 t, not over 500.00cr/t","As things stand, it would buy 2 at 450.00cr each from Kasei Metals."],
+        ["2. sell instrument boards, crated, all","As things stand, it would be passed over: no house here buys instrument boards, crated."],
+        ["3. depart for Ceres Freeport at 11:18 UTC today, via Kirkwood Depot",""]]}},
+    {"name":"some buys have no limit","sample":"port_plan","set":{"/unlimited_buy_count":2},
+      "says":{"good":true,"spends":true,"filed":false,"rev":0,"from":"stickney","summary":"The buys with a price limit spend 1000.00cr at most. 2 without one pay what the board asks.","rows":null}},
+    {"name":"none has a limit","sample":"port_plan","set":{"/unlimited_buy_count":1,"/most_minor":null,"/most_text":null},
+      "says":{"good":true,"spends":true,"filed":false,"rev":0,"from":"stickney","summary":"The buys have no price limit, so they pay what the board asks.","rows":null}},
+    {"name":"two orders are refused","sample":"port_plan_refused",
+      "says":{"good":false,"spends":false,"filed":false,"rev":0,"from":null,"summary":"2 of 3 orders are refused, so none is filed.","rows":null}},
+    {"name":"the plan as a whole is refused","sample":"port_plan","set":{"/refused_text":"The sailing plan has room for 2 more orders, and this is 3; strike some first."},
+      "says":{"good":false,"spends":true,"filed":false,"rev":0,"from":"stickney","summary":"The sailing plan has room for 2 more orders, and this is 3; strike some first.","rows":null}},
+    {"name":"it is filed","sample":"port_plan","set":{"/act":"file","/filed":true,"/rev":4},
+      "says":{"good":true,"spends":true,"filed":true,"rev":4,"from":"stickney","summary":"Filed on the sailing plan.","rows":null}}
+  ]
+}
