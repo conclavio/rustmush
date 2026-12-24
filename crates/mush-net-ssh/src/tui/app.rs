@@ -7471,7 +7471,7 @@ impl TuiApp {
                         ])),
                     });
                 }
-                if !snap.is_zero_dv() && snap.free_flight != Some(false) {
+                if !snap.is_zero_dv() && !snap.bridge.takes_no_guidance() {
                     consider("align prograde helm guidance", &|| PaletteEntry {
                         insert: "+helm/guidance prograde".to_string(),
                         label: "[Space] Align Prograde".to_string(),
@@ -17589,12 +17589,12 @@ mod tests {
     /// B-007: the palette lists a guidance mode only where the server takes one.
     #[test]
     fn b007_the_palette_lists_guidance_in_free_flight_alone() {
-        for free in [true, false] {
+        for (flight, free) in [("free_flight", true), ("passage", false)] {
             let mut app = app();
             app.apply_event(&panel(
                 mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
                 serde_json::json!({
-                    "hull_pct": 100, "delta_v_mps": 500.0, "free_flight": free, "contacts": []
+                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": flight, "contacts": []
                 }),
             ));
             app.feed_input(b"\x0bhelm guidance");

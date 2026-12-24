@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimWorldAffairsTests
     {
         [Test]
-        public void WorldAffairsParser_MergesFactionsStandingDossierClocksTerritoryOperationAndChronicle()
+        public void WorldAffairsParser_MergesFactionsStandingDossierTerritoryAndOperation()
         {
             var state = new TacSimWorldAffairsState();
 
@@ -47,16 +47,6 @@ namespace TacSim.Tests
             Assert.AreEqual("haul:42", state.Snapshot.SelectedFactionReceipts[0].Cause);
             Assert.IsTrue(state.Snapshot.SelectedFactionReceipts[1].Voided);
 
-            // Clocks
-            Assert.IsTrue(state.IngestOutput(
-                "Faction clocks you know of:\n" +
-                "  Concession Review [5/6] — Martian Republic\n" +
-                "  Hold the Concession [4/4] — Ceres Freeport"));
-            Assert.AreEqual(2, state.Snapshot.Clocks.Count);
-            Assert.AreEqual(5, state.Snapshot.Clocks[0].Filled);
-            Assert.AreEqual(6, state.Snapshot.Clocks[0].Segments);
-            Assert.IsTrue(state.Snapshot.Clocks[1].Completed);
-
             // Territory
             Assert.IsTrue(state.IngestOutput(
                 "Territory:\n" +
@@ -90,23 +80,6 @@ namespace TacSim.Tests
             Assert.AreEqual(2, state.Snapshot.Operation.OpenWork.Count);
             Assert.AreEqual("+haul/accept 81", TacSimWorldAffairsState.BuildOperationAcceptCommand(state.Snapshot.Operation.OpenWork[0], "#91"));
             Assert.AreEqual("+escort/accept 82 with=#91", TacSimWorldAffairsState.BuildOperationAcceptCommand(state.Snapshot.Operation.OpenWork[1], "#91"));
-
-            // Chronicle & archive pagination
-            Assert.IsTrue(state.IngestOutput(
-                "Previously, in the chronicle:\n" +
-                "  Freeport convoy broke the Isidis embargo. [Nadia, Phoenix]\n" +
-                "  Minor customs dispute settled quietly. [Stickney]  (retconned)"));
-            Assert.AreEqual(-1, state.Snapshot.ChronicleArchivePage);
-            Assert.AreEqual(2, state.Snapshot.Chronicle.Count);
-            Assert.IsFalse(state.Snapshot.Chronicle[0].Retconned);
-            Assert.AreEqual(2, state.Snapshot.Chronicle[0].Entities.Count);
-            Assert.IsTrue(state.Snapshot.Chronicle[1].Retconned);
-
-            Assert.IsTrue(state.IngestOutput(
-                "Previously, in the chronicle (archive page 2):\n" +
-                "  First shuttle berthed at Aitken. [Aitken Highport]"));
-            Assert.AreEqual(2, state.Snapshot.ChronicleArchivePage);
-            Assert.AreEqual(1, state.Snapshot.Chronicle.Count);
         }
 
         [Test]
@@ -119,11 +92,11 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+factions"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+faction Ceres Freeport"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+standing"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+clocks"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+clocks"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+territory"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+operation"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+chronicle"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+chronicle/archive 1"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+chronicle"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+chronicle/archive 1"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+faction/stance freeport=republic/hostile"));
         }
 
@@ -141,21 +114,19 @@ namespace TacSim.Tests
                 hud.SceneIntelModal.OnCommandRequested += c => sent.Add(c);
                 hud.SceneIntelModal.SetActiveHullId("#91");
 
-                // Opening Tab 2 dispatches silent +factions, +standing, +clocks
+                // Opening Tab 2 dispatches silent +factions and +standing. The clocks wait for a press.
                 hud.SceneIntelModal.SetOpen(true);
                 hud.SceneIntelModal.SelectTab(SceneIntelTab.FactionsClocks);
                 CollectionAssert.Contains(sent, "+factions");
                 CollectionAssert.Contains(sent, "+standing");
-                CollectionAssert.Contains(sent, "+clocks");
+                CollectionAssert.DoesNotContain(sent, "+clocks");
 
-                // Ingesting server output hydrates pooled faction & clock rows
+                // Ingesting server output hydrates pooled faction rows
                 hud.SceneIntelModal.IngestServerOutput(
                     "Factions:\n  Ceres Freeport  (4 known members) — you are Dock Factor\n" +
-                    "Ceres Freeport: Trusted (+42).\n" +
-                    "Faction clocks you know of:\n  Concession Review [5/6] — Martian Republic",
+                    "Ceres Freeport: Trusted (+42).",
                     string.Empty);
                 Assert.AreEqual(1, hud.SceneIntelModal.VisibleFactionRowCount);
-                Assert.AreEqual(1, hud.SceneIntelModal.VisibleClockRowCount);
 
                 // Clicking faction row dispatches +faction and +standing for that faction
                 sent.Clear();
@@ -168,12 +139,12 @@ namespace TacSim.Tests
                     string.Empty);
                 StringAssert.Contains("Emergency haul", hud.SceneIntelModal.FactionDossierSnapshot);
 
-                // Opening Tab 3 dispatches +territory, +operation, +chronicle and renders 1-click work buttons
+                // Opening Tab 3 dispatches +territory and +operation and renders 1-click work buttons. The chronicle waits for a press.
                 sent.Clear();
                 hud.SceneIntelModal.SelectTab(SceneIntelTab.TerritoryChronicle);
                 CollectionAssert.Contains(sent, "+territory");
                 CollectionAssert.Contains(sent, "+operation");
-                CollectionAssert.Contains(sent, "+chronicle");
+                CollectionAssert.DoesNotContain(sent, "+chronicle");
 
                 hud.SceneIntelModal.IngestServerOutput(
                     "Territory:\n  Isidis Concession — Ceres Freeport (de facto since 2142-05-01, contested by Martian Republic)\n" +
@@ -181,14 +152,12 @@ namespace TacSim.Tests
                     "  How it is decided: the Freeport holds if Occator's tank farm at Isidis stands at 400 t of propellant when the window closes. It holds 260 t now.\n" +
                     "Work for it:\n" +
                     "  Haul 81 for the Freeport: carry 40 t of propellant from Ceres Freeport to Isidis Concession; pays 600.00cr. Take it at Ceres Freeport: +haul/accept 81\n" +
-                    "  Escort 82 for the Freeport: guard the hauler of haul 81; pays 450.00cr. Take it at Ceres Freeport: +escort/accept 82 with=<hull>\n" +
-                    "Previously, in the chronicle:\n  Freeport convoy broke the Isidis embargo. [Nadia]",
+                    "  Escort 82 for the Freeport: guard the hauler of haul 81; pays 450.00cr. Take it at Ceres Freeport: +escort/accept 82 with=<hull>",
                     string.Empty);
 
                 Assert.AreEqual(1, hud.SceneIntelModal.VisibleTerritoryRowCount);
                 Assert.AreEqual(2, hud.SceneIntelModal.VisibleOpWorkButtonCount);
                 StringAssert.Contains("LIVE OPERATION #7", hud.SceneIntelModal.OperationSummarySnapshot);
-                StringAssert.Contains("Freeport convoy broke the Isidis embargo.", hud.SceneIntelModal.ChronicleSnapshot);
 
                 sent.Clear();
                 Assert.IsTrue(hud.SceneIntelModal.ClickOpWorkButtonForTests(0));

@@ -1,0 +1,276 @@
+{
+  "aboard_docked_port_name": null,
+  "board": {
+    "more_posted": false,
+    "port": "ceres_port",
+    "port_name": "Ceres Freeport",
+    "record_unreadable": false,
+    "rows": [
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": true,
+        "is_negotiable": false,
+        "job": "ahuna-a",
+        "kind": "survey",
+        "pay_minor": 50000,
+        "pay_text": "500.00cr",
+        "poster": {
+          "id": 4,
+          "kind": "organization",
+          "name": "Occator Water & Propellant"
+        },
+        "side": "wanted",
+        "subject": "fresh soundings of Ahuna Flank block A",
+        "survey": {
+          "block": "A",
+          "pocket_count": 256,
+          "port_name": "Ahuna Flank",
+          "site": "ahuna_port"
+        },
+        "take_blocked_text": null,
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": true,
+        "is_negotiable": false,
+        "job": "kerwan-f",
+        "kind": "survey",
+        "pay_minor": 50000,
+        "pay_text": "500.00cr",
+        "poster": {
+          "id": 4,
+          "kind": "organization",
+          "name": "Occator Water & Propellant"
+        },
+        "side": "wanted",
+        "subject": "fresh soundings of Kerwan Floor block F",
+        "survey": {
+          "block": "F",
+          "pocket_count": 256,
+          "port_name": "Kerwan Floor",
+          "site": "kerwan_port"
+        },
+        "take_blocked_text": null,
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": true,
+        "is_negotiable": false,
+        "job": "juling-k",
+        "kind": "survey",
+        "pay_minor": 50000,
+        "pay_text": "500.00cr",
+        "poster": {
+          "id": 4,
+          "kind": "organization",
+          "name": "Occator Water & Propellant"
+        },
+        "side": "wanted",
+        "subject": "fresh soundings of Juling Shadow block K",
+        "survey": {
+          "block": "K",
+          "pocket_count": 256,
+          "port_name": "Juling Shadow",
+          "site": "juling_port"
+        },
+        "take_blocked_text": null,
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": true,
+        "is_negotiable": false,
+        "job": "occator-p",
+        "kind": "survey",
+        "pay_minor": 50000,
+        "pay_text": "500.00cr",
+        "poster": {
+          "id": 4,
+          "kind": "organization",
+          "name": "Occator Water & Propellant"
+        },
+        "side": "wanted",
+        "subject": "fresh soundings of Occator Rim block P",
+        "survey": {
+          "block": "P",
+          "pocket_count": 256,
+          "port_name": "Occator Rim",
+          "site": "occator_port"
+        },
+        "take_blocked_text": null,
+        "term": {
+          "kind": "from_acceptance",
+          "term_ic_secs": 2419200
+        }
+      },
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": true,
+        "is_negotiable": true,
+        "job": "#805",
+        "kind": "passage",
+        "passage": {
+          "to": {
+            "port": "stickney_port",
+            "port_name": "Stickney Yards",
+            "venue": "stickney"
+          },
+          "traveler": {
+            "id": "#805",
+            "name": "Nadia Okafor-Sato"
+          }
+        },
+        "pay_minor": 30000,
+        "pay_text": "300.00cr",
+        "poster": {
+          "id": "#805",
+          "kind": "object",
+          "name": "Nadia Okafor-Sato"
+        },
+        "side": "wanted",
+        "subject": "carry Nadia Okafor-Sato to Stickney Yards",
+        "take_blocked_text": null,
+        "term": {
+          "kind": "on_performance"
+        }
+      }
+    ],
+    "total": 5,
+    "truncated": false,
+    "venue": "ceres"
+  },
+  "crew": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "arrears_minor": 0,
+        "arrears_text": "0.00cr",
+        "board_blocked_text": null,
+        "can_board": true,
+        "can_discharge": true,
+        "can_unseat": false,
+        "daily_wage_minor": 1000,
+        "daily_wage_text": "10.00cr",
+        "discharge_blocked_text": null,
+        "duties": [
+          "mining",
+          "recovery"
+        ],
+        "hired_ic": 372,
+        "hired_in": {
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        },
+        "location": {
+          "kind": "port",
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        },
+        "payee": {
+          "id": 6,
+          "kind": "organization",
+          "name": "Freeport Registry"
+        },
+        "person": {
+          "id": "#802",
+          "name": "Ilya Mendes"
+        },
+        "rank": "rating",
+        "unseat_blocked_text": "Crew is not inside a unit."
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "crew_for_hire": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "can_hire": true,
+        "daily_wage_minor": 1000,
+        "daily_wage_text": "10.00cr",
+        "duties": [
+          "combat"
+        ],
+        "hire_blocked_text": null,
+        "payee": {
+          "id": 6,
+          "kind": "organization",
+          "name": "Freeport Registry"
+        },
+        "person": {
+          "id": "#803",
+          "name": "Rook Adeyemi"
+        },
+        "rank": "rating",
+        "terms_hash": "ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23"
+      },
+      {
+        "can_hire": true,
+        "daily_wage_minor": 2000,
+        "daily_wage_text": "20.00cr",
+        "duties": [
+          "mining",
+          "recovery"
+        ],
+        "hire_blocked_text": null,
+        "payee": {
+          "id": 6,
+          "kind": "organization",
+          "name": "Freeport Registry"
+        },
+        "person": {
+          "id": "#804",
+          "name": "Sana Okonkwo"
+        },
+        "rank": "officer",
+        "terms_hash": "3c1823228fbac16e371528bd098d47ba8218f63cf42cd8f4aca5cbbb6e42ec44"
+      }
+    ],
+    "total": 2,
+    "truncated": false
+  },
+  "enabled": true,
+  "now_ic": 1908,
+  "now_utc": 436,
+  "params": {
+    "sections": [
+      "board",
+      "work",
+      "crew_for_hire",
+      "crew"
+    ],
+    "venue": "ceres"
+  },
+  "port": null,
+  "port_name": null,
+  "schema": {
+    "id": "port.jobs",
+    "version": 1
+  },
+  "venue": null,
+  "work": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  }
+}

@@ -43,9 +43,9 @@ import {
   parseJobBoardLines,
   parseJourneyAndMindWorkshopLines,
   parseSailingPlanLines,
-  parseSortiePlanningAndStationLines,
+  parseStationLines,
   parseTreasuryGovernanceLines,
-  parseFacilityWorkOrderLines,
+  parseFleetCustodyLines,
   parseWreckAndLedgerLines,
   planLabel,
   SequentialBatchDispatcher,
@@ -261,7 +261,7 @@ describe("the desks", () => {
     answer(port, "+stations", "Your billets:", row, seat);
     // The desk also shows what \`@station/show\` says.
     answer(port, "@station/show", driving);
-    const desk = parseSortiePlanningAndStationLines([...port.sortiePlanningLines, "Your billets:", row, seat, driving]);
+    const desk = parseStationLines([...port.stationLines, "Your billets:", row, seat, driving]);
     expect(desk.billets).toMatchObject([
       {
         unitLabel: "Slack Water (#77)",
@@ -276,7 +276,7 @@ describe("the desks", () => {
     expect(formatStationReleaseCommand(desk.drivingUnit!, desk.drivingStation!)).toBe("@station/release #77/helm");
     const directing = one(STATION, /"(You are directing \{\} at `\{station\}` on \{\}\.)"/)
       .replace("{}", "Anya").replace("{station}", "gun").replace("{}", "Tally Ho");
-    expect(parseSortiePlanningAndStationLines([directing]).drivingUnit).toBeNull();
+    expect(parseStationLines([directing]).drivingUnit).toBeNull();
   });
 
   it("drop a list's old rows and its old page mark when the new answer starts (B-081)", () => {
@@ -293,21 +293,20 @@ describe("the desks", () => {
     expect(approvals()).toEqual(["8"]);
     expect(parseTreasuryGovernanceLines(port.treasuryDeskLines).accounts).toHaveLength(1);
 
-    const order = (digit: string, state = "running") => `wo#${digit.repeat(16)}: ${state}`;
-    const orders = () => {
-      const desk = parseFacilityWorkOrderLines(port.facilityWorkOrderLines);
-      return [desk.workOrders.map((o) => o.id.slice(3, 4)), desk.workOrdersNextAfter];
+    const asset = (id: number) => `#${id} Hauler ${id} — Mara [Active]`;
+    const assets = () => {
+      const desk = parseFleetCustodyLines(port.fleetCustodyLines);
+      return [desk.assets.map((a) => a.id), desk.assetsNextAfter];
     };
-    const more = "(more: @wo/list =cursor1)";
-    answer(port, "@wo/list", order("a"), order("b"), more);
-    expect(orders()).toEqual([["a", "b"], "cursor1"]);
+    answer(port, "@asset/list", asset(1), asset(2), "(more — @asset/list after=#2)");
+    expect(assets()).toEqual([["1", "2"], "2"]);
     // The next page keeps the first, and the last page has no mark of its own.
-    answer(port, "@wo/list =cursor1", order("c"));
-    expect(orders()).toEqual([["a", "b", "c"], null]);
-    answer(port, "@wo/list", order("c"));
-    expect(orders()).toEqual([["c"], null]);
-    answer(port, "@wo/list", "(no work orders)");
-    expect(orders()).toEqual([[], null]);
+    answer(port, "@asset/list after=#2", asset(3));
+    expect(assets()).toEqual([["1", "2", "3"], null]);
+    answer(port, "@asset/list", asset(3));
+    expect(assets()).toEqual([["3"], null]);
+    answer(port, "@asset/list", "No assets.");
+    expect(assets()).toEqual([[], null]);
   });
 });
 
@@ -711,7 +710,7 @@ describe("what a card says of a price", () => {
   });
 
   it("calls no hull ready before its bay report is read (B-098)", () => {
-    const card = (bay: ReturnType<typeof parseBayLines> | null) => buildFleetBayReadinessAdvisor(null, bay, null, null);
+    const card = (bay: ReturnType<typeof parseBayLines> | null) => buildFleetBayReadinessAdvisor(null, bay, null);
     expect(card(null)).toMatchObject({ readinessScorePct: null, verdict: "not_inspected", verdictLabel: "Bay Not Inspected" });
     const sound = parseBayLines(["Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."]);
     expect(card(sound)).toMatchObject({ readinessScorePct: 100, verdict: "fleet_ready" });

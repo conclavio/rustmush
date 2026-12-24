@@ -272,7 +272,9 @@ fn compose_domain_modules<E>(
             .with_dispute_guard(Arc::new(TacsimDisputeGuard))
             // Doc 48 cut EX.1b (EX.1a's seam, Q-48-50): tacsim's own root wires the market's
             // standing acceptance too, so a personal listing stands here as in mush-composition.
-            .with_standing_acceptance(Arc::new(mush_market::ListingAcceptance));
+            .with_standing_acceptance(Arc::new(mush_market::ListingAcceptance))
+            // Doc 53c §3.19: a vault with goods in it, or one that a thing needs, stays open.
+            .with_vault_uses(crate::port::vault_use::vault_uses(tacsim_delegate));
             let module = configure_economy(module)?;
             match launch {
                 Some(launch) => launch.configure_economy(module),
@@ -440,7 +442,10 @@ impl IndustrySurfaceExt for mush_industry::IndustryModule {
     }
 }
 
-fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
+/// Who hears of what the economy does. The server's own root takes this list whole and adds housing's,
+/// so one that is added here is heard there too.
+#[must_use]
+pub fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
     vec![
         Arc::new(self::econ_canon::CanonEvidenceBridge),
         Arc::new(self::econ_inbox::OrgInbox),
@@ -449,6 +454,10 @@ fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
         Arc::new(crate::port::coop::CoopObserver),
         // Doc 48 cut EX.2: a sold hull's hold goes with her.
         Arc::new(crate::port::hull_sale::HullSaleObserver),
+        // Doc 53 unit CL.25: a fare that is held or paid is told to its captain.
+        Arc::new(crate::port_fleet_feed::FareObserver),
+        // Doc 53 unit CL.24: what a contract or a wage changes in `port.jobs` is told.
+        Arc::new(crate::port_jobs_feed::JobEconomyObserver),
     ]
 }
 

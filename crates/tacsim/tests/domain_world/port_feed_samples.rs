@@ -1,9 +1,11 @@
 //! **The clients' samples of the five port feeds** (doc 53a, B-557): `port_industry.json`,
 //! `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json` in
 //! `web/src/lib/fixtures/port/`, beside `port_trade.json`, `port_fleet_under_way.json` for the
-//! same captain once she has left, and `port_network_operator.json` for a reader who acts for the
-//! relays' operator. The other files there are written by the feeds' own tests, and
-//! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space.
+//! same captain once she has left, `port_network_operator.json` for a reader who acts for the
+//! relays' operator, `port_network_faction.json` for the one faction that she names, and
+//! `port_operations_ticket.json` for the one ticket that a prospector names. The other files there
+//! are written by the feeds' own tests, `port_operations_salvage.json` by `voyage`'s story of a
+//! hull under tow in space, and `port_network_law.json` by `domain_economy`'s story of a private sale.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
 //! query there, with every section named. A client is written against these files, so a key that the
@@ -11,8 +13,8 @@
 //! files from the live frames.
 //!
 //! **Seeds**: the holds' goods; the prospector's claim and the salvage he knows of; the captain's
-//! faction, its stance, one order of hers in flight, one she is under and a report to her. The rest
-//! is reached by commands.
+//! faction's voice and what she did for it, one order of hers in flight, one she is under and a report
+//! to her. The rest is reached by commands.
 
 use super::*;
 use mush_propagation::{Envelope, EnvelopeState, PropagationStore};
@@ -172,9 +174,26 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
         member.as_str(),
         "@faction/create Night Lines",
         "@faction/stance Dock Guild=Night Lines/hostile",
+        "@faction/resource Dock Guild=influence.docks/4",
+        "@region/atlas Ceres station=OOC Area",
     ] {
         rig.tw.exec_ok(GOD, line);
     }
+    let npc = mush_core::ObjKind::Npc;
+    let voice = rig.tw.world_mut().create(npc, "Old Marrow", GOD, None);
+    let voice = voice.expect("the voice of the Guild");
+    let line = format!("@faction/principal Dock Guild={voice}");
+    rig.tw.exec_ok(GOD, &line);
+    let factions = rig.tw.world().module_state::<mush_faction::FactionState>();
+    let guild = factions.and_then(|st| st.faction_by_name("Dock Guild"));
+    let helped = mush_faction::StandingEffect {
+        faction: guild.expect("the Guild").id,
+        delta: 6,
+    };
+    support::with_ctx(&mut rig.tw, |ctx| {
+        mush_faction::record_standing(ctx, "haul:4001", captain, &[helped], "A haul delivered.")
+            .expect("the receipt");
+    });
     let mate = pilot(rig, "Mate", 303);
     let sent = rig.tw.world().world_ic_now();
     let order = |id, from, to, text: &str| {
@@ -240,6 +259,9 @@ fn port_feed_samples_match_the_live_frames() {
     launched(&mut rig, digger, tvs[0]);
     let out = say(&mut rig, digger, "+request Rig lamp=The mast lamp is out.");
     assert!(out.contains("Request filed"), "{out}");
+    let note = "+note me/route=Block C first, then home by way of Ceres.";
+    let out = run(&mut rig.tw, digger, note);
+    assert!(out.contains("Note 'route' set"), "{out}");
     ground_business(&mut rig, digger, ObjId(digger_row.hull));
     // One pulse after its start a drive is in the rig's telemetry, and not yet at its end.
     let (out, queued) = command(&mut rig, digger, "+tv/1 drive 132,124 go");
@@ -251,7 +273,7 @@ fn port_feed_samples_match_the_live_frames() {
         digger,
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         json!({ "sections": [
-            "license", "rigs", "claims", "salvage", "open_fields", "active_fields", "tickets",
+            "license", "rigs", "claims", "salvage", "open_fields", "active_fields", "tickets", "notes",
         ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];
@@ -264,9 +286,24 @@ fn port_feed_samples_match_the_live_frames() {
         "salvage/custody",
         "open_fields",
         "tickets",
+        "notes",
     ] {
         let _ = first(&operations, &format!("/{list}"));
     }
+
+    // Staff answer him, and he reads the whole thread of the one that he names.
+    let id = first(&operations, "/tickets")["id"].clone();
+    let line = format!("+job/comment {id}=Swap it at the Ceres yard.");
+    let out = say(&mut rig, GOD, &line);
+    assert!(out.contains("Comment added"), "{out}");
+    let ticket = support::pull_feed(
+        &mut rig.tw,
+        digger,
+        tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+        json!({ "sections": ["tickets"], "ticket_id": id }),
+    );
+    let thread = first(&ticket, "/tickets/rows/0/comments");
+    assert_eq!(thread["text"], "The mast lamp is out.");
 
     // B-540: on a site's pad she is settled, and not docked.
     let settled = support::pull_feed(
@@ -305,7 +342,7 @@ fn port_feed_samples_match_the_live_frames() {
     let mate = network_business(&mut rig, captain);
 
     let every_network = json!({ "sections": [
-        "relays", "envelopes", "factions", "my_memberships", "regions", "stances",
+        "relays", "envelopes", "factions", "my_memberships", "regions", "stances", "law_receipts",
     ] });
     let mut pull = |feed, asked| support::pull_feed(&mut rig.tw, captain, feed, asked);
     let industry = pull(
@@ -316,6 +353,34 @@ fn port_feed_samples_match_the_live_frames() {
         tacsim::port_network_feed::PORT_NETWORK_FEED,
         every_network.clone(),
     );
+    let dossier = pull(
+        tacsim::port_network_feed::PORT_NETWORK_FEED,
+        json!({ "sections": ["factions"], "faction": "guild" }),
+    );
+    // A region says where it lies as `+territory` does, and the prices of the relays are the board's.
+    let at = &first(&network, "/regions")["footprint"];
+    let word = |key: &str| at[key].as_str().expect("a word").to_owned();
+    let meters = |key: &str| at[key].as_f64().expect("a length");
+    let map = format!(
+        "[map: {} {}, {:.0} m × {:.0} m at ({:.0}, {:.0})]",
+        word("kind"),
+        word("name"),
+        meters("width_m"),
+        meters("height_m"),
+        meters("x_m"),
+        meters("y_m"),
+    );
+    let territory = run(&mut rig.tw, captain, "+territory Ceres station");
+    let board = run(&mut rig.tw, captain, "+relay");
+    let tariff = &network["relays"]["tariff"];
+    let [standard, priority, unit] =
+        ["standard_minor", "priority_minor", "unit_bytes"].map(|key| &tariff[key]);
+    let prices =
+        format!("Standard {standard} / Priority {priority} minor credits per {unit}-byte unit");
+    let said = [territory.contains(&map), board.contains(&prices)];
+    assert_eq!(said, [true; 2], "{map} {territory}\n{prices} {board}");
+    let pending = board.contains("paid purchases unavailable");
+    assert_eq!(tariff["is_on_sale"], !pending, "{board}");
     let withdraw = posted_lot(&mut rig, captain, hold);
     let finance = support::pull_feed(
         &mut rig.tw,
@@ -413,7 +478,7 @@ fn port_feed_samples_match_the_live_frames() {
         &mut rig.tw,
         captain,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        json!({ "sections": ["hulls", "passengers", "crew_status"] }),
+        json!({ "sections": ["hulls", "passengers", "captives", "crew_status"] }),
     );
     let hull = first(&fleet, "/hulls");
     assert!(hull["orders_plan"]["inflight"].is_object(), "{hull}");
@@ -447,7 +512,30 @@ fn port_feed_samples_match_the_live_frames() {
             ],
         ),
         ("port_operations.json", &operations, &[]),
-        ("port_network.json", &network, &["/factions/rows/0/edges"]),
+        (
+            "port_operations_ticket.json",
+            &ticket,
+            &["/tickets/rows/0/comments/rows"],
+        ),
+        (
+            "port_network.json",
+            &network,
+            &[
+                "/factions/rows/0/edges",
+                "/regions/rows/0/footprint",
+                "/relays/tariff",
+            ],
+        ),
+        (
+            "port_network_faction.json",
+            &dossier,
+            &[
+                "/factions/rows/0/standing/receipts/rows",
+                "/factions/rows/0/members/rows",
+                "/factions/rows/0/voices",
+                "/factions/rows/0/resources",
+            ],
+        ),
         (
             "port_network_operator.json",
             &operator_view,

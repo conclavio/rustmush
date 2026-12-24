@@ -804,16 +804,17 @@ namespace TacSim.Tests
         [Test]
         public void AWindowShowsARefusal_AndKeepsTheListThatItHasBesideIt()
         {
+            // Somebody who is held reads no list of captives: the server sends null.
+            _server.Frames["port.fleet"]["captives"] = JsonNode.Parse("null");
             _server.Refusal = TooFast;
-            var window = new Window(Feeds, "hulls", "crew_status");
+            var window = new Window(Feeds, "hulls", "captives");
             _server.Pass(AnsweredMs);
             Assert.AreEqual(TooFast, window["hulls"]);
 
             _server.Refusal = null;
-            Feeds.Refresh("port.fleet", "hulls", "crew_status");
+            Feeds.Refresh("port.fleet", "hulls", "captives");
             _server.Pass(AnsweredMs);
-            // This captain is on nobody's crew: the server sends null.
-            Assert.AreEqual("There is nothing here for you.", window["crew_status"]);
+            Assert.AreEqual("There is nothing here for you.", window["captives"]);
             string filled = window["hulls"];
             Assert.AreEqual("|" + Sample("port_fleet.json")["hulls"].ToJson(), filled);
 

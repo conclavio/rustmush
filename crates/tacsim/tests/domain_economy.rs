@@ -29,6 +29,8 @@ mod field_raiders_rig;
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]
 mod grounds_rig;
+#[path = "support/port_sample.rs"]
+mod port_sample;
 #[path = "support/field/site_record_rig.rs"]
 mod site_record_rig;
 mod support;
@@ -155,6 +157,10 @@ mod pl8_parts_market;
 mod plans;
 #[path = "domain_economy/plumbing.rs"]
 mod plumbing;
+#[path = "domain_economy/port_feed_gates_jobs.rs"]
+mod port_feed_gates_jobs;
+#[path = "domain_economy/port_feed_gates_law.rs"]
+mod port_feed_gates_law;
 #[path = "domain_economy/port_feed_rules.rs"]
 mod port_feed_rules;
 #[path = "domain_economy/port_security_rs7.rs"]
@@ -181,5 +187,7 @@ mod stations;
 mod tycho_house_rs6a;
 #[path = "domain_economy/unloading.rs"]
 mod unloading;
+#[path = "domain_economy/vault_close_cl48.rs"]
+mod vault_close_cl48;
 #[path = "domain_economy/yard_in9.rs"]
 mod yard_in9;

@@ -4559,7 +4559,7 @@ namespace TacSim.UI
                 QuestJournal.OpenQuestDialogByKey(_roomQuestBannerKey);
             else if (QuestJournal.ActiveQuestCount == 0 && QuestJournal.TryGetNextGuidedOffer(out _))
             {
-                QuestJournal.SetOpen(true, QuestJournalTab.Quests);
+                QuestJournal.SetOpen(true);
                 QuestJournal.SelectQuestSubTab("completed");
             }
             else
@@ -6863,12 +6863,12 @@ namespace TacSim.UI
             bool isDryDv = sp != null && sp.HasDeltaV && sp.DeltaVMps <= 0;
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
-            bool isInBubble = sp != null && sp.IsInActiveSpaceBubble();
             // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
-            string noGuidance = isInBubble ? "NO GUIDANCE IN BUBBLE"
-                : sp != null && sp.HasClusterMiningTelemetry ? "NO GUIDANCE AT CLUSTER"
-                : isDocked || (Overlays != null && Overlays.IsSpaceDecoupledSnapshot) ? string.Empty
-                : "DECOUPLE FOR GUIDANCE";
+            string flightMode = sp != null ? sp.FlightMode : string.Empty;
+            string noGuidance = flightMode == "bubble" ? "NO GUIDANCE IN BUBBLE"
+                : flightMode == "cluster" ? "NO GUIDANCE AT CLUSTER"
+                : flightMode == "passage" ? "DECOUPLE FOR GUIDANCE"
+                : string.Empty;
             string guidanceSuffix = noGuidance.Length > 0 ? $" | {noGuidance}" : string.Empty;
             _helmStatusLabel.text = isWrecked
                 ? $"{etaPrefix}HULL WRECKED | SYSTEMS OFFLINE"
@@ -6880,7 +6880,7 @@ namespace TacSim.UI
             bool seatCanMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "movement");
             bool seatCanSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "sensors");
             bool helmMotionBlocked = isWrecked || isDocking || isDocked || !seatCanMove;
-            bool canGuide = !helmMotionBlocked && !isDryDv && noGuidance.Length == 0;
+            bool canGuide = !helmMotionBlocked && !isDryDv && flightMode == "free_flight";
 
             if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && pct > 0;
             if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !helmMotionBlocked && !isDryDv;
@@ -6890,7 +6890,7 @@ namespace TacSim.UI
             if (_helmRetroBtn != null) _helmRetroBtn.interactable = canGuide;
             if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = canGuide;
             if (_helmMatchBtn != null) _helmMatchBtn.interactable = canGuide;
-            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
+            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && flightMode != "bubble";
             if (_helmRunPicketBtn != null)
             {
                 _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || sp.PicketOrdersOpen);
@@ -11514,15 +11514,23 @@ namespace TacSim.UI
         /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
         /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
         /// marked as its own offers in this line. `tabLine` is what the tab logs keep in place of `richLine`: the
-        /// server's own words from a line that also quotes a player.
+        /// server's own words from a line that also quotes a player. `unasked` marks what is no answer to the player's last
+        /// command (speech, a mail, a notice, the answer to a query that a window sent by itself): the panes that show
+        /// what a player asked to read leave it out.
         /// </summary>
         public void AppendModalResponseLine(
             string richLine,
             bool resetPreviousResponses = false,
             bool playerText = false,
             IReadOnlyList<string> serverOffers = null,
-            string tabLine = null)
+            string tabLine = null,
+            bool unasked = false)
         {
+            if (!unasked)
+            {
+                SceneIntelModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
+                SocialModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
+            }
             // The echo of the help button clears nothing: the tab's cards are drawn from its lines.
             bool helpEcho = resetPreviousResponses && _askingForTradeHelp;
             if (_tradePanel != null && _tradePanel.activeSelf && !helpEcho)

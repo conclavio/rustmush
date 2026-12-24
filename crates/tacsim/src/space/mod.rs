@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub mod applier;
 pub mod backup;
 pub mod bubble;
+pub mod cockpit_frame;
 pub mod commands;
 pub mod custody;
 pub mod customs;
@@ -38,6 +39,7 @@ pub use bubble::{
     SpaceCombatEvent, SpaceSectionConsequence, SpaceShipState, SubsystemCrit, admitted_party,
     compute_ephemeris_canopy_bodies, default_canopy_bodies_for_site, relation_feed_word,
 };
+pub use cockpit_frame::{BridgeFeed, ClusterFeed, CockpitFrame, FlightMode, HullRef};
 pub use commands::{
     BridgeRole, HELM_HELP, HELM_SWITCHES, HELM_VERB, HOLOTANK_FEED, MINE_HELP, MINE_SWITCHES,
     MINE_VERB, NO_BRIDGE_STATION, NO_SUCH_CONTACT, NOT_ABOARD_SHIP, SPACE_COCKPIT_FEED,

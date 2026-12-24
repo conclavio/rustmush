@@ -1417,6 +1417,68 @@ fn high36_wo_submit_checks_requester_and_draft_before_placing_hold() {
     assert_eq!(snap(&tw).holds().count(), holds_count);
 }
 
+// ---- Doc 53c §3.19: who may cancel -------------------------------------------
+
+/// A draft holds nothing and never ends by itself, so staff may cancel somebody else's: it keeps
+/// the vault it delivers into open. A started order is its requester's alone, and a stranger may
+/// cancel neither.
+#[test]
+fn cl48_staff_cancel_another_persons_draft_and_no_order_in_work() {
+    let (mut tw, families, _drifted, faucet, _budget, _src, _dst) = setup_wo_scene(2, 10_000);
+    ok(&mut tw, GOD, "@facility/terms 7=public");
+    let alice = tw.spawn_player("Alice");
+    let bob = tw.spawn_player("Bob");
+    let account = open_account_with_funds(&mut tw, alice, faucet, 10_000);
+    let _ = open_account_with_funds(&mut tw, bob, faucet, 10_000);
+    let source = make_endpoint(&mut tw, "alice_src", alice);
+    let into = make_endpoint(&mut tw, "alice_dst", alice);
+    apply(tw.engine_mut(), &families, |txn| {
+        families
+            .inventory
+            .credit(txn, source, &cid("metals"), 20)
+            .map(|_| ())
+            .map_err(IndustryError::Inventory)
+    })
+    .expect("stock metals");
+    let line = format!(
+        "@wo/draft tacsim.core/alloy_smelt/1=7 1 {} {} {}",
+        account.0, source.0.0, into.0.0
+    );
+    let mut token = 3_650;
+    let mut typed = |tw: &mut TestWorld, who: ObjId, line: &str| {
+        token += 1;
+        ok(tw, who, line);
+        land(tw, token)
+    };
+    let state = |tw: &mut TestWorld, id: WorkOrderId| {
+        let order = read(tw.engine_mut(), &families, |txn| {
+            families.work_order(txn, id)
+        });
+        *order.expect("reads").expect("kept").state()
+    };
+
+    let drafted = typed(&mut tw, alice, &line).expect("a draft");
+    let order = drafted["order"].as_str().expect("order").to_owned();
+    let id = WorkOrderId::parse(&order).expect("an id");
+    let cancel = format!("@wo/cancel {order}");
+    let refused = typed(&mut tw, bob, &cancel).expect_err("not a stranger's");
+    assert!(refused.contains("You cannot do that"), "{refused}");
+    assert_eq!(state(&mut tw, id), WorkOrderState::Draft);
+    typed(&mut tw, GOD, &cancel).expect("staff cancel a draft");
+    assert_eq!(state(&mut tw, id), WorkOrderState::Cancelled);
+
+    let drafted = typed(&mut tw, alice, &line).expect("a draft");
+    let order = drafted["order"].as_str().expect("order").to_owned();
+    let id = WorkOrderId::parse(&order).expect("an id");
+    typed(&mut tw, alice, &format!("@wo/submit {order}")).expect("alice submits");
+    let cancel = format!("@wo/cancel {order}");
+    let refused = typed(&mut tw, GOD, &cancel).expect_err("not staff's");
+    assert!(refused.contains("You cannot do that"), "{refused}");
+    assert_eq!(state(&mut tw, id), WorkOrderState::Running);
+    typed(&mut tw, alice, &cancel).expect("alice cancels");
+    assert_eq!(state(&mut tw, id), WorkOrderState::Cancelled);
+}
+
 // ---- HIGH-37 test ----------------------------------------------------------
 
 #[test]

@@ -1,8 +1,26 @@
 {
   "aboard_docked_port_name": "Stickney Yards",
   "active_hull_id": "#430",
+  "captives": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
   "commanded_hull_id": "#430",
-  "crew_status": null,
+  "crew_status": {
+    "at_ic": null,
+    "awaiting_pickup": false,
+    "can_extract": false,
+    "condition": "fit",
+    "extract_blocked_text": "You are not stranded: extraction is for a character left in a hull that cannot bring them home.",
+    "extraction": null,
+    "hold": null,
+    "in_custody": false,
+    "location": null,
+    "record_unreadable": false,
+    "treatment": null
+  },
   "enabled": true,
   "hull_refused_text": null,
   "hulls": {
@@ -153,6 +171,7 @@
     "sections": [
       "hulls",
       "passengers",
+      "captives",
       "crew_status"
     ]
   },

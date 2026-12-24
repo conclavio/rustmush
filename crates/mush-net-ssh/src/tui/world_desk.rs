@@ -17,8 +17,31 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
 use super::backend::sanitize_control_sequences as sanitize;
 use super::keys::Key;
+use super::render::wrap_spans;
 
-const LOG_CAP: usize = 120;
+/// More rows than a page of an archive takes (four chunks of 16 KiB, some 500 events), so an answer
+/// that was asked for stays whole.
+const LOG_CAP: usize = 2_000;
+
+/// The width of this desk, with the border.
+const DESK_WIDTH: u16 = 96;
+
+/// Keep a server's line for the pane of this desk or of the Squad desk, which is wider. It stays as
+/// it came, and one that is longer than the pane goes on in the next row.
+pub(super) fn keep_server_line(log: &mut VecDeque<String>, raw: &str) {
+    for part in raw.lines() {
+        let line = sanitize(part).trim_end().to_string();
+        if line.is_empty() {
+            continue;
+        }
+        for row in wrap_spans(&[Span::raw(line)], usize::from(DESK_WIDTH) - 2) {
+            if log.len() >= LOG_CAP {
+                log.pop_front();
+            }
+            log.push_back(row.iter().map(|span| span.content.as_ref()).collect());
+        }
+    }
+}
 
 /// Active tab inside [`WorldDeskState`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -73,14 +96,15 @@ impl WorldDeskTab {
         }
     }
 
-    /// Silent background hydration queries run when entering this tab (Wave A).
+    /// Silent background hydration queries run when entering this tab (Wave A). What is only read
+    /// (clocks, chronicle, legal record, recap) waits for its row (53c Q-53-30).
     #[must_use]
     pub const fn refresh_queries(self) -> &'static [&'static str] {
         match self {
             Self::Factions => &["+factions", "+standing"],
-            Self::Territory => &["+clocks", "+territory", "+chronicle"],
-            Self::Compliance => &["+record", "+enduser", "+debts", "+jobs"],
-            Self::SceneIntel => &["+scene", "+timestop/who", "+recap", "+intel"],
+            Self::Territory => &["+territory"],
+            Self::Compliance => &["+enduser", "+debts", "+jobs"],
+            Self::SceneIntel => &["+scene", "+timestop/who", "+intel"],
             Self::SiteStudio => &["+build", "+build/status"],
         }
     }
@@ -311,10 +335,6 @@ pub struct WorldDeskState {
     pub armed_idx: Option<usize>,
     pub log_scroll: usize,
     pub log_lines: VecDeque<String>,
-    pub active_clocks: usize,
-    pub active_factions: usize,
-    pub active_tickets: usize,
-    pub intel_notes: usize,
 }
 
 impl WorldDeskState {
@@ -337,34 +357,11 @@ impl WorldDeskState {
         self.armed_idx = None;
     }
 
-    /// Observe incoming `OutputEvent::Sys` lines while the desk is open to populate
-    /// its scrollable briefing pane and structured summary counters.
+    /// Keep incoming `OutputEvent::Sys` lines while the desk is open: its scrollable briefing pane
+    /// shows them as they came.
     pub fn observe_sys_line(&mut self, raw: &str) {
-        if !self.open {
-            return;
-        }
-        for part in raw.lines() {
-            let line = sanitize(part).trim().to_string();
-            if line.is_empty() {
-                continue;
-            }
-            let low = line.to_ascii_lowercase();
-            if low.contains("clock") && (low.contains('/') || low.contains('[')) {
-                self.active_clocks = self.active_clocks.saturating_add(1).min(99);
-            }
-            if low.contains("standing") || low.contains("reputation") {
-                self.active_factions = self.active_factions.saturating_add(1).min(99);
-            }
-            if low.contains("ticket") || low.contains("job #") {
-                self.active_tickets = self.active_tickets.saturating_add(1).min(99);
-            }
-            if low.contains("intel") || low.contains("informant") {
-                self.intel_notes = self.intel_notes.saturating_add(1).min(99);
-            }
-            if self.log_lines.len() >= LOG_CAP {
-                self.log_lines.pop_front();
-            }
-            self.log_lines.push_back(line);
+        if self.open {
+            keep_server_line(&mut self.log_lines, raw);
         }
     }
 
@@ -477,6 +474,10 @@ impl WorldDeskState {
                         out.commands.push(act.command.to_string());
                     }
                 }
+                // The answer goes on at the end of the log: show it, not the page that was read.
+                if !out.commands.is_empty() {
+                    self.log_scroll = 0;
+                }
             }
             _ => {}
         }
@@ -506,7 +507,7 @@ impl WorldDeskState {
             );
             return;
         }
-        let w = area.width.min(96);
+        let w = area.width.min(DESK_WIDTH);
         let h = area.height.min(28);
         let popup = Rect {
             x: area.x + (area.width.saturating_sub(w)) / 2,
@@ -656,7 +657,7 @@ mod tests {
 
         let tab_out = desk.handle_key(Key::Tab);
         assert_eq!(desk.tab, WorldDeskTab::Territory);
-        assert!(tab_out.silent_queries.contains(&"+clocks".to_string()));
+        assert_eq!(tab_out.silent_queries, ["+territory"]);
 
         let run_out = desk.handle_key(Key::Enter);
         assert_eq!(run_out.commands, vec!["+clocks"]);
@@ -665,6 +666,85 @@ mod tests {
         assert_eq!(desk.tab, WorldDeskTab::SiteStudio);
         let _ = desk.handle_key(Key::Esc);
         assert!(!desk.open);
+    }
+
+    /// 53c Q-53-30: what is only read is asked for by a row, and its answer hides nothing.
+    #[test]
+    fn what_is_only_read_waits_for_its_row() {
+        for read in [
+            "+clocks",
+            "+chronicle",
+            "+record",
+            "+recap",
+            "+recap/archive",
+            "+npc/relationship ",
+            "+npc/lore ",
+        ] {
+            let mut rows = 0;
+            for &tab in &WorldDeskTab::ALL {
+                assert!(
+                    !tab.refresh_queries().contains(&read),
+                    "{tab:?} asks {read}"
+                );
+                let mut desk = WorldDeskState::default();
+                let _ = desk.open_on(tab);
+                rows += desk
+                    .current_actions()
+                    .iter()
+                    .filter(|act| act.command == read)
+                    .count();
+            }
+            assert!(rows > 0, "{read} has no row");
+            assert!(!super::super::chat_offers::is_background_ui_query(read));
+        }
+
+        // The answer shows as it came: indented, and whole when it is longer than the pane.
+        let mut desk = WorldDeskState::default();
+        let _ = desk.open_on(WorldDeskTab::Territory);
+        let event = format!(
+            "  The Freeport convoy {}. [Kira]",
+            "broke the embargo ".repeat(8)
+        );
+        desk.observe_sys_line(&format!("Previously, in the chronicle:\n{event}"));
+        assert_eq!(desk.log_lines[0], "Previously, in the chronicle:");
+        assert!(desk.log_lines[1].starts_with("  The Freeport convoy"));
+        assert!(desk.log_lines.len() > 2);
+        let whole: Vec<&str> = desk.log_lines.iter().skip(1).map(String::as_str).collect();
+        assert_eq!(whole.join(" "), event);
+
+        // And so does a whole page of an archive.
+        let page: Vec<String> = (1..=500)
+            .map(|n| format!("  Event {n}: {}", "a long tale ".repeat(8).trim_end()))
+            .collect();
+        desk.log_lines.clear();
+        for line in &page {
+            desk.observe_sys_line(line);
+        }
+        let shown: Vec<&str> = desk.log_lines.iter().map(String::as_str).collect();
+        assert!(shown.len() > page.len(), "the lines are longer than a row");
+        assert_eq!(shown.join(" "), page.join(" "));
+    }
+
+    /// A place that the player scrolled back to holds only until the next command.
+    #[test]
+    fn the_answer_to_a_row_shows_after_reading_back() {
+        // A row that is sent at once, and one whose first press asks for the price.
+        for (tab, row) in [(WorldDeskTab::SceneIntel, 3), (WorldDeskTab::Compliance, 3)] {
+            let mut desk = WorldDeskState::default();
+            let _ = desk.open_on(tab);
+            for n in 0..200 {
+                desk.observe_sys_line(&format!("Event {n}"));
+            }
+            for _ in 0..30 {
+                let _ = desk.handle_key(Key::PgUp);
+            }
+            desk.cursor = row;
+            while desk.handle_key(Key::Enter).commands.is_empty() {
+                assert!(desk.log_scroll > 0, "{tab:?}: nothing was asked yet");
+            }
+            desk.observe_sys_line("The answer");
+            assert_eq!(desk.log_scroll, 0, "{tab:?} row {row}");
+        }
     }
 
     #[test]
