@@ -131,6 +131,17 @@ impl Reader {
         }
     }
 
+    /// **Everybody whose business may be the reader's**: themselves, and each organization that
+    /// could let them act for it. A list looks up what each of these has, and [`Self::share`] then
+    /// says of every row whether it is the reader's. `None` when they asked for every
+    /// organization's, which only a walk of all there is can give.
+    pub(crate) fn parties(&self, w: &World) -> Option<Vec<PrincipalId>> {
+        if self.every_organization {
+            return None;
+        }
+        Some(crate::port::owned::parties_in_reach(w, self.actor))
+    }
+
     /// The share in a thing of an organization's, where `holds` is whether the reader has the power
     /// over that very thing.
     pub(crate) fn of_organization(&self, holds: impl FnOnce() -> bool) -> Option<Share> {
@@ -577,6 +588,26 @@ pub(crate) mod test_rig {
         Ok(hull)
     }
 
+    /// Give the yard-built `ship` a room.
+    pub(crate) fn lay_room(
+        w: &mut World,
+        ship: ObjId,
+        name: &str,
+        room: ObjId,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let store = w.module_state_mut::<TacsimStore>().ok_or("the store")?;
+        let mut held = store.yard.owned.get(ship).ok_or("her row")?.clone();
+        let crate::port::owned::Held::Present(owned) = &mut held else {
+            return Err("her row does not read".into());
+        };
+        let crate::port::owned::OwnedBody::Ship(row) = &mut owned.body else {
+            return Err("a ship".into());
+        };
+        row.rooms.insert(CanonicalId::new(name)?, room.0);
+        store.yard.owned.insert(ship, held);
+        Ok(())
+    }
+
     /// `act`, run in a staff context.
     pub(crate) fn with_ctx<T>(
         tw: &mut TestWorld,
@@ -745,7 +776,8 @@ pub(crate) mod test_rig {
                         fields.contains_key("port") || fields.contains_key("site")
                     } else if key == "venue" {
                         // A price series names only its market.
-                        fields.contains_key("port") == fields.contains_key("port_name")
+                        let place = fields.contains_key("port") || fields.contains_key("site");
+                        place == fields.contains_key("port_name")
                     } else {
                         !ends(&["_at", "_s", "_major", "_port", "_entry", "_venue"])
                             && !matches!(key.as_str(), "since" | "ts" | "utc" | "ic" | "secs")
@@ -873,7 +905,7 @@ mod tests {
             ("port.fleet", "hulls passengers captives crew_status"),
             (
                 "port.operations",
-                "license rigs claims salvage open_fields active_fields tickets notes",
+                "license rigs stations claims salvage open_fields active_fields tickets notes",
             ),
             (
                 "port.network",

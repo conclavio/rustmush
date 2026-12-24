@@ -121,7 +121,7 @@ fn hiring_standing(w: &World, employer: ObjId) -> Result<(), &'static str> {
         return Err(HIRE_NO_ACCOUNT);
     };
     let debtor = PrincipalId::Object(employer);
-    for obligation in store.snapshot().obligations() {
+    for obligation in store.snapshot().open_obligations_of(&debtor) {
         if obligation.debtor != debtor {
             continue;
         }

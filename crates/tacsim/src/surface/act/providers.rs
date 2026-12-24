@@ -3124,8 +3124,7 @@ impl ActionProvider for SurfaceDoneProvider {
         };
         // Doc 20 cut SM.12b: a yard's dispatcher finishes its house rigs' acts (house views).
         let mut records: Vec<TvLease> = store
-            .tv_leases_of(actor)
-            .filter(|record| record.live())
+            .tv_leases_live_of(actor)
             .cloned()
             .chain(crate::port::yard::house_rigs(w, actor))
             // Doc 39 cut IN.9: and the actor's titled rigs, as title views.

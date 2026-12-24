@@ -123,6 +123,7 @@ pub mod unit_authority;
 mod clock;
 mod contract;
 mod obligation;
+mod party_index;
 pub use obligation::ServiceTerms;
 
 // E4b1 — the graded escalation ladder and the one economy sweep tick.
@@ -220,6 +221,7 @@ pub use module::{
     MAX_EXTERNAL_ORG_OFFERS_PER_WINDOW, MAX_PARTY_CAPS, MAX_REFUSAL_ACTORS, MAX_REFUSAL_ROWS,
     PartyCapTable, PendingEconomyRead, PendingEconomyReadKind, RefusalTally, ReplayStats, TxRef,
 };
+pub use party_index::PartyIndex;
 pub use snapshot::EconomySnapshot;
 
 // E6a step 1 (DL-04) — the notice queue and the "who is told" predicates a server

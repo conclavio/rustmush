@@ -1135,6 +1135,8 @@
         ],
         "charge_pct": 100,
         "hopper": "empty",
+        "hopper_capacity_kg": 12000,
+        "hopper_kg": 0,
         "leg": null,
         "line": "Rig 1: (256, 252), charge 100 %, hopper empty.",
         "mark": "OWP-TV-01",

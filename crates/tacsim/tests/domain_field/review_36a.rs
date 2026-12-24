@@ -508,8 +508,7 @@ fn p0_3_a_leased_rig_written_off_in_custody_goes_home_and_is_never_awarded() {
         "not in the stranger's bay"
     );
     let ended = store(&rig.tw)
-        .tv_leases_on(escort)
-        .max_by_key(|record| record.lease)
+        .tv_lease_last_on(escort)
         .cloned()
         .expect("the lease record");
     assert_eq!(ended.status, tacsim::port::tv::TvLeaseStatus::Returned);

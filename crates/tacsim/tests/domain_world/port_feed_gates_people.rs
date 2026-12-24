@@ -8,18 +8,12 @@
 use super::passengers::{acceptance, at_stickney, pump};
 use super::port_feed_samples::port_sample::hold_sample;
 use super::*;
+use crate::gate_names::is_gate;
+use crate::people_gates::GATES;
 use serde_json::{Value, json};
 use tacsim::field::crew::{CREW_FORMAT, CrewRecord, hold_for_tests};
 use tacsim::field::{CrewCondition, CrewLocation};
 use tacsim::port_fleet_feed::PORT_FLEET_FEED;
-
-/// Every gate: its section, its act, the command behind it, and the key whose value goes after that.
-const GATES: [(&str, &str, &str, &str); 4] = [
-    ("passengers", "board", "+passage/board", "npc_id"),
-    ("passengers", "cancel", "+passage/cancel", "npc_id"),
-    ("captives", "release", "+ship/release", "person_id"),
-    ("crew_status", "extract", "+sortie/extract", ""),
-];
 
 /// The sections that are held here.
 const SECTIONS: [&str; 3] = ["passengers", "captives", "crew_status"];
@@ -39,7 +33,7 @@ fn offers(frame: &Value) -> Vec<(String, Option<String>)> {
                 continue;
             };
             let gates = GATES.iter().filter(|(of, ..)| *of == section);
-            let named = |key: &&String| key.starts_with("can_") || key.starts_with("may_");
+            let named = |key: &&String| is_gate(key);
             assert_eq!(
                 fields.keys().filter(named).count(),
                 gates.clone().count(),

@@ -628,9 +628,9 @@ pub(crate) fn register(
 // ---- reads --------------------------------------------------------------------------------
 
 /// The last landed ordinal on `hull`'s ledger: 0 for none, `None` when it cannot be read.
-pub(crate) fn landed(ctx: &mush_core::Ctx<'_>, hull: ObjId) -> Option<u32> {
-    let handles = ctx.w.module_state::<BayActHandles>()?;
-    match ctx.action_state(&handles.ledgers, &hull) {
+pub(crate) fn landed(ctx: &impl Reads, hull: ObjId) -> Option<u32> {
+    let handles = ctx.world().module_state::<BayActHandles>()?;
+    match ctx.record(&handles.ledgers, &hull) {
         Ok(None) => Some(0),
         Ok(Some(ledger)) if ledger.hull == hull => Some(ledger.acts),
         _ => None,
@@ -658,13 +658,13 @@ pub fn provenance(reads: &impl Reads, lot: LotId) -> Result<Option<PartProvenanc
 /// # Errors
 ///
 /// The sentence for an unwired or unreadable family.
-pub fn lot(ctx: &mush_core::Ctx<'_>, lot: LotId) -> Result<Option<mush_inventory::Lot>, String> {
+pub fn lot(ctx: &impl Reads, lot: LotId) -> Result<Option<mush_inventory::Lot>, String> {
     let inventory = ctx
-        .w
+        .world()
         .module_state::<BayActHandles>()
         .and_then(|h| h.inventory.clone())
         .ok_or("The inventory is not wired to the bay.")?;
-    ctx.action_state(&inventory.lots, &lot)
+    ctx.record(&inventory.lots, &lot)
         .map(|l| l.cloned())
         .map_err(|_| "The lot cannot be read.".to_owned())
 }
@@ -674,16 +674,13 @@ pub fn lot(ctx: &mush_core::Ctx<'_>, lot: LotId) -> Result<Option<mush_inventory
 /// # Errors
 ///
 /// The sentence for an unwired or unreadable family.
-pub fn lot_hold(
-    ctx: &mush_core::Ctx<'_>,
-    lot: LotId,
-) -> Result<Option<mush_inventory::LotHold>, String> {
+pub fn lot_hold(ctx: &impl Reads, lot: LotId) -> Result<Option<mush_inventory::LotHold>, String> {
     let inventory = ctx
-        .w
+        .world()
         .module_state::<BayActHandles>()
         .and_then(|h| h.inventory.clone())
         .ok_or("The inventory is not wired to the bay.")?;
-    ctx.action_state(&inventory.lot_holds, &lot)
+    ctx.record(&inventory.lot_holds, &lot)
         .map(|h| h.cloned())
         .map_err(|_| "The lot's hold cannot be read.".to_owned())
 }

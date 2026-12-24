@@ -92,7 +92,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::port::families::PortHandles;
-use crate::port_tick::port_error;
+use crate::port_tick::{Reads, port_error};
 use crate::store::TacsimStore;
 use crate::surface::act::{self, Where};
 use crate::surface::excursion::{Charge, RigKey, RigRecord, cells_apart, site_cell};
@@ -801,10 +801,10 @@ pub(crate) fn coupled(w: &World, tug: ObjId) -> Option<&RecoveryOperation> {
 // ---- world reads --------------------------------------------------------------------------
 
 /// The site's record.
-pub(crate) fn record_of(ctx: &Ctx<'_>, site: &CanonicalId) -> Option<SiteRecord> {
-    let handles = ctx.w.module_state::<PortHandles>()?;
+pub(crate) fn record_of(ctx: &impl Reads, site: &CanonicalId) -> Option<SiteRecord> {
+    let handles = ctx.world().module_state::<PortHandles>()?;
     let key = SiteKey(site.clone());
-    ctx.action_state(&handles.families.sites, &key)
+    ctx.record(&handles.families.sites, &key)
         .ok()
         .flatten()
         .cloned()
@@ -3855,12 +3855,12 @@ fn ground_of(w: &World, rig: &act::RigAt) -> Result<(CanonicalId, TugFacts), Cmd
 }
 
 /// The site's record, or a fresh one (the salvage's reader).
-pub(crate) fn record_or_new(ctx: &Ctx<'_>, site: &CanonicalId) -> SiteRecord {
+pub(crate) fn record_or_new(ctx: &impl Reads, site: &CanonicalId) -> SiteRecord {
     record_or_busy(ctx, site)
 }
 
 /// A record that will not read refuses as busy.
-fn record_or_busy(ctx: &Ctx<'_>, site: &CanonicalId) -> SiteRecord {
+fn record_or_busy(ctx: &impl Reads, site: &CanonicalId) -> SiteRecord {
     record_of(ctx, site).unwrap_or_else(|| SiteRecord::new(site.clone()))
 }
 

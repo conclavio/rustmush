@@ -22,11 +22,21 @@ const MAX_LISTINGS: usize = 2 * MAX_LISTINGS_PER_SELLER;
 /// has run out stays until its goods are out of it.
 pub(super) fn build_my_listings_json(w: &World, store: &TacsimStore, reader: Reader) -> Value {
     let now = w.now();
-    let market = w.module_state::<MarketStore>();
-    let mut seen: Vec<(bool, Share, &Listing)> = market
+    let market = w.module_state::<MarketStore>().into_iter();
+    let listings: Vec<&Listing> = match reader.parties(w) {
+        Some(parties) => market
+            .flat_map(|market| {
+                let of = |party| market.personal_listings_of(party);
+                parties.iter().flat_map(of)
+            })
+            .collect(),
+        None => market
+            .flat_map(MarketStore::live_listings)
+            .filter(|l| l.is_personal())
+            .collect(),
+    };
+    let mut seen: Vec<(bool, Share, &Listing)> = listings
         .into_iter()
-        .flat_map(MarketStore::live_listings)
-        .filter(|l| l.is_personal())
         .filter_map(|l| {
             let share = reader.share(w, &l.seller)?;
             Some((mush_market::listing_lapsed(l, now), share, l))
