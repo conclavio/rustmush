@@ -29,9 +29,7 @@ export class MindsStore {
   proving = $state<ProvingView | null>(null);
   bench = $state<BenchView | null>(null);
   #generation = 0;
-  /** `onSaved` gets the words that `@mind/save` prints: an RPC answer reaches no other part of the client. */
-  constructor(private rpc: MindRpc, public readProving: (run: number | null, page: number | null) => void = () => {},
-    private onSaved: (answer: string) => void = () => {}) {}
+  constructor(private rpc: MindRpc, public readProving: (run: number | null, page: number | null) => void = () => {}) {}
 
   get profiles(): string[] {
     const profiles = this.draft?.profiles;
@@ -185,7 +183,6 @@ export class MindsStore {
       await this.#sync();
       const response = await this.#request({ op: "save", name: this.name, base: this.base!, notes, version });
       if (response.status === "saved") {
-        this.onSaved(`Saved revision ${response.revision} (${response.digest})`);
         await this.#read(this.name, null);
         this.notice = `Saved revision ${response.revision} (${response.digest.slice(0, 12)}). Existing seals keep their earlier revision.`;
       } else if (response.status === "checked") { this.diagnostics = response.diagnostics; this.reports = response.reports; }
@@ -222,6 +219,14 @@ export class MindsStore {
       } else throw new Error("The library change did not complete.");
       const library = await this.#request({ op: "list" });
       if (library.status === "library") this.names = library.names.slice(0, 20);
+    });
+  }
+  /** One request to the Registry. Its answer says that the request was handed on, and the outcome is a line of the game. */
+  registry(request: MindRequest): Promise<void> {
+    return this.#run(async () => {
+      const response = await this.#request(request);
+      if (response.status !== "staged") throw new Error("The Registry did not take the request.");
+      this.notice = response.line;
     });
   }
   prune(): Promise<void> {

@@ -89,7 +89,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNV_IndustryWorkbenchSupportsCatalogCategoriesChainsQuoteCommissionShortfallBuyAndStickneyFund()
+        public void WaveNV_IndustryWorkbenchSupportsCatalogCategoriesAndChains_AndAQuoteOpensTheDesk()
         {
             var rootGo = new GameObject("WaveNV_UnityIndustryTest");
             try
@@ -136,74 +136,25 @@ namespace TacSim.Tests
                 Assert.AreEqual(11, hud.EconomyPanels.VisibleIndustryCatalogCountSnapshot);
                 StringAssert.Contains("Tycho lifter hull", hud.EconomyPanels.IndustryCatalogSummarySnapshot);
 
-                // 2. Refining chains reflect 30t Metal Ore = 3x batch and emit +works/quote metals 3 & +works/order metals 3
+                // 2. Refining chains reflect 30t Metal Ore = 3x batch, and a quote of them shows on the works desk
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Chains);
                 Assert.AreEqual(3, hud.EconomyPanels.VisibleIndustryCatalogCountSnapshot);
                 StringAssert.Contains("Hold 30t (3x)", hud.EconomyPanels.IndustryCatalogSummarySnapshot);
                 StringAssert.Contains("Smelted Alloys", hud.EconomyPanels.IndustryCatalogSummarySnapshot);
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogQuoteForTests());
-                Assert.AreEqual("+works/quote metals 3", emitted[emitted.Count - 1]);
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogOrderForTests());
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogOrderForTests());
-                Assert.AreEqual("+works/order metals 3", emitted[emitted.Count - 1]);
+                Assert.AreEqual("metals x3", hud.EconomyPanels.AskedQuoteForTests);
 
-                // 3. Custom batch qty & org beneficiary on Works
+                // 3. The number of runs goes into the quote, and a yard builds one
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Refining);
                 hud.EconomyPanels.SetIndustryBatchQtyForTests(4);
-                hud.EconomyPanels.SetIndustryOrgForTests("HouseVane");
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogQuoteForTests());
-                Assert.AreEqual("+works/quote carbon_feedstock 4", emitted[emitted.Count - 1]);
-                // 2-click armed confirm for order
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogOrderForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogOrderForTests());
-                Assert.AreEqual("+works/order carbon_feedstock 4=HouseVane", emitted[emitted.Count - 1]);
-
-                // 4. Stickney guard on +yard/fund: disabled at Ceres, enabled at Stickney with 2-click confirm
+                Assert.AreEqual("carbon_feedstock x4", hud.EconomyPanels.AskedQuoteForTests);
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.LightYard);
-                Assert.IsFalse(hud.EconomyPanels.IsFirstCatalogFundOrgInteractable, "Fund Org must be disabled away from Stickney");
-                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""stickney"", ""credits_minor"": 500000, ""ship"": { ""hull_id"": ""#10"", ""hull_name"": ""Dray"" } }"));
-                hud.EconomyPanels.RebuildIndustryCatalogCards(trade);
-                Assert.IsTrue(hud.EconomyPanels.IsFirstCatalogFundOrgInteractable, "Fund Org must unlock at Stickney");
-                emitted.Clear();
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogFundOrgForTests());
-                Assert.AreEqual(0, emitted.Count, "First Fund Org click arms confirmation");
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogFundOrgForTests());
-                Assert.AreEqual("+yard/fund dray=HouseVane", emitted[emitted.Count - 1]);
-
-                // 5. BoM quote, Commissioned Hull Stow, Private Ask Listed, and Per-Shortfall Buy live buttons
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "The yard here: 3 slots, 2 free.",
-                    "Order 14: tv_prospector x1, short 5 structural_alloys, 2 industrial_parts.",
-                    "tv_prospector x1: bill 5 structural_alloys, 2 industrial_parts, 1 tacsim.part.plant.light_mk1; 2 IC days (48 work units); fee 480.00cr; booking fee 50.00cr.",
-                    "Order 11: the yard commissions her as PROS-09; she is handed over when the work is done.",
-                    "Stickney Clerk lists you 2 industrial_parts at 120.00cr each for order 14; buy again to take it."
-                });
-
-                Assert.IsNotNull(hud.EconomyPanels.LatestIndustryQuote);
-                Assert.AreEqual(3, hud.EconomyPanels.LatestIndustryQuote.BillItems.Count);
-                Assert.IsTrue(hud.EconomyPanels.LatestIndustryQuote.BillItems[2].IsPart);
-                Assert.IsNotNull(hud.EconomyPanels.LatestCommissionedHull);
-                Assert.AreEqual("PROS-09", hud.EconomyPanels.LatestCommissionedHull.Mark);
-
-                emitted.Clear();
-                Assert.IsTrue(hud.EconomyPanels.TriggerStowCommissionedHullForTests());
-                Assert.AreEqual("+bay/stow PROS-09=#10", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(hud.EconomyPanels.TriggerBookQuotedForTests());
-                Assert.IsTrue(hud.EconomyPanels.TriggerBookQuotedForTests());
-                Assert.AreEqual("+yard/order tv_prospector=HouseVane", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(hud.EconomyPanels.TriggerTakePrivateAskForTests());
-                Assert.IsTrue(hud.EconomyPanels.TriggerTakePrivateAskForTests());
-                Assert.AreEqual("+yard/buy 14=industrial_parts", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderShortfallBuyForTests(1));
-                Assert.IsTrue(hud.EconomyPanels.TriggerFirstOrderShortfallBuyForTests(1));
-                Assert.AreEqual("+yard/buy 14=industrial_parts", emitted[emitted.Count - 1]);
+                Assert.IsTrue(hud.EconomyPanels.TriggerFirstCatalogQuoteForTests());
+                Assert.AreEqual("dray x1", hud.EconomyPanels.AskedQuoteForTests);
+                CollectionAssert.IsEmpty(emitted, "the server answers a quote by the feed");
             }
             finally
             {

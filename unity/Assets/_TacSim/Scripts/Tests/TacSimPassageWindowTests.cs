@@ -85,7 +85,7 @@ namespace TacSim.Tests
             hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, HullsFeed.Step(1, "", HullsFeed.Depart("ceres"), "stickney"))));
             hud.SetSailingDepartLegForTests("");
             for (int i = 0; i < 20 && !hud.SailingLegPreviewCommandSnapshot.EndsWith("depart stickney"); i++)
-                hud.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(button => Label(button).StartsWith("To: ")).onClick.Invoke();
+                hud.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(button => Label(button)?.StartsWith("To: ") == true).onClick.Invoke();
             Assert.AreEqual("+ship/order depart stickney", hud.SailingLegPreviewCommandSnapshot);
         }
     }

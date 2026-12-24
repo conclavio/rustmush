@@ -27,7 +27,7 @@ hundred, and one if you name none.
 
 `+works/order <recipe> [qty]` books it. The works opens an escrow for the order,
 and holds the booking fee (one slot-day) on your account; a cancel forfeits it.
-With `=<org>` you book it for an organization you act for: you pay, and what is
+With `=org:<name>` you book it for an organization you act for: you pay, and what is
 made is the organization's.
 
 `+works/deliver <order>=<good> <qty>` moves goods on the bill from your hold,
@@ -75,7 +75,7 @@ does.
 you booked her for, with her magazines empty. A canceled order's bill comes back
 into your docked hold instead.
 
-`+yard/fund <recipe>=<org>` is taken only at Stickney's yard. An officer who may
+`+yard/fund <recipe>=org:<name>` is taken only at Stickney's yard. An officer who may
 spend the organization's treasury orders a hull for it: the organization's yard
 agent is funded with the price, buys the bill here, and she is handed over docked
 here, titled to the organization, in the IC days the yard names.

@@ -42,19 +42,7 @@ namespace TacSim.Tests
         private static JsonNode PersonalBook => BookFeed.List(
             BookFeed.Listing(2001, "ask", "metals", "Metals", 20, 18000), BookFeed.Listing(2002, "bid", "volatiles", "Volatiles", 10, 9000));
 
-        private static readonly string[] CleanBayLines =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: operational.",
-            "Nothing needs doing."
-        };
-
-        private static readonly string[] BaleBayLines =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: operational.",
-            "Her bale after it: 1500 kg of alloys and 500 kg of fittings left."
-        };
+        private static JsonNode BaleBay => TacSimBayRows.Row(@"""bale"":{""alloys_kg"":1500,""fittings_kg"":500},""bale_return"":{""can_return"":true,""credit_minor"":81000,""credit_text"":""810.00cr""}");
 
         [Test]
         public void BuildPersonalOrderBookAdvisor_DetectsUndercutAsksAndOutbidBids()
@@ -85,21 +73,25 @@ namespace TacSim.Tests
         public void BuildFieldRepairBalePlanner_PlansSparesRestockAndUnusedBaleReturn()
         {
             var trade = BuildTradeFixture();
-            var cleanBay = TacSimEconomyParsers.ParseBayLines(CleanBayLines);
-            var stockPlan = TacSimEconomyParsers.BuildFieldRepairBalePlanner(cleanBay, trade, "#77");
+            var stockPlan = TacSimEconomyParsers.BuildFieldRepairBalePlanner(TacSimBayRows.Of(), trade);
             Assert.AreEqual("stock_bale", stockPlan.Status);
             Assert.AreEqual(2, stockPlan.MissingAlloysTonnes);
             Assert.AreEqual(1, stockPlan.MissingPartsTonnes);
             Assert.AreEqual("+market/quote 2101=2", stockPlan.QuoteAlloysCommand);
             Assert.AreEqual("+market/quote 2102=1", stockPlan.QuotePartsCommand);
 
-            var baleBay = TacSimEconomyParsers.ParseBayLines(BaleBayLines);
-            var returnPlan = TacSimEconomyParsers.BuildFieldRepairBalePlanner(baleBay, trade, "#77");
+            var returnPlan = TacSimEconomyParsers.BuildFieldRepairBalePlanner(TacSimBayDesk.FactsOf(BaleBay), trade);
             Assert.IsTrue(returnPlan.HasBale);
             Assert.AreEqual("return_bale", returnPlan.Status);
-            Assert.AreEqual(1500, returnPlan.BaleAlloysKg);
-            Assert.AreEqual(500, returnPlan.BaleFittingsKg);
-            Assert.AreEqual("+bay/return #77", returnPlan.ReturnBaleCommand);
+            Assert.AreEqual("1500 kg of alloys and 500 kg of fittings, for which the workshop pays 810.00cr", returnPlan.BaleText);
+            // A bale that the bay does not tell of is no empty one: what is short is unknown, and nothing is asked for.
+            foreach (var bay in new[] { null, TacSimBayDesk.FactsOf(JsonNode.NewObject()) })
+            {
+                var unread = TacSimEconomyParsers.BuildFieldRepairBalePlanner(bay, trade);
+                Assert.AreEqual("unknown", unread.Status);
+                Assert.AreEqual("Bale Unknown", unread.StatusLabel);
+                Assert.AreEqual(string.Empty, unread.QuoteAlloysCommand + unread.QuotePartsCommand);
+            }
         }
 
         [Test]
@@ -113,11 +105,13 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
                 BookFeed.Give(panels, TradeTerminalTab.History, ("my_listings", PersonalBook));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, BaleBayLines);
+                panels.SetProfitAdvisorOpen(true);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("my_listings", PersonalBook), ("bay", BookFeed.List(BaleBay)));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestPersonalOrderBook);
@@ -138,8 +132,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pbook_withdraw", "2001"));
                 Assert.AreEqual("+market/withdraw 2001", emitted[emitted.Count - 1]);
 
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bale_return", string.Empty));
-                Assert.AreEqual("+bay/return #77", emitted[emitted.Count - 1]);
+                int sent = emitted.Count;
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bale_inspect", string.Empty));
+                Assert.AreEqual(sent, emitted.Count, "it shows the bay desk");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bale_craft_alloys", string.Empty));
                 Assert.AreEqual("+works/quote structural_alloys 1", emitted[emitted.Count - 1]);

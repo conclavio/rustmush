@@ -139,7 +139,7 @@ namespace TacSim.Tests
             ""port_name"": ""{ShippedLane.Ports[venue].Name}"", ""best_{side}_minor"": {price}, ""best_{side}_qty"": {qty}, ""is_current_port"": false }}";
 
         [Test]
-        public void APersonForHireGetsACardWithAPageButton()
+        public void APageOnAJobBoard_IsNoOfferThatTheServerForgotToMark()
         {
             string[] Listing(string name) => new[]
             {
@@ -148,24 +148,9 @@ namespace TacSim.Tests
                     .Replace("{take}", One(Wages, @"BOARD_TAKE: &str = ""([^""]+)""").Replace("{name}", name))
             };
             var lines = Listing("Mara Vale").Concat(Listing("Mara Quint")).ToList();
-            var cards = TacSimEconomyParsers.ParseJobBoardLines(lines);
-            CollectionAssert.AreEqual(new[] { "PAGE page Mara Vale=", "PAGE page Mara Quint=" }, cards.Select(c => $"{c.PrimaryLabel} {c.PrimaryCommand}"), "B-060");
-            Assert.AreEqual(Hire, cards[0].Subject);
-
             // The server marks no page as its offer. A command that it did not mark still draws no card.
             Assert.IsFalse(TacSimEconomyParsers.IsUnofferedJobLine(lines[1], null), "B-060");
             Assert.IsTrue(TacSimEconomyParsers.IsUnofferedJobLine("  due today; posted by Mara. Take it: +haul/accept 1", null));
-
-            // The button writes the page's first words and sends nothing.
-            var sent = new List<string>();
-            var hud = Hud(sent, At("ceres"));
-            hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-            hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, lines);
-            sent.Clear();
-            Find(hud.EconomyPanels.JobsTabBody, "PAGE").onClick.Invoke();
-            Assert.AreEqual("page Mara Vale=", hud.CurrentChatInputTextForTests);
-            Assert.IsEmpty(sent);
-            Assert.IsFalse(hud.IsTradePanelOpen, "the terminal stands over the input line");
         }
 
         [Test]
@@ -176,18 +161,9 @@ namespace TacSim.Tests
             {
                 foreach (string words in new[] { port.Key, port.Value.Name, port.Value.Entry, port.Value.Name.ToUpperInvariant() })
                     Assert.AreEqual(port.Key, TacSimTradeAndShipState.VenueNamed(words, out _), words);
-                var ranked = TacSimEconomyParsers.EvaluateAndRankJobCards(
-                    TacSimEconomyParsers.ParseJobBoardLines(new[]
-                    {
-                        $"Haul: carry 10 metal concentrate to {port.Value.Name} (duty 5%). Pays 100.00cr, bond 10.00cr.",
-                        "  due today; posted by Station. Take it: +haul/accept 7"
-                    }), string.Empty, string.Empty, 0, false, out _);
-                Assert.AreEqual((port.Key, port.Value.Name), (ranked[0].Economics.DestinationPortId, ranked[0].Economics.DestinationPortLabel), "B-082");
             }
             foreach (string part in new[] { "freeport", "The Commons", "Vesta", "" })
                 Assert.IsEmpty(TacSimTradeAndShipState.VenueNamed(part, out _), part);
-            // Two names hold "Freeport", and the job goes to the last one that it names.
-            Assert.AreEqual("commons", TacSimTradeAndShipState.LastVenueIn("carry ore from Ceres Freeport to Freeport Commons", out _));
         }
 
         private static List<string> PlanCommands(TacSimTradeAndShipState trade)
@@ -196,7 +172,6 @@ namespace TacSim.Tests
             return new[]
             {
                 TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(trade).PlanWorkshopPortCommand,
-                TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(trade, null).PlanWorkshopCommand,
                 TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(trade).PlanCeresCommand,
                 TacSimEconomyParsers.BuildSurfaceRaiderThreatAdvisor(trade).PlanSafeSiteCommand,
                 TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(trade).PlanDirectCommand,
@@ -245,20 +220,6 @@ namespace TacSim.Tests
                     CollectionAssert.Contains(ShippedLane.Ports[at].Clears, cmd.Split(' ')[1], $"B-063: {at}: {cmd}");
                 Object.DestroyImmediate(_root);
             }
-        }
-
-        [Test]
-        public void AStationIsNamedByItsUnitsNumber()
-        {
-            string commands = ShippedLane.Rust("mush-sim/src/commands.rs"), station = ShippedLane.Rust("mush-sim/src/station.rs");
-            string row = One(commands, @"""  (\{\} \(#\{\}\) — `\{station\}` \(\{role\}\)\{mark\})""")
-                .Replace("{} (#{})", "Slack Water (#77)").Replace("{station}", "helm").Replace("{role}", "operator").Replace("{mark}", string.Empty);
-            string driving = One(station, @"""(You are driving `\{station\}` on \{\} \(#\{\}\)\.)""")
-                .Replace("{station}", "helm").Replace("{} (#{})", "Slack Water (#77)");
-            var desk = TacSimEconomyParsers.ParseStationLines(new[] { "Your billets:", "  " + row, driving });
-            Assert.AreEqual(("+focus #77/helm", "@station/release #77/helm", "@station/cancel #77/helm"),
-                (desk.Billets[0].FocusCommand, desk.Billets[0].ReleaseCommand, desk.Billets[0].CancelCommand), "B-080");
-            Assert.AreEqual("@station/release #77/helm", TacSimEconomyParsers.FormatStationReleaseCommand(desk.DrivingUnit, desk.DrivingStation), "B-080");
         }
 
         [Test]
@@ -343,23 +304,13 @@ namespace TacSim.Tests
             StringAssert.Contains("tacsim.hull_kit.dray", customs.AdvisoryNote);
         }
 
-        private static readonly string[] BayWithAPart =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "  Condition: damaged.",
-            "  replace radar                          480.00cr  4h00",
-            "    the part                             2500.00cr  from the workshop's stores",
-            "  all                                    2980.00cr  4h00"
-        };
-
         [Test]
         public void TheSavingAtAnotherPortCountsLaborAlone()
         {
-            var bay = TacSimEconomyParsers.ParseBayLines(BayWithAPart);
+            var bay = TacSimBayRows.Of(string.Empty, TacSimBayRows.Job("replace:radar", 480, @"""part_minor"":250000,""part_text"":""2500.00cr"""));
             var card = TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(At("ceres"), bay);
             Assert.AreEqual((48000L, 40000L, 8000L), (card.LaborQuoteMinor, card.StickneyLaborMinor, card.StickneyLaborSavingsMinor), "B-077");
             Assert.AreEqual("Save 80cr @ Stickney", card.StatusLabel);
-            Assert.AreEqual(48000L, TacSimEconomyParsers.BuildWorkshopTariffAuditor(bay, At("ceres"), "#77").ActualQuotedLaborMinor);
             // A site has no workshop of its own, so there is no rate to compare.
             Assert.AreEqual(0L, TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(At("kerwan"), bay).StickneyLaborSavingsMinor);
         }
@@ -406,59 +357,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void NoHullIsReadyBeforeItsBayReportIsRead()
-        {
-            string Card() => _root.GetComponentsInChildren<Transform>(true).First(t => t.name == "FleetBayReadinessCard").GetComponentInChildren<Text>(true).text;
-            var hud = Hud(new List<string>(), At("ceres"));
-            var panels = hud.EconomyPanels;
-            panels.SetProfitAdvisorOpen(true);
-            StringAssert.Contains("[FLEET Bay Not Inspected]", Card(), "B-098");
-            Assert.IsNull(panels.LatestFleetBayReadiness.ReadinessScorePct, "B-098");
-
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-            {
-                "Phoenix (#77) stands in a workshop.", "  Condition: damaged.", "    hull                         damaged       40/100"
-            });
-            StringAssert.Contains("Bay Work Needed] Bay read just now", Card(), "B-098");
-            // The next command clears the tab's lines. It repairs nothing.
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("[FLEET 65% · Bay Work Needed]", Card(), "B-098");
-            // Nor does the receipt of the order for the repair, which the server prints after `+bay/order`.
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +bay/order #77=armor", "Order 5 taken in the workshop: repair armor. 480.00cr, in 4h00 IC time." });
-            StringAssert.Contains("[FLEET 65% · Bay Work Needed]", Card(), "B-098");
-            // Another hull's report says nothing about this one.
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "Lark (#80) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing." });
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("[FLEET Bay Not Inspected]", Card(), "B-098");
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-            {
-                "Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."
-            });
-            StringAssert.Contains("[FLEET 100% · Fleet Ready]", Card(), "B-098");
-
-            // The asset list comes in either tab, and a frozen asset stays frozen at the next command.
-            StringAssert.Contains("Assets not read", Card(), "B-098");
-            string[] frozen = { "> @asset/list", "#412 M/V Kestrel — org:house_kestrel [Active] FROZEN" };
-            string[] free = { "> @asset/list", "#412 M/V Kestrel — org:house_kestrel [Active]" };
-            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
-            panels.IngestTabEchoLines(TradeTerminalTab.History, new[] { "> +debts" });
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("Asset Frozen", Card(), "B-098");
-            StringAssert.Contains("Assets 1 (1 frz), read just now", Card(), "B-098");
-            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, free);
-            StringAssert.Contains("Fleet Ready", Card(), "B-098");
-            // The other tab draws its old lines again when it is opened, and they are not the newest.
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("Assets 1 (0 frz)", Card(), "B-098");
-            panels.ResetSessionState();
-            panels.SetProfitAdvisorOpen(true);
-            StringAssert.Contains("[FLEET Bay Not Inspected]", Card(), "B-098");
-        }
-
-        [Test]
         public void TheAdvisorsCardsScrollInAllTheHeightThatIsLeft()
         {
             var hud = Hud(new List<string>(), At("ceres"));
@@ -476,63 +374,6 @@ namespace TacSim.Tests
             Assert.Greater(panel.offsetMin.y, replies.offsetMax.y);
             hud.EconomyPanels.SetProfitAdvisorOpen(false);
             Assert.AreEqual((0f, 1f), (replies.anchorMin.y, replies.anchorMax.y));
-        }
-
-        [Test]
-        public void AMindIsFiledAtTheRevisionThatTheServerNamed()
-        {
-            var sent = new List<string>();
-            var hud = Hud(sent, At("ceres"));
-            var panels = hud.EconomyPanels;
-            hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-            hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-            panels.SetJourneyWorkshopOpen(true);
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "scout, rook" });
-            sent.Clear();
-            Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            CollectionAssert.IsEmpty(sent, "B-093: no revision is read yet");
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-            {
-                "scout, rook", "scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions."
-            });
-            Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            CollectionAssert.AreEqual(new[] { "@mind/rate scout@4", "@mind/file scout@4" }, sent, "B-093");
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void NoOldRevisionIsFiledAfterASave(bool byRpc)
-        {
-            var sent = new List<string>();
-            var hud = Hud(sent, At("ceres"));
-            var terminal = _root.AddComponent<TacSimMindTerminal>();
-            terminal.BuildTerminalUi();
-            terminal.BindHud(hud);
-            hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-            hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-            hud.EconomyPanels.SetJourneyWorkshopOpen(true);
-            hud.AppendModalResponseLine("scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions.", resetPreviousResponses: true);
-            sent.Clear();
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            CollectionAssert.AreEqual(new[] { "@mind/rate scout@4" }, sent);
-            // The mind terminal opens over the desk and its save has no line. A save from the desk answers with one.
-            if (byRpc)
-                terminal.HandleInvokeResult(9, "mind", JsonNode.Parse(
-                    @"{ ""status"": ""saved"", ""job"": 3, ""revision"": 5, ""digest"": ""9f2c41aa9f2c41aa"", ""base"": { ""edit"": 6, ""revision"": 5 } }"));
-            else
-                hud.AppendModalResponseLine("Saved revision 5 (9f2c41aa9f2c41aa)");
-            sent.Clear();
-            // The second press of File sends nothing either.
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            CollectionAssert.IsEmpty(sent, "B-093");
-            hud.AppendModalResponseLine("scout: 1850 bytes; class II; edit 6; revision 5; 2 named versions.");
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            CollectionAssert.AreEqual(new[] { "@mind/rate scout@5" }, sent, "B-093");
         }
 
         private static TacSimTradeAndShipState Boards(string stowage = "") => At("ceres", stowage,

@@ -820,8 +820,7 @@ namespace TacSim.Core
                     }
                     else if (string.Equals(section, "industry", StringComparison.OrdinalIgnoreCase))
                     {
-                        OpenVisualTradeTerminal("WORKS & SHIPYARD", openSailingTab: false);
-                        Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: true);
+                        OpenIndustryDesk();
                     }
                     else if (string.Equals(section, "jobs", StringComparison.OrdinalIgnoreCase))
                     {
@@ -1227,9 +1226,7 @@ namespace TacSim.Core
         private static bool IsLikelySilentTradeModalReplyLine(string trimmed)
         {
             if (string.IsNullOrEmpty(trimmed)) return false;
-            return trimmed.StartsWith("The works here:", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("The yard here:", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) ||
+            return trimmed.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Quote ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Contract ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Haul ", StringComparison.OrdinalIgnoreCase) ||
@@ -1240,11 +1237,7 @@ namespace TacSim.Core
                    trimmed.StartsWith("Recent ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Showing ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Bay ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Core ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("You hold no", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Shipyard:", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Works:", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Slots:", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Listing ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Account ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Approval ", StringComparison.OrdinalIgnoreCase) ||
@@ -1310,9 +1303,7 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+enduser" || head.StartsWith("+enduser/"))
-                Arm("compliance");
-            else if (head == "+quest" || head.StartsWith("+quest/"))
+            if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
             else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
                 // @formation and @force fill no desk. They stand here so that the guess at the trade window's own answers never hides theirs.
@@ -1560,10 +1551,10 @@ namespace TacSim.Core
                             rawName,
                             $"Recover Rig First: {qTitle}{stepSuffix}{moreSuffix}",
                             inRange ? 1f : rangeFrac,
-                            "RECOVER RIG (+tv/1 recover go)",
+                            $"RECOVER RIG ({TacSimRecoverRig.Command})",
                             new Color(1.0f, 0.47f, 0.40f, 0.96f),
                             "RECOVER RIG",
-                            () => ExecutePlayerCommand("+tv/1 recover go"),
+                            () => ExecutePlayerCommand(TacSimRecoverRig.Command),
                             "TALK",
                             () => OpenNpcConversationModal(wi),
                             "LOOK",
@@ -3760,11 +3751,11 @@ namespace TacSim.Core
                                         }));
                                     }
                                     if (bayMining.RecoverRig)
-                                        bayActions.Add(("Recover Rig (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
+                                        bayActions.Add(($"Recover Rig ({TacSimRecoverRig.Command})", () => ExecutePlayerCommand(TacSimRecoverRig.Command)));
                                 }
                                 else
                                 {
-                                    bayActions.Add(("Recover Rig First (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
+                                    bayActions.Add(($"Recover Rig First ({TacSimRecoverRig.Command})", () => ExecutePlayerCommand(TacSimRecoverRig.Command)));
                                     bool bayPlanBlocked = SpaceStage != null && (SpaceStage.IsHullWrecked || SpaceStage.IsDockingActive);
                                     if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
                                     {
@@ -3849,11 +3840,11 @@ namespace TacSim.Core
                 {
                     if (Hud.QuestJournal.IsQuestRigRecoveryRequired(activeForNpc))
                     {
-                        questStatusNote = "<color=#FF7766><b>[RECOVER RIG FIRST]</b> Stow mined ore (+tv/1 recover go) before turning in.</color>\n";
-                        topics.Add(("[!] Recover Rig (+tv/1 recover go)", () =>
+                        questStatusNote = $"<color=#FF7766><b>[RECOVER RIG FIRST]</b> Stow mined ore ({TacSimRecoverRig.Command}) before turning in.</color>\n";
+                        topics.Add(($"[!] Recover Rig ({TacSimRecoverRig.Command})", () =>
                         {
                             Hud.CloseDetailModal(cancelServerRequest: false);
-                            ExecutePlayerCommand("+tv/1 recover go");
+                            ExecutePlayerCommand(TacSimRecoverRig.Command);
                         }));
                     }
                     else
@@ -4279,8 +4270,8 @@ namespace TacSim.Core
                 command = "+tv/1 mine go";
                 return true;
             }
-            label = "[Q] Recover Rig (+tv/1 recover go)";
-            command = "+tv/1 recover go";
+            label = $"[Q] Recover Rig ({TacSimRecoverRig.Command})";
+            command = TacSimRecoverRig.Command;
             return true;
         }
 
@@ -4338,7 +4329,7 @@ namespace TacSim.Core
             string safeTitle = MushProtocol.EscapeUnityRichText(active.Title);
             if (needsRigRecovery)
             {
-                return $"<color=#FF7766><b>[RECOVER RIG FIRST]{stepTag} {safeTitle}</b></color> — Stow mined ore (+tv/1 recover go) before turning in\n\n";
+                return $"<color=#FF7766><b>[RECOVER RIG FIRST]{stepTag} {safeTitle}</b></color> — Stow mined ore ({TacSimRecoverRig.Command}) before turning in\n\n";
             }
             string safeNpc = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(active.TurnInName) ? "quest contact" : active.TurnInName);
             if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
@@ -4379,7 +4370,7 @@ namespace TacSim.Core
                     questBanner = FormatCoopReadyTurnInBannerMarkup(readyActive, needsRigRecovery);
                     if (needsRigRecovery)
                     {
-                        actions.Add(("Recover Rig (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
+                        actions.Add(($"Recover Rig ({TacSimRecoverRig.Command})", () => ExecutePlayerCommand(TacSimRecoverRig.Command)));
                     }
                     else if (readyActive.CanFinishNow && !string.IsNullOrEmpty(readyActive.FinishCmd))
                     {
@@ -4486,7 +4477,7 @@ namespace TacSim.Core
                             new List<(string, Action)>
                             {
                                 ("Refit Dray-P (+coop/refit prospector)", () => ExecutePlayerCommand("+coop/refit prospector")),
-                                ("Inspect Works (+works)", () => ExecutePlayerCommand("+works")),
+                                ("Inspect Works", OpenIndustryDesk),
                                 ("Rig Status (+tv)", () => ExecutePlayerCommand("+tv")),
                                 ("Check Ship Status (+ship)", () => ExecutePlayerCommand("+ship"))
                             });
@@ -4695,6 +4686,15 @@ namespace TacSim.Core
             FollowPortFeeds();
             _simulatorFeed.Refresh();
             Hud?.Overlays?.AskSimHistoryAgain();
+            Hud?.EconomyPanels?.RefreshIndustryDesks();
+            Hud?.EconomyPanels?.RefreshJobs();
+        }
+
+        /// <summary>The works, the yard and the ship's bay.</summary>
+        private void OpenIndustryDesk()
+        {
+            OpenVisualTradeTerminal("WORKS & SHIPYARD", openSailingTab: false);
+            Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: true);
         }
 
         /// <summary>Buys fuel and stores, each when the server has finished the one before it (B-154). A refusal stops the rest.</summary>
@@ -5005,6 +5005,12 @@ namespace TacSim.Core
             {
                 if (Audio != null) Audio.PlayUiClick();
                 OpenVisualTradeTerminal("PORT EXCHANGE & HOLD LOGISTICS", openSailingTab: false);
+                return;
+            }
+            if (cmd == "ui:open_industry")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                OpenIndustryDesk();
                 return;
             }
             if (cmd == "ui:open_sailing")
@@ -6456,7 +6462,6 @@ namespace TacSim.Core
                 return;
             }
 
-            bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
             // The desks of the Trade window that still read text take their lines from the window's own log.
             bool allowTradeMarket = TryGetPendingParser("tradeMarket", out bool silentTradeMarket);
@@ -6474,14 +6479,6 @@ namespace TacSim.Core
             {
                 bool qConsumed = Hud.QuestJournal.IngestServerOutput(plainLine, richMarkup);
                 if (qConsumed && silentQuests) consumedBySilentQuery = true;
-            }
-            if (Hud.SceneIntelModal != null)
-            {
-                Hud.SceneIntelModal.IngestServerOutputScoped(
-                    plainLine,
-                    allowComp, silentComp,
-                    out bool sceneSilent);
-                if (sceneSilent) consumedBySilentQuery = true;
             }
 
             // Review B-165: Player-authored Sys lines, and those consumed by `+party`,
@@ -6510,8 +6507,7 @@ namespace TacSim.Core
 
             // The guess below hides more than a window's own answers, so a reading pane does not go by it.
             bool answersWindow = consumedBySilentQuery;
-            // Review B-163: Also suppress silent Trade Terminal modal query echoes (e.g. `+works`,
-            // `+yard`, `+market/jobs`, `+bay`, `+core`) while a silent
+            // Review B-163: Also suppress silent Trade Terminal modal query echoes (e.g. `+market/jobs`) while a silent
             // `tradeMarket` query is pending and the modal is open, without hiding unrelated room notices.
             if (!consumedBySilentQuery && allowTradeMarket && silentTradeMarket && Hud.IsModalOpen &&
                 (IsLikelySilentTradeModalReplyLine(trimmedLine) ||

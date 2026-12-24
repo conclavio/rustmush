@@ -1,9 +1,10 @@
 //! **The Exchange desk** (doc 53 unit CL.31), which the port drawer opens (`e` on its Trade tab, and rows
 //! of its Jobs and Works tabs): what the port's houses paid in the last weeks, the order book, the
-//! player's own listings and orders, and what they owe, with their credit line. The Sailing tab opens it on
-//! the filed sailing plan (`o`, CL.33).
+//! player's own listings and orders, what they owe, with their credit line, the bay, the works and the yard,
+//! and the shop for cores. The Sailing tab opens it on the filed sailing plan (`o`, CL.33).
 //!
-//! Every row is from `port.finance`, and the plan from `port.fleet`, and the desk sends a command only for an act of the player.
+//! Every row is from `port.finance`, `port.industry` or `port.operations`, and the plan from `port.fleet`, and
+//! the desk sends a command only for an act of the player.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -13,11 +14,19 @@ use super::desk::{
     DeskAction, DeskFeeds, DeskLine, DeskState, DeskTab, FeedRow, RowAct, UNKNOWN, column,
     cut_note, list_rows, note, rows_of, section_rows, span_words, word,
 };
-use super::port_feeds::{Gate, Params, PortSections, Section, SectionView};
+use super::port_feeds::{Gate, Params, PortSections, Section, SectionView, section_lines};
 use super::render::clean;
 use super::sailing_plan::{self, FLEET_FEED, HULLS, SailingPlan};
 use super::trade_desk::{format_minor_credits, render_sparkline};
 use super::world_desk::WorldDeskTab;
+
+mod bay;
+mod cores;
+mod jobs;
+mod works;
+
+pub use cores::{register_lines, register_shows};
+pub use jobs::{JobsDeskState, JobsTab};
 
 /// The Exchange desk.
 pub type ExchangeDeskState = DeskState<ExchangeTab>;
@@ -36,6 +45,9 @@ pub enum ExchangeTab {
     Listings,
     Orders,
     Debts,
+    Bay,
+    Works,
+    Cores,
     Plan,
 }
 
@@ -47,6 +59,7 @@ impl ExchangeTab {
             Self::Listings => &["my_listings"],
             Self::Orders => &["my_orders"],
             Self::Debts => &["credit", "obligations"],
+            Self::Bay | Self::Works | Self::Cores => &[],
             Self::Plan => HULLS,
         }
     }
@@ -59,6 +72,9 @@ impl DeskTab for ExchangeTab {
         Self::Listings,
         Self::Orders,
         Self::Debts,
+        Self::Bay,
+        Self::Works,
+        Self::Cores,
         Self::Plan,
     ];
     const DESK: &'static str = "Exchange";
@@ -67,12 +83,15 @@ impl DeskTab for ExchangeTab {
 
     fn label(self) -> &'static str {
         match self {
-            Self::History => "Price History",
+            Self::History => "Prices",
             Self::Depth => "Public Depth",
             Self::Listings => "My Listings",
             Self::Orders => "My Orders",
             Self::Debts => "Debts & Credit",
-            Self::Plan => "Sailing Plan",
+            Self::Bay => "Ship Bay",
+            Self::Works => "Works",
+            Self::Cores => "Cores",
+            Self::Plan => "Plan",
         }
     }
 
@@ -80,8 +99,11 @@ impl DeskTab for ExchangeTab {
         &[]
     }
 
-    fn shows(self, _opened: Option<&str>) -> Vec<PortSections> {
+    fn shows(self, opened: Option<&str>) -> Vec<PortSections> {
         let feed = match self {
+            Self::Bay => return bay::shows(opened),
+            Self::Works => return works::shows(opened),
+            Self::Cores => return cores::shows(),
             Self::Plan => FLEET_FEED,
             _ => FINANCE_FEED,
         };
@@ -99,6 +121,9 @@ impl DeskTab for ExchangeTab {
                 lines.extend(debts(feeds));
                 lines
             }
+            Self::Bay => bay::lines(feeds, opened),
+            Self::Works => works::lines(feeds, opened),
+            Self::Cores => cores::lines(feeds),
             Self::Plan => sailing_plan::lines(plan_view(feeds), opened),
         }
     }
@@ -108,12 +133,12 @@ impl DeskTab for ExchangeTab {
             Self::Listings => |row| row["is_open"] == true,
             Self::Orders => |row| row["state"] == "open",
             Self::Debts => return last_charge(finance(feeds, "obligations"), feeds.now),
-            Self::History | Self::Depth => return None,
             // Who asked too often gets the forecasts again from then on.
             Self::Plan => {
                 let from = SailingPlan::read(plan_view(feeds)).forecasts_from;
                 return from.filter(|from| *from <= feeds.now);
             }
+            _ => return None,
         };
         let SectionView::Data(section) = finance(feeds, self.sections().first()?) else {
             return None;

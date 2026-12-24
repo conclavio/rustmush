@@ -65,16 +65,11 @@ namespace TacSim.Tests
         [Test]
         public void PortServicesAndReleaseFeeAdvisor_CalculatesStickneyWorkshopSavingsAndArrears()
         {
-            var bayReport = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Salt Moth (#12) stands in a workshop.",
-                "mend reactor  1,200.00cr  6h00",
-                "all  1,200.00cr  6h00"
-            });
+            var bay = TacSimBayRows.Of(string.Empty, TacSimBayRows.Job("mend:reactor", 1200));
 
             var divert = TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(
                 BuildWavePWTradeFixture("ceres", 500000L, true, 3500L, 400L, 0L),
-                bayReport);
+                bay);
             Assert.AreEqual(400L, divert.LockerDailyRentMinor);
             Assert.AreEqual(2800L, divert.LockerRent7dMinor);
             Assert.AreEqual(120000L, divert.LaborQuoteMinor);
@@ -106,16 +101,12 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(TacSimBayRows.Row(string.Empty, TacSimBayRows.Job("mend:reactor", 1200)))));
                 panels.SetProfitAdvisorOpen(true);
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "Salt Moth (#12) stands in a workshop.",
-                    "mend reactor  1,200.00cr  6h00",
-                    "all  1,200.00cr  6h00"
-                });
 
                 Assert.IsNotNull(panels.LatestSortieCrewSupport);
                 Assert.AreEqual("ceres_full_support_ready", panels.LatestSortieCrewSupport.Status);
@@ -131,7 +122,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("port_svc_plan", string.Empty));
 
                 CollectionAssert.AreEqual(
-                    new[] { "+sortie/crew", "+tv", "+bay ship", "+locker", "+ship/plan stickney" },
+                    new[] { "+sortie/crew", "+tv", "+locker", "+ship/plan stickney" },
                     emitted);
 
                 panels.ResetSessionState();

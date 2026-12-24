@@ -27,6 +27,8 @@ namespace TacSim.World
         public bool IsFunded = true;
         /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
         public bool SoldWhole;
+        /// <summary>A planner that needs so many units cannot quote this lot for them (53a B-473).</summary>
+        public bool TakesNoPart => SoldWhole && !IsWantedBid && Quantity != 1;
         /// <summary>What a unit sold into a bid is worth to the seller, after the port's part and a duty, but before the Co-op's share.</summary>
         public long? NetUnitMinor;
         /// <summary>The server did not say how much there is. That is not "sold out".</summary>
@@ -1300,23 +1302,6 @@ namespace TacSim.World
             }
             label = string.Empty;
             return string.Empty;
-        }
-
-        /// <summary>The port or site whose whole name stands last in `text`: where a job goes, or where its work is.</summary>
-        public static string LastVenueIn(string text, out string label)
-        {
-            string found = string.Empty;
-            label = string.Empty;
-            int last = -1;
-            foreach (var venue in Venues)
-            {
-                int at = (text ?? string.Empty).LastIndexOf(venue.Label, StringComparison.OrdinalIgnoreCase);
-                if (at <= last) continue;
-                last = at;
-                label = venue.Label;
-                found = venue.Id;
-            }
-            return found;
         }
 
         private string _chartPort = string.Empty;
@@ -3527,7 +3512,7 @@ namespace TacSim.World
                 for (int i = 0; i < Listings.Count; i++)
                 {
                     var row = Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0) continue;
+                    if (row == null || row.IsWantedBid || row.TakesNoPart || row.Quantity <= 0) continue;
                     long price = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
                     if (price <= 0) continue;
                     string g = CanonicalCargoGoodSlug(row.GoodCode);

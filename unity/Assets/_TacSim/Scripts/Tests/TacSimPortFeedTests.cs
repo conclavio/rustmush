@@ -54,7 +54,7 @@ namespace TacSim.Tests
         {
             // The passages come from here, and not from what a test without a server says.
             TacSim.World.TacSimPassages.AnswersForTests = null;
-            foreach (string name in new[] { "industry", "finance", "fleet", "operations", "network" })
+            foreach (string name in new[] { "industry", "finance", "fleet", "operations", "network", "jobs" })
                 Frames["port." + name] = Sample($"port_{name}.json");
             Frames["party"] = Sample("party.json");
             Frames[PortFeedStore.PassageFeed] = Sample("port_passage.json");

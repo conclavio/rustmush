@@ -10,7 +10,6 @@ import { parseChartFrame } from "../chart";
 import { TacsimPortStore } from "../stores/tacsim.svelte";
 import {
   buildCoopDormancyAndReleaseGuard,
-  buildFleetBayReadinessAdvisor,
   buildFuelBunkeringAdvisor,
   buildGovernedCoreDieChainAdvisor,
   buildHistoryPriceSignalAdvisor,
@@ -21,7 +20,6 @@ import {
   buildRelayServiceTariffAdvisor,
   buildRoundTripCircuitPlan,
   buildVendorOreIntakeSaturationAdvisor,
-  parseBayLines,
   PASSAGE_NOT_KNOWN,
   rankCorridorTradeOpportunities,
   salvageAuthorityEnd,
@@ -33,22 +31,16 @@ import {
   buildShipyardHullCommissionScheduler,
   buildSpaceInterdictionThreatAdvisor,
   buildSurfaceRaiderThreatAdvisor,
-  buildWorkshopLaborScheduleAdvisor,
-  buildWorkshopTariffAuditor,
-  evaluateAndRankJobBoardCards,
-  formatStationReleaseCommand,
-  parseActiveContractsLines,
-  parseActiveRosterLines,
-  parseJobBoardLines,
-  parseJourneyAndMindWorkshopLines,
-  parseStationLines,
+  parseJourneyLines,
   parseTreasuryGovernanceLines,
   parseFleetCustodyLines,
   parseWreckAndLedgerLines,
   planLabel,
   SequentialBatchDispatcher,
 } from "./economy";
-import { historyOf, listingsOf } from "../fixtures/heldFeeds";
+import { haulRow } from "../fixtures/jobRows";
+import { jobFacts } from "./jobsDesk";
+import { bayJob, bayOf, historyOf, listingsOf } from "../fixtures/heldFeeds";
 import { parseGoodsJson, venueNamed } from "./trade";
 
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
@@ -121,43 +113,12 @@ describe("the job board", () => {
     }),
   ];
 
-  it("shows a card with a page button for each person who lists themselves for hire (B-060)", () => {
-    const { port } = store();
-    answer(port, "+market/jobs crew", "Jobs on this board (2):", ...listing("Mara Vale"), ...listing("Mara Quint"));
-    const cards = parseJobBoardLines(port.jobBoardLines);
-    expect(cards.map((c) => [c.kind, c.subject, c.poster, c.primaryLabel, c.primaryCommand])).toEqual([
-      ["Crew", HIRE, "Mara Vale", "Page", "page Mara Vale="],
-      ["Crew", HIRE, "Mara Quint", "Page", "page Mara Quint="],
-    ]);
-    // The page keys the row, and two people can share a first name.
-    expect(new Set(cards.map((c) => c.id)).size).toBe(2);
-    // The server marks no page as its offer. A command it did not mark still draws no card.
-    port.recordOutboundCommand("+market/jobs");
-    const before = port.jobBoardLines.length;
-    port.observeSys(say(TAKE, { term: "due today", poster: "Mara", take: "+haul/accept 1" }));
-    expect(port.jobBoardLines).toHaveLength(before);
-  });
-
-  it("knows a port by its whole name, for a contract, a job and the planner (B-082)", () => {
+  it("knows a port by its whole name, for a job and the planner (B-082)", () => {
     expect(PORTS).toHaveLength(PORT_IDS.length);
     for (const { id, venue, name } of PORTS) {
       for (const words of [venue, name, id, name.toUpperCase()]) expect(venueNamed(words)?.id, words).toBe(venue);
-      const [contract] = parseActiveContractsLines([
-        `job7 10 metal concentrate on hire from Stickney Yards to ${name}: yours: due in 3 IC days`,
-      ]).contracts;
-      expect(contract?.destinationPortId, name).toBe(venue);
-      const [job] = evaluateAndRankJobBoardCards({
-        cards: parseJobBoardLines([
-          `Haul: carry 10 metal concentrate to ${name} (duty 5%). Pays 100.00cr, bond 10.00cr.`,
-          "  due today; posted by Station. Take it: +haul/accept 7",
-        ]),
-        hasHoldCapacity: false,
-        availCreditsMinor: 0,
-      }).cards;
-      expect(job?.economics.destinationPortId, name).toBe(venue);
-      expect(job?.economics.destinationPortLabel, name).toBe(name);
       const origin = venue === "stickney" ? "ceres" : "stickney";
-      const plan = buildJobAndTradeStackPlan([job!.card], { venueId: origin, creditsMinor: 1_000_000 }, venue);
+      const plan = buildJobAndTradeStackPlan(jobFacts({ rows: [haulRow({ good: "metals", massKg: 10_000, volumeL: 4_000, to: venue })] }), { venueId: origin, creditsMinor: 1_000_000 }, venue);
       expect(plan.matchedJobCount, name).toBe(1);
     }
     for (const part of ["freeport", "commons", "Vesta", ""]) expect(venueNamed(part === "commons" ? "The Commons" : part)).toBeNull();
@@ -170,7 +131,6 @@ describe("a plan button", () => {
     const landing = buildLandingTwrAndThrottleOptimizer(trade);
     return [
       buildPortServicesAndReleaseFeeAdvisor(trade).planWorkshopPortCommand,
-      buildWorkshopLaborScheduleAdvisor(trade, null).planWorkshopCommand,
       buildCoopDormancyAndReleaseGuard(trade).planCeresCommand,
       buildSurfaceRaiderThreatAdvisor(trade).planSafeSiteCommand,
       buildSpaceInterdictionThreatAdvisor(trade).planDirectCommand,
@@ -240,47 +200,6 @@ describe("a plan button", () => {
 });
 
 describe("the desks", () => {
-  it("read a ship's mind from the server's own two lines (B-079)", () => {
-    const ABOARD = one(rust("tacsim/src/port/ship_mind.rs"), /MIND_ABOARD: &str = "([^"]+)"/);
-    expect(ABOARD).toContain("\n");
-    const { port } = store();
-    answer(port, "+ship/mind", say(ABOARD, { mind: "Line Sentry", name: "Slack Water", licence: "42", class: "II" }));
-    expect(parseWreckAndLedgerLines(port.wreckAndLedgerLines).shipMind).toMatchObject({
-      state: "sealed", mindName: "Line Sentry", hullName: "Slack Water", licenseId: "42", coreClass: "II", refitBlocked: true,
-    });
-  });
-
-  it("build the station commands from the unit's number, which the server prints beside its name (B-080)", () => {
-    const COMMANDS = rust("mush-sim/src/commands.rs");
-    const row = one(COMMANDS, /"(  \{\} \(#\{\}\) — `\{station\}` \(\{role\}\)\{mark\})"/)
-      .replace("{}", "Slack Water").replace("{}", "77").replace("{station}", "helm").replace("{role}", "operator").replace("{mark}", "");
-    const seat = one(COMMANDS, /"(  \{\} — `\{\}` \(seat: you are directing \{\}\) \[FOCUSED\])"/)
-      .replace("{}", "Tally Ho").replace("{}", "gun").replace("{}", "Anya");
-    const STATION = rust("mush-sim/src/station.rs");
-    const driving = one(STATION, /"(You are driving `\{station\}` on \{\} \(#\{\}\)\.)"/)
-      .replace("{station}", "helm").replace("{}", "Slack Water").replace("{}", "77");
-    const { port } = store();
-    answer(port, "+stations", "Your billets:", row, seat);
-    // The desk also shows what \`@station/show\` says.
-    answer(port, "@station/show", driving);
-    const desk = parseStationLines([...port.stationLines, "Your billets:", row, seat, driving]);
-    expect(desk.billets).toMatchObject([
-      {
-        unitLabel: "Slack Water (#77)",
-        focusCommand: "+focus #77/helm",
-        releaseCommand: "@station/release #77/helm",
-        cancelCommand: "@station/cancel #77/helm",
-      },
-      // A crew member's seat is left with \`+seat/leave\`: the server refuses these there.
-      { unitLabel: "Tally Ho", focusCommand: null, releaseCommand: null, cancelCommand: null },
-    ]);
-    expect(desk).toMatchObject({ drivingUnit: "Slack Water (#77)", drivingStation: "helm" });
-    expect(formatStationReleaseCommand(desk.drivingUnit!, desk.drivingStation!)).toBe("@station/release #77/helm");
-    const directing = one(STATION, /"(You are directing \{\} at `\{station\}` on \{\}\.)"/)
-      .replace("{}", "Anya").replace("{station}", "gun").replace("{}", "Tally Ho");
-    expect(parseStationLines([directing]).drivingUnit).toBeNull();
-  });
-
   it("drop a list's old rows and its old page mark when the new answer starts (B-081)", () => {
     const { port } = store();
     const approval = (id: number) => `#${id} — requested by Mara, 1 approval(s) so far, account(s) #3`;
@@ -381,56 +300,8 @@ describe("lists and buttons of the desks (unit T-2)", () => {
     const refused = say(end, { end: say(why, { route: "ceres_stickney" }) });
     const { port } = store();
     answer(port, "@journey/plan #77=ceres_stickney", "Planned journey #0 for Lark on route `ceres_stickney` — Cruising, leg 0/2.", refused);
-    const desk = parseJourneyAndMindWorkshopLines(port.journeyWorkshopLines);
+    const desk = parseJourneyLines(port.journeyWorkshopLines);
     expect([desk.journeyDetail?.isPlanned, desk.journeyDetail?.commitDepartCommand, desk.latestNotice]).toEqual([true, null, refused]);
-  });
-
-  it("keeps the reports of the last mind check only, with the draft that was checked (B-248)", () => {
-    const queued = one(rust("tacsim/src/minds/workshop/commands.rs"), /format!\("(Authoring job \{\} queued\.)"/).replace("{}", "4");
-    const report = (fault: string) => `Duel armed: ops 420; fees 0; 2 intents; fault ${fault}.`;
-    const { port } = store();
-    const reports = () => parseJourneyAndMindWorkshopLines(port.journeyWorkshopLines).checkReports.map((r) => r.fault);
-    answer(port, "@mind/check scout", queued, report("line 3"));
-    expect([port.mindCheckedDraft, reports()]).toEqual(["scout", ["line 3"]]);
-    // A refused check is of no draft.
-    answer(port, "@mind/check nobody", "You own no such mind.");
-    expect(port.mindCheckedDraft).toBe("scout");
-    answer(port, "@mind/check hunter two", queued, report("none"));
-    expect([port.mindCheckedDraft, reports()]).toEqual(["hunter two", ["none"]]);
-  });
-
-  it("drops only the haul or the escort that ended (B-252)", () => {
-    const HAUL = rust("tacsim/src/services/haul.rs");
-    const ESCORT = rust("tacsim/src/services/escort.rs");
-    const row = (words: string, job: string) => say(words, {
-      job, qty: "7", good: "metals", origin: "Ceres", port: "Stickney 7", name: "Lark", journey: "leg 7", stage: "open",
-    });
-    const haul = (job: string) => row(one(HAUL, /pub const ROW: &str = "([^"]+)"/), job);
-    const escort = (job: string) => row(one(ESCORT, /pub const ROW: &str = "([^"]+)"/), job);
-    const { port } = store();
-    const cards = () => parseActiveContractsLines(port.activeContractLines).contracts.map((c) => `${c.kind} ${c.contractId}`);
-    answer(port, "+haul", ["Your hauls, posted and taken:", haul("7"), haul("17")].join("\n"));
-    answer(port, "+escort", ["Your escorts:", escort("7"), escort("27")].join("\n"));
-    answer(port, "+haul/withdraw 7 go", say(one(HAUL, /pub const WITHDRAWN: &str =\s*"([^"]+)"/), { job: "7" }));
-    expect(cards()).toEqual(["Haul 17", "Escort 7", "Escort 27"]);
-    answer(port, "+escort/withdraw 7 go", say(one(ESCORT, /pub const WITHDRAWN: &str =\s*"([^"]+)"/), { job: "7" }));
-    expect(cards()).toEqual(["Haul 17", "Escort 27"]);
-  });
-
-  it("drops a crew contract that is over (B-254)", () => {
-    const { port } = store();
-    const DISCHARGE = rust("tacsim/src/detachment/crew/discharge.rs");
-    const debt = one(DISCHARGE, /pub const STANDING_DEBT: &str = "([^"]+)"/);
-    const returned = one(DISCHARGE, /pub const RETURNED: &str = "([^"]+)"/);
-    const hire = (n: number, pay: number) => {
-      answer(port, `+sortie/contract #${n}`, `Crew contract — NPC #${n}; employer #7; duties: pilot; hiring port: ceres.`, `Wage: ${pay}.00cr an IC day.`);
-    };
-    const crew = () => parseActiveRosterLines(port.activeRosterLines).crew.map((c) => [c.npcId, c.wageSummary]);
-    for (const n of [12, 13, 14]) hire(n, n);
-    answer(port, "+sortie/contract #13", say(debt, { npc: "13", owing: "5.00cr" }));
-    expect(crew()).toEqual([["#12", "Wage: 12.00cr an IC day."], ["#14", "Wage: 14.00cr an IC day."]]);
-    answer(port, "+sortie/discharge #12", say(returned, { name: "Sana", room: "the hall" }));
-    expect(crew()).toEqual([["#14", "Wage: 14.00cr an IC day."]]);
   });
 
   it("reads an active extraction license (B-275)", () => {
@@ -560,16 +431,10 @@ describe("what a card says of a price", () => {
   });
 
   it("counts the labor of a bay quote alone in the saving at another port (B-077)", () => {
-    const bay = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "  replace radar                          480.00cr  4h00",
-      "    the part                             2500.00cr  from the workshop's stores",
-      "  all                                    2980.00cr  4h00",
-    ]);
+    const bay = bayOf({}, bayJob("replace:radar", 480, { part_minor: 250_000, part_text: "2500.00cr" }));
     const card = buildPortServicesAndReleaseFeeAdvisor({ venueId: "ceres", creditsMinor: 10_000_000 }, bay);
     expect(card).toMatchObject({ laborQuoteMinor: 48_000, stickneyLaborMinor: 40_000, stickneyLaborSavingsMinor: 8_000 });
     expect(card.statusLabel).toBe("Save 80cr @ Stickney");
-    expect(buildWorkshopTariffAuditor(bay, { venueId: "ceres" }, "#77").actualQuotedLaborMinor).toBe(48_000);
     // A site has no workshop of its own, so there is no rate to compare.
     expect(buildPortServicesAndReleaseFeeAdvisor({ venueId: "kerwan", creditsMinor: 10_000_000 }, bay).stickneyLaborSavingsMinor).toBe(0);
   });
@@ -610,13 +475,6 @@ describe("what a card says of a price", () => {
     expect(card({ latest_ask_minor: null, latest_bid_minor: null }, [])).toMatchObject({
       liveAskVsAvgPct: null, liveBidVsAvgPct: null, askBandPositionPct: null, verdict: "fair_band",
     });
-  });
-
-  it("calls no hull ready before its bay report is read (B-098)", () => {
-    const card = (bay: ReturnType<typeof parseBayLines> | null) => buildFleetBayReadinessAdvisor(null, bay, null);
-    expect(card(null)).toMatchObject({ readinessScorePct: null, verdict: "not_inspected", verdictLabel: "Bay Not Inspected" });
-    const sound = parseBayLines(["Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."]);
-    expect(card(sound)).toMatchObject({ readinessScorePct: 100, verdict: "fleet_ready" });
   });
 });
 

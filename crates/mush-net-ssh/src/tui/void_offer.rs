@@ -81,6 +81,7 @@ fn has_run_out(section: &Section, now: i64) -> bool {
 mod tests {
     use serde_json::json;
 
+    use super::super::app::InputResult;
     use super::super::recorded_server::{ANSWERED, RecordedServer, sample};
     use super::*;
 
@@ -122,14 +123,20 @@ mod tests {
             server.pass(ANSWERED);
         }
         assert_eq!(server.commands, [""; 0]);
+        let query = |server: &mut RecordedServer| {
+            let mut result = InputResult::default();
+            server
+                .app
+                .submit_ui_command("+coop/statement".to_owned(), &mut result);
+            result.submit
+        };
+        assert_eq!(query(&mut server), [""; 0], "a query waits");
         assert!(server.screen().contains("Void the friendly fire"));
 
         server.press(b"\r\r");
         assert_eq!(server.commands, ["+field/void"]);
         assert!(!server.screen().contains("Void the friendly fire"));
-        // Nothing waits any more, so the desks that still read text ask again.
-        server.press(b"q\x1b[24~3");
-        assert_eq!(server.commands, ["+field/void", "+enduser"]);
+        assert_eq!(query(&mut server), ["+coop/statement"], "nothing waits now");
     }
 
     #[test]

@@ -1483,15 +1483,14 @@ mod tests {
         );
     }
 
-    /// The end-user registry still reads text. When it has moved, the server notes no command here.
     #[test]
-    fn the_recorded_server_notes_the_commands_that_a_window_sends_by_itself() {
+    fn the_recorded_server_notes_what_goes_out_and_no_window_sends_a_command_by_itself() {
         let mut server = RecordedServer::new();
         // World Affairs.
-        server.press(b"\x1b[24~");
+        server.press(b"\x1b[24~3");
         assert_eq!(server.commands, [""; 0]);
-        server.press(b"3");
-        assert!(server.commands.contains(&"+enduser".to_owned()));
+        server.press(b"q+who\r");
+        assert_eq!(server.commands, ["+who"]);
     }
 
     // ---- a key from its gate ----

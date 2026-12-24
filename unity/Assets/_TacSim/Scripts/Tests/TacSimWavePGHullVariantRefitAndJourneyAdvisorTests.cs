@@ -59,10 +59,10 @@ namespace TacSim.Tests
         public void BuildHullVariantRefitAdvisor_EvaluatesDrydockGatesAndRecommendsNoPermanentRefit()
         {
             var trade = BuildDrydockReadyTradeFixture();
-            var drydock = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(trade, null);
+            var drydock = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(trade, TacSimBayRows.Of());
             var mining = TacSimEconomyParsers.BuildMiningYieldAdvisor(trade);
 
-            var plan = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(drydock, mining, "#77");
+            var plan = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(drydock, mining);
             Assert.AreEqual("standard", plan.CurrentVariant);
             Assert.IsTrue(plan.AllDrydockChecksGreen);
             Assert.IsTrue(plan.CanRefitProspector);
@@ -76,7 +76,7 @@ namespace TacSim.Tests
         [Test]
         public void BuildCarrierJourneyAdvisor_ComputesRemainingTransitAndNeverClearsADeparture()
         {
-            var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(PlannedJourneyLines);
+            var desk = TacSimEconomyParsers.ParseJourneyLines(PlannedJourneyLines);
             var plan = TacSimEconomyParsers.BuildCarrierJourneyAdvisor(desk);
 
             Assert.IsTrue(plan.HasPlannedJourney);
@@ -103,6 +103,7 @@ namespace TacSim.Tests
 
                 var panels = hud.EconomyPanels;
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, PlannedJourneyLines);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(TacSimBayRows.Row())));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestHullVariantRefit);

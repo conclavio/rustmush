@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { GameApp } from "$lib/game.svelte";
-import { MindRpcClient } from "$lib/mind-rpc";
 import type { TacsimModalKind } from "$lib/stores/tacsim.svelte";
 
 afterEach(cleanup);
@@ -86,10 +85,10 @@ describe("a button whose answer is in another tab", () => {
     const { app } = open("trade");
     await fireEvent.click(button("Works & Yard"));
     app.tacsim.modalLog = [];
-    await fireEvent.click(button("Core Shop"));
+    await fireEvent.click(button("Autonomy & Captives"));
     flushSync();
     const log = screen.getByLabelText("terminal output");
-    expect(log.textContent).toContain("> +core");
+    expect(log.textContent).toContain("> +ship/posture");
     app.tacsim.observeSys("The desk answers.");
     flushSync();
     expect(log.lastElementChild?.textContent).toBe("The desk answers.");
@@ -118,99 +117,10 @@ it("logs the answer of each read that a card asks for, also one that the scrollb
   }
 });
 
-describe("the job board", () => {
-  it("puts the start of a page in the input line for a person who lists themselves for hire (B-060)", async () => {
-    const { app, onCmd } = open("trade", (it) => {
-      it.tacsim.jobBoardLines = [
-        "Crew: rating for hire (mining). Pays 10.00cr to open.",
-        "paid by the IC day; posted by Mara Vale. Take it: page Mara Vale",
-      ];
-    });
-    const fill = vi.spyOn(app, "fillComposer").mockImplementation(() => undefined);
-    await fireEvent.click(button("Jobs & Crew"));
-    onCmd.mockClear();
-    await fireEvent.click(button("Page"));
-    // The dialog covers the input line, so it closes. The player finishes the page and sends it.
-    expect(fill.mock.calls).toEqual([["page Mara Vale="]]);
-    expect(app.tacsim.activeModal).toBeNull();
-    expect(onCmd).not.toHaveBeenCalled();
-  });
-});
-
-describe("the mind workshop", () => {
-  it("files the revision that the server named, and none before it is read (B-093)", async () => {
-    const { app, onCmd } = open("trade");
-    await fireEvent.click(button("Works & Yard"));
-    await fireEvent.click(button("Journeys & Mind Bench"));
-    app.tacsim.journeyWorkshopLines = ["scout, rook"];
-    flushSync();
-    const rate = () => button(/^Rate/);
-    expect(rate().disabled).toBe(true);
-    expect(rate().title).toContain("info");
-    app.tacsim.journeyWorkshopLines = ["scout, rook", "scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions."];
-    flushSync();
-    expect(screen.getByLabelText<HTMLInputElement>("mind revision").value).toBe("");
-    expect(screen.getByLabelText<HTMLInputElement>("mind revision").placeholder).toBe("Rev 4");
-    await fireEvent.input(screen.getByPlaceholderText("Filed #"), { target: { value: "12" } });
-    onCmd.mockClear();
-    await fireEvent.click(button("Rate @4"));
-    await fireEvent.click(button("File Revision @4"));
-    await fireEvent.click(button("Confirm File Revision @4"));
-    await fireEvent.click(button("Update Filed @4"));
-    await fireEvent.click(button("Confirm Update Line @4"));
-    expect(onCmd.mock.calls).toEqual([["@mind/rate scout@4"], ["@mind/file scout@4"], ["@mind/update 12 scout@4"]]);
-    // A save makes a newer revision. No button goes on with the old one, and the info is asked for again.
-    const asked = vi.spyOn(app.tacsim, "recordOutboundCommand");
-    app.tacsim.observeSys("Saved revision 5 (9f2c41aa)");
-    flushSync();
-    expect(button("Rate").disabled).toBe(true);
-    expect(button("File Revision").disabled).toBe(true);
-    expect([...new Set(asked.mock.calls.map(([line]) => line))]).toEqual(["@mind/info scout"]);
-    app.tacsim.observeSys("scout: 1850 bytes; class II; edit 6; revision 5; 2 named versions.");
-    flushSync();
-    expect(button("File Revision @5").disabled).toBe(false);
-    // Another draft's revision is not this one's.
-    await fireEvent.click(button("rook"));
-    expect(rate().disabled).toBe(true);
-    await fireEvent.input(screen.getByLabelText("mind revision"), { target: { value: "2" } });
-    expect(rate().textContent?.trim()).toBe("Rate @2");
-  });
-
-  it("does not file the old revision after a save in the mind editor, which answers by RPC (B-093)", async () => {
-    const { app } = open("trade");
-    await fireEvent.click(button("Works & Yard"));
-    await fireEvent.click(button("Journeys & Mind Bench"));
-    app.tacsim.journeyWorkshopLines = ["scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions."];
-    flushSync();
-    expect(button("File Revision @4").disabled).toBe(false);
-    const base = { edit: 5, revision: 4 };
-    const draft = { source: "", schema: {}, presets: {}, profiles: {}, rules: {}, declared_class: "II", mind_abi: "v1" };
-    const read = { status: "read" as const, name: "scout", revision: null, base, draft, rules_text: {}, rules_source: {}, diagnostics: [] };
-    const digest = "9f2c41aa".repeat(8);
-    const rpc = vi.spyOn(MindRpcClient.prototype, "request").mockImplementation(async (request) =>
-      request.op === "save" ? { status: "saved", job: 3, revision: 5, digest, base: { edit: 6, revision: 5 } } : read,
-    );
-    const asked = vi.spyOn(app.tacsim, "recordOutboundCommand");
-    await app.minds.load("scout");
-    expect(asked).not.toHaveBeenCalled();
-    await app.minds.save("", null);
-    flushSync();
-    expect(app.minds.error).toBe("");
-    expect(button("File Revision").disabled).toBe(true);
-    expect(button("Rate").disabled).toBe(true);
-    expect([...new Set(asked.mock.calls.map(([line]) => line))]).toEqual(["@mind/info scout"]);
-    app.tacsim.observeSys("scout: 1850 bytes; class II; edit 6; revision 5; 2 named versions.");
-    flushSync();
-    expect(button("File Revision @5").disabled).toBe(false);
-    rpc.mockRestore();
-  });
-});
-
 describe("a salvage authorization", () => {
   const form = async (target: string, days: string) => {
     const { app, onCmd } = open("trade");
     await fireEvent.click(button("Jobs & Crew"));
-    await fireEvent.click(button("Salvage Claims"));
     await fireEvent.input(screen.getByLabelText("salvage authority target"), { target: { value: target } });
     await fireEvent.input(screen.getByLabelText("salvage authority player"), { target: { value: "Maren" } });
     await fireEvent.input(screen.getByLabelText("salvage authority days"), { target: { value: days } });

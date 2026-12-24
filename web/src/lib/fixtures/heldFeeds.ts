@@ -4,6 +4,7 @@
 import { vi } from "vitest";
 
 import type { PortFeedStore, SectionView } from "../stores/portFeeds.svelte";
+import { type BayFacts, bayFacts } from "../tacsim/bayDesk";
 import { type DebtCard, debtCards, type MyListing, myListings, type PriceHistory, priceHistory } from "../tacsim/tradeFeeds";
 
 type Frame = Record<string, unknown>;
@@ -83,3 +84,26 @@ export const ownDebt = (over: Frame): Frame => ({
 /** What a window makes of those. */
 export const listingsOf = (...rows: Frame[]): MyListing[] => myListings(list(...rows.map(ownListing)), HEADER)!;
 export const debtsOf = (...rows: Frame[]): DebtCard[] => debtCards(list(...rows.map(ownDebt)))!;
+
+/** A job of a bay's quote. The kind is the first word of its selector. */
+export const bayJob = (selector: string, credits: number, over: Frame = {}): Frame => {
+  const [kind, target] = selector.split(":");
+  const cost = { cost_minor: Math.round(credits * 100), cost_text: `${credits.toFixed(2)}cr` };
+  return {
+    selector, target, text: `${kind} ${target}`, job: { kind }, needs_facility: "carrier bay", ...cost, part_minor: 0, part_text: "0.00cr",
+    duration_ic_secs: 1_800, can_order: true, order_blocked_text: null, fits: null, ...over,
+  };
+};
+
+/** The row of a sound hull in a workshop, as `bay` has it. `jobs` are those of her quote. */
+export const bayRow = (over: Frame = {}, ...jobs: Frame[]): Frame => ({
+  hull_id: "#77", hull_name: "Phoenix", mark: "RIG-01", right: { kind: "title", text: "title (everything)" },
+  facility: { facility_id: "#4", class: "workshop", away: false, multiplier_permille: 1_000 }, facility_blocked_text: null,
+  condition: "operational", needs_repair: jobs.length > 0, sections: [], components: [], magazines: [], last_order: null, bale: null,
+  quote: { jobs, total: null, draws: [], bale_after: null, berth_cost_minor: null },
+  can_order: true, order_blocked_text: null, can_cancel: false, cancel_blocked_text: "That hull has no open order.",
+  can_berth: false, berth_blocked_text: "That hull is in the workshop already.", stow_targets: null, scrap: null, bale_return: null, ...over,
+});
+
+/** What the planner cards make of that row. */
+export const bayOf = (...of: Parameters<typeof bayRow>): BayFacts => bayFacts(bayRow(...of))!;

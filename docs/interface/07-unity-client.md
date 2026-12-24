@@ -83,12 +83,12 @@ A window that is already open still closes on its key, except G while docking.
 | The simulator's cockpit, and its replays | `OocArenaController`, `TacSimReplayControlsHud` |
 
 **How the desks get their data.** Most panels read [a feed](08-panel-feeds.md). The windows on O and L read
-nothing else, but for one card: the end-user register on L. What a player only reads there, such as the clocks or
-the chronicle, is shown in the server's words, and nothing is taken from it.
+nothing else. What a player only reads there, such as the clocks or the chronicle, is shown in the server's
+words, and nothing is taken from it.
 
-Many desks of the trade terminal still send a command, such as `+works` or `+bay`, and read the text of the
-reply (`TacSimEconomyParsers.cs`). So a change to the wording of a reply can empty a desk, in this client and in
-the web client. Change both parsers with the wording.
+Many desks of the trade terminal still send a command, such as `+ship/orders` or `@account/list`, and read the
+text of the reply (`TacSimEconomyParsers.cs`). So a change to the wording of a reply can empty a desk, in this
+client and in the web client. Change both parsers with the wording.
 [The list of what still reads text](../../crates/mush-contract-tests/client-text-readers.toml) names each reader
 and the unit that ends it.
 

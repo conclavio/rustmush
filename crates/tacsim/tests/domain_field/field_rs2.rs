@@ -18,19 +18,21 @@
 //!    time left kept, and resumes when the field settles (Q-41-5); no order is taken meanwhile.
 //! 5. The Dray-P sails for Ceres, the prospector left on the ground, and the order finishes under
 //!    way: the cannon mended, the hull whole, the tonnes gone from her hold, nobody paid.
+//! 6. A machine gun from the hold is fitted in her bay (Q-41-6), in the time that a client was told.
 //!
 //! **What is a fixture.** The escort's damage, by staff hand, standing in for a fight (GC.3's
 //! precedent); the hold's goods, seeded; the hound the stranger sits in. Every act after is the
 //! production command path.
 
 use mush_core::ObjId;
+use mush_tactics::field_ops::{ComponentCondition, ProvenanceLegalityStatus};
 use tacsim::arena::ledger::LedgerEvent;
 use tacsim::port::bay_work::{BayHullState, BayOrder, FacilityClass, OrderStatus};
 
 use crate::driving_rig::{
     Rig, act_go, command, file_and_launch, finish, hold_pool, hold_vault_of, land, on_pad_as_at,
-    on_pad_with_at, ramp_at, run, seed_hold, staff_hand, stocked_tuned, store, to_cell_on, to_ic,
-    warm,
+    on_pad_with_at, ramp_at, run, seed_hold, seed_part, staff_hand, stocked_tuned, store,
+    to_cell_on, to_ic, warm,
 };
 use crate::field_host_rig::{
     armed_on, egress, seat, second, set_section, site_record_at, task, tune, until,
@@ -337,6 +339,34 @@ async fn bay_on(ground: &Ground) {
         "a tonne of each from her hold into the bale"
     );
     assert_eq!(done.contract, None, "nobody was paid");
+
+    // (6) A machine gun from the hold: the one part that her crew changes. A client is told how long it
+    // takes here (doc 53 unit CL.35), which is not the workshop's time of the job's own line.
+    seed_part(
+        &mut rig,
+        vault,
+        "tacsim.part.weapon.mg_coax",
+        mush_inventory::LotId(9_603),
+        ComponentCondition::Intact,
+        ProvenanceLegalityStatus::CleanTitle,
+    );
+    let seen = crate::bay_gates::row(&mut rig.tw, a, escort);
+    let jobs = seen["quote"]["jobs"].as_array().expect("the jobs");
+    let replace = jobs.iter().find(|job| job["job"]["kind"] == "replace");
+    let replace = replace.expect("the machine gun");
+    let fit = &replace["fits"]["rows"][0];
+    assert_eq!(fit["can_fit"], true, "{seen}");
+    let told = fit["duration_ic_secs"].as_i64().expect("a time");
+    let selector = fit["selector"].as_str().expect("a selector");
+    let line = format!("+bay/fit #{}={selector}", escort.0);
+    let taken = run(&mut rig.tw, a, &line);
+    let order = order_of(&rig, escort).expect("the order");
+    assert_eq!(order.status, OrderStatus::Open, "{taken}");
+    assert_eq!(told, order.due_ic - order.started_ic, "{replace}");
+    assert_eq!(
+        Some(told),
+        replace["duration_ic_secs"].as_i64().map(|secs| 2 * secs)
+    );
 }
 
 /// **RS.2 at 256**: Ahuna Flank.

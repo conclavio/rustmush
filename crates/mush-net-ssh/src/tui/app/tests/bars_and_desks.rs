@@ -189,10 +189,10 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
     // ONLY while a desk is open to consume it, and still lets refusals/arrivals through.
     let mut r3 = InputResult::default();
     app.handle_key(Key::F(12), &mut r3); // open World Affairs Desk
-    app.submit_ui_command("+enduser".to_string(), &mut r3);
+    app.submit_ui_command("+coop/statement".to_string(), &mut r3);
     let before = app.scrollback.len();
     app.apply_event(&OutputEvent::Sys(RichText::plain(
-        "The Registry has you as an end user.",
+        "Statement: the Salt Moth (DR-01), First Captain program.",
     )));
     assert_eq!(
         app.scrollback.len(),
@@ -447,6 +447,7 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
         (&b"\x1b[24~"[..], "world"),
         (b"\x02", "squad"),
         (b"", "exchange"),
+        (b"", "jobs"),
     ] {
         let mut server = RecordedServer::new();
         server.log_in("#7", "Ann");
@@ -454,6 +455,9 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
             server.press(open);
             if desk == "exchange" {
                 let _ = server.app.exchange_desk.open_on(ExchangeTab::default());
+            }
+            if desk == "jobs" {
+                let _ = server.app.jobs_desk.open_on(JobsTab::default());
             }
             server.pass(ANSWERED);
         };
@@ -471,7 +475,8 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
         server.log_in("#8", "Ben");
         assert!(server.app.space_log.entries().is_empty());
         let app = &server.app;
-        assert!(!app.world_desk.open && !app.squad_desk.open && !app.exchange_desk.open);
+        assert!(!app.world_desk.open && !app.squad_desk.open);
+        assert!(!app.exchange_desk.open && !app.jobs_desk.open);
         server.app.cleared = server.app.scrollback_len();
         show(&mut server);
         assert!(!server.screen().contains("Only Ann reads this."), "{desk}");

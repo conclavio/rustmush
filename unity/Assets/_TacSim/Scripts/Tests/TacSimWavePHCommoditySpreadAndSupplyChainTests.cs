@@ -79,13 +79,7 @@ namespace TacSim.Tests
             return trade.Charted();
         }
 
-        private static readonly string[] BayDamageLines =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: operational.",
-            "hull  damaged  60/100",
-            "Her bale after it: 0 kg of alloys and 500 kg of fittings left."
-        };
+        private static JsonNode BayWork => TacSimBayRows.Row(@"""quote"":{""jobs"":[],""draws"":[{""good"":""structural_alloys"",""units"":1,""source"":""hold""},{""good"":""torpedo_lr"",""units"":2,""source"":""stores""}]}");
 
         [Test]
         public void BuildCommoditySpreadMatrixAdvisor_RanksVolumeCappedSpreadsAndSourcingPorts()
@@ -114,21 +108,12 @@ namespace TacSim.Tests
         public void BuildSupplyChainBottleneckAdvisor_FusesHoldLockerExchangeAndBayRepairSpares()
         {
             var trade = BuildWavePHTradeFixture();
-            var quote = new TacSimEconomyParsers.ParsedIndustryQuote
+            var quote = new TacSimOrderFacts
             {
                 Recipe = "alloy_bundle",
-                Quantity = 1,
-                IsYard = false,
-                BillItems = new List<TacSimEconomyParsers.ParsedIndustryQuoteBillItem>
-                {
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "metals", RequiredQty = 10 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "volatiles", RequiredQty = 5 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "structural_alloys", RequiredQty = 3 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "carbon_feedstock", RequiredQty = 3 },
-                    new TacSimEconomyParsers.ParsedIndustryQuoteBillItem { GoodSlug = "strategic_ore", RequiredQty = 8 }
-                }
+                Shortfalls = { ("metals", 10), ("volatiles", 5), ("structural_alloys", 3), ("carbon_feedstock", 3), ("strategic_ore", 8) }
             };
-            var bay = TacSimEconomyParsers.ParseBayLines(BayDamageLines);
+            var bay = TacSimBayDesk.FactsOf(BayWork);
             var supply = TacSimEconomyParsers.BuildSupplyChainBottleneckAdvisor(trade, null, quote, bay);
 
             Assert.AreEqual(5, supply.TotalMaterialsCount);
@@ -168,7 +153,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, BayDamageLines);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(BayWork)));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestCommoditySpreadMatrix);

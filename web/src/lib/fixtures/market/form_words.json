@@ -1,0 +1,27 @@
+{
+  "about": "What the Market screen says in every client of an organization, a renewal and a fork (doc 53 unit CL.36).",
+  "sentences": {
+    "NOT_FORKABLE": "Only an open license of your own can be forked.",
+    "YOURS_ALONE": "This is not done for an organization. Press o to act for yourself.",
+    "NO_ORGANIZATION": "Enter the organization's number, or nothing for yourself.",
+    "NO_QUOTE": "You have no open quote for this listing. Ask for one first.",
+    "NO_RENEWAL_PRICE": "No renewal offer with a price waits. Request one first.",
+    "NO_FORK_NAME": "Enter a name for the fork.",
+    "RENEW_NOTE": "No renewal offer waits. Request one; its price then stands here.",
+    "ATTEST_NOTE": "It is free, and it is due once the term has ended. Your open listings of this mind close, so list it again.",
+    "FORK_NOTE": "It makes a working copy in your library under this name.",
+    "ORGANIZATION_NOTE": "An empty number is yourself. An organization's treasury pays for what you buy for it.",
+    "MORE_OFFERS": "There are more offers, which are not shown."
+  },
+  "titles": {
+    "attest": "Renew the owner's license of filed mind 7: Drift Kestrel",
+    "fork": "Fork license 41: Kestrel Line",
+    "organization": "Act for an organization"
+  },
+  "texts": {
+    "acts_for": "Acting for organization 30. Press o to change.",
+    "buys_for": "Organization 30 buys it, and its treasury pays.",
+    "renewal_offer": "The offer: 21.00cr for 90 IC days, open for 2 more IC days.",
+    "license_offer": "offered: license 12 9.00cr 60s"
+  }
+}

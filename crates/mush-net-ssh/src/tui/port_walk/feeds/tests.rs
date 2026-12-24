@@ -399,20 +399,12 @@ fn another_character_sees_no_wallet_and_no_hold_of_the_last_one() {
 
 // ---- the rows that open a list ----
 
-/// None of the commands whose answers were once read here is behind a row any more.
+/// No row of the drawer sends a command.
 #[test]
 fn a_row_with_a_list_opens_it_and_sends_nothing() {
-    let run = |row: &(&str, RowDoes)| match row.1 {
-        RowDoes::Run(command) => Some(command),
-        RowDoes::List(..) | RowDoes::Locker => None,
-    };
-    let commands: Vec<&str> = JOB_ROWS.iter().chain(&WORKS_ROWS).filter_map(run).collect();
-    for old in ["+market/history", "+debts", "+locker"] {
-        assert!(!commands.iter().any(|c| c.starts_with(old)), "{old}");
-    }
     let mut server = RecordedServer::new();
     server.press(CTRL_T);
-    server.press(b"jjjjjjj\r");
+    server.press(b"jjjjjjjjj\r");
     server.pass(ANSWERED);
     shows(&mut server, &["Pane: Port Locker -> Hold"]);
     assert_eq!(server.commands, [""; 0]);

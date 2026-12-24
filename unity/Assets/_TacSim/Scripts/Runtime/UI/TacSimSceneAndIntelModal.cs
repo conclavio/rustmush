@@ -48,9 +48,9 @@ namespace TacSim.UI
 
     /// <summary>
     /// The live scene banner, and the World window `[L]`. A scene, the contacts, the factions, the regions, the
-    /// Isidis operation, the fines, the tickets, the intel, the field, the rigs and the site builder are rows of the server's
-    /// feeds: a tab asks for its sections when it opens, the server says when they changed, and no line of text is read for
-    /// them. The end-user register (`+enduser`) still reads what its command prints, until its own unit.
+    /// Isidis operation, the fines, the tickets, the end-user register, the intel, the field, the rigs and the site builder
+    /// are rows of the server's feeds: a tab asks for its sections when it opens, the server says when they changed, and no
+    /// line of text is read for them.
     /// The clocks, the chronicle, a recap, the legal record, a relationship and an NPC's lore are only read: a press asks
     /// for each, and its pane shows the server's words.
     /// </summary>
@@ -111,6 +111,8 @@ namespace TacSim.UI
         private readonly PortFeedPane _operationFeed = new PortFeedPane("port.network", TacSimIsidisOperation.Section);
         private readonly PortFeedPane _finesFeed = new PortFeedPane("port.finance", "obligations");
         private readonly PortFeedPane _ticketsFeed = new PortFeedPane("port.operations", "tickets");
+        private readonly PortFeedPane _registerFeed = new PortFeedPane("port.operations", "end_user");
+        private readonly TacSimSentWords _sentRegister = new TacSimSentWords((_, _) => new List<string>());
         private readonly PortFeedPane _threadFeed = new PortFeedPane("port.operations", "tickets");
         private readonly PortFeedPane _intelFeed = new PortFeedPane("intel", PortFeedStore.WholeFrame);
         private readonly PortFeedPane _contactsFeed = new PortFeedPane("tactics.contacts", PortFeedStore.WholeFrame);
@@ -187,7 +189,6 @@ namespace TacSim.UI
         private int _chroniclePage = -1;
 
         // Tab 4: Wave R Legal Record, Class III End-User Registry & Support Tickets
-        private readonly TacSimComplianceAndTicketsState _compliance = new TacSimComplianceAndTicketsState();
         private TacSimReadingPane _recordPane;
         private RectTransform _fineRows;
         private readonly List<PooledFineRow> _fineRowPool = new List<PooledFineRow>();
@@ -237,9 +238,6 @@ namespace TacSim.UI
         private string _selectedBearing = "n";
         private Text _fieldSelectionText;
         private Button _rigBayOutBtn;
-
-        private const float AutoRefreshCooldownSeconds = 2.5f;
-        private readonly float[] _lastAutoRefreshAt = { -100f, -100f, -100f, -100f, -100f, -100f, -100f, -100f };
 
         // Tab 7: the site builder
         private readonly PortFeedPane _sitesFeed = new PortFeedPane(TacSimSiteBuilder.Feed, "proposals", "standing", "places");
@@ -456,6 +454,7 @@ namespace TacSim.UI
             RefreshTerritoryUi();
             RefreshOperationUi();
             RefreshFinesUi();
+            RefreshEndUserUi();
             RefreshTicketsUi();
             RefreshNpcIntelUi();
             RefreshFieldRigsUi();
@@ -482,7 +481,7 @@ namespace TacSim.UI
         /// </summary>
         private void ShowFeeds()
         {
-            foreach (var feed in new[] { _factionsFeed, _dossierFeed, _regionsFeed, _operationFeed, _finesFeed, _ticketsFeed, _threadFeed, _intelFeed, _contactsFeed, _fieldsFeed, _rigsFeed, _sitesFeed, _proposalFeed })
+            foreach (var feed in new[] { _factionsFeed, _dossierFeed, _regionsFeed, _operationFeed, _finesFeed, _registerFeed, _ticketsFeed, _threadFeed, _intelFeed, _contactsFeed, _fieldsFeed, _rigsFeed, _sitesFeed, _proposalFeed })
                 feed.Close();
             if (!IsOpen || _ws == null) return;
             var store = _ws.PortFeeds;
@@ -504,6 +503,7 @@ namespace TacSim.UI
                     break;
                 case SceneIntelTab.RecordTickets:
                     _finesFeed.Show(store);
+                    _registerFeed.Show(store);
                     var all = JsonNode.NewObject();
                     all["include_closed_tickets"] = JsonNode.FromBool(true);
                     _ticketsFeed.Show(store, all);
@@ -954,12 +954,12 @@ namespace TacSim.UI
             var euTitle = CreateText(euPane.transform, "CLASS III END-USER REGISTRY", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.88f));
             SetRect(euTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-8f, -4f));
 
-            _endUserSummaryText = CreateText(euPane.transform, "Checking Class III end-user standing...", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _endUserSummaryText = CreateText(euPane.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
             _endUserSummaryText.supportRichText = true;
             _endUserSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
             SetRect(_endUserSummaryText.rectTransform, new Vector2(0f, 0.54f), Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -26f));
 
-            _endUserActionBtn = CreateButton(euPane.transform, "CHECK ELIGIBILITY", new Color(0.14f, 0.44f, 0.42f), HandleEndUserActionClicked);
+            _endUserActionBtn = CreateButton(euPane.transform, "REGISTER", new Color(0.14f, 0.44f, 0.42f), HandleEndUserActionClicked);
             _endUserActionBtnLabel = _endUserActionBtn.GetComponentInChildren<Text>();
             SetRect(_endUserActionBtn.GetComponent<RectTransform>(), new Vector2(0f, 0.40f), new Vector2(1f, 0.54f), new Vector2(10f, 2f), new Vector2(-10f, -2f));
             _endUserActionBtn.gameObject.SetActive(false);
@@ -980,7 +980,7 @@ namespace TacSim.UI
             {
                 _finesFeed.Refresh();
                 _ticketsFeed.Refresh();
-                OnCommandRequested?.Invoke("+enduser");
+                _registerFeed.Refresh();
             });
             SetRect(tlRefBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
@@ -1292,12 +1292,14 @@ namespace TacSim.UI
 
         private void HandleEndUserActionClicked()
         {
-            var snap = _compliance.Snapshot;
-            if (snap.EndUserStatus != EndUserRegistryStatus.Unlisted) return;
-            bool confirm = snap.EndUserPreviewArmed;
-            OnCommandRequested?.Invoke(TacSimComplianceAndTicketsState.BuildEndUserApplyCommand(confirm));
-            if (confirm)
-                OnCommandRequested?.Invoke("+enduser");
+            var act = RegisterLine?.Act;
+            if (act == null || !act.Gate.Interactable || _sentRegister.IsOut(_registerFeed.View("end_user"))) return;
+            if (!_twice.Press(act.Command, act.Names, waits => _endUserActionBtnLabel.text = RegisterLabel(act, waits))) return;
+            Act(act.Command);
+            // Nobody tells of a change in the register, so ask.
+            _registerFeed.Refresh();
+            _sentRegister.Send(act.Command, _registerFeed.View("end_user"), () => { });
+            RefreshEndUserUi();
         }
 
         private void SubmitNewSupportRequest()
@@ -1472,23 +1474,6 @@ namespace TacSim.UI
             }
         }
 
-        private bool ConsumeAutoRefreshSlot(SceneIntelTab tab)
-        {
-            int idx = (int)tab;
-            if (idx < 0 || idx >= _lastAutoRefreshAt.Length) return true;
-            float now = Time.unscaledTime;
-            if (now - _lastAutoRefreshAt[idx] < AutoRefreshCooldownSeconds)
-                return false;
-            _lastAutoRefreshAt[idx] = now;
-            return true;
-        }
-
-        private void TriggerTabAutoRefresh(SceneIntelTab tab)
-        {
-            if (!ConsumeAutoRefreshSlot(tab)) return;
-            if (tab == SceneIntelTab.RecordTickets) OnCommandRequested?.Invoke("+enduser");
-        }
-
         public void SelectTab(SceneIntelTab tab)
         {
             _twice.Disarm();
@@ -1502,7 +1487,6 @@ namespace TacSim.UI
             }
             if (IsOpen)
             {
-                TriggerTabAutoRefresh(tab);
                 ShowFeeds();
                 RefreshUi();
             }
@@ -1571,10 +1555,9 @@ namespace TacSim.UI
             _answerPane?.Clear();
             _sentReply.Forget();
             _sentRequest.Forget();
-            for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
+            _sentRegister.Forget();
             _twice.Disarm();
             _operationRows?.Forget();
-            _compliance.Reset();
             _fieldRows?.Forget();
             _rigRows?.Forget();
             _sentBrief.Forget();
@@ -1707,28 +1690,6 @@ namespace TacSim.UI
             CheckLocalTurnTransition();
             RefreshSceneUi();
         }
-
-        /// <summary>
-        /// The desk of this window that still reads text. The family says whether its reply is awaited, and whether the window
-        /// asked for it by itself, so that a silent query of one hides no line of another (reviews B-165 and B-189).
-        /// </summary>
-        public void IngestServerOutputScoped(
-            string plainLine,
-            bool allowCompliance, bool silentCompliance,
-            out bool consumedBySilent)
-        {
-            consumedBySilent = false;
-            if (string.IsNullOrWhiteSpace(plainLine)) return;
-
-            if (allowCompliance && _compliance.IngestOutput(plainLine))
-            {
-                RefreshEndUserUi();
-                consumedBySilent |= silentCompliance;
-            }
-        }
-
-        public void IngestServerOutput(string plainLine) =>
-            IngestServerOutputScoped(plainLine, true, false, out _);
 
         private void RefreshSiteBuilderUi()
         {
@@ -2112,30 +2073,31 @@ namespace TacSim.UI
 
         private void RefreshEndUserUi()
         {
-            var snap = _compliance.Snapshot;
-            if (_endUserSummaryText != null)
-            {
-                string badge = snap.EndUserStatus == EndUserRegistryStatus.Registered
-                    ? $"<color=#66EEAA><b>[REGISTERED #{MushProtocol.EscapeUnityRichText(snap.EndUserAccountId)}]</b></color> "
-                    : (snap.EndUserStatus == EndUserRegistryStatus.Suspended
-                        ? "<color=#FF6674><b>[SUSPENDED]</b></color> "
-                        : (snap.EndUserStatus == EndUserRegistryStatus.Unlisted ? "<color=#FFCC66><b>[UNLISTED]</b></color> " : string.Empty));
-                string msg = string.IsNullOrEmpty(snap.EndUserMessage)
-                    ? "Required to build or take delivery of a Class III core."
-                    : MushProtocol.EscapeUnityRichText(snap.EndUserMessage);
-                _endUserSummaryText.text = badge + msg;
-            }
-            if (_endUserActionBtn != null)
-            {
-                bool showApply = snap.EndUserStatus == EndUserRegistryStatus.Unlisted;
-                _endUserActionBtn.gameObject.SetActive(showApply);
-                if (showApply && _endUserActionBtnLabel != null)
-                    _endUserActionBtnLabel.text = snap.EndUserPreviewArmed
-                        ? $"CONFIRM REGISTRATION ({snap.EndUserFeeText})"
-                        : "CHECK CLASS III ELIGIBILITY";
-            }
-
+            if (_endUserSummaryText == null) return;
+            var view = _registerFeed.View("end_user");
+            _sentRegister.Settle(view);
+            var line = RegisterLine;
+            _endUserSummaryText.text = MushProtocol.EscapeUnityRichText(line?.Text ?? view.Notice);
+            _endUserActionBtn.gameObject.SetActive(line?.Act != null && line.Act.Gate.Offered);
+            if (line?.Act == null) return;
+            bool waits = _sentRegister.IsOut(view);
+            _endUserActionBtn.interactable = line.Act.Gate.Interactable && !waits;
+            _endUserActionBtnLabel.text = RegisterLabel(line.Act, false);
+            _twice.Redrawn(line.Act.Command, line.Act.Names, armed => _endUserActionBtnLabel.text = RegisterLabel(line.Act, armed));
         }
+
+        /// <summary>Where the player stands with the register, and null while it was not read.</summary>
+        private TacSimBayLine RegisterLine
+        {
+            get
+            {
+                var row = _registerFeed.View("end_user").Data;
+                return row != null ? TacSimCoreDesk.RegisterOf(row).Lines[0] : null;
+            }
+        }
+
+        private static string RegisterLabel(TacSimBayAct act, bool armed) =>
+            !act.Gate.Interactable ? act.Gate.Reason ?? act.Label.ToUpperInvariant() : armed ? $"CONFIRM: {act.Names}" : act.Label.ToUpperInvariant();
 
         private const string NoTicketPicked = "Select a support ticket on the left to inspect its comment trail.";
 

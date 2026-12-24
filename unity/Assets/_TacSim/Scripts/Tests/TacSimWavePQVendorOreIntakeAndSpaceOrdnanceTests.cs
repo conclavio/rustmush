@@ -111,6 +111,7 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
+                hud.EconomyPanels.OpenedInPlaceOf += emitted.Add;
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
@@ -131,7 +132,6 @@ namespace TacSim.Tests
                 Assert.Contains("+market/vendors", emitted);
                 BookFeed.AssertShows(hud, emitted, "metal_ore");
                 Assert.Contains("+works/quote metals", emitted);
-                Assert.Contains("+bay ship", emitted);
                 Assert.Contains("+market/buy decoy_canister 4", emitted);
                 Assert.Contains("+works/quote decoy_canister", emitted);
 

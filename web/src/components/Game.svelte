@@ -264,7 +264,7 @@
         title={turnInHere
           ? "Quest ready to turn in here (/quests)"
           : recoverRigHere
-            ? "Recover rig first (+tv/1 recover go) before turning in (/quests)"
+            ? `Recover rig first (${app.quests.recoverRigCommand}) before turning in (/quests)`
             : offerHere
               ? "Quest offer available here (/quests)"
               : "Open quest log (/quests)"}

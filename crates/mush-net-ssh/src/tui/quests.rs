@@ -4,7 +4,7 @@
 //! Every mutation submits a server-signed `+quest/...` command after an explicit key
 //! inside the modal overlay (never from a bare nav key on the main screen).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -66,9 +66,9 @@ pub struct ActiveQuest {
     pub next_room_name: String,
     pub can_check_now: bool,
     pub can_finish_now: bool,
-    /// The last `tv.status` of rig 1, which the recover command names, puts it outside the bay.
+    /// The rig that the last `tv.status` of each puts outside the bay, the lowest number of several.
     /// Not in the quest frame: [`QuestsSnapshot::observe_rig_status`] fills it.
-    pub rig_out: bool,
+    pub rig_out: Option<u8>,
     pub check_cmd: String,
     pub finish_cmd: String,
     pub abandon_cmd: String,
@@ -107,8 +107,9 @@ pub struct QuestsSnapshot {
     /// From [`MARKS_FEED`], and never from the quest frame.
     pub room_markers: Vec<QuestMarker>,
     pub active: Vec<ActiveQuest>,
-    /// See [`ActiveQuest::rig_out`].
-    pub rig_out: bool,
+    /// Every rig that is outside the bay, as whether it is stuck there and its slot. A parked rig
+    /// cannot drive home, so it comes after each that is out. See [`Self::rig_to_recover`].
+    pub rigs_out: BTreeSet<(bool, u8)>,
     pub available: Vec<AvailableQuest>,
     pub completed: Vec<CompletedQuest>,
 }
@@ -226,8 +227,22 @@ pub struct QuestSurfaceMiningStatus {
     pub scan_done: bool,
     pub sound_done: bool,
     pub mine_done: bool,
-    /// The ore is mined, rig 1 is known to be out, and the quest cannot be finished or checked here.
+    /// The ore is mined, a rig is known to be out, and the quest cannot be finished or checked here.
     pub recover_rig: bool,
+    /// See [`ActiveQuest::rig_out`].
+    pub rig_out: Option<u8>,
+}
+
+/// **The command that brings a rig home** (53a B-469): the one that is out, and rig 1 while none is
+/// known to be, as the quest itself speaks of that one. A bay has four slots at most.
+#[must_use]
+pub const fn recover_rig_command(rig_out: Option<u8>) -> &'static str {
+    match rig_out {
+        Some(2) => "+tv/2 recover go",
+        Some(3) => "+tv/3 recover go",
+        Some(4) => "+tv/4 recover go",
+        _ => "+tv/1 recover go",
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -345,10 +360,14 @@ impl QuestSurfaceMiningStatus {
         if !self.scan_done {
             "Prep: +license | +tv/lease | +chart/ground".to_string()
         } else if !self.mine_done {
-            "Prep: +chart/ground | Recover: +tv/1 recover go".to_string()
+            format!(
+                "Prep: +chart/ground | Recover: {}",
+                recover_rig_command(self.rig_out)
+            )
         } else {
             format!(
-                "Recover: +tv/1 recover go (unload {} into hold)",
+                "Recover: {} (unload {} into hold)",
+                recover_rig_command(self.rig_out),
                 self.target_ore_slug
             )
         }
@@ -536,7 +555,7 @@ impl QuestMilestone {
                 format!("[QUEST]{step_tag} Objective Complete: {step}")
             }
             QuestMilestoneKind::RecoverRig => {
-                let cmd = self.detail.as_deref().unwrap_or("+tv/1 recover go");
+                let cmd = self.detail.as_deref().unwrap_or(recover_rig_command(None));
                 format!(
                     "[QUEST]{step_tag} Recover Rig First [!]: {} ({cmd})",
                     self.title
@@ -658,7 +677,7 @@ impl QuestMilestoneTracker {
                     out.push(QuestMilestone {
                         kind: QuestMilestoneKind::RecoverRig,
                         title: q.title.clone(),
-                        detail: Some("+tv/1 recover go".to_string()),
+                        detail: Some(recover_rig_command(q.rig_out).to_string()),
                         step,
                         tour_all_done: false,
                         restartable: false,
@@ -807,7 +826,7 @@ impl QuestMilestoneTracker {
     }
 
     /// Re-evaluates deferred Step 6 readiness when live ship stowage updates (e.g. after
-    /// `+tv/1 recover go` puts `1t carbon_ore` into the hold), firing the deferred `Ready`
+    /// the recover command puts `1t carbon_ore` into the hold), firing the deferred `Ready`
     /// milestone immediately without waiting for another quest keyframe.
     pub fn observe_stowage(
         &mut self,
@@ -1078,24 +1097,51 @@ fn infer_origin_port_from_trade_quest(
 }
 
 impl QuestsSnapshot {
-    /// Reads where rig 1 is from a `tv.status` keyframe. The server sends one only when a rig
+    /// Reads where a rig is from a `tv.status` keyframe. The server sends one only when a rig
     /// changes, so until then no rig is asked for.
     pub fn observe_rig_status(&mut self, data: &Value) {
-        if data.pointer("/rig/slot").and_then(Value::as_u64) == Some(1) {
-            self.set_rig_out(
-                data.pointer("/rig/state")
-                    .and_then(Value::as_str)
-                    .is_some_and(|state| state != "bay"),
-            );
+        let slot = data.pointer("/rig/slot").and_then(Value::as_u64);
+        let Some(slot) = slot.and_then(|slot| u8::try_from(slot).ok()) else {
+            return;
+        };
+        let state = data.pointer("/rig/state").and_then(Value::as_str);
+        let mut rigs_out = std::mem::take(&mut self.rigs_out);
+        rigs_out.retain(|(_, rig)| *rig != slot);
+        if let Some(state) = state.filter(|state| *state != "bay") {
+            rigs_out.insert((state != "out", slot));
+        }
+        self.set_rigs_out(rigs_out);
+    }
+
+    /// Carries the rigs' places onto a new quest frame, which does not hold them.
+    pub fn set_rigs_out(&mut self, rigs_out: BTreeSet<(bool, u8)>) {
+        self.rigs_out = rigs_out;
+        let rig_out = self.rig_to_recover();
+        for q in &mut self.active {
+            q.rig_out = rig_out;
         }
     }
 
-    /// Carries the rig's place onto a new quest frame, which does not hold it.
-    pub fn set_rig_out(&mut self, out: bool) {
-        self.rig_out = out;
-        for q in &mut self.active {
-            q.rig_out = out;
-        }
+    /// The slot of the rig to bring home.
+    #[must_use]
+    pub fn rig_to_recover(&self) -> Option<u8> {
+        self.rigs_out.first().map(|(_, slot)| *slot)
+    }
+
+    /// The command that brings home the rig that is out.
+    #[must_use]
+    pub fn recover_command(&self) -> &'static str {
+        recover_rig_command(self.rig_to_recover())
+    }
+
+    /// Puts rig 1 outside the bay, or every rig in it.
+    #[cfg(test)]
+    pub(super) fn set_rig_out(&mut self, out: bool) {
+        self.set_rigs_out(if out {
+            BTreeSet::from([(false, 1)])
+        } else {
+            BTreeSet::new()
+        });
     }
 
     /// Default tracked quest key: prefers an active Guided Tour quest over unrelated side jobs.
@@ -1344,7 +1390,11 @@ impl QuestsSnapshot {
                     scan_done,
                     sound_done,
                     mine_done,
-                    recover_rig: mine_done && q.rig_out && !q.can_finish_now && !q.can_check_now,
+                    recover_rig: mine_done
+                        && q.rig_out.is_some()
+                        && !q.can_finish_now
+                        && !q.can_check_now,
+                    rig_out: q.rig_out,
                 });
             }
         }
@@ -2018,7 +2068,7 @@ impl QuestsSnapshot {
             {
                 return Some(QuestSuggestedAction {
                     label: "Recover Rig".into(),
-                    command: "+tv/1 recover go".into(),
+                    command: recover_rig_command(q.rig_out).into(),
                 });
             }
         }
@@ -2130,7 +2180,7 @@ impl QuestsSnapshot {
             }
             return Some(QuestSuggestedAction {
                 label: "Recover Rig".into(),
-                command: "+tv/1 recover go".into(),
+                command: recover_rig_command(mining.rig_out).into(),
             });
         }
         if let Some(st) = stowage
@@ -2168,8 +2218,11 @@ impl QuestsSnapshot {
                 .is_some_and(|p| p == dest.port_id);
             if !at_dest && st.commodity_qty(&need.commodity_slug) < need.target_quantity.max(1) {
                 return Some(QuestSuggestedAction {
-                    label: "Recover Rig / Load Ore (+tv/1 recover go)".into(),
-                    command: "+tv/1 recover go".into(),
+                    label: format!(
+                        "Recover Rig / Load Ore ({})",
+                        recover_rig_command(q.rig_out)
+                    ),
+                    command: recover_rig_command(q.rig_out).into(),
                 });
             }
         }
@@ -2275,7 +2328,10 @@ impl QuestsSnapshot {
             }
             if mine.recover_rig {
                 return Some((
-                    format!("[RECOVER RIG FIRST] {label}: {current}/1 t (run +tv/1 recover go)"),
+                    format!(
+                        "[RECOVER RIG FIRST] {label}: {current}/1 t (run {})",
+                        recover_rig_command(mine.rig_out)
+                    ),
                     false,
                 ));
             }
@@ -2599,7 +2655,10 @@ impl QuestsSnapshot {
         if let Some(q) = step6_blocked_quest {
             let step = guided_step_badge(&q.key);
             return Some((
-                format!("[!] Recover Rig (+tv/1 recover go){step} (F11)"),
+                format!(
+                    "[!] Recover Rig ({}){step} (F11)",
+                    recover_rig_command(q.rig_out)
+                ),
                 Color::LightRed,
             ));
         }
@@ -2856,7 +2915,7 @@ pub fn parse_frame(data: &Value) -> QuestsSnapshot {
                         next_room_name: str_field(item, "next_room_name"),
                         can_check_now: bool_field(item, "can_check_now"),
                         can_finish_now: bool_field(item, "can_finish_now"),
-                        rig_out: false,
+                        rig_out: None,
                         check_cmd: str_field(item, "check_cmd"),
                         finish_cmd: str_field(item, "finish_cmd"),
                         abandon_cmd: str_field(item, "abandon_cmd"),
@@ -2923,7 +2982,7 @@ pub fn parse_frame(data: &Value) -> QuestsSnapshot {
         room_name: str_field(data, "room_name"),
         room_markers: Vec::new(),
         active,
-        rig_out: false,
+        rigs_out: BTreeSet::new(),
         available,
         completed,
     }
@@ -3250,7 +3309,9 @@ impl QuestOverlayState {
                         .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
                     if needs_rig_recovery {
                         self.close();
-                        return QuestOverlayAction::Prefill("+tv/1 recover go".into());
+                        return QuestOverlayAction::Prefill(
+                            recover_rig_command(item.rig_out).into(),
+                        );
                     }
                     if item.can_finish_now && !item.finish_cmd.is_empty() {
                         return QuestOverlayAction::Submit(item.finish_cmd.clone());
@@ -3551,7 +3612,10 @@ pub fn render_quest_tracker_lines_full(
         }
         let hint_line = if needs_rig_recovery {
             Line::from(Span::styled(
-                "F11 -> p: +tv/1 recover go [RECOVER RIG FIRST]",
+                format!(
+                    "F11 -> p: {} [RECOVER RIG FIRST]",
+                    recover_rig_command(q.rig_out)
+                ),
                 Style::default()
                     .fg(Color::LightRed)
                     .add_modifier(Modifier::BOLD),
@@ -3884,7 +3948,10 @@ pub fn render_quest_sheet_lines_full(
                         .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    "Recover Rig (+tv/1 recover go) [F11 -> p]",
+                    format!(
+                        "Recover Rig ({}) [F11 -> p]",
+                        recover_rig_command(q.rig_out)
+                    ),
                     Style::default()
                         .fg(Color::LightRed)
                         .add_modifier(Modifier::BOLD),
@@ -4345,7 +4412,10 @@ pub fn render_quest_overlay_full(
                 )));
                 if needs_rig_recovery {
                     detail_lines.push(Line::from(Span::styled(
-                        "[!] Recover Rig First — run +tv/1 recover go before turning in [Enter/p]",
+                        format!(
+                            "[!] Recover Rig First — run {} before turning in [Enter/p]",
+                            recover_rig_command(q.rig_out)
+                        ),
                         Style::default()
                             .fg(Color::LightRed)
                             .add_modifier(Modifier::BOLD),
@@ -4731,10 +4801,12 @@ pub fn render_quest_overlay_full(
                 .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st))
                 .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
         });
+    let recover_footer = format!(
+        "Enter/p: recover rig ({})  |  t: track  |  x: abandon  |  Tab: tab  |  Esc: close",
+        snap.recover_command()
+    );
     let footer = match state.tab {
-        QuestTab::Active if selected_recover_rig => {
-            "Enter/p: recover rig (+tv/1 recover go)  |  t: track  |  x: abandon  |  Tab: tab  |  Esc: close"
-        }
+        QuestTab::Active if selected_recover_rig => recover_footer.as_str(),
         QuestTab::Active => {
             "Enter/c/f: verify/complete  |  p: prefill cmd  |  t: track  |  x: abandon  |  Tab: tab  |  Esc: close"
         }
@@ -5729,6 +5801,7 @@ mod tests {
             sound_done: false,
             mine_done: false,
             recover_rig: false,
+            rig_out: None,
         };
 
         // 1. Explicit carbon_ore reading wins over commons fallback

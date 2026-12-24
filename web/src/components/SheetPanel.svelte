@@ -558,10 +558,10 @@
                   <button
                     type="button"
                     class="qsum-action-btn recover"
-                    title="Prefill +tv/1 recover go"
-                    onclick={() => app.focusComposer?.("+tv/1 recover go")}
+                    title="Prefill {app.quests.recoverRigCommand}"
+                    onclick={() => app.focusComposer?.(app.quests.recoverRigCommand)}
                   >
-                    Next: Recover Rig (+tv/1 recover go)
+                    Next: Recover Rig ({app.quests.recoverRigCommand})
                   </button>
                 {/if}
                 {#if otherReadyHere.length === 1}

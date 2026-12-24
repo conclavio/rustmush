@@ -739,7 +739,7 @@ describe("RoomBand Step 6 rig-recovery guard", () => {
             title: "Scan, Sound, and Mine a Landing Site",
             readyToFinish: true,
             canFinishNow: false,
-            rigOut: true,
+            rigOut: 1,
             checkpoints: [
               { id: "scan_landing_site", title: "Scan", instructions: "", checked: true, liveReady: true },
               { id: "sound_mineral_pocket", title: "Sound", instructions: "", checked: true, liveReady: true },
