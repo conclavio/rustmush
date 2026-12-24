@@ -362,6 +362,75 @@ fn e7r2_p3_the_production_salvage_source_is_wired_and_existence_hiding() {
     assert_eq!(stranger, phantom, "existence-hiding on the production lane");
 }
 
+/// **Doc 53c §3.19: the production root asks what a vault holds and what it is part of**, so
+/// `@vault/close` is refused over goods, and over a facility's stores to all but staff. The
+/// stories are `tacsim`'s (`domain_economy/vault_close_cl48.rs`), over its own root.
+#[test]
+fn cl48_the_production_root_asks_what_a_vault_holds() {
+    let mut tw = boot();
+    let pat = player(&mut tw, "Pat");
+    let object = tw
+        .world_mut()
+        .create(ObjKind::Thing, "Crate", pat, Some(mush_core::LIMBO))
+        .expect("a backing object");
+    let made = say(
+        &mut tw,
+        GOD,
+        &format!(
+            "@vault/create hold=container:#{} owner=#{}",
+            object.0, pat.0
+        ),
+    );
+    let id = tw
+        .world()
+        .module_state::<mush_economy::EconomyStore>()
+        .and_then(|e| {
+            e.snapshot()
+                .vault_by_backing(&mush_economy::CustodyRef::Container(object))
+                .map(|v| v.id)
+        })
+        .unwrap_or_else(|| panic!("a vault: {made}"));
+    let pools = tw
+        .world()
+        .module_state::<mush_inventory::InventoryHandles>()
+        .expect("the inventory's handles")
+        .0
+        .clone();
+    let metals = mush_core::CanonicalId::new("metals").expect("an id");
+    let at = mush_inventory::EndpointRef(id);
+    let stock = |tw: &mut TestWorld, held: u64| {
+        let mut txn = tw
+            .engine_mut()
+            .action_transaction(&pools.pools)
+            .expect("a transaction");
+        if held > 0 {
+            pools.credit(&mut txn, at, &metals, held).expect("in");
+        } else {
+            pools.debit(&mut txn, at, &metals, 5).expect("out");
+        }
+        let (_, install) = txn.prepare().expect("prepares").into_parts();
+        tw.engine_mut()
+            .install_prepared_action(install)
+            .expect("installs");
+    };
+    let close = format!("@vault/close {}", id.0);
+
+    stock(&mut tw, 5);
+    for who in [pat, GOD] {
+        let said = say(&mut tw, who, &close);
+        assert!(said.contains("Goods still lie in that vault."), "{said}");
+    }
+    stock(&mut tw, 0);
+    let opened = say(&mut tw, GOD, &format!("@facility/open {}=1", object.0));
+    let said = say(&mut tw, pat, &close);
+    assert!(
+        said.contains("Those are the stores of Crate."),
+        "{opened}\n{said}"
+    );
+    let said = say(&mut tw, GOD, &close);
+    assert!(said.contains("closed."), "{said}");
+}
+
 // ---- E7r2: the adversarial verify's own fold ---------------------------------
 
 /// **vf_a1 — the wreck walk is bounded on records VISITED, not on records matched.**

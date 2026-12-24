@@ -423,8 +423,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+contacts",
   "+contact",
   "@prop/envelopes",
-  "@formation/list",
-  "@formation/show",
   "@op/list",
   "@op/show",
   "@op/brief",

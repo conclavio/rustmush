@@ -167,9 +167,7 @@
     formatCorridorShowCommand,
     formatRulesPackListCommand,
     formatRulesPackShowCommand,
-    formatVendorCustodySellCommand,
     formatWorldTimeShowCommand,
-    parseVendorCustodyLines,
     SHIPPED_CORRIDOR_PRESETS,
     formatMindAttestCommand,
     formatMindForkCommand,
@@ -227,12 +225,6 @@
     formatPropEnvelopesCommand,
     parseContactsAndTrafficLines,
     OPERATION_TERM_FIELDS,
-    formatForceAssignCommand,
-    formatForceAttachCommand,
-    formatForceCreateCommand,
-    formatForceDetachCommand,
-    formatFormationListCommand,
-    formatFormationShowCommand,
     formatOpActivateCommand,
     formatOpConcedeFailureCommand,
     formatOpDeclareCommand,
@@ -595,11 +587,9 @@
   let autonomyRigSlotDraft = $state<number>(1);
   let autonomyLaunchMindDraft = $state<string>("");
   let autonomyLaunchOrgDraft = $state<string>("");
-  // Reading matter of the corridor, and the sale of one object to a vendor
+  // Reading matter of the corridor
   let corridorAtlasOpen = $state<boolean>(false);
   let corridorRouteDraft = $state<string>("ceres_stickney");
-  let custodySellObjDraft = $state<string>("");
-  let custodySellVendorDraft = $state<string>("");
   let rulesPackRefDraft = $state<string>("");
   // Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading & Counter Publishing
   let mindMarketOpen = $state<boolean>(false);
@@ -640,13 +630,8 @@
   let contactInspectDraft = $state<string>("");
   let contactReportRecipientDraft = $state<string>("");
   let propEnvelopeSubjectDraft = $state<string>("me");
-  // Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
+  // Wave OP: Declared Operations (@op/*)
   let campaignOpsOpen = $state<boolean>(false);
-  let forceKindDraft = $state<string>("lance");
-  let forceScopeDraft = $state<string>("1");
-  let forceIdDraft = $state<string>("");
-  let forceParentDraft = $state<string>("");
-  let forceUnitDraft = $state<string>("");
   let opDeclareObjectiveDraft = $state<string>("");
   let opIdDraft = $state<string>("");
   let opTermFieldDraft = $state<OperationTermField>("visibility");
@@ -1227,10 +1212,6 @@
     const [ref = "", from] = rulesPackRefDraft.trim().split(/\s+/, 2);
     return formatRulesPackShowCommand(ref, from);
   });
-  const vendorCustodyOffer = $derived(parseVendorCustodyLines(app.tacsim.vendorCustodyLines ?? []));
-  const vendorCustodySellPreviewCmd = $derived(
-    formatVendorCustodySellCommand(custodySellObjDraft, custodySellVendorDraft),
-  );
   const parsedMindMarket = $derived(parseMindMarketLines(app.tacsim.mindMarketLines ?? []));
   const mindTradeOfferPreviewCmd = $derived(
     mindTradeKindDraft === "resale"
@@ -1287,12 +1268,6 @@
   );
   const parsedCampaignOps = $derived(
     parseCampaignForcesAndOpsLines(app.tacsim.campaignForcesOpsLines ?? []),
-  );
-  const effectiveFormationId = $derived(
-    forceIdDraft.trim() ||
-      parsedCampaignOps.latestCreatedFormationId ||
-      parsedCampaignOps.formations[0]?.id ||
-      "",
   );
   const effectiveOpId = $derived(
     opIdDraft.trim() ||
@@ -6781,7 +6756,7 @@
                 class="ghost sm"
                 onclick={() => (corridorAtlasOpen = !corridorAtlasOpen)}
               >
-                Corridor Atlas &amp; Vendor Sale
+                Corridor Atlas
               </button>
               <button
                 type="button"
@@ -6832,11 +6807,10 @@
                 class="ghost sm"
                 onclick={() => {
                   campaignOpsOpen = true;
-                  runQuery(formatFormationListCommand());
                   runQuery(formatOpListCommand());
                 }}
               >
-                Forces &amp; Ops
+                Declared Operations
               </button>
               <button
                 type="button"
@@ -7257,10 +7231,10 @@
               </section>
             {/if}
 
-            {#if corridorAtlasOpen || vendorCustodyOffer}
-              <section class="card-section bay-panel" aria-label="corridor atlas, world clock, rules packs and vendor sale">
+            {#if corridorAtlasOpen}
+              <section class="card-section bay-panel" aria-label="corridor atlas, world clock and rules packs">
                 <div class="card-section-head">
-                  <h3>Corridor Atlas, World Clock, Rules Packs &amp; Vendor Sale (@corridor · @tacsim · +market/sell)</h3>
+                  <h3>Corridor Atlas, World Clock &amp; Rules Packs (@corridor · @tacsim)</h3>
                   <div class="act-row">
                     <button
                       type="button"
@@ -7315,55 +7289,6 @@
                     bind:value={corridorRouteDraft}
                   />
                 </div>
-
-                <div class="act-row" aria-label="direct physical asset vendor custody sale">
-                  <input
-                    type="text"
-                    class="mini-input"
-                    aria-label="carried asset object ref"
-                    placeholder="Asset #id or name"
-                    bind:value={custodySellObjDraft}
-                  />
-                  <input
-                    type="text"
-                    class="mini-input"
-                    aria-label="port vendor name or id"
-                    placeholder="Vendor name or #id"
-                    bind:value={custodySellVendorDraft}
-                  />
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={!vendorCustodySellPreviewCmd}
-                    onclick={() => sendTwice(vendorCustodySellPreviewCmd)}
-                  >
-                    {twice.armed(vendorCustodySellPreviewCmd)
-                      ? "Confirm Offer Custody"
-                      : "Offer Custody Sale"}
-                  </button>
-                </div>
-
-                {#if vendorCustodyOffer}
-                  <div class="bay-alert" aria-label="escrowed vendor custody offer">
-                    <strong>Escrowed Vendor Contract #{vendorCustodyOffer.contractId}:</strong>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => runQuery(vendorCustodyOffer.showCommand)}
-                    >
-                      Inspect Contract
-                    </button>
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() => sendTwice(vendorCustodyOffer.acceptCommand)}
-                    >
-                      {twice.armed(vendorCustodyOffer.acceptCommand)
-                        ? `Confirm Accept #${vendorCustodyOffer.contractId}`
-                        : `Accept #${vendorCustodyOffer.contractId}`}
-                    </button>
-                  </div>
-                {/if}
 
                 <div class="act-row" aria-label="public rules pack inspector">
                   <input
@@ -8517,13 +8442,10 @@
             {/if}
 
             {#if campaignOpsOpen || (parsedCampaignOps.hasData && !hiddenLines.has(app.tacsim.campaignForcesOpsLines))}
-              <section class="card-section bay-panel" aria-label="fleet order of battle and declared operations desk">
+              <section class="card-section bay-panel" aria-label="declared operations desk">
                 <div class="card-section-head">
-                  <h3>Fleet Order of Battle &amp; Declared Operations (@formation · @force · @op)</h3>
+                  <h3>Declared Operations (@op/declare · /terms · /activate · /join · /withdraw)</h3>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatFormationListCommand())}>
-                      List Formations
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatOpListCommand())}>
                       List Operations
                     </button>
@@ -8535,122 +8457,6 @@
                   <div class="bay-alert muted">{parsedCampaignOps.latestNotice}</div>
                 {/if}
 
-                <div class="card-section-head" style="margin-top: 0.4rem;">
-                  <h4>Order of Battle (@formation/show · @force/create|attach|detach|assign)</h4>
-                </div>
-                <div class="act-row" aria-label="formation management controls">
-                  <input type="text" class="mini-input" placeholder="Kind (e.g. lance)" bind:value={forceKindDraft} />
-                  <input type="text" class="mini-input" placeholder="Org scope #" bind:value={forceScopeDraft} />
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatForceCreateCommand(forceKindDraft, forceScopeDraft)}
-                    onclick={() =>
-                      sendNow(formatForceCreateCommand(forceKindDraft, forceScopeDraft))}
-                  >
-                    Create Formation
-                  </button>
-                  <input type="text" class="mini-input" placeholder="Formation (fm1)" bind:value={forceIdDraft} />
-                  <input type="text" class="mini-input" placeholder="Parent (fm2)" bind:value={forceParentDraft} />
-                  <input type="text" class="mini-input" placeholder="Unit (#id)" bind:value={forceUnitDraft} />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatFormationShowCommand(effectiveFormationId)}
-                    onclick={() => {
-                      const c = formatFormationShowCommand(effectiveFormationId);
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Inspect
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatForceAttachCommand(effectiveFormationId, forceParentDraft)}
-                    onclick={() =>
-                      sendNow(formatForceAttachCommand(effectiveFormationId, forceParentDraft))}
-                  >
-                    Attach
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatForceDetachCommand(effectiveFormationId)}
-                    onclick={() =>
-                      sendNow(formatForceDetachCommand(effectiveFormationId))}
-                  >
-                    Detach
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={!formatForceAssignCommand(effectiveFormationId, forceUnitDraft, false)}
-                    onclick={() => {
-                      const c = formatForceAssignCommand(effectiveFormationId, forceUnitDraft, false);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Assign Unit
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    disabled={!formatForceAssignCommand(effectiveFormationId, forceUnitDraft, true)}
-                    onclick={() =>
-                      sendNow(formatForceAssignCommand(effectiveFormationId, forceUnitDraft, true))}
-                  >
-                    Release Unit
-                  </button>
-                </div>
-
-                {#if parsedCampaignOps.formations.length > 0}
-                  <div class="order-cards" aria-label="formation roster">
-                    {#each parsedCampaignOps.formations as fm (`fm-${fm.id}`)}
-                      <div class="order-card">
-                        <div class="order-card-head">
-                          <strong>{fm.id}</strong>
-                          <span class="badge">{fm.kind}</span>
-                          <span class="muted">
-                            scope {fm.scopeId} · {fm.memberCount} member(s){#if fm.parentId} · parent {fm.parentId}{/if}
-                          </span>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              forceIdDraft = fm.id;
-                              runQuery(fm.showCommand);
-                            }}
-                          >
-                            Show
-                          </button>
-                          {#if fm.detachCommand}
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              onclick={() => sendNow(fm.detachCommand)}
-                            >
-                              Detach
-                            </button>
-                          {/if}
-                        </div>
-                        {#if fm.qualifications.length > 0}
-                          <div class="act-row">
-                            {#each fm.qualifications as q (`q-${fm.id}-${q.scope}`)}
-                              <span class="badge">{q.scope}: {q.status}</span>
-                            {/each}
-                          </div>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedCampaignOps.formationsEmpty}
-                  <p class="muted">No formations currently visible under your authority.</p>
-                {/if}
-
-                <div class="card-section-head" style="margin-top: 0.6rem;">
-                  <h4>Declared Operations (@op/declare · /terms · /activate · /join · /withdraw)</h4>
-                </div>
                 <div class="act-row" aria-label="declare operation controls">
                   <input
                     type="text"
@@ -8720,7 +8526,7 @@
                   <input
                     type="text"
                     class="mini-input"
-                    placeholder="Join #unit or fm1"
+                    placeholder="Join #unit"
                     bind:value={opJoinTargetDraft}
                   />
                   <button

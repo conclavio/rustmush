@@ -2195,11 +2195,6 @@ export function foldAutonomyAndCaptivesLines(
   return [...existing.slice(-79), s];
 }
 
-export const VENDOR_CUSTODY_OFFER_RE =
-  /^Offered\.\s+Contract\s+#(\d+)\s+already holds the vendor's payment\b.*@contract\/accept\s+#(\d+)/i;
-export const foldVendorCustodyLines = (prev: readonly string[], raw: string): string[] | null =>
-  foldDeskLines(prev, raw, (line) => VENDOR_CUSTODY_OFFER_RE.test(line.trim()));
-
 export const MIND_ROW_RE =
   /^([A-Za-z0-9]{8})\s{2,}(.+?)\s{2,}(sealed|open-resale|open)\s+class\s+([A-Za-z0-9]+)\s+(\S+)\s+(\d+)\+(\d+)\s+days(?:\s+(.*))?$/i;
 export const MIND_MORE_RE = /^More:\s+\+minds\/next\s+([A-Za-z0-9]{8})$/i;
@@ -2795,14 +2790,6 @@ export function foldContactsAndTrafficLines(
   return next;
 }
 
-export const FORMATION_SHOW_ROW_RE =
-  /^Formation\s+(fm\d+):\s+([^\s,]+)\s+in scope\s+(\d+),\s+(\d+)\s+member\(s\)(?:,\s+parent\s+(fm\d+|none))?\.$/i;
-export const FORMATION_QUAL_ROW_RE = /^(creation|doctrine|operation):\s+(.+)$/i;
-export const FORMATION_CREATED_RE =
-  /^Formation\s+(fm\d+)\s+created as a\s+([^\s.(]+)/i;
-export const FORMATION_MUTATION_RE =
-  /^Formation\s+(fm\d+)(?:\s+(?:attached|detached)|:\s+#\d+\s+(?:assigned|released))\.$/i;
-
 export const OP_HEAD_ROW_RE =
   /^Operation\s+(op\d+)(?:\s+declared by\s+(\S+))?:\s+window\s+(-?\d+)-(-?\d+),\s+notice\s+(-?\d+)\.$/i;
 export const OP_DECLARED_RECEIPT_RE =
@@ -2818,7 +2805,7 @@ export const OP_NOTICE_ONLY_RE =
   /^You are entitled to defend within that window\. No further detail is disclosed\.$/i;
 
 export const CAMPAIGN_FORCES_OPS_NOTICE_RE =
-  /^(?:No formations exist\.|No such formation\.|No such formation kind is authored here\.|No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Cannot assign an operational hull while its owner holds a live recovery loaner|A wrecked or quarantined unit cannot be assigned|A formation can only attach to a parent|A formation cannot be its own parent\.|That attachment would make a cycle\.|That tree is already \d+ deep\.|Permission denied\.)/i;
+  /^(?:No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Permission denied\.)/i;
 
 export function foldCampaignForcesAndOpsLines(
   prev: readonly string[],
@@ -2827,10 +2814,6 @@ export function foldCampaignForcesAndOpsLines(
   const s = (rawLine ?? "").trim();
   if (!s) return null;
   const matched =
-    FORMATION_SHOW_ROW_RE.test(s) ||
-    FORMATION_QUAL_ROW_RE.test(s) ||
-    FORMATION_CREATED_RE.test(s) ||
-    FORMATION_MUTATION_RE.test(s) ||
     OP_HEAD_ROW_RE.test(s) ||
     OP_DECLARED_RECEIPT_RE.test(s) ||
     OP_STATE_ROW_RE.test(s) ||
@@ -2867,7 +2850,6 @@ const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegEx
   { desk: "autonomyAndCaptives", command: "+ship/captives", rows: [AUTONOMY_CAPTIVE_ROW_RE, AUTONOMY_NO_CAPTIVES_RE] },
   { desk: "contactsAndTraffic", command: "+contacts", rows: [SENSOR_CONTACT_ROW_RE, /^\d+\s+contact\(s\):/i, /^You hold no contacts\.$/i] },
   { desk: "contactsAndTraffic", command: "@prop/envelopes", rows: [PROP_ENVELOPE_ROW_RE, PROP_OLDER_HIDDEN_RE] },
-  { desk: "campaignForcesOps", command: "@formation/list", rows: [FORMATION_SHOW_ROW_RE, /^No formations exist\.$/i] },
   { desk: "campaignForcesOps", command: "@op/list", rows: [OP_HEAD_ROW_RE, /^No operations are declared\.$/i] },
 ];
 

@@ -189,5 +189,7 @@ mod stations;
 mod tycho_house_rs6a;
 #[path = "domain_economy/unloading.rs"]
 mod unloading;
+#[path = "domain_economy/vault_close_cl48.rs"]
+mod vault_close_cl48;
 #[path = "domain_economy/yard_in9.rs"]
 mod yard_in9;

@@ -384,7 +384,7 @@ fn room_port_venue(w: &World, room: ObjId) -> Option<String> {
 }
 
 /// The facility object backed by `vault` when `vault` is a facility's stores vault.
-fn facility_of_vault(w: &World, vault: mush_economy::VaultId) -> Option<ObjId> {
+pub(crate) fn facility_of_vault(w: &World, vault: mush_economy::VaultId) -> Option<ObjId> {
     let record = w.module_state::<EconomyStore>()?.snapshot().vault(vault)?;
     let CustodyRef::Container(obj) = record.backing else {
         return None;

@@ -7706,7 +7706,7 @@ namespace TacSim.UI
             return desk;
         }
 
-        // ── Wave OK: The corridor atlas, the world clock and the rules packs are only read, and the tab shows the server's words. The sale of one object to a vendor waits for an accept ──
+        // ── Wave OK: The corridor atlas, the world clock and the rules packs are only read, and the tab shows the server's words ──
 
         public static readonly string[] ShippedCorridorPresetIds = new[]
         {
@@ -7726,14 +7726,6 @@ namespace TacSim.UI
             @"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$",
             RegexOptions.Compiled);
 
-        private static readonly Regex RxCustodyObjectOrVendor = new Regex(
-            @"^[A-Za-z0-9#][A-Za-z0-9_ .:#-]{0,47}$",
-            RegexOptions.Compiled);
-
-        private static readonly Regex RxVendorCustodyOffer = new Regex(
-            @"^Offered\.\s+Contract\s+#(\d+)\s+already holds the vendor's payment\b.*@contract/accept\s+#(\d+)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         public static string FormatCorridorShowCommand(string routeId)
         {
             string clean = (routeId ?? string.Empty).Trim();
@@ -7752,20 +7744,6 @@ namespace TacSim.UI
             return RxCorridorRouteId.IsMatch(clean) ? $"@corridor/domain {clean}" : string.Empty;
         }
 
-        public static string FormatVendorCustodySellCommand(string objectRef, string vendorRef)
-        {
-            string obj = (objectRef ?? string.Empty).Trim();
-            string vendor = (vendorRef ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(obj) || string.IsNullOrEmpty(vendor) ||
-                obj.IndexOfAny(new[] { '\r', '\n', '=' }) >= 0 ||
-                vendor.IndexOfAny(new[] { '\r', '\n', '=' }) >= 0)
-                return string.Empty;
-            if (!RxCustodyObjectOrVendor.IsMatch(obj) || !RxCustodyObjectOrVendor.IsMatch(vendor))
-                return string.Empty;
-            string objToken = Regex.IsMatch(obj, @"^\d+$") ? $"#{obj}" : obj;
-            return $"+market/sell {objToken}={vendor}";
-        }
-
         public static string FormatWorldTimeShowCommand() => "@tacsim/time show";
 
         public static string FormatRulesPackListCommand() => "@tacsim/pack list";
@@ -7777,21 +7755,6 @@ namespace TacSim.UI
             string cur = (cursor ?? string.Empty).Trim();
             if (!string.IsNullOrEmpty(cur) && !RxCorridorRouteId.IsMatch(cur)) return string.Empty;
             return string.IsNullOrEmpty(cur) ? $"@tacsim/pack show {clean}" : $"@tacsim/pack show {clean} {cur}";
-        }
-
-        /// <summary>The last offer of a vendor for an object of the player's. Null when there is none.</summary>
-        public static ParsedVendorCustodyOffer ParseVendorCustodyLines(IReadOnlyList<string> lines)
-        {
-            ParsedVendorCustodyOffer offer = null;
-            foreach (string raw in lines ?? Array.Empty<string>())
-            foreach (string line in TacSimEconomyPanels.StripRichTags(raw ?? string.Empty).Split('\n'))
-            {
-                var m = RxVendorCustodyOffer.Match(line.Trim());
-                if (!m.Success) continue;
-                string id = m.Groups[1].Value;
-                offer = new ParsedVendorCustodyOffer { ContractId = id, AcceptCommand = $"@contract/accept #{id}", ShowCommand = $"@contract/show #{id}" };
-            }
-            return offer;
         }
 
         // ── Wave OL: Mind License Marketplace, Renewals, Peer Resale, Charter Trading & Counter Publishing ──
@@ -9248,7 +9211,7 @@ namespace TacSim.UI
         }
 
         // -------------------------------------------------------------------
-        // Wave OP: Fleet Order of Battle (@formation/*, @force/*) & Declared Operations (@op/*)
+        // Wave OP: Declared Operations (@op/*)
         // -------------------------------------------------------------------
 
         public static readonly string[] OperationTermFields = new[]
@@ -9259,15 +9222,6 @@ namespace TacSim.UI
             "defender", "defenders", "visibility", "notice", "window"
         };
 
-        private static string NormalizeFormationId(string raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            string s = raw.Trim().ToLowerInvariant();
-            if (s.StartsWith("fm", StringComparison.Ordinal)) s = s.Substring(2);
-            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
-            return Regex.IsMatch(s, @"^[1-9]\d*$") ? $"fm{s}" : string.Empty;
-        }
-
         private static string NormalizeOperationId(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
@@ -9275,45 +9229,6 @@ namespace TacSim.UI
             if (s.StartsWith("op", StringComparison.Ordinal)) s = s.Substring(2);
             if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
             return Regex.IsMatch(s, @"^[1-9]\d*$") ? $"op{s}" : string.Empty;
-        }
-
-        public static string FormatFormationListCommand() => "@formation/list";
-
-        public static string FormatFormationShowCommand(string formationId)
-        {
-            string fm = NormalizeFormationId(formationId);
-            return string.IsNullOrEmpty(fm) ? string.Empty : $"@formation/show {fm}";
-        }
-
-        public static string FormatForceCreateCommand(string kind, string scopeId)
-        {
-            string k = CleanSingleLineToken(kind, 48);
-            string sc = CleanPositiveIntStr(scopeId);
-            if (string.IsNullOrEmpty(k) || string.IsNullOrEmpty(sc) || Regex.IsMatch(k, @"[\s=]")) return string.Empty;
-            return $"@force/create {k}={sc}";
-        }
-
-        public static string FormatForceAttachCommand(string childFormationId, string parentFormationId)
-        {
-            string child = NormalizeFormationId(childFormationId);
-            string parent = NormalizeFormationId(parentFormationId);
-            if (string.IsNullOrEmpty(child) || string.IsNullOrEmpty(parent) || string.Equals(child, parent, StringComparison.Ordinal))
-                return string.Empty;
-            return $"@force/attach {child}={parent}";
-        }
-
-        public static string FormatForceDetachCommand(string formationId)
-        {
-            string fm = NormalizeFormationId(formationId);
-            return string.IsNullOrEmpty(fm) ? string.Empty : $"@force/detach {fm}";
-        }
-
-        public static string FormatForceAssignCommand(string formationId, string unitId, bool remove = false)
-        {
-            string fm = NormalizeFormationId(formationId);
-            string u = CleanPositiveIntStr(unitId);
-            if (string.IsNullOrEmpty(fm) || string.IsNullOrEmpty(u)) return string.Empty;
-            return remove ? $"@force/assign {fm}=-#{u}" : $"@force/assign {fm}=#{u}";
         }
 
         public static string FormatOpListCommand() => "@op/list";
@@ -9351,15 +9266,12 @@ namespace TacSim.UI
             return string.IsNullOrEmpty(op) ? string.Empty : $"@op/activate {op}";
         }
 
-        public static string FormatOpJoinCommand(string opId, string unitOrFormation)
+        public static string FormatOpJoinCommand(string opId, string unitId)
         {
             string op = NormalizeOperationId(opId);
-            string raw = (unitOrFormation ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(op) || string.IsNullOrEmpty(raw)) return string.Empty;
-            if (Regex.IsMatch(raw, @"^fm[1-9]\d*$", RegexOptions.IgnoreCase))
-                return $"@op/join {op}={raw.ToLowerInvariant()}";
-            string u = CleanPositiveIntStr(raw);
-            return string.IsNullOrEmpty(u) ? string.Empty : $"@op/join {op}=#{u}";
+            string u = CleanPositiveIntStr(unitId);
+            if (string.IsNullOrEmpty(op) || string.IsNullOrEmpty(u)) return string.Empty;
+            return $"@op/join {op}=#{u}";
         }
 
         public static string FormatOpWithdrawCommand(string opId, string unitId)
@@ -9376,18 +9288,6 @@ namespace TacSim.UI
             return string.IsNullOrEmpty(op) ? string.Empty : $"@op/resolve {op}=failure";
         }
 
-        private static readonly Regex RxFormationShowRow = new Regex(
-            @"^Formation\s+(fm\d+):\s+([^\s,]+)\s+in scope\s+(\d+),\s+(\d+)\s+member\(s\)(?:,\s+parent\s+(fm\d+|none))?\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxFormationQualRow = new Regex(
-            @"^(creation|doctrine|operation):\s+(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxFormationCreated = new Regex(
-            @"^Formation\s+(fm\d+)\s+created as a\s+([^\s.(]+)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxFormationMutation = new Regex(
-            @"^Formation\s+(fm\d+)(?:\s+(?:attached|detached)|:\s+#\d+\s+(?:assigned|released))\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxOpHeadRow = new Regex(
             @"^Operation\s+(op\d+)(?:\s+declared by\s+(\S+))?:\s+window\s+(-?\d+)-(-?\d+),\s+notice\s+(-?\d+)\.$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -9402,7 +9302,7 @@ namespace TacSim.UI
         private static readonly Regex RxOpBondRow = new Regex(@"^Bond:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxOpResolvingRow = new Regex(@"^Resolving:\s+(.+?)\.$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxCampaignForcesOpsNotice = new Regex(
-            @"^(?:No formations exist\.|No such formation\.|No such formation kind is authored here\.|No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Cannot assign an operational hull while its owner holds a live recovery loaner|A wrecked or quarantined unit cannot be assigned|A formation can only attach to a parent|A formation cannot be its own parent\.|That attachment would make a cycle\.|That tree is already \d+ deep\.|Permission denied\.)",
+            @"^(?:No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Permission denied\.)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static ParsedCampaignForcesAndOpsDesk ParseCampaignForcesAndOpsLines(IEnumerable<string> lines)
@@ -9410,9 +9310,6 @@ namespace TacSim.UI
             var desk = new ParsedCampaignForcesAndOpsDesk();
             if (lines == null) return desk;
 
-            var fmMap = new Dictionary<string, ParsedFormationRow>(StringComparer.OrdinalIgnoreCase);
-            var fmOrder = new List<string>();
-            ParsedFormationRow activeFm = null;
             var opMap = new Dictionary<string, ParsedCampaignOperationRow>(StringComparer.OrdinalIgnoreCase);
             var opOrder = new List<string>();
             ParsedCampaignOperationRow activeOp = null;
@@ -9427,15 +9324,6 @@ namespace TacSim.UI
                     string s = sublines[si].Trim();
                     if (string.IsNullOrEmpty(s)) continue;
 
-                    if (string.Equals(s, "No formations exist.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        fmMap.Clear();
-                        fmOrder.Clear();
-                        desk.FormationsEmpty = true;
-                        activeFm = null;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
                     if (string.Equals(s, "No operations are declared.", StringComparison.OrdinalIgnoreCase))
                     {
                         opMap.Clear();
@@ -9446,67 +9334,10 @@ namespace TacSim.UI
                         continue;
                     }
 
-                    var mFm = RxFormationShowRow.Match(s);
-                    if (mFm.Success)
-                    {
-                        desk.FormationsEmpty = false;
-                        activeOp = null;
-                        string id = mFm.Groups[1].Value.ToLowerInvariant();
-                        int.TryParse(mFm.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int members);
-                        bool hasParentField = mFm.Groups[5].Success && !string.IsNullOrEmpty(mFm.Groups[5].Value);
-                        string parentId = hasParentField && !string.Equals(mFm.Groups[5].Value, "none", StringComparison.OrdinalIgnoreCase)
-                            ? mFm.Groups[5].Value.ToLowerInvariant()
-                            : string.Empty;
-                        fmMap.TryGetValue(id, out var existing);
-                        if (existing == null) fmOrder.Add(id);
-                        string resolvedParent = hasParentField ? parentId : (existing != null ? existing.ParentId : string.Empty);
-                        var row = new ParsedFormationRow
-                        {
-                            Id = id,
-                            Kind = mFm.Groups[2].Value,
-                            ScopeId = mFm.Groups[3].Value,
-                            MemberCount = members,
-                            ParentId = resolvedParent,
-                            ShowCommand = $"@formation/show {id}",
-                            DetachCommand = !string.IsNullOrEmpty(resolvedParent) ? $"@force/detach {id}" : string.Empty
-                        };
-                        if (!hasParentField && existing != null)
-                            row.Qualifications.AddRange(existing.Qualifications);
-                        fmMap[id] = row;
-                        activeFm = row;
-                        continue;
-                    }
-
-                    var mQual = RxFormationQualRow.Match(s);
-                    if (mQual.Success && activeFm != null)
-                    {
-                        activeFm.Qualifications.Add(new ParsedFormationQualification
-                        {
-                            Scope = mQual.Groups[1].Value.ToLowerInvariant(),
-                            Status = mQual.Groups[2].Value.Trim()
-                        });
-                        continue;
-                    }
-
-                    var mFmCr = RxFormationCreated.Match(s);
-                    if (mFmCr.Success)
-                    {
-                        desk.LatestCreatedFormationId = mFmCr.Groups[1].Value.ToLowerInvariant();
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    if (RxFormationMutation.IsMatch(s))
-                    {
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
                     var mOpHead = RxOpHeadRow.Match(s);
                     if (mOpHead.Success)
                     {
                         desk.OperationsEmpty = false;
-                        activeFm = null;
                         string id = mOpHead.Groups[1].Value.ToLowerInvariant();
                         opMap.TryGetValue(id, out var existing);
                         if (existing == null) opOrder.Add(id);
@@ -9581,14 +9412,10 @@ namespace TacSim.UI
                 }
             }
 
-            for (int i = 0; i < fmOrder.Count; i++) desk.Formations.Add(fmMap[fmOrder[i]]);
             for (int i = 0; i < opOrder.Count; i++) desk.Operations.Add(opMap[opOrder[i]]);
 
-            desk.HasData = desk.Formations.Count > 0 ||
-                           desk.FormationsEmpty ||
-                           desk.Operations.Count > 0 ||
+            desk.HasData = desk.Operations.Count > 0 ||
                            desk.OperationsEmpty ||
-                           !string.IsNullOrEmpty(desk.LatestCreatedFormationId) ||
                            !string.IsNullOrEmpty(desk.LatestDeclaredOpId) ||
                            !string.IsNullOrEmpty(desk.LatestNotice);
             return desk;
@@ -21747,13 +21574,6 @@ namespace TacSim.UI
         public List<ParsedShipCaptiveRow> Captives { get; } = new List<ParsedShipCaptiveRow>();
     }
 
-    public sealed class ParsedVendorCustodyOffer
-    {
-        public string ContractId = string.Empty;
-        public string AcceptCommand = string.Empty;
-        public string ShowCommand = string.Empty;
-    }
-
     public sealed class ParsedMindMarketListingRow
     {
         public string Code = string.Empty;
@@ -21987,24 +21807,6 @@ namespace TacSim.UI
         public List<ParsedPropEnvelopeRow> Envelopes { get; } = new List<ParsedPropEnvelopeRow>();
     }
 
-    public sealed class ParsedFormationQualification
-    {
-        public string Scope = string.Empty;
-        public string Status = string.Empty;
-    }
-
-    public sealed class ParsedFormationRow
-    {
-        public string Id = string.Empty;
-        public string Kind = string.Empty;
-        public string ScopeId = string.Empty;
-        public int MemberCount;
-        public string ParentId = string.Empty;
-        public string ShowCommand = string.Empty;
-        public string DetachCommand = string.Empty;
-        public List<ParsedFormationQualification> Qualifications { get; } = new List<ParsedFormationQualification>();
-    }
-
     public sealed class ParsedCampaignOperationRow
     {
         public string Id = string.Empty;
@@ -22028,12 +21830,9 @@ namespace TacSim.UI
     public sealed class ParsedCampaignForcesAndOpsDesk
     {
         public bool HasData;
-        public bool FormationsEmpty;
         public bool OperationsEmpty;
-        public string LatestCreatedFormationId = string.Empty;
         public string LatestDeclaredOpId = string.Empty;
         public string LatestNotice = string.Empty;
-        public List<ParsedFormationRow> Formations { get; } = new List<ParsedFormationRow>();
         public List<ParsedCampaignOperationRow> Operations { get; } = new List<ParsedCampaignOperationRow>();
     }
 
