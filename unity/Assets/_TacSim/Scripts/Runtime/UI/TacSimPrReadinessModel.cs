@@ -2169,8 +2169,10 @@ namespace TacSim.UI
             string baseBranch = "main",
             bool splitByDomain = true,
             string remoteName = "origin",
-            bool draftPr = false)
+            bool draftPr = false,
+            string author = "")
         {
+            string byline = TacSimContentPrCoordinator.WrittenBy(author);
             string normBase = !string.IsNullOrWhiteSpace(baseBranch) ? baseBranch.Trim() : "main";
             string normRemote = !string.IsNullOrWhiteSpace(remoteName) ? remoteName.Trim() : "origin";
 
@@ -2347,7 +2349,8 @@ namespace TacSim.UI
                 var addParts = new List<string>(s.SourcePaths.Count);
                 for (int pi = 0; pi < s.SourcePaths.Count; pi++)
                     addParts.Add($"'{EscapeShellSingleQuote(s.SourcePaths[pi])}'");
-                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}).";
+                addParts.Add($"'{TacSimContentPrCoordinator.ShippedPinsPath}'");
+                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}). {byline}";
                 bashSb.Append($"\n\n# Wave {s.WaveIndex}/{totalWaves}: {s.SuggestedBranch} ({s.StackChainLabel})");
                 if (!s.Executable)
                 {
@@ -2356,9 +2359,9 @@ namespace TacSim.UI
                 }
                 bashSb.Append($"\ngit checkout -B '{EscapeShellSingleQuote(s.SuggestedBranch)}' '{EscapeShellSingleQuote(s.BaseBranch)}'");
                 bashSb.Append($"\nprintf '%s' '{EscapeShellSingleQuote(bundleOfStep[i])}' > \"$bundle\"");
-                bashSb.Append($"\n{TacSimContentPrCoordinator.ApplyBundleProgram} \"$bundle\" .");
+                bashSb.Append($"\n{TacSimContentPrCoordinator.ContentPrProgram} apply \"$bundle\" .");
                 bashSb.Append($"\ngit add -- {string.Join(" ", addParts)}");
-                bashSb.Append($"\ngit commit -m '{EscapeShellSingleQuote(s.CommitMessage)}'");
+                bashSb.Append($"\ngit commit -m '{EscapeShellSingleQuote(s.CommitMessage)}' -m '{EscapeShellSingleQuote(byline)}'");
                 bashPublish.Append($"\ngit push -u '{EscapeShellSingleQuote(normRemote)}' '{EscapeShellSingleQuote(s.SuggestedBranch)}'");
                 bashPublish.Append("\nsleep 3");
                 bashPublish.Append($"\ngh pr create --base '{EscapeShellSingleQuote(s.BaseBranch)}' --head '{EscapeShellSingleQuote(s.SuggestedBranch)}' --title '{EscapeShellSingleQuote(s.SuggestedTitle)}' --body '{EscapeShellSingleQuote(bodySummary)}'{draftFlag}");
@@ -2378,7 +2381,8 @@ namespace TacSim.UI
                 var addParts = new List<string>(s.SourcePaths.Count);
                 for (int pi = 0; pi < s.SourcePaths.Count; pi++)
                     addParts.Add($"'{EscapePowerShellSingleQuote(s.SourcePaths[pi])}'");
-                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}).";
+                addParts.Add($"'{TacSimContentPrCoordinator.ShippedPinsPath}'");
+                string bodySummary = $"Content Studio Wave {s.WaveIndex}/{totalWaves} ({string.Join(", ", s.Domains)}, {s.FileCount} file(s), {s.StackChainLabel}). {byline}";
                 psSb.Append($"\n\n# Wave {s.WaveIndex}/{totalWaves}: {s.SuggestedBranch} ({s.StackChainLabel})");
                 if (!s.Executable)
                 {
@@ -2387,9 +2391,9 @@ namespace TacSim.UI
                 }
                 psSb.Append($"\ngit checkout -B '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' '{EscapePowerShellSingleQuote(s.BaseBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\n[IO.File]::WriteAllText($bundle, '{EscapePowerShellSingleQuote(AsciiJson(bundleOfStep[i]))}')");
-                psSb.Append($"\n{TacSimContentPrCoordinator.ApplyBundleProgram} $bundle .; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psSb.Append($"\n{TacSimContentPrCoordinator.ContentPrProgram} apply $bundle .; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psSb.Append($"\ngit add -- {string.Join(", ", addParts)}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
-                psSb.Append($"\ngit commit -m '{EscapePowerShellSingleQuote(s.CommitMessage)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
+                psSb.Append($"\ngit commit -m '{EscapePowerShellSingleQuote(s.CommitMessage)}' -m '{EscapePowerShellSingleQuote(byline)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psPublish.Append($"\ngit push -u '{EscapePowerShellSingleQuote(normRemote)}' '{EscapePowerShellSingleQuote(s.SuggestedBranch)}'; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");
                 psPublish.Append("\nStart-Sleep -Seconds 3");
                 psPublish.Append($"\ngh pr create --base '{EscapePowerShellSingleQuote(s.BaseBranch)}' --head '{EscapePowerShellSingleQuote(s.SuggestedBranch)}' --title '{EscapePowerShellSingleQuote(s.SuggestedTitle)}' --body '{EscapePowerShellSingleQuote(bodySummary)}'{draftFlag}; if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}");

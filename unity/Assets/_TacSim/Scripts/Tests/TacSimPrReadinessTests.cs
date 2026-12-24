@@ -365,13 +365,20 @@ namespace TacSim.Tests
                 // 53a, B-044 and B-045: they come as a bundle with the baselines, and the program puts it into the checkout.
                 // Windows PowerShell reads such a script as ANSI text, and the author may have to edit the bundle in it.
                 var bundle = Regex.Match(signedExp.PowershellScript, @"\[IO\.File\]::WriteAllText\(\$bundle, '(\{[\x20-\x7e]+\})'\)\n(.*)\ngit add -- ");
-                Assert.AreEqual(TacSimContentPrCoordinator.ApplyBundleProgram + " $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", bundle.Groups[2].Value);
+                Assert.AreEqual(TacSimContentPrCoordinator.ContentPrProgram + " apply $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", bundle.Groups[2].Value);
                 var files = JsonNode.Parse(bundle.Groups[1].Value.Replace("''", "'"))["files"];
                 Assert.AreEqual(64, files[0].Str("baseline_sha256").Length);
                 StringAssert.Contains("Dock 5\\u2019s ''Rim''", bundle.Groups[1].Value);
                 StringAssert.Contains("Dock 5’s 'Rim'", files[0].Str("content"));
                 Assert.AreEqual(snapshot, files[1].Str("path"));
-                StringAssert.Contains($"> \"$bundle\"\n{TacSimContentPrCoordinator.ApplyBundleProgram} \"$bundle\" .\ngit add -- ", signedExp.BashScript);
+                StringAssert.Contains($"> \"$bundle\"\n{TacSimContentPrCoordinator.ContentPrProgram} apply \"$bundle\" .\ngit add -- ", signedExp.BashScript);
+                // The program moves the pins too, and each commit says who wrote it (Q-53-23).
+                foreach (string script in new[] { signedExp.BashScript, signedExp.PowershellScript })
+                {
+                    Assert.AreEqual(2, Regex.Matches(script, "^git add -- .*'crates/tacsim/content/shipped.json'", RegexOptions.Multiline).Count);
+                    Assert.AreEqual(2, Regex.Matches(script, "^git commit -m '[^\n]*' -m 'Written in the Content Studio by: nobody named'", RegexOptions.Multiline).Count);
+                }
+                Assert.AreEqual("Written in the Content Studio by: Mira O'Dell", TacSimContentPrCoordinator.WrittenBy(" Mira \n O'Dell "));
                 // A wave that is refused stops the script with nothing pushed, so the script can be run again.
                 foreach (string script in new[] { signedExp.BashScript, signedExp.PowershellScript })
                 {

@@ -1,16 +1,11 @@
-// Source-tree PR Coordinator, unified line diff generator, HTTP client for
-// `/api/content-studio/repo-status` & `/api/content-studio/pr`, and offline PR
-// patch-bundle builder for the Unity Content Studio (parity with web workspace-pr.ts).
+// Unified line diff generator, the set that goes to `content-pr`, which opens the pull
+// request, and the reading of its answers (parity with web workspace-pr.ts).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Net;
-using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using TacSim.Core;
 
 namespace TacSim.UI
@@ -21,31 +16,6 @@ namespace TacSim.UI
         public int Added;
         public int Removed;
         public string UnifiedText = string.Empty;
-    }
-
-    public sealed class ContentRepoStatus
-    {
-        public bool Enabled;
-        public string BaseBranch = "main";
-        public string HeadSha = string.Empty;
-        public bool PushEnabled;
-        public bool GhAvailable;
-        public readonly List<string> Allowlist = new List<string>();
-        public readonly List<string> OpenStudioBranches = new List<string>();
-
-        public static ContentRepoStatus Parse(JsonNode node)
-        {
-            var st = new ContentRepoStatus();
-            if (node == null || !node.IsObject) return st;
-            st.Enabled = node.Bool("enabled", false);
-            st.BaseBranch = node.Str("base_branch", "main");
-            st.HeadSha = node.Str("head_sha", string.Empty);
-            st.PushEnabled = node.Bool("push_enabled", false);
-            st.GhAvailable = node.Bool("gh_available", false);
-            ContentStudioCatalog.ReadStringList(node["allowlist"], st.Allowlist);
-            ContentStudioCatalog.ReadStringList(node["open_studio_branches"], st.OpenStudioBranches);
-            return st;
-        }
     }
 
     public sealed class ContentPrResponse
@@ -76,13 +46,13 @@ namespace TacSim.UI
             var r = new ContentPrResponse();
             if (node == null || !node.IsObject)
             {
-                r.Error = "Empty response from PR coordinator.";
+                r.Error = "Empty answer of content-pr.";
                 return r;
             }
             if (node.ContainsKey("error") && !node["error"].IsNull)
             {
                 r.Ok = false;
-                r.Error = node.Str("error", "PR coordinator returned an error.");
+                r.Error = node.Str("error", "content-pr gave an error.");
                 ContentPrPreflightFileReport.ReadList(node["files"], r.DriftedFiles);
                 return r;
             }
@@ -111,7 +81,7 @@ namespace TacSim.UI
                 text = $"Opened PR on {Branch}: {PrUrl}";
             else if (Pushed)
                 text = $"Pushed {FilesChanged.Count} file(s) to branch {Branch}, but no pull request was opened: " +
-                    $"{(PrError.Length > 0 ? PrError : "the server gave no reason")}. Next: {NextCommand}";
+                    $"{(PrError.Length > 0 ? PrError : "the program gave no reason")}. Next: {NextCommand}";
             else
                 text = $"Committed {FilesChanged.Count} file(s) to branch {Branch} ({CommitSha}).";
             return Notes.Count > 0 ? text + "\n" + string.Join("\n", Notes) : text;
@@ -160,7 +130,7 @@ namespace TacSim.UI
         public bool Ok;
         public string BaseBranch = "main";
         public string BaseSha = string.Empty;
-        /// <summary>Why <see cref="BaseSha"/> may be old: the server could not fetch the base branch.</summary>
+        /// <summary>Why <see cref="BaseSha"/> may be old: the base branch could not be fetched.</summary>
         public string BaseStale = string.Empty;
         public bool HasConflicts;
         public bool HasErrors;
@@ -241,11 +211,6 @@ namespace TacSim.UI
 
     public static class TacSimContentPrCoordinator
     {
-        private static readonly HttpClient SharedHttp = new HttpClient
-        {
-            Timeout = TimeSpan.FromSeconds(30),
-        };
-
         public static string FullRepoPath(string repoPath)
         {
             string trimmed = (repoPath ?? string.Empty).Trim().Replace('\\', '/').TrimStart('/');
@@ -280,59 +245,6 @@ namespace TacSim.UI
                 }
             }
             return doc.ToPrettyJson() + "\n";
-        }
-
-        public static string DeriveHttpBaseUrl(string wsOrHttpUrl)
-        {
-            if (string.IsNullOrWhiteSpace(wsOrHttpUrl))
-                return "http://127.0.0.1:8080";
-            string url = wsOrHttpUrl.Trim();
-            if (url.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
-                url = "https://" + url.Substring(6);
-            else if (url.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
-                url = "http://" + url.Substring(5);
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri parsed))
-                return "http://127.0.0.1:8080";
-            string portPart = parsed.IsDefaultPort ? string.Empty : ":" + parsed.Port;
-            return $"{parsed.Scheme}://{parsed.Host}{portPart}";
-        }
-
-        /// <summary>
-        /// Validate that a Content Studio PR coordinator endpoint is safe to transmit
-        /// bearer tokens to: allows `https://` for any host and `http://` strictly for
-        /// loopback addresses (`localhost`, `127.0.0.1`, `::1`) (B-71).
-        /// </summary>
-        public static bool IsSafePrEndpoint(string httpBaseUrl, out string error)
-        {
-            error = string.Empty;
-            if (string.IsNullOrWhiteSpace(httpBaseUrl))
-            {
-                error = "PR coordinator base URL is empty.";
-                return false;
-            }
-            string normalized = DeriveHttpBaseUrl(httpBaseUrl);
-            if (!Uri.TryCreate(normalized, UriKind.Absolute, out Uri parsed))
-            {
-                error = $"Invalid PR coordinator base URL '{httpBaseUrl}'.";
-                return false;
-            }
-            if (string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-                return true;
-            if (!string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
-            {
-                error = $"Unsupported PR coordinator scheme '{parsed.Scheme}'. Use https://.";
-                return false;
-            }
-            string host = parsed.DnsSafeHost ?? string.Empty;
-            bool isLoopback = string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
-                || parsed.IsLoopback
-                || (IPAddress.TryParse(host, out IPAddress ip) && IPAddress.IsLoopback(ip));
-            if (!isLoopback)
-            {
-                error = $"Refused insecure http:// PR endpoint for remote host '{host}'. Use https://.";
-                return false;
-            }
-            return true;
         }
 
         public static string ComputeSha256Hex(string text)
@@ -541,52 +453,74 @@ namespace TacSim.UI
                 : null;
         }
 
-        public static JsonNode BuildPrRequestPayload(
-            ContentWorkspaceChangeSet workspace,
-            string branchSlug,
-            string title,
-            string body,
-            string baseBranch,
-            bool dryRun)
-        {
-            var req = JsonNode.NewObject();
-            req["branch_slug"] = JsonNode.FromString(string.IsNullOrWhiteSpace(branchSlug) ? "content-update" : branchSlug.Trim());
-            req["title"] = JsonNode.FromString(string.IsNullOrWhiteSpace(title) ? "feat(content): Content Studio update" : title.Trim());
-            req["body"] = JsonNode.FromString(string.IsNullOrWhiteSpace(body) ? "Authored in Unity Content Studio." : body.Trim());
-            req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
-            req["dry_run"] = JsonNode.FromBool(dryRun);
+        /// <summary>The program that takes a set to the repository. A step, the set and a checkout come after
+        /// it. The same text as web `CONTENT_PR_PROGRAM`.</summary>
+        public const string ContentPrProgram = "cargo run -q -p mush-content-pr --";
 
-            // The server refuses a stale base, so it gets the baselines that the preflight sends.
-            req["files"] = BuildPreflightRequestPayload(workspace, baseBranch)["files"];
-            return req;
+        /// <summary>What opens the pull request of a copied set, at the root of a checkout.</summary>
+        public const string PushCommand = ContentPrProgram + " push content-studio-pr-bundle.json . > content-studio-answer.json";
+
+        /// <summary>The data file that pins the content. `content-pr` changes it with the files of a set.</summary>
+        public const string ShippedPinsPath = "crates/tacsim/content/shipped.json";
+
+        /// <summary>Who wrote a change, as a commit and a pull request say it.</summary>
+        public static string WrittenBy(string author)
+        {
+            string name = Regex.Replace(author ?? string.Empty, @"\s+", " ").Trim();
+            return "Written in the Content Studio by: " + (name.Length > 0 ? name : "nobody named");
         }
 
-        /// <summary>What applies the bundle named after it to the checkout named after that. It changes only
-        /// the edited lines, and it stops before it writes when a file there is not the one that the edit
-        /// started from. The same text as web `APPLY_BUNDLE_PROGRAM`.</summary>
-        public const string ApplyBundleProgram =
-            "cargo run -q -p mush-net-web --bin apply-content-bundle --";
-
-        /// <summary>What applies the copied bundle at the root of a checkout.</summary>
-        public const string OfflineApplyCommand = ApplyBundleProgram + " content-studio-pr-bundle.json .";
-
-        /// <summary>A pull request for the time that the service is off. Its files are those of
-        /// <see cref="BuildPrRequestPayload"/>, each with its baseline.</summary>
+        /// <summary>The set that `content-pr` takes: the staged files, each with the hash of its baseline, and
+        /// what the pull request says.</summary>
         public static string BuildOfflineBundleJson(
             ContentWorkspaceChangeSet workspace,
+            string author,
             string branchSlug,
             string title,
             string body,
             string baseBranch)
         {
-            var payload = BuildPrRequestPayload(workspace, branchSlug, title, body, baseBranch, dryRun: false);
-            payload["schema"] = JsonNode.FromLong(1);
-            // As the web's bundle has it: the whole branch name, made of the letters that the server keeps.
-            string slug = Regex.Replace(payload.Str("branch_slug").ToLowerInvariant(), "[^a-z0-9_-]+", "-").Trim('-');
-            payload["branch"] = JsonNode.FromString("content-studio/" + (slug.Length > 0 ? slug : "content-studio-edit"));
-            payload.RemoveKey("branch_slug");
-            payload.RemoveKey("dry_run");
-            return payload.ToPrettyJson() + "\n";
+            var set = JsonNode.NewObject();
+            set["schema"] = JsonNode.FromLong(1);
+            set["author"] = JsonNode.FromString(author ?? string.Empty);
+            string slug = Regex.Replace((branchSlug ?? string.Empty).ToLowerInvariant(), "[^a-z0-9_-]+", "-").Trim('-');
+            set["branch"] = JsonNode.FromString("content-studio/" + (slug.Length > 0 ? slug : "content-studio-edit"));
+            set["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
+            set["title"] = JsonNode.FromString(string.IsNullOrWhiteSpace(title) ? "feat(content): Content Studio update" : title.Trim());
+            set["body"] = JsonNode.FromString(string.IsNullOrWhiteSpace(body) ? "Authored in Unity Content Studio." : body.Trim());
+            set["files"] = workspace != null ? BuildPreflightFiles(workspace.GetAllFiles()) : JsonNode.NewArray();
+            return set.ToPrettyJson() + "\n";
+        }
+
+        /// <summary>What an answer says of the files that it is about. `files_sha256` of `mush-content-pr` is
+        /// the same.</summary>
+        public static string FilesSha256(JsonNode files)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < files.Count; i++)
+                sb.Append(files[i].Str("path")).Append('\n').Append(ComputeSha256Hex(files[i].Str("content"))).Append('\n');
+            return ComputeSha256Hex(sb.ToString());
+        }
+
+        /// <summary>Read an answer of `content-pr`, or say why it is none about the files of the workspace. An
+        /// answer about other files would call a later edit clean.</summary>
+        public static bool TryReadAnswer(string text, ContentWorkspaceChangeSet workspace, out JsonNode answer, out string error)
+        {
+            answer = null;
+            error = string.Empty;
+            try
+            {
+                answer = JsonNode.Parse((text ?? string.Empty).Trim());
+            }
+            catch
+            {
+                // Said below.
+            }
+            if (answer == null || !answer.IsObject || !answer.ContainsKey("files_sha256"))
+                error = "The clipboard holds no answer of content-pr. Copy the text of content-studio-answer.json.";
+            else if (answer.Str("files_sha256") != FilesSha256(BuildPreflightFiles(workspace.GetAllFiles())))
+                error = "This answer is about other files than the workspace has now. Copy the set again, and run the program again.";
+            return error.Length == 0;
         }
 
         public static List<(string id, string repoPath, string snippet)> BuildNewPackRegistrationSummary(
@@ -630,54 +564,7 @@ namespace TacSim.UI
             return sections.Count > 0 ? string.Join("\n\n", sections) + "\n" : string.Empty;
         }
 
-        public static async Task<ContentRepoStatus> FetchRepoStatusAsync(string httpBaseUrl, string bearerToken)
-        {
-            if (!IsSafePrEndpoint(httpBaseUrl, out string endpointErr))
-                throw new InvalidOperationException(endpointErr);
-            string url = DeriveHttpBaseUrl(httpBaseUrl).TrimEnd('/') + "/api/content-studio/repo-status";
-            using (var msg = new HttpRequestMessage(HttpMethod.Get, url))
-            {
-                if (!string.IsNullOrWhiteSpace(bearerToken))
-                    msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
-                using (var resp = await SharedHttp.SendAsync(msg).ConfigureAwait(false))
-                {
-                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var parsed = JsonNode.Parse(raw);
-                    return ContentRepoStatus.Parse(parsed);
-                }
-            }
-        }
-
-        public static async Task<ContentPrResponse> SubmitPrAsync(string httpBaseUrl, string bearerToken, JsonNode requestPayload)
-        {
-            if (!IsSafePrEndpoint(httpBaseUrl, out string endpointErr))
-                return new ContentPrResponse { Ok = false, Error = endpointErr };
-            string url = DeriveHttpBaseUrl(httpBaseUrl).TrimEnd('/') + "/api/content-studio/pr";
-            using (var msg = new HttpRequestMessage(HttpMethod.Post, url))
-            {
-                if (!string.IsNullOrWhiteSpace(bearerToken))
-                    msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
-                msg.Content = new StringContent(requestPayload.ToJson(), Encoding.UTF8, "application/json");
-                using (var resp = await SharedHttp.SendAsync(msg).ConfigureAwait(false))
-                {
-                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var parsed = JsonNode.Parse(raw);
-                    return ContentPrResponse.Parse(parsed);
-                }
-            }
-        }
-
-        public static JsonNode BuildPreflightRequestPayload(
-            ContentWorkspaceChangeSet workspace,
-            string baseBranch = "main")
-        {
-            var req = JsonNode.NewObject();
-            req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
-            req["files"] = workspace != null ? BuildPreflightFiles(workspace.GetAllFiles()) : JsonNode.NewArray();
-            return req;
-        }
-
-        /// <summary>The files as the server and the offline program take them: each with the hash of the text
+        /// <summary>The files as `content-pr` takes them: each with the hash of the text
         /// that its edit started from.</summary>
         public static JsonNode BuildPreflightFiles(IReadOnlyList<StagedContentFile> staged)
         {
@@ -707,28 +594,6 @@ namespace TacSim.UI
                 }
             }
             return filesArr;
-        }
-
-        public static async Task<ContentPrPreflightResponse> RunPreflightAsync(
-            string httpBaseUrl,
-            string bearerToken,
-            JsonNode requestPayload)
-        {
-            if (!IsSafePrEndpoint(httpBaseUrl, out string endpointErr))
-                return new ContentPrPreflightResponse { Ok = false, Error = endpointErr };
-            string url = DeriveHttpBaseUrl(httpBaseUrl).TrimEnd('/') + "/api/content-studio/preflight";
-            using (var msg = new HttpRequestMessage(HttpMethod.Post, url))
-            {
-                if (!string.IsNullOrWhiteSpace(bearerToken))
-                    msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
-                msg.Content = new StringContent(requestPayload.ToJson(), Encoding.UTF8, "application/json");
-                using (var resp = await SharedHttp.SendAsync(msg).ConfigureAwait(false))
-                {
-                    string raw = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    var parsed = JsonNode.Parse(raw);
-                    return ContentPrPreflightResponse.Parse(parsed);
-                }
-            }
         }
 
         public static List<StagedContentFile> FilterStagedFiles(

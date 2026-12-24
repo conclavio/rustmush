@@ -1,9 +1,20 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, waitFor } from "@testing-library/svelte";
+import { fireEvent, render } from "@testing-library/svelte";
 import type { JsonValue } from "$lib/proto";
-import { computeSha256Hex } from "$lib/content/workspace-pr";
+import { computeSha256Hex, type StagedWorkspaceFile } from "$lib/content/workspace-pr";
+import { loadAnswer } from "$lib/fixtures/contentPrAnswer";
 import WorkspacePrDrawer from "./WorkspacePrDrawer.svelte";
+
+/** Catch what the page downloads. */
+function catchDownloads(): Blob[] {
+  const blobs: Blob[] = [];
+  vi.stubGlobal("URL", Object.assign(URL, {
+    createObjectURL: (blob: Blob) => `blob:${blobs.push(blob)}`,
+    revokeObjectURL: () => {},
+  }));
+  return blobs;
+}
 
 /** The text of a blob; the one of jsdom has no `text()`. */
 function textOf(blob: Blob): Promise<string> {
@@ -50,19 +61,8 @@ describe("WorkspacePrDrawer component", () => {
     expect(onRevertFile).toHaveBeenCalledWith("tacsim.pack.dray");
   });
 
-  it("includes historical -vN snapshots in preflight payload and imports snapshot JSON files", async () => {
-    const preflightSpy = vi.fn().mockResolvedValue({
-      ok: true,
-      data: {
-        ok: true,
-        base_branch: "main",
-        base_sha: "abcd1234",
-        has_conflicts: false,
-        has_errors: false,
-        files: [],
-        studio_branches: [],
-      },
-    });
+  it("puts historical -vN snapshots into the set and imports snapshot JSON files", async () => {
+    const bundles = catchDownloads();
     const onImportSnapshot = vi.fn();
     const { getByText, getByLabelText, findByText } = render(WorkspacePrDrawer, {
       props: {
@@ -85,13 +85,12 @@ describe("WorkspacePrDrawer component", () => {
         onRevertFile: vi.fn(),
         onToggleHistorical: vi.fn(),
         onImportSnapshot,
-        preflightFn: preflightSpy,
       },
     });
 
-    await fireEvent.click(getByText("Preflight Drift Check"));
-    await waitFor(() => expect(preflightSpy).toHaveBeenCalledTimes(1));
-    const payload = preflightSpy.mock.calls[0]![1];
+    await fireEvent.click(getByText("Download PR Bundle"));
+    await findByText(/Downloaded content-studio-pr-bundle/);
+    const payload = JSON.parse(await textOf(bundles[0]!));
     expect(payload.files).toHaveLength(2);
     expect(payload.files[0].path).toBe("crates/tacsim/content/atlas/neighborhood.ceres_freeport.json");
     expect(payload.files[1].path).toBe("crates/tacsim/content/atlas/neighborhood.ceres_freeport-v4.json");
@@ -108,64 +107,61 @@ describe("WorkspacePrDrawer component", () => {
     expect(onImportSnapshot).toHaveBeenCalledWith(snapJson);
   });
 
-  it("renders server dry-run diff, new-pack registration snippets, staged queue filters, and Revert All", async () => {
-    const submitPrSpy = vi.fn().mockResolvedValue({
+  it("renders the diff of a dry run, what new packs need, staged queue filters, and Revert All", async () => {
+    const answer = {
       ok: true,
-      data: {
-        ok: true,
-        dry_run: true,
-        branch: "content-studio/vesta",
-        base_branch: "main",
-        base_sha: "abcd1234",
-        commit_sha: null,
-        files_changed: ["crates/tacsim/content/atlas/neighborhood.vesta_outpost.json"],
-        diff: "--- a/crates/tacsim/content/atlas/neighborhood.vesta_outpost.json\n+++ b/crates/tacsim/content/atlas/neighborhood.vesta_outpost.json\n@@ -1,0 +1,2 @@\n+{\"manifest\":{\"id\":\"neighborhood.vesta_outpost\"}}",
-        diff_truncated: false,
-        pushed: false,
-        pr_url: null,
-        next_command: "git status",
-      },
-    });
+      dry_run: true,
+      branch: "content-studio/vesta",
+      base_branch: "main",
+      base_sha: "abcd1234",
+      commit_sha: null,
+      files_changed: ["crates/tacsim/content/atlas/neighborhood.vesta_outpost.json"],
+      diff: "--- a/crates/tacsim/content/atlas/neighborhood.vesta_outpost.json\n+++ b/crates/tacsim/content/atlas/neighborhood.vesta_outpost.json\n@@ -1,0 +1,2 @@\n+{\"manifest\":{\"id\":\"neighborhood.vesta_outpost\"}}",
+      diff_truncated: false,
+      pushed: false,
+      pr_url: null,
+      next_command: "git status",
+    };
     const onRevertAll = vi.fn();
+    const stagedFiles: StagedWorkspaceFile[] = [
+      {
+        id: "neighborhood.vesta_outpost",
+        repoPath: "atlas/neighborhood.vesta_outpost.json",
+        baselineDoc: null,
+        currentDoc: { manifest: { id: "neighborhood.vesta_outpost", version: 1 } },
+        checked: false,
+        digest: null,
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+      {
+        id: "tacsim.pack.dray",
+        repoPath: "units/dray.json",
+        baselineDoc: { label: "Dray" },
+        currentDoc: { label: "Dray Mk2" },
+        checked: true,
+        digest: "abcdef0123456789",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
+      },
+    ];
     const { getByLabelText, getByRole, findByLabelText } = render(WorkspacePrDrawer, {
       props: {
-        stagedFiles: [
-          {
-            id: "neighborhood.vesta_outpost",
-            repoPath: "atlas/neighborhood.vesta_outpost.json",
-            baselineDoc: null,
-            currentDoc: { manifest: { id: "neighborhood.vesta_outpost", version: 1 } },
-            checked: false,
-            digest: null,
-            refusals: [],
-            cascade: false,
-            latchedVersion: null,
-            preserveHistorical: false,
-          },
-          {
-            id: "tacsim.pack.dray",
-            repoPath: "units/dray.json",
-            baselineDoc: { label: "Dray" },
-            currentDoc: { label: "Dray Mk2" },
-            checked: true,
-            digest: "abcdef0123456789",
-            refusals: [],
-            cascade: false,
-            latchedVersion: null,
-            preserveHistorical: false,
-          },
-        ],
+        stagedFiles,
         onCheckAll: vi.fn().mockResolvedValue(undefined),
         onSelectFile: vi.fn(),
         onRevertFile: vi.fn(),
         onRevertAll,
         onToggleHistorical: vi.fn(),
-        submitPrFn: submitPrSpy,
       },
     });
 
     // New pack registration snippets box appears for brand-new content pack only
-    const regBox = getByLabelText("New pack source-tree registration snippets");
+    const regBox = getByLabelText("What new packs need");
     expect(regBox.textContent).toContain("neighborhood.vesta_outpost");
     expect(regBox.textContent).not.toContain("units/dray.json");
 
@@ -173,11 +169,10 @@ describe("WorkspacePrDrawer component", () => {
     await fireEvent.click(getByRole("button", { name: "New (1)" }));
     expect(getByRole("heading", { name: "Staged Changes (1/2)" })).toBeTruthy();
 
-    // Preview Server Diff (Dry Run) renders syntax-colored server diff
-    await fireEvent.click(getByRole("button", { name: "Preview Server Diff (Dry Run)" }));
-    await waitFor(() => expect(submitPrSpy).toHaveBeenCalledTimes(1));
-    const prResult = await findByLabelText("Pull request submission result");
-    expect(prResult.textContent).toContain("Server Dry-Run Diff");
+    // The answer of a dry run shows its diff
+    await loadAnswer(stagedFiles, answer);
+    const prResult = await findByLabelText("Pull request result");
+    expect(prResult.textContent).toContain("Dry-Run Diff");
     expect(prResult.textContent).toContain("neighborhood.vesta_outpost");
 
     // Revert All invokes callback
@@ -185,122 +180,47 @@ describe("WorkspacePrDrawer component", () => {
     expect(onRevertAll).toHaveBeenCalledTimes(1);
   });
 
-  it("B-115, B-117, B-118: gates Create PR on signed readiness + two-click confirm, sends Keep vN snapshot, and clears stale preflight on change", async () => {
-    const submitPrSpy = vi.fn().mockResolvedValue({
-      ok: true,
-      data: {
-        ok: true,
-        dry_run: false,
-        branch: "content-studio/ceres-v5",
-        base_branch: "main",
-        base_sha: "abcd1234",
-        commit_sha: "deadbeef1234",
-        files_changed: [
-          "crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
-          "crates/tacsim/content/atlas/neighborhood.ceres_freeport-v4.json",
-        ],
-        diff: "",
-        diff_truncated: false,
-        pushed: true,
-        pr_url: "https://github.com/conclavio/rustmush/pull/9999",
-        next_command: "git status",
-      },
-    });
-    const preflightSpy = vi.fn().mockResolvedValue({
-      ok: true,
-      data: {
-        ok: true,
-        base_branch: "main",
-        base_sha: "abcd1234",
-        has_conflicts: false,
-        has_errors: false,
-        files: [
-          {
-            path: "crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
-            status: "clean",
-            upstream_exists: true,
-            detail: "Clean.",
-          },
-        ],
-        studio_branches: [],
-      },
-    });
-
-    const unsignedFile = {
+  it("B-115, B-118: says what blocks a pull request, and drops an answer that the workspace has moved on from", async () => {
+    const path = "crates/tacsim/content/atlas/neighborhood.ceres_freeport.json";
+    const clean = {
+      ok: true, base_branch: "main", base_sha: "abcd1234", has_conflicts: false, has_errors: false,
+      files: [{ path, status: "clean", upstream_exists: true, detail: "Clean." }], studio_branches: [],
+    };
+    const unsigned = {
       id: "neighborhood.ceres_freeport",
       repoPath: "atlas/neighborhood.ceres_freeport.json",
       baselineDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 4 }, entries: {} },
       currentDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 5 }, entries: {} },
       checked: false,
-      digest: null,
+      digest: null as string | null,
       refusals: [],
       cascade: false,
       latchedVersion: 4,
       preserveHistorical: true,
     };
-
-    const { getByRole, queryByText, rerender } = render(WorkspacePrDrawer, {
-      props: {
-        stagedFiles: [unsignedFile],
-        onCheckAll: vi.fn().mockResolvedValue(undefined),
-        onSelectFile: vi.fn(),
-        onRevertFile: vi.fn(),
-        onToggleHistorical: vi.fn(),
-        preflightFn: preflightSpy,
-        submitPrFn: submitPrSpy,
-      },
+    const props = (stagedFiles: (typeof unsigned)[]) => ({
+      stagedFiles, onCheckAll: vi.fn(), onSelectFile: vi.fn(), onRevertFile: vi.fn(), onToggleHistorical: vi.fn(),
     });
+    const { findByText, queryByText, rerender } = render(WorkspacePrDrawer, { props: props([unsigned]) });
+    expect(queryByText(/Run Check & Sign All on 1 unsigned file/)).toBeTruthy();
 
-    // B-115: unsigned file disables Create Branch & Open PR
-    const openBtn = getByRole("button", { name: "Create Branch & Open PR" }) as HTMLButtonElement;
-    expect(openBtn.disabled).toBe(true);
-
-    // Run preflight, then mutate stagedFiles -> stale preflight badge must clear (B-118)
-    await fireEvent.click(getByRole("button", { name: "Preflight Drift Check" }));
-    await waitFor(() => expect(preflightSpy).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(queryByText(/· clean/)).toBeTruthy());
-
-    const signedFile = {
-      ...unsignedFile,
-      checked: true,
-      digest: "abcdef0123456789",
-    };
-    await rerender({
-      stagedFiles: [signedFile],
-      onCheckAll: vi.fn().mockResolvedValue(undefined),
-      onSelectFile: vi.fn(),
-      onRevertFile: vi.fn(),
-      onToggleHistorical: vi.fn(),
-      preflightFn: preflightSpy,
-      submitPrFn: submitPrSpy,
-    });
+    await loadAnswer([unsigned], clean);
+    expect(await findByText(/· clean/)).toBeTruthy();
+    const signed = { ...unsigned, checked: true, digest: "abcdef0123456789" };
+    await rerender(props([signed]));
     expect(queryByText(/· clean/)).toBeNull();
+    expect(queryByText(/unsigned file/)).toBeNull();
 
-    // Now signed: first click arms confirm (does not call submitPrSpy yet)
-    const armedBtn = getByRole("button", { name: "Create Branch & Open PR" }) as HTMLButtonElement;
-    expect(armedBtn.disabled).toBe(false);
-    await fireEvent.click(armedBtn);
-    expect(submitPrSpy).not.toHaveBeenCalled();
-
-    // Second click confirms and submits BOTH main file and historical -v4 snapshot (B-117)
-    await fireEvent.click(getByRole("button", { name: "Confirm Create Branch & Open PR" }));
-    await waitFor(() => expect(submitPrSpy).toHaveBeenCalledTimes(1));
-    const submitted = submitPrSpy.mock.calls[0]![1];
-    expect(submitted.dry_run).toBe(false);
-    // B-044: the server refuses a stale base, so it is told what the edit started from.
-    expect(submitted.files[0].baseline_sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(submitted.files.map((f: { path: string }) => f.path)).toEqual([
-      "crates/tacsim/content/atlas/neighborhood.ceres_freeport.json",
-      "crates/tacsim/content/atlas/neighborhood.ceres_freeport-v4.json",
-    ]);
+    // An answer about an older text of the file says nothing of this one.
+    const newer = { ...signed, currentDoc: { manifest: { id: "neighborhood.ceres_freeport", version: 6 }, entries: {} } };
+    await rerender(props([newer]));
+    await loadAnswer([signed], clean);
+    expect(await findByText(/This answer is about other files than the workspace has now/)).toBeTruthy();
+    expect(queryByText(/· clean/)).toBeNull();
   });
 
-  it("53a B-044: the downloaded bundle says what each edit started from", async () => {
-    const bundles: Blob[] = [];
-    vi.stubGlobal("URL", Object.assign(URL, {
-      createObjectURL: (blob: Blob) => `blob:${bundles.push(blob)}`,
-      revokeObjectURL: () => {},
-    }));
+  it("53a B-044: the downloaded bundle says what each edit started from, and who wrote it", async () => {
+    const bundles = catchDownloads();
     const { getByRole, findByText } = render(WorkspacePrDrawer, {
       props: {
         stagedFiles: [
@@ -317,6 +237,7 @@ describe("WorkspacePrDrawer component", () => {
             preserveHistorical: false,
           },
         ],
+        author: "Mira Okonkwo-Vance",
         onCheckAll: vi.fn(),
         onSelectFile: vi.fn(),
         onRevertFile: vi.fn(),
@@ -326,7 +247,8 @@ describe("WorkspacePrDrawer component", () => {
     await fireEvent.click(getByRole("button", { name: "Download PR Bundle" }));
     await findByText(/Downloaded content-studio-pr-bundle\.json \(1 file\(s\)\)\. Put it at the root of a checkout/);
     expect(bundles).toHaveLength(1);
-    const { files } = JSON.parse(await textOf(bundles[0]!));
+    const { author, files } = JSON.parse(await textOf(bundles[0]!));
+    expect(author).toBe("Mira Okonkwo-Vance");
     expect(files).toEqual([
       {
         path: "crates/tacsim/content/units/dray.json",
@@ -339,44 +261,33 @@ describe("WorkspacePrDrawer component", () => {
   it("says which file the preflight refused, and why", async () => {
     const path = "crates/tacsim/content/cast/dep.json";
     const detail = "Pins station.new@1, but the base branch has no such pack.";
-    const doc = { manifest: { id: "tacsim.cast.dep", version: 1 }, entries: {} };
-    const { getByRole, findByText } = render(WorkspacePrDrawer, {
-      props: {
-        stagedFiles: [
-          {
-            id: "tacsim.cast.dep",
-            repoPath: "cast/dep.json",
-            baselineDoc: null,
-            currentDoc: doc,
-            checked: true,
-            digest: "abcdef0123456789",
-            refusals: [],
-            cascade: false,
-            latchedVersion: null,
-            preserveHistorical: false,
-          },
-        ],
-        onCheckAll: vi.fn().mockResolvedValue(undefined),
-        onSelectFile: vi.fn(),
-        onRevertFile: vi.fn(),
-        onToggleHistorical: vi.fn(),
-        preflightFn: async () => ({
-          ok: true as const,
-          data: {
-            ok: false,
-            base_branch: "main",
-            base_sha: "1a2b3c4d5e6f",
-            has_conflicts: false,
-            has_errors: true,
-            files: [{ path, status: "invalid" as const, upstream_exists: false, detail }],
-            studio_branches: [],
-          },
-        }),
+    const stagedFiles: StagedWorkspaceFile[] = [
+      {
+        id: "tacsim.cast.dep",
+        repoPath: "cast/dep.json",
+        baselineDoc: null,
+        currentDoc: { manifest: { id: "tacsim.cast.dep", version: 1 }, entries: {} },
+        checked: true,
+        digest: "abcdef0123456789",
+        refusals: [],
+        cascade: false,
+        latchedVersion: null,
+        preserveHistorical: false,
       },
+    ];
+    const { findByText } = render(WorkspacePrDrawer, {
+      props: { stagedFiles, onCheckAll: vi.fn(), onSelectFile: vi.fn(), onRevertFile: vi.fn(), onToggleHistorical: vi.fn() },
     });
-    await fireEvent.click(getByRole("button", { name: "Preflight Drift Check" }));
+    await loadAnswer(stagedFiles, {
+      ok: false,
+      base_branch: "main",
+      base_sha: "1a2b3c4d5e6f",
+      has_conflicts: false,
+      has_errors: true,
+      files: [{ path, status: "invalid", upstream_exists: false, detail }],
+      studio_branches: [],
+    });
     expect(await findByText(`Preflight refused ${path}: ${detail}`)).toBeTruthy();
-    expect((getByRole("button", { name: "Create Branch & Open PR" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("filters staged cascade packs, focuses preferredSelectedId, and filters unified diff by changes-only and search query", async () => {
@@ -848,7 +759,7 @@ describe("WorkspacePrDrawer component", () => {
   });
 
   it("displays live semantic breaking-change audit and appends reviewer checklist to PR body", async () => {
-    const stagedFiles = [
+    const stagedFiles: StagedWorkspaceFile[] = [
       {
         id: "tacsim.pack.line_tank",
         repoPath: "units/line_tank.json",

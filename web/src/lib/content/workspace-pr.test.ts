@@ -1,10 +1,10 @@
 import fs from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import {
   ContentWorkspace,
-  APPLY_BUNDLE_PROGRAM,
-  OFFLINE_APPLY_COMMAND,
+  CONTENT_PR_PROGRAM,
+  SHIPPED_PINS_PATH,
   buildOfflinePrBundle,
   buildPreflightPrFilesAsync,
   buildStagedPrFiles,
@@ -16,7 +16,8 @@ import {
   parseAndVerifyOfflinePrBundle,
   sanitizePrFilePayloads,
   describePrResult,
-  submitContentPr,
+  contentPrFilesSha256,
+  readContentPrAnswer,
   verifyPrFilePayloads,
 } from "./workspace-pr";
 
@@ -70,13 +71,13 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(ws.buildDigestPinSummary()).toContain("relays/luna_ceres.json [SIGNED]");
 
     const bundle = buildOfflinePrBundle(files, {
+      author: "Mira",
       branchSlug: "Ceres Trade Update",
       title: "feat(content): adjust ceres market",
       body: "Updated via Content Studio.",
       baseBranch: "main",
     });
-    expect(bundle.applyScript).toContain("git checkout -b 'content-studio/ceres-trade-update'-$(date +%s) 'main'");
-    expect(bundle.applyScript).toContain("gh pr create");
+    expect(JSON.parse(bundle.bundleJson)).toMatchObject({ branch: "content-studio/ceres-trade-update", base_branch: "main" });
     expect(fullRepoPath("crates/mush-pixel/looks/dray.json")).toBe("crates/mush-pixel/looks/dray.json");
   });
 
@@ -86,27 +87,25 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     ws.setPreserveHistorical("tacsim.pack.dray", true);
     const files = await buildPreflightPrFilesAsync(ws.list());
     const { bundleJson, applyScript } = buildOfflinePrBundle(files, {
-      branchSlug: "x", title: "x", body: "", baseBranch: "main",
+      author: "Mira Okonkwo-Vance", branchSlug: "x", title: "x", body: "", baseBranch: "main",
     });
-    // As /api/content-studio/pr takes them, so the same comparison can refuse a stale one.
-    const bundled = (JSON.parse(bundleJson) as { files: typeof files }).files;
-    expect(bundled).toEqual(files);
-    expect(bundled[0]!.baseline_sha256).toMatch(/^[0-9a-f]{64}$/);
+    // Each with what it was edited from, so the program can refuse a stale one.
+    const bundled = JSON.parse(bundleJson) as { author: string; files: typeof files };
+    expect(bundled.files).toEqual(files);
+    expect(bundled.files[0]!.baseline_sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(bundled.author).toBe("Mira Okonkwo-Vance");
 
-    const [note, ...steps] = applyScript.split("\n");
-    // Windows PowerShell 5.1 has no `&&`.
-    expect(note).toContain("Git Bash or another POSIX shell");
-    expect(steps[1]).toBe(`${OFFLINE_APPLY_COMMAND} &&`);
-    // When the program refuses, no step after it may run.
-    expect(steps.filter((s) => !s.endsWith(" &&"))).toEqual([steps.at(-1)]);
-    // After a refusal the commands are run again, so the branch is a new one, and no later step names it.
-    expect(steps.filter((s) => s.includes("content-studio/x"))).toEqual(["git checkout -b 'content-studio/x'-$(date +%s) 'main' &&"]);
+    const lines = applyScript.split("\n");
+    // Windows PowerShell 5.1 would write the answer as UTF-16.
+    expect(lines[0]).toContain("Git Bash or another POSIX shell");
+    expect(lines.at(-1)).toBe(`${CONTENT_PR_PROGRAM} push content-studio-pr-bundle.json . > content-studio-answer.json`);
 
-    const [, crate, bin] = /-p (\S+) --bin (\S+) -- /.exec(OFFLINE_APPLY_COMMAND) ?? [];
+    const [, crate] = /-p (\S+) --$/.exec(CONTENT_PR_PROGRAM) ?? [];
     const repoFile = (at: string): string => fs.readFileSync(new URL(`../../../../${at}`, import.meta.url), "utf8");
-    expect(repoFile(`crates/${crate}/src/bin/${bin}.rs`)).toContain("fn main()");
+    expect(repoFile(`crates/${crate}/src/main.rs`)).toContain('"push" => Some(Step::Push)');
+    expect(repoFile(`crates/${crate}/src/pull_request.rs`)).toContain(`"${SHIPPED_PINS_PATH}"`);
     expect(repoFile("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimContentPrCoordinator.cs")).toContain(
-      `"${APPLY_BUNDLE_PROGRAM}"`,
+      `"${CONTENT_PR_PROGRAM}"`,
     );
   });
 
@@ -114,58 +113,27 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     const res = {
       ok: true, dry_run: false, branch: "content-studio/dray-1a2b3c4d", base_branch: "main", base_sha: "abc",
       commit_sha: "deadbeef1234", files_changed: ["a", "b"], diff: "", diff_truncated: false,
-      pushed: true, pr_url: null, pr_error: "the server has no `gh` command", next_command: "gh pr create",
+      pushed: true, pr_url: null, pr_error: "there is no `gh` command", next_command: "gh pr create",
     };
     expect(describePrResult(res)).toBe(
-      "Pushed 2 file(s) to branch content-studio/dray-1a2b3c4d, but no pull request was opened: the server has no `gh` command",
+      "Pushed 2 file(s) to branch content-studio/dray-1a2b3c4d, but no pull request was opened: there is no `gh` command",
     );
     expect(describePrResult({ ...res, pushed: false, pr_error: null })).toContain("Committed 2 file(s)");
     expect(describePrResult({ ...res, pr_url: "https://example.test/1", pr_error: null })).toContain("Opened PR");
   });
 
-  it("submits PR payload to same-origin /api/content-studio/pr with bearer auth", async () => {
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        ok: true,
-        dry_run: true,
-        branch: "content-studio/test-pr",
-        base_branch: "main",
-        base_sha: "abc1234",
-        commit_sha: null,
-        files_changed: ["crates/tacsim/content/units/dray.json"],
-        diff: "+edited",
-        diff_truncated: false,
-        pushed: false,
-        pr_url: null,
-        next_command: "git push -u origin content-studio/test-pr",
-      }),
-    });
-
-    const res = await submitContentPr(
-      "secret-token",
-      {
-        branch_slug: "test-pr",
-        title: "Update Dray",
-        body: "Test",
-        dry_run: true,
-        files: [{ path: "crates/tacsim/content/units/dray.json", content: "{}\n" }],
-      },
-      mockFetch as unknown as typeof fetch,
-    );
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(res.data.branch).toBe("content-studio/test-pr");
-      expect(res.data.files_changed).toHaveLength(1);
-    }
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/content-studio/pr",
-      expect.objectContaining({
-        method: "POST",
-        headers: expect.objectContaining({ Authorization: "Bearer secret-token" }),
-      }),
-    );
+  it("Q-53-23: reads an answer of content-pr, and only one about the files of the workspace", () => {
+    const files = [{ path: "crates/tacsim/content/units/dray.json", content: "{}\n" }];
+    // `an_answer_says_which_files_it_is_about` in crates/mush-content-pr holds the program to this hash.
+    const files_sha256 = "65d084186999d3a2e2f50a1fca0bcbe536434063ce0d935b56077178977ff01c";
+    expect(contentPrFilesSha256(files)).toBe(files_sha256);
+    const read = (body: object) => readContentPrAnswer(JSON.stringify({ files_sha256, ...body }), files);
+    expect(read({ ok: true, branch: "content-studio/x", dry_run: true })).toMatchObject({ kind: "pr", data: { branch: "content-studio/x" } });
+    expect(read({ ok: true, studio_branches: [], files: [] }).kind).toBe("preflight");
+    const drifted = [{ path: files[0]!.path, status: "upstream_drift" }];
+    expect(read({ error: "Refused.", files: drifted })).toEqual({ kind: "refused", error: "Refused.", files: drifted });
+    expect(read({ error: "Refused.", files_sha256: "0" })).toMatchObject({ kind: "unreadable", error: expect.stringContaining("other files") });
+    for (const text of ["", "null", "[]", "{}"]) expect(readContentPrAnswer(text, files).kind).toBe("unreadable");
   });
 
   it("serializes raw Rhai source (not JSON wrapper) for .rhai mind scripts in PR payloads and diffs", () => {
@@ -200,7 +168,7 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(diff.lines.some((l) => l.kind === "add" && l.text.includes('trace("v2")'))).toBe(true);
   });
 
-  it("normalizes Windows/leading-slash repo paths, trims snapshot imports, and escapes shell metacharacters in offline PR scripts", () => {
+  it("normalizes Windows/leading-slash repo paths, trims snapshot imports, and keeps shell metacharacters out of the command", () => {
     expect(fullRepoPath("\\units\\dray.json")).toBe("crates/tacsim/content/units/dray.json");
     expect(fullRepoPath("/crates/mush-pixel/looks/dray.json")).toBe(
       "crates/mush-pixel/looks/dray.json",
@@ -227,19 +195,16 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     const bundle = buildOfflinePrBundle(
       [{ path: "crates/tacsim/content/units/dray.json", content: "{}\n" }],
       {
+        author: "Mira",
         branchSlug: "markdown-safe",
         title: "feat(content): update `dray`'s\n$50 cost",
         body: "## Summary\n- Updated `crates/tacsim/content/units/dray.json` ($100) 'quote'",
         baseBranch: "main",
       },
     );
-    const ghLine = bundle.applyScript
-      .split("\n")
-      .find((l) => l.startsWith("gh pr create"));
-    expect(ghLine).toBeDefined();
-    expect(ghLine).toContain("--title 'feat(content): update `dray`'\\''s $50 cost'");
-    expect(bundle.applyScript).toContain("'\\''quote'\\''");
-    expect(bundle.applyScript).not.toContain('git commit -m "feat(content): update');
+    // What the author typed is in the set alone, so no shell reads it.
+    expect(bundle.applyScript).not.toContain("dray");
+    expect(JSON.parse(bundle.bundleJson).title).toContain("`dray`'s\n$50 cost");
   });
 
   it("B-69: preserves author staged edits and baselines when an upstream check cascades to a dependent pack", () => {
@@ -346,8 +311,8 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
   });
 
   it("B-044: hashes a baseline as the server does, whatever its keys and numbers", async () => {
-    // `content_pr_takes_a_client_hash_of_whole_number_floats` in crates/mush-net-web/tests holds the
-    // server to this same document and hash.
+    // `content_pr_takes_a_client_hash_of_whole_number_floats` in crates/mush-content-pr/tests holds the
+    // program to this same document and hash.
     const doc = JSON.parse('{ "b": [10.0, -0.5, 0.0, 12, 0.000063129, -1.5e-7, 2e22], "a": { "9": 1.25, "10": "caf\u00e9" } }');
     const text = formatBaselineForHash("units/dray.json", doc);
     expect(text).toBe('{"a":{"10":"caf\u00e9","9":1.25},"b":[10,-0.5,0,12,0.000063129,-1.5e-7,2e+22]}');
@@ -607,7 +572,7 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
 
     const bundle = buildOfflinePrBundle(
       [{ path: "crates/tacsim/content/units/test.json", content: signedDoc }],
-      { branchSlug: "test-edit", title: "Test", body: "Body", baseBranch: "main" },
+      { author: "Mira", branchSlug: "test-edit", title: "Test", body: "Body", baseBranch: "main" },
     );
     const verified = parseAndVerifyOfflinePrBundle(bundle.bundleJson);
     expect(verified.ok).toBe(true);

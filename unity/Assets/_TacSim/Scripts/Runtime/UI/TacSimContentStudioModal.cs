@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using System.Threading.Tasks;
 using TacSim.Core;
 using TacSim.Net;
 using UnityEngine;
@@ -312,7 +311,7 @@ namespace TacSim.UI
         private Button _unstageBtn;
         private Text _unstageBtnLabel;
         private Button _checkAllBtn;
-        private Button _preflightBtn;
+        private Button _answerBtn;
         // The press that the next one confirms: the button, the file and its edit count.
         private string _dropAsked = string.Empty;
         private Button _wizardBtn;
@@ -328,21 +327,16 @@ namespace TacSim.UI
         // Counts the forms opened, so that late reads of one form stage nothing under the next.
         private int _wizardFormNo;
         private string _wizardKind = string.Empty;
-        private string _prBaseUrl = "http://127.0.0.1:8080";
-        private bool _prBaseUrlExplicit;
-        private bool _prSubmitInFlight;
-        private bool _preflightInFlight;
-        private bool _prConfirmArmed;
         private string _latestReadTargetId = string.Empty;
         private string _workspacePrSlug = string.Empty;
         private string _workspacePrTitle = string.Empty;
-        private string _workspacePrToken = string.Empty;
         private bool _workspaceFormDirty;
         public ContentPrPreflightResponse LastPreflightResult { get; private set; }
         // The files that the last answer refused because the base branch has moved on from their baseline.
         private readonly List<ContentPrPreflightFileReport> _driftedFiles = new List<ContentPrPreflightFileReport>();
-        public bool IsPrSubmitInFlight => _prSubmitInFlight;
-        public bool IsPrConfirmArmed => _prConfirmArmed;
+
+        /// <summary>The character that is logged in: the commit and the pull request name them.</summary>
+        private string AuthorName => _ws?.ActiveCharacter?.Name ?? string.Empty;
 
         private void Awake()
         {
@@ -429,7 +423,6 @@ namespace TacSim.UI
             _cascadePacks.Clear();
             _relocateNpcIds.Clear();
             _latestReadTargetId = string.Empty;
-            _prConfirmArmed = false;
             LastPreflightResult = null;
             Catalog = ContentStudioCatalog.Empty();
             History.Clear();
@@ -658,11 +651,6 @@ namespace TacSim.UI
             RefreshAllViews();
         }
 
-        public JsonNode BuildPreflightPayload(string baseBranch = "main")
-        {
-            return TacSimContentPrCoordinator.BuildPreflightRequestPayload(Workspace, baseBranch);
-        }
-
         public string BuildCombinedWorkspaceDiff()
         {
             return TacSimContentPrCoordinator.BuildCombinedUnifiedDiff(Workspace);
@@ -854,8 +842,8 @@ namespace TacSim.UI
             _unstageBtn.gameObject.SetActive(here);
             _checkAllBtn.gameObject.SetActive(here);
             _checkAllBtn.interactable = Workspace.Count > 0;
-            _preflightBtn.gameObject.SetActive(here);
-            _preflightBtn.interactable = Workspace.Count > 0 && !_preflightInFlight;
+            _answerBtn.gameObject.SetActive(here);
+            _answerBtn.interactable = Workspace.Count > 0;
             var staged = here ? Workspace.Get(SelectedEntryId) : null;
             string file = staged != null ? $"|{staged.Id}|{Workspace.RevisionOf(staged.Id)}" : string.Empty;
             if (staged == null || !_dropAsked.EndsWith(file, StringComparison.Ordinal)) _dropAsked = string.Empty;
@@ -897,7 +885,6 @@ namespace TacSim.UI
         private void InvalidateWorkspacePrState()
         {
             LastPreflightResult = null;
-            _prConfirmArmed = false;
             _driftedFiles.Clear();
         }
 
@@ -1879,7 +1866,6 @@ namespace TacSim.UI
             {
                 StageBatch(() => StageUpdatedDocs(res.UpdatedDocs));
                 LastPreflightResult = null;
-                _prConfirmArmed = false;
                 LastCrossPackAudit = TacSimStagedCatalogOverlayModel.AuditCrossPackRefs(Workspace.GetAllFiles(), Catalog);
                 StatusMessage = res.Summary;
                 RefreshAllViews();
@@ -1986,7 +1972,8 @@ namespace TacSim.UI
                 baseBranch,
                 splitByDomain,
                 remoteName,
-                draftPr);
+                draftPr,
+                AuthorName);
             StatusMessage = LastPrWaveStackExport.Summary;
             return LastPrWaveStackExport;
         }
@@ -2060,7 +2047,6 @@ namespace TacSim.UI
             if (total > 0)
             {
                 LastPreflightResult = null;
-                _prConfirmArmed = false;
                 StatusMessage = $"Auto-remediated workspace ({enabledSnapshots} snapshot(s), {prunedFiles} pruned, {syncedPins} pin(s) synced).";
                 RefreshAllViews();
             }
@@ -2085,7 +2071,6 @@ namespace TacSim.UI
             if (pruned > 0)
             {
                 LastPreflightResult = null;
-                _prConfirmArmed = false;
                 StatusMessage = $"Pruned {pruned} unchanged file(s) from Workspace.";
                 RefreshAllViews();
             }
@@ -2541,20 +2526,6 @@ namespace TacSim.UI
             return id;
         }
 
-        public string PrBaseUrl
-        {
-            get
-            {
-                if (!_prBaseUrlExplicit && _ws != null && !string.IsNullOrWhiteSpace(_ws.ActiveBaseHttpUrl))
-                    return TacSimContentPrCoordinator.DeriveHttpBaseUrl(_ws.ActiveBaseHttpUrl);
-                return _prBaseUrl;
-            }
-            set
-            {
-                _prBaseUrl = string.IsNullOrWhiteSpace(value) ? "http://127.0.0.1:8080" : value.Trim();
-                _prBaseUrlExplicit = true;
-            }
-        }
         public string LastPrUrl { get; private set; } = string.Empty;
         public string LastPrBranch { get; private set; } = string.Empty;
 
@@ -2616,47 +2587,19 @@ namespace TacSim.UI
             return sent;
         }
 
-        /// <summary>Sends a preflight and gives its answer. A test puts its own in here.</summary>
-        public Func<string, string, JsonNode, Task<ContentPrPreflightResponse>> SendPreflight = TacSimContentPrCoordinator.RunPreflightAsync;
-
-        /// <summary>Compare the staged files with the base branch, with the token of the pull request form.</summary>
-        private async void PreflightWorkspace()
+        /// <summary>Show what `content-pr` answered about the set of this workspace, from the clipboard.</summary>
+        public void ReadAnswer()
         {
-            if (_preflightInFlight) return;
-            _preflightInFlight = true;
-            ErrorMessage = string.Empty;
-            StatusMessage = $"Comparing {Workspace.Count} file(s) with the base branch...";
-            RefreshBanner();
-            RefreshWorkspaceFileButtons();
-            try
+            if (!TacSimContentPrCoordinator.TryReadAnswer(GUIUtility.systemCopyBuffer, Workspace, out var answer, out string error))
             {
-                await RunWorkspacePreflightAsync(_workspacePrToken.Trim());
-            }
-            catch (Exception ex)
-            {
-                ErrorMessage = "Preflight failed: " + ex.Message;
-            }
-            finally
-            {
-                _preflightInFlight = false;
-                RefreshAllViews();
-            }
-        }
-
-        public async Task<ContentPrPreflightResponse> RunWorkspacePreflightAsync(string bearerToken, string baseBranch = "main")
-        {
-            string baseUrl = PrBaseUrl;
-            if (!TacSimContentPrCoordinator.IsSafePrEndpoint(baseUrl, out string endpointErr))
-            {
-                ErrorMessage = endpointErr;
+                ErrorMessage = error;
                 RefreshBanner();
-                return new ContentPrPreflightResponse { Ok = false, Error = endpointErr };
+                return;
             }
-            var payload = TacSimContentPrCoordinator.BuildPreflightRequestPayload(Workspace, baseBranch);
-            var resp = await SendPreflight(baseUrl, bearerToken, payload);
-            if (BuildPreflightPayload(baseBranch).ToJson() == payload.ToJson()) TakePreflightResponse(resp);
-            else ErrorMessage = "The workspace changed during the preflight, so its answer is out of date. Run it again.";
-            return resp;
+            // Only a preflight that ran lists the open branches. A refusal of any step carries the drifted files.
+            if (answer.ContainsKey("studio_branches")) TakePreflightResponse(ContentPrPreflightResponse.Parse(answer));
+            else TakePrResponse(ContentPrResponse.Parse(answer));
+            RefreshAllViews();
         }
 
         public void TakePreflightResponse(ContentPrPreflightResponse resp)
@@ -2718,7 +2661,7 @@ namespace TacSim.UI
                 ? $"The base branch has the same text already, so these are not staged any more: {string.Join(", ", same)}. "
                 : string.Empty;
             StatusMessage += adopted.Count > 0
-                ? $"Now compared with the base branch: {string.Join(", ", adopted)}. Your text is unchanged. The diff shows as removed what the base branch has and your text has not, so put back what should stay, then click Apply again."
+                ? $"Now compared with the base branch: {string.Join(", ", adopted)}. Your text is unchanged. The diff shows as removed what the base branch has and your text has not, so put back what should stay, then click Apply again to copy the new set."
                 : string.Empty;
             RefreshAllViews();
         }
@@ -2741,6 +2684,7 @@ namespace TacSim.UI
         {
             return TacSimContentPrCoordinator.BuildOfflineBundleJson(
                 Workspace,
+                AuthorName,
                 branchSlug,
                 title,
                 "Authored in Unity Content Studio.",
@@ -3396,11 +3340,6 @@ namespace TacSim.UI
         public bool TryValidateWorkspacePrSubmission(out string blockReason)
         {
             blockReason = string.Empty;
-            if (_prSubmitInFlight)
-            {
-                blockReason = "A PR submission is already in flight.";
-                return false;
-            }
             var staged = Workspace.GetAllFiles();
             if (staged.Count == 0)
             {
@@ -3440,11 +3379,6 @@ namespace TacSim.UI
                 }
                 return false;
             }
-            if (!TacSimContentPrCoordinator.IsSafePrEndpoint(PrBaseUrl, out string endpointErr))
-            {
-                blockReason = endpointErr;
-                return false;
-            }
             return true;
         }
 
@@ -3468,50 +3402,19 @@ namespace TacSim.UI
                     }
                     string slug = string.IsNullOrWhiteSpace(a) ? "content-update" : a.Trim();
                     string prTitle = string.IsNullOrWhiteSpace(b) ? "feat(content): Content Studio update" : b.Trim();
-                    string token = (c ?? string.Empty).Trim();
                     _workspacePrSlug = slug;
                     _workspacePrTitle = prTitle;
-                    _workspacePrToken = token;
                     _workspaceFormDirty = true;
-                    if (string.IsNullOrEmpty(token))
-                    {
-                        GUIUtility.systemCopyBuffer = BuildCurrentPrBundleJson(slug, prTitle);
-                        StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. Save it at the root of a checkout as content-studio-pr-bundle.json, and run there `{TacSimContentPrCoordinator.OfflineApplyCommand}` Or provide PR token in Field C to submit to {PrBaseUrl}/api/content-studio/pr.";
-                        RefreshBanner();
-                        return;
-                    }
                     if (_driftedFiles.Count > 0)
                     {
                         CompareWithBaseBranch();
                         return;
                     }
-                    // B-115: enforce readiness/signing gate, endpoint TLS safety, two-click confirm, and double-click lock.
-                    if (!TryValidateWorkspacePrSubmission(out string blockReason))
-                    {
-                        _prConfirmArmed = false;
-                        ErrorMessage = blockReason;
-                        RefreshBanner();
-                        return;
-                    }
-                    if (!_prConfirmArmed)
-                    {
-                        _prConfirmArmed = true;
-                        ErrorMessage = string.Empty;
-                        StatusMessage = $"Ready to commit {Workspace.Count} signed file(s) -> {PrBaseUrl}/api/content-studio/pr. Click Apply again to confirm.";
-                        RefreshBanner();
-                        return;
-                    }
-                    _prConfirmArmed = false;
-                    var payload = TacSimContentPrCoordinator.BuildPrRequestPayload(
-                        Workspace,
-                        slug,
-                        prTitle,
-                        "Authored in Unity Content Studio.",
-                        "main",
-                        dryRun: false);
-                    StatusMessage = $"Submitting PR ({Workspace.Count} file(s)) to {PrBaseUrl}/api/content-studio/pr...";
+                    GUIUtility.systemCopyBuffer = BuildCurrentPrBundleJson(slug, prTitle);
+                    // The program refuses such a set too (B-115), so the author hears it before the way there.
+                    ErrorMessage = TryValidateWorkspacePrSubmission(out string blockReason) ? string.Empty : blockReason;
+                    StatusMessage = $"Copied multi-file PR bundle ({Workspace.Count} file(s)) to clipboard. Save it at the root of a checkout as content-studio-pr-bundle.json, and run there `{TacSimContentPrCoordinator.PushCommand}` Then copy the text of the answer, and click Read Answer.";
                     RefreshBanner();
-                    SubmitWorkspacePrAsync(token, payload);
                     return;
                 }
 
@@ -3651,7 +3554,7 @@ namespace TacSim.UI
             _driftedFiles.AddRange(resp.DriftedFiles);
             if (!resp.Ok)
             {
-                ErrorMessage = "PR submission failed: " + resp.Error +
+                ErrorMessage = "Refused: " + resp.Error +
                     (_driftedFiles.Count > 0 ? " " + CompareWithBaseHint : string.Empty);
                 StatusMessage = string.Empty;
             }
@@ -3661,27 +3564,6 @@ namespace TacSim.UI
                 LastPrBranch = resp.Branch;
                 LastPrUrl = resp.PrUrl;
                 StatusMessage = resp.Describe();
-            }
-        }
-
-        private async void SubmitWorkspacePrAsync(string token, JsonNode payload)
-        {
-            if (_prSubmitInFlight) return;
-            _prSubmitInFlight = true;
-            if (_applyFieldBtn != null) _applyFieldBtn.interactable = false;
-            try
-            {
-                TakePrResponse(await TacSimContentPrCoordinator.SubmitPrAsync(PrBaseUrl, token, payload));
-            }
-            catch (Exception ex)
-            {
-                ErrorMessage = "PR coordinator error: " + ex.Message;
-            }
-            finally
-            {
-                _prSubmitInFlight = false;
-                if (_applyFieldBtn != null) _applyFieldBtn.interactable = true;
-                RefreshBanner();
             }
         }
 
@@ -3928,7 +3810,7 @@ namespace TacSim.UI
             SetRect(_fieldAInput.GetComponent<RectTransform>(), new Vector2(0f, 0.53f), new Vector2(0.32f, 0.60f), Vector2.zero, Vector2.zero);
             _fieldAInput.onValueChanged.AddListener(v =>
             {
-                if (ActiveTab == ContentStudioTab.Workspace) { _workspacePrSlug = v ?? string.Empty; _workspaceFormDirty = true; _prConfirmArmed = false; }
+                if (ActiveTab == ContentStudioTab.Workspace) { _workspacePrSlug = v ?? string.Empty; _workspaceFormDirty = true; }
             });
 
             _fieldBLabel = CreateText(_structuredPanel.transform, "Field B", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));
@@ -3937,17 +3819,13 @@ namespace TacSim.UI
             SetRect(_fieldBInput.GetComponent<RectTransform>(), new Vector2(0.34f, 0.53f), new Vector2(0.66f, 0.60f), Vector2.zero, Vector2.zero);
             _fieldBInput.onValueChanged.AddListener(v =>
             {
-                if (ActiveTab == ContentStudioTab.Workspace) { _workspacePrTitle = v ?? string.Empty; _workspaceFormDirty = true; _prConfirmArmed = false; }
+                if (ActiveTab == ContentStudioTab.Workspace) { _workspacePrTitle = v ?? string.Empty; _workspaceFormDirty = true; }
             });
 
             _fieldCLabel = CreateText(_structuredPanel.transform, "Field C", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));
             SetRect(_fieldCLabel.rectTransform, new Vector2(0.68f, 0.60f), new Vector2(1f, 0.66f), Vector2.zero, Vector2.zero);
             _fieldCInput = CreateInputField(_structuredPanel.transform, "FieldCInput", string.Empty, false);
             SetRect(_fieldCInput.GetComponent<RectTransform>(), new Vector2(0.68f, 0.53f), new Vector2(1f, 0.60f), Vector2.zero, Vector2.zero);
-            _fieldCInput.onValueChanged.AddListener(v =>
-            {
-                if (ActiveTab == ContentStudioTab.Workspace) { _workspacePrToken = v ?? string.Empty; _workspaceFormDirty = true; _prConfirmArmed = false; }
-            });
 
             _bodyLabel = CreateText(_structuredPanel.transform, "Prose / Persona / Description", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));
             SetRect(_bodyLabel.rectTransform, new Vector2(0f, 0.46f), new Vector2(0.65f, 0.52f), Vector2.zero, Vector2.zero);
@@ -3973,8 +3851,8 @@ namespace TacSim.UI
             _unstageBtnLabel = _unstageBtn.GetComponentInChildren<Text>();
             _checkAllBtn = CreateButton(_structuredPanel.transform, "Check & Sign All", new Color(0.16f, 0.34f, 0.44f), () => RequestCheckAllStaged());
             SetRect(_checkAllBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.30f, 0.095f), Vector2.zero, Vector2.zero);
-            _preflightBtn = CreateButton(_structuredPanel.transform, "Preflight", new Color(0.16f, 0.34f, 0.44f), PreflightWorkspace);
-            SetRect(_preflightBtn.GetComponent<RectTransform>(), new Vector2(0.315f, 0f), new Vector2(0.525f, 0.095f), Vector2.zero, Vector2.zero);
+            _answerBtn = CreateButton(_structuredPanel.transform, "Read Answer", new Color(0.16f, 0.34f, 0.44f), ReadAnswer);
+            SetRect(_answerBtn.GetComponent<RectTransform>(), new Vector2(0.315f, 0f), new Vector2(0.525f, 0.095f), Vector2.zero, Vector2.zero);
 
             // Raw JSON panel
             _rawJsonPanel = CreatePanel(rightPane.transform, "RawJsonPanel", Vector2.zero, Vector2.one, new Vector2(10f, 10f), new Vector2(-10f, -10f), Color.clear);
@@ -4358,13 +4236,8 @@ namespace TacSim.UI
                 SetRect(_inspectorTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(hidden ? 0.50f : 0.72f, 1f), new Vector2(0f, -28f), Vector2.zero);
             }
 
-            // B-147: mask PR Bearer Token as Password on Workspace tab, Standard on all other tabs.
-            if (_fieldCInput != null)
-            {
-                _fieldCInput.contentType = ActiveTab == ContentStudioTab.Workspace
-                    ? InputField.ContentType.Password
-                    : InputField.ContentType.Standard;
-            }
+            // The Workspace tab has no third field.
+            if (_fieldCInput != null) _fieldCInput.gameObject.SetActive(ActiveTab != ContentStudioTab.Workspace);
 
             if (ActiveTab == ContentStudioTab.Workspace)
             {
@@ -4402,17 +4275,17 @@ namespace TacSim.UI
                     diffText = string.IsNullOrEmpty(diff.UnifiedText) ? afterStr : diff.UnifiedText;
                 }
                 _inspectorSummaryText.text = sb.ToString().TrimEnd();
-                SetFieldLabels("Branch Slug", "PR Title", "PR Bearer Token (blank=Copy Bundle)", "Unified Diff Preview");
+                SetFieldLabels("Branch Slug", "PR Title", string.Empty, "Unified Diff Preview");
                 string defaultSlug = Workspace.Count > 0 && !string.IsNullOrWhiteSpace(suggestedMeta.BranchSlug)
                     ? suggestedMeta.BranchSlug
                     : "content-update";
                 string defaultTitle = Workspace.Count > 0 && !string.IsNullOrWhiteSpace(suggestedMeta.Title)
                     ? suggestedMeta.Title
                     : "feat(content): Content Studio update";
-                // B-147: preserve user-edited PR slug, title, and token across refreshes.
+                // B-147: preserve user-edited PR slug and title across refreshes.
                 string shownSlug = _workspaceFormDirty && !string.IsNullOrEmpty(_workspacePrSlug) ? _workspacePrSlug : defaultSlug;
                 string shownTitle = _workspaceFormDirty && !string.IsNullOrEmpty(_workspacePrTitle) ? _workspacePrTitle : defaultTitle;
-                SetFieldValues(shownSlug, shownTitle, _workspacePrToken, diffText);
+                SetFieldValues(shownSlug, shownTitle, string.Empty, diffText);
                 return;
             }
 

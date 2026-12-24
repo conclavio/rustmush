@@ -469,9 +469,8 @@ export function historicalSnapshotPath(repoPath: string, oldVersion: number): st
 export const DESIGN_PACK_PREFIX = "tacsim.pack.design.";
 
 /**
- * Generate the 3-line Rust registration snippet when a staffer authors a brand-new
- * pack file rather than adding entries to an existing compiled-in pack (D-34-5). A look is
- * one row of a list in the picture crate.
+ * What the repository needs for a brand-new file (D-34-5, Q-53-25). `content-pr` lists and pins a pack, so
+ * nothing is left to write by hand. A look is one row of a list in the picture crate.
  */
 export function newPackRegistrationSnippet(packId: string, repoPath: string): string {
   const look = /^crates\/mush-pixel\/looks\/(.+\.json)$/.exec(repoPath)?.[1];
@@ -481,13 +480,5 @@ export function newPackRegistrationSnippet(packId: string, repoPath: string): st
       `("${look}", include_str!("../looks/${look}")),`,
     ].join("\n");
   }
-  const constName = packId
-    .replace(/[^a-zA-Z0-9]+/g, "_")
-    .toUpperCase();
-  return [
-    `// D-34-5: Register new compiled-in pack \`${packId}\` (\`crates/tacsim/content/${repoPath}\`):`,
-    `pub const ${constName}_PACK: &str = "${packId}";`,
-    `pub const ${constName}_JSON: &str = include_str!("../../content/${repoPath}");`,
-    `// And bless test digest pins with: TACSIM_WRITE_CONTENT=1 cargo test -p tacsim`,
-  ].join("\n");
+  return `content-pr puts ${packId} (crates/tacsim/content/${repoPath}) into crates/tacsim/content/shipped.json. Its notes say whether the next build loads it.`;
 }

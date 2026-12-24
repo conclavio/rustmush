@@ -10,11 +10,13 @@ import {
 } from "./pack-dependency-dag";
 import { computeSemanticDiff } from "./semantic-diff";
 import {
-  APPLY_BUNDLE_PROGRAM,
+  CONTENT_PR_PROGRAM,
+  SHIPPED_PINS_PATH,
   buildPreflightPrFiles,
   buildStagedPrFiles,
   formatStagedFileContent,
   fullRepoPath,
+  writtenBy,
   type PreflightContentPrResponse,
   type StagedWorkspaceFile,
 } from "./workspace-pr";
@@ -207,7 +209,7 @@ function sanitizeBranchSlug(raw: string): string {
  * Evaluate staged workspace files for PR readiness: per-file schema risk,
  * check/sign status, dependency graph integrity, preflight drift, code-bound impact,
  * and true wire payload budget (including preserved historical snapshots, duplicate paths,
- * and content integrity checks matching `crates/mush-net-web/src/content_pr.rs`).
+ * and content integrity checks matching `crates/mush-content-pr/src/pull_request.rs`).
  */
 export function evaluatePrReadiness(
   stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
@@ -540,7 +542,7 @@ export function evaluatePrReadiness(
     });
   }
 
-  // Gate 6: Payload Size Budget & Wire Integrity (matches crates/mush-net-web/src/content_pr.rs)
+  // Gate 6: Payload Size Budget & Wire Integrity (matches crates/mush-content-pr/src/pull_request.rs)
   const totalKib = (totalBytes / 1024).toFixed(1);
   const snapshotSuffix =
     historicalSnapshotCount > 0 ? ` incl. ${historicalSnapshotCount} historical snapshot(s)` : "";
@@ -2134,6 +2136,8 @@ export interface WorkspacePrWaveStackExportOptions {
   splitByDomain?: boolean;
   remoteName?: string;
   draftPr?: boolean;
+  /** Who wrote the changes: each commit and pull request names them. */
+  author?: string;
 }
 
 export interface WorkspacePrWaveStackFinding {
@@ -2230,6 +2234,7 @@ export function buildWorkspacePrWaveStackExport(
   const baseBranch = (options.baseBranch ?? "main").trim() || "main";
   const remoteName = (options.remoteName ?? "origin").trim() || "origin";
   const draftPr = Boolean(options.draftPr);
+  const byline = writtenBy(options.author ?? "");
 
   const plan = planWorkspacePrWaves(files, {
     maxFilesPerWave: options.maxFilesPerWave,
@@ -2366,8 +2371,8 @@ export function buildWorkspacePrWaveStackExport(
   const bashPublish: string[] = [];
   for (const s of steps) {
     const draftFlag = draftPr ? " --draft" : "";
-    const addArgs = s.sourcePaths.map((sp) => `'${escapeShellSingleQuote(sp)}'`).join(" ");
-    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}).`;
+    const addArgs = [...s.sourcePaths, SHIPPED_PINS_PATH].map((sp) => `'${escapeShellSingleQuote(sp)}'`).join(" ");
+    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}). ${byline}`;
     bashLines.push("");
     bashLines.push(`# Wave ${s.waveIndex}/${totalWaves}: ${s.suggestedBranch} (${s.stackChainLabel})`);
     if (!s.executable) {
@@ -2378,9 +2383,9 @@ export function buildWorkspacePrWaveStackExport(
       `git checkout -B '${escapeShellSingleQuote(s.suggestedBranch)}' '${escapeShellSingleQuote(s.baseBranch)}'`,
     );
     bashLines.push(`printf '%s' '${escapeShellSingleQuote(bundleOfWave.get(s.waveId)!)}' > "$bundle"`);
-    bashLines.push(`${APPLY_BUNDLE_PROGRAM} "$bundle" .`);
+    bashLines.push(`${CONTENT_PR_PROGRAM} apply "$bundle" .`);
     bashLines.push(`git add -- ${addArgs}`);
-    bashLines.push(`git commit -m '${escapeShellSingleQuote(s.commitMessage)}'`);
+    bashLines.push(`git commit -m '${escapeShellSingleQuote(s.commitMessage)}' -m '${escapeShellSingleQuote(byline)}'`);
     bashPublish.push(
       `git push -u '${escapeShellSingleQuote(remoteName)}' '${escapeShellSingleQuote(s.suggestedBranch)}'`,
       "sleep 3",
@@ -2399,8 +2404,8 @@ export function buildWorkspacePrWaveStackExport(
   const psPublish: string[] = [];
   for (const s of steps) {
     const draftFlag = draftPr ? " --draft" : "";
-    const addArgs = s.sourcePaths.map((sp) => `'${escapePowerShellSingleQuote(sp)}'`).join(", ");
-    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}).`;
+    const addArgs = [...s.sourcePaths, SHIPPED_PINS_PATH].map((sp) => `'${escapePowerShellSingleQuote(sp)}'`).join(", ");
+    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}). ${byline}`;
     psLines.push("");
     psLines.push(`# Wave ${s.waveIndex}/${totalWaves}: ${s.suggestedBranch} (${s.stackChainLabel})`);
     if (!s.executable) {
@@ -2413,12 +2418,12 @@ export function buildWorkspacePrWaveStackExport(
     psLines.push(
       `[IO.File]::WriteAllText($bundle, '${escapePowerShellSingleQuote(asciiJson(bundleOfWave.get(s.waveId)!))}')`,
     );
-    psLines.push(`${APPLY_BUNDLE_PROGRAM} $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
+    psLines.push(`${CONTENT_PR_PROGRAM} apply $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
     psLines.push(
       `git add -- ${addArgs}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
     psLines.push(
-      `git commit -m '${escapePowerShellSingleQuote(s.commitMessage)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
+      `git commit -m '${escapePowerShellSingleQuote(s.commitMessage)}' -m '${escapePowerShellSingleQuote(byline)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
     psPublish.push(
       `git push -u '${escapePowerShellSingleQuote(remoteName)}' '${escapePowerShellSingleQuote(s.suggestedBranch)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,

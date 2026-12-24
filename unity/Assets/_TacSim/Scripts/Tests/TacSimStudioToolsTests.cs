@@ -550,7 +550,6 @@ namespace TacSim.Tests
         {
             using (var s = new Studio())
             {
-                s.Modal.FetchRepoStatus = (url, token) => System.Threading.Tasks.Task.FromResult(ContentRepoStatus.Parse(JsonNode.Parse(@"{""enabled"":true,""base_branch"":""main"",""head_sha"":""abc""}")));
                 Edit(s, Cannon, d => Def(d, "weapon")["cycle_ms"] = JsonNode.FromLong(16000));
                 Edit(s, Goods, d => d["goods"][0]["reference_major"] = JsonNode.FromLong(21));
                 s.OpenWorkspace();

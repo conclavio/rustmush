@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { syncStagedRequiresVersions } from "./pack-dependency-dag";
 import {
-  APPLY_BUNDLE_PROGRAM,
+  CONTENT_PR_PROGRAM,
   ContentWorkspace,
   buildPreflightPrFilesAsync,
   type PreflightContentPrResponse,
@@ -587,7 +587,7 @@ describe("pr-readiness", () => {
     expect(plan.waves.find((w) => w.fileIds.includes("tacsim.arena.solo"))!.baseBranch).toBe("main");
     expect([plan.independentWaveCount, plan.stackedWaveCount]).toEqual([2, 2]);
 
-    const exp = buildWorkspacePrWaveStackExport(files);
+    const exp = buildWorkspacePrWaveStackExport(files, { author: "Mira \n O'Dell" });
     const snapshot = "crates/tacsim/content/cast/a-v1.json";
     expect(exp.steps.find((s) => s.fileIds.includes("tacsim.cast.a"))!.sourcePaths).toEqual([
       "crates/tacsim/content/cast/a.json",
@@ -613,11 +613,14 @@ describe("pr-readiness", () => {
       const at = bash.findIndex((line) => line.startsWith(`git checkout -B '${step.suggestedBranch}'`));
       const inBash = JSON.stringify(JSON.parse(bundles[wave]!)).replace(/'/g, "'\"'\"'");
       expect(bash[at + 1]).toBe(`printf '%s' '${inBash}' > "$bundle"`);
-      expect(bash[at + 2]).toBe(`${APPLY_BUNDLE_PROGRAM} "$bundle" .`);
-      expect(bash[at + 3]).toMatch(/^git add -- /);
+      expect(bash[at + 2]).toBe(`${CONTENT_PR_PROGRAM} apply "$bundle" .`);
+      // The program moves the pins too, and each commit says who wrote it (Q-53-23).
+      expect(bash[at + 3]).toMatch(/^git add -- .* 'crates\/tacsim\/content\/shipped\.json'$/);
+      expect(bash[at + 4]).toContain(` -m 'Written in the Content Studio by: Mira O'"'"'Dell'`);
       const ps = powershell.findIndex((line) => line.startsWith(`git checkout -B '${step.suggestedBranch}'`));
-      expect(powershell[ps + 2]).toBe(`${APPLY_BUNDLE_PROGRAM} $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
-      expect(powershell[ps + 3]).toMatch(/^git add -- /);
+      expect(powershell[ps + 2]).toBe(`${CONTENT_PR_PROGRAM} apply $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
+      expect(powershell[ps + 3]).toMatch(/^git add -- .*, 'crates\/tacsim\/content\/shipped\.json';/);
+      expect(powershell[ps + 4]).toContain(" -m 'Written in the Content Studio by: Mira O''Dell'");
     });
     // A wave that is refused stops the script with nothing pushed, so the script can be run again.
     for (const lines of [bash, powershell]) {

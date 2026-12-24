@@ -1730,20 +1730,7 @@ namespace TacSim.UI
                 return "// Add this row to the list of looks in `crates/mush-pixel/src/look.rs`:\n" +
                     $"(\"{look}\", include_str!(\"../looks/{look}\")),";
             }
-            var sb = new StringBuilder();
-            for (int i = 0; i < id.Length; i++)
-            {
-                char c = id[i];
-                sb.Append(char.IsLetterOrDigit(c) ? char.ToUpperInvariant(c) : '_');
-            }
-            string constName = sb.ToString();
-            return string.Join("\n", new[]
-            {
-                $"// D-34-5: Register new compiled-in pack `{id}` (`crates/tacsim/content/{path}`):",
-                $"pub const {constName}_PACK: &str = \"{id}\";",
-                $"pub const {constName}_JSON: &str = include_str!(\"../../content/{path}\");",
-                "// And bless test digest pins with: TACSIM_WRITE_CONTENT=1 cargo test -p tacsim"
-            });
+            return $"content-pr puts {id} (crates/tacsim/content/{path}) into crates/tacsim/content/shipped.json. Its notes say whether the next build loads it.";
         }
 
         /// <summary>The catalog's version, which is the repository's. The live world may be ahead of it with
