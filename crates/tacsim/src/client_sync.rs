@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use mush_core::module::{ModError, Registrar};
+use mush_core::panel_wire::decode_closed_params;
 use mush_core::{Flags, ObjId, ObjKind, QueryHandler, World};
 use mush_proto::{OutputEvent, PanelFrameKind, RichText};
 use serde::Deserialize;
@@ -1712,8 +1713,6 @@ fn world_content_fingerprint(w: &World, actor: ObjId) -> [u8; 32] {
     h.finalize().into()
 }
 
-/// Maximum serialized byte size of a `tacsim.content` or `port.trade` query parameter payload.
-const MAX_QUERY_PARAMS_BYTES: usize = 256;
 /// Maximum byte length of a requested pack identifier.
 const MAX_PACK_ID_BYTES: usize = 128;
 /// Maximum outbound keyframe byte size for `tacsim.content`.
@@ -1733,32 +1732,6 @@ struct ContentQueryParams {
     op: Option<ContentQueryOp>,
     #[serde(default)]
     id: Option<String>,
-}
-
-fn require_live_player(w: &World, actor: ObjId, err_msg: &str) -> Result<(), RichText> {
-    match w.get(actor) {
-        Some(obj) if obj.kind == ObjKind::Player && !obj.flags.contains(Flags::GOING) => Ok(()),
-        _ => Err(RichText::plain(err_msg)),
-    }
-}
-
-pub(crate) fn decode_closed_params<T: serde::de::DeserializeOwned>(
-    w: &World,
-    actor: ObjId,
-    params: &Value,
-    err_msg: &str,
-) -> Result<T, RichText> {
-    require_live_player(w, actor, err_msg)?;
-    let encoded_len = serde_json::to_vec(params).map_or(usize::MAX, |v| v.len());
-    if encoded_len > MAX_QUERY_PARAMS_BYTES {
-        return Err(RichText::plain(err_msg));
-    }
-    let normalized = if params.is_null() {
-        json!({})
-    } else {
-        params.clone()
-    };
-    serde_json::from_value(normalized).map_err(|_| RichText::plain(err_msg))
 }
 
 pub(crate) fn check_keyframe_size(

@@ -3,6 +3,7 @@
 Six feeds send a player's port business as JSON, so that a client does not have to read the text of
 a command: `port.industry`, `port.finance`, `port.fleet`, `port.operations`, `port.network` and
 `port.jobs`. They follow one set of rules, and this page is that set. The code that keeps it is
+`crates/mush-core/src/panel_wire.rs`, and what names a port, a person or an organization is in
 `crates/tacsim/src/port_feed_wire.rs`.
 
 `party` follows the same rules. It sends the parties that a player is in and the invitations they

@@ -30,14 +30,13 @@ use self::bay::build_bay_section;
 use self::facilities::build_facility_json;
 use self::orders::{build_orders_section, share_in_order};
 use self::recipes::build_recipes_json;
-use crate::client_sync::decode_closed_params;
 use crate::port::board::money;
 use crate::port::works::{
     self, DAY_SECS, DarkContract, Desk, Front, MAX_OPEN_CONTRACTS_PER_ACTOR, STORAGE_GRACE_SECS,
 };
 use crate::port_feed_wire::{
-    FeedFrame, Reader, Sections, disabled_frame, enabled_store, object_id, panel_reply,
-    port_of_entry,
+    Reader, Sections, decode_closed_params, disabled_frame, enabled_store, object_id,
+    open_port_frame, panel_reply, port_of_entry, stand_at,
 };
 use crate::store::TacsimStore;
 
@@ -160,14 +159,13 @@ fn build_port_industry_frame(
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_INDUSTRY_FEED, PORT_INDUSTRY_SCHEMA_VERSION);
     };
-    let mut frame = FeedFrame::open(
+    let (mut frame, venue) = open_port_frame(
         w,
         actor,
         PORT_INDUSTRY_FEED,
         PORT_INDUSTRY_SCHEMA_VERSION,
         &params.sections,
     );
-    let venue = frame.venue.clone();
 
     let desks = Desks {
         works: works::here(w, actor, Front::Works),
@@ -179,7 +177,7 @@ fn build_port_industry_frame(
         .map(|(entry, _)| entry.clone())
         .next();
     if entry.is_some() {
-        frame.stand_at(port_of_entry(w, entry.as_ref()));
+        stand_at(&mut frame, port_of_entry(w, entry.as_ref()));
     }
 
     frame.put(

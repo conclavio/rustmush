@@ -36,12 +36,12 @@ use self::crew_status::build_crew_status_section;
 use self::hulls::{build_hulls_section, hulls_in_view};
 pub(crate) use self::passengers::FareObserver;
 use self::passengers::build_passengers_json;
-use crate::client_sync::decode_closed_params;
 use crate::field::crew::CrewRecord;
 use crate::port::owned;
 use crate::port::ship::Sails;
 use crate::port_feed_wire::{
-    FeedFrame, Sections, disabled_frame, enabled_store, object_id, panel_reply,
+    Sections, decode_closed_params, disabled_frame, enabled_store, object_id, open_port_frame,
+    panel_reply,
 };
 
 /// Pulled panel feed returning live authorized hulls, voyage/clearance status,
@@ -171,7 +171,7 @@ fn build_port_fleet_frame(
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_FLEET_FEED, PORT_FLEET_SCHEMA_VERSION);
     };
-    let mut frame = FeedFrame::open(
+    let (mut frame, venue) = open_port_frame(
         w,
         actor,
         PORT_FLEET_FEED,
@@ -185,7 +185,7 @@ fn build_port_fleet_frame(
     let commanded = sails.helm.map(|helm| helm.hull);
     // Aboard a ship they may not see, a captor's or a friend's, the reader's own is the active one.
     let active = sails
-        .active(w, actor_room, frame.venue.as_ref())
+        .active(w, actor_room, venue.as_ref())
         .map(|resolved| resolved.hull)
         .filter(|hull| sails.may_see(w, *hull))
         .or(commanded);
