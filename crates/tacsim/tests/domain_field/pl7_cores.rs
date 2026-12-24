@@ -314,3 +314,48 @@ fn e48_a_lapsed_or_forgotten_die_is_offered_again() {
         "no second die was cut"
     );
 }
+
+/// **A pull of the fitting shop reads the dies that lie there and not those it sold** (doc 53c §3.2,
+/// CL.18): the certificate of a die is kept for good. Somebody who could pay for a core, and who has
+/// no other business, asks what the shop does for them and where they stand in the end-user register.
+/// After three cores were made and delivered to the captain, both pulls read as many records as
+/// before the first. A die that lies unsold in the shop is seen.
+#[test]
+fn a_pull_of_the_shop_does_not_read_the_dies_it_sold() {
+    let mut world = world();
+    let captain = world.pilot;
+    fund(&mut world, captain, 4_000_000);
+    let reader = world.rig.tw.spawn_player("Window Shopper");
+    crate::excursions::with_account(&mut world.rig, reader, "WindowShopper", 9_024);
+    let line = format!("@account/open #{}={}", reader.0, tacsim::economy::CREDIT);
+    crate::excursions::god(&mut world.rig, &line);
+    fund(&mut world, reader, 4_000_000);
+    let reads = |world: &mut M8World| {
+        let _ = mush_core::read_count::take();
+        let shop = crate::port_feed_gates_core::core_shop(&mut world.rig.tw, reader);
+        let of_shop = mush_core::read_count::take();
+        assert_eq!(shop["core_shop"]["classes"][1]["can_buy"], true, "{shop}");
+        let register = crate::port_feed_gates_core::register_of(&mut world.rig.tw, reader);
+        assert_eq!(register["can_apply"], true, "{register}");
+        (of_shop, mush_core::read_count::take())
+    };
+    let before = reads(&mut world);
+    assert!(before.0 > 0 && before.1 > 0, "{before:?}");
+    for _ in 0..3 {
+        let ordered = run(&mut world.rig.tw, captain, "+core/buy II go");
+        assert!(ordered.contains("The counter takes your"), "{ordered}");
+        let _ = pump(&mut world, captain, 60, |w| at_work(w, w.pilot));
+        world.progress("advance_core_integration", 48);
+        let _ = pump(&mut world, captain, 70, |w| {
+            working(w.rig.tw.world(), w.pilot).is_none()
+        });
+    }
+    let made = DEPOT_STOCK - depot(&mut world, BOARDS);
+    assert_eq!(made, 6, "three dies were cut");
+    assert_eq!(reads(&mut world), before, "a pull reads the dies of old");
+    let agent = world.deployment.hardware.agents[1].actor;
+    let class = json!({"class": DieClass::II});
+    let _ = world.perform("industry", "issue_core_die", agent, class);
+    let with_one = reads(&mut world);
+    assert!(with_one.0 > before.0, "{with_one:?} and {before:?} before");
+}

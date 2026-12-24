@@ -43,7 +43,7 @@ use mush_economy::core_integration::{CoreClass, EndUserStanding, end_user_standi
 use mush_economy::{AccountId, Amount};
 use mush_industry::core_production::DieClass;
 use mush_industry::core_production::counter::{self, CounterView};
-use mush_inventory::{LotId, record::EndpointRef};
+use mush_inventory::{Lineage, LotId, record::EndpointRef};
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
@@ -249,6 +249,8 @@ pub(crate) struct Shop {
     /// The shop itself.
     pub(crate) factory: ObjId,
     agent: ObjId,
+    /// The agent's stock, where the dies they issue lie.
+    stock: EndpointRef,
 }
 
 /// **The launch's shop**: `Some` only where this crate's launch is composed and Active, with a
@@ -270,14 +272,11 @@ pub(crate) fn shop(w: &World) -> Option<Shop> {
         return None;
     }
     let hardware = &deployment.hardware;
-    let agent = hardware
-        .agents
-        .iter()
-        .map(|a| a.actor)
-        .find(|a| *a != mush_core::GOD)?;
+    let agent = hardware.agents.iter().find(|a| a.actor != mush_core::GOD)?;
     Some(Shop {
         factory: hardware.factory,
-        agent,
+        agent: agent.actor,
+        stock: EndpointRef(agent.stock),
     })
 }
 
@@ -376,20 +375,18 @@ fn wallet(w: &World, actor: ObjId) -> Result<(AccountId, i64), String> {
     Ok((account.id, available))
 }
 
-/// Pages of the retained die certificates a search for a spare die reads.
-const DIE_PAGES: usize = 16;
-/// Certificates a page reads.
-const DIE_PAGE: usize = 64;
-
 /// **The dies the shop's stock agent can offer again** (doc 48e, production G14), by class: from
-/// durable state, each retained certificate of `agent`'s whose die lot still lies whole and
-/// unheld in the stock it was minted into, and that no live offer names
-/// ([`counter::live_offered_lots`]), less the dies another request has drawn (`drawn`).
+/// durable state, each die lot of `shop.agent`'s that still lies whole and unheld in their stock and
+/// that no live offer names ([`counter::live_offered_lots`]), less the dies another request has drawn
+/// (`drawn`). The retained certificate that a lot names tells its class and its agent.
 ///
 /// The counter used to reuse only the dies this boot's record held that no offer had ever named,
 /// so a die issued before a restart, or named by an offer that lapsed, stayed in the agent's
-/// stock for good while the next order cut another die from the importer's finite depot.
-fn spare_dies(ctx: &impl Reads, agent: ObjId, drawn: &[LotId]) -> Vec<(DieClass, LotId)> {
+/// stock for good while the next order cut another die from the importer's finite depot. Then it
+/// read the certificates from their start, which are kept for every core that was ever made: each
+/// pull of `port.industry` read up to 1,024 of them, and no die behind those was found (doc 53c
+/// §3.2).
+fn spare_dies(ctx: &impl Reads, shop: &Shop, drawn: &[LotId]) -> Vec<(DieClass, LotId)> {
     let w = ctx.world();
     let Some(certificates) = w.module_state::<mush_industry::core_production::DieCertificates>()
     else {
@@ -401,34 +398,26 @@ fn spare_dies(ctx: &impl Reads, agent: ObjId, drawn: &[LotId]) -> Vec<(DieClass,
     else {
         return Vec::new();
     };
-    let live = counter::live_offered_lots(w);
-    let mut spare = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..DIE_PAGES {
-        let Ok(page) = ctx.page(certificates.handle(), cursor.as_deref(), DIE_PAGE) else {
-            break;
-        };
-        for entry in page.entries() {
-            let certificate = entry.value();
-            let lot = certificate.lot();
-            if certificate.agent() != agent || live.contains(&lot) || drawn.contains(&lot) {
-                continue;
-            }
-            let lies = matches!(
-                ctx.record(&inventory.lots, &lot),
-                Ok(Some(here)) if here.endpoint() == certificate.origin() && here.quantity() > 0
-            );
-            let free = matches!(ctx.record(&inventory.lot_holds, &lot), Ok(None));
-            if lies && free {
-                spare.push((certificate.class(), lot));
-            }
-        }
-        match page.next_after() {
-            Some(next) => cursor = Some(next.to_string()),
-            None => break,
-        }
+    // A stock that does not read is told in the log.
+    let stock = crate::port::works::lots_at(ctx, &inventory, shop.stock).unwrap_or_default();
+    if stock.is_empty() {
+        return Vec::new();
     }
-    spare
+    let live = counter::live_offered_lots(w);
+    stock
+        .into_iter()
+        .filter(|lot| !live.contains(&lot.id()) && !drawn.contains(&lot.id()) && lot.quantity() > 0)
+        .filter(|lot| matches!(ctx.record(&inventory.lot_holds, &lot.id()), Ok(None)))
+        .filter_map(|lot| {
+            let Lineage::Origin { source } = lot.lineage() else {
+                return None;
+            };
+            let certificate = ctx.record(certificates.handle(), &source.id.to_string());
+            let certificate = certificate.ok().flatten()?;
+            (certificate.lot() == lot.id() && certificate.agent() == shop.agent)
+                .then(|| (certificate.class(), lot.id()))
+        })
+        .collect()
 }
 
 /// The dies the counter's requests have drawn and not yet seen offered.
@@ -606,7 +595,7 @@ fn chain_text(lines: &[mush_industry::core_production::ChainLine]) -> String {
 
 /// The classes of the dies that the shop's agent can offer again ([`spare_dies`]).
 pub(crate) fn dies_in_stock(ctx: &impl Reads, shop: &Shop) -> Vec<DieClass> {
-    spare_dies(ctx, shop.agent, &drawn_dies(ctx.world()))
+    spare_dies(ctx, shop, &drawn_dies(ctx.world()))
         .into_iter()
         .map(|(class, _)| class)
         .collect()
@@ -1197,7 +1186,7 @@ fn counter_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::SceneId
         )
     });
     let mut spare = if wants_die {
-        spare_dies(ctx, shop.agent, &drawn_dies(ctx.w))
+        spare_dies(ctx, &shop, &drawn_dies(ctx.w))
     } else {
         Vec::new()
     };

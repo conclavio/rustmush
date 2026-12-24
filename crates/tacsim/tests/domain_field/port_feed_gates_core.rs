@@ -13,7 +13,7 @@ use crate::m8_world::M8World;
 mod port_sample;
 
 /// `who`'s `core_shop`.
-fn core_shop(tw: &mut TestWorld, who: ObjId) -> Value {
+pub(crate) fn core_shop(tw: &mut TestWorld, who: ObjId) -> Value {
     let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
     crate::support::pull_feed(tw, who, feed, json!({ "sections": ["core_shop"] }))
 }
