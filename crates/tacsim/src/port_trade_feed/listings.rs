@@ -76,6 +76,7 @@ pub(super) fn build_listings_json(
             "is_personal": l.is_personal(),
             "funded": available_qty > 0,
             "unit_price_minor": summary.price.minor(),
+            "net_unit_minor": mush_market::fees::bid_net_unit(w, l).map(|net| net.minor()),
             "price_text": format_price(w, summary.instrument.as_ref(), summary.price),
             "available_qty": available_qty,
             "wanted_qty": is_bid.then_some(l.quantity),

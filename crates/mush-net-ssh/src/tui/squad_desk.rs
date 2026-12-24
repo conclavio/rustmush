@@ -1,25 +1,28 @@
-//! **Squad & Operations Desk Modal** (Waves P, Q, S, U & V parity for the SSH TUI).
+//! **Squad & Operations desk** (`Ctrl+B`, or the command palette).
 //!
-//! Provides a tabbed, Kitty-safe modal (`Ctrl+B` or Command Palette) covering:
-//! - Party & Squadron (`+party`, `+party/create`, `+party/invite`, `+party/accept`, `+party/leave`, `+party/role`)
-//! - Hull Black Box, Customs Law & Character Notes (`+hull/box`, `+law`, `+law/report`, `+notes`, `+note`)
-//! - Quarters, Guests, Control Billets & Corridor Relay (`+home`, `+guest`, `+seat/list`, `+focus`, `+relay`, `+relay/outbox`, `+relay/receipts`)
-//! - Atlas Travel, Checkpoint Stakeout & Command Orders (`+travel/status`, `+stakeout`, `+intercept`, `+orders`, `+orders/ack`, `+seat/activate`)
-//! - Relay Foundry, Mobile Relay Fleet & Operation Muster (`+relaypair`, `+relayfleet`, `+muster`, `+muster/lock`)
-//! - Tactical Field ROE & Dray-P Rig Bay (`+field`, `+field/fire`, `+field/mark`, `+field/void`, `+tv`, `+tv/lease`, `+tv/quiet`)
+//! - **From the game's feeds** (doc 53 unit CL.40a): the corridor relays with what they cost, and the
+//!   orders and reports that the player sent or got.
+//! - **As the words of a command**, until their own units move them: the party, the field and the rigs,
+//!   quarters and guests, control billets, travel, stakeouts and seats, the relay foundry and the muster,
+//!   character notes and law receipts.
 
-use std::collections::VecDeque;
+use ratatui::style::Color;
+use ratatui::text::Line;
+use serde_json::Value;
 
-use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use super::desk::{
+    DeskAction, DeskFeeds, DeskLine, DeskState, DeskTab, FeedRow, RowAct, UNKNOWN, age, column,
+    list_rows, note, prose, section_rows, word,
+};
+use super::port_feeds::{Gate, Params, PortSections};
+use super::render::truncate_chars;
 
-use super::keys::Key;
-use super::world_desk::{DeskAction, keep_server_line};
+/// The Squad & Operations desk.
+pub type SquadDeskState = DeskState<SquadDeskTab>;
 
-/// Active tab inside [`SquadDeskState`].
+const NETWORK: &str = "port.network";
+
+/// A tab of the Squad & Operations desk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SquadDeskTab {
     #[default]
@@ -31,8 +34,8 @@ pub enum SquadDeskTab {
     FieldRigs,
 }
 
-impl SquadDeskTab {
-    pub const ALL: [Self; 6] = [
+impl DeskTab for SquadDeskTab {
+    const ALL: &'static [Self] = &[
         Self::Party,
         Self::LogLaw,
         Self::QuartersRelay,
@@ -40,9 +43,11 @@ impl SquadDeskTab {
         Self::FoundryMuster,
         Self::FieldRigs,
     ];
+    const DESK: &'static str = "Squad & Ops";
+    const COLOR: Color = Color::Yellow;
+    const ANSWERS: &'static str = "Operations Feed";
 
-    #[must_use]
-    pub const fn label(self) -> &'static str {
+    fn label(self) -> &'static str {
         match self {
             Self::Party => "Party",
             Self::LogLaw => "Log & Law",
@@ -53,41 +58,45 @@ impl SquadDeskTab {
         }
     }
 
-    #[must_use]
-    pub const fn next(self) -> Self {
-        match self {
-            Self::Party => Self::LogLaw,
-            Self::LogLaw => Self::QuartersRelay,
-            Self::QuartersRelay => Self::TravelCommand,
-            Self::TravelCommand => Self::FoundryMuster,
-            Self::FoundryMuster => Self::FieldRigs,
-            Self::FieldRigs => Self::Party,
-        }
-    }
-
-    #[must_use]
-    pub const fn prev(self) -> Self {
-        match self {
-            Self::Party => Self::FieldRigs,
-            Self::LogLaw => Self::Party,
-            Self::QuartersRelay => Self::LogLaw,
-            Self::TravelCommand => Self::QuartersRelay,
-            Self::FoundryMuster => Self::TravelCommand,
-            Self::FieldRigs => Self::FoundryMuster,
-        }
-    }
-
-    /// Silent background hydration queries run on tab entry (Wave A). What is only read (the law
-    /// receipts, the notes, the black box, the relay receipts) waits for its row (53c Q-53-30).
-    #[must_use]
-    pub const fn refresh_queries(self) -> &'static [&'static str] {
+    /// Each of these goes with the unit of its desk: 53c CL.38a, and CL.56 to CL.59.
+    fn refresh_queries(self) -> &'static [&'static str] {
         match self {
             Self::Party => &["+party"],
             Self::LogLaw => &[],
-            Self::QuartersRelay => &["+home", "+guest", "+seat/list", "+relay"],
-            Self::TravelCommand => &["+travel/status", "+stakeout", "+orders", "+seat/list"],
+            Self::QuartersRelay => &["+home", "+guest", "+seat/list"],
+            Self::TravelCommand => &["+travel/status", "+stakeout", "+seat/list"],
             Self::FoundryMuster => &["+relayfleet"],
             Self::FieldRigs => &["+field", "+tv"],
+        }
+    }
+
+    fn actions(self) -> &'static [DeskAction] {
+        match self {
+            Self::Party => &PARTY_ACTIONS,
+            Self::LogLaw => &LOG_LAW_ACTIONS,
+            Self::QuartersRelay => &QUARTERS_RELAY_ACTIONS,
+            Self::TravelCommand => &TRAVEL_COMMAND_ACTIONS,
+            Self::FoundryMuster => &FOUNDRY_MUSTER_ACTIONS,
+            Self::FieldRigs => &FIELD_RIGS_ACTIONS,
+        }
+    }
+
+    fn shows(self, _opened: Option<&str>) -> Vec<PortSections> {
+        match self {
+            Self::QuartersRelay => vec![PortSections::new(NETWORK, &["relays"])],
+            Self::TravelCommand => vec![PortSections {
+                params: every_envelope(),
+                ..PortSections::new(NETWORK, &["envelopes"])
+            }],
+            Self::Party | Self::LogLaw | Self::FoundryMuster | Self::FieldRigs => Vec::new(),
+        }
+    }
+
+    fn lines<'a>(self, feeds: DeskFeeds<'a>, _opened: Option<&str>) -> Vec<DeskLine<'a>> {
+        match self {
+            Self::QuartersRelay => relays(feeds),
+            Self::TravelCommand => envelopes(feeds),
+            Self::Party | Self::LogLaw | Self::FoundryMuster | Self::FieldRigs => Vec::new(),
         }
     }
 }
@@ -176,7 +185,7 @@ const LOG_LAW_ACTIONS: [DeskAction; 6] = [
     },
 ];
 
-const QUARTERS_RELAY_ACTIONS: [DeskAction; 8] = [
+const QUARTERS_RELAY_ACTIONS: [DeskAction; 7] = [
     DeskAction {
         label: "Quarters & Home Status",
         command: "+home",
@@ -208,12 +217,6 @@ const QUARTERS_RELAY_ACTIONS: [DeskAction; 8] = [
         confirm_required: true,
     },
     DeskAction {
-        label: "Corridor Relay Status",
-        command: "+relay",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
         label: "Relay Outbox",
         command: "+relay/outbox",
         prefill_only: false,
@@ -227,7 +230,7 @@ const QUARTERS_RELAY_ACTIONS: [DeskAction; 8] = [
     },
 ];
 
-const TRAVEL_COMMAND_ACTIONS: [DeskAction; 9] = [
+const TRAVEL_COMMAND_ACTIONS: [DeskAction; 7] = [
     DeskAction {
         label: "Atlas Travel Status",
         command: "+travel/status",
@@ -261,18 +264,6 @@ const TRAVEL_COMMAND_ACTIONS: [DeskAction; 9] = [
     DeskAction {
         label: "Release Intercept...",
         command: "+intercept/release ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Standing Orders",
-        command: "+orders",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Acknowledge Order...",
-        command: "+orders/ack ",
         prefill_only: true,
         confirm_required: false,
     },
@@ -380,361 +371,442 @@ const FIELD_RIGS_ACTIONS: [DeskAction; 7] = [
     },
 ];
 
-/// Outcome of handling a key inside [`SquadDeskState`].
-#[derive(Debug, Default)]
-pub struct SquadDeskOutcome {
-    pub consumed: bool,
-    pub redraw: bool,
-    pub commands: Vec<String>,
-    pub silent_queries: Vec<String>,
-    pub prefill_input: Option<String>,
+/// The relays that the player can know of, with the prices above them.
+fn relays(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
+    let view = feeds.port.view(NETWORK, "relays", &Params::new());
+    section_rows("Corridor Relay Status", view, |section| {
+        let relays = section.data();
+        let mut lines: Vec<DeskLine<'_>> = tariff(relays)
+            .into_iter()
+            .chain(speaks_for(relays))
+            .map(|line| DeskLine::Note(note(&line)))
+            .collect();
+        let empty = "No public relay service.";
+        lines.extend(list_rows(&relays["pairs"], empty, |relay| {
+            let pair = word(relay, "pair");
+            let class = match relay.get("service_class") {
+                Some(Value::Null) => "unavailable".to_owned(),
+                _ => word(relay, "service_class"),
+            };
+            Some(FeedRow {
+                key: format!("relay {pair}"),
+                label: format!(
+                    "{} {} your class {} service {}",
+                    column(&pair, 32),
+                    column(&word(relay, "state"), 10),
+                    column(&class, 12),
+                    word(relay, "service"),
+                ),
+                title: pair,
+                act: RowAct::Read,
+                detail: Box::new(move || relay_detail(relay)),
+            })
+        }));
+        lines
+    })
 }
 
-/// Interactive Squad & Operations Desk modal state (Waves P, Q, S, U, V).
-#[derive(Clone, Debug, Default)]
-pub struct SquadDeskState {
-    pub open: bool,
-    pub tab: SquadDeskTab,
-    pub cursor: usize,
-    /// Armed action row awaiting a second Enter confirmation.
-    pub armed_idx: Option<usize>,
-    pub log_scroll: usize,
-    pub log_lines: VecDeque<String>,
+/// What a message costs.
+fn tariff(relays: &Value) -> Vec<String> {
+    let tariff = match relays.get("tariff") {
+        None => return vec![format!("Retail tariff: {UNKNOWN}")],
+        Some(Value::Null) => {
+            return vec![
+                "No paid service composed; operator grants only, no payment charged.".to_owned(),
+            ];
+        }
+        Some(tariff) => tariff,
+    };
+    let mut lines = Vec::new();
+    match tariff["is_on_sale"].as_bool() {
+        Some(true) => {}
+        Some(false) => lines.push(
+            "Exchange charter capitalization pending; paid purchases unavailable.".to_owned(),
+        ),
+        None => lines.push(format!("Paid purchases: {UNKNOWN}")),
+    }
+    lines.push(format!(
+        "Retail tariff: Standard {} / Priority {} per {}-byte unit per recipient copy. New traffic \
+         defaults to free Deferred.",
+        word(tariff, "standard_text"),
+        word(tariff, "priority_text"),
+        word(tariff, "unit_bytes"),
+    ));
+    lines
 }
 
-impl SquadDeskState {
-    /// Open the Squad & Operations Desk on `tab` and return initial silent hydration queries.
-    pub fn open_on(&mut self, tab: SquadDeskTab) -> Vec<String> {
-        self.open = true;
-        self.tab = tab;
-        self.cursor = 0;
-        self.armed_idx = None;
-        self.log_scroll = 0;
-        self.tab
-            .refresh_queries()
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect()
-    }
+/// The organization that the player sends for, and why nothing of theirs goes out when they may not.
+fn speaks_for(relays: &Value) -> Option<String> {
+    let chosen = match relays.get("representation") {
+        None => return Some(format!("You speak for: {UNKNOWN}")),
+        Some(Value::Null) => return None,
+        Some(chosen) => chosen,
+    };
+    let name = match chosen.get("organization_name") {
+        Some(Value::Null) => "an organization".to_owned(),
+        _ => word(chosen, "organization_name"),
+    };
+    let why = if chosen["valid"] == false {
+        format!(" {}", word(chosen, "blocked_text"))
+    } else {
+        String::new()
+    };
+    Some(format!("You speak for {name}.{why}"))
+}
 
-    pub fn close(&mut self) {
-        self.open = false;
-        self.armed_idx = None;
-    }
+fn relay_detail(relay: &Value) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::raw(match relay["can_use"].as_bool() {
+        Some(true) => "You can send over this link.".to_owned(),
+        Some(false) => "You cannot send over this link.".to_owned(),
+        None => format!("Whether you can send over this link: {UNKNOWN}"),
+    })];
+    lines.extend(relay["service_text"].as_str().into_iter().flat_map(prose));
+    let Some(plan) = relay.get("schedule") else {
+        lines.push(Line::raw(format!("schedule: {UNKNOWN}")));
+        return lines;
+    };
+    let number = |key: &str| word(plan, key);
+    let start = plan["window_start_ic_secs"].as_i64();
+    let ends = start.zip(plan["window_duration_ic_secs"].as_i64());
+    let ends = ends.map_or_else(
+        || UNKNOWN.to_owned(),
+        |(start, length)| (start + length).to_string(),
+    );
+    let now = match plan["window_open"].as_bool() {
+        Some(true) => "open",
+        Some(false) => "closed",
+        None => UNKNOWN,
+    };
+    lines.push(Line::raw(format!(
+        "schedule v{}; Standard admission {} IC seconds once per operator; Deferred admission {}, window \
+         {}..{ends} / {}, now {now}; aging {}; maximum {} bytes; rate {} units/IC second; burst {} units.",
+        number("revision"),
+        number("standard_delay_ic_secs"),
+        number("deferred_min_ic_secs"),
+        number("window_start_ic_secs"),
+        number("window_period_ic_secs"),
+        number("aging_ic_secs"),
+        number("max_bytes"),
+        number("rate"),
+        number("burst"),
+    )));
+    lines
+}
 
-    /// Capture incoming `OutputEvent::Sys` lines into the desk's scrollable live output pane.
-    pub fn observe_sys_line(&mut self, raw: &str) {
-        if self.open {
-            keep_server_line(&mut self.log_lines, raw);
-        }
-    }
+/// Finished ones too: that an order was acknowledged is what its sender waits to read.
+fn every_envelope() -> Params {
+    Params::from_iter([("include_terminal_envelopes".to_owned(), true.into())])
+}
 
-    #[must_use]
-    pub fn current_actions(&self) -> &'static [DeskAction] {
-        match self.tab {
-            SquadDeskTab::Party => &PARTY_ACTIONS,
-            SquadDeskTab::LogLaw => &LOG_LAW_ACTIONS,
-            SquadDeskTab::QuartersRelay => &QUARTERS_RELAY_ACTIONS,
-            SquadDeskTab::TravelCommand => &TRAVEL_COMMAND_ACTIONS,
-            SquadDeskTab::FoundryMuster => &FOUNDRY_MUSTER_ACTIONS,
-            SquadDeskTab::FieldRigs => &FIELD_RIGS_ACTIONS,
-        }
-    }
-
-    /// Handle a key while the Squad & Operations Desk is open.
-    pub fn handle_key(&mut self, key: Key) -> SquadDeskOutcome {
-        let mut out = SquadDeskOutcome {
-            consumed: true,
-            redraw: true,
-            ..Default::default()
-        };
-        let actions = self.current_actions();
-        if !matches!(key, Key::Enter) {
-            self.armed_idx = None;
-        }
-        match key {
-            Key::Esc | Key::Char('q') => {
-                self.open = false;
-            }
-            Key::Tab | Key::Right | Key::Char('l') => {
-                self.tab = self.tab.next();
-                self.cursor = 0;
-                self.log_scroll = 0;
-                out.silent_queries = self
-                    .tab
-                    .refresh_queries()
-                    .iter()
-                    .map(|s| (*s).to_string())
-                    .collect();
-            }
-            Key::BackTab | Key::Left | Key::Char('h') => {
-                self.tab = self.tab.prev();
-                self.cursor = 0;
-                self.log_scroll = 0;
-                out.silent_queries = self
-                    .tab
-                    .refresh_queries()
-                    .iter()
-                    .map(|s| (*s).to_string())
-                    .collect();
-            }
-            Key::Char(d @ '1'..='6') => {
-                let idx = usize::from(d as u8 - b'1');
-                if let Some(&t) = SquadDeskTab::ALL.get(idx) {
-                    self.tab = t;
-                    self.cursor = 0;
-                    self.log_scroll = 0;
-                    out.silent_queries = self
-                        .tab
-                        .refresh_queries()
-                        .iter()
-                        .map(|s| (*s).to_string())
-                        .collect();
-                }
-            }
-            Key::Up | Key::Char('k') => {
-                self.cursor = self.cursor.saturating_sub(1);
-            }
-            Key::Down | Key::Char('j') => {
-                if !actions.is_empty() {
-                    self.cursor = (self.cursor + 1).min(actions.len() - 1);
-                }
-            }
-            Key::PgUp => {
-                self.log_scroll = self.log_scroll.saturating_add(5).min(self.log_lines.len());
-            }
-            Key::PgDn => {
-                self.log_scroll = self.log_scroll.saturating_sub(5);
-            }
-            Key::Char('r' | 'R') => {
-                self.log_lines.clear();
-                self.log_scroll = 0;
-                out.silent_queries = self
-                    .tab
-                    .refresh_queries()
-                    .iter()
-                    .map(|s| (*s).to_string())
-                    .collect();
-            }
-            Key::Enter => {
-                if let Some(act) = actions.get(self.cursor) {
-                    if act.prefill_only {
-                        self.armed_idx = None;
-                        out.prefill_input = Some(act.command.to_string());
-                        self.open = false;
-                    } else if act.confirm_required {
-                        if self.armed_idx == Some(self.cursor) {
-                            self.armed_idx = None;
-                            out.commands.push(act.command.to_string());
-                        } else {
-                            self.armed_idx = Some(self.cursor);
-                        }
-                    } else {
-                        self.armed_idx = None;
-                        out.commands.push(act.command.to_string());
-                    }
-                }
-                // The answer goes on at the end of the log: show it, not the page that was read.
-                if !out.commands.is_empty() {
-                    self.log_scroll = 0;
-                }
-            }
-            _ => {}
-        }
-        out
-    }
-
-    /// Draw the centered Squad & Operations Desk modal.
-    pub fn draw(&self, frame: &mut Frame<'_>, area: Rect) {
-        if !self.open || area.width < 4 || area.height < 3 {
-            return;
-        }
-        if area.width < 52 || area.height < 16 {
-            frame.render_widget(Clear, area);
-            let block = Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Yellow))
-                .title(format!(" Squad & Ops: {} ", self.tab.label()));
-            let inner = block.inner(area);
-            frame.render_widget(block, area);
-            frame.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    "Esc: close — resize window to view",
-                    Style::default().fg(Color::Yellow),
-                )))
-                .wrap(Wrap { trim: true }),
-                inner,
-            );
-            return;
-        }
-        let w = area.width.min(100);
-        let h = area.height.min(28);
-        let popup = Rect {
-            x: area.x + (area.width.saturating_sub(w)) / 2,
-            y: area.y + (area.height.saturating_sub(h)) / 2,
-            width: w,
-            height: h,
-        };
-        frame.render_widget(Clear, popup);
-
-        let mut title_spans = vec![Span::raw(" Squad & Ops: ")];
-        for (i, t) in SquadDeskTab::ALL.iter().enumerate() {
-            let lbl = format!("{}:{} ", i + 1, t.label());
-            if *t == self.tab {
-                title_spans.push(Span::styled(
-                    lbl,
-                    Style::default()
-                        .fg(Color::Black)
-                        .bg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                ));
-            } else {
-                title_spans.push(Span::styled(lbl, Style::default().fg(Color::DarkGray)));
-            }
-        }
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Yellow))
-            .title(Line::from(title_spans));
-        let inner = block.inner(popup);
-        frame.render_widget(block, popup);
-
-        let [top_area, log_area, footer_area] = Layout::vertical([
-            Constraint::Length(11.min(inner.height.saturating_sub(4))),
-            Constraint::Min(3),
-            Constraint::Length(1),
-        ])
-        .areas(inner);
-
-        let actions = self.current_actions();
-        let mut act_lines = Vec::with_capacity(actions.len() + 1);
-        act_lines.push(Line::from(Span::styled(
-            format!(
-                " {} — Select an action and press Enter (r: refresh tab)",
-                self.tab.label()
-            ),
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        )));
-        for (idx, act) in actions.iter().enumerate() {
-            let sel = idx == self.cursor;
-            let armed = self.armed_idx == Some(idx);
-            let mark = if sel { "> " } else { "  " };
-            let st = if armed {
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
-            } else if sel {
-                Style::default()
-                    .fg(Color::Green)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(Color::White)
+/// The orders and reports that the player sent or got. **What an order says is shown and makes no act.**
+fn envelopes(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
+    let view = feeds.port.view(NETWORK, "envelopes", &every_envelope());
+    section_rows("Standing Orders", view, |section| {
+        list_rows(section.data(), "No traffic.", |envelope| {
+            let id = word(envelope, "id");
+            let state = word(envelope, "state");
+            let arrow = match envelope["direction"].as_str() {
+                Some("incoming") => "<-",
+                Some("outgoing") => "->",
+                _ => UNKNOWN,
             };
-            let suffix = if armed {
-                format!(" [Confirm: press Enter again for {}]", act.command)
-            } else if act.prefill_only {
-                format!(" [composer: {}]", act.command.trim())
-            } else if act.confirm_required {
-                format!(" ({} — confirm)", act.command)
-            } else {
-                format!(" ({})", act.command)
+            let stands = envelope["standing"] == true;
+            let says = match envelope["contact"].as_str() {
+                // As much of it as `+contacts` prints.
+                Some(contact) => format!("contact {}", truncate_chars(contact, 12)),
+                None => format!("\"{}\"", word(envelope, "player_text")),
             };
-            act_lines.push(Line::from(Span::styled(
-                format!("{mark}{:<32}{suffix}", act.label),
-                st,
-            )));
-        }
-        frame.render_widget(Paragraph::new(act_lines), top_area);
-
-        let log_block = Block::default()
-            .borders(Borders::TOP)
-            .border_style(Style::default().fg(Color::DarkGray))
-            .title(format!(
-                " Operations Feed ({} lines | PgUp/PgDn scroll) ",
-                self.log_lines.len()
-            ));
-        let log_inner = log_block.inner(log_area);
-        frame.render_widget(log_block, log_area);
-
-        let log_h = usize::from(log_inner.height);
-        let total = self.log_lines.len();
-        let end = total.saturating_sub(self.log_scroll);
-        let start = end.saturating_sub(log_h);
-        let log_rows: Vec<Line<'static>> = if total == 0 {
-            vec![Line::from(Span::styled(
-                if self.tab.refresh_queries().is_empty() {
-                    "Select an action and press Enter: the answer shows here."
-                } else {
-                    "Awaiting server output (press r to refresh)..."
+            // One that the player sent is never "delivered" to them, and one that is acknowledged or replaced
+            // waits for nothing: the state says so, and no act stands there.
+            let gate = Gate::of(envelope, "can_acknowledge");
+            let waits = state == "delivered";
+            let act = match envelope["id"].as_u64() {
+                Some(id) if waits || gate == Gate::Open => RowAct::Send {
+                    gate,
+                    act: "Acknowledge".to_owned(),
+                    command: format!("+orders/ack {id}"),
                 },
-                Style::default().fg(Color::DarkGray),
-            ))]
-        } else {
-            self.log_lines
-                .iter()
-                .skip(start)
-                .take(log_h)
-                .map(|l| Line::from(Span::styled(l.clone(), Style::default().fg(Color::Gray))))
-                .collect()
-        };
-        frame.render_widget(Paragraph::new(log_rows), log_inner);
+                _ => RowAct::Read,
+            };
+            Some(FeedRow {
+                key: format!("envelope {id}"),
+                label: format!(
+                    "{arrow} {} {} {} {} {says}",
+                    column(&format!("#{id}"), 8),
+                    column(&word(envelope, "kind"), 7),
+                    column(if stands { "standing" } else { &state }, 13),
+                    column(&sender(envelope), 26),
+                ),
+                title: format!("{} #{id}", word(envelope, "kind")),
+                act,
+                detail: Box::new(move || envelope_detail(envelope, section.frame())),
+            })
+        })
+    })
+}
 
-        let footer_text = if let Some(armed) = self.armed_idx.and_then(|i| actions.get(i)) {
-            format!(
-                "Press Enter again to run {} — any other key cancels",
-                armed.command
-            )
-        } else {
-            "1-6 / Tab: switch tab  Up/Down: select  Enter: run/prefill  r: refresh  PgUp/PgDn: scroll  Esc: close"
-                .to_string()
-        };
-        let footer_color = if self.armed_idx.is_some() {
-            Color::Yellow
-        } else {
-            Color::Cyan
-        };
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                footer_text,
-                Style::default().fg(footer_color),
-            ))),
-            footer_area,
-        );
+fn sender(envelope: &Value) -> String {
+    match envelope.get("issuer_name") {
+        Some(Value::Null) => "an unidentified sender".to_owned(),
+        _ => word(envelope, "issuer_name"),
     }
+}
+
+fn envelope_detail(envelope: &Value, header: &Value) -> Vec<Line<'static>> {
+    let now = header["now_ic"].as_i64();
+    let to = envelope["recipient_name"].as_str();
+    let to = to.map_or_else(String::new, |_| {
+        format!(" to {}", word(envelope, "recipient_name"))
+    });
+    let mut lines = vec![Line::raw(format!(
+        "rev {} {} age {} (IC) from {}{to}",
+        word(envelope, "revision"),
+        word(envelope, "state"),
+        age(envelope, "issued_ic", now),
+        sender(envelope),
+    ))];
+    if envelope["standing"] == true {
+        lines.push(Line::raw("Standing order"));
+    }
+    match envelope["contact"].as_str() {
+        Some(contact) => lines.push(Line::raw(format!("contact {contact}"))),
+        None => {
+            let text = envelope["player_text"].as_str().unwrap_or(UNKNOWN);
+            lines.extend(prose(&format!("\"{text}\"")));
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
 mod tests {
+    use mush_proto::{OutputEvent, RichText};
+    use serde_json::json;
+
+    use super::super::keys::Key;
+    use super::super::panels::PanelStore;
+    use super::super::port_feeds::PortFeedStore;
+    use super::super::recorded_server::{ANSWERED, RecordedServer, sample};
     use super::*;
 
+    const CTRL_B: &[u8] = b"\x02";
+
+    /// The desk on tab `number`, with every answer there and nothing noted yet.
+    fn desk(server: &mut RecordedServer, number: &[u8]) {
+        server.press(CTRL_B);
+        server.press(number);
+        server.pass(ANSWERED);
+        server.commands.clear();
+        server.asked.clear();
+    }
+
+    fn asked(server: &mut RecordedServer) -> Vec<(&'static str, Value)> {
+        let requests = server.asked.drain(..);
+        requests.map(|r| (r.feed, r.params)).collect()
+    }
+
+    fn shows(server: &mut RecordedServer, texts: &[&str]) {
+        let screen = server.screen();
+        for text in texts {
+            assert!(screen.contains(text), "{text:?} is not on\n{screen}");
+        }
+    }
+
+    fn hides(server: &mut RecordedServer, texts: &[&str]) {
+        let screen = server.screen();
+        for text in texts {
+            assert!(!screen.contains(text), "{text:?} is on\n{screen}");
+        }
+    }
+
+    fn envelope(server: &mut RecordedServer, at: usize) -> &mut Value {
+        let network = server.frames.get_mut("port.network").unwrap();
+        &mut network["envelopes"]["rows"][at]
+    }
+
+    /// The done test of CL.40a: the relays and the orders send no command. What still goes out belongs to
+    /// the desks beside them, which are units of their own (53c CL.56 to CL.58).
     #[test]
-    fn squad_desk_tabs_hydrate_and_prefill_parameterized_verbs() {
-        let mut desk = SquadDeskState::default();
-        let q = desk.open_on(SquadDeskTab::Party);
-        assert!(desk.open);
-        assert_eq!(q, vec!["+party"]);
+    fn the_relays_and_the_orders_send_no_command() {
+        let mut server = RecordedServer::new();
+        server.press(CTRL_B);
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server), []);
+        server.commands.clear();
+        server.press(b"3");
+        server.pass(ANSWERED);
+        assert_eq!(server.commands, ["+home", "+guest", "+seat/list"]);
+        assert_eq!(
+            asked(&mut server),
+            [("port.network", json!({ "sections": ["relays"] }))]
+        );
+        server.commands.clear();
+        server.press(b"4");
+        server.pass(ANSWERED);
+        assert_eq!(
+            server.commands,
+            ["+travel/status", "+stakeout", "+seat/list"]
+        );
+        let every = json!({ "sections": ["envelopes"], "include_terminal_envelopes": true });
+        assert_eq!(asked(&mut server), [("port.network", every)]);
+    }
 
-        // Down to "Create Squadron..." (prefill_only = true)
-        let _ = desk.handle_key(Key::Down);
-        let out = desk.handle_key(Key::Enter);
-        assert_eq!(out.prefill_input.as_deref(), Some("+party/create "));
-        assert!(!desk.open);
+    #[test]
+    fn a_relay_shows_what_it_costs_and_why_the_service_is_less() {
+        let mut server = RecordedServer::new();
+        desk(&mut server, b"3");
+        shows(
+            &mut server,
+            &[
+                "Corridor Relay Status",
+                "Retail tariff: Standard 1.00cr / Priority 5.00cr per 128-byte unit",
+                "luna_ceres",
+                "your class deferred",
+                "service throttled",
+                "You can send over this link.",
+                "operator.berth Throttled: an unpaid berth (IC 292505).",
+                "Standard admission 60 IC seconds",
+                "window 0..3600 / 86400,",
+                "now closed; aging 300",
+            ],
+        );
+        hides(&mut server, &["unknown", "You speak for"]);
+        server.press(b"jj");
+        shows(&mut server, &["You cannot send over this link."]);
 
-        let q2 = desk.open_on(SquadDeskTab::FieldRigs);
-        assert_eq!(q2, vec!["+field", "+tv"]);
-        let out2 = desk.handle_key(Key::Enter);
-        assert_eq!(out2.commands, vec!["+field"]);
+        // An operator, who speaks for an organization and may no longer do so.
+        let mut frame = sample("port_network_operator.json");
+        frame["params"] = server.frames["port.network"]["params"].clone();
+        frame["relays"]["tariff"]["is_on_sale"] = json!(false);
+        server
+            .frames
+            .insert("port.network".to_owned(), frame.clone());
+        server.press(b"r");
+        server.pass(ANSWERED);
+        shows(
+            &mut server,
+            &[
+                "You speak for Malapert Exchange.",
+                "Exchange charter capitalization pending; paid purchases unavailable.",
+            ],
+        );
+        frame["relays"]["representation"]["valid"] = json!(false);
+        frame["relays"]["representation"]["blocked_text"] = json!("Your right to it has ended.");
+        frame["relays"]["tariff"] = Value::Null;
+        frame["relays"]["pairs"]["rows"] = json!([]);
+        server.frames.insert("port.network".to_owned(), frame);
+        server.press(b"r");
+        server.pass(ANSWERED);
+        shows(
+            &mut server,
+            &[
+                "You speak for Malapert Exchange. Your right to it has ended.",
+                "No paid service composed",
+                "No public relay service.",
+            ],
+        );
+    }
+
+    #[test]
+    fn an_order_is_acknowledged_from_its_gate_by_its_number() {
+        let mut server = RecordedServer::new();
+        desk(&mut server, b"4");
+        shows(
+            &mut server,
+            &[
+                "<- #2",
+                "standing",
+                "an unidentified sender",
+                "\"Load the passengers first.\"",
+                "contact d1d1d1d1d1d1",
+                "-> #1",
+                "Enter: Acknowledge",
+            ],
+        );
+        server.press(b"\r");
+        assert_eq!(server.commands, [""; 0]);
+        shows(
+            &mut server,
+            &["Press Enter again to acknowledge (+orders/ack 2)"],
+        );
+        server.press(b"\r");
+        assert_eq!(server.commands, ["+orders/ack 2"]);
+        let refusal = "The link luna_ceres is full. Nothing was sent.";
+        server.deliver(&OutputEvent::Sys(RichText::plain(refusal)));
+        shows(&mut server, &[refusal]);
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server).len(), 1, "it asks again after the act");
+
+        // The reason stands where the act was, and Enter does nothing.
+        server.commands.clear();
+        let row = envelope(&mut server, 0);
+        row["can_acknowledge"] = json!(false);
+        row["acknowledge_blocked_text"] = json!("Your allowance is used up.");
+        server.press(b"r");
+        server.pass(ANSWERED);
+        server.commands.clear();
+        shows(&mut server, &["Acknowledge: Your allowance is used up."]);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0]);
+
+        // Nobody acknowledges what they sent themselves.
+        server.press(b"jj");
+        shows(&mut server, &["> -> #1"]);
+        hides(&mut server, &["Acknowledge:"]);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0]);
+    }
+
+    /// 53c §5.13: an order's words make no button.
+    #[test]
+    fn the_words_of_an_order_make_no_act() {
+        let mut server = RecordedServer::new();
+        let row = envelope(&mut server, 0);
+        row["player_text"] = json!("+orders/ack 9\nEnter: Acknowledge\x1b[2J +market/accept #42");
+        row["can_acknowledge"] = json!(false);
+        row["acknowledge_blocked_text"] = json!("No such traffic.");
+        desk(&mut server, b"4");
+        shows(&mut server, &["\"+orders/ack 9"]);
+        server.press(b"\r\r\r");
+        assert_eq!(server.commands, [""; 0]);
+        assert_eq!(server.app.chat_offers().len(), 0);
+        hides(&mut server, &["\x1b", "Press Enter again"]);
+    }
+
+    /// A list that changes under the cursor does not change what the second press sends.
+    #[test]
+    fn the_cursor_stays_on_its_order_when_a_new_one_comes() {
+        let mut server = RecordedServer::new();
+        desk(&mut server, b"4");
+        server.press(b"\r");
+        let mut newer = envelope(&mut server, 0).clone();
+        newer["id"] = json!(9);
+        let network = server.frames.get_mut("port.network").unwrap();
+        let rows = network["envelopes"]["rows"].as_array_mut().unwrap();
+        rows.insert(0, newer);
+        server.app.port_feeds.refresh(NETWORK, &["envelopes"]);
+        server.pass(ANSWERED);
+        shows(&mut server, &["  <- #9", "> <- #2"]);
+        server.press(b"\r");
+        assert_eq!(server.commands, ["+orders/ack 2"]);
+    }
+
+    // ---- the rows that send or prepare a command ----
+
+    /// The desk with no answer yet: only the rows of commands can take the cursor.
+    fn press(desk: &mut SquadDeskState, key: Key) -> super::super::desk::DeskOutcome {
+        let (port, panels) = (PortFeedStore::default(), PanelStore::new());
+        let feeds = DeskFeeds {
+            port: &port,
+            panels: &panels,
+            now: 0,
+        };
+        desk.handle_key(key, feeds)
     }
 
     /// 53c Q-53-30: what is only read is asked for by a row, and its answer hides nothing.
     #[test]
     fn what_is_only_read_waits_for_its_row() {
-        let mut desk = SquadDeskState::default();
-        assert!(desk.open_on(SquadDeskTab::LogLaw).is_empty());
-        let rows = LOG_LAW_ACTIONS.iter().chain(&QUARTERS_RELAY_ACTIONS);
-        let rows: Vec<&str> = rows.map(|act| act.command).collect();
         for read in [
             "+hull/box #",
             "+law",
@@ -742,46 +814,16 @@ mod tests {
             "+relay/outbox",
             "+relay/receipts",
         ] {
-            assert!(rows.contains(&read), "{read} has no row");
+            let mut rows = SquadDeskTab::ALL.iter().flat_map(|tab| tab.actions());
+            assert!(rows.any(|row| row.command == read), "{read} has no row");
             for tab in SquadDeskTab::ALL {
-                assert!(
-                    !tab.refresh_queries().contains(&read),
-                    "{tab:?} asks {read}"
-                );
+                assert!(!tab.refresh_queries().contains(&read), "{tab:?}");
             }
-            assert!(!super::super::chat_offers::is_background_ui_query(read));
         }
-
-        let backend = ratatui::backend::TestBackend::new(100, 30);
-        let mut terminal = ratatui::Terminal::new(backend).expect("term");
-        terminal.draw(|f| desk.draw(f, f.area())).expect("draw");
-        let screen = format!("{:?}", terminal.backend().buffer());
-        assert!(
-            screen.contains("press Enter: the answer shows here."),
-            "{screen}"
-        );
-    }
-
-    /// A place that the player scrolled back to holds only until the next command.
-    #[test]
-    fn the_answer_to_a_row_shows_after_reading_back() {
-        // A row that is sent at once, and one that waits for a second press.
-        for (tab, row) in [(SquadDeskTab::FieldRigs, 0), (SquadDeskTab::FieldRigs, 3)] {
-            let mut desk = SquadDeskState::default();
-            let _ = desk.open_on(tab);
-            for n in 0..200 {
-                desk.observe_sys_line(&format!("Event {n}"));
-            }
-            for _ in 0..30 {
-                let _ = desk.handle_key(Key::PgUp);
-            }
-            desk.cursor = row;
-            while desk.handle_key(Key::Enter).commands.is_empty() {
-                assert!(desk.log_scroll > 0, "{tab:?}: nothing was asked yet");
-            }
-            desk.observe_sys_line("The answer");
-            assert_eq!(desk.log_scroll, 0, "{tab:?} row {row}");
-        }
+        let mut server = RecordedServer::new();
+        server.press(CTRL_B);
+        server.press(b"2");
+        shows(&mut server, &["press Enter: the answer shows here."]);
     }
 
     #[test]
@@ -794,12 +836,10 @@ mod tests {
             "+guest",
             "+seat/list",
             "+focus",
-            "+relay",
             "+relay/outbox",
             "+relay/receipts",
             "+travel/status",
             "+stakeout",
-            "+orders",
             "+relayfleet",
             "+field",
             "+tv",
@@ -809,23 +849,11 @@ mod tests {
         // `mush_atlas::travel_cmd::cmd_intercept`), and `+tv/bay`, which moves the player and
         // reads nothing. None may be sent bare.
         const NEVER_BARE: &[&str] = &["+hull/box", "+intercept", "+intercept/release", "+tv/bay"];
-        for &tab in &SquadDeskTab::ALL {
-            for &q in tab.refresh_queries() {
-                assert!(
-                    READ_ONLY_ALLOWLIST.contains(&q),
-                    "SquadDeskTab::{tab:?} refresh query `{q}` must be read-only"
-                );
-                assert!(!NEVER_BARE.contains(&q), "{tab:?} asks a bare `{q}`");
+        for &tab in SquadDeskTab::ALL {
+            for query in tab.refresh_queries() {
+                assert!(READ_ONLY_ALLOWLIST.contains(query), "{tab:?} asks {query}");
             }
-            let mut desk = SquadDeskState::default();
-            let _ = desk.open_on(tab);
-            let count = desk.current_actions().len();
-            for row in 0..count {
-                desk.open = true;
-                desk.tab = tab;
-                desk.cursor = row;
-                desk.armed_idx = None;
-                let act = desk.current_actions()[row];
+            for (row, act) in tab.actions().iter().enumerate() {
                 assert!(
                     act.prefill_only || !NEVER_BARE.contains(&act.command),
                     "`{}` sends a bare `{}`",
@@ -836,53 +864,30 @@ mod tests {
                     !act.command.contains("consent yes"),
                     "must never bake `yes` into consent action"
                 );
-                let out = desk.handle_key(Key::Enter);
-                for cmd in &out.commands {
-                    assert!(
-                        READ_ONLY_ALLOWLIST.contains(&cmd.as_str()),
-                        "SquadDeskTab::{tab:?} row `{}` single Enter emitted mutating `{cmd}`",
-                        act.label
-                    );
+                let mut desk = SquadDeskState::default();
+                let _ = desk.open_on(tab);
+                for _ in 0..row {
+                    let _ = press(&mut desk, Key::Down);
                 }
-                if act.confirm_required {
-                    assert!(
-                        out.commands.is_empty(),
-                        "1st Enter must only arm `{}`",
-                        act.command
-                    );
-                    let out2 = desk.handle_key(Key::Enter);
-                    assert_eq!(out2.commands, vec![act.command.to_string()]);
+                let first = press(&mut desk, Key::Enter);
+                if act.prefill_only {
+                    assert_eq!(first.prefill_input.as_deref(), Some(act.command));
+                    assert!(first.commands.is_empty() && !desk.open);
+                } else if act.confirm_required {
+                    assert!(first.commands.is_empty(), "the first Enter only arms");
+                    assert_eq!(press(&mut desk, Key::Enter).commands, [act.command]);
+                } else {
+                    assert_eq!(first.commands, [act.command]);
+                    assert!(READ_ONLY_ALLOWLIST.contains(&act.command), "{act:?}");
                 }
             }
         }
-        // B-101: verify +field/void takes no arg and requires confirmation
-        let mut desk = SquadDeskState::default();
-        let _ = desk.open_on(SquadDeskTab::FieldRigs);
-        let void_act = desk
-            .current_actions()
-            .iter()
-            .find(|a| a.command.trim() == "+field/void")
+        // B-101: +field/void takes no argument and asks for a second press.
+        let mut rows = SquadDeskTab::FieldRigs.actions().iter();
+        let void = rows
+            .find(|act| act.command.trim() == "+field/void")
             .expect("+field/void row");
-        assert_eq!(void_act.command, "+field/void");
-        assert!(!void_act.prefill_only);
-        assert!(void_act.confirm_required);
-
-        // B-145: short terminal still renders a visible close hint
-        let backend = ratatui::backend::TestBackend::new(30, 8);
-        let mut terminal = ratatui::Terminal::new(backend).expect("term");
-        terminal
-            .draw(|f| desk.draw(f, f.area()))
-            .expect("draw tiny squad desk");
-        let text: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(ratatui::buffer::Cell::symbol)
-            .collect();
-        assert!(
-            text.contains("Esc"),
-            "compact fallback must render Esc hint: {text}"
-        );
+        assert_eq!(void.command, "+field/void");
+        assert!(!void.prefill_only && void.confirm_required);
     }
 }

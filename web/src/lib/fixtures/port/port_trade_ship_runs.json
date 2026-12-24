@@ -1,0 +1,39 @@
+{
+  "aboard_docked_port": "Ceres Freeport",
+  "balance_minor": 2250000,
+  "balance_text": "22500.00cr",
+  "enabled": true,
+  "params": {
+    "sections": [
+      "simulator_history"
+    ]
+  },
+  "port_name": null,
+  "revisions": {
+    "port.trade/balance": 2,
+    "port.trade/simulator_history": 0
+  },
+  "schema": {
+    "id": "port.trade",
+    "version": 2
+  },
+  "simulator_history": {
+    "matches": null,
+    "runs": [
+      {
+        "elapsed_ms": 12000,
+        "label": "Custom Skirmish",
+        "outcome": "aborted",
+        "score": null
+      },
+      {
+        "elapsed_ms": 95000,
+        "label": "Drill: Belt Gunnery Qualification",
+        "outcome": "win",
+        "score": 6416
+      }
+    ]
+  },
+  "started_utc": 372,
+  "venue": null
+}

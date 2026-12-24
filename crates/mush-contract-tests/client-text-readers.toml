@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.55b"]
+landed = ["CL.30", "CL.40a", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -31,7 +31,6 @@ autonomyAndCaptives = { functions = ["parseAutonomyAndCaptivesLines"], units = [
 bayReport = { functions = ["parseBayLines", "parseBayQuoteCreditsMinor", "parseBayQuoteMinutes"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["parseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["parseCoopStatementLines"], units = ["CL.39"] }
-contactsAndTraffic = { functions = ["parseContactsAndTrafficLines"], units = ["CL.40"] }
 coreDesk = { functions = ["parseCoreLines"], units = ["CL.36"] }
 debts = { functions = ["parseDebtLines"], units = ["CL.31"] }
 fleetCustody = { functions = ["parseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
@@ -61,7 +60,6 @@ autonomyAndCaptives = { functions = ["foldAutonomyAndCaptivesLines"], units = ["
 bayReport = { functions = ["foldBayLines"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["foldCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["foldCoopStatementLines"], units = ["CL.39"] }
-contactsAndTraffic = { functions = ["foldContactsAndTrafficLines"], units = ["CL.40"] }
 coreDesk = { functions = ["foldCoreLines"], units = ["CL.36"] }
 debts = { functions = ["foldDebtLines"], units = ["CL.31"] }
 fleetCustody = { functions = ["foldFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
@@ -82,25 +80,22 @@ stations = { functions = ["foldStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
-"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.31", "CL.38b", "CL.39", "CL.40", "CL.54a", "CL.54b", "CL.55a", "CL.41"] }
+"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.31", "CL.38b", "CL.39", "CL.54a", "CL.54b", "CL.55a", "CL.41"] }
 
 [readers."web/src/lib/tacsim/worldAffairs.ts"]
-worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.40", "CL.60"] }
+worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.60"] }
 
 [readers."web/src/lib/tacsim/complianceAndTickets.ts"]
-complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.40"] }
-
-[readers."web/src/lib/tacsim/sceneAndNpcIntel.ts"]
-sceneAndNpcIntel = { functions = ["foldSceneAndNpcIntelOutput"], units = ["CL.40"] }
+complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.40b"] }
 
 [readers."web/src/lib/tacsim/squadAndLog.ts"]
-squadAndLog = { functions = ["foldSquadAndLogOutput"], units = ["CL.38a", "CL.40"] }
+squadAndLog = { functions = ["foldSquadAndLogOutput"], units = ["CL.38a", "CL.40b"] }
 
 [readers."web/src/lib/tacsim/quartersAndRelay.ts"]
-quartersAndRelay = { functions = ["foldQuartersAndRelayOutput"], units = ["CL.38a", "CL.40", "CL.56"] }
+quartersAndRelay = { functions = ["foldQuartersAndRelayOutput"], units = ["CL.38a", "CL.56"] }
 
 [readers."web/src/lib/tacsim/travelSeatsOrders.ts"]
-travelSeatsOrders = { functions = ["foldTravelSeatsOrdersOutput"], units = ["CL.40", "CL.57a", "CL.57b", "CL.58"] }
+travelSeatsOrders = { functions = ["foldTravelSeatsOrdersOutput"], units = ["CL.57a", "CL.57b", "CL.58"] }
 
 [readers."web/src/lib/tacsim/relayFoundryAndMuster.ts"]
 relayFoundryAndMuster = { functions = ["foldRelayFoundryAndMusterOutput"], units = ["CL.58", "CL.59"] }
@@ -137,10 +132,9 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "any line refreshes port.trade" = { functions = ["#maybeAutoRefreshTrade"], units = ["CL.31"] }
 "which shot flashes" = { functions = ["observeSys"], tests = 2, units = ["CL.8"] }
 "where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 3, units = ["CL.41"] }
-"a ticket's own words" = { functions = ["observeSys"], tests = 1, units = ["CL.40"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }
-marketHistory = { functions = ["observeSys"], tests = 1, units = ["CL.31"] }
+marketHistory = { functions = ["observeSys"], tests = 2, units = ["CL.31"] }
 journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/chatOffers.ts"]
@@ -169,10 +163,7 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
   "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
   "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
 ]
-"CL.40" = [
-  "@prop/envelopes", "+contact", "+contacts", "+faction", "+factions", "+intel", "+job", "+jobs", "+law", "+notes",
-  "+orders", "+relay", "+scene", "+standing", "+territory", "+timestop/who",
-]
+"CL.40b" = ["+law", "+notes"]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
@@ -194,7 +185,6 @@ activeRoster = { functions = ["ParseActiveCrewAndPassages", "ParseDailyCrewWageM
 autonomyAndCaptives = { functions = ["ParseAutonomyAndCaptivesLines", "TryReadRigPosture"], units = ["CL.38b"] }
 bayReport = { functions = ["ParseBayLines", "ParseBayQuoteCreditsMinor", "ParseBayQuoteMinutes"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
-contactsAndTraffic = { functions = ["ParseContactsAndTrafficLines", "EnvelopeRowWithoutPayload"], units = ["CL.40"] }
 coopStatement = { functions = ["ParseCoopStatementLines"], units = ["CL.39"] }
 coreDesk = { functions = ["ParseCoreLines"], units = ["CL.36"] }
 debts = { functions = ["ParseDebtLines"], units = ["CL.31"] }
@@ -229,22 +219,19 @@ marketHistory = { functions = ["Ingest", "ParseMarketHistoryLines"], units = ["C
 "the way in to the trade tabs" = { functions = ["IngestEchoLines", "IngestTabEchoLines"], units = ["CL.41"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimWorldAffairsParser.cs"]
-worldAffairs = { functions = ["IngestOutput"], units = ["CL.40", "CL.60"] }
+worldAffairs = { functions = ["IngestOutput"], units = ["CL.60"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimComplianceAndTicketsParser.cs"]
-complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.40"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSceneAndNpcIntelParser.cs"]
-sceneAndNpcIntel = { functions = ["IngestOutput"], units = ["CL.40"] }
+complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.40b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSquadAndLogParser.cs"]
-squadAndLog = { functions = ["IngestOutput"], units = ["CL.38a", "CL.40"] }
+squadAndLog = { functions = ["IngestOutput"], units = ["CL.38a", "CL.40b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuartersAndRelayParser.cs"]
-quartersAndRelay = { functions = ["IngestOutput"], units = ["CL.38a", "CL.40", "CL.56"] }
+quartersAndRelay = { functions = ["IngestOutput"], units = ["CL.38a", "CL.56"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimTravelSeatsOrdersParser.cs"]
-travelSeatsOrders = { functions = ["IngestOutput"], units = ["CL.40", "CL.57a", "CL.57b", "CL.58"] }
+travelSeatsOrders = { functions = ["IngestOutput"], units = ["CL.57a", "CL.57b", "CL.58"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimRelayFoundryAndMusterParser.cs"]
 relayFoundryAndMuster = { functions = ["IngestOutput"], units = ["CL.58", "CL.59"] }
@@ -256,7 +243,6 @@ fieldAndRigs = { functions = ["IngestOutput", "IsUnsolicitedFieldPushLine"], uni
 worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSceneAndIntelModal.cs"]
-"the detail of a contact" = { functions = ["IngestServerOutputScoped"], units = ["CL.40"] }
 "the way in to the World window's readers" = { functions = ["IngestServerOutput", "IngestServerOutputScoped"], units = ["CL.62"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSocialAndMailModal.cs"]
@@ -334,10 +320,7 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
   "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
   "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
 ]
-"CL.40" = [
-  "@prop/envelopes", "+contact", "+contacts", "+faction", "+factions", "+intel", "+job", "+jobs", "+law",
-  "+notes", "+orders", "+relay", "+scene", "+standing", "+territory", "+timestop/who",
-]
+"CL.40b" = ["+law", "+notes"]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
@@ -363,11 +346,8 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 [readers."crates/mush-net-ssh/src/tui/port_walk.rs"]
 "the drawer's log" = { functions = ["observe_sys"], units = ["CL.52"] }
 
-[readers."crates/mush-net-ssh/src/tui/world_desk.rs"]
-"the panes of the World desk" = { functions = ["observe_sys_line"], units = ["CL.40", "CL.61", "CL.62"] }
-
-[readers."crates/mush-net-ssh/src/tui/squad_desk.rs"]
-"the panes of the Squad desk" = { functions = ["observe_sys_line"], units = ["CL.38a", "CL.40", "CL.56", "CL.57a", "CL.58", "CL.59", "CL.62"] }
+[readers."crates/mush-net-ssh/src/tui/desk.rs"]
+"the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.38a", "CL.40b", "CL.56", "CL.57a", "CL.58", "CL.59", "CL.61", "CL.62"] }
 
 [readers."crates/mush-net-ssh/src/tui/space_tactics.rs"]
 "the space log" = { functions = ["observe_sys"], units = ["CL.8"] }
@@ -388,10 +368,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "CL.38a" = ["+field", "+focus", "+party", "+stations", "+tv"]
 "CL.38b" = ["+claim/list", "+registry", "+sortie/condition"]
 "CL.39" = ["+coop/statement", "+license"]
-"CL.40" = [
-  "+faction", "+factions", "+intel", "+job", "+jobs", "+orders", "+relay", "+scene", "+standing", "+territory",
-  "+timestop/who",
-]
 "CL.41" = ["+avatar"]
 "CL.56" = ["+guest", "+home"]
 "CL.57a" = ["+stakeout", "+travel", "+travel/status"]

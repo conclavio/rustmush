@@ -9,8 +9,8 @@ use mush_core::{ObjId, World};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::commands::{assigned_role, seat_role_for_actor};
-use super::tick::SpaceBubbleBook;
+use super::commands::{assigned_role, guidance_gate, seat_role_for_actor};
+use super::tick::{FreeFlightGuidanceMode, SpaceBubbleBook};
 use crate::port::voyage::{Passage, passage_of, venue_name};
 
 /// What the ship is doing, and so which record steers her.
@@ -21,11 +21,11 @@ pub enum FlightMode {
     Docked,
     /// On a corridor passage to a port.
     Passage,
-    /// Decoupled from the corridor, where `+helm/guidance` takes a mode.
+    /// Decoupled from the corridor, where `+helm/guidance` takes every mode.
     FreeFlight,
     /// At an orbital mining cluster.
     Cluster,
-    /// In a space bubble, on the wall clock.
+    /// In a space bubble, on the wall clock, where `intercept` and `match` steer against the lock.
     Bubble,
     /// A wreck that drifts where her passage failed.
     Adrift,
@@ -52,8 +52,17 @@ pub struct BridgeFeed {
     /// Whether they were assigned to it. A captain with no station has the command while nobody
     /// holds it, and `+helm/station off` has nothing to vacate.
     pub assigned: bool,
-    /// The guidance mode, by the word that `+helm/guidance` takes. `None` out of free flight.
+    /// The guidance mode, by the word that `+helm/guidance` takes: `manual` when only the crew
+    /// steers her. `None` where no mode is taken.
     pub guidance: Option<&'static str>,
+    /// Whether `+helm/guidance intercept` works for the reader now.
+    pub can_intercept: bool,
+    /// The line with which it would refuse.
+    pub intercept_blocked_text: Option<String>,
+    /// Whether `+helm/guidance match` works for the reader now.
+    pub can_match: bool,
+    /// The line with which it would refuse.
+    pub match_blocked_text: Option<String>,
     /// The name of the place she flies to by herself. `None` when only the crew flies her.
     pub autopilot: Option<String>,
 }
@@ -67,10 +76,23 @@ pub(crate) fn bridge_feed(
     mode: FlightMode,
 ) -> Option<BridgeFeed> {
     let seat = seat_role_for_actor(w, hull, reader)?.station_token();
-    let flight = w
-        .module_state::<SpaceBubbleBook>()
+    let book = w.module_state::<SpaceBubbleBook>();
+    let flight = book
         .and_then(|book| book.free_flight_for_hull(hull))
         .filter(|_| mode == FlightMode::FreeFlight);
+    let guidance = match mode {
+        FlightMode::Bubble => book
+            .and_then(|book| book.active_for_hull(hull))
+            .map(|active| active.guidance_for(hull)),
+        _ => flight.map(|flight| flight.guidance),
+    };
+    let refused = |mode| {
+        guidance_gate(w, hull, reader, mode)
+            .err()
+            .map(|refusal| refusal.to_string())
+    };
+    let intercept_blocked = refused(FreeFlightGuidanceMode::Intercept);
+    let match_blocked = refused(FreeFlightGuidanceMode::MatchVelocity);
     let autopilot = match mode {
         // `+helm/autopilot <port>` puts her on the same journey as `+ship/undock <port>` does.
         FlightMode::Passage => match passage_of(w, hull) {
@@ -85,7 +107,11 @@ pub(crate) fn bridge_feed(
     Some(BridgeFeed {
         seat,
         assigned: assigned_role(w, hull, reader).is_some(),
-        guidance: flight.map(|flight| flight.guidance.token()),
+        guidance: guidance.map(FreeFlightGuidanceMode::token),
+        can_intercept: intercept_blocked.is_none(),
+        intercept_blocked_text: intercept_blocked,
+        can_match: match_blocked.is_none(),
+        match_blocked_text: match_blocked,
         autopilot,
     })
 }

@@ -268,7 +268,7 @@ namespace TacSim.Tests
                     @", { ""id"": ""raider"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }") + "] }"));
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""],
                     ""yaw_deg"": " + row.Int("yaw_deg", 0) + @", ""pitch_deg"": " + row.Int("pitch_deg", 0)
-                    + (free ? @", ""mode"": ""free_flight"" }" : @", ""mode"": ""bubble"", ""fire"": { ""mounts"": [] } }")));
+                    + ", " + Bridge(row.Str("guidance", "manual"), null) + (free ? @", ""mode"": ""free_flight"" }" : @", ""mode"": ""bubble"", ""fire"": { ""mounts"": [] } }")));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual(!free, space.IsInActiveSpaceBubble(), row.ToString());
 
@@ -297,7 +297,7 @@ namespace TacSim.Tests
             Assert.IsTrue(hud.Overlays.ClickSpaceEvadeStbdForTests());
             Assert.IsTrue(hud.Overlays.ClickSpaceEvadeUpForTests());
             Assert.IsTrue(hud.Overlays.ClickSpaceBrakeBurnForTests());
-            CollectionAssert.AreEqual(new[] { "+helm/thrust 500,-1000,0,0", "+helm/thrust 500,0,0,1000", "+helm/thrust 500,-1000,0,0" }, sent);
+            CollectionAssert.AreEqual(new[] { "+helm/thrust 500,starboard", "+helm/thrust 500,up", "+helm/thrust 500,-1000,0,0" }, sent);
             Assert.AreEqual("+helm/thrust 0", TacSimSpaceCombatTactics.BuildBubbleBrakeCommand(Vector3.zero), "A ship at rest has nothing to brake");
         }
 
@@ -616,14 +616,26 @@ namespace TacSim.Tests
             StringAssert.StartsWith("Naval Engagement · 1 Fired | ", coord.Hud.Overlays.LastCopiedSpaceEngagementLog);
         }
 
-        private static void AssertGuidance(TacSimHudController hud, bool live, string reason)
+        private static void AssertGuidance(TacSimHudController hud, bool live, string reason, bool? againstTheLock = null)
         {
             foreach (string key in new[] { "prograde", "retro", "intercept", "match" })
-                Assert.AreEqual(live, hud.GetHelmOpsButtonInteractableForTests(key), key);
+            {
+                bool want = key == "intercept" || key == "match" ? againstTheLock ?? live : live;
+                Assert.AreEqual(want, hud.GetHelmOpsButtonInteractableForTests(key), key);
+            }
             if (live)
                 StringAssert.DoesNotContain("GUIDANCE", hud.HelmStatusSnapshot);
             else
                 StringAssert.Contains(reason, hud.HelmStatusSnapshot);
+        }
+
+        /// <summary>The bridge of a helmsman, with the server's answer for `intercept` and `match` (Q-53-15).</summary>
+        private static string Bridge(string guidance, string blocked)
+        {
+            string can = blocked == null ? "true" : "false";
+            string why = blocked == null ? "null" : @"""" + blocked + @"""";
+            return @"""bridge"": { ""seat"": ""helm"", ""assigned"": true, ""guidance"": """ + guidance + @""", ""autopilot"": null,
+                ""can_intercept"": " + can + @", ""intercept_blocked_text"": " + why + @", ""can_match"": " + can + @", ""match_blocked_text"": " + why + " }";
         }
 
         /// <summary>The frame says what the ship does, to all the crew and after a reconnect. No line of text does.</summary>
@@ -633,10 +645,10 @@ namespace TacSim.Tests
             var coord = _root.AddComponent<TacSimGameCoordinator>();
             coord.EnsureSubsystems();
             var onPanel = typeof(TacSimGameCoordinator).GetMethod("HandleServerPanelUpdated", BindingFlags.Instance | BindingFlags.NonPublic);
-            void Cockpit(string mode) => onPanel.Invoke(coord, new object[]
+            void Cockpit(string mode, string blocked = "No.") => onPanel.Invoke(coord, new object[]
             {
                 "space.cockpit",
-                JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""mode"": """ + mode + @""" }")
+                JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""mode"": """ + mode + @""", " + Bridge("manual", blocked) + " }")
             });
             string Decouple() => coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot;
 
@@ -644,23 +656,26 @@ namespace TacSim.Tests
             AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
             coord.SimulateServerSystemLineForTests("Ship is already decoupled in free flight.");
             AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
-            Cockpit("free_flight");
+            Cockpit("free_flight", null);
             AssertGuidance(coord.Hud, true, null);
             Assert.AreEqual("DECOUPLED", Decouple());
             coord.SimulateServerSystemLineForTests("Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
             AssertGuidance(coord.Hud, true, null);
             Cockpit("cluster");
             AssertGuidance(coord.Hud, false, "NO GUIDANCE AT CLUSTER");
-            Cockpit("bubble");
-            AssertGuidance(coord.Hud, false, "NO GUIDANCE IN BUBBLE");
-            Cockpit("free_flight");
+            Cockpit("bubble", "Guidance needs a locked contact.");
+            AssertGuidance(coord.Hud, false, " | Guidance needs a locked contact.");
+            Cockpit("bubble", null);
+            AssertGuidance(coord.Hud, false, string.Empty, againstTheLock: true);
+            StringAssert.DoesNotContain("Guidance", coord.Hud.HelmStatusSnapshot);
+            Cockpit("free_flight", null);
             Cockpit("docked");
             AssertGuidance(coord.Hud, false, string.Empty);
             Assert.AreEqual("DECOUPLE", Decouple());
         }
 
         [Test]
-        public void B007_NoGuidanceOrderIsOfferedInABubble()
+        public void B007_TheAdviceBesideTheLockSendsItsOrderWhenTheFrameOpensIt()
         {
             var space = SpaceFight("combat");
             var hud = BuildHud(null, space);
@@ -670,12 +685,37 @@ namespace TacSim.Tests
             hud.Overlays.RefreshSpaceFireCard();
             StringAssert.Contains("PAST REACH", hud.Overlays.SpaceLockSummaryText);
             StringAssert.Contains("OPENING", hud.Overlays.SpaceLockSummaryText);
-            Assert.AreEqual(string.Empty, hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
-            Assert.IsFalse(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+            Assert.AreEqual("INTERCEPT", hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
+            Assert.IsFalse(hud.Overlays.ClickSpaceAdvisoryActionForTests(), "The frame has not opened it");
             CollectionAssert.IsEmpty(sent);
 
+            string Frame(string guidance) => @"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""emcon"": ""combat"", "
+                + Bridge(guidance, null) + @", ""fire"": { ""lock_id"": ""raider"", ""lock"": { ""id"": ""raider"", ""label"": ""Raider"", ""range_m"": 12000, ""facet"": ""front"" }, ""mounts"": [] } }";
+            space.ApplyCockpitFeed(JsonNode.Parse(Frame("intercept")));
+            hud.Overlays.RefreshSpaceFireCard();
+            Assert.AreEqual("intercept", space.GuidanceMode);
+            Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+            // The raider now flies at the ship.
+            space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
+                { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                { ""id"": ""raider"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.3, ""vy_kms"": 0, ""vz_kms"": 0 } ] }"));
+            hud.Overlays.RefreshSpaceFireCard();
+            Assert.AreEqual("MATCH VEL", hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
+            Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+            CollectionAssert.AreEqual(new[] { "+helm/guidance intercept", "+helm/guidance match" }, sent);
+
             hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
-            AssertGuidance(hud, false, "NO GUIDANCE IN BUBBLE");
+            AssertGuidance(hud, false, string.Empty, againstTheLock: true);
+
+            // She coasts, and the order against her lock can still be ended with the thrust.
+            foreach (var (guidance, live) in new[] { ("intercept", true), ("match", true), ("manual", false) })
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(Frame(guidance).Replace(@"""hull_pct""", @"""thrust_permille"": 0, ""hull_pct""")));
+                hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual(live, hud.GetHelmOpsButtonInteractableForTests("0%"), guidance);
+                Assert.AreEqual(live, OverlayButton(hud.Overlays, "_spaceManeuverCutThrustBtn").interactable, guidance);
+            }
         }
 
         [Test]

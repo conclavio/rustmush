@@ -53,12 +53,12 @@
           "inflight": {
             "attempt": 1,
             "contract_id": null,
-            "issued_ic": 292619,
+            "issued_ic": 292655,
             "line": null,
             "qty": 0,
             "quote_id": null,
             "restaged": 0,
-            "staged_utc": 292619,
+            "staged_utc": 292655,
             "step_id": 1,
             "ticket": "430:2",
             "want": 0
@@ -133,22 +133,22 @@
           "pending": {
             "attempt": 1,
             "carried_rig_count": 0,
-            "filed_ic": 292619,
-            "filed_utc": 292619,
+            "filed_ic": 292655,
+            "filed_utc": 292655,
             "left_behind_count": 0,
             "occupants": 2,
-            "payload_kg": 128784,
+            "payload_kg": 129784,
             "pilot_id": "#893",
             "plan": {
               "burn_t": 41,
               "crew_days": 8,
-              "depart_ic": 292619,
+              "depart_ic": 292655,
               "landed_crew_days": 0,
               "law": "flip",
               "leg_count": 1,
               "route": "stickney_ceres_direct",
               "throttle_permille": 1000,
-              "total_ic_secs": 277338
+              "total_ic_secs": 277714
             },
             "seq": 2,
             "step_id": 1,
@@ -165,8 +165,8 @@
     "total": 1,
     "truncated": false
   },
-  "now_ic": 292619,
-  "now_utc": 292619,
+  "now_ic": 292655,
+  "now_utc": 292655,
   "params": {
     "sections": [
       "hulls",
@@ -205,7 +205,7 @@
         "npc_name": "Leila Mensah-Kovács",
         "paid": false,
         "phase": "aboard",
-        "remaining_deadline_ic_secs": 31535814,
+        "remaining_deadline_ic_secs": 31535778,
         "to": {
           "port": "ceres_port",
           "port_name": "Ceres Freeport",
@@ -218,9 +218,16 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.fleet/captives": 0,
+    "port.fleet/crew_status": 0,
+    "port.fleet/hulls": 7,
+    "port.fleet/passengers": 2
+  },
   "schema": {
     "id": "port.fleet",
     "version": 1
   },
+  "started_utc": 5122,
   "venue": null
 }

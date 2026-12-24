@@ -58,18 +58,14 @@ namespace TacSim.Tests
 
             Assert.IsTrue(orb.IsProspectorHull);
             Assert.AreEqual("prospector_ready", orb.Status);
-            Assert.AreEqual(4, orb.MaxCollectorDrones);
             Assert.AreEqual(4, orb.Rows.Count);
             Assert.IsNotNull(orb.BestStrategicCluster);
             Assert.AreEqual("kirkwood_gap_3_1", orb.BestStrategicCluster.ClusterId);
             Assert.IsTrue(orb.BestStrategicCluster.HasOpenStrategicRock);
-            Assert.AreEqual(6, orb.BestStrategicCluster.HeatPerCycleClaimed);
             Assert.AreEqual(24, orb.BestStrategicCluster.HeatPerCycleUnclaimed);
             Assert.AreEqual(22, orb.BestStrategicCluster.LaserCyclesToFill);
             Assert.AreEqual(720000L, orb.BestStrategicCluster.FullHoldGrossMinor); // the bid wants 12 of the 86t
             Assert.AreEqual("+helm/autopilot kirkwood_gap_3_1", orb.TopAutopilotCommand);
-            Assert.AreEqual("+mine", orb.MineStatusCommand);
-            Assert.AreEqual("+mine/ping", orb.MinePingCommand);
 
             var stdDray = TacSimEconomyParsers.BuildOrbitalClusterMiningPlanner(BuildWavePRTradeFixture("dray"));
             Assert.IsFalse(stdDray.IsProspectorHull);
@@ -91,7 +87,6 @@ namespace TacSim.Tests
             Assert.AreEqual(45000L, plan.TopPlantCraftRow.BatchInputCostMinor);
             Assert.AreEqual(2455000L, plan.TopPlantCraftRow.BatchSavingsMinor);
             Assert.AreEqual(40916L, plan.TopPlantCraftRow.SavingsPerWuMinor);
-            Assert.AreEqual("+core", plan.CoreShopCommand);
             Assert.AreEqual("+works/quote plant_light", plan.TopPlantQuoteCommand);
         }
 

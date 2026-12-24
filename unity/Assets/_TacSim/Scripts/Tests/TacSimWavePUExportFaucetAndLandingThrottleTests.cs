@@ -50,13 +50,14 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void BuildExportFaucetDemandSinkAdvisor_TracksAllEightSinksAndMatchesStowedCargo()
+        public void BuildExportFaucetDemandSinkAdvisor_TracksEachSinkAndMatchesStowedCargo()
         {
             var trade = BuildWavePUTradeFixture();
             var sinks = TacSimEconomyParsers.BuildExportFaucetDemandSinkAdvisor(trade);
 
-            Assert.AreEqual(8, sinks.Rows.Count);
-            Assert.AreEqual(7313000L, sinks.TotalSystemFaucetMinorPerDay);
+            // Luna's board uses provisions too, but posts no bid for them.
+            Assert.IsFalse(sinks.Rows.Exists(row => row.GoodSlug == "provisions"));
+            Assert.AreEqual(7297000L, sinks.TotalSystemFaucetMinorPerDay);
             Assert.AreEqual("stowed_sink_match", sinks.Status);
             Assert.IsNotNull(sinks.MatchedStowedSink);
             Assert.AreEqual("titan", sinks.MatchedStowedSink.PortId);

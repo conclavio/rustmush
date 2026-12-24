@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type * as THREE from "three";
+import * as THREE from "three";
 import { TacsimStage3D } from "./stage3d";
 import { decodeTacsimRoomAmbient, parseNeighborhoodPack, parseShipUnitJson } from "./spatial";
 
@@ -152,5 +152,55 @@ describe("Review B-170 / B-210 / T-24: Stage3D Bridge Holo-Tank and geometry dis
     expect(tetherSpy).toHaveBeenCalledTimes(1);
     expect(pdcSpy).toHaveBeenCalledTimes(1);
     expect(renderer.dispose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("faults of the scenes that players reported (docs/design/53a)", () => {
+  function makeStage() {
+    const stage = new TacsimStage3D(document.createElement("canvas"), {
+      onSendCommand: () => {},
+      onPhysicalLocationChanged: () => {},
+      onFocusedPromptChanged: () => {},
+      onInteractableTriggered: () => {},
+      isUiBlockingInput: () => false,
+      createRenderer: makeMockRenderer,
+    });
+    return stage as unknown as {
+      stationRoot: THREE.Group;
+      buildStationWorld(pack: ReturnType<typeof parseNeighborhoodPack>, sig: string): void;
+      buildOrbitalTransitStage(): void;
+      orbitalPlumeMesh: THREE.Mesh<THREE.ConeGeometry, THREE.MeshBasicMaterial>;
+      dispose(): void;
+    };
+  }
+
+  it("ends the walls of a lower room inside the slab of the floor above (B-563)", () => {
+    const id = "neighborhood.ceres_freeport";
+    const stage = makeStage();
+    stage.buildStationWorld(parseNeighborhoodPack(readRepoContent(`atlas/${id}.json`), id), id);
+    // A wall is 0.26 m thick. The freight deck, at 0 m, lies wholly under the public deck, at 6 m; the top deck is at 10.5 m.
+    const tops = stage.stationRoot.children.flatMap((o) => {
+      const box = (o as THREE.Mesh).geometry;
+      if (!(box instanceof THREE.BoxGeometry)) return [];
+      const { width, height, depth } = box.parameters;
+      return height > 1 && (width === 0.26 || depth === 0.26) ? [Number((o.position.y + height / 2).toFixed(3))] : [];
+    });
+    // Two rooms of the public deck lie under the top deck, and the others keep their full height.
+    expect([...new Set(tops)].sort((a, b) => a - b)).toEqual([5.95, 10.45, 10.5, 14]);
+    stage.dispose();
+  });
+
+  it("fades the drive flame to nothing at its tip (B-567)", () => {
+    const stage = makeStage();
+    stage.buildOrbitalTransitStage();
+    const { geometry, material } = stage.orbitalPlumeMesh;
+    expect(material.blending).toBe(THREE.AdditiveBlending);
+    const ramp = (material.map as THREE.DataTexture).image.data as Uint8Array;
+    expect([...ramp.slice(0, 3)]).toEqual([255, 255, 255]);
+    expect([...ramp.slice(-4, -1)]).toEqual([0, 0, 0]);
+    // The last row of the map lies at v = 1, and that is the tip.
+    const { position, uv } = geometry.attributes as Record<string, THREE.BufferAttribute>;
+    for (let i = 0; i < uv!.count; i++) expect(uv!.getY(i) === 1).toBe(position!.getY(i) > 0);
+    stage.dispose();
   });
 });

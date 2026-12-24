@@ -190,11 +190,11 @@ namespace TacSim.Tests
 
             Assert.IsTrue(_trade.TryEvaluateOrbitalOreHoldReturn(out var ret));
             Assert.AreEqual(140000L, ret.EstGrossMinor);
-            Assert.AreEqual(176000L, ret.RefinedEstGrossMinor);
-            Assert.AreEqual(36000L, ret.RefinedUpliftMinor);
+            Assert.AreEqual(224000L, ret.RefinedEstGrossMinor); // 8 t of metals at the 280 cr that Kasei posts
+            Assert.AreEqual(84000L, ret.RefinedUpliftMinor);
             Assert.AreEqual("metals", ret.RecommendedWorksRecipeId);
             Assert.AreEqual(2, ret.RecommendedWorksBatches);
-            Assert.AreEqual("Mill +360cr before works fee @ Works (2x metals)", ret.RecommendedWorksSummary);
+            Assert.AreEqual("Mill +840cr before works fee @ Works (2x metals)", ret.RecommendedWorksSummary);
             Assert.AreEqual("+works/quote metals 2", ret.RecommendedWorksCommand);
         }
     }

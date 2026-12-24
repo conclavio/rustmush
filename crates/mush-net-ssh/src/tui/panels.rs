@@ -584,6 +584,11 @@ impl PanelStore {
                     }
                 }
                 self.resync_pending.remove(feed);
+                // A scene that is over is pushed again with each late vote, but no answer has it. The last
+                // push stays to be read until another scene begins.
+                if data.is_null() && self.holds_ended_scene(feed) {
+                    return PanelOutcome::Stored;
+                }
                 self.store(feed, data.clone(), now)
             }
             PanelFrameKind::Delta if feed.ends_with(".sheet") => {
@@ -745,6 +750,20 @@ impl PanelStore {
     #[must_use]
     pub fn resync_pending(&self, feed: &str) -> bool {
         self.resync_pending.contains_key(feed)
+    }
+
+    fn holds_ended_scene(&self, feed: &str) -> bool {
+        feed == "scenes"
+            && self
+                .get(feed)
+                .is_some_and(|held| held["status"] == "closed")
+    }
+
+    /// Another character may have come: the scene that the last one saw end is not theirs.
+    pub fn forget_ended_scene(&mut self) {
+        if self.holds_ended_scene("scenes") {
+            self.feeds.remove("scenes");
+        }
     }
 
     fn store(&mut self, feed: &SmolStr, data: Value, now: i64) -> PanelOutcome {

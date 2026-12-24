@@ -4,7 +4,7 @@
 //! `docs/interface/08-panel-feeds.md` states the rules for a client author. A shape that more than
 //! one feed sends is made here, so that the page stays true of them all.
 
-use mush_core::{CanonicalId, ObjId, World};
+use mush_core::{CanonicalId, ObjId, World, panel_changes};
 use mush_economy::{EconomicClock, EconomicDeadline};
 use mush_market::MarketId;
 use mush_org::{MembershipStatus, OrgId, OrgStore, PrincipalId};
@@ -197,7 +197,31 @@ impl<'a> FeedFrame<'a> {
         let here = port_of_venue_word(w, frame.venue.as_ref().map(MarketId::as_str));
         frame.stand_at(here);
         frame.put("aboard_docked_port_name", json!(aboard_docked_port));
+        frame.put_revisions(w, actor, feed, None);
         frame
+    }
+
+    /// Say how often each section asked for has changed for the reader, by the count that
+    /// `panel.changed` sends, and when that count began. `in_header` is a section that the header
+    /// itself holds, so it is in every answer.
+    pub(crate) fn put_revisions(
+        &mut self,
+        w: &World,
+        actor: ObjId,
+        feed: &str,
+        in_header: Option<&str>,
+    ) {
+        let asked = self.sections.0.iter().flatten().map(String::as_str);
+        let revisions: Map<String, Value> = asked
+            .chain(in_header)
+            .map(|name| {
+                let section = format!("{feed}/{name}");
+                let changed = panel_changes::revision(w, actor, &section);
+                (section, json!(changed))
+            })
+            .collect();
+        self.put("revisions", Value::Object(revisions));
+        self.put("started_utc", json!(panel_changes::started_utc(w, actor)));
     }
 
     /// Put a header value, sent whatever sections are asked for.
@@ -900,7 +924,7 @@ mod tests {
             ("port.industry", "facilities recipes orders bay"),
             (
                 "port.finance",
-                "credit accounts coop obligations contracts market_history order_depth",
+                "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
             ),
             ("port.fleet", "hulls passengers captives crew_status"),
             (

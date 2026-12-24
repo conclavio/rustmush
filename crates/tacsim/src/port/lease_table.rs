@@ -1,4 +1,4 @@
-//! [`LeaseTable`] — the rig leases, with the rig each one is on and the pilot who took it (doc 53c
+//! [`LeaseTable`](crate::port::lease_table::LeaseTable) — the rig leases, with the rig each one is on and the pilot who took it (doc 53c
 //! §3.2).
 
 use std::collections::{BTreeMap, BTreeSet};

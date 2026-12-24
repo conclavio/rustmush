@@ -1,4 +1,4 @@
-//! [`Register`] — the yard-built ships and rigs, with the rooms of each ship (doc 53c §3.2).
+//! [`Register`](crate::port::register::Register) — the yard-built ships and rigs, with the rooms of each ship (doc 53c §3.2).
 
 use std::collections::{BTreeMap, BTreeSet};
 

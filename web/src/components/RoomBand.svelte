@@ -243,7 +243,8 @@
         title={`${qm.npcName} — ${qm.questTitle}${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}${qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ""}`}
         onclick={() => {
           if (qm.marker === "passenger") {
-            addressNpcInComposer(qm.npcName);
+            // A quote books nothing and spends nothing, so one press sends it.
+            onCmd(`+passage/offer ${qm.npcId}`);
           } else if (qm.marker === "crew_hire") {
             onCmd("+sortie/crew");
           } else {
@@ -257,7 +258,7 @@
         {:else if qm.marker === "available"}
           <span class="qrole">Offer</span>
         {:else if qm.marker === "passenger"}
-          <span class="qrole">Passage</span>
+          <span class="qrole">Ask for a fare</span>
         {:else if qm.marker === "crew_hire"}
           <span class="qrole">Crew</span>
         {/if}
