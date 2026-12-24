@@ -91,7 +91,9 @@ Nav mode (the box is closed):
   Shift+1–8    The action bar: what you can do where you stand. A slot opens
                a window or the box with a line ready.
   Ctrl-B       The Squad desk (see "The desks" below); again to close it.
-  Ctrl-F       Your avatar's look; again to close it.
+  Ctrl-F       Your avatar's look, and what people read when they look at you
+               ("help appearance"); again to close it. d puts your own
+               description in the box.
   Ctrl-Y       Put the first offer shown above the box, such as a quest you
                can accept, in the box. Nothing is sent until you press
                Enter. Up brings back a line you had typed there. It works
@@ -232,8 +234,10 @@ slash: `/clear` hides what is on screen, `/help` opens the key help,
 `/history` loads older scene history, `/notui` detaches, `/quests` opens your
 quests and `/minds` the mind workshop. `/mouse` (or `/mouse on`, `/mouse off`)
 lets you click and scroll with the mouse; over a picture that can zoom, the
-wheel zooms it, and over any other it scrolls the text beside it. While the mouse
-is on, your terminal's own way of selecting text may need Shift.
+wheel zooms it, and over any other it scrolls the text beside it. In a fight, a
+click on a contact in the picture locks it, and a click on empty ground or empty
+space does nothing. While the mouse is on, your terminal's own way of selecting
+text may need Shift.
 
 ## Scene history
 

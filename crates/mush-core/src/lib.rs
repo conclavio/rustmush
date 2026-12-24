@@ -94,6 +94,7 @@ pub mod offer;
 pub mod onboarding;
 pub mod output;
 pub mod panel_changes;
+pub mod panel_wire;
 pub mod participant;
 pub mod perm;
 pub mod physical_transition;

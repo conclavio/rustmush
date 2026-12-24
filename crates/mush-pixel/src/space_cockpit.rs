@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::Frame;
 use crate::frame::Rgb;
 use crate::holotank::{SPACE_HOLOTANK_FEED, draw_holotank_inset};
+use crate::marks::ContactMarks;
 use crate::math::Det as _;
 use crate::overlay::{
     BAD, BORDER, DIM, FRIEND, GOOD, HOSTILE, LOCK, ORE, PANEL, TEXT, WARN, draw_card, fill_rect,
@@ -55,6 +56,8 @@ const Z_SPACE_COCKPIT: i32 = -50;
 /// The First-Person Space Bridge Canopy as a [`Picture`].
 #[derive(Debug, Default)]
 pub struct SpaceCockpitPicture {
+    /// Where the last picture drew its contacts.
+    pub marks: ContactMarks,
     #[cfg(feature = "encode")]
     kitty_hash: Option<u64>,
     #[cfg(feature = "encode")]
@@ -150,6 +153,7 @@ impl Picture for SpaceCockpitPicture {
     }
 
     fn draw(&mut self, frame: &mut Frame, feeds: &dyn Feeds, look: &Look) -> bool {
+        self.marks.clear();
         let Some(cockpit) = feeds.feed(SPACE_COCKPIT_FEED) else {
             return false;
         };
@@ -157,7 +161,7 @@ impl Picture for SpaceCockpitPicture {
             draw_card(frame, "NO BRIDGE VIEW");
             return true;
         }
-        draw_space_cockpit(frame, cockpit, feeds, look);
+        self.marks = draw_space_cockpit(frame, cockpit, feeds, look);
         true
     }
 }
@@ -361,8 +365,15 @@ pub fn project_canopy(
     Some((w / 2 + rx.round() as i64, h / 2 + ry.round() as i64))
 }
 
-/// Render the full First-Person Space Bridge Canopy into `frame`.
-pub fn draw_space_cockpit(frame: &mut Frame, cockpit: &Value, feeds: &dyn Feeds, look: &Look) {
+/// Render the full First-Person Space Bridge Canopy into `frame`, and say where it drew the
+/// contacts.
+pub fn draw_space_cockpit(
+    frame: &mut Frame,
+    cockpit: &Value,
+    feeds: &dyn Feeds,
+    look: &Look,
+) -> ContactMarks {
+    let mut marks = ContactMarks::default();
     let (w, h) = (frame.width() as i64, frame.height() as i64);
     let sc = scale_for(frame);
     let s = sc as i64;
@@ -510,6 +521,7 @@ pub fn draw_space_cockpit(frame: &mut Frame, cockpit: &Value, feeds: &dyn Feeds,
                         burning: false,
                     },
                 );
+                marks.about(id_str, (cx, cy), r_px);
             } else {
                 let half_px = c
                     .get("radius_px")
@@ -540,6 +552,7 @@ pub fn draw_space_cockpit(frame: &mut Frame, cockpit: &Value, feeds: &dyn Feeds,
                     box_h * 2 + 1,
                     if locked { LOCK } else { col },
                 );
+                marks.about(id_str, (cx, cy), half_px.max(box_h));
             }
 
             if let Some(label) = c.get("label").and_then(Value::as_str) {
@@ -589,22 +602,26 @@ pub fn draw_space_cockpit(frame: &mut Frame, cockpit: &Value, feeds: &dyn Feeds,
 
     // 6. Bridge canopy structural struts & cowling instrument strip
     draw_canopy_frame_and_cowling(frame, cockpit, (cam_yaw, cam_pitch), s, sc);
+    marks.panel((0, 0, w, 12 * s));
+    marks.panel((0, h - 22 * s, w, 22 * s));
 
     // 6b. Doc 49 unit CC.9: the fire rows over the cowling, bottom left
-    draw_fire_panel(frame, cockpit, s);
+    if let Some(panel) = draw_fire_panel(frame, cockpit, s) {
+        marks.panel(panel);
+    }
 
     // 7. Top-left Mini 3D Holo-Tank inset
     let inset_side = (w.min(h) / 4).max(48);
-    draw_holotank_inset(frame, (8 * s, 16 * s, inset_side, inset_side), feeds, look);
+    let rect = (8 * s, 16 * s, inset_side, inset_side);
+    marks.inset(&draw_holotank_inset(frame, rect, feeds, look), rect);
+    marks
 }
 
 /// **The fire rows over the cowling** (doc 49 unit CC.9): [`fire_rows`] of the feed's `fire`
 /// object, at the font's own size so every row fits a 640-pixel canopy, coloured by its tone.
-/// A feed without one (outside a bubble) draws nothing here.
-fn draw_fire_panel(frame: &mut Frame, cockpit: &Value, s: i64) {
-    let Some(fire) = cockpit.get("fire").filter(|fire| fire.is_object()) else {
-        return;
-    };
+/// A feed without one (outside a bubble) draws nothing here. Returns the panel's box.
+fn draw_fire_panel(frame: &mut Frame, cockpit: &Value, s: i64) -> Option<(i64, i64, i64, i64)> {
+    let fire = cockpit.get("fire").filter(|fire| fire.is_object())?;
     let rows = fire_rows(fire);
     let (w, h) = (frame.width() as i64, frame.height() as i64);
     let line_h = 9;
@@ -630,6 +647,7 @@ fn draw_fire_panel(frame: &mut Frame, cockpit: &Value, s: i64) {
         };
         let _ = text(frame, x + 4, y + 4 + i as i64 * line_h, &row.text, col, 1);
     }
+    Some((x, y, panel_w, panel_h))
 }
 
 fn draw_starfield_star(frame: &mut Frame, x: i64, y: i64, tier: u64) {

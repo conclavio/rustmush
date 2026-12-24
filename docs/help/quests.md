@@ -27,13 +27,20 @@ An NPC can offer several quests. Use the full quest key printed by the service
 when a command needs to distinguish them; it never guesses between active jobs.
 
 The full-screen TUI, the web client and the 3D client put a mark on a person who
-has something for you. When more than one fits, you see the first of these:
+has something for you now. When more than one fits, you see the first of these:
 
-  ?   You can finish a quest with them now.
+  ?   You can finish a quest with them.
   !   They have a quest to offer you.
-  ?   A quest of theirs is still in progress (drawn dimmer than the first).
-  $   They want passage on a ship.
-  #   They are crew for hire.
+  ?   They can record the next step of a quest (drawn dimmer than the first).
+  $   They want passage on your ship, which is docked here.
+      `+passage/offer <person>` asks for their fare.
+  #   They are crew for hire. `+sortie/crew` prints their terms.
+
+A mark goes when somebody else takes the passenger or the hand. A quest that is
+under way, with nothing to do here, has no mark: read `+quest`. Somebody who
+gives quests but has none for you says so when you ask, and says what a `$` or a
+`#` over them means. The talk window of a person marked `$` or `#` has a button
+for it; in the full-screen TUI it is `p` on the Talk page of the port drawer.
 
 In the 3D client a gold diamond hangs over the desk of a room while your quest
 needs that desk.

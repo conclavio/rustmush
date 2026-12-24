@@ -138,21 +138,20 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     const completed: Array<{ key: string; title: string }> = [];
 
     // 0. Initial spawn hydration in room.c03_arrivals: Maren offers Step 1 with [!] marker
-    const initMilestones = store.applyFrame({
-      schema: 1,
-      room_id: "#10",
-      room_name: "Port Watch Arrivals",
-      room_markers: [
+    store.applyMarks({ room_id: "#10", marks: [
         {
           npc_id: "#42",
           npc_name: "Maren Halvorsen",
           marker: "available",
-          symbol: "!",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: defs[0]!.title,
+          title: defs[0]!.title,
           category: "guided",
         },
-      ],
+      ] });
+    const initMilestones = store.applyFrame({
+      schema: 1,
+      room_id: "#10",
+      room_name: "Port Watch Arrivals",
       available: [
         {
           key: GUIDED_TOUR_KEYS[0],

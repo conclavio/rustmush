@@ -9,6 +9,10 @@ import { GUIDED_TOUR_KEYS, guidedStepNumber } from "../stores/quests.svelte";
 import { tacsimAudio } from "./audio";
 import {
   AVATAR_GEAR,
+  avatarAccessories,
+  avatarBangsShow,
+  avatarHairShape,
+  avatarHeadCover,
   encodeAvatarSpec,
   resolveAvatarAccentHex,
   resolveAvatarEyeHex,
@@ -16,6 +20,7 @@ import {
   resolveAvatarHairTipHex,
   resolveAvatarSkinHex,
   resolveAvatarSuitHex,
+  resolveAvatarTrimHex,
   type AvatarProfile,
 } from "./avatar";
 import { classifyFlipBurnPhase, type OrbitalFlipBurnPhase } from "./trade";
@@ -304,11 +309,12 @@ export function createArticulatedSuitRig(
 ): ArticulatedSuitRig {
   const effectiveSuitHex = avatar ? resolveAvatarSuitHex(avatar) : suitHex;
   const effectiveVisorHex = avatar ? resolveAvatarAccentHex(avatar) : visorHex;
-  const headgearOn = avatar ? (avatar.gear & AVATAR_GEAR.Headgear) !== 0 : true;
-  const visorOn = avatar ? headgearOn && (avatar.gear & AVATAR_GEAR.Visor) !== 0 : true;
+  const headCover = avatar ? avatarHeadCover(avatar) : "helmet";
+  const visorOn = avatar ? (avatar.gear & AVATAR_GEAR.Visor) !== 0 : true;
   const backpackOn = avatar ? (avatar.gear & AVATAR_GEAR.Backpack) !== 0 : true;
   const outerLayerOn = avatar ? (avatar.gear & AVATAR_GEAR.OuterLayer) !== 0 : false;
-  const accessoriesOn = avatar ? (avatar.gear & AVATAR_GEAR.Accessories) !== 0 : false;
+  const accessories = avatar ? avatarAccessories(avatar) : [];
+  const weathered = avatar ? (avatar.gear & AVATAR_GEAR.Weathered) !== 0 : false;
   const sleekFrame =
     avatar?.archetype === "astra" ||
     avatar?.archetype === "celeste" ||
@@ -319,12 +325,12 @@ export function createArticulatedSuitRig(
   const suitMat = new THREE.MeshStandardMaterial({
     color: effectiveSuitHex,
     emissive: effectiveSuitHex,
-    emissiveIntensity: 0.14,
-    roughness: 0.42,
+    emissiveIntensity: weathered ? 0.04 : 0.14,
+    roughness: weathered ? 0.95 : 0.42,
     metalness: 0.32,
   });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: avatar && avatar.outfit === 5 ? effectiveVisorHex : 0xb6cadc,
+    color: avatar ? resolveAvatarTrimHex(avatar) : 0xb6cadc,
     roughness: 0.38,
     metalness: 0.55,
   });
@@ -375,6 +381,13 @@ export function createArticulatedSuitRig(
   rightPauldron.position.set(pauldronX, 0.49, 0);
   torso.add(rightPauldron);
 
+  if (accessories.includes("belts")) {
+    const belts = new THREE.Mesh(new THREE.BoxGeometry(torsoW + 0.02, 0.07, sleekFrame ? 0.27 : 0.31), trimMat);
+    belts.name = "avatar_belts";
+    belts.position.set(0, 0.04, 0);
+    torso.add(belts);
+  }
+
   if (backpackOn) {
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.36, 0.14), darkMat);
     pack.name = "avatar_backpack";
@@ -413,7 +426,16 @@ export function createArticulatedSuitRig(
   head.position.set(0, 0.56, 0);
   torso.add(head);
 
-  if (!avatar || headgearOn) {
+  // The top of the head: hair, or a hood. It is tilted back, so that the face shows under its edge.
+  const crownOver = (radius: number, mat: THREE.Material, name: string): void => {
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), mat);
+    crown.name = name;
+    crown.position.set(0, 0.135, -0.008);
+    crown.rotation.x = -0.75;
+    head.add(crown);
+  };
+
+  if (!avatar || headCover === "helmet") {
     const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), suitMat);
     headMesh.name = "avatar_helmet";
     headMesh.position.set(0, 0.12, 0);
@@ -426,9 +448,12 @@ export function createArticulatedSuitRig(
       head.add(visor);
     }
   } else {
-    // Unhelmeted customized face, eyes, and stylized 3D hair silhouette
+    // Customized face, eyes, and stylized 3D hair silhouette, under a mask or a hood if one is worn
+    const circuits = avatar.archetype === "astra" && avatar.face === 1;
     const skinMat = new THREE.MeshStandardMaterial({
       color: resolveAvatarSkinHex(avatar),
+      emissive: circuits ? effectiveVisorHex : 0,
+      emissiveIntensity: circuits ? 0.35 : 0,
       roughness: 0.52,
       metalness: 0.04,
     });
@@ -454,50 +479,64 @@ export function createArticulatedSuitRig(
     faceSphere.position.set(0, 0.12, 0);
     head.add(faceSphere);
 
-    const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.022, 0.02), eyeMat);
-    leftEye.position.set(-0.048, 0.13, 0.134);
-    head.add(leftEye);
-    const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.022, 0.02), eyeMat);
-    rightEye.position.set(0.048, 0.13, 0.134);
-    head.add(rightEye);
+    if (headCover === "mask") {
+      const mask = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.17, 0.09), darkMat);
+      mask.name = "avatar_mask";
+      mask.position.set(0, 0.1, 0.115);
+      head.add(mask);
+      if (visorOn) {
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.02), visorMat);
+        glass.name = "avatar_visor";
+        glass.position.set(0, 0.13, 0.165);
+        head.add(glass);
+      }
+    } else {
+      for (const x of [-0.048, 0.048]) {
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.022, 0.02), eyeMat);
+        eye.name = "avatar_eye";
+        eye.position.set(x, 0.13, 0.142);
+        head.add(eye);
+      }
+    }
 
-    // Base hair crown
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.156, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
-    crown.name = "avatar_hair_crown";
-    crown.position.set(0, 0.135, -0.008);
-    head.add(crown);
+    if (headCover === "hood") crownOver(0.17, suitMat, "avatar_hood");
+    else crownOver(0.156, hairMat, "avatar_hair_crown");
 
-    const isPonytail = avatar.archetype === "astra" && avatar.hair === 3;
-    const isLongHair =
-      (avatar.archetype === "astra" && avatar.hair === 2) ||
-      (avatar.archetype !== "trooper_m" && avatar.hair >= 1) ||
-      (avatar.archetype === "trooper_m" && avatar.hair >= 4);
-
-    if (isPonytail) {
+    const hairShape = headCover === "hood" ? "short" : avatarHairShape(avatar);
+    if (hairShape === "ponytail") {
       const tail = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.34, 8), hairTipMat);
       tail.name = "avatar_hair_ponytail";
       tail.position.set(0, 0.07, -0.18);
       tail.rotation.x = 0.45;
       head.add(tail);
-    } else if (isLongHair) {
-      const lengthY = avatar.archetype === "astra" && avatar.hair === 2 ? 0.38 : 0.24;
+    } else if (hairShape !== "short") {
+      const lengthY = hairShape === "long" ? 0.38 : 0.24;
       const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.24, lengthY, 0.10), hairTipMat);
       backHair.name = "avatar_hair_back";
       backHair.position.set(0, 0.10 - lengthY * 0.45, -0.11);
       head.add(backHair);
     }
 
-    if (avatar.bangs > 0) {
+    if (avatarBangsShow(avatar)) {
       const bangs = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.06, 0.06), hairTipMat);
       bangs.name = "avatar_hair_bangs";
       bangs.position.set(0, 0.19, 0.125);
       head.add(bangs);
     }
 
-    if (accessoriesOn && avatar.archetype === "astra") {
+    if (accessories.includes("earrings")) {
+      for (const x of [-0.15, 0.15]) {
+        const earring = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), trimMat);
+        earring.name = "avatar_earring";
+        earring.position.set(x, 0.05, 0.03);
+        head.add(earring);
+      }
+    }
+
+    if (accessories.includes("head ornament")) {
       const ornament = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.04), visorMat);
       ornament.name = "avatar_head_accessory";
-      ornament.position.set(0, 0.26, 0.04);
+      ornament.position.set(0, 0.26, 0.09);
       head.add(ornament);
     }
   }
@@ -535,6 +574,12 @@ export function createArticulatedSuitRig(
     const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.29, 0.105), darkMat);
     forearm.position.set(0, -0.145, 0);
     elbow.add(forearm);
+    if (accessories.includes("bracers")) {
+      const bracer = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.13, 0.125), trimMat);
+      bracer.name = "avatar_bracer";
+      bracer.position.set(0, -0.19, 0);
+      elbow.add(bracer);
+    }
 
     shoulder.add(elbow);
     torso.add(shoulder);

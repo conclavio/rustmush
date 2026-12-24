@@ -27,8 +27,7 @@ use super::backend::sanitize_control_sequences as sanitize;
 use super::keys::{Arrow, Key};
 use super::quests::{
     PREFLIGHT_STYLE, QuestDestinationHint, QuestMarker, QuestSuggestedAction,
-    QuestSurfaceMiningStatus, QuestTradeNeed, infer_station_port_from_room_entry,
-    parse_room_markers, preflight_tag,
+    QuestSurfaceMiningStatus, QuestTradeNeed, infer_station_port_from_room_entry, preflight_tag,
 };
 
 /// Panel/query name for port trade & stowage telemetry.
@@ -1716,7 +1715,7 @@ impl PortWalkState {
         self.drawer_log_scroll = 0;
     }
 
-    /// Sync live quest markers from `"tacsim.quests"` onto 2.5D NPC actors & `[E]` focus labels.
+    /// Sync the marks of `"tacsim.marks"` onto 2.5D NPC actors & `[E]` focus labels.
     pub fn observe_quest_markers(&mut self, markers: &[QuestMarker]) {
         if self.quest_markers == markers {
             return;
@@ -1898,6 +1897,8 @@ impl PortWalkState {
                 )),
                 "turn_in" => Some((format!("Complete: {}", m.quest_title), Color::Green)),
                 "available" => Some((format!("Offer: {}", m.quest_title), Color::Yellow)),
+                "passenger" => Some((format!("{} ({})", m.quest_title, m.command), Color::Green)),
+                "crew_hire" => Some((format!("{} ({})", m.quest_title, m.command), Color::Cyan)),
                 _ => Some((format!("Active: {}", m.quest_title), Color::Cyan)),
             };
         }
@@ -2012,12 +2013,13 @@ impl PortWalkState {
         None
     }
 
-    /// The passage mark of the person selected in the Talk drawer.
-    fn selected_npc_passage_marker(&self) -> Option<&QuestMarker> {
+    /// The mark of the person selected in the Talk drawer, when they want passage or are for hire.
+    fn selected_npc_service_mark(&self) -> Option<&QuestMarker> {
         let selected = self.selected_npc_name.trim();
-        self.quest_markers
-            .iter()
-            .find(|m| m.marker == "passenger" && m.npc_name.trim().eq_ignore_ascii_case(selected))
+        self.quest_markers.iter().find(|m| {
+            matches!(m.marker.as_str(), "passenger" | "crew_hire")
+                && m.npc_name.trim().eq_ignore_ascii_case(selected)
+        })
     }
 
     /// Count distinct quests on the currently selected NPC in the Talk drawer.
@@ -3021,6 +3023,8 @@ impl PortWalkState {
                 "turn_in" if recover_rig => format!("[!] {name} — Recover Rig First{step}{more}"),
                 "turn_in" => format!("[?] {name} — Turn In Quest{step}{more}"),
                 "available" => format!("[!] {name} — Quest Available{step}{more}"),
+                "passenger" => format!("[$] {name} — Seeking Passage"),
+                "crew_hire" => format!("[#] {name} — Crew for Hire"),
                 _ => format!("[?] Talk to {name}{step}{more}"),
             };
         }
@@ -3160,7 +3164,6 @@ impl PortWalkState {
         let clean_self = self_name.map(sanitize);
         self.last_room_view = Some(view.clone());
         self.last_self_name.clone_from(&clean_self);
-        self.quest_markers = parse_room_markers(view);
 
         let tac = view.ambient.get("tacsim").and_then(Value::as_object);
         let atlas = view.ambient.get("atlas").and_then(Value::as_object);
@@ -6914,10 +6917,10 @@ impl PortWalkState {
                         }
                     }
                 }
-                // A quote books nothing and spends nothing, so one press sends it.
+                // A quote or the crew terms book nothing and spend nothing, so one press sends it.
                 Key::Char('p' | 'P') => {
-                    if let Some(m) = self.selected_npc_passage_marker() {
-                        let cmd = format!("+passage/offer {}", m.npc_id);
+                    if let Some(m) = self.selected_npc_service_mark() {
+                        let cmd = m.command.clone();
                         self.push_drawer_log(format!("> {cmd}"));
                         out.commands.push(cmd);
                     }
@@ -10307,15 +10310,18 @@ impl PortWalkState {
                         Style::default().fg(quick_col).add_modifier(Modifier::BOLD),
                     )));
                 }
-                if let Some(m) = self.selected_npc_passage_marker() {
+                if let Some(m) = self.selected_npc_service_mark() {
+                    let (act, col) = match m.marker.as_str() {
+                        "passenger" => ("Ask for a fare", Color::Green),
+                        _ => ("Crew terms", Color::Cyan),
+                    };
+                    // The key comes first: the terms of a hand can be longer than the row.
                     lines.push(Line::from(Span::styled(
                         truncate_str(
-                            &format!("[$] {} (p: ask for a fare)", m.quest_title),
+                            &format!("[{}] {act} (p): {}", m.symbol, m.quest_title),
                             inner_w,
                         ),
-                        Style::default()
-                            .fg(Color::Green)
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(col).add_modifier(Modifier::BOLD),
                     )));
                 }
                 if let Some(b) = npc_brief
@@ -13531,20 +13537,6 @@ mod tests {
                 { "id": "#42", "name": "Maren Halvorsen" }
             ]),
         );
-        ambient.insert(
-            "quest_markers".into(),
-            json!([
-                {
-                    "npc_id": "#42",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "symbol": "!",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry",
-                    "category": "guided"
-                }
-            ]),
-        );
         let rv = RoomView {
             id: "#10".into(),
             name: "Port Watch Arrivals".into(),
@@ -13554,6 +13546,19 @@ mod tests {
             zone: None,
             ambient,
         };
+        st.observe_quest_markers(
+            &super::super::quests::parse_marks_frame(&json!({ "marks": [
+                {
+                    "npc_id": "#42",
+                    "npc_name": "Maren Halvorsen",
+                    "marker": "available",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "title": "First Papers at the Registry",
+                    "category": "guided"
+                }
+            ] }))
+            .1,
+        );
         st.observe_room(&rv, Some("Pilot"));
 
         // 1. Kitty scene JSON carries gold '!' quest marker on Maren
@@ -13599,6 +13604,7 @@ mod tests {
             quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
             quest_title: "First Papers at the Registry".into(),
             category: "guided".into(),
+            command: String::new(),
         }]);
         let scene2 = st.to_feed_value();
         let maren2 = scene2["actors"]
@@ -14894,6 +14900,7 @@ mod tests {
                 quest_key: "side.in_progress".into(),
                 quest_title: "In-Progress Favor".into(),
                 category: "optional".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#18".into(),
@@ -14903,6 +14910,7 @@ mod tests {
                 quest_key: "side.offer".into(),
                 quest_title: "One-Shot Audit".into(),
                 category: "optional".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#18".into(),
@@ -14912,6 +14920,7 @@ mod tests {
                 quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
                 quest_title: "First Papers at the Registry".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
         ]);
 
@@ -14952,27 +14961,55 @@ mod tests {
     }
 
     #[test]
-    fn talk_drawer_asks_a_marked_traveler_for_a_fare() {
+    fn a_traveler_and_a_hand_for_hire_have_their_own_act_and_no_quest() {
         let mut st = PortWalkState::new();
-        let marked = |npc_id: &str, npc_name: &str, marker: &str, quest_title: &str| QuestMarker {
-            npc_id: npc_id.into(),
-            npc_name: npc_name.into(),
-            marker: marker.into(),
-            symbol: "$".into(),
-            quest_key: String::new(),
-            quest_title: quest_title.into(),
-            category: "service".into(),
-        };
+        let marked =
+            |npc_id: &str, npc_name: &str, marker: &str, quest_title: &str, command: &str| {
+                QuestMarker {
+                    npc_id: npc_id.into(),
+                    npc_name: npc_name.into(),
+                    marker: marker.into(),
+                    symbol: if marker == "passenger" { "$" } else { "#" }.into(),
+                    quest_key: String::new(),
+                    quest_title: quest_title.into(),
+                    category: "service".into(),
+                    command: command.into(),
+                }
+            };
         st.observe_quest_markers(&[
-            marked("#805", "Nadia Okafor-Sato", "passenger", "Seeks passage"),
-            marked("#806", "Tomas Lindholm", "crew_hire", "Available for crew"),
+            marked(
+                "#805",
+                "Nadia Okafor-Sato",
+                "passenger",
+                "Seeks passage",
+                "+passage/offer #805",
+            ),
+            marked(
+                "#806",
+                "Tomas Lindholm",
+                "crew_hire",
+                "Available for crew",
+                "+sortie/crew",
+            ),
         ]);
-        let line = "[$] Seeks passage (p: ask for a fare)";
-        for (person, asks) in [
-            ("Nadia Okafor-Sato", true),
-            ("Tomas Lindholm", false),
-            ("", false),
+        for (id, person, label, line, command) in [
+            (
+                "#805",
+                "Nadia Okafor-Sato",
+                "[$] Nadia Okafor-Sato — Seeking Passage",
+                "[$] Ask for a fare (p): Seeks passage",
+                "+passage/offer #805",
+            ),
+            (
+                "#806",
+                "Tomas Lindholm",
+                "[#] Tomas Lindholm — Crew for Hire",
+                "[#] Crew terms (p): Available for crew",
+                "+sortie/crew",
+            ),
+            ("", "", "Talk to ", "(p): ", ""),
         ] {
+            assert_eq!(st.format_npc_interact_label(id, person, true), label);
             st.selected_npc_name = person.into();
             st.drawer = Some(PortDrawerKind::Npc);
             let backend = ratatui::backend::TestBackend::new(120, 20);
@@ -14982,15 +15019,12 @@ mod tests {
                 .expect("render npc drawer");
             let cells = &terminal.backend().buffer().content;
             let drawn: String = cells.iter().map(ratatui::buffer::Cell::symbol).collect();
-            assert_eq!(drawn.contains(line), asks, "{person}: {drawn}");
+            assert_eq!(drawn.contains(line), !id.is_empty(), "{person}: {drawn}");
+            assert!(!drawn.contains("quest dialog"), "{person}: {drawn}");
             let sent = st.handle_drawer_key(Key::Char('p'), &[], Instant::now());
             assert_eq!(
                 sent.commands,
-                if asks {
-                    vec!["+passage/offer #805"]
-                } else {
-                    vec![]
-                },
+                Vec::from_iter((!id.is_empty()).then_some(command)),
                 "{person}"
             );
         }
@@ -15195,6 +15229,7 @@ mod tests {
                 quest_key: "q.avail".into(),
                 quest_title: "First Papers".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#18".into(),
@@ -15204,6 +15239,7 @@ mod tests {
                 quest_key: "q.turnin".into(),
                 quest_title: "Ready Turn-In".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
         ]);
         assert!(
@@ -15440,6 +15476,7 @@ mod tests {
             marker: "available".into(),
             symbol: "!".into(),
             category: "guided".into(),
+            command: String::new(),
             quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
             quest_title: "First Papers at the Registry".into(),
         }]);
@@ -16135,6 +16172,7 @@ mod tests {
                 quest_key: "side.extra_shift".into(),
                 quest_title: "Optional Dockside Shift".into(),
                 category: "optional".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#42".into(),
@@ -16144,6 +16182,7 @@ mod tests {
                 quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
                 quest_title: "First Papers at the Registry".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
         ]);
         let best = st
@@ -16465,6 +16504,7 @@ mod tests {
             quest_key: crate::tui::quests::GUIDED_TOUR_KEYS[0].to_string(),
             quest_title: "First Papers at the Registry".to_string(),
             category: "guided".to_string(),
+            command: String::new(),
         }]);
         let (sub_offer, col_offer) = st
             .focused_interactable_quest_subtitle()
@@ -16744,18 +16784,6 @@ mod tests {
         // 1. Ceres Exchange with Rosalind turn_in marker while 0t carbon_ore stowed -> LightRed Recover Rig First
         let mut ex_amb = std::collections::BTreeMap::new();
         ex_amb.insert("tacsim".into(), json!({ "npc_ids": ["#31"] }));
-        ex_amb.insert(
-            "quest_markers".into(),
-            json!([{
-                "npc_id": "#31",
-                "npc_name": "Rosalind Qureshi-Mbeki",
-                "marker": "turn_in",
-                "symbol": "?",
-                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                "quest_title": "Scan, Sound, and Mine a Landing Site",
-                "category": "guided"
-            }]),
-        );
         let ex_view = RoomView {
             id: "#70".into(),
             name: "Ceres Exchange".into(),
@@ -16768,6 +16796,17 @@ mod tests {
             zone: None,
             ambient: ex_amb,
         };
+        st.observe_quest_markers(
+            &super::super::quests::parse_marks_frame(&json!({ "marks": [{
+                "npc_id": "#31",
+                "npc_name": "Rosalind Qureshi-Mbeki",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "category": "guided"
+            }] }))
+            .1,
+        );
         st.observe_room(&ex_view, Some("Pilot"));
         assert!(
             st.interactables
