@@ -131,13 +131,13 @@
     evaluateOrbitalOreHoldReturn,
     formatLightLagText,
     formatRealTransitDuration,
-    formatVoyageRealCountdown,
     getSpectralOreFamilyOptions,
     resolveSpectralOreMarket,
     oreSaleMinor,
     resolveWashFamilyOreMarket,
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
+  import { isOnPassage, passageOf, secondsToArrival, voyageLine, voyageProgress01 } from "$lib/tacsim/voyageStrip";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
   import { copyText } from "./copyText";
   import PictureView from "./PictureView.svelte";
@@ -351,14 +351,14 @@
         ? {
             origin: activeVoyage.origin ?? null,
             destination: activeVoyage.destination,
-            progress01: Math.max(0, Math.min(1, (activeVoyage.progressPermille ?? 0) / 1000)),
+            progress01: passage01,
           }
         : null,
       orbitalMode: {
         active: showOrbitalCruise3D,
         departureStartedAtMs: app.tacsim.departureStartedAtMs,
         destination: activeVoyage?.destination ?? null,
-        progress01: Math.max(0, Math.min(1, (activeVoyage?.progressPermille ?? 0) / 1000)),
+        progress01: passage01,
       },
     });
   });
@@ -547,10 +547,14 @@
     isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
   );
   const spaceHullWrecked = $derived(isSpaceHullDisabled(app.tacsim.spaceFire));
-  const activeVoyage = $derived(app.tacsim.trade.voyage);
-  const isUnderWay = $derived(
-    activeVoyage !== null ||
-      (app.tacsim.isAboardShip && !app.tacsim.ambient.docked && !app.tacsim.ambient.settledPad),
+  const activeVoyage = $derived(passageOf(app.tacsim.trade));
+  const isUnderWay = $derived(activeVoyage !== null || (app.tacsim.isAboardShip && !app.tacsim.trade.hullDocked));
+  const onPassage = $derived(isOnPassage(app.tacsim.trade));
+  /** Where the ship is, in the words that all three clients have for it. */
+  const voyageText = $derived(voyageLine(app.tacsim.trade, nowMs));
+  /** In steps of a thousandth, so that the scene is not drawn anew each second. */
+  const passage01 = $derived(
+    onPassage ? Math.round(voyageProgress01(activeVoyage, nowMs) * 1_000) / 1_000 : 0,
   );
   const recentArrivalPort = $derived(
     app.tacsim.isAboardShip && !isUnderWay && !spaceHullWrecked && !dockingActive
@@ -561,8 +565,9 @@
     app.tacsim.departureStartedAtMs !== null && nowMs - app.tacsim.departureStartedAtMs < 10_500,
   );
   const voyageFlipPhase = $derived(
-    classifyFlipBurnPhase(isDepartingStation, (activeVoyage?.progressPermille ?? 0) / 1000),
+    classifyFlipBurnPhase(isDepartingStation, passage01),
   );
+  const showsBurn = $derived(onPassage || isDepartingStation);
   const isFinalApproach = $derived(voyageFlipPhase.phase === "approach");
   const showOrbitalCruise3D = $derived(
     app.tacsim.isAboardShip && app.tacsim.orbitalCruiseView && !dockingActive,
@@ -590,41 +595,16 @@
       app.tacsim.spaceFire.lock !== null ||
       app.tacsim.spaceFire.picket?.hailed === true,
   );
-  const liveVoyageEtaText = $derived.by(() => {
-    const v = activeVoyage;
-    if (!v) return "";
-    if (v.status === "departing") return "Clearing berth";
-    let realClock = "";
-    if (typeof v.etaRealSeconds === "number" && v.etaRealSeconds >= 0) {
-      const elapsedS = v.capturedAtMs ? Math.max(0, Math.floor((nowMs - v.capturedAtMs) / 1000)) : 0;
-      realClock = formatVoyageRealCountdown(Math.max(0, v.etaRealSeconds - elapsedS));
-    }
-    if (v.etaIcDays && realClock) return `ETA ${v.etaIcDays}d · ${realClock} real`;
-    if (v.etaIcDays && v.etaUtc) return `ETA ${v.etaIcDays}d (~${v.etaUtc})`;
-    if (v.etaIcDays) return `ETA ${v.etaIcDays}d`;
-    return v.summary;
-  });
-  const liveVoyageFlipCountdown = $derived.by(() => {
-    const v = activeVoyage;
-    if (!v || v.status === "departing") return null;
-    const progress01 = Math.max(0, Math.min(1, (v.progressPermille ?? 0) / 1000));
-    let remS: number | null = null;
-    if (typeof v.etaRealSeconds === "number" && v.etaRealSeconds >= 0) {
-      const elapsedS = v.capturedAtMs ? Math.max(0, Math.floor((nowMs - v.capturedAtMs) / 1000)) : 0;
-      remS = Math.max(0, v.etaRealSeconds - elapsedS);
-    }
-    return computeFlipBurnCountdown(progress01, remS);
-  });
-  const liveVoyageProgressPct = $derived(
-    Math.min(100, Math.max(3, Math.round((activeVoyage?.progressPermille ?? 0) / 10))),
+  const liveVoyageFlipCountdown = $derived(
+    onPassage && activeVoyage ? computeFlipBurnCountdown(passage01, secondsToArrival(activeVoyage, nowMs)) : null,
   );
+  const liveVoyageProgressPct = $derived(Math.min(100, Math.max(3, Math.round(passage01 * 100))));
   const liveTransitLightLagText = $derived.by(() => {
-    if (!isUnderWay || !activeVoyage) return "";
+    if (!onPassage || !activeVoyage) return "";
     const serverLagS = app.tacsim.trade.simulator?.relayDelayS ?? 0;
     if (serverLagS > 0) return formatLightLagText(serverLagS);
-    const progress01 = Math.max(0, Math.min(1, (activeVoyage.progressPermille ?? 0) / 1000));
     return formatLightLagText(
-      computeCorridorLightLagSeconds(activeVoyage.origin, activeVoyage.destination, progress01),
+      computeCorridorLightLagSeconds(activeVoyage.origin, activeVoyage.destination, passage01),
     );
   });
   const transitSimSummary = $derived.by(() => {
@@ -1319,7 +1299,7 @@
       }
       if (isUnderWay) {
         return {
-          text: `Voyage → ${activeVoyage?.destination ?? primaryDestLabel} (${liveVoyageProgressPct}%)`,
+          text: voyageText,
           tone: "ready",
         };
       }
@@ -1338,14 +1318,13 @@
       }
       if (isUnderWay) {
         return {
-          text: `${hull} · En Route ${activeVoyage?.destination ?? primaryDestLabel} (${liveVoyageProgressPct}%)`,
+          text: `${hull} · ${voyageText}`,
           tone: "ready",
         };
       }
-      const port = (app.tacsim.ambient.port || app.tacsim.trade.hullPort || "port").toUpperCase();
       const fuel = liveStowage ? ` · Fuel ${Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000)}t` : "";
       return {
-        text: `${hull} · Docked ${port}${fuel}`,
+        text: `${hull} · ${voyageText}${fuel}`,
         tone: questRecoverRigFirst ? "recover" : "default",
       };
     }
@@ -2557,10 +2536,7 @@
 
     {#if app.tacsim.isAboardShip && app.tacsim.ambient.hullName}
       <span class="hull-pill" aria-label="ship vitals summary">
-        {#if activeVoyage}
-          {app.tacsim.ambient.hullName} · → {activeVoyage.destination}{liveVoyageEtaText ? ` · ${liveVoyageEtaText}` : ""}
-        {:else}
-          {app.tacsim.ambient.hullName} · {app.tacsim.ambient.docked ? "Docked" : "Under Way"}{#if liveStowage}{" "}· Fuel {Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000)}/{Math.round(Math.max(0, liveStowage.propellantMaxKg ?? 0) / 1000)}t · Stores {Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0))}d · Hold {Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000)}/{Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000)}t{/if}
+        {app.tacsim.ambient.hullName} · {voyageText}{#if !activeVoyage}{#if liveStowage}{" "}· Fuel {Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000)}/{Math.round(Math.max(0, liveStowage.propellantMaxKg ?? 0) / 1000)}t · Stores {Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0))}d · Hold {Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000)}/{Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000)}t{/if}
         {/if}
       </span>
     {:else if app.tacsim.ambient.ownHullName}
@@ -2705,10 +2681,8 @@
               Bridge Visor · Hull Wrecked
             {:else if dockingActive}
               Bridge Visor · 6-DOF Docking
-            {:else if isUnderWay && activeVoyage}
-              Bridge Visor · {voyageFlipPhase.shortTag} → {activeVoyage.destination} ({liveVoyageEtaText}){#if liveVoyageFlipCountdown}{" "}· {liveVoyageFlipCountdown.label}{/if}{#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
             {:else}
-              Bridge Flight Deck · Docked
+              Bridge Visor · {voyageText}{#if liveVoyageFlipCountdown}{" "}· {liveVoyageFlipCountdown.label}{/if}{#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
             {/if}
           </span>
           {#if !isUnderWay && liveRoutePreflight}
@@ -5362,7 +5336,7 @@
             autoShow={true}
             deckManagesKeys={true}
             waitingNote={activeVoyage
-              ? `${activeVoyage.summary}${liveVoyageEtaText ? ` (${liveVoyageEtaText})` : ""} — awaiting orbital visor telemetry…`
+              ? `${voyageText} — awaiting orbital visor telemetry…`
               : ""}
             prefill={(ln) => app.focusComposer(ln)}
           />
@@ -5425,6 +5399,7 @@
           <div class="orbital-transit-hud" role="status" aria-label="orbital transit view">
             <div class="ot-left">
               <div class="ot-badge-row">
+                {#if showsBurn}
                 <span
                   class="ot-badge"
                   class:departing={voyageFlipPhase.phase === "departing"}
@@ -5436,6 +5411,7 @@
                   {voyageFlipPhase.label}
                 </span>
                 <span class="ot-pct">{liveVoyageProgressPct}%</span>
+                {/if}
                 {#if spaceHullWrecked}
                   <span
                     class="ot-threat-badge critical"
@@ -5486,13 +5462,7 @@
                 {/if}
               </div>
                 <span class="ot-route">
-                {#if activeVoyage?.origin}<span class="ot-origin">{activeVoyage.origin}</span>{" "}→{" "}{:else}→{" "}{/if}<strong>{activeVoyage?.destination ?? primaryDestLabel}</strong>
-                {#if activeVoyage && activeVoyage.legs > 0}
-                  <span class="ot-leg">Leg {activeVoyage.leg}/{activeVoyage.legs}</span>
-                {/if}
-                {#if liveVoyageEtaText}
-                  <span class="ot-eta">· {liveVoyageEtaText}</span>
-                {/if}
+                <strong>{voyageText}</strong>
                 {#if liveVoyageFlipCountdown}
                   <span class="ot-eta" data-flip-countdown>· {liveVoyageFlipCountdown.label}</span>
                 {/if}
@@ -5510,6 +5480,7 @@
                   {/if}
                 </span>
               {/if}
+              {#if showsBurn}
               <div
                 class="ot-progress-track"
                 aria-label="transit flip-and-burn progress ({voyageFlipPhase.label}, {liveVoyageProgressPct}%)"
@@ -5528,6 +5499,7 @@
                   aria-label="50% flip turnover midpoint"
                 ></span>
               </div>
+              {/if}
               <div class="transit-activity-drawer" aria-label="transit activity quick-drawer">
                 <button
                   type="button"
@@ -5574,11 +5546,9 @@
             >
               Orbital Cruise View
             </button>
-            {#if activeVoyage}
-              <span class="cabin-transit-pill" role="status" aria-label="cabin transit status">
-                {voyageFlipPhase.label} {liveVoyageProgressPct}% · {#if activeVoyage.origin}{activeVoyage.origin}{" "}→{" "}{:else}→{" "}{/if}{activeVoyage.destination}{#if liveVoyageEtaText}{" "}· {liveVoyageEtaText}{/if}{#if liveTransitLightLagText}{" "}· Relay {liveTransitLightLagText}{/if}{#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
-              </span>
-            {/if}
+            <span class="cabin-transit-pill" role="status" aria-label="cabin transit status">
+              {voyageText}{#if liveTransitLightLagText}{" "}· Relay {liveTransitLightLagText}{/if}{#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
+            </span>
             <div class="transit-activity-drawer inline" aria-label="transit activity quick-drawer">
               <button
                 type="button"

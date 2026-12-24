@@ -500,7 +500,7 @@ describe("SheetPanel guided corridor tour summary", () => {
               ],
             },
           },
-          trade: { hullId: "#107", hullName: "Drift Kestrel", voyage },
+          trade: { hullId: "#107", hullName: "Drift Kestrel", hullDocked: !voyage, berthState: voyage ? "under_way" : "docked", voyage },
         },
         refreshSheet: vi.fn(),
         focusComposer: vi.fn(),
@@ -545,7 +545,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     const vcVoy = screen.getByLabelText("sheet vessel corridor telemetry");
     expect(vcVoy.classList.contains("voyage")).toBe(true);
     expect(vcVoy.textContent).toContain("Under Way");
-    expect(vcVoy.textContent).toContain("Stickney Yards");
+    expect(vcVoy.textContent).toContain("Under way for Stickney Yards · leg 1 of 1 · arrives in 04:07:32");
     expect(vcVoy.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     rVoy.unmount();
   });

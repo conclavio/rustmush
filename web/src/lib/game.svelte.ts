@@ -93,8 +93,8 @@ import {
   CORRIDOR_DESTINATIONS,
   estimateDestinationCargoPayout,
   formatRealTransitDuration,
-  formatVoyageRealCountdown,
 } from "./tacsim/trade";
+import { isAwayOrCleared, passageOf, voyageLine } from "./tacsim/voyageStrip";
 import { storageDel, storageGet, storageGetJson, storageSet, storageSetJson } from "./storage";
 import { ChannelsStore } from "./stores/channels.svelte";
 import { CockpitStore, MAP_ASK_MS } from "./stores/cockpit.svelte";
@@ -2840,38 +2840,23 @@ export class GameApp {
     if (liveStowage && hasShipHull) {
       const hasQuestCmd = (c: string): boolean =>
         questItems.some((item) => item.command?.trim().toLowerCase() === c.toLowerCase());
-      const activeVoy = this.tacsim.trade?.voyage;
       // Without a bulletin the payouts below are at reference prices, and no bid was read.
       const bulletins = this.tacsim.trade?.marketBulletins;
       const bidsRead = Object.keys(bulletins?.byGood ?? {}).length > 0;
-      if (activeVoy && (activeVoy.status === "under_way" || activeVoy.status === "departing")) {
-        const isDeparting = activeVoy.status === "departing";
-        const pct = Math.round(Math.max(0, Math.min(1000, activeVoy.progressPermille ?? 0)) / 10);
-        const etaSec = activeVoy.etaRealSeconds ?? 0;
-        const etaTxt =
-          etaSec > 0
-            ? formatVoyageRealCountdown(Math.max(0, etaSec))
-            : activeVoy.etaIcDays
-              ? `~${activeVoy.etaIcDays}d`
-              : "";
-        const etaPart = etaTxt ? ` · ${etaTxt}` : "";
-        const haulPay = estimateDestinationCargoPayout(activeVoy.destination, liveStowage, bulletins);
+      if (isAwayOrCleared(this.tacsim.trade)) {
+        const bound = passageOf(this.tacsim.trade)?.destination ?? "";
+        const haulPay = bound ? estimateDestinationCargoPayout(bound, liveStowage, bulletins) : null;
         const haulPart = haulPay
-          ? ` · Hauling ${haulPay.itemSummary} (~${Math.round(haulPay.estGrossMinor / 100)}cr)`
+          ? `Hauling ${haulPay.itemSummary} (~${Math.round(haulPay.estGrossMinor / 100)}cr) · `
           : "";
-        const destName = activeVoy.destination || "Corridor";
         questItems.push({
           kind: "step",
           key: "corridor.voyage",
           command: "+ship/orders",
-          title: isDeparting
-            ? `Voyage → ${destName} (Departing)`
-            : `Voyage → ${destName} (${pct}%${etaPart})`,
-          detail: isDeparting
-            ? `Departing${haulPart} · +ship/orders`
-            : `Leg ${activeVoy.leg}/${activeVoy.legs}${haulPart} · +ship/orders`,
+          title: voyageLine(this.tacsim.trade, Date.now()),
+          detail: `${haulPart}+ship/orders`,
           tone: "quest",
-          keywords: `voyage transit eta orders cargo ${destName}`,
+          keywords: `voyage transit eta orders cargo ${bound}`,
         });
       } else if (!paletteSettledPad) {
         const curPortRaw = (

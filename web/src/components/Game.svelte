@@ -14,6 +14,10 @@
   import { storageGet, storageSet } from "$lib/storage";
   import { systemPrefersLight, toggledTheme } from "$lib/theme";
   import { localCapable, pixelModule } from "$lib/pixel/local";
+  import { PORT_TRADE_FEED } from "$lib/tacsim/trade";
+  import { isOnPassage, secondsToArrival } from "$lib/tacsim/voyageStrip";
+
+  import { untrack } from "svelte";
 
   import ActionsPanel from "./ActionsPanel.svelte";
   import ChannelTabs from "./ChannelTabs.svelte";
@@ -41,6 +45,23 @@
   import WorldgenPanel from "./WorldgenPanel.svelte";
 
   let { app }: { app: GameApp } = $props();
+
+  // Every screen goes by where the ship is that the player is aboard, so she is asked for on each hint (CL.32).
+  $effect(() =>
+    app.tacsim.isAboardShip && app.session.hasPanel(PORT_TRADE_FEED)
+      ? app.portFeeds.show(PORT_TRADE_FEED, ["ship"])
+      : undefined,
+  );
+  // Nothing tells that something on the way holds her. So when the time of her arrival has passed, she is asked for once.
+  const voyage = $derived(isOnPassage(app.tacsim.trade) ? app.tacsim.trade.voyage : null);
+  $effect(() => {
+    const left = voyage && untrack(() => secondsToArrival(voyage, Date.now()));
+    if (!voyage?.etaRealSeconds || left === null) return;
+    // A timer takes no more than 24 days.
+    const wait = Math.min((left + 1) * 1_000, 2 ** 31 - 1);
+    const timer = setTimeout(() => app.portFeeds.refresh(PORT_TRADE_FEED, ["ship"]), wait);
+    return () => clearTimeout(timer);
+  });
 
   // Doc 31 cut UD.3b (D-31-16): the page's picture module asks the server for
   // published designs' looks through the app, which hands the answers back.

@@ -5015,9 +5015,10 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(false);
     expect(app.paletteEntries.some((e) => e.insert === "+ship/leave")).toBe(false);
 
-    // Departing voyage renders Voyage → ... (Departing) and suppresses Step Ashore / Sail →
+    // A clearance shows as the strip has it, and suppresses Step Ashore / Sail →
     app.picture.spaceMode = null;
     app.picture.spaceDockingData = null;
+    app.tacsim.trade.berthState = "docked";
     app.tacsim.trade.voyage = {
       status: "departing",
       origin: "Ceres Freeport",
@@ -5031,7 +5032,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       summary: "Departing for Stickney Yards",
     };
     app.paletteQuery("/");
-    expect(app.paletteEntries.some((e) => e.label.includes("Voyage → Stickney Yards (Departing)"))).toBe(true);
+    expect(app.paletteEntries.some((e) => e.label.includes("Cleared for Stickney Yards"))).toBe(true);
     expect(app.paletteEntries.some((e) => e.insert === "+ship/leave")).toBe(false);
     expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(false);
   });

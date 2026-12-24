@@ -40,9 +40,9 @@
   import {
     estimateDestinationCargoPayout,
     formatRealTransitDuration,
-    formatVoyageRealCountdown,
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
+  import { isAwayOrCleared, passageOf, voyageLine } from "$lib/tacsim/voyageStrip";
   import TacsimLookParts from "./TacsimLookParts.svelte";
 
   let { app }: { app: GameApp } = $props();
@@ -254,6 +254,12 @@
   const nextOfferPreflightStocked = $derived(
     Boolean(nextOfferPreflight && nextOfferPreflight.stocked && nextOfferFuelOk && nextOfferProvOk),
   );
+  let nowMs = $state(Date.now());
+  $effect(() => {
+    if (!app.tacsim?.trade?.voyage) return;
+    const timer = setInterval(() => (nowMs = Date.now()), 1_000);
+    return () => clearInterval(timer);
+  });
   const vesselCorridorTelemetry = $derived.by(() => {
     if (!liveStowage) return null;
     const hullName =
@@ -267,23 +273,12 @@
     const cargoT = Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000);
     const cargoMaxT = Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000);
 
-    const v = app.tacsim?.trade?.voyage ?? null;
-    if (v && (v.status === "under_way" || v.status === "departing")) {
-      const realClock =
-        typeof v.etaRealSeconds === "number" && v.etaRealSeconds >= 0
-          ? formatVoyageRealCountdown(Math.max(0, v.etaRealSeconds))
-          : "";
-      const realEta =
-        v.status === "departing"
-          ? "Clearing berth"
-          : v.etaIcDays && realClock
-            ? `ETA ${v.etaIcDays}d · ${realClock} real`
-            : v.etaIcDays
-              ? `ETA ${v.etaIcDays}d`
-              : realClock
-                ? `${realClock} real`
-                : v.summary || "";
-      const haulPayout = estimateDestinationCargoPayout(v.destination, liveStowage, app.tacsim?.trade?.marketBulletins);
+    const trade = app.tacsim?.trade;
+    if (trade && isAwayOrCleared(trade)) {
+      const voyage = passageOf(trade);
+      const haulPayout = voyage
+        ? estimateDestinationCargoPayout(voyage.destination, liveStowage, trade.marketBulletins)
+        : null;
       return {
         mode: "voyage" as const,
         hullName,
@@ -292,8 +287,8 @@
         haveStoresD,
         cargoT,
         cargoMaxT,
-        destLabel: v.destination || "Destination",
-        realEta,
+        strip: voyageLine(trade, nowMs),
+        badge: trade.hullDocked ? "Cleared" : voyage ? "Under Way" : "In Space",
         haulPayout,
       };
     }
@@ -458,7 +453,7 @@
                 {:else if aboardDockingActive}
                   Docking Active
                 {:else if vesselCorridorTelemetry.mode === "voyage"}
-                  Under Way
+                  {vesselCorridorTelemetry.badge}
                 {:else if vesselCorridorTelemetry.ready}
                   {preflightTag(true)}
                 {:else}
@@ -472,7 +467,7 @@
           </div>
           <p class="vc-line">
             {#if vesselCorridorTelemetry.mode === "voyage"}
-              → <strong>{vesselCorridorTelemetry.destLabel}</strong>{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.haulPayout}{" "}· <span class="vc-payout">Hauling {vesselCorridorTelemetry.haulPayout.itemSummary} (~{Math.floor(vesselCorridorTelemetry.haulPayout.estGrossMinor / 100)}cr)</span>{/if}
+              <strong>{vesselCorridorTelemetry.strip}</strong>{#if vesselCorridorTelemetry.haulPayout}{" "}· <span class="vc-payout">Hauling {vesselCorridorTelemetry.haulPayout.itemSummary} (~{Math.floor(vesselCorridorTelemetry.haulPayout.estGrossMinor / 100)}cr)</span>{/if}
             {:else if !vesselCorridorTelemetry.ready}
               → <strong>{vesselCorridorTelemetry.destLabel}</strong>:{" "}
               {#if vesselCorridorTelemetry.lowFuel}Low fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t (+{vesselCorridorTelemetry.needFuelAdd}t){/if}{#if vesselCorridorTelemetry.lowFuel && vesselCorridorTelemetry.lowStores}{" "}·{" "}{/if}{#if vesselCorridorTelemetry.lowStores}Low stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d (+{vesselCorridorTelemetry.needStoresAdd}d){/if}{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}

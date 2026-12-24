@@ -82,6 +82,15 @@ export interface BerthGallerySnapshot {
   ownHullDockedHere: boolean;
 }
 
+const BERTH_STATES = ["docked", "settled", "under_way", "free_flight", "elsewhere"] as const;
+
+/** Where a ship is, in the feed's own words. */
+export type BerthState = (typeof BERTH_STATES)[number];
+
+/** Null for a word that is not there or that this client does not know. */
+const berthStateOf = (word: unknown): BerthState | null =>
+  BERTH_STATES.find((known) => known === word) ?? null;
+
 export interface PortVoyageSnapshot {
   status: "under_way" | "departing";
   origin?: string | null;
@@ -93,6 +102,8 @@ export interface PortVoyageSnapshot {
   etaRealSeconds?: number | null;
   progressPermille?: number;
   capturedAtMs?: number;
+  /** Her clearance is filed and the passage cannot begin. Null when the server did not say. */
+  isHeld?: boolean | null;
   summary: string;
 }
 
@@ -376,6 +387,10 @@ export interface PortTradeSnapshot {
   hullUnit?: string | null;
   hullDocked: boolean;
   hullPort: string | null;
+  /** The port or the pad where she lies, as people call it. */
+  hullPortName?: string | null;
+  /** Where she is. Null when the server did not say. */
+  berthState?: BerthState | null;
   /** The venue words this port clears a ship for, from the sky chart. None while the chart is of another port. */
   clearedVenues?: readonly string[] | null;
   /** The passages from this port, under the same rule. */
@@ -916,6 +931,7 @@ export function decodePortTradeFeed(
         etaRealSeconds,
         progressPermille,
         capturedAtMs: Date.now(),
+        isHeld: typeof vObj["is_held"] === "boolean" ? vObj["is_held"] : null,
         summary,
       };
     } else if (asBool(hullObj["docked"], false) || ("voyage" in hullObj && hullObj["voyage"] === null)) {
@@ -1054,6 +1070,16 @@ export function decodePortTradeFeed(
       : shipCleared
         ? null
         : previous.hullPort,
+    hullPortName: hullObj
+      ? asStr(hullObj["port_name"]) || null
+      : shipCleared
+        ? null
+        : (previous.hullPortName ?? null),
+    berthState: hullObj
+      ? berthStateOf(hullObj["berth_state"])
+      : shipCleared
+        ? null
+        : (previous.berthState ?? null),
     voyage,
     berth,
     marketBulletins,

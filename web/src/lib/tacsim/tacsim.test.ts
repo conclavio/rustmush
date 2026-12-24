@@ -4301,7 +4301,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(subscribed).toContain("space.holotank");
     expect(subscribed).toContain("space.cockpit");
 
-    // Structured voyage ETA decoded from port.trade AND fallback parsed from `+ship` line
+    // The voyage comes from port.trade
     store.observePortTrade({
       enabled: true,
       ship: {
@@ -4323,13 +4323,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(store.trade.voyage?.etaIcDays).toBe("13.8");
     expect(store.trade.voyage?.etaUtc).toBe("17:04 UTC today");
 
-    store.observeSys("phoenix (Dray): docked Ceres Freeport, Berth Gallery.");
-    expect(store.trade.voyage).toBeNull();
-    store.observeSys("phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 4.2 IC days, about 21:15 UTC today.");
-    expect(store.trade.voyage?.destination).toBe("Stickney Yards");
-    expect(store.trade.voyage?.leg).toBe(2);
-    expect(store.trade.voyage?.etaIcDays).toBe("4.2");
-    expect(store.trade.voyage?.etaUtc).toBe("21:15 UTC today");
     expect(sent).toHaveLength(0);
   });
 
@@ -4437,6 +4430,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#77",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           origin: "Ceres Freeport",
@@ -4457,7 +4451,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const transitHud = screen.getByRole("status", { name: "orbital transit view" });
     expect(transitHud.textContent).toMatch(/clearing station/i);
     expect(transitHud.textContent).toContain("Stickney Yards");
-    expect(transitHud.textContent).toContain("01:02:05 real");
+    expect(transitHud.textContent).toContain("arrives in 01:02:05");
 
     // 1-click return to Bridge Interior, then back to Orbital Cruise View
     await fireEvent.click(screen.getByRole("button", { name: "Bridge Interior" }));
@@ -4726,6 +4720,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#77",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           origin: "Ceres Freeport",
@@ -5442,6 +5437,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#77",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           destination: "Stickney Yards",
@@ -5469,6 +5465,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#77",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           destination: "Stickney Yards",
@@ -7089,6 +7086,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#99",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           destination: "Stickney Yards",
@@ -7128,8 +7126,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(screen.getByRole("button", { name: "Orbital Cruise View" })).toBeTruthy();
     const cabinPill = screen.getByRole("status", { name: "cabin transit status" });
-    expect(cabinPill.textContent).toContain("Flip turnover 50%");
-    expect(cabinPill.textContent).toContain("→ Stickney Yards");
+    expect(cabinPill.textContent).toContain("Under way for Stickney Yards · leg 1 of 1 · arrives in 02:0");
     expect(cabinPill.textContent).toContain("Cargo ~10400cr");
 
     // 3. Seating at Bridge Visor includes Cargo ~10400cr in visor title bar
@@ -7921,7 +7918,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sellAshore?.label).toContain("Step Ashore — Sell ~10400cr");
     expect(sellAshore?.insert).toBe("+ship/leave");
 
-    // 4. Under Way -> Voyage → Stickney Yards with hauling payout
+    // 4. Under way -> the strip of the voyage, with what the hold brings
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "",
@@ -7929,6 +7926,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#110",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           origin: "Ceres Freeport",
@@ -7957,7 +7955,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.paletteQuery("/voyage");
     const voyEntry = app.paletteEntries.find((e) => e.questAction?.key === "corridor.voyage");
     expect(voyEntry).toBeDefined();
-    expect(voyEntry?.label).toContain("Voyage → Stickney Yards (35%");
+    expect(voyEntry?.label).toContain("Under way for Stickney Yards · leg 1 of 1 · arrives in 4.1 IC days");
     expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     expect(voyEntry?.insert).toBe("+ship/orders");
   });
@@ -8101,6 +8099,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Swapping stance to Ship Deck triggers stance-flash pulse and updates focus pill with hull/dock status
     app.tacsim.isAboardShip = true;
+    app.tacsim.trade = { ...app.tacsim.trade, berthState: "docked", hullPortName: "Ceres Freeport" };
     app.tacsim.ambient.hullName = "Drift Kestrel";
     app.tacsim.ambient.docked = true;
     app.tacsim.serverShipCompartment = "bridge";
@@ -8108,7 +8107,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(bar.getAttribute("data-context")).toBe("ship-deck");
     expect(bar.getAttribute("data-stance-flash")).toBe("true");
-    expect(focusPill.textContent).toContain("Drift Kestrel · Docked CERES");
+    expect(focusPill.textContent).toContain("Drift Kestrel · Docked at Ceres Freeport");
 
     // 3. Seating at Space Helm swaps focus pill to route status and pressing '1' flashes slot [1]
     app.tacsim.sitAtBridgeHelm();
@@ -9107,7 +9106,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rig.rightArm.rotation.x).toBeLessThan(-0.5);
   });
 
-  it("Docked arrival reconciliation: clears stale voyage on room/sys updates and avoids false departure flips", () => {
+  it("Docked arrival reconciliation: clears stale voyage on room updates and avoids false departure flips", () => {
     const store = new TacsimPortStore({
       sendCommand: () => {},
       subscribePanel: () => true,
@@ -9115,7 +9114,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       selfCharacterId: () => "#10",
     });
 
-    // 1. observeSys clears active voyage on ARRIVAL_NOTICE, STATUS_DOCKED, and SHIP_DOCKED
     const seedUnderWay = () => {
       store.observePortTrade({
         enabled: true,
@@ -9137,20 +9135,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       expect(store.trade.voyage?.status).toBe("under_way");
     };
 
-    seedUnderWay();
-    store.observeSys("07:55 UTC Phoenix docked at Stickney Yards, Berth Gallery.");
-    expect(store.trade.voyage).toBeNull();
-    expect(store.trade.hullDocked).toBe(true);
-
-    seedUnderWay();
-    store.observeSys("Aboard the Phoenix (FPC-D-0401), docked at Stickney Yards.");
-    expect(store.trade.voyage).toBeNull();
-
-    seedUnderWay();
-    store.observeSys("Phoenix (Dray): docked Stickney Yards, Berth Gallery.");
-    expect(store.trade.voyage).toBeNull();
-
-    // 2. Authoritative docked room view clears stale under_way voyage and walking bridge -> passage
+    // 1. Authoritative docked room view clears stale under_way voyage and walking bridge -> passage
     //    never flips to orbitalCruiseView or triggers departureStartedAtMs.
     seedUnderWay();
     store.observeRoom({
@@ -9200,7 +9185,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(store.orbitalCruiseView).toBe(false);
     expect(store.departureStartedAtMs).toBeNull();
 
-    // 3. Logging in while already under way (docked: false) followed by port.trade does NOT fire departure cinematic
+    // 2. Logging in while already under way (docked: false) followed by port.trade does NOT fire departure cinematic
     const midFlightStore = new TacsimPortStore({
       sendCommand: () => {},
       subscribePanel: () => true,
@@ -9581,6 +9566,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#99",
         hull_name: "Salt Moth",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           origin: "Ceres Freeport",
@@ -9611,7 +9597,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const transitHud = screen.getByRole("status", { name: "orbital transit view" });
-    expect(transitHud.textContent).toContain("Ceres Freeport");
     expect(transitHud.textContent).toContain("Stickney Yards");
     expect(transitHud.textContent).toMatch(/Relay \+\d+m/);
     // Bulletin bid 350cr * 10t = 3500cr (overrides fallback 280cr = 2800cr)
@@ -14852,7 +14837,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#82",
         hull_name: "Drift Kestrel",
         docked: true,
+        berth_state: "docked",
         port: "ceres",
+        port_name: "Ceres Freeport",
         stowage: {
           cargo_kg: 0,
           cargo_limit_kg: 100_000,
@@ -14878,7 +14865,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     // 1. Healthy docked baseline: visor shows Docked and arrival handoff shows Step Ashore
-    expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Flight Deck · Docked");
+    expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Visor · Docked at Ceres Freeport");
     expect(screen.getByLabelText("voyage arrival handoff")).toBeTruthy();
 
     // 2. Active docking updates visor title, hides arrival handoff, and filters/disables Ship Deck Step Ashore & Eng Sim Bay
@@ -16067,7 +16054,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ship: {
         hull_id: "#940",
         hull_name: "Ore Hauler",
-        docked: false,
+        docked: true,
         stowage: {
           cargo_kg: 80_000,
           cargo_limit_kg: 86_000,
