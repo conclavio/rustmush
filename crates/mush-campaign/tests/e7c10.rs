@@ -148,6 +148,7 @@ fn e7c10_g2_a_proxy_cannot_assume_a_second_station() {
 fn e7c10_g3_a_seat_offer_by_a_non_commander_is_existence_hidden() {
     let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
     let op = operation(&mut tw, &fx);
+    ok(&mut tw, fx.commander, &format!("@op/activate {}", op.0));
     let real = err(
         &mut tw,
         fx.bystander,
@@ -3006,6 +3007,7 @@ fn high31_seat_offer_enforces_plan_lens_may_roster_live_state_and_unit_membershi
         fx.commander,
         &format!("@op/terms {}/visibility=public", op.0),
     );
+    ok(&mut tw, fx.commander, &format!("@op/activate {}", op.0));
 
     // 1. Non-issuer with Lens::Notice (driver / bystander) cannot inject offers.
     for intruder in [fx.driver, fx.bystander] {
@@ -3040,7 +3042,6 @@ fn high31_seat_offer_enforces_plan_lens_may_roster_live_state_and_unit_membershi
     assert_eq!(uncommitted, mush_campaign::NO_SUCH_SEAT);
 
     // 3. Commander cannot offer a seat on a terminal operation.
-    ok(&mut tw, fx.commander, &format!("@op/activate {}", op.0));
     ok(
         &mut tw,
         fx.commander,

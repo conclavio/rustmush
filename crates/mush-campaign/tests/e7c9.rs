@@ -1035,6 +1035,12 @@ fn e7c9_x2_an_audience_member_sees_the_window_but_not_the_plan() {
         attacker,
         &format!("@op/terms {}/visibility=audience", id.0),
     );
+    // While it is only declared, there is no notice of it.
+    for verb in ["@op/show", "@op/show/full"] {
+        let refused = err(&mut tw, defender, &format!("{verb} {}", id.0));
+        assert_eq!(refused, NO_SUCH_OPERATION);
+    }
+    ok(&mut tw, attacker, &format!("@op/activate {}", id.0));
     for verb in ["@op/show", "@op/show/full"] {
         let seen = ok(&mut tw, defender, &format!("{verb} {}", id.0));
         assert!(seen.contains("window"), "{seen}");
@@ -1050,11 +1056,14 @@ fn e7c9_x2_an_audience_member_sees_the_window_but_not_the_plan() {
         }
     }
     // With `announce`, the issuer — and only the issuer — joins the notice.
-    ok(
-        &mut tw,
-        attacker,
-        &format!("@op/terms {}/visibility=announce", id.0),
-    );
+    let id = declare(&mut tw, attacker, 100);
+    for term in [
+        format!("defender=#{}", defender.0),
+        "visibility=announce".into(),
+    ] {
+        ok(&mut tw, attacker, &format!("@op/terms {}/{term}", id.0));
+    }
+    ok(&mut tw, attacker, &format!("@op/activate {}", id.0));
     let seen = ok(&mut tw, defender, &format!("@op/show/full {}", id.0));
     assert!(
         seen.contains(&format!("declared by #{}", attacker.0)),
@@ -4828,12 +4837,51 @@ fn a_public_operation_names_its_declarer_to_everybody() {
         c.ann,
         &format!("@op/terms {}/visibility=public", c.id),
     );
+    ok(&mut tw, c.ann, &format!("@op/activate {}", c.id));
     for who in [c.dan, c.zed] {
         let row = row(&mut tw, who);
         assert_eq!(row["lens"], "notice");
         assert_eq!(row["declarer"]["name"], "Ann");
         assert_eq!(row["state"], Value::Null);
     }
+}
+
+/// **The notice is given at the activation.** Until then neither a defender whom the terms name nor
+/// anybody else reads of a public operation: its hours still move, and nobody could tell that it is a
+/// draft. One that is dropped before leaves no trace with them, also not in the chronicle. Whoever
+/// reads the plan reads it all the while.
+#[test]
+fn nobody_reads_the_notice_of_an_operation_that_is_only_declared() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    let public = format!("@op/terms {}/visibility=public", c.id);
+    ok(&mut tw, c.ann, &public);
+    let show = format!("@op/show {}", c.id);
+    let unread = |tw: &mut TestWorld, what: &str| {
+        for who in [c.dan, c.zed] {
+            assert_eq!(err(tw, who, &show), NO_SUCH_OPERATION, "{what}");
+            let list = ok(tw, who, "@op/list");
+            assert!(
+                list.contains("No operations are declared."),
+                "{what}: {list}"
+            );
+            let frame = feed(tw, who);
+            assert_eq!(rows(&frame), Vec::<Value>::new(), "{what}");
+            let told = &frame["revisions"]["campaign/operations"];
+            assert_eq!(*told, json!(0), "{what}");
+        }
+        assert_eq!(row(tw, c.sid)["lens"], "plan", "{what}");
+    };
+    unread(&mut tw, "declared");
+    ok(&mut tw, c.ann, &format!("@op/resolve {}=abort", c.id));
+    unread(&mut tw, "dropped");
+    settle_all(&mut tw);
+    unread(&mut tw, "over");
+    let line = format!("Operation {}", c.id);
+    let chronicle = texts(&tw.run(c.zed, "+chronicle"));
+    assert!(!chronicle.contains(&line), "{chronicle}");
+    let staff = ok(&mut tw, GOD, "@canon");
+    assert!(staff.contains(&line), "{staff}");
 }
 
 /// The rows are those of `@op/list`, for each reader.
@@ -4847,6 +4895,9 @@ fn the_rows_are_those_that_the_list_shows() {
         c.sid,
         &format!("@op/terms {open}/visibility=public"),
     );
+    for (who, id) in [(c.ann, c.id), (c.sid, open)] {
+        ok(&mut tw, who, &format!("@op/activate {id}"));
+    }
     declare_bondless(&mut tw, c.zed);
     for (who, count) in [(c.ann, 2), (c.sid, 2), (c.dan, 2), (c.zed, 2), (GOD, 3)] {
         let text = ok(&mut tw, who, "@op/list");
@@ -4922,6 +4973,7 @@ fn a_former_defender_who_still_reads_the_notice_is_named_to_the_declarer() {
     for term in ["visibility=audience", "defenders=none"] {
         ok(&mut tw, c.ann, &format!("@op/terms {}/{term}", c.id));
     }
+    ok(&mut tw, c.ann, &format!("@op/activate {}", c.id));
     assert_eq!(row(&mut tw, c.dan)["lens"], "notice");
     let terms = &row(&mut tw, c.ann)["terms"];
     assert_eq!(terms["defenders"], json!([]));
@@ -5057,10 +5109,9 @@ fn a_declarer_drops_what_they_never_activated() {
     let c = cast(&mut tw, 1_000);
     let mine = account_of(&tw, c.ann);
     let drop = format!("@op/resolve {}=abort", c.id);
-    for who in [c.sid, c.dan] {
-        assert_eq!(row(&mut tw, who)["can_drop"], false);
-        assert!(err(&mut tw, who, &drop).contains("Permission denied."));
-    }
+    assert_eq!(row(&mut tw, c.sid)["can_drop"], false);
+    assert!(err(&mut tw, c.sid, &drop).contains("Permission denied."));
+    assert_eq!(err(&mut tw, c.dan, &drop), NO_SUCH_OPERATION);
     assert_eq!(state_of(&tw, c.id), OperationState::Declared);
     assert_eq!(feed(&mut tw, c.ann)["live_count"], 1);
     ok(&mut tw, c.ann, &drop);
@@ -5090,7 +5141,9 @@ fn a_notice_does_not_tell_that_the_operation_has_ended() {
         c.ann,
         &format!("@op/terms {other}/defender={}", c.dan),
     );
-    ok(&mut tw, c.ann, &format!("@op/activate {}", c.id));
+    for id in [c.id, other] {
+        ok(&mut tw, c.ann, &format!("@op/activate {id}"));
+    }
     let read = |tw: &mut TestWorld| {
         let frame = feed(tw, c.dan);
         (frame["operations"].clone(), frame["revisions"].clone())
@@ -5098,7 +5151,7 @@ fn a_notice_does_not_tell_that_the_operation_has_ended() {
     let before = read(&mut tw);
     assert_eq!(before.0["total"], 2);
     // The first of the two ends, then the other.
-    ok(&mut tw, c.ann, &format!("@op/resolve {other}=abort"));
+    ok(&mut tw, GOD, &format!("@op/resolve {other}=abort"));
     settle_all(&mut tw);
     assert_eq!(read(&mut tw), before);
     ok(&mut tw, c.ann, &format!("@op/resolve {}=failure", c.id));
@@ -5127,7 +5180,11 @@ const CASES: [(&str, &str, Case); 16] = [
         cast(tw, 1_000).ann
     }),
     ("a side", "Permission denied.", |tw| cast(tw, 1_000).sid),
-    ("a defender", "Permission denied.", |tw| cast(tw, 1_000).dan),
+    ("a defender", "Permission denied.", |tw| {
+        let c = cast(tw, 1_000);
+        ok(tw, c.ann, &format!("@op/activate {}", c.id));
+        c.dan
+    }),
     ("a stranger", "", |tw| cast(tw, 1_000).zed),
     ("staff", "has not been activated yet", |tw| {
         cast(tw, 1_000);
@@ -5381,6 +5438,10 @@ fn sample_frame() -> Value {
     ] {
         ok(&mut tw, who, &format!("@op/terms {id}/{term}"));
     }
+    // A notice is given at the activation.
+    for (who, id) in [(c.dan, foe), (c.zed, open)] {
+        ok(&mut tw, who, &format!("@op/activate {id}"));
+    }
     let sections = ["operations", "seats", "muster"];
     let args = json!({ "sections": sections, "operation": c.id.0 });
     ask(&mut tw, c.ann, args).expect("the feed answers")
@@ -5463,18 +5524,10 @@ fn a_write_is_told_to_whoever_reads_it() {
             &terms(format!("side=ally:{sid}")),
             "Ann Sid",
         ),
-        (
-            "and a defender",
-            &terms(format!("defender={dan}")),
-            "Ann Dan",
-        ),
-        // It names her to Dan. Zed can read it now, and is not told.
-        (
-            "it is public",
-            &terms("visibility=public".into()),
-            "Ann Dan",
-        ),
-        ("it is not", &terms("visibility=audience".into()), "Ann Dan"),
+        ("and a defender", &terms(format!("defender={dan}")), "Ann"),
+        // Dan is told when she activates it.
+        ("it is public", &terms("visibility=public".into()), "Ann"),
+        ("it is not", &terms("visibility=audience".into()), "Ann"),
         ("a term is refused", &terms("notice=1".into()), ""),
         ("Sid may not", &say(sid, "@op/activate op1".into()), ""),
         (

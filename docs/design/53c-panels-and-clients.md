@@ -1130,6 +1130,11 @@ unless named.
 - **A declarer can drop an operation that was never activated,** with `@op/resolve <id>=abort`, and `can_drop` says so.
   Today `may_resolve:175` keeps that word for staff, and a player with 32 operations is told to abandon one first
   (`op_declare:341`). Before the activation no money is reserved and no defender was told.
+- **A defender whom the terms name, and anybody of a public operation, reads the notice from `@op/activate` on,** and not
+  while the operation is only declared (2026-12-24). They could not tell a draft from a real one, its hours still moved, and a
+  dropped draft stayed in their list. The feed, `@op/show`, `@op/list` and the hints ask one lens, so they agree. The
+  chronicle keeps a dropped draft for staff. Seats are as they were: whoever is offered one learns of the operation by
+  the offer, because a crew is found before the activation.
 - **`can_accept` is true again for a seat whose taker the server has forgotten.** That list is in memory and is lost
   with a restart.
 - **`seat_list` leaves out** an offer that has lapsed and an operation that is over, **but never the seat that the

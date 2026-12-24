@@ -1154,6 +1154,8 @@ player, those that are over too. Staff read all of them, theirs first.
 - **`lens` says how much of it the player may read.** With `"notice"` the row has its `id`, `opens_ic`,
   `closes_ic` and `notice_ic`, and with `"plan"` all that `@op/full` prints. The plan is for the
   declarer, the sides that they name, and whoever commands a unit in it.
+- **A notice is there from the activation on.** Until then the hours can still move, and only those who read the plan
+  have the row. One that was dropped before never comes to anybody else.
 - **A notice does not say who declared the operation,** unless it is public or its terms say so.
   `declarer` is null then. Say that the declarer is not disclosed. It does not say either whether the
   operation has begun, was called off or is over, so do not show it as running: every key of the plan is
@@ -1172,7 +1174,7 @@ player, those that are over too. Staff read all of them, theirs first.
 | --- | --- |
 | `objective_kind`, `visibility` | The word that `@op/terms <id>/objective.kind=` and `/visibility=` take. The words of the objective are `objective` in the row, and the targets `legal_targets` |
 | `notice_ic_hours`, `window_ic_hours` | Whole IC hours, as `/notice=` and `/window=` take them |
-| `defenders` | Who may defend, and reads the notice unless `visibility` is `"covert"` |
+| `defenders` | Who may defend, and reads the notice from the activation on, unless `visibility` is `"covert"` |
 | `other_readers` | Who reads the notice and is no defender any more. `/visibility=audience` makes the list anew |
 | `sides` | `{ "name": "ally", "principal": … }`. Each side reads the plan |
 | `stakes` | `{ "kind": "front", "region_id": 7, "control": "orbit" }`, or `{ "kind": "outcome", "contract_id": 3, "outcome": "success" }` |

@@ -9,7 +9,8 @@
 //!
 //! [`lens_for`] decides, as it does for the command:
 //!
-//! - **Whoever may only read the notice** gets the number and the three times. Who declared it is
+//! - **Whoever may only read the notice** reads it from the activation on, and gets the number and the
+//!   three times. Who declared it is
 //!   null, unless the operation is public or its terms say so: who comes for them is what a
 //!   defender must not get for free. That it has begun, ended or was called off is not in the row
 //!   either, and no hint tells of it.

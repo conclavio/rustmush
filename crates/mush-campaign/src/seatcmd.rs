@@ -187,7 +187,7 @@ fn standing_of(
     if doc.runtime.state.is_terminal()
         || crate::seatstate::has_lapsed(store, offer, &w.world_ic_now())
         || !may_take_seat(w, who, offer)
-        || render::lens_for(w, doc, who) == Lens::Hidden
+        || render::lens_by_terms(w, doc, who) == Lens::Hidden
     {
         return None;
     }

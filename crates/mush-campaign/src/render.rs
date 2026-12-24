@@ -118,6 +118,17 @@ pub fn member_of(w: &World, who: ObjId, principal: &PrincipalId) -> bool {
 /// is true of the code again.
 #[must_use]
 pub fn lens_for(w: &World, doc: &OperationDoc, who: ObjId) -> Lens {
+    match lens_by_terms(w, doc, who) {
+        // The notice is given at the activation. A draft has none, and one that was dropped never had.
+        Lens::Notice if !doc.runtime.is_announced() => Lens::Hidden,
+        lens => lens,
+    }
+}
+
+/// [`lens_for`] by the terms alone, whether or not the notice was given yet. A seat asks it: whoever
+/// is offered one learns of the operation by that offer, and a crew is found before the activation.
+#[must_use]
+pub(crate) fn lens_by_terms(w: &World, doc: &OperationDoc, who: ObjId) -> Lens {
     if is_staff(w, who) {
         return Lens::Plan;
     }
