@@ -185,7 +185,7 @@ fn standing_of(
     let store = w.module_state::<CampaignStore>()?;
     let doc = store.operation(offer.operation)?;
     if doc.runtime.state.is_terminal()
-        || offer.is_expired(&w.world_ic_now())
+        || crate::seatstate::has_lapsed(store, offer, &w.world_ic_now())
         || !may_take_seat(w, who, offer)
         || render::lens_for(w, doc, who) == Lens::Hidden
     {
@@ -466,17 +466,25 @@ fn seat_lines(w: &World, now: i64, offer: &SeatOffer, standing: SeatStanding) ->
         SeatStanding::Open => ("", "It is open"),
         SeatStanding::Taken => (" (taken)", "Somebody else has it"),
     };
-    let left = offer.expires.at.saturating_sub(now).max(0);
+    let left = offer.expires.at.saturating_sub(now);
+    let time = if left > 0 {
+        format!(
+            "is offered for {} more IC days {} hours",
+            left.div_euclid(86_400),
+            left.rem_euclid(86_400).div_euclid(3_600)
+        )
+    } else {
+        // It is driven, or the lock of the roster kept it.
+        "its offer has run out".to_owned()
+    };
     format!(
-        "  {} — operation {}, station `{}`{taken}\n    {whose}. It directs {} on {}, and is \
-         offered for {} more IC days {} hours. The order: {}",
+        "  {} — operation {}, station `{}`{taken}\n    {whose}. It directs {} on {}, and {time}. \
+         The order: {}",
         offer.id,
         offer.operation,
         offer.scope.station,
         mush_core::output::display_name(w, offer.fallback.holder.0),
         mush_core::output::display_name(w, offer.scope.unit.0),
-        left.div_euclid(86_400),
-        left.rem_euclid(86_400).div_euclid(3_600),
         offer.scope.mission_order,
     )
 }
@@ -582,7 +590,6 @@ pub(crate) fn activate_gate(
     if grant.consent_hash != offer.consent_hash
         // HIGH-29 defense-in-depth: a seat grant may only drive a live NPC.
         || !is_live_npc(w, grant.actor)
-        || offer.is_expired(&w.world_ic_now())
         || !offer.consent_intact()
     {
         return Err(no_seat());
@@ -706,16 +713,9 @@ fn roster_gate(w: &World, who: ObjId, offer: &SeatOffer) -> Result<(), CmdError>
     let Some(store) = w.module_state::<CampaignStore>() else {
         return Ok(());
     };
-    let Some(report) = store.latest_muster(offer.operation).filter(|r| r.locked) else {
+    let Some(kept) = crate::seatstate::kept_seats(store, offer.operation) else {
         return Ok(());
     };
-    // The seats that the lock kept and that nobody gave up since.
-    let kept: Vec<&SeatGrant> = report
-        .slots
-        .iter()
-        .filter_map(|slot| store.seat_grant(offer.operation, slot.seat?))
-        .filter(|grant| !grant.state.is_terminal())
-        .collect();
     if !kept.iter().any(|grant| is_grant_of(grant, offer)) {
         return Err(CmdError::msg(
             "That operation's roster is locked; no further seat can be taken on it.",

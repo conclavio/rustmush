@@ -3837,6 +3837,50 @@ fn a_lapsed_seat_without_a_driver_stops_no_lock() {
     ok(&mut tw, fx.commander, &lock);
 }
 
+/// **A seat that a lock kept is there for whoever drove it as long as the operation runs**, also when
+/// its offer has lapsed: they activate it again after a lost connection, and accept it again after a
+/// restart. Another seat of that roster lapses as ever, and the kept one goes with the operation.
+#[test]
+fn a_seat_that_a_lock_kept_outlives_its_offer() {
+    let audit = Arc::new(TestAudit::default());
+    let locked = || {
+        let (mut tw, fx) = scene(audit.clone());
+        let op = taken(&mut tw, &fx, &["accept", "activate"]);
+        offer(&mut tw, &fx, op, fx.locust, fx.duce, "movement");
+        ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+        (tw, fx, op)
+    };
+    let (mut tw, fx, op) = locked();
+    lapse_without_a_driver(&mut tw, &fx, &audit, op, SeatOfferId(1));
+    fire(&mut tw);
+
+    let row = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&row), ("yours", [false, true, false]));
+    let listed = ok(&mut tw, fx.driver, "+seat/list");
+    assert!(listed.contains("and its offer has run out."), "{listed}");
+    let line = |verb: &str| format!("+seat/{verb} {}/1", op.0);
+    ok(&mut tw, fx.driver, &line("activate"));
+    drain(&mut tw);
+    let row = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&row), ("driving", [false, false, true]));
+
+    let (mut tw, fx, _) = locked();
+    restart(&mut tw, &audit, |_| {});
+    let lapsed = tw.world().now() + mush_campaign::SEAT_OFFER_TTL_SECS;
+    tw.set_now(lapsed);
+    fire(&mut tw);
+    let row = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&row), ("open", [true, false, false]));
+    ok(&mut tw, fx.driver, &line("accept"));
+    ok(&mut tw, fx.driver, &line("activate"));
+    drain(&mut tw);
+    let row = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&row), ("driving", [false, false, true]));
+
+    ok(&mut tw, fx.driver, "+seat/leave");
+    assert_eq!(seats(&mut tw, fx.driver).0, Vec::<Value>::new());
+}
+
 /// **Two flags say less than their command, and only the command says the rest.** Asked for without
 /// a word, the first would tell when a hidden unit arrives, and the second who plays whom.
 #[test]

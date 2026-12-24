@@ -11,7 +11,7 @@
 //! muster answers "who is actually in this seat", which is the question a muster
 //! *is*.
 
-use mush_core::{AccountId, ObjId, SeatAudit, World};
+use mush_core::{AccountId, ClockStamp, ObjId, SeatAudit, World};
 use smol_str::SmolStr;
 
 use crate::ids::OperationId;
@@ -161,6 +161,25 @@ pub(crate) fn is_drive_of(
     focus.actor == grant.actor.0
         && focus.unit == offer.scope.unit.0
         && focus.station.as_str() == offer.scope.station
+}
+
+/// The seats that the lock of `operation`'s roster kept and that nobody gave up since: those that
+/// were driven when it was locked. Nothing when the roster is not locked.
+pub(crate) fn kept_seats(store: &CampaignStore, operation: OperationId) -> Option<Vec<&SeatGrant>> {
+    let report = store.latest_muster(operation).filter(|r| r.locked)?;
+    let seats = report.slots.iter().filter_map(|slot| slot.seat);
+    let grants = seats.filter_map(|seat| store.seat_grant(operation, seat));
+    Some(grants.filter(|grant| !grant.state.is_terminal()).collect())
+}
+
+/// Whether the time of `offer` is up. **A seat that a lock kept has no such time**: nobody can take
+/// another one on that roster, so whoever drove it may take it up again as long as the operation runs.
+pub(crate) fn has_lapsed(store: &CampaignStore, offer: &SeatOffer, now: &ClockStamp) -> bool {
+    let is_kept = || {
+        kept_seats(store, offer.operation)
+            .is_some_and(|kept| kept.iter().any(|grant| grant.offer == offer.id))
+    };
+    offer.is_expired(now) && !is_kept()
 }
 
 /// The focus by which somebody directs the NPC of `grant`, if somebody does.
@@ -482,7 +501,9 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
                     .operation(grant.operation)
                     .is_none_or(|doc| doc.runtime.state.is_terminal());
                 let offer_lapsed = match store.seat_offer(grant.operation, grant.offer) {
-                    Some(offer) => offer.is_expired(&now) && !is_driven(ctx.w, grant, offer),
+                    Some(offer) => {
+                        has_lapsed(store, offer, &now) && !is_driven(ctx.w, grant, offer)
+                    }
                     None => !seat_is_live(ctx.w, grant),
                 };
                 operation_over || offer_lapsed
@@ -639,7 +660,7 @@ pub fn unit_of(unit: UnitRef) -> ObjId {
 mod tests {
     use std::collections::BTreeSet;
 
-    use mush_core::{ClockRef, ClockStamp, Ctx, GOD, ObjId, Outbox};
+    use mush_core::{ClockRef, Ctx, GOD, Outbox};
     use mush_testkit::TestWorld;
     use smol_str::SmolStr;
 

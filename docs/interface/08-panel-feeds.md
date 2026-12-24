@@ -1218,7 +1218,9 @@ and their own character stays where it is.
 - **To accept a seat consents to the row:** the unit, the NPC, the station and `mission_order`, which is
   the declarer's own text. An offer ends at `expires_ic`, 28 IC days after it was made.
 - **A row goes** when its offer or its operation is over, and when somebody gave the seat up: nobody can
-  accept that one any more. **The seat that the player drives stays** until they leave it.
+  accept that one any more. **The seat that the player drives stays** until they leave it, and one that
+  the lock of the roster kept (`is_locked` below) stays until the operation is over. `expires_ic` may lie in
+  the past in both.
 - **After a restart of the server a taken seat is `"open"` again,** because the server does not know any
   more who took it. Whoever had it accepts it again, and so may anybody else to whom it is offered.
 - **Whoever drove a seat and lost their connection for good** comes back to `"yours"`, and activates it again.
@@ -1230,7 +1232,7 @@ one that does not exist. A ship has a station once her captain gives it to someb
 
 | Key of `muster` | Value |
 | --- | --- |
-| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation, but for one that was driven when it was locked and that nobody gave up since: that one is taken up again after a restart of the server or a lost connection, by somebody whose account has no other station of the operation and took no other of those seats. Of two seats at one station that is the driven one alone. The roster cannot be opened again |
+| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation, but for one that was driven when it was locked and that nobody gave up since: that one is taken up again after a restart of the server or a lost connection, also when its offer has run out, by somebody whose account has no other station of the operation and took no other of those seats. Of two seats at one station that is the driven one alone. The roster cannot be opened again |
 | `vacancies` | How many of the `slots` are vacant. A vacancy stops nothing |
 | `slots` | `{ "unit": { "id": "#9", "name": "Atlas" }, "station": "pilot", "filled_by": "ai_npc" }` |
 | `filled_by` | `"player"`, `"human_directed_npc"` (somebody took a seat there, also when they have not activated it, and the server still knows who), `"ai_npc"`, `"automation"` or `"vacant"` |
