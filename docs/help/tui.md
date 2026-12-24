@@ -221,8 +221,12 @@ On the Squad desk:
   The first Enter shows what that costs you. Enter on a note puts it in the
   box, where you change and send it. The row below it deletes the note.
 - **Quarters & Relay**: the relays you know of and what a message costs
-  (`help relay`), and the stations you have a seat at. From there you take
-  control of one, ask for a handoff, or give your control up.
+  (`help relay`), your homes with who lives there and who may come in, the
+  places that let you in as a guest, and the stations you have a seat at.
+  **Admit a guest** puts the command in the box. Enter on a guest sends them
+  away, wherever they are. **Move out** says when it ends the home for everybody.
+  From a station's rows you take control of it, ask for a handoff, or give your
+  control up.
 - **Travel & Cmd**: the orders and reports you sent or got. Enter on one that
   waits for you acknowledges it.
 - **Field & Rigs**: the fields that hold a party of yours. Its leader sees the

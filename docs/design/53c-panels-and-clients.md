@@ -230,7 +230,7 @@ client reads its text any more.
 | 63 | Corridor atlas, world clock, rules packs, teaching library | `E:10379`, `:12154` | `U:9087`, `:10592` | — | the reply itself | text, done | CL.30 |
 | 65 | Loaners after a loss | `E:12667` | `U:11031` | — | nothing: switched off (`deploy/instance/mushd.toml.tmpl:289`) | deleted | CL.30 |
 | | **The small desks (Q-53-34)** | | | | | | |
-| 71 | Home and guests | `quartersAndRelay.ts:79` | `TacSimQuartersAndRelayParser.cs:78` | raw | `home` `homes`, `guest_of` | feed | CL.56 |
+| 71 | Home and guests | — | — | — | `home` `homes`, `guest_of` | feed | CL.56, built |
 | 72 | One's journey: by road, aboard a vehicle or a ship | `travelSeatsOrders.ts:229`, `:233-238` | `TacSimTravelSeatsOrdersParser.cs:107`, `:119-135` | raw | `atlas.travel` `journey` | feed | CL.57a |
 | 73 | The roads out of here, and setting out on one | `travelSeatsOrders.ts:230` | `TacSimTravelSeatsOrdersParser.cs:111` | — | nothing: no pack has a road that a player can take | delete (Q-53-35) | CL.57b |
 | 74 | Stakeout and interception | `travelSeatsOrders.ts:239-245` | `TacSimTravelSeatsOrdersParser.cs:139-159` | raw | `atlas.travel` `watch` | feed | CL.57a |
@@ -1842,6 +1842,24 @@ Two parts: a is the move, and b only deletes, so it can land at any time. The te
 | Tests | the home cases of `quartersAndRelay.test.ts` and `TacSimQuartersAndRelayTests` |
 | Done when | a guest in another room can be sent away; a home under review says so; the second press of Move Out says when it ends the home for everybody |
 
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **No button acts on a home under review.** Its row has only the number and the name, so nobody can say what a move ends
+  there. `+home/leave` still works for who types it.
+- **Move Out is off while the server does not say whether it ends the home for everybody** (Q-53-7). Moving out goes out once,
+  as the acts of CL.38a do. In the terminal the second press does not name the home, which stands on the row, so that a long
+  name cannot push the rest off the line.
+- Send Away takes one press, as Uninvite does. In the terminal every row takes two. It names the guest by number, so it
+  reaches one who is gone from the game too, and that one reads "somebody who has left the game".
+- The name of somebody to admit stays in the box until the home has them. In the terminal the line comes back with Up.
+- Unity has one box for all homes. With more than one home the player selects which it is for, as before.
+- The rent shows the numbers of the lease and of the obligation. The amount and the date are with the debts.
+- **No hint says that the rent is owed by somebody else now** (§3.14), so what Move Out says of the others is as old as the
+  answer. Refresh asks again.
+- The command builders of a home are left, in `quartersAndRelay.ts` and `TacSimHomeCommands.cs`, and none of them goes without the
+  number of the home. The first also has the commands of a station, which the trade window reads.
+- `+home` and `+guest` are hidden no more. Who types one reads the answer in the log. The line "waiting for you" shows there
+  alone, as it is not in the feed.
+
 ### 5.19 CL.57 — travel and stakeout
 
 Two parts, as in CL.55, and for the same reason.
@@ -2204,7 +2222,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.53** | Carrier journeys (§5.15) | the trade files | CL.32, CL.36, CL.50 |
 | **CL.54** | Vaults, assets, grants, the cargo of a lost ship, in two parts (§5.16) | the trade files | a: CL.39, CL.48a. b: CL.48b, CL.48c, CL.54a |
 | **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17) | the trade files | a: CL.20, CL.45a. b: nothing |
-| **CL.56** | Home and guests (§5.18) | the Squad files | CL.38a, CL.40, CL.43 |
+| **CL.56** | Home and guests (§5.18): **built** | the Squad files | CL.38a, CL.40, CL.43 |
 | **CL.57** | Travel and stakeout; the roads, in two parts (§5.19) | the Squad files | a: CL.40, CL.44. b: nothing |
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |
 | **CL.59** | Relay foundry and relief cruiser (§5.21) | the Squad files; three cards in the trade files | CL.40, CL.47a |
