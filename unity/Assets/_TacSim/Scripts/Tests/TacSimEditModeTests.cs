@@ -4776,6 +4776,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, dispatched.Count, "Non-Limbo initial room must never auto-transit");
 
                 // 3. Initial sync directly into Limbo DOES perform one-shot auto-transit with `goto ` prefix.
+                TacSimPortFeedTests.SayNothingChanged(MushWsClient.LatestInstance);
                 awaitingInitField.SetValue(coord, true);
                 Assert.IsTrue(TacSimGameCoordinator.IsLimboStartRoom(trapNonAtlasRoom));
                 onRoom.Invoke(coord, new object[] { trapNonAtlasRoom });

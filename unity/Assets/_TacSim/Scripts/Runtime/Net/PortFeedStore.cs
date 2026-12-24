@@ -285,6 +285,16 @@ namespace TacSim.Net
             Find(feed, section, queryParams)?.View ?? PortSectionView.Loading;
 
         /// <summary>
+        /// Whether a watched section is known on this connection: the first hint has come, and nothing that it names is still
+        /// asked for. A lost answer ends the wait too.
+        /// </summary>
+        public bool IsSettled(string feed, string section)
+        {
+            var slot = Find(feed, section, null);
+            return _startedUtc != null && (slot == null || (!slot.Due && slot.Ask == null));
+        }
+
+        /// <summary>
         /// The answer to the newest request for this feed, whichever sections it named, or null. Read the header of the feed
         /// from it: every answer has the whole of it.
         /// </summary>

@@ -410,6 +410,10 @@ namespace TacSim.Tests
 
         // ---- What the client sends by itself -----------------------------------------------------------------
 
+        /// <summary>The first frame of a new connection, for a player with no change yet: so there is no void offer.</summary>
+        internal static void SayNothingChanged(MushWsClient client) => client.PortFeeds.Changed(JsonNode.Parse(
+            @"{""schema"":{""id"":""panel.changed"",""version"":1},""started_utc"":1797967200,""revisions"":{}}"));
+
         [Test]
         public void ALostLinkLeavesAVoidOfferOpen()
         {
@@ -422,31 +426,49 @@ namespace TacSim.Tests
             Assert.IsTrue(World.HoldsVoidOffer);
         }
 
-        [Test]
-        public void TheLookAndTheStepOutOfLimboWaitForTheEndOfAVoidOffer()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AtALoginTheLookAndTheStepOutOfLimboWaitUntilNoVoidOfferIsOpen(bool offered)
         {
             OpenClient();
             var client = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", client).SetValue(_coord, true);
-            typeof(TacSimGameCoordinator).GetField("_awaitingInitialRoomSync", client).SetValue(_coord, true);
+            var update = typeof(TacSimGameCoordinator).GetMethod("Update", client);
             var astra = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra);
             _coord.Hud.CharacterSheet.SetAvatarProfile(astra, markSynced: false);
-            Offer();
+            // The room is the first thing that a connection brings, and the word of an offer comes long after it.
+            _coord.ResetSessionState();
+            Feeds.Clear();
             _sent.Clear();
-            void LogIn()
+            _server.Deliver("room", @"{""id"":""#0"",""name"":""Limbo"",""exits"":[{""name"":""Ceres Freeport"",""aliases"":[""ceres""]}]}");
+            _server.Login("#7");
+            _coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{""self_id"":""#7"",""self_avatar"":null,""avatars"":{}}"));
+            _server.Pass(AnsweredMs);
+            update.Invoke(_coord, null);
+            CollectionAssert.IsEmpty(_sent, "the server has not said yet whether there is an offer");
+
+            if (offered)
             {
-                _coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{""self_id"":""#7"",""self_avatar"":null,""avatars"":{}}"));
-                _server.Deliver("room", @"{""id"":""#0"",""name"":""Limbo"",""exits"":[{""name"":""Ceres Freeport"",""aliases"":[""ceres""]}]}");
+                Holds("port_operations_field.json", "active_fields");
+                _server.Change("port.operations/active_fields");
+                update.Invoke(_coord, null);
+                CollectionAssert.IsEmpty(_sent, "the answer is on the way");
+                _server.Pass(AnsweredMs);
+                update.Invoke(_coord, null);
+                CollectionAssert.IsEmpty(_sent);
+                Assert.IsTrue(World.HoldsVoidOffer);
+
+                _server.Frames["port.operations"]["active_fields"] = Sample("port_operations.json")["active_fields"];
+                World.CloseVoidOffer();
                 _server.Pass(AnsweredMs);
             }
-            LogIn();
-            CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(World.HoldsVoidOffer);
-
-            _server.Frames["port.operations"]["active_fields"] = Sample("port_operations.json")["active_fields"];
-            _coord.ExecutePlayerCommand("look");
-            LogIn();
-            CollectionAssert.AreEqual(new[] { "look", "+avatar/set " + astra.ToWireSpec(), "goto ceres" }, _sent);
+            else
+            {
+                _server.Change();
+            }
+            update.Invoke(_coord, null);
+            update.Invoke(_coord, null);
+            CollectionAssert.AreEqual(new[] { "+avatar/set " + astra.ToWireSpec(), "goto ceres" }, _sent);
         }
 
         [Test]

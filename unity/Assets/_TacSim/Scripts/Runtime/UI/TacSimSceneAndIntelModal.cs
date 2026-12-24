@@ -1148,6 +1148,9 @@ namespace TacSim.UI
         /// <summary>True while the server holds a void offer open for this player.</summary>
         public bool HoldsVoidOffer => _voidOffer != null && _voidOffer.IsOpen;
 
+        /// <summary>The same, or the server has not said yet since the login.</summary>
+        public bool MayHoldVoidOffer => _voidOffer != null && _voidOffer.MayBeOpen;
+
         /// <summary>The server drops a void offer at the player's next command (Q-53-9).</summary>
         public void CloseVoidOffer()
         {
