@@ -160,6 +160,32 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(_sent);
         }
 
+        /// <summary>The cards beside the desk are of the hull that the desk is on, never of the first of the list in her place.</summary>
+        [Test]
+        public void ANameThatIsNotHere_OrdersNothingForAnotherHull()
+        {
+            OpenBay(TacSimBayRows.Row(string.Empty, Unjam()));
+            Desk.SetProfitAdvisorOpen(true);
+            Assert.IsNotNull(Desk.LatestRepairBudget.Order, Desk.LatestRepairBudget.Note);
+            StringAssert.Contains("jobs of Phoenix (#77) go", Desk.LatestRepairBudget.Note);
+            Desk.ShowBay("Nobody");
+            Follow();
+            Assert.AreEqual("Work Unknown", Desk.LatestRepairBudget.Label);
+            Assert.IsNull(Desk.LatestRepairBudget.Order);
+        }
+
+        [Test]
+        public void InspectOnTheCardOfANewHull_ShowsHerBay()
+        {
+            OpenBay(TacSimBayRows.Row(), TacSimBayRows.Row(@"""hull_id"":""#12"",""hull_name"":""Dunnage"",""mark"":""PROS-09"""));
+            Desk.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "Order 11: the yard commissions her as PROS-09; she is handed over when the work is done." });
+            _server.Asked.Clear();
+            _coord.Hud.GetComponentsInChildren<Button>(true).First(button => Label(button) == "INSPECT").onClick.Invoke();
+            Follow();
+            CollectionAssert.Contains(_server.Asked, @"port.industry {""hull_id"":""#12"",""sections"":[""bay""]}");
+            CollectionAssert.IsEmpty(_sent);
+        }
+
         /// <summary>What the bay can do depends on what is in the hold, and no hint tells the bay of that.</summary>
         [Test]
         public void TheBay_IsAskedForAgainWithTheBoard()

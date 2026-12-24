@@ -198,7 +198,8 @@ namespace TacSim.UI
             if (status == "open" || !order.ContainsKey("status"))
             {
                 var gate = PortGateButton.From(row, "can_cancel");
-                string back = fee == "no fee" ? string.Empty : $" and get back its fee, {(fee == Unknown ? "which is unknown" : fee)}";
+                // Others than the one who booked it may cancel it, and the fee is not theirs.
+                string back = fee == "no fee" ? string.Empty : $"; its fee, {(fee == Unknown ? "which is unknown" : fee)}, goes back to whoever paid it";
                 cancel = Act("Cancel", Deed($"Cancel order {seq}", back, gate), $"+bay/cancel {Said(row, "hull_id")}", gate);
             }
             group.Lines.Add(Line(text, false, cancel));
@@ -277,7 +278,8 @@ namespace TacSim.UI
             {
                 string selector = Said(fit, "selector");
                 var gate = Priced(PortGateButton.From(fit, "can_fit"), cost);
-                string names = Deed($"Fit {selector} from the hold", $" for {cost}, in {TimeOf(job)} IC time", gate);
+                // Its own time: away from port the job has a workshop's.
+                string names = Deed($"Fit {selector} from the hold", $" for {cost}, in {TimeOf(fit)} IC time", gate);
                 lines.Add(Line($"From the hold: {selector}, {Said(fit, "condition", Unknown)}", false, Act("Fit", names, $"+bay/fit {hull}={selector}", gate)));
             }
             string cut = TacSimFeedWords.CutLine(job["fits"]);
@@ -406,7 +408,8 @@ namespace TacSim.UI
         public static TacSimRepairBudget Budget(TacSimBayFacts bay, long? cashMinor)
         {
             TacSimRepairBudget None(string label, string note, string tone = "warn") => new TacSimRepairBudget { Label = label, Note = note, Tone = tone };
-            if (bay == null || bay.Jobs.Count == 0) return None("No Quoted Repairs", "The bay quotes no work on her.", "neutral");
+            if (bay == null || (!IsNullIn(bay.Row, "quote") && ListOf(bay.Row["quote"]["jobs"]) == null)) return None("Work Unknown", "What her work costs is unknown.", "neutral");
+            if (bay.Jobs.Count == 0) return None("No Quoted Repairs", "The bay quotes no work on her.", "neutral");
             if (cashMinor == null) return None("Balance Unknown", "Your balance was not read, so what it pays for is unknown.");
             bool away = IsAway(bay.Row);
             long PriceOf(IReadOnlyList<JsonNode> jobs) => PriceTogether(jobs, away).Minor ?? long.MaxValue;
@@ -428,7 +431,7 @@ namespace TacSim.UI
             {
                 Tone = all ? "ok" : "warn",
                 Label = all ? $"All {picked.Count} Funded" : $"Fund {picked.Count}/{bay.Jobs.Count} Now",
-                Note = $"{picked.Count} of her {bay.Jobs.Count} jobs go into one order for {PriceTogether(picked, away).Price}, the cheapest first.",
+                Note = $"{picked.Count} of the {bay.Jobs.Count} jobs of {Title(bay.Row)} go into one order for {PriceTogether(picked, away).Price}, the cheapest first.",
                 Order = OrderPicked(bay.Row, picked.ConvertAll(job => Said(job, "selector")))
             };
         }

@@ -191,13 +191,15 @@
           "selector": "turret.radar lot#0000000000000009",
           "condition": "intact",
           "can_fit": true,
-          "fit_blocked_text": null
+          "fit_blocked_text": null,
+          "duration_ic_secs": 14400
          },
          {
           "selector": "turret.radar lot#000000000000000a",
           "condition": null,
           "can_fit": false,
-          "fit_blocked_text": "That part is hot; the workshop will not fit it."
+          "fit_blocked_text": "That part is hot; the workshop will not fit it.",
+          "duration_ic_secs": 14400
          }
         ],
         "total": 3,
@@ -666,8 +668,22 @@
        "can_order": false,
        "order_blocked_text": "replace turret.radar needs a workshop: the nearest is at Ceres Freeport.",
        "fits": {
-        "rows": [],
-        "total": 0,
+        "rows": [
+         {
+          "selector": "turret.radar lot#0000000000000009",
+          "condition": "intact",
+          "duration_ic_secs": 28800,
+          "can_fit": true,
+          "fit_blocked_text": null
+         },
+         {
+          "selector": "turret.radar lot#000000000000000a",
+          "condition": "damaged",
+          "can_fit": true,
+          "fit_blocked_text": null
+         }
+        ],
+        "total": 2,
         "truncated": false
        }
       }
@@ -721,6 +737,10 @@
     "  Order unjam turret.cannon for no fee, in 1h00 IC time -> +bay/order #77=unjam:turret.cannon",
     "replace turret.radar: only in a workshop, 4h00",
     "  off: Order replace turret.radar -> +bay/order #77=replace:turret.radar: replace turret.radar needs a workshop: the nearest is at Ceres Freeport.",
+    "From the hold: turret.radar lot#0000000000000009, intact",
+    "  Fit turret.radar lot#0000000000000009 from the hold for no fee, in 8h00 IC time -> +bay/fit #77=turret.radar lot#0000000000000009",
+    "From the hold: turret.radar lot#000000000000000a, damaged",
+    "  Fit turret.radar lot#000000000000000a from the hold for no fee, in unknown IC time -> +bay/fit #77=turret.radar lot#000000000000000a",
     "All the work: no fee, 1h00",
     "  Order all the work for no fee, in 1h00 IC time -> +bay/order #77=all",
     "== Berth and scrap",
@@ -1146,7 +1166,7 @@
     "Her bale: 450 kg of alloys and 220 kg of fittings.",
     "== Her last order",
     "Order 1 in a workshop for 95000: open, done in 1h58 IC time. The work: armor bow, fit drive from lot#0000000000000009.",
-    "  Cancel order 1 and get back its fee, 95000 -> +bay/cancel #3",
+    "  Cancel order 1; its fee, 95000, goes back to whoever paid it -> +bay/cancel #3",
     "== Work",
     "That hull is held for work in progress; +bay/cancel it first.",
     "== Sections",

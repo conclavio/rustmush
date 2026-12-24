@@ -8064,7 +8064,6 @@ namespace TacSim.UI
             {
                 string carrierHullId = tradeForIndustry != null ? tradeForIndustry.ShipHullId : string.Empty;
                 string stowCmd = TacSimEconomyParsers.BuildBayStowCommand(commissioned.Mark, carrierHullId);
-                string inspCmd = $"+bay {commissioned.Mark}";
                 var cc = CreateCardRow(_industryOrderCardsRoot, $"CommCard_{commissioned.OrderId}", new Color(0.08f, 0.30f, 0.22f, 0.96f), 44f);
                 var cl = CreateText(cc.transform,
                     $"[COMMISSIONED #{commissioned.OrderId}] {commissioned.Mark} ready on yard floor\nStow ground rigs directly into docked carrier bay.",
@@ -8075,7 +8074,7 @@ namespace TacSim.UI
                     _stowCommissionedBtn = CreateButton(cc.transform, "STOW TO BAY", new Color(0.14f, 0.54f, 0.38f), () => _emitCommand?.Invoke(stowCmd));
                     SetRect(_stowCommissionedBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-216f, 5f), new Vector2(-104f, -5f));
                 }
-                var inspBtn = CreateButton(cc.transform, "INSPECT", new Color(0.18f, 0.34f, 0.48f), () => _emitCommand?.Invoke(inspCmd));
+                var inspBtn = CreateButton(cc.transform, "INSPECT", new Color(0.18f, 0.34f, 0.48f), () => ShowBay(commissioned.Mark));
                 SetRect(inspBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 5f), new Vector2(-8f, -5f));
             }
 

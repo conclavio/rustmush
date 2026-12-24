@@ -170,6 +170,18 @@ describe("the bay desk", () => {
     expect(desk.textContent).toContain("No hull here has that name. Write her number, as #77.");
   });
 
+  // The cards beside the desk are of the hull that the desk is on, never of the first of the list in her place.
+  it("orders nothing for another hull when nobody here has the name", async () => {
+    await openDesk(bayRow({}, UNJAM));
+    await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+    const budget = screen.getByLabelText("bay repair budget");
+    expect(budget.textContent).toContain("jobs of Phoenix (#77) go into one order");
+    expect(screen.getByRole("button", { name: "Order the picked (1)" })).toBeTruthy();
+    await fireEvent.change(screen.getByLabelText("bay hull target"), { target: { value: "Nobody" } });
+    expect(budget.textContent).toContain("What her work costs is unknown.");
+    expect(screen.queryByRole("button", { name: "Order the picked (1)" })).toBeNull();
+  });
+
   it("shows no empty bay for a lost answer, and says when there is no hull", async () => {
     server.refusal = "You're doing that too fast.";
     const desk = await openDesk();

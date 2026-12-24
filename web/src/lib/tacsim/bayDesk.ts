@@ -140,7 +140,8 @@ function lastOrder(row: Row): BayGroup {
 }
 
 function cancel(row: Row, seq: string, fee: string): BayAct {
-  const back = fee === "no fee" ? "" : ` and get back its fee, ${fee === UNKNOWN ? "which is unknown" : fee}`;
+  // Others than the one who booked it may cancel it, and the fee is not theirs.
+  const back = fee === "no fee" ? "" : `; its fee, ${fee === UNKNOWN ? "which is unknown" : fee}, goes back to whoever paid it`;
   const gate = gateButton(row, "can_cancel");
   return act("Cancel", deed(`Cancel order ${seq}`, back, gate), `+bay/cancel ${said(row["hull_id"])}`, gate);
 }
@@ -217,7 +218,8 @@ function fits(job: Row, hull: string, away: boolean): BayLine[] {
   const lines = rows.map((fit) => {
     const selector = said(fit["selector"]);
     const gate = priced(gateButton(fit, "can_fit"), cost);
-    const names = deed(`Fit ${selector} from the hold`, ` for ${cost}, in ${bayHours(job["duration_ic_secs"])} IC time`, gate);
+    // Its own time: away from port the job has a workshop's.
+    const names = deed(`Fit ${selector} from the hold`, ` for ${cost}, in ${bayHours(fit["duration_ic_secs"])} IC time`, gate);
     return line(`From the hold: ${selector}, ${said(fit["condition"], UNKNOWN)}`, false, act("Fit", names, `+bay/fit ${hull}=${selector}`, gate));
   });
   const cut = cutLine(job["fits"]);
@@ -377,7 +379,8 @@ export interface RepairBudget {
 /** **The cheapest jobs first**, as many as `cashMinor` pays for in one order. Null while no balance was read. */
 export function repairBudget(bay: BayFacts | null, cashMinor: number | null): RepairBudget {
   const none = (label: string, note: string, tone: RepairBudget["tone"] = "warn"): RepairBudget => ({ tone, label, note, order: null });
-  if (!bay || bay.jobs.length === 0) return none("No Quoted Repairs", "The bay quotes no work on her.", "neutral");
+  if (!bay || (bay.row["quote"] !== null && listOf(asRow(bay.row["quote"])["jobs"]) === null)) return none("Work Unknown", "What her work costs is unknown.", "neutral");
+  if (bay.jobs.length === 0) return none("No Quoted Repairs", "The bay quotes no work on her.", "neutral");
   if (cashMinor === null) return none("Balance Unknown", "Your balance was not read, so what it pays for is unknown.");
   const away = isAway(bay.row);
   const priceOf = (jobs: Row[]): number => priceTogether(jobs, away).minor ?? Infinity;
@@ -393,7 +396,7 @@ export function repairBudget(bay: BayFacts | null, cashMinor: number | null): Re
   return {
     tone: all ? "ok" : "warn",
     label: all ? `All ${picked.length} Funded` : `Fund ${picked.length}/${bay.jobs.length} Now`,
-    note: `${picked.length} of her ${bay.jobs.length} jobs go into one order for ${priceTogether(picked, away).price}, the cheapest first.`,
+    note: `${picked.length} of the ${bay.jobs.length} jobs of ${bayTitle(bay.row)} go into one order for ${priceTogether(picked, away).price}, the cheapest first.`,
     order: orderPicked(bay.row, picked.map((job) => said(job["selector"]))).act,
   };
 }

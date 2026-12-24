@@ -57,12 +57,15 @@ describe("the bay desk", () => {
     const refused = { can_order: false, order_blocked_text: "The workshop has no radar, mark 1 in its stores." };
     const bay = bayOf({}, bayJob("rebuild:hull", 400), bayJob("mend:drive", 300), bayJob("rearm:cannon", 250), bayJob("replace:radar", 500, refused), bayJob("mend:paint", 150));
     const plan = repairBudget(bay, 80_000);
-    expect(plan).toMatchObject({ tone: "warn", label: "Fund 3/5 Now", note: "3 of her 5 jobs go into one order for 700cr, the cheapest first." });
+    expect(plan).toMatchObject({ tone: "warn", label: "Fund 3/5 Now", note: "3 of the 5 jobs of Phoenix (#77) go into one order for 700cr, the cheapest first." });
     expect(plan.order?.command).toBe("+bay/order #77=mend:drive,rearm:cannon,mend:paint");
     expect(repairBudget(bay, 10_000)).toMatchObject({ label: "Short of Cash", note: "Your balance does not pay for the cheapest job, 150cr.", order: null });
     expect(repairBudget(bay, null)).toMatchObject({ label: "Balance Unknown", order: null });
     expect(repairBudget(bayOf({}, bayJob("replace:radar", 500, refused)), 80_000)).toMatchObject({ label: "Nothing To Order", order: null });
     expect(repairBudget(bayOf(), 80_000).label).toBe("No Quoted Repairs");
+    expect(repairBudget(bayOf({ quote: null }), 80_000).label).toBe("No Quoted Repairs");
+    expect(repairBudget(null, 80_000)).toMatchObject({ label: "Work Unknown", order: null });
+    expect(repairBudget(bayFacts({}), 80_000).label).toBe("Work Unknown");
     // Two parts from the stores are never one order.
     const parts = repairBudget(bayOf({}, bayJob("replace:radar", 400), bayJob("replace:sight", 500)), 1_000_000);
     expect(parts.order?.command).toBe("+bay/order #77=replace:radar");

@@ -363,10 +363,11 @@ fn last_order(row: &Value) -> BayGroup {
     let open = status == Some("open") || order.get("status").is_none();
     let line = if open {
         let gate = Gate::of(row, "can_cancel");
+        // Others than the one who booked it may cancel it, and the fee is not theirs.
         let back = match fee.as_str() {
             "no fee" => String::new(),
-            UNKNOWN => " and get back its fee, which is unknown".to_owned(),
-            fee => format!(" and get back its fee, {fee}"),
+            UNKNOWN => "; its fee, which is unknown, goes back to whoever paid it".to_owned(),
+            fee => format!("; its fee, {fee}, goes back to whoever paid it"),
         };
         let cancel = BayAct {
             names: deed(&format!("Cancel order {seq}"), &back, &gate),
@@ -494,8 +495,9 @@ fn fits(job: &Value, hull: &str, away: bool) -> Vec<BayLine> {
         return is_replace(job).then_some(unknown).into_iter().collect();
     };
     let cost = price(job, "cost", away);
-    let figures = format!(" for {cost}, in {} IC time", time_of(job));
     let rows = rows.iter().map(|fit| {
+        // Its own time: away from port the job has a workshop's.
+        let figures = format!(" for {cost}, in {} IC time", time_of(fit));
         let selector = said(fit, "selector", "");
         let gate = priced(Gate::of(fit, "can_fit"), &cost);
         let text = format!(

@@ -1275,7 +1275,8 @@
   const bayView = $derived(bayAsked ? app.portFeeds.view(INDUSTRY_FEED, "bay", ofHull(bayAsked)) : bayListView);
   $effect(() => (onIndustry ? app.portFeeds.show(INDUSTRY_FEED, ["bay"]) : undefined));
   $effect(() => (onIndustry && bayAsked ? app.portFeeds.show(INDUSTRY_FEED, ["bay"], ofHull(bayAsked)) : undefined));
-  const deskRow = $derived(readSection(bayView, listOf)?.[0] ?? null);
+  /** The whole row of that hull. A name that is not here has none, not the first of the list. */
+  const deskRow = $derived(bayHullId === null ? null : (readSection(bayView, listOf)?.[0] ?? null));
   const deskBay = $derived(bayFacts(deskRow));
   /** The ship that the player acts from comes first. Without one the first is a rig. */
   const shipBay = $derived(said(bayRows[0]?.["hull_id"]) === app.tacsim.trade.hullId ? bayFacts(bayRows[0]) : null);
@@ -12159,7 +12160,7 @@
 
             <section class="card-section bay-panel" aria-label="ship bay and ordnance" bind:this={bayDeskCard}>
               <div class="card-section-head">
-                <h3>Ship Bay &amp; Ordnance{#if deskRow && bayHullId !== null}{" "}— {bayTitle(deskRow)}{/if}</h3>
+                <h3>Ship Bay &amp; Ordnance{#if deskRow}{" "}— {bayTitle(deskRow)}{/if}</h3>
                 <div class="act-row">
                   <input
                     type="text"

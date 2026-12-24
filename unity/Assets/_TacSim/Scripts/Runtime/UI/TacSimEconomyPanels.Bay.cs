@@ -61,7 +61,8 @@ namespace TacSim.UI
         }
 
         private PortSectionView BayView => (BayAsked != null ? _bayHullFeed : _bayFeed).View(TacSimBayDesk.Section);
-        private JsonNode DeskRow => TacSimFeedWords.Rows(BayView.Data).FirstOrDefault() ?? JsonNode.Null;
+        /// <summary>The whole row of that hull. A name that is not here has none, not the first of the list.</summary>
+        private JsonNode DeskRow => (BayHullId != null ? TacSimFeedWords.Rows(BayView.Data).FirstOrDefault() : null) ?? JsonNode.Null;
         private TacSimBayFacts DeskBay => TacSimBayDesk.FactsOf(DeskRow);
 
         /// <summary>The ship that the player acts from comes first. Without one the first is a rig.</summary>
@@ -115,7 +116,7 @@ namespace TacSim.UI
             if (!_bayFeed.IsShown) return;
             var view = BayView;
             var row = DeskRow;
-            var head = BayRow("[SHIP BAY & ORDNANCE]" + (row.IsObject && BayHullId != null ? $" {TacSimBayDesk.Title(row)}" : string.Empty), new Color(0.10f, 0.22f, 0.34f, 0.96f), 92f, FontStyle.Bold);
+            var head = BayRow("[SHIP BAY & ORDNANCE]" + (row.IsObject ? $" {TacSimBayDesk.Title(row)}" : string.Empty), new Color(0.10f, 0.22f, 0.34f, 0.96f), 92f, FontStyle.Bold);
             PlaceBayButton(CreateButton(head.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), RefreshBay), -86f, -6f);
 
             var hulls = BayRows;
