@@ -1,7 +1,7 @@
 //! The `accounts` section of `port.finance`.
 
 use mush_core::{ObjId, World};
-use mush_economy::{Account, AccountStatus, Amount, EconomyStore};
+use mush_economy::{Account, AccountStatus, Amount, EconomySnapshot, EconomyStore};
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
@@ -40,6 +40,27 @@ pub(super) fn build_account_json(w: &World, actor: ObjId, account: &Account) -> 
     })
 }
 
+/// Every account that may be the reader's to follow. Somebody whom an account's rule names may
+/// look at it while a request waits for their signature, whoever owns it.
+fn accounts_to_ask_about<'a>(
+    w: &World,
+    economy: &'a EconomySnapshot,
+    reader: Reader,
+) -> Vec<&'a Account> {
+    let Some(parties) = reader.parties(w) else {
+        return economy.accounts().collect();
+    };
+    let asked_to_sign = economy
+        .pending_approvals()
+        .flat_map(|request| &request.accounts)
+        .filter_map(|id| economy.account(*id));
+    parties
+        .iter()
+        .flat_map(|party| economy.accounts_of(party))
+        .chain(asked_to_sign)
+        .collect()
+}
+
 /// The accounts that are the reader's to follow: open before closed, by [`Share`], then the lowest
 /// number.
 pub(super) fn build_accounts_json(w: &World, reader: Reader, include_closed: bool) -> Value {
@@ -51,14 +72,17 @@ pub(super) fn build_accounts_json(w: &World, reader: Reader, include_closed: boo
     };
     let mut seen: Vec<(Share, &Account)> = w
         .module_state::<EconomyStore>()
+        .map_or_else(Vec::new, |economy| {
+            accounts_to_ask_about(w, economy.snapshot(), reader)
+        })
         .into_iter()
-        .flat_map(|economy| economy.snapshot().accounts())
         .filter(|account| include_closed || account.status != AccountStatus::Closed)
         .filter_map(|account| Some((share(account)?, account)))
         .collect();
     seen.sort_by_key(|(share, account)| {
         (account.status == AccountStatus::Closed, *share, account.id)
     });
+    seen.dedup_by_key(|(_, account)| account.id);
     capped(seen, MAX_ACCOUNTS, |(_, account)| {
         build_account_json(w, reader.actor, account)
     })

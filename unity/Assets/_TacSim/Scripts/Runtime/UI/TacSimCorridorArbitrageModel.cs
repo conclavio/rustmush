@@ -494,7 +494,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarnCount;
             public int Score = 100;
-            public string Grade = "A";
             public bool Ready = true;
             public readonly List<StudioCorridorArbitrageStabilityFinding> Findings = new List<StudioCorridorArbitrageStabilityFinding>();
             public string Summary = string.Empty;
@@ -506,15 +505,6 @@ namespace TacSim.UI
             int maxMargin = options != null ? Math.Max(10, Math.Min(1000, options.MaxMarginPct)) : 250;
             int maxDepl = options != null ? Math.Max(100, Math.Min(1000, options.MaxDepletionPermille)) : 800;
             return (maxMargin, maxDepl);
-        }
-
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         public static StudioCorridorArbitrageStabilityReport AuditArbitrageStability(
@@ -782,7 +772,6 @@ namespace TacSim.UI
             }
 
             report.Score = Math.Max(0, 100 - Math.Min(100, penalty));
-            report.Grade = GradeFromScore(report.Score);
             report.Ready = report.ErrorCount == 0;
             report.TopProfitSharePct = report.TotalPositiveHoldProfitCr > 0 && topProfit > 0
                 ? Math.Round((topProfit / (double)report.TotalPositiveHoldProfitCr) * 100.0, 1, MidpointRounding.AwayFromZero)

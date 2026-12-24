@@ -81,8 +81,15 @@ fn obligations_in_view<'a>(
     economy: &'a EconomySnapshot,
     reader: Reader,
 ) -> Vec<DebtInView<'a>> {
-    let mut seen: Vec<DebtInView<'a>> = economy
-        .obligations()
+    let debts: Vec<&Obligation> = match reader.parties(w) {
+        Some(parties) => parties
+            .iter()
+            .flat_map(|party| economy.open_obligations_of(party))
+            .collect(),
+        None => economy.obligations().collect(),
+    };
+    let mut seen: Vec<DebtInView<'a>> = debts
+        .into_iter()
         .filter(|o| {
             !matches!(
                 o.status,
@@ -98,6 +105,8 @@ fn obligations_in_view<'a>(
         );
         (row.share, !missed, Reverse(row.debt.id.0))
     });
+    // One between two that are both the reader's came from both.
+    seen.dedup_by_key(|row| row.debt.id);
     seen
 }
 

@@ -23,7 +23,7 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{CanonicalId, Ctx};
+use mush_core::{CanonicalId, ObjId};
 use mush_economy::VaultId;
 use mush_inventory::record::EndpointRef;
 use mush_tactics::field_ops::WorkshopFacilityTariff;
@@ -33,6 +33,7 @@ use mush_tactics::{TacticalUnit, UnitMutationPlan, apply};
 use super::act::GoodUnits;
 use super::jobs::{BayJob, QuotedJob};
 use crate::definitions::GoodsTable;
+use crate::port_tick::Reads;
 use crate::space::custody;
 
 /// The twin tubes' ammunition: PL.3's `torpedo` good loads it.
@@ -186,7 +187,7 @@ fn unit_price(goods: &GoodsTable, good: &CanonicalId) -> u64 {
 /// [`SHORT_OF_ROUNDS`] when the hold and the stores together carry too few of a good, or a
 /// sentence when a pool cannot be read.
 pub fn split(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     hold: Option<VaultId>,
     stores: Option<VaultId>,
     goods: &GoodsTable,
@@ -237,6 +238,46 @@ pub fn split(
         }
     }
     Ok(out)
+}
+
+/// **Where an order's rounds come from**: the two vaults, and what each gives.
+pub(crate) struct Rounds {
+    /// The hold that serves her, when one does.
+    pub hold: Option<VaultId>,
+    /// The workshop's stores, when it keeps any.
+    pub stores: Option<VaultId>,
+    /// What each gives.
+    pub split: Split,
+}
+
+/// **[`split`] for `hull` at `facility`**, each of `jobs` priced for the rounds it buys; `None`
+/// when they load no space magazine.
+///
+/// # Errors
+///
+/// As [`split`]'s, or the goods table is not loaded.
+pub(crate) fn rounds(
+    ctx: &impl Reads,
+    hull: ObjId,
+    facility: &super::Facility,
+    jobs: &mut [QuotedJob],
+) -> Result<Option<Rounds>, String> {
+    if magazine_goods(jobs).is_empty() {
+        return Ok(None);
+    }
+    let w = ctx.world();
+    let hold = super::source_hold(w, hull, facility).ok();
+    let stores = super::stores_of(w, facility).map(|row| VaultId(row.vault));
+    let table = w
+        .module_state::<crate::store::TacsimStore>()
+        .and_then(|store| store.goods())
+        .ok_or("The goods table is not loaded.")?;
+    let split = split(ctx, hold, stores, table, jobs)?;
+    Ok(Some(Rounds {
+        hold,
+        stores,
+        split,
+    }))
 }
 
 /// **Load `rounds` into `mount`'s magazine on `unit`** (the work): what it holds rises by

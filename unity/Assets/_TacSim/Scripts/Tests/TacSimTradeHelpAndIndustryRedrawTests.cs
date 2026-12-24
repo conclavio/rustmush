@@ -135,6 +135,7 @@ namespace TacSim.Tests
                         Assert.AreEqual(drawn, panels.IndustryDrawCount);
                         Assert.IsTrue(panels.LatestBayReport.HasReport);
                         Assert.IsTrue(panels.TriggerBayOrderSelectedForTests(), "the ticked bay work stays");
+                        Assert.IsTrue(panels.TriggerBayOrderSelectedForTests(), "the ticked bay work stays");
                         Assert.AreEqual("+bay/order #99=hull", asked);
                     }
                 }
@@ -183,6 +184,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(drawn, panels.IndustryDrawCount);
                 Assert.AreSame(slot, FindInput(root, "Slot"));
                 Assert.AreEqual("turret", slot.text);
+                Assert.IsTrue(panels.TriggerBayOrderSelectedForTests());
                 Assert.IsTrue(panels.TriggerBayOrderSelectedForTests());
                 Assert.AreEqual("+bay/order #99=hull", emitted[emitted.Count - 1]);
 

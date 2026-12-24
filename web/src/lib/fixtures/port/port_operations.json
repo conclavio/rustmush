@@ -226,6 +226,21 @@
     "term_ic_days": 168,
     "terms_bought": 1
   },
+  "notes": {
+    "rows": [
+      {
+        "can_delete": true,
+        "can_edit": true,
+        "category": "route",
+        "delete_blocked_text": null,
+        "edit_blocked_text": null,
+        "is_approved": false,
+        "text": "Block C first, then home by way of Ceres."
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
   "now_ic": 5110,
   "now_utc": 5110,
   "open_fields": {
@@ -250,7 +265,8 @@
       "used_hulls",
       "open_fields",
       "active_fields",
-      "tickets"
+      "tickets",
+      "notes"
     ]
   },
   "port": null,
@@ -504,6 +520,7 @@
       {
         "assignee_name": null,
         "comment_count": 1,
+        "comments": null,
         "id": 1,
         "is_assignee": false,
         "is_opener": true,

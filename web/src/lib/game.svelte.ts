@@ -84,7 +84,6 @@ import {
   isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
-  normalizeSpaceHullToken,
   spaceSeatHasChannel,
   summarizeBeamReadiness,
   summarizeSpinalInventory,
@@ -107,6 +106,7 @@ import { RequestStore } from "./stores/requests.svelte";
 import { NotificationStore } from "./stores/notifications.svelte";
 import { LlmDashboardStore } from "./stores/llm.svelte";
 import { MailStore } from "./stores/mail.svelte";
+import { PANEL_CHANGED_FEED, PortFeedStore } from "./stores/portFeeds.svelte";
 import { PresenceStore } from "./stores/presence.svelte";
 import { RollsStore } from "./stores/rolls.svelte";
 import {
@@ -224,6 +224,8 @@ type PendingReq =
   | { kind: "mind.market"; gen: number }
   | { kind: "mind.holdings"; gen: number }
   | { kind: "port.trade" }
+  // Doc 53 unit CL.20a: a request of `portFeeds`, by the store's own number.
+  | { kind: "port.feed"; ask: number }
   | { kind: "tacsim.content" }
   | { kind: "tacsim.quests" }
   | { kind: "tacsim.avatar" };
@@ -412,7 +414,11 @@ export class GameApp {
     sendCommand: (line) => this.submit(line),
     sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
-    selfCharacterName: () => this.session.character?.name ?? null,
+    notice: (text) => this.#localNotice(text),
+  });
+  /** The sections of the port feeds that the open windows show (doc 53 unit CL.20a). */
+  portFeeds = new PortFeedStore((ask, feed, params) => {
+    this.#req({ kind: "port.feed", ask }, { t: "panel_subscribe", d: { feed, params: params as never } });
   });
   /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`). */
   quests = new QuestsStore();
@@ -466,13 +472,16 @@ export class GameApp {
       caps: () => this.#caps(),
       onStatus: (s) => {
         this.session.status = s;
+        // Ids from a previous socket never resolve. Not on `hello`: a request can go out on the
+        // new socket before it, and its answer still comes.
+        if (s === "connected") this.#pending.clear();
         if (s !== "connected") this.#clearMinds();
         // The picture is drawn here from the feeds (doc 21 cut G.8), so a
         // reconnect asks the gateway for nothing; the space feeds the old
         // connection carried go with it.
         if (s !== "connected") {
           this.picture.clear();
-          this.tacsim.batchDispatcher.clear();
+          this.tacsim.logStoppedBatch("The connection was lost.", this.tacsim.batchDispatcher.clear());
         }
         if (s === "closed") {
           // A clean close never reconnects on its own: nothing will answer
@@ -532,7 +541,7 @@ export class GameApp {
         // may be reminted for something else — drop it so a stale answer is
         // never sent.
         this.requests.clear();
-        this.tacsim.batchDispatcher.clear();
+        this.tacsim.logStoppedBatch("The session started again.", this.tacsim.batchDispatcher.clear());
         // Channel tabs have the same seam: their cached backlog may now be
         // missing the same messages, but `backlogFetched` would otherwise
         // block ever re-requesting it. Clear it (applyBacklog dedups by seq,
@@ -694,6 +703,7 @@ export class GameApp {
     // Review B-166: Clear session BEFORE tacsim so tacsim.clear() never reloads the prior character's avatar.
     this.session.clear();
     this.tacsim.clear();
+    this.portFeeds.clear();
     this.quests.reset();
     this.sceneFrame = null;
     this.paletteEntries = [];
@@ -841,7 +851,10 @@ export class GameApp {
     });
     c.on("session_info", (env) => {
       const charChanged = this.session.character?.id !== env.d.character.id;
-      if (charChanged) this.#clearMinds();
+      if (charChanged) {
+        this.#clearMinds();
+        this.portFeeds.clear();
+      }
       this.session.character = env.d.character;
       this.session.account = env.d.account;
       this.session.connections = env.d.connections;
@@ -902,7 +915,7 @@ export class GameApp {
    * scenes feed — each gated on the hello's panel manifest — plus legal
    * actions through its own resync guard. */
   #hydrate(): void {
-    this.#pending.clear(); // ids from a previous socket never resolve
+    this.portFeeds.connected();
     // Likewise a backlog page requested on a previous socket never arrives
     // (I12): release the in-flight latch on every hello. Same rule for the
     // unit feed's coalesced resync (I8) — a request armed on a previous
@@ -1118,6 +1131,10 @@ export class GameApp {
     if ((pending?.kind === "mind.market" || pending?.kind === "mind.holdings") && pending.gen !== this.market.generation) {
       // 17g cut C3c: a market page asked before the store's last reset (a character switch
       // on this socket): the previous character's quotes and holdings, never painted here.
+      return;
+    }
+    if (pending?.kind === "port.feed") {
+      this.portFeeds.answer(pending.ask, event);
       return;
     }
     if (pending?.kind === "sheet") {
@@ -1435,6 +1452,8 @@ export class GameApp {
       this.sceneFrame = d.data;
     } else if (d.feed === "npc.thinking") {
       this.presence.applyThinking(d.data, Date.now());
+    } else if (d.feed === PANEL_CHANGED_FEED) {
+      this.portFeeds.changed(d.data);
     } else if (d.feed === PORT_TRADE_FEED) {
       if (d.kind === "keyframe") {
         this.tacsim.observePortTrade(d.data);
@@ -3262,14 +3281,14 @@ export class GameApp {
       const holo = extractOrbitalHolotankSummary(this.picture.spaceHolotankData);
       for (const ct of holo.contacts.slice(0, 10)) {
         if (ct.isRock) {
-          if (dryDv) continue;
+          if (dryDv || !canMoveSeat) continue;
           combatItems.push({
             command: `+helm/approach ${ct.id}`,
             label: `Approach ${ct.label}`,
             detail: ct.rangeKm !== null ? `${ct.rangeKm} km · asteroid` : "asteroid",
             keywords: `space rock mining approach ${ct.id} ${ct.label}`,
           });
-        } else {
+        } else if (canSensorsSeat) {
           const tag = ct.isDerelict
             ? "derelict"
             : ct.isHostile
@@ -3393,11 +3412,7 @@ export class GameApp {
             keywords: `space helm dock capture ${lockLabel}`,
           });
         }
-        const towClamped =
-          Boolean(this.tacsim.spaceClampedDerelict) &&
-          normalizeSpaceHullToken(this.tacsim.spaceClampedDerelict) ===
-            normalizeSpaceHullToken(lockId);
-        if (canMoveSeat && !lockedKnownNotDerelict && !this.tacsim.spaceTowTarget && towClamped) {
+        if (canMoveSeat && !this.tacsim.spaceTowTarget && this.tacsim.spaceClampedDerelict === lockId) {
           const towCmd = buildSalvageTowCommand(lockId, false);
           combatItems.push({
             command: towCmd,
@@ -3407,7 +3422,7 @@ export class GameApp {
           });
         }
       }
-      if (this.tacsim.spaceTowTarget) {
+      if (canMoveSeat && this.tacsim.spaceTowTarget) {
         const relCmd = buildSalvageTowCommand(null, true);
         combatItems.push({
           command: relCmd,
@@ -3417,7 +3432,7 @@ export class GameApp {
         });
       }
       const proCmd = buildProgradeSlewCommand(sf, false);
-      if (proCmd) {
+      if (canMoveSeat && proCmd) {
         combatItems.push({
           command: proCmd,
           label: "Align Prograde (O)",
@@ -3426,7 +3441,7 @@ export class GameApp {
         });
       }
       const retroCmd = buildProgradeSlewCommand(sf, true);
-      if (retroCmd) {
+      if (canMoveSeat && retroCmd) {
         combatItems.push({
           command: retroCmd,
           label: "Flip Retrograde (B)",
@@ -3434,21 +3449,25 @@ export class GameApp {
           keywords: "space helm retrograde flip brake attitude slew",
         });
       }
-      combatItems.push({
-        command: "+helm/decouple",
-        label: "Decouple Inertial Flight (U)",
-        detail: "+helm/decouple",
-        keywords: "space helm decouple newtonian drift",
-      });
-      combatItems.push({
-        command: "+tac/scan",
-        label: "Tactical Sensor Scan",
-        detail: "+tac/scan",
-        keywords: "space scan radar contacts",
-      });
+      if (canMoveSeat) {
+        combatItems.push({
+          command: "+helm/decouple",
+          label: "Decouple Inertial Flight (U)",
+          detail: "+helm/decouple",
+          keywords: "space helm decouple newtonian drift",
+        });
+      }
+      if (canSensorsSeat) {
+        combatItems.push({
+          command: "+tac/scan",
+          label: "Tactical Sensor Scan",
+          detail: "+tac/scan",
+          keywords: "space scan radar contacts",
+        });
+      }
       const hasLaserMount =
         sf.mounts.length === 0 || sf.mounts.some((m) => m.family === "laser");
-      if (hasLaserMount) {
+      if (canFireSeat && hasLaserMount) {
         combatItems.push({
           command: "+tac/pdc offense",
           label: "Laser Offense Mode",
@@ -3476,14 +3495,16 @@ export class GameApp {
           keywords: "space pdc point defense intercept",
         });
       }
-      const nextEmcon = nextSpaceEmconPosture(sf.emcon);
-      combatItems.push({
-        command: `+helm/emcon ${nextEmcon}`,
-        label: `Cycle Emcon (${nextEmcon})`,
-        detail: `+helm/emcon ${nextEmcon}`,
-        keywords: `space emcon stealth radar ${nextEmcon}`,
-      });
-      if (sf.thrustPermille !== null && sf.thrustPermille > 0) {
+      if (canSensorsSeat) {
+        const nextEmcon = nextSpaceEmconPosture(sf.emcon);
+        combatItems.push({
+          command: `+helm/emcon ${nextEmcon}`,
+          label: `Cycle Emcon (${nextEmcon})`,
+          detail: `+helm/emcon ${nextEmcon}`,
+          keywords: `space emcon stealth radar ${nextEmcon}`,
+        });
+      }
+      if (canMoveSeat && sf.thrustPermille !== null && sf.thrustPermille > 0) {
         combatItems.push({
           command: "+helm/thrust 0",
           label: "Cut Torch Thrust (0%)",
@@ -3509,7 +3530,7 @@ export class GameApp {
         });
       }
       }
-      if (curBridgeSeat.length > 0) {
+      if (this.tacsim.spaceSeatAssigned) {
         combatItems.push({
           command: "+helm/station off",
           label: "Vacate Bridge Station",

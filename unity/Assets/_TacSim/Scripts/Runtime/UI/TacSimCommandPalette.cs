@@ -777,6 +777,9 @@ namespace TacSim.UI
                 bool torpsBlocked = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(_space.FireMounts).IsBlocked;
                 bool spinalBlocked = TacSimSpaceCombatTactics.SummarizeSpinalInventory(_space.FireMounts).IsBlocked;
                 bool lockNonThreat = _space.IsLockedContactDerelictOrFriendly(out bool lockIsDerelict);
+                bool canMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_space.ActiveBridgeSeat, "movement");
+                bool canSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_space.ActiveBridgeSeat, "sensors");
+                bool canFire = TacSimSpaceCombatTactics.BridgeSeatHasChannel(_space.ActiveBridgeSeat, "fire");
 
                 var blips = _space.RadarBlips;
                 int addedContacts = 0;
@@ -788,7 +791,7 @@ namespace TacSim.UI
                     string lbl = string.IsNullOrEmpty(b.Label) ? safeId : b.Label;
                     if (b.IsRock)
                     {
-                        if (dryDv || _space.IsVelocityMatchedToRock(safeId)) continue;
+                        if (dryDv || !canMove || _space.IsVelocityMatchedToRock(safeId)) continue;
                         string rockCmd = $"+helm/approach {safeId}";
                         _allEntries.Add(new PaletteEntry(
                             "SPACE ROCK",
@@ -798,7 +801,7 @@ namespace TacSim.UI
                             $"asteroid rock mining approach {safeId} {lbl}"));
                         addedContacts++;
                     }
-                    else
+                    else if (canSensors)
                     {
                         string tag = b.IsDerelict ? "DERELICT" : (b.IsHostile ? "HOSTILE" : (b.IsFriendly ? "ALLY" : "SHIP"));
                         string lockCmd = $"+tac/lock {safeId}";
@@ -833,13 +836,16 @@ namespace TacSim.UI
                     string lockLabel = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Label)
                         ? _space.ActiveLock.Label
                         : safeLockId;
-                    _allEntries.Add(new PaletteEntry(
-                        "SPACE LOCK",
-                        $"Clear Target Lock ({lockLabel})",
-                        "+tac/lock off",
-                        () => OnCommandRequested?.Invoke("+tac/lock off"),
-                        $"clear unlock drop target lock off {lockLabel} {safeLockId}"));
-                    if (!lockNonThreat)
+                    if (canSensors)
+                    {
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE LOCK",
+                            $"Clear Target Lock ({lockLabel})",
+                            "+tac/lock off",
+                            () => OnCommandRequested?.Invoke("+tac/lock off"),
+                            $"clear unlock drop target lock off {lockLabel} {safeLockId}"));
+                    }
+                    if (canFire && !lockNonThreat)
                     {
                         var alpha = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(_space.FireMounts, safeLockId, salvoCount: 1);
                         if (alpha.Commands != null && alpha.Commands.Length >= 2)
@@ -860,7 +866,7 @@ namespace TacSim.UI
                                 $"alpha strike volley salvo all weapons fire {lockLabel}"));
                         }
                     }
-                    if (!lockNonThreat && !beamsBlocked)
+                    if (canFire && !lockNonThreat && !beamsBlocked)
                     {
                         string beamCmd = $"+tac/beam {safeLockId}";
                         _allEntries.Add(new PaletteEntry(
@@ -870,7 +876,7 @@ namespace TacSim.UI
                             () => OnCommandRequested?.Invoke(beamCmd),
                             $"beam laser fire shoot {lockLabel}"));
                     }
-                    if (!lockNonThreat && !spinalBlocked)
+                    if (canFire && !lockNonThreat && !spinalBlocked)
                     {
                         string railCmd = $"+tac/railgun {safeLockId}";
                         _allEntries.Add(new PaletteEntry(
@@ -880,7 +886,7 @@ namespace TacSim.UI
                             () => OnCommandRequested?.Invoke(railCmd),
                             $"railgun spinal slug fire {lockLabel}"));
                     }
-                    if (!lockNonThreat && !torpsBlocked)
+                    if (canFire && !lockNonThreat && !torpsBlocked)
                     {
                         string torpCmd = $"+tac/torp {safeLockId}";
                         _allEntries.Add(new PaletteEntry(
@@ -900,7 +906,7 @@ namespace TacSim.UI
                             () => OnCommandRequested?.Invoke(hailCmd),
                             $"hail comms friendly ally radio {lockLabel}"));
                     }
-                    if (!dryDv && !lockedKnownNotDerelict)
+                    if (canMove && !dryDv && !lockedKnownNotDerelict)
                     {
                         string appCmd = $"+helm/approach {safeLockId}";
                         string dockCmd = $"+helm/dock {safeLockId}";
@@ -917,7 +923,7 @@ namespace TacSim.UI
                             () => OnCommandRequested?.Invoke(dockCmd),
                             $"dock capture grapple {lockLabel}"));
                     }
-                    if (!lockedKnownNotDerelict && string.IsNullOrEmpty(_space.ActiveTowTargetId))
+                    if (canMove && _space.CanTowContact(safeLockId))
                     {
                         string towCmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(safeLockId, release: false);
                         _allEntries.Add(new PaletteEntry(
@@ -928,7 +934,7 @@ namespace TacSim.UI
                             $"tow salvage derelict grapple {lockLabel}"));
                     }
                 }
-                if (!string.IsNullOrEmpty(_space.ActiveTowTargetId))
+                if (canMove && !string.IsNullOrEmpty(_space.ActiveTowTargetId))
                 {
                     string relCmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(null, release: true);
                     _allEntries.Add(new PaletteEntry(
@@ -939,14 +945,14 @@ namespace TacSim.UI
                         $"tow salvage release drop {_space.ActiveTowTargetId}"));
                 }
 
-                if (_space.HasProgradeVector && (!_space.HasShipSpeed || _space.ShipSpeedMps >= 5f))
+                if (canMove && _space.HasProgradeVector && (!_space.HasShipSpeed || _space.ShipSpeedMps >= 5f))
                 {
                     string proCmd = TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: false);
                     string retroCmd = TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true);
                     _allEntries.Add(new PaletteEntry("SPACE HELM", "Align Prograde [O]", proCmd, () => OnCommandRequested?.Invoke(proCmd), "prograde align attitude slew nose"));
                     _allEntries.Add(new PaletteEntry("SPACE HELM", "Flip Retrograde [B]", retroCmd, () => OnCommandRequested?.Invoke(retroCmd), "retrograde flip brake attitude slew"));
                 }
-                if (!_space.IsInActiveSpaceBubble())
+                if (canMove && !_space.IsInActiveSpaceBubble())
                     _allEntries.Add(new PaletteEntry("SPACE HELM", "Decouple Inertial Flight [U]", "+helm/decouple", () => OnCommandRequested?.Invoke("+helm/decouple"), "decouple newtonian drift free flight"));
 
                 int laserMountCount = 0;
@@ -955,9 +961,10 @@ namespace TacSim.UI
                     if (string.Equals(_space.FireMounts[mi].Family, "laser", StringComparison.OrdinalIgnoreCase))
                         laserMountCount++;
                 }
-                _allEntries.Add(new PaletteEntry("SPACE", "Tactical Sensor Scan [R]", "+tac/scan", () => OnCommandRequested?.Invoke("+tac/scan"), "scan ping radar contacts"));
+                if (canSensors)
+                    _allEntries.Add(new PaletteEntry("SPACE", "Tactical Sensor Scan [R]", "+tac/scan", () => OnCommandRequested?.Invoke("+tac/scan"), "scan ping radar contacts"));
                 // The server takes the point-defense modes only in a combat bubble, and free flight only outside one.
-                if (_space.BubbleActionsAllowed)
+                if (canFire && _space.BubbleActionsAllowed)
                 {
                     if (_space.FireMounts.Count == 0 || laserMountCount > 0)
                         _allEntries.Add(new PaletteEntry("SPACE", "Laser Offense Mode", "+tac/pdc offense", () => OnCommandRequested?.Invoke("+tac/pdc offense"), "laser offense attack fire mode pdc"));
@@ -967,8 +974,9 @@ namespace TacSim.UI
                 }
                 string nextEmcon = TacSimSpaceCombatTactics.NextSpaceEmconPosture(_space.EmconPosture);
                 string emconCmd = $"+helm/emcon {nextEmcon}";
-                _allEntries.Add(new PaletteEntry("SPACE", $"Cycle EMCON to {nextEmcon.ToUpperInvariant()}", emconCmd, () => OnCommandRequested?.Invoke(emconCmd), $"emcon stealth radar {nextEmcon}"));
-                if (_space.ThrottlePermille > 0)
+                if (canSensors)
+                    _allEntries.Add(new PaletteEntry("SPACE", $"Cycle EMCON to {nextEmcon.ToUpperInvariant()}", emconCmd, () => OnCommandRequested?.Invoke(emconCmd), $"emcon stealth radar {nextEmcon}"));
+                if (canMove && _space.ThrottlePermille > 0)
                 {
                     _allEntries.Add(new PaletteEntry("SPACE HELM", "Cut Torch Thrust (0%)", "+helm/thrust 0", () => OnCommandRequested?.Invoke("+helm/thrust 0"), "cut stop thrust brake zero"));
                 }
@@ -996,15 +1004,14 @@ namespace TacSim.UI
                         $"bridge station seat claim {tok} {seatSpecs[si].title.ToLowerInvariant()}"));
                 }
                 }
-                string activeSeat = (_space.ActiveBridgeSeat ?? string.Empty).Trim().ToLowerInvariant();
-                if (!string.IsNullOrEmpty(activeSeat))
+                if (_space.BridgeSeatAssigned)
                 {
                     _allEntries.Add(new PaletteEntry(
                         "BRIDGE SEAT",
                         "Vacate Bridge Station",
                         "+helm/station off",
                         () => OnCommandRequested?.Invoke("+helm/station off"),
-                        $"bridge station seat vacate leave off {activeSeat}"));
+                        $"bridge station seat vacate leave off {_space.ActiveBridgeSeat}"));
                 }
             }
 
@@ -1416,7 +1423,7 @@ namespace TacSim.UI
                         "QUEST [!]",
                         $"Next Guided ({nextGuided.Step}/7): {nextGuided.ShortLabel}",
                         $"Speak with {nextGuided.GiverLabel} ({nextGuided.GiverRoomName})",
-                        () => _quests?.SetOpen(true, QuestJournalTab.Quests),
+                        () => _quests?.SetOpen(true),
                         $"quest next guided tour offer {nextGuided.ShortLabel} {nextGuided.GiverLabel} {nextGuided.GiverRoomName}"));
                 }
                 else if (qp.Available.Count == 0 &&

@@ -364,7 +364,7 @@ fn story(venue: &str, entry: &str) {
     let shown = pull(&mut rig.tw, pilot, serde_json::json!({}));
     let shown = serde_json::json!({ "used_hulls": shown["used_hulls"] });
     assert_eq!(offers(&shown).len(), 1);
-    crate::port_feed_gates_operations::port_sample::hold_sample(
+    crate::port_sample::hold_sample(
         "port_operations_used_hulls.json",
         &shown,
         &["/used_hulls/rows"],

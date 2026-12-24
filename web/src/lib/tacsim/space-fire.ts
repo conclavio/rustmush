@@ -87,8 +87,6 @@ export interface SpaceFireSnapshot {
   mounts: SpaceMountRow[];
   lockId: string | null;
   lock: SpaceHeldLock | null;
-  /** Review B-167: True only when `space.cockpit` carried an authoritative `fire` object (active combat bubble). */
-  hasFireBlock?: boolean;
   emcon: string;
   thrustPermille: number;
   siteId: string | null;
@@ -234,19 +232,8 @@ export function isSpaceDockingActive(
 }
 
 /**
- * Review B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
- * so server prose refs match holotank contact IDs.
- */
-export function normalizeSpaceHullToken(raw: string | null | undefined): string {
-  return (raw ?? "")
-    .trim()
-    .replace(/^(#|hull\.|ship\.)/i, "")
-    .toLowerCase();
-}
-
-/**
- * Review B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
- * channel permissions. An unassigned/solo seat (`null`/`""`) permits all channels.
+ * Review B-30: Mirrors `BridgeRole::channel_names` in `crates/tacsim/src/space/commands.rs`. The
+ * station `none` controls nothing. Before a frame says which one the player holds (`null`/`""`), all are open.
  */
 export function spaceSeatHasChannel(
   seat: string | null | undefined,
@@ -259,7 +246,19 @@ export function spaceSeatHasChannel(
   if (norm === "ew") return channel === "sensors";
   if (norm === "engineering") return channel === "damage_control";
   if (norm === "flight_ops") return channel === "flight_ops";
-  return true;
+  return false;
+}
+
+/**
+ * Whether the station controls `command`, an order that an alert or a firing solution offers. Each has the
+ * channel that its handler in `crates/tacsim/src/space/commands.rs` asks for.
+ */
+export function spaceSeatMaySend(seat: string | null | undefined, command: string): boolean {
+  if (command === "+helm/coolant") {
+    return spaceSeatHasChannel(seat, "damage_control") || spaceSeatHasChannel(seat, "movement");
+  }
+  if (command.startsWith("+helm/repair")) return spaceSeatHasChannel(seat, "damage_control");
+  return spaceSeatHasChannel(seat, command.startsWith("+tac/") ? "fire" : "movement");
 }
 
 /**
@@ -415,7 +414,6 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     mounts: [],
     lockId: null,
     lock: null,
-    hasFireBlock: false,
     emcon: "standard",
     thrustPermille: 0,
     siteId: null,
@@ -912,7 +910,6 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       mounts: [],
       lockId: null,
       lock: null,
-      hasFireBlock: false,
       emcon,
       thrustPermille,
       siteId,
@@ -1000,7 +997,6 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     mounts,
     lockId,
     lock,
-    hasFireBlock: true,
     emcon,
     thrustPermille,
     siteId,
@@ -1241,14 +1237,13 @@ export function formatHeldLockSummary(
 
 export interface OrbitalCycleTarget {
   id: string;
-  isRock: boolean;
   label: string;
 }
 
 /**
- * Wave 209: Extract targetable orbital ships and mineable rocks from a `space.holotank`
- * keyframe in deterministic cycle order (rocks first, then external ship contacts,
- * excluding own hull `you: true` and torpedoes).
+ * The ships of a `space.holotank` keyframe that a lock can take, in the order of the frame: no own hull
+ * (`you: true`), no torpedoes and no rocks. A rock takes a burn and not a lock, so its own row orders the
+ * approach (B-314).
  */
 export function extractOrbitalTargets(holotankData: unknown): OrbitalCycleTarget[] {
   const root = asObj(holotankData);
@@ -1257,44 +1252,6 @@ export function extractOrbitalTargets(holotankData: unknown): OrbitalCycleTarget
   }
   const results: OrbitalCycleTarget[] = [];
   const seen = new Set<string>();
-
-  const pushUnique = (rawId: string, isRock: boolean, rawLabel: string): void => {
-    const trimmed = rawId.trim();
-    if (!trimmed) return;
-    const id = isRock ? trimmed.toUpperCase() : trimmed;
-    const key = id.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    results.push({
-      id,
-      isRock,
-      label: rawLabel.trim() || id,
-    });
-  };
-
-  const clusterObj = asObj(root["cluster"]);
-  const rocksArr = Array.isArray(root["rocks"])
-    ? root["rocks"]
-    : clusterObj && Array.isArray(clusterObj["rocks"])
-      ? clusterObj["rocks"]
-      : [];
-  for (const item of rocksArr) {
-    const rk = asObj(item);
-    if (!rk) continue;
-    const rawId =
-      typeof rk["id"] === "string"
-        ? rk["id"]
-        : typeof rk["letter"] === "string"
-          ? rk["letter"]
-          : "";
-    const label =
-      typeof rk["label"] === "string"
-        ? rk["label"]
-        : typeof rk["spectral"] === "string"
-          ? `Rock ${rawId.toUpperCase()} [${rk["spectral"]}]`
-          : `Rock ${rawId.toUpperCase()}`;
-    pushUnique(rawId, true, label);
-  }
 
   const contactsArr = Array.isArray(root["contacts"])
     ? root["contacts"]
@@ -1305,22 +1262,23 @@ export function extractOrbitalTargets(holotankData: unknown): OrbitalCycleTarget
     const c = asObj(item);
     if (!c || c["you"] === true || c["torpedo"] === true) continue;
     const kind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "";
-    if (kind === "torpedo" || kind === "missile") continue;
+    if (kind === "torpedo" || kind === "missile" || kind === "rock" || kind === "asteroid") continue;
     const rawId =
       typeof c["designator"] === "string" && c["designator"].trim().length > 0
         ? c["designator"]
         : typeof c["id"] === "string"
           ? c["id"]
           : "";
-    if (!rawId.trim()) continue;
-    const isRock = kind === "rock" || kind === "asteroid";
+    const id = rawId.trim();
+    if (!id || seen.has(id.toLowerCase())) continue;
+    seen.add(id.toLowerCase());
     const label =
       typeof c["name"] === "string" && c["name"].trim().length > 0
         ? c["name"]
         : typeof c["label"] === "string" && c["label"].trim().length > 0
           ? c["label"]
-          : rawId;
-    pushUnique(rawId, isRock, label);
+          : id;
+    results.push({ id, label: label.trim() });
   }
 
   return results;
@@ -1334,10 +1292,8 @@ export function pickNextOrbitalTarget(
   holotankData: unknown,
   currentLockedId: string | null,
   direction: 1 | -1 = 1,
-  excludeRocks = false,
 ): { target: OrbitalCycleTarget; index: number; total: number } | null {
-  const rawTargets = extractOrbitalTargets(holotankData);
-  const targets = excludeRocks ? rawTargets.filter((t) => !t.isRock) : rawTargets;
+  const targets = extractOrbitalTargets(holotankData);
   const total = targets.length;
   if (total === 0) return null;
   const step = direction < 0 ? -1 : 1;
@@ -1358,11 +1314,6 @@ export function pickNextOrbitalTarget(
     index: nextIdx + 1,
     total,
   };
-}
-
-/** Server command for locking a ship or approaching an orbital asteroid rock. */
-export function orbitalTargetCommand(target: OrbitalCycleTarget): string {
-  return target.isRock ? `+helm/approach ${target.id}` : `+tac/lock ${target.id}`;
 }
 
 export interface OrbitalMiningCollarState {
@@ -3329,6 +3280,7 @@ export function resolveSpaceBridgeHotkey(
   lockedIsNonThreat = false,
   dockingActive = false,
   collar?: Pick<OrbitalMiningCollarState, "rockId" | "matched"> | null,
+  seat?: string | null,
 ): SpaceBridgeHotkeyAction | null {
   if (isSpaceHullDisabled(snap)) {
     return null;
@@ -3336,6 +3288,12 @@ export function resolveSpaceBridgeHotkey(
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
   const low = key.toLowerCase();
+  const channel = ["r", "k"].includes(low)
+    ? "sensors"
+    : [" ", "f1", "t", "f2", "f", "f3", "p", "g"].includes(low)
+      ? "fire"
+      : "movement";
+  if (!spaceSeatHasChannel(seat, channel)) return null;
   if (key === " " || low === "f1") {
     if (dockingActive || lockedIsNonThreat || summarizeBeamReadiness(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/beam ${lockId}` : "+tac/beam"], isTactical: true };

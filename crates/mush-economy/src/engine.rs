@@ -709,6 +709,22 @@ fn validate_guarded(
     }
 }
 
+/// **Whether `account` may be left with `available`**, by its credit policy.
+///
+/// Invariant 26: a hold cannot promise money that is not there, so a PLACEMENT (`placing`)
+/// additionally needs non-negative available funds - a credit line is a licence to overdraw, not a
+/// licence to reserve headroom.
+pub(crate) fn leaves_enough(
+    account: &Account,
+    available: Amount,
+    placing: bool,
+) -> Result<(), EconomyError> {
+    if account.credit.permits(available) && !(placing && available.is_negative()) {
+        return Ok(());
+    }
+    Err(EconomyError::InsufficientAvailable(account.id))
+}
+
 fn validate_inner(
     plan: &EconomyPlan,
     snapshot: &EconomySnapshot,
@@ -901,15 +917,11 @@ fn validate_inner(
             .copied()
             .unwrap_or(account.held_amount);
         let available = posted.checked_sub(held).ok_or(EconomyError::Overflow)?;
-        if !account.credit.permits(available) {
-            return Err(EconomyError::InsufficientAvailable(account_id).into());
-        }
-        // Invariant 26: a hold cannot promise money that is not there, so a
-        // PLACEMENT additionally needs non-negative available funds - a credit line
-        // is a licence to overdraw, not a licence to reserve headroom.
-        if holds.place_accounts.contains(&account_id) && available.is_negative() {
-            return Err(EconomyError::InsufficientAvailable(account_id).into());
-        }
+        leaves_enough(
+            account,
+            available,
+            holds.place_accounts.contains(&account_id),
+        )?;
     }
 
     // Authorization — re-evaluated LIVE per touched account (R-D4), on the account's
@@ -1483,7 +1495,7 @@ fn apply_asset_op(
             // the `TransferTitle` refuses with `Encumbered` while the buyer cannot
             // even see why. A theft report is evidence, never a way out of a deal
             // you already agreed to.
-            if snapshot.contracts().any(|c| {
+            if snapshot.live_contracts().any(|c| {
                 c.state.is_live()
                     && c.consent.terms.deliverables.iter().any(|d| match d {
                         crate::contract::Deliverable::TitleTransfer { object: o, .. }

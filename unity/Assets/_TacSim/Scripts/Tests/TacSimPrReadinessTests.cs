@@ -338,10 +338,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, wavePlan.TotalWaves);
                 Assert.AreEqual(1, wavePlan.IndependentWaveCount);
                 Assert.AreEqual(1, wavePlan.StackedWaveCount);
-                Assert.AreEqual("A", wavePlan.Grade);
                 Assert.AreEqual(100, wavePlan.PlanScore);
                 Assert.AreEqual("content/wave-1-station", wavePlan.Waves[1].BaseBranch);
-                StringAssert.Contains("PR Wave Plan Grade A", modal.StatusMessage);
+                StringAssert.Contains("PR Wave Plan: advice score 100%", modal.StatusMessage);
 
                 // Stacked PR Wave Script & Manifest Exporter via modal (PR 272)
                 var stackExp = modal.BuildWorkspacePrWaveStackExport(maxFilesPerWave: 4);
@@ -350,14 +349,14 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, stackExp.UnsignedTotalCount);
                 Assert.IsFalse(stackExp.ReadyToExecute);
                 StringAssert.Contains("# [blocked]", stackExp.BashScript);
-                StringAssert.Contains("PR Wave Stack Export Grade", modal.StatusMessage);
+                StringAssert.Contains("PR Wave Stack Export: advice score", modal.StatusMessage);
 
                 modal.Workspace.Get("neighborhood.ceres_freeport").IsChecked = true;
                 modal.Workspace.Get("tacsim.cast.ceres_freeport").IsChecked = true;
                 var signedExp = modal.BuildWorkspacePrWaveStackExport(maxFilesPerWave: 4);
                 Assert.IsTrue(signedExp.ReadyToExecute);
                 Assert.AreEqual(2, signedExp.ExecutableWaveCount);
-                Assert.AreEqual("A", signedExp.Grade);
+                Assert.AreEqual(100, signedExp.ExportScore);
                 StringAssert.Contains("git checkout -B 'content/wave-2-cast' 'content/wave-1-station'", signedExp.BashScript);
                 StringAssert.Contains("Start-Sleep -Seconds 3", signedExp.PowershellScript);
                 // B-183: a clean checkout has none of the edits, so the scripts bring them, snapshots included.

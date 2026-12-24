@@ -1,0 +1,298 @@
+//! **Which lots lie where** (doc 53c CL.18): the index by place gives what a walk of every lot
+//! finds, after moves, deletes and a restart, and a reader is never told less because it is behind.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use mush_core::{
+    ActionStateBootRecord, ActionTxn, CanonicalId, Ctx, GameModule, ModError, ModuleWrite,
+    Registrar, SceneId, TickCadence, read_count,
+};
+use mush_economy::{ExternalRef, VaultId};
+use mush_inventory::{
+    EndpointRef, Grade, InventoryError, InventoryFamilies, InventoryHandleCell, InventoryModule,
+    InventoryStore, Lineage, Lot, LotCensus, LotId, indexed_lots_at, lots_at,
+};
+use mush_testkit::TestWorld;
+use serde_json::Value;
+use smol_str::SmolStr;
+
+const PLACES: [u64; 4] = [1, 2, 3, 4];
+
+fn at(vault: u64) -> EndpointRef {
+    EndpointRef(VaultId(vault))
+}
+
+/// A module that asks [`lots_at`] of every place each second.
+struct Asker {
+    cell: InventoryHandleCell,
+    told: Arc<Mutex<BTreeMap<u64, Vec<u64>>>>,
+}
+
+impl GameModule for Asker {
+    fn name(&self) -> &'static str {
+        "asker"
+    }
+
+    fn register(&mut self, reg: &mut Registrar<'_>) -> Result<(), ModError> {
+        let families = self.cell.get().expect("inventory registers first").clone();
+        let told = Arc::clone(&self.told);
+        reg.tick(
+            "asker.ask",
+            TickCadence::Coarse(Duration::from_secs(1)),
+            Arc::new(move |ctx: &mut Ctx<'_>, _: &str, _: Option<SceneId>| {
+                let mut told = told.lock().expect("nobody panicked");
+                for vault in PLACES {
+                    let lots = lots_at(ctx, &families, at(vault)).expect("the lots read");
+                    told.insert(vault, lots.iter().map(|lot| lot.id().0).collect());
+                }
+            }),
+        )
+    }
+}
+
+struct Rig {
+    tw: TestWorld,
+    families: InventoryFamilies,
+    told: Arc<Mutex<BTreeMap<u64, Vec<u64>>>>,
+    /// Every typed document written, for the restart.
+    typed: BTreeMap<(SmolStr, SmolStr), Value>,
+}
+
+fn boot(typed: BTreeMap<(SmolStr, SmolStr), Value>) -> Rig {
+    let cell = InventoryHandleCell::default();
+    let told = Arc::default();
+    let inventory = InventoryModule::new()
+        .with_handle_cell(Arc::clone(&cell))
+        .with_quantity_delegates(["asker"]);
+    let asker = Asker {
+        cell: Arc::clone(&cell),
+        told: Arc::clone(&told),
+    };
+    let mut tw = TestWorld::with_modules(vec![Box::new(inventory), Box::new(asker)]);
+    let records = typed
+        .iter()
+        .map(|((ns, key), v)| ActionStateBootRecord::new(ns.clone(), key.clone(), v.clone()));
+    tw.engine_mut()
+        .hydrate_action_state(records.collect::<Vec<_>>())
+        .expect("the records load");
+    tw.modules_loaded(HashMap::new());
+    Rig {
+        tw,
+        families: cell.get().expect("registered").clone(),
+        told,
+        typed,
+    }
+}
+
+impl Rig {
+    /// Commit one bundle, as the world task does when `announce`, or without a word.
+    fn commit(
+        &mut self,
+        announce: bool,
+        body: impl FnOnce(&InventoryFamilies, &mut ActionTxn<'_>) -> Result<(), InventoryError>,
+    ) {
+        let engine = self.tw.engine_mut();
+        let mut txn = engine
+            .action_transaction(&self.families.pools)
+            .expect("a transaction");
+        body(&self.families, &mut txn).expect("the verb");
+        let (ops, installation) = txn.prepare().expect("a bundle").into_parts();
+        for op in ops {
+            match op.op {
+                ModuleWrite::JsonSet { key, value } => {
+                    self.typed.insert((op.ns, key), value);
+                }
+                ModuleWrite::Del { key } => {
+                    self.typed.remove(&(op.ns, key));
+                }
+                ModuleWrite::StreamAppend { .. } => {}
+            }
+        }
+        if announce {
+            let _ = self.tw.install_prepared_action_announcing(installation);
+        } else {
+            self.tw
+                .engine_mut()
+                .install_prepared_action(installation)
+                .expect("installs");
+        }
+    }
+
+    /// `ids` come into being at `vault`.
+    fn make(&mut self, announce: bool, vault: u64, ids: impl IntoIterator<Item = u64>) {
+        let ids: Vec<u64> = ids.into_iter().collect();
+        self.commit(announce, |families, txn| {
+            let before = txn.get(&families.lot_census, &at(vault))?.copied();
+            let delta = i64::try_from(ids.len()).expect("a few");
+            let after = before.unwrap_or_default().checked_move(delta)?;
+            if before.is_some() {
+                txn.replace(&families.lot_census, &at(vault), after)?;
+            } else {
+                txn.insert(&families.lot_census, &at(vault), after)?;
+            }
+            for id in ids {
+                txn.insert(&families.lots, &LotId(id), a_lot(id, vault))?;
+            }
+            Ok(())
+        });
+    }
+
+    /// What the index says lies at `vault`, `None` when it is behind.
+    fn indexed(&self, vault: u64) -> Option<Vec<u64>> {
+        let state = self.tw.engine().action_state();
+        let count = state
+            .get(&self.families.lot_census, &at(vault))
+            .expect("the count reads")
+            .map_or(0, |census: &LotCensus| census.get());
+        let get = |id| state.get(&self.families.lots, &id);
+        indexed_lots_at(self.tw.world(), at(vault), count, get)
+            .expect("the lots read")
+            .map(|lots| lots.iter().map(|lot| lot.id().0).collect())
+    }
+
+    /// What a walk of every lot finds there.
+    fn walked(&self, vault: u64) -> Vec<u64> {
+        let state = self.tw.engine().action_state();
+        let page = state
+            .scan_family(&self.families.lots, None, 1_000)
+            .expect("the lots read");
+        assert!(page.next_after().is_none(), "one page holds them all");
+        let lots = page.entries().iter().map(|entry| entry.value());
+        lots.filter(|lot| lot.endpoint() == at(vault))
+            .map(|lot| lot.id().0)
+            .collect()
+    }
+
+    /// Everywhere the index, a walk and what a module is told are the same.
+    fn check(&mut self, when: &str) {
+        self.ask();
+        for vault in PLACES {
+            let walked = self.walked(vault);
+            assert_eq!(self.indexed(vault), Some(walked.clone()), "{when}: {vault}");
+            assert_eq!(self.told(vault), walked, "{when}: told of {vault}");
+        }
+    }
+
+    /// Let the asker ask once.
+    fn ask(&mut self) {
+        let t = self.tw.world().now() + 1;
+        self.tw.set_now(t);
+        let _ = self.tw.fire_due(t * 1_000);
+    }
+
+    fn told(&self, vault: u64) -> Vec<u64> {
+        let told = self.told.lock().expect("nobody panicked");
+        told.get(&vault).cloned().unwrap_or_default()
+    }
+}
+
+fn a_lot(id: u64, vault: u64) -> Lot {
+    Lot::new(
+        LotId(id),
+        at(vault),
+        CanonicalId::new("metals").expect("a good"),
+        10,
+        Grade::new(1).expect("a grade"),
+        Lineage::Origin {
+            source: ExternalRef {
+                provider: "test".into(),
+                kind: "seed".into(),
+                id: id.to_string().into(),
+                revision: None,
+            },
+        },
+        0,
+    )
+    .expect("a lot")
+}
+
+#[test]
+fn the_lots_of_a_place_are_those_a_walk_finds_after_moves_deletes_and_a_restart() {
+    let mut rig = boot(BTreeMap::new());
+    rig.check("empty");
+    rig.make(true, 1, [5, 3, 9]);
+    rig.make(true, 2, [4]);
+    rig.check("made");
+    rig.commit(true, |families, txn| {
+        families
+            .relocate_lots(txn, &[LotId(3), LotId(9)], at(1), at(3))
+            .map(|_| ())
+    });
+    rig.check("moved");
+    rig.commit(true, |families, txn| {
+        families.dissolve(txn, at(2), LotId(4)).map(|_| ())
+    });
+    assert_eq!(rig.walked(2), Vec::<u64>::new());
+    rig.check("deleted");
+    rig.make(true, 2, [6]);
+    let before: Vec<_> = PLACES.map(|vault| rig.walked(vault)).into();
+    let mut rig = boot(rig.typed);
+    let after: Vec<_> = PLACES.map(|vault| rig.walked(vault)).into();
+    assert_eq!(before, after);
+    rig.check("restarted");
+}
+
+/// A commit is live before the index hears of it. Until then nobody is told that a place holds what
+/// left it, or that it does not hold what came: the reader walks.
+#[test]
+fn an_index_that_is_behind_is_never_believed() {
+    let mut rig = boot(BTreeMap::new());
+    rig.make(true, 1, [5, 3]);
+    // As many lots as before, and one of them another.
+    rig.commit(false, |families, txn| {
+        families.dissolve(txn, at(1), LotId(3)).map(|_| ())
+    });
+    rig.make(false, 1, [7]);
+    // And one that came where there was none.
+    rig.make(false, 4, [8]);
+    assert_eq!((rig.indexed(1), rig.indexed(4)), (None, None));
+    rig.ask();
+    assert_eq!((rig.told(1), rig.told(4)), (vec![5, 7], vec![8]));
+    // The next boot puts the index right.
+    rig.tw.modules_loaded(HashMap::new());
+    rig.check("built again");
+}
+
+/// The sweep comes each minute, so it must not cost more with every lot that is made. It keeps the
+/// index as it found it.
+#[test]
+fn a_sweep_does_not_read_the_lots() {
+    let mut rig = boot(BTreeMap::new());
+    rig.make(true, 1, [5, 3]);
+    let sweep = |rig: &mut Rig| {
+        let sweeps = |rig: &Rig| {
+            let store = rig.tw.world().module_state::<InventoryStore>();
+            store.expect("the store").reconciliations()
+        };
+        let before = sweeps(rig);
+        let t = rig.tw.world().now() + 60;
+        rig.tw.set_now(t);
+        let _ = read_count::take();
+        let _ = rig.tw.fire_due(t * 1_000);
+        let read = read_count::take();
+        assert_eq!(sweeps(rig), before + 1);
+        read
+    };
+    let few = sweep(&mut rig);
+    rig.make(true, 7, 100..500);
+    assert_eq!(sweep(&mut rig), few);
+    assert_eq!(rig.indexed(7).map(|lots| lots.len()), Some(400));
+    rig.check("after a sweep");
+}
+
+/// What lies elsewhere costs a reader nothing.
+#[test]
+fn a_place_is_read_without_the_lots_of_the_others() {
+    let mut rig = boot(BTreeMap::new());
+    rig.make(true, 1, [5, 3]);
+    let read = |rig: &Rig| {
+        let _ = read_count::take();
+        assert_eq!(rig.indexed(1), Some(vec![3, 5]));
+        read_count::take()
+    };
+    let alone = read(&rig);
+    rig.make(true, 2, 100..500);
+    assert_eq!(read(&rig), alone);
+}

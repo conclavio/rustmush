@@ -861,8 +861,6 @@ export const CANONICAL_PLANT_TIERS = [
   "Capital Ship",
 ] as const;
 
-export type BallisticsPowerReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface BallisticsPowerReadinessFinding {
   code: string;
   severity: "error" | "warning";
@@ -906,7 +904,6 @@ export interface BallisticsPowerPackReadinessReport {
   totalWarnings: number;
   autoFixableCount: number;
   readinessScore: number;
-  grade: BallisticsPowerReadinessGrade;
   readyForRelease: boolean;
   findings: BallisticsPowerReadinessFinding[];
 }
@@ -925,14 +922,6 @@ export interface BallisticsPowerPackHealResult {
 
 function compareOrdinalBp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function bpReadinessGrade(score: number): BallisticsPowerReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 function resolutionHasErrorTermIssue(def: Record<string, unknown>): boolean {
@@ -1239,7 +1228,6 @@ export function analyzeBallisticsPowerPackReadiness(
   const totalWarnings = findings.filter((f) => f.severity === "warning").length;
   const autoFixableCount = findings.filter((f) => HEALABLE_FINDINGS.has(f.code)).length;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const grade = bpReadinessGrade(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 85;
 
   return {
@@ -1259,7 +1247,6 @@ export function analyzeBallisticsPowerPackReadiness(
     totalWarnings,
     autoFixableCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
   };
@@ -1388,8 +1375,6 @@ export function healBallisticsPowerPack(doc: JsonValue): BallisticsPowerPackHeal
 // Support Suite Matrix (PR 274 / Engine #156)
 // =========================================================================
 
-export type BallisticsPowerGrade = "A" | "B" | "C" | "D" | "F";
-
 export type BallisticsPowerSuiteFindingCode =
   | "EMPTY_SUPPORT_SUITE"
   | "SUPPORT_PACK_NOT_READY"
@@ -1422,7 +1407,6 @@ export interface SupportPackSummaryRow {
   plantCount: number;
   entryCount: number;
   readinessScore: number;
-  grade: BallisticsPowerGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -1452,7 +1436,6 @@ export interface CatalogBallisticsPowerSuiteReport {
   errorCount: number;
   warningCount: number;
   suiteScore: number;
-  grade: BallisticsPowerGrade;
   packs: SupportPackSummaryRow[];
   findings: BallisticsPowerSuiteFinding[];
   summary: string;
@@ -1475,14 +1458,6 @@ const CANONICAL_PLANT_TIER_LABELS: readonly string[] = [
   "Orbital Hauler",
   "Capital Ship",
 ];
-
-function supportSuiteGradeForScore(score: number): BallisticsPowerGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
 
 /** Returns true if `doc` contains at least one `resolution`, `ammunition`, `core`, or `plant` entry. */
 export function isBallisticsPowerPackDoc(doc: JsonValue | null | undefined): boolean {
@@ -1598,7 +1573,6 @@ export function auditCatalogBallisticsPowerSuite(
       plantCount: ready.plantCount,
       entryCount: ready.totalEntries,
       readinessScore: ready.readinessScore,
-      grade: ready.grade,
       readyForRelease: ready.readyForRelease,
       errorCount: ready.totalErrors,
       warningCount: ready.totalWarnings,
@@ -1703,7 +1677,7 @@ export function auditCatalogBallisticsPowerSuite(
           severity: "error",
           code: "SUPPORT_PACK_NOT_READY",
           targetId: pr.packId,
-          message: `Support pack '${pr.packId}' is not release-ready (Grade ${pr.grade} ${pr.readinessScore}%, ${pr.errorCount}e/${pr.warningCount}w).`,
+          message: `Support pack '${pr.packId}' needs work (advice score ${pr.readinessScore}%, ${pr.errorCount}e/${pr.warningCount}w).`,
         });
       }
     }
@@ -1795,15 +1769,14 @@ export function auditCatalogBallisticsPowerSuite(
     totalSupportPacks === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 16 - warningCount * 5));
-  const grade = supportSuiteGradeForScore(suiteScore);
 
-  const summary = `Ground Support Matrix Grade ${grade} (${suiteScore}%) · ${readyPackCount}/${totalSupportPacks} packs · ${ammunitionCount} ammo (${coveredPenetrationClasses.length}/5 pen) · ${coreCount} core (${coveredCoreClasses.length}/3 cls) · ${plantCount} plant (${coveredPlantTiers.length}/6 tier) · ${linkedWeaponAmmoCount}/${totalWeaponsChecked} weapons linked · ${errorCount}e/${warningCount}w`;
+  const summary = `Ground Support Matrix: advice score ${suiteScore}% · ${readyPackCount}/${totalSupportPacks} packs · ${ammunitionCount} ammo (${coveredPenetrationClasses.length}/5 pen) · ${coreCount} core (${coveredCoreClasses.length}/3 cls) · ${plantCount} plant (${coveredPlantTiers.length}/6 tier) · ${linkedWeaponAmmoCount}/${totalWeaponsChecked} weapons linked · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Multi-Pack Ground Ballistics, Ammunition, Core & Plant Support Matrix",
     "",
-    `- **Score:** Grade ${grade} (${suiteScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Packs:** ${totalSupportPacks} support pack(s) (${readyPackCount}/${totalSupportPacks} release-ready) · ${totalSupportEntries} total entries (${resolutionCount} resolution / ${ammunitionCount} ammo / ${coreCount} core / ${plantCount} plant)`,
+    `- **Advice score:** ${suiteScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Packs:** ${totalSupportPacks} support pack(s) (${readyPackCount}/${totalSupportPacks} clear) · ${totalSupportEntries} total entries (${resolutionCount} resolution / ${ammunitionCount} ammo / ${coreCount} core / ${plantCount} plant)`,
     `- **Coverage:** Penetration ${coveredPenetrationClasses.length}/5 (${coveredPenetrationClasses.length > 0 ? coveredPenetrationClasses.join(", ") : "none"}) · Cores ${coveredCoreClasses.length}/3 (governed=${hasGovernedCore ? "yes" : "no"}, ungoverned=${hasUngovernedCore ? "yes" : "no"}) · Plants ${coveredPlantTiers.length}/6`,
     `- **Weapon Cross-Links:** ${linkedWeaponAmmoCount}/${totalWeaponsChecked} weapon(s) matched (${unresolvedWeaponAmmoCount} unresolved, ${unusedAmmoIds.length} unused ammo)`,
   ];
@@ -1813,12 +1786,12 @@ export function auditCatalogBallisticsPowerSuite(
       "",
       "### Support Packs (Weakest First)",
       "",
-      "| Pack | Res | Ammo | Core | Plant | Readiness | Status |",
+      "| Pack | Res | Ammo | Core | Plant | Advice score | Status |",
       "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     );
     for (const pr of packRows) {
       mdLines.push(
-        `| \`${pr.packId}\` | ${pr.resolutionCount} | ${pr.ammunitionCount} | ${pr.coreCount} | ${pr.plantCount} | ${pr.grade} (${pr.readinessScore}%) | ${pr.readyForRelease ? "ready" : "blocked"} |`,
+        `| \`${pr.packId}\` | ${pr.resolutionCount} | ${pr.ammunitionCount} | ${pr.coreCount} | ${pr.plantCount} | ${pr.readinessScore}% | ${pr.readyForRelease ? "clear" : "needs work"} |`,
       );
     }
   }
@@ -1854,7 +1827,6 @@ export function auditCatalogBallisticsPowerSuite(
     errorCount,
     warningCount,
     suiteScore,
-    grade,
     packs: packRows,
     findings,
     summary,

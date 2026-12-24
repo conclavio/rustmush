@@ -738,7 +738,7 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
     assert!(out.contains(" tacsim.quests.safe_passage@1 ("), "{out}");
     assert!(out.contains(" tacsim.quests.survey_work@2 ("), "{out}");
     assert!(
-        out.contains(" tacsim.quests.guided_onboarding@3 ("),
+        out.contains(" tacsim.quests.guided_onboarding@4 ("),
         "{out}"
     );
     // Doc 18 cut IC2: and the lane after them (at version 3 since cut IC8).
@@ -1509,8 +1509,9 @@ fn ic1_a_kept_world_takes_the_stations_at_its_next_boot() {
         after.get("tacsim.passengers.stickney").map(|l| l.0),
         Some(2)
     );
-    // Doc 32 cut CF.6: the crew pack's version 2 adds the combat-duty escort offer.
-    assert_eq!(after.get("tacsim.crew.ceres").map(|l| l.0), Some(2));
+    // Doc 32 cut CF.6: the crew pack's version 2 adds the combat-duty escort offer. Version 3
+    // tells its people that a hire is paid a wage (B-462).
+    assert_eq!(after.get("tacsim.crew.ceres").map(|l| l.0), Some(3));
     for name in [
         "tacsim.passengers.ceres",
         "tacsim.quests.port_connections",

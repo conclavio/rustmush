@@ -912,12 +912,20 @@ section it does not know. So Heal All leaves these four out.
 A web test runs every healer that a button calls over every shipped file
 (`web/src/lib/content/healers.test.ts`), and over a list of legal but unusual values and misspelled names. Heal
 All finds no change, and no single heal does, but for the pin sync, which moves a pin of one old version.
-The two station buttons that wrote room prose are withdrawn. The full station heal and the prose button leave
-an empty or a short description to the author. They cut a text that is over the server's limit, and they put a
-stock word in place of a banned one, which the server only warns of. The full heal also drops a blank detail
-keyword. A room that it adds has stock text: the first of a station with no rooms, or a port room that is missing.
-Some of the audits show no letter, those of stations and the wizard previews among them. Those of units,
-hulls, sensors, guns, fits, mounts, goods and hardware still do.
+The two station buttons that wrote room prose are withdrawn. The full station heal and the prose button cut a
+text that is over the server's limit. An empty or a short description and a banned word, which the server only
+warns of, are left to the author. The full heal also drops a blank detail keyword. No repair adds a room. The
+studio says when a station has no room, and the author adds one with Add Room. A room that the port names and the
+station lacks has its own button, which adds it under the id that the port names. The full heal still puts a stock value where the server refuses what is written: the kind, access, floor
+or size of a room, the names of an exit that has none, and the room of a counter whose room is gone.
+Each repair of one pack in a panel of the web shows its changes first, and the author accepts them. So do the
+buttons that act on the advice of an audit, such as those that balance an arena, tune a unit or link a bypass
+corridor. In Unity a repair button lists its changes before a press applies them. Five buttons for the whole
+workspace still apply at once, and so do the tools that draw or size something.
+[Doc 34](34-content-studio.md) names them.
+No score of the studio shows a letter or says that content is ready, on either client. A panel, a summary and a
+copied report give a percentage and counts. A test on each client searches the sources of the studio for a letter
+and for a "ready" (`browser-score-advice.test.ts`, `TacSimBrowserScoreAdviceTests.cs`).
 
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
 test loads the output of some of them (`content_studio.rs:6454`), offline.
@@ -1245,8 +1253,8 @@ compile in the editor. Nothing in the repository records an editor build of this
   stylesheet from 183 kB to 420 kB. Neither the server nor Caddy compresses, so the larger figure is what
   travels. The login page loads all of it, Content Studio included, because no part of the script is loaded
   on demand. Hashed assets are cached, so the cost falls on a first visit and after each deploy.
-  *(Note, 2026-12-22: unit CL.15 cured this. The main script is 2,186 kB, 648 kB gzipped, and all that
-  the login page loads is 2,959 kB, 822 kB gzipped. `web/README.md` says what loads when.)*
+  *(Note, 2026-12-23: unit CL.15 cured this. The main script is 1,720 kB, 514 kB gzipped, and all that
+  the login page loads is 2,492 kB, 688 kB gzipped. `web/README.md` says what loads when.)*
 - **Web rendering.** The review timed the trade panel in jsdom, which has no layout or paint. Opening
   "Smelt & Route Advisor" took 0.8 to 1.0 s and made 7,693 nodes. While it is open, each trade update
   takes about 115 ms.
@@ -1789,14 +1797,14 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CL.5** | Rules text goes home | `docs/help/`; then `economy.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs` | Q-53-3, Q-53-4; CL.2 | Every card has a row in the sorting list. No builder ignores all its arguments. A help link opens the right page on both clients |
 | **CL.6** | Generated reference data, and golden files that Rust reads | a new Rust test and JSON file; the tables in `economy.ts`, `trade.ts` and `TacSimEconomyParsers.cs` | Q-53-5; CL.5 | Changing a goods row fails CI until the file is written again |
 | **CL.7** | Server figures for passages, and a plan filed whole | `client_sync.rs`; `port/chart_panel.rs`; `port/orders.rs`; the planners | Q-53-1, Q-53-8; CL.5 | The clients hold no route table. The preflight agrees with the departure check for every destination. The autopilot returns |
-| **CL.8** | One space cockpit frame, with mode, orders and combat rows | `crates/tacsim/src/space/commands.rs`, `bubble.rs`, `tick.rs`; the three clients' space files | Q-53-1, Q-53-15, Q-53-16; CL.2 | One typed struct fills all five modes. No client offers an order the list refuses. No client reads a sentence to learn state |
+| **CL.8** | One space cockpit frame, with mode, orders and combat rows | `crates/tacsim/src/space/commands.rs`, `bubble.rs`, `tick.rs`; the three clients' space files | Q-53-1, Q-53-15, Q-53-16; CL.2 | One typed struct fills all five modes. No client offers an order the list refuses. No client reads a sentence to learn state. **Built 2026-12-23 (CL.8a):** the one struct, with `mode`, the reader's own station, the guidance mode, the autopilot, the tow and the clamp. `adrift`, for a wreck, is a sixth mode. The keys are in [08-panel-feeds.md](../interface/08-panel-feeds.md#the-bridge-in-spacecockpit). **Left:** the list of orders and the combat rows, so the space log and its sounds still read sentences. Until the list comes, some controls still send an order that the player's station does not control, and the server refuses it: in the web the small map, the mining desk, the docking controls and the keys of the picture outside the scene deck; in Unity the fire keys, the rows of contacts and the target card |
 | **CL.9** | Desk queries | a query for each desk in the order of Q-53-2; the matching tabs | Q-53-2, Q-53-9; CL.7 | Opening a moved tab sends no command and does not touch idle time. Its parsers are gone |
 | **CL.10** | Author tags and typed offers | `crates/mush-proto/src/text.rs`; the modules that print player text; the chip code | Q-53-6; CL.0 | A check fails when a listed module prints player text without the tag. The three fences are gone |
 | **CL.11** | One confirm rule and one key table | the act list on the server; one helper for each client; `docs/help/tui.md`, `cockpit.md`, `space.md` | Q-53-7, Q-53-14; CL.2 | Every spending or ending act goes through the helper. A bound key missing from the help fails a test |
 | **CL.12** | Market facts | `port/bulletin.rs`; `port/proceeds.rs`; `mush-market/src/commands.rs` | Q-53-10, Q-53-11 | One cheap unit no longer prices a port. A story each for burn, delivery, locker move and a new captain shows the right cost |
 | **CL.13** | Damage control and decoys | `space/bubble.rs`, `custody.rs`, `applier.rs`; `port/bay_work/`; `docs/help/space.md` | Q-53-12, Q-53-13; CL.8 | A patch is undone at check-in and quoted by the bay. Spent decoys survive a restart |
 | **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section |
-| **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.96 MB. The studios, the windows over the scene and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. **Left:** the trade parsers and planners still load with the login page, and the file-length check comes with them, after the trade desks |
+| **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22 and 2026-12-23** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.49 MB. The studios, the windows over the scene with their parsers and planners (`economy.ts`, `tradePlans.ts`), and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. `long-files.toml` lists the 22 files above 10,000 lines, tests included |
 | **CL.16** | One score for a match | `crates/tacsim/src/match_/replay.rs`; each client's replay and tally code | Q-53-19; CL.2 | One recorded match gives the same shots, hits and kills on all three clients, and the tally survives a reload |
 
 ### 7.2 Waves and chains

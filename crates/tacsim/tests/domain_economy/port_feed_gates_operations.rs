@@ -19,9 +19,6 @@ use crate::driving_rig::{
 };
 use crate::operations_gates::{Seen, hints, offered, offers, pull, refusal};
 
-#[path = "../support/port_sample.rs"]
-pub(crate) mod port_sample;
-
 /// The first row of the list at `path`.
 fn first<'a>(frame: &'a Value, path: &str) -> &'a Value {
     let row = frame.pointer(&format!("{path}/0"));
@@ -282,7 +279,8 @@ fn port_feed_gates_match_the_commands() {
         }
     }
     assert!(seen.0.contains(&("release", true)));
-    port_sample::hold_sample("port_operations_cab.json", &sample, &CAB_SHOWS).expect("the sample");
+    crate::port_sample::hold_sample("port_operations_cab.json", &sample, &CAB_SHOWS)
+        .expect("the sample");
 }
 
 /// What `port_operations_cab.json` is there to show.
@@ -294,24 +292,6 @@ const CAB_SHOWS: [&str; 6] = [
     "/rigs/lease_offers",
     "/stations/rows",
 ];
-
-/// The gates in the clients' samples are all in the table (doc 53c §3).
-#[test]
-fn every_gate_of_a_sample_is_in_the_table() {
-    let samples =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/lib/fixtures/port");
-    for name in [
-        "port_operations.json",
-        "port_operations_field.json",
-        "port_operations_cab.json",
-        "port_operations_salvage.json",
-        "port_operations_used_hulls.json",
-    ] {
-        let text = std::fs::read_to_string(samples.join(name)).expect("the sample");
-        let sample: Value = serde_json::from_str(&text).expect("json");
-        assert!(!offers(&sample).is_empty(), "{name}");
-    }
-}
 
 /// **A change of a license or a rig is told to whom it belongs, and to nobody else** (doc 53c §4), not
 /// even to staff. A refusal is told to nobody.

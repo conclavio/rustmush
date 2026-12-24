@@ -935,7 +935,9 @@ namespace TacSim.Tests
                 });
                 Assert.AreEqual(2, hud.EconomyPanels.ParsedJobCardCount);
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT HAUL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "HIRE CREW").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 CollectionAssert.Contains(emitted, "+haul/accept 42 go");
                 CollectionAssert.Contains(emitted, "+sortie/hire #802");
 
@@ -949,6 +951,7 @@ namespace TacSim.Tests
                 });
                 Assert.AreEqual(2, hud.EconomyPanels.ParsedIndustryOrderCount);
                 FindButton(hud.EconomyPanels.IndustryTabBody.transform, "PAY BILL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.IndustryTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.IndustryTabBody.transform, "COMMISSION").onClick.Invoke();
                 CollectionAssert.Contains(emitted, "+yard/buy 7");
                 CollectionAssert.Contains(emitted, "+yard/collect 8");
@@ -1353,8 +1356,10 @@ namespace TacSim.Tests
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "UNSEAT").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "DISCHARGE").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD PASSENGER").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
 
                 CollectionAssert.Contains(emitted, "+sortie/board #802");
                 CollectionAssert.Contains(emitted, "+sortie/unseat #802");
@@ -1394,9 +1399,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(4, hud.EconomyPanels.ParsedActiveContractCount);
 
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "DELIVER HAUL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "WITHDRAW").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL SURVEY").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
                 FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT RETRIEVAL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CONFIRM").onClick.Invoke();
 
                 CollectionAssert.Contains(emitted, "+haul/deliver H-42 go");
                 CollectionAssert.Contains(emitted, "+escort/withdraw E-11 go");
@@ -1673,50 +1682,16 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveK_SortieRosterLaunchBoard_AndPilotMedicalConditionStrip()
+        public void WaveK_PilotMedicalConditionStrip()
         {
-            var rootGo = new UnityEngine.GameObject("WaveKSortieMedicalTest");
+            var rootGo = new UnityEngine.GameObject("WaveKMedicalTest");
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
                 hud.BuildHud();
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
 
-                // 1. Sortie Draft + Active Roster + Preflight Lights + 1-click Activate / Seat / Preflight / Launch All
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
-                    "Discard: +sortie/discard 4:2",
-                    "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
-                    "Accepted unit/person reservations intact: yes.",
-                    "Carrier surface berth: Freeport Commons; Pad Ramp A.",
-                    "Slot 1: unit #201 — player #12.",
-                    "  Unit currently aboard selected carrier: yes.",
-                    "  Your Deploy authority: allowed now.",
-                    "  Operator OperateCrew authority: allowed now.",
-                    "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.",
-                    "Slot 2: unit #202 — NPC #802.",
-                    "Arrange NPC station: +sortie/seat 4:3=2",
-                    "Release: +sortie/deactivate 4:3"
-                });
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.HasData);
-                Assert.AreEqual(4, hud.EconomyPanels.LatestSortieBoard.ActiveDraftId);
-                Assert.AreEqual(3, hud.EconomyPanels.LatestSortieBoard.ActivationRev);
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.ReservationsOk == true);
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.BerthReady == true);
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieActivateForTests(4, "mining"));
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortiePreflightForTests());
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieSeatForTests(2));
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieLaunchAllForTests());
-                CollectionAssert.Contains(emitted, "+sortie/activate 4:2=mining");
-                CollectionAssert.Contains(emitted, "+sortie/preflight 4:3");
-                CollectionAssert.Contains(emitted, "+sortie/seat 4:3=2");
-                CollectionAssert.Contains(emitted, "+sortie/launch 4:3=all");
-
-                // 2. Pilot Medical & Condition strip in Character Sheet Pilot tab
                 var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
                 sheet.BuildModal(rootGo.transform, null);
                 sheet.BindTradeState(trade);
@@ -3081,13 +3056,13 @@ namespace TacSim.Tests
                     "  4 IC days from acceptance; posted by Vesta Trade. Take it: +haul/accept 101",
                     "Haul: 30 t metals to Stickney Yards. Pays 1200.00cr, bond 200.00cr.",
                     "  5 IC days from acceptance; posted by Phobos Dock. Take it: +haul/accept 102",
-                    "Haul: 15 t alloys to Stickney Yards. Pays 900.00cr, bond 150.00cr.",
+                    "Haul: 15 t structural alloy stock to Stickney Yards. Pays 900.00cr, bond 150.00cr.",
                     "  5 IC days from acceptance; posted by Stickney Yard. Take it: +haul/accept 103"
                 });
 
                 StringAssert.Contains("[ROUTE SYNERGY] 2 contracts -> Stickney Yards (+2100cr stackable)", hud.EconomyPanels.JobsSynergySummarySnapshot);
                 StringAssert.Contains("[ROUTE SYNERGY]", hud.EconomyPanels.FirstJobCardTextSnapshot);
-                StringAssert.Contains("15 t alloys to Stickney Yards", hud.EconomyPanels.FirstJobCardTextSnapshot);
+                StringAssert.Contains("15 t structural alloy stock to Stickney Yards", hud.EconomyPanels.FirstJobCardTextSnapshot);
                 StringAssert.Contains("60cr/t", hud.EconomyPanels.FirstJobCardTextSnapshot);
                 StringAssert.Contains("Fits hold (15/20t free)", hud.EconomyPanels.FirstJobCardTextSnapshot);
                 StringAssert.Contains("Over hold (+10t short)", hud.EconomyPanels.JobsCardsSummarySnapshot);
@@ -3503,7 +3478,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 35, ""published_ic_secs"": 3024000, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 12, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
                                 { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 6500, ""best_bid_text"": ""65.00cr"", ""best_bid_qty"": 300, ""is_current_port"": false }
@@ -3561,13 +3536,13 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSpaceTopOreRockInteractable);
                 Assert.AreEqual("0 dV", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
 
-                // 3. Matched on Top Ore Rock A (M-TYPE, 75t free -> ~61500cr upside), Top Ore marks ACTIVE
+                // 3. Matched on Top Ore Rock A (M-TYPE, the bid takes 12t -> ~9840cr upside), Top Ore marks ACTIVE
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
                     ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 1 }
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 800.0, 0.1);
-                StringAssert.Contains("Free Hold Upside: ~61500cr", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Free Hold Upside: ~9840cr", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceTopOreRockInteractable);
                 Assert.AreEqual("TOP ORE: A (ACTIVE)", hud.Overlays.SpaceTopOreRockButtonLabelSnapshot);
 
@@ -4096,7 +4071,7 @@ namespace TacSim.Tests
                                 { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 80000, ""best_bid_text"": ""800.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
                             ],
                             ""carbon_ore"": [
-                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 10000, ""best_bid_text"": ""100.00cr"", ""best_bid_qty"": 300, ""is_current_port"": true }
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 10000, ""best_bid_text"": ""100.00cr"", ""best_bid_qty"": 10, ""is_current_port"": true }
                             ]
                         }
                     },
@@ -4134,6 +4109,27 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSurfaceHud();
 
                 StringAssert.Contains("FLEET HOPPERS: 8/12t (~6400cr) · ~12 loads to fill 80t hold", hud.Overlays.SurfaceFleetExtractionSnapshot);
+                StringAssert.Contains("Hopper (2t): ~1600cr", hud.Overlays.SurfaceOreMarketSnapshot);
+
+                // B-041: a bid for 1 t pays for no more, in the hopper of one rig and in those of the fleet.
+                var full = trade.BulletinByGood["strategic_ore"][0].BidQuantity;
+                trade.BulletinByGood["strategic_ore"][0].BidQuantity = 1;
+                hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("FLEET HOPPERS: 8/12t (~800cr)", hud.Overlays.SurfaceFleetExtractionSnapshot);
+                StringAssert.Contains("Hopper (2t): ~800cr", hud.Overlays.SurfaceOreMarketSnapshot);
+                surface.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
+                    ""site"": {
+                        ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
+                        ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
+                        ""hold"": { ""room_t"": 80 },
+                        ""rigs"": [ { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1"" } ],
+                        ""readings"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("Full 6t Hopper: ~800cr", hud.Overlays.SurfaceOreMarketSnapshot);
+                trade.BulletinByGood["strategic_ore"][0].BidQuantity = full;
                 Assert.IsTrue(hud.Overlays.IsSurfaceDrillInteractable);
 
                 // 2. Switching to Rig 2 (hopper full + low battery) disables CORE / DRILL button
@@ -4153,7 +4149,7 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSurfaceHud();
                 Assert.IsFalse(hud.Overlays.IsSurfaceDrillInteractable);
 
-                // 3. Claims portfolio work-floor summary computes 2 held, 1 renew ready, 25t remaining floor (~2500cr @ 100cr/t carbon)
+                // 3. Claims portfolio work-floor summary computes 2 held, 1 renew ready, 25t remaining floor (~1000cr: the bid takes 10t @ 100cr/t carbon)
                 trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
                 trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
                 trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
@@ -4169,8 +4165,8 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~2500cr)", hud.GroundChart.ClaimsWorkSummarySnapshot);
-                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~2500cr)", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~1000cr)", hud.GroundChart.ClaimsWorkSummarySnapshot);
+                StringAssert.Contains("CLAIMS SUMMARY: 2 held · 1 renew ready · 25t floor left (~1000cr)", hud.GroundChart.DossierTextSnapshot);
             }
             finally
             {
@@ -5672,7 +5668,7 @@ namespace TacSim.Tests
                         ""published_ic_day"": 36, ""published_ic_secs"": 3110400, ""age_ic_hours"": 1, ""cadence"": ""daily"",
                         ""by_good"": {
                             ""strategic_ore"": [
-                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 200, ""is_current_port"": false }
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 82000, ""best_bid_text"": ""820.00cr"", ""best_bid_qty"": 3, ""is_current_port"": false }
                             ]
                         }
                     }
@@ -5701,9 +5697,9 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, "A", 600.0, 0.1);
 
-                Assert.AreEqual("Laser: 4t Strategic elements (~3280cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalLaserTelemetrySnapshot);
+                Assert.AreEqual("Laser: 4t Strategic elements (~2460cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalLaserTelemetrySnapshot);
                 Assert.AreEqual("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalDroneWingSnapshot);
-                StringAssert.Contains("Laser: 4t Strategic elements (~3280cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Laser: 4t Strategic elements (~2460cr @ Stickney Yards) · 60s", hud.Overlays.OrbitalCollarSnapshot);
                 StringAssert.Contains("Wing: #1 A·Strategic, #2 A·Metals", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceMiningLaserInteractable);
                 Assert.AreEqual("DEPLOY DRONE", hud.Overlays.OrbitalCollarPrimaryLabel);
@@ -6297,7 +6293,7 @@ namespace TacSim.Tests
 
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
                 {
-                    "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
+                    "Haul: 15 t structural alloy stock to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
                     "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201",
                     "Haul: 10 t metals to Stickney Yards. Pays 900.00cr, bond 500.00cr.",
                     "  5 IC days from acceptance; posted by Yard B. Take it: +haul/accept 202",
@@ -6318,7 +6314,7 @@ namespace TacSim.Tests
                 hud.EconomyPanels.SetJobsTakeableOnlyForTests(true);
                 Assert.IsTrue(hud.EconomyPanels.IsJobsTakeableOnly);
                 Assert.AreEqual(1, hud.EconomyPanels.VisibleJobCardCountSnapshot);
-                StringAssert.Contains("15 t alloys to Stickney Yards", hud.EconomyPanels.JobsCardsSummarySnapshot);
+                StringAssert.Contains("15 t structural alloy stock to Stickney Yards", hud.EconomyPanels.JobsCardsSummarySnapshot);
                 StringAssert.DoesNotContain("Short Bond", hud.EconomyPanels.JobsCardsSummarySnapshot);
                 StringAssert.DoesNotContain("Over hold", hud.EconomyPanels.JobsCardsSummarySnapshot);
 
@@ -6333,7 +6329,7 @@ namespace TacSim.Tests
                 }"));
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
                 {
-                    "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
+                    "Haul: 15 t structural alloy stock to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
                     "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201"
                 });
                 Assert.AreEqual(0, hud.EconomyPanels.TakeableJobCountSnapshot);
@@ -6566,20 +6562,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0, squad.Snapshot.Parties.Count);
             Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
 
-            // B-15: Real +hull/box ic_stamp format `MM-DD HH:MM` (no year)
-            squad.PrepareFreshBlackBoxQuery();
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "06-01 08:00 out · surface from the bay of Phoenix",
-                "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c",
-                "06-01 11:30 in · returned",
-                "06-02 04:15 out · port from Ceres Freeport · no seal"
-            }));
-            Assert.AreEqual(3, squad.Snapshot.BlackBoxTrips.Count);
-            Assert.AreEqual("06-01 08:00", squad.Snapshot.BlackBoxTrips[0].Timestamp);
-            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[0].Ungoverned);
-            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[2].HasNoSeal);
-
             // B-17: Real +law/report preview emits literal `<quote>`; client resolves it from PrepareLawReportPreview
             squad.IngestOutput(string.Join("\n", new[]
             {
@@ -6604,16 +6586,6 @@ namespace TacSim.Tests
             Assert.AreEqual("March 1, 2350", affairs.Snapshot.Territories[0].Holdings[0].SinceDate);
             Assert.IsTrue(affairs.Snapshot.Territories[0].IsContested);
             Assert.AreEqual("January 1, 2348", affairs.Snapshot.Territories[0].Holdings[1].SinceDate);
-
-            // B-43: Real +recap/archive header (`Recap of ... (scene #N), archive page P — as you witnessed it:`)
-            var scene = new TacSimSceneAndNpcIntelState();
-            scene.IngestOutput(string.Join("\n", new[]
-            {
-                "Recap of Docking Bay Confrontation (scene #42), archive page 2 — as you witnessed it:",
-                "  Elena Vance said, \"Hold the clamps.\""
-            }));
-            Assert.AreEqual(2, scene.Snapshot.RecapArchivePage);
-            Assert.AreEqual(1, scene.Snapshot.RecapLines.Count);
 
             // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
             Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));

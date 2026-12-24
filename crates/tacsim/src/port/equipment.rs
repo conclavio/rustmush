@@ -483,8 +483,8 @@ fn selected(
             .module_state::<crate::TacsimStore>()
             .ok_or("Rig leases unavailable.")?;
         let leases = store
-            .tv_leases_of(actor)
-            .filter(|r| r.live() && named.is_none_or(|n| n == r.slot))
+            .tv_leases_live_of(actor)
+            .filter(|r| named.is_none_or(|n| n == r.slot))
             .cloned()
             .collect::<Vec<_>>();
         let [rental] = leases.as_slice() else {

@@ -389,7 +389,7 @@ import {
   analyzeStationPortAccessReadiness,
   optimizeStationPortAccess,
 } from "./station-port-binding-audit";
-import { autoSanitizeStationProse, lintStationProse } from "./station-prose-linter";
+import { cutLongStationProse, lintStationProse } from "./station-prose-linter";
 import {
   addEmergencyBulkheadEscape,
   analyzeStationEvacuation,
@@ -454,9 +454,6 @@ const HEALER_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_healer_p
 // doc 53a). The documents are read with a mode that it accepts.
 const mendLift = (json: string): string => json.replaceAll('"lift"', '"ladder"');
 
-/** The wizard previews show no letter any more (Q-53-20, B-202 of doc 53a). */
-const mendLetters = (json: string): string => json.replace(/(server: Quality|Refs) [A-F] (\d+%)/g, "$1 $2");
-
 /** Answers of the gun, mount, fit and resolution tools that replace the older ones in the file
  * above, laid over it key by key. A list is replaced whole. */
 const GUN_FIXTURE_PATH = path.resolve(__dirname, "../fixtures/studio_gun_parity.json");
@@ -476,7 +473,7 @@ function layFixture(base: any, over: any): any {
 
 const FIXTURE = [GUN_FIXTURE_PATH, UNIT_FIXTURE_PATH, HEALER_FIXTURE_PATH].reduce(
   (base, file) => layFixture(base, JSON.parse(readFileSync(file, "utf8"))),
-  JSON.parse(mendLetters(mendLift(readFileSync(FIXTURE_PATH, "utf8")))),
+  JSON.parse(mendLift(readFileSync(FIXTURE_PATH, "utf8"))),
 );
 
 function toGoodEntry(g: Record<string, unknown>): GoodCatalogEntry {
@@ -1850,7 +1847,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(beforeFail.worstPairRetentionPct).toBe(relSec.starBefore.worstPairRetentionPct);
     expect(beforeFail.worstBandwidthRetentionPct).toBe(relSec.starBefore.worstBandwidthRetentionPct);
     expect(beforeFail.resilienceScore).toBe(relSec.starBefore.resilienceScore);
-    expect(beforeFail.grade).toBe(relSec.starBefore.grade);
     expect(beforeFail.scenarios.find((s) => s.failedNodeId === "malapert")?.isolatedSurvivors).toBe(
       relSec.starBefore.malapertIsolatedSurvivors,
     );
@@ -1867,7 +1863,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(afterFail.worstPairRetentionPct).toBe(relSec.starHardened.worstPairRetentionPct);
     expect(afterFail.worstBandwidthRetentionPct).toBe(relSec.starHardened.worstBandwidthRetentionPct);
     expect(afterFail.resilienceScore).toBe(relSec.starHardened.resilienceScore);
-    expect(afterFail.grade).toBe(relSec.starHardened.grade);
     expect(afterFail.selectedScenario?.bandwidthRetentionPct).toBe(relSec.starHardened.ceresBandwidthRetentionPct);
     expect(hardenRelayRedundancy(hardened.def).addedPairs).toBe(0);
 
@@ -2361,7 +2356,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(evBefore.bottleneckTrafficCount).toBe(evSec.beforeEscape.bottleneckTrafficCount);
     expect(evBefore.bottleneckSharePct).toBe(evSec.beforeEscape.bottleneckSharePct);
     expect(evBefore.safetyScore).toBe(evSec.beforeEscape.safetyScore);
-    expect(evBefore.safetyGrade).toBe(evSec.beforeEscape.safetyGrade);
 
     const escaped = addEmergencyBulkheadEscape(evacStationDoc);
     expect(escaped.exitId.length).toBeGreaterThan(0);
@@ -2379,7 +2373,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(evAfter.bottleneckTrafficCount).toBe(evSec.afterEscape.bottleneckTrafficCount);
     expect(evAfter.bottleneckSharePct).toBe(evSec.afterEscape.bottleneckSharePct);
     expect(evAfter.safetyScore).toBe(evSec.afterEscape.safetyScore);
-    expect(evAfter.safetyGrade).toBe(evSec.afterEscape.safetyGrade);
 
     // Sprite Material Livery Presets & 8-Facing Consistency Auditor + Auto-Animator (engine #45)
     const slSec = FIXTURE.spriteLiveryAndFacingConsistency;
@@ -2704,7 +2697,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(afBefore.holdWindows[0]?.contestMarginS).toBe(afSec.beforeBalance.contestMarginS);
     expect(afBefore.holdWindows[0]?.contestedBeforeCapture).toBe(afSec.beforeBalance.contestedBeforeCapture);
     expect(afBefore.matchFairnessScore).toBe(afSec.beforeBalance.matchFairnessScore);
-    expect(afBefore.fairnessGrade).toBe(afSec.beforeBalance.fairnessGrade);
 
     const arenaBalRes = autoBalanceArenaFairness(skewedArenaDoc);
     expect(arenaBalRes.fixesCount).toBe(afSec.afterBalance.fixesCount);
@@ -2716,7 +2708,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(afAfter.holdWindows[0]?.contestMarginS).toBe(afSec.afterBalance.contestMarginS);
     expect(afAfter.holdWindows[0]?.contestedBeforeCapture).toBe(afSec.afterBalance.contestedBeforeCapture);
     expect(afAfter.matchFairnessScore).toBe(afSec.afterBalance.matchFairnessScore);
-    expect(afAfter.fairnessGrade).toBe(afSec.afterBalance.fairnessGrade);
 
     // Studio Health Triage Queue & Release Gate Scorecard (engine #50)
     const shSec = FIXTURE.studioHealthTriageScorecard;
@@ -3332,8 +3323,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(armBefore.spreadRatio).toBe(ftSec.beforeNormalize.armourSpreadRatio);
     expect(armBefore.overtunedIds).toEqual(ftSec.beforeNormalize.armourOvertunedIds);
     expect(armBefore.undertunedIds).toEqual(ftSec.beforeNormalize.armourUndertunedIds);
-    expect(armBefore.balanceGrade).toBe(ftSec.beforeNormalize.armourGrade);
-    expect(haulBefore.balanceGrade).toBe(ftSec.beforeNormalize.haulerGrade);
     expect(ftBefore.peerMedianArmor).toBe(ftSec.beforeNormalize.peerMedianArmor);
     expect(ftBefore.peerMedianInternals).toBe(ftSec.beforeNormalize.peerMedianInternals);
     expect(ftBefore.peerMedianEhp).toBe(ftSec.beforeNormalize.peerMedianEhp);
@@ -3369,10 +3358,9 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(ftAfter.activeEhpDeltaPct).toBe(ftSec.afterNormalize.activeEhpDeltaPct);
     expect(ftAfter.activeVerdict).toBe(ftSec.afterNormalize.activeVerdict);
     expect(armAfter.spreadRatio).toBe(ftSec.afterNormalize.armourSpreadRatio);
-    expect(armAfter.balanceGrade).toBe(ftSec.afterNormalize.armourGrade);
     expect(ftAfter.fleetBalanceScore).toBe(ftSec.afterNormalize.fleetBalanceScore);
 
-    // Station Theme Prose 1-Click Auto-Sanitizer & Cliche Replacer (engine #55)
+    // The cut of overlong station prose. A banned term and an empty text are the author's (B-055)
     const psSec = FIXTURE.stationProseAutoSanitizer;
     const dirtyProseDoc: JsonValue = {
       manifest: { id: "neighborhood.prose_test", version: 1, kind: "neighborhood" },
@@ -3423,10 +3411,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(psLintBefore.proseScore).toBe(psSec.beforeProseScore);
     expect(psLintBefore.findings).toHaveLength(psSec.beforeFindingCount);
 
-    const psRes = autoSanitizeStationProse(dirtyProseDoc);
+    const psRes = cutLongStationProse(dirtyProseDoc);
     expect(psRes.roomsTouched).toBe(psSec.roomsTouched);
-    expect(psRes.termsReplaced).toBe(psSec.termsReplaced);
-    expect(psRes.truncatedCount).toBe(psSec.truncatedCount);
     expect(psRes.totalFixes).toBe(psSec.totalFixes);
 
     const psLintAfter = lintStationProse(extractStationBlueprint(psRes.doc));
@@ -3605,7 +3591,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(rcBefore.cooldownWarningCount).toBe(rcSec.together.cooldownWarningCount);
     expect(rcBefore.duplicateGateCount).toBe(rcSec.together.duplicateGateCount);
     expect(rcBefore.campaignCurveScore).toBe(rcSec.together.campaignCurveScore);
-    expect(rcBefore.curveGrade).toBe(rcSec.together.curveGrade);
     expect(rcBefore.orderedWaves.map((w) => w.id)).toEqual(rcSec.together.orderedWaveIds);
     expect(rcBefore.findings.map((f) => f.code)).toEqual(rcSec.together.findingCodes);
 
@@ -3707,7 +3692,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(tomasRow.negotiationHeadroomCr).toBe(ccSec.beforeSeed.tomasHeadroomCr);
     expect(tomasRow.headroomPct).toBe(ccSec.beforeSeed.tomasHeadroomPct);
     expect(ccBefore.charterReadinessScore).toBe(ccSec.beforeSeed.charterReadinessScore);
-    expect(ccBefore.readinessGrade).toBe(ccSec.beforeSeed.readinessGrade);
 
     // Unit Matchup Matrix & Fleet Round-Robin Tournament Simulator (Milestone Engine #60)
     const umSec = FIXTURE.unitMatchupMatrixAndFleetTournament;
@@ -3764,7 +3748,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(rr.underpoweredIds).toEqual(umSec.groundTournament.underpoweredIds);
     expect(rr.winRateSpreadPct).toBe(umSec.groundTournament.winRateSpreadPct);
     expect(rr.metaBalanceScore).toBe(umSec.groundTournament.metaBalanceScore);
-    expect(rr.metaGrade).toBe(umSec.groundTournament.metaGrade);
 
     // Mining Tool 9-Cell Field Envelope Benchmark & Same-Role Preset Ranker (engine #61)
     const mbSec = FIXTURE.miningToolBenchmarkAndPresetRanker;
@@ -3793,7 +3776,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(mbDrillB.revenueDeltaVsBestPresetCr).toBe(mbSec.drillBefore.revenueDeltaVsBestPresetCr);
     expect(mbDrillB.currentRank).toBe(mbSec.drillBefore.currentRank);
     expect(mbDrillB.benchmarkScore).toBe(mbSec.drillBefore.benchmarkScore);
-    expect(mbDrillB.efficiencyGrade).toBe(mbSec.drillBefore.efficiencyGrade);
 
     const mbDrillOpt = applyOptimalMiningPreset(mbDrillDoc, { shiftHours: 8 });
     expect(mbDrillOpt.appliedPresetId).toBe(mbSec.drillAfter.appliedPresetId);
@@ -3805,7 +3787,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(mbDrillA.peakShiftRevenueCr).toBe(mbSec.drillAfter.peakShiftRevenueCr);
     expect(mbDrillA.currentRank).toBe(mbSec.drillAfter.currentRank);
     expect(mbDrillA.benchmarkScore).toBe(mbSec.drillAfter.benchmarkScore);
-    expect(mbDrillA.efficiencyGrade).toBe(mbSec.drillAfter.efficiencyGrade);
 
     const mbBatB = benchmarkMiningToolMatrix(mbBatDoc, { shiftHours: 8 });
     expect(mbBatB.reachableCellCount).toBe(mbSec.batteryBefore.reachableCellCount);
@@ -3821,7 +3802,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(mbBatB.revenueDeltaVsBestPresetCr).toBe(mbSec.batteryBefore.revenueDeltaVsBestPresetCr);
     expect(mbBatB.currentRank).toBe(mbSec.batteryBefore.currentRank);
     expect(mbBatB.benchmarkScore).toBe(mbSec.batteryBefore.benchmarkScore);
-    expect(mbBatB.efficiencyGrade).toBe(mbSec.batteryBefore.efficiencyGrade);
 
     const mbBatOpt = applyOptimalMiningPreset(mbBatDoc, { shiftHours: 8 });
     expect(mbBatOpt.appliedPresetId).toBe(mbSec.batteryAfter.appliedPresetId);
@@ -3835,7 +3815,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
     expect(mbBatA.dominantBottleneck).toBe(mbSec.batteryAfter.dominantBottleneck);
     expect(mbBatA.currentRank).toBe(mbSec.batteryAfter.currentRank);
     expect(mbBatA.benchmarkScore).toBe(mbSec.batteryAfter.benchmarkScore);
-    expect(mbBatA.efficiencyGrade).toBe(mbSec.batteryAfter.efficiencyGrade);
 
     // 1-Click Port Solvency & Stockout Auto-Stabilizer (engine #62)
     {
@@ -3912,7 +3891,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cgBefore.uninitializedMemoryReads).toEqual(cgSec.beforePrune.uninitializedMemoryReads);
       expect(cgBefore.cyclomaticComplexity).toBe(cgSec.beforePrune.cyclomaticComplexity);
       expect(cgBefore.qualityScore).toBe(cgSec.beforePrune.qualityScore);
-      expect(cgBefore.qualityGrade).toBe(cgSec.beforePrune.qualityGrade);
 
       const cgPruned = pruneDeadMindFunctions(cgDirty);
       expect(cgPruned.prunedFunctions).toEqual(cgSec.afterPrune.prunedFunctions);
@@ -3923,7 +3901,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const cgAfter = auditMindCallGraph(cgPruned.source);
       expect(cgAfter.deadFunctions).toHaveLength(0);
       expect(cgAfter.qualityScore).toBe(cgSec.afterPrune.qualityScore);
-      expect(cgAfter.qualityGrade).toBe(cgSec.afterPrune.qualityGrade);
 
       const cgRec = auditMindCallGraph(
         ["fn ping(n) { return pong(n); }", "fn pong(n) { return ping(n); }", "fn think(v, c) { ping(1); hold(); }"].join("\n"),
@@ -3974,7 +3951,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(srBefore.redundantRoomCount).toBe(srSec.beforeBypass.redundantRoomCount);
       expect(srBefore.redundancyPct).toBe(srSec.beforeBypass.redundancyPct);
       expect(srBefore.resilienceScore).toBe(srSec.beforeBypass.resilienceScore);
-      expect(srBefore.resilienceGrade).toBe(srSec.beforeBypass.resilienceGrade);
       expect(srBefore.recommendedBypass?.fromRoomId).toBe(srSec.beforeBypass.recFromRoomId);
       expect(srBefore.recommendedBypass?.toRoomId).toBe(srSec.beforeBypass.recToRoomId);
       expect(srBefore.recommendedBypass?.targetChokeId).toBe(srSec.beforeBypass.recTargetChokeId);
@@ -3994,7 +3970,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(srAfter1.redundantRoomCount).toBe(srSec.afterFirstBypass.redundantRoomCount);
       expect(srAfter1.redundancyPct).toBe(srSec.afterFirstBypass.redundancyPct);
       expect(srAfter1.resilienceScore).toBe(srSec.afterFirstBypass.resilienceScore);
-      expect(srAfter1.resilienceGrade).toBe(srSec.afterFirstBypass.resilienceGrade);
       expect(srAfter1.recommendedBypass?.fromRoomId).toBe(srSec.afterFirstBypass.nextRecFromRoomId);
       expect(srAfter1.recommendedBypass?.toRoomId).toBe(srSec.afterFirstBypass.nextRecToRoomId);
       expect(srAfter1.recommendedBypass?.targetChokeId).toBe(srSec.afterFirstBypass.nextRecTargetChokeId);
@@ -4008,7 +3983,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(srAfter2.redundantRoomCount).toBe(srSec.afterSecondBypass.redundantRoomCount);
       expect(srAfter2.redundancyPct).toBe(srSec.afterSecondBypass.redundancyPct);
       expect(srAfter2.resilienceScore).toBe(srSec.afterSecondBypass.resilienceScore);
-      expect(srAfter2.resilienceGrade).toBe(srSec.afterSecondBypass.resilienceGrade);
 
       const ringDoc: JsonValue = {
         manifest: { id: "neighborhood.ring_hub", version: 1, kind: "neighborhood" },
@@ -4031,7 +4005,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(srRing.redundantRoomCount).toBe(srSec.dualEgressRing.redundantRoomCount);
       expect(srRing.redundancyPct).toBe(srSec.dualEgressRing.redundancyPct);
       expect(srRing.resilienceScore).toBe(srSec.dualEgressRing.resilienceScore);
-      expect(srRing.resilienceGrade).toBe(srSec.dualEgressRing.resilienceGrade);
       expect(srRing.recommendedBypass).toBeNull();
     }
 
@@ -4073,7 +4046,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(lBefore.closestBenchmarkId).toBe(wtSec.laserBefore.closestBenchmarkId);
       expect(lBefore.throughputRatioVsPeerPct).toBe(wtSec.laserBefore.throughputRatioVsPeerPct);
       expect(lBefore.balanceScore).toBe(wtSec.laserBefore.balanceScore);
-      expect(lBefore.balanceGrade).toBe(wtSec.laserBefore.balanceGrade);
 
       const lockPack: JsonValue = {
         manifest: { id: "tacsim.pack.hot_ac_golden", version: 1 },
@@ -4106,7 +4078,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(kBefore.compositeEffectiveHitsPerMin).toBe(wtSec.lockoutBefore.compositeEffectiveHitsPerMin);
       expect(kBefore.closestBenchmarkId).toBe(wtSec.lockoutBefore.closestBenchmarkId);
       expect(kBefore.balanceScore).toBe(wtSec.lockoutBefore.balanceScore);
-      expect(kBefore.balanceGrade).toBe(wtSec.lockoutBefore.balanceGrade);
 
     }
 
@@ -4158,7 +4129,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(smInB.requiredProvisionsKg).toBe(smSec.innerBefore.requiredProvisionsKg);
       expect(smInB.provisionsDeficitKg).toBe(smSec.innerBefore.provisionsDeficitKg);
       expect(smInB.enduranceScore).toBe(smSec.innerBefore.enduranceScore);
-      expect(smInB.enduranceGrade).toBe(smSec.innerBefore.enduranceGrade);
 
       const inSized = autoSizeShipForMission(courierDoc, "inner_corridor");
       expect(inSized.resized).toBe(true);
@@ -4177,13 +4147,11 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(smInA.oneWayClearedCount).toBe(smSec.innerAfter.oneWayClearedCount);
       expect(smInA.roundTripClearedCount).toBe(smSec.innerAfter.roundTripClearedCount);
       expect(smInA.enduranceScore).toBe(smSec.innerAfter.enduranceScore);
-      expect(smInA.enduranceGrade).toBe(smSec.innerAfter.enduranceGrade);
 
       const smDeepB = analyzeShipMissionEnvelope(inSized.doc, "deep_roundtrip");
       expect(smDeepB.requiredPropellantT).toBe(smSec.deepBefore.requiredPropellantT);
       expect(smDeepB.propellantDeficitT).toBe(smSec.deepBefore.propellantDeficitT);
       expect(smDeepB.enduranceScore).toBe(smSec.deepBefore.enduranceScore);
-      expect(smDeepB.enduranceGrade).toBe(smSec.deepBefore.enduranceGrade);
 
       const deepSized = autoSizeShipForMission(inSized.doc, "deep_roundtrip");
       expect(deepSized.resized).toBe(true);
@@ -4202,7 +4170,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(smDeepA.oneWayClearedCount).toBe(smSec.deepAfter.oneWayClearedCount);
       expect(smDeepA.roundTripClearedCount).toBe(smSec.deepAfter.roundTripClearedCount);
       expect(smDeepA.enduranceScore).toBe(smSec.deepAfter.enduranceScore);
-      expect(smDeepA.enduranceGrade).toBe(smSec.deepAfter.enduranceGrade);
     }
 
     // Goods Catalog Value-Chain Price-Tier Inversion Auditor & 1-Click Normalizer (engine #67)
@@ -4239,7 +4206,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(gvBefore.holdOutliers[0]?.goodId).toBe(gvSec.beforeNormalize.outlierGoodId);
       expect(gvBefore.holdOutliers[0]?.maxSafeRefMajor).toBe(gvSec.beforeNormalize.outlierMaxSafeMajor);
       expect(gvBefore.valueChainScore).toBe(gvSec.beforeNormalize.valueChainScore);
-      expect(gvBefore.valueChainGrade).toBe(gvSec.beforeNormalize.valueChainGrade);
 
     }
 
@@ -4313,7 +4279,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(csBefore.provisionsCoveragePct).toBe(csSec.beforeHeal.provisionsCoveragePct);
       expect(csBefore.routeSymmetryPct).toBe(csSec.beforeHeal.routeSymmetryPct);
       expect(csBefore.readinessScore).toBe(csSec.beforeHeal.readinessScore);
-      expect(csBefore.readinessGrade).toBe(csSec.beforeHeal.readinessGrade);
 
     }
 
@@ -4422,7 +4387,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cpBefore.danglingTagCount).toBe(cpSec.beforeHeal.danglingTagCount);
       expect(cpBefore.driftedCommandCount).toBe(cpSec.beforeHeal.driftedCommandCount);
       expect(cpBefore.opsReadinessScore).toBe(cpSec.beforeHeal.opsReadinessScore);
-      expect(cpBefore.opsReadinessGrade).toBe(cpSec.beforeHeal.opsReadinessGrade);
 
     }
 
@@ -4499,7 +4463,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(beforePlan.cycleBackEdges[0]?.toPackId).toBe(prwSec.beforeHeal.cycleBackEdgeTo);
       expect(beforePlan.unsortedRequiresPackIds).toEqual(prwSec.beforeHeal.unsortedRequiresPackIds);
       expect(beforePlan.releaseReadinessScore).toBe(prwSec.beforeHeal.releaseReadinessScore);
-      expect(beforePlan.releaseReadinessGrade).toBe(prwSec.beforeHeal.releaseReadinessGrade);
 
     }
 
@@ -4620,7 +4583,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(uvBefore.integrityErrorCount).toBe(uvSec.beforeHeal.integrityErrorCount);
       expect(uvBefore.integrityWarningCount).toBe(uvSec.beforeHeal.integrityWarningCount);
       expect(uvBefore.survivabilityScore).toBe(uvSec.beforeHeal.survivabilityScore);
-      expect(uvBefore.survivabilityGrade).toBe(uvSec.beforeHeal.survivabilityGrade);
 
       // Each error is a name that only the author can mend.
       expect(uvBefore.needsHealing).toBe(false);
@@ -4843,7 +4805,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(qpBefore.byteOverflowCount).toBe(qpSec.beforeHeal.byteOverflowCount);
       expect(qpBefore.audit.errorCount).toBe(qpSec.beforeHeal.errorCount);
       expect(qpBefore.campaignReadinessScore).toBe(qpSec.beforeHeal.campaignReadinessScore);
-      expect(qpBefore.campaignReadinessGrade).toBe(qpSec.beforeHeal.campaignReadinessGrade);
 
       const qpHeal = healQuestPackIntegrity(dirtyQuestDoc, qpCat, qpPackId);
       expect(qpHeal.healed).toBe(true);
@@ -4860,7 +4821,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(qpAfter.audit.errorCount).toBe(qpSec.afterHeal.errorCount);
       expect(qpAfter.audit.warningCount).toBe(qpSec.afterHeal.warningCount);
       expect(qpAfter.campaignReadinessScore).toBe(qpSec.afterHeal.campaignReadinessScore);
-      expect(qpAfter.campaignReadinessGrade).toBe(qpSec.afterHeal.campaignReadinessGrade);
       expect(healQuestPackIntegrity(qpHeal.doc, qpCat, qpPackId).healed).toBe(
         qpSec.afterHeal.secondRunHealed,
       );
@@ -4936,7 +4896,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         hpSec.beforeHeal.unusedRequiresCount,
       );
       expect(hpBefore.loadoutReadinessScore).toBe(hpSec.beforeHeal.loadoutReadinessScore);
-      expect(hpBefore.loadoutReadinessGrade).toBe(hpSec.beforeHeal.loadoutReadinessGrade);
 
       const hpHeal = healUnitHardpointLoadout(dirtyLaserTank);
       expect(hpHeal.healed).toBe(true);
@@ -4965,7 +4924,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(hpAfter.audit.errorCount).toBe(hpSec.afterHeal.errorCountAfter);
       expect(hpAfter.audit.warningCount).toBe(hpSec.afterHeal.warningCountAfter);
       expect(hpAfter.loadoutReadinessScore).toBe(hpSec.afterHeal.loadoutReadinessScoreAfter);
-      expect(hpAfter.loadoutReadinessGrade).toBe(hpSec.afterHeal.loadoutReadinessGradeAfter);
       expect(healUnitHardpointLoadout(hpHeal.doc).healed).toBe(
         hpSec.afterHeal.secondRunHealed,
       );
@@ -5054,7 +5012,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcBefore.audit.errorCount).toBe(rcSec.beforeHeal.errorCount);
       expect(rcBefore.audit.warningCount).toBe(rcSec.beforeHeal.warningCount);
       expect(rcBefore.readinessScore).toBe(rcSec.beforeHeal.readinessScore);
-      expect(rcBefore.readinessGrade).toBe(rcSec.beforeHeal.readinessGrade);
 
     }
 
@@ -5150,7 +5107,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sdBefore.uniqueDetailProseCount).toBe(sdSec.beforeHeal.uniqueDetailProseCount);
       expect(sdBefore.uniquenessPct).toBe(sdSec.beforeHeal.uniquenessPct);
       expect(sdBefore.readinessScore).toBe(sdSec.beforeHeal.readinessScore);
-      expect(sdBefore.readinessGrade).toBe(sdSec.beforeHeal.readinessGrade);
 
       const sdHeal = healStationDetails(dirtyDetailStation);
       expect(sdHeal.roomsTouched).toBe(sdSec.afterHeal.roomsTouched);
@@ -5177,7 +5133,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         sdSec.afterHeal.manualBytesAfter,
       );
       expect(sdAfter.readinessScore).toBe(sdSec.afterHeal.readinessScoreAfter);
-      expect(sdAfter.readinessGrade).toBe(sdSec.afterHeal.readinessGradeAfter);
       expect(healStationDetails(sdHeal.doc).totalFixes > 0).toBe(sdSec.afterHeal.secondRunHealed);
     }
 
@@ -5255,7 +5210,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(siBefore.audit.errorCount).toBe(siSec.beforeHeal.errorCount);
       expect(siBefore.audit.warningCount).toBe(siSec.beforeHeal.warningCount);
       expect(siBefore.resilienceScore).toBe(siSec.beforeHeal.resilienceScore);
-      expect(siBefore.resilienceGrade).toBe(siSec.beforeHeal.resilienceGrade);
 
       const siHeal = healShipInteriorFull(dirtyFreighterDoc);
       expect(siHeal.healed).toBe(true);
@@ -5296,7 +5250,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(siAfter.audit.errorCount).toBe(siSec.afterHeal.errorCountAfter);
       expect(siAfter.audit.warningCount).toBe(siSec.afterHeal.warningCountAfter);
       expect(siAfter.resilienceScore).toBe(siSec.afterHeal.resilienceScoreAfter);
-      expect(siAfter.resilienceGrade).toBe(siSec.afterHeal.resilienceGradeAfter);
       expect(healShipInteriorFull(siHeal.doc).healed).toBe(siSec.afterHeal.secondRunHealed);
     }
 
@@ -5403,7 +5356,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         paSec.beforeOptimize.crossDeckDoorExitIds,
       );
       expect(paBefore.readinessScore).toBe(paSec.beforeOptimize.readinessScore);
-      expect(paBefore.readinessGrade).toBe(paSec.beforeOptimize.readinessGrade);
 
       const paOpt = optimizeStationPortAccess(dirtyPortStation, paBpBefore, paCat);
       expect(paOpt.optimized).toBe(true);
@@ -5434,7 +5386,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(paAfter.audit.errorCount).toBe(paSec.afterOptimize.errorCountAfter);
       expect(paAfter.audit.warningCount).toBe(paSec.afterOptimize.warningCountAfter);
       expect(paAfter.readinessScore).toBe(paSec.afterOptimize.readinessScoreAfter);
-      expect(paAfter.readinessGrade).toBe(paSec.afterOptimize.readinessGradeAfter);
       expect(optimizeStationPortAccess(paOpt.doc, paBpAfter, paCat).optimized).toBe(
         paSec.afterOptimize.secondRunOptimized,
       );
@@ -5536,7 +5487,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         wpSec.beforePrep.breakingRemovedEntriesCount,
       );
       expect(wpBefore.prepScore).toBe(wpSec.beforePrep.prepScore);
-      expect(wpBefore.prepGrade).toBe(wpSec.beforePrep.prepGrade);
       expect(wpBefore.needsAutoPrep).toBe(wpSec.beforePrep.needsAutoPrep);
 
       const wpRes = prepareWorkspaceForPr(wpFiles, wpCatalog);
@@ -5579,7 +5529,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         wpSec.afterPrep.breakingRemovalFileCountAfter,
       );
       expect(wpAfter.prepScore).toBe(wpSec.afterPrep.prepScoreAfter);
-      expect(wpAfter.prepGrade).toBe(wpSec.afterPrep.prepGradeAfter);
       expect(wpAfter.needsAutoPrep).toBe(wpSec.afterPrep.needsAutoPrepAfter);
       expect(prepareWorkspaceForPr(wpRes.files, wpCatalog).prepared).toBe(
         wpSec.afterPrep.secondRunPrepared,
@@ -5628,7 +5577,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const lvSpriteBefore = analyzeLookVisualReadiness(lvSpriteDoc, lvModels);
       expect(lvSpriteBefore.readinessScore).toBe(lvSec.spriteBefore.readinessScore);
-      expect(lvSpriteBefore.grade).toBe(lvSec.spriteBefore.grade);
       expect(lvSpriteBefore.readyForRelease).toBe(lvSec.spriteBefore.readyForRelease);
       expect(lvSpriteBefore.hasModel).toBe(lvSec.spriteBefore.hasModel);
       expect(lvSpriteBefore.modelValid).toBe(lvSec.spriteBefore.modelValid);
@@ -5659,7 +5607,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       };
       const lvModelBefore = analyzeLookVisualReadiness(lvModelOnlyDoc, lvModels);
       expect(lvModelBefore.readinessScore).toBe(lvSec.modelOnlyBefore.readinessScore);
-      expect(lvModelBefore.grade).toBe(lvSec.modelOnlyBefore.grade);
       expect(lvModelBefore.readyForRelease).toBe(lvSec.modelOnlyBefore.readyForRelease);
       expect(lvModelBefore.autoFixableCount).toBe(lvSec.modelOnlyBefore.autoFixableCount);
 
@@ -5721,7 +5668,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       );
       expect(wcTariffBefore.autoFixableCount).toBe(wcSec.tariffBefore.autoFixableCount);
       expect(wcTariffBefore.readinessScore).toBe(wcSec.tariffBefore.readinessScore);
-      expect(wcTariffBefore.grade).toBe(wcSec.tariffBefore.grade);
       expect(wcTariffBefore.readyForRelease).toBe(wcSec.tariffBefore.readyForRelease);
 
       const wcUnits: UnitCatalogEntry[] = [
@@ -5761,7 +5707,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(wcCabBefore.emptyRoomTemplates).toEqual(wcSec.cabBefore.emptyRoomTemplates);
       expect(wcCabBefore.autoFixableCount).toBe(wcSec.cabBefore.autoFixableCount);
       expect(wcCabBefore.readinessScore).toBe(wcSec.cabBefore.readinessScore);
-      expect(wcCabBefore.grade).toBe(wcSec.cabBefore.grade);
       expect(wcCabBefore.readyForRelease).toBe(wcSec.cabBefore.readyForRelease);
 
     }
@@ -5838,7 +5783,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(hlBefore.audit.warningCount).toBe(hlSec.beforeHeal.warningCount);
       expect(hlBefore.autoFixableCount).toBe(hlSec.beforeHeal.autoFixableCount);
       expect(hlBefore.readinessScore).toBe(hlSec.beforeHeal.readinessScore);
-      expect(hlBefore.grade).toBe(hlSec.beforeHeal.grade);
       expect(hlBefore.readyForRelease).toBe(hlSec.beforeHeal.readyForRelease);
 
       const hlHeal = healHullLayupFleetPack(hlDoc, hlUnits, hlGoods);
@@ -5857,7 +5801,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(hlAfter.uncoveredUnitIds).toEqual(hlSec.beforeHeal.uncoveredUnitIds);
       expect(hlAfter.orphanHullEntryIds).toEqual(hlSec.beforeHeal.orphanHullEntryIds);
       expect(hlAfter.readinessScore).toBe(hlSec.afterHeal.readinessScoreAfter);
-      expect(hlAfter.grade).toBe(hlSec.afterHeal.gradeAfter);
       expect(hlAfter.readyForRelease).toBe(hlSec.afterHeal.readyForReleaseAfter);
       expect(hlAfter.autoFixableCount).toBe(hlSec.afterHeal.autoFixableCountAfter);
       expect(healHullLayupFleetPack(hlHeal.doc, hlUnits, hlGoods).changed).toBe(
@@ -5943,7 +5886,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(gwBefore.overheatingWeaponIds).toEqual(gwSec.beforeHeal.overheatingWeaponIds);
       expect(gwBefore.autoFixableCount).toBe(gwSec.beforeHeal.autoFixableCount);
       expect(gwBefore.readinessScore).toBe(gwSec.beforeHeal.readinessScore);
-      expect(gwBefore.grade).toBe(gwSec.beforeHeal.grade);
       expect(gwBefore.readyForRelease).toBe(gwSec.beforeHeal.readyForRelease);
 
       const gwHeal = healGroundWeaponPack(gwDoc);
@@ -5976,7 +5918,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(gwAfter.weaponErrorCount).toBe(gwSec.afterHeal.weaponErrorCountAfter);
       expect(gwAfter.weaponWarningCount).toBe(gwSec.afterHeal.weaponWarningCountAfter);
       expect(gwAfter.readinessScore).toBe(gwSec.afterHeal.readinessScoreAfter);
-      expect(gwAfter.grade).toBe(gwSec.afterHeal.gradeAfter);
       expect(gwAfter.readyForRelease).toBe(gwSec.afterHeal.readyForReleaseAfter);
       expect(gwAfter.autoFixableCount).toBe(gwSec.afterHeal.autoFixableCountAfter);
       expect(healGroundWeaponPack(gwHeal.doc).changed).toBe(gwSec.afterHeal.secondRunChanged);
@@ -6063,7 +6004,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sfBefore.totalWarnings).toBe(sfSec.beforeHeal.totalWarnings);
       expect(sfBefore.autoFixableCount).toBe(sfSec.beforeHeal.autoFixableCount);
       expect(sfBefore.readinessScore).toBe(sfSec.beforeHeal.readinessScore);
-      expect(sfBefore.grade).toBe(sfSec.beforeHeal.grade);
       expect(sfBefore.readyForRelease).toBe(sfSec.beforeHeal.readyForRelease);
 
       const sfHeal = healSpaceFitPack(sfDoc, sfUnits);
@@ -6098,7 +6038,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sfAfter.totalErrors).toBe(sfSec.afterHeal.totalErrorsAfter);
       expect(sfAfter.totalWarnings).toBe(sfSec.afterHeal.totalWarningsAfter);
       expect(sfAfter.readinessScore).toBe(sfSec.afterHeal.readinessScoreAfter);
-      expect(sfAfter.grade).toBe(sfSec.afterHeal.gradeAfter);
       expect(sfAfter.readyForRelease).toBe(sfSec.afterHeal.readyForReleaseAfter);
       expect(sfAfter.autoFixableCount).toBe(sfSec.afterHeal.autoFixableCountAfter);
       expect(healSpaceFitPack(sfHeal.doc, sfUnits).changed).toBe(sfSec.afterHeal.secondRunChanged);
@@ -6176,7 +6115,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(smpBefore.totalWarnings).toBe(smpSec.beforeHeal.totalWarnings);
       expect(smpBefore.autoFixableCount).toBe(smpSec.beforeHeal.autoFixableCount);
       expect(smpBefore.readinessScore).toBe(smpSec.beforeHeal.readinessScore);
-      expect(smpBefore.grade).toBe(smpSec.beforeHeal.grade);
       expect(smpBefore.readyForRelease).toBe(smpSec.beforeHeal.readyForRelease);
 
       const smpHeal = healSpaceMountPack(smpDoc);
@@ -6222,7 +6160,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(smpAfter.totalErrors).toBe(smpSec.afterHeal.totalErrorsAfter);
       expect(smpAfter.totalWarnings).toBe(smpSec.afterHeal.totalWarningsAfter);
       expect(smpAfter.readinessScore).toBe(smpSec.afterHeal.readinessScoreAfter);
-      expect(smpAfter.grade).toBe(smpSec.afterHeal.gradeAfter);
       expect(smpAfter.readyForRelease).toBe(smpSec.afterHeal.readyForReleaseAfter);
       expect(smpAfter.autoFixableCount).toBe(smpSec.afterHeal.autoFixableCountAfter);
       expect(healSpaceMountPack(smpHeal.doc).changed).toBe(smpSec.afterHeal.secondRunChanged);
@@ -6314,7 +6251,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sewBefore.totalWarnings).toBe(sewSec.beforeHeal.totalWarnings);
       expect(sewBefore.autoFixableCount).toBe(sewSec.beforeHeal.autoFixableCount);
       expect(sewBefore.readinessScore).toBe(sewSec.beforeHeal.readinessScore);
-      expect(sewBefore.grade).toBe(sewSec.beforeHeal.grade);
       expect(sewBefore.readyForRelease).toBe(sewSec.beforeHeal.readyForRelease);
 
       const sewHeal = healSensorEwPack(sewDoc);
@@ -6355,7 +6291,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sewAfter.totalErrors).toBe(sewSec.afterHeal.totalErrorsAfter);
       expect(sewAfter.totalWarnings).toBe(sewSec.afterHeal.totalWarningsAfter);
       expect(sewAfter.readinessScore).toBe(sewSec.afterHeal.readinessScoreAfter);
-      expect(sewAfter.grade).toBe(sewSec.afterHeal.gradeAfter);
       expect(sewAfter.readyForRelease).toBe(sewSec.afterHeal.readyForReleaseAfter);
       expect(sewAfter.autoFixableCount).toBe(sewSec.afterHeal.autoFixableCountAfter);
       expect(healSensorEwPack(sewHeal.doc).changed).toBe(sewSec.afterHeal.secondRunChanged);
@@ -6401,7 +6336,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sflBefore.totalWarnings).toBe(sflSec.beforeHeal.totalWarnings);
       expect(sflBefore.autoFixableCount).toBe(sflSec.beforeHeal.autoFixableCount);
       expect(sflBefore.readinessScore).toBe(sflSec.beforeHeal.readinessScore);
-      expect(sflBefore.grade).toBe(sflSec.beforeHeal.grade);
       expect(sflBefore.readyForFlight).toBe(sflSec.beforeHeal.readyForFlight);
 
       const sflHeal = healShipFlightLogistics(sflDoc, "inner_corridor");
@@ -6419,7 +6353,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sflAfter.totalErrors).toBe(sflSec.afterHeal.totalErrorsAfter);
       expect(sflAfter.totalWarnings).toBe(sflSec.afterHeal.totalWarningsAfter);
       expect(sflAfter.readinessScore).toBe(sflSec.afterHeal.readinessScoreAfter);
-      expect(sflAfter.grade).toBe(sflSec.afterHeal.gradeAfter);
       expect(sflAfter.readyForFlight).toBe(sflSec.afterHeal.readyForFlightAfter);
       expect(sflAfter.autoFixableCount).toBe(sflSec.afterHeal.autoFixableCountAfter);
       expect(healShipFlightLogistics(sflHeal.doc, "inner_corridor").changed).toBe(
@@ -6452,7 +6385,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rtmResBefore.totalWarnings).toBe(rtmSec.resourceBefore.totalWarnings);
       expect(rtmResBefore.autoFixableCount).toBe(rtmSec.resourceBefore.autoFixableCount);
       expect(rtmResBefore.readinessScore).toBe(rtmSec.resourceBefore.readinessScore);
-      expect(rtmResBefore.grade).toBe(rtmSec.resourceBefore.grade);
       expect(rtmResBefore.readyForRelease).toBe(rtmSec.resourceBefore.readyForRelease);
 
       const rtmToolDoc: JsonValue = {
@@ -6478,7 +6410,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rtmToolBefore.totalWarnings).toBe(rtmSec.toolBefore.totalWarnings);
       expect(rtmToolBefore.autoFixableCount).toBe(rtmSec.toolBefore.autoFixableCount);
       expect(rtmToolBefore.readinessScore).toBe(rtmSec.toolBefore.readinessScore);
-      expect(rtmToolBefore.grade).toBe(rtmSec.toolBefore.grade);
       expect(rtmToolBefore.readyForRelease).toBe(rtmSec.toolBefore.readyForRelease);
 
     }
@@ -6553,7 +6484,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(obhBefore.totalWarningCount).toBe(obhSec.beforeHeal.totalWarningCount);
       expect(obhBefore.autoFixableCount).toBe(obhSec.beforeHeal.autoFixableCount);
       expect(obhBefore.readinessScore).toBe(obhSec.beforeHeal.readinessScore);
-      expect(obhBefore.readinessGrade).toBe(obhSec.beforeHeal.readinessGrade);
       expect(obhBefore.readyForRelease).toBe(obhSec.beforeHeal.readyForRelease);
 
       const obhHeal = healOuterBodiesPack(obhDoc);
@@ -6576,7 +6506,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(obhAfter.totalWarningCount).toBe(obhSec.afterHeal.totalWarningCountAfter);
       expect(obhAfter.autoFixableCount).toBe(obhSec.afterHeal.autoFixableCountAfter);
       expect(obhAfter.readinessScore).toBe(obhSec.afterHeal.readinessScoreAfter);
-      expect(obhAfter.readinessGrade).toBe(obhSec.afterHeal.readinessGradeAfter);
       expect(obhAfter.readyForRelease).toBe(obhSec.afterHeal.readyForReleaseAfter);
 
       const obhEntries = (
@@ -6655,7 +6584,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(ghpBefore.totalWarnings).toBe(ghpSec.beforeHeal.totalWarnings);
       expect(ghpBefore.autoFixableCount).toBe(ghpSec.beforeHeal.autoFixableCount);
       expect(ghpBefore.readinessScore).toBe(ghpSec.beforeHeal.readinessScore);
-      expect(ghpBefore.grade).toBe(ghpSec.beforeHeal.grade);
       expect(ghpBefore.readyForRelease).toBe(ghpSec.beforeHeal.readyForRelease);
 
     }
@@ -6729,7 +6657,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(bppBefore.totalWarnings).toBe(bppSec.beforeHeal.totalWarnings);
       expect(bppBefore.autoFixableCount).toBe(bppSec.beforeHeal.autoFixableCount);
       expect(bppBefore.readinessScore).toBe(bppSec.beforeHeal.readinessScore);
-      expect(bppBefore.grade).toBe(bppSec.beforeHeal.grade);
       expect(bppBefore.readyForRelease).toBe(bppSec.beforeHeal.readyForRelease);
 
       const bppHeal = healBallisticsPowerPack(bppDoc);
@@ -6754,7 +6681,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(bppAfter.totalWarnings).toBe(bppSec.afterHeal.totalWarningsAfter);
       expect(bppAfter.autoFixableCount).toBe(bppSec.afterHeal.autoFixableCountAfter);
       expect(bppAfter.readinessScore).toBe(bppSec.afterHeal.readinessScoreAfter);
-      expect(bppAfter.grade).toBe(bppSec.afterHeal.gradeAfter);
       expect(bppAfter.readyForRelease).toBe(bppSec.afterHeal.readyForReleaseAfter);
 
       const bppEntries = (
@@ -6833,7 +6759,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(esrRB.totalWarnings).toBe(esrSec.raidersBefore.totalWarnings);
       expect(esrRB.autoFixableCount).toBe(esrSec.raidersBefore.autoFixableCount);
       expect(esrRB.readinessScore).toBe(esrSec.raidersBefore.readinessScore);
-      expect(esrRB.grade).toBe(esrSec.raidersBefore.grade);
       expect(esrRB.readyForRelease).toBe(esrSec.raidersBefore.readyForRelease);
 
       const esrRH = healEncounterSuite(esrRaidersDoc, "raiders_table", esrCat);
@@ -6845,7 +6770,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(esrRH.afterReadiness.totalWarnings).toBe(esrSec.raidersAfter.totalWarningsAfter);
       expect(esrRH.afterReadiness.autoFixableCount).toBe(esrSec.raidersAfter.autoFixableCountAfter);
       expect(esrRH.afterReadiness.readinessScore).toBe(esrSec.raidersAfter.readinessScoreAfter);
-      expect(esrRH.afterReadiness.grade).toBe(esrSec.raidersAfter.gradeAfter);
       expect(esrRH.afterReadiness.readyForRelease).toBe(esrSec.raidersAfter.readyForReleaseAfter);
       expect(healEncounterSuite(esrRH.doc, "raiders_table", esrCat).changed).toBe(esrSec.raidersAfter.secondRunChanged);
 
@@ -6866,7 +6790,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(esrPB.totalWarnings).toBe(esrSec.provingBefore.totalWarnings);
       expect(esrPB.autoFixableCount).toBe(esrSec.provingBefore.autoFixableCount);
       expect(esrPB.readinessScore).toBe(esrSec.provingBefore.readinessScore);
-      expect(esrPB.grade).toBe(esrSec.provingBefore.grade);
       expect(esrPB.readyForRelease).toBe(esrSec.provingBefore.readyForRelease);
 
       const esrPH = healEncounterSuite(esrProvingDoc, "proving_scenarios", esrCat);
@@ -6879,7 +6802,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(esrPH.afterReadiness.totalWarnings).toBe(esrSec.provingAfter.totalWarningsAfter);
       expect(esrPH.afterReadiness.autoFixableCount).toBe(esrSec.provingAfter.autoFixableCountAfter);
       expect(esrPH.afterReadiness.readinessScore).toBe(esrSec.provingAfter.readinessScoreAfter);
-      expect(esrPH.afterReadiness.grade).toBe(esrSec.provingAfter.gradeAfter);
       expect(esrPH.afterReadiness.readyForRelease).toBe(esrSec.provingAfter.readyForReleaseAfter);
       expect(healEncounterSuite(esrPH.doc, "proving_scenarios", esrCat).changed).toBe(esrSec.provingAfter.secondRunChanged);
 
@@ -6919,7 +6841,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(esrKB.totalWarnings).toBe(esrSec.picketBefore.totalWarnings);
       expect(esrKB.autoFixableCount).toBe(esrSec.picketBefore.autoFixableCount);
       expect(esrKB.readinessScore).toBe(esrSec.picketBefore.readinessScore);
-      expect(esrKB.grade).toBe(esrSec.picketBefore.grade);
       expect(esrKB.readyForRelease).toBe(esrSec.picketBefore.readyForRelease);
 
       const esrKH = healEncounterSuite(esrPicketDoc, "picket_cast", esrCat, esrDoctrineSources);
@@ -6931,7 +6852,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(esrKH.afterReadiness.totalWarnings).toBe(esrSec.picketAfter.totalWarningsAfter);
       expect(esrKH.afterReadiness.autoFixableCount).toBe(esrSec.picketAfter.autoFixableCountAfter);
       expect(esrKH.afterReadiness.readinessScore).toBe(esrSec.picketAfter.readinessScoreAfter);
-      expect(esrKH.afterReadiness.grade).toBe(esrSec.picketAfter.gradeAfter);
       expect(esrKH.afterReadiness.readyForRelease).toBe(esrSec.picketAfter.readyForReleaseAfter);
       expect(healEncounterSuite(esrKH.doc, "picket_cast", esrCat, esrDoctrineSources).changed).toBe(
         esrSec.picketAfter.secondRunChanged,
@@ -6960,7 +6880,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(msrSB.autoFixableCount).toBe(msrSec.scriptBefore.autoFixableCount);
       expect(msrSB.manualActionCount).toBe(msrSec.scriptBefore.manualActionCount);
       expect(msrSB.readinessScore).toBe(msrSec.scriptBefore.readinessScore);
-      expect(msrSB.grade).toBe(msrSec.scriptBefore.grade);
       expect(msrSB.readyForRelease).toBe(msrSec.scriptBefore.readyForRelease);
 
       const msrSH = healMindSuite(msrScriptDoc, "mind_script");
@@ -6971,7 +6890,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(msrSH.afterReadiness.totalWarnings).toBe(msrSec.scriptAfter.totalWarningsAfter);
       expect(msrSH.afterReadiness.autoFixableCount).toBe(msrSec.scriptAfter.autoFixableCountAfter);
       expect(msrSH.afterReadiness.readinessScore).toBe(msrSec.scriptAfter.readinessScoreAfter);
-      expect(msrSH.afterReadiness.grade).toBe(msrSec.scriptAfter.gradeAfter);
       expect(msrSH.afterReadiness.readyForRelease).toBe(msrSec.scriptAfter.readyForReleaseAfter);
       expect(healMindSuite(msrSH.doc, "mind_script").changed).toBe(msrSec.scriptAfter.secondRunChanged);
 
@@ -7027,7 +6945,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(msrEB.autoFixableCount).toBe(msrSec.envelopeBefore.autoFixableCount);
       expect(msrEB.manualActionCount).toBe(msrSec.envelopeBefore.manualActionCount);
       expect(msrEB.readinessScore).toBe(msrSec.envelopeBefore.readinessScore);
-      expect(msrEB.grade).toBe(msrSec.envelopeBefore.grade);
       expect(msrEB.readyForRelease).toBe(msrSec.envelopeBefore.readyForRelease);
 
       expect(healMindSuite(msrEnvDoc, "mind_envelope").changed).toBe(false);
@@ -7063,7 +6980,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(msrMB.autoFixableCount).toBe(msrSec.manifestBefore.autoFixableCount);
       expect(msrMB.manualActionCount).toBe(msrSec.manifestBefore.manualActionCount);
       expect(msrMB.readinessScore).toBe(msrSec.manifestBefore.readinessScore);
-      expect(msrMB.grade).toBe(msrSec.manifestBefore.grade);
       expect(msrMB.readyForRelease).toBe(msrSec.manifestBefore.readyForRelease);
 
       expect(healMindSuite(msrManDoc, "mind_manifest").changed).toBe(false);
@@ -7128,7 +7044,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(arBefore.autoFixableCount).toBe(arSec.beforeHeal.autoFixableCount);
       expect(arBefore.manualActionCount).toBe(arSec.beforeHeal.manualActionCount);
       expect(arBefore.readinessScore).toBe(arSec.beforeHeal.readinessScore);
-      expect(arBefore.grade).toBe(arSec.beforeHeal.grade);
       expect(arBefore.readyForRelease).toBe(arSec.beforeHeal.readyForRelease);
 
     }
@@ -7198,7 +7113,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(gcrBefore.autoFixableCount).toBe(gcrSec.beforeHeal.autoFixableCount);
       expect(gcrBefore.manualActionCount).toBe(gcrSec.beforeHeal.manualActionCount);
       expect(gcrBefore.readinessScore).toBe(gcrSec.beforeHeal.readinessScore);
-      expect(gcrBefore.grade).toBe(gcrSec.beforeHeal.grade);
       expect(gcrBefore.readyForRelease).toBe(gcrSec.beforeHeal.readyForRelease);
 
     }
@@ -7271,7 +7185,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(iscBefore.totalErrors).toBe(iscSec.brokenBefore.totalErrors);
       expect(iscBefore.totalWarnings).toBe(iscSec.brokenBefore.totalWarnings);
       expect(iscBefore.readinessScore).toBe(iscSec.brokenBefore.readinessScore);
-      expect(iscBefore.grade).toBe(iscSec.brokenBefore.grade);
       expect(iscBefore.readyForRelease).toBe(iscSec.brokenBefore.readyForRelease);
 
       // Empty pack bootstrap
@@ -7284,7 +7197,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(iscEB.totalErrors).toBe(iscSec.emptyBefore.totalErrors);
       expect(iscEB.totalWarnings).toBe(iscSec.emptyBefore.totalWarnings);
       expect(iscEB.readinessScore).toBe(iscSec.emptyBefore.readinessScore);
-      expect(iscEB.grade).toBe(iscSec.emptyBefore.grade);
       expect(iscEB.readyForRelease).toBe(iscSec.emptyBefore.readyForRelease);
 
       // Multi-hop BOM cycle detection
@@ -7370,7 +7282,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(ccrBefore.totalWarnings).toBe(ccrSec.brokenBefore.totalWarnings);
       expect(ccrBefore.autoFixableCount).toBe(ccrSec.brokenBefore.autoFixableCount);
       expect(ccrBefore.readinessScore).toBe(ccrSec.brokenBefore.readinessScore);
-      expect(ccrBefore.grade).toBe(ccrSec.brokenBefore.grade);
       expect(ccrBefore.readyForRelease).toBe(ccrSec.brokenBefore.readyForRelease);
 
       // Empty pack bootstrap
@@ -7384,7 +7295,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(ccrEB.totalWarnings).toBe(ccrSec.emptyBefore.totalWarnings);
       expect(ccrEB.autoFixableCount).toBe(ccrSec.emptyBefore.autoFixableCount);
       expect(ccrEB.readinessScore).toBe(ccrSec.emptyBefore.readinessScore);
-      expect(ccrEB.grade).toBe(ccrSec.emptyBefore.grade);
       expect(ccrEB.readyForRelease).toBe(ccrSec.emptyBefore.readyForRelease);
 
     }
@@ -7473,7 +7383,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcrRB.totalWarnings).toBe(rcrSec.relayBefore.totalWarnings);
       expect(rcrRB.autoFixableCount).toBe(rcrSec.relayBefore.autoFixableCount);
       expect(rcrRB.readinessScore).toBe(rcrSec.relayBefore.readinessScore);
-      expect(rcrRB.grade).toBe(rcrSec.relayBefore.grade);
       expect(rcrRB.readyForRelease).toBe(rcrSec.relayBefore.readyForRelease);
 
       const rcrRH = healRelayConductSuite(rcrRelayDoc, "relay_service", rcrCatalog);
@@ -7485,7 +7394,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcrRH.afterReadiness.totalWarnings).toBe(rcrSec.relayAfter.totalWarningsAfter);
       expect(rcrRH.afterReadiness.autoFixableCount).toBe(rcrSec.relayAfter.autoFixableCountAfter);
       expect(rcrRH.afterReadiness.readinessScore).toBe(rcrSec.relayAfter.readinessScoreAfter);
-      expect(rcrRH.afterReadiness.grade).toBe(rcrSec.relayAfter.gradeAfter);
       expect(rcrRH.afterReadiness.readyForRelease).toBe(rcrSec.relayAfter.readyForReleaseAfter);
       expect(healRelayConductSuite(rcrRH.doc, "relay_service", rcrCatalog).changed).toBe(rcrSec.relayAfter.secondRunChanged);
 
@@ -7520,7 +7428,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcrCB.totalWarnings).toBe(rcrSec.conductBefore.totalWarnings);
       expect(rcrCB.autoFixableCount).toBe(rcrSec.conductBefore.autoFixableCount);
       expect(rcrCB.readinessScore).toBe(rcrSec.conductBefore.readinessScore);
-      expect(rcrCB.grade).toBe(rcrSec.conductBefore.grade);
       expect(rcrCB.readyForRelease).toBe(rcrSec.conductBefore.readyForRelease);
 
       const rcrCH = healRelayConductSuite(rcrConductDoc, "proving_conduct", rcrCatalog);
@@ -7533,7 +7440,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(rcrCH.afterReadiness.totalWarnings).toBe(rcrSec.conductAfter.totalWarningsAfter);
       expect(rcrCH.afterReadiness.autoFixableCount).toBe(rcrSec.conductAfter.autoFixableCountAfter);
       expect(rcrCH.afterReadiness.readinessScore).toBe(rcrSec.conductAfter.readinessScoreAfter);
-      expect(rcrCH.afterReadiness.grade).toBe(rcrSec.conductAfter.gradeAfter);
       expect(rcrCH.afterReadiness.readyForRelease).toBe(rcrSec.conductAfter.readyForReleaseAfter);
       expect(healRelayConductSuite(rcrCH.doc, "proving_conduct", rcrCatalog).changed).toBe(rcrSec.conductAfter.secondRunChanged);
     }
@@ -7589,7 +7495,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sfrB.totalErrors).toBe(sfrSec.brokenBefore.totalErrors);
       expect(sfrB.totalWarnings).toBe(sfrSec.brokenBefore.totalWarnings);
       expect(sfrB.readinessScore).toBe(sfrSec.brokenBefore.readinessScore);
-      expect(sfrB.grade).toBe(sfrSec.brokenBefore.grade);
       expect(sfrB.readyForRelease).toBe(sfrSec.brokenBefore.readyForRelease);
 
       const sfrEmptyPort: Record<string, unknown> = {
@@ -7603,7 +7508,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(sfrEB.totalErrors).toBe(sfrSec.emptyBefore.totalErrors);
       expect(sfrEB.totalWarnings).toBe(sfrSec.emptyBefore.totalWarnings);
       expect(sfrEB.readinessScore).toBe(sfrSec.emptyBefore.readinessScore);
-      expect(sfrEB.grade).toBe(sfrSec.emptyBefore.grade);
       expect(sfrEB.readyForRelease).toBe(sfrSec.emptyBefore.readyForRelease);
 
     }
@@ -7704,12 +7608,10 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(srgB.warningCount).toBe(srgSec.brokenBefore.warningCount);
       expect(srgB.autoFixableCount).toBe(srgSec.brokenBefore.autoFixableCount);
       expect(srgB.readinessScore).toBe(srgSec.brokenBefore.readinessScore);
-      expect(srgB.grade).toBe(srgSec.brokenBefore.grade);
       expect(srgB.readyForRelease).toBe(srgSec.brokenBefore.readyForRelease);
 
       const srgH = healStationReleaseGateFull(srgBrokenDoc, srgCat);
       expect(srgH.healed).toBe(srgSec.brokenAfter.healed);
-      expect(srgH.bootstrappedEmptyStation).toBe(srgSec.brokenAfter.bootstrappedEmptyStation);
       expect(srgH.layoutSchemaFixes).toBe(srgSec.brokenAfter.layoutSchemaFixes);
       expect(srgH.portAccessFixes).toBe(srgSec.brokenAfter.portAccessFixes);
       expect(srgH.walkabilityFixes).toBe(srgSec.brokenAfter.walkabilityFixes);
@@ -7733,7 +7635,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(srgWarnings).toHaveLength(srgSec.brokenAfter.warningCountAfter);
       expect(srgH.reportAfter.autoFixableCount).toBe(srgSec.brokenAfter.autoFixableCountAfter);
       expect(srgH.reportAfter.readinessScore).toBe(srgSec.brokenAfter.readinessScoreAfter);
-      expect(srgH.reportAfter.grade).toBe(srgSec.brokenAfter.gradeAfter);
       expect(srgH.reportAfter.readyForRelease).toBe(srgSec.brokenAfter.readyForReleaseAfter);
       expect(healStationReleaseGateFull(srgH.doc, srgCat).healed).toBe(srgSec.brokenAfter.secondRunHealed);
 
@@ -7751,16 +7652,13 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(srgEB.warningCount).toBe(srgSec.emptyBefore.warningCount);
       expect(srgEB.autoFixableCount).toBe(srgSec.emptyBefore.autoFixableCount);
       expect(srgEB.readinessScore).toBe(srgSec.emptyBefore.readinessScore);
-      expect(srgEB.grade).toBe(srgSec.emptyBefore.grade);
       expect(srgEB.readyForRelease).toBe(srgSec.emptyBefore.readyForRelease);
 
       const srgEH = healStationReleaseGateFull(srgEmptyDoc, null);
       expect(srgEH.healed).toBe(srgSec.emptyAfter.healed);
-      expect(srgEH.bootstrappedEmptyStation).toBe(srgSec.emptyAfter.bootstrappedEmptyStation);
       expect(srgEH.totalActions).toBe(srgSec.emptyAfter.totalActions);
       expect(srgEH.reportAfter.roomCount).toBe(srgSec.emptyAfter.roomCountAfter);
       expect(srgEH.reportAfter.readinessScore).toBe(srgSec.emptyAfter.readinessScoreAfter);
-      expect(srgEH.reportAfter.grade).toBe(srgSec.emptyAfter.gradeAfter);
       expect(srgEH.reportAfter.readyForRelease).toBe(srgSec.emptyAfter.readyForReleaseAfter);
       expect(healStationReleaseGateFull(srgEH.doc, null).healed).toBe(srgSec.emptyAfter.secondRunHealed);
     }
@@ -7896,7 +7794,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(wqrB.lowestScore).toBe(wqrSec.before.lowestScore);
       expect(wqrB.averageScore).toBe(wqrSec.before.averageScore);
       expect(wqrB.overallScore).toBe(wqrSec.before.overallScore);
-      expect(wqrB.overallGrade).toBe(wqrSec.before.overallGrade);
       expect(wqrB.readyForRelease).toBe(wqrSec.before.readyForRelease);
       expect(wqrB.worstFileId).toBe(wqrSec.before.worstFileId);
       expect(wqrB.rows.map((r) => r.id)).toEqual(wqrSec.before.rowOrder);
@@ -7907,8 +7804,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(wqrH.totalActions).toBe(wqrSec.after.totalActions);
       expect(wqrH.scoreBefore).toBe(wqrSec.after.scoreBefore);
       expect(wqrH.scoreAfter).toBe(wqrSec.after.scoreAfter);
-      expect(wqrH.gradeBefore).toBe(wqrSec.after.gradeBefore);
-      expect(wqrH.gradeAfter).toBe(wqrSec.after.gradeAfter);
       expect(wqrH.healedFiles.map((f) => f.id)).toEqual(wqrSec.after.healedIds);
       expect(wqrH.healedFiles.map((f) => f.actionsCount)).toEqual(wqrSec.after.perFileActions);
       expect(wqrH.reportAfter.passingFiles).toBe(wqrSec.after.passingFilesAfter);
@@ -7917,7 +7812,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(wqrH.reportAfter.totalWarnings).toBe(wqrSec.after.totalWarningsAfter);
       expect(wqrH.reportAfter.totalAutoFixable).toBe(wqrSec.after.totalAutoFixableAfter);
       expect(wqrH.reportAfter.overallScore).toBe(wqrSec.after.overallScoreAfter);
-      expect(wqrH.reportAfter.overallGrade).toBe(wqrSec.after.overallGradeAfter);
       expect(wqrH.reportAfter.readyForRelease).toBe(wqrSec.after.readyForReleaseAfter);
 
       const wqrUpdated = new Map(wqrH.healedFiles.map((f) => [f.id, f.nextDoc]));
@@ -7998,7 +7892,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(urgSB.warningCount).toBe(urgSec.shipBefore.warningCount);
       expect(urgSB.autoFixableCount).toBe(urgSec.shipBefore.autoFixableCount);
       expect(urgSB.readinessScore).toBe(urgSec.shipBefore.readinessScore);
-      expect(urgSB.grade).toBe(urgSec.shipBefore.grade);
       expect(urgSB.readyForRelease).toBe(urgSec.shipBefore.readyForRelease);
 
       const urgSH = healUnitReleaseGateFull(urgShipDoc, "inner_corridor");
@@ -8016,7 +7909,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(urgSH.reportAfter.warningCount).toBe(urgSec.shipAfter.warningCountAfter);
       expect(urgSH.reportAfter.autoFixableCount).toBe(urgSec.shipAfter.autoFixableCountAfter);
       expect(urgSH.reportAfter.readinessScore).toBe(urgSec.shipAfter.readinessScoreAfter);
-      expect(urgSH.reportAfter.grade).toBe(urgSec.shipAfter.gradeAfter);
       expect(urgSH.reportAfter.readyForRelease).toBe(urgSec.shipAfter.readyForReleaseAfter);
       expect(healUnitReleaseGateFull(urgSH.doc, "inner_corridor").healed).toBe(urgSec.shipAfter.secondRunHealed);
 
@@ -8064,7 +7956,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(urgTB.warningCount).toBe(urgSec.tankBefore.warningCount);
       expect(urgTB.autoFixableCount).toBe(urgSec.tankBefore.autoFixableCount);
       expect(urgTB.readinessScore).toBe(urgSec.tankBefore.readinessScore);
-      expect(urgTB.grade).toBe(urgSec.tankBefore.grade);
       expect(urgTB.readyForRelease).toBe(urgSec.tankBefore.readyForRelease);
 
       const urgTH = healUnitReleaseGateFull(urgTankDoc);
@@ -8075,7 +7966,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(urgTH.interiorFixes).toBe(urgSec.tankAfter.interiorFixes);
       expect(urgTH.totalActions).toBe(urgSec.tankAfter.totalActions);
       expect(urgTH.reportAfter.readinessScore).toBe(urgSec.tankAfter.readinessScoreAfter);
-      expect(urgTH.reportAfter.grade).toBe(urgSec.tankAfter.gradeAfter);
       expect(urgTH.reportAfter.readyForRelease).toBe(urgSec.tankAfter.readyForReleaseAfter);
       expect(healUnitReleaseGateFull(urgTH.doc).healed).toBe(urgSec.tankAfter.secondRunHealed);
     }
@@ -8172,7 +8062,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(w28B.totalWarnings).toBe(w28Sec.before.totalWarnings);
       expect(w28B.totalAutoFixable).toBe(w28Sec.before.totalAutoFixable);
       expect(w28B.overallScore).toBe(w28Sec.before.overallScore);
-      expect(w28B.overallGrade).toBe(w28Sec.before.overallGrade);
       expect(w28B.readyForRelease).toBe(w28Sec.before.readyForRelease);
       expect(w28B.rows.map((r) => `${r.id}:${r.domain}:${r.readinessScore}`)).toEqual(w28Sec.before.domains);
 
@@ -8182,8 +8071,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(w28H.totalActions).toBe(w28Sec.after.totalActions);
       expect(w28H.scoreBefore).toBe(w28Sec.after.scoreBefore);
       expect(w28H.scoreAfter).toBe(w28Sec.after.scoreAfter);
-      expect(w28H.gradeBefore).toBe(w28Sec.after.gradeBefore);
-      expect(w28H.gradeAfter).toBe(w28Sec.after.gradeAfter);
       expect(w28H.healedFiles.map((f) => f.id)).toEqual(w28Sec.after.healedIds);
       expect(w28H.healedFiles.map((f) => f.actionsCount)).toEqual(w28Sec.after.perFileActions);
       expect(w28H.reportAfter.blockedFiles).toBe(w28Sec.after.blockedFilesAfter);
@@ -8191,7 +8078,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(w28H.reportAfter.totalErrors).toBe(w28Sec.after.totalErrorsAfter);
       expect(w28H.reportAfter.totalWarnings).toBe(w28Sec.after.totalWarningsAfter);
       expect(w28H.reportAfter.overallScore).toBe(w28Sec.after.overallScoreAfter);
-      expect(w28H.reportAfter.overallGrade).toBe(w28Sec.after.overallGradeAfter);
       expect(w28H.reportAfter.readyForRelease).toBe(w28Sec.after.readyForReleaseAfter);
 
       const w28Updated = new Map(w28H.healedFiles.map((f) => [f.id, f.nextDoc]));
@@ -8311,7 +8197,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
 
       const crgGb = analyzeCastPackReleaseGate(crgCastDoc, crgCat);
       expect(crgGb.readinessScore).toBe(crgSec.gateBefore.readinessScore);
-      expect(crgGb.grade).toBe(crgSec.gateBefore.grade);
       expect(crgGb.readyForRelease).toBe(crgSec.gateBefore.readyForRelease);
       expect(crgGb.errorCount).toBe(crgSec.gateBefore.errorCount);
       expect(crgGb.warningCount).toBe(crgSec.gateBefore.warningCount);
@@ -8332,7 +8217,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(crgRb.totalWarnings).toBe(crgSec.rollupBefore.totalWarnings);
       expect(crgRb.totalAutoFixable).toBe(crgSec.rollupBefore.totalAutoFixable);
       expect(crgRb.overallScore).toBe(crgSec.rollupBefore.overallScore);
-      expect(crgRb.overallGrade).toBe(crgSec.rollupBefore.overallGrade);
       expect(crgRb.readyForRelease).toBe(crgSec.rollupBefore.readyForRelease);
       expect(crgRb.rows.map((r) => `${r.id}:${r.domain}:${r.readinessScore}`)).toEqual(crgSec.rollupBefore.domains);
 
@@ -8342,14 +8226,11 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(crgRh.totalActions).toBe(crgSec.rollupAfter.totalActions);
       expect(crgRh.scoreBefore).toBe(crgSec.rollupAfter.scoreBefore);
       expect(crgRh.scoreAfter).toBe(crgSec.rollupAfter.scoreAfter);
-      expect(crgRh.gradeBefore).toBe(crgSec.rollupAfter.gradeBefore);
-      expect(crgRh.gradeAfter).toBe(crgSec.rollupAfter.gradeAfter);
       expect(crgRh.reportAfter.blockedFiles).toBe(crgSec.rollupAfter.blockedFilesAfter);
       expect(crgRh.reportAfter.passingFiles).toBe(crgSec.rollupAfter.passingFilesAfter);
       expect(crgRh.reportAfter.totalErrors).toBe(crgSec.rollupAfter.totalErrorsAfter);
       expect(crgRh.reportAfter.totalWarnings).toBe(crgSec.rollupAfter.totalWarningsAfter);
       expect(crgRh.reportAfter.overallScore).toBe(crgSec.rollupAfter.overallScoreAfter);
-      expect(crgRh.reportAfter.overallGrade).toBe(crgSec.rollupAfter.overallGradeAfter);
       expect(crgRh.reportAfter.readyForRelease).toBe(crgSec.rollupAfter.readyForReleaseAfter);
 
       const crgUpd = new Map(crgRh.healedFiles.map((f) => [f.id, f.nextDoc]));
@@ -8680,7 +8561,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cpoB.causedByStagedEditCount).toBe(cpoSec.before.causedByStagedEditCount + 1);
       expect(cpoB.autoSyncableCount).toBe(cpoSec.before.autoSyncableCount);
       expect(cpoB.consistencyScore).toBe(cpoSec.before.consistencyScore);
-      expect(cpoB.grade).toBe(cpoSec.before.grade);
       expect(cpoB.clean).toBe(cpoSec.before.clean);
       expect(cpoB.findings.map((x) => `${x.code}:${x.sourceEntryId}`).sort()).toEqual(
         [...cpoSec.before.findingCodes].sort(),
@@ -8697,7 +8577,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(cpoS.updatedDocs.map((u) => u.id)).toEqual(cpoSec.after.updatedDocIds);
       expect(cpoS.reportAfter.brokenLinksCount).toBe(cpoSec.after.brokenLinksAfter);
       expect(cpoS.reportAfter.consistencyScore).toBe(cpoSec.after.consistencyScoreAfter);
-      expect(cpoS.reportAfter.grade).toBe(cpoSec.after.gradeAfter);
       expect(cpoS.reportAfter.clean).toBe(cpoSec.after.cleanAfter);
 
       const cpoUpd = new Map(cpoS.updatedDocs.map((u) => [u.id, u.nextDoc]));
@@ -8768,8 +8647,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(bsgGB.scoreBefore).toBe(bsgSec.blockedScenario.scoreBefore);
       expect(bsgGB.scoreAfter).toBe(bsgSec.blockedScenario.scoreAfter);
       expect(bsgGB.scoreDelta).toBe(bsgSec.blockedScenario.scoreDelta);
-      expect(bsgGB.gradeBefore).toBe(bsgSec.blockedScenario.gradeBefore);
-      expect(bsgGB.gradeAfter).toBe(bsgSec.blockedScenario.gradeAfter);
       expect(bsgGB.newErrorsCount).toBe(bsgSec.blockedScenario.newErrorsCount);
       expect(bsgGB.blockedFileIds).toEqual(bsgSec.blockedScenario.blockedFileIds);
       expect(bsgGB.regressedFileIds).toEqual(bsgSec.blockedScenario.regressedFileIds);
@@ -8780,8 +8657,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(bsgGC.scoreBefore).toBe(bsgSec.cautionScenario.scoreBefore);
       expect(bsgGC.scoreAfter).toBe(bsgSec.cautionScenario.scoreAfter);
       expect(bsgGC.scoreDelta).toBe(bsgSec.cautionScenario.scoreDelta);
-      expect(bsgGC.gradeBefore).toBe(bsgSec.cautionScenario.gradeBefore);
-      expect(bsgGC.gradeAfter).toBe(bsgSec.cautionScenario.gradeAfter);
       expect(bsgGC.newWarningsCount).toBe(bsgSec.cautionScenario.newWarningsCount);
       expect(bsgGC.regressedFileIds).toEqual(bsgSec.cautionScenario.regressedFileIds);
 
@@ -8814,12 +8689,10 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const rbgWizPrev = previewWizardDraftQuality(rbgWiz, null);
       expect(rbgWizPrev.fileCount).toBe(rbgSec.expectedWizardPreview.fileCount);
       expect(rbgWizPrev.auditedCount).toBe(rbgSec.expectedWizardPreview.auditedCount);
-      expect(rbgWizPrev.rollup.overallGrade).toBe(rbgSec.expectedWizardPreview.overallGrade);
       expect(rbgWizPrev.rollup.overallScore).toBe(rbgSec.expectedWizardPreview.overallScore);
       expect(rbgWizPrev.rollup.totalErrors).toBe(rbgSec.expectedWizardPreview.totalErrors);
       expect(rbgWizPrev.rollup.totalWarnings).toBe(rbgSec.expectedWizardPreview.totalWarnings);
       expect(rbgWizPrev.rollup.rows.map((r) => r.domain)).toEqual(rbgSec.expectedWizardPreview.domains);
-      expect(rbgWizPrev.crossPack.grade).toBe(rbgSec.expectedWizardPreview.crossPackGrade);
       expect(rbgWizPrev.crossPack.consistencyScore).toBe(rbgSec.expectedWizardPreview.crossPackScore);
       expect(rbgWizPrev.clientAuditsClean).toBe(rbgSec.expectedWizardPreview.clientAuditsClean);
       expect(rbgWizPrev.summary).toBe(rbgSec.expectedWizardPreview.summary);
@@ -8830,12 +8703,10 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       ];
       const rbgRollBefore = analyzeWorkspaceQualityRollup(rbgBatch, null);
       const rbgRollHeal = healWorkspaceStagedPacks(rbgBatch, null);
-      expect(rbgRollBefore.rows.map((r) => ({ id: r.id, domain: r.domain, grade: r.grade, score: r.readinessScore }))).toEqual(rbgSec.expectedMultiBatch.domains);
-      expect(rbgRollBefore.overallGrade).toBe(rbgSec.expectedMultiBatch.overallGradeBefore);
+      expect(rbgRollBefore.rows.map((r) => ({ id: r.id, domain: r.domain, score: r.readinessScore }))).toEqual(rbgSec.expectedMultiBatch.domains);
       expect(rbgRollBefore.overallScore).toBe(rbgSec.expectedMultiBatch.overallScoreBefore);
       expect(rbgRollHeal.healedFilesCount).toBe(rbgSec.expectedMultiBatch.healedFilesCount);
       expect(rbgRollHeal.totalActions).toBe(rbgSec.expectedMultiBatch.totalActions);
-      expect(rbgRollHeal.reportAfter.overallGrade).toBe(rbgSec.expectedMultiBatch.overallGradeAfter);
       expect(rbgRollHeal.reportAfter.overallScore).toBe(rbgSec.expectedMultiBatch.overallScoreAfter);
     }
 
@@ -8890,7 +8761,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(lccBefore.autoFixableTotal).toBe(lccSec.expectedBefore.autoFixableTotal);
       expect(lccBefore.blockerCount).toBe(lccSec.expectedBefore.blockerCount);
       expect(lccBefore.liveReadinessScore).toBe(lccSec.expectedBefore.liveReadinessScore);
-      expect(lccBefore.liveGrade).toBe(lccSec.expectedBefore.liveGrade);
       expect(lccBefore.releaseVerdict).toBe(lccSec.expectedBefore.releaseVerdict);
       expect(lccBefore.oneClickFixAvailable).toBe(lccSec.expectedBefore.oneClickFixAvailable);
       expect(lccBefore.oneClickFixSummary).toBe(lccSec.expectedBefore.oneClickFixSummary);
@@ -8920,8 +8790,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(lccFix1.updatedDocs.map((u) => u.id)).toEqual(lccSec.expectedFix1.updatedIds);
       expect(lccFix1.beforeScore).toBe(lccSec.expectedFix1.beforeScore);
       expect(lccFix1.afterScore).toBe(lccSec.expectedFix1.afterScore);
-      expect(lccFix1.beforeGrade).toBe(lccSec.expectedFix1.beforeGrade);
-      expect(lccFix1.afterGrade).toBe(lccSec.expectedFix1.afterGrade);
       expect(lccFix1.beforeVerdict).toBe(lccSec.expectedFix1.beforeVerdict);
       expect(lccFix1.afterVerdict).toBe(lccSec.expectedFix1.afterVerdict);
       expect(lccFix1.afterReport.regressedPackCount).toBe(lccSec.expectedFix1.afterRegressedPackCount);
@@ -9125,7 +8993,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(urdReady.suggestedBranchSlug).toBe(urdSec.expectedReady.suggestedBranchSlug);
       expect(urdReady.overallVerdict).toBe(urdSec.expectedReady.overallVerdict);
       expect(urdReady.releaseScore).toBe(urdSec.expectedReady.releaseScore);
-      expect(urdReady.releaseGrade).toBe(urdSec.expectedReady.releaseGrade);
       expect(urdReady.stagedFilesCount).toBe(urdSec.expectedReady.stagedFilesCount);
       expect(urdReady.payloadFilesCount).toBe(urdSec.expectedReady.payloadFilesCount);
       expect(urdReady.historicalSnapshotsCount).toBe(urdSec.expectedReady.historicalSnapshotsCount);
@@ -9153,7 +9020,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const urdBlocked = buildWorkspaceReleaseDossier(urdBlockedStaged, null);
       expect(urdBlocked.overallVerdict).toBe(urdSec.expectedBlocked.overallVerdict);
       expect(urdBlocked.releaseScore).toBe(urdSec.expectedBlocked.releaseScore);
-      expect(urdBlocked.releaseGrade).toBe(urdSec.expectedBlocked.releaseGrade);
       expect(urdBlocked.blockerReasons).toEqual(urdSec.expectedBlocked.blockerReasons);
       expect(urdBlocked.summary).toBe(urdSec.expectedBlocked.summary);
     }
@@ -9368,7 +9234,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           entryCount,
           previewClientAuditsClean: preview.clientAuditsClean,
           previewOverallScore: preview.rollup.overallScore,
-          previewOverallGrade: preview.rollup.overallGrade,
           previewSummary: preview.summary,
           networkPortCount: net.portCount,
           networkHubCount: net.hubCount,
@@ -9378,9 +9243,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           networkTotalCapitalCr: net.totalCorridorCapitalCr,
           networkFindingCount: net.findings.length,
           serviceReadinessScore: svc.readinessScore,
-          serviceReadinessGrade: svc.readinessGrade,
           arbitrageScore: arb.score,
-          arbitrageGrade: arb.grade,
           arbitrageReady: arb.ready,
           arbitrageProfitableCommodityCount: arb.profitableCommodityCount,
           arbitrageMaxMarginPctObserved: arb.maxMarginPctObserved,
@@ -9389,7 +9252,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         }).toEqual({
           ...tc.expected,
           // The shared fixture still has the letter and the heal flag that Q-53-20 and Q-53-21 took out.
-          arbitrageSummary: String(tc.expected.arbitrageSummary).replace(/^Grade \w \((\d+%)\)/, "Advice score $1"),
+          arbitrageSummary: tc.expected.arbitrageSummary,
           serviceNeedsHealing: undefined,
         });
       }
@@ -9424,7 +9287,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           questCount: quests.length,
           previewClientAuditsClean: preview.clientAuditsClean,
           previewOverallScore: preview.rollup.overallScore,
-          previewOverallGrade: preview.rollup.overallGrade,
           previewSummary: preview.summary,
           auditPackScore: audit.packScore,
           auditErrorCount: audit.errorCount,
@@ -9437,7 +9299,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           totalCheckpoints: campaign.totalCheckpoints,
           distinctObjectiveKinds: campaign.distinctObjectiveKinds,
           campaignReadinessScore: campaign.campaignReadinessScore,
-          campaignReadinessGrade: campaign.campaignReadinessGrade,
           needsHealing: campaign.needsHealing,
         }).toEqual(tc.expected);
       }
@@ -9534,7 +9395,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           summary: draft.summary,
           previewClientAuditsClean: preview.clientAuditsClean,
           previewOverallScore: preview.rollup.overallScore,
-          previewOverallGrade: preview.rollup.overallGrade,
           previewSummary: preview.summary,
           redCount: pack.redCount,
           blueCount: pack.blueCount,
@@ -9544,10 +9404,8 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           routeHealthScore: routes.routeHealthScore,
           routeFindingCount: routes.findings.length,
           matchFairnessScore: fairness.matchFairnessScore,
-          fairnessGrade: fairness.fairnessGrade,
           fairnessFindingCount: fairness.findings.length,
           readinessScore: readiness.readinessScore,
-          readinessGrade: readiness.grade,
           readyForRelease: readiness.readyForRelease,
           totalErrors: readiness.totalErrors,
           totalWarnings: readiness.totalWarnings,
@@ -9595,7 +9453,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           summary: draft.summary,
           previewClientAuditsClean: preview.clientAuditsClean,
           previewOverallScore: preview.rollup.overallScore,
-          previewOverallGrade: preview.rollup.overallGrade,
           previewSummary: preview.summary,
           schema: parsed.schema,
           partyCount: parsed.parties.length,
@@ -9609,9 +9466,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           maxBudgetScore: curve.maxBudgetScore,
           maxStepRatio: curve.maxStepRatio,
           campaignCurveScore: curve.campaignCurveScore,
-          curveGrade: curve.curveGrade,
           readinessScore: readiness.readinessScore,
-          readinessGrade: readiness.grade,
           readyForRelease: readiness.readyForRelease,
           totalErrors: readiness.totalErrors,
           totalWarnings: readiness.totalWarnings,
@@ -9760,11 +9615,9 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           lorePoolCount: number;
           loreTag: string;
           npcEntryIds: string[];
-          releaseGrade: string;
           releaseScore: number;
           errorCount: number;
           warningCount: number;
-          previewGrade: string;
           previewScore: number;
           clientAuditsClean: boolean;
         };
@@ -9784,7 +9637,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         const gate = analyzeCastPackReleaseGate(draft.primary.doc, null);
         expect(gate.npcCount).toBe(tc.expected.npcCount);
         expect(gate.lorePoolCount).toBe(tc.expected.lorePoolCount);
-        expect(gate.grade).toBe(tc.expected.releaseGrade);
         expect(gate.readinessScore).toBe(tc.expected.releaseScore);
         expect(gate.errorCount).toBe(tc.expected.errorCount);
         expect(gate.warningCount).toBe(tc.expected.warningCount);
@@ -9796,7 +9648,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         ).toEqual(tc.expected.npcEntryIds);
 
         const prev = previewWizardDraftQuality(draft, null);
-        expect(prev.rollup.overallGrade).toBe(tc.expected.previewGrade);
         expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
         expect(prev.clientAuditsClean).toBe(tc.expected.clientAuditsClean);
       }
@@ -9843,11 +9694,9 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           bannedTermCount: number;
           has2350ThemeGuardrails: boolean;
           readinessScore: number;
-          grade: string;
           readyForRelease: boolean;
           errorCount: number;
           warningCount: number;
-          previewGrade: string;
           previewScore: number;
           clientAuditsClean: boolean;
         };
@@ -9870,13 +9719,11 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         expect(ready.bannedTermCount).toBe(tc.expected.bannedTermCount);
         expect(ready.has2350ThemeGuardrails).toBe(tc.expected.has2350ThemeGuardrails);
         expect(ready.readinessScore).toBe(tc.expected.readinessScore);
-        expect(ready.grade).toBe(tc.expected.grade);
         expect(ready.readyForRelease).toBe(tc.expected.readyForRelease);
         expect(ready.errorCount).toBe(tc.expected.errorCount);
         expect(ready.warningCount).toBe(tc.expected.warningCount);
 
         const prev = previewWizardDraftQuality(draft, null);
-        expect(prev.rollup.overallGrade).toBe(tc.expected.previewGrade);
         expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
         expect(prev.clientAuditsClean).toBe(tc.expected.clientAuditsClean);
       }
@@ -9899,7 +9746,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(hRep.errorCount).toBe(cqcSec.expectedHealthy.errorCount);
       expect(hRep.warningCount).toBe(cqcSec.expectedHealthy.warningCount);
       expect(hRep.score).toBe(cqcSec.expectedHealthy.score);
-      expect(hRep.grade).toBe(cqcSec.expectedHealthy.grade);
       expect(hRep.summary).toBe(cqcSec.expectedHealthy.summary);
       expect(hRep.markdownReport).toBe(cqcSec.expectedHealthy.markdownReport);
 
@@ -9917,7 +9763,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       expect(dRep.errorCount).toBe(cqcSec.expectedDegraded.errorCount);
       expect(dRep.warningCount).toBe(cqcSec.expectedDegraded.warningCount);
       expect(dRep.score).toBe(cqcSec.expectedDegraded.score);
-      expect(dRep.grade).toBe(cqcSec.expectedDegraded.grade);
       expect(dRep.findings.map((f) => f.code)).toEqual(cqcSec.expectedDegraded.findingCodes);
       expect(dRep.portRows.map((p) => `${p.portId}:${p.questCount}`)).toEqual(
         cqcSec.expectedDegraded.portOrder,
@@ -9988,7 +9833,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           sourceSha256: string;
           envelopeSha256: string;
           manifestReadinessScore: number;
-          manifestGrade: string;
           manifestErrors: number;
           manifestWarnings: number;
           envelopeReadinessScore: number;
@@ -9996,7 +9840,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           triadScore: number;
           triadErrors: number;
           triadWarnings: number;
-          previewGrade: string;
           previewScore: number;
           clientAuditsClean: boolean;
         };
@@ -10030,7 +9873,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           envelopeDoc: envDoc,
         });
         expect(manReady.readinessScore).toBe(tc.expected.manifestReadinessScore);
-        expect(manReady.grade).toBe(tc.expected.manifestGrade);
         expect(manReady.totalErrors).toBe(tc.expected.manifestErrors);
         expect(manReady.totalWarnings).toBe(tc.expected.manifestWarnings);
 
@@ -10047,7 +9889,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
         expect(triad.warningCount).toBe(tc.expected.triadWarnings);
 
         const prev = previewWizardDraftQuality(draft, null);
-        expect(prev.rollup.overallGrade).toBe(tc.expected.previewGrade);
         expect(prev.rollup.overallScore).toBe(tc.expected.previewScore);
         expect(prev.clientAuditsClean).toBe(tc.expected.clientAuditsClean);
 
@@ -10062,7 +9903,6 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
       const combinedFleet = auditMindDoctrineFleetMatrix(fleetBundles);
       expect(combinedFleet.summary).toBe(mdwSec.expectedCombinedFleetSummary);
       expect(combinedFleet.fleetScore).toBe(mdwSec.expectedCombinedFleetScore);
-      expect(combinedFleet.grade).toBe(mdwSec.expectedCombinedFleetGrade);
       expect(combinedFleet.coveredClassCount).toBe(mdwSec.expectedCombinedCoveredClasses);
     }
 

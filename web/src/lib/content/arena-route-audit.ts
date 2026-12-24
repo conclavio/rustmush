@@ -559,7 +559,6 @@ export interface ArenaMatchFairnessReport {
   uncontestableModeCount: number;
   holdWindows: ArenaHoldContestationWindow[];
   matchFairnessScore: number;
-  fairnessGrade: "A" | "B" | "C" | "D";
   findings: ArenaRouteFinding[];
 }
 
@@ -706,14 +705,6 @@ export function analyzeArenaMatchFairness(
   }
 
   const matchFairnessScore = Math.max(0, score);
-  const fairnessGrade: "A" | "B" | "C" | "D" =
-    matchFairnessScore >= 90
-      ? "A"
-      : matchFairnessScore >= 75
-        ? "B"
-        : matchFairnessScore >= 60
-          ? "C"
-          : "D";
 
   return {
     redSpawnCount,
@@ -727,7 +718,6 @@ export function analyzeArenaMatchFairness(
     uncontestableModeCount,
     holdWindows,
     matchFairnessScore,
-    fairnessGrade,
     findings,
   };
 }
@@ -812,8 +802,6 @@ export function autoBalanceArenaFairness(
 // Unified Arena Geometry, Route & Match Fairness Readiness Scorecard (PR 211 / Engine #93)
 // =========================================================================
 
-export type ArenaReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface ArenaReadinessFinding {
   severity: "error" | "warning";
   code: string;
@@ -838,17 +826,8 @@ export interface ArenaReadinessReport {
   autoFixableCount: number;
   manualActionCount: number;
   readinessScore: number;
-  grade: ArenaReadinessGrade;
   readyForRelease: boolean;
   findings: ArenaReadinessFinding[];
-}
-
-function arenaReadinessGrade(score: number): ArenaReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
 }
 
 /**
@@ -875,7 +854,6 @@ export function analyzeArenaReadiness(doc: JsonValue | null): ArenaReadinessRepo
       autoFixableCount: 0,
       manualActionCount: 0,
       readinessScore: 0,
-      grade: "F",
       readyForRelease: false,
       findings: [],
     };
@@ -963,7 +941,6 @@ export function analyzeArenaReadiness(doc: JsonValue | null): ArenaReadinessRepo
   const autoFixableCount = findings.filter((f) => f.autoFixable).length;
   const manualActionCount = findings.length - autoFixableCount;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const grade = arenaReadinessGrade(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 85;
 
   return {
@@ -983,7 +960,6 @@ export function analyzeArenaReadiness(doc: JsonValue | null): ArenaReadinessRepo
     autoFixableCount,
     manualActionCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
   };
@@ -1038,7 +1014,6 @@ export interface ArenaSuiteMapEntry {
   routeHealthScore: number;
   matchFairnessScore: number;
   readinessScore: number;
-  grade: ArenaReadinessGrade;
   readyForRelease: boolean;
   errorCount: number;
   warningCount: number;
@@ -1063,7 +1038,6 @@ export interface ArenaSuiteBenchmarkReport {
   errorCount: number;
   warningCount: number;
   playlistScore: number;
-  grade: ArenaReadinessGrade;
   maps: ArenaSuiteMapEntry[];
   findings: ArenaSuiteFinding[];
   summary: string;
@@ -1200,7 +1174,6 @@ export function benchmarkArenaSuite(
       routeHealthScore: readiness.routeHealthScore,
       matchFairnessScore: readiness.matchFairnessScore,
       readinessScore: readiness.readinessScore,
-      grade: readiness.grade,
       readyForRelease: readiness.readyForRelease,
       errorCount: readiness.totalErrors,
       warningCount: readiness.totalWarnings,
@@ -1240,7 +1213,7 @@ export function benchmarkArenaSuite(
           severity: "error",
           code: "ARENA_NOT_READY",
           arenaId: m.entryId,
-          message: `Arena '${m.label}' (${m.entryId}) is not release-ready (Grade ${m.grade} ${m.readinessScore}%, ${m.errorCount}e/${m.warningCount}w).`,
+          message: `Arena '${m.label}' (${m.entryId}) needs work (advice score ${m.readinessScore}%, ${m.errorCount}e/${m.warningCount}w).`,
         });
       }
     }
@@ -1346,15 +1319,14 @@ export function benchmarkArenaSuite(
     totalMaps === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
-  const grade = arenaReadinessGrade(playlistScore);
 
-  const summary = `Arena Suite Grade ${grade} (${playlistScore}%) · ${totalMaps} map(s) · ${readyMapCount}/${totalMaps} ready · ${coveredScaleTiers.length}/3 scales · ${coveredPacingTiers.length}/3 pacings · ${distinctUnitHulls.length} hull(s) · ${errorCount}e/${warningCount}w`;
+  const summary = `Arena Suite: advice score ${playlistScore}% · ${totalMaps} map(s) · ${readyMapCount}/${totalMaps} clear · ${coveredScaleTiers.length}/3 scales · ${coveredPacingTiers.length}/3 pacings · ${distinctUnitHulls.length} hull(s) · ${errorCount}e/${warningCount}w`;
 
   const mdLines: string[] = [
     "## Arena Map Suite Diversity & Balance Benchmark",
     "",
-    `- **Score:** Grade ${grade} (${playlistScore}%) — ${errorCount} error(s), ${warningCount} warning(s)`,
-    `- **Playlist:** ${totalMaps} arena(s) · ${readyMapCount}/${totalMaps} release-ready · ${totalSpawns} spawn(s) · avg readiness ${averageReadinessScore}% · avg fairness ${averageFairnessScore}% · avg route ${averageRouteScore}%`,
+    `- **Advice score:** ${playlistScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
+    `- **Playlist:** ${totalMaps} arena(s) · ${readyMapCount}/${totalMaps} clear · ${totalSpawns} spawn(s) · avg readiness ${averageReadinessScore}% · avg fairness ${averageFairnessScore}% · avg route ${averageRouteScore}%`,
     `- **Scale Coverage:** ${coveredScaleTiers.length}/3 (${coveredScaleTiers.length > 0 ? coveredScaleTiers.join(", ") : "none"})`,
     `- **Hold Pacing:** ${coveredPacingTiers.length}/3 (${coveredPacingTiers.length > 0 ? coveredPacingTiers.join(", ") : "none"})`,
     `- **Unit Hull Roster:** ${distinctUnitHulls.length} distinct hull(s)${distinctUnitHulls.length > 0 ? ` (${distinctUnitHulls.join(", ")})` : ""}`,
@@ -1365,14 +1337,14 @@ export function benchmarkArenaSuite(
       "",
       "### Arena Map Matrix (Weakest First)",
       "",
-      "| Arena | Scale | Pacing | Spawns | Hulls | Route | Fairness | Readiness |",
+      "| Arena | Scale | Pacing | Spawns | Hulls | Route | Fairness | Advice score |",
       "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     );
     for (const m of maps) {
       const pacingCell =
         m.primaryHoldSeconds > 0 ? `${m.pacingTier} (${m.primaryHoldSeconds}s)` : m.pacingTier;
       mdLines.push(
-        `| \`${m.entryId}\` (${m.label}) | ${m.scaleTier} (${m.widthM}x${m.heightM}m) | ${pacingCell} | ${m.redSpawns}v${m.blueSpawns} | ${m.distinctUnitHulls.length} | ${m.routeHealthScore}% | ${m.matchFairnessScore}% | ${m.grade} (${m.readinessScore}%) |`,
+        `| \`${m.entryId}\` (${m.label}) | ${m.scaleTier} (${m.widthM}x${m.heightM}m) | ${pacingCell} | ${m.redSpawns}v${m.blueSpawns} | ${m.distinctUnitHulls.length} | ${m.routeHealthScore}% | ${m.matchFairnessScore}% | ${m.readinessScore}% |`,
       );
     }
   }
@@ -1403,7 +1375,6 @@ export function benchmarkArenaSuite(
     errorCount,
     warningCount,
     playlistScore,
-    grade,
     maps,
     findings,
     summary,

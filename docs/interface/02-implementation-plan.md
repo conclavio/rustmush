@@ -960,8 +960,7 @@ a reason the plan did not have in front of it:
   there too. So the combat content lives on **screen 5 (rolls)** in both
   clients, which becomes the dice-and-damage screen: the TUI's screen 5 is
   a vitals pane (left, `PaneContent::Vitals`, cyan frame) beside the rolls
-  pane; the web's rolls screen is the roll builder above, the vitals board
-  beside the roll list. The manifest gate is the `.vitals` feed, not the
+  pane; the web's rolls screen is the vitals board beside the roll list. The manifest gate is the `.vitals` feed, not the
   ruleset: a WoD character gets the same board (health, blood, willpower)
   as a Shadowrun one (monitors, edge, wound, limits, initiative) — the
   frame is the contract and the client names nothing.
@@ -974,20 +973,15 @@ a reason the plan did not have in front of it:
   grouped by three with the level and detail, `✓ ◐ ✗` condition column;
   ASCII fallbacks). The Shadowrun wound modifier is the frame's `detail`,
   shown beside the track (the current penalty; look-back I6-C12).
-- **Roll builder.** Web: `RollBuilder.svelte` over `src/lib/rollbuilder.ts`
-  — pickers from every dotted, categorised, player-visible field grouped in
-  schema order, difficulty 3–9, the `/spec` switch, `Roll` sends and
-  `Edit` puts the line in the composer. The `/wp` toggle is **not**
-  offered: the WoD `+roll/wp` path answers "Willpower-backed rolls use the
-  authoritative action surface; open +actions" (K8.4), so a toggle would
-  build a refused line. TUI: `^R` opens the box with `+roll ` ready and
-  Tab completes the sheet's categorised traits inside the line (after a
-  space or `+`) — the TUI's roll builder is the line itself, which fits a
+- **Roll builder.** The web had a form of pickers, which went on 2026-12-22
+  (B-478): this game never opens the rolls screen. TUI: `^R` opens the box
+  with `+roll ` ready and Tab completes the sheet's categorised traits
+  inside the line (after a space or `+`) — the TUI's roll builder is the line itself, which fits a
   line-oriented client better than a pane overlay would.
 - **Tests.** Web: `widgets.test.ts` (clamping, grouping, the map, cells),
-  `rollbuilder.test.ts` (groups, band, lines), `vitalsboard.test.ts` (the
-  probe: no `stun|edge|blood|willpower|shadowrun|wod|…` in the widget,
-  board or builder sources); the vitals store's lower-revision rule and
+  `vitalsboard.test.ts` (the probe: no
+  `stun|edge|blood|willpower|shadowrun|wod|…` in the widget or board
+  sources); the vitals store's lower-revision rule and
   the sheet's staff-only gate were pinned in I4/I1. Rust:
   `render_vitals_rows` tests (each widget kind, ASCII and UTF-8, empty
   boxes and `min > max` never panic), the `^R`/Tab completion test in

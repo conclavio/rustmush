@@ -83,7 +83,7 @@ fn move_person(ctx: &mut Ctx<'_>, actor: ObjId, room: ObjId) -> Result<(), Strin
     Ok(())
 }
 
-/// Refuse while `unit` has a flight that is not over.
+/// Whether `unit` has no flight that is still open: nobody leaves her before that.
 fn flight_over(ctx: &impl Reads, unit: ObjId) -> Result<(), String> {
     let h = ctx
         .world()
@@ -104,7 +104,7 @@ fn flight_over(ctx: &impl Reads, unit: ObjId) -> Result<(), String> {
 }
 
 fn released(ctx: &mut Ctx<'_>, unit: ObjId, actor: ObjId, carrier: ObjId) -> Result<bool, String> {
-    flight_over(&*ctx, unit)?;
+    flight_over(ctx, unit)?;
     let reader = ctx
         .w
         .module_state::<crate::detachment::sortie::SortieHandles>()
@@ -195,8 +195,8 @@ fn rental_to_board(
         .module_state::<crate::TacsimStore>()
         .ok_or("Rig leases unavailable.")?;
     let mut rentals = store
-        .tv_leases_of(actor)
-        .filter(|r| r.live() && named.is_none_or(|n| n == r.slot))
+        .tv_leases_live_of(actor)
+        .filter(|r| named.is_none_or(|n| n == r.slot))
         .cloned()
         .collect::<Vec<_>>();
     // Doc 39 cut IN.9 (§4.13): or a rig titled to them (or an org they act for) riding a
@@ -440,29 +440,33 @@ fn authority_reader(
         .as_ref()
 }
 
-pub(crate) fn unseat_npc(
-    ctx: &mut Ctx<'_>,
+/// Where a hire sits who may leave their unit.
+struct Seat {
+    unit: ObjId,
+    carrier: ObjId,
+    /// The room of the carrier's bay that they step into.
+    bay: ObjId,
+}
+
+/// **The seat that `actor`'s hire `npc` may leave now**: their unit stands in its carrier's bay, and
+/// the two of them are aboard.
+fn seat_of(
+    w: &World,
+    actor: ObjId,
     npc: ObjId,
-    h: &crate::detachment::crew::CrewHandles,
-) -> Result<String, String> {
-    if ctx.authoritative_commit_pending() {
-        return Err("NPC unseating unavailable.".into());
-    }
-    let contract = ctx
-        .action_state(&h.contracts, &npc)
-        .map_err(|e| e.to_string())?
-        .filter(|c| c.employer == ctx.actor && c.npc == npc)
+    contract: Option<&crate::detachment::crew::CrewContract>,
+) -> Result<Seat, String> {
+    let contract = contract
+        .filter(|c| c.employer == actor && c.npc == npc)
         .ok_or("Crew contract unavailable.")?;
     contract.validate()?;
-    let person = ctx
-        .w
+    let person = w
         .get(npc)
         .filter(|o| o.kind == ObjKind::Npc && !o.flags.contains(Flags::GOING))
         .ok_or("Crew unavailable.")?;
     let room = person.location.ok_or("Crew location unavailable.")?;
-    let space = mush_sim::anchored_space_of(ctx.w, room).ok_or("Crew is not inside a unit.")?;
-    let state = ctx
-        .w
+    let space = mush_sim::anchored_space_of(w, room).ok_or("Crew is not inside a unit.")?;
+    let state = w
         .module_state::<SpatialState>()
         .ok_or("Spatial state unavailable.")?;
     let unit = match state.spaces.get(&space).map(|s| &s.anchor) {
@@ -475,15 +479,46 @@ pub(crate) fn unseat_npc(
     else {
         return Err("The unit must return to the carrier's bay first.".into());
     };
-    let (view, _) = super::ship::hull_of_room(ctx.w, bay_room)
+    let (view, _) = super::ship::hull_of_room(w, bay_room)
         .ok_or("The unit must return to the carrier's bay first.")?;
     let carrier = view.hull();
-    let bay = bay(ctx.w, unit, carrier)?;
-    if !projection::physically_aboard(ctx.w, ctx.actor, carrier)
-        || !projection::physically_aboard(ctx.w, npc, unit)
+    let bay = bay(w, unit, carrier)?;
+    if !projection::physically_aboard(w, actor, carrier)
+        || !projection::physically_aboard(w, npc, unit)
     {
         return Err("Board the actual carrier with your contracted crew first.".into());
     }
+    Ok(Seat { unit, carrier, bay })
+}
+
+/// **Whether `+sortie/unseat` takes `actor`'s hire `npc` out of their unit now**, or asks for the
+/// controls first, which they still hold.
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_unseat(
+    ctx: &impl Reads,
+    actor: ObjId,
+    npc: ObjId,
+    contract: &crate::detachment::crew::CrewContract,
+) -> Result<(), String> {
+    let seat = seat_of(ctx.world(), actor, npc, Some(contract))?;
+    flight_over(ctx, seat.unit)
+}
+
+pub(crate) fn unseat_npc(
+    ctx: &mut Ctx<'_>,
+    npc: ObjId,
+    h: &crate::detachment::crew::CrewHandles,
+) -> Result<String, String> {
+    if ctx.authoritative_commit_pending() {
+        return Err("NPC unseating unavailable.".into());
+    }
+    let contract = ctx
+        .action_state(&h.contracts, &npc)
+        .map_err(|e| e.to_string())?;
+    let Seat { unit, carrier, bay } = seat_of(ctx.w, ctx.actor, npc, contract)?;
     if !released(ctx, unit, npc, carrier)? {
         return Ok(format!(
             "Control release requested for NPC #{}. Once it settles, repeat +sortie/unseat #{}.",

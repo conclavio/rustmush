@@ -407,7 +407,7 @@ pub struct TacsimStore {
     /// lease's record ([`crate::port::tv::TvLease`]), keyed by the lease contract.
     /// Persisted on the enrolment pattern: one whole-document post-image per lease
     /// through [`put_tv_lease`]; an unreadable one bars only its own lease.
-    pub(crate) tv_leases: BTreeMap<u64, crate::port::tv::TvLeaseState>,
+    pub(crate) tv_leases: crate::port::lease_table::LeaseTable,
     /// **Doc 36 cut GC.8** — `tacsim:baywork:{hull}`: each hull's bay record
     /// ([`crate::port::bay_work::BayHull`]): its berth and its open or last repair order.
     /// Persisted through [`put_bay_hull`]; an unreadable one holds its hull.
@@ -441,7 +441,7 @@ pub struct TacsimStore {
     /// **Doc 39 cut IN.3** — `tacsim:works:{id}`: each order contract
     /// ([`crate::port::works::WorksContract`]), keyed by its escrow vault. Persisted through
     /// [`put_works`]; an unreadable one is held (the arm skips it) until staff repair it.
-    pub(crate) works: BTreeMap<u64, crate::port::works::WorksState>,
+    pub(crate) works: crate::port::works_table::WorksTable,
     /// **Doc 39 cut IN.9** — the yard's records ([`crate::port::owned::YardBook`]):
     /// `tacsim:owned_hull:{hull}`, `tacsim:hull_provenance:{order}` and
     /// `tacsim:commission:{order}`, each loaded by [`crate::port::owned::load`].
@@ -864,32 +864,17 @@ impl TacsimStore {
         self.enrolments.values()
     }
 
-    /// **Every readable order contract** (doc 39 cut IN.3), in id order.
+    /// **Every readable order contract** (doc 39 cut IN.3), in id order, the closed ones included.
+    /// It copies them all, so the game itself reads the indexes of the table instead.
     #[must_use]
     pub fn works_contracts(&self) -> Vec<crate::port::works::WorksContract> {
-        self.works
-            .values()
-            .filter_map(|state| match state {
-                crate::port::works::WorksState::Present(c) => Some((**c).clone()),
-                crate::port::works::WorksState::Unreadable(_) => None,
-            })
-            .collect()
-    }
-
-    /// The order contracts whose documents do not read, in id order, with what each still names.
-    pub(crate) fn works_dark(
-        &self,
-    ) -> impl Iterator<Item = (u64, &crate::port::works::DarkContract)> {
-        self.works.iter().filter_map(|(id, state)| match state {
-            crate::port::works::WorksState::Present(_) => None,
-            crate::port::works::WorksState::Unreadable(dark) => Some((*id, dark)),
-        })
+        self.works.all().cloned().collect()
     }
 
     /// **One order contract** (doc 39 cut IN.3), as the store holds it.
     #[must_use]
     pub fn works_contract(&self, id: u64) -> Option<&crate::port::works::WorksState> {
-        self.works.get(&id)
+        self.works.get(id)
     }
 
     /// **A workshop's shop bale** (doc 39 cut IN.8): the bale (empty when no key claims the
@@ -1007,43 +992,33 @@ impl TacsimStore {
     /// `None` when no key claims the lease.
     #[must_use]
     pub fn tv_lease(&self, lease: u64) -> Option<&crate::port::tv::TvLeaseState> {
-        self.tv_leases.get(&lease)
+        self.tv_leases.get(lease)
     }
 
     /// **Every readable rig lease record of `pilot`** (doc 20 cut SM.3a), in lease
     /// order, any status.
     pub fn tv_leases_of(&self, pilot: ObjId) -> impl Iterator<Item = &crate::port::tv::TvLease> {
-        self.tv_leases
-            .values()
-            .filter_map(move |state| match state {
-                crate::port::tv::TvLeaseState::Present(record) if record.pilot == pilot => {
-                    Some(record)
-                }
-                crate::port::tv::TvLeaseState::Present(_)
-                | crate::port::tv::TvLeaseState::Unreadable { .. } => None,
-            })
+        self.tv_leases.all_of(pilot)
     }
 
-    /// **Every readable rig lease record on `tv`** (doc 32 cut CF.6c), in lease order, any
-    /// status.
-    pub fn tv_leases_on(&self, tv: ObjId) -> impl Iterator<Item = &crate::port::tv::TvLease> {
-        self.tv_leases
-            .values()
-            .filter_map(move |state| match state {
-                crate::port::tv::TvLeaseState::Present(record) if record.tv == tv => Some(record),
-                crate::port::tv::TvLeaseState::Present(_)
-                | crate::port::tv::TvLeaseState::Unreadable { .. } => None,
-            })
+    /// The rig lease records of `pilot` that are not returned, in lease order.
+    pub(crate) fn tv_leases_live_of(
+        &self,
+        pilot: ObjId,
+    ) -> impl Iterator<Item = &crate::port::tv::TvLease> {
+        self.tv_leases.live_of(pilot)
+    }
+
+    /// **The newest readable rig lease record on `tv`** (doc 32 cut CF.6c), any status.
+    #[must_use]
+    pub fn tv_lease_last_on(&self, tv: ObjId) -> Option<&crate::port::tv::TvLease> {
+        self.tv_leases.last_on(tv)
     }
 
     /// **Every live rig lease record** (doc 36a lane 3, P1-6), in lease order: what a boarding
     /// reads to find the rig whose lessee delegated its crewing to the actor.
     pub fn tv_leases_live(&self) -> impl Iterator<Item = &crate::port::tv::TvLease> {
-        self.tv_leases.values().filter_map(|state| match state {
-            crate::port::tv::TvLeaseState::Present(record) if record.live() => Some(record),
-            crate::port::tv::TvLeaseState::Present(_)
-            | crate::port::tv::TvLeaseState::Unreadable { .. } => None,
-        })
+        self.tv_leases.live()
     }
 
     /// **The live rig lease record on `tv`** (doc 20 cut SM.3a; reviewer F2): the
@@ -1051,20 +1026,14 @@ impl TacsimStore {
     /// Forfeit). At most one by construction: a take refuses a rig with one.
     #[must_use]
     pub fn tv_lease_on(&self, tv: ObjId) -> Option<&crate::port::tv::TvLease> {
-        self.tv_leases.values().find_map(|state| match state {
-            crate::port::tv::TvLeaseState::Present(record) if record.tv == tv && record.live() => {
-                Some(record)
-            }
-            crate::port::tv::TvLeaseState::Present(_)
-            | crate::port::tv::TvLeaseState::Unreadable { .. } => None,
-        })
+        self.tv_leases.live_on(tv)
     }
 
     /// **Whether an unreadable rig lease record names `who`** (doc 20 cut SM.3a)
     /// as its pilot, its hull or its TV, so far as its body could be read.
     #[must_use]
     pub fn tv_lease_unreadable_for(&self, who: ObjId) -> bool {
-        self.tv_leases.values().any(|state| match state {
+        self.tv_leases.dark().any(|state| match state {
             crate::port::tv::TvLeaseState::Unreadable { pilot, hull, tv } => {
                 [pilot, hull, tv].iter().any(|obj| **obj == Some(who))
             }
@@ -1965,16 +1934,27 @@ impl TacsimStore {
         Ok(())
     }
 
-    /// The whole pack set that `incoming` is judged in (`P2-TSW-44`): the compiled-in
-    /// `fielded_sources()`, then the newest loaded pack of each id, then `incoming` by id. A rules
-    /// pack takes effect at the next build, so it is judged with the other rules packs that wait
-    /// for it; a world pack takes effect now, so it is not.
+    /// The whole pack set that `incoming` is judged in (`P2-TSW-44`), with `incoming` by its id. A
+    /// rules pack takes effect at the next build, so it is judged with the other rules packs that
+    /// wait for it; a world pack takes effect now, so it is not.
     fn studio_merged_packs(
         &self,
         incoming: &LoadedPack,
     ) -> Result<Vec<LoadedPack>, crate::definitions::DefinitionError> {
-        let waiting = (incoming.pack.manifest().kind() == mush_content::PackKind::RulesDefinition)
-            .then_some(&self.studio_rules);
+        let manifest = incoming.pack.manifest();
+        let mut by_id =
+            self.studio_packs(manifest.kind() == mush_content::PackKind::RulesDefinition)?;
+        by_id.insert(manifest.id().clone(), incoming.clone());
+        Ok(by_id.into_values().collect())
+    }
+
+    /// The compiled-in `fielded_sources()`, then the newest loaded pack of each id, and for the next
+    /// build then the rules packs that wait for it.
+    fn studio_packs(
+        &self,
+        next_build: bool,
+    ) -> Result<BTreeMap<CanonicalId, LoadedPack>, crate::definitions::DefinitionError> {
+        let waiting = next_build.then_some(&self.studio_rules);
         let mut by_id: BTreeMap<CanonicalId, LoadedPack> = BTreeMap::new();
         for src in crate::definitions::content::fielded_sources() {
             let pack = crate::pack::load_pack(&src.bytes).map_err(|error| {
@@ -1998,8 +1978,26 @@ impl TacsimStore {
             }
             by_id.insert(id.clone(), loaded.clone());
         }
-        by_id.insert(incoming.pack.manifest().id().clone(), incoming.clone());
-        Ok(by_id.into_values().collect())
+        Ok(by_id)
+    }
+
+    /// The unit designs of the next build as their packs have them, so without the cab that a class
+    /// template gives.
+    pub(crate) fn next_build_units(
+        &self,
+    ) -> Result<
+        BTreeMap<CanonicalId, crate::definitions::UnitSpec>,
+        crate::definitions::DefinitionError,
+    > {
+        let packs = self.studio_packs(true)?;
+        Ok(packs
+            .values()
+            .flat_map(|loaded| loaded.pack.entries())
+            .filter_map(|(id, entry)| match entry {
+                PackEntry::Unit(def) => Some((id.clone(), def.clone())),
+                _ => None,
+            })
+            .collect())
     }
 
     /// Dry-run the catalog build that `incoming` belongs to, without mutating `self` (`P2-TSW-44`).
@@ -2814,13 +2812,17 @@ pub(crate) fn put_works(ctx: &mut Ctx<'_>, contract: &crate::port::works::WorksC
 /// **Install a retrieval record and queue its document** (doc 41 cut RS.5): the RAM row, then
 /// one whole-document `JsonSet` ([`put_bay_hull`]'s shape).
 pub(crate) fn put_retrieval(ctx: &mut Ctx<'_>, order: &crate::surface::retrieval::RetrievalOrder) {
-    let key = crate::surface::retrieval::retrieval_key(order.hull);
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.retrievals.insert(
-            order.hull,
-            crate::surface::retrieval::RetrievalSlot::Present(Box::new(order.clone())),
-        );
+    use crate::surface::retrieval::{RetrievalSlot, readers, retrieval_key};
+    let key = retrieval_key(order.hull);
+    let slot = RetrievalSlot::Present(Box::new(order.clone()));
+    let store = ctx.w.module_state_mut::<TacsimStore>();
+    let before = store.and_then(|store| store.retrievals.insert(order.hull, slot));
+    // Whoever had the job and has it no more is told too.
+    let mut told = readers(ctx.w, order);
+    if let Some(RetrievalSlot::Present(before)) = &before {
+        told.extend(readers(ctx.w, before));
     }
+    crate::port_jobs_feed::work_changed(ctx.w, told);
     let value = match serde_json::to_value(order) {
         Ok(value) => value,
         Err(error) => {
@@ -2904,13 +2906,20 @@ fn load_locker(store: &mut TacsimStore, key: &str, value: &serde_json::Value) {
 /// **Install a hull's bay record and queue its document** (doc 36 cut GC.8): the RAM row,
 /// then one whole-document `JsonSet` ([`put_tv_lease`]'s shape).
 pub(crate) fn put_bay_hull(ctx: &mut Ctx<'_>, record: &crate::port::bay_work::BayHull) {
+    put_moved_hull(ctx, record, None);
+}
+
+/// [`put_bay_hull`] for a hull that the bay has just moved out of the room `left`.
+pub(crate) fn put_moved_hull(
+    ctx: &mut Ctx<'_>,
+    record: &crate::port::bay_work::BayHull,
+    left: Option<ObjId>,
+) {
     let key = crate::port::bay_work::bay_key(record.hull);
-    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
-        store.bay_hulls.insert(
-            record.hull,
-            crate::port::bay_work::BayHullState::Present(record.clone()),
-        );
-    }
+    let state = crate::port::bay_work::BayHullState::Present(record.clone());
+    let store = ctx.w.module_state_mut::<TacsimStore>();
+    let before = store.and_then(|store| store.bay_hulls.insert(record.hull, state));
+    crate::port_industry_feed::bay_changed(ctx, before.as_ref(), record, left);
     let value = match serde_json::to_value(record) {
         Ok(value) => value,
         Err(error) => {
@@ -3252,11 +3261,23 @@ pub(crate) fn put_tv_prefs(ctx: &mut Ctx<'_>, prefs: &crate::port::tv::TvPrefs) 
 /// is structurally unreachable; if it ever happened, it logs and writes a minimal
 /// `{schema, hull}` body so **the key still exists** — which loads as unreadable
 /// and refuses that hull's undock until staff repair it.
+///
+/// The plan of an organization's ship says who flies her, so the other members lose their helm to
+/// that pilot, or get it back, and with it the command of another ship that they are aboard. Their
+/// `space.cockpit` frame goes with it (doc 53 unit CL.8).
 pub(crate) fn put_voyage(ctx: &mut Ctx<'_>, voyage: &crate::port::voyage::Voyage) {
     let key = crate::port::voyage::voyage_key(voyage.hull);
+    let flyer = crate::port::owned::org_flyer(ctx.w, voyage.hull);
     if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
         store.voyage_keys.insert(key.clone());
         store.voyages.insert(voyage.hull, voyage.clone());
+    }
+    if crate::port::owned::org_flyer(ctx.w, voyage.hull) != flyer {
+        crate::space::commands::push_helm_panels(
+            ctx,
+            voyage.hull,
+            crate::port::owned::may_take_out,
+        );
     }
     let value = match serde_json::to_value(voyage) {
         Ok(value) => value,
@@ -5240,6 +5261,10 @@ mod tests {
             store.tv_lease(7),
             Some(crate::port::tv::TvLeaseState::Present(_))
         ));
-        assert_eq!(store.tv_leases.len(), 1, "no projection is a lease record");
+        assert_eq!(
+            store.tv_leases.values().count(),
+            1,
+            "no projection is a lease record"
+        );
     }
 }

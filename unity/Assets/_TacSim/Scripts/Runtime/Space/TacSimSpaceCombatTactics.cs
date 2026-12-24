@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using TacSim.Net;
+using TacSim.World;
 using UnityEngine;
 
 namespace TacSim.Space
@@ -162,22 +163,8 @@ namespace TacSim.Space
         }
 
         /// <summary>
-        /// Review B-196 / B-31: Normalizes tow/contact hull identifiers (`#42`, `hull.42`, `ship.42`)
-        /// so server prose refs match holotank contact IDs.
-        /// </summary>
-        public static string NormalizeSpaceHullToken(string raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            string s = raw.Trim();
-            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
-            else if (s.StartsWith("hull.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
-            else if (s.StartsWith("ship.", StringComparison.OrdinalIgnoreCase)) s = s.Substring(5);
-            return s.Trim().ToLowerInvariant();
-        }
-
-        /// <summary>
-        /// Review B-196 / B-30: Mirrors `crates/tacsim/src/space/commands.rs:208-223` bridge station
-        /// channel permissions. Unassigned/solo seat permits all channels.
+        /// Review B-196 / B-30: Mirrors `BridgeRole::channel_names` in `crates/tacsim/src/space/commands.rs`.
+        /// The station `none` controls nothing. Before a frame says which one the player holds, all are open.
         /// </summary>
         public static bool BridgeSeatHasChannel(string seat, string channel)
         {
@@ -189,7 +176,7 @@ namespace TacSim.Space
             if (norm == "ew") return ch == "sensors";
             if (norm == "engineering") return ch == "damage_control";
             if (norm == "flight_ops") return ch == "flight_ops";
-            return true;
+            return false;
         }
 
         public static string BuildSalvageTowCommand(string targetId, bool release = false)
@@ -654,7 +641,7 @@ namespace TacSim.Space
             double pdcRangeKm = 0.0)
         {
             int safeHull = Math.Max(0, Math.Min(100, hullPct));
-            int safeHeatPct = Math.Max(0, Math.Min(100, (int)Math.Round(Math.Max(0, Math.Min(1000, heatPermille)) / 10.0)));
+            int safeHeatPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(Math.Max(0, Math.Min(1000, heatPermille)) / 10.0)));
             int safeDv = Math.Max(0, deltaVMps);
             string hullCol = safeHull < 30 ? "#FF5555" : (safeHull < 60 ? "#FFCC55" : "#66FFAA");
             string heatCol = safeHeatPct >= 85 ? "#FF5555" : (safeHeatPct >= 65 ? "#FFBB44" : "#66DDFF");
@@ -863,7 +850,7 @@ namespace TacSim.Space
                 }
                 if (heatPermille >= 850)
                 {
-                    int heatPct = Math.Max(0, Math.Min(100, (int)Math.Round(heatPermille / 10.0)));
+                    int heatPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(heatPermille / 10.0)));
                     alerts.Add(new SpaceCombatAlertItem
                     {
                         Id = "heat_critical",

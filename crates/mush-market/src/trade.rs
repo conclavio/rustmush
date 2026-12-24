@@ -1783,15 +1783,14 @@ pub fn asset_on_sale(w: &mush_core::World, object: ObjId) -> bool {
         || live_title_sale(w, object).is_some()
 }
 
-/// **The live sale of `object`'s title by its holder, if any** ([`sells_title_of`]): a walk over
-/// the economy's contracts, which its own per-issuer and per-party caps already bound. An object
-/// with no live title has no sale.
+/// **The live sale of `object`'s title by its holder, if any** ([`sells_title_of`]), among the
+/// holder's own live contracts. An object with no live title has no sale.
 #[must_use]
 pub fn live_title_sale(w: &mush_core::World, object: ObjId) -> Option<ContractId> {
     let snapshot = w.module_state::<EconomyStore>()?.snapshot();
     let owner = snapshot.asset(object)?.title_owner.clone();
     snapshot
-        .contracts()
+        .contracts_of(&owner, false)
         .find(|c| sells_title_of(c, object, &owner))
         .map(|c| c.id)
 }
@@ -2001,7 +2000,7 @@ fn standing_sells(ctx: &Ctx<'_>, seller: ObjId, object: ObjId, vendor: &Vendor) 
     };
     for c in store
         .snapshot()
-        .contracts()
+        .live_contracts()
         .filter(|c| !c.state.is_terminal() && c.issuer == issuer)
     {
         for condition in &c.consent.conditions {
@@ -2547,10 +2546,6 @@ fn house_rule<'g>(
 /// **A sale of an indivisible good names one lot** (doc 39 cut IN.11).
 pub const ONE_LOT_A_SALE: &str = "A part sells one at a time: sell 1.";
 
-/// The page a lot scan reads at a time, and the pages it reads at most.
-const LOT_PAGE: usize = 256;
-const MAX_LOT_PAGES: usize = 64;
-
 /// **The lots of an indivisible `commodity` at `source` free to sell** (doc 39 cut IN.11): held
 /// by no lot hold (a listing, an order) and named by none of the seller's sales still in
 /// flight, in lot order. Doc 48 unit PL.8: of a grade the buyer `takes`.
@@ -2575,17 +2570,13 @@ fn sale_lots(
                 .collect()
         })
         .unwrap_or_default();
-    let mut out = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_LOT_PAGES {
-        // A lot family the market cannot read is refused, never read as no lots.
-        let page = ctx
-            .scan_action_state(&families.lots, cursor.as_deref(), LOT_PAGE)
-            .map_err(|error| MarketError::bad(format!("{SOURCE_UNREADABLE} ({error})")))?;
-        for entry in page.entries() {
-            let lot = entry.value();
-            if lot.endpoint() == source
-                && lot.commodity() == commodity
+    // A lot family the market cannot read is refused, never read as no lots.
+    let lots = mush_inventory::lots_at(ctx, &families, source)
+        .map_err(|error| MarketError::bad(format!("{SOURCE_UNREADABLE} ({error})")))?;
+    Ok(lots
+        .into_iter()
+        .filter(|lot| {
+            lot.commodity() == commodity
                 && takes(lot.grade().get())
                 && !flying.contains(&lot.id())
                 // A hold the market's context cannot read is not read as one (the stock
@@ -2595,17 +2586,9 @@ fn sale_lots(
                     .ok()
                     .flatten()
                     .is_none()
-            {
-                out.push(lot.id());
-            }
-        }
-        match page.next_after() {
-            Some(next) => cursor = Some(next.to_string()),
-            None => break,
-        }
-    }
-    out.sort();
-    Ok(out)
+        })
+        .map(mush_inventory::Lot::id)
+        .collect())
 }
 
 /// What a sale into a standing bid could take now (doc 20 cut SM.5, §7.2): read-only.
@@ -3665,19 +3648,6 @@ pub(crate) fn awaits_receipt_read(q: &Quote) -> bool {
             Some(PaidKind::Deliver) => q.settled.is_none(),
             None => false,
         }
-}
-
-/// Whether [`settled_sale`] has any proceeds-policy hook (`private_sale` or `settled`) to
-/// notify for `q` (P2-MOD-71). Shared between live settlement and boot-healed settlement
-/// (`boot::reconcile_contracts`) so the two paths can never drift apart.
-pub(crate) fn needs_proceeds_notification(q: &Quote) -> bool {
-    let Some(lot) = q.lot.as_ref() else {
-        return false;
-    };
-    q.visibility == crate::record::MarketVisibility::Hidden
-        || lot.kind == PaidKind::Deliver
-        || !q.cuts.is_empty()
-        || q.basis.minor() > 0
 }
 
 /// Tell the proceeds policy one sale into a bid settled (doc 18 cut IC10), or a person's lot

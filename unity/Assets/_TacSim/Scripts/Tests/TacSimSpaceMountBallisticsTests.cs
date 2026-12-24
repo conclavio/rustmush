@@ -122,7 +122,6 @@ namespace TacSim.Tests
             var emptyBefore = TacSimSpaceMountBallisticsModel.AnalyzePackReadiness(emptyPack);
             Assert.AreEqual(0, emptyBefore.MountCount);
             Assert.AreEqual(0, emptyBefore.ReadinessScore);
-            Assert.AreEqual("F", emptyBefore.Grade);
             Assert.AreEqual(4, emptyBefore.MissingFamilies.Count);
 
             Assert.IsFalse(TacSimSpaceMountBallisticsModel.HealPack(emptyPack).Changed, "The healer adds no mount.");
@@ -156,8 +155,7 @@ namespace TacSim.Tests
 
             Assert.IsNotNull(view.LastSpaceMountPackReadiness);
             Assert.AreEqual(94, view.LastSpaceMountPackReadiness.ReadinessScore);
-            Assert.AreEqual("A", view.LastSpaceMountPackReadiness.Grade);
-            StringAssert.Contains("Ordnance Readiness: Grade A", view.TelemetryText);
+            StringAssert.Contains($"Ordnance advice score {view.LastSpaceMountPackReadiness.ReadinessScore}%", view.TelemetryText);
 
             // The heat is legal, so the finding is advice and the healer leaves the laser as it is.
             var heal = view.TriggerHealSpaceMountPack();

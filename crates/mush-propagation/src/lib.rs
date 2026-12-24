@@ -75,8 +75,8 @@ pub mod schedule;
 pub mod service;
 
 pub use commands::{
-    ContactCells, NO_SUCH_CONTACT, NO_SUCH_ENVELOPE, SenderView, UNAVAILABLE, attribution,
-    contact_cells, render_contact, render_envelope, sender_view,
+    ContactCells, NO_SUCH_CONTACT, NO_SUCH_ENVELOPE, SenderView, UNAVAILABLE, acknowledgeable,
+    attribution, contact_cells, render_contact, render_envelope, sender_view,
 };
 pub use context::{
     ADJACENT_RANGE, DeliveryOutcome, DetectionOutcome, Geometry, Interference, JAMMING_BLOCKS_AT,

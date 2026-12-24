@@ -1564,7 +1564,6 @@ namespace TacSim.Tests
                 view.Refresh(stationDoc, ContentStudioCatalog.Empty());
                 Assert.IsNotNull(view.LastEvacuationReport);
                 Assert.AreEqual(1, view.LastEvacuationReport.TrappedRoomIds.Count);
-                Assert.AreEqual("B", view.LastEvacuationReport.SafetyGrade);
 
                 string exitId = view.TriggerAddEmergencyBulkheadEscape();
                 Assert.IsFalse(string.IsNullOrEmpty(exitId));
@@ -1572,7 +1571,6 @@ namespace TacSim.Tests
                 view.Refresh(committed, ContentStudioCatalog.Empty());
                 Assert.AreEqual(0, view.LastEvacuationReport.TrappedRoomIds.Count);
                 Assert.AreEqual(100, view.LastEvacuationReport.SafetyScore);
-                Assert.AreEqual("A", view.LastEvacuationReport.SafetyGrade);
             }
             finally
             {
@@ -1774,7 +1772,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, view.LastArenaMatchFairness.SpawnDelta);
                 Assert.AreEqual(0, view.LastArenaMatchFairness.EntryAreaDeltaPct);
                 Assert.AreEqual(85, view.LastArenaMatchFairness.MatchFairnessScore);
-                Assert.AreEqual("B", view.LastArenaMatchFairness.FairnessGrade);
             }
             finally
             {
@@ -2061,9 +2058,9 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void StationLayoutView_AutoSanitizeProse_ReplacesBannedClichesAndRestoresFullScore()
+        public void StationLayoutView_CutLongProse_CutsTheOverlongTextAndKeepsABannedTerm()
         {
-            var host = new GameObject("StationProseSanitizeHost");
+            var host = new GameObject("StationProseCutHost");
             try
             {
                 JsonNode committed = null;
@@ -2076,7 +2073,7 @@ namespace TacSim.Tests
                             ""kind"": ""room"",
                             ""def"": {
                                 ""name"": ""Berth"", ""kind"": ""indoor"",
-                                ""short_desc"": ""Docking berth."",
+                                ""short_desc"": """ + new string('A', 270) + @""",
                                 ""desc"": ""You see a warp ship docked on gravity plating."",
                                 ""surface"": { ""floor"": [""structure.hub"", 0] },
                                 ""footprint"": { ""rect"": [[0, 0], [10, 10]] },
@@ -2088,12 +2085,13 @@ namespace TacSim.Tests
                 view.Refresh(stDoc, ContentStudioCatalog.Empty());
                 Assert.Less(view.LastProseLintReport.ProseScore, 100);
 
-                int fixes = view.TriggerAutoSanitizeProse();
-                Assert.AreEqual(3, fixes);
-                Assert.IsNotNull(committed);
+                Assert.AreEqual(1, view.TriggerCutLongProse());
+                var berth = committed["entries"]["room.berth"]["def"];
+                Assert.AreEqual(256, berth.Str("short_desc", string.Empty).Length);
+                // The server only warns of a banned term, so the author finds the word (B-055).
+                Assert.AreEqual("You see a warp ship docked on gravity plating.", berth.Str("desc", string.Empty));
                 view.Refresh(committed, ContentStudioCatalog.Empty());
-                Assert.AreEqual(100, view.LastProseLintReport.ProseScore);
-                Assert.AreEqual(0, view.LastProseLintReport.Findings.Count);
+                Assert.AreEqual(0, view.TriggerCutLongProse());
             }
             finally
             {

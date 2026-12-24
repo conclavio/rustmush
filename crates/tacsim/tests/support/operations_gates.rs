@@ -11,9 +11,11 @@ use mush_proto::OutputEvent;
 use mush_testkit::TestWorld;
 use serde_json::{Value, json};
 
+use crate::gate_names::gates_in;
+
 /// Every gate: where it is, its act, the command that shows the act and does nothing, where there is
 /// one, and the command that does it. A `{name}` is a value of the gate's object, or of one around it.
-const GATES: [(&str, &str, Option<&str>, &str); 18] = [
+pub(crate) const GATES: [(&str, &str, Option<&str>, &str); 18] = [
     ("/license", "buy", Some("+license/buy"), "+license/buy go"),
     (
         "/rigs/lease_offers/*",
@@ -144,21 +146,6 @@ fn at<'a>(v: &'a Value, path: &str) -> Vec<(Words, &'a Value)> {
         found = found.into_iter().flat_map(inner).collect();
     }
     found
-}
-
-/// How many gates `v` has, whatever they are called and wherever they stand.
-fn gates_in(v: &Value) -> usize {
-    match v {
-        Value::Array(items) => items.iter().map(gates_in).sum(),
-        Value::Object(fields) => fields
-            .iter()
-            .map(|(key, v)| {
-                let gate = key.starts_with("can_") || key.starts_with("may_");
-                usize::from(gate && !v.is_null()) + gates_in(v)
-            })
-            .sum(),
-        _ => 0,
-    }
 }
 
 /// One act that a frame speaks of.

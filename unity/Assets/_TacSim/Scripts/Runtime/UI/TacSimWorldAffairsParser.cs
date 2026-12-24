@@ -32,8 +32,6 @@ namespace TacSim.UI
         public int Segments;
         public string Faction = string.Empty;
         public bool Completed;
-
-        public float Ratio => Segments > 0 ? Math.Max(0f, Math.Min(1f, (float)Filled / Segments)) : 0f;
     }
 
     public sealed class TerritoryHoldingEntry
@@ -91,22 +89,11 @@ namespace TacSim.UI
         public readonly List<string> PastOperations = new List<string>();
     }
 
-    public sealed class ChronicleEventEntry
-    {
-        public string Summary = string.Empty;
-        public readonly List<string> Entities = new List<string>();
-        public bool Retconned;
-    }
-
     public sealed class WorldAffairsSnapshot
     {
         public readonly List<WorldFactionEntry> Factions = new List<WorldFactionEntry>();
-        public readonly List<WorldClockEntry> Clocks = new List<WorldClockEntry>();
         public readonly List<TerritoryRegionEntry> Territories = new List<TerritoryRegionEntry>();
         public readonly OperationSnapshot Operation = new OperationSnapshot();
-        public readonly List<ChronicleEventEntry> Chronicle = new List<ChronicleEventEntry>();
-        public int ChronicleArchivePage = -1; // -1 = recent tail
-        public string ChronicleNotice = string.Empty;
 
         public string SelectedFactionName = string.Empty;
         public readonly List<string> SelectedFactionDossierLines = new List<string>();
@@ -115,20 +102,19 @@ namespace TacSim.UI
 
     /// <summary>
     /// Wave O: Pure, headless-testable state collector and parser for Corridor World Affairs
-    /// (`+factions`, `+faction <name>`, `+standing`, `+clocks`, `+territory`, `+operation`, `+chronicle`).
+    /// (`+factions`, `+faction <name>`, `+standing`, `+territory`, `+operation`). The clocks and the chronicle are only
+    /// read, so the window shows the server's words.
     /// </summary>
     public sealed class TacSimWorldAffairsState
     {
         private enum CaptureStream
         {
             None = 0,
-            FactionsList = 1,
-            ClocksList = 2,
-            TerritoryList = 3,
-            ChronicleList = 4,
-            OperationBlock = 5,
-            FactionDossier = 6,
-            StandingReceipts = 7
+            FactionsList,
+            TerritoryList,
+            OperationBlock,
+            FactionDossier,
+            StandingReceipts
         }
 
         private static readonly Regex RxFactionListRow = new Regex(
@@ -142,10 +128,6 @@ namespace TacSim.UI
         private static readonly Regex RxStandingReceipt = new Regex(
             @"^(?<delta>[+-]\d+):\s*(?<reason>.+?)\s+\[(?<cause>[^\]]+)\](?<void>\s+\(voided\))?$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-        private static readonly Regex RxClockRow = new Regex(
-            @"^(?<title>.+?)\s+\[(?<filled>\d+)/(?<segs>\d+)\]\s+[—-]\s+(?<faction>.+)$",
-            RegexOptions.Compiled);
 
         private static readonly Regex RxTerritoryRow = new Regex(
             @"^(?<region>.+?)\s+[—-]\s+(?<rest>.+)$",
@@ -185,14 +167,6 @@ namespace TacSim.UI
             @"^The\s+Republic's\s+bid:\s*(?<body1>.+?)\s+at\s+(?<pay>.+?)\s+a\s+tonne\s+at\s+(?<venue>[^.]+)\.\s*Sell\s+into\s+it\s+there:\s*\+market/sell\s+(?<id>\d+)=",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        private static readonly Regex RxChronicleArchiveHeader = new Regex(
-            @"^Previously,\s+in\s+the\s+chronicle\s+\(archive\s+page\s+(?<page>\d+)\):",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-        private static readonly Regex RxChronicleEntities = new Regex(
-            @"\s+\[(?<ents>[^\]]+)\]\s*$",
-            RegexOptions.Compiled);
-
         private static readonly Regex RxSafeFactionToken = new Regex(
             @"^[A-Za-z0-9][A-Za-z0-9 .,'&_-]{0,63}$",
             RegexOptions.Compiled);
@@ -208,12 +182,8 @@ namespace TacSim.UI
         public void Reset()
         {
             _snapshot.Factions.Clear();
-            _snapshot.Clocks.Clear();
             _snapshot.Territories.Clear();
             ResetOperation();
-            _snapshot.Chronicle.Clear();
-            _snapshot.ChronicleArchivePage = -1;
-            _snapshot.ChronicleNotice = string.Empty;
             _snapshot.SelectedFactionName = string.Empty;
             _snapshot.SelectedFactionDossierLines.Clear();
             _snapshot.SelectedFactionReceipts.Clear();
@@ -342,19 +312,6 @@ namespace TacSim.UI
                 return true;
             }
 
-            if (string.Equals(trimmed, "Faction clocks you know of:", StringComparison.Ordinal))
-            {
-                _stream = CaptureStream.ClocksList;
-                _snapshot.Clocks.Clear();
-                return true;
-            }
-            if (string.Equals(trimmed, "You know of no active faction clocks.", StringComparison.Ordinal))
-            {
-                _stream = CaptureStream.None;
-                _snapshot.Clocks.Clear();
-                return true;
-            }
-
             if (string.Equals(trimmed, "Territory:", StringComparison.Ordinal))
             {
                 _stream = CaptureStream.TerritoryList;
@@ -365,39 +322,6 @@ namespace TacSim.UI
             {
                 _stream = CaptureStream.None;
                 _snapshot.Territories.Clear();
-                return true;
-            }
-
-            if (string.Equals(trimmed, "Previously, in the chronicle:", StringComparison.Ordinal))
-            {
-                _stream = CaptureStream.ChronicleList;
-                _snapshot.Chronicle.Clear();
-                _snapshot.ChronicleArchivePage = -1;
-                _snapshot.ChronicleNotice = string.Empty;
-                return true;
-            }
-            var archMatch = RxChronicleArchiveHeader.Match(trimmed);
-            if (archMatch.Success)
-            {
-                _stream = CaptureStream.ChronicleList;
-                _snapshot.Chronicle.Clear();
-                _snapshot.ChronicleArchivePage = int.TryParse(archMatch.Groups["page"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) ? p : 0;
-                _snapshot.ChronicleNotice = string.Empty;
-                return true;
-            }
-            if (string.Equals(trimmed, "The chronicle is empty so far.", StringComparison.Ordinal))
-            {
-                _stream = CaptureStream.None;
-                _snapshot.Chronicle.Clear();
-                _snapshot.ChronicleArchivePage = -1;
-                _snapshot.ChronicleNotice = trimmed;
-                return true;
-            }
-            if (trimmed.StartsWith("Nothing of the chronicle is archived yet", StringComparison.Ordinal) ||
-                string.Equals(trimmed, "No such archive page.", StringComparison.Ordinal) ||
-                trimmed.StartsWith("Reading archive page ", StringComparison.Ordinal))
-            {
-                _snapshot.ChronicleNotice = trimmed;
                 return true;
             }
 
@@ -462,14 +386,6 @@ namespace TacSim.UI
                     }
                     return ParseFactionListRow(trimmed);
 
-                case CaptureStream.ClocksList:
-                    if (!indented)
-                    {
-                        _stream = CaptureStream.None;
-                        return false;
-                    }
-                    return ParseClockRow(trimmed);
-
                 case CaptureStream.TerritoryList:
                     if (!indented)
                     {
@@ -477,14 +393,6 @@ namespace TacSim.UI
                         return false;
                     }
                     return ParseTerritoryRow(trimmed);
-
-                case CaptureStream.ChronicleList:
-                    if (!indented)
-                    {
-                        _stream = CaptureStream.None;
-                        return false;
-                    }
-                    return ParseChronicleRow(trimmed);
 
                 case CaptureStream.OperationBlock:
                     return ParseOperationLine(trimmed, indented);
@@ -554,23 +462,6 @@ namespace TacSim.UI
             return true;
         }
 
-        private bool ParseClockRow(string trimmed)
-        {
-            var m = RxClockRow.Match(trimmed);
-            if (!m.Success) return false;
-            int filled = int.TryParse(m.Groups["filled"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int f) ? f : 0;
-            int segs = int.TryParse(m.Groups["segs"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int s) ? s : 1;
-            _snapshot.Clocks.Add(new WorldClockEntry
-            {
-                Title = m.Groups["title"].Value.Trim(),
-                Filled = filled,
-                Segments = Math.Max(1, segs),
-                Faction = m.Groups["faction"].Value.Trim(),
-                Completed = segs > 0 && filled >= segs
-            });
-            return true;
-        }
-
         private bool ParseTerritoryRow(string trimmed)
         {
             var m = RxTerritoryRow.Match(trimmed);
@@ -629,44 +520,6 @@ namespace TacSim.UI
 
             _snapshot.Territories.Add(region);
             return true;
-        }
-
-        private bool ParseChronicleRow(string trimmed)
-        {
-            if (trimmed.StartsWith("(nothing you may see", StringComparison.OrdinalIgnoreCase))
-            {
-                _snapshot.ChronicleNotice = trimmed;
-                return true;
-            }
-
-            bool retconned = false;
-            string body = trimmed;
-            if (body.EndsWith("(retconned)", StringComparison.OrdinalIgnoreCase))
-            {
-                retconned = true;
-                body = body.Substring(0, body.Length - "(retconned)".Length).Trim();
-            }
-
-            var ev = new ChronicleEventEntry { Retconned = retconned };
-            var em = RxChronicleEntities.Match(body);
-            if (em.Success)
-            {
-                string[] ents = em.Groups["ents"].Value.Split(',');
-                for (int i = 0; i < ents.Length; i++)
-                {
-                    string ent = ents[i].Trim();
-                    if (!string.IsNullOrEmpty(ent)) ev.Entities.Add(ent);
-                }
-                body = body.Substring(0, em.Index).Trim();
-            }
-
-            ev.Summary = body;
-            if (!string.IsNullOrEmpty(ev.Summary))
-            {
-                _snapshot.Chronicle.Add(ev);
-                return true;
-            }
-            return false;
         }
 
         private void ResetOperation()

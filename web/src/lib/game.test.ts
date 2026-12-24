@@ -1667,6 +1667,13 @@ describe("the cockpit feeds", () => {
     expect(lineTexts(app)).toContain("Not connected — command dropped.");
   });
 
+  it("a lost connection says how many commands of a run were not sent (53a B-229)", () => {
+    const { app, ws } = boot(ARENA_PANELS);
+    app.tacsim.batchDispatcher.enqueue(["+works/collect 1", "+works/collect 2", "+works/collect 3"], () => {});
+    ws.drop();
+    expect(lineTexts(app)).toContain("The connection was lost. 2 more commands were not sent.");
+  });
+
   it("a notice is rung once: the bridge's copy of its sentence is not a reply", () => {
     // What the bridge really sends each pulse (`arena_bridge.rs`, `on_frames`):
     // every notice's sentence as a `Sys` line tagged `arena-notice`, THEN the
@@ -4498,8 +4505,6 @@ describe("quest command palette route, step and cycle shortcuts", () => {
 
     // Switching lock to clamped derelict restores Attach Salvage Tow (requires Command/Helm seat for movement),
     // while holding tactical exposes Vacate and omits self-claim
-    app.tacsim.spaceClampedDerelict = "hulk_in";
-    app.tacsim.spaceBridgeSeat = "command";
     app.tacsim.observeSpaceCockpit({
       seated: true,
       delta_v_mps: 240,
@@ -4509,7 +4514,9 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         lock: { id: "hulk_in", label: "Drifter", range_m: 18_000, facet: "front" },
         mounts: [{ id: "laser_1", family: "laser", mode: "defense", state: "ready" }],
       },
+      bridge: { seat: "command", assigned: true, guidance: null, autopilot: null },
     });
+    app.tacsim.spaceClampedDerelict = "hulk_in";
     app.paletteQuery("/");
     const hulkCmds = app.paletteEntries.map((e) => e.insert);
     expect(hulkCmds).toContain("+helm/tow hulk_in");
@@ -4811,6 +4818,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.picture.spaceMode = null;
     app.picture.spaceDockingData = null;
     app.tacsim.spaceBridgeSeat = "tactical";
+    app.tacsim.spaceSeatAssigned = true;
     app.paletteQuery("/");
     const seatCmds = app.paletteEntries.map((e) => e.insert);
     expect(seatCmds).not.toContain("+helm/station helm");

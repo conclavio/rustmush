@@ -155,7 +155,7 @@ fn phase_of(
     })
 }
 
-/// The lots that a frame has read. One reading may walk every lot in the game, so none is made twice.
+/// The lots that a frame has read, so that no place is read twice.
 #[derive(Default)]
 struct FrameLots {
     /// Those in the escrows of the orders that wait to be collected.
@@ -248,7 +248,7 @@ fn build_order_json(
     let nothing = Vec::new();
     let deliver_blocked = refused(&|hook, desk| {
         works::check_deliver(hook, actor, desk, c, |from| {
-            lots.at(from, || works::escrow_lots(hook, from))
+            lots.at(from, || works::all_lots(hook, from))
         })
     });
     let collect_blocked = refused(&|hook, desk| {
@@ -327,18 +327,27 @@ pub(super) fn share_in_order(
 fn orders_in_view<'a>(
     w: &World,
     reader: Reader,
-    contracts: &'a [WorksContract],
+    store: &'a TacsimStore,
     include_closed: bool,
 ) -> Vec<&'a WorksContract> {
-    let mut seen: Vec<(Share, &WorksContract)> = contracts
-        .iter()
-        .filter(|c| include_closed || c.closed.is_none())
+    let orders: Vec<&WorksContract> = match reader.parties(w) {
+        Some(parties) => parties
+            .iter()
+            .flat_map(|party| store.works.of(party, include_closed))
+            .collect(),
+        None if include_closed => store.works.all().collect(),
+        None => store.works.open().collect(),
+    };
+    let mut seen: Vec<(Share, &WorksContract)> = orders
+        .into_iter()
         .filter_map(|c| {
             let share = share_in_order(w, reader, Some(c.requester), Some(&c.beneficiary))?;
             Some((share, c))
         })
         .collect();
     seen.sort_by_key(|(share, c)| (c.closed.is_some(), *share, Reverse((c.booked_ic, c.id))));
+    // One that the reader booked for an organization of theirs came from both.
+    seen.dedup_by_key(|(_, c)| c.id);
     seen.into_iter().map(|(_, c)| c).collect()
 }
 
@@ -352,10 +361,9 @@ pub(super) fn build_orders_section(
     dark: &[&DarkContract],
     include_closed: bool,
 ) -> Value {
-    let contracts = store.works_contracts();
     let open_dark = dark.iter().any(|body| !body.closed);
-    let seen = orders_in_view(w, reader, &contracts, include_closed);
-    // Read once for every order that waits to be collected: each read may walk all the lots.
+    let seen = orders_in_view(w, reader, store, include_closed);
+    // Read together for every order that waits to be collected.
     let waiting = seen.iter().take(MAX_ORDERS).filter(|c| {
         let bound = bound_order_in(ctx, c);
         to_collect(c, bound.as_ref().map(Option::as_ref).or(Err(())))
@@ -379,7 +387,7 @@ pub(super) mod tests {
     use mush_proto::OutputEvent;
 
     use crate::port::works::{Front, Goods, WorksState};
-    use crate::port_feed_wire::test_rig::{pull, rows};
+    use crate::port_feed_wire::test_rig::{pull, rows, wired_world};
     use crate::port_industry_feed::tests::{TestResult, enabled_world};
     use crate::port_industry_feed::{PORT_INDUSTRY_FEED, PortIndustryQuery};
 
@@ -561,6 +569,42 @@ pub(super) mod tests {
         let frame = pull(&mut tw, bob, PORT_INDUSTRY_FEED, all).ok_or("the feed answers")?;
         check_eq!(frame["orders"]["total"], json!(10));
         check_eq!(frame["orders"]["truncated"], json!(false));
+        Ok(())
+    }
+
+    /// An officer finds what anybody booked for their organization, and what they booked for it
+    /// themselves is there once.
+    #[test]
+    fn an_order_for_ones_organization_is_there_once() -> TestResult {
+        let mut tw = wired_world();
+        let [officer, clerk] = ["Officer", "Clerk"].map(|name| tw.spawn_player(name));
+        drop(tw.run(ObjId(1), "@org/create Guild"));
+        let grant = format!("@org/grant #{}=Guild economy.account.post", officer.0);
+        drop(tw.run(ObjId(1), &grant));
+        let guild = tw
+            .world()
+            .module_state::<mush_org::OrgStore>()
+            .and_then(|orgs| orgs.state().orgs().find(|org| org.name == "Guild"))
+            .map(|org| PrincipalId::Organization(org.id))
+            .ok_or("the guild")?;
+        for (id, requester) in [(1, officer), (2, clerk)] {
+            let mut order = sample_contract(id, requester, ObjId(0), None)?;
+            order.beneficiary = guild.clone();
+            tw.world_mut()
+                .module_state_mut::<TacsimStore>()
+                .ok_or("the store")?
+                .works
+                .insert(id, WorksState::Present(Box::new(order)));
+        }
+        for (who, told) in [(officer, &[1, 2][..]), (clerk, &[2])] {
+            let args = json!({ "sections": ["orders"] });
+            let frame = pull(&mut tw, who, PORT_INDUSTRY_FEED, args).ok_or("answers")?;
+            let ids: Vec<u64> = rows(&frame["orders"])?
+                .iter()
+                .filter_map(|row| row["id"].as_u64())
+                .collect();
+            check_eq!((who, &ids[..]), (who, told));
+        }
         Ok(())
     }
 

@@ -388,7 +388,6 @@ namespace TacSim.Tests
                 var tune1 = view.TriggerAutoTuneForMatchup();
                 Assert.IsTrue(tune1.Changed);
                 Assert.IsTrue(tune1.AfterReport.MeetsGoal);
-                Assert.AreEqual("A", tune1.AfterReport.Grade);
                 Assert.AreEqual(100, tune1.AfterReport.MatchupScore);
 
                 var tune2 = view.TriggerAutoTuneForMatchup();

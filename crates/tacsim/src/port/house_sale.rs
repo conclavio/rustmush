@@ -104,7 +104,7 @@ pub fn pending(w: &World, hull: ObjId, house: &PrincipalId) -> bool {
     w.module_state::<EconomyStore>().is_some_and(|economy| {
         economy
             .snapshot()
-            .contracts()
+            .contracts_of(house, false)
             .any(|c| is_sale_of(c, hull, house))
     })
 }

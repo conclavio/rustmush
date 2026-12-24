@@ -219,19 +219,26 @@ fn own(ctx: &Ctx<'_>, npc: ObjId) -> Result<Booking, String> {
         .ok_or_else(|| "You have no passage agreement with that traveler.".into())
 }
 
-pub(crate) fn board(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
-    let row = own(ctx, npc)?;
-    if row.phase != Phase::Booked || !economy::active(ctx.w, &row) {
+/// **Whether `row`'s passenger may be invited aboard now**: the first checks of [`board`], before
+/// anybody walks. `port.fleet` asks it too.
+pub(crate) fn boarding_open(w: &World, row: &Booking) -> Result<(), String> {
+    if row.phase != Phase::Booked || !economy::active(w, row) {
         return Err("The passage must be booked and its fare reserved before boarding.".into());
     }
-    if !captain_here(ctx.w, &row)
-        || !docked_at(ctx.w, row.hull, &row.origin)
-        || crate::port::voyage::voyage_blocks(ctx.w, row.hull)
+    if !captain_here(w, row)
+        || !docked_at(w, row.hull, &row.origin)
+        || crate::port::voyage::voyage_blocks(w, row.hull)
     {
         return Err(
             "Board at the agreed origin with your ship alongside, before filing clearance.".into(),
         );
     }
+    Ok(())
+}
+
+pub(crate) fn board(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
+    let row = own(ctx, npc)?;
+    boarding_open(ctx.w, &row)?;
     if crate::port::voyage::aboard(ctx.w, row.hull, npc) {
         store::stage_transition(ctx, &row, Phase::Aboard, None)?;
         return Ok("The passenger is already aboard; the manifest is being confirmed.".into());
@@ -250,6 +257,49 @@ pub(crate) fn board(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
     ))
 }
 
+/// The line for a ship whose bunks are all taken.
+const NO_BUNK: &str = "The ship has no available passenger berth.";
+
+/// The way of somebody who boards a ship at a port: over the gallery, through her airlock, into a
+/// bunk.
+struct Bunk {
+    gallery: ObjId,
+    airlock: ObjId,
+    slot: mush_sim::SlotId,
+    crew: Option<ObjId>,
+    rooms: BTreeSet<ObjId>,
+}
+
+fn bunk(w: &World, hull: ObjId) -> Result<Bunk, String> {
+    let view = crate::port::ship::hull_view(w, hull).ok_or("The ship's berth is unavailable.")?;
+    let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(w, hull) else {
+        return Err("The ship is not alongside.".into());
+    };
+    Ok(Bunk {
+        gallery: map
+            .presentation
+            .map(ObjId)
+            .ok_or("The berth gallery is unavailable.")?,
+        airlock: view.airlock().ok_or("The ship has no airlock.")?,
+        slot: crate::port::hull::berths_slot(view.port.programme, view.interior)
+            .map_err(|e| e.to_string())?,
+        crew: CanonicalId::new("crew").ok().and_then(|id| view.room(&id)),
+        rooms: view.row.rooms.values().copied().map(ObjId).collect(),
+    })
+}
+
+/// **Whether there is a bunk for `npc` aboard `hull` now.** [`board_person`] finds out when they
+/// climb in, and a panel asks before.
+///
+/// # Errors
+///
+/// The line that [`board_person`] would answer.
+pub(crate) fn has_bunk(w: &World, npc: ObjId, hull: ObjId) -> Result<(), String> {
+    let bunk = bunk(w, hull)?;
+    let state = w.module_state::<mush_sim::SpatialState>().ok_or(NO_BUNK)?;
+    mush_sim::compartment_takes(state, npc, bunk.airlock, &bunk.slot).map_err(|_| NO_BUNK.into())
+}
+
 /// Shared physical boarding for an agreed passenger or hired crew member.
 /// Callers establish their own agreement, captain and current-port checks.
 /// This writes ordinary movement only, never a booking or crew manifest.
@@ -259,27 +309,15 @@ pub(crate) fn board_person(
     hull: ObjId,
     port: &str,
 ) -> Result<(), String> {
-    let (gallery, airlock, slot, crew, rooms) = {
-        let view =
-            crate::port::ship::hull_view(ctx.w, hull).ok_or("The ship's berth is unavailable.")?;
-        let crate::port::ship::Berth::Docked { map, .. } = crate::port::ship::berth_of(ctx.w, hull)
-        else {
-            return Err("The ship is not alongside.".into());
-        };
-        let gallery = map
-            .presentation
-            .map(ObjId)
-            .ok_or("The berth gallery is unavailable.")?;
-        let airlock = view.airlock().ok_or("The ship has no airlock.")?;
-        let slot = crate::port::hull::berths_slot(view.port.programme, view.interior)
-            .map_err(|e| e.to_string())?;
-        let crew = CanonicalId::new("crew").ok().and_then(|id| view.room(&id));
-        let rooms: BTreeSet<_> = view.row.rooms.values().copied().map(ObjId).collect();
-        (gallery, airlock, slot, crew, rooms)
-    };
+    let Bunk {
+        gallery,
+        airlock,
+        slot,
+        crew,
+        rooms,
+    } = bunk(ctx.w, hull)?;
     walk(ctx, npc, gallery, &station_rooms(ctx.w, port))?;
-    mush_sim::place_interior(ctx, npc, airlock, Some(slot))
-        .map_err(|_| "The ship has no available passenger berth.")?;
+    mush_sim::place_interior(ctx, npc, airlock, Some(slot)).map_err(|_| NO_BUNK)?;
     ctx.out.pin_deferred();
     ctx.emit_world_event(&WorldEvent::Moved {
         who: npc,
@@ -315,15 +353,22 @@ fn ashore(ctx: &mut Ctx<'_>, row: &Booking, port: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn cancel(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
-    let row = own(ctx, npc)?;
+/// **Whether `row` may be canceled now**: the first checks of [`cancel`], before anybody goes ashore.
+/// `port.fleet` asks it too.
+pub(crate) fn cancellation_open(w: &World, row: &Booking) -> Result<(), String> {
     if !matches!(row.phase, Phase::Booked | Phase::Aboard)
-        || !captain_here(ctx.w, &row)
-        || !docked_at(ctx.w, row.hull, &row.origin)
-        || crate::port::voyage::voyage_blocks(ctx.w, row.hull)
+        || !captain_here(w, row)
+        || !docked_at(w, row.hull, &row.origin)
+        || crate::port::voyage::voyage_blocks(w, row.hull)
     {
         return Err("Cancel before departure, alongside the original port.".into());
     }
+    economy::release_open(w, row)
+}
+
+pub(crate) fn cancel(ctx: &mut Ctx<'_>, npc: ObjId) -> Result<String, String> {
+    let row = own(ctx, npc)?;
+    cancellation_open(ctx.w, &row)?;
     economy::prepare_cancellation(ctx, &row)?;
     ashore(ctx, &row, &row.origin)?;
     store::stage_transition(ctx, &row, Phase::Cancelled, None)?;

@@ -25,12 +25,16 @@ mod driving_rig;
 mod field_host_rig;
 #[path = "support/field/field_raiders_rig.rs"]
 mod field_raiders_rig;
+#[path = "support/gate_names.rs"]
+mod gate_names;
 #[path = "support/geology_keyed.rs"]
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]
 mod grounds_rig;
 #[path = "support/operations_gates.rs"]
 mod operations_gates;
+#[path = "support/people_gates.rs"]
+mod people_gates;
 #[path = "support/field/site_record_rig.rs"]
 mod site_record_rig;
 mod support;

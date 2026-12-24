@@ -10,6 +10,7 @@ use mush_core::{
 use serde_json::{Value, json};
 
 use super::{TravellerDef, economy, movement, store, traveller};
+use crate::port_tick::Reads;
 use store::{Booking, Phase};
 
 const UNAVAILABLE: &str = "No passenger service is available here.";
@@ -78,8 +79,9 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     Ok(())
 }
 
-pub(crate) fn close(ctx: &Ctx<'_>, npc: ObjId, asker: ObjId) -> bool {
-    let Some(npc_object) = ctx.w.get(npc) else {
+pub(crate) fn close(ctx: &impl Reads, npc: ObjId, asker: ObjId) -> bool {
+    let w = ctx.world();
+    let Some(npc_object) = w.get(npc) else {
         return false;
     };
     let enabled = npc_object
@@ -89,14 +91,12 @@ pub(crate) fn close(ctx: &Ctx<'_>, npc: ObjId, asker: ObjId) -> bool {
         .and_then(|v| serde_json::from_value::<mush_npc::AgentProfile>(v.clone()).ok())
         .is_some_and(|p| p.enabled && p.validate().is_ok());
     enabled
-        && ctx.w.is_connected(asker)
+        && w.is_connected(asker)
         && npc_object.location.is_some()
-        && ctx
-            .w
-            .get(asker)
+        && w.get(asker)
             .is_some_and(|p| p.location == npc_object.location)
-        && ctx.can_perceive(asker, npc)
-        && ctx.can_perceive(npc, asker)
+        && ctx.perceives(asker, npc)
+        && ctx.perceives(npc, asker)
 }
 
 /// NPC callbacks retain their own module lens. Conversation may read the
@@ -108,10 +108,11 @@ enum BookingRead {
     Conversation,
 }
 
-fn current(ctx: &Ctx<'_>, npc: ObjId, read: BookingRead) -> Result<Option<Booking>, String> {
+fn current(ctx: &impl Reads, npc: ObjId, read: BookingRead) -> Result<Option<Booking>, String> {
+    let w = ctx.world();
     let rows = match read {
         BookingRead::Current => store::list(ctx)?,
-        BookingRead::Conversation if store::projection_ready(ctx.w) => store::list_world(ctx.w),
+        BookingRead::Conversation if store::projection_ready(w) => store::list_world(w),
         BookingRead::Conversation => {
             return Err("My passage record is still loading. Please ask again shortly.".into());
         }
@@ -119,7 +120,7 @@ fn current(ctx: &Ctx<'_>, npc: ObjId, read: BookingRead) -> Result<Option<Bookin
     Ok(rows.into_iter().find(|row| row.npc == npc))
 }
 
-fn idle(ctx: &Ctx<'_>, npc: ObjId, read: BookingRead) -> Result<(), String> {
+fn idle(ctx: &impl Reads, npc: ObjId, read: BookingRead) -> Result<(), String> {
     if let Some(row) = current(ctx, npc, read)? {
         if row.phase == Phase::Delivered {
             return Err(
@@ -127,37 +128,46 @@ fn idle(ctx: &Ctx<'_>, npc: ObjId, read: BookingRead) -> Result<(), String> {
                     .into(),
             );
         }
-        if row.phase != Phase::Cancelled || !economy::replaceable(ctx.w, &row) {
+        if row.phase != Phase::Cancelled || !economy::replaceable(ctx.world(), &row) {
             return Err("I already have a passage agreement; I cannot book a second berth.".into());
         }
     }
     Ok(())
 }
 
+/// **Whether `+passage/offer` gets `captain` a quote from `npc` now**, whatever fare they ask.
+///
+/// # Errors
+///
+/// What the traveler would answer.
+pub(crate) fn may_offer(ctx: &impl Reads, captain: ObjId, npc: ObjId) -> Result<(), String> {
+    quote_basis(ctx, captain, npc, BookingRead::Current).map(|_| ())
+}
+
 fn quote_basis(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
+    captain: ObjId,
     npc: ObjId,
     read: BookingRead,
 ) -> Result<(TravellerDef, ObjId), String> {
-    if !close(ctx, npc, ctx.actor) {
+    let w = ctx.world();
+    if !close(ctx, npc, captain) {
         return Err(UNAVAILABLE.into());
     }
-    let def = traveller(ctx.w, npc).ok_or(UNAVAILABLE)?;
+    let def = traveller(w, npc).ok_or(UNAVAILABLE)?;
     idle(ctx, npc, read)?;
-    let hull = crate::port::coop::helm_of(ctx.w, ctx.actor)
+    let hull = crate::port::coop::helm_of(w, captain)
         .ok_or("I need passage with someone who currently commands a ship.")?
         .hull;
-    if !movement::at_station(ctx.w, npc, &def.origin)
-        || !movement::docked_at(ctx.w, hull, &def.origin)
-        || crate::port::voyage::voyage_blocks(ctx.w, hull)
+    if !movement::at_station(w, npc, &def.origin)
+        || !movement::docked_at(w, hull, &def.origin)
+        || crate::port::voyage::voyage_blocks(w, hull)
     {
         return Err("Your ship must be alongside here, with no departure clearance filed.".into());
     }
-    let purse = economy::purse(ctx.w, npc, &def)
+    let purse = economy::purse(w, npc, &def)
         .ok_or("My passage funds are not ready yet. Please ask again shortly.")?;
-    if ctx
-        .w
-        .module_state::<mush_economy::EconomyStore>()
+    if w.module_state::<mush_economy::EconomyStore>()
         .and_then(|s| s.snapshot().account(purse))
         .and_then(|a| a.available())
         .is_none_or(|a| a.minor() < def.opening_fare_minor)
@@ -202,7 +212,7 @@ fn quote(
     read: BookingRead,
     shown: &Mutex<ShownPassageQuotes>,
 ) -> Result<String, String> {
-    let (def, hull) = quote_basis(ctx, npc, read)?;
+    let (def, hull) = quote_basis(ctx, ctx.actor, npc, read)?;
     if requested.is_some_and(|fare| fare <= 0) {
         return Err("Give a positive fare in credits.".into());
     }
@@ -242,7 +252,7 @@ fn accept(
     token: Option<&str>,
     shown: &Mutex<ShownPassageQuotes>,
 ) -> Result<String, String> {
-    let (def, hull) = quote_basis(ctx, npc, BookingRead::Current)?;
+    let (def, hull) = quote_basis(ctx, ctx.actor, npc, BookingRead::Current)?;
     let trimmed = token.map(str::trim).filter(|t| !t.is_empty());
     let (fare, until, hash) = match trimmed {
         Some(raw) => {

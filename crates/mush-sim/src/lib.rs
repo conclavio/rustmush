@@ -125,7 +125,9 @@ pub use station::{
     MAX_STATION_FALLBACKS, StationFallback, StationFallbacks, StationTopologyError,
     declare_station, vacate_station,
 };
-pub use transition::{Plan, SpatialError, Transition, apply, move_carrier_subtree, plan, run};
+pub use transition::{
+    Plan, SpatialError, Transition, apply, compartment_takes, move_carrier_subtree, plan, run,
+};
 pub use window::{
     MAX_WINDOWS, OpenWindow, arc_between, close_window, declare_compartment, metric_between,
     open_passive_domain, open_window, participants, place, place_interior, pose_of,
@@ -999,6 +1001,9 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     // must also stop granting control).
     for actor in crew_refresh {
         links::refresh_actor_links(ctx.w, actor);
+    }
+    for unit in actor_seats {
+        journey::helm_changed(ctx, unit);
     }
     if let Some(d) = retired_hosted {
         let _ = domain::release_activation(ctx, d);

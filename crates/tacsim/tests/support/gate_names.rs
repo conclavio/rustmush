@@ -1,0 +1,70 @@
+//! **What the tables of gates share** (doc 53c §3, rule 3). A gate is a `can_` or a `may_` of a feed.
+//! Each unit keeps a table of the gates that it asks, with the command behind each:
+//! `bay_gates.rs`, `operations_gates.rs`, `people_gates.rs` and `port_feed_gates_jobs.rs`. The rule
+//! over them all is `every_gate_of_a_sample_is_in_the_table` in `port_feed_rules.rs`.
+
+// Each binary uses its share of these.
+#![allow(dead_code)]
+
+use serde_json::Value;
+
+/// Whether a field of this name is a gate.
+pub(crate) fn is_gate(key: &str) -> bool {
+    key.starts_with("can_") || key.starts_with("may_")
+}
+
+/// How many gates `v` has, whatever they are called and wherever they stand. One that is null is not
+/// for the reader.
+pub(crate) fn gates_in(v: &Value) -> usize {
+    match v {
+        Value::Array(items) => items.iter().map(gates_in).sum(),
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(key, v)| usize::from(is_gate(key) && !v.is_null()) + gates_in(v))
+            .sum(),
+        _ => 0,
+    }
+}
+
+/// Everything at `path` in `v`, where `*` is each item of a list.
+pub(crate) fn at<'a>(v: &'a Value, path: &str) -> Vec<&'a Value> {
+    let steps = path.split('/').filter(|step| !step.is_empty());
+    steps.fold(vec![v], |found, step| {
+        let inner = |v: &'a Value| -> Vec<&'a Value> {
+            match v {
+                Value::Array(items) if step == "*" => items.iter().collect(),
+                Value::Object(fields) => fields.get(step).into_iter().collect(),
+                _ => Vec::new(),
+            }
+        };
+        found.into_iter().flat_map(inner).collect()
+    })
+}
+
+/// The name of the gate of `act` at `path` of a section, which `place` names with its feed. It leaves
+/// out the steps of a list, as [`names_in`] does.
+pub(crate) fn name_of(place: &str, path: &str, act: &str) -> String {
+    let steps = path.split('/');
+    let steps = steps.filter(|step| !matches!(*step, "" | "*" | "rows"));
+    let steps: String = steps.map(|step| format!("/{step}")).collect();
+    format!("{place}{steps}/can_{act}")
+}
+
+/// The names of all gates in `v`, null or not, each after `place`.
+pub(crate) fn names_in(v: &Value, place: &str, names: &mut Vec<String>) {
+    match v {
+        Value::Array(items) => items.iter().for_each(|item| names_in(item, place, names)),
+        Value::Object(fields) => {
+            for (key, v) in fields {
+                if is_gate(key) {
+                    names.push(format!("{place}/{key}"));
+                } else if key == "rows" {
+                    names_in(v, place, names);
+                } else {
+                    names_in(v, &format!("{place}/{key}"), names);
+                }
+            }
+        }
+        _ => {}
+    }
+}

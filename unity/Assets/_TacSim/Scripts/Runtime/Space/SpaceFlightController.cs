@@ -169,15 +169,8 @@ namespace TacSim.Space
         public bool IsHullWrecked => HasExplicitHullDisabled ? IsExplicitHullDisabled : (HasHullVitals && HullIntegrityPct <= 0);
         /// <summary>Review B-167: True only when `space.cockpit` carried an authoritative `fire` object.</summary>
         public bool HasAuthoritativeFireBlock { get; private set; }
-        public bool IsInActiveSpaceBubble()
-        {
-            if (HasAuthoritativeFireBlock) return true;
-            for (int i = 0; i < _radarBlips.Count; i++)
-            {
-                if (!_radarBlips[i].IsRock) return true;
-            }
-            return false;
-        }
+        public bool IsInActiveSpaceBubble() => FlightMode == "bubble";
+        public bool IsInFreeFlight => FlightMode == "free_flight";
         public bool TryGetRockRelSpeedMps(string rockId, out double relSpeedMps)
         {
             relSpeedMps = -1.0;
@@ -268,8 +261,27 @@ namespace TacSim.Space
         public IReadOnlyList<SpaceCanopyBodyInfo> CanopyBodies => _canopyBodies;
         public string SelectedRockId { get; private set; } = string.Empty;
         public string LockedContactId { get; private set; } = string.Empty;
-        public string ActiveTowTargetId { get; set; } = string.Empty;
-        public string ActiveBridgeSeat { get; set; } = string.Empty;
+        // The bridge, from the last `space.cockpit` frame and from nothing else.
+        /// <summary>`docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`. Empty before a frame.</summary>
+        public string FlightMode { get; private set; } = string.Empty;
+        /// <summary>The derelict on the tow line, as `#42`.</summary>
+        public string ActiveTowTargetId { get; private set; } = string.Empty;
+        /// <summary>The same derelict's id among the contacts, which is another word. Empty when none of them is hers.</summary>
+        public string TowedContactId { get; private set; } = string.Empty;
+        /// <summary>The contact in the collar, by its id. `+helm/tow` takes no other (B-30).</summary>
+        public string ClampedContactId { get; private set; } = string.Empty;
+        public bool IsTowedContact(string contactId) => TowedContactId.Length > 0 && TowedContactId == contactId;
+        /// <summary>Whether `+helm/tow` can put this contact on the line now.</summary>
+        public bool CanTowContact(string contactId) =>
+            ClampedContactId.Length > 0 && ClampedContactId == contactId && ActiveTowTargetId.Length == 0;
+        /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty out of free flight.</summary>
+        public string GuidanceMode { get; private set; } = string.Empty;
+        /// <summary>The place the ship flies to by itself.</summary>
+        public string AutopilotDestination { get; private set; } = string.Empty;
+        /// <summary>The player's own station, `none` without one. Empty before a frame.</summary>
+        public string ActiveBridgeSeat { get; private set; } = string.Empty;
+        /// <summary>False for a captain who has the command only because nobody holds it: there is nothing to vacate.</summary>
+        public bool BridgeSeatAssigned { get; private set; }
         public string LockTetherState { get; private set; } = string.Empty;
         public IReadOnlyList<SpaceMountTelemetry> FireMounts => _fireMounts;
         public int BestBallisticFlightMs
@@ -500,68 +512,28 @@ namespace TacSim.Space
             return false;
         }
 
-        public bool IsLockedContactKnownNonDerelict()
-        {
-            string lockId = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
-                ? ActiveLock.ShipId
-                : LockedContactId;
-            if (string.IsNullOrEmpty(lockId))
-                return false;
-            for (int i = 0; i < _radarBlips.Count; i++)
-            {
-                var b = _radarBlips[i];
-                if (b.IsRock || b.IsTorpedo || string.IsNullOrEmpty(b.Id))
-                    continue;
-                if (string.Equals(b.Id, lockId, StringComparison.OrdinalIgnoreCase))
-                    return !b.IsDerelict;
-            }
-            return false;
-        }
-
         private readonly List<OrbitalRadarBlip> _radarBlips = new List<OrbitalRadarBlip>();
         private int _cycleBlipIndex = -1;
 
-        public bool TryCycleNextRadarContact(out string id, out bool isRock)
-        {
-            return TryCycleNextRadarContact(out id, out isRock, direction: 1);
-        }
-
         /// <summary>
         /// Wave 209: Cycles orbital radar contacts forward (`+1`, `[Tab]`) or reverse (`-1`, `[Shift+Tab]`),
-        /// skipping torpedoes and wrapping seamlessly across the contact ring.
+        /// skipping torpedoes and wrapping seamlessly across the contact ring. A rock takes a burn and not a
+        /// lock, so the ring skips it too (B-314).
         /// </summary>
-        public bool TryCycleNextRadarContact(out string id, out bool isRock, int direction)
+        public bool TryCycleNextRadarContact(out string id, int direction = 1)
         {
             id = null;
-            isRock = false;
             int count = _radarBlips.Count;
             if (count == 0) return false;
             int dir = direction < 0 ? -1 : 1;
             if (_cycleBlipIndex < 0 || _cycleBlipIndex >= count)
                 _cycleBlipIndex = dir < 0 ? 0 : -1;
-            bool skipDryRocks = HasDeltaV && DeltaVMps <= 0;
-            if (skipDryRocks)
-            {
-                bool hasShipOrDerelict = false;
-                for (int i = 0; i < count; i++)
-                {
-                    var cand = _radarBlips[i];
-                    if (!cand.IsTorpedo && !cand.IsRock && !string.IsNullOrEmpty(cand.Id))
-                    {
-                        hasShipOrDerelict = true;
-                        break;
-                    }
-                }
-                if (!hasShipOrDerelict) skipDryRocks = false;
-            }
             for (int step = 0; step < count; step++)
             {
                 _cycleBlipIndex = (_cycleBlipIndex + dir + count) % count;
                 var b = _radarBlips[_cycleBlipIndex];
-                if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
-                if (skipDryRocks && b.IsRock) continue;
+                if (b.IsTorpedo || b.IsRock || string.IsNullOrEmpty(b.Id)) continue;
                 id = b.Id;
-                isRock = b.IsRock;
                 return true;
             }
             return false;
@@ -2501,8 +2473,6 @@ namespace TacSim.Space
             PdcModeLabel = string.Empty;
             PdcRangeKm = 0.0;
             MinTorpedoTtiSeconds = -1;
-            ActiveTowTargetId = string.Empty;
-            ActiveBridgeSeat = string.Empty;
             IncomingTorpedoCount = 0;
             IncomingTorpedoesInPdcRange = 0;
             NearestIncomingTorpedoKm = -1.0;
@@ -3855,6 +3825,29 @@ namespace TacSim.Space
             IsExplicitHullDisabled = false;
             HasHullVitals = false;
             HullIntegrityPct = 100;
+            ApplyBridgeState(null);
+        }
+
+        /// <summary>Every frame is whole, so what it does not say has ended.</summary>
+        public void ApplyBridgeState(JsonNode cockpit)
+        {
+            var bridge = cockpit?["bridge"];
+            bool seated = bridge != null && bridge.IsObject;
+            FlightMode = cockpit?.Str("mode", string.Empty) ?? string.Empty;
+            ActiveBridgeSeat = seated ? bridge.Str("seat", string.Empty)
+                : cockpit != null && cockpit.ContainsKey("bridge") ? "none"
+                : string.Empty;
+            BridgeSeatAssigned = seated && bridge.Bool("assigned", false);
+            GuidanceMode = seated ? bridge.Str("guidance", string.Empty) : string.Empty;
+            AutopilotDestination = seated ? bridge.Str("autopilot", string.Empty) : string.Empty;
+            string HullWord(string key, string word)
+            {
+                var hull = cockpit?[key];
+                return hull != null && hull.IsObject ? hull.Str(word, string.Empty) : string.Empty;
+            }
+            ActiveTowTargetId = HullWord("tow", "hull_id");
+            TowedContactId = HullWord("tow", "contact_id");
+            ClampedContactId = HullWord("clamp", "contact_id");
         }
 
         private void ClearBubbleAndPicketState()
@@ -3929,6 +3922,7 @@ namespace TacSim.Space
                 OnSpaceTelemetryChanged?.Invoke();
                 return;
             }
+            ApplyBridgeState(cockpit);
             ShipYawDeg = cockpit.Float("yaw_deg", ShipYawDeg);
             ShipPitchDeg = cockpit.Float("pitch_deg", ShipPitchDeg);
             ShipRollDeg = cockpit.Float("roll_deg", ShipRollDeg);

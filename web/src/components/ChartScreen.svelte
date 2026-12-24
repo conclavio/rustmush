@@ -40,7 +40,7 @@
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
-  import { parseAccountStandingLines } from "$lib/tacsim/economy";
+  import { parseAccountStandingLines } from "$lib/tacsim/economyLines";
   import {
     computeDockedTurnaroundPlan,
     estimateDestinationCargoNetPnl,

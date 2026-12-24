@@ -149,7 +149,7 @@ describe("CatalogStudio Shipyard Hull Layup Parity", () => {
     render(CatalogStudio, { props: { documentJson: doc, catalog: cat, onChange } });
 
     const bar = screen.getByTestId("hull-layup-readiness-bar");
-    expect(bar.textContent).toContain("Shipyard Fleet Readiness Grade");
+    expect(bar.textContent).toMatch(/Shipyard fleet advice score \d+%/);
     expect(bar.textContent).toContain("Fleet Coverage 50%");
     expect(bar.textContent).toContain("1 uncovered unit(s)");
     expect(bar.textContent).toContain("1 orphan hull(s)");
