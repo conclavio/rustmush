@@ -1229,12 +1229,28 @@ pub fn set_account_status(
 /// The rule is **not** part of the plan hash: an approval authorizes an intent, so
 /// changing the rule never invalidates a request already collected — but the rule is
 /// re-read live at every post, so raising it does take effect immediately.
+///
+/// The rule also says who signs, and so who follows the account while something waits. Those who were
+/// to sign are told of each request before it changes, and those who are now after it.
 pub fn set_account_approval(
     ctx: &mut Ctx<'_>,
     id: AccountId,
     rule: Option<crate::record::ApprovalRule>,
 ) -> bool {
     let now = ctx.w.now();
+    let waiting: Vec<ApprovalRequest> = {
+        let Some(store) = ctx.w.module_state::<EconomyStore>() else {
+            return false;
+        };
+        let waiting = store.snapshot.pending_approvals();
+        waiting
+            .filter(|request| request.accounts.contains(&id))
+            .cloned()
+            .collect()
+    };
+    for request in &waiting {
+        written(ctx.w, Written::Approval(request));
+    }
     let doc = {
         let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
             return false;
@@ -1254,6 +1270,9 @@ pub fn set_account_approval(
     };
     persist_account(ctx.out, &doc);
     written(ctx.w, Written::Account(&doc));
+    for request in &waiting {
+        written(ctx.w, Written::Approval(request));
+    }
     true
 }
 

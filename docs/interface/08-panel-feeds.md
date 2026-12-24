@@ -236,9 +236,9 @@ with the data. These sections have a number:
 | `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
 | `port.finance/my_orders` | The player has asked a price, paid, or had the goods come, or a sale fell through. Also when nothing can come of an open order any more, because the listing changed or is gone |
 | `port.finance/credit` | As `port.trade/balance` |
-| `port.finance/accounts` | The same of an account in the list, and when one is opened, closed or frozen or gets another rule. Also when a payment begins or ends to wait for the player's signature |
-| `port.finance/approvals` | A payment that waits for the player's signature was asked for, signed by somebody, denied or made |
-| `port.finance/holds` | Money was set aside on an account of theirs, by them or for them, or it was taken or given back |
+| `port.finance/accounts` | The same of an account in the list, and when one is opened, closed or frozen or gets another rule. Also when a payment begins or ends to wait for the player's signature, and when staff change who signs while one waits: whoever signed before is told too |
+| `port.finance/approvals` | A payment that waits for the player's signature was asked for, signed by somebody, denied or made. Also when staff change who signs for its account: it goes from the list of one and comes into that of the other |
+| `port.finance/holds` | Money was set aside on an account of theirs, by them or for them, or it was taken or given back. Also with each change of `approvals`, because whoever is named to sign follows the account, and what is held on it, while a payment waits |
 | `port.finance/lots` | A lot came into a vault of theirs, or one that they may look into, or left it. Also when one was split, merged or dissolved there, or began or ceased to be held, as for a listing |
 | `port.finance/contracts` | Anything in a contract of theirs, or of an organization they act for, was written: its terms, somebody's acceptance, a condition that is met, its state |
 | `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, paid or ended. Of a charge that repeats, also each time that it is taken or missed, and when its rate changes |

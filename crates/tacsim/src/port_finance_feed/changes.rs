@@ -151,9 +151,10 @@ impl EconomyObserver for FinanceWatch {
                 readers.dedup();
                 readers
             }),
-            // One who is named to sign may follow the account while something waits for them.
+            // One who is named to sign may follow the account while something waits for them, and what is
+            // held on it.
             Written::Approval(request) => {
-                let sections: [Section; 2] = [|c| &c.approvals, |c| &c.accounts];
+                let sections: [Section; 3] = [|c| &c.approvals, |c| &c.accounts, |c| &c.holds];
                 mark(w, &sections, |w| {
                     on_who(w, |reader| {
                         mush_economy::may_decide_by_right(w, reader, request)

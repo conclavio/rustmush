@@ -702,8 +702,10 @@ async fn a_treasury_tells_those_who_sign_for_it() {
     let signers = [
         (first, "accounts"),
         (first, "approvals"),
+        (first, "holds"),
         (second, "accounts"),
         (second, "approvals"),
+        (second, "holds"),
     ];
     assert_eq!(heard.all(&mut rig), told(&signers));
     let waits = only(&agree(&mut rig, first), "approvals").clone();
@@ -1418,5 +1420,74 @@ async fn a_contract_is_accepted_for_the_party_in_its_row() {
             (&json!(true), &json!(false)),
             "{case}: {row}"
         );
+    }
+}
+
+/// **Another rule for an account is told to those who signed and to those who sign now**, while a payment
+/// waits (doc 53c §4): the account, what is held on it and the payment go from the lists of the one and
+/// come into those of the other. So it is when nobody signs any more. For the account of a person the
+/// signers read the payment alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn those_who_signed_and_those_who_sign_hear_of_another_rule() {
+    let mut rig = stocked();
+    let mut heard = Heard::default();
+    let [payer, old, new, payee] = [("Payer", 91), ("Previous", 92), ("Next", 93), ("Payee", 94)]
+        .map(|(name, seed)| with_account(&mut rig, name, seed));
+    mint(&mut rig, payer);
+    let own = |rig: &Rig, who| {
+        let account = tacsim::port::credit::own_account(rig.tw.world(), who);
+        account.expect("an account").id
+    };
+    let (own, to) = (own(&rig, payer), own(&rig, payee));
+    let lark = organization(&mut rig, "Lark");
+    for (who, right) in [
+        (payer, "economy.account.post"),
+        // They have the organization in reach, and no right to look into its account.
+        (old, "vault.view"),
+        (new, "vault.view"),
+    ] {
+        grant(&mut rig, who, "Lark", right);
+    }
+    let place = format!("@hold/place {}=5000 for=#{} the fee", lark.0, payee.0);
+    let _ = rig.tw.exec_ok(payer, &place);
+    let lists = |rig: &mut Rig, who, account: mush_economy::AccountId| {
+        let seen = finance(rig, who, &["accounts", "approvals", "holds"]);
+        let accounts = rows(&seen, "accounts").iter();
+        let follows = accounts.filter(|row| row["id"] == account.0).count();
+        [
+            follows,
+            rows(&seen, "approvals").len(),
+            rows(&seen, "holds").len(),
+        ]
+    };
+    for (account, reads) in [(lark, [1, 1, 1]), (own, [0, 1, 0])] {
+        let rule = |policy: &str| format!("@account/approval {}={policy}", account.0);
+        let named = |who: ObjId| rule(&format!("10 named:1:#{}", who.0));
+        let _ = rig.tw.exec_ok(GOD, &named(old));
+        let pay = format!("@econ/pay {}={} 20", account.0, to.0);
+        let out = run(&mut rig.tw, payer, &pay);
+        assert!(out.contains("Approval required"), "{out}");
+        let of_all = |who: ObjId| ["accounts", "approvals", "holds"].map(|section| (who, section));
+        let with_the_payer = |mut news: Vec<(ObjId, &'static str)>| {
+            // A person hears of their own account. In Lark's the payer may only spend.
+            if account == own {
+                news.extend([(payer, "accounts"), (payer, "credit")]);
+            }
+            told(&news)
+        };
+        let _ = heard.all(&mut rig);
+        assert_eq!(lists(&mut rig, old, account), reads);
+        assert_eq!(lists(&mut rig, new, account), [0; 3]);
+
+        let _ = rig.tw.exec_ok(GOD, &named(new));
+        assert_eq!(lists(&mut rig, old, account), [0; 3]);
+        assert_eq!(lists(&mut rig, new, account), reads);
+        let both = [of_all(old), of_all(new)].concat();
+        assert_eq!(heard.all(&mut rig), with_the_payer(both));
+
+        let _ = rig.tw.exec_ok(GOD, &rule("none"));
+        assert_eq!(lists(&mut rig, new, account), [0; 3]);
+        let last = of_all(new).to_vec();
+        assert_eq!(heard.all(&mut rig), with_the_payer(last));
     }
 }
