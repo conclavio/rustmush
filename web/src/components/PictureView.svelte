@@ -232,16 +232,16 @@
   }
 
   const DOCK_PULSES = [
-    ["TRANS UP", "Trans Up (W)"],
-    ["TRANS DOWN", "Trans Down (S)"],
-    ["TRANS LEFT", "Trans Left (A)"],
-    ["TRANS RIGHT", "Trans Right (D)"],
-    ["PITCH UP", "Pitch Up (↑)"],
-    ["PITCH DOWN", "Pitch Down (↓)"],
-    ["YAW LEFT", "Yaw Left (←)"],
-    ["YAW RIGHT", "Yaw Right (→)"],
-    ["ROLL CCW", "Roll CCW (Q)"],
-    ["ROLL CW", "Roll CW (E)"],
+    ["+helm/dock DOCK TRANS UP", "Trans Up (W)"],
+    ["+helm/dock DOCK TRANS DOWN", "Trans Down (S)"],
+    ["+helm/dock DOCK TRANS LEFT", "Trans Left (A)"],
+    ["+helm/dock DOCK TRANS RIGHT", "Trans Right (D)"],
+    ["+helm/dock DOCK PITCH UP", "Pitch Up (↑)"],
+    ["+helm/dock DOCK PITCH DOWN", "Pitch Down (↓)"],
+    ["+helm/dock DOCK YAW LEFT", "Yaw Left (←)"],
+    ["+helm/dock DOCK YAW RIGHT", "Yaw Right (→)"],
+    ["+helm/dock DOCK ROLL CCW", "Roll CCW (Q)"],
+    ["+helm/dock DOCK ROLL CW", "Roll CW (E)"],
   ] as const;
   /** One row stands for the whole open session: its pulses, its tape and its end. */
   const dockGate = $derived(spaceOrderGate(app.picture.spaceCockpitData, "+helm/dock abort"));
@@ -1690,13 +1690,13 @@
       </div>
     {/if}
     <div class="dock-toolbar" role="group" aria-label="6-DOF docking controls">
-      {#each DOCK_PULSES as [pulse, label] (pulse)}
+      {#each DOCK_PULSES as [line, label] (line)}
         <button
           type="button"
           class="toggle zoom-btn"
           disabled={dockGate.disabled}
           title={dockGate.reason ?? undefined}
-          onclick={() => runDockOrder(`+helm/dock DOCK ${pulse}`)}>{label}</button
+          onclick={() => runDockOrder(line)}>{label}</button
         >
       {/each}
       <button
