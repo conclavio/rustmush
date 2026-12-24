@@ -1917,13 +1917,17 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - **The license stands in the desk of the Co-op (in Unity on the character sheet), and also beside the belts of the sky
   chart and at the mining collar.** The web has it with the prospector and in the bay too. All show the same section, with the same button. While it is in force the chart and the collar
   have no button. Nobody presses to check it any more. In the terminal the first press also sends `+license/buy` without
-  its `go`, as every such act of a desk does there, and that buys nothing.
+  its `go`, as every such act of a desk does there, and that buys nothing. In Unity the detail windows of the bay and of the
+  prospector have it. The quick bar's "[Q] Buy License" sends `+license/buy` without its `go`, which only asks the price.
 - **Signing on is in the drawer in the terminal,** where the ship gets her name. The rest is a desk of its own, Treasury,
-  over the drawer. Its key on the Co-op tab is `s`.
+  over the drawer. Its key on the Co-op tab is `s`. Under a picture the drawer has five or six rows, so the terms of the
+  second press, the ship's name and the keys come first, and the log makes room for the terms. The offer is cut there, and
+  says so. Where the terms do not fit whole, nobody signs.
 - **In Unity** the charter is on the character sheet, the offer in the window of the Co-op's desk, and the treasury and
   the lots on the History tab. A press in the box of the name is a press of the button.
 - **No hint tells that a time has passed.** The clients ask once, one minute after a request lapses, a hold is given back,
-  a contract closes, a payment is due, or a term or the grace of the license ends.
+  a contract closes, a payment is due, or a term or the grace of the license ends. Every place that shows the license does
+  it, and each list goes by its own frame, so that one that was read again does not put off another.
 - **The planners of the trade window** read the charter and the license from the feeds. The buyout is called ready by its
   gate and not by the player's cash. The advisor of the treasury offers the act of the desk itself. In the net worth
   an account of the player's own counts once: it was in the cash and in the treasury.
