@@ -366,6 +366,7 @@ fn names(w: &World, thing: ObjId, text: &str) -> bool {
 /// held (doc 48e, production G14), which is what an acceptance can pay. The posted balance let a
 /// buyer whose money was held order a core whose offer then lapsed unpaid.
 fn wallet(w: &World, actor: ObjId) -> Result<(AccountId, i64), String> {
+    crate::port::credit::money_moves(w)?;
     let account =
         crate::port::credit::own_account(w, actor).ok_or_else(|| CORE_NO_CREDIT.to_owned())?;
     let available = account
@@ -750,13 +751,8 @@ pub(crate) fn check_fit(
     }
     let clear = w
         .module_state::<mush_economy::EconomyStore>()
-        .and_then(|e| e.snapshot().asset(hull))
-        .is_some_and(|t| {
-            t.title_owner == PrincipalId::Object(actor)
-                && t.scope.is_none()
-                && t.encumbrances.is_empty()
-        });
-    if !clear {
+        .and_then(|economy| crate::hardware::sale::resale::alone(economy, hull, actor));
+    if clear.is_none() {
         return Err(CORE_NOT_YOURS.replace("{hull}", &hull_name));
     }
     if !fits_chassis(w, hull) {
