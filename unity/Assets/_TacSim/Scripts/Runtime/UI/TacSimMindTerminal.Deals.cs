@@ -27,7 +27,7 @@ namespace TacSim.UI
         internal const string ForkNote = "It makes a working copy in your library under this name.";
         internal const string MoreOffers = "There are more offers, which are not shown.";
         private const string NoRow = "Select a row first.";
-        private const string NotRenewable = "This license cannot be renewed now.";
+        private const string NotRenewable = "This license is not renewable now.";
         private const string NotOfferable = "This holding cannot be offered now.";
         private const string NotListable = "This filed mind cannot be listed now.";
         private const string NoNumber = "Enter the number the seller named.";
