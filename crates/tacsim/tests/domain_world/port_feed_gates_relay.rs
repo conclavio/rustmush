@@ -178,6 +178,42 @@ fn a_number_of_nobodys_and_a_half_of_somebody_elses_get_one_answer() {
     assert!(out.contains("Discovery filed"), "{out}");
 }
 
+/// **Where the other half of a pair stands is no answer of an installation** to somebody who owns one half alone: they
+/// read the same in that very room as in any other. The owner of both is told to find another place.
+#[test]
+fn an_owner_of_one_half_does_not_hear_where_the_other_stands() {
+    let mut story = Story::new();
+    let people = [("Owner", 78), ("Buyer", 79)];
+    let [owner, buyer] = people.map(|(name, seed)| pilot(&mut story.rig, name, seed));
+    for who in [owner, buyer] {
+        story.grant(who, story.operator, "economy.account.post");
+    }
+    story.claimed(&[(0xf1, owner)]);
+    let [up, sold] = story.collect(owner, 0xf1);
+    let [north, south] = ["room.c01_berth_gallery", "room.c07_exchange"].map(|r| story.room(r));
+    let _ = story.install(owner, up, north);
+    let tried = |story: &mut Story, who: ObjId, room: ObjId| {
+        story.carried(sold, room);
+        story.go(who, room);
+        let w = story.rig.tw.world_mut();
+        let mast = w.create(mush_core::ObjKind::Thing, "Mast", who, Some(room));
+        let mast = mast.expect("a mount");
+        let operator = story.operator;
+        story.say(
+            who,
+            &format!("+relaypair/install {sold}={mast} org:{operator}"),
+        )
+    };
+    let own = tried(&mut story, owner, north);
+    assert!(own.contains("need distinct places"), "{own}");
+
+    let out = story.say(GOD, &format!("@asset/transfer {sold}={buyer}"));
+    assert!(!out.contains("denied"), "{out}");
+    let [with_it, elsewhere] = [north, south].map(|room| tried(&mut story, buyer, room));
+    assert!(elsewhere.contains("unavailable"), "{elsewhere}");
+    assert_eq!(with_it, elsewhere);
+}
+
 fn pull(tw: &mut mush_testkit::TestWorld, who: ObjId) -> Value {
     let args = json!({ "sections": ["relay_foundry", "relay_fleet"] });
     support::pull_feed(tw, who, PORT_NETWORK_FEED, args)

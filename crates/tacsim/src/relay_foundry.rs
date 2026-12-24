@@ -1446,9 +1446,6 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
         return Err("Relay registry capacity reached".into());
     }
     if let Some(other) = m.installed[1 - n] {
-        if ctx.w.get(other).and_then(|o| o.location) == Some(here) {
-            return Err("The two halves need distinct places".into());
-        }
         if !healthy(ctx.w, other)
             || !owns(ctx.w, ctx.actor, m.halves[1 - n])
             || ctx.w.get(m.halves[1 - n]).is_none_or(|h| {
@@ -1459,6 +1456,10 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
                 "The other mounting station or its titled half is damaged, missing or unavailable"
                     .into(),
             );
+        }
+        // Asked last, so that only somebody who owns both halves hears that the other one stands here.
+        if ctx.w.get(other).and_then(|o| o.location) == Some(here) {
+            return Err("The two halves need distinct places".into());
         }
     }
     mush_sim::relay::check_installer(ctx)?;
