@@ -15894,7 +15894,7 @@ fn mw9_an_escort_that_heaves_to_is_stood_down_alone_though_she_fired_and_the_run
 
     // The escort takes up her passage; the runner is still in the bubble.
     let mut resumed = false;
-    told_that_she_is_lost(&mut rig, pilot_escort, |rig| {
+    told_of_her_voyage(&mut rig, pilot_escort, |rig| {
         for _ in 0..5 {
             let (_, submitted) = one_second(rig, pilot_escort);
             land_quietly(rig, &submitted);
