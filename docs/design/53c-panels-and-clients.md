@@ -1696,9 +1696,9 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - **`can_order` gates Clear, which has no gate of its own, and each new step.** No step can be filed before the plan was read
   either: an empty plan and one that nobody has read yet looked the same on the web. A run that has too few places left says
   how many there are. The shortcuts of the terminal's Trade tab, which does not show the plan, leave it to the server.
-- **The profit line takes the server's forecast where a step has one,** on the web and in Unity. Behind the next departure it is of the daily
-  bulletin as before, but keeps to the price limits of a step, which nobody read. It says "before fuel, stores and
-  duty", since it counts none of them.
+- **The profit line takes the server's forecast where a step has one,** on the web and in Unity. Behind the next departure
+  it uses the daily bulletin as before, but keeps to the price limits of a step, which it did not read. It says "before
+  fuel, stores and duty", since it counts none of them.
 - **The forecasts are asked for once more** at `forecasts_from_utc`.
 - **The terminal has the steps on the Exchange desk,** as a tab that `o` opens. Enter on a step shows the rows that act on it.
   The Sailing tab of the drawer keeps the first two lines and the keys.
