@@ -89,6 +89,21 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheFirstWordOfAShipIsNoCargoThatCameAboard()
+        {
+            var trade = new TacSimTradeAndShipState();
+            var said = new List<string>();
+            trade.OnTradeDeltasDetected += deltas => said.AddRange(deltas.Select(delta => delta.FormattedText));
+            string Frame(string money, string ship) => $@"{{""enabled"":true,""venue"":""ceres"",""balance_minor"":{money}{ship}}}";
+            const string aboard = @",""ship"":{""hull_id"":""#4"",""stowage"":{""tank_kg"":30000,""tank_limit_kg"":80000,""items"":[{""good"":""metals"",""label"":""metals"",""qty"":3,""unit"":""t""}]}}";
+            trade.ApplyPortTradeFeed(JsonNode.Parse(Frame("100", "")));
+            trade.ApplyPortTradeFeed(JsonNode.Parse(Frame("300", aboard)));
+            CollectionAssert.AreEqual(new[] { "+2.00cr" }, said);
+            trade.ApplyPortTradeFeed(JsonNode.Parse(Frame("300", aboard.Replace("30000", "35000"))));
+            CollectionAssert.AreEqual(new[] { "+2.00cr", "+5t Propellant" }, said);
+        }
+
+        [Test]
         public void ALineOfTheGameAsksForNothing_AndChangesNoGauge()
         {
             OpenTrade(TradeTerminalTab.Exchange);
@@ -190,6 +205,10 @@ namespace TacSim.Tests
             Press("REFRESH BOARD");
             _server.Pass(AnsweredMs);
             Assert.AreEqual((19, (ulong?)11), (Trade.Listings.Count, Trade.NextAfterListingId));
+            _server.Asked.Clear();
+            Press("REFRESH BOARD");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(0, _server.Asked.Count(ask => ask.Contains("after")), "a page that went is not asked for");
         }
 
         [Test]
@@ -245,7 +264,8 @@ namespace TacSim.Tests
             finance["now_utc"] = JsonNode.FromLong(finance.Long("now_utc") + (long)run + 2);
             Rows("my_orders");
             Time.unscaledTime += 4f;
-            Follow();
+            _server.LatencyMs = 2000;
+            for (int i = 0; i < 12; i++) Follow();
             Assert.AreEqual(1, _server.Asked.Count(ask => ask == Books));
             Assert.AreEqual(0, Desk.ParsedOpenQuoteCount);
             Time.unscaledTime += 3600f;
@@ -428,6 +448,14 @@ namespace TacSim.Tests
             StringAssert.Contains("[QUOTE #6] 1 × structural alloy stock = 450.00cr at Stickney Yards · open until 10:15 UTC", Words("OpenQuoteCard_6"));
             StringAssert.Contains("= unknown at", Words("OpenQuoteCard_9"));
             Assert.AreEqual(0, Card("OpenQuoteCard_9").GetComponentsInChildren<Button>(true).Length, "nobody pays what they were not told");
+            // The money goes and comes back, and the card goes by what there is now.
+            foreach (var (minor, words) in new[] { (0L, "[SHORT 450.00cr]"), (2_500_000L, "[AFFORDABLE]") })
+            {
+                _server.Frames["port.trade"]["balance_minor"] = JsonNode.FromLong(minor);
+                _server.Change("port.trade/balance");
+                Follow();
+                StringAssert.Contains(words, Words("OpenQuoteCard_6"));
+            }
             Button("OpenQuoteCard_6", "ACCEPT QUOTE").onClick.Invoke();
             StringAssert.Contains("Press again to pay 450.00cr for quote #6.", Words("HistoryViewport"));
             Button("OpenQuoteCard_6", "CONFIRM ACCEPT").onClick.Invoke();

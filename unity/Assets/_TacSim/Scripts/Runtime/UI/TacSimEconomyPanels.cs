@@ -6557,6 +6557,7 @@ namespace TacSim.UI
         private readonly PortFeedPane _provingFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
         private readonly PortFeedPane _reportFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
         private float _askBooksAt = float.MaxValue;
+        private JsonNode _timedFrame;
         private JsonNode _pricesOf;
         private JsonNode _reportOf;
         private GameObject _bookCardsPanel;
@@ -6630,8 +6631,13 @@ namespace TacSim.UI
                     Listings = TacSimMarketBooks.ListingsOf(listings),
                     Quotes = TacSimMarketBooks.OrdersOf(orders.Data)
                 };
-                double? next = orders.Frame != null ? TacSimMarketBooks.NextTimeIn(orders.Data, debts, orders.Frame) : null;
-                _askBooksAt = next.HasValue ? Time.unscaledTime + (float)next.Value : float.MaxValue;
+                // A frame tells the time at which it was made, so its times are reckoned once, when it comes.
+                if (orders.Frame != null && !ReferenceEquals(orders.Frame, _timedFrame))
+                {
+                    _timedFrame = orders.Frame;
+                    double? next = TacSimMarketBooks.NextTimeIn(orders.Data, debts, orders.Frame);
+                    _askBooksAt = next.HasValue ? Time.unscaledTime + (float)next.Value : float.MaxValue;
+                }
             }
             // The cards weigh the player's money and the board, which `port.trade` brings.
             if (books || trade) RebuildBookCards();
