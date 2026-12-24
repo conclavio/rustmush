@@ -147,6 +147,7 @@ import { parseResolutionOutcome } from "./view";
 import { TacsimPortStore } from "./stores/tacsim.svelte";
 import { tacsimAudio } from "./tacsim/audio";
 import { AVATAR_FEED } from "./tacsim/avatar";
+import { VoidOffer } from "./tacsim/voidOffer.svelte";
 import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./tacsim/trade";
 import {
   GUIDED_TOUR_KEYS,
@@ -411,6 +412,7 @@ export class GameApp {
     refreshFeed: (feed, sections) => this.portFeeds.refresh(feed, sections),
     sendCommand: (line) => this.submit(line),
     sendSilentQuery: (line) => this.submitUiQuery(line),
+    voidOfferOpen: () => this.voidOffer.open,
     selfCharacterId: () => this.session.character?.id ?? null,
     notice: (text) => this.#localNotice(text),
   });
@@ -418,6 +420,8 @@ export class GameApp {
   portFeeds = new PortFeedStore((ask, feed, params) => {
     this.#req({ kind: "port.feed", ask }, { t: "panel_subscribe", d: { feed, params: params as never } });
   });
+  /** The void that the server offers after friendly fire, until the next command. */
+  voidOffer = new VoidOffer(this.portFeeds);
   /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`). */
   quests = new QuestsStore();
 
@@ -699,6 +703,7 @@ export class GameApp {
     this.session.clear();
     this.tacsim.clear();
     this.portFeeds.clear();
+    this.voidOffer.clear();
     this.quests.reset();
     this.paletteEntries = [];
     this.paletteSelected = 0;
@@ -848,6 +853,7 @@ export class GameApp {
       if (charChanged) {
         this.#clearMinds();
         this.portFeeds.clear();
+        this.voidOffer.clear();
       }
       this.session.character = env.d.character;
       this.session.account = env.d.account;
@@ -1129,6 +1135,7 @@ export class GameApp {
     }
     if (pending?.kind === "port.feed") {
       const taken = this.portFeeds.answer(pending.ask, event);
+      if (taken) this.voidOffer.read();
       // Many screens read the ship, the board and the balance from one snapshot, which each answer renews in part.
       if (taken && event.t === "panel" && event.d.feed === PORT_TRADE_FEED) this.#routePanel(event.d, null);
       return;
@@ -2268,25 +2275,25 @@ export class GameApp {
     const MAX_CHUNK = 6000;
     if (compact.length <= MAX_CHUNK) {
       const verb = apply ? "@ground/stage/apply" : "@ground/stage";
-      const ok = this.client.sendLine(`${verb} ${compact}`);
+      const ok = this.#sendLine(`${verb} ${compact}`);
       if (!ok) {
         this.#localNotice("Not connected — ground stage command dropped.");
       }
       return ok;
     }
-    if (!this.client.sendLine("@ground/stage/begin")) {
+    if (!this.#sendLine("@ground/stage/begin")) {
       this.#localNotice("Not connected — ground stage command dropped.");
       return false;
     }
     for (let i = 0; i < compact.length; i += MAX_CHUNK) {
       const slice = compact.slice(i, i + MAX_CHUNK);
-      if (!this.client.sendLine(`@ground/stage/chunk ${slice}`)) {
+      if (!this.#sendLine(`@ground/stage/chunk ${slice}`)) {
         this.#localNotice("Connection lost while streaming ground draft chunks.");
         return false;
       }
     }
     const endVerb = apply ? "@ground/stage/end/apply" : "@ground/stage/end";
-    return this.client.sendLine(endVerb);
+    return this.#sendLine(endVerb);
   }
 
   /** Re-subscribe every `.vitals` feed (the rolls screen's board, I6). A
@@ -3777,7 +3784,7 @@ export class GameApp {
    * `HEADING` of a turn, and the `SPEED`, `FIRE` and `LOCK` lines of §7.3's
    * keys, each sent as a typed one, without the echo. */
   helm(line: string): void {
-    if (!this.client.sendLine(line)) {
+    if (!this.#sendLine(line)) {
       this.#localNotice("Not connected — command dropped.");
     }
   }
@@ -3786,13 +3793,13 @@ export class GameApp {
   submitUiQuery(line: string): void {
     const trimmed = line.trim();
     // Q-53-9: a query closes an open void offer like any other command, so none is sent until then.
-    if (trimmed.length === 0 || this.tacsim.fieldAndRigs.friendlyFireVoidPending) return;
+    if (trimmed.length === 0 || this.voidOffer.open) return;
     if (!isBackgroundUiQuery(trimmed)) {
       this.submit(trimmed);
       return;
     }
     this.tacsim.recordOutboundCommand(trimmed, true);
-    if (!this.client.sendLine(trimmed)) {
+    if (!this.#sendLine(trimmed)) {
       this.#localNotice("Not connected — command dropped.");
     }
   }
@@ -3811,11 +3818,10 @@ export class GameApp {
     if (!this.session.masked) {
       this.scrollback.pushText("ev-echo", `> ${line}`);
     }
-    if (!this.client.sendLine(line)) {
+    if (!this.#sendLine(line)) {
       this.#localNotice("Not connected — command dropped.");
       return;
     }
-    this.tacsim.closeVoidOffer();
     this.tacsim.chatOfferSent(trimmed);
   }
 
@@ -3920,7 +3926,7 @@ export class GameApp {
     }
     const meta = this.channels.byName(channel);
     const verb = meta?.alias || channel;
-    if (!this.client.sendLine(`${verb} ${trimmed}`)) {
+    if (!this.#sendLine(`${verb} ${trimmed}`)) {
       this.scrollback.pushText("ev-sys ev-local", "Not connected — message dropped.");
     }
     // No local echo: the server delivers the channel line back to us.
@@ -3954,14 +3960,16 @@ export class GameApp {
 
   // -- mail ---------------------------------------------------------------
 
-  /** The server drops an open void offer at any command, so the offer closes here with it. */
-  #sendMailLine(line: string): void {
-    if (this.client.sendLine(line)) this.tacsim.closeVoidOffer();
+  /** Sends a command. The server drops an open void offer at any, so the offer closes here with it. */
+  #sendLine(line: string): boolean {
+    const sent = this.client.sendLine(line);
+    if (sent) this.voidOffer.commandSent();
+    return sent;
   }
 
   /** Switch the panel (and the server-side current folder, which a typed `@mail <n>` counts in) to `name`. */
   mailSwitchFolder(name: string): void {
-    this.#sendMailLine(`@mail/folder ${name}`);
+    this.#sendLine(`@mail/folder ${name}`);
     this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: name } });
   }
 
@@ -3970,7 +3978,7 @@ export class GameApp {
   mailOpen(id: number): void {
     const line = `@mail id:${id}`;
     this.scrollback.pushText("ev-echo", `> ${line}`);
-    this.#sendMailLine(line);
+    this.#sendLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);
@@ -3982,7 +3990,7 @@ export class GameApp {
     const clean = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
     const line = `@mail/quick ${clean(to)}=${clean(subject)}/${clean(body)}`;
     this.scrollback.pushText("ev-echo", `> ${line}`);
-    this.#sendMailLine(line);
+    this.#sendLine(line);
     setTimeout(() => {
       this.#req({ kind: "mail.list" }, { t: "mail_list", d: { folder: this.mail.folder } });
     }, 400);
@@ -4125,7 +4133,7 @@ export class GameApp {
 
   #sendGenLine(line: string): void {
     this.scrollback.pushText("ev-echo", `> ${line}`);
-    if (!this.client.sendLine(line)) {
+    if (!this.#sendLine(line)) {
       this.scrollback.pushText("ev-sys ev-local", "Not connected — command dropped.");
     }
   }

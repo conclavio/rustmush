@@ -1,0 +1,304 @@
+// What the Squad window makes of `party` and `port.operations` (doc 53 unit CL.38a), read from the server's own samples.
+// The window itself is tested in `TacsimSquadDesks.test.ts`.
+import { describe, expect, it } from "vitest";
+
+import { sample } from "../fixtures/recordedServer";
+import type { SectionView } from "../stores/portFeeds.svelte";
+import {
+  type Act,
+  bayLine,
+  billetCards,
+  createParty,
+  fieldCards,
+  FIELD_UNKNOWN,
+  givenRoles,
+  IN_FIELD,
+  invitationCards,
+  invitationTimes,
+  invitedPeople,
+  leaseOffers,
+  noContactAct,
+  noRowsLine,
+  partyCards,
+  quietAct,
+  rigCards,
+  unreadLine,
+  voidCard,
+} from "./squadFeeds";
+
+type Row = Record<string, unknown>;
+
+const party = sample("party.json");
+const cab = sample("port_operations_cab.json");
+const field = sample("port_operations_field.json");
+const live = sample("port_operations.json");
+const rowsOf = (list: unknown): Row[] => (list as { rows: Row[] }).rows;
+/** A list with one row, with other values. A value of `undefined` takes the field away. */
+const one = (row: Row, values: Row = {}): Row => {
+  const kept = Object.entries({ ...row, ...values }).filter(([, value]) => value !== undefined);
+  return { rows: [Object.fromEntries(kept)], total: 1, truncated: false };
+};
+const sends = (acts: readonly Act[]) => acts.map(({ label, command }) => [label, command]);
+
+describe("parties", () => {
+  const [mine, theirs] = rowsOf(party["parties"]) as [Row, Row];
+
+  it("draws each button from its gate, and names the party and the person by number", () => {
+    const [own, locked] = partyCards(party["parties"], party);
+    expect(own).toMatchObject({ id: "0", name: "Wrecking Crew", state: "forming", isLocked: false, leader: "Ann" });
+    expect(sends([own!.leave, own!.disband])).toEqual([["Leave", "+party/leave 0"], ["Disband", "+party/disband 0"]]);
+    expect(own!.members!.map(({ name, note, out }) => [name, note, out.command])).toEqual([
+      ["Ann", "", null],
+      ["Bob", "face", "+party/kick 0 #3"],
+    ]);
+    expect(own!.invited!.map(({ name, note, out }) => [name, note, out.command])).toEqual([
+      ["Cid", "runs out in 7d", "+party/uninvite 0 #4"],
+    ]);
+    expect(own!.reasons).toEqual(["Remove: You lead that party; use +party/disband to end it."]);
+
+    expect(locked).toMatchObject({ state: "locked to a job", isLocked: true });
+    expect([locked!.leave, locked!.disband, locked!.invite, locked!.setRole].every(({ disabled }) => disabled)).toBe(true);
+    expect(locked!.reasons).toEqual([
+      "Leave: That party is locked to a job; its roster cannot change until the job's terms are amended.",
+      "Disband, Invite, Set Role, Remove: You do not lead that party.",
+    ]);
+  });
+
+  it("knows no more than the server said", () => {
+    const bare = partyCards({ rows: [{ id: 4 }] }, {})[0]!;
+    expect(bare).toMatchObject({ name: "unknown", state: "unknown", leader: "unknown", members: null, invited: null });
+    expect(bare.reasons).toEqual(["Leave, Disband, Invite, Set Role: The server did not say whether you can."]);
+    // Without its number there is no party to act on.
+    const lost = partyCards(one(mine, { id: undefined }), party)[0]!;
+    expect(lost.leave).toMatchObject({ disabled: true, command: null, reason: "The server did not say which one it is." });
+    const gone = partyCards(one(theirs, { leader: { id: "#6", name: null } }), party)[0]!;
+    expect(gone.leader).toBe("somebody who has left the game");
+    expect(createParty({ can_create: false, create_blocked_text: "You already lead 5 parties." })).toMatchObject({
+      disabled: true, reason: "You already lead 5 parties.",
+    });
+    expect(createParty({}).disabled).toBe(true);
+  });
+
+  it("takes an invitation up only while its gate is open, and knows when it runs out", () => {
+    const [open, full] = invitationCards(party["invitations"], party);
+    expect(open).toMatchObject({ title: "#2 Long Haul", detail: "Invited by Eve, runs out in 7d" });
+    expect(sends(open!.acts)).toEqual([["Accept", "+party/accept 2"], ["Decline", "+party/decline 2"]]);
+    expect(full!.acts[0]).toMatchObject({ disabled: true, reason: "That party is full (8 members)." });
+    const times = invitationTimes(party["parties"], party["invitations"]);
+    expect(times.map(({ expiresUtc }) => expiresUtc)).toEqual([605_800, 605_800, 605_800]);
+    const [row] = rowsOf(party["invitations"]) as [Row];
+    expect(invitationCards(one(row, { expires_utc: undefined }), party)[0]!.detail).toContain("runs out: unknown");
+    expect(invitationCards(one(row, { expires_utc: 1_000 }), party)[0]!.detail).toContain("has run out");
+  });
+
+  it("finds what was typed among the people of that party alone", () => {
+    expect(invitedPeople("0 cid", party["parties"])).toEqual(["#4"]);
+    expect(invitedPeople("0 #4", party["parties"])).toEqual(["#4"]);
+    expect(invitedPeople("1 Cid", party["parties"])).toEqual([]);
+    expect(givenRoles("0 #3=face", party["parties"])).toEqual(["#3"]);
+    expect(givenRoles("0 #3=", party["parties"])).toEqual([]);
+    expect(givenRoles("0 Ann=", party["parties"])).toEqual(["#2"]);
+  });
+});
+
+describe("fields", () => {
+  const fields = field["active_fields"] as Row;
+  const [row] = rowsOf(fields) as [Row];
+  const [own, other] = row["parties"] as [Row, Row];
+
+  it("gives the leader the marks of the others, each from its gate", () => {
+    const [card] = fieldCards(fields);
+    expect(card).toMatchObject({
+      title: "Field #1 is open on Occator Rim",
+      detail: "Your party is A; 2 parties are on the ground.",
+      units: ["Salt Moth (you are aboard)"],
+      partiesLine: "",
+    });
+    expect(card!.parties!.map(({ letter, mark, tone }) => [letter, mark, tone])).toEqual([["B", "hostile", "hostile"]]);
+    expect(sends(card!.parties![0]!.acts)).toEqual([
+      ["Hostile", "+field/mark B=hostile"],
+      ["Friendly", "+field/mark B=friendly"],
+      ["Clear Mark", "+field/mark B=clear"],
+    ]);
+    const elsewhere = { ...other, can_mark: false, mark_blocked_text: "+field/mark reaches the field on Ahuna Flank." };
+    const shut = fieldCards(one(row, { parties: [own, elsewhere] }))[0]!;
+    expect(shut.parties![0]!.acts.map(({ command }) => command)).toEqual([null, null, null]);
+    expect(shut.reasons).toEqual(["Hostile, Friendly, Clear Mark: +field/mark reaches the field on Ahuna Flank."]);
+  });
+
+  it("tells a mark of the stance, no mark and one that is not there apart", () => {
+    const mark = (values: Row) => fieldCards(one(row, { parties: [{ ...other, ...values }] }))[0]!.parties![0]!.mark;
+    expect(mark({ mark: null })).toBe("no mark");
+    expect(mark({ is_hostile_by_stance: true })).toBe("hostile, which an organization of yours declared");
+    const { mark: _, ...bare } = other;
+    expect(fieldCards(one(row, { parties: [bare] }))[0]!.parties![0]!.mark).toBe("unknown");
+    // Its pilots and crew mark nobody.
+    expect(fieldCards(one(row, { parties: null }))[0]).toMatchObject({
+      parties: null, partiesLine: "The leader of your party marks the others.",
+    });
+    expect(fieldCards(one(row, { parties: undefined }))[0]!.partiesLine).toBe("The other parties: unknown");
+  });
+
+  it("opens no field while the player is in one, or nobody knows", () => {
+    const view = (data: unknown): SectionView => ({ state: "data", data, frame: field, old: false, trouble: null });
+    expect(noContactAct(view(fields))).toBe(IN_FIELD);
+    expect(noContactAct(view(live["active_fields"]))).toBeNull();
+    expect(noContactAct({ state: "loading" })).toBe(FIELD_UNKNOWN);
+    expect(noContactAct(view({}))).toBe(FIELD_UNKNOWN);
+    // Nobody can tell whose field it was that does not read.
+    const unread = { ...(live["active_fields"] as Row), record_unreadable: true };
+    expect(noContactAct(view(unread))).toBe(FIELD_UNKNOWN);
+    expect([noRowsLine(unread, "None."), unreadLine(unread)]).toEqual(["", "A record cannot be read, so there can be more."]);
+    expect(noRowsLine({}, "None.")).toBe("What is in this list is unknown.");
+  });
+
+  it("says what a void cancels", () => {
+    const offer = fields["void_offer"] as Row;
+    expect(voidCard(offer).lines).toEqual([
+      "Your party fired on a friend. A void cancels 1 change of standing. Yours:",
+      "Field #1 on Occator Rim, party B: Skulk Syndicate -4",
+      "Your next command ends this offer, whatever it is.",
+    ]);
+    expect(voidCard(offer).act.command).toBe("+field/void");
+    const held = voidCard({ ...offer, can_void: false, void_blocked_text: "You are held aboard the Salt Moth." });
+    expect(held.act).toMatchObject({ disabled: true, reason: "You are held aboard the Salt Moth." });
+    const change = (offer["changes"] as Row[])[0]!;
+    const hidden = { ...change, effects: [{ faction_name: null, delta: 3 }] };
+    expect(voidCard({ ...offer, change_count: 2, changes: [hidden] }).lines.slice(0, 2)).toEqual([
+      "Your party fired on a friend. A void cancels 2 changes of standing. Yours:",
+      "Field #1 on Occator Rim, party B: a faction that hides itself +3",
+    ]);
+    expect(voidCard({}).lines[1]).toBe("unknown");
+  });
+});
+
+describe("rigs", () => {
+  const rigs = cab["rigs"] as Row;
+  const [row] = rowsOf(rigs) as [Row];
+  const [owned] = rowsOf(field["rigs"]).slice(1) as [Row];
+  const card = (values: Row = {}) => rigCards(one(row, values))[0]!;
+  const terms = {
+    is_write_off: false, restoration_minor: 12_000, restoration_text: "120.00cr", deposit_released_minor: 488_000,
+    deposit_released_text: "4880.00cr", debt_minor: 0, debt_text: "0.00cr",
+  };
+
+  it("shows a rig as `+tv` prints it, with its cab", () => {
+    expect(card()).toMatchObject({
+      title: "Rig 1: OWP-TV-01, of the Quiet Finch",
+      charge: "100% charge",
+      lease: "leased for 168d more (IC)",
+      detail: "in the bay · hopper 0 of 12 t · posture: return",
+    });
+    // The player sits in it.
+    expect(sends(card().acts)).toEqual([
+      ["Leave Cab", "+tv/1 leave"],
+      ["Posture: Return", "+tv/1 posture return"],
+      ["Posture: Guard", "+tv/1 posture guard"],
+      ["Posture: Hold", "+tv/1 posture hold"],
+      ["Clear Plan", "+tv/1 plan clear"],
+    ]);
+    const outside = card({ cab: { ...(row["cab"] as Row), is_inside: false } });
+    expect(outside.acts[0]).toMatchObject({ label: "Board Cab", command: "+tv/1 board" });
+    expect(card({ hopper_kg: 1_250, queued_unload: true }).detail).toContain(
+      "hopper 1.25 of 12 t · it empties into the hold as soon as there is room",
+    );
+  });
+
+  it("says where the lease stands, and guesses none", () => {
+    expect(rigCards(one(owned))[0]!.lease).toBe("yours by title, no lease");
+    expect(card({ lease_ended: true }).lease).toBe("its lease has ended: hand it back");
+    expect(card({ status: "forfeit" }).lease).toBe("its deposit is forfeit: hand it back");
+    expect(card({ past_term: true, owed_text: "1400.00cr" }).lease).toBe(
+      "past its term: you owe 1400.00cr at your next lease or return",
+    );
+    for (const gone of ["past_term", "lease_ended", "remaining_term_ic_secs"]) {
+      expect(card({ [gone]: undefined }).lease, gone).toBe("lease: unknown");
+    }
+    expect(card({ charge_pct: undefined, hopper_kg: undefined }).detail).toContain("hopper unknown");
+    expect(card({ charge_pct: undefined }).charge).toBe("unknown% charge");
+  });
+
+  it("hands a rig back only when the server said what that costs", () => {
+    expect(card().handBack).toMatchObject({ disabled: true, reason: expect.stringMatching(/^Crew are still inside/) });
+    const open = card({ can_return: true, return_terms: terms });
+    expect(open.handBack.command).toBe("+tv/1 lease return go");
+    expect(open.handBackNames).toBe(
+      "hands rig 1 (OWP-TV-01) back to Occator. Its damage costs 120.00cr. 4880.00cr of the deposit comes back.",
+    );
+    const names = (values: Row) => card({ can_return: true, return_terms: { ...terms, ...values } }).handBackNames;
+    expect(names({ restoration_minor: 0 })).not.toContain("damage");
+    expect(names({ restoration_minor: null, debt_minor: 5_000, debt_text: "50.00cr" })).toBe(
+      "hands rig 1 (OWP-TV-01) back to Occator. It is past repair: Occator keeps the deposit. You still owe 50.00cr.",
+    );
+    expect(names({ is_write_off: true, restoration_minor: null })).toContain("It is a wreck and will not come back");
+    for (const gone of [undefined, null, { ...terms, debt_minor: undefined }, { ...terms, deposit_released_text: undefined }]) {
+      expect(card({ can_return: true, return_terms: gone }).handBack).toMatchObject({
+        command: null, reason: "The server did not say what the return costs.",
+      });
+    }
+  });
+
+  it("works no rig whose number names another one, and none of a lease that is over", () => {
+    const other = card({ is_reached_by_tv: false });
+    expect(other.acts.map(({ command }) => command)).toEqual(["+tv/1 leave", null, null, null, null]);
+    expect(other.reasons).toContain("Posture: Return, Posture: Guard, Posture: Hold, Clear Plan: +tv/1 names another rig now.");
+    expect(card({ is_reached_by_tv: null, cab: null, can_return: null }).acts).toEqual([]);
+    expect(card({ is_reached_by_tv: undefined }).reasons[0]).toContain("The server did not say whether you can.");
+    expect(card({ slot: undefined }).acts.every(({ disabled }) => disabled)).toBe(true);
+  });
+
+  it("names the slots, the price of each lease and what is not known of them", () => {
+    expect(bayLine(rigs)).toBe("The bay of the Quiet Finch: 1 OWP-TV-01, yours; 2 empty.");
+    expect(bayLine(field["rigs"])).toMatch(/^The Brine Lark has no vehicle bay;/);
+    expect(bayLine({})).toBe("The bay: unknown");
+    const offers = leaseOffers(rigs)!;
+    expect(offers.map(({ title, lease }) => [title, lease.command])).toEqual([
+      ["Prospector", null], ["Escort", null], ["Tender", null], ["Wrecker", null],
+    ]);
+    const lease = (values: Row) => {
+      const offer = (rigs["lease_offers"] as Row[])[1]!;
+      return leaseOffers({ lease_offers: one(offer, { can_lease: true, lease_blocked_text: null, ...values })["rows"] })![0]!;
+    };
+    expect(lease({}).lease.command).toBe("+tv/lease escort go");
+    expect(lease({ design: null }).lease.command).toBe("+tv/lease go");
+    expect(lease({}).names).toBe("takes 17,500.00 Cr: 2500.00cr for 168 IC days, and 15000.00cr held as a deposit");
+    for (const gone of ["fee_minor", "deposit_minor", "design"]) {
+      expect(lease({ [gone]: undefined }).lease, gone).toMatchObject({
+        command: null, reason: "The server did not say how much it is.",
+      });
+    }
+    expect(leaseOffers({})).toBeNull();
+    expect([quietAct(rigs), quietAct(live["rigs"]), quietAct({})].map(({ label, command }) => [label, command])).toEqual([
+      ["Hear Soundings", "+tv/quiet off"], ["Mute Soundings", "+tv/quiet on"], ["Mute Soundings", null],
+    ]);
+  });
+});
+
+describe("billets", () => {
+  const [seat] = rowsOf(cab["stations"]) as [Row];
+  const card = (values: Row = {}) => billetCards(one(seat, values))[0]!;
+
+  it("acts on a station by the unit's number", () => {
+    expect(card()).toMatchObject({ title: "OWP-TV-01 · pilot", detail: "Role: pilot", isFocused: true });
+    expect(sends([...card().acts, card().giveUp!])).toEqual([
+      ["Release Focus", "+focus/release"],
+      ["Request Handoff", "@station/handoff #564/pilot"],
+      ["Give Up Control", "@station/release #564/pilot"],
+    ]);
+    // On a station that the player does not drive the server knows neither of the last two.
+    const [away] = billetCards(live["stations"]);
+    expect(sends(away!.acts)).toEqual([["Take Control", null]]);
+    expect(away!.giveUp).toBeNull();
+    expect(away!.reasons).toEqual(["Take Control: You are not at Salt Moth's console; move there first."]);
+    expect(card({ is_focused: false }).acts[0]!.command).toBe("+focus #564/pilot");
+  });
+
+  it("leaves the seat of somebody whom the player directs, and guesses nothing", () => {
+    const directed = card({ directs_id: "#9", directs_name: "Mitya", can_focus: false, can_handoff: false, can_release: false });
+    expect(directed).toMatchObject({ detail: "You direct Mitya", giveUp: null, reasons: [] });
+    expect(sends(directed.acts)).toEqual([["Leave Seat", "+seat/leave"]]);
+    const bare = billetCards({ rows: [{}] })[0]!;
+    expect(bare).toMatchObject({ title: "unknown · unknown", detail: "Role: unknown", isFocused: false });
+    expect([...bare.acts, bare.giveUp!].every(({ disabled }) => disabled)).toBe(true);
+  });
+});

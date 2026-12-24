@@ -131,12 +131,6 @@ import {
   type WorldAffairsState,
 } from "../tacsim/worldAffairs";
 import {
-  emptySquadAndLogState,
-  foldSquadAndLogOutput,
-  prepareFreshPartyQuery,
-  type SquadAndLogState,
-} from "../tacsim/squadAndLog";
-import {
   emptyQuartersAndRelayState,
   foldQuartersAndRelayOutput,
   prepareFreshHome,
@@ -158,12 +152,6 @@ import {
   foldRelayFoundryAndMusterOutput,
   type RelayFoundryAndMusterState,
 } from "../tacsim/relayFoundryAndMuster";
-import {
-  emptyFieldAndRigsState,
-  foldFieldAndRigsOutput,
-  isUnsolicitedFieldPushLine,
-  type FieldAndRigsState,
-} from "../tacsim/fieldAndRigs";
 import {
   buildProposalShowCommand,
   emptyWorldgenBuilderState,
@@ -198,6 +186,8 @@ export interface TacsimTransportHooks {
   sendCommand: (line: string) => void;
   /** Optional silent read-only UI query path (skips echoing raw CLI commands to scrollback). */
   sendSilentQuery?: (line: string) => void;
+  /** Whether the server holds a void open, which the next command ends: a question of the client's own is one. */
+  voidOfferOpen?: () => boolean;
   selfCharacterId: () => string | null;
   /** Writes a line of the client's own in the main scrollback. */
   notice?: (text: string) => void;
@@ -229,17 +219,12 @@ export type PendingSysParserFamily =
   | "miningClaims"
   | "orbitalAssay"
   | "worldAffairs"
-  | "squadAndLog"
   | "quartersAndRelay"
   | "complianceAndTickets"
   | "travelSeatsOrders"
   | "relayFoundryAndMuster"
-  | "fieldAndRigs"
   | "worldgenBuilder"
   | "simHistory";
-
-/** The panels that list another person's words. */
-const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set(["squadAndLog"]);
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -431,27 +416,18 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head.startsWith("+registry/")
   ) out.push("miningClaims", "orbitalAssay");
   else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
-  else if (head === "+party" || head.startsWith("+party/")) out.push("squadAndLog");
-  // Review B-161: Include `+guest`/`+guest/*` and `+focus`/`+focus/*`.
-  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/") || head === "+stations" || head === "+focus" || head.startsWith("+focus/")) {
-    out.push("quartersAndRelay");
-    if (head === "+stations") out.push("stations");
-  }
+  // Review B-161: Include `+guest`/`+guest/*`.
+  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/")) out.push("quartersAndRelay");
+  else if (head === "+stations") out.push("stations");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
   // Review B-161: Include `+intercept`/`+intercept/*`, `+crewcall`/`+crewcall/*`.
   else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
-  else if (head === "+field" || head.startsWith("+field/") || head === "+tv" || head.startsWith("+tv/")) {
-    out.push("fieldAndRigs");
-    if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
-  }
+  else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
   else if (head === "sim" && /^sim\s+history\b/i.test(trimmed)) out.push("simHistory");
   return out;
 }
-
-/** How long a void offer stays open: ten IC minutes at 24 IC seconds a second (`VOID_WINDOW_IC_S`). */
-const VOID_OFFER_MS = 25_000;
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): ReturnType<typeof setTimeout> {
   if (typeof timer === "object" && timer !== null && "unref" in timer) {
@@ -567,9 +543,7 @@ export class TacsimPortStore {
   miningClaimLines = $state<string[]>([]);
   /** Wave O: The Isidis operation (+operation). */
   worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
-  /** Wave P: Structured Party/Squadron, Law Receipts, and Character Notes state. */
-  squadAndLog = $state<SquadAndLogState>(emptySquadAndLogState());
-  /** Wave Q: Structured Quarters/Guests (+home) and Control Billets (+stations). */
+  /** Wave Q: Structured Quarters/Guests (+home). */
   quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
   /** Wave R: Class III End-User Registry (+enduser). */
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
@@ -577,10 +551,6 @@ export class TacsimPortStore {
   travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
   /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
-  /** Wave V: Structured Tactical Ground Field ROE (+field) and Dray-P Terrain Vehicle Rig Bay (+tv). */
-  fieldAndRigs = $state<FieldAndRigsState>(emptyFieldAndRigsState());
-  /** The last `+tv` asked for the whole bay, and no row of the answer has come. */
-  #rigListAsked = false;
   /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
   worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
@@ -692,7 +662,6 @@ export class TacsimPortStore {
   /** Whether a hold was read, so that the first one is no purchase. */
   #hasReadHold = false;
   #deltaCleanupTimer: ReturnType<typeof setTimeout> | null = null;
-  #voidOfferTimer: ReturnType<typeof setTimeout> | null = null;
   #lastSimulatorRefreshAt = 0;
   #playerChoseBridgeInterior = false;
   #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
@@ -864,12 +833,10 @@ export class TacsimPortStore {
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
     this.worldAffairs = emptyWorldAffairsState();
-    this.squadAndLog = emptySquadAndLogState();
     this.quartersAndRelay = emptyQuartersAndRelayState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
-    this.fieldAndRigs = emptyFieldAndRigsState();
     this.worldgenBuilder = emptyWorldgenBuilderState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
@@ -963,10 +930,6 @@ export class TacsimPortStore {
     if (mindJob) this.#mindJobDraft = mindJob[1]!.trim();
     this.#crewDischarged = /^\+sortie\/discharge\s+#?(\d+)$/i.exec(rawCmd.trim())?.[1] ?? this.#crewDischarged;
     const trimmed = rawCmd.trim().toLowerCase();
-    if (/^\+tv\b/.test(trimmed)) this.#rigListAsked = trimmed === "+tv";
-    if (trimmed === "+party" || trimmed.startsWith("+party ")) {
-      this.squadAndLog = prepareFreshPartyQuery(this.squadAndLog);
-    }
     for (const fam of families) {
       const existing = this.#pendingSysQueries.get(fam);
       // If a visible user command runs while a silent query is pending for the same family,
@@ -999,22 +962,6 @@ export class TacsimPortStore {
   }
 
   /**
-   * The server drops a void offer at the player's next command (Q-53-9), so the client calls this
-   * when it sends one. While the offer is open it sends no query of its own.
-   */
-  closeVoidOffer(): void {
-    this.#stopVoidOfferTimer();
-    if (this.fieldAndRigs.friendlyFireVoidPending) {
-      this.fieldAndRigs = { ...this.fieldAndRigs, friendlyFireVoidPending: false, friendlyFireAlert: "" };
-    }
-  }
-
-  #stopVoidOfferTimer(): void {
-    if (this.#voidOfferTimer !== null) clearTimeout(this.#voidOfferTimer);
-    this.#voidOfferTimer = null;
-  }
-
-  /**
    * The match, unless the line names another ship. A player may own several, and `+ship` lists them all.
    */
   #ofThisShip(match: RegExpExecArray | null): RegExpExecArray | null {
@@ -1025,7 +972,7 @@ export class TacsimPortStore {
 
   #dispatchUiQuery(cmd: string, force = false): boolean {
     const trimmed = cmd.trim();
-    if (!trimmed || this.fieldAndRigs.friendlyFireVoidPending) return false;
+    if (!trimmed || this.#hooks.voidOfferOpen?.()) return false;
     const key = trimmed.toLowerCase();
     const now = Date.now();
     // Review B-26: Deduplicate and throttle repeated silent modal hydration queries so
@@ -1347,8 +1294,7 @@ export class TacsimPortStore {
       this.#inRecapStream = false;
     }
 
-    // Another person's words are shown and nothing is read from them. A line the server opens
-    // still fills the panels that list such words; their rows are told by those opening words.
+    // Another person's words are shown and nothing is read from them.
     if (playerText === "whole") {
       this.#showInDialog(line);
       return { consumedBySilentQuery: false };
@@ -1360,7 +1306,7 @@ export class TacsimPortStore {
       return { consumedBySilentQuery: false };
     }
     const pending = (fam: PendingSysParserFamily): PendingSysQuery | null =>
-      serverLine || PLAYER_TEXT_PANELS.has(fam) ? this.#pendingQueryEntry(fam, now) : null;
+      serverLine ? this.#pendingQueryEntry(fam, now) : null;
 
     let consumedBySilentQuery = false;
     let answersDesk = false;
@@ -1563,17 +1509,6 @@ export class TacsimPortStore {
       this.worldAffairs = nextWorld.next;
       if (nextWorld.changed) markConsumed(pWorld);
     }
-    let consumedPlayerAuthoredSys = false;
-    const pSquad = pending("squadAndLog");
-    if (pSquad) {
-      const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
-      this.squadAndLog = nextSquad.next;
-      if (nextSquad.changed) {
-        markConsumed(pSquad);
-        // Review B-165: `+party` renders player-authored strings as `Sys`.
-        consumedPlayerAuthoredSys = true;
-      }
-    }
     const pQuarters = pending("quartersAndRelay");
     if (pQuarters) {
       const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
@@ -1598,35 +1533,14 @@ export class TacsimPortStore {
       this.relayFoundryAndMuster = nextRfm.next;
       if (nextRfm.changed) markConsumed(pRfm);
     }
-    const pField = pending("fieldAndRigs");
-    // Review B-162: Always admit exact server unsolicited `+field` / `VOID_OFFERED` / `VOID_WAITING`
-    // push notifications even outside a pending `+field` reply window.
-    if (pField || (serverLine && isUnsolicitedFieldPushLine(trimmed))) {
-      let nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
-      if (this.#rigListAsked && nextFieldRigs.next.rigs !== this.fieldAndRigs.rigs) {
-        // The first row of a new list: what is no longer in the bay goes (53a B-348).
-        this.#rigListAsked = false;
-        nextFieldRigs = foldFieldAndRigsOutput({ ...this.fieldAndRigs, rigs: [] }, line);
-      }
-      if (nextFieldRigs.changed) {
-        const offered = nextFieldRigs.next.friendlyFireVoidPending && !this.fieldAndRigs.friendlyFireVoidPending;
-        this.fieldAndRigs = nextFieldRigs.next;
-        if (offered) {
-          this.#stopVoidOfferTimer();
-          this.#voidOfferTimer = unrefTimer(setTimeout(() => this.closeVoidOffer(), VOID_OFFER_MS));
-        }
-        if (pField) markConsumed(pField);
-      }
-    }
     const pBuild = pending("worldgenBuilder");
     if (pBuild) {
       const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
       this.worldgenBuilder = nextBuilder.next;
       if (nextBuilder.changed) markConsumed(pBuild);
     }
-    // Review B-165: Fence player-authored `Sys` surfaces (`+party`)
-    // from unfenced voyage state transitions.
-    if (consumedPlayerAuthoredSys || !serverLine) {
+    // Another person's words are kept from the voyage and from the offers.
+    if (!serverLine) {
       if (!answersDesk) this.#showInDialog(line);
       return { consumedBySilentQuery };
     }
@@ -2096,15 +2010,7 @@ export class TacsimPortStore {
       this.coopSuggestedHull = suggestUniqueHullName();
     } else if (kind === "sailing") {
       this.#dispatchUiQuery("+ship/orders");
-    } else if (kind === "squad") {
-      // Review B-26: Query ONLY the default active tab on open instead of flooding 17 commands at once.
-      this.refreshSquadAndLog();
     }
-  }
-
-  refreshFieldAndRigs(force = false): void {
-    this.#dispatchUiQuery("+field", force);
-    this.#dispatchUiQuery("+tv", force);
   }
 
   refreshTravelSeatsOrders(scope: "all" | "travel" | "command", force = false): void {
@@ -2118,14 +2024,11 @@ export class TacsimPortStore {
     }
   }
 
-  refreshQuartersAndRelay(scope: "all" | "quarters" | "billets" | "relay", force = false): void {
+  refreshQuartersAndRelay(scope: "all" | "quarters" | "relay", force = false): void {
     if (scope === "all" || scope === "quarters") {
       if (this.#dispatchUiQuery("+home", force)) {
         this.quartersAndRelay = prepareFreshHome(this.quartersAndRelay);
       }
-    }
-    if (scope === "all" || scope === "billets") {
-      this.#dispatchUiQuery("+stations", force);
     }
     if (scope === "all" || scope === "relay") {
       this.#dispatchUiQuery("+relaypair", force);
@@ -2137,10 +2040,6 @@ export class TacsimPortStore {
     const cmd = buildMusterCommand(opId, false);
     if (!cmd) return;
     this.#dispatchUiQuery(cmd, true);
-  }
-
-  refreshSquadAndLog(force = false): void {
-    this.#dispatchUiQuery("+party", force);
   }
 
   refreshOperation(force = false): void {

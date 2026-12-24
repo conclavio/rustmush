@@ -46,6 +46,7 @@ export class RecordedServer implements WebSocketLike {
     ),
     // This sample answers a request that named no section, so it does not say which it has.
     "port.trade": { ...sample("port_trade.json"), params: { sections: TRADE_SECTIONS } },
+    party: sample("party.json"),
     scenes: sample("scenes.json"),
     intel: sample("intel.json"),
     "tactics.contacts": sample("tactics_contacts.json"),
