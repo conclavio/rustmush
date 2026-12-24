@@ -28,15 +28,17 @@
 //! dropped with a loud log — events are notifications, never authority, so dropping
 //! one costs a chronicle line and never money.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use mush_core::{Ctx, World};
 use mush_org::PrincipalId;
 
 use crate::contract::EconomicContract;
+use crate::ids::TransactionId;
 use crate::module::EconomyStore;
 use crate::obligation::Obligation;
-use crate::record::{Account, ApprovalRequest, EconomicEvent, Hold};
+use crate::record::{Account, ApprovalRequest, EconomicEvent, Hold, HoldPurpose};
 
 /// How deep a chain of observer-driven economy events may run before the emission
 /// is dropped and logged. Four is well past every legitimate chain (a settlement
@@ -94,6 +96,65 @@ pub(crate) fn written(w: &mut World, record: Written<'_>) {
         .map(EconomyStore::observers);
     for observer in observers.iter().flat_map(|table| table.iter()) {
         observer.on_written(w, record);
+    }
+}
+
+/// Tell of the records of every transaction that nobody was told of yet: those of a closed action
+/// (a purchase of a mind's license, a core fitted), whose commit installs its money itself. A
+/// contract is told of when the transaction moves its escrow.
+pub(crate) fn tell_posts(w: &mut World) {
+    let Some(store) = w.module_state_mut::<EconomyStore>() else {
+        return;
+    };
+    let from = std::mem::replace(&mut store.next_untold, store.next_transaction);
+    if from == store.next_transaction {
+        return;
+    }
+    let mut accounts = BTreeSet::new();
+    let mut holds = BTreeSet::new();
+    let mut contracts = BTreeSet::new();
+    let mut approvals = BTreeSet::new();
+    for (_, post) in store.transactions.range(TransactionId(from)..) {
+        accounts.extend(post.lines.iter().map(|line| line.account));
+        for effect in &post.hold_effects {
+            accounts.insert(effect.hold.account);
+            holds.insert(effect.hold.id);
+            if let HoldPurpose::Escrow { contract } = effect.hold.purpose {
+                contracts.insert(contract);
+            }
+        }
+        approvals.extend(post.consumed_approval);
+    }
+    let now = store.snapshot();
+    let accounts: Vec<_> = accounts
+        .iter()
+        .filter_map(|id| now.account(*id))
+        .cloned()
+        .collect();
+    let holds: Vec<_> = holds
+        .iter()
+        .filter_map(|id| now.hold(*id))
+        .cloned()
+        .collect();
+    let contracts: Vec<_> = contracts
+        .iter()
+        .filter_map(|id| now.contract(*id))
+        .cloned()
+        .collect();
+    let approvals: Vec<_> = approvals
+        .iter()
+        .filter_map(|id| now.approval(*id))
+        .cloned()
+        .collect();
+    let contracts = contracts.iter().map(|contract| Written::Contract {
+        contract,
+        before: &[],
+    });
+    let records = accounts.iter().map(Written::Account);
+    let records = records.chain(holds.iter().map(Written::Hold));
+    let records = records.chain(approvals.iter().map(Written::Approval));
+    for record in records.chain(contracts) {
+        written(w, record);
     }
 }
 

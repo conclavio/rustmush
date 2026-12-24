@@ -312,6 +312,9 @@ pub struct EconomyStore {
     pub(crate) boot_checkpoint_ms: u64,
     pub(crate) next_account: u64,
     pub(crate) next_transaction: u64,
+    /// The first transaction whose records the observers have not heard of yet
+    /// ([`crate::observer::tell_posts`]). RAM-only: nobody was on before the boot.
+    pub(crate) next_untold: u64,
     /// The vault-id allocator (E3b1); never reused, resumed from `meta` floored at
     /// one past every journal-derived custody effect.
     pub(crate) next_vault: u64,
@@ -807,6 +810,7 @@ impl EconomyStore {
             escalations: p.escalations,
             next_account: p.next_account,
             next_transaction: p.next_transaction,
+            next_untold: p.next_transaction,
             next_vault: p.next_vault,
             next_approval: p.next_approval,
             next_hold: p.next_hold,
@@ -2531,6 +2535,11 @@ impl GameModule for EconomyModule {
         // the store-read seam (H1); this is where the page comes back.
         reg.store_read_completion(Arc::new(crate::commands::EconomyArchiveRead))?;
         reg.subscribe(WorldEventKind::ObjDestroyed, Arc::new(on_obj_destroyed));
+        // A closed action writes its money as part of its own commit, which has no `Ctx`.
+        reg.subscribe(
+            WorldEventKind::ActionStateChanged,
+            Arc::new(|ctx: &mut Ctx<'_>, _: &WorldEvent| crate::observer::tell_posts(ctx.w)),
+        );
         // E4c §6.1 item 2: the canon attestation observer. The economy subscribes
         // to **core's** event, never to `mush-canon` — the dependency runs the other
         // way, and canon's own RAM-tail-only queryability does not matter because

@@ -4453,6 +4453,10 @@ fn install_commit(ctx: &mut Ctx<'_>, commit: PreparedEconomyCommit) -> Transacti
                 "economy: prepared journal seq is exact"
             );
             store.next_transaction = next_transaction;
+            // The end of this function tells of it.
+            if store.next_untold == txid.0 {
+                store.next_untold = next_transaction;
+            }
             // W1-F1: the delta lands on the live snapshot, the companion docs
             // with it (B2), and the consumed approval's post-image is read back
             // for its own doc.

@@ -19,6 +19,7 @@ use tacsim::hardware::counter::{CORE_ACCEPTED, CORE_NO_STOCK, working};
 
 use crate::co6_cored_ship::{pump, world};
 use crate::excursions::run;
+use crate::ic_sortie_surface::announce;
 use crate::m8_end_user::{credit, fund};
 use crate::m8_world::{DEPOT_STOCK, M8World};
 
@@ -134,6 +135,35 @@ fn at_work(world: &M8World, who: ObjId) -> bool {
     working(world.rig.tw.world(), who).is_some_and(|stage| stage.contains("at work"))
 }
 
+/// How many changes `panel.changed` has told `who` of in the sections about their money. Who comes
+/// on once more is sent the numbers at once.
+fn purse(world: &mut M8World, who: ObjId) -> [u64; 3] {
+    let tw = &mut world.rig.tw;
+    let _ = tw.connect(who);
+    let now = tw.world().now() + 2;
+    tw.set_now(now);
+    let mut out = mush_core::Outbox::new();
+    let engine = tw.engine_mut();
+    mush_core::panel_changes::send_due(&mut engine.world, &engine.registry, &mut out);
+    let told = out
+        .events()
+        .iter()
+        .find_map(|(audience, event)| match event {
+            mush_proto::OutputEvent::Panel { data, .. }
+                if *audience == mush_core::Audience::Actor(who) =>
+            {
+                Some(data["revisions"].clone())
+            }
+            _ => None,
+        });
+    let told = told.expect("the numbers");
+    ["credit", "accounts", "holds"].map(|section| {
+        told[format!("port.finance/{section}")]
+            .as_u64()
+            .unwrap_or(0)
+    })
+}
+
 /// **A Class II core takes its die's chain goods from the depot**, and the counter refuses an
 /// order the depot cannot cut a die for.
 #[test]
@@ -182,8 +212,18 @@ fn pl7_a_core_takes_its_die_s_chain_goods_from_the_depot() {
         ordered.contains("The counter takes your order"),
         "{ordered}"
     );
+    let before = purse(&mut world, captain);
     let heard = pump(&mut world, captain, 60, |w| at_work(w, w.pilot));
     assert!(heard.contains(head(CORE_ACCEPTED)), "{heard}");
+    // Her money is set aside by the order's own commit, and the panels are told of it when that is
+    // announced. This harness installs without announcing.
+    let lots = families(&world).lots;
+    announce(&mut world.rig, &lots, Vec::new());
+    let after = purse(&mut world, captain);
+    assert!(
+        before.iter().zip(&after).all(|(was, is)| was < is),
+        "{before:?} {after:?}"
+    );
     assert_eq!(
         (depot(&mut world, BOARDS), depot(&mut world, ORE)),
         (DEPOT_STOCK - 2, 0),
