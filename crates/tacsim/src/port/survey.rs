@@ -44,6 +44,8 @@ const NO_ACCOUNT: &str = "Occator needs your own active credit account and a reg
 const TAKEN: &str = "That commission is already taken or completed.";
 const BUSY: &str = "Your account already has an unfinished survey commission.";
 const UNFUNDED: &str = "Occator cannot fund that commission right now; nothing was charged.";
+/// A cap of the contracts stands in the way: `{why}`.
+const NO_ROOM: &str = "The commission cannot be filed: {why}.";
 const NOT_YOURS: &str = "You hold no unfinished commission by that name.";
 
 /// One authored, globally finite commission. A paid entry never reopens; future
@@ -569,7 +571,8 @@ pub fn services(w: &World, venue: &mush_market::MarketId) -> Vec<mush_market::Se
             pay: Amount::from_minor(offer.reward_minor),
             instrument: instrument.clone(),
             negotiable: false,
-            bond: mush_economy::job_bond(Amount::from_minor(offer.reward_minor)),
+            // Occator's reward is in escrow, and the pilot stakes nothing.
+            bond: None,
             term: mush_market::ServiceTerm::FromAcceptance {
                 ic_secs: offer.term_ic_s,
             },
@@ -626,6 +629,8 @@ pub(crate) fn plan(
     {
         return Err(UNFUNDED.into());
     }
+    mush_economy::may_offer_contract(w, &PrincipalId::Object(actor), &sponsor)
+        .map_err(|error| NO_ROOM.replace("{why}", &error.to_string()))?;
     let now = w.world_ic_now().at;
     let standing = Some(standing::capture(w, offer, &sponsor)?);
     let row = SurveyRecord {
