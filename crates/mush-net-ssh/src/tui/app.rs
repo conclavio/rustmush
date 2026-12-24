@@ -91,6 +91,7 @@ use super::screen::{
 };
 use super::space_orders::{is_space_order, order_refusal, space_order};
 use super::squad_desk::{SquadDeskState, SquadDeskTab};
+use super::treasury_desk::{TreasuryDeskState, TreasuryTab};
 use super::void_offer::{self, VoidOffer};
 use super::world_desk::{WorldDeskState, WorldDeskTab};
 use crate::line::LineBuffer;
@@ -836,6 +837,7 @@ pub struct TuiApp {
     squad_desk: SquadDeskState,
     /// The lists that the port drawer opens (doc 53 unit CL.31).
     exchange_desk: ExchangeDeskState,
+    treasury_desk: TreasuryDeskState,
     /// Click hit-test caches refreshed on each paint for SGR mouse interactions.
     last_action_bar_hits: Option<ActionBarHits>,
     last_offer_bar_hits: Option<OfferBarHits>,
@@ -1242,6 +1244,7 @@ impl TuiApp {
             world_desk: WorldDeskState::default(),
             squad_desk: SquadDeskState::default(),
             exchange_desk: ExchangeDeskState::default(),
+            treasury_desk: TreasuryDeskState::default(),
             last_action_bar_hits: None,
             last_offer_bar_hits: None,
             last_tab_hits: None,
@@ -1396,6 +1399,7 @@ impl TuiApp {
             || self.world_desk.open
             || self.squad_desk.open
             || self.exchange_desk.open
+            || self.treasury_desk.open
             || self.answering.is_some()
             || !self.requests.is_empty()
             || self.input_mode != InputMode::Normal
@@ -2642,6 +2646,8 @@ impl TuiApp {
             .show(SquadDeskTab::DESK, self.squad_desk.shown());
         self.port_feeds
             .show(ExchangeTab::DESK, self.exchange_desk.shown());
+        self.port_feeds
+            .show(TreasuryTab::DESK, self.treasury_desk.shown());
         if self.manifest.panels.is_empty() || manifest_has(&self.manifest, PORT_TRADE_FEED) {
             let walks = self.pixel.is_active() && self.pixel.kind() == PictureKind::StationWalk;
             let walk = walks.then(|| self.port_walk.walk_shows());
@@ -2662,6 +2668,7 @@ impl TuiApp {
             now: utc,
         };
         let mut over = self.exchange_desk.run_out(feeds);
+        over.extend(self.treasury_desk.run_out(feeds));
         over.extend(self.squad_desk.run_out(feeds));
         over.extend(self.world_desk.run_out(feeds));
         for shown in &over {
@@ -3307,6 +3314,7 @@ impl TuiApp {
                     self.world_desk.observe_sys_line(&plain);
                     self.squad_desk.observe_sys_line(&plain);
                     self.exchange_desk.observe_sys_line(&plain);
+                    self.treasury_desk.observe_sys_line(&plain);
                     // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
                     // scrollback ONLY while a desk/drawer that consumes them is open
                     // and a background UI hydration query is active.
@@ -4312,11 +4320,13 @@ impl TuiApp {
         }
     }
 
-    /// Whether the World Affairs desk, the Squad desk, the Exchange desk or the avatar editor is open.
+    /// Whether the World Affairs desk, the Squad desk, the Exchange desk, the Treasury desk or the avatar editor
+    /// is open.
     fn desk_open(&self) -> bool {
         self.world_desk.open
             || self.squad_desk.open
             || self.exchange_desk.open
+            || self.treasury_desk.open
             || self.avatar_modal.open
     }
 
@@ -4353,6 +4363,10 @@ impl TuiApp {
             let out = self.exchange_desk.handle_key(key, feeds);
             trades = !out.commands.is_empty();
             out
+        } else if self.treasury_desk.open {
+            let out = self.treasury_desk.handle_key(key, feeds);
+            trades = !out.commands.is_empty();
+            out
         } else if self.world_desk.open {
             if key == Key::F(12) {
                 self.world_desk.close();
@@ -4386,6 +4400,13 @@ impl TuiApp {
         if let Some((tab, good)) = out.open_list {
             let row = good.map(|good| exchange_desk::row_of_good(&good));
             let out = self.exchange_desk.open_on_row(tab, row);
+            self.desk_outcome(out, r);
+        }
+        for shown in &out.refresh {
+            self.port_feeds.refresh(shown.feed, shown.sections);
+        }
+        if out.open_treasury {
+            let out = self.treasury_desk.open_on(TreasuryTab::default());
             self.desk_outcome(out, r);
         }
         if let Some((npc_id, npc_name)) = out.open_quest_for_npc {
@@ -4852,6 +4873,7 @@ impl TuiApp {
         self.help = false;
         self.squad_desk.close();
         self.exchange_desk.close();
+        self.treasury_desk.close();
         self.avatar_modal.close_modal();
         if self.world_desk.open {
             self.world_desk.close();
@@ -4866,6 +4888,7 @@ impl TuiApp {
         self.help = false;
         self.world_desk.close();
         self.exchange_desk.close();
+        self.treasury_desk.close();
         self.avatar_modal.close_modal();
         if self.squad_desk.open {
             self.squad_desk.close();
@@ -4887,6 +4910,7 @@ impl TuiApp {
         self.world_desk.close();
         self.squad_desk.close();
         self.exchange_desk.close();
+        self.treasury_desk.close();
         if self.avatar_modal.open {
             self.avatar_modal.close_modal();
         } else {
@@ -9639,6 +9663,7 @@ impl TuiApp {
         self.world_desk.draw(frame, area, feeds);
         self.squad_desk.draw(frame, area, feeds);
         self.exchange_desk.draw(frame, area, feeds);
+        self.treasury_desk.draw(frame, area, feeds);
         if self.exchange_desk.open && !self.caps.utf8 {
             super::trade_desk::sparklines_to_ascii(frame.buffer_mut(), area);
         }

@@ -78,7 +78,7 @@ impl PortWalkState {
             self.spending.pressed = None;
             self.armed_drawer_action = Some(press);
             self.push_drawer_log(format!(
-                "[Confirm] {terms}. Press the key again to buy, or another to cancel."
+                "[Confirm] {terms}. Press the key again to send it, or another to cancel."
             ));
         }
         second
