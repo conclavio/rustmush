@@ -39,13 +39,8 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] PersonalBookLines =
-        {
-            "Your listings:",
-            "#2001 Metals — 20 × 180.00cr [ceres]",
-            "#2002 Volatiles — wanted 10 × 90.00cr [ceres]",
-            "You hold 2 of the 6 listings a seller may."
-        };
+        private static JsonNode PersonalBook => BookFeed.List(
+            BookFeed.Listing(2001, "ask", "metals", "Metals", 20, 18000), BookFeed.Listing(2002, "bid", "volatiles", "Volatiles", 10, 9000));
 
         private static readonly string[] CleanBayLines =
         {
@@ -65,7 +60,7 @@ namespace TacSim.Tests
         public void BuildPersonalOrderBookAdvisor_DetectsUndercutAsksAndOutbidBids()
         {
             var trade = BuildTradeFixture();
-            var desk = TacSimEconomyParsers.ParsePersonalMarketLines(PersonalBookLines);
+            var desk = new ParsedPersonalMarketDesk { Listings = TacSimMarketBooks.ListingsOf(PersonalBook) };
             var plan = TacSimEconomyParsers.BuildPersonalOrderBookAdvisor(desk, trade);
 
             Assert.AreEqual(2, plan.ListingCount);
@@ -121,7 +116,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.History, PersonalBookLines);
+                BookFeed.Give(panels, TradeTerminalTab.History, ("my_listings", PersonalBook));
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, BaleBayLines);
                 panels.SetProfitAdvisorOpen(true);
 
@@ -131,10 +126,10 @@ namespace TacSim.Tests
                 Assert.AreEqual("return_bale", panels.LatestFieldRepairBale.Status);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pbook_mine", string.Empty));
-                Assert.AreEqual("+market/mine", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("pbook_depth", "2001"));
-                Assert.AreEqual("+market/depth tacsim:metals", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "metals");
 
                 // 2-click confirmation guard on withdrawing undercut listing:
                 int beforeWd = emitted.Count;

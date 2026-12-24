@@ -462,6 +462,10 @@ pub enum HookPoint {
     /// banners). Fires wherever a room render is shown: `look`, movement
     /// arrival, `@teleport`.
     LookRendered,
+    /// Say what a player character looks like, in one line of the game's own
+    /// words. `look` shows it above the description the player wrote. See
+    /// [`appearance_line`].
+    Appearance,
     /// Contribute structured ambience to a rendered room view — the
     /// `RoomView.ambient` map a client's room band or status line reads
     /// (interface plan I1, D-I-4). Fires wherever `LookRendered` does; each
@@ -748,6 +752,14 @@ pub trait EventHook: Send + Sync {
         room: ObjId,
     ) -> Vec<RichText> {
         Vec::new()
+    }
+
+    /// What `subject` looks like, or `None` when this module holds nothing
+    /// about it. Asked for each time someone looks, after `look` has settled
+    /// that they may, so it is never old and takes no looker. The game writes
+    /// the line, so it holds no words of a player's.
+    fn appearance(&self, ctx: &HookReadContext<'_>, subject: ObjId) -> Option<String> {
+        None
     }
 
     /// Structured ambience for a room render: `(key, value)` pairs merged
@@ -5821,6 +5833,24 @@ pub fn look_rendered_lines(
         lines.extend(h.hook.look_rendered(&ctx, looker, room));
     }
     lines
+}
+
+/// The line the game writes about how a player character looks, from the first
+/// `Appearance` hook that has one. `None` for anything but a player.
+#[must_use]
+pub fn appearance_line(
+    reg: &Registry,
+    w: &World,
+    subject: ObjId,
+    lens: crate::action_state::TypedStateLens<'_>,
+) -> Option<String> {
+    if w.get(subject)?.kind != ObjKind::Player {
+        return None;
+    }
+    reg.hooks(HookPoint::Appearance).iter().find_map(|h| {
+        let ctx = HookReadContext::for_module(w, lens, &h.module);
+        h.hook.appearance(&ctx, subject)
+    })
 }
 
 /// Maximum keys in one `RoomView.ambient` map (interface plan I1 §7).

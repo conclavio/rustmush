@@ -273,7 +273,7 @@ namespace TacSim.Character
             _appliedAvatarWireSpec = wire;
 
             GameObject prefab = catalog != null ? catalog.GetModularPlayerPrefab(resolved.Archetype) : null;
-            Color suitColor = resolved.GetPrimaryColor();
+            Color suitColor = resolved.GetSuitColor();
             Color visorColor = resolved.GetAccentColor() * 1.8f;
             AttachPrefabOrFallback(prefab, catalog != null ? catalog.humanoidAnimator : null, suitColor, visorColor, resolved, catalog);
         }
@@ -1389,18 +1389,17 @@ namespace TacSim.Character
         private void ApplyFallbackAvatarAppearance(GameObject root, TacSimAvatarProfile profile)
         {
             if (root == null || profile == null) return;
-            Color primary = profile.GetPrimaryColor();
+            Color suit = profile.GetSuitColor();
             Color accent = profile.GetAccentColor();
             Color hairCol = profile.GetHairRootColor();
             bool headgearOn = profile.HasGear(AvatarGearFlags.Headgear);
             bool visorOn = headgearOn && profile.HasGear(AvatarGearFlags.Visor);
             bool backpackOn = profile.HasGear(AvatarGearFlags.Backpack);
 
-            var suitClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackSuit", primary, 0.48f, 0.35f));
-            if (suitClone.HasProperty("_BaseColor")) suitClone.SetColor("_BaseColor", primary);
-            if (suitClone.HasProperty("_Color")) suitClone.SetColor("_Color", primary);
-            var skinTone = Color.Lerp(new Color(0.86f, 0.72f, 0.62f), new Color(0.42f, 0.28f, 0.20f), Mathf.Clamp01(profile.Face / 4f));
-            Color headColor = headgearOn ? primary : skinTone;
+            var suitClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackSuit", suit, 0.48f, 0.35f));
+            if (suitClone.HasProperty("_BaseColor")) suitClone.SetColor("_BaseColor", suit);
+            if (suitClone.HasProperty("_Color")) suitClone.SetColor("_Color", suit);
+            Color headColor = headgearOn ? suit : profile.GetSkinColor();
             var headClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackHead", headColor, headgearOn ? 0.45f : 0.22f, headgearOn ? 0.3f : 0.05f));
             if (headClone.HasProperty("_BaseColor")) headClone.SetColor("_BaseColor", headColor);
             if (headClone.HasProperty("_Color")) headClone.SetColor("_Color", headColor);
@@ -1570,7 +1569,7 @@ namespace TacSim.Character
             string targetHair = helmetOn
                 ? $"SK_TROOPER_F_HAIR_0{hairNum}_helmet"
                 : $"SK_TROOPER_F_HAIR_0{hairNum}";
-            bool showBangs = !helmetOn && hairNum == 3 && p.Bangs > 0;
+            bool showBangs = !helmetOn && p.ShowsBangs;
 
             for (int i = 0; i < nodes.Length; i++)
             {
@@ -1615,7 +1614,7 @@ namespace TacSim.Character
             string targetBangs = string.Empty;
             if (isMale && p.Bangs > 0)
                 targetBangs = $"{pfx}HAIR_BANGS_0{Mathf.Clamp(p.Bangs, 1, 3)}";
-            else if (!isMale && hairNum == 3 && p.Bangs > 0)
+            else if (!isMale && p.ShowsBangs)
                 targetBangs = $"{pfx}HAIR_03_BANGS";
 
             for (int i = 0; i < nodes.Length; i++)
@@ -1719,20 +1718,21 @@ namespace TacSim.Character
             Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
             Color hairRoot = p.GetHairRootColor();
             Color hairTip = p.GetHairTipColor();
-            Color primaryCol = p.GetPrimaryColor();
-            Color accentCol = p.GetAccentColor();
+            Color suitCol = p.GetSuitColor();
+            Color trimCol = p.GetTrimColor();
             bool weathered = p.HasGear(AvatarGearFlags.Weathered);
 
             Material headMat = PickHeadMaterial(catalog, p, weathered);
             Material bodyMat = PickBodyMaterial(catalog, p);
             Material eyeMat = PickEyeMaterial(catalog, p);
-            Material suitMat = PickSuitMaterial(catalog, p, weathered);
+            Material suitMat = PickSuitMaterial(catalog, p);
             Material clothMat = p.Archetype == PlayerAvatarPreset.StellarGirlCeleste
-                ? PickIndexed(catalog?.celesteClothMaterials, p.Outfit)
+                ? PickIndexed(catalog?.celesteClothMaterials, 0)
                 : null;
+            // The hair materials of these two bodies differ in their color alone, and it is painted here.
             Material presetHairMat = p.Archetype == PlayerAvatarPreset.StellarGirlAstra
-                ? PickIndexed(catalog?.astraHairMaterials, p.HairColor)
-                : (p.Archetype == PlayerAvatarPreset.StellarGirlCeleste ? PickIndexed(catalog?.celesteHairMaterials, p.HairColor) : null);
+                ? PickIndexed(catalog?.astraHairMaterials, 0)
+                : (p.Archetype == PlayerAvatarPreset.StellarGirlCeleste ? PickIndexed(catalog?.celesteHairMaterials, 0) : null);
 
             for (int i = 0; i < renderers.Length; i++)
             {
@@ -1764,7 +1764,7 @@ namespace TacSim.Character
                 if (rn.Contains("CELESTE_CLOTH"))
                 {
                     if (clothMat != null)
-                        ApplyOutfitMaterialToRenderer(r, clothMat, p.Outfit == 5, primaryCol, accentCol, weathered);
+                        ApplyOutfitMaterialToRenderer(r, clothMat, suitCol, trimCol, weathered);
                     continue;
                 }
 
@@ -1778,7 +1778,7 @@ namespace TacSim.Character
                 {
                     Material targetMat = suitMat;
                     if (targetMat != null)
-                        ApplyOutfitMaterialToRenderer(r, targetMat, p.Outfit == 5, primaryCol, accentCol, weathered);
+                        ApplyOutfitMaterialToRenderer(r, targetMat, suitCol, trimCol, weathered);
                 }
             }
         }
@@ -1812,42 +1812,34 @@ namespace TacSim.Character
                 _ownedCustomMaterials.Add(clone);
                 if (clone.HasProperty("_Root_Color")) clone.SetColor("_Root_Color", rootCol);
                 if (clone.HasProperty("_Tip_Color")) clone.SetColor("_Tip_Color", useOmbre ? tipCol : rootCol);
-                if (presetOverride == null || useOmbre)
-                {
-                    if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", rootCol);
-                    if (clone.HasProperty("_Color")) clone.SetColor("_Color", rootCol);
-                }
+                if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", rootCol);
+                if (clone.HasProperty("_Color")) clone.SetColor("_Color", rootCol);
                 next[i] = clone;
             }
             r.sharedMaterials = next;
         }
 
-        private void ApplyOutfitMaterialToRenderer(Renderer r, Material targetBase, bool customColors, Color primaryCol, Color accentCol, bool weathered)
+        private void ApplyOutfitMaterialToRenderer(Renderer r, Material targetBase, Color suitCol, Color trimCol, bool weathered)
         {
             Material[] srcMats = CaptureOrGetOriginalSharedMaterials(r);
             int count = (srcMats != null && srcMats.Length > 0) ? srcMats.Length : 1;
             Material sanitizedBase = targetBase != null ? GetSanitizedMaterialOrSelf(targetBase) : null;
-            bool needsClone = sanitizedBase != null && (customColors || weathered);
             Material assigned = sanitizedBase;
-            if (needsClone)
+            if (sanitizedBase != null)
             {
                 var clone = new Material(sanitizedBase) { name = sanitizedBase.name + "_CustomSuit" };
                 _ownedCustomMaterials.Add(clone);
-                if (customColors)
+                // Ida Faber IDA_Clothes 9-zone MatID custom recoloring shader
+                if (clone.HasProperty("_To_Texture_Color_1")) clone.SetColor("_To_Texture_Color_1", suitCol);
+                if (clone.HasProperty("_To_Texture_Color_3")) clone.SetColor("_To_Texture_Color_3", Color.Lerp(suitCol, Color.white, 0.18f));
+                if (clone.HasProperty("_To_Texture_Color_4")) clone.SetColor("_To_Texture_Color_4", Color.Lerp(suitCol, Color.black, 0.25f));
+                if (clone.HasProperty("_To_Texture_Color_6")) clone.SetColor("_To_Texture_Color_6", trimCol);
+                if (clone.HasProperty("_To_Texture_Color_7")) clone.SetColor("_To_Texture_Color_7", trimCol * 0.85f);
+                if (clone.HasProperty("_Emission_Color")) clone.SetColor("_Emission_Color", trimCol * 0.65f);
+                if (!clone.HasProperty("_To_Texture_Color_1"))
                 {
-                    // Ida Faber IDA_Clothes 9-zone MatID custom recoloring shader
-                    if (clone.HasProperty("_To_Texture_Color_1")) clone.SetColor("_To_Texture_Color_1", primaryCol);
-                    if (clone.HasProperty("_To_Texture_Color_3")) clone.SetColor("_To_Texture_Color_3", Color.Lerp(primaryCol, Color.white, 0.18f));
-                    if (clone.HasProperty("_To_Texture_Color_4")) clone.SetColor("_To_Texture_Color_4", Color.Lerp(primaryCol, Color.black, 0.25f));
-                    if (clone.HasProperty("_To_Texture_Color_6")) clone.SetColor("_To_Texture_Color_6", accentCol);
-                    if (clone.HasProperty("_To_Texture_Color_7")) clone.SetColor("_To_Texture_Color_7", accentCol * 0.85f);
-                    if (clone.HasProperty("_Emission_Color")) clone.SetColor("_Emission_Color", accentCol * 0.65f);
-                    if (!clone.HasProperty("_To_Texture_Color_1"))
-                    {
-                        Color softTint = Color.Lerp(Color.white, primaryCol, 0.55f);
-                        if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", softTint);
-                        if (clone.HasProperty("_Color")) clone.SetColor("_Color", softTint);
-                    }
+                    if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", suitCol);
+                    if (clone.HasProperty("_Color")) clone.SetColor("_Color", suitCol);
                 }
                 if (clone.HasProperty("_ENABLE_DIRT"))
                 {
@@ -1940,23 +1932,25 @@ namespace TacSim.Character
             }
         }
 
-        private static Material PickSuitMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p, bool weathered)
+        /// <summary>
+        /// The one material of the pack that takes a color: the custom one, or the white one. Each outfit is painted
+        /// on it in its own color, so the suit here is the suit on the web and in the server's line about the look.
+        /// </summary>
+        private static Material PickSuitMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p)
         {
             if (cat == null) return null;
             switch (p.Archetype)
             {
                 case PlayerAvatarPreset.StellarTrooperMale:
                 case PlayerAvatarPreset.StellarTrooperFemale:
-                    return PickIndexed(cat.trooperSuitMaterials, p.Outfit);
+                    return PickIndexed(cat.trooperSuitMaterials, TacSimAvatarProfile.MaxOutfitIndex);
                 case PlayerAvatarPreset.CyberpunkStreetFighterMale:
                 case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
-                    if (weathered && p.Outfit == 0 && cat.cyberClothesDirtyMaterial != null)
-                        return cat.cyberClothesDirtyMaterial;
-                    return PickIndexed(cat.cyberClothesMaterials, p.Outfit);
+                    return PickIndexed(cat.cyberClothesMaterials, TacSimAvatarProfile.MaxOutfitIndex);
                 case PlayerAvatarPreset.StellarGirlAstra:
-                    return PickIndexed(cat.astraCostumeMaterials, p.Outfit);
+                    return PickIndexed(cat.astraCostumeMaterials, 0);
                 case PlayerAvatarPreset.StellarGirlCeleste:
-                    return PickIndexed(cat.celesteSuitMaterials, p.Outfit);
+                    return PickIndexed(cat.celesteSuitMaterials, 0);
                 default:
                     return null;
             }

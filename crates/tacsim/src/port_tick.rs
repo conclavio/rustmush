@@ -2216,6 +2216,7 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     // Doc 50 cut OP.4: the tank farm's reading and the Freeport arm's posts.
     crate::stockpile::tick(ctx);
     crate::quest::tick(ctx);
+    crate::marks::push_changed(ctx);
     let Some(slot) = ctx.w.module_state_mut::<PortTickState>() else {
         return;
     };
@@ -2656,6 +2657,16 @@ pub enum PoolReadError {
     Unreadable(String),
     /// The scalar does not fit `u64`.
     Corrupt,
+}
+
+/// Which books a question is answered from.
+#[derive(Clone, Copy)]
+pub(crate) enum Read {
+    /// The owner's own records, for a command, a feed and a mark.
+    Current,
+    /// The game's copies of them, for a conversation. It runs for the NPC module, which may not read
+    /// the owner's records.
+    Conversation,
 }
 
 /// **What the port's records are read through**: a command's or the tick's context, or the one a

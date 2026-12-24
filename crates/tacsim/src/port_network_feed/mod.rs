@@ -50,6 +50,8 @@
 //!   `+law/report` asks too.
 //! - The pairs of the lunar foundry are the reader's own, and how many there are goes to its officials
 //!   there. `relay_foundry.rs` has the rules. No section says a word about the other half of a pair.
+//! - The Isidis operation is what `+operation` prints for everybody. What the reader may do for it is
+//!   the answer of the commands that take a job or sell into a bid.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -57,6 +59,7 @@
 
 mod envelopes;
 mod factions;
+mod isidis_operation;
 pub(crate) mod law_receipts;
 mod my_memberships;
 mod regions;
@@ -76,6 +79,7 @@ use serde_json::Value;
 
 use self::envelopes::build_envelopes_json;
 use self::factions::build_factions_json;
+use self::isidis_operation::build_isidis_operation_json;
 use self::law_receipts::build_law_receipts_json;
 use self::my_memberships::build_memberships_section;
 use self::regions::build_regions_json;
@@ -95,7 +99,7 @@ pub const PORT_NETWORK_FEED: &str = "port.network";
 pub const PORT_NETWORK_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 9] = [
+pub(crate) const SECTIONS: [&str; 10] = [
     "relays",
     "envelopes",
     "factions",
@@ -105,6 +109,7 @@ pub(crate) const SECTIONS: [&str; 9] = [
     "law_receipts",
     "relay_foundry",
     "relay_fleet",
+    "isidis_operation",
 ];
 
 #[derive(Debug, Default, Deserialize)]
@@ -218,6 +223,10 @@ fn build_port_network_frame(
     frame.section("law_receipts", || build_law_receipts_json(w, actor));
     frame.section("relay_foundry", || build_relay_foundry_json(ctx, w, actor));
     frame.section("relay_fleet", || build_relay_fleet_json(w, actor));
+    let detached = HookReadContext::without_typed_state(w, crate::NS);
+    frame.section("isidis_operation", || {
+        build_isidis_operation_json(ctx.unwrap_or(&detached), actor)
+    });
     frame.finish()
 }
 

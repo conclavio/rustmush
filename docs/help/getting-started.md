@@ -81,6 +81,7 @@ it is part of the story. Type "simulator" from the hall, or read "help
 simulator" first.
 
 Where to go next: "help movement" and "help communication" cover daily
-life; "help chargen" builds your pilot; "help simulator" flies;
+life; "help chargen" builds your pilot; "help appearance" is what people see
+when they look at you; "help simulator" flies;
 "help building" starts you on making rooms of your own; "help
 rules-of-conduct" covers expectations for play.

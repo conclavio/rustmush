@@ -19,7 +19,7 @@ namespace TacSim.Tests
         /// <summary>How long an answer takes, unless a test makes it longer.</summary>
         public const int UsualLatencyMs = 20;
         private static readonly string[] TradeSections =
-            { "listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator" };
+            { "listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator", "simulator_history" };
 
         public readonly MushWsClient Client;
         /// <summary>Every command that went out, typed or hidden.</summary>
@@ -55,6 +55,8 @@ namespace TacSim.Tests
             // This sample answers a request that named no section, so it does not say which it has.
             Frames["port.trade"] = Sample("port_trade.json");
             Frames["port.trade"]["params"] = Sections(TradeSections);
+            // The last matches come only when they are named, and have a sample of their own.
+            Frames["port.trade"]["simulator_history"] = Sample("port_trade_matches.json")["simulator_history"];
             Client = new MushWsClient(() => _nowMs);
             Login("#7");
             Pass(0);

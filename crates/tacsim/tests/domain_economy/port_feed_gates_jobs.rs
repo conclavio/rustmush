@@ -20,7 +20,9 @@ use crate::driving_rig::{
 };
 use crate::ex6_haul::{account, mint};
 use crate::ex7_wages::{MENDES, OKONKWO, day, npc};
+
 use crate::gate_names::{at, gates_in};
+use crate::support::{NO_ERRAND, mark_over, said_of_work};
 
 /// Every gate of the feed: its section, the kind of its row (none where all rows are of one), where in
 /// the row it stands, its act, and the command that asks the same. A name in braces is a field beside
@@ -715,6 +717,17 @@ fn port_feed_gates_match_the_commands_for_a_hire() {
     assert_eq!(offer["daily_wage_minor"], 1_000);
     assert_eq!(offer["payee"]["kind"], "organization");
     teleport(&mut rig.tw, who, hall);
+    // In a talk they say what their mark says (review 53a B-569).
+    let _ = fire(&mut rig);
+    for reader in [walker, who] {
+        let mark = mark_over(&mut rig.tw, reader, mendes).expect("they are for hire");
+        assert_eq!(mark["marker"], "crew_hire", "{mark}");
+        assert_eq!(
+            said_of_work(&mut rig.tw, reader, mendes),
+            "I have no errand for you right now, but I am for hire as crew. Read my terms: \
+             +sortie/crew"
+        );
+    }
     let seen = agree(&mut rig, who, "ceres");
     assert_eq!(rows(&seen, "crew"), &[] as &[Value]);
     let hash = row(&seen, "crew_for_hire", is(mendes))["terms_hash"].clone();
@@ -730,6 +743,10 @@ fn port_feed_gates_match_the_commands_for_a_hire() {
     assert_eq!(heard.news(&mut rig).crew, vec![who]);
 
     // ---- (2) Hired, in the hall ----
+    for reader in [walker, who] {
+        assert_eq!(mark_over(&mut rig.tw, reader, mendes), None);
+        assert_eq!(said_of_work(&mut rig.tw, reader, mendes), NO_ERRAND);
+    }
     let seen = agree(&mut rig, who, "ceres");
     assert!(
         rows(&seen, "crew_for_hire")

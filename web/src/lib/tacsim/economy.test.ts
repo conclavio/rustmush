@@ -12,7 +12,9 @@ import { describe, expect, it, vi } from "vitest";
 import Game from "../../components/Game.svelte";
 // The deck fetches its windows when one first opens: here they are loaded with the file.
 import "../../components/TacsimPortModals.svelte";
+import { debtsOf, historyOf, list, listingsOf } from "../fixtures/heldFeeds";
 import { GameApp } from "../game.svelte";
+import { depthBook } from "./tradeFeeds";
 import type { Envelope, OutputEvent } from "../proto";
 import type { WebSocketLike } from "../ws";
 import {
@@ -110,13 +112,10 @@ import {
   formatMindLocalcopyCommand,
   formatMindNewCommand,
   formatMindProveCommand,
-  formatMindProvesCommand,
-  formatMindProvingCommand,
   formatMindPruneCommand,
   formatMindRateCommand,
   formatMindRemoveCommand,
   formatMindRenameCommand,
-  formatMindReportCommand,
   formatMindSaveCommand,
   formatMindUpdateCommand,
   formatMindWithdrawCommand,
@@ -243,8 +242,6 @@ import {
   formatInvMergeCommand,
   formatInvSplitCommand,
   formatJobCommand,
-  formatMarketDepthCommand,
-  formatMarketHistoryCommand,
   formatMarketJobsCommand,
   formatMarketQuoteCommand,
   formatPersonalBidCommand,
@@ -282,9 +279,7 @@ import {
   foldCoopStatementLines,
   foldCoreLines,
   foldInventoryLotsLines,
-  foldMarketDirectoryLines,
   foldMiningClaimsLines,
-  foldPersonalMarketLines,
   foldPilotConditionLines,
   SequentialBatchDispatcher,
   foldSailingOrderLines,
@@ -301,15 +296,10 @@ import {
   parseBayLines,
   parseCoopStatementLines,
   parseCoreLines,
-  parseDebtLines,
   parseIndustryOrderLines,
   parseInventoryLotsLines,
   parseJobBoardLines,
-  parseMarketDepthLines,
-  parseMarketDirectoryLines,
-  parseMarketHistoryLines,
   parseMiningClaimsLines,
-  parsePersonalMarketLines,
   parsePilotConditionLines,
   parseSailingPlanLines,
   parseSalvageDeskLines,
@@ -415,26 +405,7 @@ const FROM_CERES = {
 };
 
 describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
-  it("parses canonical 24-week +market/history series into sparklines and ranges", () => {
-    const parsed = parseMarketHistoryLines([
-      "House prices of Volatiles here, by IC week, newest first (4):",
-      "  this IC week: ask 120.00 cr, bid 100.00 cr",
-      "  last IC week: ask 110.00 cr, bid 92.00 cr",
-      "  2 IC weeks ago: ask 100.00 cr, bid 84.00 cr",
-      "  3 IC weeks ago: ask 95.00 cr, bid none",
-    ]);
-
-    expect(parsed.goodLabel).toBe("Volatiles");
-    expect(parsed.rowsNewestFirst).toHaveLength(4);
-    expect(parsed.latestAsk).toBe("120.00 cr");
-    expect(parsed.latestBid).toBe("100.00 cr");
-    expect(parsed.askRange).toBe("95.00 – 120.00");
-    expect(parsed.bidRange).toBe("84.00 – 100.00");
-    expect(parsed.askSparkline).toHaveLength(4);
-    expect(parsed.bidSparkline).toContain("·");
-
-    expect(formatMarketHistoryCommand("metals")).toBe("+market/history tacsim:metals");
-    expect(formatMarketDepthCommand("tacsim:volatiles")).toBe("+market/depth tacsim:volatiles");
+  it("formats the commands of a haul and a wage", () => {
     expect(formatHaulPostCommand(12, "metals", "stickney", 340, true)).toBe(
       "+haul/post 12 metals to=stickney fee=340 go",
     );
@@ -597,28 +568,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Preserves single `"command input"` invariant across all Doc 48 inputs!
     expect(screen.getAllByRole("textbox", { name: "command input" })).toHaveLength(1);
 
-    // 1. H-39: Switch to 24-Week History tab & feed a full 25-line (header + 24 IC weeks) server table
+    // 1. H-39: Switch to 24-Week History tab
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/history tacsim:volatiles"))).toBe(true);
-
-    app.tacsim.observeSys("House prices of Volatiles here, by IC week, newest first (24):");
-    app.tacsim.observeSys("  this IC week: ask 124.00 cr, bid 104.00 cr");
-    app.tacsim.observeSys("  last IC week: ask 123.00 cr, bid 103.00 cr");
-    for (let w = 2; w < 24; w++) {
-      const ask = (124 - w).toFixed(2);
-      const bid = (104 - w).toFixed(2);
-      app.tacsim.observeSys(`  ${w} IC weeks ago: ask ${ask} cr, bid ${bid} cr`);
-    }
-    await tick();
-
-    // Header + all 24 IC weeks survive inside marketHistoryLines (clients:G5). The desk asked for them,
-    // so the strip of answers leaves them out.
-    const parsedHistory = parseMarketHistoryLines(app.tacsim.marketHistoryLines);
-    expect(parsedHistory.goodLabel).toBe("Volatiles");
-    expect(parsedHistory.rowsNewestFirst).toHaveLength(24);
-    expect(app.tacsim.modalLog).toEqual([]);
-    expect(screen.getByText(/101\.00 – 124\.00/)).toBeTruthy();
+    // The tab asks the feed (CL.31), and no command goes out.
+    await vi.waitFor(() => expect(socket.sent.some((raw) => raw.includes('"good":"volatiles"'))).toBe(true));
+    expect(socket.sent.some((raw) => raw.includes("+market/history"))).toBe(false);
 
     // 2. C-21, H-42 & G6: Switch to Jobs & Crew tab & verify Crew Terms, disabled empty haul, Survey preview+confirm, and Escort `#99`
     await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
@@ -819,7 +774,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(roster.passengers[0]!.canCancel).toBe(false);
   });
 
-  it("Wave G: folds and parses active contracts (+haul/+escort/+survey/+salvage) and personal market desk", () => {
+  it("Wave G: folds and parses active contracts (+haul/+escort/+survey/+salvage)", () => {
     let cLines: string[] = [];
     for (const raw of [
       "Your hauls, posted and taken:",
@@ -834,22 +789,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     cLines = foldActiveContractsLines(cLines, "Escort E-11 is withdrawn; your fee is back in your account.") ?? cLines;
     expect(parseActiveContractsLines(cLines).contracts).toHaveLength(1);
 
-    let mLines: string[] = [];
-    for (const raw of [
-      "Your listings:",
-      "#301 Metal Concentrate — 10 × 240.00cr [ceres] at Captain",
-      "You hold 1 of the 12 listings a seller may.",
-      "#88 5 × 200.00cr = 1000.00cr — open until 999999",
-    ]) {
-      mLines = foldPersonalMarketLines(mLines, raw) ?? mLines;
-    }
-    const desk = parsePersonalMarketLines(mLines);
-    expect(desk.listings).toHaveLength(1);
-    expect(desk.quotes).toHaveLength(1);
-    expect(desk.slotSummary).toBe("1/12 listings");
-    // Withdrawing #301 prunes it immediately
-    mLines = foldPersonalMarketLines(mLines, "Withdrew #301; its goods are yours to use again.") ?? mLines;
-    expect(parsePersonalMarketLines(mLines).listings).toHaveLength(0);
     expect(formatPersonalPostCommand("#99", 250.5, 5, "Maren")).toBe("+market/post #99 price=25050 days=5 to=Maren");
   });
 
@@ -897,7 +836,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     ]);
   });
 
-  it("Wave J: parses verbatim +bay, +core, +core/offers, +credit, and +license server outputs", () => {
+  it("Wave J: parses verbatim +bay, +core, +core/offers, and +license server outputs", () => {
     // 1. +bay report with sections, magazines, full-service quote, and active bay order
     let bayLines: string[] = [];
     for (const raw of [
@@ -949,18 +888,14 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(core.offers).toHaveLength(1);
     expect(core.offers[0]?.acceptCommand).toBe("+core/accept #510=go");
 
-    // 3. +credit & +license
+    // 3. +license
     let acctLines: string[] = [];
     for (const raw of [
-      "Credit: 3200.00cr posted, 400.00cr held, 2800.00cr available.",
       "Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.",
     ]) {
       acctLines = foldAccountStandingLines(acctLines, raw) ?? acctLines;
     }
     const standing = parseAccountStandingLines(acctLines);
-    expect(standing.credit?.hasAccount).toBe(true);
-    expect(standing.credit?.availableText).toBe("2800.00cr");
-    expect(standing.credit?.heldText).toBe("400.00cr");
     expect(standing.license?.state).toBe("active");
     expect(standing.license?.daysLeft).toBe(94);
     expect(standing.license?.badgeLabel).toBe("Active · 94d left");
@@ -1017,7 +952,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(portfolio.registryOpenSummary).toBe("12 open · 2 commons");
   });
 
-  it("Review PR 2: real server formats for escort <hull>, fines in grace, sailing plan, personal desk isolation, bay headers, and B-55 market guards", () => {
+  it("Review PR 2: real server formats for escort <hull>, sailing plan, and bay headers", () => {
     // B-14: Escort take command substitutes active hull and never emits unresolved `<hull>`
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99")).toBe(
       "+escort/accept 42 with=#99",
@@ -1027,18 +962,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(["+haul/accept 42 go", "+sortie/hire #802"].map(bindsPlayer)).toEqual([true, true]);
     expect(["+passage/offer Leila", "+sortie/board #802", "page Mara="].map(bindsPlayer)).toEqual([false, false, false]);
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>")).toBeNull();
-
-    // B-18: Real fine in grace line with `(about N real hours)` (`tacsim/src/port/record.rs:350`)
-    const debts = parseDebtLines([
-      "  Martian Republic: smuggling, proven by the Registry, 05-14 08:00 IC; fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14).",
-    ]);
-    expect(debts.debts).toHaveLength(1);
-    expect(debts.debts[0]).toMatchObject({
-      id: "14",
-      state: "due",
-      amountText: "250.00cr",
-      payCommand: "+debts/pay 14",
-    });
 
     // B-19: Real sailing plan clear, no-plan, and resume replies (`tacsim/src/port/orders.rs`)
     let sLines: string[] = [];
@@ -1060,24 +983,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     sLines = foldSailingOrderLines(sLines, "No sailing plan is filed for the Salt Moth.") ?? sLines;
     expect(parseSailingPlanLines(sLines).orders).toHaveLength(0);
     expect(parseSailingPlanLines(sLines).planState).toBe("empty");
-
-    // B-20 & B-55: Personal market desk ignores other sellers' +market/list rows and withdraw preserves quote #id
-    let mLines: string[] = [];
-    expect(foldPersonalMarketLines(mLines, "#901 Metals — 50 × 200.00cr [ceres] at OtherSeller")).toBeNull();
-    for (const raw of [
-      "Your listings:",
-      "#88 Metal Concentrate — 10 × 240.00cr [ceres] at Captain",
-      "You hold 1 of the 12 listings a seller may.",
-      "#88 5 × 200.00cr = 1000.00cr — open until 999999",
-    ]) {
-      mLines = foldPersonalMarketLines(mLines, raw) ?? mLines;
-    }
-    expect(foldPersonalMarketLines(mLines, "#902 Metals — 25 × 210.00cr [ceres] at OtherSeller")).toBeNull();
-    mLines = foldPersonalMarketLines(mLines, "Withdrew #88; its goods are yours to use again.") ?? mLines;
-    const desk = parsePersonalMarketLines(mLines);
-    expect(desk.listings).toHaveLength(0);
-    expect(desk.quotes).toHaveLength(1);
-    expect(desk.quotes[0]!.quoteId).toBe("88");
 
     // B-42: `+sortie/crew` header must not overwrite active `+bay` report
     let bayLines: string[] = [];
@@ -1166,7 +1071,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Review LQ-NR PR 1: server-authentic B-58 lot validation, B-63 bid_qty cap, B-64 order eligibility & pre-depart, B-65 real order rows, B-66 real haul subjects", () => {
-    // B-58: Reject bare goods slugs, accept 16-hex lot IDs and #hull refs, and parse server usage notice
+    // B-58: Reject bare goods slugs, accept 16-hex lot IDs and #hull refs
     expect(isValidPersonalPostTarget("metals")).toBe(false);
     expect(formatPersonalPostCommand("metals", 240, 7)).toBeNull();
     expect(isValidPersonalPostTarget("lot#0123456789abcdef")).toBe(true);
@@ -1175,13 +1080,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatPersonalPostCommand("lot#0123456789abcdef", 240, 7)).toBe(
       "+market/post lot#0123456789abcdef price=24000 days=7",
     );
-    const usageLines = foldPersonalMarketLines(
-      [],
-      "Usage: +market/post <lot|#object> price=<minor> [days=<N>] [to=<who>]",
-    );
-    expect(usageLines).not.toBeNull();
-    expect(parsePersonalMarketLines(usageLines!).notice).toContain("Usage: +market/post");
-
     // B-63: No live bulletin -> null (no hardcoded Stickney/Ceres fallback bids); with bid_qty=12, loadableQty is capped at 12
     const stow = {
       ...emptyStowageSnapshot(),
@@ -1601,7 +1499,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mixedPlan.isQueueFull).toBe(false);
   });
 
-  it("Wave NX: formats buy bids, OTC/org asks, @inv lot ops, parses lot lineage, listing show, and bid withdrawal", () => {
+  it("Wave NX: formats buy bids, OTC/org asks, @inv lot ops, parses lot lineage", () => {
     // 1. Upgraded Post Ask with private OTC, org seller, and venue override
     expect(
       formatPersonalPostCommand("lot#0123456789abcdef", 250, 14, "Vex", "house_kestrel", "stickney"),
@@ -1645,46 +1543,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(parsedLots.inspectedDetail?.lineageDepth).toBe(2);
     expect(parsedLots.inspectedDetail?.lineageLines).toEqual(["origin: tacsim/extract/abcd1234"]);
 
-    // 5. Listing detail (`+market/show`) fold & parse
-    let dirAcc: string[] = [];
-    for (const line of [
-      "#77 Refined Metals — wanted 25 × 240.00cr [ceres] at Occator Smelter (private offer)",
-      "  supply: a standing bid, escrowed; the bidder buys this",
-    ]) {
-      const next = foldMarketDirectoryLines(dirAcc, line);
-      if (next) dirAcc = next;
-    }
-    const parsedDir = parseMarketDirectoryLines(dirAcc);
-    expect(parsedDir.listingDetail?.side).toBe("bid");
-    expect(parsedDir.listingDetail?.isPrivate).toBe(true);
-    expect(parsedDir.listingDetail?.shopName).toBe("Occator Smelter");
-    expect(parsedDir.listingDetail?.supplyText).toBe("a standing bid, escrowed; the bidder buys this");
-    // The vendor list is typed, and only the log shows it.
-    expect(foldMarketDirectoryLines(dirAcc, "#15 Stickney Yard Factor — stickney")).toBeNull();
-
-    // 6. Bid withdrawal pruning ("Withdrew bid #901; what it still held is yours again.") & org/private tags
-    let pmAcc: string[] = [];
-    for (const line of [
-      "Your listings:",
-      "#901 Refined Metals — wanted 10 × 200.00cr [ceres] (private offer)",
-      "You hold 1 of the 8 listings a seller may.",
-      "Listed as House Kestrel:",
-      "#902 Structural Alloys — 5 × 420.00cr [stickney]",
-    ]) {
-      const next = foldPersonalMarketLines(pmAcc, line);
-      if (next) pmAcc = next;
-    }
-    const beforeWithdraw = parsePersonalMarketLines(pmAcc);
-    expect(beforeWithdraw.listings).toHaveLength(2);
-    expect(beforeWithdraw.listings[0]?.isPrivate).toBe(true);
-    expect(beforeWithdraw.listings[1]?.orgLabel).toBe("House Kestrel");
-    const afterWithdrawAcc = foldPersonalMarketLines(
-      pmAcc,
-      "Withdrew bid #901; what it still held is yours again.",
-    );
-    expect(afterWithdrawAcc).not.toBeNull();
-    const afterWithdraw = parsePersonalMarketLines(afterWithdrawAcc!);
-    expect(afterWithdraw.listings.map((l) => l.listingId)).toEqual(["902"]);
   });
 
   it("Wave NY: expands HISTORY_GOODS with raw ores & munitions, supports multi-venue history/jobs, remote quotes, and route+refining arbitrage economics", () => {
@@ -1707,7 +1565,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     }
 
     // 2. History, multi-venue jobs (incl. crew), & remote quote formatters
-    expect(formatMarketHistoryCommand("torpedo")).toBe("+market/history tacsim:torpedo");
     expect(formatMarketJobsCommand("crew", "ceres")).toBe("+market/jobs crew market=ceres");
     expect(formatMarketJobsCommand("all", "stickney")).toBe("+market/jobs market=stickney");
     expect(formatMarketJobsCommand("haul", "")).toBe("+market/jobs haul");
@@ -2435,9 +2292,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     );
     expect(formatMindDoctrineCommand("hunter")).toBe("@mind/doctrine Hunter");
     expect(formatMindDoctrineCommand()).toBe("@mind/doctrine");
-    expect(formatMindProvesCommand()).toBe("@mind/proves");
-    expect(formatMindProvingCommand(9)).toBe("@mind/proving 9");
-    expect(formatMindReportCommand(9, 2)).toBe("@mind/report 9 2");
     expect(formatMindProveCommand("my scout@2", "Standard/Hunter", 31, "HOLD", 3, "42")).toBe(
       '@mind/prove "my scout@2" VS Standard/Hunter 32 HOLD 3v3 SEED 42',
     );
@@ -2457,9 +2311,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions.",
       "Muster armed: ops 420; fees 12; 3 intents; fault none.",
       "Reserving a charter for this filing first. Once that is confirmed, type @mind/file scout@4=Belt Scout again.",
-      "Run 9: Complete; 30 games; 4.250 unit-minutes.",
-      "Run 9 report, page 1/2.",
-      "Win rate: 63.3% (19-11)",
     ];
     let folded: string[] = [];
     for (const line of rawLines) {
@@ -2485,12 +2336,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.checkReports).toHaveLength(1);
     expect(desk.checkReports[0]?.ops).toBe(420);
     expect(desk.pendingReserveFileCommand).toBe("@mind/file scout@4=Belt Scout");
-    expect(desk.provingRuns).toHaveLength(1);
-    expect(desk.provingRuns[0]?.reportCommand).toBe("@mind/report 9");
-    expect(desk.provingRuns[0]?.cancelCommand).toBeNull();
-    expect(desk.provingReport?.page).toBe(1);
-    expect(desk.provingReport?.nextCommand).toBe("@mind/report 9 2");
-    expect(desk.provingReport?.lines).toContain("Win rate: 63.3% (19-11)");
   });
 
   it("Wave OO: formats the commands on a sensor contact", () => {
@@ -3112,13 +2957,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lk.breakEvenHoldDays).toBe(80);
     expect(lk.openLockerCommand).toBeNull();
 
-    // Arrears alert + checkDebtsCommand when arrears > 0
+    // Arrears alert when arrears > 0
     const arrearsLk = buildLockerEconomicsAdvisor(
       { ...trade, locker: { ...trade.locker, arrearsMinor: 2_500 } },
       liq,
     );
     expect(arrearsLk.status).toBe("arrears");
-    expect(arrearsLk.checkDebtsCommand).toBe("+debts");
   });
 
   it("Wave OW: aggregates active Works/Yard order shortfalls and computes local market-making spreads", () => {
@@ -3234,8 +3078,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(spreads[0]?.suggestedBidCrText).toBe("801");
     expect(spreads[0]?.suggestedAskCrText).toBe("1099");
     expect(spreads[0]?.tier).toBe("wide");
-    expect(spreads[0]?.depthCommand).toBe("+market/depth tacsim:instrument_boards");
-    expect(spreads[0]?.historyCommand).toBe("+market/history tacsim:instrument_boards");
   });
 
   it("Wave OX: computes voyage pre-flight supply readiness and delinquent-first debt solvency paydown plan", () => {
@@ -3289,10 +3131,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(fueled.statusLabel).toBe("Run +ship/plan");
 
     // Debt solvency plan: delinquent debt #42 (3,000cr) + normal debt #19 (1,000cr) = 4,000cr total vs 2,500cr cash: the list holds the locker's rent -> delinquent_urgent!
-    const debts = [
-      { id: "19", amountText: "1,000.00cr", creditor: "Ceres Port", state: "due" as const, payCommand: "+debts/pay 19" },
-      { id: "42", amountText: "3,000.00cr", creditor: "Co-op Trust", state: "delinquent" as const, payCommand: "+debts/pay 42" },
-    ];
+    const debts = debtsOf(
+      { id: 19, amount_minor: 100_000, amount_text: "1,000.00cr" },
+      { id: 42, amount_minor: 300_000, amount_text: "3,000.00cr", status: "delinquent" },
+    );
     const solvency = buildDebtSolvencyPlan(debts, trade);
     expect(solvency.status).toBe("delinquent_urgent");
     expect(solvency.delinquentCount).toBe(1);
@@ -3464,27 +3306,16 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(best.leg1CorridorRulesCommand).toBe("@corridor/rules ceres_stickney");
 
     // 24w Mean-Reversion Signal: Buy Dip when live Metals ask (150cr) is 25% below 200cr avg
-    const dipHistory = parseMarketHistoryLines([
-      "House prices of Metals here, by IC week, newest first (3):",
-      "  this IC week: ask 190.00 cr, bid 170.00 cr",
-      "  last IC week: ask 200.00 cr, bid 180.00 cr",
-      "  2 IC weeks ago: ask 210.00 cr, bid 190.00 cr",
-    ]);
-    const dipSig = buildHistoryPriceSignalAdvisor(dipHistory, trade, { goodId: "metals", venueId: "ceres" });
+    const dipHistory = historyOf("metals", [[190, 170], [200, 180], [210, 190]]);
+    const dipSig = buildHistoryPriceSignalAdvisor(dipHistory, trade);
     expect(dipSig.hasHistory).toBe(true);
     expect(dipSig.verdict).toBe("buy_dip");
     expect(dipSig.liveAskVsAvgPct).toBe(-25);
     expect(dipSig.buyDipQuoteCommand).toBe("+market/quote 1601=10");
-    expect(dipSig.depthCommand).toBe("+market/depth tacsim:metals");
 
     // 24w Mean-Reversion Signal: Sell Peak when live Instrument Boards bid (1,200cr) is +20% above 1,000cr avg & 10 stowed!
-    const peakHistory = parseMarketHistoryLines([
-      "House prices of Instrument Boards here, by IC week, newest first (3):",
-      "  this IC week: ask 1050.00 cr, bid 1000.00 cr",
-      "  last IC week: ask 1040.00 cr, bid 990.00 cr",
-      "  2 IC weeks ago: ask 1060.00 cr, bid 1010.00 cr",
-    ]);
-    const peakSig = buildHistoryPriceSignalAdvisor(peakHistory, trade, { goodId: "instrument_boards", venueId: "ceres" });
+    const peakHistory = historyOf("instrument_boards", [[1050, 1000], [1040, 990], [1060, 1010]]);
+    const peakSig = buildHistoryPriceSignalAdvisor(peakHistory, trade);
     expect(peakSig.verdict).toBe("sell_peak");
     expect(peakSig.liveBidVsAvgPct).toBe(20);
     expect(peakSig.stowedQty).toBe(10);
@@ -3622,12 +3453,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Wave PD: flags undercut/outbid personal listings and plans field repair bale return or spares restock", () => {
-    const personalDesk = parsePersonalMarketLines([
-      "Your listings:",
-      "#2001 metal concentrate — 20 × 180.00cr [ceres]",
-      "#2002 water ice — wanted 10 × 90.00cr [ceres]",
-      "You hold 2 of the 6 listings a seller may.",
-    ]);
+    const listings = listingsOf(
+      { id: 2001, quantity: 20, unit_price_minor: 18_000 },
+      { id: 2002, side: "bid", good: "volatiles", quantity: 10, unit_price_minor: 9_000 },
+    );
     const trade = {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       portName: "Ceres Freeport",
@@ -3648,7 +3477,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
     };
 
-    const book = buildPersonalOrderBookAdvisor(personalDesk, trade);
+    const book = buildPersonalOrderBookAdvisor(listings, null, trade);
     expect(book.listingCount).toBe(2);
     expect(book.undercutCount).toBe(2);
     expect(book.totalAskInventoryMinor).toBe(360_000);
@@ -3898,7 +3727,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // The source is the port here, so there is no passage to plan to it.
     expect(matrix.bestOpportunity?.plotSourceCommand).toBeNull();
     expect(matrix.bestOpportunity?.plotSellCommand).toBe("+ship/plan stickney");
-    expect(matrix.bestOpportunity?.depthCommand).toBe("+market/depth tacsim:industrial_parts");
     expect(matrix.cheapestOreSummary).toContain("metal_ore");
     expect(matrix.cheapestRefitSummary).toContain("industrial_parts");
 
@@ -3953,7 +3781,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Ceres clears no ship for Deimos, so the card names the source and offers no plan.
     expect(bySlug.get("carbon_feedstock")?.actionCommand).toBeNull();
     expect(bySlug.get("strategic_ore")?.coverageStatus).toBe("mine_or_craft");
-    expect(bySlug.get("strategic_ore")?.actionCommand).toBe("+market/depth tacsim:strategic_ore");
+    expect(bySlug.get("strategic_ore")).toMatchObject({ actionCommand: null, actionOpens: "depth" });
   });
 
   it("Wave PI: plans mining claim work-floor trips/renewal reserves and compiles multi-leg autopilot sailing order sequences", () => {
@@ -4046,18 +3874,18 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         utilizationPct: 30, bindingConstraint: "Mass", startedTonnes: 6, dailyRentMinor: 600,
         arrearsMinor: 0, totalLockerValueMinor: 600_000, lockerUnrealizedUpliftMinor: 0,
         monthlyRentDragPct: 3, breakEvenHoldDays: null, status: "healthy", statusLabel: "Healthy",
-        advisoryNote: "", checkLockerCommand: "+locker", openLockerCommand: null, checkDebtsCommand: null,
+        advisoryNote: "", openLockerCommand: null,
       },
       {
         listingCount: 1, undercutCount: 1, notComparedCount: 0, openQuoteCount: 0,
-        totalAskInventoryMinor: 400_000, totalEscrowedBidMinor: 100_000, slotSummary: "1/6",
-        refreshMineCommand: "+market/mine", refreshOrdersCommand: "+market/orders",
+        totalAskInventoryMinor: 400_000, totalEscrowedBidMinor: 100_000,
         rows: [
           {
             listingId: "77", side: "ask", goodId: "metals", itemName: "Metals", quantity: 20,
             unitPriceMinor: 20_000, totalExposureMinor: 400_000, bestCompetitorMinor: 19_000,
             gapMinor: 1_000, suggestedPriceMinor: 18_900, status: "undercut", statusLabel: "Undercut",
-            withdrawCommand: "+market/withdraw 77", depthCommand: "+market/depth tacsim:metals",
+            withdrawCommand: "+market/withdraw 77", depthVenue: "",
+            withdraw: { offered: true, disabled: false, reason: null },
           },
         ],
       },
@@ -4067,7 +3895,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         canClearDelinquentNow: true, canClearAllNow: true, shortfallToDebtFreeMinor: 0,
         postClearanceCashMinor: 400_000,
         status: "clearable_now", statusLabel: "Clearable", priorityDebt: null, orderedDebts: [],
-        refreshDebtsCommand: "+debts",
       },
       {
         accountCount: 1, totalTreasuryBalanceMinor: 200_000, activeHoldCount: 0,
@@ -4144,12 +3971,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Order-book VWAP slippage: 60t hold for metals (400 L/t -> 60t mass cap)
     // Levels: 10t @ 180cr, 15t @ 183cr (+1.67% <= +2%), 40t @ 215cr (+19.4% wall!)
     // Filling 60t: 10*18000 + 15*18300 + 35*21500 = 180,000 + 274,500 + 752,500 = 1,207,000 => VWAP = 20,117 minor (+11.76% = 1176 bps!)
-    const depthBook = parseMarketDepthLines([
-      "tacsim:metals in ceres",
-      "last trade: 180.00cr  band: 170.00cr..215.00cr  volume (7d): 12,400.00cr",
-      "depth: 180.00cr×10 183.00cr×15 215.00cr×40",
-    ]);
-    const slip = buildMarketDepthSlippageAdvisor(depthBook, {
+    const ask = (unit_price_minor: number, qty: number, cumulative_qty: number) => ({ unit_price_minor, qty, cumulative_qty, price_text: "" });
+    const depthRow = {
+      good: "metals",
+      asks: list(ask(18_000, 10, 10), ask(18_300, 15, 25), ask(21_500, 40, 65)),
+      // A lot that is sold only whole fills no part of a hold.
+      whole_lots: list({ unit_price_minor: 17_000, qty: 90, price_text: "" }),
+    };
+    const book = depthBook(list(depthRow), { venue: "ceres" }, "metals");
+    const slip = buildMarketDepthSlippageAdvisor(book, {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       stowage: { cargoMaxKg: 60_000, cargoMaxL: 80_000 },
     });
@@ -4162,7 +3992,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(slip.slippageBps).toBe(1176);
     expect(slip.lowSlippageQty).toBe(25); // 10t @ 180 + 15t @ 183 <= 183.60cr
     expect(slip.liquidityGrade).toBe("thin_slippage");
-    expect(slip.refreshDepthCommand).toBe("+market/depth tacsim:metals");
     expect(slip.safeBuyQuoteCommand).toBe("+market/buy metals 25");
   });
 
@@ -4456,7 +4285,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Calm sky fallback
     const calm = buildEmergencyReachPremiumAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, asks: [], bids: [] });
     expect(calm.status).toBe("calm_sky");
-    expect(calm.refreshBulletinCommand).toBe("+market");
   });
 
   it("Wave PQ: tracks Ceres vendor ore intake saturation + overflow refining and plans space hull ordnance reloads + screen defense", () => {
@@ -4939,7 +4767,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stowedOre.matchedStowedRow?.effectiveBidMinor).toBe(70_000);
     expect(stowedOre.matchedStowedRow?.stowedRevenueMinor).toBe(700_000);
     expect(stowedOre.planBestMillCommand).toBe("+ship/plan stickney");
-    expect(stowedOre.checkDepthCommand).toBe("+market/depth tacsim:strategic_ore");
+    expect(stowedOre.depthGood).toBe("strategic_ore");
 
     // Empty hold -> ranks by daily spread: Stickney metals 40t/d * 80cr = 320k/d. The volatiles bid there never refills.
     const emptyHold = buildProcessMillFeedstockAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres });

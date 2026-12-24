@@ -62,6 +62,13 @@
             "mount": "pdc_ventral",
             "rounds": 2000,
             "rounds_max": 2000
+          },
+          {
+            "good": null,
+            "good_label": null,
+            "mount": "decoys",
+            "rounds": 4,
+            "rounds_max": 4
           }
         ],
         "mark": "FPC-D-0402",

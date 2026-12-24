@@ -68,21 +68,12 @@ namespace TacSim.Tests
             return trade.Charted();
         }
 
-        private static readonly string[] DipHistoryLines =
-        {
-            "House prices of metal concentrate here, by IC week, newest first (3):",
-            "  this IC week: ask 190.00 cr, bid 170.00 cr",
-            "  last IC week: ask 200.00 cr, bid 180.00 cr",
-            "  2 IC weeks ago: ask 210.00 cr, bid 190.00 cr"
-        };
+        private static JsonNode DipHistory => BookFeed.List(BookFeed.Weeks("metals", "metal concentrate", 15000, 17000, (19000, 17000), (20000, 18000), (21000, 19000)));
 
-        private static readonly string[] PeakHistoryLines =
-        {
-            "House prices of instrument boards, crated here, by IC week, newest first (3):",
-            "  this IC week: ask 1050.00 cr, bid 1000.00 cr",
-            "  last IC week: ask 1040.00 cr, bid 990.00 cr",
-            "  2 IC weeks ago: ask 1060.00 cr, bid 1010.00 cr"
-        };
+        private static JsonNode PeakHistory => BookFeed.List(BookFeed.Weeks("instrument_boards", "instrument boards, crated", 105000, 120000, (105000, 100000), (104000, 99000), (106000, 101000)));
+
+        private static ParsedPriceHistorySummary Read(JsonNode history, string good) =>
+            TacSimMarketBooks.HistoryOf(history, JsonNode.Parse(@"{""now_ic"":14515200,""history_period_ic_secs"":604800}"), good);
 
         [Test]
         public void BuildTriangleTradeLoopPlan_Discovers3LegLoopWithOperatingAndCoopDeductions()
@@ -117,7 +108,7 @@ namespace TacSim.Tests
         public void BuildHistoryPriceSignalAdvisor_FlagsBuyDipAndSellPeakWithActionCommands()
         {
             var trade = BuildTradeFixture();
-            var dipParsed = TacSimEconomyPanels.ParseMarketHistoryLines(DipHistoryLines);
+            var dipParsed = Read(DipHistory, "metals");
             var dipSig = TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(dipParsed, trade);
             Assert.IsTrue(dipSig.HasHistory);
             Assert.AreEqual("buy_dip", dipSig.Verdict);
@@ -125,7 +116,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+market/quote 1601=10", dipSig.BuyDipQuoteCommand);
             Assert.AreEqual("+market/depth tacsim:metals", dipSig.DepthCommand);
 
-            var peakParsed = TacSimEconomyPanels.ParseMarketHistoryLines(PeakHistoryLines);
+            var peakParsed = Read(PeakHistory, "instrument_boards");
             var peakSig = TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(peakParsed, trade);
             Assert.IsTrue(peakSig.HasHistory);
             Assert.AreEqual("sell_peak", peakSig.Verdict);
@@ -148,7 +139,8 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.History, PeakHistoryLines);
+                panels.SelectHistoryGoodForTests("instrument_boards");
+                BookFeed.Give(panels, TradeTerminalTab.History, ("market_history", PeakHistory));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.GreaterOrEqual(panels.LatestTriangleTradeLoops.Count, 1);
@@ -166,10 +158,10 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/plan stickney", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hist_depth", string.Empty));
-                Assert.AreEqual("+market/depth tacsim:instrument_boards", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "instrument_boards");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("hist_scan", "metals"));
-                Assert.AreEqual("+market/history tacsim:metals", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "metals");
 
                 // 2-click confirmation guard on selling stowed peak stock:
                 int beforeSell = emitted.Count;

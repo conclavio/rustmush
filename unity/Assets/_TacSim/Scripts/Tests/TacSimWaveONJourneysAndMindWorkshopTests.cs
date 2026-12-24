@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NUnit.Framework;
+using TacSim.Core;
 using TacSim.UI;
 using UnityEngine;
 
@@ -37,9 +38,6 @@ namespace TacSim.Tests
             Assert.AreEqual("@mind/claim #77 #91 Matches my Line quirk", TacSimEconomyParsers.FormatMindClaimCommand("77, #91, 77", "Matches my Line quirk"));
             Assert.AreEqual("@mind/doctrine Hunter", TacSimEconomyParsers.FormatMindDoctrineCommand("hunter"));
             Assert.AreEqual("@mind/doctrine", TacSimEconomyParsers.FormatMindDoctrineCommand());
-            Assert.AreEqual("@mind/proves", TacSimEconomyParsers.FormatMindProvesCommand());
-            Assert.AreEqual("@mind/proving 9", TacSimEconomyParsers.FormatMindProvingCommand("9"));
-            Assert.AreEqual("@mind/report 9 2", TacSimEconomyParsers.FormatMindReportCommand("9", 2));
             Assert.AreEqual("@mind/prove \"my scout@2\" VS Standard/Hunter 32 HOLD 3v3 SEED 42",
                 TacSimEconomyParsers.FormatMindProveCommand("my scout@2", "Standard/Hunter", 31, "HOLD", 3, "42"));
             Assert.AreEqual("@mind/cancel 9", TacSimEconomyParsers.FormatMindCancelCommand("9"));
@@ -49,13 +47,12 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey/plan #77=ceres_stickney stickney:3600"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/list"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/doctrine Hunter"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/proves"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@journey/depart #77=ceres_stickney stickney:3600"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/file scout@4=Belt Scout"));
         }
 
         [Test]
-        public void Parser_ExtractsJourneysDryRunsDraftInfoChecksReserveFileAndProving()
+        public void Parser_ExtractsJourneysDryRunsDraftInfoChecksAndReserveFile()
         {
             var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(new[]
             {
@@ -71,10 +68,7 @@ namespace TacSim.Tests
                 "scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions.",
                 "Muster armed: ops 420; fees 12; 3 intents; fault none.",
                 "Reserving a charter for this filing first. Once that is confirmed, type @mind/file scout@4=Belt Scout again.",
-                "Run 9: Complete; 30 games; 4.250 unit-minutes.",
-                "Run 10: Running; 20 games; 1.100 unit-minutes.",
-                "Run 9 report, page 1/2.",
-                "Win rate: 63.3% (19-11)"
+                "Run 9: Complete; 30 games; 4.250 unit-minutes."
             });
 
             Assert.IsTrue(desk.HasData);
@@ -91,12 +85,6 @@ namespace TacSim.Tests
             Assert.AreEqual("4", desk.DraftInfo.Revision);
             Assert.AreEqual(1, desk.CheckReports.Count);
             Assert.AreEqual("@mind/file scout@4=Belt Scout", desk.PendingReserveFileCommand);
-            Assert.AreEqual(2, desk.ProvingRuns.Count);
-            Assert.AreEqual("@mind/report 9", desk.ProvingRuns[0].ReportCommand);
-            Assert.AreEqual(string.Empty, desk.ProvingRuns[0].CancelCommand);
-            Assert.AreEqual("@mind/cancel 10", desk.ProvingRuns[1].CancelCommand);
-            Assert.IsNotNull(desk.ProvingReport);
-            Assert.AreEqual("@mind/report 9 2", desk.ProvingReport.NextCommand);
         }
 
         [Test]
@@ -110,6 +98,10 @@ namespace TacSim.Tests
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
                 hud.BuildHud();
 
+                hud.ShowLoginOverlay(false);
+                hud.BindTradeState(new TacSim.World.TacSimTradeAndShipState());
+                hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
                 var panels = hud.EconomyPanels;
                 panels.SetJourneyWorkshopOpen(true);
                 Assert.IsTrue(panels.IsJourneyWorkshopOpen);
@@ -156,11 +148,14 @@ namespace TacSim.Tests
                 {
                     "Planned journey #0 for Phoenix on route `ceres_stickney` — Cruising, leg 0/1.",
                     "Nothing was written. @journey/depart #77=ceres_stickney stickney:3600 commits it.",
-                    "Reserving a charter for this filing first. Once that is confirmed, type @mind/file scout@4=Belt Scout again.",
-                    "Run 10: Running; 20 games; 1.100 unit-minutes.",
-                    "Run 9 report, page 1/2.",
-                    "Win rate: 63.3% (19-11)"
+                    "Reserving a charter for this filing first. Once that is confirmed, type @mind/file scout@4=Belt Scout again."
                 });
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("runs", JsonNode.Parse(@"[
+                    {""run"":10,""state"":""running"",""games"":20,""charged_unit_ms"":66000,""can_cancel"":true,""can_forget"":false},
+                    {""run"":9,""state"":""complete"",""games"":30,""charged_unit_ms"":255000,""can_cancel"":false,""can_forget"":true}]")));
+                Assert.AreEqual(2, panels.ParsedMindProvingRunCount);
+                Assert.IsFalse(panels.TriggerJourneyWorkshopActionForTests("run_cancel", "9"), "a run that is over takes no cancel");
+                Assert.IsFalse(panels.TriggerJourneyWorkshopActionForTests("run_forget", "10"), "and one that runs is not forgotten");
 
                 Assert.IsTrue(panels.HasPlannedJourneyCommit);
                 Assert.IsTrue(panels.HasPendingReserveFile);
@@ -182,9 +177,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(beforeCancel, emitted.Count);
                 Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("run_cancel", "10"));
                 Assert.AreEqual("@mind/cancel 10", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("report_next"));
-                Assert.AreEqual("@mind/report 9 2", emitted[emitted.Count - 1]);
             }
             finally
             {

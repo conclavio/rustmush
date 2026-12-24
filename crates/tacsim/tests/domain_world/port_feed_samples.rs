@@ -508,7 +508,7 @@ fn port_feed_samples_match_the_live_frames() {
 
     let every_network = json!({ "sections": [
         "relays", "envelopes", "factions", "my_memberships", "regions", "stances", "law_receipts",
-        "relay_foundry", "relay_fleet",
+        "relay_foundry", "relay_fleet", "isidis_operation",
     ] });
     let mut pull = |feed, asked| support::pull_feed(&mut rig.tw, captain, feed, asked);
     let industry = pull(

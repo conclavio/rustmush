@@ -1,0 +1,212 @@
+{
+  "aboard_docked_port_name": null,
+  "enabled": true,
+  "isidis_operation": {
+    "bid": {
+      "buyer": {
+        "id": 25,
+        "kind": "organization",
+        "name": "Republic Customs Office"
+      },
+      "can_sell": true,
+      "good": "propellant",
+      "good_label": "reaction mass",
+      "listing_id": 87,
+      "port": "stickney_port",
+      "port_name": "Stickney Yards",
+      "remaining": 200,
+      "sell_blocked_text": null,
+      "unit_price_minor": 5600,
+      "unit_price_text": "56.00cr",
+      "venue": "stickney"
+    },
+    "clocks": [
+      {
+        "filled": 6,
+        "segments": 6,
+        "side": "republic",
+        "title": "The Concession Review"
+      },
+      {
+        "filled": 3,
+        "segments": 6,
+        "side": "freeport",
+        "title": "Hold the Concession"
+      }
+    ],
+    "holder": {
+      "name": "Freeport",
+      "side": "freeport",
+      "since_ic": 0,
+      "terms_text": "Cargo sold at Isidis pays no import duty."
+    },
+    "operation": {
+      "closes_ic": 5092683,
+      "declared_ic": 254283,
+      "declarer": {
+        "id": 25,
+        "kind": "organization",
+        "name": "Republic Customs Office"
+      },
+      "defenders": [
+        {
+          "id": 4,
+          "kind": "organization",
+          "name": "Occator Water & Propellant"
+        },
+        {
+          "id": 15,
+          "kind": "organization",
+          "name": "Meridiani Security Group"
+        }
+      ],
+      "id": 11,
+      "opens_ic": 2673483,
+      "outcome": null,
+      "phase": "notice"
+    },
+    "past": {
+      "rows": [
+        {
+          "declared_ic": 90000,
+          "id": 7,
+          "outcome": "none"
+        },
+        {
+          "declared_ic": 1000,
+          "id": 3,
+          "outcome": "freeport"
+        }
+      ],
+      "total": 2,
+      "truncated": false
+    },
+    "stake_text": "If the Republic wins, it administers the Isidis Concession, and metal ore, run-of-mine; ice ore, run-of-mine; carbon ore, run-of-mine; strategic ore, run-of-mine; water ice and reaction mass sold at Isidis pay an import duty of 5% of their catalog value to Republic Customs Office. If the Freeport holds, it keeps the Concession, and cargo sold at Isidis pays no import duty.",
+    "tank_farm": {
+      "good": "propellant",
+      "good_label": "reaction mass",
+      "level_t": 2998,
+      "read_ic_day": 2,
+      "target_t": 2905
+    },
+    "work": {
+      "record_unreadable": false,
+      "rows": [
+        {
+          "bond_minor": null,
+          "bond_text": null,
+          "can_take": true,
+          "escort": {
+            "hull_name": null,
+            "journey": {
+              "from": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              },
+              "kind": "passage",
+              "to": {
+                "port": "isidis_port",
+                "port_name": "Isidis Concession",
+                "venue": "isidis"
+              }
+            },
+            "with": [
+              {
+                "can_take": true,
+                "hull_id": "#411",
+                "hull_name": "Salt Moth",
+                "take_blocked_text": null
+              }
+            ]
+          },
+          "for_operation": 11,
+          "is_negotiable": false,
+          "job": "8",
+          "kind": "escort",
+          "pay_minor": 40000,
+          "pay_text": "400.00cr",
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "poster": {
+            "id": "#836",
+            "kind": "object",
+            "name": "Occator Isidis supply agent"
+          },
+          "side": "wanted",
+          "subject": "escort Limbo on the passage from Ceres Freeport to Isidis Concession (work for the Isidis operation, the Freeport's side)",
+          "take_blocked_text": null,
+          "term": {
+            "kind": "from_acceptance",
+            "term_ic_secs": 2419200
+          },
+          "venue": "ceres"
+        },
+        {
+          "bond_minor": 30000,
+          "bond_text": "300.00cr",
+          "can_take": false,
+          "for_operation": 11,
+          "haul": {
+            "from": {
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "venue": "ceres"
+            },
+            "good": "propellant",
+            "good_label": "reaction mass",
+            "mass_kg": 30000,
+            "pay_per_tonne_minor": 2000,
+            "qty": 30,
+            "to": {
+              "port": "isidis_port",
+              "port_name": "Isidis Concession",
+              "venue": "isidis"
+            },
+            "volume_l": 30000
+          },
+          "is_negotiable": false,
+          "job": "7",
+          "kind": "haul",
+          "pay_minor": 60000,
+          "pay_text": "600.00cr",
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "poster": {
+            "id": "#836",
+            "kind": "object",
+            "name": "Occator Isidis supply agent"
+          },
+          "side": "wanted",
+          "subject": "carry 30 reaction mass to Isidis Concession (work for the Isidis operation, the Freeport's side)",
+          "take_blocked_text": "The goods wait at Ceres Freeport, and your hull is not docked there.",
+          "term": {
+            "kind": "from_acceptance",
+            "term_ic_secs": 2419200
+          },
+          "venue": "ceres"
+        }
+      ],
+      "total": 2,
+      "truncated": false
+    }
+  },
+  "now_ic": 254314,
+  "now_utc": 254314,
+  "params": {
+    "sections": [
+      "isidis_operation"
+    ]
+  },
+  "port": "stickney_port",
+  "port_name": "Stickney Yards",
+  "revisions": {
+    "port.network/isidis_operation": 0
+  },
+  "schema": {
+    "id": "port.network",
+    "version": 1
+  },
+  "started_utc": 372,
+  "venue": "stickney"
+}
