@@ -1660,6 +1660,11 @@ purchase changes the buyer's `ship` when the goods land, and that the sender of 
 6. **The commands keep their words.** The bot reads some of these lines (`crates/mush-bot/src/mine/minds.rs`), and so
    does `deploy/instance/launch-bringup.py`.
 7. **The terminal gets lists, gates and reasons.** It gets no planner (Q-53-26).
+8. **A card whose command only prints what a desk shows from its feed opens that desk** and sends nothing. The table is `deskOf` in
+   `TacsimPortModals.svelte`, and the start of `TacSimEconomyPanels` and `ShowMovedDesk` in Unity. These commands stay on cards,
+   because their desks have not moved, or because no desk shows the same: `+ship`, `+ship/orders`, `+chart`,
+   `+chart/ground`, `+claim`, `+mine`, `+license`, `+coop`, `+locker`, `+quest`, `+market/vendors` and the staff commands
+   of the treasury and the vaults.
 
 **Some parsers have a reader outside the trade files.** A move that forgets one does not compile, so search for the
 name first:

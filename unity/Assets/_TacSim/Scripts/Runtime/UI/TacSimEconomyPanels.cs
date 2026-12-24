@@ -925,8 +925,12 @@ namespace TacSim.UI
         public event Action OnIndustryQuestTurnInDispatched;
         public event Action OnIndustryQuestClearHoldRequested;
         public event Action<string, bool> OnJumpToExchangeRequested;
-        /// <summary>A card points to the Jobs tab.</summary>
-        public event Action OnJobsRequested;
+        /// <summary>A card points to another tab of this window.</summary>
+        public event Action<TradeTerminalTab> OnTabRequested;
+        /// <summary>A card points to a tab of the World window.</summary>
+        public event Action<SceneIntelTab> OnWorldTabRequested;
+        /// <summary>A card points to the receipts of private sales, in the Squad window.</summary>
+        public event Action OnLawReceiptsRequested;
         /// <summary>The player changed what is on the board. Its rows have no number, so no hint tells of it.</summary>
         public event Action OnBoardRefreshRequested;
 
@@ -3148,7 +3152,11 @@ namespace TacSim.UI
                 if (QuotedIn(command) is { } asked) AskQuote(asked.Recipe, asked.Quantity);
                 else if (command == "+core") SetCoreShopOpen(true);
                 else if (command == "+minds") OpenMindTerminal(MindTerminalTab.Market);
-                else if (TacSimJobsDesk.OpensJobs(command)) OnJobsRequested?.Invoke();
+                else if (TacSimJobsDesk.OpensJobs(command)) OnTabRequested?.Invoke(TradeTerminalTab.Jobs);
+                else if (command == "+market") OnTabRequested?.Invoke(TradeTerminalTab.Exchange);
+                else if (command == "+tv") OnWorldTabRequested?.Invoke(SceneIntelTab.FieldRigs);
+                else if (command == "+territory") OnWorldTabRequested?.Invoke(SceneIntelTab.TerritoryChronicle);
+                else if (command == "+law") OnLawReceiptsRequested?.Invoke();
                 else opens = false;
                 if (opens) OpenedInPlaceOf?.Invoke(command);
                 else emitCommand?.Invoke(command);

@@ -3257,7 +3257,13 @@ namespace TacSim.UI
                 JumpFromHistoryToExchange(goodCode, preferSellBids);
             };
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
-            EconomyPanels.OnJobsRequested += () => SwitchTradeTerminalTab(TradeTerminalTab.Jobs);
+            EconomyPanels.OnTabRequested += tab => SwitchTradeTerminalTab(tab);
+            EconomyPanels.OnWorldTabRequested += tab =>
+            {
+                SceneIntelModal.SetOpen(true);
+                SceneIntelModal.SelectTab(tab);
+            };
+            EconomyPanels.OnLawReceiptsRequested += () => SocialModal.SetOpen(true, SocialModalTab.LogAndLaw);
 
             _sailingTabBody.SetActive(false);
             BuildTradeHelpView();

@@ -4,6 +4,7 @@
   // only read (clocks, chronicle, legal record, recap, relationships, lore) is asked for with a button, and the server's
   // words show below the window.
 
+  import { untrack } from "svelte";
   import PortSection from "./PortSection.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
@@ -79,10 +80,13 @@
   let {
     app,
     onCmd,
+    opensOn = null,
     onClose,
   }: {
     app: GameApp;
     onCmd: (cmd: string) => void;
+    /** The tab that whoever opened the window points to. */
+    opensOn?: "territory" | null;
     onClose: () => void;
   } = $props();
 
@@ -94,7 +98,7 @@
     | "scene"
     | "intel"
     | "build";
-  let activeTab = $state<WorldTab>("factions");
+  let activeTab = $state<WorldTab>(untrack(() => opensOn ?? "factions"));
 
   const presentNpcs = $derived(app.tacsim.visibleActors.filter((a) => a.isNpc));
 

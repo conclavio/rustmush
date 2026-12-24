@@ -429,9 +429,23 @@
     const recipe = quotedIn(cmd);
     if (recipe) return askQuote(recipe.recipe, recipe.quantity);
     if (opensJobs(cmd)) return openTrade("jobs");
+    if (deskOf[cmd]) return deskOf[cmd]();
     app.tacsim.logAsk(cmd);
     (onSilentCmd ?? sendCmd)(cmd);
   }
+  /** The tab that another window opens on, when a card here points to it. */
+  let wantedTab = $state<"field" | "law" | "territory" | null>(null);
+  function openWindow(modal: "squad" | "world", tab: "field" | "law" | "territory"): void {
+    wantedTab = tab;
+    app.tacsim.activeModal = modal;
+  }
+  /** The desks that show from a feed what these commands of the cards only print. The press opens the desk and sends nothing. */
+  const deskOf: Readonly<Record<string, () => void>> = {
+    "+market": () => openTrade(),
+    "+tv": () => openWindow("squad", "field"),
+    "+law": () => openWindow("squad", "law"),
+    "+territory": () => openWindow("world", "territory"),
+  };
   /** Reads what the open tab shows. The tab shows the answer, so the log leaves it out. */
   function fillTab(cmd: string): void {
     twice.disarm();
@@ -821,6 +835,7 @@
         lockerSearchQuery = "";
       }
       wantedTradeView = null;
+      wantedTab = null;
     });
   });
 
@@ -2979,7 +2994,7 @@
           }
         }}
       >
-        <TacsimWorldModal {app} {onCmd} onClose={() => app.tacsim.closeModal()} />
+        <TacsimWorldModal {app} {onCmd} opensOn={wantedTab === "territory" ? wantedTab : null} onClose={() => app.tacsim.closeModal()} />
         {@render serverLines()}
       </div>
     {:else if modal === "squad"}
@@ -2994,7 +3009,7 @@
           }
         }}
       >
-        <TacsimSquadModal {app} {onCmd} onClose={() => app.tacsim.closeModal()} />
+        <TacsimSquadModal {app} {onCmd} opensOn={wantedTab === "territory" ? null : wantedTab} onClose={() => app.tacsim.closeModal()} />
         {@render serverLines()}
       </div>
     {:else}
