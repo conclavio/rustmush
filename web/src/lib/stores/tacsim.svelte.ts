@@ -597,6 +597,21 @@ export class TacsimPortStore {
   }
 
   /**
+   * The people of the room on screen are now those of `view`. If the talk window is open with somebody who was
+   * there and is not any more, it closes, and their name comes back.
+   */
+  observePeople(view: RoomView): string | null {
+    const has = (room: RoomView | null, id: string) => room?.contents.some((one) => one.id === id) ?? false;
+    const talk = this.activeModal === "npc" ? this.focusedNpc : null;
+    const gone = talk !== null && has(this.roomView, talk.id) && !has(view, talk.id);
+    this.roomView = view;
+    this.ambient = decodeTacsimRoomAmbient(view);
+    if (!gone) return null;
+    this.closeModal();
+    return talk.name;
+  }
+
+  /**
    * Counts each combat row of the frame once, whatever frames were lost. The rows of a ship's first frame
    * make no flash, because they may be old: the page was loaded again, or the player came aboard.
    */
