@@ -1229,7 +1229,7 @@ namespace TacSim.Core
         private static bool IsLikelySilentTradeModalReplyLine(string trimmed)
         {
             if (string.IsNullOrEmpty(trimmed)) return false;
-            // Of the hidden queries only those for the journeys arm this family.
+            // No hidden query is left that arms this family. CL.41 takes the guess away.
             return trimmed.StartsWith("No ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Nothing ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("#", StringComparison.Ordinal);
