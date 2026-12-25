@@ -23172,6 +23172,9 @@ namespace TacSim.Tests
                     ""available"": [],
                     ""completed"": []
                 }}")));
+                // The step is met, so the client records it by itself. Until the server has answered, the button is there too.
+                CollectionAssert.AreEqual(new[] { "+quest/check #55=tok1" }, sent);
+                sent.Clear();
                 Assert.IsTrue(coord.Hud.QuestJournal.OpenNpcQuestDialog("#55"));
                 Assert.AreEqual("VERIFY & TURN IN", coord.Hud.QuestJournal.DialogPrimaryLabelSnapshot);
                 Assert.IsTrue(coord.Hud.QuestJournal.TriggerPrimaryDialogAction());

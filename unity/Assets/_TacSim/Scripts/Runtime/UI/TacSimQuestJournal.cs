@@ -41,6 +41,10 @@ namespace TacSim.UI
             RoomName = roomName ?? string.Empty;
         }
 
+        /// <summary>How much is still to be bought or sold: a purchase counts what is aboard already.</summary>
+        public int StillNeeded(TacSimTradeAndShipState trade) =>
+            WantsBuy ? Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug)) : TargetQuantity;
+
         public string FormatVenueHint()
         {
             if (!string.IsNullOrWhiteSpace(RoomName)) return RoomName.Trim();
@@ -1948,16 +1952,14 @@ namespace TacSim.UI
                 }
             }
 
-            // Automatically record intermediate room checkpoints when the player reaches the
-            // checkpoint room (`CanCheckNow && !TurnInHere`), so multi-NPC visits like
-            // "People who keep the port moving" commit each contact on arrival instead of
-            // toggling back and forth when walking away.
+            // A step that is met is recorded by itself, beside the person who takes the quest too: the player
+            // walks on, and then it may not be met any more. To turn the quest in stays a press.
             if (string.IsNullOrEmpty(chainedAutoCmd))
             {
                 for (int i = 0; i < panel.Active.Count; i++)
                 {
                     var a = panel.Active[i];
-                    if (a == null || !a.CanCheckNow || a.TurnInHere || a.CanFinishNow || string.IsNullOrEmpty(a.CheckCmd))
+                    if (a == null || !a.CanCheckNow || a.CanFinishNow || string.IsNullOrEmpty(a.CheckCmd))
                         continue;
                     int checkedCount = 0;
                     if (a.Checkpoints != null)
@@ -2432,13 +2434,15 @@ namespace TacSim.UI
             if (q == null) return false;
             string[] cmdPrefixes = { "+ship/plan ", "+ship/order depart ", "+ship/undock " };
             bool hasPendingCp = false;
+            // An introduction names ports that nobody has to sail to. Only the rig's site is named there alone.
+            string introduction = TryGetSurfaceMiningStatusForQuest(q, out _) ? q.Introduction : string.Empty;
             for (int cIdx = 0; cIdx < q.Checkpoints.Count; cIdx++)
             {
                 var cp = q.Checkpoints[cIdx];
                 if (cp.Checked || cp.LiveReady) continue;
                 hasPendingCp = true;
 
-                string combined = $"{cp.Instructions} {cp.Title} {q.NextStep} {q.Introduction}".ToLowerInvariant();
+                string combined = $"{cp.Instructions} {cp.Title} {q.NextStep} {introduction}".ToLowerInvariant();
                 for (int pIdx = 0; pIdx < cmdPrefixes.Length; pIdx++)
                 {
                     int pos = combined.IndexOf(cmdPrefixes[pIdx], StringComparison.Ordinal);
@@ -3363,6 +3367,9 @@ namespace TacSim.UI
                         sb.Append(" <color=").Append(liveCol).Append("><b>").Append(MushProtocol.EscapeUnityRichText(liveBadge)).Append("</b></color>");
                     sb.Append('\n');
                 }
+                // The card cuts off what does not fit, so the next step comes before the lines about the ship.
+                if (!string.IsNullOrEmpty(active.NextStep))
+                    sb.Append("<color=#77DDFF>Next:</color> ").Append(MushProtocol.EscapeUnityRichText(active.NextStep)).Append('\n');
                 bool needsRigRecovery = false;
                 if (TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady))
                 {
@@ -3398,8 +3405,6 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(FormatTrackerRouteText(_trackerRouteRoomName, _trackerRouteCommand, _trackerRouteHops)))
                       .Append('\n');
                 }
-                if (!string.IsNullOrEmpty(active.NextStep))
-                    sb.Append("<color=#77DDFF>Next:</color> ").Append(MushProtocol.EscapeUnityRichText(active.NextStep));
                 int otherReadyCount = 0;
                 MushActiveQuest firstOtherReady = null;
                 for (int i = 0; i < LatestPanel.Active.Count; i++)
@@ -3416,17 +3421,17 @@ namespace TacSim.UI
                 }
                 if (otherReadyCount > 0)
                 {
-                    sb.Append("\n<color=#55EE99><b>[?] ");
+                    sb.Append("<color=#55EE99><b>[?] ");
                     if (otherReadyCount == 1)
                         sb.Append("Ready here: ").Append(MushProtocol.EscapeUnityRichText(firstOtherReady.Title));
                     else
                         sb.Append(otherReadyCount).Append(" ready to turn in here");
-                    sb.Append("</b></color>");
+                    sb.Append("</b></color>\n");
                 }
                 if (LatestPanel.Available.Count > 0)
                 {
                     int availCount = LatestPanel.Available.Count;
-                    sb.Append("\n<color=#FFDD44><b>[!] ").Append(availCount)
+                    sb.Append("<color=#FFDD44><b>[!] ").Append(availCount)
                       .Append(availCount == 1 ? " offer here" : " offers here")
                       .Append("</b></color>");
                 }

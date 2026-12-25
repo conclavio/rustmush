@@ -6503,10 +6503,7 @@ namespace TacSim.UI
                 QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var qNeed, out _) &&
                 qNeed.WantsBuy && qNeed.TargetQuantity > 0)
             {
-                int held = _boundTradeState.GetHoldCommodityQuantity(qNeed.CommoditySlug);
-                int remaining = Mathf.Max(1, qNeed.TargetQuantity - held);
-                if (remaining > 0)
-                    SelectCustomTradeQuantity(remaining);
+                SelectCustomTradeQuantity(qNeed.StillNeeded(_boundTradeState));
             }
             SwitchTradeTab(openSailingTab);
             RefreshTradeTerminal();
@@ -8001,7 +7998,7 @@ namespace TacSim.UI
                 return false;
             _listingRowQuantities.Clear();
             _boundTradeState.SelectedSellAll = false;
-            _boundTradeState.SelectedTradeQuantity = Mathf.Max(1, need.TargetQuantity);
+            _boundTradeState.SelectedTradeQuantity = Mathf.Max(1, need.StillNeeded(_boundTradeState));
             int[] presets = { 1, 5, 10, 25 };
             int matchIdx = -1;
             for (int i = 0; i < presets.Length; i++)
@@ -8070,7 +8067,7 @@ namespace TacSim.UI
             sb.Append("|RT:").Append(sigDestCode).Append(':').Append(sigNeedFuel).Append(':').Append(sigNeedStores);
             if (QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var qNeed, out var qAllNeeds))
             {
-                sb.Append("|Q:").Append(qNeed.CommoditySlug).Append(':').Append(qNeed.TargetQuantity)
+                sb.Append("|Q:").Append(qNeed.CommoditySlug).Append(':').Append(qNeed.TargetQuantity).Append('-').Append(qNeed.StillNeeded(_boundTradeState))
                   .Append(':').Append(qNeed.WantsBuy ? 'B' : '-').Append(qNeed.WantsSell ? 'S' : '-')
                   .Append(':').Append(qNeed.QuestTitle).Append(':').Append(qAllNeeds.Count);
             }
@@ -8120,7 +8117,23 @@ namespace TacSim.UI
             if (_boundTradeState == null) return 1;
             if (_listingRowQuantities.TryGetValue(listingId, out int custom) && custom > 0)
                 return custom;
-            return Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
+            int quest = QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var need, out _)
+                ? QuestRowQuantity(_boundTradeState.Listings.Find(r => r.ListingId == listingId), need)
+                : 0;
+            return Mathf.Max(1, quest > 0 ? quest : _boundTradeState.SelectedTradeQuantity);
+        }
+
+        /// <summary>
+        /// The quantity of a row that the quest needs, until the player steps it: what is still missing, as far as it is listed
+        /// and there is room for it. 0 for every other row, and when nothing is missing.
+        /// </summary>
+        private int QuestRowQuantity(MarketListingRow row, QuestTradeNeed need)
+        {
+            if (row == null || !need.MatchesListing(row)) return 0;
+            int needed = need.StillNeeded(_boundTradeState);
+            if (row.IsWantedBid) return needed;
+            int free = ComputeFreeUnitsForGood(_boundTradeState.FindGoodByNameOrCode(row.GoodCode));
+            return Mathf.Min(needed, Mathf.Min(row.Quantity, free));
         }
 
         public void StepListingQuantityForTests(ulong listingId, int delta)
@@ -8647,7 +8660,7 @@ namespace TacSim.UI
                         _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> {verb} <b>{questNeed.TargetQuantity}</b> × <b>{MushProtocol.EscapeUnityRichText(itemLabel)}</b>  <color=#BBD4E6>— {MushProtocol.EscapeUnityRichText(questNeed.QuestTitle)}</color>{holdPart}{extraPart}{haulPart}{stepSuffix}{secPart}";
                     }
                     if (_exchangeQuestQtyBtnLbl != null)
-                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({questNeed.TargetQuantity})";
+                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({Mathf.Max(1, questNeed.StillNeeded(_boundTradeState))})";
                 }
                 else if (hasRefitPrep)
                 {
@@ -8707,7 +8720,7 @@ namespace TacSim.UI
                     if (_exchangeQuestQtyBtn != null)
                         _exchangeQuestQtyBtn.gameObject.SetActive(true);
                     if (_exchangeQuestQtyBtnLbl != null)
-                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({preExpRestock.TargetQuantity})";
+                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({Mathf.Max(1, preExpRestock.StillNeeded(_boundTradeState))})";
                     if (_exchangeSailJumpBtn != null)
                         _exchangeSailJumpBtn.gameObject.SetActive(false);
                     if (_exchangeQuestBannerText != null)
@@ -9453,7 +9466,8 @@ namespace TacSim.UI
                 }
 
                 bool hasRowOverride = _listingRowQuantities.TryGetValue(row.ListingId, out int rowStepQty) && rowStepQty > 0;
-                int desiredQty = row.SoldWhole ? row.Quantity : hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
+                int questQty = isTradeMatch ? QuestRowQuantity(row, questNeed) : 0;
+                int desiredQty = row.SoldWhole ? row.Quantity : hasRowOverride ? rowStepQty : Mathf.Max(1, questQty > 0 ? questQty : _boundTradeState.SelectedTradeQuantity);
                 bool useMaxMode = !row.SoldWhole && !hasRowOverride && _boundTradeState.SelectedSellAll;
                 long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
 
@@ -9469,11 +9483,13 @@ namespace TacSim.UI
                 int maxSellQty = row.IsWantedBid ? ComputeMaxStepperQuantity(row) : 0;
                 int sellQty = row.IsWantedBid ? Mathf.Clamp(desiredQty, 1, maxSellQty) : 0;
 
+                int questNeeded = isTradeMatch && !row.IsWantedBid ? questNeed.StillNeeded(_boundTradeState) : 0;
+                string questTag = questNeeded > 0 ? $"[QUEST: {questNeeded} more needed]" : "[QUEST]";
                 string questPrefix = isRefitClear
                     ? "<color=#FFDD44><b>[REFIT CLEAR]</b></color> "
                     : (isRestockAsk
                         ? "<color=#FFDD44><b>[RESTOCK]</b></color> "
-                        : (isTradeMatch ? "<color=#FFDD44><b>[QUEST]</b></color> " : string.Empty));
+                        : (isTradeMatch ? $"<color=#FFDD44><b>{questTag}</b></color> " : string.Empty));
                 string badge = row.IsWantedBid ? $"<color=#FFBB55>[BID #{row.ListingId}]</color>" : $"<color=#55DDFF>[ASK #{row.ListingId}]</color>";
                 string measureInfo = string.Empty;
                 if (good != null && good.Stowage == "stow.bulk")
@@ -9485,7 +9501,11 @@ namespace TacSim.UI
 
                 string rawVendor = string.IsNullOrEmpty(row.VendorName) ? row.Venue : row.VendorName;
                 string vendorClause = MushProtocol.EscapeUnityRichText(rawVendor);
-                string safeItem = MushProtocol.EscapeUnityRichText((row.ItemName ?? string.Empty).ToUpperInvariant());
+                string itemName = row.ItemName ?? string.Empty;
+                // The quest has its own name for some goods: its propellant is reaction mass on the board.
+                if (isTradeMatch && QuestTradeNeed.NormalizeGoodSlug(itemName) != questNeed.CommoditySlug)
+                    itemName = $"{questNeed.CommoditySlug.Replace('_', ' ')} ({itemName})";
+                string safeItem = MushProtocol.EscapeUnityRichText(itemName.ToUpperInvariant());
                 string safePrice = MushProtocol.EscapeUnityRichText(row.UnitPriceText);
 
                 string ownedBadge = ownedQty > 0
@@ -10254,13 +10274,15 @@ namespace TacSim.UI
             if (pending != null) OnRequestChoiceSubmitted?.Invoke(pending, "__cancel__");
         }
 
+        /// <param name="questAction">The label of the action that does the step of the quest, when the label itself has no quest mark.</param>
         public void ShowDetailModal(
             string header,
             string body,
             List<(string label, Action action)> actions = null,
             string npcName = null,
             string commandPrefix = null,
-            string defaultInputValue = null)
+            string defaultInputValue = null,
+            string questAction = null)
         {
             if (_modalPanel == null) return;
             if (_tradePanel != null) _tradePanel.SetActive(false);
@@ -10308,7 +10330,7 @@ namespace TacSim.UI
                     bool quest = label.StartsWith("[Q]", StringComparison.Ordinal) || label.StartsWith("[QUEST", StringComparison.Ordinal);
                     bool questTrade = quest && !label.StartsWith("[Q]", StringComparison.Ordinal);
                     Button btn = null;
-                    btn = CreateButton(_modalButtonsRoot, label, quest ? QuestActionColor : new Color(0.14f, 0.38f, 0.48f), () =>
+                    btn = CreateButton(_modalButtonsRoot, label, quest || label == questAction ? QuestActionColor : new Color(0.14f, 0.38f, 0.48f), () =>
                     {
                         act?.Invoke();
                         // What the quest asked for is bought or sold once. The window opens again with what is left.

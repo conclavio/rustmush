@@ -3860,11 +3860,8 @@ namespace TacSim.Core
                     {
                         questGoodSlug = vqNeed.CommoditySlug ?? string.Empty;
                         questWantsSellHere = vqNeed.WantsSell && !vqNeed.WantsBuy;
-                        if (vqNeed.WantsBuy && vqNeed.TargetQuantity > 0)
-                        {
-                            int held = TradeState.GetHoldCommodityQuantity(questGoodSlug);
-                            suggestedShopQty = Mathf.Max(1, vqNeed.TargetQuantity - held);
-                        }
+                        if (vqNeed.WantsBuy)
+                            suggestedShopQty = Mathf.Max(1, vqNeed.StillNeeded(TradeState));
                     }
 
                     // Surface up to 2 direct 1-click SELL buttons when the pilot holds cargo a local Bid buys
@@ -4327,7 +4324,8 @@ namespace TacSim.Core
                 $"{questBanner}{charterBlock}",
                 actions,
                 commandPrefix: TacSimCoopOffer.SignOnCommand,
-                defaultInputValue: suggested);
+                defaultInputValue: suggested,
+                questAction: questWantsEnroll ? TacSimCoopOffer.SignOn : null);
             Hud.CoopOffer.Open($"{questBanner}{charterBlock}");
         }
 
