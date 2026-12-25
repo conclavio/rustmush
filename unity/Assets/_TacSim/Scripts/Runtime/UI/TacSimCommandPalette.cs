@@ -1165,7 +1165,7 @@ namespace TacSim.UI
                                 }
                                 if (!string.IsNullOrEmpty(retPortId) && !palettePlanBlocked)
                                 {
-                                    string planCmd = $"+ship/plan {retPortId}";
+                                    string planCmd = TacSimPassages.Command(_trade, "+ship/plan", retPortId);
                                     if (!string.Equals(pushedSuggestedCmd, planCmd, StringComparison.OrdinalIgnoreCase))
                                     {
                                         string turnIn = !string.IsNullOrEmpty(tracked.TurnInName) ? tracked.TurnInName : retLabel;
@@ -1228,7 +1228,7 @@ namespace TacSim.UI
                         curPort = !string.IsNullOrEmpty(_trade.AboardDockedPortHint) ? _trade.AboardDockedPortHint : _trade.ActiveVenue;
                     if (!palettePlanBlocked && _quests.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
                     {
-                        string planCmd = $"+ship/plan {nextDest.PortId}";
+                        string planCmd = TacSimPassages.Command(_trade, "+ship/plan", nextDest.PortId);
                         string pfPrefix = _quests.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _)
                             ? $"{pfSum} · "
                             : string.Empty;
@@ -1375,7 +1375,7 @@ namespace TacSim.UI
                         var passage = _trade.Passages.To(destCode);
                         string destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
                         string eta = passage.Time.Length > 0 ? $" ({passage.Time})" : string.Empty;
-                        string planCmd = $"+ship/plan {destCode}";
+                        string planCmd = TacSimPassages.Command(_trade, "+ship/plan", destCode);
                         if (passage.IsShort)
                         {
                             string detail = $"{passage.Supplies} for {destLabel}{eta}";
@@ -1385,7 +1385,7 @@ namespace TacSim.UI
                             else if (!paletteAshoreBlocked && !HasQuestCommandAlready("+ship/leave"))
                                 _allEntries.Add(new PaletteEntry("SUPPLY", $"Step Ashore — Resupply ({passage.Missing})", $"{detail} · +ship/leave", () => OnCommandRequested?.Invoke("+ship/leave"), keywords));
                         }
-                        else if (!palettePlanBlocked && !HasQuestCommandAlready(planCmd))
+                        else if (!palettePlanBlocked && !HasQuestCommandAlready($"+ship/plan {destCode}"))
                         {
                             string payPart = _trade.TryEstimateDestinationCargoPayout(destCode, out var destPay)
                                 ? $" · Cargo ~{destPay.EstimatedGrossMinor / 100}cr ({destPay.ItemSummary})"

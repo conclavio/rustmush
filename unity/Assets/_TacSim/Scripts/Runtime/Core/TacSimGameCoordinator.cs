@@ -4559,6 +4559,8 @@ namespace TacSim.Core
             _simulatorFeed.Follow(InSimulatorLobby, feeds);
             Hud.FollowPortFeeds(feeds);
             SettleTrades();
+            // A pick on the sailing desk whose answer is here already comes with no news from the server.
+            if (TradeState.ReadPassages()) Hud.DrawPassages();
         }
 
         private bool InBerthGallery => !_isAboardShip &&

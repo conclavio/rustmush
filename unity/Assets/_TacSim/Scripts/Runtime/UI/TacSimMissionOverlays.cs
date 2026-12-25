@@ -240,7 +240,7 @@ namespace TacSim.UI
         public bool TriggerSurfaceReturnPortForTests()
         {
             if (!IsSurfaceReturnPortButtonVisible || !_surfReturnPortBtn.interactable || string.IsNullOrEmpty(_surfReturnPortId)) return false;
-            OnCommandRequested?.Invoke($"+ship/plan {_surfReturnPortId}");
+            OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/plan", _surfReturnPortId));
             return true;
         }
         public bool IsOrbitalQuestStripVisible => _orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf;
@@ -1683,7 +1683,7 @@ namespace TacSim.UI
             {
                 if (_surfReturnPortBtn == null || !_surfReturnPortBtn.interactable || string.IsNullOrEmpty(_surfReturnPortId))
                     return false;
-                OnCommandRequested?.Invoke($"+ship/plan {_surfReturnPortId}");
+                OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/plan", _surfReturnPortId));
                 return true;
             }
             if (slotIndex < _surfaceSlotChrome.Count && _surfaceSlotChrome[slotIndex].Button != null && !_surfaceSlotChrome[slotIndex].Button.interactable)
@@ -4153,7 +4153,7 @@ namespace TacSim.UI
                 }
                 else if (oreHoldReady)
                 {
-                    _orbitalQuestCommand = $"+ship/plan {hint.PortId}";
+                    _orbitalQuestCommand = TacSimPassages.Command(_tradeState, "+ship/plan", hint.PortId);
                     bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
                     QuestSailingPreflightReadiness orePf = default;
                     bool orePfBlocked = hasLiveStowage &&
@@ -4174,7 +4174,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _orbitalQuestCommand = $"+ship/plan {hint.PortId}";
+                    _orbitalQuestCommand = TacSimPassages.Command(_tradeState, "+ship/plan", hint.PortId);
                     bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
                     string pfTag = string.Empty;
                     bool pfWarn = false;
@@ -4277,7 +4277,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _orbitalQuestCommand = $"+ship/plan {retPortId}";
+                    _orbitalQuestCommand = TacSimPassages.Command(_tradeState, "+ship/plan", retPortId);
                     string tag = oreHoldReady ? "[ORE HOLD READY]" : "[QUEST]";
                     if (_orbitalQuestText != null)
                         _orbitalQuestText.text = $"{tag} Return: {retPortLabel.ToUpperInvariant()} — {activeQm.QuestTitle}{stepSuffix}";
@@ -5951,7 +5951,7 @@ namespace TacSim.UI
             _surfReturnPortBtn = CreateBtn(actionBar.transform, "RETURN: CERES", new Color(0.18f, 0.54f, 0.32f), () =>
             {
                 if (!string.IsNullOrEmpty(_surfReturnPortId))
-                    OnCommandRequested?.Invoke($"+ship/plan {_surfReturnPortId}");
+                    OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/plan", _surfReturnPortId));
             });
             AttachSlotKeycapBadge(_surfReturnPortBtn, 7, new Color(0.42f, 0.98f, 0.70f, 0.98f));
             _surfReturnPortBtnLbl = _surfReturnPortBtn.GetComponentInChildren<Text>();
@@ -6657,7 +6657,7 @@ namespace TacSim.UI
                 1 => "surface:sound",
                 2 => "surface:mine",
                 3 => "surface:recover",
-                _ => !string.IsNullOrEmpty(_surfReturnPortId) ? $"+ship/plan {_surfReturnPortId}" : string.Empty
+                _ => !string.IsNullOrEmpty(_surfReturnPortId) ? TacSimPassages.Command(_tradeState, "+ship/plan", _surfReturnPortId) : string.Empty
             };
             if (string.IsNullOrEmpty(cmd)) return false;
             OnCommandRequested?.Invoke(cmd);

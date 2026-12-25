@@ -1107,20 +1107,12 @@ namespace TacSim.UI
 
             int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
             int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
+            // The line names the port that she is bound for, which need not be the quest's.
             if (_boundTradeState.HasPassage)
             {
-                string activeDest = _boundTradeState.VoyageDestination ?? string.Empty;
-                bool headingToQuestDest =
-                    string.IsNullOrEmpty(activeDest) ||
-                    (!string.IsNullOrEmpty(destPortId) && activeDest.IndexOf(destPortId, StringComparison.OrdinalIgnoreCase) >= 0) ||
-                    destLabel.IndexOf(activeDest, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    activeDest.IndexOf(destLabel, StringComparison.OrdinalIgnoreCase) >= 0;
-                if (headingToQuestDest)
-                {
-                    stocked = true;
-                    summary = $"[IN TRANSIT] {_boundTradeState.VoyageLine} | Fuel {fuelT}t | Provisions {provD}d";
-                    return true;
-                }
+                stocked = true;
+                summary = $"[IN TRANSIT] {_boundTradeState.VoyageLine} | Fuel {fuelT}t | Provisions {provD}d";
+                return true;
             }
             var passage = _boundTradeState.Passages.To(string.IsNullOrEmpty(destPortId) ? "commons" : destPortId);
             bool cargoOk = true;
@@ -2651,6 +2643,8 @@ namespace TacSim.UI
             string supplies = passage.Supplies.Length > 0
                 ? passage.Supplies
                 : $"Fuel {Mathf.Max(0, trade.TankTonnes)} t · Provisions {Mathf.Max(0, trade.StoresCrewDays)} d";
+            // She may be bound for another port than this card is about, so the card names only hers.
+            if (trade.HasPassage) return $"{passage.Tag} {supplies} · {passage.Why}";
             var parts = new List<string> { $"{(cargo.Length > 0 ? "[CARGO MISSING]" : passage.Tag)} {supplies}{(cargo.Length > 0 ? $" · {cargo}" : string.Empty)} → {destLabel}" };
             if (passage.Time.Length > 0) parts.Add(passage.Time);
             if (trade.TryEstimateDestinationCargoPayout(destPortId, out var payout)) parts.Add($"Cargo ~{payout.EstimatedGrossMinor / 100}cr");
@@ -3701,7 +3695,7 @@ namespace TacSim.UI
                     !string.IsNullOrEmpty(curPort) &&
                     TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                 {
-                    OnCommandRequested?.Invoke($"+ship/plan {sailDest.PortId}");
+                    OnCommandRequested?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", sailDest.PortId));
                     return;
                 }
                 if (!string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
@@ -4052,7 +4046,7 @@ namespace TacSim.UI
             if (TryGetDestinationPortForQuest(active, out var dest))
             {
                 label = $"Plan {dest.PortLabel}";
-                command = $"+ship/plan {dest.PortId}";
+                command = TacSimPassages.Command(_boundTradeState, "+ship/plan", dest.PortId);
                 return true;
             }
             if (textLow.Contains("+market/", StringComparison.Ordinal))
@@ -4152,7 +4146,7 @@ namespace TacSim.UI
                         portLabel = FormatPortDisplayName(portId);
                     }
                     label = $"Plan {portLabel}";
-                    command = $"+ship/plan {portId}";
+                    command = TacSimPassages.Command(_boundTradeState, "+ship/plan", portId);
                     return true;
                 }
             }
@@ -4253,7 +4247,7 @@ namespace TacSim.UI
                         TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                     {
                         SetOpen(false);
-                        OnPrefillCommandRequested?.Invoke($"+ship/plan {sailDest.PortId}");
+                        OnPrefillCommandRequested?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", sailDest.PortId));
                         return true;
                     }
                 }

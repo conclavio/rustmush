@@ -153,13 +153,21 @@ namespace TacSim.World
         private readonly List<Asked> _asked = new List<Asked>();
         private PortFeedStore _store;
         private bool _news;
-        /// <summary>Answers in place of a server, for tests of a window without one: the ship, the port, and the answer or null.</summary>
-        internal static Func<TacSimTradeAndShipState, string, JsonNode> AnswersForTests;
+        /// <summary>Answers in place of a server, for tests of a window without one: the ship, the request, and the answer or null.</summary>
+        internal static Func<TacSimTradeAndShipState, JsonNode, JsonNode> AnswersForTests;
 
         /// <summary>From 250 to 1000. The player picks it on the sailing desk, and it holds for the voyage that is planned there.</summary>
         public int Throttle = 1000;
 
-        internal TacSimPassages(TacSimTradeAndShipState trade) => _trade = trade;
+        private (int, string, string) _drawnAt;
+
+        internal TacSimPassages(TacSimTradeAndShipState trade)
+        {
+            _trade = trade;
+            _drawnAt = OfTheDesk;
+        }
+
+        private (int, string, string) OfTheDesk => (Throttle, _trade.PreferredVia, _trade.SelectedDestinationPort);
 
         /// <summary>It may run in every frame. The passage of a ship that has left is no news, so nobody asks for it.</summary>
         public void Follow(PortFeedStore store)
@@ -174,12 +182,16 @@ namespace TacSim.World
             _asked.RemoveAll(asked => now - asked.ReadAt >= ForgetAfterSecs);
         }
 
-        /// <summary>Whether an answer has come since the last call, so that the windows draw again.</summary>
+        /// <summary>
+        /// Whether an answer has come since the last call, or the player has picked another voyage on the sailing desk, so that the
+        /// windows draw again. The answer for what is picked can be here already.
+        /// </summary>
         public bool TakeNews()
         {
             foreach (var asked in _asked) Read(asked);
-            bool news = _news;
+            bool news = _news || _drawnAt != OfTheDesk;
             _news = false;
+            _drawnAt = OfTheDesk;
             return news;
         }
 
@@ -193,11 +205,17 @@ namespace TacSim.World
         public TacSimPassage To(string port)
         {
             if (string.IsNullOrWhiteSpace(port)) return new TacSimPassage();
-            if (_trade.HasPassage) return new TacSimPassage { Tag = "[IN TRANSIT]", Reason = FuelIsSpent, TankShortT = 0, StoresShortDays = 0 };
+            if (_trade.HasPassage) return new TacSimPassage { Tag = "[IN TRANSIT]", Reason = $"{_trade.VoyageLine}. {FuelIsSpent}", TankShortT = 0, StoresShortDays = 0 };
             string at = port.Trim().ToLowerInvariant();
             var (via, throttle) = Picked(at);
             return View(at, via, throttle).Passage;
         }
+
+        /// <summary>The voyage at full throttle by the fastest way, as a trade run files it.</summary>
+        internal TacSimPassage AtFullThrottle(string port) => View(port, null, 1000).Passage;
+
+        /// <summary>The command for the voyage that <see cref="To"/> tells of. A window without a ship has none picked.</summary>
+        public static string Command(TacSimTradeAndShipState trade, string verb, string port) => trade?.Passages.Command(verb, port) ?? $"{verb} {port}";
 
         /// <summary>The command for the voyage that <see cref="To"/> tells of.</summary>
         public string Command(string verb, string port)
@@ -272,7 +290,7 @@ namespace TacSim.World
 
         private void Read(Asked asked)
         {
-            var made = AnswersForTests?.Invoke(_trade, asked.Params.Str("to"));
+            var made = AnswersForTests?.Invoke(_trade, asked.Params);
             var view = made != null ? new PortSectionView(PortSectionState.Data, made, made) : asked.Pane.View(PortFeedStore.WholeFrame);
             if (ReferenceEquals(view, asked.View)) return;
             asked.View = view;

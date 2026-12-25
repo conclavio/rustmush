@@ -335,6 +335,16 @@ namespace TacSim.Tests
                     StringAssert.DoesNotContain("before departing", words);
                 }
                 Assert.IsFalse(hud.IsSailingUndockShown);
+
+                // Bound for another port than the quest's: no card says that she is on her way to the quest's.
+                away["ship"]["voyage"]["destination"] = JsonNode.FromString("Aitken Highport");
+                trade.ApplyPortTradeFeed(away);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(hud.QuestJournal.GetTrackedActiveQuest(), out string tracker, out _));
+                foreach (string words in new[] { tracker, hud.SailingQuestBannerText, TacSimQuestJournal.DepartureMarkup(trade, "ceres") })
+                    StringAssert.Contains("Under way for Aitken Highport", words);
+                foreach (string words in new[] { tracker, TacSimQuestJournal.DepartureMarkup(trade, "ceres") })
+                    StringAssert.DoesNotContain("Ceres", words);
             }
             finally
             {

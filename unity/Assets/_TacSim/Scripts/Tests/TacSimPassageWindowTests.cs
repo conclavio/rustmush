@@ -49,6 +49,55 @@ namespace TacSim.Tests
             // The bar at the helm and the hot bar send the voyage that the desk shows.
             _coord.ExecutePlayerCommand("action:undock_selected");
             Assert.AreEqual("+ship/undock ceres throttle=750", _sent.Last());
+
+            string prefilled = null;
+            var palette = _coord.Hud.CommandPalette;
+            palette.OnPrefillCommandRequested += line => prefilled = line;
+            palette.SetOpen(true);
+            palette.SetQuery("sail ceres");
+            StringAssert.Contains("Sail -> Ceres Freeport", palette.SelectedEntryTitle);
+            palette.ExecuteSelected();
+            Assert.AreEqual("+ship/plan ceres throttle=750", prefilled);
+        }
+
+        /// <summary>The answer for a throttle that was looked at before is held, so none comes that would have the windows draw again.</summary>
+        [Test]
+        public void TheQuestSaysWhatTheDeskSays_WhenAThrottleIsPickedWhoseAnswerIsHeld()
+        {
+            OpenClient();
+            Trade.SelectedDestinationPort = "isidis";
+            _coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{ ""active"": [{
+                ""key"": ""return_cargo"", ""title"": ""Return Cargo"",
+                ""checkpoints"": [{ ""id"": ""return_to_isidis"", ""title"": ""Go to Isidis Concession (+ship/plan isidis)"", ""checked"": false }] }] }")));
+            var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
+            void FuelShort(int tonnes)
+            {
+                passage["tank_short_t"] = JsonNode.FromLong(tonnes);
+                passage["can_depart"] = JsonNode.FromBool(tonnes == 0);
+                passage["throttle_that_fits"] = JsonNode.Parse(tonnes == 0 ? "null" : @"{ ""throttle_permille"": 973, ""burn_t"": 70, ""crew_days"": 12 }");
+            }
+            void AllSay(string tag)
+            {
+                Follow();
+                Follow();
+                StringAssert.Contains(tag, _coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains(tag, _coord.Hud.SailingQuestBannerText);
+                StringAssert.Contains(tag, _coord.Hud.QuestJournal.TrackerDetailSnapshot);
+            }
+            FuelShort(1);
+            Follow();
+            _coord.Hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: true);
+            Follow();
+            AllSay("[FUEL SHORT]");
+            FuelShort(0);
+            _coord.Hud.TriggerSailingThrottleForTests();
+            Assert.AreEqual(973, Trade.Passages.Throttle);
+            AllSay("[READY TO LEAVE]");
+            _server.AskedForPassages.Clear();
+            _coord.Hud.TriggerSailingThrottleForTests();
+            Assert.AreEqual(1000, Trade.Passages.Throttle);
+            AllSay("[FUEL SHORT]");
+            CollectionAssert.IsEmpty(_server.AskedForPassages);
         }
 
         [Test]

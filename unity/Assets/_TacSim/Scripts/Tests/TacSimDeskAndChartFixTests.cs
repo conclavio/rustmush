@@ -109,6 +109,24 @@ namespace TacSim.Tests
             Assert.IsFalse(depart.interactable);
         }
 
+        /// <summary>The pills show the voyage at the throttle of the sailing desk, so the buttons below them must mean the same one.</summary>
+        [Test]
+        public void TheButtonsOfTheChartsAskForTheVoyageThatIsPickedOnTheSailingDesk()
+        {
+            var hud = BuildHud(out var trade);
+            var sent = new List<string>();
+            hud.SolarMap.OnCommandRequested += sent.Add;
+            hud.GroundChart.OnCommandRequested += sent.Add;
+            trade.SelectedDestinationPort = "stickney";
+            trade.Passages.Throttle = 750;
+            hud.SolarMap.SelectBody("phobos");
+            hud.SolarMap.DispatchPlotCourse();
+            hud.SolarMap.DispatchQueueDepart();
+            hud.GroundChart.SelectSite("stickney", string.Empty);
+            hud.GroundChart.DispatchPlanPassage();
+            CollectionAssert.AreEqual(new[] { "+ship/plan stickney throttle=750", "+ship/order depart stickney throttle=750", "+ship/plan stickney throttle=750" }, sent);
+        }
+
         /// <summary>The trade feed while the ship is at a port, or under way when no port is given.</summary>
         private static void ShipFeed(TacSimTradeAndShipState trade, string port) =>
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#411"", " + (port != null
