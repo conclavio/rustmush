@@ -219,7 +219,7 @@ namespace TacSim.Tests
             Works("trade-mind-berth", "[MIND ABOARD]", "[MIND ABOARD]", Take("port.fleet", "port_fleet_held.json", "hulls"), "Ship Mind"),
             Works("trade-refit", "[CO-OP YARD]", "[CO-OP YARD]", null, "Co-op Yard"),
             Works("trade-posture", "a mind flies her on RETURN.", "[POSTURE & CAPTIVES]", null, "Posture"),
-            Works("trade-captives", "Yara has no way off this ground", "Ash (#892)", Take("port.fleet", "port_fleet_captives.json", "captives"), "Posture"),
+            Works("trade-captives", "Yara has no way off this ground", "Cedar (#894)", Take("port.fleet", "port_fleet_captives.json", "captives"), "Posture"),
             Works("trade-atlas", "Cycle Route", null, null, "Atlas/Clock"),
             Works("trade-bench", "Win rate 19 of 30", "[PROVE #9]", null, "Mind Bench", "REPORT"),
             new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Press("SCENE [L]"), Press("CONTACTS")) },
