@@ -23,6 +23,22 @@ describe("markdown", () => {
     expect(orders).toContain("buy <good> <qty|fill> [max=<cr>] [short=partial|skip|hold]");
   });
 
+  it("leaves the prose that a help page sets in as paragraphs, which wrap", () => {
+    const page = (name: string): string => renderMarkdown(readFileSync(resolve(process.cwd(), "../docs/help", `${name}.md`), "utf8"));
+    const html = page("trade");
+    const walk = html.slice(html.indexOf('id="a-worked-two-legs"'), html.indexOf('id="ore-at-ceres"'));
+    expect(walk).toContain("<p>At Ceres, at the Exchange: <code>+market/list</code>.");
+    expect(walk).toContain("<p>A port's bids follow its season.");
+    expect(walk).not.toContain("<pre>");
+    // Long command lines and long reports, one to a row, are no prose; nor is a row that ends short of the width.
+    expect(page("quests")).toMatch(/<pre>\+quest\/check Rosalind=\S+\n\+quest\/finish Rosalind=/);
+    expect(page("minds")).toContain("<pre>It flew your tank 5 times:");
+    expect(page("appearance")).toContain("<pre>Maren -- Blue eyes");
+    // Nor are two columns.
+    const row = (order: string): string => `  ${order}   what this order does, told at some length for this one test`;
+    expect(renderMarkdown(`${row("+one")}\n${row("+two")}.`)).toContain("<pre>+one   what");
+  });
+
   it("takes the lines of a list item for no such rows", () => {
     expect(renderMarkdown("- one\n  more\n\n  A paragraph.\n\n  - inner")).not.toContain("<pre>");
   });
