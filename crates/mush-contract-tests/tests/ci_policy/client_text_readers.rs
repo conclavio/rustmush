@@ -47,7 +47,7 @@ const SOURCES: [(&str, &[&str]); 3] = [
 const HIDDEN: [(&str, &str, &str); 5] = [
     (
         "web/src/lib/tacsim/chatOffers.ts",
-        "const SILENT_EXACT_OR_PREFIX_VERBS",
+        "const SILENT_EXACT_OR_PREFIX_VERBS: ReadonlySet<string> = new Set([",
         "])",
     ),
     (
@@ -539,9 +539,7 @@ export function parseFee(words: string): number {
         (
             "web/src/lib/tacsim/chatOffers.ts",
             r##"
-const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
-  "+debts",
-]);
+const SILENT_EXACT_OR_PREFIX_VERBS: ReadonlySet<string> = new Set(["+debts"]);
 const SILENT_BARE_ONLY_VERBS = new Set([
   "+jobs",
 ]);
@@ -677,6 +675,15 @@ fn a_new_reader_fails() {
             "`+tv` is hidden and is not on the list",
         );
     }
+    // The web's list stands on one line.
+    one_problem(
+        &after(
+            "web/src/lib/tacsim/chatOffers.ts",
+            "new Set([\"+debts\"])",
+            "new Set([\"+debts\", \"+tv\"])",
+        ),
+        "`+tv` is hidden and is not on the list",
+    );
 }
 
 #[test]
