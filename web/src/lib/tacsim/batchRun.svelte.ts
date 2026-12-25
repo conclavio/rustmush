@@ -14,6 +14,8 @@ interface Kind {
   readonly params?: typeof EVERY_ORDER;
   /** It reads differently once the act is done. `id` is the number in the command. */
   readonly reads: (data: unknown, id: string) => unknown;
+  /** Whether the act is done, for one that a mere change does not show. `before` is what `reads` gave, as JSON. */
+  readonly done?: (data: unknown, before: string) => boolean;
   /** Why the act cannot go out now, by its gate, or null. */
   readonly blocked?: (data: unknown, id: string) => string | null;
 }
@@ -63,11 +65,13 @@ const KINDS: Readonly<Record<string, Kind>> = {
     reads: (data, id) => rowOf(data, id)?.["state"] === "open",
     blocked: (data, id) => (rowOf(data, id)?.["state"] === "open" ? null : GONE),
   },
-  // A purchase leaves an order that is paid. One whose price has moved leaves an open one.
+  // A purchase leaves a paid order with a new number. A refused one can leave an open order, and that can push an
+  // old one off the end of the list.
   "+market/buy": {
     feed: FINANCE_FEED,
     section: "my_orders",
-    reads: (data) => (listOf(data) ?? []).filter((row) => row["state"] !== "open").map((row) => row["id"]),
+    reads: (data) => Math.max(0, ...(listOf(data) ?? []).map((row) => Number(row["id"]))),
+    done: (data, before) => (listOf(data) ?? []).some((row) => row["state"] !== "open" && Number(row["id"]) > Number(before)),
   },
   "+market/sell": hold,
   "@inv/move": hold,
@@ -131,8 +135,10 @@ export class BatchRun {
   read(): void {
     if (!this.out) return;
     if (this.#before === null) return this.#next();
-    const now = this.#section(this.#acts[this.#sent - 1]!);
-    if (now === null || now.said === this.#before) return;
+    const { kind, id } = this.#acts[this.#sent - 1]!;
+    const data = this.#section(kind);
+    if (data === null) return;
+    if (!(kind.done?.(data, this.#before) ?? JSON.stringify(kind.reads(data, id)) !== this.#before)) return;
     this.#before = null;
     this.#next();
   }
@@ -146,21 +152,21 @@ export class BatchRun {
     const act = this.#acts[this.#sent];
     if (!act) return this.#end(null);
     this.#wait("The game did not answer.");
-    const section = this.#section(act);
-    if (section === null) return;
-    if (section.blocked !== null) return this.#end(this.#told(section.blocked));
-    this.#before = section.said;
+    const data = this.#section(act.kind);
+    if (data === null) return;
+    const blocked = act.kind.blocked?.(data, act.id) ?? null;
+    if (blocked !== null) return this.#end(this.#told(blocked));
+    this.#before = JSON.stringify(act.kind.reads(data, act.id));
     this.#sent += 1;
     this.#wait("The game does not show that the last one was done.");
     this.#send(act.cmd);
     this.feeds()?.refresh(act.kind.feed, [act.kind.section]);
   }
 
-  /** What the act's section says, or null until there is an answer that is not old. */
-  #section({ kind, id }: Act): { said: string; blocked: string | null } | null {
+  /** The section of a kind of act, or null until there is an answer that is not old. */
+  #section(kind: Kind): unknown {
     const view = this.feeds()?.view(kind.feed, kind.section, kind.params);
-    if (view?.state !== "data" || view.old) return null;
-    return { said: JSON.stringify(kind.reads(view.data, id)), blocked: kind.blocked?.(view.data, id) ?? null };
+    return view?.state === "data" && !view.old ? view.data : null;
   }
 
   #wait(reason: string): void {

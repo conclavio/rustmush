@@ -142,6 +142,30 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void APurchaseIsNotDoneWhenAnOldOrderLeavesTheList()
+        {
+            var settled = Enumerable.Range(0, 48).Select(n => $@"{{""id"":{60 - n},""state"":""settled""}}").ToArray();
+            void Orders(IEnumerable<string> rows, params string[] first)
+            {
+                Rows("port.finance", "my_orders", first.Concat(rows).ToArray());
+                _server.Change("port.finance/my_orders");
+                Pass();
+            }
+            const string Open = @"{""id"":61,""state"":""open""}";
+            Orders(settled);
+            Start("+market/buy #7=1 go max=5", "+market/buy #8=1 go max=5");
+            // The refused one leaves an open order, which pushes the oldest off the end of the list.
+            Orders(settled.Take(47), Open);
+            Assert.AreEqual(1, _sent.Count);
+            // The trades of others push out one more, and then the newest.
+            Orders(settled.Take(46), Open);
+            Orders(settled.Take(46).Skip(1), Open);
+            Assert.AreEqual(1, _sent.Count);
+            Orders(settled.Take(46).Skip(1), @"{""id"":62,""state"":""paid""}", Open);
+            Assert.AreEqual(2, _sent.Count);
+        }
+
+        [Test]
         public void ASaleAndAMoveGoByTheHold_AndARenewalByTheEndOfTheTerm()
         {
             var metals = _server.Frames["port.trade"]["ship"]["stowage"]["items"][0];

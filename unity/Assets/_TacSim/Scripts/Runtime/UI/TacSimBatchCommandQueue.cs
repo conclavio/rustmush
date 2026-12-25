@@ -22,6 +22,8 @@ namespace TacSim.UI
             public JsonNode Params;
             /// <summary>It reads differently once the act is done. It gets the section and the words of the command.</summary>
             public Func<JsonNode, string[], string> Reads;
+            /// <summary>Whether the act is done, for one that a mere change does not show. It gets the section and what `Reads` gave before.</summary>
+            public Func<JsonNode, string, bool> Done;
             /// <summary>Why the act cannot go out now, by its gate, or null.</summary>
             public Func<JsonNode, string[], string> Blocked = (_, _) => null;
         }
@@ -75,11 +77,13 @@ namespace TacSim.UI
                 Reads = (orders, words) => IsOpen(RowOf(orders, words)) ? "open" : "done",
                 Blocked = (orders, words) => IsOpen(RowOf(orders, words)) ? null : Gone
             },
-            // A purchase leaves an order that is paid. One whose price has moved leaves an open one.
+            // A purchase leaves a paid order with a new number. A refused one can leave an open order, and that can push an
+            // old one off the end of the list.
             ["+market/buy"] = new Kind
             {
                 Feed = "port.finance", Section = "my_orders",
-                Reads = (orders, _) => string.Join(",", Rows(orders).Where(row => !IsOpen(row)).Select(row => row.Long("id")))
+                Reads = (orders, _) => Rows(orders).Select(row => row.Long("id")).DefaultIfEmpty(0).Max().ToString(),
+                Done = (orders, before) => Rows(orders).Any(row => !IsOpen(row) && row.Long("id") > long.Parse(before))
             },
             ["+market/sell"] = Hold,
             ["@inv/move"] = Hold,
@@ -146,7 +150,7 @@ namespace TacSim.UI
         {
             if (!IsInFlight) return;
             if (_before == null) SendNext();
-            else if (Section(_acts[_sent - 1]) is JsonNode section && _acts[_sent - 1].Kind.Reads(section, _acts[_sent - 1].Words) != _before)
+            else if (IsDone(_acts[_sent - 1]))
             {
                 _before = null;
                 _waitsSince = null;
@@ -197,6 +201,9 @@ namespace TacSim.UI
             act.Send?.Invoke(act.Command);
             Feeds.Refresh(act.Kind.Feed, act.Kind.Section);
         }
+
+        private bool IsDone(Act act) =>
+            Section(act) is JsonNode section && (act.Kind.Done?.Invoke(section, _before) ?? act.Kind.Reads(section, act.Words) != _before);
 
         /// <summary>The act's section, or null until there is an answer that is not old.</summary>
         private JsonNode Section(Act act)

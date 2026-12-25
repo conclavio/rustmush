@@ -120,6 +120,26 @@ it("takes a purchase as done when its order is paid, and not when the price has 
   expect(server.commands).toHaveLength(2);
 });
 
+it("does not take a purchase as done when an old order leaves the list", () => {
+  const settled = Array.from({ length: 48 }, (_, n) => ({ id: 60 - n, state: "settled" }));
+  const orders = (rows: Row[]) => {
+    list("port.finance", "my_orders").rows = rows;
+    server.change("port.finance/my_orders");
+    pass();
+  };
+  orders(settled);
+  start("+market/buy #7=1 go max=5", "+market/buy #8=1 go max=5");
+  // The refused one leaves an open order, which pushes the oldest off the end of the list.
+  orders([{ id: 61, state: "open" }, ...settled.slice(0, 47)]);
+  expect(server.commands).toHaveLength(1);
+  // The trades of others push out one more, and then the newest.
+  orders([{ id: 61, state: "open" }, ...settled.slice(0, 46)]);
+  orders([{ id: 61, state: "open" }, ...settled.slice(1, 46)]);
+  expect(server.commands).toHaveLength(1);
+  orders([{ id: 62, state: "paid" }, { id: 61, state: "open" }, ...settled.slice(1, 46)]);
+  expect(server.commands).toHaveLength(2);
+});
+
 it("goes by the hold for a sale and for a move", () => {
   const hold = ((server.frames["port.trade"]!["ship"] as Row)["stowage"] as Row)["items"] as Row[];
   start("+market/sell 801=all", "@inv/move 167/metals:1=77");
