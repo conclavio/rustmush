@@ -455,5 +455,5 @@ fn the_words_of_a_player_or_a_model_make_no_act() {
     assert!(!all.contains('\x1b'));
     server.press(b"\r\r\r");
     assert_eq!(server.commands, [""; 0]);
-    assert_eq!(server.app.chat_offers().len(), 0);
+    assert_eq!(server.app.offer_buttons().len(), 0);
 }

@@ -14,7 +14,9 @@ use super::desk::{
     DeskAction, DeskFeeds, DeskLine, DeskState, DeskTab, FeedRow, RowAct, UNKNOWN, column,
     cut_note, list_rows, note, rows_of, section_rows, span_words, word,
 };
-use super::port_feeds::{Gate, Params, PortSections, Section, SectionView, section_lines};
+use super::port_feeds::{
+    Gate, Params, PortFeedStore, PortSections, Section, SectionView, section_lines,
+};
 use super::render::clean;
 use super::sailing_plan::{self, FLEET_FEED, HULLS, SailingPlan};
 use super::trade_desk::{format_minor_credits, render_sparkline};
@@ -23,6 +25,7 @@ use super::world_desk::WorldDeskTab;
 mod bay;
 mod cores;
 mod jobs;
+pub(super) mod offers;
 mod works;
 
 pub use cores::{register_lines, register_shows};

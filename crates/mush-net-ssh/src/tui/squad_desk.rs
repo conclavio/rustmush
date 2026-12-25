@@ -987,7 +987,7 @@ mod tests {
         );
         server.press(b"\r\r");
         assert_eq!(server.commands, [""; 0]);
-        assert_eq!(server.app.chat_offers().len(), 0);
+        assert_eq!(server.app.offer_buttons().len(), 0);
         hides(&mut server, &["\x1b", "Press Enter again"]);
 
         let mut server = RecordedServer::new();
@@ -1013,7 +1013,7 @@ mod tests {
         shows(&mut server, &["\"+orders/ack 9"]);
         server.press(b"\r\r\r");
         assert_eq!(server.commands, [""; 0]);
-        assert_eq!(server.app.chat_offers().len(), 0);
+        assert_eq!(server.app.offer_buttons().len(), 0);
         hides(&mut server, &["\x1b", "Press Enter again"]);
     }
 

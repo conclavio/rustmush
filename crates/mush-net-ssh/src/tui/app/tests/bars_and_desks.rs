@@ -117,7 +117,7 @@ fn wave194_focus_telemetry_stance_swap_notice_and_active_slot_pulse() {
 }
 
 #[test]
-fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
+fn milestone1_modal_suspends_and_restores_kitty_picture() {
     let mut app = app();
     app.set_manifest(TuiManifest {
         panels: vec![PORT_TRADE_FEED.into(), QUESTS_FEED.into()],
@@ -163,27 +163,6 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
         "Kitty graphic must restore after modal closes"
     );
     assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
-
-    // PR #1347 + Wave A + Q-53-6: extract the signed chat offer; Ctrl+Y fills the box, Enter sends
-    app.apply_event(&OutputEvent::Sys(RichText::with_offers(
-        "system",
-        "Mara Vance (#801): If those exact terms suit you, confirm:\n+passage/accept #801=30000.1730000000.abcdef1234567890",
-        &["+passage/accept #801=30000.1730000000.abcdef1234567890"],
-    )));
-    assert_eq!(app.chat_offers().len(), 1);
-    assert!(app.chat_offers()[0].has_signed_token);
-    let _ = super::super::super::frame_text(&mut app, 120, 34);
-    let mut r2 = InputResult::default();
-    app.handle_key(Key::Ctrl('y'), &mut r2);
-    assert!(r2.submit.is_empty(), "a chip never sends");
-    assert_eq!(app.mode(), Mode::Input);
-    assert_eq!(app.chat_offers().len(), 1);
-    app.handle_key(Key::Enter, &mut r2);
-    assert_eq!(
-        r2.submit,
-        vec!["+passage/accept #801=30000.1730000000.abcdef1234567890".to_string()]
-    );
-    assert!(app.chat_offers().is_empty());
 
     // Each line of the server is in the log, also while a desk is open that shows it.
     let mut r3 = InputResult::default();
