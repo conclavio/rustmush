@@ -2703,7 +2703,7 @@ printed text.
 | The reading matter | nobody acts on a value in it. Notes and law receipts are not in it (§5.3) |
 | Lines on each waypoint, wall gauges, notice boards | scenery. Nothing is decided from them |
 | What people say, and the gestures it causes | it is speech |
-| Offer chips | until typed offers (CL.10) |
+| Offer chips | until the clients read `panel.offers` (CL.10b). The server sends it since CL.10a |
 | The history of one account, one lot's lineage | typed commands. No button needs a value from them |
 | The pool ledger and the reservations of a vault | only read, on a press. How much is free is `movable_qty` of `port.trade` |
 | The answer of Check Access | one sentence, on a press, about a unit and a use that the player picks (§3.19) |

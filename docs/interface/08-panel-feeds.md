@@ -211,8 +211,7 @@ Every other parameter changes only the sections named here. The other sections s
 
 ## When to ask again: `panel.changed`
 
-`panel.changed` is the one feed on this page that the server pushes. It carries no data. It says
-which sections changed for this player:
+The server pushes `panel.changed`. It carries no data. It says which sections changed for this player:
 
 ```json
 {
@@ -382,6 +381,102 @@ into another room: from ashore `can_depart` is always false, and no number tells
   player that something changed.
 - **The numbers belong to the character.** Each of their connections gets the same frame.
 - **There is nothing to ask for.** A `PanelSubscribe` for `panel.changed` gets one line and no frame.
+
+## What is offered to the player: `panel.offers`
+
+The game makes the player offers in sentences: a price, a fare, a person for hire. **Never make a
+button from a sentence.** Another player can write the same words. `panel.offers` has the offers that
+stand for this player as data, and a client makes its buttons from them alone. A sample is
+`web/src/lib/fixtures/port/panel_offers.json`.
+
+The server pushes the whole list, within about a second of a change, and to every new connection. Only
+the newest frame counts. There is nothing to ask for.
+
+```json
+{
+  "schema": { "id": "panel.offers", "version": 1, "retain": "latest" },
+  "offers": {
+    "rows": [
+      {
+        "id": "accept_quote:42",
+        "verb": "accept_quote",
+        "act": "spending",
+        "command": "+market/accept 42",
+        "ends": { "clock": "utc", "at": 1797970800 },
+        "row": {
+          "feed": "port.finance",
+          "section": "my_orders",
+          "params": {},
+          "list": "my_orders",
+          "match": { "id": 42 }
+        },
+        "from": null,
+        "terms": null,
+        "can_accept": null,
+        "accept_blocked_text": null
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  }
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `id` | Names the offer. When its terms change, it is another offer with another `id`. |
+| `verb` | What the player does who takes it up, from the table below. Leave out an offer with a word that you do not know. |
+| `act` | `"spending"` when it costs the player money, now or as a wage, and `"plain"` otherwise. A plain act goes through on one press. A spending one shows what it costs and asks again. A third mark, `"ending"`, is kept for an act that ends something; no offer has it now. |
+| `command` | The whole command that takes it up. Send it as it is. |
+| `ends` | [When it is over](#times), on the clock `"utc"` or `"ic"`. Null when no clock ends it. |
+| `row` | Where its gate and its terms are, when a feed has them. Null when no feed has. |
+| `from`, `terms`, `can_accept`, `accept_blocked_text` | Who makes it, what it says, and the answer of the command's own check, when `row` is null. All four are null otherwise. |
+
+**An offer with a `row` points at a row of another feed.** Ask that `feed` with `section` in `sections`, and
+with `params` beside it. `list` leads to the list in the answer: `core_shop.offers` is `offers` in
+`core_shop`. The row is the one that has every value of `match`: `person.id` is `id` in `person`. Draw the
+button from the flag of that row, and take the names and the figures from it. When the row is not in the
+answer, or its flag is false, the offer cannot be taken now, so draw no button. `my_orders` has no flag: an
+order can be taken while its `state` is `"open"`.
+
+`tacsim.quests` is the one feed there without sections, so `section` is null. The server pushes it too, and
+its list `available` is a plain array. The row has the command that declines the quest as well.
+
+| `verb` | `act` | Where it is | What it is |
+| --- | --- | --- | --- |
+| `accept_quote` | `"spending"` | `my_orders` in `port.finance` | A price that the market quoted, by `+market/quote` or because it had moved |
+| `accept_fare` | `"plain"` | In the offer | What a traveler pays for their passage, by `+passage/offer` or in a talk with them |
+| `hire_crew` | `"spending"` | `crew_for_hire` in `port.jobs` | A person whom `+sortie/crew` showed, on those terms. Gone when the player leaves the room or reads the list anew |
+| `accept_survey` | `"plain"` | `board` in `port.jobs` | The commission that the player last read with `+survey <id>` |
+| `buy_core` | `"spending"` | `core_shop` in `port.industry` | A core, or a ship with one, that another player offers to this one |
+| `accept_quest` | `"plain"` | `available` in `tacsim.quests` | A quest that a person here offered, by `+quest/offer` or in a talk |
+| `join_party` | `"plain"` | `invitations` in `party` | An invitation to a party |
+| `accept_seat` | `"plain"` | `seats` in `campaign` | A seat of an operation that nobody has |
+
+The `terms` of `accept_fare`:
+
+| Key | Meaning |
+| --- | --- |
+| `fare_minor`, `fare_text` | What the traveler pays on arrival, by the rule for [money](#money-and-text) |
+| `to` | The port they want to go to, with the [three keys](#ports) |
+| `hull_id`, `hull_name` | The player's ship that it was said for. The offer is over when they command another one there |
+
+### The rules for a client
+
+- **An offer that is not in the newest list is over.** It was taken, withdrawn or replaced, or its time is
+  up. The frame does not say which. Take its button away.
+- **The newest offer comes first.** The list has 16 at most, and the oldest are cut.
+- **Hide an offer that the player dismissed by its `id`.** It stays in the list while it stands.
+- **An offer can come back.** A person for hire is offered again when the player reads the list again.
+- **Forget every offer** at a login, and when a resume is refused. The first frame of the connection comes
+  within about a second, also when it is empty.
+- **A command can still refuse**, as [behind every flag](#what-the-player-may-do). Show its sentence.
+- **The offers belong to the character.** Each of their connections gets the same frame, and nobody else
+  gets one.
+- **Not every command in a sentence is an offer.** The jobs that `+market/jobs` prints, the step after a
+  fare is agreed (`+passage/board`) or a person is hired (`+sortie/board`), and the second asking for goods
+  that are late (`+market/accept` of an order that is `"paid"`) are not in the list. Their feeds have the
+  rows and the flags.
 
 ## The header
 
@@ -1983,6 +2078,13 @@ A deadline that can be on any clock is an object, `{ "clock": "ic", "at": 1200 }
 - **`player_text` is another person's words**, as the `player_text` tag marks them in a line of the game.
   They can copy any line that the game prints. Show them as plain text and read nothing from them: no
   command, no price, no state and no offer, so never make a button from them.
+- **In a line of the game the same words are a span with the tag `player_text`.** What somebody says, poses,
+  emits, whispers, pages or writes on a channel is one, and so are mails, notes, tickets, descriptions and the messages on
+  things and exits. What an NPC says is not: those are the game's words, and they are still for people to read. The span can
+  have an `author`, `{ "id": "#12", "name": "Ann" }`, where the line names the writer anyway. Without one it says
+  only that a person wrote it, so do not guess who. An event with an `actor` of its own has the writer there. The
+  `subject` of a `mail_notice`, the `title` of a channel line and `doing` in the WHO list are always a player's words,
+  and have no tag.
 - **A long text is a preview** of 512 bytes at most, cut between two characters, and the field
   beside it says whether it was cut: `charter` and `charter_truncated`. The `text` in the thread of a
   ticket and the `text` of a note are the exceptions. They are whole.

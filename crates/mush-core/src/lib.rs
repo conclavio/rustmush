@@ -94,6 +94,7 @@ pub mod offer;
 pub mod onboarding;
 pub mod output;
 pub mod panel_changes;
+pub mod panel_offers;
 pub mod panel_wire;
 pub mod participant;
 pub mod perm;
@@ -342,6 +343,7 @@ pub use output::{
     name_span, obj_ref, room_view, spoken,
 };
 pub use panel_changes::PanelSectionHandle;
+pub use panel_offers::{OfferBody, OfferEnd, OfferVerb, PanelOffer};
 pub use resolution::{
     MAX_RESOLUTION_DEFINITIONS, MAX_RESOLUTION_DRAWS, MAX_RESOLUTION_SECRET_VERSIONS,
     MAX_RESOLUTION_STREAMS, MAX_RNG_REJECTION_ATTEMPTS, PrepareContextError, PrepareCtx,

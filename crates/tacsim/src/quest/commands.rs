@@ -3,8 +3,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use mush_core::{
-    AbilityCall, ArgShape, CmdError, CommandCompatibility, CommandSpec, Ctx, InterfaceAbility,
-    InterfaceAbilityProvider, InterfaceError, InterfaceReply, ModError, ObjId, Registrar, World,
+    AbilityCall, ArgShape, CmdError, CommandCompatibility, CommandSpec, Ctx, HookReadContext,
+    InterfaceAbility, InterfaceAbilityProvider, InterfaceError, InterfaceReply, ModError, ObjId,
+    OfferBody, OfferEnd, OfferVerb, PanelOffer, Registrar, World,
 };
 use serde_json::{Value, json};
 
@@ -65,6 +66,15 @@ impl ShownQuestOffers {
         self.0.get(&(actor, npc)).cloned().unwrap_or_default()
     }
 
+    /// Whom `actor` has offers of, with the offers.
+    fn of(&self, actor: ObjId) -> Vec<(ObjId, Vec<ShownQuestOffer>)> {
+        let theirs = (actor, ObjId(0))..=(actor, ObjId(u32::MAX));
+        let shown = self.0.range(theirs);
+        shown
+            .map(|((_, npc), offers)| (*npc, offers.clone()))
+            .collect()
+    }
+
     fn remove_key(&mut self, actor: ObjId, npc: ObjId, key: &str) {
         if let Some(list) = self.0.get_mut(&(actor, npc)) {
             list.retain(|o| o.key != key);
@@ -84,6 +94,8 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         }),
     )?;
     super::panel::register(reg)?;
+    let told = Arc::clone(&shown);
+    reg.panel_offers(move |hook, reader| standing_offers(hook, reader, &told));
     reg.classify_commands(CommandCompatibility::Authoritative);
     reg.command(
         CommandSpec {
@@ -513,7 +525,7 @@ fn no_quest(ctx: &Ctx<'_>, npc: ObjId, read: Read) -> Result<String, String> {
 }
 
 fn offer(
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     npc: ObjId,
     selector: Option<&str>,
     read: Read,
@@ -536,7 +548,54 @@ fn offer(
         recorded,
         ctx.w.now(),
     );
+    mush_core::panel_offers::look(ctx.w, ctx.actor);
     Ok(texts.join("\n\n"))
+}
+
+/// **The quests that `reader` was shown and that `+quest/accept` still takes** (`panel.offers`). It names
+/// only those that `tacsim.quests` lists, because the title, the reward and both commands are there.
+fn standing_offers(
+    hook: &HookReadContext<'_>,
+    reader: ObjId,
+    shown: &Mutex<ShownQuestOffers>,
+) -> Vec<PanelOffer> {
+    let told = shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .of(reader);
+    if told.is_empty() {
+        return Vec::new();
+    }
+    let Ok(own) = rows(hook, reader, Read::Current) else {
+        return Vec::new();
+    };
+    let mut standing = Vec::new();
+    for (npc, offers) in told {
+        let listed = offers_listed(hook, reader, npc, &own);
+        standing.extend(
+            offers
+                .into_iter()
+                .filter(|offer| {
+                    listed.iter().any(|basis| {
+                        digest(basis, reader, offer.until).is_ok_and(|hash| hash == offer.hash)
+                    })
+                })
+                .map(|offer| PanelOffer {
+                    verb: OfferVerb::AcceptQuest,
+                    key: format!("{npc}.{}.{}", offer.key, offer.until),
+                    command: format!("+quest/accept {npc}={}.{}", offer.until, offer.hash),
+                    ends: Some(OfferEnd::Utc(offer.until)),
+                    body: OfferBody::Row {
+                        feed: super::panel::QUESTS_FEED,
+                        section: None,
+                        params: json!({}),
+                        list: "available",
+                        row: json!({ "key": offer.key, "giver_id": npc.to_string() }),
+                    },
+                }),
+        );
+    }
+    standing
 }
 
 fn journal(ctx: &Ctx<'_>, row: &QuestRecord) -> String {

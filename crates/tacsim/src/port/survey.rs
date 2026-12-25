@@ -582,6 +582,15 @@ pub fn services(w: &World, venue: &mush_market::MarketId) -> Vec<mush_market::Se
         .collect()
 }
 
+/// The market whose board has the commission `id`, or `None` while it is on none.
+pub(crate) fn board_of(w: &World, id: &str) -> Option<String> {
+    let port = crate::port::coop::programme_port(w)?;
+    let venue = mush_market::MarketId::new(port.def.venue.as_str())?;
+    let named = |service| offer_on_board(service).is_some_and(|offer| offer.id == id);
+    let posted = services(w, &venue).iter().any(named);
+    posted.then(|| venue.as_str().to_owned())
+}
+
 /// The command that takes an offer, before its name.
 const TAKE: &str = "+survey/accept ";
 
@@ -754,6 +763,9 @@ fn show(ctx: &mut Ctx<'_>, id: Option<&str>) -> Result<(), CmdError> {
             // the player's live offers out of the bar.
             let offered: &[String] = if id.is_some() { &[terms] } else { &[] };
             ctx.out.offer_to_actor(ctx.actor, "tacsim", &line, offered);
+            if id.is_some() {
+                crate::panel_offers::survey_read(ctx, offer.id);
+            }
         }
         if id.is_some() {
             say(

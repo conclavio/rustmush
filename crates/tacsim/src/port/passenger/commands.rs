@@ -4,16 +4,19 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use mush_core::{
-    AbilityCall, ArgShape, CmdError, CommandCompatibility, CommandSpec, Ctx, InterfaceAbility,
-    InterfaceAbilityProvider, InterfaceError, InterfaceReply, ModError, ObjId, Registrar, World,
+    AbilityCall, ArgShape, CmdError, CommandCompatibility, CommandSpec, Ctx, HookReadContext,
+    InterfaceAbility, InterfaceAbilityProvider, InterfaceError, InterfaceReply, ModError, ObjId,
+    OfferBody, OfferEnd, OfferVerb, PanelOffer, Registrar, World,
 };
 use serde_json::{Value, json};
 
 use super::{TravellerDef, economy, movement, store, traveller};
+use crate::port_feed_wire::port_of_venue_word;
 use crate::port_tick::{Read, Reads};
 use store::{Booking, Phase};
 
 const UNAVAILABLE: &str = "No passenger service is available here.";
+const NO_ACCOUNT: &str = "You need a credit account to accept a fare.";
 const QUOTE_SECONDS: i64 = 600;
 const TERM_SECONDS: i64 = 365 * 86_400;
 const MAX_SHOWN_QUOTES: usize = 256;
@@ -25,6 +28,7 @@ const HELP: &str = "+passage [<traveler>] -- your passage agreement, or ask a pr
 /// canonical digest against current world state.
 #[derive(Clone, Debug)]
 struct ShownPassageQuote {
+    hull: ObjId,
     fare: i64,
     until: i64,
     hash: String,
@@ -49,6 +53,14 @@ impl ShownPassageQuotes {
         self.0.get(&(captain, npc)).cloned()
     }
 
+    fn of(&self, captain: ObjId) -> Vec<(ObjId, ShownPassageQuote)> {
+        let theirs = (captain, ObjId(0))..=(captain, ObjId(u32::MAX));
+        let quotes = self.0.range(theirs);
+        quotes
+            .map(|((_, npc), quote)| (*npc, quote.clone()))
+            .collect()
+    }
+
     fn clear(&mut self, captain: ObjId, npc: ObjId) {
         self.0.remove(&(captain, npc));
     }
@@ -62,6 +74,8 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             shown: Arc::clone(&shown),
         }),
     )?;
+    let told = Arc::clone(&shown);
+    reg.panel_offers(move |hook, captain| standing_fares(hook, captain, &told));
     reg.classify_commands(CommandCompatibility::Authoritative);
     reg.command(
         CommandSpec {
@@ -204,7 +218,7 @@ fn digest(
 }
 
 fn quote(
-    ctx: &Ctx<'_>,
+    ctx: &mut Ctx<'_>,
     npc: ObjId,
     requested: Option<i64>,
     read: Read,
@@ -225,12 +239,14 @@ fn quote(
         ctx.actor,
         npc,
         ShownPassageQuote {
+            hull,
             fare,
             until,
             hash: hash.clone(),
         },
         now,
     );
+    mush_core::panel_offers::look(ctx.w, ctx.actor);
     let name = crate::port::coop::name_of(ctx.w, hull);
     let price = crate::port::coop::money_minor(ctx, fare);
     let response = if requested.is_some_and(|f| f > fare) {
@@ -242,6 +258,58 @@ fn quote(
         "{response} {price} for passage to {} aboard {name}, paid on arrival. If those exact terms suit you, confirm:\n+passage/accept #{}={fare}.{until}.{hash}\n(Or simply type: +passage/accept #{}) Then invite me aboard before you file departure clearance.",
         def.destination, npc.0, npc.0
     ))
+}
+
+/// **The fares that travelers offered `captain` and that `+passage/accept` still takes** (`panel.offers`).
+/// No feed has a row for one, so it carries its terms and its gate: the captain can walk back to the
+/// traveler while the quote stands.
+fn standing_fares(
+    hook: &HookReadContext<'_>,
+    captain: ObjId,
+    shown: &Mutex<ShownPassageQuotes>,
+) -> Vec<PanelOffer> {
+    let w = hook.world();
+    let quotes = shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .of(captain);
+    quotes
+        .into_iter()
+        .filter_map(|(npc, quote)| {
+            let def = traveller(w, npc)?;
+            idle(hook, npc, Read::Current).ok()?;
+            let basis = quote_basis(hook, captain, npc, Read::Current);
+            if let Ok((now, hull)) = &basis
+                && digest(now, npc, captain, *hull, quote.fare, quote.until).ok()? != quote.hash
+            {
+                return None;
+            }
+            let gate = basis.and_then(|_| {
+                crate::port::credit::own_account(w, captain)
+                    .map(|_| ())
+                    .ok_or_else(|| NO_ACCOUNT.to_owned())
+            });
+            let price = crate::port::board::money(w, mush_economy::Amount::from_minor(quote.fare));
+            let terms = json!({
+                "fare_minor": quote.fare,
+                "fare_text": price,
+                "to": port_of_venue_word(w, Some(&def.destination)),
+                "hull_id": quote.hull.to_string(),
+                "hull_name": crate::port::coop::name_of(w, quote.hull),
+            });
+            Some(PanelOffer {
+                verb: OfferVerb::AcceptFare,
+                key: format!("{npc}.{}.{}", quote.until, quote.fare),
+                command: format!("+passage/accept {npc}={}.{}.{}", quote.fare, quote.until, quote.hash),
+                ends: Some(OfferEnd::Utc(quote.until)),
+                body: OfferBody::Own {
+                    from: json!({ "id": npc.to_string(), "name": crate::port::coop::name_of(w, npc) }),
+                    terms,
+                    gate,
+                },
+            })
+        })
+        .collect()
 }
 
 fn accept(
@@ -289,7 +357,7 @@ fn accept(
     }
     let purse = economy::purse(ctx.w, npc, &def).ok_or(UNAVAILABLE)?;
     let payee = crate::port::credit::own_account(ctx.w, ctx.actor)
-        .ok_or("You need a credit account to accept a fare.")?
+        .ok_or(NO_ACCOUNT)?
         .id;
     let contract = ctx
         .w

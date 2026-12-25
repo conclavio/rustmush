@@ -382,6 +382,31 @@ impl TestWorld {
         out.take()
     }
 
+    /// The offers that `panel.offers` has for `actor` now, newest first. It makes a new connection,
+    /// which always gets the list, and lets a second go by.
+    ///
+    /// # Panics
+    ///
+    /// Panics if no module makes offers, for nobody gets a frame then.
+    pub fn panel_offers(&mut self, actor: ObjId) -> Vec<serde_json::Value> {
+        let _ = self.connect(actor);
+        self.set_now(self.world().now().saturating_add(1));
+        let mut out = Outbox::new();
+        self.engine.send_panel_offers(&mut out);
+        let sent = out.take();
+        let list = sent.iter().find_map(|(to, event)| match event {
+            OutputEvent::Panel { feed, data, .. }
+                if feed == mush_core::panel_offers::PANEL_OFFERS_FEED
+                    && *to == Audience::Actor(actor) =>
+            {
+                data.pointer("/offers/rows")
+                    .and_then(serde_json::Value::as_array)
+            }
+            _ => None,
+        });
+        list.expect("a new connection gets the list").clone()
+    }
+
     /// Feed wall time in (unix seconds) — module ticks and `@wait` due
     /// times are relative to it.
     pub fn set_now(&mut self, unix_seconds: i64) {
