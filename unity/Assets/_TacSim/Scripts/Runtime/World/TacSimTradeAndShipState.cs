@@ -5757,9 +5757,36 @@ namespace TacSim.World
         public void RefreshLocker() => _feedStore?.Refresh("port.trade", "locker");
 
         /// <summary>Whether a purchase or a sale of this press is on its way. Several commands stand on a line each.</summary>
-        public bool IsTradeOut(string sends) => _sentTrades.IsOut(sends, BoardView);
+        public bool IsTradeOut(string sends) => !string.IsNullOrEmpty(sends) && (IsRunOut || _sentTrades.IsOut(sends, BoardView));
+
+        /// <summary>The same for fuel and stores. They wait in a queue of their own, so more of them can be bought behind the first.</summary>
+        public bool AreSuppliesOut(string sends) => !string.IsNullOrEmpty(sends) && (IsWindowRunOut || _sentTrades.IsOut(sends, BoardView));
+
+        private readonly HashSet<TacSim.UI.TacSimBatchCommandQueue> _runs = new HashSet<TacSim.UI.TacSimBatchCommandQueue>();
+        /// <summary>The queue that buys fuel and stores.</summary>
+        internal TacSim.UI.TacSimBatchCommandQueue SupplyRun;
+
+        /// <summary>The queues of the windows that send several commands in turn.</summary>
+        internal void KnowRuns(params TacSim.UI.TacSimBatchCommandQueue[] queues) => _runs.UnionWith(queues);
+
+        /// <summary>
+        /// Whether a run of commands is on its way. The server refuses another trade until it is over, and the run would take
+        /// that refusal for its own and stop.
+        /// </summary>
+        internal bool IsRunOut => IsWindowRunOut || (SupplyRun != null && SupplyRun.IsInFlight);
+
+        private bool IsWindowRunOut
+        {
+            get
+            {
+                foreach (var run in _runs)
+                    if (run != null && run.IsInFlight) return true;
+                return false;
+            }
+        }
+
         /// <summary>All that is on its way, or nothing.</summary>
-        public string TradesOut => _sentTrades.All(BoardView);
+        public string TradesOut => IsRunOut ? "a run" : _sentTrades.All(BoardView);
         /// <summary>Call it after the commands.</summary>
         public void NoteTradeSent(string sends) => _sentTrades.Send(sends, BoardView);
 

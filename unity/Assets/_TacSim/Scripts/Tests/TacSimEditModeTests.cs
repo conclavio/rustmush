@@ -24301,6 +24301,8 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(
                     new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
                     emitted);
+                coord.SimulateServerSystemLineForTests("Queued.");
+                coord.SimulateServerSystemLineForTests("Done.");
 
                 // 3. When liquid credits cannot cover both supplies combined (1610cr < 1630cr), Top Up All hides
                 //    while individual Fuel/Stores top-up buttons remain usable.

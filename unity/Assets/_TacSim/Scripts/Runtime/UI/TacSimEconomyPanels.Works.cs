@@ -32,6 +32,10 @@ namespace TacSim.UI
         /// <summary>What the player has written of a private offer of a core.</summary>
         private string _offerCore = string.Empty, _offerBuyer = string.Empty, _offerCredits = string.Empty;
 
+        /// <summary>The run that is on its way is that of COLLECT ALL. No other act on an order goes out until it is over.</summary>
+        private bool IsCollecting => _collects &= BatchQueue.IsInFlight;
+        private bool _collects;
+
         private ActDesk OrderActs => new ActDesk { View = () => _ordersFeed.View("orders"), Refresh = RefreshWorks, Sent = _sentOrder };
         private ActDesk CoreActs => new ActDesk { View = () => _coreFeed.View("core_shop"), Refresh = RefreshCoreShop, Sent = _sentCore };
         private ActDesk RegisterActs => new ActDesk { View = () => _registerFeed.View("end_user"), Refresh = RefreshCoreShop, Sent = _sentRegister };
@@ -152,11 +156,22 @@ namespace TacSim.UI
             {
                 var all = BayRow($"{ready.Count} orders are ready to collect.", new Color(0.10f, 0.30f, 0.22f, 0.96f), 130f);
                 // Each goes out when the server has answered the one before it.
-                PlaceBayButton(CreateButton(all.transform, $"COLLECT ALL ({ready.Count})", new Color(0.56f, 0.38f, 0.12f), () =>
+                bool isOut = _sentOrder.IsOut(orders);
+                var collect = CreateButton(all.transform, isOut ? "SENT" : $"COLLECT ALL ({ready.Count})", new Color(0.56f, 0.38f, 0.12f), () =>
                 {
-                    BatchQueue.Enqueue(ready, command => _emitCommand?.Invoke(command));
+                    if (_sentOrder.IsOut(_ordersFeed.View("orders")) || WaitsForRun()) return;
+                    _collects = true;
+                    BatchQueue.Enqueue(ready, command => _emitCommand?.Invoke(command), RefreshWorks, (reason, dropped) =>
+                    {
+                        ShowConfirmText($"Stopped: {reason} Not sent: {dropped}.");
+                        RefreshWorks();
+                    });
                     RefreshWorks();
-                }), -126f, -6f);
+                    _sentOrder.Send(OneBatch(ready), _ordersFeed.View("orders"), () => { });
+                    RebuildIndustryOrderCards(_lastIndustryEchoLines);
+                });
+                collect.interactable = !isOut;
+                PlaceBayButton(collect, -126f, -6f);
             }
             var groups = TacSimWorksDesk.OrdersOf(orders.Data);
             foreach (var group in groups.Where(group => _finishedOpen || group.Title != TacSimWorksDesk.Finished)) DrawGroup(group, OrderActs);

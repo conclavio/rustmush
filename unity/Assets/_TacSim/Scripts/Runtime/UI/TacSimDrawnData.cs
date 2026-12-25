@@ -68,7 +68,7 @@ namespace TacSim.UI
 
         private static bool HoldsFeeds(Type type) =>
             type == typeof(PortFeedStore) || type == typeof(PortFeedPane) || type == typeof(PortSectionView) || type == typeof(JsonNode) ||
-            type == typeof(TacSimSentTrades) || type == typeof(TacSim.World.TacSimPassages) || Array.Exists(type.GetGenericArguments(), HoldsFeeds);
+            type == typeof(TacSimSentTrades) || type == typeof(TacSimBatchCommandQueue) || type == typeof(TacSim.World.TacSimPassages) || Array.Exists(type.GetGenericArguments(), HoldsFeeds);
 
         private static void AddText(ref ulong hash, string text)
         {

@@ -103,6 +103,7 @@ namespace TacSim.Core
 
             if (TradeState == null)
                 TradeState = new TacSimTradeAndShipState();
+            TradeState.SupplyRun = _coordinatorBatchQueue;
 
             if (StationWorld == null)
             {
@@ -4673,7 +4674,7 @@ namespace TacSim.Core
         /// <summary>A trade is on its way until its batch is over and the board has been read after it.</summary>
         private void SettleTrades()
         {
-            if (!_coordinatorBatchQueue.IsInFlight && !Hud.BatchQueue.IsInFlight) TradeState.SettleTrades();
+            if (!TradeState.IsRunOut) TradeState.SettleTrades();
         }
 
         private static bool TryResolveVendorShopInfo(string npcName, out string shopTitle, out string[] preferredGoods)

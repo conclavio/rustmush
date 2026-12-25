@@ -6880,6 +6880,7 @@ namespace TacSim.UI
             _listingRowQuantities.Clear();
             if (_boundTradeState != null)
             {
+                _boundTradeState.KnowRuns(BatchQueue, EconomyPanels?.BatchQueue, InventoryModal?.BatchQueue, GroundChart?.BatchQueue);
                 _boundTradeState.OnStateChanged += HandleBoundTradeStateChanged;
                 _boundTradeState.OnTradeDeltasDetected += HandleBoundTradeDeltasDetected;
             }
@@ -8272,7 +8273,7 @@ namespace TacSim.UI
         public void TradeOnSecondPress(string sends, string says, Action trade)
         {
             _detailTwice ??= new TacSimSecondPress(() => _modalPanel != null && _modalPanel.activeSelf);
-            if (IsTradeOut(sends)) ShowTradeNote("That is on its way already.");
+            if (IsTradeOut(sends)) ShowTradeNote("A trade is on its way already. Try again in a moment.");
             else if (!_detailTwice.Press(sends, says)) ShowTradeNote(says);
             else
             {
@@ -8372,8 +8373,8 @@ namespace TacSim.UI
                 return false;
             bool blocked = (_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive)) ||
                            (_boundTradeState != null && _boundTradeState.HasActiveVoyage);
-            if (blocked) return false;
             string sends = SellAllCommands();
+            if (blocked || IsTradeOut(sends)) return false;
             bool second = _twice.Press(sends, _exchangeSellAllRestLabel, ShowSellAllWaits);
             if (!second) return !string.IsNullOrEmpty(sends);
             // Review B-154: Pace multi-lot Sell All authoritative commands sequentially on server commits.
@@ -8397,7 +8398,10 @@ namespace TacSim.UI
             {
                 if (offerByCmd.TryGetValue(cmd, out var offer))
                     OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, offer.SellAll);
-            });
+            },
+                onComplete: () => OnRefreshTradeRequested?.Invoke(),
+                onAbort: (_, _) => OnRefreshTradeRequested?.Invoke());
+            RefreshTradeTerminal();
             return true;
         }
 
@@ -9435,7 +9439,8 @@ namespace TacSim.UI
                         bool hullWreckedSell = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
                         bool dockingSell = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
                         bool underWaySell = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-                        bool sellAllBlocked = hullWreckedSell || dockingSell || underWaySell;
+                        bool isRunOut = _boundTradeState != null && _boundTradeState.IsRunOut;
+                        bool sellAllBlocked = hullWreckedSell || dockingSell || underWaySell || isRunOut;
                         _exchangeSellAllBtn.gameObject.SetActive(showSellAllBtn);
                         if (showSellAllBtn)
                         {
@@ -9449,7 +9454,9 @@ namespace TacSim.UI
                                         ? "DOCKING"
                                         : underWaySell
                                             ? "UNDER WAY"
-                                            : _exchangeSellAllRestLabel;
+                                            : isRunOut
+                                                ? SentLabel
+                                                : _exchangeSellAllRestLabel;
                             }
                             if (_exchangeSellAllBtnBg != null)
                             {

@@ -1009,7 +1009,7 @@ namespace TacSim.UI
         {
             if (_openQuoteAcceptCmds.Count < 2 || !_openQuotesBatchAffordable) return false;
             string batch = OneBatch(_openQuoteAcceptCmds);
-            if (IsBookActOut(batch) || !_twice.Press(batch, OpenQuotesAuditSummarySnapshot, ShowAcceptAllQuotes)) return false;
+            if (IsBookActOut(batch) || WaitsForRun() || !_twice.Press(batch, OpenQuotesAuditSummarySnapshot, ShowAcceptAllQuotes)) return false;
             SendInTurn(batch);
             NoteBookActSent("my_orders", batch);
             return true;
@@ -1043,12 +1043,21 @@ namespace TacSim.UI
 
         private static string OneBatch(List<string> commands) => string.Join("\n", commands);
 
+        /// <summary>True, and the player is told so, while a run of commands is on its way and nothing else can go out.</summary>
+        private bool WaitsForRun()
+        {
+            if (!BatchQueue.IsInFlight && _resolveTradeState?.Invoke()?.IsRunOut != true) return false;
+            ShowConfirmText("Not sent: the commands before this one are still on their way. Try again in a moment.");
+            return true;
+        }
+
         /// <summary>
         /// Sends the commands of one press. Each waits for the server's answer to the one before it, and a
         /// refusal stops the rest.
         /// </summary>
         private void SendInTurn(string batch)
         {
+            if (WaitsForRun()) return;
             var commands = batch.Split('\n');
             if (commands.Length == 1)
             {
@@ -3346,6 +3355,7 @@ namespace TacSim.UI
             var btn = CreateButton(parent, label, bg, () =>
             {
                 string cmd = sends();
+                if (WaitsForRun()) return;
                 if (_twice.Press(cmd, Names(), Show))
                 {
                     SendInTurn(cmd);
@@ -4437,7 +4447,7 @@ namespace TacSim.UI
             if (mind) _sentMind.Settle(_mindHullsFeed.View(TacSimMindBerth.Section));
             bool works = Fresh(_frontsFeed, "facilities", "facilities") | Fresh(_ordersFeed, "orders", "orders") | Fresh(_recipeFeed, "recipes", "recipes");
             bool shop = Fresh(_coreFeed, "core_shop", "core_shop") | Fresh(_registerFeed, "end_user", "end_user");
-            if (works) _sentOrder.Settle(_ordersFeed.View("orders"));
+            if (works && !IsCollecting) _sentOrder.Settle(_ordersFeed.View("orders"));
             if (shop) _sentCore.Settle(_coreFeed.View("core_shop"));
             if (shop) _sentRegister.Settle(_registerFeed.View("end_user"));
             bool advisor = Fresh(_advisorJobsFeed, "board", "advisor board") | Fresh(_advisorJobsFeed, "crew", "advisor crew") | Fresh(_passengersFeed, "passengers", "advisor passengers");
@@ -5577,7 +5587,7 @@ namespace TacSim.UI
                             ? CreateConfirmButton(lc.transform, $"LOCKER x{cr.LockerSellQty}", "CONFIRM", new Color(0.42f, 0.28f, 0.16f),
                                 () => NotifyIndustryConfirm(lkCmd),
                                 () => lkCmd)
-                            : CreateButton(lc.transform, $"LOAD x{cr.LoadLockerQty}", new Color(0.14f, 0.48f, 0.58f), () => _emitCommand?.Invoke(lkCmd));
+                            : CreateButton(lc.transform, $"LOAD x{cr.LoadLockerQty}", new Color(0.14f, 0.48f, 0.58f), () => SendInTurn(lkCmd));
                         SetRect(lkBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-390f, 4f), new Vector2(-296f, -4f));
                         _cargoSellLockerBtns[cg] = lkBtn;
                     }
@@ -5776,7 +5786,7 @@ namespace TacSim.UI
                         ? CreateConfirmButton(hsc.transform, $"LOCKER x{hsp.LockerSellQty}", "CONFIRM", new Color(0.42f, 0.24f, 0.16f),
                             () => NotifyIndustryConfirm(hLockCmd),
                             () => hLockCmd)
-                        : CreateButton(hsc.transform, $"LOAD x{hsp.LoadLockerQty}", new Color(0.14f, 0.48f, 0.58f), () => _emitCommand?.Invoke(hLockCmd));
+                        : CreateButton(hsc.transform, $"LOAD x{hsp.LoadLockerQty}", new Color(0.14f, 0.48f, 0.58f), () => SendInTurn(hLockCmd));
                     SetRect(hLockBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-430f, 4f), new Vector2(-340f, -4f));
                 }
                 if (!string.IsNullOrEmpty(hsp.RefreshHistoryCommand))

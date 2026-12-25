@@ -965,6 +965,36 @@ namespace TacSim.Tests
             Assert.AreEqual((1, 19), (_server.Asked.Count(ask => ask.StartsWith("port.trade")), Trade.Listings.Count));
         }
 
+        // The server refuses it, and the run would take that refusal for its own and stop.
+        [Test]
+        public void NoOtherTradeGoesOutBesideARun_OfWhicheverWindow()
+        {
+            Section("port.finance", "my_orders")["rows"].Add(BookFeed.Order(7, "open", 1, "metal concentrate", 100));
+            OpenTrade(TradeTerminalTab.History);
+            void Withdraw()
+            {
+                foreach (string label in new[] { "WITHDRAW", "CONFIRM WITHDRAW" })
+                    Card("MyListingCard_88").GetComponentsInChildren<Button>(true).FirstOrDefault(b => Label(b) == label)?.onClick.Invoke();
+            }
+            Assert.IsTrue(Desk.TriggerAcceptAllOpenQuotesForTests() || Desk.TriggerAcceptAllOpenQuotesForTests());
+            Withdraw();
+            Assert.AreEqual(1, _sent.Count);
+            StringAssert.Contains("Not sent: the commands before this one are still on their way.", Words("HistoryViewport"));
+            Assert.IsTrue(Trade.IsTradeOut("+market/buy 73=1"));
+            Assert.IsFalse(Desk.TriggerAcceptAllOpenQuotesForTests() || Desk.TriggerAcceptAllOpenQuotesForTests());
+            Hears("Queued.", "Done.", "Queued.", "Done.");
+            Follow();
+            Assert.AreEqual(2, _sent.Count);
+            Assert.IsFalse(Trade.IsTradeOut("+market/buy 73=1"));
+
+            _coord.CoordinatorBatchQueueForTests.Enqueue(new[] { "+market/buy 1=1", "+market/buy 2=1" }, _ => { });
+            Withdraw();
+            Assert.AreEqual(2, _sent.Count);
+            Hears("Queued.", "Done.", "Queued.", "Done.");
+            Withdraw();
+            Assert.AreEqual("+market/withdraw 88", _sent.Last());
+        }
+
         [Test]
         public void AnOrderIsAcceptedOnTheSecondPress_AndStaysOnTheDeskUntilItsGoodsLand()
         {

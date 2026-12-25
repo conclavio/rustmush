@@ -3358,9 +3358,16 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(soldCmds, "+market/sell 801=all");
                 Assert.AreEqual(BatchObserveOutcome.Queued, hud.BatchQueue.ObserveServerLine("Queued."));
                 Assert.AreEqual(1, soldCmds.Count);
+                Assert.AreEqual(("SENT", false), (hud.ExchangeSellAllButtonLabelSnapshot, hud.IsExchangeSellAllInteractable));
+                Assert.IsFalse(hud.TriggerExchangeSellAll() || hud.TriggerExchangeSellAll());
                 Assert.AreEqual(BatchObserveOutcome.Advanced, hud.BatchQueue.ObserveServerLine("Done."));
                 Assert.AreEqual(2, soldCmds.Count);
                 CollectionAssert.Contains(soldCmds, "+market/sell 802=all");
+                int asked = 0;
+                hud.OnRefreshTradeRequested += () => asked++;
+                hud.BatchQueue.ObserveServerLine("Queued.");
+                Assert.AreEqual(BatchObserveOutcome.Completed, hud.BatchQueue.ObserveServerLine("Done."));
+                Assert.AreEqual((2, 1), (soldCmds.Count, asked), "the board is read again when the run is over");
 
                 // 3. Wrecked hull disables Sell All button
                 var spaceGo = new GameObject("WaveMOSpaceStage");
@@ -4845,6 +4852,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.InventoryModal.TriggerLockerStowAllForTests());
                 Assert.AreEqual(1, transfers.Count);
                 Assert.AreEqual("@inv/move 401/metal_ore:10=502", transfers[0]);
+                Assert.IsFalse(hud.InventoryModal.IsLockerStowAllInteractable || hud.InventoryModal.IsLockerLoadAllInteractable);
+                Assert.IsFalse(hud.InventoryModal.TriggerLockerLoadAllForTests());
+                Assert.AreEqual(1, transfers.Count);
                 Assert.IsTrue(hud.InventoryModal.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(transfers, "@inv/move 401/carbon_ore:2=502");
                 hud.InventoryModal.NotifyBatchReceiptForTests();
