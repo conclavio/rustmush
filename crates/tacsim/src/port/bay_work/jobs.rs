@@ -10,7 +10,7 @@ use mush_core::{CanonicalId, ObjId};
 use mush_tactics::TacticalUnit;
 use mush_tactics::field_ops::{
     ComponentCondition, CustodyTitleStatus, ReplacementPartSpec, SectionCondition,
-    UnitAnatomyProfile, WorkshopBook, WorkshopFacilityTariff, assess_tactical_unit,
+    UnitAnatomyProfile, WorkshopBook, WorkshopError, WorkshopFacilityTariff, assess_tactical_unit,
 };
 use mush_tactics::unit::{CellAddr, CellId, ComponentId, SectionId};
 use serde::{Deserialize, Serialize};
@@ -611,7 +611,13 @@ pub fn work(
     let mut ordered: Vec<&QuotedJob> = jobs.iter().collect();
     ordered.sort_by_key(|job| rank(&job.job));
     let mut now = unit.clone();
-    let say = |e: mush_tactics::field_ops::WorkshopError| e.to_string();
+    // The one of the engine's refusals that a quoted job meets, in the bay's own words.
+    let say = |e: WorkshopError| match e {
+        WorkshopError::HostSectionNotFunctional { section, .. } => {
+            format!("the {section} is destroyed: order its rebuild with this work")
+        }
+        e => e.to_string(),
+    };
     for quoted in ordered {
         let cost = quoted.cost_minor;
         let secs = quoted.secs.max(1);

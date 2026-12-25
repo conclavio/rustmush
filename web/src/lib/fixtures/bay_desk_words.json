@@ -1372,7 +1372,7 @@
     "Your right: title (everything).",
     "Her bale: 450 kg of alloys and 220 kg of fittings.",
     "== Her last order",
-    "Order 1 in a workshop for 950.00cr: open, done in 1h58 IC time. The work: armor bow, fit drive with a part from the hold.",
+    "Order 1 in a workshop for 950.00cr: open, done in 1h58 IC time. The work: armor bow, fit drive with a part.",
     "  Cancel order 1; its fee, 950.00cr, goes back to whoever paid it -> +bay/cancel #3",
     "== Work",
     "That hull is held for work in progress; +bay/cancel it first.",

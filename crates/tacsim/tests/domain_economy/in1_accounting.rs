@@ -322,7 +322,7 @@ async fn in1_a_cannon_stripped_at_stickney_fits_a_heavy_and_a_patch_opens_a_bale
         &format!("+bay/fit #{}=cannon {lot}", heavy.0),
     );
     assert!(
-        taken.contains("taken in the workshop: fit cannon with 105 mm cannon mount from the hold."),
+        taken.contains("taken in the workshop: fit cannon with 105 mm cannon mount."),
         "{taken}"
     );
     let _ = done(&mut rig, heavy);

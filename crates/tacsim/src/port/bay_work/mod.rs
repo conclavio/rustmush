@@ -246,8 +246,9 @@ fn stores_of<'w>(w: &'w World, facility: &Facility) -> Option<&'w crate::port::m
 }
 
 /// **One job in words**: `unjam turret.cannon`, `rearm hull.cannon (10 rounds, 10 of 105 mm HE
-/// rounds)`. The section or part is the word that `+bay/order` takes; a part that was fitted from
-/// the hold goes by its name, since no command takes its lot any more.
+/// rounds)`. The section or part is the word that `+bay/order` takes; a part whose lot is known
+/// goes by its name, since no command takes that lot any more. The lot may be the hold's or the
+/// workshop's, so the words do not say whose.
 pub(crate) fn job_words(w: &World, hull: ObjId, job: &BayJob) -> String {
     let on = job.target();
     match job {
@@ -273,7 +274,7 @@ pub(crate) fn job_words(w: &World, hull: ObjId, job: &BayJob) -> String {
         } => {
             let part = part_price(w, hull, component)
                 .map_or_else(|| "a part".to_owned(), |(_, label, _)| label);
-            format!("fit {on} with {part} from the hold")
+            format!("fit {on} with {part}")
         }
         _ => format!("{} {on}", job.kind_word()),
     }

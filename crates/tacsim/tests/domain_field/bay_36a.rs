@@ -284,7 +284,7 @@ fn jam_cannon(rig: &mut Rig, hull: ObjId) -> mush_tactics::ComponentId {
 /// destroyed, and its parts with it; berthed at C14, the lessee orders the parts replaced
 /// without the turret's rebuild. The workshop engine would refuse that work at completion (the
 /// host section does not stand) — after the parts were drawn from the hold — so the order is
-/// refused now, with the engine's reason, and no fee is held. Ordered with the rebuild, it is
+/// refused now, with the reason, and no fee is held. Ordered with the rebuild, it is
 /// taken.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn b36a_2_a_doomed_order_is_refused_at_the_counter() {
@@ -320,7 +320,10 @@ async fn b36a_2_a_doomed_order_is_refused_at_the_counter() {
         &format!("+bay/order #{}=replace", escort.0),
     );
     assert!(
-        refused.contains("cannot be done as ordered") && refused.contains("reconstruct"),
+        refused.contains(
+            "That work cannot be done as ordered: the turret is destroyed: order its rebuild with \
+             this work."
+        ),
         "{refused}"
     );
     assert!(
