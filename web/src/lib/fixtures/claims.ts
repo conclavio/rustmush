@@ -18,9 +18,9 @@ export function ownClaim(venue: string, block: string, worked: number, floor: nu
   };
 }
 
-/** The section with these claims. */
+/** The section with these claims. The server counts none while a block does not read. */
 export const claimsWith = (rows: readonly Row[], over: Row = {}): Row => ({
-  ...list(...rows), record_unreadable: false, claims_held: rows.length, max_claims: Math.max(2, rows.length),
+  ...list(...rows), record_unreadable: false, claims_held: rows.some((row) => row["record_unreadable"] === true) ? null : rows.length, max_claims: Math.max(2, rows.length),
   stake_fee_minor: 400_000, stake_fee_text: "4000.00cr", renew_fee_minor: 200_000, renew_fee_text: "2000.00cr", stakes: [], sites: [], ...over,
 });
 

@@ -7422,6 +7422,7 @@ export interface ClaimWorkFloorReservePlan {
   claimsCount: number;
   /** Null when it is unknown. */
   claimsCap: number | null;
+  /** Null when the cap, or how many the player holds, is unknown. */
   openClaimSlots: number | null;
   readyToRenewCount: number;
   needsWorkCount: number;
@@ -7466,7 +7467,8 @@ export function buildClaimWorkFloorReserveAdvisor(
   });
 
   const claimsCount = rows.length + (facts?.unread ?? 0);
-  const openClaimSlots = claimsCap === null ? null : Math.max(0, claimsCap - (facts?.held ?? claimsCount));
+  const held = facts?.held ?? null;
+  const openClaimSlots = claimsCap === null || held === null ? null : Math.max(0, claimsCap - held);
   const readyToRenewCount = rows.filter(canRenew).length;
   const needsWorkCount = rows.length - readyToRenewCount;
   const totalRemainingTonnes = rows.reduce((sum, r) => sum + r.remainingTonnes, 0);
@@ -7475,12 +7477,12 @@ export function buildClaimWorkFloorReserveAdvisor(
   const readyNowFeeMinor = readyToRenewCount * feeMinor;
   const reserveCashGapMinor = Math.max(0, totalRenewalReserveMinor - cashMinor);
 
-  let status: ClaimWorkFloorReserveStatus = facts === null ? "unread" : "no_claims";
-  let statusLabel = facts === null ? "Claims Not Read" : "No Active Claims";
+  let status: ClaimWorkFloorReserveStatus = held === null ? "unread" : "no_claims";
+  let statusLabel = held === null ? "Claims Not Read" : "No Active Claims";
   let advisoryNote =
     facts === null
       ? "Your claims are not read yet."
-      : `You hold none of at most ${claimsCap ?? UNKNOWN} claims (${formatMinorCreditsCompact(CLAIM_STAKE_FEE_MINOR)} stake + ${formatMinorCreditsCompact(feeMinor)} term). Prospect a ground site first.`;
+      : `${held === null ? "It is unknown how many" : "You hold none"} of at most ${claimsCap ?? UNKNOWN} claims${held === null ? " you hold" : ""} (${formatMinorCreditsCompact(CLAIM_STAKE_FEE_MINOR)} stake + ${formatMinorCreditsCompact(feeMinor)} term). Prospect a ground site first.`;
   let topActionLabel: string | null = null;
   let topActionCommand: string | null = null;
   let topAct: BayAct | null = null;
