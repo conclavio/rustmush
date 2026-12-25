@@ -4189,7 +4189,7 @@
     padding: 0.05rem 0.32rem;
     border-radius: 3px;
     border: 1px solid var(--border);
-    color: var(--muted);
+    color: var(--fg-muted);
   }
 
   .dossier-scan-age[data-stale="true"] {

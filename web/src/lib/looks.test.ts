@@ -1,0 +1,48 @@
+// The looks that the windows share: a token that is used is one that the client has, and a desk in the trade window gets
+// the classes of the window. A browser says nothing about either, and draws gray buttons and see-through sheets.
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { expect, it } from "vitest";
+
+const web = process.cwd();
+const COMPONENTS = resolve(web, "src/components");
+const read = (path: string): string => readFileSync(path, "utf8");
+const names = (text: string, find: RegExp): Set<string> => new Set([...text.matchAll(find)].map(([, name]) => name!));
+
+it("uses no color or font token that the client does not have", () => {
+  const theme = names(read(resolve(web, "src/app.css")), /(--[\w-]+)\s*:/g);
+  const lost = readdirSync(COMPONENTS, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".svelte"))
+    .flatMap((file) => {
+      const text = read(resolve(COMPONENTS, file));
+      const own = names(text, /(--[\w-]+)\s*[:=]/g);
+      return [...names(text, /var\((--[\w-]+)\s*\)/g)].filter((name) => !theme.has(name) && !own.has(name)).map((name) => `${file} ${name}`);
+    });
+  expect(lost).toEqual([]);
+});
+
+it("gives the desks in the trade window each class that they take from it", () => {
+  const [markup, style] = read(resolve(COMPONENTS, "TacsimPortModals.svelte")).split("<style>") as [string, string];
+  const selectors = [...style.matchAll(/^\s*([^{}/*@]+)\{/gm)].map(([, one]) => one!);
+  const shared = names(selectors.filter((one) => one.includes(":global(")).join(" "), /\.([a-z][\w-]*)/g);
+  const inWindow = names(selectors.join(" "), /\.([a-z][\w-]*)/g);
+  // The desks, and what they draw themselves with.
+  const desks = new Set<string>();
+  const follow = (text: string): void => {
+    for (const file of names(text, /import \w+ from "\.\/(\w+\.svelte)"/g)) {
+      // A window of its own, with looks of its own.
+      if (desks.has(file) || /^Tacsim\w+Modal\.svelte$/.test(file)) continue;
+      desks.add(file);
+      follow(read(resolve(COMPONENTS, file)));
+    }
+  };
+  follow(markup);
+  expect(desks.size).toBeGreaterThan(10);
+  const plain = [...desks].flatMap((file) => {
+    const [body, own = ""] = read(resolve(COMPONENTS, file)).split("<style>") as [string, string?];
+    const used = new Set([...names(body, /class="([^"{]*)/g)].flatMap((all) => all.split(/\s+/)));
+    return [...used].filter((name) => inWindow.has(name) && !shared.has(name) && !names(own, /\.([a-z][\w-]*)/g).has(name)).map((name) => `${file} .${name}`);
+  });
+  expect(plain).toEqual([]);
+});

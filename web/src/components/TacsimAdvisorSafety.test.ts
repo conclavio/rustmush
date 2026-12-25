@@ -146,7 +146,7 @@ it("opens the help page that owns the open tab's rules (B-127, Q-53-3)", async (
   expect(await helpFor()).toEqual([[`help ${TRADE_HELP_PAGES.sailing}`]]);
 }, 60_000);
 
-it("shows the whole help page in the trade dialog, line by line, and leaves the server's lines alone (Q-53-3)", async () => {
+it("shows the whole help page in the trade dialog, with none of its marks, and leaves the server's lines alone (Q-53-3)", async () => {
   const store = new TacsimPortStore({
     hasPanel: () => false,
     subscribePanel: () => false,
@@ -173,9 +173,13 @@ it("shows the whole help page in the trade dialog, line by line, and leaves the 
     await fireEvent.click(screen.getByRole("button", { name: /^Help: / }));
     const { title, body } = answer(onCmd.mock.calls[0]![0] as string);
     const page = await screen.findByLabelText("help page");
-    expect(within(page).getByRole("heading").textContent).toBe(title);
-    // `pre` keeps the line breaks.
-    expect(page.querySelector("pre")!.textContent).toBe(body);
+    expect(within(page).getByRole("heading", { level: 4 }).textContent).toBe(title);
+    const text = page.querySelector(".help-text")!;
+    expect(within(page).queryAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual(
+      [...body.matchAll(/^## (.*)$/gm)].map(([, words]) => words!.replaceAll("`", "")),
+    );
+    expect(text.textContent).not.toMatch(/^#|\*\*|`/m);
+    expect(text.textContent).toContain(body.split(/\s+/).at(-1)!.replaceAll(/[`*]/g, ""));
     expect(screen.getByLabelText("terminal output").textContent).toBe("Your order 12 is ready.");
   }
   await fireEvent.click(screen.getByRole("button", { name: "Close Help" }));
