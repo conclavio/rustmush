@@ -681,9 +681,6 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
     kept.join(" ")
 }
 
-/// Read-only hydration verbs allowed with or without arguments during silent UI queries.
-const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &["+license", "+coop/statement"];
-
 /// Verbs that are read-only ONLY when invoked bare (with no arguments).
 const SILENT_BARE_ONLY_VERBS: &[&str] = &["+avatar"];
 
@@ -695,18 +692,11 @@ pub fn is_background_ui_query(cmd: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    let (verb_raw, rest) = match trimmed.find(char::is_whitespace) {
-        Some(sp) => (&trimmed[..sp], trimmed[sp + 1..].trim()),
-        None => (trimmed, ""),
-    };
+    let (verb_raw, rest) = trimmed
+        .split_once(char::is_whitespace)
+        .unwrap_or((trimmed, ""));
     let verb = verb_raw.to_ascii_lowercase();
-    if SILENT_EXACT_OR_PREFIX_VERBS.contains(&verb.as_str()) {
-        return true;
-    }
-    if SILENT_BARE_ONLY_VERBS.contains(&verb.as_str()) {
-        return rest.is_empty();
-    }
-    false
+    SILENT_BARE_ONLY_VERBS.contains(&verb.as_str()) && rest.trim().is_empty()
 }
 
 /// Urgent errors, refusals, departures, arrivals, or combat events that should always
@@ -852,7 +842,8 @@ mod tests {
 
     #[test]
     fn background_ui_query_classifier_and_urgent_sys_filter() {
-        assert!(is_background_ui_query("+license"));
+        assert!(is_background_ui_query("+avatar"));
+        assert!(!is_background_ui_query("+avatar/set v1"));
         assert!(!is_background_ui_query("+market/history tacsim:metals"));
         // Their desks read feeds, so who types one reads the answer in the log.
         for typed in [
@@ -865,6 +856,8 @@ mod tests {
             "+field",
             "+tv",
             "+sortie/condition",
+            "+license",
+            "+coop/statement",
             "+claim/list",
             "+registry ahuna",
             "+stations",
@@ -887,6 +880,9 @@ mod tests {
         }
         assert!(!is_background_ui_query("+haul/deliver 1 go"));
         assert!(!is_background_ui_query("+market/buy #5=1 go"));
+        // Spaces of more than one byte.
+        assert!(!is_background_ui_query("+avatar\u{a0}\u{3000}1"));
+        assert!(!is_background_ui_query("+works\u{3000}x"));
 
         assert!(should_always_show_sys_in_scrollback(
             "Refused: insufficient funds."

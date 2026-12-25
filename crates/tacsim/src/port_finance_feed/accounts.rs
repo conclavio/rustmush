@@ -41,8 +41,16 @@ pub(super) fn build_account_json(w: &World, actor: ObjId, account: &Account) -> 
     merged(account_json, known_whose_json(w, actor, &account.owner))
 }
 
-/// Every account that may be the reader's to follow. Somebody whom an account's rule names may
-/// look at it while a request waits for their signature, whoever owns it.
+/// The accounts of which a payment waits for signatures. Somebody whom an account's rule names may
+/// look at it, and at what is held on it, until then, whoever owns it.
+pub(super) fn accounts_that_wait(economy: &EconomySnapshot) -> impl Iterator<Item = &Account> {
+    economy
+        .pending_approvals()
+        .flat_map(|request| &request.accounts)
+        .filter_map(|id| economy.account(*id))
+}
+
+/// Every account that may be the reader's to follow.
 fn accounts_to_ask_about<'a>(
     w: &World,
     economy: &'a EconomySnapshot,
@@ -51,24 +59,22 @@ fn accounts_to_ask_about<'a>(
     let Some(parties) = reader.parties(w) else {
         return economy.accounts().collect();
     };
-    let asked_to_sign = economy
-        .pending_approvals()
-        .flat_map(|request| &request.accounts)
-        .filter_map(|id| economy.account(*id));
     parties
         .iter()
         .flat_map(|party| economy.accounts_of(party))
-        .chain(asked_to_sign)
+        .chain(accounts_that_wait(economy))
         .collect()
 }
 
 /// Whose account it is to the reader, `None` when it is not theirs to follow.
 pub(super) fn share_of_account(w: &World, reader: Reader, account: &Account) -> Option<Share> {
+    let by_right = || mush_economy::may_view_account_by_right(w, reader.actor, account.id);
     match &account.owner {
-        PrincipalId::Organization(_) => reader.of_organization(|| {
-            mush_economy::may_view_account_by_right(w, reader.actor, account.id)
-        }),
-        owner => reader.share(w, owner),
+        PrincipalId::Organization(_) => reader.of_organization(by_right),
+        // It is another's to somebody who signs for it.
+        owner => reader
+            .share(w, owner)
+            .or_else(|| by_right().then_some(Share::Organization)),
     }
 }
 

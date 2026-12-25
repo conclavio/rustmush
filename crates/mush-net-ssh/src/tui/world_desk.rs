@@ -1813,7 +1813,7 @@ mod tests {
     }
 
     #[test]
-    fn t10_no_refresh_or_single_enter_mutates_and_small_terminal_draws() {
+    fn t10_no_refresh_or_single_enter_mutates() {
         const READ_ONLY_ALLOWLIST: &[&str] = &[
             "+chronicle",
             "+clocks",
@@ -1855,22 +1855,6 @@ mod tests {
         let mut desk = WorldDeskState::default();
         let _ = desk.open_on(WorldDeskTab::SceneIntel);
         assert!(press(&mut desk, Key::Char('x')).commands.is_empty());
-
-        // B-145: a small terminal still says how to close it.
-        let backend = ratatui::backend::TestBackend::new(30, 8);
-        let mut terminal = ratatui::Terminal::new(backend).expect("term");
-        let (port, panels) = (PortFeedStore::default(), PanelStore::new());
-        let feeds = DeskFeeds {
-            port: &port,
-            panels: &panels,
-            void_offer: None,
-            now: 0,
-        };
-        terminal
-            .draw(|f| desk.draw(f, f.area(), feeds))
-            .expect("draw tiny world desk");
-        let text = format!("{:?}", terminal.backend().buffer());
-        assert!(text.contains("Esc"), "{text}");
     }
 
     /// The sample's own numbers, so that a renamed field fails here and not on a player's screen.

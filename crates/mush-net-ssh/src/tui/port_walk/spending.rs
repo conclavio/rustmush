@@ -22,7 +22,7 @@ pub(super) struct Spending {
     /// The sections that have not been read again since the last purchase went out.
     unread: Vec<&'static str>,
     /// The key that spends, since a purchase went out.
-    key: HeldKey,
+    pub(super) key: HeldKey,
 }
 
 impl Spending {
@@ -48,12 +48,19 @@ impl Spending {
 }
 
 impl PortWalkState {
-    /// Whether `press` was the last first press, and in time. Either way none is armed any more.
-    pub(super) fn is_second(&mut self, press: &str, now: Instant) -> bool {
-        let armed = self.armed_drawer_action.take();
+    /// Whether `press` was the last first press, and in time.
+    pub(super) fn is_armed(&self, press: &str, now: Instant) -> bool {
+        let armed = self.armed_drawer_action.as_ref();
         armed.is_some_and(|(armed, at)| {
-            armed == press && now.saturating_duration_since(at) < SECOND_PRESS
+            armed == press && now.saturating_duration_since(*at) < SECOND_PRESS
         })
+    }
+
+    /// [`Self::is_armed`]. Either way none is armed any more.
+    pub(super) fn is_second(&mut self, press: &str, now: Instant) -> bool {
+        let second = self.is_armed(press, now);
+        self.armed_drawer_action = None;
+        second
     }
 
     /// **Whether this press spends.** `terms` are what the player reads before the second press, and one
@@ -87,7 +94,7 @@ impl PortWalkState {
             self.spending.key.let_go();
             self.armed_drawer_action = Some((press, now));
             self.push_drawer_log(format!(
-                "[Confirm] {terms}. Press the key again to buy, or another to cancel."
+                "[Confirm] {terms}. Press the key again to send it, or another to cancel."
             ));
         }
         second

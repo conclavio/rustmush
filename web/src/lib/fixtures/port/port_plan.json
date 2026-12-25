@@ -3,6 +3,7 @@
   "act_kind": "spending",
   "enabled": true,
   "filed": false,
+  "forecasts_from_utc": null,
   "from": {
     "port": "stickney_port",
     "port_name": "Stickney Yards",

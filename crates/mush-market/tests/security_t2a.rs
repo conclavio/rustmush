@@ -26,8 +26,8 @@ use mush_inventory::{
 };
 use mush_market::{
     CatalogEntry, CatalogSource, ListingAcceptance, ListingId, MarketFactProvider, MarketStore,
-    NO_SUCH_LISTING, NO_SUCH_VENDOR, PrivateSale, Proceeds, ProceedsCut, ProceedsPolicy,
-    ProceedsRefusal, QuoteId, SaleTerms, SettledSale,
+    NO_SUCH_LISTING, NO_SUCH_VENDOR, NOT_VENDORS_GOODS, PrivateSale, Proceeds, ProceedsCut,
+    ProceedsPolicy, ProceedsRefusal, QuoteId, SaleTerms, SettledSale,
 };
 use mush_org::{OrgId, PrincipalId};
 use mush_testkit::TestWorld;
@@ -1743,4 +1743,40 @@ fn p2_mod_71_boot_healed_settlement_notifies_proceeds_policy_for_personal_asks_a
     assert_eq!(spy.settled_quotes.lock().unwrap().len(), 1);
     assert_eq!(spy.private_quotes.lock().unwrap().len(), 1);
     assert_eq!(*spy.purchases.lock().unwrap(), bought);
+}
+
+/// **A house lists only its own organization's goods.** An officer of the shop's organization
+/// stocks the shop out of their own vault, by the lot and from the pool: refused, and nothing is
+/// listed or held. Before the fix it was listed, and the sale paid the organization. The shop's
+/// own lot lists. Whoever may not take from a vault reads what they always read.
+#[test]
+fn a_house_lists_only_the_goods_of_its_own_organization() {
+    let mut rig = boot_rig();
+    let (officer, own_vault) = (rig.outsider, rig.outsider_vault);
+    ok(
+        &mut rig.tw,
+        GOD,
+        &format!("@org/grant #{}=ShopOrg economy.account.post", officer.0),
+    );
+    let own_lot = mint_lot(&mut rig, own_vault, "iron", 5, 71);
+    let vendor_vault = rig.vendor_vault;
+    let shop_lot = mint_lot(&mut rig, vendor_vault, "iron", 5, 72);
+    let stock = format!(
+        "@market/vendor stock {}=t2a:iron price=10 qty=5 endpoint=",
+        rig.vendor_id
+    );
+    for lot in [format!(" lot={own_lot}"), String::new()] {
+        let line = format!("{stock}{}{lot}", own_vault.0);
+        let refused = err(&mut rig.tw, officer, &line);
+        assert!(refused.contains(NOT_VENDORS_GOODS), "{line}: {refused}");
+    }
+    let line = format!("{stock}{} lot={shop_lot}", vendor_vault.0);
+    let masked = err(&mut rig.tw, officer, &line);
+    assert!(masked.contains(NO_SUCH_LISTING), "{masked}");
+    let store = rig.tw.world().module_state::<MarketStore>().unwrap();
+    assert_eq!(store.listing_count(), 0);
+    assert!(rig.tw.engine_mut().take_authoritative_submit().is_none());
+
+    let listed = ok(&mut rig.tw, rig.officer, &line);
+    assert!(listed.contains("published"), "{listed}");
 }

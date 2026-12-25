@@ -95,19 +95,17 @@ function makeConnectedApp(): { app: GameApp; socket: FakeSocket } {
 }
 
 describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
-  it("B-01: a recap shows as it came, and nothing is read from it", () => {
+  it("B-01: a recap shows as it came", () => {
     const { app, socket } = makeConnectedApp();
     let seq = 1;
     const sendSys = (text: string) => socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     app.tacsim.openModal("squad");
-    app.submit("+coop/statement");
     app.submit("+recap");
     const recap = [
       "Recap of Dockside Meeting (scene #42) — as you witnessed it:",
-      "  Statement: the Salt Moth (DR-01), First Captain program.",
+      "  Crew: fit; the field has nothing on you.",
     ];
     recap.forEach(sendSys);
-    expect(app.tacsim.coopStatementLines).toEqual([]);
     expect(app.tacsim.modalLog.slice(-3)).toEqual(recap);
   });
 
@@ -146,19 +144,16 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     const view = render(TacsimSquadModal, { props: { app, onCmd, onClose: vi.fn() } });
 
-    // B-190: Server flood/queue refusals remain visible in scrollback during silent refresh
+    // B-190: Server flood/queue refusals are visible in scrollback
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
     await tick();
-    app.submitUiQuery("+coop/statement");
-    sendSys("Statement: the Salt Moth (DR-01), First Captain program.");
     sendSys("You're doing that too fast.");
     sendSys("Too many commands queued.");
     sendSys("Too many actions are committing right now.");
     const scrollAfter = app.scrollback.entries
       .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
       .join("\n");
-    expect(scrollAfter).not.toContain("First Captain program");
     expect(scrollAfter).toContain("You're doing that too fast.");
     expect(scrollAfter).toContain("Too many commands queued.");
     expect(scrollAfter).toContain("Too many actions are committing right now.");

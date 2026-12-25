@@ -78,10 +78,21 @@ fn seat<'a>(row: &Value, driven: Option<&Value>, clock: &Clock) -> FeedRow<'a> {
     ];
     let state = row["state"].as_str();
     // A driven seat stays when its offer runs out.
-    if matches!(state, Some("open" | "yours")) {
+    let gate = match state {
+        Some("open") => Some("can_accept"),
+        Some("yours") => Some("can_activate"),
+        _ => None,
+    };
+    if let Some(gate) = gate {
+        // The lock of the roster keeps it. An offer that ran out after the answer is asked for again.
+        let is_kept = row[gate] == true && clock.had_passed_ic(&row["expires_ic"]);
         detail.push(match clock.to_ic(&row["expires_ic"]) {
             None => format!("The offer runs out at an {UNKNOWN} time."),
             Some(left) if left > 0 => format!("The offer runs out in {}.", span_words(left)),
+            Some(_) if is_kept => {
+                "The offer has run out, but the locked roster keeps this seat open to you."
+                    .to_owned()
+            }
             Some(_) => "The offer has run out.".to_owned(),
         });
     }

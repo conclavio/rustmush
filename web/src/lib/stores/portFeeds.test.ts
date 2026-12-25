@@ -342,6 +342,20 @@ describe("no answer", () => {
     expect(data("port.fleet", "hulls")).toMatchObject({ data: hulls, old: true, trouble: lost });
   });
 
+  it("asks again at once after a resumed connection, on which the last request is never answered", () => {
+    server.silent = true;
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(GATHER_MS);
+    server.onclose?.({ code: 1006, wasClean: false });
+    vi.advanceTimersByTime(1_000);
+    server.onopen?.();
+    server.silent = false;
+    server.deliver("resumed", { replayed: true });
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked.filter(({ feed }) => feed === "port.fleet")).toHaveLength(2);
+    expect(data("port.fleet", "hulls").old).toBe(false);
+  });
+
   it("takes no answer to another question, no unknown version, and no section that was left out", () => {
     const sent = vi.spyOn(server, "send").mockImplementation(() => {});
     const answer = (frame: object) => {
@@ -717,8 +731,18 @@ describe("a desk that has moved", () => {
     // What the passage takes is asked for once the ports are known that she can clear for.
     ["trade", [], [exchange, passage(), hulls, finance(["my_listings", "my_orders"]), passage("ceres")], []],
     ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
+    [
+      "coop",
+      [],
+      [
+        finance(["coop", "coop_offer", "accounts", "approvals", "holds", "obligations", "contracts", "vaults", "lots", "assets", "credit"]),
+        { feed: "port.operations", params: { sections: ["license"] } },
+        { feed: "port.fleet", params: { sections: ["unit_grants", "hulls", "crew_status"] } },
+        exchange,
+      ],
+      [],
+    ],
     ["sailing", [], [exchange, passage(), hulls, passage("ceres")], []],
-    ["coop", [], [{ feed: "port.fleet", params: { sections: ["crew_status"] } }, exchange, finance(["credit"])], []],
     ["sim", [], [{ feed: "port.trade", params: { sections: ["simulator", "simulator_history"] } }], []],
     ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
     ["squad", [], [{ feed: "party", params: { sections: ["parties", "invitations"] } }], []],

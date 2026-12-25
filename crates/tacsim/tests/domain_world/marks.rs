@@ -173,6 +173,56 @@ fn the_marks_come_with_the_room_and_again_after_a_restart() {
     assert_eq!(marked(&frames[0]), 0, "{frames:?}");
 }
 
+/// **Nobody in a dark room has a mark, and no number typed gets their offer**: the room shows its people to nobody. The
+/// same goes for a traveler who is hidden in an open room.
+#[test]
+fn a_person_who_is_not_seen_has_no_mark_and_no_offer() {
+    let mut rig = stocked();
+    let (reader, _) = passengers::charter(&mut rig, "Reader", 931, "Bar Moth");
+    let ma = giver(&rig.tw, "quest.ma_connections");
+    let bar = rig.tw.world().get(ma).unwrap().location.unwrap();
+    let _ = rig
+        .tw
+        .run(GOD, &format!("@teleport #{}=#{}", reader.0, bar.0));
+    let marks = |rig: &mut Rig| {
+        let frame = pull_feed(&mut rig.tw, reader, "tacsim.marks", json!({}));
+        frame["marks"].as_array().unwrap().clone()
+    };
+    let hide = |rig: &mut Rig, who: ObjId, hidden: bool| {
+        let w = rig.tw.world_mut();
+        w.set_flag(who, mush_core::Flags::DARK, hidden).unwrap();
+    };
+    let all = marks(&mut rig);
+    let offers = [
+        ("available", "+quest/accept "),
+        ("passenger", "+passage/accept "),
+        ("crew_hire", "+sortie/hire "),
+    ]
+    .map(|(kind, answer)| {
+        let mark = all.iter().find(|mark| mark["marker"] == kind);
+        let mark = mark.unwrap_or_else(|| panic!("a mark of the kind {kind}: {all:?}"));
+        (mark.clone(), answer)
+    });
+    let made = |rig: &mut Rig| {
+        offers.clone().map(|(mark, answer)| {
+            let (said, _) = command(rig, reader, mark["command"].as_str().unwrap());
+            said.contains(answer)
+        })
+    };
+    assert_eq!(made(&mut rig), [true; 3]);
+    hide(&mut rig, bar, true);
+    assert_eq!(marks(&mut rig), Vec::<Value>::new());
+    assert_eq!(made(&mut rig), [false; 3]);
+    hide(&mut rig, bar, false);
+    assert_eq!(marks(&mut rig), all);
+
+    let traveler = offers[1].0["npc_id"].as_str().unwrap();
+    let traveler = ObjId(traveler.trim_start_matches('#').parse().unwrap());
+    hide(&mut rig, traveler, true);
+    assert_eq!(mark_over(&mut rig.tw, reader, traveler), None);
+    assert!(!made(&mut rig)[1]);
+}
+
 /// **A room view carries no marks**, so they no longer take the room's 2,048 bytes.
 #[test]
 fn a_room_view_carries_no_marks() {

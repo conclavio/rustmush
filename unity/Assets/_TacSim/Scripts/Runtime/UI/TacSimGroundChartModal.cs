@@ -386,6 +386,20 @@ namespace TacSim.UI
         public bool IsWorkUnworkedClaimButtonInteractable => _workClaimBtn != null && _workClaimBtn.gameObject.activeSelf && _workClaimBtn.interactable;
         public string WorkUnworkedClaimLabelSnapshot => _workClaimBtnLbl != null ? _workClaimBtnLbl.text : string.Empty;
         public string WorkUnworkedClaimCommandSnapshot => _workClaimCmd;
+        /// <summary>True, and the player is told so, while a run of commands is on its way. The server refuses another act on a claim until it is over.</summary>
+        private bool WaitsForRun()
+        {
+            if (!BatchQueue.IsInFlight && _tradeState?.IsRunOut != true) return false;
+            ShowNote("Not sent: the commands before this one are still on their way. Try again in a moment.");
+            return true;
+        }
+
+        /// <summary>It stands in the footer until the chart is drawn again.</summary>
+        private void ShowNote(string text)
+        {
+            if (_footerText != null) _footerText.text = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
+        }
+
         private bool DispatchWorkUnworkedClaim()
         {
             if (IsPlanBlocked(out _) || (_tradeState != null && _tradeState.HasActiveVoyage)) return false;
@@ -405,7 +419,6 @@ namespace TacSim.UI
             if (!IsWorkUnworkedClaimButtonVisible || !IsWorkUnworkedClaimButtonInteractable) return false;
             return DispatchWorkUnworkedClaim();
         }
-
 
         public bool HasQuestMiningBanner => _questBanner != null && _questBanner.activeSelf;
         public string QuestMiningBannerText => _questBannerText != null ? _questBannerText.text : string.Empty;

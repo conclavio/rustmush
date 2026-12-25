@@ -326,9 +326,10 @@ namespace TacSim.World
         public long BulletinPublishedIcSecs { get; private set; }
         public long BulletinAgeIcHours { get; private set; }
         public string BulletinCadence { get; private set; } = "daily";
-        public bool HasMarketBulletin => BulletinByGood.Count > 0;
-        public List<string> CoopStatementLines { get; } = new List<string>();
-        public List<string> AccountStandingLines { get; } = new List<string>();
+        /// <summary>Whether one was read. One that names no good is a bulletin too: then no port has a price.</summary>
+        public bool HasMarketBulletin { get; private set; }
+        /// <summary>The charter and the license, which many windows show (doc 53 unit CL.39).</summary>
+        internal readonly TacSim.UI.TacSimCharterFeeds Charter = new TacSim.UI.TacSimCharterFeeds();
         public string OrbitalAssayClusterName { get; private set; } = string.Empty;
         public string OrbitalAssayZone { get; private set; } = string.Empty;
         public Dictionary<string, OrbitalRockAssayRecord> OrbitalRockAssays { get; } =
@@ -5613,13 +5614,12 @@ namespace TacSim.World
             BulletinPublishedIcSecs = 0;
             BulletinAgeIcHours = 0;
             BulletinCadence = "daily";
-            CoopStatementLines.Clear();
-            AccountStandingLines.Clear();
             OrbitalAssayClusterName = string.Empty;
             OrbitalAssayZone = string.Empty;
             OrbitalRockAssays.Clear();
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
+            HasMarketBulletin = false;
             ActiveVenue = string.Empty;
             _portName = string.Empty;
             _chartPort = string.Empty;
@@ -5708,9 +5708,36 @@ namespace TacSim.World
         public void RefreshLocker() => _feedStore?.Refresh("port.trade", "locker");
 
         /// <summary>Whether a purchase or a sale of this press is on its way. Several commands stand on a line each.</summary>
-        public bool IsTradeOut(string sends) => _sentTrades.IsOut(sends, BoardView);
+        public bool IsTradeOut(string sends) => !string.IsNullOrEmpty(sends) && (IsRunOut || _sentTrades.IsOut(sends, BoardView));
+
+        /// <summary>The same for fuel and stores. They wait in a queue of their own, so more of them can be bought behind the first.</summary>
+        public bool AreSuppliesOut(string sends) => !string.IsNullOrEmpty(sends) && (IsWindowRunOut || _sentTrades.IsOut(sends, BoardView));
+
+        private readonly HashSet<TacSim.UI.TacSimBatchCommandQueue> _runs = new HashSet<TacSim.UI.TacSimBatchCommandQueue>();
+        /// <summary>The queue that buys fuel and stores.</summary>
+        internal TacSim.UI.TacSimBatchCommandQueue SupplyRun;
+
+        /// <summary>The queues of the windows that send several commands in turn.</summary>
+        internal void KnowRuns(params TacSim.UI.TacSimBatchCommandQueue[] queues) => _runs.UnionWith(queues);
+
+        /// <summary>
+        /// Whether a run of commands is on its way. The server refuses another trade until it is over, and the run would take
+        /// that refusal for its own and stop.
+        /// </summary>
+        internal bool IsRunOut => IsWindowRunOut || (SupplyRun != null && SupplyRun.IsInFlight);
+
+        private bool IsWindowRunOut
+        {
+            get
+            {
+                foreach (var run in _runs)
+                    if (run != null && run.IsInFlight) return true;
+                return false;
+            }
+        }
+
         /// <summary>All that is on its way, or nothing.</summary>
-        public string TradesOut => _sentTrades.All(BoardView);
+        public string TradesOut => IsRunOut ? "a run" : _sentTrades.All(BoardView);
         /// <summary>Call it after the commands.</summary>
         public void NoteTradeSent(string sends) => _sentTrades.Send(sends, BoardView);
 
@@ -6033,6 +6060,7 @@ namespace TacSim.World
                 var byGoodObj = bulletinObj["by_good"].AsObject();
                 if (byGoodObj != null)
                 {
+                    HasMarketBulletin = true;
                     BulletinByGood.Clear();
                     foreach (var kv in byGoodObj)
                     {
@@ -6684,71 +6712,6 @@ namespace TacSim.World
             return Mathf.Max(0, qty);
         }
 
-        public bool IngestServerLine(string rawLine) => IngestServerLineScoped(rawLine, allowCoopCredit: true, out _);
-
-        /// <summary>
-        /// Review B-163 (B-01/B-25 Unity parity): the readers of the co-op and the license take a line only while an answer to
-        /// a command of theirs is due.
-        /// </summary>
-        public bool IngestServerLineScoped(string rawLine, bool allowCoopCredit, out bool consumedCoopCredit)
-        {
-            consumedCoopCredit = false;
-            if (string.IsNullOrWhiteSpace(rawLine))
-                return false;
-
-            string line = rawLine.Trim();
-            bool mutated = false;
-
-            if (allowCoopCredit)
-            {
-                if (line.StartsWith("Statement: the ", StringComparison.OrdinalIgnoreCase) &&
-                    line.IndexOf("First Captain program", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    CoopStatementLines.Clear();
-                    CoopStatementLines.Add(line);
-                    consumedCoopCredit = true;
-                    mutated = true;
-                }
-                else if (line.Equals("You hold no charter.", StringComparison.OrdinalIgnoreCase))
-                {
-                    CoopStatementLines.Clear();
-                    CoopStatementLines.Add(line);
-                    consumedCoopCredit = true;
-                    mutated = true;
-                }
-                else if (CoopStatementLines.Count > 0 &&
-                         (line.StartsWith("Terms: stake ", StringComparison.OrdinalIgnoreCase) ||
-                          line.StartsWith("Sales:", StringComparison.OrdinalIgnoreCase) ||
-                          line.StartsWith("Cash:", StringComparison.OrdinalIgnoreCase) ||
-                          line.StartsWith("Charter:", StringComparison.OrdinalIgnoreCase)))
-                {
-                    if (CoopStatementLines.Count < 8)
-                        CoopStatementLines.Add(line);
-                    consumedCoopCredit = true;
-                    mutated = true;
-                }
-
-                bool isLicenseLine =
-                    line.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
-                    line.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
-                    line.StartsWith("Your license lapsed at ", StringComparison.OrdinalIgnoreCase) ||
-                    line.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    line.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    line.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (isLicenseLine)
-                {
-                    AccountStandingLines.Clear();
-                    AccountStandingLines.Add(line);
-                    consumedCoopCredit = true;
-                    mutated = true;
-                }
-            }
-
-            if (mutated)
-                OnStateChanged?.Invoke();
-
-            return mutated;
-        }
 
         /// <summary>
         /// Reads the rocks of the cluster (CL.38b): what `space.holotank` tells of the reserves of those that the player has

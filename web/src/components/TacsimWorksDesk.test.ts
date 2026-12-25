@@ -50,6 +50,30 @@ describe("the works and the yard", () => {
     expect(within(desk).getByRole("group", { name: "Order 170: fittings x1 at the works" })).toBeTruthy();
   });
 
+  it("collects all once while the run goes out", async () => {
+    const orders = industry()["orders"] as Frame;
+    const [row] = orders.rows as Frame[];
+    const ready = { ...row, phase: "delivered", can_collect: true, at_current_port: true, front: "works" };
+    industry()["orders"] = { ...orders, rows: [{ ...ready, id: 1 }, { ...ready, id: 2 }] };
+    const desk = await openTab();
+    const all = () => button(desk, "Collect All Ready (2)");
+    // Two clicks before the window is drawn again.
+    const both = all();
+    both.click();
+    both.click();
+    // Nor does one order go beside the run: its refusal would end the run.
+    const singles = () => within(desk).getAllByRole<HTMLButtonElement>("button", { name: "Collect" });
+    singles()[1]!.click();
+    await pass();
+    expect(all().disabled).toBe(true);
+    expect(singles().map(({ disabled }) => disabled)).toEqual([true, true]);
+    expect(server.commands).toEqual(["+works/collect 1"]);
+    expect(server.app.tacsim.batchDispatcher.clear()).toBe(1);
+    await tick();
+    expect(all().disabled).toBe(false);
+    expect(singles().map(({ disabled }) => disabled)).toEqual([false, false]);
+  });
+
   // The done test of CL.36: three units in one order, with the fee and the days that the order then takes (B-531).
   it("show what three runs take in one order, and book them on the second press", async () => {
     server.named["recipe"] = sample("port_industry_recipe.json");

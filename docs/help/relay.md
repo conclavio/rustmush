@@ -334,7 +334,9 @@ Its power and structural loss follow the ordinary installed-station rules.
 installation: stand in its room, where `look` at its mount shows you the half. It
 files intelligence, puts the pair in the public chronicle for good with your name
 (`help chronicle`), and advances the Concord's anti-proliferation front, once per
-pair. That holds for a pair of your own too. Repeated inspections and restarts do not advance it again.
+pair. That holds for a pair of your own too. Repeated inspections and restarts do
+not advance it again. The Concord Fleet's own pair is no private pair, since the
+Postmaster consented to it, so nobody can discover it.
 
 
 ## Concord Fleet mobile program

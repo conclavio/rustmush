@@ -690,6 +690,30 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AGoodThatACutListLeavesOutIsUnknown_AndSoIsAQuantityThatWasNotSent()
+        {
+            var depth = Section("port.finance", "order_depth");
+            string good = depth["rows"][0].Str("good");
+            Assert.IsTrue(TacSimMarketBooks.DepthOf(depth, "no_such_good", "stickney").HasData, "nobody trades it");
+            depth["truncated"] = JsonNode.FromBool(true);
+            Assert.IsFalse(TacSimMarketBooks.DepthOf(depth, "no_such_good", "stickney").HasData);
+            Assert.IsTrue(TacSimMarketBooks.DepthOf(depth, good, "stickney").HasData);
+
+            var metals = BookFeed.Depth("metals", new[] { (28000L, 50), (30000L, 100) }, new[] { (20000L, 5) });
+            metals["rows"][0]["asks"]["rows"][0].RemoveKey("qty");
+            metals["rows"][0]["bids"]["rows"][0].RemoveKey("funded_qty");
+            var book = TacSimMarketBooks.DepthOf(metals, "metals", "stickney");
+            CollectionAssert.AreEqual(new int?[] { null, 100 }, book.Levels.Select(level => level.Quantity));
+            Assert.AreEqual((0, 0L, (int?)null), (book.TotalDepthQty, book.WeightedAvgMinor, book.Bids.Single().Quantity));
+            _server.Frames["port.finance"]["order_depth"] = metals;
+            OpenTrade(TradeTerminalTab.History);
+            Desk.SelectHistoryGoodForTests("metals");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains(" · Depth: unknown", Desk.HistoryDepthSummarySnapshot);
+            StringAssert.Contains("280.00cr</b></color> ×unknown", Desk.HistoryDepthSummarySnapshot);
+        }
+
+        [Test]
         public void EverySampleRowOfTheBookIsRead()
         {
             var depth = Section("port.finance", "order_depth");
@@ -741,6 +765,51 @@ namespace TacSim.Tests
             Assert.AreEqual(2, Desk.ParsedPersonalListingCount);
         }
 
+        // No hint tells that a listing has run out.
+        [Test]
+        public void AListingSaysHowLongItStands_AndIsReadAgainWhenItHasRunOut()
+        {
+            var row = Section("port.finance", "my_listings")["rows"][0];
+            long now = _server.Frames["port.finance"].Long("now_utc");
+            row["expires_utc"] = JsonNode.FromLong(now + 7200);
+            var silent = BookFeed.Listing(89, "bid", "metals", "metal concentrate", 5, 20000);
+            silent.RemoveKey("is_open");
+            Section("port.finance", "my_listings")["rows"].Add(silent);
+            Rows("my_orders");
+            Rows("obligations");
+            OpenTrade(TradeTerminalTab.History);
+            StringAssert.Contains("[Stickney Yards] · open for 2h", Words("MyListingCard_88"));
+            StringAssert.Contains(" · unknown", Words("MyListingCard_89"));
+            Time.unscaledTime += 7190;
+            Follow();
+            CollectionAssert.IsEmpty(_server.Asked);
+            row["is_open"] = JsonNode.FromBool(false);
+            Time.unscaledTime += 12;
+            Follow();
+            CollectionAssert.AreEqual(new[] { @"port.finance {""sections"":[""my_listings""]}" }, _server.Asked);
+            StringAssert.Contains("[Stickney Yards] · run out or sold", Words("MyListingCard_88"));
+            Time.unscaledTime += 7200;
+            Follow();
+            Assert.AreEqual(1, _server.Asked.Count, "it asks once");
+        }
+
+        [Test]
+        public void ARowWithoutItsNumberHasNoLiveButton()
+        {
+            var listing = BookFeed.Listing(89, "bid", "metals", "metal concentrate", 5, 20000);
+            var order = BookFeed.Order(9, "open", 5, "metal concentrate", 100);
+            var debt = BookFeed.Debt(14, 25000, "Ceres Freeport");
+            bool[] Live() => new[]
+            {
+                TacSimMarketBooks.ListingsOf(BookFeed.List(listing), JsonNode.Null).Single().Withdraw.Interactable,
+                TacSimMarketBooks.OrdersOf(BookFeed.List(order)).Single().IsOpen,
+                TacSimMarketBooks.DebtsOf(BookFeed.List(debt)).Single().Pay.Interactable
+            };
+            CollectionAssert.AreEqual(new[] { true, true, true }, Live());
+            foreach (var row in new[] { listing, order, debt }) row.RemoveKey("id");
+            CollectionAssert.AreEqual(new[] { false, false, false }, Live());
+        }
+
         private InputField[] OpenBid()
         {
             Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);
@@ -766,6 +835,21 @@ namespace TacSim.Tests
             StringAssert.Contains($" qty=1000 price={price} ", _sent.Single());
         }
 
+        [TestCase("1000", "99999999999999999999999999")]
+        [TestCase("2000000000", "200000000")]
+        public void ABidBeyondEveryNumberIsOff_AndTheLineBelowItFollows(string quantity, string price)
+        {
+            var boxes = OpenBid();
+            boxes[0].text = "1000";
+            boxes[1].text = "1";
+            StringAssert.Contains("ESCROW: 1000.00cr", Desk.BidEscrowHintSnapshot);
+            boxes[0].text = quantity;
+            boxes[1].text = price;
+            StringAssert.DoesNotContain("ESCROW", Desk.BidEscrowHintSnapshot);
+            Assert.IsFalse(Button("PostBidInputsRow", "Post Bid").interactable);
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatPersonalBidCommand("metals", int.Parse(quantity), decimal.Parse(price), 77UL));
+        }
+
         [Test]
         public void ABidThatTheBalanceCoversOnlyByItsTypedPriceIsOff()
         {
@@ -781,17 +865,19 @@ namespace TacSim.Tests
         [Test]
         public void APriceUnderHalfACentHasNoLiveButton()
         {
+            Set(Row("port.finance", "assets", 0), @"{""kind"":""ship"",""is_personal"":true}");
             var boxes = OpenBid();
             boxes[0].text = "1000";
             boxes[1].text = "0.004";
             Assert.IsFalse(Button("PostBidInputsRow", "Post Bid").interactable);
             Desk.SetPersonalPostOpen(true);
+            Follow();
             var ask = Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true);
             var post = Button("PostAskInputsRow", "Post Ask");
-            Assert.IsFalse(post.interactable, "nothing is named to sell");
-            ask[0].text = "#99";
+            Assert.IsFalse(post.interactable, "nothing is chosen to sell");
+            Desk.PostTarget.Choose(Row("port.finance", "assets", 0).Str("object_id"));
             Assert.IsTrue(post.interactable);
-            ask[1].text = "0.004";
+            ask[0].text = "0.004";
             Assert.IsFalse(post.interactable);
             StringAssert.Contains("Enter a price of 0.01cr or more.", Desk.PersonalPostPricingHintSnapshot);
         }
@@ -799,34 +885,41 @@ namespace TacSim.Tests
         [Test]
         public void AnAskNamesItsListingFee_AndAsksAgainWhenTheFeeChanges()
         {
+            var ship = Row("port.finance", "assets", 0);
+            Set(ship, @"{""kind"":""ship"",""is_personal"":true}");
+            var lot = Section("port.finance", "lots")["rows"].AsArray().First(row => !row.Bool("is_listed") && row.Bool("is_personal"));
+            lot.RemoveKey("quantity");
             OpenTrade(TradeTerminalTab.History);
             Desk.SetPersonalPostOpen(true);
+            Follow();
             var ask = Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true);
             var post = Button("PostAskInputsRow", "Post Ask");
             void Asks(string fee)
             {
                 post.onClick.Invoke();
-                StringAssert.Contains($"it pays a listing fee of {fee}.", Words("HistoryViewport"));
+                StringAssert.Contains($"it sells {Desk.PostTarget.Shown}, and pays a listing fee of {fee}.", Words("HistoryViewport"));
                 StringAssert.Contains($"LISTING FEE: {fee}", Desk.PersonalPostPricingHintSnapshot);
                 CollectionAssert.IsEmpty(_sent);
             }
-            // A hull is one piece.
-            ask[0].text = "#99";
+            // A ship is one piece.
+            Desk.PostTarget.Choose(ship.Str("object_id"));
             Asks("10.00cr");
-            ask[1].text = "4000.5";
+            ask[0].text = "4000.5";
             Asks("40.00cr");
-            // Nobody read this lot, so its size is not known. Then the player reads it, and the command stays the same.
-            ask[0].text = "0123456789ABCDEF";
+            // The feed does not say the size of this lot. Then it does, and the command stays the same.
+            Desk.PostTarget.Choose(lot.Str("lot"));
             Asks("1%, at least 10.00cr");
-            Desk.IngestTabEchoLines(TradeTerminalTab.History, new[] { "Lots at vault#101:", "  lot#0123456789abcdef — 10 metals (grade 75)" });
+            lot["quantity"] = JsonNode.FromLong(10);
+            _server.Change("port.finance/lots");
+            Follow();
             Asks("400.05cr");
             post.onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/post 0123456789ABCDEF price=400050 days=7" }, _sent);
+            CollectionAssert.AreEqual(new[] { $"+market/post {lot.Str("lot")} price=400050 days=7" }, _sent);
         }
 
         [TestCase("WITHDRAW", "+market/withdraw 88")]
         [TestCase("ACCEPT QUOTE", "+market/accept #6")]
-        [TestCase("Post Ask", "+market/post #99 price=25000 days=7")]
+        [TestCase("Post Ask", "+market/post lot#")]
         [TestCase("Post Bid", "+market/bid tacsim:")]
         public void WhatThePlayerChangesOnTheBoard_StandsOnTheExchangeTabToo(string act, string sends)
         {
@@ -836,7 +929,13 @@ namespace TacSim.Tests
             Button button = act == "WITHDRAW" ? Button("MyListingCard_88", act)
                 : act == "ACCEPT QUOTE" ? Button("OpenQuoteCard_6", act)
                 : Button(act == "Post Ask" ? "PostAskInputsRow" : "PostBidInputsRow", act);
-            if (act == "Post Ask") Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true)[0].text = "#99";
+            if (act == "Post Ask")
+            {
+                Desk.SetPersonalPostOpen(true);
+                Follow();
+                Desk.PostTarget.Buttons[0].onClick.Invoke();
+                _server.Asked.Clear();
+            }
             button.onClick.Invoke();
             Follow();
             Assert.AreEqual(0, _server.Asked.Count(ask => ask.StartsWith("port.trade")), "the first press changes nothing");
@@ -864,6 +963,36 @@ namespace TacSim.Tests
             Hears(lastWords);
             Follow();
             Assert.AreEqual((1, 19), (_server.Asked.Count(ask => ask.StartsWith("port.trade")), Trade.Listings.Count));
+        }
+
+        // The server refuses it, and the run would take that refusal for its own and stop.
+        [Test]
+        public void NoOtherTradeGoesOutBesideARun_OfWhicheverWindow()
+        {
+            Section("port.finance", "my_orders")["rows"].Add(BookFeed.Order(7, "open", 1, "metal concentrate", 100));
+            OpenTrade(TradeTerminalTab.History);
+            void Withdraw()
+            {
+                foreach (string label in new[] { "WITHDRAW", "CONFIRM WITHDRAW" })
+                    Card("MyListingCard_88").GetComponentsInChildren<Button>(true).FirstOrDefault(b => Label(b) == label)?.onClick.Invoke();
+            }
+            Assert.IsTrue(Desk.TriggerAcceptAllOpenQuotesForTests() || Desk.TriggerAcceptAllOpenQuotesForTests());
+            Withdraw();
+            Assert.AreEqual(1, _sent.Count);
+            StringAssert.Contains("Not sent: the commands before this one are still on their way.", Words("HistoryViewport"));
+            Assert.IsTrue(Trade.IsTradeOut("+market/buy 73=1"));
+            Assert.IsFalse(Desk.TriggerAcceptAllOpenQuotesForTests() || Desk.TriggerAcceptAllOpenQuotesForTests());
+            Hears("Queued.", "Done.", "Queued.", "Done.");
+            Follow();
+            Assert.AreEqual(2, _sent.Count);
+            Assert.IsFalse(Trade.IsTradeOut("+market/buy 73=1"));
+
+            _coord.CoordinatorBatchQueueForTests.Enqueue(new[] { "+market/buy 1=1", "+market/buy 2=1" }, _ => { });
+            Withdraw();
+            Assert.AreEqual(2, _sent.Count);
+            Hears("Queued.", "Done.", "Queued.", "Done.");
+            Withdraw();
+            Assert.AreEqual("+market/withdraw 88", _sent.Last());
         }
 
         [Test]
@@ -941,7 +1070,7 @@ namespace TacSim.Tests
             _server.Asked.Clear();
             _coord.Hud.CharacterSheet.SetOpen(true);
             Follow();
-            CollectionAssert.Contains(_server.Asked, @"port.finance {""sections"":[""credit""]}");
+            CollectionAssert.Contains(_server.Asked, @"port.finance {""sections"":[""credit"",""coop""]}");
             CollectionAssert.DoesNotContain(_sent, "+credit");
             string Line()
             {

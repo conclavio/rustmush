@@ -225,9 +225,6 @@ export function bestPostedAsk(good: string): { port: PortId; minor: number } | n
 
 /** Whole credits, with a comma between the thousands: `1,500cr`. */
 export const wholeCredits = (minor: number): string => `${(minor / 100).toLocaleString("en-US")}cr`;
-/** What a prospecting license costs, and for how long it is. */
-export const LICENSE_FEE = wholeCredits(CONSTANTS.license_fee_minor);
-export const LICENSE_TERM = `${CONSTANTS.license_term_ic_days}d`;
 
 /** The crew-days of stores that a hull's locker holds. */
 export const lockerCrewDays = (hull: UnitId): number => UNITS[hull].provisions_kg / GOODS.provisions.mass_kg;

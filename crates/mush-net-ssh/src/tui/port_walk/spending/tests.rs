@@ -58,7 +58,7 @@ fn a_purchase_from_the_board_says_what_it_costs_and_waits_for_the_second_press()
         assert_eq!(sent(&mut server), NOTHING);
         says(
             &mut server,
-            "5 x strategic ore, run-of-mine for 4000.00 cr. Press the key again to buy",
+            "5 x strategic ore, run-of-mine for 4000.00 cr. Press the key again to send it",
         );
         // Another key cancels, also one that comes back to the same row.
         server.press(b"jk");

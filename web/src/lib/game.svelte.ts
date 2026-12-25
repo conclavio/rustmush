@@ -65,7 +65,6 @@ import {
   playerTextIn,
   sanitizeChatOfferProse,
   serverOffersIn,
-  shouldAlwaysShowSysInScrollback,
 } from "./tacsim/chatOffers";
 import { isFriendlyGroundContact, isNeutralGroundContact } from "./tacsim/groundCombatTactics";
 import {
@@ -740,6 +739,8 @@ export class GameApp {
       // runs before this handler and resets there.
       if (env.d.replayed) {
         this.vitals.resetWatermarks();
+        // What was asked for on the last socket is never answered on this one.
+        this.portFeeds.connected();
       }
     });
     c.on("room", (env) => {
@@ -776,23 +777,17 @@ export class GameApp {
     c.on("sys", (env) => {
       const plain = plainText(env.d);
       const isErrorSys = env.d.some((span) => span.tag?.toLowerCase() === "error");
-      const obs = this.tacsim.observeSys(
+      this.tacsim.observeSys(
         plain,
         isErrorSys,
         serverOffersIn(env.d),
         playerTextIn(env.d),
       );
-      // Review B-25: Hide ONLY lines actively consumed by a pending silent UI query (never
-      // suppressing unrelated arrival notices or flood refusals via a blind time window).
-      const suppressScrollback =
-        obs.consumedBySilentQuery && !shouldAlwaysShowSysInScrollback(plain);
-      if (!suppressScrollback) {
-        const cleanPlain = sanitizeChatOfferProse(plain);
-        if (cleanPlain !== plain) {
-          this.scrollback.pushText("ev-sys ev-demoted", cleanPlain, env.ts);
-        } else {
-          this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
-        }
+      const cleanPlain = sanitizeChatOfferProse(plain);
+      if (cleanPlain !== plain) {
+        this.scrollback.pushText("ev-sys ev-demoted", cleanPlain, env.ts);
+      } else {
+        this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
       }
       // …and, while seated, the cockpit's notices ring too (16b cut B.1): a
       // pilot kept on screen 0 reads `Locking BA.` or a usage line there,

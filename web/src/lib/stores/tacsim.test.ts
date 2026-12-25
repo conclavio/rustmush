@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomView } from "../proto";
-import { classifyPendingParserFamilies, TacsimPortStore, type PendingSysParserFamily } from "./tacsim.svelte";
+import { TacsimPortStore } from "./tacsim.svelte";
 
 type Call = [string, Record<string, unknown> | undefined];
 
@@ -162,48 +162,5 @@ describe("tacsim.content pack sync (48e L8, clients:G1)", () => {
       json: GOODS_JSON,
     });
     expect(store.goodsById.get("torpedo")?.label).toBe("space torpedoes, canistered");
-  });
-});
-
-describe("the desk that a reply feeds", () => {
-  // Every parser family with the verbs that print its lines. A new family does not compile without a row.
-  const VERBS: Record<PendingSysParserFamily, string[]> = {
-    coopStatement: ["+coop", "+coop/statement"],
-    treasuryDesk: ["@account", "@econ/pay", "@hold", "@obligation", "@contract"],
-    fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
-    wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1"],
-    campaignForcesOps: ["@op", "@op/full op1"],
-    inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
-    accountStanding: ["+license", "+license/buy"],
-  };
-
-  it("is reached from each of its own verbs (B-125)", () => {
-    for (const [family, verbs] of Object.entries(VERBS))
-      for (const verb of verbs) expect(classifyPendingParserFamilies(verb), verb).toContain(family);
-  });
-
-  it("has no reader for what is only read, for a desk that is gone, nor for one that reads a feed", () => {
-    for (const verb of [
-      "+clocks", "+chronicle", "+chronicle/archive 0", "+recap", "+npc/lore Ilse=charter", "+hull/box #91 24", "+relay/receipts",
-      "@corridor/show ceres_stickney", "@tacsim/time show", "@tacsim/pack list", "@mind/doctrine Line",
-      "@facility/list", "@wo/list", "@deposit/list", "@license/show", "@recovery/status", "+market/vendors",
-      "+factions", "+faction Concord", "+standing", "+territory", "+operation", "+relay", "+orders", "+orders/ack #1", "+order Ann=Go",
-      "+record", "+jobs", "+job #1", "+request Lamp=Out", "+scene", "+timestop", "+intel", "+contacts", "+contact a1b2",
-      "+order/report Ann=a1b2", "@prop/envelopes me", "+law", "+law/report 2 go", "+notes", "+note me/route=Go",
-      "+travel", "+travel/status", "+travel/cancel", "+stakeout", "+stakeout/end", "+intercept Ann", "+intercept/release #2",
-      "+seat/list", "+seat/accept op1/seat4", "+crewcall/list", "+muster op1", "+muster/lock op1",
-      "+relaypair", "+relaypair/stock", "+relayfleet", "+relayfleet/fund",
-      "+home", "+home/leave 4", "+guest", "+guest/add Ilse", "+party", "+party/leave 4", "+field", "+field/void", "+focus", "+focus/release", "+stations", "@station/show", "+ship/mind", "+bay",
-      "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
-      "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
-      "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",
-      "+market/jobs", "+haul", "+haul/deliver 1 go", "+escort", "+survey", "+sortie/crew", "+sortie/contract #1", "+sortie/hire #1", "+passage",
-      "+salvage", "+salvage/jobs", "+salvage/forsale",
-      "+works", "+works/order metals", "+yard", "+yard/fund dray=org:3", "+core", "+core/offers", "+enduser", "+enduser/apply go",
-      "+minds", "+minds/holdings", "@mind", "@mind/list", "@mind/publish 7 form=open", "@mind/attest 7", "@mind/rate scout@4",
-      "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",
-      "+build", "+build/status", "+build/show 14", "+build/place shop=Hi",
-    ])
-      expect(classifyPendingParserFamilies(verb), verb).toEqual([]);
   });
 });

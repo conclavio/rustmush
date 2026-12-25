@@ -1116,6 +1116,11 @@ impl SpaceShipState {
     /// rocket-equation [`Self::delta_v_mps`] from the hull's `UnitSpec` drive law (`SF.R20`).
     pub fn recompute_drive_kinematics(&mut self) {
         self.recompute_drive_accel();
+        self.recompute_delta_v();
+    }
+
+    /// Work [`Self::delta_v_mps`] out again from the reaction mass she has now.
+    fn recompute_delta_v(&mut self) {
         let dry_kg = u64::from(self.dry_mass_t).saturating_mul(1_000);
         let payload_kg = self
             .non_prop_payload_kg
@@ -2259,6 +2264,7 @@ impl LocalSpaceBubble {
             return Err("insufficient coolant/propellant reserve (requires 250 kg)");
         }
         ship.propellant_kg -= 250;
+        ship.recompute_delta_v();
         ship.heat_permille = ship.heat_permille.saturating_sub(450);
         Ok(SpaceCombatEvent::CoolantBlowdown {
             ship_id: ship.id.clone(),
@@ -4330,6 +4336,26 @@ mod cc6_tests {
             vx > 0 && vx <= rated_mmps2,
             "1 s of stepping must accelerate at most rated_mmps2 ({rated_mmps2}), got {vx}"
         );
+    }
+
+    #[test]
+    fn a_coolant_vent_leaves_the_delta_v_of_the_tank_that_is_left() {
+        let ship =
+            SpaceShipState::new_dray("ship.vent", "Vent", admitted_party(0), [0, 0, 0], [0, 0, 0]);
+        let mut left = ship.clone();
+        left.recompute_drive_kinematics();
+        let full = left.delta_v_mps;
+        left.propellant_kg -= 1_000;
+        left.recompute_drive_kinematics();
+        let mut bubble = LocalSpaceBubble::new("bubble.vent", "site.test", "Vent", 1_000);
+        bubble.insert_ship(ship);
+        for _ in 0..4 {
+            assert!(bubble.blowdown_coolant("ship.vent").is_ok());
+        }
+        let vented = &bubble.ships["ship.vent"];
+        assert!(left.delta_v_mps < full);
+        assert_eq!(vented.propellant_kg, left.propellant_kg);
+        assert_eq!(vented.delta_v_mps, left.delta_v_mps);
     }
 
     #[test]

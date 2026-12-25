@@ -235,7 +235,7 @@ with the data. These sections have a number:
 | Section | Its number goes up when |
 | --- | --- |
 | `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. Also when the account is opened, closed or frozen. The header of every answer of `port.trade` holds the balance |
-| `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
+| `port.trade/open_quotes` | As `port.finance/my_orders`, which has the open quotes too |
 | `port.trade/ship` | The voyage of the ship changes: she is cleared, her launch is held, she leaves, passes a waypoint, is stopped, goes on again or docks, in tow too, or staff place her somewhere else or take her away. For those who may read her hold, also when goods come aboard, leave or are set aside |
 | `port.trade/locker` | The player opens the locker of the port where they stand, or goods come into it, leave or are set aside |
 | `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer, or staff take her from a berth, and so she is no longer theirs to take out, or when she is theirs again, wherever she is |
@@ -549,7 +549,8 @@ stop, or after a step that would hold. It is null for every step in three cases:
   not there to count until it is done, as a rule in a minute or two.
 - The reader asked too often. A forecast takes work, so a reader gets it 8 times at once and then once in
   2 seconds. `forecasts_from_utc` of the plan is the second from which they get it again, so ask once more
-  then. It is null in every other case. The rest of the plan is there all the same.
+  then. It is null in every other case. The rest of the plan is there all the same. A check of a plan with
+  `+ship/order check` and the dry run of `+ship/plan` count for the same limit.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -620,6 +621,7 @@ header it has `schema`, `enabled` and the two clocks alone, and it goes by no nu
 | `act_kind` | `"spending"` when a buy is among them, else `"plain"` |
 | `most_minor` | The most that the buys with a price limit can pay, all together, or null when none has a limit. A `fill` counts as a full tank or locker. Each row has its own |
 | `unlimited_buy_count` | How many buys have no `max=`. They pay what the board asks, and are not in `most_minor` |
+| `forecasts_from_utc` | The second from which a check has forecasts again, for a player who asked too often. Null in every other case. It is one limit with that of `port.fleet` |
 | `rev` | The revision of the sailing plan |
 | `from` | The port where the first of these orders runs. Its keys are null for a ship in open space, or cleared for a place there |
 
@@ -892,7 +894,7 @@ a pair for the Concord Fleet.
 - **`mounts_here`** are the halves that stand installed in the player's room, whoever's they are, when `look` at the
   mount shows them the half. A row does not say whose it is, where the other half stands or whether the pair
   works, so do not guess at it on the screen. `can_discover` does not say either that the pair may not be complete:
-  `+relaypair/discover` says it to somebody who tries.
+  `+relaypair/discover` says it to somebody who tries. The Concord Fleet's own pair is no private pair, and has no row.
 - **One answer for every wrong number.** `+relaypair` says the same of a number that is no half and of a half that is
   somebody else's.
 - **`relay_fleet`** is null when there is no such program. How far it is goes to everybody, as with `+relayfleet`.
@@ -1573,8 +1575,10 @@ came off will take her back for them, and the `facility_id` of `last_order` only
 order. Those can name the carrier of somebody who sold her.
 
 One whose business her work is reads the quote, the flags, `facility`, `magazines` and `held_for` too:
-they hold a right over her, or are the one she is held for. To anybody else what `+bay` would not tell
-them is null, and so is the quote. The one who booked the last order reads that order whole and has
+they hold a right over her, or are the one she is held for. To anybody else, one who only stands by her
+or is held aboard her, both `+bay` and the row tell her condition, her sections and her parts, and no
+quote. What `+bay` would not tell them is null. Of a hull that they cannot see in the room they are told
+nothing, also not when `hull_id` names her. The one who booked the last order reads that order whole and has
 `can_cancel`, also when they hold no right over her any more.
 
 ## The fitting shop
@@ -1690,7 +1694,7 @@ A captain's own terms were frozen when they signed. Take them from `coop`, and n
 
 `organization_name` in a row of `accounts`, `approvals` or `holds` is null when `is_personal` is false and
 the organization is hidden from the player: somebody can be asked to sign for an account without being
-told whose it is.
+told whose it is. So it is, and `organization_id` too, when the account is another person's.
 
 **`approvals`** has the payments that wait for the player's signature, as `@econ/approvals` lists them. The
 one who asked for the payment does not find it there, unless they may sign too.
@@ -1796,7 +1800,7 @@ offer this list, so that nobody types a number.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
-| A row of `vaults` | `can_close` | `close_blocked_text` | `@vault/close <vault_id>`. A hold, a locker, an order's escrow and the stores of a facility never close for a player |
+| A row of `vaults` | `can_close` | `close_blocked_text` | `@vault/close <vault_id>`. A hold, a locker, an order's escrow and the stores of a facility never close for a player, and while staff have a vault frozen, only staff close it |
 | A row of its `objects` | `can_withdraw` | `withdraw_blocked_text` | `@vault/withdraw <object_id>=<vault_id>`, into the player's hands |
 
 **The cargo of a lost ship** is chosen from `lots`, where the rows that lie aboard her have `lost_ship_id`.
@@ -1838,6 +1842,9 @@ null when no other row could be merged with this one, so offer no button there.
 One who may look into a vault and take nothing out of it reads `There is no such lot.` beside each flag, as
 the command answers them. A command can still be refused when it is carried out: when the vault can take no more
 lots, or when a hold is over its limit already and a lot is to be dissolved in it.
+
+`+market/post <lot>` sells a lot for the owner of its vault, and for nobody else. When `is_personal` is false,
+add `as=#<organization_id>`. When it is true, leave `as=` out.
 
 ## The player's own listings and orders
 

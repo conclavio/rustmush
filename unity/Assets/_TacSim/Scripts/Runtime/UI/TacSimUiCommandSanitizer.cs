@@ -33,44 +33,13 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         /// <summary>
-        /// True strictly for read-only UI hydration commands (never for state-mutating commands
-        /// like `+debts/pay`, `+market/buy`, `+ship/undock`, or player chat).
+        /// True for a read that a window sends by itself and whose answer the log leaves out. There is none: every desk reads
+        /// a feed. CL.41 takes this away with what still asks it.
         /// </summary>
         public static bool IsBackgroundUiQuery(string command)
         {
-            if (string.IsNullOrWhiteSpace(command)) return false;
-            string trimmed = command.Trim();
-            int sp = trimmed.IndexOf(' ');
-            string verb = (sp > 0 ? trimmed.Substring(0, sp) : trimmed).ToLowerInvariant();
-            string rest = sp > 0 ? trimmed.Substring(sp + 1).Trim() : string.Empty;
-
-            switch (verb)
+            switch (command)
             {
-                case "+coop/statement":
-                case "@account/list":
-                case "@account/show":
-                case "@econ/approvals":
-                case "@econ/history":
-                case "@hold/list":
-                case "@hold/show":
-                case "@obligation/list":
-                case "@obligation/show":
-                case "@contract/list":
-                case "@contract/show":
-                case "@asset/list":
-                case "@asset/show":
-                case "@vault/list":
-                case "@vault/show":
-                case "@unitgrant/list":
-                case "@unitgrant/check":
-                case "@salvage/status":
-                case "@inv/show":
-                case "@inv/reservations":
-                case "@op/list":
-                case "@op/show":
-                case "@op/brief":
-                case "@op/full":
-                    return true;
                 default:
                     return false;
             }

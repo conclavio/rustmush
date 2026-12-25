@@ -611,6 +611,8 @@ pub mod exchange {
     pub const NO_SUCH_VAULT: &str = "No such vault.";
     /// `mush_market::seller::LOT_HELD`.
     pub const LOT_HELD: &str = "That lot is held for something else";
+    /// `mush_market::seller::NOT_SELLERS_LOT`'s head: the lot is another party's.
+    pub const NOT_SELLERS_LOT: &str = "Only its owner sells that lot";
     /// `mush_market::seller::NOT_A_LOT_GOOD`.
     pub const NOT_A_LOT_GOOD: &str = "This market does not list that good";
     /// `mush_market::seller::LOT_TOO_BIG`.
@@ -1051,6 +1053,10 @@ pub mod core_resale {
     pub const RESALE_SHORT: &str = "Your credit account cannot cover ";
     /// `tacsim::hardware::sale::resale::RESALE_NO_ACCOUNT`.
     pub const RESALE_NO_ACCOUNT: &str = "You hold no credit account to pay from.";
+    /// `tacsim::hardware::sale::resale::RESALE_NO_PAYEE`.
+    pub const RESALE_NO_PAYEE: &str = "You hold no credit account to be paid into.";
+    /// `tacsim::hardware::sale::resale::RESALE_UNPAYABLE`.
+    pub const RESALE_UNPAYABLE: &str = "Its seller cannot be paid for it now; ask them about it.";
     /// `tacsim::hardware::sale::resale::RESALE_ACCEPTING`'s head.
     pub const RESALE_ACCEPTING: &str = "You accept the offer of core #";
     /// `tacsim::hardware::sale::resale::RESALE_BOUGHT`'s middle.
@@ -1390,6 +1396,7 @@ mod tests {
             NO_SUCH_LOT,
             NO_SUCH_VAULT,
             LOT_HELD,
+            NOT_SELLERS_LOT,
             NOT_A_LOT_GOOD,
             LOT_TOO_BIG,
             SELLER_FULL,
@@ -1585,6 +1592,8 @@ mod tests {
             RESALE_HOW,
             RESALE_SHORT,
             RESALE_NO_ACCOUNT,
+            RESALE_NO_PAYEE,
+            RESALE_UNPAYABLE,
             RESALE_ACCEPTING,
             RESALE_BOUGHT,
             RESALE_BOUGHT_HULL,

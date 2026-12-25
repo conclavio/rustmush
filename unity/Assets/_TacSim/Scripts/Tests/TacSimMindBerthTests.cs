@@ -47,7 +47,7 @@ namespace TacSim.Tests
             Allow("can_seal");
             OpenTrade(TradeTerminalTab.Industry);
             _server.Asked.Clear();
-            Press("Mind/Wrecks");
+            Press("Ship Mind");
             Follow();
             CollectionAssert.AreEqual(new[] { HullsAsk }, _server.Asked);
             CollectionAssert.IsEmpty(_sent);
@@ -62,10 +62,14 @@ namespace TacSim.Tests
             PressBay(seal);
             PressBay(seal);
             CollectionAssert.AreEqual(new[] { seal }, _sent);
+            Assert.AreEqual("SENT", BayLabel(seal));
+
+            // The game refused it, and the ships come back as they were.
             Follow();
+            Assert.AreNotEqual("SENT", BayLabel(seal));
             PressBay(seal);
             PressBay(seal);
-            CollectionAssert.AreEqual(new[] { seal, seal }, _sent, "it can go out again when the ship was read again");
+            CollectionAssert.AreEqual(new[] { seal, seal }, _sent);
         }
 
         [Test]

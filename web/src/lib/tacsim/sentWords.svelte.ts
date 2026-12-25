@@ -1,6 +1,6 @@
 import { untrack } from "svelte";
 
-import type { SectionView } from "$lib/stores/portFeeds.svelte";
+import type { PortFeedStore, SectionView } from "$lib/stores/portFeeds.svelte";
 
 /** On a button whose command is on its way, until the list has been read again. */
 export const SENT = "Sent — waiting for the game";
@@ -61,6 +61,8 @@ export class SentWords {
       const taken = this.rowsWith(this.#words, view.data, view.frame).some((row) => !this.#before.has(row));
       this.#words = null;
       if (taken) untrack(this.#taken);
+    } else if (view.state === "not_here") {
+      this.#words = null; // The list is gone, so nobody can tell any more.
     } else {
       const trouble = troubleOf(view);
       if (trouble !== null && trouble !== this.#trouble) this.#words = null;
@@ -74,6 +76,23 @@ const troubleOf = (view: SectionView): unknown =>
 /** One for a box of a window. Call it while the component starts. */
 export function sentWords(...args: ConstructorParameters<typeof SentWords>): SentWords {
   const sent = new SentWords(...args);
+  $effect(() => sent.settle());
+  return sent;
+}
+
+const ofDesks = new WeakMap<object, Map<string, SentWords>>();
+
+/**
+ * One for the acts on a section of a desk that is gone while its tab is closed. The wait goes on, and every place that
+ * shows the section has the same one. Call it while the component starts.
+ */
+export function deskSent(app: () => { portFeeds: PortFeedStore }, feed: string, section: string): SentWords {
+  const of = app();
+  const held = ofDesks.get(of) ?? new Map<string, SentWords>();
+  ofDesks.set(of, held);
+  const key = `${feed}/${section}`;
+  const sent = held.get(key) ?? new SentWords(() => of.portFeeds.view(feed, section), () => []);
+  held.set(key, sent);
   $effect(() => sent.settle());
   return sent;
 }

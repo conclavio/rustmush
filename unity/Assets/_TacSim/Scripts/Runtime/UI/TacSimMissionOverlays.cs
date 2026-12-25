@@ -397,21 +397,17 @@ namespace TacSim.UI
         public bool IsSpaceLicenseButtonVisible => _spaceLicenseBtn != null && _spaceLicenseBtn.gameObject.activeSelf;
         public bool IsSpaceLicenseButtonInteractable => _spaceLicenseBtn != null && _spaceLicenseBtn.gameObject.activeSelf && _spaceLicenseBtn.interactable;
         public string SpaceLicenseButtonLabelSnapshot => _spaceLicenseBtnLbl != null ? _spaceLicenseBtnLbl.text : string.Empty;
-        public bool IsSpaceLicenseArmed => _twice.IsArmed(_spaceLicenseCmd, _spaceLicenseCurrentSig);
+        public bool IsSpaceLicenseArmed => _license != null && _license.Act != null && _twice.IsArmed(_license.Act.Command, _license.Act.Names);
+        /// <summary>Whether the row of the mining buttons is on the screen, with the license in it.</summary>
+        internal bool ShowsLicense => _orbitalOpsBar != null && _orbitalOpsBar.activeSelf && _zeroGMiningRow != null && _zeroGMiningRow.activeSelf;
         public bool TriggerSpaceLicenseForTests()
         {
             return HandleSpaceLicenseClick();
         }
         private bool HandleSpaceLicenseClick()
         {
-            if (!IsSpaceLicenseButtonVisible || !IsSpaceLicenseButtonInteractable || string.IsNullOrEmpty(_spaceLicenseCmd))
-                return false;
-            // Review B-85: Require 2-click confirm before spending 2,500 cr on `space:license_buy`.
-            bool isPaidBuy = string.Equals(_spaceLicenseCmd, "space:license_buy", StringComparison.OrdinalIgnoreCase);
-            if (isPaidBuy && !_twice.Press(_spaceLicenseCmd, _spaceLicenseCurrentSig, _ => RefreshOrbitalLicenseReadiness(out string _)))
-                return false;
-            OnCommandRequested?.Invoke(_spaceLicenseCmd);
-            return true;
+            RefreshOrbitalLicenseReadiness(out _);
+            return _license != null && _license.Press(() => RefreshOrbitalLicenseReadiness(out _));
         }
         public bool TriggerSpaceMineStatusForTests()
         {
@@ -670,11 +666,8 @@ namespace TacSim.UI
         private Button _spacePingRocksBtn;
         private Button _spaceMineStatusBtn;
         private Button _spaceLicenseBtn;
-        private Image _spaceLicenseBtnImg;
+        private TacSimActButton _license;
         private Text _spaceLicenseBtnLbl;
-        private string _spaceLicenseCmd = string.Empty;
-        private bool _spaceLicenseIsGrace;
-        private string _spaceLicenseCurrentSig = string.Empty;
         private Button _spaceRockABtn;
         private Button _spaceRockBBtn;
         private Button _spaceRockCBtn;
@@ -1270,11 +1263,39 @@ namespace TacSim.UI
         {
             if (_space == null) return false;
             // Review B-09: Server `+helm/match` accepts only asteroid pockets A/B/C inside a cluster (never ships or derelicts).
+            return GiveRockOrder("match");
+        }
+        /// <summary>An order for the selected rock. She pays for a burn to the rock she is matched to already,
+        /// and an approach drops the match (B-321), so then it only says so. Too near that rock for a drone
+        /// launch, the approach is what the server asks for, so it goes out.</summary>
+        private bool GiveRockOrder(string verb)
+        {
             string rockId = (_space.SelectedRockId ?? string.Empty).Trim().ToUpperInvariant();
             if (!IsClusterAsteroidPocketId(rockId))
                 return false;
-            return GiveSpaceOrder($"+helm/match {rockId}");
+            double rangeM = RockRangeMeters(rockId);
+            bool standsOff = verb == "approach" && rangeM >= 0.0 && rangeM < DroneLaunchStandoffMeters;
+            if (!_space.IsVelocityMatchedToRock(rockId) || standsOff)
+                return GiveSpaceOrder($"+helm/{verb} {rockId}");
+            _space.TellRefusal($"Already matched to rock {rockId}.");
+            return false;
         }
+        /// <summary>H: in an encounter she matches her lock (Q-53-15), and in a cluster the rock.</summary>
+        public bool GiveMatchByKey() => _space != null && (_space.IsInActiveSpaceBubble()
+            ? GiveSpaceOrder(TacSimSpaceCombatTactics.MatchCommand)
+            : ClickSpaceMatchLockForTests());
+
+        /// <summary>Y: she approaches the derelict on her lock or the rock, and intercepts any other lock.</summary>
+        public bool GiveApproachByKey()
+        {
+            if (_space == null) return false;
+            if (_space.IsLockedContactDerelictOrFriendly(out bool derelict) && derelict)
+                return MushProtocol.TryValidateSafeCommandToken(SpaceLockId, out string hulk) && GiveSpaceOrder($"+helm/approach {hulk}");
+            if (IsClusterAsteroidPocketId(_space.SelectedRockId))
+                return GiveRockOrder("approach");
+            return _space.IsInActiveSpaceBubble() && GiveSpaceOrder(TacSimSpaceCombatTactics.InterceptCommand);
+        }
+
         public bool ClickSpaceDecoupleForTests() => GiveSpaceOrder("+helm/decouple");
         public bool ClickSpaceFlipRetroForTests()
         {
@@ -2782,74 +2803,13 @@ namespace TacSim.UI
 
         private void RefreshOrbitalLicenseReadiness(out string collarLicenseTag)
         {
-            collarLicenseTag = string.Empty;
-            _spaceLicenseCmd = string.Empty;
-            OrbitalLicenseStatusSnapshot = string.Empty;
-            var standing = _tradeState != null
-                ? TacSimEconomyParsers.ParseAccountStandingLines(_tradeState.AccountStandingLines)
-                : new ParsedAccountStanding();
-
-            bool showBtn = true;
-            bool interactable = true;
-            string btnLabel = "CHECK LICENSE";
-            Color btnCol = new Color(0.16f, 0.38f, 0.50f);
-
-            if (!standing.HasLicense)
-            {
-                OrbitalLicenseStatusSnapshot = "License: Unchecked";
-                collarLicenseTag = " · License: Unchecked";
-                _spaceLicenseCmd = "space:license_check";
-                btnLabel = "CHECK LICENSE";
-            }
-            else if (string.Equals(standing.LicenseState, "active", StringComparison.OrdinalIgnoreCase))
-            {
-                string daysPart = standing.LicenseDaysLeft > 0 ? $" ({standing.LicenseDaysLeft}d)" : string.Empty;
-                OrbitalLicenseStatusSnapshot = $"License: Active{daysPart}";
-                collarLicenseTag = $" · License: Active{daysPart}";
-                showBtn = false;
-            }
-            else if (string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase))
-            {
-                OrbitalLicenseStatusSnapshot = "License: Grace — Renew";
-                collarLicenseTag = " · [LICENSE GRACE — RENEW]";
-                _spaceLicenseCmd = "space:license_buy";
-                btnLabel = "RENEW LICENSE";
-                btnCol = new Color(0.58f, 0.42f, 0.10f);
-            }
-            else if (string.Equals(standing.LicenseState, "suspended", StringComparison.OrdinalIgnoreCase))
-            {
-                OrbitalLicenseStatusSnapshot = "License: Suspended";
-                collarLicenseTag = " · [LICENSE SUSPENDED]";
-                interactable = false;
-                btnLabel = "LICENSE SUSPENDED";
-                btnCol = new Color(0.42f, 0.16f, 0.16f);
-            }
-            else
-            {
-                string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "No License";
-                OrbitalLicenseStatusSnapshot = $"License: {badge} ({TacSim.World.TacSimReference.LicenseFee})";
-                collarLicenseTag = $" · [{badge.ToUpperInvariant()} — {TacSim.World.TacSimReference.LicenseFee}]";
-                _spaceLicenseCmd = "space:license_buy";
-                btnLabel = "BUY LICENSE";
-                btnCol = new Color(0.56f, 0.24f, 0.14f);
-            }
-
-            bool isPaidBuy = string.Equals(_spaceLicenseCmd, "space:license_buy", StringComparison.OrdinalIgnoreCase);
-            _spaceLicenseIsGrace = string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase);
-            _spaceLicenseCurrentSig = $"{standing.HasLicense}:{standing.LicenseState}:{_spaceLicenseCmd}";
-            if (isPaidBuy && IsSpaceLicenseArmed)
-            {
-                btnLabel = _spaceLicenseIsGrace ? $"CONFIRM RENEW ({TacSim.World.TacSimReference.LicenseFee})" : $"CONFIRM BUY ({TacSim.World.TacSimReference.LicenseFee})";
-                btnCol = new Color(0.74f, 0.24f, 0.14f);
-            }
-
-            if (_spaceLicenseBtn != null)
-            {
-                _spaceLicenseBtn.gameObject.SetActive(showBtn);
-                _spaceLicenseBtn.interactable = showBtn && interactable;
-                if (_spaceLicenseBtnLbl != null) _spaceLicenseBtnLbl.text = btnLabel;
-                if (_spaceLicenseBtnImg != null) _spaceLicenseBtnImg.color = btnCol;
-            }
+            var view = _tradeState?.Charter.License ?? PortSectionView.Loading;
+            var row = view.Data;
+            // One that is in force needs no button here. The character sheet has it.
+            _license?.Show(row == null || row.Str("status") == "in_force" ? null : TacSimTreasury.LicenseAct(row));
+            string line = _license != null ? _license.Line : string.Empty;
+            OrbitalLicenseStatusSnapshot = TacSimTreasury.LicenseLine(view) + (line.Length > 0 ? $" — {line}" : string.Empty);
+            collarLicenseTag = $" · {MushProtocol.EscapeUnityRichText(OrbitalLicenseStatusSnapshot)}";
         }
 
         private void RefreshOrbitalOpsBarInteractivity()
@@ -3178,6 +3138,16 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>How far the rock is on the radar, or -1 when it is not there.</summary>
+        private double RockRangeMeters(string rockId)
+        {
+            if (_space == null || _space.RadarBlips == null) return -1.0;
+            foreach (var b in _space.RadarBlips)
+                if (b.IsRock && string.Equals(b.Id, rockId, StringComparison.OrdinalIgnoreCase))
+                    return Math.Max(0.0, b.RangeKm * 1000.0);
+            return -1.0;
+        }
+
         private void RefreshOrbitalCollarHud(
             string rockId,
             string matchedRockId,
@@ -3214,19 +3184,7 @@ namespace TacSim.UI
             _lastCollarExplicitRangeM = explicitRangeMeters;
             _lastCollarRelSpeedMps = relSpeedMps;
 
-            double rangeM = explicitRangeMeters;
-            if (rangeM < 0.0 && _space != null && _space.RadarBlips != null)
-            {
-                for (int i = 0; i < _space.RadarBlips.Count; i++)
-                {
-                    var b = _space.RadarBlips[i];
-                    if (b.IsRock && string.Equals(b.Id, activeRock, StringComparison.OrdinalIgnoreCase))
-                    {
-                        rangeM = Math.Max(0.0, b.RangeKm * 1000.0);
-                        break;
-                    }
-                }
-            }
+            double rangeM = explicitRangeMeters < 0.0 ? RockRangeMeters(activeRock) : explicitRangeMeters;
             // Review B-196 / B-21 / B-91: Fall back to live rock relative speed from SpaceFlightController when unset.
             if (relSpeedMps < 0.0 && _space != null && _space.TryGetRockRelSpeedMps(activeRock, out double liveRockSpeed))
                 relSpeedMps = liveRockSpeed;
@@ -3795,7 +3753,11 @@ namespace TacSim.UI
             _spacePingRocksBtn = CreateBtn(rowMine.transform, "PING ROCKS", new Color(0.12f, 0.38f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_ping"));
             _spaceMineStatusBtn = CreateBtn(rowMine.transform, "MINE STATUS", new Color(0.14f, 0.32f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_status"));
             _spaceLicenseBtn = CreateBtn(rowMine.transform, "CHECK LICENSE", new Color(0.16f, 0.38f, 0.50f), () => HandleSpaceLicenseClick());
-            _spaceLicenseBtnImg = _spaceLicenseBtn.GetComponent<Image>();
+            _license = new TacSimActButton(_spaceLicenseBtn, _twice, () => _tradeState?.Charter.License ?? PortSectionView.Loading, command =>
+            {
+                OnCommandRequested?.Invoke(command);
+                _tradeState?.Charter.AskLicense();
+            });
             _spaceLicenseBtnLbl = _spaceLicenseBtn.GetComponentInChildren<Text>();
             _spaceLicenseBtn.gameObject.SetActive(false);
             _spaceRockABtn = CreateBtn(rowMine.transform, "ROCK A", new Color(0.16f, 0.34f, 0.30f), () => OnCommandRequested?.Invoke("space:rock:A"));

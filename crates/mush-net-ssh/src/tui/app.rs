@@ -52,7 +52,7 @@ use super::chat_offers::{
     sanitize_chat_offer_prose, server_offers, should_always_show_sys_in_scrollback,
 };
 use super::cockpit_text;
-use super::desk::{DeskFeeds, DeskOutcome, DeskTab};
+use super::desk::{DESK_MIN_ROWS, DeskFeeds, DeskOutcome, DeskTab};
 use super::exchange_desk::{self, ExchangeDeskState, ExchangeTab, JobsDeskState, JobsTab};
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
 use super::market::{HOLDINGS_FEED, MARKET_FEED, MarketDesk, MarketPane};
@@ -93,6 +93,7 @@ use super::screen::{
 };
 use super::space_orders::{is_space_order, order_refusal, space_order};
 use super::squad_desk::{SquadDeskState, SquadDeskTab};
+use super::treasury_desk::{TreasuryDeskState, TreasuryTab};
 use super::void_offer::{self, VoidOffer};
 use super::world_desk::{WorldDeskState, WorldDeskTab};
 use crate::line::LineBuffer;
@@ -840,6 +841,7 @@ pub struct TuiApp {
     squad_desk: SquadDeskState,
     /// The lists that the port drawer opens (doc 53 unit CL.31).
     exchange_desk: ExchangeDeskState,
+    treasury_desk: TreasuryDeskState,
     jobs_desk: JobsDeskState,
     /// Click hit-test caches refreshed on each paint for SGR mouse interactions.
     last_action_bar_hits: Option<ActionBarHits>,
@@ -1247,6 +1249,7 @@ impl TuiApp {
             world_desk: WorldDeskState::default(),
             squad_desk: SquadDeskState::default(),
             exchange_desk: ExchangeDeskState::default(),
+            treasury_desk: TreasuryDeskState::default(),
             jobs_desk: JobsDeskState::default(),
             last_action_bar_hits: None,
             last_offer_bar_hits: None,
@@ -1302,6 +1305,7 @@ impl TuiApp {
         self.world_desk = Default::default();
         self.squad_desk = Default::default();
         self.exchange_desk = Default::default();
+        self.treasury_desk = Default::default();
         self.jobs_desk = Default::default();
         self.space_log = Default::default();
         self.void_offer = Default::default();
@@ -1413,6 +1417,7 @@ impl TuiApp {
             || self.world_desk.open
             || self.squad_desk.open
             || self.exchange_desk.open
+            || self.treasury_desk.open
             || self.jobs_desk.open
             || self.answering.is_some()
             || !self.requests.is_empty()
@@ -1575,6 +1580,33 @@ impl TuiApp {
             self.port_walk.close_drawer();
         }
         self.caps = caps;
+        if !self.desks_fit() {
+            self.close_desks();
+        }
+    }
+
+    /// Whether a desk is drawn whole. Below the floor the sentence of the floor says what to do.
+    fn desks_fit(&self) -> bool {
+        self.caps.width >= FLOOR_COLS && self.caps.height >= DESK_MIN_ROWS
+    }
+
+    /// The same for a key that opens one. When there is no room, a line says so.
+    fn room_for_a_desk(&mut self) -> bool {
+        let fits = self.desks_fit();
+        if !fits {
+            self.push_local_line(&format!(
+                "A desk needs {FLOOR_COLS} columns and {DESK_MIN_ROWS} rows. Make the window larger."
+            ));
+        }
+        fits
+    }
+
+    fn close_desks(&mut self) {
+        self.world_desk.close();
+        self.squad_desk.close();
+        self.exchange_desk.close();
+        self.treasury_desk.close();
+        self.jobs_desk.close();
     }
 
     /// The current capabilities, for the backend geometry sync.
@@ -2677,6 +2709,8 @@ impl TuiApp {
             .show(SquadDeskTab::DESK, self.squad_desk.shown());
         self.port_feeds
             .show(ExchangeTab::DESK, self.exchange_desk.shown());
+        self.port_feeds
+            .show(TreasuryTab::DESK, self.treasury_desk.shown());
         self.port_feeds.show(JobsTab::DESK, self.jobs_desk.shown());
         if self.manifest.panels.is_empty() || manifest_has(&self.manifest, PORT_TRADE_FEED) {
             let walks = self.pixel.is_active() && self.pixel.kind() == PictureKind::StationWalk;
@@ -2703,11 +2737,16 @@ impl TuiApp {
             now: utc,
         };
         let mut over = self.exchange_desk.run_out(feeds);
+        over.extend(self.treasury_desk.run_out(feeds));
+        over.extend(self.jobs_desk.run_out(feeds));
         over.extend(self.squad_desk.run_out(feeds));
         over.extend(self.world_desk.run_out(feeds));
         let disarmed = self.exchange_desk.disarm(feeds)
+            | self.treasury_desk.disarm(feeds)
+            | self.jobs_desk.disarm(feeds)
             | self.squad_desk.disarm(feeds)
-            | self.world_desk.disarm(feeds);
+            | self.world_desk.disarm(feeds)
+            | self.port_walk.disarm_sign_on(now);
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
@@ -2757,6 +2796,7 @@ impl TuiApp {
         self.world_desk.let_go();
         self.squad_desk.let_go();
         self.exchange_desk.let_go();
+        self.treasury_desk.let_go();
         self.jobs_desk.let_go();
     }
 
@@ -3424,6 +3464,7 @@ impl TuiApp {
                     self.world_desk.append_lines(&plain);
                     self.squad_desk.append_lines(&plain);
                     self.exchange_desk.append_lines(&plain);
+                    self.treasury_desk.append_lines(&plain);
                     self.jobs_desk.append_lines(&plain);
                     // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
                     // scrollback ONLY while a desk/drawer that consumes them is open
@@ -4426,11 +4467,13 @@ impl TuiApp {
         }
     }
 
-    /// Whether the World Affairs desk, the Squad desk, the Exchange desk, the Jobs desk or the avatar editor is open.
+    /// Whether the World Affairs desk, the Squad desk, the Exchange desk, the Treasury desk, the Jobs desk or the
+    /// avatar editor is open.
     fn desk_open(&self) -> bool {
         self.world_desk.open
             || self.squad_desk.open
             || self.exchange_desk.open
+            || self.treasury_desk.open
             || self.jobs_desk.open
             || self.avatar_modal.open
     }
@@ -4466,6 +4509,10 @@ impl TuiApp {
         let mut trades = false;
         let out = if self.exchange_desk.open {
             let out = self.exchange_desk.handle_key(key, feeds);
+            trades = !out.commands.is_empty();
+            out
+        } else if self.treasury_desk.open {
+            let out = self.treasury_desk.handle_key(key, feeds);
             trades = !out.commands.is_empty();
             out
         } else if self.jobs_desk.open {
@@ -4505,12 +4552,21 @@ impl TuiApp {
         if out.ask_passages {
             self.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
         }
-        if let Some((tab, good)) = out.open_list {
+        let opens = out.open_list.is_some() || out.open_treasury || out.open_jobs.is_some();
+        let room = opens && self.room_for_a_desk();
+        if let Some((tab, good)) = out.open_list.filter(|_| room) {
             let row = good.map(|good| exchange_desk::row_of_good(&good));
             let out = self.exchange_desk.open_on_row(tab, row);
             self.desk_outcome(out, r);
         }
-        if let Some((tab, kind)) = out.open_jobs {
+        for shown in &out.refresh {
+            self.port_feeds.refresh(shown.feed, shown.sections);
+        }
+        if out.open_treasury && room {
+            let out = self.treasury_desk.open_on(TreasuryTab::default());
+            self.desk_outcome(out, r);
+        }
+        if let Some((tab, kind)) = out.open_jobs.filter(|_| room) {
             let out = self.jobs_desk.open_opened(tab, kind);
             self.desk_outcome(out, r);
         }
@@ -4694,11 +4750,9 @@ impl TuiApp {
         ) && self.active == ScreenId(1)
             && self.port_walk.seated_at_helm()
             && (key == Key::Esc
-                || (self.pixel.kind() != PictureKind::Docking
-                    && matches!(key, Key::Char('q' | 'Q'))))
+                || (self.pixel.kind() == PictureKind::Chart && matches!(key, Key::Char('q' | 'Q'))))
         {
-            // `SSH-C-05`: in 6-DOF `Docking`, `q` must reach `pixel.key()` for Roll CCW;
-            // only `Esc` stands up from Docking.
+            // `q` is no key of the bridge, and it rolls the ship in the docking view.
             self.stand_from_helm(r);
             self.pixel.switch_kind_live(PictureKind::StationWalk);
             return true;
@@ -4978,11 +5032,12 @@ impl TuiApp {
         self.help = false;
         self.squad_desk.close();
         self.exchange_desk.close();
+        self.treasury_desk.close();
         self.jobs_desk.close();
         self.avatar_modal.close_modal();
         if self.world_desk.open {
             self.world_desk.close();
-        } else {
+        } else if self.room_for_a_desk() {
             let out = self.world_desk.open_on(WorldDeskTab::default());
             self.desk_outcome(out, r);
         }
@@ -4993,11 +5048,12 @@ impl TuiApp {
         self.help = false;
         self.world_desk.close();
         self.exchange_desk.close();
+        self.treasury_desk.close();
         self.jobs_desk.close();
         self.avatar_modal.close_modal();
         if self.squad_desk.open {
             self.squad_desk.close();
-        } else {
+        } else if self.room_for_a_desk() {
             // A void on offer is open for seconds, so the desk opens on the tab that takes it.
             let offered = self.void_offer.open(&self.port_feeds, self.now()).is_some();
             let out = self.squad_desk.open_on(if offered {
@@ -5012,10 +5068,7 @@ impl TuiApp {
     fn open_avatar_modal(&mut self, r: &mut InputResult) {
         self.palette = None;
         self.help = false;
-        self.world_desk.close();
-        self.squad_desk.close();
-        self.exchange_desk.close();
-        self.jobs_desk.close();
+        self.close_desks();
         if self.avatar_modal.open {
             self.avatar_modal.close_modal();
         } else {
@@ -9777,6 +9830,7 @@ impl TuiApp {
         self.world_desk.draw(frame, area, feeds);
         self.squad_desk.draw(frame, area, feeds);
         self.exchange_desk.draw(frame, area, feeds);
+        self.treasury_desk.draw(frame, area, feeds);
         self.jobs_desk.draw(frame, area, feeds);
         if self.exchange_desk.open && !self.caps.utf8 {
             super::trade_desk::sparklines_to_ascii(frame.buffer_mut(), area);
@@ -16553,14 +16607,15 @@ mod tests {
         assert!(app.pixel.is_active());
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
-        // In SpaceCockpit on CHART_SCREEN, z/x/c submit +tac/beam, +tac/torp, +tac/railgun
+        // In SpaceCockpit on CHART_SCREEN, Space, t and f submit +tac/beam, +tac/torp, +tac/railgun
         app.apply_event(&cockpit_frame(with_orders(serde_json::json!({}), &[])));
-        let r_z = app.feed_input(b"z");
-        let r_x = app.feed_input(b"x");
-        let r_c = app.feed_input(b"c");
-        assert_eq!(r_z.submit, ["+tac/beam"]);
-        assert_eq!(r_x.submit, ["+tac/torp"]);
-        assert_eq!(r_c.submit, ["+tac/railgun"]);
+        for (key, order) in [
+            (b" ", "+tac/beam"),
+            (b"t", "+tac/torp"),
+            (b"f", "+tac/railgun"),
+        ] {
+            assert_eq!(app.feed_input(key).submit, [order]);
+        }
 
         // Press 'v' again -> Docking remains active on CHART_SCREEN
         let _ = app.feed_input(b"v");
@@ -22218,11 +22273,11 @@ mod tests {
         let mut app = app();
         assert_eq!(app.feed_input(b"\x1b[24~").submit, [""; 0]);
         let mut r = InputResult::default();
-        app.submit_ui_command("+coop/statement".to_owned(), &mut r);
-        assert_eq!(r.submit, ["+coop/statement"]);
+        app.submit_ui_command("+avatar".to_owned(), &mut r);
+        assert_eq!(r.submit, ["+avatar"]);
         let before = app.scrollback.len();
         app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "You have no First Captain charter.",
+            "You wear the look of a trooper.",
         )));
         assert_eq!(
             app.scrollback.len(),

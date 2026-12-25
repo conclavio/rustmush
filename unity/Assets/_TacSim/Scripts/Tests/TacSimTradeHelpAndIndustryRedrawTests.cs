@@ -17,7 +17,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimTradeHelpAndIndustryRedrawTests
     {
-        private static readonly string[] OperationReport = { "Operation op4: window 1000-2000, notice 500." };
+        private const string OperationReport = "Operation op4: window 1000-2000, notice 500.";
 
         private static void GiveBay(TacSimEconomyPanels panels) => BookFeed.Give(panels, TradeTerminalTab.Industry,
             ("bay", BookFeed.List(TacSimBayRows.Row(@"""hull_id"":""#99""", TacSimBayRows.Job("armor:hull", 120), TacSimBayRows.Job("mend:drive", 600)))));
@@ -100,7 +100,7 @@ namespace TacSim.Tests
                         BookFeed.Give(panels, tab, ("board", BookFeed.List(JobRows.Haul("metals", 3_000, 1_200))));
                     if (tab == TradeTerminalTab.Industry)
                     {
-                        foreach (string line in OperationReport) coord.SimulateServerSystemLineForTests(line);
+                        coord.SimulateServerSystemLineForTests(OperationReport);
                         GiveBay(panels);
                         panels.BayPickForTests("armor:hull").onClick.Invoke();
                     }
@@ -156,7 +156,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void IndustryTab_LeavesItsCardsAlone_WhenALineChangesNothingOnThem()
+        public void IndustryTab_LeavesItsCardsAlone_WhenALineComes()
         {
             var root = new GameObject("IndustryRedraw");
             try
@@ -166,7 +166,7 @@ namespace TacSim.Tests
                 var hud = OpenIndustry(root, emitted, trade);
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
-                var lines = new List<string>(OperationReport);
+                var lines = new List<string> { OperationReport };
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 GiveBay(panels);
                 panels.SetProfitAdvisorOpen(true);
@@ -185,23 +185,15 @@ namespace TacSim.Tests
                 Assert.AreEqual("+bay/order #99=armor:hull", emitted[emitted.Count - 1]);
                 drawn = panels.IndustryDrawCount;
 
-                // A line that the desk reads draws it again.
-                lines.Add("Operation op5: window 3000-4000, notice 2500.");
+                // A feed with other figures draws them again.
+                trade.ApplyPortTradeFeed(Feed(900));
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 Assert.AreEqual(drawn + 1, panels.IndustryDrawCount);
 
-                // So does a feed with other figures, at the next line.
-                trade.ApplyPortTradeFeed(Feed(900));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
-                Assert.AreEqual(drawn + 2, panels.IndustryDrawCount);
-
-                // After a reset the same lines are drawn again, on an empty desk.
-                panels.SetProfitAdvisorOpen(false);
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                Assert.IsNotNull(FindPart(root, "BayRow"));
+                // After a reset nothing of the desk is left.
                 panels.ResetSessionState();
-                Assert.IsNull(FindPart(root, "CampaignOpCard_op4"));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
-                Assert.IsNotNull(FindPart(root, "CampaignOpCard_op4"));
+                Assert.IsNull(FindPart(root, "BayRow"));
             }
             finally
             {

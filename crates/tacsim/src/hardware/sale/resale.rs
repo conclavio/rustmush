@@ -146,6 +146,10 @@ pub const RESALE_HOW: &str = "Your money leaves your account only as it passes t
 pub const RESALE_SHORT: &str = "Your credit account cannot cover {price}.";
 /// No account to pay from.
 pub const RESALE_NO_ACCOUNT: &str = "You hold no credit account to pay from.";
+/// The seller has no account to be paid into.
+pub const RESALE_NO_PAYEE: &str = "You hold no credit account to be paid into.";
+/// The same, to the buyer.
+pub const RESALE_UNPAYABLE: &str = "Its seller cannot be paid for it now; ask them about it.";
 /// Submitted (`{core}`).
 pub const RESALE_ACCEPTING: &str = "You accept the offer of core #{core}.";
 /// The buyer's receipt (`{core}`, `{price}`).
@@ -374,8 +378,9 @@ impl Holding {
     }
 }
 
-/// A title the seller holds alone: theirs, in no scope, unclaimed, unfrozen, not stolen.
-fn alone(economy: &EconomyStore, object: ObjId, seller: ObjId) -> Option<u64> {
+/// A title the seller holds alone: theirs, in no scope, unclaimed, unfrozen, not stolen. Its
+/// revision.
+pub(crate) fn alone(economy: &EconomyStore, object: ObjId, seller: ObjId) -> Option<u64> {
     let title = economy.snapshot().asset(object)?;
     (title.title_owner == mush_org::PrincipalId::Object(seller)
         && title.scope.is_none()
@@ -1000,6 +1005,23 @@ impl ResaleHost {
     }
 }
 
+/// Register the offers' family.
+fn offer_family(
+    reg: &mut Registrar<'_>,
+) -> Result<StateFamilyHandle<ObjId, ResaleOffer>, ModError> {
+    reg.state_family::<ObjId, ResaleOffer, _, _, _, _>(
+        crate::port::families::family_descriptor(
+            OFFER_FAMILY,
+            "tacsim.core_resale_offer_key.v1",
+            "tacsim.core_resale_offer",
+        )?,
+        |key: &ObjId| Ok(key.0.to_string()),
+        |value: &Value| serde_json::from_value(value.clone()).map_err(|e| e.to_string()),
+        ResaleOffer::check,
+        |value: &ResaleOffer| serde_json::to_value(value).map_err(|e| e.to_string()),
+    )
+}
+
 /// **Register both providers, the kernel's service, the offers' family and the slot** over the
 /// registered actions and outcomes.
 ///
@@ -1021,17 +1043,7 @@ pub(crate) fn register(
     }
     let sale = Arc::new(sale.clone());
     let resale = Arc::new(resale.clone());
-    let offers = reg.state_family::<ObjId, ResaleOffer, _, _, _, _>(
-        crate::port::families::family_descriptor(
-            OFFER_FAMILY,
-            "tacsim.core_resale_offer_key.v1",
-            "tacsim.core_resale_offer",
-        )?,
-        |key: &ObjId| Ok(key.0.to_string()),
-        |value: &Value| serde_json::from_value(value.clone()).map_err(|e| e.to_string()),
-        ResaleOffer::check,
-        |value: &ResaleOffer| serde_json::to_value(value).map_err(|e| e.to_string()),
-    )?;
+    let offers = offer_family(reg)?;
     let resales = CoreResales::register(
         reg,
         accept.clone(),
@@ -1094,7 +1106,7 @@ pub(crate) fn boot_audit(ctx: &ModuleCtx<'_>) -> Result<(), ModError> {
     let Some(host) = ctx.state::<ResaleHost>() else {
         return Ok(());
     };
-    book::fill(ctx, host);
+    host.book.fill(ctx, &host.offers);
     let mut resold = std::collections::BTreeMap::new();
     host.resales
         .audit(ctx, |row: ResoldCore| {
@@ -1146,7 +1158,7 @@ fn offer_of(ctx: &impl Reads, host: &ResaleHost, core: ObjId) -> Option<ResaleOf
 }
 
 /// **The standing offers to and from `who`**, by core, for `+core/offers` and `port.industry`; and
-/// whether one of them does not read.
+/// whether one of them does not read, or may be missing because the boot did not read them all.
 pub(crate) fn offers_of(
     ctx: &impl Reads,
     host: &ResaleHost,
@@ -1154,7 +1166,7 @@ pub(crate) fn offers_of(
 ) -> (Vec<ResaleOffer>, bool) {
     let now = ctx.world().world_ic_now().at;
     let mut found = Vec::new();
-    let mut unreadable = false;
+    let mut unreadable = host.book.is_dark();
     for core in host.book.cores_of(who) {
         match ctx.record(&host.offers, &core) {
             Ok(Some(o)) if (o.seller == who || o.buyer == who) && o.lapses_ic >= now => {
@@ -1200,7 +1212,11 @@ pub(crate) fn check_offer(
     seller: ObjId,
     object: ObjId,
 ) -> Result<(), String> {
-    let held = holding(ctx.world(), &host.sale, seller, object).map_err(|why| why.line())?;
+    let w = ctx.world();
+    let held = holding(w, &host.sale, seller, object).map_err(|why| why.line())?;
+    if crate::port::credit::own_account(w, seller).is_none() {
+        return Err(RESALE_NO_PAYEE.to_owned());
+    }
     match &held.hull {
         Some((hull, ..)) => crate::port::hull_sale::core_leg_hold_empty(ctx, *hull),
         None => Ok(()),
@@ -1254,6 +1270,10 @@ pub(crate) fn check_accept(
         None if !together(w, offer.seller, buyer) => return Err(RESALE_APART.to_owned()),
         None => {}
         Some(hull) => crate::port::hull_sale::core_leg_hold_empty(ctx, hull.hull)?,
+    }
+    crate::port::credit::money_moves(w)?;
+    if crate::port::credit::own_account(w, offer.seller).is_none() {
+        return Err(RESALE_UNPAYABLE.to_owned());
     }
     let account =
         crate::port::credit::own_account(w, buyer).ok_or_else(|| RESALE_NO_ACCOUNT.to_owned())?;
@@ -1514,6 +1534,8 @@ mod tests {
             RESALE_HOW,
             RESALE_SHORT,
             RESALE_NO_ACCOUNT,
+            RESALE_NO_PAYEE,
+            RESALE_UNPAYABLE,
             RESALE_ACCEPTING,
             RESALE_BOUGHT,
             RESALE_BOUGHT_HULL,

@@ -221,16 +221,6 @@ namespace TacSim.Tests
             Assert.AreEqual("375.00cr", state.CreditsText);
             Assert.AreEqual("+market/buy #4=15 go max=150000", state.FormatOneClickAtomicBuyCommand(4UL, 15, 10000));
 
-            // A line that looks like any of it changes nothing.
-            foreach (string line in new[]
-            {
-                "#5 water ice — 120 × 1.00cr [ceres] at Occator Water", "Nothing is for sale.",
-                "Hold: cargo 29/100 t · 11.6/120 m³ · tank 42/80 t · locker 20/120 crew-days.",
-                "Credit: 500.00cr posted, 125.00cr held, 9999.00cr available.", "Agreed. Contract #12 carries it; your payment is escrowed and the goods arrive in a moment."
-            })
-                Assert.IsFalse(state.IngestServerLine(line), line);
-            Assert.AreEqual((3, "375.00cr", 0), (state.Listings.Count, state.CreditsText, state.TankTonnes));
-
             // Standing-bid sell MUST omit '#' prefix per lot_sell_args()
             Assert.AreEqual("+market/sell 9=25", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: false));
             Assert.AreEqual("+market/sell 9=all", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: true));
@@ -3038,11 +3028,11 @@ namespace TacSim.Tests
 
                 // U-H13: KeyboardSuspended blocks Backspace abort & hotkeys
                 space.KeyboardSuspended = true;
-                Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: true, keyGDown: true, keyBackspaceDown: true));
+                Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: true, keyBackspaceDown: true));
                 Assert.IsFalse(space.HasPendingDockingAbort);
                 Assert.AreEqual(default(DockingControlInput), space.SamplePilotDockingInput());
                 space.KeyboardSuspended = false;
-                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true));
+                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyBackspaceDown: true));
                 Assert.IsTrue(space.HasPendingDockingAbort);
 
                 // U-H20: Refused cockpit ignored; holotank torpedoes rendered; contact Transform reused across updates
@@ -4236,6 +4226,14 @@ namespace TacSim.Tests
             Assert.AreEqual("locked", entries["exit.portal_key"]["def"]["portal"].Str("lock"));
             Assert.IsFalse(entries["exit.empty_lock"]["def"].ContainsKey("lock"));
             Assert.IsFalse(entries["exit.empty_lock"]["def"]["portal"].ContainsKey("lock"));
+        }
+
+        [Test]
+        public void ABuildThatWouldLackTheReferenceFileStops()
+        {
+            var stop = Assert.Throws<UnityEditor.Build.BuildFailedException>(() => TacSim.Editor.TacSimStandaloneBuilder.RequireStaged(null));
+            StringAssert.Contains("Stage Embedded Fallback Packs", stop.Message);
+            Assert.DoesNotThrow(() => TacSim.Editor.TacSimStandaloneBuilder.RequireStaged(new UnityEngine.TextAsset()));
         }
 
         [Test]
@@ -23410,7 +23408,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 mine go", c3);
                 StringAssert.Contains("carbon ore", l3);
 
-                // 3. Activate Step 6 Surface Mining quest -> Rosalind's NPC modal surfaces 1-click +license/buy go and +tv/lease go
+                // 3. Activate Step 6 Surface Mining quest -> Rosalind's NPC modal has the license and +tv/lease go
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -23439,14 +23437,11 @@ namespace TacSim.Tests
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 Assert.IsNotNull(openNpcMethod);
                 openNpcMethod.Invoke(coord, new object[] { rosWi });
-                // Q-53-7: the first press asks the server for its price, the second pays it.
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License"));
-                CollectionAssert.AreEqual(new[] { "+license/buy" }, sent);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License"));
-                CollectionAssert.AreEqual(new[] { "+license/buy", "+license/buy go" }, sent);
+                // The license has a button once it was read (TacSimPortFeedTreasuryTests).
+                StringAssert.Contains("License: not read yet", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsFalse(coord.Hud.TriggerDetailModalButtonContaining("BUY LICENSE"));
 
-                sent.Clear();
-                openNpcMethod.Invoke(coord, new object[] { rosWi });
+                // Q-53-7: the first press asks the server for its price, the second pays it.
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
                 CollectionAssert.AreEqual(new[] { "+tv/lease" }, sent);
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
@@ -24291,6 +24286,8 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(
                     new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
                     emitted);
+                coord.SimulateServerSystemLineForTests("Queued.");
+                coord.SimulateServerSystemLineForTests("Done.");
 
                 // 3. When liquid credits cannot cover both supplies combined (1610cr < 1630cr), Top Up All hides
                 //    while individual Fuel/Stores top-up buttons remain usable.
@@ -25097,13 +25094,9 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 coord.OnCommandDispatched += emitted.Add;
 
-                // 1. Unenrolled pilot -> Starter Dray specs card + Roll Name updates input cleanly
+                // 1. Unenrolled pilot -> Roll Name updates the input cleanly. TacSimPortFeedTreasuryTests signs on.
                 coord.ExecutePlayerCommand("ui:open_coop_enrol");
-                StringAssert.Contains("Starter Dray Bulk Hauler", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("100t cargo hold", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("80t propellant tank", coord.Hud.DetailModalBodySnapshot);
-                // How long a passage takes is the chart's to say.
-                StringAssert.DoesNotMatch(@"IC days|~\d+h", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("What the Co-op offers", coord.Hud.DetailModalBodySnapshot);
 
                 string initialName = coord.Hud.GetModalInputValue();
                 Assert.IsFalse(string.IsNullOrWhiteSpace(initialName));
@@ -25111,8 +25104,9 @@ namespace TacSim.Tests
                 string rolledName = coord.Hud.GetModalInputValue();
                 Assert.AreNotEqual(initialName, rolledName, "Roll Name must generate a fresh distinct hull name");
 
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Enroll Charter Hull"));
-                CollectionAssert.AreEqual(new[] { $"+coop/enroll {rolledName}" }, emitted);
+                // Nobody signs on before the terms were read.
+                coord.Hud.TriggerDetailModalButtonContaining("SIGN ON");
+                CollectionAssert.IsEmpty(emitted);
 
                 // 2. Enrolled pilot -> Active Charter vitals block + 1-click Open Exchange & Board Ship CTAs
                 emitted.Clear();
@@ -29706,8 +29700,7 @@ namespace TacSim.Tests
                     // Wave DI: J (Aim/Lead slew), O (Align Prograde), Y (Approach Lock) hotkeys
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.O));
                     Assert.AreEqual("+helm/heading 45,10", dhCmd);
-                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.Y));
-                    Assert.AreEqual("+helm/approach raider_cx", dhCmd);
+                    Assert.IsFalse(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.Y), "Y must not dispatch +helm/approach for a ship lock");
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.J));
                     StringAssert.StartsWith("+helm/heading ", dhCmd);
                 }
@@ -30283,11 +30276,11 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
                 StringAssert.Contains("ETA 6.0s", hud.TacticalBrackets.DockingReticleStatusSnapshot);
                 Assert.AreEqual("DAMP: COUPLED [X]", hud.TacticalBrackets.DockDampenersButtonLabelSnapshot);
-                Assert.AreEqual("ASSIST: OFF [G]", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
+                Assert.AreEqual("ASSIST: OFF", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
                 Assert.IsTrue(hud.TacticalBrackets.ClickDockAssistForTests());
                 Assert.IsTrue(space.GuidanceAssistEnabled);
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
-                Assert.AreEqual("ASSIST: ON [G]", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
+                Assert.AreEqual("ASSIST: ON", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
                 Assert.IsTrue(hud.TacticalBrackets.ClickDockDampenersForTests());
                 Assert.IsTrue(space.HasPendingDampenerToggle);
                 space.StopDockingSession();
@@ -37201,7 +37194,7 @@ namespace TacSim.Tests
 
                 // 1. Space Helm seated: T dispatches Torpedo Salvo and F dispatches Spinal Railgun (1:1 with [F1] Keybind Help & Web)
                 var dispatched = new System.Collections.Generic.List<string>();
-                hud.OnSpaceCombatHotkeyRequested += (act, _) => dispatched.Add(act);
+                hud.OnSpaceCombatHotkeyRequested += act => dispatched.Add(act);
                 overlays.SetHelmSeatedVisible(false);
                 Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.T), "T must not fire torpedoes when not at Space Helm");
                 Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.F), "F must not fire railgun when not at Space Helm");
@@ -38097,7 +38090,7 @@ namespace TacSim.Tests
                     ""fire"": { ""mounts"": [] }
                 }"));
                 spaceCmds.Clear();
-                coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: false);
+                coord.TriggerSpaceCombatHotkeyForTests("pdc");
                 CollectionAssert.AreEqual(new[] { "+tac/pdc manual" }, spaceCmds);
                 Assert.AreEqual("PDC MANUAL [P]", coord.Hud.FloatingCallouts.LastShownText);
 
@@ -38106,14 +38099,9 @@ namespace TacSim.Tests
                     ""fire"": { ""mounts"": [] }
                 }"));
                 spaceCmds.Clear();
-                coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: false);
+                coord.TriggerSpaceCombatHotkeyForTests("pdc");
                 CollectionAssert.AreEqual(new[] { "+tac/pdc auto" }, spaceCmds);
                 Assert.AreEqual("PDC AUTO ENGAGED [P]", coord.Hud.FloatingCallouts.LastShownText);
-
-                spaceCmds.Clear();
-                coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: true);
-                CollectionAssert.AreEqual(new[] { "+tac/pdc auto" }, spaceCmds);
-                Assert.AreEqual("PDC AUTO ENGAGED [SHIFT+P]", coord.Hud.FloatingCallouts.LastShownText);
 
                 // 2. Ground Arena hotkeys: Shift+N detachment NEGATIVE, Y switch-to-WILCO, Shift+F auto-fire with dry guard, X All Stop
                 var arena = coord.ArenaStage;
@@ -40530,9 +40518,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, sanitized.TransX);
                 Assert.AreEqual(0, sanitized.TransY);
                 Assert.AreEqual(0, sanitized.ClosurePulse);
-                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: true, keyGDown: true, keyBackspaceDown: false));
+                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: true, keyBackspaceDown: false));
                 Assert.AreEqual(SpaceOrderFrames.Wrecked, coord.Hud.FloatingCallouts.LastShownText);
-                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true));
+                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyBackspaceDown: true));
                 space.StopDockingSession();
             }
             finally
@@ -40732,7 +40720,7 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 overlays.OnCommandRequested += sent.Add;
                 var hotkeys = new List<string>();
-                hud.OnSpaceCombatHotkeyRequested += (k, _) => hotkeys.Add(k);
+                hud.OnSpaceCombatHotkeyRequested += k => hotkeys.Add(k);
                 hud.OnSpaceQuickFireRequested += () => hotkeys.Add("beam");
 
                 overlays.SetHelmSeatedVisible(true);
@@ -44532,7 +44520,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("COUPLED", hud.DockingTelemetrySnapshot);
                 StringAssert.DoesNotContain("ENGAGED", hud.DockingTelemetrySnapshot);
                 StringAssert.Contains("Dampeners [X]: <b>OFFLINE</b>", hud.DockingTelemetrySnapshot);
-                StringAssert.Contains("Guidance Assist [G]: <b>OFF</b>", hud.DockingTelemetrySnapshot);
+                StringAssert.Contains("Guidance Assist: <b>OFF</b>", hud.DockingTelemetrySnapshot);
             }
             finally
             {
@@ -45347,7 +45335,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("standard", coord.SpaceStage.EmconPosture, "B-24: Server STD must normalize to standard");
                 cmds.Clear();
                 coord.TriggerSpaceQuickFireForTests();
-                coord.TriggerSpaceCombatHotkeyForTests("beam", shiftHeld: false);
+                coord.TriggerSpaceCombatHotkeyForTests("beam");
                 Assert.AreEqual(0, cmds.Count, "B-08: Disabled hull must block weapon fire");
 
                 // B-07 + B-12: Operational hull with neutral lock blocks weapons; hostile torpedo aimed at wingman (> 1 km from self) counts INBOUND while wingman friendly torpedo counts OUTBOUND
@@ -45380,7 +45368,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, coord.SpaceStage.OutboundTorpedoCount, "B-12: Wingman friendly torpedo must count as outbound");
                 cmds.Clear();
                 coord.TriggerSpaceQuickFireForTests();
-                coord.TriggerSpaceCombatHotkeyForTests("beam", shiftHeld: false);
+                coord.TriggerSpaceCombatHotkeyForTests("beam");
 
                 // B-09: Asteroid cluster pocket B selected via mining telemetry -> MATCH TGT emits `+helm/match B`
                 coord.Hud.Overlays.SetHelmSeatedVisible(true);
@@ -45791,10 +45779,10 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
                 coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 coord.DispatchCommandForTests("+ship/order buy metals 10 max=210 short=partial");
-                coord.DispatchCommandForTests("+coop/statement");
-                coord.SimulateServerSystemLineForTests("You hold no charter.");
-                StringAssert.Contains("You hold no charter.", coord.Hud.ChatLogSnapshot,
-                    "B-46: Immediate +coop/statement after visible +ship/order must not arm silent suppression window");
+                coord.DispatchCommandForTests("@journey");
+                coord.SimulateServerSystemLineForTests("No carrier journeys.");
+                StringAssert.Contains("No carrier journeys.", coord.Hud.ChatLogSnapshot,
+                    "B-46: Immediate @journey after visible +ship/order must not arm silent suppression window");
 
                 // 6. B-46 (6): Minimap click near non-lockable arena contact falls through to cell click instead of swallowing
                 var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
@@ -46091,9 +46079,10 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
 
                 // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.RecordOutboundPendingParsers("+coop/statement", isSilent: true);
-                coord.SimulateServerSystemLineForTests("You hold no charter.");
-                StringAssert.DoesNotContain("You hold no charter.", coord.Hud.ChatLogSnapshot, "B-25: The query hides its own answer");
+                coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
+                coord.RecordOutboundPendingParsers("+works", isSilent: true);
+                coord.SimulateServerSystemLineForTests("No works orders.");
+                StringAssert.DoesNotContain("No works orders.", coord.Hud.ChatLogSnapshot, "B-25: The query hides its own answer");
                 coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
                 coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
                 StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
@@ -46351,11 +46340,11 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
-                // B-189: Per-family silent isolation — a silent query for the Co-op statement must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+coop/statement", isSilent: true);
+                // B-189: Per-family silent isolation — a silent query for the claims must NOT suppress a visible party line
+                coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
                 coord.RecordOutboundPendingParsers("+party", isSilent: false);
                 coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by the silent window of the Co-op statement");
+                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by the silent window of the claims");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{

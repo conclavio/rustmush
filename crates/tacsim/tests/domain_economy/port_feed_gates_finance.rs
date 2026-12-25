@@ -530,18 +530,19 @@ async fn port_feed_gates_match_the_commands() {
 }
 
 /// **An organization's listing is told to all who act for it**, and says so. One of them who may not
-/// take the goods back out of the lister's own locker reads the command's refusal. An offer to one
+/// take the goods back out of its stores reads the command's refusal. An offer to one
 /// person names them to its seller, and nobody else learns of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_organizations_listing_is_its_officers_business() {
     let mut rig = stocked();
     let mut heard = Heard::default();
-    let (officer, locker) = trader(&mut rig, "Officer", 54);
+    let (officer, _) = trader(&mut rig, "Officer", 54);
     let (colleague, _) = trader(&mut rig, "Colleague", 55);
     let (stranger, _) = trader(&mut rig, "Stranger", 56);
     for line in [
         "@org/create Lark".to_owned(),
         format!("@org/grant #{}=Lark economy.account.post", officer.0),
+        format!("@org/grant #{}=Lark vault.withdraw", officer.0),
         format!("@org/grant #{}=Lark economy.account.post", colleague.0),
         format!("@account/open org:Lark={}", tacsim::CREDIT),
     ] {
@@ -562,12 +563,20 @@ async fn an_organizations_listing_is_its_officers_business() {
         account.0
     );
     let _ = run(&mut rig.tw, GOD, &line);
+    let root = {
+        let orgs = rig.tw.world().module_state::<mush_org::OrgStore>();
+        let mut orgs = orgs.expect("the organizations").state().orgs();
+        orgs.find(|org| org.name == "Lark")
+            .expect("Lark")
+            .root_scope
+    };
+    let (_, stores) = chest_of(&mut rig, &format!("org:Lark scope=#{}", root.0));
     let _ = heard.news(&mut rig);
 
     post(
         &mut rig,
         officer,
-        locker,
+        stores,
         0xe284,
         &format!(" to=#{} as=Lark", stranger.0),
     );
@@ -1002,6 +1011,92 @@ async fn a_treasury_tells_those_who_sign_for_it() {
             "it is settled"
         );
     }
+}
+
+/// **Somebody who is named to sign for another person's account follows it while a payment waits**, and
+/// what is held on it: the lists have both as another's, and each change is told to them. When nothing
+/// waits, they are told and shown nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_signer_of_a_persons_account_follows_it_while_a_payment_waits() {
+    let mut rig = stocked();
+    let mut heard = Heard::default();
+    let [ward, warden, payee] = [("Ward", 71), ("Warden", 72), ("Payee", 73)]
+        .map(|(name, seed)| with_account(&mut rig, name, seed));
+    mint(&mut rig, ward);
+    let own = |rig: &Rig, who| {
+        let account = tacsim::port::credit::own_account(rig.tw.world(), who);
+        account.expect("an account").id.0
+    };
+    let (from, to) = (own(&rig, ward), own(&rig, payee));
+    let place = format!("@hold/place {from}=700 a deposit");
+    let rule = format!("@account/approval {from}=1000 named:1:#{}", warden.0);
+    for (who, line) in [(ward, &place), (GOD, &rule)] {
+        let out = run(&mut rig.tw, who, line);
+        assert!(!out.contains("Usage") && !out.contains("No such"), "{out}");
+    }
+    let read = |rig: &mut Rig| {
+        let shown = finance(rig, warden, &["accounts", "holds"]);
+        let ids = |section, key: &str| -> Vec<(Value, Value)> {
+            let of = |row: &Value| (row[key].clone(), row["is_personal"].clone());
+            rows(&shown, section).iter().map(of).collect()
+        };
+        (ids("accounts", "id"), ids("holds", "account_id"))
+    };
+    let theirs = (json!(own(&rig, warden)), json!(true));
+    let wards = (json!(from), json!(false));
+    assert_eq!(read(&mut rig), (vec![theirs.clone()], vec![]));
+
+    let out = run(&mut rig.tw, ward, &format!("@econ/pay {from}={to} 5000"));
+    assert!(out.contains("Approval required"), "{out}");
+    let both = (vec![theirs.clone(), wards.clone()], vec![wards]);
+    assert_eq!(read(&mut rig), both);
+    let _ = heard.all(&mut rig);
+    let _ = run(&mut rig.tw, ward, &place);
+    let news = heard.all(&mut rig);
+    for section in ["accounts", "holds"] {
+        assert!(news.contains(&(warden, section.to_owned())), "{news:?}");
+    }
+
+    let waits = only(&agree(&mut rig, warden), "approvals").clone();
+    let _ = press(&mut rig, warden, &waits, ("approvals", "deny"));
+    assert_eq!(read(&mut rig), (vec![theirs], vec![]));
+    let _ = heard.all(&mut rig);
+    let _ = run(&mut rig.tw, ward, &place);
+    let news = heard.all(&mut rig);
+    assert!(news.iter().all(|(who, _)| *who == ward), "{news:?}");
+}
+
+/// **A debt is written in the currency of the account it is taken from**, as `@obligation/list` does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_debt_in_another_currency_reads_in_it() {
+    let mut rig = stocked();
+    let [debtor, creditor] =
+        [("Debtor", 74), ("Creditor", 75)].map(|(name, seed)| with_account(&mut rig, name, seed));
+    let mut lines = vec!["@instrument/register test.scrip=0 display=sc:suffix".to_owned()];
+    lines.extend([debtor, creditor].map(|who| format!("@account/open #{}=test.scrip", who.0)));
+    for line in lines {
+        let out = run(&mut rig.tw, GOD, &line);
+        assert!(!out.contains("Usage"), "{line}: {out}");
+    }
+    let account = |who| {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let mut accounts = economy.expect("the economy").snapshot().accounts();
+        let own = accounts.find(|a| {
+            a.owner == mush_org::PrincipalId::Object(who) && a.instrument.as_str() == "test.scrip"
+        });
+        own.expect("the account").id
+    };
+    let (from, to) = (account(debtor), account(creditor));
+    let owe = format!("@obligation/create {from}={to} 1234 every=ic:86400 start=86400");
+    let out = run(&mut rig.tw, GOD, &owe);
+    let shown = finance(&mut rig, debtor, &["obligations"]);
+    let row = rows(&shown, "obligations")
+        .iter()
+        .find(|row| row["amount_minor"] == 1_234)
+        .unwrap_or_else(|| panic!("{out}: {shown}"));
+    assert_eq!(row["amount_text"], "1234sc");
+    let listed = run(&mut rig.tw, debtor, "@obligation/list");
+    assert!(listed.contains("1234sc"), "{listed}");
 }
 
 /// Every lot and every hold on one, by family and key.
@@ -1533,8 +1628,8 @@ async fn a_contract_is_accepted_for_the_party_in_its_row() {
 
 /// **Another rule for an account is told to those who signed and to those who sign now**, while a payment
 /// waits (doc 53c §4): the account, what is held on it and the payment go from the lists of the one and
-/// come into those of the other. So it is when nobody signs any more. For the account of a person the
-/// signers read the payment alone.
+/// come into those of the other. So it is when nobody signs any more, and for the account of a person too,
+/// on which nothing is held here.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn those_who_signed_and_those_who_sign_hear_of_another_rule() {
     let mut rig = stocked();
@@ -1568,7 +1663,7 @@ async fn those_who_signed_and_those_who_sign_hear_of_another_rule() {
             rows(&seen, "holds").len(),
         ]
     };
-    for (account, reads) in [(lark, [1, 1, 1]), (own, [0, 1, 0])] {
+    for (account, reads) in [(lark, [1, 1, 1]), (own, [1, 1, 0])] {
         let rule = |policy: &str| format!("@account/approval {}={policy}", account.0);
         let named = |who: ObjId| rule(&format!("10 named:1:#{}", who.0));
         let _ = rig.tw.exec_ok(GOD, &named(old));
@@ -1609,14 +1704,16 @@ fn vault_row(frame: &Value, vault: VaultId) -> &Value {
 
 /// A thing on Ceres' exchange that backs a vault of `owner`'s, made by staff.
 fn chest(rig: &mut Rig, owner: ObjId) -> (ObjId, VaultId) {
+    chest_of(rig, &format!("#{}", owner.0))
+}
+
+/// [`chest`], for the owner that `@vault/create` reads in `owner`.
+fn chest_of(rig: &mut Rig, owner: &str) -> (ObjId, VaultId) {
     let room = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     let thing = mush_core::ObjKind::Thing;
     let made = rig.tw.world_mut().create(thing, "chest", GOD, Some(room));
     let made = made.expect("a chest");
-    let line = format!(
-        "@vault/create chest=container:#{} owner=#{}",
-        made.0, owner.0
-    );
+    let line = format!("@vault/create chest=container:#{} owner={owner}", made.0);
     let out = run(&mut rig.tw, GOD, &line);
     let backing = mush_economy::CustodyRef::Container(made);
     let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();

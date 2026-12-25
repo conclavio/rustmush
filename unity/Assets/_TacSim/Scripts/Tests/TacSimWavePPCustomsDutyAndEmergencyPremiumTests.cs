@@ -76,7 +76,7 @@ namespace TacSim.Tests
             var trade = BuildWavePPTradeFixture();
 
             // Unlicensed holder of strategic_ore is blocked
-            var blocked = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, "none", null);
+            var blocked = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, (false, "None"), null);
             Assert.AreEqual(12, blocked.HoldDutiableUnits);
             Assert.AreEqual(320000L, blocked.HoldDutiableCatalogMinor);
             Assert.AreEqual(6400L, blocked.KirkwoodTransitDutyMinor);
@@ -90,7 +90,7 @@ namespace TacSim.Tests
 
             // An active license and a claim on the ground: the claim is not one on a strategic rock.
             var claims = ClaimsFeed.Facts(ClaimsFeed.Own("ahuna", "Ahuna Flank", "A", 1, 40));
-            var claimed = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, "active", claims);
+            var claimed = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, (true, "In force"), claims);
             Assert.AreEqual("verify_papers", claimed.RestrictedStatus);
             Assert.AreEqual("restricted_risk", claimed.Status);
             Assert.AreEqual("Claim Not Checked", claimed.StatusLabel);

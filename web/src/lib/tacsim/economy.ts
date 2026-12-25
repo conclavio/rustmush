@@ -76,65 +76,12 @@ import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tr
 import type { BayAct, BayFacts } from "./bayDesk";
 import { canRenew, type ClaimFacts, type ClaimsFacts, type RigFacts } from "./fieldDesk";
 import type { JobFacts, RosterFacts } from "./jobsDesk";
+import type { DeskAct, DeskCard, TreasuryList, TreasurySums } from "./treasury";
 import type { OrderFacts } from "./worksDesk";
 import { asRow, listOf, numberIn, said, UNKNOWN } from "./worldFeeds";
 import {
-  CAMPAIGN_FORCES_OPS_NOTICE_RE,
   cleanSingleLineToken,
-  COOP_CASH_RE,
-  COOP_CHARTER_RE,
-  COOP_NO_ACCT_RE,
-  COOP_SALES_RE,
-  COOP_STMT_HEAD_RE,
-  COOP_TERMS_RE,
-  FLEET_ASSET_ASSIGNED_RE,
-  FLEET_ASSET_ENC_RE,
-  FLEET_ASSET_MORE_RE,
-  FLEET_ASSET_ROW_RE,
-  FLEET_ASSET_SHOW_HEAD_RE,
-  FLEET_ASSET_STOLEN_RE,
-  FLEET_CUSTODY_NOTICE_RE,
-  FLEET_GRANT_MORE_RE,
-  FLEET_VAULT_BACKING_RE,
-  FLEET_VAULT_HOLDS_RE,
-  FLEET_VAULT_ROW_RE,
-  FLEET_VAULT_SHOW_HEAD_RE,
-  INV_CONT_RES_RE,
-  INV_CONT_SHOW_RE,
-  INV_LOT_DETAIL_RE,
-  INV_LOT_LINEAGE_RE,
-  INV_LOT_ROW_RE,
-  INV_LOTS_CONT_RE,
-  INV_LOTS_HEAD_RE,
-  INV_LOTS_NOTICE_RE,
-  INV_POOL_ROW_RE,
-  INV_QUARANTINE_RE,
-  INV_RES_HEAD_RE,
-  INV_RES_ROW_RE,
-  INV_SHOW_HEAD_RE,
-  isUnitGrantJsonLine,
   isValidHullDbref,
-  OP_BOND_ROW_RE,
-  OP_DECLARED_RECEIPT_RE,
-  OP_HEAD_ROW_RE,
-  OP_LEGAL_TARGETS_ROW_RE,
-  OP_NOTICE_ONLY_RE,
-  OP_OBJECTIVE_ROW_RE,
-  OP_PARTICIPANTS_ROW_RE,
-  OP_RESOLVING_ROW_RE,
-  OP_STAKES_ROW_RE,
-  OP_STATE_ROW_RE,
-  parseCreditsMinor,
-  TREASURY_ACCOUNT_ROW_RE,
-  TREASURY_APPROVAL_ROW_RE,
-  TREASURY_CONTRACT_ROW_RE,
-  TREASURY_CUT_RE,
-  TREASURY_EMPTY_OR_NOTICE_RE,
-  TREASURY_HOLD_ROW_RE,
-  TREASURY_OBLIGATION_ROW_RE,
-  WRECK_LEDGER_NOTICE_RE,
-  WRECK_SITE_RE,
-  WRECK_TRUNC_RE,
 } from "./economyLines";
 
 export * from "./economyLines";
@@ -532,148 +479,23 @@ export function buildPriceChartGeometry(
 export const MAX_BAY_RIG_SLOTS = CONSTANTS.max_rig_slots;
 export const MAX_AWAIT_RIG_IC_HOURS = CONSTANTS.max_await_rig_ic_hours;
 
+/** The charter as the planners reckon with it: `coopStatement` in `treasury.ts` reads it from `port.finance`. */
 export interface ParsedCoopStatement {
+  /** False while there is no charter to reckon with, or none was read. */
   hasStatement: boolean;
   noCharter: boolean;
   hullName: string | null;
   mark: string | null;
-  stakeText: string | null;
   sharePermille: number;
-  buyoutText: string | null;
   buyoutMinor: number;
-  salesCount: number;
-  marginText: string | null;
-  sharePaidText: string | null;
-  cashAvailableText: string | null;
   cashAvailableMinor: number;
+  /** Whether the account that pays the buyout was read. */
   hasCashAccount: boolean;
   charterStatus: "in_force" | "bought_out" | "buyout_pending" | "ended" | "none";
   charterStatusLabel: string;
-  progressPct: number;
+  /** The server's gate. */
   canBuyout: boolean;
   shortfallMinor: number;
-}
-
-/**
- * Wave F: Parses verbatim `+coop/statement` lines into visual buyout progress telemetry.
- */
-export function parseCoopStatementLines(lines: readonly string[]): ParsedCoopStatement {
-  const empty = (): ParsedCoopStatement => ({
-    hasStatement: false,
-    noCharter: false,
-    hullName: null,
-    mark: null,
-    stakeText: null,
-    sharePermille: 0,
-    buyoutText: null,
-    buyoutMinor: 0,
-    salesCount: 0,
-    marginText: null,
-    sharePaidText: null,
-    cashAvailableText: null,
-    cashAvailableMinor: 0,
-    hasCashAccount: true,
-    charterStatus: "none",
-    charterStatusLabel: "No Charter",
-    progressPct: 0,
-    canBuyout: false,
-    shortfallMinor: 0,
-  });
-
-  let st = empty();
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      if (/^You hold no charter\.?$/i.test(line)) {
-        st = { ...empty(), noCharter: true };
-        continue;
-      }
-      const hm = COOP_STMT_HEAD_RE.exec(line);
-      if (hm && hm[1] && hm[2]) {
-        st = { ...empty(), hasStatement: true, hullName: hm[1].trim(), mark: hm[2].trim() };
-        continue;
-      }
-      const tm = COOP_TERMS_RE.exec(line);
-      if (tm && tm[1] && tm[2] && tm[3]) {
-        st.hasStatement = true;
-        st.stakeText = tm[1].trim();
-        st.sharePermille = Number.parseInt(tm[2], 10) || 0;
-        st.buyoutText = tm[3].trim();
-        st.buyoutMinor = parseCreditsMinor(st.buyoutText);
-        continue;
-      }
-      const sm = COOP_SALES_RE.exec(line);
-      if (sm && sm[1] && sm[2] && sm[3]) {
-        st.hasStatement = true;
-        st.salesCount = Number.parseInt(sm[1], 10) || 0;
-        st.marginText = sm[2].trim();
-        st.sharePaidText = sm[3].trim();
-        continue;
-      }
-      const cm = COOP_CASH_RE.exec(line);
-      if (cm && cm[1] && cm[2]) {
-        st.hasStatement = true;
-        st.hasCashAccount = true;
-        st.cashAvailableText = cm[1].trim();
-        st.cashAvailableMinor = parseCreditsMinor(st.cashAvailableText);
-        st.buyoutText = cm[2].trim();
-        st.buyoutMinor = parseCreditsMinor(st.buyoutText);
-        continue;
-      }
-      const nm = COOP_NO_ACCT_RE.exec(line);
-      if (nm && nm[1]) {
-        st.hasStatement = true;
-        st.hasCashAccount = false;
-        st.cashAvailableText = "0.00cr";
-        st.cashAvailableMinor = 0;
-        st.buyoutText = nm[1].trim();
-        st.buyoutMinor = parseCreditsMinor(st.buyoutText);
-        continue;
-      }
-      const chm = COOP_CHARTER_RE.exec(line);
-      if (chm && chm[1]) {
-        st.hasStatement = true;
-        const low = chm[1].trim().toLowerCase();
-        if (low.startsWith("in force")) {
-          st.charterStatus = "in_force";
-          st.charterStatusLabel = "In Force";
-        } else if (low.startsWith("bought out; the hull is yours")) {
-          st.charterStatus = "bought_out";
-          st.charterStatusLabel = "Bought Out — Hull Owned";
-        } else if (low.startsWith("bought out")) {
-          st.charterStatus = "bought_out";
-          st.charterStatusLabel = "Bought Out";
-        } else if (low.includes("buyout being entered")) {
-          st.charterStatus = "buyout_pending";
-          st.charterStatusLabel = "Buyout Pending";
-        } else if (low.startsWith("ended")) {
-          st.charterStatus = "ended";
-          st.charterStatusLabel = "Ended";
-        } else {
-          st.charterStatus = "none";
-          st.charterStatusLabel = "Not In Force";
-        }
-      }
-    }
-  }
-
-  if (st.hasStatement) {
-    if (st.charterStatus === "bought_out") {
-      st.progressPct = 100;
-      st.shortfallMinor = 0;
-      st.canBuyout = false;
-    } else if (st.buyoutMinor > 0) {
-      const pct = Math.round((Math.max(0, st.cashAvailableMinor) * 100) / st.buyoutMinor);
-      st.progressPct = Math.max(0, Math.min(100, pct));
-      st.shortfallMinor = Math.max(0, st.buyoutMinor - st.cashAvailableMinor);
-      st.canBuyout =
-        st.charterStatus === "in_force" &&
-        st.hasCashAccount &&
-        st.cashAvailableMinor >= st.buyoutMinor;
-    }
-  }
-  return st;
 }
 
 // Review B-58: Server `+market/post` (`crates/mush-market/src/commands.rs:1258-1266`,
@@ -774,51 +596,9 @@ export function normalizeLotIdToken(lotId: string | null | undefined): string | 
   return `lot#${hex}`;
 }
 
-export function formatInvLotsCommand(
-  vaultId: number | null | undefined,
-  commodityFilter?: string | null,
-  afterCursor?: string | null,
-): string | null {
-  if (typeof vaultId !== "number" || !Number.isFinite(vaultId) || Math.trunc(vaultId) <= 0) {
-    return null;
-  }
-  let cmd = `@inv/lots ${Math.trunc(vaultId)}`;
-  const cleanFilter = (optionWord(commodityFilter) ?? "").replace(/^tacsim:/i, "");
-  if (cleanFilter) cmd += ` ${cleanFilter}`;
-  const cleanAfter = optionWord(afterCursor);
-  if (cleanAfter) cmd += ` after=${cleanAfter}`;
-  return cmd;
-}
-
 export function formatInvLotInspectCommand(lotId: string): string | null {
   const norm = normalizeLotIdToken(lotId);
   return norm ? `@inv/lot ${norm}` : null;
-}
-
-export function formatInvSplitCommand(lotId: string, splitQty: number): string | null {
-  const norm = normalizeLotIdToken(lotId);
-  if (!norm || !Number.isFinite(splitQty) || Math.trunc(splitQty) < 1) return null;
-  return `@inv/split ${norm}=${Math.trunc(splitQty)}`;
-}
-
-export function formatInvMergeCommand(lotIds: readonly string[]): string | null {
-  const norms: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of lotIds) {
-    const norm = normalizeLotIdToken(raw);
-    if (!norm) return null;
-    if (!seen.has(norm)) {
-      seen.add(norm);
-      norms.push(norm);
-    }
-  }
-  if (norms.length < 2) return null;
-  return `@inv/merge ${norms.join(",")}`;
-}
-
-export function formatInvDissolveCommand(lotId: string): string | null {
-  const norm = normalizeLotIdToken(lotId);
-  return norm ? `@inv/dissolve ${norm}` : null;
 }
 
 export function formatInvCrystallizeCommand(
@@ -839,114 +619,6 @@ export function formatInvCrystallizeCommand(
       : null;
   const base = `@inv/crystallize ${Math.trunc(vaultId)}/${cleanGood}=${Math.trunc(qty)}`;
   return g !== null && g > 0 ? `${base}/${g}` : base;
-}
-
-export interface ParsedInventoryLot {
-  lotId: string;
-  quantity: number;
-  commodity: string;
-  grade: number;
-  vaultId: number | null;
-}
-
-export interface ParsedInventoryLotDetail {
-  lotId: string;
-  quantity: number;
-  commodity: string;
-  grade: number;
-  endpointText: string;
-  lineageDepth: number;
-  lineageLines: string[];
-}
-
-export interface ParsedInventoryLotsView {
-  vaultId: number | null;
-  endpointLabel: string | null;
-  lots: ParsedInventoryLot[];
-  empty: boolean;
-  continuationCmd: string | null;
-  inspectedDetail: ParsedInventoryLotDetail | null;
-  notice: string | null;
-}
-
-export function parseInventoryLotsLines(lines: readonly string[]): ParsedInventoryLotsView {
-  let vaultId: number | null = null;
-  let endpointLabel: string | null = null;
-  const lotsById = new Map<string, ParsedInventoryLot>();
-  let empty = false;
-  let continuationCmd: string | null = null;
-  let inspectedDetail: ParsedInventoryLotDetail | null = null;
-  let notice: string | null = null;
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      const hm = INV_LOTS_HEAD_RE.exec(line);
-      if (hm && hm[1]) {
-        endpointLabel = hm[1].trim();
-        vaultId = hm[2] ? Number.parseInt(hm[2], 10) : null;
-        lotsById.clear();
-        empty = false;
-        continuationCmd = null;
-        continue;
-      }
-      if (/^\(none\)$/i.test(line)) {
-        empty = true;
-        lotsById.clear();
-        continue;
-      }
-      const cm = INV_LOTS_CONT_RE.exec(line);
-      if (cm && cm[1]) {
-        continuationCmd = cm[1].trim();
-        continue;
-      }
-      const dm = INV_LOT_DETAIL_RE.exec(line);
-      if (dm && dm[1] && dm[2] && dm[3] && dm[4] && dm[5] && dm[6]) {
-        inspectedDetail = {
-          lotId: dm[1].toLowerCase(),
-          quantity: Number.parseInt(dm[2], 10),
-          commodity: dm[3].trim(),
-          grade: Number.parseInt(dm[4], 10),
-          endpointText: dm[5].trim(),
-          lineageDepth: Number.parseInt(dm[6], 10),
-          lineageLines: [],
-        };
-        continue;
-      }
-      if (inspectedDetail && INV_LOT_LINEAGE_RE.test(line)) {
-        inspectedDetail.lineageLines.push(line);
-        continue;
-      }
-      const rm = INV_LOT_ROW_RE.exec(line);
-      if (rm && rm[1] && rm[2] && rm[3] && rm[4]) {
-        const id = rm[1].toLowerCase();
-        lotsById.set(id, {
-          lotId: id,
-          quantity: Number.parseInt(rm[2], 10),
-          commodity: rm[3].trim(),
-          grade: Number.parseInt(rm[4], 10),
-          vaultId,
-        });
-        empty = false;
-        continue;
-      }
-      if (INV_LOTS_NOTICE_RE.test(line)) {
-        notice = line;
-      }
-    }
-  }
-
-  return {
-    vaultId,
-    endpointLabel,
-    lots: [...lotsById.values()],
-    empty: empty && lotsById.size === 0,
-    continuationCmd,
-    inspectedDetail,
-    notice,
-  };
 }
 
 export type SailingOrderLegAction = "buy" | "sell" | "depart" | "stop" | "await";
@@ -1351,15 +1023,6 @@ function normalizeNumericIdToken(raw: string | number | null | undefined): strin
   return /^\d+$/.test(digits) && Number(digits) > 0 ? digits : "";
 }
 
-export function formatAccountListCommand(): string {
-  return "@account/list";
-}
-
-export function formatAccountShowCommand(accountId: string | number | null | undefined): string | null {
-  const id = normalizeNumericIdToken(accountId);
-  return id ? `@account/show #${id}` : null;
-}
-
 export function formatEconPayCommand(
   fromAccountId: string | number | null | undefined,
   toAccountId: string | number | null | undefined,
@@ -1374,42 +1037,6 @@ export function formatEconPayCommand(
   const asset = normalizeNumericIdToken(assetObjId);
   if (asset) cmd += ` asset=#${asset}`;
   return cmd;
-}
-
-export function formatEconHistoryCommand(
-  accountId: string | number | null | undefined,
-  count?: number | null,
-): string | null {
-  const id = normalizeNumericIdToken(accountId);
-  if (!id) return null;
-  const n =
-    typeof count === "number" && Number.isFinite(count) && Math.trunc(count) > 0
-      ? Math.max(1, Math.min(20, Math.trunc(count)))
-      : 0;
-  return n > 0 ? `@econ/history #${id} ${n}` : `@econ/history #${id}`;
-}
-
-export function formatEconApprovalsCommand(): string {
-  return "@econ/approvals";
-}
-
-export function formatEconApprovalDecisionCommand(
-  requestId: string | number | null | undefined,
-  approve: boolean,
-): string | null {
-  const id = normalizeNumericIdToken(requestId);
-  if (!id) return null;
-  return approve ? `@econ/approve #${id}` : `@econ/deny #${id}`;
-}
-
-export function formatHoldListCommand(accountId?: string | number | null): string {
-  const id = normalizeNumericIdToken(accountId);
-  return id ? `@hold/list account=#${id}` : "@hold/list";
-}
-
-export function formatHoldShowCommand(holdId: string | number | null | undefined): string | null {
-  const id = normalizeNumericIdToken(holdId);
-  return id ? `@hold/show #${id}` : null;
 }
 
 export function formatHoldPlaceCommand(
@@ -1436,331 +1063,14 @@ export function formatHoldPlaceCommand(
   return cmd;
 }
 
-export function formatHoldReleaseCommand(holdId: string | number | null | undefined): string | null {
-  const id = normalizeNumericIdToken(holdId);
-  return id ? `@hold/release #${id}` : null;
-}
-
-export function formatHoldCaptureCommand(
-  holdId: string | number | null | undefined,
-  toAccountId: string | number | null | undefined,
-  credits: number,
-): string | null {
-  const id = normalizeNumericIdToken(holdId);
-  const to = normalizeNumericIdToken(toAccountId);
-  const minor = creditsToMinorInt(credits);
-  if (!id || !to || minor <= 0) return null;
-  return `@hold/capture #${id}=#${to} ${minor}`;
-}
-
-export function formatObligationListCommand(): string {
-  return "@obligation/list";
-}
-
-export type ObligationDeskAction = "show" | "cancel" | "advance" | "reinstate";
-
-export function formatObligationActionCommand(
-  obligationId: string | number | null | undefined,
-  action: ObligationDeskAction,
-): string | null {
-  const id = normalizeNumericIdToken(obligationId);
-  if (!id) return null;
-  return `@obligation/${action} #${id}`;
-}
-
-export function formatContractListCommand(): string {
-  return "@contract/list";
-}
-
-export type ContractDeskAction =
-  | "show"
-  | "accept"
-  | "dispute"
-  | "cancel"
-  | "agree_settle"
-  | "agree_refund"
-  | "attest";
-
-export function formatContractActionCommand(
-  contractId: string | number | null | undefined,
-  action: ContractDeskAction,
-  conditionIndex?: number | null,
-): string | null {
-  const id = normalizeNumericIdToken(contractId);
-  if (!id) return null;
-  if (action === "agree_settle") return `@contract/agree #${id}=settle`;
-  if (action === "agree_refund") return `@contract/agree #${id}=refund`;
-  if (action === "attest") {
-    // `@contract/show` numbers the conditions from 0.
-    if (typeof conditionIndex !== "number" || !Number.isFinite(conditionIndex) || conditionIndex < 0) return null;
-    return `@contract/attest #${id}=${Math.trunc(conditionIndex)}`;
-  }
-  return `@contract/${action} #${id}`;
-}
-
-export interface ParsedTreasuryAccountRow {
-  id: string;
-  name: string;
-  instrument: string;
-  balanceText: string;
-  status: string;
-  hasApprovalRule: boolean;
-  showCommand: string;
-  historyCommand: string;
-  holdsCommand: string;
-}
-
-export interface ParsedTreasuryApprovalRow {
-  id: string;
-  requester: string;
-  approvalCount: number;
-  accountsText: string;
-  isYours: boolean;
-  alreadyApproved: boolean;
-  /** Four-eyes rule: actor cannot approve their own request or approve twice. */
-  canDecide: boolean;
-  approveCommand: string;
-  denyCommand: string;
-}
-
-export interface ParsedTreasuryHoldRow {
-  id: string;
-  accountText: string;
-  amountText: string;
-  status: string;
-  isActive: boolean;
-  showCommand: string;
-  releaseCommand: string;
-}
-
-export interface ParsedTreasuryObligationRow {
-  id: string;
-  debitAccount: string;
-  creditAccount: string;
-  amountText: string;
-  status: string;
-  isDelinquent: boolean;
-  showCommand: string;
-  advanceCommand: string;
-  reinstateCommand: string;
-  cancelCommand: string;
-}
-
-export interface ParsedTreasuryContractRow {
-  id: string;
-  name: string;
-  state: string;
-  partyCount: number | null;
-  isNotice: boolean;
-  showCommand: string;
-  acceptCommand: string;
-  disputeCommand: string;
-  agreeSettleCommand: string;
-  agreeRefundCommand: string;
-  cancelCommand: string;
-}
-
-export interface ParsedTreasuryGovernanceDesk {
-  accounts: ParsedTreasuryAccountRow[];
-  approvals: ParsedTreasuryApprovalRow[];
-  holds: ParsedTreasuryHoldRow[];
-  obligations: ParsedTreasuryObligationRow[];
-  contracts: ParsedTreasuryContractRow[];
-  /** How many rows of a list the server left out. */
-  notShown: Partial<Record<"accounts" | "approvals" | "holds" | "obligations" | "contracts", number>>;
-  statusNotices: string[];
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-export function parseTreasuryGovernanceLines(
-  lines: readonly string[],
-): ParsedTreasuryGovernanceDesk {
-  const accountsById = new Map<string, ParsedTreasuryAccountRow>();
-  const approvalsById = new Map<string, ParsedTreasuryApprovalRow>();
-  const holdsById = new Map<string, ParsedTreasuryHoldRow>();
-  const obligationsById = new Map<string, ParsedTreasuryObligationRow>();
-  const contractsById = new Map<string, ParsedTreasuryContractRow>();
-  const statusNotices: string[] = [];
-  const notShown: ParsedTreasuryGovernanceDesk["notShown"] = {};
-  let list: keyof typeof notShown | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    const cut = TREASURY_CUT_RE.exec(s);
-    if (cut) {
-      if (list) notShown[list] = Number(cut[1]);
-      list = null;
-      continue;
-    }
-
-    if (/^No accounts\.$/i.test(s)) {
-      accountsById.clear();
-      statusNotices.push(s);
-      continue;
-    }
-    if (/^No approval requests await you\.$/i.test(s)) {
-      approvalsById.clear();
-      statusNotices.push(s);
-      continue;
-    }
-    if (/^No holds\.$/i.test(s)) {
-      holdsById.clear();
-      statusNotices.push(s);
-      continue;
-    }
-    if (/^No obligations\.$/i.test(s)) {
-      obligationsById.clear();
-      statusNotices.push(s);
-      continue;
-    }
-    if (/^No contracts\.$/i.test(s)) {
-      contractsById.clear();
-      statusNotices.push(s);
-      continue;
-    }
-
-    const mAcct = s.match(TREASURY_ACCOUNT_ROW_RE);
-    if (mAcct) {
-      list = "accounts";
-      const id = mAcct[1]!;
-      accountsById.set(id, {
-        id,
-        name: mAcct[2]!.trim(),
-        instrument: mAcct[3]!.trim(),
-        balanceText: mAcct[4]!.trim(),
-        status: mAcct[5]!.trim(),
-        hasApprovalRule: Boolean(mAcct[6]),
-        showCommand: `@account/show #${id}`,
-        historyCommand: `@econ/history #${id}`,
-        holdsCommand: `@hold/list account=#${id}`,
-      });
-      continue;
-    }
-
-    const mAppr = s.match(TREASURY_APPROVAL_ROW_RE);
-    if (mAppr) {
-      list = "approvals";
-      const id = mAppr[1]!;
-      const isYours = /\(yours\)/i.test(s);
-      const alreadyApproved = /\[approved\]/i.test(s);
-      approvalsById.set(id, {
-        id,
-        requester: mAppr[2]!.trim(),
-        approvalCount: Number.parseInt(mAppr[3]!, 10) || 0,
-        accountsText: mAppr[4]!.replace(/\s*\(yours\)|\s*\[approved\]/gi, "").trim(),
-        isYours,
-        alreadyApproved,
-        canDecide: !isYours && !alreadyApproved,
-        approveCommand: `@econ/approve #${id}`,
-        denyCommand: `@econ/deny #${id}`,
-      });
-      continue;
-    }
-
-    const mHold = s.match(TREASURY_HOLD_ROW_RE);
-    if (mHold) {
-      list = "holds";
-      const id = mHold[1]!;
-      const status = mHold[4]!.trim().toLowerCase();
-      holdsById.set(id, {
-        id,
-        accountText: mHold[2]!.trim(),
-        amountText: mHold[3]!.trim(),
-        status,
-        isActive: status === "held",
-        showCommand: `@hold/show #${id}`,
-        releaseCommand: `@hold/release #${id}`,
-      });
-      continue;
-    }
-
-    const mObl = s.match(TREASURY_OBLIGATION_ROW_RE);
-    if (mObl) {
-      list = "obligations";
-      const id = mObl[1]!;
-      const status = mObl[5]!.trim();
-      obligationsById.set(id, {
-        id,
-        debitAccount: mObl[2]!.trim(),
-        creditAccount: mObl[3]!.trim(),
-        amountText: mObl[4]!.trim(),
-        status,
-        isDelinquent: /delinquent/i.test(status),
-        showCommand: `@obligation/show #${id}`,
-        advanceCommand: `@obligation/advance #${id}`,
-        reinstateCommand: `@obligation/reinstate #${id}`,
-        cancelCommand: `@obligation/cancel #${id}`,
-      });
-      continue;
-    }
-
-    const mCon = s.match(TREASURY_CONTRACT_ROW_RE);
-    if (mCon) {
-      list = "contracts";
-      const id = mCon[1]!;
-      const partyCount = mCon[4] ? Number.parseInt(mCon[4], 10) : null;
-      contractsById.set(id, {
-        id,
-        name: mCon[2]!.trim(),
-        state: mCon[3]!.trim(),
-        partyCount,
-        isNotice: partyCount === null,
-        showCommand: `@contract/show #${id}`,
-        acceptCommand: `@contract/accept #${id}`,
-        disputeCommand: `@contract/dispute #${id}`,
-        agreeSettleCommand: `@contract/agree #${id}=settle`,
-        agreeRefundCommand: `@contract/agree #${id}=refund`,
-        cancelCommand: `@contract/cancel #${id}`,
-      });
-      continue;
-    }
-
-    if (TREASURY_EMPTY_OR_NOTICE_RE.test(s)) {
-      statusNotices.push(s);
-    }
-  }
-
-  const accounts = [...accountsById.values()];
-  const approvals = [...approvalsById.values()];
-  const holds = [...holdsById.values()];
-  const obligations = [...obligationsById.values()];
-  const contracts = [...contractsById.values()];
-  const latestNotice = statusNotices.length > 0 ? statusNotices[statusNotices.length - 1]! : null;
-  const hasData =
-    accounts.length > 0 ||
-    approvals.length > 0 ||
-    holds.length > 0 ||
-    obligations.length > 0 ||
-    contracts.length > 0 ||
-    latestNotice !== null;
-
-  return {
-    accounts,
-    approvals,
-    holds,
-    obligations,
-    contracts,
-    notShown,
-    statusNotices: statusNotices.slice(-6),
-    latestNotice,
-    hasData,
-  };
-}
-
-// ---- Wave OF: Fleet Asset Title/Custody, Vaults & Hull Unit-Grants Console ----
-
-export type AssetStolenVisibility = "public" | "restricted" | "covert";
+// ---- Wave OF: the commands on an asset and on a unit grant ----
 
 export type UnitGrantCapability =
   | "operate_crew"
   | "deploy"
   | "command_assigned_ai"
   | "recover_load"
-  | "maintain_refit"
-  | "transfer_abandon_title";
+  | "maintain_refit";
 
 export const UNIT_GRANT_CAPABILITIES: readonly { id: UnitGrantCapability; label: string }[] = [
   { id: "operate_crew", label: "Operate Crew" },
@@ -1768,7 +1078,6 @@ export const UNIT_GRANT_CAPABILITIES: readonly { id: UnitGrantCapability; label:
   { id: "command_assigned_ai", label: "Command Assigned AI" },
   { id: "recover_load", label: "Recover & Load" },
   { id: "maintain_refit", label: "Maintain & Refit" },
-  { id: "transfer_abandon_title", label: "Transfer / Abandon Title" },
 ];
 
 const SAFE_PRINCIPAL_TOKEN_RE = /^(?:#[1-9]\d*|org:[A-Za-z0-9_.-]+|sys:[A-Za-z0-9_.-]+|[A-Za-z][A-Za-z0-9_.-]{0,47})$/;
@@ -1784,38 +1093,6 @@ function normalizeUnitCapability(raw: string | null | undefined): UnitGrantCapab
     if (item.id === clean) return item.id;
   }
   return "";
-}
-
-export function formatAssetListCommand(opts?: {
-  owner?: string | null;
-  scope?: string | number | null;
-  afterId?: string | number | null;
-}): string {
-  const parts: string[] = ["@asset/list"];
-  const owner = normalizePrincipalToken(opts?.owner);
-  if (owner) parts.push(`owner=${owner}`);
-  const scope = normalizeNumericIdToken(opts?.scope);
-  if (scope) parts.push(`scope=${scope}`);
-  const after = normalizeNumericIdToken(opts?.afterId);
-  if (after) parts.push(`after=#${after}`);
-  return parts.join(" ");
-}
-
-export function formatAssetShowCommand(objId: string | number | null | undefined): string | null {
-  const id = normalizeNumericIdToken(objId);
-  return id ? `@asset/show #${id}` : null;
-}
-
-export function formatAssetTransferCommand(
-  objId: string | number | null | undefined,
-  principal: string | null | undefined,
-  scopeId?: string | number | null,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  const to = normalizePrincipalToken(principal);
-  if (!id || !to) return null;
-  const scope = normalizeNumericIdToken(scopeId);
-  return scope ? `@asset/transfer #${id}=${to} scope=${scope}` : `@asset/transfer #${id}=${to}`;
 }
 
 export function formatAssetAssignCommand(
@@ -1841,59 +1118,6 @@ export function formatAssetUnassignCommand(objId: string | number | null | undef
   return id ? `@asset/unassign #${id}` : null;
 }
 
-export function formatAssetMaintenanceCommand(
-  objId: string | number | null | undefined,
-  accountIdOrNone: string | number | null | undefined,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  if (!id) return null;
-  const raw = String(accountIdOrNone ?? "").trim().toLowerCase();
-  if (raw === "none") return `@asset/maintenance #${id}=none`;
-  const acct = normalizeNumericIdToken(raw);
-  return acct ? `@asset/maintenance #${id}=#${acct}` : null;
-}
-
-export function formatAssetStolenCommand(
-  objId: string | number | null | undefined,
-  visibility: AssetStolenVisibility,
-  reason?: string | null,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  if (!id) return null;
-  if (visibility !== "public" && visibility !== "restricted" && visibility !== "covert") return null;
-  const cleanReason = (reason ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 80);
-  return cleanReason ? `@asset/stolen #${id}=${visibility} ${cleanReason}` : `@asset/stolen #${id}=${visibility}`;
-}
-
-export function formatAssetReleaseCommand(
-  objId: string | number | null | undefined,
-  encumbranceIndex: number,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  const idx = Number.isFinite(encumbranceIndex) ? Math.trunc(encumbranceIndex) : 0;
-  if (!id || idx <= 0) return null;
-  return `@asset/release #${id}=${idx}`;
-}
-
-export function formatAssetWriteoffCommand(
-  objId: string | number | null | undefined,
-  reason: string | null | undefined,
-): string | null {
-  const id = normalizeNumericIdToken(objId);
-  const cleanReason = (reason ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 80);
-  if (!id || !cleanReason) return null;
-  return `@asset/writeoff #${id}=${cleanReason}`;
-}
-
-export function formatVaultListCommand(): string {
-  return "@vault/list";
-}
-
-export function formatVaultShowCommand(vaultId: string | number | null | undefined): string | null {
-  const id = normalizeNumericIdToken(vaultId);
-  return id ? `@vault/show #${id}` : null;
-}
-
 export function formatVaultDepositCommand(
   objId: string | number | null | undefined,
   vaultId: string | number | null | undefined,
@@ -1907,12 +1131,11 @@ export function formatVaultDepositCommand(
 export function formatVaultWithdrawCommand(
   objId: string | number | null | undefined,
   vaultId: string | number | null | undefined,
-  toHere = false,
 ): string | null {
   const obj = normalizeNumericIdToken(objId);
   const v = normalizeNumericIdToken(vaultId);
   if (!obj || !v) return null;
-  return toHere ? `@vault/withdraw #${obj}=#${v} to=here` : `@vault/withdraw #${obj}=#${v}`;
+  return `@vault/withdraw #${obj}=#${v}`;
 }
 
 export function formatVaultCloseCommand(vaultId: string | number | null | undefined): string | null {
@@ -1920,20 +1143,14 @@ export function formatVaultCloseCommand(vaultId: string | number | null | undefi
   return v ? `@vault/close #${v}` : null;
 }
 
-export function formatUnitGrantListCommand(afterId?: string | number | null): string {
-  const after = normalizeNumericIdToken(afterId);
-  return after ? `@unitgrant/list ${after}` : "@unitgrant/list";
-}
-
 export function formatUnitGrantCheckCommand(
   unitId: string | number | null | undefined,
   capability: string | null | undefined,
-  delegate = false,
 ): string | null {
   const unit = normalizeNumericIdToken(unitId);
   const cap = normalizeUnitCapability(capability);
   if (!unit || !cap) return null;
-  return delegate ? `@unitgrant/check #${unit}=${cap} delegate` : `@unitgrant/check #${unit}=${cap}`;
+  return `@unitgrant/check #${unit}=${cap}`;
 }
 
 export function formatUnitGrantIssueCommand(
@@ -1944,7 +1161,6 @@ export function formatUnitGrantIssueCommand(
     delegate?: boolean;
     untilUnix?: number | null;
     parentGrantId?: string | number | null;
-    returnOnly?: boolean;
   },
 ): string | null {
   const unit = normalizeNumericIdToken(unitId);
@@ -1958,7 +1174,6 @@ export function formatUnitGrantIssueCommand(
   }
   const parent = normalizeNumericIdToken(opts?.parentGrantId);
   if (parent) parts.push(`parent=${parent}`);
-  if (opts?.returnOnly) parts.push("return-only");
   return parts.join(" ");
 }
 
@@ -1967,342 +1182,13 @@ export function formatUnitGrantRevokeCommand(grantId: string | number | null | u
   return id ? `@unitgrant/revoke ${id}` : null;
 }
 
-export interface ParsedFleetAssetRow {
-  id: string;
-  name: string;
-  owner: string;
-  lifecycle: string;
-  frozen: boolean;
-  showCommand: string;
-  unassignCommand: string;
-}
-
-export interface ParsedFleetAssetDetail {
-  id: string;
-  titleOwner: string;
-  lifecycle: string;
-  assignmentText: string;
-  encumbranceCount: number;
-  stolenText: string | null;
-}
-
-export interface ParsedFleetVaultRow {
-  id: string;
-  name: string;
-  owner: string;
-  status: string;
-  isActive: boolean;
-  showCommand: string;
-  closeCommand: string;
-}
-
-export interface ParsedFleetVaultHeldObject {
-  id: string;
-  name: string;
-  withdrawCommand: string;
-  withdrawHereCommand: string;
-}
-
-export interface ParsedFleetVaultDetail {
-  id: string;
-  name: string;
-  owner: string;
-  status: string;
-  backingText: string | null;
-  isEmpty: boolean;
-  heldObjects: ParsedFleetVaultHeldObject[];
-}
-
-export interface ParsedUnitGrantRow {
-  id: string;
-  grantor: string;
-  granteeLabel: string;
-  capability: string;
-  scopeLabel: string;
-  delegable: boolean;
-  returnOnly: boolean;
-  validUntil: number | null;
-  status: string;
-  isActive: boolean;
-  revokeCommand: string;
-}
-
-export interface ParsedFleetCustodyDesk {
-  assets: ParsedFleetAssetRow[];
-  assetDetail: ParsedFleetAssetDetail | null;
-  assetsNextAfter: string | null;
-  vaults: ParsedFleetVaultRow[];
-  vaultDetail: ParsedFleetVaultDetail | null;
-  unitGrants: ParsedUnitGrantRow[];
-  grantsNextAfter: string | null;
-  permissionCheckNotice: string | null;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-function tryParseUnitGrantJson(line: string): ParsedUnitGrantRow | null {
-  if (!isUnitGrantJsonLine(line)) return null;
-  try {
-    const obj = JSON.parse(line) as Record<string, unknown>;
-    const rawId = obj.id;
-    const id = typeof rawId === "number" && Number.isFinite(rawId) && rawId > 0 ? String(Math.trunc(rawId)) : "";
-    const capability = typeof obj.capability === "string" ? obj.capability : "";
-    if (!id || !capability) return null;
-    const grantor = typeof obj.grantor === "number" ? `#${Math.trunc(obj.grantor)}` : String(obj.grantor ?? "?");
-
-    let granteeLabel = "Unknown";
-    const g = obj.grantee as Record<string, unknown> | undefined;
-    if (g && typeof g === "object") {
-      if (typeof g.Character === "number") {
-        granteeLabel = `#${Math.trunc(g.Character)}`;
-      } else if (g.Organization && typeof g.Organization === "object") {
-        const orgObj = g.Organization as Record<string, unknown>;
-        granteeLabel = `org:${String(orgObj.organization ?? "?")} (scope ${String(orgObj.scope ?? "?")})`;
-      } else if (g.CurrentLeader && typeof g.CurrentLeader === "object") {
-        const mObj = g.CurrentLeader as Record<string, unknown>;
-        granteeLabel = `Mission #${String(mObj.mission ?? "?")} Leader`;
-      }
-    }
-
-    let scopeLabel = "Scope";
-    const sc = obj.scope as Record<string, unknown> | undefined;
-    if (sc && typeof sc === "object") {
-      if (sc.Units && typeof sc.Units === "object") {
-        const units = (sc.Units as Record<string, unknown>).units;
-        if (Array.isArray(units)) {
-          scopeLabel = units.map((u) => `#${String(u)}`).join(", ");
-        }
-      } else if (sc.OrganizationControlled && typeof sc.OrganizationControlled === "object") {
-        const oc = sc.OrganizationControlled as Record<string, unknown>;
-        scopeLabel = `org-controlled:${String(oc.organization ?? "?")}`;
-      }
-    }
-
-    const status = typeof obj.status === "string" ? obj.status.toLowerCase() : "active";
-    const delegable = obj.delegable === true;
-    const returnOnly = typeof obj.recovery === "string" && obj.recovery.toLowerCase() === "return_only";
-    const validUntil = typeof obj.valid_until === "number" && Number.isFinite(obj.valid_until) ? Math.trunc(obj.valid_until) : null;
-    return {
-      id,
-      grantor,
-      granteeLabel,
-      capability,
-      scopeLabel,
-      delegable,
-      returnOnly,
-      validUntil,
-      status,
-      isActive: status === "active",
-      revokeCommand: `@unitgrant/revoke ${id}`,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCustodyDesk {
-  const assetsById = new Map<string, ParsedFleetAssetRow>();
-  const vaultsById = new Map<string, ParsedFleetVaultRow>();
-  const grantsById = new Map<string, ParsedUnitGrantRow>();
-  let assetDetail: ParsedFleetAssetDetail | null = null;
-  let assetsNextAfter: string | null = null;
-  let vaultDetail: ParsedFleetVaultDetail | null = null;
-  let grantsNextAfter: string | null = null;
-  let permissionCheckNotice: string | null = null;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    if (/^No assets\.$/i.test(s)) {
-      assetsById.clear();
-      assetsNextAfter = null;
-      latestNotice = s;
-      continue;
-    }
-    if (/^No vaults\.$/i.test(s)) {
-      vaultsById.clear();
-      latestNotice = s;
-      continue;
-    }
-    if (/^No visible unit grants\.$/i.test(s)) {
-      grantsById.clear();
-      grantsNextAfter = null;
-      latestNotice = s;
-      continue;
-    }
-    if (/^Unit permission is (?:currently allowed|unavailable)\.$/i.test(s)) {
-      permissionCheckNotice = s;
-      latestNotice = s;
-      continue;
-    }
-
-    const grant = tryParseUnitGrantJson(s);
-    if (grant) {
-      grantsById.set(grant.id, grant);
-      continue;
-    }
-
-    const mGrantMore = s.match(FLEET_GRANT_MORE_RE);
-    if (mGrantMore) {
-      grantsNextAfter = mGrantMore[1]!;
-      continue;
-    }
-
-    const mAssetMore = s.match(FLEET_ASSET_MORE_RE);
-    if (mAssetMore) {
-      assetsNextAfter = mAssetMore[1]!;
-      continue;
-    }
-
-    const mVaultHead = s.match(FLEET_VAULT_SHOW_HEAD_RE);
-    if (mVaultHead) {
-      vaultDetail = {
-        id: mVaultHead[1]!,
-        name: mVaultHead[2]!.trim(),
-        owner: mVaultHead[3]!.trim(),
-        status: mVaultHead[4]!.trim(),
-        backingText: null,
-        isEmpty: false,
-        heldObjects: [],
-      };
-      continue;
-    }
-    if (vaultDetail) {
-      const mBack = s.match(FLEET_VAULT_BACKING_RE);
-      if (mBack) {
-        vaultDetail.backingText = `#${mBack[1]} (${mBack[2]!.trim()})`;
-        continue;
-      }
-      const mHolds = s.match(FLEET_VAULT_HOLDS_RE);
-      if (mHolds) {
-        const oid = mHolds[1]!;
-        vaultDetail.heldObjects.push({
-          id: oid,
-          name: mHolds[2]!.trim(),
-          withdrawCommand: `@vault/withdraw #${oid}=#${vaultDetail.id}`,
-          withdrawHereCommand: `@vault/withdraw #${oid}=#${vaultDetail.id} to=here`,
-        });
-        continue;
-      }
-      if (/^empty$/i.test(s)) {
-        vaultDetail.isEmpty = true;
-        continue;
-      }
-    }
-
-    const mAssetHead = s.match(FLEET_ASSET_SHOW_HEAD_RE);
-    if (mAssetHead) {
-      assetDetail = {
-        id: mAssetHead[1]!,
-        titleOwner: mAssetHead[2]!.trim(),
-        lifecycle: mAssetHead[3]!.trim(),
-        assignmentText: "Unassigned",
-        encumbranceCount: 0,
-        stolenText: null,
-      };
-      continue;
-    }
-    if (assetDetail) {
-      const mAssign = s.match(FLEET_ASSET_ASSIGNED_RE);
-      if (mAssign) {
-        assetDetail.assignmentText = mAssign[2]?.trim()
-          ? `${mAssign[1]!.trim()} (${mAssign[2]!.trim()})`
-          : mAssign[1]!.trim();
-        continue;
-      }
-      if (/^unassigned$/i.test(s)) {
-        assetDetail.assignmentText = "Unassigned";
-        continue;
-      }
-      const mEnc = s.match(FLEET_ASSET_ENC_RE);
-      if (mEnc) {
-        assetDetail.encumbranceCount = Number.parseInt(mEnc[1]!, 10) || 0;
-        continue;
-      }
-      const mStolen = s.match(FLEET_ASSET_STOLEN_RE);
-      if (mStolen) {
-        assetDetail.stolenText = mStolen[1]!.trim();
-        continue;
-      }
-    }
-
-    const mVaultRow = s.match(FLEET_VAULT_ROW_RE);
-    if (mVaultRow) {
-      const id = mVaultRow[1]!;
-      const status = mVaultRow[4]!.trim();
-      vaultsById.set(id, {
-        id,
-        name: mVaultRow[2]!.trim(),
-        owner: mVaultRow[3]!.trim(),
-        status,
-        isActive: /active/i.test(status),
-        showCommand: `@vault/show #${id}`,
-        closeCommand: `@vault/close #${id}`,
-      });
-      continue;
-    }
-
-    const mAssetRow = s.match(FLEET_ASSET_ROW_RE);
-    if (mAssetRow) {
-      const id = mAssetRow[1]!;
-      assetsById.set(id, {
-        id,
-        name: mAssetRow[2]!.trim(),
-        owner: mAssetRow[3]!.trim(),
-        lifecycle: mAssetRow[4]!.trim(),
-        frozen: Boolean(mAssetRow[5]),
-        showCommand: `@asset/show #${id}`,
-        unassignCommand: `@asset/unassign #${id}`,
-      });
-      continue;
-    }
-
-    if (FLEET_CUSTODY_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  const assets = [...assetsById.values()];
-  const vaults = [...vaultsById.values()];
-  const unitGrants = [...grantsById.values()];
-  const hasData =
-    assets.length > 0 ||
-    vaults.length > 0 ||
-    unitGrants.length > 0 ||
-    assetDetail !== null ||
-    vaultDetail !== null ||
-    permissionCheckNotice !== null ||
-    latestNotice !== null;
-
-  return {
-    assets,
-    assetDetail,
-    assetsNextAfter,
-    vaults,
-    vaultDetail,
-    unitGrants,
-    grantsNextAfter,
-    permissionCheckNotice,
-    latestNotice,
-    hasData,
-  };
-}
-
-// ---- Wave OI: Wreck Stranded-Lot Salvage Recovery, Inv Reservations/Pool Ledger ----
+// ---- Wave OI: the commands on a vault ----
 
 const INV_LOT_ID_RE = /^(?:lot#)?([0-9a-f]{16})$/i;
-const SAFE_ORG_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
 
 export function normalizeInventoryLotId(raw: string | null | undefined): string {
   const m = INV_LOT_ID_RE.exec((raw ?? "").trim());
   return m && m[1] ? `lot#${m[1].toLowerCase()}` : "";
-}
-
-export function formatInvSalvageStatusCommand(wreckId?: string | number | null): string {
-  const id = normalizeNumericIdToken(wreckId);
-  return id ? `@salvage/status #${id}` : "@salvage/status";
 }
 
 export function formatInvSalvageRecoverCommand(
@@ -2319,192 +1205,14 @@ export function formatInvSalvageRecoverCommand(
   return `@salvage/recover ${wreck}/${fromEp}/${lot}=${toEp}`;
 }
 
-export function formatInvShowCommand(
-  endpointId: string | number | null | undefined,
-  afterCursor?: string | null,
-): string | null {
+export function formatInvShowCommand(endpointId: string | number | null | undefined): string | null {
   const ep = normalizeNumericIdToken(endpointId);
-  if (!ep) return null;
-  const cur = (afterCursor ?? "").trim().replace(/\s+/g, "");
-  return cur ? `@inv/show ${ep} after=${cur}` : `@inv/show ${ep}`;
+  return ep ? `@inv/show ${ep}` : null;
 }
 
-export function formatInvReservationsCommand(
-  endpointId: string | number | null | undefined,
-  afterCursor?: string | null,
-): string | null {
+export function formatInvReservationsCommand(endpointId: string | number | null | undefined): string | null {
   const ep = normalizeNumericIdToken(endpointId);
-  if (!ep) return null;
-  const cur = (afterCursor ?? "").trim().replace(/\s+/g, "");
-  return cur ? `@inv/reservations ${ep} after=${cur}` : `@inv/reservations ${ep}`;
-}
-
-export interface ParsedWreckSalvageSite {
-  wreckId: string;
-  siteId: string;
-  endpointId: string;
-  siteToken: string;
-  listLotsCommand: string;
-}
-
-export interface ParsedInvPoolCommodityRow {
-  commodity: string;
-  heldReservations: number;
-}
-
-export interface ParsedInvReservationRow {
-  commodity: string;
-  amount: string;
-  reservationHex: string;
-  state: string;
-}
-
-export interface ParsedWreckAndLedgerDesk {
-  wreckSites: ParsedWreckSalvageSite[];
-  wreckTruncatedNotice: string | null;
-  endpointHeader: string | null;
-  quarantineReason: string | null;
-  poolRows: ParsedInvPoolCommodityRow[];
-  poolNextAfter: string | null;
-  poolEmpty: boolean;
-  reservationsHeader: string | null;
-  reservations: ParsedInvReservationRow[];
-  reservationsNextAfter: string | null;
-  reservationsEmpty: boolean;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-export function parseWreckAndLedgerLines(lines: readonly string[]): ParsedWreckAndLedgerDesk {
-  const wreckMap = new Map<string, ParsedWreckSalvageSite>();
-  let wreckTruncatedNotice: string | null = null;
-  let endpointHeader: string | null = null;
-  let quarantineReason: string | null = null;
-  const poolRows: ParsedInvPoolCommodityRow[] = [];
-  let poolNextAfter: string | null = null;
-  let poolEmpty = false;
-  let reservationsHeader: string | null = null;
-  const reservations: ParsedInvReservationRow[] = [];
-  let reservationsNextAfter: string | null = null;
-  let reservationsEmpty = false;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    if (/^\(nothing to recover\)$/i.test(s)) {
-      wreckMap.clear();
-      wreckTruncatedNotice = null;
-      latestNotice = s;
-      continue;
-    }
-
-    const mWreck = s.match(WRECK_SITE_RE);
-    if (mWreck) {
-      const token = mWreck[4]!;
-      wreckMap.set(token, {
-        wreckId: mWreck[1]!,
-        siteId: mWreck[2]!,
-        endpointId: mWreck[3]!,
-        siteToken: token,
-        listLotsCommand: `@inv/lots ${mWreck[3]}`,
-      });
-      continue;
-    }
-
-    if (WRECK_TRUNC_RE.test(s)) {
-      wreckTruncatedNotice = s;
-      continue;
-    }
-
-    const mResHead = s.match(INV_RES_HEAD_RE);
-    if (mResHead) {
-      reservationsHeader = mResHead[1]!.trim();
-      reservations.length = 0;
-      reservationsNextAfter = null;
-      reservationsEmpty = false;
-      continue;
-    }
-    const mResRow = s.match(INV_RES_ROW_RE);
-    if (mResRow) {
-      reservations.push({
-        commodity: mResRow[1]!,
-        amount: mResRow[2]!,
-        reservationHex: mResRow[3]!,
-        state: mResRow[4]!,
-      });
-      continue;
-    }
-    const mContRes = s.match(INV_CONT_RES_RE);
-    if (mContRes) {
-      reservationsNextAfter = mContRes[1]!;
-      continue;
-    }
-
-    const mPoolHead = s.match(INV_SHOW_HEAD_RE);
-    if (mPoolHead && !s.includes("held reservation")) {
-      endpointHeader = `Vault #${mPoolHead[1]} — ${mPoolHead[2]!.trim()}`;
-      quarantineReason = null;
-      poolRows.length = 0;
-      poolNextAfter = null;
-      poolEmpty = false;
-      continue;
-    }
-    const mQuar = s.match(INV_QUARANTINE_RE);
-    if (mQuar) {
-      quarantineReason = mQuar[1]!.trim();
-      continue;
-    }
-    const mPoolRow = s.match(INV_POOL_ROW_RE);
-    if (mPoolRow) {
-      poolRows.push({
-        commodity: mPoolRow[1]!,
-        heldReservations: Number.parseInt(mPoolRow[2]!, 10) || 0,
-      });
-      continue;
-    }
-    if (/^\(nothing pooled here\)$/i.test(s)) {
-      poolEmpty = true;
-      continue;
-    }
-    if (/^\(none\)$/i.test(s) && reservationsHeader !== null) {
-      reservationsEmpty = true;
-      continue;
-    }
-    const mContShow = s.match(INV_CONT_SHOW_RE);
-    if (mContShow) {
-      poolNextAfter = mContShow[1]!;
-      continue;
-    }
-
-    if (WRECK_LEDGER_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  const wreckSites = [...wreckMap.values()];
-  const hasData =
-    wreckSites.length > 0 ||
-    endpointHeader !== null ||
-    reservationsHeader !== null ||
-    latestNotice !== null;
-
-  return {
-    wreckSites,
-    wreckTruncatedNotice,
-    endpointHeader,
-    quarantineReason,
-    poolRows,
-    poolNextAfter,
-    poolEmpty,
-    reservationsHeader,
-    reservations,
-    reservationsNextAfter,
-    reservationsEmpty,
-    latestNotice,
-    hasData,
-  };
+  return ep ? `@inv/reservations ${ep}` : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -2712,32 +1420,8 @@ export const OPERATION_TERM_FIELDS: readonly OperationTermField[] = [
   "window",
 ];
 
-export interface ParsedCampaignOperationRow {
-  id: string;
-  declaredBy: string | null;
-  windowOpen: string;
-  windowClose: string;
-  noticeAt: string;
-  noticeOnly: boolean;
-  state: string | null;
-  objective: string | null;
-  participantsText: string | null;
-  legalTargetsText: string | null;
-  stakesCount: number | null;
-  bondText: string | null;
-  resolvingText: string | null;
-  showFullCommand: string;
-  activateCommand: string | null;
-  concedeCommand: string | null;
-}
-
-export interface ParsedCampaignForcesAndOpsDesk {
-  operations: ParsedCampaignOperationRow[];
-  operationsEmpty: boolean;
-  latestDeclaredOpId: string | null;
-  latestNotice: string | null;
-  hasData: boolean;
-}
+/** The longest objective that the server takes. */
+const OPERATION_WORDS_MAX = 240;
 
 function normalizeOperationId(raw: string | number | null | undefined): string | null {
   const s = String(raw ?? "")
@@ -2748,23 +1432,8 @@ function normalizeOperationId(raw: string | number | null | undefined): string |
   return /^[1-9]\d*$/.test(s) ? `op${s}` : null;
 }
 
-export function formatOpListCommand(): string {
-  return "@op/list";
-}
-
-export function formatOpShowCommand(
-  opId: string | number,
-  verbosity: "brief" | "normal" | "full" = "full",
-): string | null {
-  const op = normalizeOperationId(opId);
-  if (!op) return null;
-  if (verbosity === "brief") return `@op/brief ${op}`;
-  if (verbosity === "normal") return `@op/show ${op}`;
-  return `@op/full ${op}`;
-}
-
 export function formatOpDeclareCommand(objectiveSummary: string): string | null {
-  const obj = cleanSingleLineToken(objectiveSummary, 160);
+  const obj = cleanSingleLineToken(objectiveSummary, OPERATION_WORDS_MAX);
   if (!obj || /[=]/.test(obj)) return null;
   return `@op/declare ${obj}`;
 }
@@ -2775,7 +1444,7 @@ export function formatOpTermsCommand(
   value: string,
 ): string | null {
   const op = normalizeOperationId(opId);
-  const val = cleanSingleLineToken(value, 160);
+  const val = cleanSingleLineToken(value, OPERATION_WORDS_MAX);
   if (!op || !val || !OPERATION_TERM_FIELDS.includes(field)) return null;
   return `@op/terms ${op}/${field}=${val}`;
 }
@@ -2810,137 +1479,10 @@ export function formatOpConcedeFailureCommand(opId: string | number): string | n
   return op ? `@op/resolve ${op}=failure` : null;
 }
 
-export function parseCampaignForcesAndOpsLines(
-  lines: readonly string[],
-): ParsedCampaignForcesAndOpsDesk {
-  const opMap = new Map<string, ParsedCampaignOperationRow>();
-  let operationsEmpty = false;
-  let activeOp: ParsedCampaignOperationRow | null = null;
-  let latestDeclaredOpId: string | null = null;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    if (/^No operations are declared\.$/i.test(s)) {
-      opMap.clear();
-      operationsEmpty = true;
-      activeOp = null;
-      latestNotice = s;
-      continue;
-    }
-
-    const mOpHead = s.match(OP_HEAD_ROW_RE);
-    if (mOpHead) {
-      operationsEmpty = false;
-      const id = mOpHead[1]!.toLowerCase();
-      const existing = opMap.get(id);
-      const row: ParsedCampaignOperationRow = {
-        id,
-        declaredBy: mOpHead[2] ?? existing?.declaredBy ?? null,
-        windowOpen: mOpHead[3]!,
-        windowClose: mOpHead[4]!,
-        noticeAt: mOpHead[5]!,
-        noticeOnly: false,
-        state: existing?.state ?? null,
-        objective: existing?.objective ?? null,
-        participantsText: existing?.participantsText ?? null,
-        legalTargetsText: existing?.legalTargetsText ?? null,
-        stakesCount: existing?.stakesCount ?? null,
-        bondText: existing?.bondText ?? null,
-        resolvingText: existing?.resolvingText ?? null,
-        showFullCommand: `@op/full ${id}`,
-        activateCommand:
-          existing?.state && /^declared$/i.test(existing.state) ? `@op/activate ${id}` : null,
-        concedeCommand:
-          existing?.state && /^(?:activated|running)$/i.test(existing.state)
-            ? `@op/resolve ${id}=failure`
-            : null,
-      };
-      opMap.set(id, row);
-      activeOp = row;
-      continue;
-    }
-
-    const mOpDecl = s.match(OP_DECLARED_RECEIPT_RE);
-    if (mOpDecl) {
-      latestDeclaredOpId = mOpDecl[1]!.toLowerCase();
-      latestNotice = s;
-      continue;
-    }
-
-    if (OP_NOTICE_ONLY_RE.test(s) && activeOp) {
-      activeOp.noticeOnly = true;
-      continue;
-    }
-
-    const mOpState = s.match(OP_STATE_ROW_RE);
-    if (mOpState && activeOp) {
-      const st = mOpState[1]!.trim();
-      activeOp.state = st;
-      activeOp.activateCommand = /^declared\b/i.test(st) ? `@op/activate ${activeOp.id}` : null;
-      activeOp.concedeCommand = /^(?:activated|running)\b/i.test(st)
-        ? `@op/resolve ${activeOp.id}=failure`
-        : null;
-      continue;
-    }
-
-    const mOpObj = s.match(OP_OBJECTIVE_ROW_RE);
-    if (mOpObj && activeOp) {
-      activeOp.objective = mOpObj[1]!.trim();
-      continue;
-    }
-
-    const mOpPart = s.match(OP_PARTICIPANTS_ROW_RE);
-    if (mOpPart && activeOp) {
-      activeOp.participantsText = mOpPart[1]!.trim();
-      continue;
-    }
-
-    const mOpTgt = s.match(OP_LEGAL_TARGETS_ROW_RE);
-    if (mOpTgt && activeOp) {
-      activeOp.legalTargetsText = mOpTgt[1]!.trim();
-      continue;
-    }
-
-    const mOpStakes = s.match(OP_STAKES_ROW_RE);
-    if (mOpStakes && activeOp) {
-      activeOp.stakesCount = Number.parseInt(mOpStakes[1]!, 10) || 0;
-      continue;
-    }
-
-    const mOpBond = s.match(OP_BOND_ROW_RE);
-    if (mOpBond && activeOp) {
-      activeOp.bondText = mOpBond[1]!.trim();
-      continue;
-    }
-
-    const mOpRes = s.match(OP_RESOLVING_ROW_RE);
-    if (mOpRes && activeOp) {
-      activeOp.resolvingText = mOpRes[1]!.trim();
-      continue;
-    }
-
-    if (CAMPAIGN_FORCES_OPS_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  const operations = [...opMap.values()];
-  const hasData =
-    operations.length > 0 ||
-    operationsEmpty ||
-    latestDeclaredOpId !== null ||
-    latestNotice !== null;
-
-  return {
-    operations,
-    operationsEmpty,
-    latestDeclaredOpId,
-    latestNotice,
-    hasData,
-  };
+/** To call one off. Its declarer can until it is activated. */
+export function formatOpDropCommand(opId: string | number): string | null {
+  const op = normalizeOperationId(opId);
+  return op ? `@op/resolve ${op}=abort` : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -3347,17 +1889,6 @@ export function analyzeRefiningMargins(
   });
 
   return rows;
-}
-
-
-export function creditsTextMinor(costText: string | null | undefined): number {
-  const s = (costText ?? "").trim().toLowerCase();
-  if (!s || s === "no fee" || s === "free") return 0;
-  const m = s.match(/([0-9][0-9,]*(?:\.[0-9]{1,2})?)/);
-  if (!m) return 0;
-  const cleaned = m[1]!.replace(/,/g, "");
-  const val = Number.parseFloat(cleaned);
-  return Number.isFinite(val) && val > 0 ? Math.round(val * 100) : 0;
 }
 
 export type CorridorRiskTier = "low" | "moderate" | "high";
@@ -4076,8 +2607,6 @@ export interface CoopBuyoutForecast {
   remainingShortfallMinor: number;
   progressPct: number;
   readyForBuyout: boolean;
-  statementCommand: string;
-  buyoutCommand: string | null;
 }
 
 function clampLegQuantity(
@@ -4318,7 +2847,7 @@ export function buildCoopBuyoutForecast(
         ? 100
         : Math.min(100, Math.round((Math.min(availableCashMinor, buyoutMinor) * 100) / buyoutMinor))
       : 0;
-  const readyForBuyout = hasCharter && charterStatus === "in_force" && buyoutMinor > 0 && remainingShortfallMinor === 0;
+  const readyForBuyout = Boolean(coop?.canBuyout);
 
   return {
     hasCharter,
@@ -4332,8 +2861,6 @@ export function buildCoopBuyoutForecast(
     remainingShortfallMinor,
     progressPct,
     readyForBuyout,
-    statementCommand: "+coop/statement",
-    buyoutCommand: readyForBuyout ? "+coop/buyout" : null,
   };
 }
 
@@ -6381,7 +4908,7 @@ export function buildCrewPayrollBurnAdvisor(
   };
 }
 
-// ── Wave PC: Ground Mining Prospector Hopper Cycle Planner & Fleet Custody / Bay Readiness Advisor ──
+// ── Wave PC: Ground Mining Prospector Hopper Cycle Planner ──
 
 export const PROSPECTOR_HOPPER_MAX_KG = UNITS.tv_prospector.hopper_kg;
 export const PROSPECTOR_HOPPER_MAX_L = UNITS.tv_prospector.hopper_l;
@@ -6724,216 +5251,64 @@ export function buildFieldRepairBalePlanner(
   };
 }
 
-// ── Wave PE: Mind License & AI Fleet Operating Economics + Active Contract & Escort Risk Advisor ──
+// ── Wave PF: Treasury Liquidity & Governance Action Advisor ──
 
-// ── Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner ──
-
-export type TreasuryLiquidityStatus =
-  | "delinquent_obligation"
-  | "approval_waiting"
-  | "contract_action"
-  | "liquid"
-  | "empty";
+export type TreasuryLiquidityStatus = "delinquent_obligation" | "approval_waiting" | "contract_action" | "liquid" | "empty";
 
 export interface TreasuryLiquidityAdvisorPlan {
   accountCount: number;
-  totalTreasuryBalanceMinor: number;
-  activeHoldCount: number;
-  totalHeldCapitalMinor: number;
+  /** `postedMinor`, `heldMinor` and `availableMinor` of all the accounts, each null when one of them is unknown. */
+  sums: TreasurySums;
+  /** What the player may spend for their organizations. Their own account is in the balance of `port.trade`. */
   freeLiquidCapitalMinor: number;
   actionableApprovalCount: number;
-  delinquentObligationCount: number;
-  openContractCount: number;
   status: TreasuryLiquidityStatus;
   statusLabel: string;
   advisoryNote: string;
-  priorityActionLabel: string | null;
-  priorityActionCommand: string | null;
-  priorityRequiresConfirm: boolean;
-  refreshAccountsCommand: string;
-  refreshApprovalsCommand: string;
-  refreshObligationsCommand: string;
+  /** The act that waits for the player, from its own gate, or null. */
+  priority: DeskAct | null;
 }
 
+/** The lists are null when the server did not say what is in them. */
 export function buildTreasuryLiquidityAdvisor(
-  treasuryDesk: ParsedTreasuryGovernanceDesk | null | undefined,
+  sums: TreasurySums,
+  lists: Partial<Record<TreasuryList, readonly DeskCard[] | null>>,
 ): TreasuryLiquidityAdvisorPlan {
-  const accounts = treasuryDesk?.accounts ?? [];
-  const holds = treasuryDesk?.holds ?? [];
-  const approvals = treasuryDesk?.approvals ?? [];
-  const obligations = treasuryDesk?.obligations ?? [];
-  const contracts = treasuryDesk?.contracts ?? [];
-
-  let totalTreasuryBalanceMinor = 0;
-  for (const acc of accounts) {
-    totalTreasuryBalanceMinor += creditsTextMinor(acc.balanceText);
-  }
-
-  let activeHoldCount = 0;
-  let totalHeldCapitalMinor = 0;
-  for (const h of holds) {
-    if (!h.isActive) continue;
-    activeHoldCount += 1;
-    totalHeldCapitalMinor += creditsTextMinor(h.amountText);
-  }
-  const freeLiquidCapitalMinor = Math.max(0, totalTreasuryBalanceMinor - totalHeldCapitalMinor);
-
-  const actionableApprovals = approvals.filter((a) => a.canDecide);
-  const delinquentObligations = obligations.filter((o) => o.isDelinquent);
-  const openContracts = contracts.filter((c) => !c.isNotice);
-
-  let status: TreasuryLiquidityStatus = accounts.length > 0 ? "liquid" : "empty";
-  let statusLabel = accounts.length > 0 ? "Treasury Liquid" : "Load Treasury";
-  let advisoryNote =
-    accounts.length > 0
-      ? `${accounts.length} account(s) holding ${formatMinorCreditsCompact(totalTreasuryBalanceMinor)} (${formatMinorCreditsCompact(freeLiquidCapitalMinor)} unencumbered).`
-      : "Refresh accounts, approvals, and obligations to monitor treasury liquidity.";
-  let priorityActionLabel: string | null = null;
-  let priorityActionCommand: string | null = null;
-  let priorityRequiresConfirm = false;
-
-  if (delinquentObligations.length > 0 && delinquentObligations[0]?.reinstateCommand) {
-    const ob = delinquentObligations[0]!;
-    status = "delinquent_obligation";
-    statusLabel = `Delinquent Oblig. (${delinquentObligations.length})`;
-    advisoryNote = `Obligation #${ob.id} (${ob.amountText}) is delinquent — reinstate before creditor seizure.`;
-    priorityActionLabel = `Reinstate #${ob.id}`;
-    priorityActionCommand = ob.reinstateCommand;
-    priorityRequiresConfirm = true;
-  } else if (actionableApprovals.length > 0 && actionableApprovals[0]?.approveCommand) {
-    const ap = actionableApprovals[0]!;
-    status = "approval_waiting";
-    statusLabel = `Approvals Needed (${actionableApprovals.length})`;
-    advisoryNote = `Request #${ap.id} from ${ap.requester} awaits your co-signature (${ap.approvalCount} approval(s) so far).`;
-    priorityActionLabel = `Approve #${ap.id}`;
-    priorityActionCommand = ap.approveCommand;
-    priorityRequiresConfirm = true;
-  } else if (openContracts.length > 0) {
-    const ct = openContracts[0]!;
-    status = "contract_action";
-    statusLabel = `Contracts (${openContracts.length})`;
-    advisoryNote = `Contract #${ct.id} "${ct.name}" is ${ct.state} — inspect or accept terms.`;
-    if (ct.acceptCommand) {
-      priorityActionLabel = `Accept #${ct.id}`;
-      priorityActionCommand = ct.acceptCommand;
-      priorityRequiresConfirm = true;
-    } else if (ct.showCommand) {
-      priorityActionLabel = `Inspect #${ct.id}`;
-      priorityActionCommand = ct.showCommand;
-      priorityRequiresConfirm = false;
-    }
-  }
-
-  return {
-    accountCount: accounts.length,
-    totalTreasuryBalanceMinor,
-    activeHoldCount,
-    totalHeldCapitalMinor,
-    freeLiquidCapitalMinor,
-    actionableApprovalCount: actionableApprovals.length,
-    delinquentObligationCount: delinquentObligations.length,
-    openContractCount: openContracts.length,
-    status,
-    statusLabel,
-    advisoryNote,
-    priorityActionLabel,
-    priorityActionCommand,
-    priorityRequiresConfirm,
-    refreshAccountsCommand: "@account/list",
-    refreshApprovalsCommand: "@econ/approvals",
-    refreshObligationsCommand: "@obligation/list",
+  /** The rows of a list with this button on. */
+  const open = (list: TreasuryList, label: string) =>
+    (lists[list] ?? []).flatMap((card) => {
+      const act = card.acts.find((act) => act.label === label && !act.disabled);
+      return act ? [{ card, act }] : [];
+    });
+  const [approvals, delinquent, offers] = [open("approvals", "Approve"), open("obligations", "Reinstate"), open("contracts", "Accept")];
+  const amount = (minor: number | null): string => (minor === null ? "an unknown amount" : formatMinorCreditsCompact(minor));
+  const plan = {
+    accountCount: sums.accountCount,
+    sums,
+    freeLiquidCapitalMinor: sums.spendableForOthersMinor,
+    actionableApprovalCount: approvals.length,
   };
-}
-
-export type WreckRecoveryLogisticsStatus =
-  | "quarantined"
-  | "wrecks_available"
-  | "pools_active"
-  | "idle";
-
-export interface WreckRecoverySiteSummary {
-  wreckId: string;
-  siteId: string;
-  endpointId: string;
-  listLotsCommand: string;
-}
-
-export interface WreckRecoveryLogisticsPlan {
-  wreckSiteCount: number;
-  activePoolCount: number;
-  heldReservationCount: number;
-  quarantined: boolean;
-  quarantineReason: string | null;
-  recommendedDestEndpointId: string | null;
-  status: WreckRecoveryLogisticsStatus;
-  statusLabel: string;
-  advisoryNote: string;
-  refreshWrecksCommand: string;
-  refreshVaultsCommand: string;
-  inspectDestPoolCommand: string | null;
-  topWreckListLotsCommand: string | null;
-  sites: WreckRecoverySiteSummary[];
-}
-
-export function buildWreckRecoveryLogisticsAdvisor(
-  wreckDesk: ParsedWreckAndLedgerDesk | null | undefined,
-  custodyDesk?: ParsedFleetCustodyDesk | null,
-  trade?: TradeAnalyzerSnapshotLike | null,
-): WreckRecoveryLogisticsPlan {
-  const sites: WreckRecoverySiteSummary[] = (wreckDesk?.wreckSites ?? []).map((ws) => ({
-    wreckId: ws.wreckId,
-    siteId: ws.siteId,
-    endpointId: ws.endpointId,
-    listLotsCommand: ws.listLotsCommand,
-  }));
-  const activePoolCount = wreckDesk?.poolRows?.length ?? 0;
-  const heldReservationCount = wreckDesk?.reservations?.length ?? 0;
-  const quarantineReason = wreckDesk?.quarantineReason ?? null;
-  const quarantined = Boolean(quarantineReason);
-
-  let recommendedDestEndpointId: string | null = null;
-  if (trade?.locker?.open && trade.locker.vaultId) {
-    recommendedDestEndpointId = String(trade.locker.vaultId);
-  } else {
-    const activeVault = (custodyDesk?.vaults ?? []).find((v) => v.isActive) ?? custodyDesk?.vaults?.[0] ?? null;
-    if (activeVault?.id) recommendedDestEndpointId = activeVault.id;
+  if (delinquent.length > 0) {
+    const { card, act } = delinquent[0]!;
+    return { ...plan, status: "delinquent_obligation", statusLabel: `Delinquent (${delinquent.length})`, advisoryNote: `${card.title}. Nothing is taken for it until you reinstate it.`, priority: act };
   }
-
-  let status: WreckRecoveryLogisticsStatus = "idle";
-  let statusLabel = "No Wrecks Tracked";
-  let advisoryNote = "Run @salvage/status to scan nearby wreck endpoints or check vaults for destination stowage.";
-
-  if (quarantined) {
-    status = "quarantined";
-    statusLabel = "Endpoint Quarantined";
-    advisoryNote = `Inventory endpoint is quarantined (${quarantineReason}) — resolve hold before moving pooled lots.`;
-  } else if (sites.length > 0) {
-    status = "wrecks_available";
-    statusLabel = `${sites.length} Wreck Site(s)`;
-    advisoryNote = recommendedDestEndpointId
-      ? `${sites.length} wreck endpoint(s) accessible — inspect lots and recover into vault #${recommendedDestEndpointId}.`
-      : `${sites.length} wreck endpoint(s) accessible — list vaults to choose a recovery destination endpoint.`;
-  } else if (activePoolCount > 0 || heldReservationCount > 0) {
-    status = "pools_active";
-    statusLabel = `${activePoolCount} Pool(s) · ${heldReservationCount} Res`;
-    advisoryNote = `Endpoint ledger tracks ${activePoolCount} commodity pool(s) and ${heldReservationCount} reservation(s).`;
+  if (approvals.length > 0) {
+    const { card, act } = approvals[0]!;
+    return { ...plan, status: "approval_waiting", statusLabel: `Approvals Needed (${approvals.length})`, advisoryNote: `${card.title}. ${card.lines[0]}`, priority: act };
   }
-
+  if (offers.length > 0) {
+    const { card, act } = offers[0]!;
+    return { ...plan, status: "contract_action", statusLabel: `Offered Contracts (${offers.length})`, advisoryNote: `${card.title}.`, priority: act };
+  }
+  if (sums.accountCount === 0) {
+    return { ...plan, status: "empty", statusLabel: "No Account", advisoryNote: "There is no account to watch, or none was read yet.", priority: null };
+  }
   return {
-    wreckSiteCount: sites.length,
-    activePoolCount,
-    heldReservationCount,
-    quarantined,
-    quarantineReason,
-    recommendedDestEndpointId,
-    status,
-    statusLabel,
-    advisoryNote,
-    refreshWrecksCommand: "@salvage/status",
-    refreshVaultsCommand: "@vault/list",
-    inspectDestPoolCommand: recommendedDestEndpointId ? `@inv/show ${recommendedDestEndpointId}` : null,
-    topWreckListLotsCommand: sites[0]?.listLotsCommand ?? null,
-    sites,
+    ...plan,
+    status: "liquid",
+    statusLabel: "Nothing Waits",
+    advisoryNote: `${sums.accountCount} account(s) with ${amount(sums.postedMinor)}, of which ${amount(sums.availableMinor)} is free.`,
+    priority: null,
   };
 }
 
@@ -7724,7 +6099,6 @@ export interface NetWorthAllocationPlan {
   status: NetWorthAllocationStatus;
   statusLabel: string;
   advisoryNote: string;
-  checkAccountsCommand: string;
 }
 
 export function buildNetWorthAllocationAdvisor(
@@ -7819,7 +6193,6 @@ export function buildNetWorthAllocationAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    checkAccountsCommand: "@account/list",
   };
 }
 
@@ -7906,7 +6279,7 @@ export function buildMarketDepthSlippageAdvisor(
   );
 
   const sorted = levels
-    .filter((l) => l.priceMinor > 0 && l.quantity > 0)
+    .flatMap((l) => (l.priceMinor > 0 && l.quantity !== null && l.quantity > 0 ? [{ ...l, quantity: l.quantity }] : []))
     .slice()
     .sort((a, b) => a.priceMinor - b.priceMinor);
 
@@ -9321,23 +7694,16 @@ export interface PolityCustomsDutyPlan {
   checkClaimsCommand: string;
 }
 
-function parseWavePpLicenseState(raw: string | null | undefined): { valid: boolean | null; label: string } {
-  const s = (raw ?? "").trim().toLowerCase();
-  if (!s) return { valid: null, label: "Unverified" };
-  // `+license` of the works ends with the word: "Extraction license in <instrument>: Active."
-  if (/(?:^|: )active\.?$/.test(s) || s.includes("in force")) return { valid: true, label: "Active" };
-  if (s === "grace" || s.includes("grace")) return { valid: true, label: "In Grace" };
-  if (s === "suspended" || s.includes("suspend")) return { valid: false, label: "Suspended" };
-  if (s === "lapsed" || s.includes("lapsed") || s.includes("expired")) return { valid: false, label: "Lapsed" };
-  if (s === "none" || s.includes("no prospecting license") || s.includes("unlicensed") || s.includes("no license")) {
-    return { valid: false, label: "None" };
-  }
-  return { valid: null, label: "Unverified" };
+/** Whether the player may prospect: `licenseStands` in `treasury.ts`. `valid` is null when it is unknown. */
+export interface LicenseStanding {
+  valid: boolean | null;
+  label: string;
 }
+const UNREAD_LICENSE: LicenseStanding = { valid: null, label: "Unverified" };
 
 export function buildPolityCustomsDutyAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  licenseState?: string | null,
+  license: LicenseStanding = UNREAD_LICENSE,
   claims: ClaimsFacts | null = null,
 ): PolityCustomsDutyPlan {
   // Only what the player could sell: the ship's own tank and stores are not cargo (53a B-279).
@@ -9424,7 +7790,7 @@ export function buildPolityCustomsDutyAdvisor(
         )
       : 0;
 
-  const lic = parseWavePpLicenseState(licenseState);
+  const lic = license;
   const activeClaimsCount = claims?.held ?? 0;
 
   let restrictedStatus: RestrictedComplianceStatus = "clear";
@@ -10818,7 +9184,6 @@ export interface FacilityUpkeepOwnershipPlan {
   status: "reserve_funded" | "build_reserve";
   statusLabel: string;
   advisoryNote: string;
-  listAccountsCommand: string;
 }
 
 export function buildFacilityUpkeepOwnershipAdvisor(
@@ -10883,7 +9248,6 @@ export function buildFacilityUpkeepOwnershipAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    listAccountsCommand: "@account/list",
   };
 }
 
@@ -10973,11 +9337,11 @@ export interface SurfaceMiningSiteDirectoryPlan {
 
 export function buildSurfaceMiningSiteDirectoryAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  licenseState?: string | null,
+  license: LicenseStanding = UNREAD_LICENSE,
 ): SurfaceMiningSiteDirectoryPlan {
   const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
   const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
-  const lic = parseWavePpLicenseState(licenseState);
+  const lic = license;
 
   let affordableCount = 0;
   const rows: SurfaceMiningSiteRow[] = WAVE_PT_SURFACE_SITES.map((spec) => {

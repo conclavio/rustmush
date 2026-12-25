@@ -8,7 +8,7 @@ namespace TacSim.UI
 {
     /// <summary>
     /// What the Squad window shows of the seats of an operation and of its muster (doc 53 unit CL.58), from `campaign`, as
-    /// `docs/interface/08-panel-feeds.md` describes it. **Whose a taken seat is stays secret:** no line here says it. The
+    /// `docs/interface/08-panel-feeds.md` describes it. The operations of the trade window are in `TacSimOperationsDesk.cs`. **Whose a taken seat is stays secret:** no line here says it. The
     /// objective and the task are the declarer's own words: they are shown, and nothing is read from them. The twins are
     /// `web/src/lib/tacsim/campaignFeeds.ts` and the terminal's `squad_desk/seats.rs`.
     /// </summary>
@@ -35,10 +35,12 @@ namespace TacSim.UI
                 ? (row.Long("expires_ic") - frame.Long("now_ic")) / (double)TacSimVoidOffer.IcRate
                 : (double?)null;
 
-        private static string RunsOut(double? left)
+        /// <param name="act">What can be done with the seat. The lock of a roster keeps one whose offer has run out.</param>
+        private static string RunsOut(double? left, TacSimAct act)
         {
             if (left == null) return $"The offer runs out at an {Unknown} time.";
-            return left > 0 ? $"The offer runs out in {TacSimSquadFeeds.Span((long)left.Value)}." : "The offer has run out.";
+            if (left > 0) return $"The offer runs out in {TacSimSquadFeeds.Span((long)left.Value)}.";
+            return act.IsOn ? "The offer has run out, but the locked roster keeps this seat open to you." : "The offer has run out.";
         }
 
         public static List<TacSimActCard> SeatCards(PortSectionView view)
@@ -74,7 +76,7 @@ namespace TacSim.UI
                     + $"Whoever has it directs {Of(row, "npc_name", "an NPC that is gone")}.\nThe task: {(task.Length > 0 ? task : "none")}\n"
                     + $"Seat {Of(row, "seat_id")} of operation #{Of(row, "operation_id")}.";
                 // A driven seat stays when its offer runs out.
-                if (row.Str("state") == "open" || row.Str("state") == "yours") text += $"\n{RunsOut(SecondsLeft(row, view.Frame))}";
+                if (row.Str("state") == "open" || row.Str("state") == "yours") text += $"\n{RunsOut(SecondsLeft(row, view.Frame), act)}";
                 return act == null ? new TacSimActCard(text) : new TacSimActCard(text, act);
             });
         }
@@ -85,51 +87,63 @@ namespace TacSim.UI
 
         // ---- The muster ---------------------------------------------------------------------------------
 
-        /// <summary>
-        /// The operations whose muster the player may read: those of which they read the plan. One that is over needs none.
-        /// </summary>
+        /// <summary>One that is over takes no unit, and nothing can be done with it.</summary>
+        internal static bool IsOver(JsonNode row) => row.Str("state") == "resolved" || row.Str("state") == "aborted";
+
+        /// <summary>Whether the player may change it: only its declarer and staff read the terms.</summary>
+        internal static bool ReadsTerms(JsonNode row) => !row.ContainsKey("terms") || !row["terms"].IsNull;
+
+        /// <summary>The operations whose muster the player may read: those of which they read the plan. One that is over needs none.</summary>
         public static List<JsonNode> Operations(JsonNode operations) => TacSimFeedWords.Rows(operations)
-            .FindAll(row => row.Str("lens") == "plan" && row.Str("state") != "resolved" && row.Str("state") != "aborted");
+            .FindAll(row => row.Str("lens") == "plan" && !IsOver(row));
 
         private static string Count(JsonNode row, string key, string one, string more) =>
             row[key].IsNumber && row.Long(key) == 1 ? $"1 {one}" : $"{Of(row, key)} {more}";
 
         /// <summary>
+        /// How many units are in an operation, in plain text, and the ship that the player commands and can commit to it, or null.
+        /// `hulls` is the list of `port.fleet`. A captain commits their ship, and staff any unit: the header has no `max_live`
+        /// for them. An organization's ship in port with nothing filed has no captain, and is not named among the player's when
+        /// she is in it.
+        /// </summary>
+        internal static (List<string> Lines, TacSimAct Commit) RosterOf(JsonNode row, JsonNode hulls, JsonNode frame)
+        {
+            var ship = TacSimFeedWords.Rows(hulls).Find(hull => hull.Bool("is_commanded"));
+            bool isStaff = frame != null && frame.ContainsKey("max_live") && frame["max_live"].IsNull;
+            var units = row["units"].AsArray();
+            var lines = new List<string> { $"{Count(row, "unit_count", "unit", "units")} in it, {(units == null ? Unknown : units.Count.ToString())} of them yours." };
+            bool isIn = units != null && ship != null && units.Exists(unit => unit.Str("id") == ship.Str("hull_id"));
+            if (ship == null || isIn || !ReadsTerms(row) || IsOver(row)) return (lines, null);
+            if (!isStaff && !ship.Bool("is_captain"))
+            {
+                if (ship["is_captain"].Kind == JsonKind.Bool)
+                    lines.Add($"The {TacSimTreasury.Plain(ship, "hull_name")} has no captain now. File a passage for her, and you can commit her until she docks.");
+                return (lines, null);
+            }
+            lines.Add($"The {TacSimTreasury.Plain(ship, "hull_name")}, which you command, is not in it.");
+            return (lines, TacSimAct.From("COMMIT SHIP", PortGateButton.From(row, "can_join"), TacSimEconomyParsers.FormatOpJoinCommand(row.Str("id"), ship.Str("hull_id"))));
+        }
+
+        /// <summary>
         /// A card for each operation, and below the <paramref name="shown"/> one its muster. <paramref name="show"/> turns to
-        /// another. `hulls` is the list of `port.fleet`, for the ship that the player commands. A captain commits their ship,
-        /// and staff any unit: the header has no `max_live` for them. An organization's ship in port with nothing filed has no
-        /// captain, and is not named among the player's when she is in it.
+        /// another.
         /// </summary>
         public static List<TacSimActCard> OperationCards(PortSectionView operations, JsonNode hulls, JsonNode shown, Action<JsonNode> show, PortSectionView muster)
         {
-            var ship = TacSimFeedWords.Rows(hulls).Find(hull => hull.Bool("is_commanded"));
             var cards = new List<TacSimActCard>();
-            bool isStaff = operations.Frame != null && operations.Frame.ContainsKey("max_live") && operations.Frame["max_live"].IsNull;
             foreach (var row in Operations(operations.Data))
             {
-                var units = row["units"].AsArray();
-                string text = $"<b>Operation #{Of(row, "id")}: {Of(row, "objective")}</b> <color=#8EB0CA>[{Of(row, "state")}]</color>\n"
-                    + $"{Count(row, "unit_count", "unit", "units")} in it, {(units == null ? Unknown : units.Count.ToString())} of them yours.";
+                var (lines, commit) = RosterOf(row, hulls, operations.Frame);
+                string text = $"<b>Operation #{Of(row, "id")}: {Of(row, "objective")}</b> <color=#8EB0CA>[{Of(row, "state")}]</color>\n{string.Join("\n", lines.Select(MushProtocol.EscapeUnityRichText))}";
                 var acts = new List<TacSimAct>();
-                bool isIn = units != null && ship != null && units.Exists(unit => unit.Str("id") == ship.Str("hull_id"));
-                // Only the declarer moves the roster, and only they and staff read the terms.
-                bool movesRoster = row["terms"].IsObject || !row.ContainsKey("terms");
-                bool offers = ship != null && !isIn && movesRoster;
-                bool commits = offers && (isStaff || ship.Bool("is_captain"));
-                if (offers && !commits && ship["is_captain"].Kind == JsonKind.Bool)
-                    text += $"\nThe {Of(ship, "hull_name")} has no captain now. File a passage for her, and you can commit her until she docks.";
-                if (commits)
-                {
-                    text += $"\nThe {Of(ship, "hull_name")}, which you command, is not in it.";
-                    acts.Add(TacSimAct.From("COMMIT SHIP", PortGateButton.From(row, "can_join"), TacSimEconomyParsers.FormatOpJoinCommand(row.Str("id"), ship.Str("hull_id"))));
-                }
+                if (commit != null) acts.Add(commit);
                 bool isShown = shown != null && row["id"].IsNumber && row.Long("id") == shown.Long("operation");
                 if (!isShown)
                     acts.Add(row["id"].IsNumber
                         ? new TacSimAct { Label = "SHOW MUSTER", Local = () => show(row["id"]) }
                         : TacSimAct.Off("SHOW MUSTER", "The server did not say which one it is."));
                 cards.Add(new TacSimActCard(text, acts.ToArray()));
-                if (isShown) cards.Add(MusterCard(muster, units?.Count, movesRoster));
+                if (isShown) cards.Add(MusterCard(muster, row["units"].AsArray()?.Count, ReadsTerms(row)));
             }
             return cards;
         }

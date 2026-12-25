@@ -24,6 +24,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::{Value, json};
 
+mod coop;
 mod departure;
 mod feeds;
 mod goods_meta;
@@ -35,14 +36,16 @@ mod voyage;
 pub use self::feeds::TRADE_SECTIONS;
 use self::feeds::{HAULAGE, JOB_ROWS, RowDoes, SURVEYS, WORKS_ROWS, is_market_room};
 use super::backend::sanitize_control_sequences as sanitize;
-use super::desk::DeskTab;
+use super::desk::{DeskTab, word};
 use super::exchange_desk::{ExchangeTab, JobsTab};
 use super::keys::{Arrow, Key};
 use super::passage::{Destination, Passages, departure_style};
+use super::port_feeds::PortSections;
 use super::quests::{
     QuestDestinationHint, QuestMarker, QuestSuggestedAction, QuestSurfaceMiningStatus,
     QuestTradeNeed, infer_station_port_from_room_entry, port_label, recover_rig_command,
 };
+use super::render::wrap_spans;
 
 /// Panel/query name for port trade & stowage telemetry.
 pub const PORT_TRADE_FEED: &str = "port.trade";
@@ -131,6 +134,10 @@ pub struct WalkKeyOutcome {
     pub ask_passages: bool,
     /// A list of the Exchange desk to open, on this good.
     pub open_list: Option<(ExchangeTab, Option<String>)>,
+    /// Open the Treasury desk.
+    pub open_treasury: bool,
+    /// Sections of a feed beside `port.trade` to ask for again.
+    pub refresh: Vec<PortSections>,
     /// A tab of the Jobs desk to open, the board with the jobs of one kind.
     pub open_jobs: Option<(JobsTab, Option<String>)>,
     pub enter_helm_cockpit: bool,
@@ -959,7 +966,12 @@ pub fn apply_npc_address_prefill(
     if trimmed.is_empty() {
         return prefix;
     }
-    if trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("say ") {
+    let opens = |word: &str| {
+        trimmed
+            .get(..word.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(word))
+    };
+    if opens("say ") {
         let after_say = trimmed[4..].trim_start();
         if after_say.is_empty() {
             return prefix;
@@ -978,9 +990,7 @@ pub fn apply_npc_address_prefill(
         }
         return format!("{prefix}{after_say}");
     }
-    if trimmed.starts_with(['+', '@', '/', ':'])
-        || (trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("page "))
-    {
+    if trimmed.starts_with(['+', '@', '/', ':']) || opens("page ") {
         return prefix;
     }
     format!("{prefix}{trimmed}")
@@ -1110,6 +1120,7 @@ pub struct PortWalkState {
     own_quotes: Vec<OwnQuoteRow>,
     pending_quote: Option<PendingQuote>,
     spending: spending::Spending,
+    coop: coop::CoopTab,
     content_asked: bool,
 
     // Wave N Avatar Sprite Tints
@@ -1264,6 +1275,7 @@ impl PortWalkState {
             own_quotes: Vec::new(),
             pending_quote: None,
             spending: spending::Spending::default(),
+            coop: coop::CoopTab::default(),
             content_asked: false,
             self_avatar_tint: None,
             room_avatar_tints: HashMap::new(),
@@ -4693,9 +4705,11 @@ impl PortWalkState {
     ) -> Option<String> {
         let mut trimmed = speech_text.trim_start();
         for opener in ["hey ", "hi "] {
-            if trimmed.len() > opener.len() && trimmed[..opener.len()].eq_ignore_ascii_case(opener)
+            if let Some((start, rest)) = trimmed.split_at_checked(opener.len())
+                && !rest.is_empty()
+                && start.eq_ignore_ascii_case(opener)
             {
-                trimmed = trimmed[opener.len()..].trim_start();
+                trimmed = rest.trim_start();
                 break;
             }
         }
@@ -6015,11 +6029,7 @@ impl PortWalkState {
                 }
                 Key::Enter => {
                     self.editing_hull_name = false;
-                    let trimmed = self.custom_hull_input.trim();
-                    if !trimmed.is_empty() {
-                        out.commands.push(format!("+coop/enroll {trimmed}"));
-                        self.push_drawer_log(format!("> +coop/enroll {trimmed}"));
-                    }
+                    self.press_sign_on(now, &mut out);
                 }
                 Key::Char(c)
                     if (c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '\'')
@@ -6036,6 +6046,7 @@ impl PortWalkState {
         let keep_arm = matches!(
             (kind, &key),
             (PortDrawerKind::Sailing, Key::Char('x' | 'u' | 'w'))
+                | (PortDrawerKind::Coop, Key::Enter)
                 | (
                     PortDrawerKind::Trade,
                     Key::Enter | Key::Char('b' | 'B' | 'u' | 'U')
@@ -6433,10 +6444,7 @@ impl PortWalkState {
                     out.commands.push("+coop".to_string());
                     self.push_drawer_log("> +coop".to_string());
                 }
-                Key::Char('s') => {
-                    out.commands.push("+coop/statement".to_string());
-                    self.push_drawer_log("> +coop/statement".to_string());
-                }
+                Key::Char('s') => out.open_treasury = true,
                 Key::Char('p') => {
                     if self.quest_refit_hold_readiness().is_some_and(|r| !r.ready) {
                         self.drawer = Some(PortDrawerKind::Trade);
@@ -6455,13 +6463,7 @@ impl PortWalkState {
                         self.try_trigger_quest_ready_turn_in(&mut out);
                     }
                 }
-                Key::Enter => {
-                    let hull = self.custom_hull_input.trim();
-                    if !hull.is_empty() {
-                        out.commands.push(format!("+coop/enroll {hull}"));
-                        self.push_drawer_log(format!("> +coop/enroll {hull}"));
-                    }
-                }
+                Key::Enter => self.press_sign_on(now, &mut out),
                 _ => {}
             },
             PortDrawerKind::Sim => match key {
@@ -8341,7 +8343,9 @@ impl PortWalkState {
 
         // Reserve dedicated bottom viewport for `drawer_log` so multi-line output is ALWAYS
         // visible and scrollable via PgUp/PgDn (`SSH-H-05`).
-        let log_total = self.drawer_log.len();
+        // The terms of signing on need the rows of the log, which has only their beginning.
+        let signs = active == PortDrawerKind::Coop && self.armed_sign_on().is_some();
+        let log_total = if signs { 0 } else { self.drawer_log.len() };
         let (log_rows, log_hdr_rows) = if log_total == 0 {
             (0usize, 0usize)
         } else if inner_h >= 14 {
@@ -9485,7 +9489,7 @@ impl PortWalkState {
                     } else {
                         (
                             format!(
-                                "[QUEST] Enroll Charter Hull (press Enter: +coop/enroll){step_suffix}"
+                                "[QUEST] Enroll Charter Hull (press Enter twice: +coop/enroll){step_suffix}"
                             ),
                             Color::Yellow,
                         )
@@ -9524,32 +9528,7 @@ impl PortWalkState {
                         Style::default().fg(col).add_modifier(Modifier::BOLD),
                     )));
                 }
-                lines.push(Line::from(Span::styled(
-                    truncate_str(
-                        "First Captains' Lay: zero cash upfront; lay settles from margin.",
-                        inner_w,
-                    ),
-                    Style::default().fg(Color::Gray),
-                )));
-                let edit_tag = if self.editing_hull_name {
-                    " [TYPING: Enter=ok Esc=cancel]"
-                } else {
-                    " (r:next  n:edit  Enter:enroll)"
-                };
-                let hull_line = format!("Hull: {}{edit_tag}", self.custom_hull_input);
-                lines.push(Line::from(Span::styled(
-                    truncate_str(&hull_line, inner_w),
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                )));
-                lines.push(Line::from(Span::styled(
-                    truncate_str(
-                        "Keys: Enter:+coop/enroll  p:+coop/refit prospector  t:+coop  s:+coop/statement",
-                        inner_w,
-                    ),
-                    Style::default().fg(Color::Green),
-                )));
+                lines = self.coop_lines(lines, inner_w, main_budget);
             }
             PortDrawerKind::Sim if self.matches.open => {
                 lines.extend(self.matches.lines(self.cursor_row, inner_w, main_budget));
@@ -18234,6 +18213,15 @@ mod tests {
         assert_eq!(
             apply_npc_address_prefill("+market/list", "Rosalind Qureshi-Mbeki", &cast),
             "say Rosalind, "
+        );
+        assert_eq!(
+            apply_npc_address_prefill("鉱石です", "Rosalind Qureshi-Mbeki", &cast),
+            "say Rosalind, 鉱石です"
+        );
+        let nobody = PortWalkState::new();
+        assert_eq!(
+            nobody.detect_handoff_colleague("Rosalind", "鉱石です"),
+            None
         );
 
         let now = Instant::now();

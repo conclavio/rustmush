@@ -48,10 +48,8 @@ function makeApp(destination = "stickney", clears: readonly string[] = ["stickne
       selectedDestination: destination,
       selectedQtyPreset: 1,
       goodsById: buildFallbackGoodsTable(),
-      coopStatementLines: [],
       activeRosterLines: [],
       activeContractLines: [],
-      accountStandingLines: [],
       pilotConditionLines: [],
       modalLog: [],
       logAsk: vi.fn(),
@@ -313,7 +311,7 @@ describe("nothing named for a check can write (B-028)", () => {
       }
     }
     expect(bad).toEqual([]);
-    expect(seen).toBeGreaterThan(60);
+    expect(seen).toBeGreaterThan(55);
   });
 
   it("sends only reading commands from the advisor's check and stock buttons", async () => {

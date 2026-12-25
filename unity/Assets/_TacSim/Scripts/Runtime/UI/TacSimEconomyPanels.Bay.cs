@@ -106,7 +106,7 @@ namespace TacSim.UI
         private DeskSheet _industrySheet;
         private DeskSheet IndustrySheet => _industrySheet ??= new DeskSheet
         {
-            Root = () => _industryOrderCardsRoot, Redraw = () => RebuildIndustryOrderCards(_lastIndustryEchoLines), Texts = _bayTexts, Acts = _bayActBtns,
+            Root = () => _industryOrderCardsRoot, Redraw = () => RebuildIndustryOrderCards(), Texts = _bayTexts, Acts = _bayActBtns,
         };
 
         private ActDesk BayActs => new ActDesk { View = () => BayView, Refresh = RefreshBay, Sent = _sentBay };
@@ -118,7 +118,7 @@ namespace TacSim.UI
             if (_bayHullInput != null) _bayHullInput.text = _bayHull;
             _bayPicks.Clear();
             RefreshBay();
-            RebuildIndustryOrderCards(_lastIndustryEchoLines);
+            RebuildIndustryOrderCards();
         }
 
         private void ForgetBay()
@@ -189,7 +189,7 @@ namespace TacSim.UI
             var pick = CreateButton(row.transform, picks ? "PICKED" : "PICK", picks ? new Color(0.14f, 0.50f, 0.38f) : new Color(0.20f, 0.32f, 0.44f), () =>
             {
                 if (!_bayPicks.Remove(line.Pick)) _bayPicks.Add(line.Pick);
-                RebuildIndustryOrderCards(_lastIndustryEchoLines);
+                RebuildIndustryOrderCards();
             });
             PlaceBayButton(pick, -154f, -98f);
             _bayPickBtns[line.Pick] = pick;
@@ -216,8 +216,10 @@ namespace TacSim.UI
             button = CreateButton(row.transform, rest, act.Twice ? new Color(0.46f, 0.30f, 0.14f) : new Color(0.14f, 0.50f, 0.38f), () =>
             {
                 if (!act.Gate.Interactable || of.Sent.IsOut(of.View())) return;
+                bool isPageTo = TacSimJobsDesk.IsPageTo(act.Command);
+                if (!isPageTo && WaitsForRun()) return;
                 if (act.Twice && !_twice.Press(act.Command, act.Names, Show)) return;
-                if (TacSimJobsDesk.IsPageTo(act.Command))
+                if (isPageTo)
                 {
                     FillInputLine?.Invoke(act.Command);
                     return;

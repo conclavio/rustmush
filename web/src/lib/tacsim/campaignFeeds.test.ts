@@ -52,7 +52,14 @@ describe("the seats of an operation", () => {
   it("reckons in the player's own hours when each offer runs out, but not that of a driven seat", () => {
     expect(seatTimes(frame["seats"], frame)).toEqual([100_816, 100_816, 100_816].map((expiresUtc) => ({ expiresUtc })));
     expect(seatTimes({ rows: [{ state: "open" }] }, frame)).toEqual([{ expiresUtc: null }]);
-    expect(at({}, { now_ic: 2_419_216 }).lines).toContain("The offer has run out.");
+    const why = "The offer of that seat has run out.";
+    expect(at({ can_accept: false, accept_blocked_text: why }, { now_ic: 2_419_216 }).lines).toContain("The offer has run out.");
+  });
+
+  it("says why a seat can still be taken up when its offer has run out", () => {
+    const kept = "The offer has run out, but the locked roster keeps this seat open to you.";
+    expect(at({}, { now_ic: 2_419_216 }).lines).toContain(kept);
+    expect(at({ state: "yours", can_activate: true }, { now_ic: 2_419_216 }).lines).toContain(kept);
   });
 });
 

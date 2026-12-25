@@ -82,7 +82,7 @@ namespace TacSim.UI
                 at => CreatePanel(at, "ClaimRow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f)),
                 at => CreateText(at, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, Color.white),
                 (at, press) => CreateButton(at, string.Empty, new Color(0.14f, 0.38f, 0.48f), () => press()),
-                _twice, SendClaim, () => feed.View("claims"));
+                _twice, SendClaim, () => feed.View("claims")) { Held = WaitsForRun };
         }
 
         private void SendClaim(string command)
@@ -126,9 +126,13 @@ namespace TacSim.UI
 
         private bool DispatchRenewReadyClaims()
         {
-            if (_renewable.Count == 0 || !_twice.Press(RenewCommands, RenewNames, _ => ShowRenewButton())) return false;
+            if (_renewable.Count == 0 || WaitsForRun() || !_twice.Press(RenewCommands, RenewNames, _ => ShowRenewButton())) return false;
             // Review B-86: Pace multi-claim renewals sequentially on server receipts.
-            BatchQueue.Enqueue(_renewable.ConvertAll(claim => claim.Renew.Command), cmd => OnCommandRequested?.Invoke(cmd), _claimsFeed.Refresh);
+            BatchQueue.Enqueue(_renewable.ConvertAll(claim => claim.Renew.Command), cmd => OnCommandRequested?.Invoke(cmd), _claimsFeed.Refresh, (reason, dropped) =>
+            {
+                ShowNote($"Stopped: {reason} Not sent: {dropped}.");
+                _claimsFeed.Refresh();
+            });
             return true;
         }
 

@@ -318,27 +318,21 @@ pub fn order_of(w: &World, hull: ObjId) -> Option<RetrievalOrder> {
     }
 }
 
-/// Every readable retrieval record, by hull.
-pub(crate) fn orders(w: &World) -> Vec<RetrievalOrder> {
+/// Every readable retrieval record, by hull. Each one counts as read ([`mush_core::read_count`]).
+pub(crate) fn orders(w: &World) -> impl Iterator<Item = &RetrievalOrder> {
     w.module_state::<TacsimStore>()
-        .map(|store| {
-            store
-                .retrievals
-                .values()
-                .filter_map(|slot| match slot {
-                    RetrievalSlot::Present(order) => Some((**order).clone()),
-                    RetrievalSlot::Unreadable => None,
-                })
-                .collect()
+        .into_iter()
+        .flat_map(|store| store.retrievals.values())
+        .inspect(|_| mush_core::read_count::note())
+        .filter_map(|slot| match slot {
+            RetrievalSlot::Present(order) => Some(&**order),
+            RetrievalSlot::Unreadable => None,
         })
-        .unwrap_or_default()
 }
 
 /// The retrieval whose contract is `contract`, when it reads.
-pub(crate) fn order_of_contract(w: &World, contract: u64) -> Option<RetrievalOrder> {
-    orders(w)
-        .into_iter()
-        .find(|order| order.contract == contract)
+pub(crate) fn order_of_contract(w: &World, contract: u64) -> Option<&RetrievalOrder> {
+    orders(w).find(|order| order.contract == contract)
 }
 
 /// Whether a retrieval's record does not read. Nobody knows whose it is.
@@ -795,7 +789,7 @@ pub fn on_docked(ctx: &mut Ctx<'_>, carrier: ObjId, port: &CanonicalId) {
         return;
     };
     let lessor_port = crate::port::coop::programme_port(ctx.w).map(|p| p.entry.clone());
-    for order in orders(ctx.w) {
+    for order in orders(ctx.w).cloned().collect::<Vec<_>>() {
         if !order.active()
             || &order.destination != port
             || crate::surface::act::where_is(ctx.w, order.hull)
@@ -883,7 +877,7 @@ fn contract_state(w: &World, contract: u64) -> Option<ContractState> {
 /// settled; a contract that ended any other way closes its record.
 pub(crate) fn tick(ctx: &mut Ctx<'_>) {
     let now = ctx.w.world_ic_now().at;
-    for mut order in orders(ctx.w) {
+    for mut order in orders(ctx.w).cloned().collect::<Vec<_>>() {
         if order.stage == RetrievalStage::Closed {
             continue;
         }
@@ -1409,7 +1403,6 @@ fn credit_account_of(w: &World, org: &PrincipalId) -> Option<AccountId> {
 pub fn services(w: &World, venue: &mush_market::MarketId) -> Vec<mush_market::Service> {
     let instrument = mush_economy::InstrumentId::new(crate::economy::CREDIT);
     orders(w)
-        .into_iter()
         .filter(|order| order.stage == RetrievalStage::Open)
         .filter(|order| {
             venue_of(w, &order.destination).is_some_and(|v| v.as_str() == venue.as_str())
@@ -1464,6 +1457,10 @@ pub const CHARGE_WAITS: &str =
 pub const CHARGE_STOPPED: &str = "#{id} is stopped, and nothing is taken for it now.";
 /// The account cannot cover it: `{amount}`.
 pub const DEBT_SHORT: &str = "Your account cannot cover {amount}; nothing was paid.";
+/// Nothing is paid by anybody.
+pub const DEBTS_FROZEN: &str = "The economy is frozen until staff clear it; nothing was paid.";
+/// The account it is paid from is frozen or closed.
+pub const DEBT_ACCOUNT_OFF: &str = "Your account is not active; nothing was paid.";
 /// `+debts`' usage.
 pub const DEBTS_USAGE: &str = "Usage: +debts  |  +debts/pay <id>";
 
@@ -1537,7 +1534,7 @@ fn charge_line(w: &World, who: &PrincipalId, id: u64) -> Option<&'static str> {
 }
 
 /// **What `+debts/pay <id>` checks before it pays**: that `id` is one of `owed`, what `who` owes
-/// ([`owed`]), and that the account covers it. A debt and the cause it is paid under, or the
+/// ([`owed`]), that the economy and the account are open, and that the account covers it. A debt and the cause it is paid under, or the
 /// command's refusal.
 pub(crate) fn payable<'a>(
     w: &World,
@@ -1553,13 +1550,18 @@ pub(crate) fn payable<'a>(
             let line = charge_line(w, who, id).unwrap_or(NO_SUCH_DEBT);
             line.replace("{id}", &id.to_string())
         })?;
-    let covered = w
-        .module_state::<EconomyStore>()
-        .and_then(|store| store.snapshot().account(debt.debit_account))
-        .and_then(|a| {
-            let left = a.available()?.checked_sub(debt.amount)?;
-            Some(a.credit.permits(left))
-        });
+    let store = w.module_state::<EconomyStore>();
+    if store.is_some_and(EconomyStore::is_frozen) {
+        return Err(DEBTS_FROZEN.to_owned());
+    }
+    let account = store.and_then(|store| store.snapshot().account(debt.debit_account));
+    if account.is_some_and(|a| a.status != mush_economy::AccountStatus::Active) {
+        return Err(DEBT_ACCOUNT_OFF.to_owned());
+    }
+    let covered = account.and_then(|a| {
+        let left = a.available()?.checked_sub(debt.amount)?;
+        Some(a.credit.permits(left))
+    });
     if covered == Some(true) {
         Ok((debt, cause))
     } else {

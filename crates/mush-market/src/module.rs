@@ -521,9 +521,9 @@ pub trait ProceedsPolicy: Send + Sync + std::fmt::Debug {
     /// settled sale on a private listing, from the same ear as [`Self::settled`]. Default:
     /// nothing.
     fn private_sale(&self, _ctx: &mut Ctx<'_>, _sale: &PrivateSale<'_>) {}
-    /// **May `seller` post a personal ask from `source`?** (doc 48 cut EX.1b): asked once at
-    /// posting, after the venue gate, reading `w` only. Default: yes, so a composition whose
-    /// policy does not answer is unchanged.
+    /// **May `seller` post a personal ask from `source`?** (doc 48 cut EX.1b): asked at
+    /// posting, after it is known that the actor may take from `source`, reading `w` only.
+    /// Default: yes, so a composition whose policy does not answer is unchanged.
     ///
     /// # Errors
     /// The policy's own refusal line; nothing is listed.

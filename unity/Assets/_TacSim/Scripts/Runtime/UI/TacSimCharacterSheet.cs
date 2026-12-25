@@ -99,23 +99,18 @@ namespace TacSim.UI
         private Text _coopBuyoutHeaderText;
         private Image _coopBuyoutFill;
         private Text _coopBuyoutBarLabel;
-        private Button _coopBuyoutBtn;
-        private Text _coopBuyoutBtnLabel;
-        private Button _coopReleaseBtn;
-        private const string LicenseBuy = "+license/buy go";
+        private Text _coopLinesText;
+        private TacSimActButton _buyOut;
+        private TacSimActButton _handBack;
+        private TacSimActButton _license;
         /// <summary>The second press of the buyout, the release and the license.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
-        private ParsedCoopStatement _lastCoopStatement;
-        private ParsedAccountStanding _lastAccountStanding;
         /// <summary>The pilot's own condition (CL.38b). Its button asks for the extraction.</summary>
         private readonly PortFeedPane _statusFeed = new PortFeedPane(TacSimJobsDesk.FleetFeed, "crew_status");
         private readonly TacSimSentWords _sentExtract = new TacSimSentWords((_, _) => new List<string>());
         private TacSimBayAct _extract;
         private JsonNode _statusOf;
         private float _askStatusAt = float.MaxValue;
-        private Button _licenseCheckBtn;
-        private Button _licenseActionBtn;
-        private Text _licenseActionBtnLabel;
         private Button _conditionCheckBtn;
         private Button _extractActionBtn;
         private Text _shipOrdersText;
@@ -165,9 +160,6 @@ namespace TacSim.UI
         public string ShipOrdersSnapshot => _shipOrdersText != null ? _shipOrdersText.text : string.Empty;
         public string CoopBuyoutProgressSnapshot => _coopBuyoutBarLabel != null ? _coopBuyoutBarLabel.text : string.Empty;
         public string CoopBuyoutForecastSnapshot { get; private set; } = string.Empty;
-        public bool CoopCanBuyout => _lastCoopStatement != null && _lastCoopStatement.CanBuyout;
-        public int CoopProgressPct => _lastCoopStatement != null ? _lastCoopStatement.ProgressPct : 0;
-        public ParsedAccountStanding LastAccountStanding => _lastAccountStanding;
         /// <summary>Review T-15: Invokes live button `.onClick` handlers (honoring `.interactable` gates).</summary>
         public bool TriggerConditionCheckForTests()
         {
@@ -181,6 +173,12 @@ namespace TacSim.UI
             _extractActionBtn.onClick.Invoke();
             return true;
         }
+        internal bool PressLicense() => _license.Press(RefreshContents);
+        internal bool PressBuyOut() => _buyOut.Press(RefreshContents);
+        internal bool PressHandBack() => _handBack.Press(RefreshContents);
+        /// <summary>The words of the charter, with why its buttons are off or what waits for the second press.</summary>
+        public string CoopSnapshot => _coopBuyoutPanel != null && _coopBuyoutPanel.activeSelf ? $"{_coopBuyoutHeaderText.text}\n{_coopLinesText.text}" : string.Empty;
+
         /// <summary>The first press shows on the sheet what the extraction does, and the second sends for it.</summary>
         private void PressExtract()
         {
@@ -217,40 +215,6 @@ namespace TacSim.UI
             _extractActionBtn.GetComponentInChildren<Text>(true).text = waits ? "SENT" : armed ? "CONFIRM" : "EXTRACT";
         }
 
-        private void ShowLicenseWaits(bool waits)
-        {
-            if (_licenseActionBtnLabel == null) return;
-            string state = _lastAccountStanding != null ? _lastAccountStanding.LicenseState : string.Empty;
-            _licenseActionBtnLabel.text = waits ? "CONFIRM LICENSE"
-                : state == "active" || state == "grace" ? "EXTEND LIC"
-                : "BUY LICENSE";
-        }
-        public bool TriggerCheckLicenseForTests()
-        {
-            if (_licenseCheckBtn == null || !_licenseCheckBtn.interactable) return false;
-            _licenseCheckBtn.onClick.Invoke();
-            return true;
-        }
-        public bool TriggerBuyOrExtendLicenseForTests()
-        {
-            if (_licenseActionBtn == null || !_licenseActionBtn.interactable) return false;
-            _licenseActionBtn.onClick.Invoke();
-            return true;
-        }
-        public bool TriggerCoopBuyoutForTests()
-        {
-            if (_coopBuyoutBtn == null || !_coopBuyoutBtn.interactable) return false;
-            _coopBuyoutBtn.onClick.Invoke();
-            return true;
-        }
-        public string CoopBuyoutLabelSnapshot => _coopBuyoutBtn != null ? _coopBuyoutBtn.GetComponentInChildren<Text>().text : string.Empty;
-        public string CoopHeaderSnapshot => _coopBuyoutHeaderText != null ? _coopBuyoutHeaderText.text : string.Empty;
-        public bool TriggerCoopReleaseForTests()
-        {
-            if (_coopReleaseBtn == null || !_coopReleaseBtn.interactable) return false;
-            _coopReleaseBtn.onClick.Invoke();
-            return true;
-        }
         public string SpaceFitHeaderSnapshot => _spaceFitHeaderText != null ? _spaceFitHeaderText.text : string.Empty;
         public string SpaceMountsSnapshot => _spaceMountsText != null ? _spaceMountsText.text : string.Empty;
         public bool IsSpaceTacScanInteractable => _spaceTacScanBtn != null && _spaceTacScanBtn.interactable;
@@ -440,15 +404,16 @@ namespace TacSim.UI
             actHlg.childForceExpandWidth = true;
 
             CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => _creditFeed.Refresh());
-            _licenseCheckBtn = CreateButton(actRow.transform, "LICENSE", new Color(0.22f, 0.42f, 0.50f), () => OnCommandRequested?.Invoke("+license"));
-            _licenseActionBtn = CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () =>
-                // The first press asks the server for its price, and the sheet shows the answer.
-                OnCommandRequested?.Invoke(_twice.Press(LicenseBuy, string.Empty, ShowLicenseWaits) ? LicenseBuy : "+license/buy"));
-            _licenseActionBtnLabel = _licenseActionBtn.GetComponentInChildren<Text>();
+            _license = new TacSimActButton(CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () => PressLicense()), _twice,
+                () => Charter?.License ?? PortSectionView.Loading, command =>
+                {
+                    OnCommandRequested?.Invoke(command);
+                    Charter?.AskLicense();
+                });
             _conditionCheckBtn = CreateButton(actRow.transform, "CONDITION", new Color(0.24f, 0.36f, 0.48f), _statusFeed.Refresh);
             _extractActionBtn = CreateButton(actRow.transform, "EXTRACT", new Color(0.54f, 0.18f, 0.18f), PressExtract);
             _extractActionBtn.interactable = false;
-            CreateButton(actRow.transform, "CO-OP LEDGER", new Color(0.18f, 0.38f, 0.54f), () => OnCommandRequested?.Invoke("+coop/statement"));
+            CreateButton(actRow.transform, "CO-OP CHARTER", new Color(0.18f, 0.38f, 0.54f), () => SelectTab(CharacterSheetTab.ShipCargo));
             CreateButton(actRow.transform, "PORT EXCHANGE", new Color(0.20f, 0.46f, 0.52f), () =>
             {
                 SetOpen(false);
@@ -925,47 +890,35 @@ namespace TacSim.UI
             BuildGaugeCell(gauges.transform, 3, "CREW STORES", "0 / 120 d", new Color(0.68f, 0.55f, 0.95f), out _storesFill, out _storesLabel);
 
             // Wave F: Visual Co-op Charter & Buyout Progress Meter
-            _coopBuyoutPanel = CreatePanel(body.transform, "CoopBuyoutMeterPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(14f, -214f), new Vector2(-14f, -140f), new Color(0.05f, 0.12f, 0.19f, 0.96f));
+            _coopBuyoutPanel = CreatePanel(body.transform, "CoopBuyoutMeterPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(14f, -268f), new Vector2(-14f, -140f), new Color(0.05f, 0.12f, 0.19f, 0.96f));
             _coopBuyoutHeaderText = CreateText(_coopBuyoutPanel.transform, "CO-OP CHARTER STATEMENT", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
             _coopBuyoutHeaderText.supportRichText = true;
-            SetRect(_coopBuyoutHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -26f), new Vector2(-280f, -4f));
+            SetRect(_coopBuyoutHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -22f), new Vector2(-150f, -4f));
+            _coopLinesText = CreateText(_coopBuyoutPanel.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
+            _coopLinesText.supportRichText = true;
+            SetRect(_coopLinesText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 28f), new Vector2(-150f, -24f));
 
-            var barBg = CreatePanel(_coopBuyoutPanel.transform, "CoopBuyoutTrack", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-280f, 36f), new Color(0.02f, 0.05f, 0.09f, 0.96f));
+            var barBg = CreatePanel(_coopBuyoutPanel.transform, "CoopBuyoutTrack", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 6f), new Vector2(-150f, 24f), new Color(0.02f, 0.05f, 0.09f, 0.96f));
             var fillGo = CreatePanel(barBg.transform, "CoopBuyoutFill", Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Color(0.18f, 0.72f, 0.54f, 0.92f));
             _coopBuyoutFill = fillGo.GetComponent<Image>();
-            _coopBuyoutBarLabel = CreateText(barBg.transform, "Run Statement (+coop/statement) to sync buyout progress", 11, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            _coopBuyoutBarLabel = CreateText(barBg.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(_coopBuyoutBarLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, 0f));
 
-            _coopBuyoutBtn = CreateButton(_coopBuyoutPanel.transform, "BUY OUT HULL", new Color(0.14f, 0.56f, 0.36f), () =>
+            Button CharterButton(string label, Color color, Action press, float top)
             {
-                if (!CoopCanBuyout) return;
-                string pays = _lastCoopStatement.BuyoutText;
-                if (_twice.Press("+coop/buyout", pays, _coopBuyoutBtn, "BUY OUT HULL", $"CONFIRM: PAY {pays}"))
-                    OnCommandRequested?.Invoke("+coop/buyout");
-            });
-            _coopBuyoutBtnLabel = _coopBuyoutBtn.GetComponentInChildren<Text>();
-            if (_coopBuyoutBtnLabel != null) _coopBuyoutBtnLabel.fontSize = 11;
-            SetRect(_coopBuyoutBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-272f, 8f), new Vector2(-150f, -8f));
-
-            var refreshStmtBtn = CreateButton(_coopBuyoutPanel.transform, "STATEMENT", new Color(0.16f, 0.34f, 0.52f), () => OnCommandRequested?.Invoke("+coop/statement"));
-            var rsTxt = refreshStmtBtn.GetComponentInChildren<Text>();
-            if (rsTxt != null) rsTxt.fontSize = 10;
-            SetRect(refreshStmtBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 1f), new Vector2(-144f, 2f), new Vector2(-8f, -6f));
-
-            _coopReleaseBtn = CreateButton(_coopBuyoutPanel.transform, "RELEASE CHARTER", new Color(0.42f, 0.18f, 0.20f), () =>
+                var button = CreateButton(_coopBuyoutPanel.transform, label, color, () => press());
+                button.GetComponentInChildren<Text>().fontSize = 10;
+                SetRect(button.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-144f, top - 36f), new Vector2(-8f, top));
+                return button;
+            }
+            void Send(string command)
             {
-                string hull = _lastCoopStatement != null ? _lastCoopStatement.HullName : string.Empty;
-                bool second = _twice.Press("+coop/release", hull, waits =>
-                {
-                    var label = _coopReleaseBtn != null ? _coopReleaseBtn.GetComponentInChildren<Text>() : null;
-                    if (label != null) label.text = waits ? "CONFIRM RELEASE" : "RELEASE CHARTER";
-                    ShowCoopReleaseWarning();
-                });
-                if (second) OnCommandRequested?.Invoke("+coop/release");
-            });
-            var relTxt = _coopReleaseBtn.GetComponentInChildren<Text>();
-            if (relTxt != null) relTxt.fontSize = 10;
-            SetRect(_coopReleaseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-144f, 6f), new Vector2(-8f, -2f));
+                OnCommandRequested?.Invoke(command);
+                Charter?.AskCharter();
+            }
+            _buyOut = new TacSimActButton(CharterButton("BUY HER OUT", new Color(0.14f, 0.56f, 0.36f), () => PressBuyOut(), -4f), _twice, () => CoopView, Send);
+            CharterButton("REFRESH", new Color(0.16f, 0.34f, 0.52f), () => Charter?.AskCharter(), -44f);
+            _handBack = new TacSimActButton(CharterButton("HAND HER BACK", new Color(0.42f, 0.18f, 0.20f), () => PressHandBack(), -84f), _twice, () => CoopView, Send);
             _coopBuyoutPanel.SetActive(false);
 
             _shipOrdersText = CreateText(body.transform, "No queued sailing orders.", 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.80f, 0.90f, 0.96f));
@@ -1370,6 +1323,9 @@ namespace TacSim.UI
             RefreshRulesetAndUnitTab();
         }
 
+        private TacSimCharterFeeds Charter => _trade?.Charter;
+        private PortSectionView CoopView => Charter?.Coop ?? PortSectionView.Loading;
+
         private readonly PortFeedPane _creditFeed = new PortFeedPane(TacSimMarketBooks.Feed, "credit");
 
         /// <summary>Asks for the credit line and the pilot's condition while the sheet is open.</summary>
@@ -1412,26 +1368,13 @@ namespace TacSim.UI
                 MushProtocol.EscapeUnityRichText(_hullBadge),
                 MushProtocol.EscapeUnityRichText(hullRef));
             sb.AppendFormat("<color=#66FFAA><b>AVAILABLE CREDITS:</b></color> <b>{0}</b>\n", MushProtocol.EscapeUnityRichText(credits));
-            var standing = _trade != null
-                ? TacSimEconomyParsers.ParseAccountStandingLines(_trade.AccountStandingLines)
-                : new ParsedAccountStanding();
-            _lastAccountStanding = standing;
             if (_creditFeed.IsShown) sb.Append(TacSimMarketBooks.CreditLine(_creditFeed.View("credit"))).Append('\n');
-            if (standing.HasLicense)
-            {
-                string licHex = standing.LicenseState == "active" ? "#55EE99"
-                    : (standing.LicenseState == "grace" || standing.LicenseState == "preview") ? "#FFDD66"
-                    : "#FF7766";
-                sb.AppendFormat("<color={0}><b>PROSPECTING LICENSE:</b></color> <b>[{1}]</b> — {2}\n",
-                    licHex,
-                    MushProtocol.EscapeUnityRichText(standing.LicenseBadgeLabel),
-                    MushProtocol.EscapeUnityRichText(standing.LicenseDetail));
-            }
-            if (_licenseActionBtn != null)
-            {
-                _licenseActionBtn.interactable = standing.LicenseState != "suspended";
-                ShowLicenseWaits(_twice.IsArmed(LicenseBuy));
-            }
+            var papers = Charter?.License ?? PortSectionView.Loading;
+            _license.Show(papers.Data == null ? null : TacSimTreasury.LicenseAct(papers.Data));
+            sb.AppendFormat("<color=#66EEFF><b>PROSPECTING LICENSE:</b></color> {0}\n", papers.Data != null
+                ? TacSimTreasury.LicenseCard(papers.Data).Text.Replace("<b>Prospecting license: ", "<b>").Replace("\n", " — ")
+                : MushProtocol.EscapeUnityRichText(TacSimTreasury.LicenseLine(papers)));
+            if (_license.Line.Length > 0) sb.AppendFormat("<color=#FFDF9E>{0}</color>\n", MushProtocol.EscapeUnityRichText(_license.Line));
             AddCondition(sb);
             string vitalsCompact = LiveVitals.FormatRichSummary(compact: true);
             if (!string.IsNullOrEmpty(vitalsCompact))
@@ -1608,7 +1551,7 @@ namespace TacSim.UI
                 }
             }
 
-            sb.Append("<color=#88AAC8>Shortcuts: [Ctrl+K] Palette  [F1] Keys/Macros  [J] Quests  [C] Sheet  [M] Chart  [G] Ground  [N] Nav</color>");
+            sb.Append("<color=#88AAC8>Shortcuts: [Ctrl+K] Palette  [?] Keys/Macros  [J] Quests  [C] Sheet  [M] Chart  [G] Ground  [N] Nav</color>");
             _pilotSummaryText.text = sb.ToString();
         }
 
@@ -1644,14 +1587,27 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>While RELEASE CHARTER waits for its second press, the header names what the release gives up.</summary>
-        private void ShowCoopReleaseWarning()
+        private void DrawCharter(ParsedCoopStatement statement)
         {
-            string hull = _lastCoopStatement != null ? _lastCoopStatement.HullName : string.Empty;
-            if (_coopBuyoutHeaderText != null && _twice.IsArmed("+coop/release", hull))
-                _coopBuyoutHeaderText.text =
-                    $"<color=#FFCC66><b>Ends the charter and gives up {MushProtocol.EscapeUnityRichText(hull)}, with the fuel and stores aboard. The stake stays yours.</b></color>";
+            var row = CoopView.Data;
+            if (statement != null && _trade.TryEvaluateCoopBuyoutForecast(statement.CharterStatus, statement.ShortfallMinor, statement.SharePermille, out var forecast))
+                CoopBuyoutForecastSnapshot = forecast.SummaryText;
+            var acts = row != null && !row.Bool("record_unreadable") ? TacSimTreasury.CharterActs(row) : new TacSimAct[] { null, null };
+            _buyOut.Show(acts[0]);
+            _handBack.Show(acts[1]);
+            var words = row != null
+                ? TacSimTreasury.CharterCard(row).Text.Split(new[] { '\n' }, 2)
+                : new[] { MushProtocol.EscapeUnityRichText(CoopView.Notice) };
+            _coopBuyoutHeaderText.text = words[0];
+            string[] below = { words.Length > 1 ? words[1] : string.Empty, Amber(_buyOut.Line), Amber(_handBack.Line), row != null ? Amber(CoopView.Notice) : string.Empty };
+            _coopLinesText.text = string.Join("\n", Array.FindAll(below, line => line.Length > 0));
+            float? saved = row != null ? TacSimTreasury.SavedShare(row) : null;
+            _coopBuyoutFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(saved ?? 0f), 1f);
+            _coopBuyoutBarLabel.text = saved.HasValue ? $"{Mathf.RoundToInt(saved.Value * 100f)}% saved for the buyout" : string.Empty;
         }
+
+        private static string Amber(string line) =>
+            string.IsNullOrEmpty(line) ? string.Empty : $"<color=#FFDF9E>{MushProtocol.EscapeUnityRichText(line)}</color>";
 
         private void RefreshShipCargoTab()
         {
@@ -1677,68 +1633,16 @@ namespace TacSim.UI
 
             // Wave F: Refresh Co-op Charter & Buyout Progress Meter
             CoopBuyoutForecastSnapshot = string.Empty;
-            _lastCoopStatement = _trade != null && _trade.CoopStatementLines.Count > 0
-                ? TacSimEconomyParsers.ParseCoopStatementLines(_trade.CoopStatementLines)
-                : null;
-            bool showCoopMeter = _lastCoopStatement != null && _lastCoopStatement.HasStatement;
+            var statement = Charter?.Statement;
+            bool showCoopMeter = CoopView.State != PortSectionState.NotHere;
             if (_coopBuyoutPanel != null)
             {
                 _coopBuyoutPanel.SetActive(showCoopMeter);
-                if (showCoopMeter)
-                {
-                    if (_trade != null &&
-                        _trade.TryEvaluateCoopBuyoutForecast(
-                            _lastCoopStatement.CharterStatus,
-                            _lastCoopStatement.ShortfallMinor,
-                            _lastCoopStatement.SharePermille,
-                            out var buyoutForecast))
-                    {
-                        CoopBuyoutForecastSnapshot = buyoutForecast.SummaryText;
-                    }
-                    string statusHex = _lastCoopStatement.CharterStatus == "bought_out" ? "#55FF99"
-                        : (_lastCoopStatement.CanBuyout ? "#66FFAA"
-                        : (_lastCoopStatement.CharterStatus == "in_force" ? "#66DDFF" : "#FFAA55"));
-                    if (_coopBuyoutHeaderText != null)
-                    {
-                        string forecastSuffix = !string.IsNullOrEmpty(CoopBuyoutForecastSnapshot)
-                            ? $"  ·  <color=#66EECC>{MushProtocol.EscapeUnityRichText(CoopBuyoutForecastSnapshot)}</color>"
-                            : string.Empty;
-                        _coopBuyoutHeaderText.text =
-                            $"<b>{MushProtocol.EscapeUnityRichText(_lastCoopStatement.HullName)} ({MushProtocol.EscapeUnityRichText(_lastCoopStatement.Mark)})</b> " +
-                            $"<color={statusHex}>[{MushProtocol.EscapeUnityRichText(_lastCoopStatement.CharterStatusLabel.ToUpperInvariant())}]</color>  ·  " +
-                            $"Sales: {_lastCoopStatement.SalesCount} · Lay {_lastCoopStatement.SharePermille}‰ · Paid {MushProtocol.EscapeUnityRichText(_lastCoopStatement.SharePaidText)}{forecastSuffix}";
-                    }
-                    ShowCoopReleaseWarning();
-                    if (_coopBuyoutFill != null)
-                    {
-                        float ratio = Mathf.Clamp01(_lastCoopStatement.ProgressPct / 100f);
-                        _coopBuyoutFill.rectTransform.anchorMax = new Vector2(ratio, 1f);
-                        _coopBuyoutFill.color = _lastCoopStatement.CharterStatus == "bought_out" || _lastCoopStatement.CanBuyout
-                            ? new Color(0.16f, 0.78f, 0.48f, 0.94f)
-                            : new Color(0.18f, 0.56f, 0.82f, 0.92f);
-                    }
-                    if (_coopBuyoutBarLabel != null)
-                    {
-                        _coopBuyoutBarLabel.text = _lastCoopStatement.CharterStatus == "bought_out"
-                            ? "100% — BOUGHT OUT · HULL OWNED"
-                            : _lastCoopStatement.CanBuyout
-                                ? $"{_lastCoopStatement.ProgressPct}% — {_lastCoopStatement.CashAvailableText} / {_lastCoopStatement.BuyoutText} (READY TO BUY OUT)"
-                                : $"{_lastCoopStatement.ProgressPct}% — {_lastCoopStatement.CashAvailableText} / {_lastCoopStatement.BuyoutText} ({_lastCoopStatement.ShortfallMinor / 100.0:0.00}cr remaining)";
-                    }
-                    if (_coopBuyoutBtn != null)
-                    {
-                        _coopBuyoutBtn.interactable = _lastCoopStatement.CanBuyout;
-                        var bImg = _coopBuyoutBtn.GetComponent<Image>();
-                        if (bImg != null)
-                            bImg.color = _lastCoopStatement.CanBuyout ? new Color(0.14f, 0.58f, 0.36f) : new Color(0.20f, 0.24f, 0.30f);
-                    }
-                    if (_coopReleaseBtn != null)
-                        _coopReleaseBtn.gameObject.SetActive(_lastCoopStatement.CharterStatus == "in_force");
-                }
+                if (showCoopMeter) DrawCharter(statement);
             }
             if (_shipOrdersText != null)
             {
-                _shipOrdersText.rectTransform.offsetMax = new Vector2(-16f, showCoopMeter ? -222f : -144f);
+                _shipOrdersText.rectTransform.offsetMax = new Vector2(-16f, showCoopMeter ? -276f : -144f);
             }
 
             if (_shipOrdersText != null)

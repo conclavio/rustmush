@@ -386,12 +386,17 @@ fn rig_at(ic_ratio: u32) -> Rig {
         .world_mut()
         .create(ObjKind::Thing, "Ares strongbox", GOD, None)
         .expect("a container");
+    let root = tw
+        .world()
+        .module_state::<mush_org::OrgStore>()
+        .and_then(|orgs| orgs.state().org(VENDOR_ORG).map(|org| org.root_scope))
+        .expect("Ares' root scope");
     ok(
         &mut tw,
         GOD,
         &format!(
-            "@vault/create Ares=container:#{} owner=org:#{}",
-            strongbox.0, VENDOR_ORG.0
+            "@vault/create Ares=container:#{} owner=org:#{} scope=#{}",
+            strongbox.0, VENDOR_ORG.0, root.0
         ),
     );
     let shop_vault = economy(&tw)
@@ -1423,6 +1428,139 @@ fn ex1a_a_backing_hold_that_is_not_the_bid_is_refused() {
     assert_eq!(pool(&mut r.tw, &r.families, sal.vault, "iron"), 10);
 }
 
+/// **The other side of a deal that its payer cannot pay learns nothing of it**: no contract is
+/// offered, so nobody is told of one, and none is left that names who tried. A buyer at a person's
+/// listing is short of the money, or a rule of their account asks for an approval first; the account
+/// of a bidder is at the most holds that one may have.
+#[test]
+fn a_payer_who_cannot_pay_is_refused_before_a_contract_is_offered() {
+    let mut r = rig();
+    let (sal, bea, cy) = (r.sal, r.bea, r.cy);
+    let contracts = |tw: &TestWorld| economy(tw).snapshot().contracts().count();
+    let before = contracts(&r.tw);
+    let buyer_is_refused = |r: &mut Rig, listing: ListingId, line: &str| {
+        let quoted = ok(
+            &mut r.tw,
+            bea.who,
+            &format!("+market/quote {listing}=2 remote"),
+        );
+        let quote = QuoteId(listed_id(&quoted, "Quote #").0);
+        let _ = heard();
+        let said = err(
+            &mut r.tw,
+            bea.who,
+            &format!("+market/accept {quote}={}", bea.vault.vault().0),
+        );
+        assert!(said.contains(line), "{said}");
+        assert_eq!(contracts(&r.tw), before);
+        assert_eq!(heard(), []);
+        assert_eq!(held(&r.tw, bea.account), 0);
+    };
+    let [dear, cheap] = [(0xc1, 60_000, 0xc3), (0xc2, 500, 0xc4)].map(|(lot, price, token)| {
+        mint_lot(&mut r.tw, &r.families, sal.vault, "iron", 2, LotId(lot));
+        post_lot(&mut r, LotId(lot), price, "", token)
+    });
+    buyer_is_refused(&mut r, dear, mush_market::CANNOT_COVER);
+    let rule = format!(
+        "@account/approval {}=100 named:1:#{}",
+        bea.account.0, cy.who.0
+    );
+    ok(&mut r.tw, GOD, &rule);
+    buyer_is_refused(&mut r, cheap, mush_market::BUY_NEEDS_APPROVAL);
+
+    seed_pool(&mut r.tw, &r.families, sal.vault, "iron", 10, LotId(0xc5));
+    let bid = format!(
+        "+market/bid ex1a:iron qty=10 price=500 into={} market=luna",
+        cy.vault.vault().0
+    );
+    let bid = listed_id(&ok(&mut r.tw, cy.who, &bid), "Bid #");
+    for _ in 1..mush_economy::MAX_ACTIVE_HOLDS_PER_ACCOUNT {
+        ok(
+            &mut r.tw,
+            cy.who,
+            &format!("@hold/place {}=1", cy.account.0),
+        );
+    }
+    let _ = heard();
+    let sell = format!("+market/sell {bid}=4 from={}", sal.vault.vault().0);
+    let said = err(&mut r.tw, sal.who, &sell);
+    let not_buying = mush_market::seller::BIDDER_NOT_BUYING;
+    assert!(said.contains(not_buying), "{said}");
+    assert_eq!(contracts(&r.tw), before);
+    assert_eq!(heard(), []);
+}
+
+/// Makes the ledger unsure whether the next command's key was used, as its filter is now and then.
+fn doubt_the_next_key(tw: &mut TestWorld) {
+    let store = tw
+        .world_mut()
+        .module_state_mut::<EconomyStore>()
+        .expect("the economy");
+    store.set_key_mode_for_tests(mush_economy::KeyMode::Windowed);
+    let serial = store.peek_next_transaction().to_string();
+    let next = mush_economy::IdempotencyKey::new("cmd", serial);
+    store.key_filter_mut_for_tests().insert(&next);
+}
+
+/// **A deal refused because the ledger is unsure of its next key goes through at the next try**: the
+/// refusal asks the store for the key, says that it is for the moment, and offers nothing.
+#[test]
+fn a_deal_under_an_undecided_key_goes_through_once_the_store_answers() {
+    let mut r = rig();
+    let (sal, bea, cy) = (r.sal, r.bea, r.cy);
+    mint_lot(&mut r.tw, &r.families, sal.vault, "iron", 2, LotId(0xc1));
+    let listing = post_lot(&mut r, LotId(0xc1), 500, "", 0xc2);
+    let quoted = ok(
+        &mut r.tw,
+        bea.who,
+        &format!("+market/quote {listing}=2 remote"),
+    );
+    let quote = QuoteId(listed_id(&quoted, "Quote #").0);
+    seed_pool(&mut r.tw, &r.families, sal.vault, "iron", 10, LotId(0xc3));
+    let bid = format!(
+        "+market/bid ex1a:iron qty=10 price=500 into={} market=luna",
+        cy.vault.vault().0
+    );
+    let bid = listed_id(&ok(&mut r.tw, cy.who, &bid), "Bid #");
+    let accept = format!("+market/accept {quote}={}", bea.vault.vault().0);
+    let sell = format!("+market/sell {bid}=4 from={}", sal.vault.vault().0);
+    for (who, line, done) in [(bea.who, accept, "Agreed."), (sal.who, sell, "Sold 4")] {
+        doubt_the_next_key(&mut r.tw);
+        let contracts = economy(&r.tw).snapshot().contracts().count();
+        let _ = heard();
+        let (events, effects) = r.tw.run_with_effects(who, &line);
+        let said = mush_testkit::fixtures::texts(&events);
+        assert!(said.contains(mush_market::SELL_QUEUE_FULL), "{said}");
+        assert_eq!(economy(&r.tw).snapshot().contracts().count(), contracts);
+        assert_eq!(heard(), []);
+        let [
+            mush_core::Effect::StoreRead {
+                module,
+                actor,
+                correlation,
+                keys,
+                ..
+            },
+        ] = effects.as_slice()
+        else {
+            panic!("the store is asked for the key: {effects:?}");
+        };
+        let answer = mush_core::StoreReadResult::Docs {
+            docs: Vec::new(),
+            absent: keys.clone(),
+        };
+        r.tw.apply(mush_core::WorldCommand::StoreReadDone {
+            module: module.clone(),
+            actor: *actor,
+            correlation: *correlation,
+            payload: answer.to_payload(),
+        });
+        let said = ok(&mut r.tw, who, &line);
+        assert!(said.contains(done), "{said}");
+        land(&mut r.tw, 0xc4 + u8::from(who == sal.who));
+    }
+}
+
 /// **A sale into a bid whose goods never move refunds, and the bid is not restored**
 /// (doc 48 cut EX.1a): the refund returns the sale's escrow to the bidder's available
 /// balance, not to the bid's hold, so the intake it would restore is no longer backed. The
@@ -1911,6 +2049,7 @@ fn ex1a_every_new_sentence_fits_120_columns() {
         s::BIDDER_NOT_BUYING.to_owned(),
         s::SELLER_GONE.to_owned(),
         s::BID_NEEDS_APPROVAL.to_owned(),
+        mush_market::NOT_SELLERS_GOODS.to_owned(),
     ];
     for line in filled {
         assert!(
@@ -2153,6 +2292,113 @@ fn g18_a_post_while_the_last_is_landing_is_refused() {
     );
 }
 
+/// Make `who` an officer of Ares, who sells for it and draws on its vault: the vault.
+fn officer_of_ares(tw: &mut TestWorld, who: ObjId) -> EndpointRef {
+    for capability in ["economy.account.post", "vault.withdraw"] {
+        ok(tw, GOD, &format!("@org/grant #{}=Ares {capability}", who.0));
+    }
+    let ares = PrincipalId::Organization(VENDOR_ORG);
+    let vaults = economy(tw).snapshot();
+    let vault = vaults.vaults().find(|v| v.owner == ares);
+    EndpointRef(vault.expect("the Ares vault").id)
+}
+
+/// **A lot is sold only by its owner.** Sal may draw on Ares' vault. She posts Ares' lot in her
+/// own name, and her own lot `as=Ares`: each is refused with the way out, and nothing is listed,
+/// held or charged. As the owner sells them, both list. Before the fix each was listed, and paid
+/// the wrong party. Whoever may not take the lot reads no more than that there is none.
+#[test]
+fn a_lot_is_sold_only_by_the_owner_of_its_vault() {
+    use mush_market::seller::{NO_SUCH_LOT, NOT_FOR_ORG, NOT_SELLERS_LOT};
+    let mut r = rig();
+    let (sal, bea, cy) = (r.sal, r.bea, r.cy);
+    let ares = officer_of_ares(&mut r.tw, sal.who);
+    // Cy speaks for Ares and may not take from its vault.
+    ok(
+        &mut r.tw,
+        GOD,
+        &format!("@org/grant #{}=Ares economy.account.post", cy.who.0),
+    );
+    let (theirs, own) = (LotId(0xe0), LotId(0xe1));
+    mint_lot(&mut r.tw, &r.families, ares, "iron", 4, theirs);
+    mint_lot(&mut r.tw, &r.families, sal.vault, "iron", 4, own);
+    let post = |lot: LotId, more: &str| format!("+market/post {lot} price=100 market=luna{more}");
+    let shop = PrincipalId::Organization(VENDOR_ORG);
+    let accounts = [sal.account, account_of(&r.tw, &shop)];
+    let money = accounts.map(|account| posted(&r.tw, account));
+
+    for line in [post(theirs, ""), post(own, " as=Ares")] {
+        let refused = err(&mut r.tw, sal.who, &line);
+        assert!(refused.contains(NOT_SELLERS_LOT), "{line}: {refused}");
+    }
+    for (who, line, says) in [
+        (bea.who, post(theirs, ""), NO_SUCH_LOT),
+        (bea.who, post(theirs, " as=Ares"), NOT_FOR_ORG),
+        (cy.who, post(theirs, ""), NO_SUCH_LOT),
+        (cy.who, post(theirs, " as=Ares"), NO_SUCH_LOT),
+    ] {
+        let refused = err(&mut r.tw, who, &line);
+        assert!(refused.contains(says), "{line}: {refused}");
+        assert!(!refused.contains(NOT_SELLERS_LOT), "{line}: {refused}");
+    }
+    assert_eq!(market(&r.tw).listing_count(), 0, "nothing was listed");
+    assert!(
+        r.tw.engine_mut().take_authoritative_submit().is_none(),
+        "no lot is held"
+    );
+    assert_eq!(money, accounts.map(|account| posted(&r.tw, account)));
+
+    for (token, line, seller) in [
+        (0xe2, post(theirs, " as=Ares"), shop),
+        (0xe3, post(own, ""), PrincipalId::Object(sal.who)),
+    ] {
+        let id = listed_id(&ok(&mut r.tw, sal.who, &line), "Listed for sale as #");
+        land(&mut r.tw, token);
+        let listing = market(&r.tw).listing(id).expect("it is listed");
+        assert_eq!(listing.seller, seller, "{line}");
+    }
+}
+
+/// **Only one's own goods are sold into a bid**, for the seller is paid. Sal may draw on Ares'
+/// vault; a sale out of it into Bea's bid is refused, by number and by `=all`, with the way out,
+/// and nothing is written. Before the fix Sal was paid for Ares' goods. Cy may not take from
+/// the vault, and reads no more than that there is no such listing. Sal's own goods sell.
+#[test]
+fn only_ones_own_goods_are_sold_into_a_bid() {
+    use mush_market::NOT_SELLERS_GOODS;
+    let mut r = rig();
+    let (sal, bea, cy) = (r.sal, r.bea, r.cy);
+    let ares = officer_of_ares(&mut r.tw, sal.who);
+    seed_pool(&mut r.tw, &r.families, ares, "iron", 10, LotId(0xe4));
+    seed_pool(&mut r.tw, &r.families, sal.vault, "iron", 4, LotId(0xe5));
+    let bid = format!(
+        "+market/bid ex1a:iron qty=10 price=500 into={} market=luna",
+        bea.vault.vault().0
+    );
+    let bid = listed_id(&ok(&mut r.tw, bea.who, &bid), "Bid #");
+    let sell =
+        |qty: &str, from: EndpointRef| format!("+market/sell {bid}={qty} from={}", from.vault().0);
+    let contracts = economy(&r.tw).snapshot().contracts().count();
+
+    for (who, qty, says) in [
+        (sal.who, "4", NOT_SELLERS_GOODS),
+        (sal.who, "all", NOT_SELLERS_GOODS),
+        (cy.who, "4", NO_SUCH_LISTING),
+        (cy.who, "all", NO_SUCH_LISTING),
+    ] {
+        let refused = err(&mut r.tw, who, &sell(qty, ares));
+        assert_eq!(refused.trim(), says, "={qty}");
+    }
+    assert_eq!(economy(&r.tw).snapshot().contracts().count(), contracts);
+    assert!(
+        r.tw.engine_mut().take_authoritative_submit().is_none(),
+        "no goods move"
+    );
+
+    let sold = ok(&mut r.tw, sal.who, &sell("all", sal.vault));
+    assert!(sold.contains("Sold 4 "), "{sold}");
+}
+
 /// **Doc 48e, exchange G29 (48d H-27): `+market/mine` shows what the actor listed for an
 /// organization.** Sal, granted Ares' posting right, lists a lot `as=Ares`: her page shows it
 /// under "Listed as". Before the fix the page said she had nothing listed.
@@ -2160,12 +2406,8 @@ fn g18_a_post_while_the_last_is_landing_is_refused() {
 fn g29_mine_shows_an_orgs_listing_the_actor_posted() {
     let mut r = rig();
     let sal = r.sal;
-    ok(
-        &mut r.tw,
-        GOD,
-        &format!("@org/grant #{}=Ares economy.account.post", sal.who.0),
-    );
-    mint_lot(&mut r.tw, &r.families, sal.vault, "iron", 4, LotId(0xda));
+    let ares = officer_of_ares(&mut r.tw, sal.who);
+    mint_lot(&mut r.tw, &r.families, ares, "iron", 4, LotId(0xda));
     let said = ok(
         &mut r.tw,
         sal.who,

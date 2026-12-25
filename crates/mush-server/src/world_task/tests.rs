@@ -7464,6 +7464,42 @@ fn what_waits_in_the_defer_queue_is_retryable_input_that_holds_no_custody() {
     );
 }
 
+/// **A refused request is answered in its own family**: the content studio and the unit designer
+/// drop an answer of another service, and wait on.
+#[test]
+fn a_refused_request_is_answered_by_the_service_that_it_asked() {
+    let recorder = Arc::new(RecordingGateway::default());
+    let gateway: Gateway = recorder.clone();
+    let requests = [
+        mush_proto::InvokeRequest::UnitDesign(mush_proto::UnitDesignRequest::Check {
+            id: "tacsim.unit.finch".into(),
+            version: 1,
+            rules: serde_json::json!({}),
+        }),
+        mush_proto::InvokeRequest::ContentStudio(mush_proto::ContentStudioRequest::Catalog {}),
+        mush_proto::InvokeRequest::Mind(mush_proto::MindRequest::List {}),
+    ];
+    let reason = RefusalReason::StoreUnavailable;
+    for (id, request) in (1..).zip(&requests) {
+        let request = request.clone();
+        let actor = GOD;
+        let msg = WorldMsg::Inbound(Inbound::Invoke {
+            conn: 1,
+            actor,
+            id,
+            request,
+        });
+        refuse_world_msg(msg, reason, &gateway, None);
+    }
+    let sends = recorder.sends.lock().expect("recording gateway poisoned");
+    let said: Vec<_> = sends.iter().map(|(_, event)| event.as_ref()).collect();
+    assert_eq!(said.len(), requests.len());
+    for ((id, request), said) in (1..).zip(&requests).zip(said) {
+        let result = request.refused("unavailable", reason.text());
+        assert_eq!(*said, OutputEvent::InvokeResult { id, result });
+    }
+}
+
 /// A timed-out entry that is not a typed line hears exactly what
 /// `CommitPending` gives it: a read's typed `Busy`, a query its `Reply`
 /// wrapping the `CommitPending` sentence. Only a line gets the new words.

@@ -190,8 +190,7 @@ namespace TacSim.Tests
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) World.SelectTab(tab);
             World.SelectTab(SceneIntelTab.FieldRigs);
             _server.Pass(AnsweredMs);
-            _coord.DispatchCommandForTests("+coop/statement");
-            CollectionAssert.IsEmpty(_sent, "the statement of the Co-op is still text, and its query waits");
+            CollectionAssert.IsEmpty(_sent, "no tab sends a command by itself");
             Assert.IsTrue(World.HoldsVoidOffer);
             StringAssert.Contains("A void cancels 1 change of standing. Yours:</color>\nField #1 on Occator Rim, party B: Skulk Syndicate -4\nYour next command ends this offer, whatever it is.", Fields);
 
@@ -200,8 +199,8 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+field/void" }, _sent);
             Assert.IsFalse(World.HoldsVoidOffer);
             CollectionAssert.IsEmpty(World.FieldRowsForTests.Buttons("VOID FRIENDLY FIRE"));
-            _coord.DispatchCommandForTests("+coop/statement");
-            CollectionAssert.AreEqual(new[] { "+field/void", "+coop/statement" }, _sent, "nothing waits any more");
+            _coord.DispatchCommandForTests("+ship/captives");
+            CollectionAssert.AreEqual(new[] { "+field/void", "+ship/captives" }, _sent, "nothing waits any more");
         }
 
         [Test]
@@ -435,6 +434,22 @@ namespace TacSim.Tests
                 Assert.IsNull(act.Command);
                 Assert.AreEqual("It is not known what Occator takes first for rigs past their term.", act.Reason);
             }
+        }
+
+        [TestCase("BAY IN", "+tv/bay in")]
+        [TestCase("BAY OUT", "+tv/bay out")]
+        public void TheAnswerOfTheBayShowsInTheWindow_AndTheRigsAreReadAgain(string label, string command)
+        {
+            OpenClient();
+            Open(SceneIntelTab.FieldRigs);
+            _server.Asked.Clear();
+            _sent.Clear();
+            Press(label);
+            CollectionAssert.AreEqual(new[] { command }, _sent);
+            Say("There is no rig here.");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("There is no rig here.", World.AnswerSnapshot);
+            Assert.AreEqual(1, _server.Asked.Count(ask => ask.Contains(@"""rigs""")));
         }
 
         [Test]

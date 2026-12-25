@@ -51,13 +51,6 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] CoopInForceLines =
-        {
-            "The Slack Water (FPC-D-04-01).",
-            "Charter: in force.",
-            "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr."
-        };
-
         [Test]
         public void BuildRigLeaseVsBuildAdvisor_ComparesUpfrontDepositsAgainstBuildBomAndSmelt()
         {
@@ -76,7 +69,7 @@ namespace TacSim.Tests
         public void BuildBidVsAskNetProceedsAdvisor_ModelsExactFivePercentExchangeFeesAndCoopShare()
         {
             var trade = BuildWavePOTradeFixture();
-            var coop = TacSimEconomyParsers.ParseCoopStatementLines(CoopInForceLines);
+            var coop = CharterFeed.Statement();
             var bva = TacSimEconomyParsers.BuildBidVsAskNetProceedsAdvisor(trade, coop);
 
             Assert.AreEqual(250, bva.CoopSharePermille);
@@ -103,7 +96,7 @@ namespace TacSim.Tests
             try
             {
                 var trade = BuildWavePOTradeFixture();
-                foreach (var l in CoopInForceLines) trade.CoopStatementLines.Add(l);
+                CharterFeed.Give(trade);
 
                 var hud = root.AddComponent<TacSimHudController>();
                 var emitted = new List<string>();

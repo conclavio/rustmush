@@ -13,7 +13,6 @@
 //!   line (`line`, `rawLines`), or its own name ends in `line`, `lines`, `output` or `sys`.
 //!   Private helpers are not found: something on the list calls them.
 //! - **A hidden command**: an entry of the lists that keep a reply out of the log.
-//! - **A family of replies on the web**: a member of `PendingSysParserFamily`.
 //! - **The tests of a shared listener.** Several units each delete a part of `observeSys` and of its
 //!   Unity twins. A row for one part gives in `tests` how many text tests it has there, and
 //!   together the rows must give what the function has. The count does not follow names, so renaming
@@ -44,18 +43,11 @@ const SOURCES: [(&str, &[&str]); 3] = [
     ("crates/mush-net-ssh/src/tui", &["rs"]),
 ];
 
-/// The type that names the web's families of replies.
-const FAMILIES: (&str, &str, &str) = (
-    "web/src/lib/stores/tacsim.svelte.ts",
-    "export type PendingSysParserFamily =",
-    ";",
-);
-
 /// The lists of hidden commands: the file, where a list starts and where it ends.
 const HIDDEN: [(&str, &str, &str); 5] = [
     (
         "web/src/lib/tacsim/chatOffers.ts",
-        "const SILENT_EXACT_OR_PREFIX_VERBS = new Set([",
+        "const SILENT_EXACT_OR_PREFIX_VERBS",
         "])",
     ),
     (
@@ -362,18 +354,6 @@ fn problems(list: &List, sources: &BTreeMap<String, String>) -> Vec<String> {
         problems.push(format!("{file}: there is no such file"));
     }
 
-    let (file, start, end) = FAMILIES;
-    let source = sources.get(file).map_or("", String::as_str);
-    let families = quoted(source, start, end);
-    if families.is_empty() {
-        problems.push(format!("{file}: this gate finds no `{start}`"));
-    }
-    for family in families {
-        if !list.readers.values().any(|rows| rows.contains_key(family)) {
-            problems.push(format!("{file}: the family \"{family}\" has no row"));
-        }
-    }
-
     for file in HIDDEN
         .iter()
         .map(|(file, ..)| *file)
@@ -506,8 +486,6 @@ fn sample() -> (List, BTreeMap<String, String>) {
         (
             "web/src/lib/stores/tacsim.svelte.ts",
             r##"
-export type PendingSysParserFamily =
-  | "debts";
 export class TacsimPortStore {
   observeSys(
     line: string,
@@ -662,10 +640,6 @@ fn a_new_reader_fails() {
     ] {
         one_problem(&after(file, old, new), "is not on the list");
     }
-    one_problem(
-        &after(stores, "  | \"debts\";", "  | \"debts\"\n  | \"fees\";"),
-        "the family \"fees\" has no row",
-    );
     for test in [
         "DOCK_RE.exec(line)",
         "line.match(DOCK_RE)",
@@ -750,16 +724,6 @@ fn a_dead_row_fails() {
     let (list, mut sources) = sample();
     sources.remove("crates/mush-net-ssh/src/tui/world_desk.rs");
     one_problem(&problems(&list, &sources), "there is no such file");
-}
-
-#[test]
-fn a_list_in_the_source_that_is_not_found_fails() {
-    let file = "web/src/lib/stores/tacsim.svelte.ts";
-    let found = after(file, "PendingSysParserFamily", "ReplyFamily");
-    one_problem(
-        &found,
-        "this gate finds no `export type PendingSysParserFamily =`",
-    );
 }
 
 #[test]

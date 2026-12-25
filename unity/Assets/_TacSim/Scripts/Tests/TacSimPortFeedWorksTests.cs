@@ -136,8 +136,39 @@ namespace TacSim.Tests
             OpenTrade(TradeTerminalTab.Industry);
             Press("COLLECT ALL (2)");
             CollectionAssert.AreEqual(new[] { "+works/collect 170" }, _sent);
+            // The orders are read again after the first, and no act on them goes out until the last is over.
+            Follow();
+            Press("SENT");
+            Assert.IsFalse(Desk.BayActForTests("+works/collect 171").interactable);
+            Assert.AreEqual(1, _sent.Count);
             Desk.NotifyBatchReceiptForTests();
             CollectionAssert.AreEqual(new[] { "+works/collect 170", "+works/collect 171" }, _sent);
+            Follow();
+            Assert.IsFalse(Desk.BayActForTests("+works/collect 171").interactable);
+            Desk.NotifyBatchReceiptForTests();
+            Follow();
+            Assert.IsTrue(Desk.BayActForTests("+works/collect 171").interactable);
+            Press("COLLECT ALL (2)");
+            Assert.AreEqual(3, _sent.Count);
+            Desk.BatchQueue.ObserveServerLine("That order is not ready.", isError: true);
+            Follow();
+            Assert.IsTrue(Desk.BayActForTests("+works/collect 171").interactable, "a run that stopped is over too");
+        }
+
+        // The server refuses it, and the run would take that refusal for its own and stop.
+        [Test]
+        public void NoActOfADeskGoesOutBesideARunOfAnotherWindow()
+        {
+            Order["phase"] = JsonNode.FromString("delivered");
+            Order["can_collect"] = JsonNode.FromBool(true);
+            OpenTrade(TradeTerminalTab.Industry);
+            _coord.CoordinatorBatchQueueForTests.Enqueue(new[] { "+market/buy 1=1", "+market/buy 2=1" }, _ => { });
+            PressBay("+works/collect 170");
+            CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains("Not sent: the commands before this one are still on their way.", Words("IndustryViewport"));
+            Hears("Queued.", "Done.", "Queued.", "Done.");
+            PressBay("+works/collect 170");
+            CollectionAssert.AreEqual(new[] { "+works/collect 170" }, _sent);
         }
 
         [Test]

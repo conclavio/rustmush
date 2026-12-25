@@ -214,8 +214,8 @@ fn at_isidis(rig: &mut Rig, who: &str, seed: i64) -> (ObjId, mush_economy::Vault
 }
 
 /// **Doc 50b item 8: an organization's listing pays the import duty** (Q-50-59: "into a bid or
-/// from a listing"). Under the Republic an officer lists 10 t of propellant from her own locker at
-/// Isidis for her organization (`+market/post … as=`), and a buyer takes it up: Republic Customs
+/// from a listing"). Under the Republic an officer lists 10 t of propellant from her
+/// organization's stores at Isidis for it (`+market/post … as=`), and a buyer takes it up: Republic Customs
 /// is paid 5% of the catalog value, out of the organization's proceeds. Before the fix the market
 /// asked the proceeds policy only of a person's listing, and the sale went duty-free.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -230,28 +230,43 @@ async fn op5_an_organizations_listing_pays_the_import_duty() {
         "@faction/control Isidis Concession=Republic/defacto",
     );
     assert!(!held.contains("Usage"), "{held}");
-    let (officer, locker) = at_isidis(&mut rig, "Officer", 92);
+    let (officer, _) = at_isidis(&mut rig, "Officer", 92);
+    let market = station_room(&rig.tw, "isidis_port", "room.i03_market");
+    let stores = rig
+        .tw
+        .world_mut()
+        .create(mush_core::ObjKind::Thing, "Lark stores", GOD, Some(market))
+        .expect("a container");
     for line in [
         "@org/create Lark".to_owned(),
         format!("@org/grant #{}=Lark economy.account.post", officer.0),
+        format!("@org/grant #{}=Lark vault.withdraw", officer.0),
         format!("@account/open org:Lark={}", tacsim::CREDIT),
     ] {
         let out = run(&mut rig.tw, GOD, &line);
         assert!(!out.contains("Permission denied"), "{line}: {out}");
     }
-    // The organization pays its listing fee from its own account.
-    let org = rig
+    let (org, root) = rig
         .tw
         .world()
         .module_state::<mush_org::OrgStore>()
         .and_then(|store| {
-            store
-                .state()
-                .orgs()
-                .find(|org| org.name.as_str() == "Lark")
-                .map(|org| mush_org::PrincipalId::Organization(org.id))
+            let orgs = store.state().orgs();
+            orgs.filter(|org| org.name.as_str() == "Lark")
+                .map(|org| (mush_org::PrincipalId::Organization(org.id), org.root_scope))
+                .next()
         })
         .expect("Lark");
+    let made = run(
+        &mut rig.tw,
+        GOD,
+        &format!(
+            "@vault/create Lark=container:#{} owner=org:Lark scope=#{}",
+            stores.0, root.0
+        ),
+    );
+    assert!(!made.contains("Usage"), "{made}");
+    // The organization pays its listing fee from its own account.
     let org_account = rig
         .tw
         .world()
@@ -271,7 +286,14 @@ async fn op5_an_organizations_listing_pays_the_import_duty() {
         GOD,
         &format!("@econ/mint {treasury}={} 100000", org_account.0),
     );
-    seed_lot(&mut rig, locker, "propellant", QTY, LotId(0x0f59));
+    let stores = rig
+        .tw
+        .world()
+        .module_state::<EconomyStore>()
+        .and_then(|e| e.snapshot().vaults().find(|vault| vault.owner == org))
+        .expect("Lark's stores")
+        .id;
+    seed_lot(&mut rig, stores, "propellant", QTY, LotId(0x0f59));
     let listed = run(
         &mut rig.tw,
         officer,

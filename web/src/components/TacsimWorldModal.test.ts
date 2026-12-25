@@ -208,7 +208,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(screen.getByLabelText("terminal output").textContent).toContain("Only the party's leader may do that.");
   });
 
-  it("B-131: the answers to the desk's own queries stay out of the strip, and it shows its last line", async () => {
+  it("B-131: the strip shows its last line", async () => {
     const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(640);
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal("world");
@@ -217,9 +217,6 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, seq);
       await tick();
     };
-    app.submitUiQuery("+coop/statement");
-    await say("Statement: the Salt Moth (DR-01), First Captain program.", 91);
-    expect(app.tacsim.modalLog).toEqual([]);
     await say("Only the party's leader may do that.", 94);
     const strip = screen.getByLabelText("terminal output");
     expect(strip.textContent).toBe("Only the party's leader may do that.");
@@ -227,42 +224,6 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await say("Operation 7 is closed.", 95);
     expect(strip.scrollTop).toBe(640);
     height.mockRestore();
-  });
-
-  it("B-131: the refresh that follows a refused command does not push the refusal out of the strip", async () => {
-    vi.useFakeTimers();
-    try {
-      const { app, socket } = makeConnectedApp();
-      const statement = ["Statement: the Salt Moth (DR-01), First Captain program."];
-      let seq = 90;
-      const say = async (lines: string[]) => {
-        for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
-        await tick();
-      };
-      const strip = () => screen.getByLabelText("terminal output").textContent;
-      app.tacsim.openModal("world");
-      render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
-
-      socket.sent.length = 0;
-      app.submit("+party/kick Kira");
-      await say(["Only the party's leader may do that."]);
-      app.submitUiQuery("+coop/statement");
-      expect(sentLineCommands(socket)).toEqual(["+party/kick Kira", "+coop/statement"]);
-      await say(statement);
-      expect(strip()).toBe("Only the party's leader may do that.");
-
-      app.submit("+order Kira=Hold here");
-      await say(["Kira is out of reach."]);
-      app.submitUiQuery("+coop/statement");
-      await say(statement);
-      expect(strip()).toBe("Only the party's leader may do that.Kira is out of reach.");
-      // An answer that the player asked for still shows.
-      app.submit("+orders");
-      await say(["No traffic."]);
-      expect(strip()).toContain("No traffic.");
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 
@@ -551,6 +512,24 @@ describe("TacsimWorldModal on the feeds", () => {
     expect(body()).not.toContain("'s turn.");
     expect(buttons()).toContain("Start Timestop");
     for (const act of ["Next Turn", "Pause", "Rewind", "Leave", "End Scene"]) expect(buttons()).not.toContain(act);
+  });
+
+  it("asks again when the room names another scene, or none, and not when its scene goes on", async () => {
+    const enter = async (scene?: object) => {
+      const place = { id: "#2", name: "The Tap Room", desc: [], contents: [], exits: [], zone: null };
+      server.deliver("room", { ...place, ambient: { ...(scene && { scene }) } });
+      await pass();
+    };
+    lookAtTheScene();
+    await open(/Scene & Recap/);
+    server.asked.length = 0;
+    const { id, title } = sample("scenes.json");
+    await enter({ id, title, status: "paused" });
+    expect(server.asked).toEqual([]);
+    await enter({ id: Number(id) + 1, title, status: "active" });
+    expect(server.asked).toEqual([{ feed: "scenes", params: {} }]);
+    await enter();
+    expect(server.asked).toHaveLength(2);
   });
 
   it("does not deny the scene of a room to somebody who is not in it", async () => {

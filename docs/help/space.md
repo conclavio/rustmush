@@ -78,7 +78,7 @@ Assign or claim a bridge station before issuing flight or tactical orders:
 - An interdictor at a waypoint hails first. Bring your speed against it under 10 m/s and it stands you down: the fight between you and it is over, whoever fired, and you are free to go. While your velocity is changing against your drift past it, it holds its fire and its drive and lets you heave to; hold your course, or speed up, and it closes and fires. It stands hulls down one at a time: a ship that heaves to beside you does not clear you, and you do not clear her. It stands a hull down once. Fire on it afterwards and you are hostile again, and heaving to will not clear you a second time.
 - `+helm/dock [<port|derelict> | tape <session_id> <rle> | abort]` initiates a 60 fps 6-DOF docking approach (`space.docking`) against an open port at leg end or a disabled derelict within `500 m`, submits a recorded `<rle>` input tape for `<session_id>`, or aborts an open docking session. The approach opens at no more than 15 m/s of relative speed.
 - The clamp takes hold when all of these are true at once: no more than 500 mm from the collar; no more than 250 mm off its line each way, sliding at no more than 300 mm/s; nose within 2 degrees and roll within 3, turning at no more than half a degree a second; and closing at 100 to 800 mm/s. Reach the collar with any of these wrong and she bounces: the attempt ends and her front armor loses 15 points, and 1 more for each full 50 mm/s above 800. You have 60 real seconds; after that the approach breaks off and you may start again. Her thrusters burn a little reaction mass whether or not she clamps.
-- `+helm/tow [<derelict_id>]` attaches a salvage tow line to a derelict after a verified hard-dock clamp, and files your salvage claim on her when someone answers for her title. The line takes a derelict of at most twice your own ship's dry mass. A clamp with no tow line lets go after a minute.
+- `+helm/tow [<derelict_id>]` attaches a salvage tow line to a derelict after a verified hard-dock clamp, and files your salvage claim on her when someone answers for her title. Without an id it takes the derelict in your collar; with any other id it refuses. The line takes a derelict of at most twice your own ship's dry mass. A clamp with no tow line lets go after a minute.
 - `+helm/tow release` lets the derelict go. If she has not been brought into a port, your custody of her ends and the salvage claim on her is withdrawn; a claim is only ever awarded on a derelict a port has.
 - An open docking session cuts your own main drive and leaves you coasting; every other ship in the bubble keeps flying. `+helm/dock` is refused while a hostile contact is operational in the bubble, whether or not your sensors hold it.
 - A passage's reaction mass and provisions are drawn from the hold when it is engaged. `+helm/autopilot` is refused while an earlier action of the captain's is still committing; type it again. If the draw cannot be made, the drive is cut and the ship drifts where she is.
@@ -158,37 +158,69 @@ Rearm her docked at a port with a workshop. `+bay <ship>` quotes the rounds each
 
 A patrol is resupplied. The customs corvette and the belt raider you meet on a leg sail with full magazines and decoys every time, whatever an earlier fight cost them.
 
-### Keys on the pictures
+### The keys of the bridge
 
-On the full-screen TUI, the canopy and the holotank take these keys. Each one sends the line you could have typed. The web and 3D clients have buttons for the same orders, and their keys differ in places.
+At a bridge station the keys do the same on the web, in the 3D client and in the full-screen TUI. Each order key sends the line you could have typed. A letter does the same with Shift.
 
 ```text
-Tab, Shift-Tab   lock the next or previous contact; among a cluster's rocks,
-                 choose the rock that h and y act on
-z, F1            fire the lasers
-x, t, F2         launch torpedoes
-m                torpedoes in a salvo: one, two or four
-c, f, F3         fire the railguns
-g                fire everything that is ready
+Space or F1      fire the lasers
+T or F2          launch torpedoes
+F or F3          fire the railguns
+G                fire everything that is ready
+R                scan
 P                point defense: auto or manual
-r                scan
-k                the next emissions posture
+K                the next emissions posture
 X                cut the thrust
-u                leave the corridor for free flight
-o, b             point the ship along her course, or against it
-h                match speed with the rock the key line names; in an encounter,
-                 with the contact you have locked
-y                approach that rock, or the derelict you have locked; in an
-                 encounter, intercept the contact you have locked
-v                the next view
-, . = -          turn and zoom the holotank
-PgUp, PgDn       scroll the comms, and back to the newest line
-Esc, q           close the picture
+U                leave the corridor for free flight
+O                point the ship along her course
+B                point the ship against her course
+J                point the ship at your lock, or ahead of a hostile one that moves
+H                match speed with the rock, or with your lock in an encounter
+Y                approach the rock or a locked derelict, or intercept your lock
+Tab              lock the next contact
+Shift+Tab        lock the previous contact
 ```
 
-The key line names the nearest rock until you choose another. The fire keys send nothing while your lock is not a hostile, and tell you what it is.
+When the ship is matched to the rock already, `H` and `Y` say so and send nothing. Nearer than 250 m to
+that rock she cannot launch drones, so there `Y` does send the approach: it takes her back out to 600 m.
 
-In the docking view the keys fly the ship: `w` `s` `a` `d` slide her, the arrows turn her nose, `q` and `e` roll her, `r` and `f` close faster or slower, `x` steadies her, and Backspace breaks off.
+These change only what you see:
+
+```text
+V                the next view
+Z                the next zoom of the holotank
+=                zoom in
+-                zoom out
+, or A           turn the holotank left
+. or D           turn the holotank right
+```
+
+In the docking view the keys fly the ship:
+
+```text
+W                slide the ship up
+S                slide the ship down
+A                slide the ship left
+D                slide the ship right
+Up               turn her nose up
+Down             turn her nose down
+Left             turn her nose left
+Right            turn her nose right
+Q                roll left
+E                roll right
+R                close faster
+F                close slower
+X                the dampeners on or off
+Backspace        break off the docking
+```
+
+`+` opens the command line, as it does everywhere. On the canopy of the web and of the TUI, `,` and `.` turn your look. On the web the order keys work while the Tactical strip is open. A fight opens it.
+
+The rock of `H` and `Y` is the one that the client shows. On the web that is the one you approach, or else the nearest. In the 3D client it is the one you clicked, or else the first. In the TUI the key line names it: it is the nearest, until you choose another with `Tab` or `Shift+Tab`.
+
+A client can have keys of its own beside these. In the TUI `m` sets the torpedoes of a salvo (one, two or four), `L` copies the log of the fight, `PgUp` and `PgDn` scroll the comms, and `Esc` closes the picture or gets you up from the helm. The other two clients have buttons for the salvo and the log. In the 3D client the window keys work on the bridge too, but for `G`, `O` and `J`, and `?` shows the keys, because `F1` fires.
+
+The fire keys send nothing while your lock is not a hostile, and tell you what it is.
 
 ---
 

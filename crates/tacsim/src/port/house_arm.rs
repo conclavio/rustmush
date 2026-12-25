@@ -281,12 +281,12 @@ pub fn next_act(
 /// not yet handed over.
 fn job(w: &World, home: &CanonicalId) -> Option<RetrievalOrder> {
     crate::surface::retrieval::orders(w)
-        .into_iter()
         .find(|order| {
             order.stage == RetrievalStage::House
                 && &order.destination == home
                 && order.delivered.is_none()
         })
+        .cloned()
 }
 
 /// The home port's workshop room.

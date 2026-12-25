@@ -75,9 +75,13 @@ fn m28_npc_exit_scopes_contracts_and_generates_distinct_frozen_clock_keys() -> T
             ..crate::TacsimConfig::default()
         }),
     )]);
-    let npc = ObjId(7);
-    let employer_a = ObjId(8);
-    let employer_b = ObjId(9);
+    let npc = ObjId(7_000);
+    let [employer_a, employer_b] = ["CaptainA", "CaptainB"].map(|name| tw.spawn_player(name));
+    let told = |tw: &mush_testkit::TestWorld| {
+        [employer_a, employer_b]
+            .map(|who| mush_core::panel_changes::revision(tw.world(), who, "port.jobs/crew"))
+    };
+    check_eq!(told(&tw), [0, 0]);
     let terms = HireTerms {
         schema: 1,
         port: CanonicalId::new("ceres")?,
@@ -130,6 +134,8 @@ fn m28_npc_exit_scopes_contracts_and_generates_distinct_frozen_clock_keys() -> T
         );
     }
     check!(crate::field::crew::exit_applies(tw.world(), &contract_old));
+    // The hire is off the employer's list now, so they are told now.
+    check_eq!(told(&tw), [1, 0]);
     check!(
         !crate::field::crew::exit_applies(tw.world(), &contract_new_same),
         "stale exit must not destroy or hide a newer contract from the same employer"

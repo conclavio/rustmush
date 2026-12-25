@@ -189,7 +189,7 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
     // ONLY while a desk is open to consume it, and still lets refusals/arrivals through.
     let mut r3 = InputResult::default();
     app.handle_key(Key::F(12), &mut r3); // open World Affairs Desk
-    app.submit_ui_command("+coop/statement".to_string(), &mut r3);
+    app.submit_ui_command("+avatar".to_string(), &mut r3);
     let before = app.scrollback.len();
     app.apply_event(&OutputEvent::Sys(RichText::plain(
         "Statement: the Salt Moth (DR-01), First Captain program.",
@@ -440,6 +440,47 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
     assert!(transit.contains("Est Payout 600cr"));
 }
 
+/// The keys of a desk act on rows that the player sees, so there is no desk without room for one.
+#[test]
+fn no_desk_is_open_in_a_window_that_cannot_show_it() {
+    let sized = |server: &RecordedServer, width, height| ClientCaps {
+        width,
+        height,
+        ..server.app.caps()
+    };
+    for key in [&b"\x1b[24~"[..], b"\x02"] {
+        let mut server = RecordedServer::new();
+        let whole = server.app.caps();
+        for (width, height) in [(119, 34), (120, 15)] {
+            server.app.set_caps(whole);
+            server.press(key);
+            assert!(server.app.desk_open());
+            let small = sized(&server, width, height);
+            server.app.set_caps(small);
+            assert!(!server.app.desk_open(), "{width} by {height} closes it");
+            server.press(key);
+            assert!(!server.app.desk_open(), "{width} by {height} opens none");
+            let screen = crate::tui::frame_text(&mut server.app, width, height);
+            let line = if width < 120 {
+                "The TUI needs at least 120 columns"
+            } else {
+                "A desk needs 120 columns and 16 rows."
+            };
+            assert!(screen.contains(line), "{screen}");
+        }
+        let least = sized(&server, 120, 16);
+        server.app.set_caps(least);
+        server.press(key);
+        assert!(server.app.desk_open());
+    }
+    // The drawer is open on 12 rows, and its keys open no desk there.
+    let mut server = RecordedServer::new();
+    let low = sized(&server, 120, 15);
+    server.app.set_caps(low);
+    server.press(b"\x14\x1b[Ze");
+    assert!(server.app.port_walk.drawer_open() && !server.app.desk_open());
+}
+
 /// Nothing that one character read on a desk or saw on the bridge is there for the next one.
 #[test]
 fn the_desks_and_the_space_log_are_the_characters_own() {
@@ -447,6 +488,7 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
         (&b"\x1b[24~"[..], "world"),
         (b"\x02", "squad"),
         (b"", "exchange"),
+        (b"", "treasury"),
         (b"", "jobs"),
     ] {
         let mut server = RecordedServer::new();
@@ -455,6 +497,9 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
             server.press(open);
             if desk == "exchange" {
                 let _ = server.app.exchange_desk.open_on(ExchangeTab::default());
+            }
+            if desk == "treasury" {
+                let _ = server.app.treasury_desk.open_on(TreasuryTab::default());
             }
             if desk == "jobs" {
                 let _ = server.app.jobs_desk.open_on(JobsTab::default());
@@ -475,8 +520,8 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
         server.log_in("#8", "Ben");
         assert!(server.app.space_log.entries().is_empty());
         let app = &server.app;
-        assert!(!app.world_desk.open && !app.squad_desk.open);
-        assert!(!app.exchange_desk.open && !app.jobs_desk.open);
+        assert!(!app.world_desk.open && !app.squad_desk.open && !app.exchange_desk.open);
+        assert!(!app.treasury_desk.open && !app.jobs_desk.open);
         server.app.cleared = server.app.scrollback_len();
         show(&mut server);
         assert!(!server.screen().contains("Only Ann reads this."), "{desk}");

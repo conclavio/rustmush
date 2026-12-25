@@ -11,8 +11,9 @@ namespace TacSim.Editor
 {
     /// <summary>
     /// One-click menu &amp; CLI standalone player packager for Windows x64, Linux x64, and macOS Universal.
-    /// Also implements <see cref="IPreprocessBuildWithReport"/> so ANY Unity build (menu, Build Profiles UI,
-    /// or headless CI) automatically stages sanitized client-safe fallback packs into
+    /// Its own builds stage sanitized client-safe fallback packs and have the editor read them in. Also implements
+    /// <see cref="IPreprocessBuildWithReport"/>, so another build (Build Profiles UI) writes them again. Such a build
+    /// takes in only what the editor knew before, so it stops when they were never staged. They go into
     /// <c>Assets/_TacSim/Resources/TacSimFallbackPacks/</c> — eliminating cold-cache graybox fallbacks on
     /// machines without a local Rust repository checkout while stripping secrets, hidden exits, and NPC prompts.
     /// </summary>
@@ -27,9 +28,18 @@ namespace TacSim.Editor
         {
             if (_stagedDuringExecuteBuild)
                 return;
+            RequireStaged(AssetDatabase.LoadAssetAtPath<TextAsset>($"{FallbackResourcesDir}/{TacSimReference.FileName}"));
             // Never invoke AssetDatabase.Refresh(ForceSynchronousImport) inside IPreprocessBuildWithReport.OnPreprocessBuild.
             int count = StageEmbeddedFallbackPacks(explicitOutputDir: null, refreshAssetDatabase: false);
             Debug.Log($"[TacSim Build Preprocess] Staged {count} sanitized fallback content packs into {FallbackResourcesDir}.");
+        }
+
+        /// <summary>A player without the reference file fails at its start, so a build that would lack it stops.</summary>
+        public static void RequireStaged(TextAsset reference)
+        {
+            if (reference == null)
+                throw new BuildFailedException(
+                    "The fallback packs are not staged. Run TacSim > Utilities > Stage Embedded Fallback Packs first, or build with TacSim > 3. Build Standalone Player.");
         }
 
         [MenuItem("TacSim/3. Build Standalone Player (Windows x64)", priority = 30)]

@@ -307,8 +307,75 @@ it("reads the board again with the listings after a withdrawal", async () => {
   expect(sectionsAsked("port.finance")).toContain("my_listings");
 });
 
+it("sends nothing of the market while a run of commands goes out, and lets go when it is over", async () => {
+  finance()["my_listings"] = { ...list(ownListing({ id: 5 })), open_listing_count: 1, max_listings: 32 };
+  finance()["my_orders"] = list(ownOrder({ id: 88, total_minor: 100 }), ownOrder({ id: 89, total_minor: 100 }));
+  await open("trade");
+  await press(/^Accept All Open/);
+  await press(/^Confirm Accept All/);
+  expect(server.commands).toEqual(["+market/accept #88"]);
+  const held = () => [button("Withdraw"), button(/^Accept All Open/), ...screen.getAllByRole<HTMLButtonElement>("button", { name: "Accept Quote" })];
+  expect(held().map(({ disabled }) => disabled)).toEqual([true, true, true, true]);
+  // A sale that is pressed elsewhere waits too.
+  const [ask] = server.app.tacsim.trade.asks;
+  server.app.tacsim.sellListing(ask!, 1);
+  expect(server.commands).toHaveLength(1);
+
+  server.app.tacsim.notifyBatchReceipt();
+  server.app.tacsim.notifyBatchReceipt();
+  await pass();
+  expect(server.commands).toEqual(["+market/accept #88", "+market/accept #89"]);
+  expect(held().map(({ disabled }) => disabled)).toEqual([false, false, false, false]);
+  server.app.tacsim.sellListing(ask!, 1);
+  expect(server.commands).toHaveLength(3);
+});
+
+it.each([true, false])("the advisor sells and loads nothing while a run goes out (a player's own bid: %s)", async (personal) => {
+  const stowage = (trade()["ship"] as Json)["stowage"] as Json;
+  const [metals] = stowage["items"] as Json[];
+  stowage["charter_locked"] = false;
+  Object.assign(locker(), { open: true, vault_id: 77, items: [{ ...metals, qty: 9, movable_qty: 9 }] });
+  const bid = (trade()["listings"] as Json[]).find((row) => row["side"] === "bid")!;
+  Object.assign(bid, { good: "metals", good_label: "metal concentrate", available_qty: 40, wanted_qty: 40, is_personal: personal });
+  const prices = (finance()["market_history"] as { rows: Json[] }).rows[0]!;
+  const [week] = prices["periods"] as Json[];
+  Object.assign(prices, { good: "metals", good_label: "metal concentrate", venue: "ceres", periods: [week, week] });
+  await open("trade", "24-Week History");
+  await press("Refined Metals");
+  await press("Works & Yard");
+  await press("Smelt & Route Advisor");
+  await pass();
+
+  // The card of the cargo, and the card of the past prices.
+  const cards = [screen.getByLabelText("cargo portfolio liquidation advisor"), button("Refresh History").parentElement!];
+  const buttons = () => cards.flatMap((card) => within(card).getAllByRole<HTMLButtonElement>("button", { name: /Sell/ }));
+  const second = personal ? "Sell Locker" : "Load to Sell";
+  expect(buttons().map((node) => node.textContent!.trim().replace(/ [x×]\d+/, ""))).toEqual(["Sell Local", second, "Sell Peak", second]);
+  server.commands.length = 0;
+  const run = server.app.tacsim.batchDispatcher;
+  run.enqueue(["+market/withdraw 5", "+market/withdraw 6"], (cmd) => server.app.submit(cmd));
+  // Pressed before the window is drawn again, twice for those that ask first.
+  for (const node of [...buttons(), ...buttons()]) node.click();
+  await tick();
+  expect(buttons().map(({ disabled }) => disabled)).toEqual([true, true, true, true]);
+  expect(server.commands).toEqual(["+market/withdraw 5"]);
+
+  run.clear();
+  await tick();
+  expect(buttons().map(({ disabled }) => disabled)).toEqual([false, false, false, false]);
+  buttons()[1]!.click();
+  await tick();
+  if (personal) buttons()[1]!.click();
+  expect(server.commands).toHaveLength(2);
+  expect(server.commands[1]).toMatch(personal ? /^\+market\/sell / : /^@inv\/move 77\/metals:/);
+});
+
 const type = async (label: string, value: string) => {
   await fireEvent.input(screen.getByLabelText(label), { target: { value } });
+};
+
+const choose = async (label: string, value: string) => {
+  await fireEvent.change(screen.getByLabelText(label), { target: { value } });
 };
 
 it("posts an ask once, on the second press that names its listing fee, and waits for the listings", async () => {
@@ -321,28 +388,39 @@ it("posts an ask once, on the second press that names its listing fee, and waits
     post().click();
     await tick();
   };
-  // Nobody read this lot, so its size is not known.
-  await type("listing lot or hull ref", "0123456789abcdef");
+  const lots = finance()["lots"] as { rows: Json[] };
+  const lot = lots.rows.find((row) => row["is_listed"] === false)!;
+  const ship = (finance()["assets"] as { rows: Json[] }).rows[0]!;
+  // The feed did not say how large the lot is, so the fee is not known.
+  lot["quantity"] = null;
+  ship["kind"] = "ship";
+  server.change("port.finance/lots", "port.finance/assets");
+  await pass();
+  await choose("what to list", lot["lot"] as string);
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 1%, at least 10.00 Cr");
+  const asks = (label: string, fee: string) => `Press again to send: sells ${label}, and pays a listing fee of ${fee}`;
+  const lotLabel = (quantity: string) => `${quantity} × ${lot["good_label"]}, grade ${lot["grade"]}, in ${lot["vault_name"]}`;
+  expect(text()).toContain(asks(lotLabel(""), "1%, at least 10.00 Cr"));
   // A hull is one piece.
-  await type("listing lot or hull ref", "#99");
+  await choose("what to list", ship["object_id"] as string);
   await type("listing unit price credits", "4000.5");
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 40.00 Cr");
-  server.app.tacsim.inventoryLotsLines = ["Lots at vault#101:", "  lot#0123456789abcdef — 10 metals (grade 75)"];
-  await type("listing lot or hull ref", "0123456789ABCDEF");
+  expect(text()).toContain(asks(`${ship["object_name"]} (${ship["object_id"]})`, "40.00 Cr"));
+  lot["quantity"] = 10;
+  server.change("port.finance/lots");
+  await pass();
+  await choose("what to list", lot["lot"] as string);
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 400.05 Cr");
+  expect(text()).toContain(asks(lotLabel("10"), "400.05 Cr"));
   // Another price is another ask, and it asks again.
   await type("listing unit price credits", "250");
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 25.00 Cr");
+  expect(text()).toContain(asks(lotLabel("10"), "25.00 Cr"));
   expect(server.commands).toEqual([]);
   await press("Confirm Ask");
   await press("Sent — waiting for the game");
   expect(button("Sent — waiting for the game").disabled).toBe(true);
-  expect(server.commands).toEqual(["+market/post 0123456789ABCDEF price=25000 days=7"]);
+  expect(server.commands).toEqual([`+market/post ${lot["lot"]} price=25000 days=7`]);
   await pass();
   expect(sectionsAsked("port.trade")).toContain("listings");
   expect(sectionsAsked("port.finance")).toContain("my_listings");
@@ -518,6 +596,8 @@ it("reads the board of the port for the sky chart, and keeps none of another por
   await pass();
   expect(server.asked).toEqual([
     { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship"] } },
+    // The license stands beside the belts.
+    { feed: "port.operations", params: { sections: ["license"] } },
     { feed: "port.passage", params: { to: "stickney" } },
   ]);
 });
