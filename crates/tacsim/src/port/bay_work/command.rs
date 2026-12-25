@@ -257,8 +257,12 @@ fn hours(secs: i64) -> String {
 
 /// **What a taken order says**: its jobs, the fee held and the IC time — no fee away from port
 /// (doc 41 cut RS.2, Q-41-7).
-fn taken_line(ctx: &Ctx<'_>, order: &super::BayOrder) -> String {
-    let words: Vec<String> = order.jobs.iter().map(|j| j.job.describe()).collect();
+fn taken_line(ctx: &Ctx<'_>, hull: ObjId, order: &super::BayOrder) -> String {
+    let words: Vec<String> = order
+        .jobs
+        .iter()
+        .map(|j| super::job_words(ctx.w, hull, &j.job))
+        .collect();
     let fee = if order.contract.is_some() {
         format!(
             "{} is held until the work is done",
@@ -430,7 +434,7 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
                 let secs = BayQuote::secs(std::slice::from_ref(job), facility.class);
                 lines.push(format!(
                     "  {:<34} {:>12}  {}",
-                    job.job.describe(),
+                    super::job_words(ctx.w, hull, &job.job),
                     price(ctx, job.cost_minor),
                     hours(secs)
                 ));
@@ -521,7 +525,7 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
                 } else {
                     format!(
                         "  {:<34} needs a {}",
-                        job.job.describe(),
+                        super::job_words(ctx.w, hull, &job.job),
                         job.job.needs().word()
                     )
                 });
@@ -640,7 +644,7 @@ pub(crate) fn bay_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             let (hull, work) = raw.split_once('=').ok_or(BAY_USAGE)?;
             let hull = hull_named(ctx, hull)?;
             let taken = super::take_order(ctx, hull, work.trim())?;
-            let line = taken_line(ctx, &taken.order);
+            let line = taken_line(ctx, hull, &taken.order);
             say(ctx, line);
             return Ok(());
         }
@@ -667,7 +671,7 @@ pub(crate) fn bay_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 None => part_lot_named(ctx, hull, lot.trim())?,
             };
             let order = super::fit_order(ctx, hull, slot, lot)?.order;
-            let line = taken_line(ctx, &order);
+            let line = taken_line(ctx, hull, &order);
             say(ctx, line);
             return Ok(());
         }

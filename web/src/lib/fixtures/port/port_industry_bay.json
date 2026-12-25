@@ -40,12 +40,12 @@
           "facility_class": "workshop",
           "facility_id": "#4",
           "fee_minor": 95000,
-          "fee_text": "95000",
+          "fee_text": "950.00cr",
           "job_count": 2,
           "jobs": [
             {
               "cost_minor": 2500,
-              "cost_text": "2500",
+              "cost_text": "25.00cr",
               "duration_ic_secs": 3600,
               "job": {
                 "kind": "armor",
@@ -53,13 +53,13 @@
               },
               "needs_facility": "carrier bay",
               "part_minor": 0,
-              "part_text": "0",
+              "part_text": "0.00cr",
               "points": 10,
               "text": "armor bow"
             },
             {
               "cost_minor": 2500,
-              "cost_text": "2500",
+              "cost_text": "25.00cr",
               "duration_ic_secs": 3600,
               "job": {
                 "component": "drive",
@@ -68,9 +68,9 @@
               },
               "needs_facility": "workshop",
               "part_minor": 90000,
-              "part_text": "90000",
+              "part_text": "900.00cr",
               "points": 10,
-              "text": "fit drive from lot#0000000000000009"
+              "text": "fit drive with a part from the hold"
             }
           ],
           "note": null,
@@ -149,7 +149,7 @@
         ],
         "booked_ic": 10000,
         "booking_minor": 5000,
-        "booking_text": "5000",
+        "booking_text": "50.00cr",
         "buy_blocked_text": "There is no works at this port.",
         "can_buy": false,
         "can_cancel": false,
@@ -178,7 +178,7 @@
         "phase": "delivered",
         "phase_text": "delivered, ready to collect",
         "pinned_fee_minor": 12000,
-        "pinned_fee_text": "12000",
+        "pinned_fee_text": "120.00cr",
         "progress_units": 48,
         "quantity": 2,
         "recipe": "industrial_parts",

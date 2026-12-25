@@ -650,6 +650,11 @@ pub(crate) fn label(w: &World, good: &CanonicalId) -> String {
     goods_def(w, good.as_str()).map_or_else(|| good.to_string(), |g| g.label.clone())
 }
 
+/// So many units of a good: `2 of metal ore, run-of-mine`.
+pub(crate) fn units_of(w: &World, units: u64, good: &CanonicalId) -> String {
+    format!("{units} of {}", label(w, good))
+}
+
 // ---- the commands ---------------------------------------------------------------------------
 
 /// **`+haul`'s spec**.

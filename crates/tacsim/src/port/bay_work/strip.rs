@@ -42,7 +42,7 @@ use mush_inventory::record::EndpointRef;
 use mush_market::{CapacityProvider, CapacityReadError, CapacityRefusal};
 use mush_tactics::field_ops::{
     ComponentCondition, CustodyTitleStatus, ProvenanceLegalityStatus, StripAuthorization,
-    WorkshopBook, assess_tactical_unit,
+    WorkshopBook, WorkshopError, assess_tactical_unit,
 };
 use smol_str::SmolStr;
 
@@ -351,7 +351,12 @@ pub(crate) fn plan_strip(
             None,
             at_ic,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match e {
+            WorkshopError::CannotStripDestroyedComponent { component, .. } => {
+                format!("The {component} is destroyed: there is nothing left to take off.")
+            }
+            e => e.to_string(),
+        })?;
     // The change is checked here and written when the mint lands (`land_mint`).
     mush_tactics::field_ops::ic_condition_plan(
         before,

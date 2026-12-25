@@ -34,6 +34,58 @@ fn shape(v: &Value) -> Value {
     }
 }
 
+/// The sentences of a frame that hold a word which only the server knows: the id of a good, of a room
+/// or of a lot, or an amount without its currency. `typed_text` and `refused_text` are left out:
+/// they hold what a player types. With `bare`, the currency of the world has no sign.
+fn raw_words(v: &Value, goods: &[String], bare: bool, found: &mut Vec<String>) {
+    let is_raw = |key: &str, text: &str| {
+        let bare_amount = !bare && key != "text" && text.parse::<i64>().is_ok();
+        let mut words =
+            text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '#')));
+        bare_amount
+            || ["neighborhood.", "tacsim.", "industry.", "lot#", "RealUtc"]
+                .iter()
+                .any(|raw| text.contains(raw))
+            || words.any(|word| goods.iter().any(|good| good == word.trim_end_matches('.')))
+    };
+    match v {
+        Value::Object(fields) => {
+            for (key, v) in fields {
+                match v {
+                    Value::String(text)
+                        if (key == "text" || key.ends_with("_text"))
+                            && !matches!(key.as_str(), "typed_text" | "refused_text")
+                            && is_raw(key, text) =>
+                    {
+                        found.push(format!("{key}: {text}"));
+                    }
+                    _ => raw_words(v, goods, bare, found),
+                }
+            }
+        }
+        Value::Array(items) => {
+            for v in items {
+                raw_words(v, goods, bare, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The ids of the goods that no sentence has as a word of its own: `carbon_ore`, not `metals`.
+fn ids_of_goods() -> Result<Vec<String>, String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tacsim/content/market/goods.json");
+    let text = std::fs::read_to_string(path).map_err(|e| format!("the goods: {e}"))?;
+    let table: Value = serde_json::from_str(&text).map_err(|e| format!("the goods: {e}"))?;
+    let goods = table["goods"].as_array().ok_or("a list of goods")?;
+    let ids = goods.iter().filter_map(|good| good["id"].as_str());
+    Ok(ids
+        .filter(|id| id.contains('_'))
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Hold `web/src/lib/fixtures/port/{name}` to `frame`, or write it under `TACSIM_BLESS=1`. A key at
 /// one of `shown` must have something in it: a null or an empty list there shows a client nothing.
 pub(crate) fn hold_sample(name: &str, frame: &Value, shown: &[&str]) -> Result<(), String> {
@@ -46,6 +98,12 @@ pub(crate) fn hold_sample(name: &str, frame: &Value, shown: &[&str]) -> Result<(
         if !there {
             return Err(format!("{name} shows nothing at {at}: {frame}"));
         }
+    }
+    let mut raw = Vec::new();
+    // The gold of the campaigns' own rig has no sign.
+    raw_words(frame, &ids_of_goods()?, name == "campaign.json", &mut raw);
+    if !raw.is_empty() {
+        return Err(format!("{name} says to a player: {}", raw.join("; ")));
     }
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../web/src/lib/fixtures/port")

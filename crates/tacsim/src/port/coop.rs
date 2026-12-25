@@ -1071,12 +1071,12 @@ pub(crate) fn say(ctx: &mut Ctx<'_>, line: impl Into<String>) {
     ctx.out.sys_to_actor(actor, "tacsim", line.into());
 }
 
-/// The office room and its name, and the port's name.
+/// The office room and its name, and the port's name. A port that is not laid up has no room yet.
 pub(crate) fn office_of(w: &World, port: &ProgrammePort<'_>) -> (Option<ObjId>, String, String) {
     let office = room_key(&port.def.area, &port.programme.office)
         .ok()
         .and_then(|key| room_by_key(w, &key));
-    let office_name = office.map_or_else(|| port.programme.office.clone(), |room| name_of(w, room));
+    let office_name = office.map_or_else(|| "Co-op office".to_owned(), |room| name_of(w, room));
     (office, office_name, port_name(port.def))
 }
 

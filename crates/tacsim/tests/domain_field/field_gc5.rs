@@ -173,7 +173,7 @@ fn gc5_a_casualty_left_behind_is_found_by_a_scan_and_brought_home() {
     let preview = run(&mut rig.tw, a, "+tv/2 pickup");
     assert_eq!(named, preview);
     assert!(
-        preview.contains("can take a crate of 2 metal_ore aboard"),
+        preview.contains("can take a crate with 2 of metal ore, run-of-mine aboard"),
         "{preview}"
     );
     let (out, queued) = command(&mut rig, a, "+tv/2 pickup go");

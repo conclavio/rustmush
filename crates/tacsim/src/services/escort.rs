@@ -1204,7 +1204,13 @@ fn journey_words(w: &World, journey: &Journey) -> String {
             super::venue_name(w, from),
             super::venue_name(w, to)
         ),
-        Journey::Field { site } => format!("a sortie in {site}"),
+        Journey::Field { site } => format!(
+            "a sortie in {}",
+            mush_core::CanonicalId::new(site.as_str()).map_or_else(
+                |_| site.to_string(),
+                |site| crate::surface::retrieval::port_name(w, &site)
+            )
+        ),
     }
 }
 

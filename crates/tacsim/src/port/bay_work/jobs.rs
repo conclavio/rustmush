@@ -198,30 +198,6 @@ impl BayJob {
             Self::Crit { crit } => crit.slug(),
         }
     }
-
-    /// One line for the quote: `unjam turret.cannon`, `rearm hull.cannon (10 rounds, 10 ammo_he_105)`.
-    #[must_use]
-    pub fn describe(&self) -> String {
-        match self {
-            Self::Rearm {
-                rounds,
-                good: Some(good),
-                units,
-                ..
-            } => format!("rearm {} ({rounds} rounds, {units} {good})", self.target()),
-            Self::Rearm { rounds, .. } => {
-                format!("recharge {} ({rounds} rounds)", self.target())
-            }
-            Self::Magazine {
-                rounds,
-                good,
-                units,
-                ..
-            } => format!("rearm {} ({rounds} rounds, {units} {good})", self.target()),
-            Self::Replace { lot: Some(lot), .. } => format!("fit {} from {lot}", self.target()),
-            _ => format!("{} {}", self.kind_word(), self.target()),
-        }
-    }
 }
 
 /// A job with its price (doc 36 Q-36-31's tariff at the operator's multiplier).

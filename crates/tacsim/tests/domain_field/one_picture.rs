@@ -141,7 +141,10 @@ async fn cf4_one_picture_of_the_site_in_both_layers_and_what_a_party_remembers()
     let words = surface["site"]["lines"].to_string();
     assert_eq!(site_glyph(&surface, (98, 116)), Some('&'), "{words}");
     assert!(words.contains("Also on this map: & crate."), "{words}");
-    assert!(words.contains("a crate of 2 metal_ore"), "{words}");
+    assert!(
+        words.contains("a crate with 2 of metal ore, run-of-mine"),
+        "{words}"
+    );
     // Every other flight on the ground (doc 32 §15, the review's CF-2): A's and B's armed hulls,
     // which are no lane rigs, in sight, and D's rig to the east beyond it.
     assert!(

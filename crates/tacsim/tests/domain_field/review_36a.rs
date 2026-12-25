@@ -866,7 +866,7 @@ fn p2_2_a_crate_the_hopper_cannot_take_is_refused_and_the_landholder_is_named() 
     // The heavy crate is refused at the command: nothing is queued, nothing moves.
     let (out, queued) = command(&mut stage.rig, o, &format!("+tv/1 pickup {heavy} go"));
     assert!(
-        out.contains("hopper has no room for a crate of 13 metal_ore")
+        out.contains("hopper has no room for a crate with 13 of metal ore, run-of-mine")
             && out.contains("12000 kg free")
             && out.contains("13000 kg"),
         "{out}"
@@ -877,7 +877,9 @@ fn p2_2_a_crate_the_hopper_cannot_take_is_refused_and_the_landholder_is_named() 
     // The light crate is queued (and said so), lands, and is logged against L's ground.
     let (out, queued) = command(&mut stage.rig, o, &format!("+tv/1 pickup {light} go"));
     assert!(
-        out.contains("will take a crate of 2 metal_ore aboard into its hopper: queued"),
+        out.contains(
+            "will take a crate with 2 of metal ore, run-of-mine aboard into its hopper: queued"
+        ),
         "{out}"
     );
     assert!(!out.contains("takes "), "no claim of a done deed: {out}");

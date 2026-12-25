@@ -321,7 +321,10 @@ async fn in1_a_cannon_stripped_at_stickney_fits_a_heavy_and_a_patch_opens_a_bale
         pilot,
         &format!("+bay/fit #{}=cannon {lot}", heavy.0),
     );
-    assert!(taken.contains("taken in the workshop"), "{taken}");
+    assert!(
+        taken.contains("taken in the workshop: fit cannon with 105 mm cannon mount from the hold."),
+        "{taken}"
+    );
     let _ = done(&mut rig, heavy);
     let assessment =
         tacsim::field_ops::assess_tacsim_unit(&unit(&rig, heavy), None).expect("assessed");

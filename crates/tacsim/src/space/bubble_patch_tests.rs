@@ -220,11 +220,11 @@ fn b219_check_in_puts_the_patched_damage_back_on_her_record() {
             assert_eq!(job.cost_minor, tariff.cost_repair_component);
             assert_eq!(job.secs, tariff.duration_ic_repair_component);
         }
-        let words = mends.iter().map(|job| job.job.describe());
+        let words = mends.iter().map(|job| job.job.selector());
         words.collect::<Vec<_>>()
     };
     assert!(mends(&unit).is_empty());
-    assert_eq!(mends(&after), ["mend power", "mend pdc", "mend sensor"]);
+    assert_eq!(mends(&after), ["mend:power", "mend:pdc", "mend:sensor"]);
     let again = out(&after);
     for crit in hurt {
         assert!(again.crits.contains(&crit), "{crit:?} is on her record");

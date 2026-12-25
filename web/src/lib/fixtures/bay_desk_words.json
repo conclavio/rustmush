@@ -154,7 +154,7 @@
         "good": "ammo_he_105",
         "units": 10
        },
-       "text": "rearm turret.cannon (10 rounds, 10 ammo_he_105)",
+       "text": "rearm turret.cannon (10 rounds, 10 of 105 mm HE rounds)",
        "selector": "rearm:turret.cannon",
        "target": "turret.cannon",
        "needs_facility": "carrier bay",
@@ -165,7 +165,7 @@
        "part_minor": 0,
        "part_text": "0.00cr",
        "can_order": false,
-       "order_blocked_text": "The work draws 10 ammo_he_105 from the carrier's hold, which carries 4.",
+       "order_blocked_text": "The work draws 10 of 105 mm HE rounds from the carrier's hold, which carries 4.",
        "fits": null
       },
       {
@@ -212,7 +212,7 @@
       "fee_text": "765.00cr",
       "duration_ic_secs": 25200,
       "can_order": false,
-      "order_blocked_text": "The work draws 10 ammo_he_105 from the carrier's hold, which carries 4."
+      "order_blocked_text": "The work draws 10 of 105 mm HE rounds from the carrier's hold, which carries 4."
      },
      "draws": [
       {
@@ -286,8 +286,8 @@
     "  Order armor turret for 120.00cr, in 2h00 IC time -> +bay/order #77=armor:turret",
     "unjam turret.cannon: 15.00cr, 0h30",
     "  Order unjam turret.cannon for 15.00cr, in 0h30 IC time -> +bay/order #77=unjam:turret.cannon",
-    "rearm turret.cannon (10 rounds, 10 ammo_he_105): 30.00cr, 0h30",
-    "  off: Order rearm turret.cannon (10 rounds, 10 ammo_he_105) -> +bay/order #77=rearm:turret.cannon: The work draws 10 ammo_he_105 from the carrier's hold, which carries 4.",
+    "rearm turret.cannon (10 rounds, 10 of 105 mm HE rounds): 30.00cr, 0h30",
+    "  off: Order rearm turret.cannon (10 rounds, 10 of 105 mm HE rounds) -> +bay/order #77=rearm:turret.cannon: The work draws 10 of 105 mm HE rounds from the carrier's hold, which carries 4.",
     "replace turret.radar: 400.00cr and 200.00cr for the part, 4h00",
     "  Order replace turret.radar for 400.00cr and 200.00cr for the part, in 4h00 IC time -> +bay/order #77=replace:turret.radar",
     "From the hold: turret.radar lot#0000000000000009, intact",
@@ -296,7 +296,7 @@
     "  off: Fit turret.radar lot#000000000000000a from the hold -> +bay/fit #77=turret.radar lot#000000000000000a: That part is hot; the workshop will not fit it.",
     "1 more not shown.",
     "All the work: 765.00cr, 7h00",
-    "  off: Order all the work -> +bay/order #77=all: The work draws 10 ammo_he_105 from the carrier's hold, which carries 4.",
+    "  off: Order all the work -> +bay/order #77=all: The work draws 10 of 105 mm HE rounds from the carrier's hold, which carries 4.",
     "It takes 1 of structural alloy stock from the hold.",
     "It takes 10 of 105 mm HE from the hold.",
     "Her bale after it: 1290 kg of alloys and 180 kg of fittings.",
@@ -439,7 +439,7 @@
         "good": "torpedo_lr",
         "units": 2
        },
-       "text": "rearm tube.1 (2 rounds, 2 torpedo_lr)",
+       "text": "rearm tube.1 (2 rounds, 2 of space torpedoes, canistered)",
        "selector": "magazine:tube.1",
        "target": "tube.1",
        "needs_facility": "carrier bay",
@@ -461,7 +461,7 @@
         "good": "torpedo_lr",
         "units": 1
        },
-       "text": "rearm tube.2 (1 rounds, 1 torpedo_lr)",
+       "text": "rearm tube.2 (1 rounds, 1 of space torpedoes, canistered)",
        "selector": "magazine:tube.2",
        "target": "tube.2",
        "needs_facility": "carrier bay",
@@ -537,10 +537,10 @@
     "== Her last order",
     "Order 4 in a workshop for 9.50cr: canceled (canceled by order).",
     "== Work",
-    "rearm tube.1 (2 rounds, 2 torpedo_lr): 2.00cr, 1h00",
-    "  Order rearm tube.1 (2 rounds, 2 torpedo_lr) for 2.00cr, in 1h00 IC time -> +bay/order #3=magazine:tube.1",
-    "rearm tube.2 (1 rounds, 1 torpedo_lr): 1.00cr and 2500.00cr for the rounds, 1h00",
-    "  Order rearm tube.2 (1 rounds, 1 torpedo_lr) for 1.00cr and 2500.00cr for the rounds, in 1h00 IC time -> +bay/order #3=magazine:tube.2",
+    "rearm tube.1 (2 rounds, 2 of space torpedoes, canistered): 2.00cr, 1h00",
+    "  Order rearm tube.1 (2 rounds, 2 of space torpedoes, canistered) for 2.00cr, in 1h00 IC time -> +bay/order #3=magazine:tube.1",
+    "rearm tube.2 (1 rounds, 1 of space torpedoes, canistered): 1.00cr and 2500.00cr for the rounds, 1h00",
+    "  Order rearm tube.2 (1 rounds, 1 of space torpedoes, canistered) for 1.00cr and 2500.00cr for the rounds, in 1h00 IC time -> +bay/order #3=magazine:tube.2",
     "All the work: 2503.00cr, 2h00",
     "  Order all the work for 2503.00cr, in 2h00 IC time -> +bay/order #3=all",
     "It takes 2 of long torpedo from the hold.",
@@ -563,7 +563,7 @@
     "Her hull: the workshop pays nothing now",
     "  off: Break her up for good -> +bay/scrap #3: Only the title holder scraps a hull."
    ],
-   "together": "off: Order rearm tube.1 (2 rounds, 2 torpedo_lr), rearm tube.2 (1 rounds, 1 torpedo_lr) -> +bay/order #3=magazine:tube.1,magazine:tube.2: What these cost together is unknown, because two of them load the same rounds. Order one of them alone, or all the work."
+   "together": "off: Order rearm tube.1 (2 rounds, 2 of space torpedoes, canistered), rearm tube.2 (1 rounds, 1 of space torpedoes, canistered) -> +bay/order #3=magazine:tube.1,magazine:tube.2: What these cost together is unknown, because two of them load the same rounds. Order one of them alone, or all the work."
   },
   {
    "name": "a ship short of decoy canisters, and a mount that no good loads",
@@ -672,7 +672,7 @@
         "good": "decoy_canister",
         "units": 3
        },
-       "text": "rearm decoys (3 rounds, 3 decoy_canister)",
+       "text": "rearm decoys (3 rounds, 3 of decoy canister, crated)",
        "selector": "magazine:decoys",
        "target": "decoys",
        "needs_facility": "carrier bay",
@@ -747,8 +747,8 @@
     "== Her last order",
     "Order 4 in a workshop for 9.50cr: canceled (canceled by order).",
     "== Work",
-    "rearm decoys (3 rounds, 3 decoy_canister): 3.00cr and 3000.00cr for the rounds, 1h00",
-    "  Order rearm decoys (3 rounds, 3 decoy_canister) for 3.00cr and 3000.00cr for the rounds, in 1h00 IC time -> +bay/order #3=magazine:decoys",
+    "rearm decoys (3 rounds, 3 of decoy canister, crated): 3.00cr and 3000.00cr for the rounds, 1h00",
+    "  Order rearm decoys (3 rounds, 3 of decoy canister, crated) for 3.00cr and 3000.00cr for the rounds, in 1h00 IC time -> +bay/order #3=magazine:decoys",
     "All the work: 3003.00cr, 1h00",
     "  Order all the work for 3003.00cr, in 1h00 IC time -> +bay/order #3=all",
     "It takes 2 of decoy canister, crated from the hold.",
@@ -770,7 +770,7 @@
     "Her hull: the workshop pays nothing now",
     "  off: Break her up for good -> +bay/scrap #3: Only the title holder scraps a hull."
    ],
-   "together": "Order rearm decoys (3 rounds, 3 decoy_canister) for 3,003cr, in 1h00 IC time -> +bay/order #3=magazine:decoys"
+   "together": "Order rearm decoys (3 rounds, 3 of decoy canister, crated) for 3,003cr, in 1h00 IC time -> +bay/order #3=magazine:decoys"
   },
   {
    "name": "away from port nobody is paid",
@@ -1258,7 +1258,7 @@
       "fee_text": "765.00cr",
       "duration_ic_secs": 25200,
       "can_order": true,
-      "order_blocked_text": "The work draws 10 ammo_he_105 from the carrier's hold, which carries 4."
+      "order_blocked_text": "The work draws 10 of 105 mm HE rounds from the carrier's hold, which carries 4."
      },
      "draws": [
       {
@@ -1372,8 +1372,8 @@
     "Your right: title (everything).",
     "Her bale: 450 kg of alloys and 220 kg of fittings.",
     "== Her last order",
-    "Order 1 in a workshop for 95000: open, done in 1h58 IC time. The work: armor bow, fit drive from lot#0000000000000009.",
-    "  Cancel order 1; its fee, 95000, goes back to whoever paid it -> +bay/cancel #3",
+    "Order 1 in a workshop for 950.00cr: open, done in 1h58 IC time. The work: armor bow, fit drive with a part from the hold.",
+    "  Cancel order 1; its fee, 950.00cr, goes back to whoever paid it -> +bay/cancel #3",
     "== Work",
     "That hull is held for work in progress; +bay/cancel it first.",
     "== Sections",

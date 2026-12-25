@@ -306,6 +306,13 @@ pub(crate) mod test_rig {
         Ok(())
     }
 
+    /// Register the credit, so that an amount has its currency.
+    pub(crate) fn mint_credit(tw: &mut TestWorld) {
+        with_ctx(tw, |ctx| {
+            crate::economy::ensure_instrument(ctx, &crate::economy::GameEconomyConfig::default());
+        });
+    }
+
     /// Lay the shipped lane's Ceres up with nothing in it: a ship is seen through the port with the
     /// First Captain programme.
     pub(crate) fn port_map_at_ceres(tw: &mut TestWorld) -> Result<(), Box<dyn std::error::Error>> {
