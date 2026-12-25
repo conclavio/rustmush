@@ -209,7 +209,7 @@
     <div>
       <h4>Sprite Sheet Pixel Editor &amp; Animation Player</h4>
       <p class="hint">
-        Author closed-palette 11-material pixel sheets (`mush-pixel` D-22-7 / D-22-9), ground anchors, and per-facing weapon muzzles.
+        Author closed-palette 11-material pixel sheets, ground anchors, and per-facing weapon muzzles.
       </p>
     </div>
     <div class="starter-btns">

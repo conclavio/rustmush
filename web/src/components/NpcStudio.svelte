@@ -287,7 +287,7 @@
   function handleRemoveActiveNpc(): void {
     if (!documentJson || !activeNpc) return;
     if (activeCatalogMeta?.latched) {
-      onError(`Cannot remove latched NPC ${activeNpc.entryId} (D-34-9).`);
+      onError(`Cannot remove latched NPC ${activeNpc.entryId}.`);
       return;
     }
     const codeBoundIds = catalog.npcs.filter((n) => n.code_bound).map((n) => n.entry_id);
@@ -977,9 +977,9 @@
                 class="small-btn"
                 disabled={Boolean(activeCatalogMeta?.code_bound || activeCatalogMeta?.latched)}
                 title={activeCatalogMeta?.code_bound
-                  ? "Code-bound NPC cannot be removed (D-34-9)"
+                  ? "Code-bound NPC cannot be removed"
                   : activeCatalogMeta?.latched
-                    ? "Latched live-world NPC cannot be removed (D-34-9)"
+                    ? "Latched live-world NPC cannot be removed"
                     : "Remove NPC and companion contract entry"}
                 onclick={handleRemoveActiveNpc}
               >
@@ -989,7 +989,7 @@
           </div>
           {#if activeCatalogMeta?.code_bound}
             <div class="guardrail-alert">
-              <strong>Code-Bound Entry (D-34-9):</strong> Referenced by
+              <strong>Code-Bound Entry:</strong> Referenced by
               <code>{activeCatalogMeta.code_bindings.join(", ")}</code>. Entry ID cannot be renamed or retired.
             </div>
           {/if}
@@ -1135,8 +1135,7 @@
                 )}
             />
             <span>
-              Also relocate live NPC object in running world on Publish (D-34-9:
-              <code>NpcApplier::update</code> preserves live location unless checked)
+              Also relocate live NPC object in running world on Publish (<code>NpcApplier::update</code> preserves live location unless checked)
             </span>
           </label>
         </div>
@@ -1147,7 +1146,7 @@
           <div class="terms-box">
             <h5>Crew Hire Terms (<code>crew_offer</code>, schema: 1)</h5>
             <div class="duty-row">
-              <span>Duties (D-34-4 fixed enum):</span>
+              <span>Duties:</span>
               {#each new Set([...CREW_DUTIES, ...terms.duties]) as duty (duty)}
                 <label class="checkbox-field">
                   <input
@@ -1525,7 +1524,7 @@
   }
   .npc-workspace {
     display: grid;
-    grid-template-columns: 270px 1fr;
+    grid-template-columns: 270px minmax(0, 1fr);
     gap: 10px;
     min-height: 420px;
   }
@@ -1610,6 +1609,9 @@
     gap: 3px;
     font-size: 11px;
     color: #8b949e;
+  }
+  .prose-section textarea {
+    width: 100%;
   }
   .field-label input,
   .field-label select,
