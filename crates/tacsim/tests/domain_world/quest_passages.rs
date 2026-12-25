@@ -453,3 +453,65 @@ fn acceptance_rechecks_typed_availability_after_resolution() {
     assert!(progress(&mut rig, actor).is_some());
     no_refused_writes(&rig.tw);
 }
+
+/// **A captain who carries the traveler has met them** (playtest of 2026-12-25). Ma asks who Nadia
+/// is; once Nadia is aboard she is no longer at the next table, and the captain's own passage with
+/// her proves the meeting, from anywhere. A canceled passage proves nothing, and nobody else's does.
+#[test]
+fn the_captains_own_passage_records_the_introduction() {
+    const MEET: &str = "tacsim.quests.first_steps/quest.ma_connections";
+    let (mut rig, actor, _, nadia, ma, booking) = owned_booking();
+    let stranger = pilot(&mut rig, "OtherListener", 862);
+    for who in [actor, stranger] {
+        super::onboarding_quests::accept(&mut rig, who, ma);
+    }
+    passengers::invite(&mut rig, actor, nadia, booking);
+    let elsewhere = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    for who in [actor, stranger] {
+        teleport(&mut rig.tw, who, elsewhere);
+    }
+    pump(&mut rig);
+
+    let check = format!("+quest/check #{}={MEET}", ma.0);
+    let theirs = panel(&rig, stranger);
+    assert_eq!(theirs["checkpoints"][0]["live_ready"], false);
+    assert_eq!(theirs["can_check_now"], false);
+    let (out, queued) = command(&mut rig, stranger, &check);
+    assert!(queued.is_empty(), "somebody else's passenger: {out}");
+
+    let own = panel(&rig, actor);
+    assert_eq!(own["can_check_now"], true, "{own}");
+    assert_eq!(
+        own["next_step"],
+        "Record this step wherever you are (+quest/check)"
+    );
+    let (out, queued) = command(&mut rig, actor, &check);
+    assert_eq!(queued.len(), 1, "{out}");
+    // The booking is read again when the check is committed.
+    let aboard = passengers::booking(&mut rig, booking);
+    let mut canceled = aboard.clone();
+    canceled["revision"] = json!(aboard["revision"].as_u64().unwrap() + 1);
+    canceled["phase"] = json!("Cancelled");
+    canceled["cancelled"] = json!({"at_ic": aboard["accepted_ic"], "at_utc": 0});
+    replace_booking(&mut rig, booking, canceled);
+    assert!(land(&mut rig, &queued[0]).is_err());
+    let (out, again) = command(&mut rig, actor, &check);
+    assert!(again.is_empty(), "a canceled passage: {out}");
+    replace_booking(&mut rig, booking, aboard);
+
+    let (out, queued) = command(&mut rig, actor, &check);
+    assert_eq!(queued.len(), 1, "{out}");
+    land_all(&mut rig, &queued);
+    let key = serde_json::from_value(json!({"source":MEET,"actor":actor})).unwrap();
+    let family = handles(&rig.tw).families.quests;
+    let row = typed(&mut rig.tw, &family, &key).unwrap();
+    let row = serde_json::to_value(row).unwrap();
+    assert_eq!(row["checks"][0]["proof"]["booking"], json!(booking));
+    let (out, queued) = command(&mut rig, actor, &format!("+quest/finish #{}={MEET}", ma.0));
+    assert!(queued.is_empty(), "the turn-in is in person: {out}");
+    visit(&mut rig, actor, ma);
+    let (out, queued) = command(&mut rig, actor, &format!("+quest/finish #{}={MEET}", ma.0));
+    assert_eq!(queued.len(), 1, "{out}");
+    land_all(&mut rig, &queued);
+    no_refused_writes(&rig.tw);
+}

@@ -120,30 +120,41 @@ fn close(ctx: &impl Reads, actor: ObjId, npc: ObjId) -> bool {
     close_world(ctx.world(), npc, actor) && ctx.perceives(actor, npc) && ctx.perceives(npc, actor)
 }
 
-/// Whether `+quest/check` takes this objective beside the person who takes the quest in, or who
-/// gave it. It always takes one in the objective's own room.
-fn checked_with_person(row: &QuestRecord, checkpoint: &Checkpoint) -> bool {
-    row.definition.is_guided() && !checkpoint.objective.in_person()
+/// Whether `+quest/check` takes this objective wherever the player stands, because a receipt proves
+/// it: a step of the tour that is not met in person, and a traveler with whom the player has a
+/// passage in `bookings`. It takes every other objective only in the objective's own room.
+fn checked_anywhere(
+    row: &QuestRecord,
+    checkpoint: &Checkpoint,
+    bookings: &[passengers::Booking],
+) -> bool {
+    match &checkpoint.objective {
+        Objective::Passenger { npc } => evidence::booked_proof(bookings, row.actor, *npc).is_some(),
+        objective => row.definition.is_guided() && !objective.in_person(),
+    }
 }
 
-/// The place where `+quest/check` records this objective, for a sentence: the person who takes in
-/// a step of the tour, or else the objective's room, with the port.
-fn check_place(w: &World, row: &QuestRecord, checkpoint: &Checkpoint) -> String {
+/// The bookings that can prove this objective: only a traveler's needs any. Books that do not read
+/// prove nothing, and the traveler can still be met.
+fn bookings_for(ctx: &impl QuestReads, checkpoint: &Checkpoint) -> Vec<passengers::Booking> {
+    match &checkpoint.objective {
+        Objective::Passenger { .. } => ctx.bookings().unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// The place where `+quest/check` records this objective, for a sentence: the objective's room with
+/// the port, unless it is [`checked_anywhere`].
+fn check_place(w: &World, checkpoint: &Checkpoint, anywhere: bool) -> String {
     use crate::port::coop::{name_of, port_name};
-    let taker = row.turn_in_npc();
-    let with_person = w
-        .get(taker)
-        .and_then(|person| person.location)
-        .filter(|_| checked_with_person(row, checkpoint));
-    let room = with_person.unwrap_or(checkpoint.room);
-    let mut place = format!("at {}", name_of(w, room));
-    if let Some(port) = crate::port::market::port_of_room(w, room) {
-        place = format!("{place}, {}", port_name(port));
+    if anywhere {
+        return "wherever you are".into();
     }
-    if with_person.is_some() {
-        place = format!("with {} {place}", name_of(w, taker));
+    let place = format!("at {}", name_of(w, checkpoint.room));
+    match crate::port::market::port_of_room(w, checkpoint.room) {
+        Some(port) => format!("{place}, {}", port_name(port)),
+        None => place,
     }
-    place
 }
 
 /// Read the actual public detail on the bound room, never a player-supplied claim.
@@ -311,14 +322,14 @@ pub(crate) fn transition_allowed(
                 let at_checkpoint = w.get(next.actor).is_some_and(|p| {
                     p.location == Some(checkpoint.room) && !p.flags.contains(Flags::GOING)
                 });
-                let guided_remote_proof_ok = old.definition.is_guided()
-                    && !matches!(
-                        checkpoint.objective,
-                        Objective::Passenger { .. } | Objective::Contact { .. }
-                    )
-                    && (close_world(w, old.turn_in_npc(), next.actor)
-                        || close_world(w, old.npc, next.actor));
-                return (at_checkpoint || guided_remote_proof_ok)
+                let anywhere = matches!(
+                    evidence.proof,
+                    Some(evidence::ObjectiveProof::Passenger {
+                        booking: Some(_),
+                        ..
+                    })
+                ) || checked_anywhere(old, checkpoint, &[]);
+                return (at_checkpoint || anywhere)
                     && !mush_sim::deployed::is_custodied(w, next.actor)
                     && evidence::guard(w, old, evidence);
             }

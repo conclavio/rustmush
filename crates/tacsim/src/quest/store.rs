@@ -471,6 +471,25 @@ fn objective_passages_current(
             return Err("quest passage evidence changed".into());
         }
     }
+    // A booking proves a meeting while it stands. Once recorded, the meeting is history.
+    let recorded = order.before.as_ref().map_or(0, |row| row.checks.len());
+    for check in order.next.checks.iter().skip(recorded) {
+        if let Some(
+            proof @ super::evidence::ObjectiveProof::Passenger {
+                npc,
+                booking: Some(id),
+                ..
+            },
+        ) = &check.proof
+        {
+            let booking = read(*id)?;
+            if super::evidence::booked_proof(booking.as_slice(), order.next.actor, *npc).as_ref()
+                != Some(proof)
+            {
+                return Err("quest passage evidence changed".into());
+            }
+        }
+    }
     Ok(())
 }
 fn needs_commission_board(order: &Order) -> bool {

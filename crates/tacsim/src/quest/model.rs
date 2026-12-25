@@ -133,8 +133,8 @@ impl Objective {
     fn is_observation(&self) -> bool {
         *self == Self::Observation
     }
-    /// Whether the objective is met only while the player is there. It is recorded on the spot, and
-    /// not before the ones in front of it.
+    /// Whether the objective is met in person: only while the player is there, except a traveler that
+    /// the player has a passage with. It is not recorded before the ones in front of it.
     pub(crate) fn in_person(&self) -> bool {
         matches!(
             self,
