@@ -19,14 +19,6 @@ import {
   saveLocalAvatar,
   type AvatarProfile,
 } from "../tacsim/avatar";
-import {
-  consumeChatOfferKey,
-  foldChatOffersFromLine,
-  JOB_LISTING_RE,
-  sanitizeChatOfferProse,
-  type ChatOfferAction,
-  type PlayerText,
-} from "../tacsim/chatOffers";
 import { BatchRun } from "../tacsim/batchRun.svelte";
 import { isValidHullDbref } from "../tacsim/economyLines";
 import {
@@ -152,7 +144,7 @@ export class TacsimPortStore {
   /** Whether the 3D Scene Viewport split is open on Screen 1. */
   view3dOpen = $state<boolean>(storageGet(SCENE_3D_PREF_KEY) === "1");
   /** Viewport height in pixels (user-resizable). */
-  viewportHeightPx = $state<number>(380);
+  viewportHeightPx = $state<number>(Math.min(380, Math.round((globalThis.innerHeight ?? 1000) * 0.42)));
   /** Whether the pilot is currently seated in the Bridge Helm crash couch. */
   seatedAtBridgeHelm = $state<boolean>(false);
   /** Whether the 3D viewport is showing exterior orbital departure / transit cruise. */
@@ -177,8 +169,6 @@ export class TacsimPortStore {
   batch = new BatchRun(() => this.#hooks.portFeeds?.());
 
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
-  chatOffers = $state<ChatOfferAction[]>([]);
-  #knownOfferActorNames = new Map<string, string>();
   coopSuggestedHull = $state<string>(suggestUniqueHullName());
   selectedDestination = $state<string>("stickney");
   selectedQtyPreset = $state<number | "max">(1);
@@ -426,8 +416,6 @@ export class TacsimPortStore {
     this.modalLog = [];
     this.helpPage = null;
     this.batch.stop(null);
-    this.chatOffers = [];
-    this.#knownOfferActorNames.clear();
     this.roomView = null;
     this.roomRevision = 0;
     this.ambient = decodeTacsimRoomAmbient(null);
@@ -491,11 +479,6 @@ export class TacsimPortStore {
     this.#askedInLog = null;
   }
 
-  #isVerifiedRoomNpc(actor: ObjRef | null | undefined): boolean {
-    if (!actor?.id) return false;
-    return this.ambient.npcIds.has(actor.id);
-  }
-
   observeRoom(view: RoomView): void {
     this.#ensureSessionScope();
     const prevRoomId = this.roomView?.id ?? null;
@@ -506,7 +489,6 @@ export class TacsimPortStore {
       // The board and its prices are those of the port where the player stands.
       this.requestPortTrade();
       this.actorComposing = {};
-      this.chatOffers = [];
       // Review B-38: Prune stale remote avatars from prior rooms upon room transition.
       const presentIds = new Set((view.contents ?? []).map((c) => c.id));
       const kept: Record<string, AvatarProfile> = {};
@@ -647,9 +629,8 @@ export class TacsimPortStore {
 
   observeNarrative(ev: { kind: NarrativeKind; actor?: ObjRef | null; text: RichText | string }): void {
     const plain = typeof ev.text === "string" ? ev.text : plainText(ev.text);
-    const displayPlain = sanitizeChatOfferProse(plain);
     const now = Date.now();
-    if (ev.actor && displayPlain.trim().length > 0) {
+    if (ev.actor && plain.trim().length > 0) {
       const next: Record<string, { text: string; expiresAt: number }> = {};
       const setOwn = (key: string, value: { text: string; expiresAt: number }): void => {
         Object.defineProperty(next, key, {
@@ -663,33 +644,14 @@ export class TacsimPortStore {
         if (v.expiresAt > now) setOwn(k, v);
       }
       const exp = now + 8_500;
-      const entry = { text: displayPlain.trim(), expiresAt: exp };
+      const entry = { text: plain.trim(), expiresAt: exp };
       setOwn(ev.actor.id, entry);
       setOwn(ev.actor.name.toLowerCase(), entry);
       this.actorSpeech = next;
     }
-    if (this.activeModal !== null && displayPlain.trim().length > 0) {
+    if (this.activeModal !== null && plain.trim().length > 0) {
       const who = ev.actor?.name ? `${ev.actor.name}: ` : "";
-      this.#pushModalLine(`${who}${displayPlain.trim()}`);
-    }
-    if (plain.trim().length > 0) {
-      // Review B-29: Never synthesize clickable offer chips from player say, page, pose, or ooc lines.
-      // Only allow server-signed HMAC offers when spoken by a verified room NPC.
-      const isDirectNpcSpeech =
-        (ev.kind === "say" || ev.kind === "emit") &&
-        ev.actor != null &&
-        this.#isVerifiedRoomNpc(ev.actor);
-      const source = isDirectNpcSpeech ? "npc_narrative" : "player_narrative";
-      const nextOffers = foldChatOffersFromLine(
-        this.chatOffers,
-        this.#knownOfferActorNames,
-        plain,
-        ev.actor?.name ?? null,
-        source,
-      );
-      if (nextOffers !== this.chatOffers) {
-        this.chatOffers = nextOffers;
-      }
+      this.#pushModalLine(`${who}${plain.trim()}`);
     }
     this.#refreshSimulator(now);
   }
@@ -703,47 +665,13 @@ export class TacsimPortStore {
     };
   }
 
-  /**
-   * `serverOffers`: the commands the server marked as its own offers in this line.
-   * `playerText`: how much of the line another person wrote (`playerTextIn`).
-   */
-  observeSys(
-    line: string,
-    serverOffers: readonly string[] = [],
-    playerText: PlayerText = "none",
-  ): void {
-    const trimmed = line.trim();
-    const serverLine = playerText === "none";
-
-    // Another person's words are shown and nothing is read from them.
-    if (playerText === "whole") {
-      this.#showInDialog(line);
-      return;
-    }
+  /** `playerText`: another person wrote a part of the line. */
+  showLine(line: string, playerText = false): void {
     // No desk reads a help page, and it is no line of the log.
-    if (serverLine && (this.activeModal === "trade" || this.activeModal === "sailing") && isHelpPage(line)) {
-      this.helpPage = { title: this.modalLog.at(-1) ?? "", body: trimmed };
+    if (!playerText && (this.activeModal === "trade" || this.activeModal === "sailing") && isHelpPage(line)) {
+      this.helpPage = { title: this.modalLog.at(-1) ?? "", body: line.trim() };
       this.modalLog = this.modalLog.slice(0, -1);
       return;
-    }
-    // Another person's words are kept from the offers.
-    if (!serverLine) {
-      this.#showInDialog(line);
-      return;
-    }
-    // A listing puts its commands on its own cards. Rows of them would push the offer the player
-    // was just made out of the chip bar.
-    const listed = JOB_LISTING_RE.test(line);
-    const nextOffers = foldChatOffersFromLine(
-      this.chatOffers,
-      this.#knownOfferActorNames,
-      line,
-      null,
-      "sys",
-      listed ? [] : serverOffers,
-    );
-    if (nextOffers !== this.chatOffers) {
-      this.chatOffers = nextOffers;
     }
     this.#showInDialog(line);
   }
@@ -1044,7 +972,7 @@ export class TacsimPortStore {
       "balance", "listings", "market_bulletins", "ship", "locker", "simulator", "simulator_history",
     ]);
     this.#hooks.refreshFeed?.("port.finance", [
-      "my_listings", "my_orders", "obligations", "market_history", "order_depth", "credit",
+      "my_listings", "my_orders", "my_sales", "obligations", "market_history", "order_depth", "credit",
     ]);
     // What the bay, the works and the fitting shop can do depends on what is in the hold, and on where the player is.
     this.#hooks.refreshFeed?.("port.industry", ["bay", "facilities", "orders", "recipes", "core_shop"]);
@@ -1184,22 +1112,6 @@ export class TacsimPortStore {
 
   dismissTradeDelta(id: string): void {
     this.tradeDeltas = this.tradeDeltas.filter((d) => d.id !== id);
-  }
-
-  consumeChatOffer(key: string): void {
-    this.chatOffers = consumeChatOfferKey(this.chatOffers, key);
-  }
-
-  /** A chip leaves the bar when its own command is sent. */
-  chatOfferSent(line: string): void {
-    const sent = this.chatOffers.find((o) => o.command === line);
-    if (sent) {
-      this.consumeChatOffer(sent.key);
-    }
-  }
-
-  clearChatOffers(): void {
-    this.chatOffers = [];
   }
 
   /**

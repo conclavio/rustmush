@@ -23,31 +23,37 @@
 
   // The room of a port shows its berths, or the pods of the simulator.
   $effect(() => app.portFeeds.show(PORT_TRADE_FEED, app.tacsim.roomSections));
+  // The rows that the offers point at.
+  $effect(() => app.portFeeds.showAll(app.offers.shown));
 </script>
 
 <div class="scene">
+  <div class="column">
   <RoomBand {app} {onCmd} />
   <QuestTrackerPanel {app} {onCmd} />
   <TacsimSceneDeck {app} {onCmd} />
   <Scrollback sb={app.scrollback} {onCmd} onLoadOlder={() => app.loadOlderNarrative()} />
-  {#if app.tacsim.chatOffers.length > 0}
+  {#if app.offers.buttons.length > 0}
     <div class="chat-offer-bar" role="region" aria-label="actionable chat offers">
       <span class="chat-offer-tag">Offer</span>
-      {#each app.tacsim.chatOffers as offer (offer.key)}
+      {#each app.offers.buttons as offer (offer.id)}
+        {@const { label, names, command, gate } = offer}
         <button
           type="button"
           class="chat-offer-btn"
-          class:secondary={offer.isSecondary}
-          onclick={() => app.fillComposer(offer.command)}
+          disabled={gate.disabled}
+          title={gate.reason ?? `${names} (${command})`}
+          onclick={() => app.takeOffer(offer)}
         >
-          {offer.label}
+          {label}
         </button>
+        {#if gate.reason}<span class="chat-offer-reason">{gate.reason}</span>{/if}
       {/each}
       <button
         type="button"
         class="chat-offer-dismiss"
         aria-label="Dismiss chat offers"
-        onclick={() => app.tacsim.clearChatOffers()}
+        onclick={() => app.offers.dismiss()}
       >
         ×
       </button>
@@ -56,6 +62,7 @@
   {#if app.map.loaded}
     <MapCanvas {app} />
   {/if}
+  </div>
   {#if app.vitals.loaded}
     <VitalsStrip {app} />
   {:else if promptText}
@@ -69,6 +76,19 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+  }
+
+  /* The bridge has more than fits: the column scrolls, and no part of it is pressed flat. */
+  .column {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .column > :global(*) {
+    flex-shrink: 0;
   }
 
   .prompt {
@@ -113,9 +133,13 @@
     filter: brightness(1.12);
   }
 
-  .chat-offer-btn.secondary {
-    border-color: var(--border);
-    background: var(--bg-panel);
+  .chat-offer-btn:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .chat-offer-reason {
+    font-size: 0.78rem;
     color: var(--fg-muted, var(--fg));
   }
 

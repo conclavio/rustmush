@@ -1221,6 +1221,30 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B468_StaffWhoWatchARunningHoldMatchSeeItsZone()
+        {
+            var arena = _root.AddComponent<OocArenaController>();
+            var hud = BuildHud(arena, null);
+            hud.Minimap.BindWorldSources(null, null, null, null, arena);
+            void Shows(string objective, bool zone)
+            {
+                arena.HandleObserverPanelFrame(JsonNode.Parse(
+                    @"{ ""match"": 77, ""now_ms"": 18000, ""tempo"": ""brisk"", ""cell_cm"": 1000, ""width"": 256, ""height"": 256, ""in_flight"": 0, " +
+                    objective + @"""units"": [[""RA"", ""R"", 12, 14, 90, 501, ""p""]] }"));
+                Assert.IsTrue(arena.IsLiveObserverActive);
+                hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.AreEqual(zone, hud.Minimap.LastArenaMinimapHasObjective);
+                Assert.AreEqual(zone, arena.IsDynamicObjectiveRingVisible);
+            }
+
+            Shows(@"""objective"": null, ", false);
+            Shows(@"""objective"": { ""cell"": [128, 96], ""letter"": ""B"", ""radius_cells"": 6 }, ", true);
+            var spot = arena.ActiveReplayDoc.HoldSpot;
+            Assert.AreEqual(("B", 128, 96, 6), (spot.Letter, spot.CellX, spot.CellY, arena.ActiveReplayDoc.HoldRadiusCells));
+            Shows(string.Empty, false);
+        }
+
+        [Test]
         public void B468_AReplayOfTheHoldMatchJustPlayedStartsWithANeutralZone()
         {
             var hud = BuildHud(null, null);

@@ -271,7 +271,7 @@ it("draws the words of a player and of a model as text, and makes no act of them
   expect(body().split(words)).toHaveLength(5);
   expect(document.querySelector(".wm-body img")).toBeNull();
   expect(screen.queryByRole("button", { name: /go 9$/ })).toBeNull();
-  expect(server.app.tacsim.chatOffers).toEqual([]);
+  expect(server.app.offers.buttons).toEqual([]);
 });
 
 it("who types +build reads the answer in the log", async () => {

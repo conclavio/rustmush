@@ -4556,6 +4556,13 @@
     pointer-events: none;
   }
 
+  /* A quest has the corner, so the keys stand between it and the small map. */
+  .hud-hint:has(~ :is(.quest-hud-pill, .quest-hud-secondary)) {
+    left: calc(194px + 1.2rem);
+    right: calc(min(320px, 46%) + 1.2rem);
+    width: fit-content;
+  }
+
   .interact-banner {
     position: absolute;
     left: 50%;

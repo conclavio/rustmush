@@ -25,6 +25,7 @@ mod lots;
 mod market_history;
 mod my_listings;
 mod my_orders;
+mod my_sales;
 mod obligations;
 mod order_depth;
 mod vaults;
@@ -54,6 +55,7 @@ use self::market_history::build_market_history_json;
 use self::my_listings::build_my_listings_json;
 use self::my_orders::build_my_orders_json;
 pub(crate) use self::my_orders::open_quotes;
+use self::my_sales::build_my_sales_json;
 use self::obligations::build_obligations_json;
 use self::order_depth::build_order_depth_json;
 use self::vaults::build_vaults_json;
@@ -64,14 +66,14 @@ use crate::port_feed_wire::{
 use crate::store::TacsimStore;
 
 /// Pulled panel feed returning live credit accounts, assets, vaults and the lots in them, Co-op statement, obligations, contracts, the
-/// reader's own listings and orders, 24-week price history, and venue order-book depth.
+/// reader's own listings, orders and sales, 24-week price history, and venue order-book depth.
 pub const PORT_FINANCE_FEED: &str = "port.finance";
 
 /// Schema version for `port.finance`.
 pub const PORT_FINANCE_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 15] = [
+pub(crate) const SECTIONS: [&str; 16] = [
     "credit",
     "accounts",
     "approvals",
@@ -85,6 +87,7 @@ pub(crate) const SECTIONS: [&str; 15] = [
     "contracts",
     "my_listings",
     "my_orders",
+    "my_sales",
     "market_history",
     "order_depth",
 ];
@@ -265,6 +268,7 @@ fn build_port_finance_frame(
     });
     frame.section("my_listings", || build_my_listings_json(w, store, reader));
     frame.section("my_orders", || build_my_orders_json(w, store, actor));
+    frame.section("my_sales", || build_my_sales_json(ctx, w, store, actor));
     frame.section("market_history", || {
         build_market_history_json(w, store, venue.as_ref(), good)
     });

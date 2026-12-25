@@ -141,7 +141,7 @@ namespace TacSim.Tests
             Set(Row("party", "parties", 0)["members"][1], "role", $@"""{forged}""");
             Open(SocialModalTab.PartySquad);
             Assert.AreEqual(3, Parties.Split(new[] { forged }, StringSplitOptions.None).Length);
-            Assert.AreEqual(0, _coord.Hud.ActiveChatOfferCount);
+            Assert.IsEmpty(_coord.Hud.ChatOffersForTests);
 
             _server.Frames["party"]["invitations"] = JsonNode.NewObject();
             _server.Frames["party"]["parties"] = JsonNode.Parse(@"{""rows"":[{""members"":[{}]}]}");

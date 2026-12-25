@@ -50,6 +50,30 @@ it("shows where each step runs and why it waits, and sends no command for it", a
   expect(server.commands).toEqual([]);
 });
 
+it("says why she stopped, and that no port is known for a departure", async () => {
+  const server = new RecordedServer();
+  server.frames["port.trade"] = { ...server.frames["port.trade"], venue: null, venue_label: "", port_name: "" };
+  server.frames["port.passage"] = { ...server.frames["port.passage"], destinations: [], from: null, passage: null };
+  const { frame } = sampledHulls("port_fleet_stopped") as { frame: Record<string, unknown> };
+  server.frames["port.fleet"] = { ...server.frames["port.fleet"], ...frame, params: { sections: ["hulls"] } };
+  server.app.tacsim.openModal("sailing");
+  render(TacsimPortModals, { props: { app: server.app, onCmd: () => {} } });
+  await tick();
+  await vi.advanceTimersByTimeAsync(GATHER_MS + LATENCY_MS + 10);
+  await tick();
+  expect(screen.getByLabelText("why she stopped").textContent).toBe("carrier hull disabled into an open-epoch derelict");
+  expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("SAILING PLAN & ROUTE");
+  for (const name of ["File Sailing Plan", "Clear & Undock"]) {
+    expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(true);
+  }
+  expect(screen.getAllByText("No port is known that she can clear for.")).toHaveLength(1);
+  cleanup();
+
+  await opened("port_fleet_plan");
+  expect(screen.queryByLabelText("why she stopped")).toBeNull();
+  expect(screen.getByRole("heading", { level: 2 }).textContent).not.toBe("SAILING PLAN & ROUTE");
+});
+
 it("moves, skips and strikes by the gates, and reads the plan again after each", async () => {
   const { server, pass, press, step, readsOfHulls } = await opened("port_fleet_plan");
   expect((step(1).getByRole("button", { name: "Up" }) as HTMLButtonElement).disabled).toBe(true);

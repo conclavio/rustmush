@@ -1595,6 +1595,11 @@ jobs:
   # crates/mush-contract-tests/test-tiers.toml, with its last run's revision. By hand:
   # cargo test --release -p tacsim --test domain_arena twin::cc2_the_ruled_palette_measured -- --ignored --exact --nocapture
 
+  # The screens of the terminal client as cells with their colors (crates/mush-net-ssh/src/tui/screens.rs), from
+  # which scripts/screens/run.mjs makes pictures for a design round (docs/interface/09-screens.md). No job takes
+  # pictures. The tier of `take_the_pictures` is by-hand in crates/mush-contract-tests/test-tiers.toml. By hand:
+  # node scripts/screens/run.mjs --client terminal
+
   # Doc 40 cut FR.7c: FR.7's round story at 256 and 512 (crates/mush-bot/tests/mining_cohort/
   # fr7_round.rs): the production root in the bot's test binary, the bot over SSH, a raid, a
   # reinforcement, a tow struck and released under fire, a jammed sight, a segment rolled and

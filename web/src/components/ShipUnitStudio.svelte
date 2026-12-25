@@ -1579,7 +1579,7 @@
             {/if}
 
             {#if model.isShip}
-              <h4>Space Torpedo Screen Saturation (Doc 49 CC.8)</h4>
+              <h4>Space Torpedo Screen Saturation</h4>
               <div class="field-row">
                 <label class="field">
                   <span>Defense Lasers</span>

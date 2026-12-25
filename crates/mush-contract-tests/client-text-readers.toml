@@ -1,44 +1,15 @@
 # **What the clients still read from printed text** (doc 53 unit CL.20a, ruling Q-53-2).
 #
-# One line for each reader: what it reads, the functions that read it, and the unit of
-# docs/design/53c-panels-and-clients.md that deletes it. `tests/ci_policy/client_text_readers.rs`
-# finds the readers in the source and fails on one that is not here, and on a line here that no code
-# matches. So this list only gets shorter. A new window reads a feed: docs/interface/08-panel-feeds.md.
-#
-# `[readers."<file>"]` holds the readers of a file. They look at every line, read words inside a
-# frame of data, or read a value out of the words that a parser kept. `units` names more than
-# one unit when each deletes a part; the last one deletes the function. A unit in parts is named by the
-# part (CL.38b), because a part can land while the other waits for an answer. `tests` is how many text
-# tests of a shared function belong to the line.
+# Nothing, since the offers come from `panel.offers` (CL.10b). `tests/ci_policy/client_text_readers.rs` finds a
+# reader in the source and fails on it, and it fails on a line here too. A new window reads a feed:
+# docs/interface/08-panel-feeds.md.
 #
 # No list hides a reply any more (CL.41): each line of the server is in the log.
 #
-# Not here: what only shows a sentence to a person, and words that 53c gives to no unit.
+# Not a reader: what only shows a sentence to a person. The trade window shows a help page in a view of its own.
 
-# The units whose desks have moved. A unit adds its name in the pull request that deletes its
-# readers, and from then on no line may name it.
-landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.35b", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.38b", "CL.39", "CL.40a", "CL.40b", "CL.41", "CL.52", "CL.53", "CL.54a", "CL.54b", "CL.55a", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
+# The units that have deleted their readers.
+landed = ["CL.8", "CL.10", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.35b", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.38b", "CL.39", "CL.40a", "CL.40b", "CL.41", "CL.52", "CL.53", "CL.54a", "CL.54b", "CL.55a", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
 
-# ---- The web ------------------------------------------------------------------------------------
-
-[readers."web/src/lib/stores/tacsim.svelte.ts"]
-"a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
-
-[readers."web/src/lib/tacsim/chatOffers.ts"]
-"offer chips" = { functions = ["foldChatOffersFromLine", "sanitizeChatOfferProse"], units = ["CL.10"] }
-
-# ---- Unity --------------------------------------------------------------------------------------
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyParsers.cs"]
-"a row of the job board is no offer" = { functions = ["IsJobListingLine"], units = ["CL.10"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimHudController.cs"]
-"offer chips" = { functions = ["ObserveChatOfferLine"], units = ["CL.10"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
-"offer chips" = { functions = ["TrySanitizeChatProse"], units = ["CL.10"] }
-
-# ---- The terminal -------------------------------------------------------------------------------
-
-[readers."crates/mush-net-ssh/src/tui/chat_offers.rs"]
-"offer chips" = { functions = ["fold_chat_offers_from_source", "parse_actor_header", "quote_total", "sanitize_chat_offer_prose"], units = ["CL.10"] }
+# Nothing. The offer chips were the last (CL.10b), and the gate holds that it stays so.
+[readers]

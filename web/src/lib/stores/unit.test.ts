@@ -855,14 +855,14 @@ describe("unitPaneOrder", () => {
     expect(UNIT_PLACEHOLDERS.map((p) => p.id)).toEqual(["grid", "weapons", "comms"]);
     expect(UNIT_PLACEHOLDERS.map((p) => p.title)).toEqual(["grid", "weapons", "comms"]);
     expect(UNIT_PLACEHOLDERS.map((p) => p.body)).toEqual([
-      "awaiting a geometry projection (plan §9)",
-      "awaiting a weapons-cycle projection (plan §9)",
-      "awaiting a station comms projection (plan §9)",
+      "(not published by this server)",
+      "(not published by this server)",
+      "(not published by this server)",
     ]);
     expect(CONTACTS_PLACEHOLDER).toEqual({
       id: "contacts",
       title: "contacts",
-      body: "awaiting tactics.contacts (plan §9)",
+      body: "(not published by this server)",
     });
   });
 });

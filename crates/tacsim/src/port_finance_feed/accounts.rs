@@ -141,7 +141,8 @@ pub(super) mod tests {
             };
             check!(mush_economy::open_account(&mut ctx, account));
         }
-        let mut ids = |args: Value| -> Result<(Vec<u64>, Value), Box<dyn std::error::Error>> {
+        let mut ids = |mut args: Value| -> Result<(Vec<u64>, Value), Box<dyn std::error::Error>> {
+            args["sections"] = json!(["accounts"]);
             let frame = pull(&mut tw, staff, PORT_FINANCE_FEED, args).ok_or("answers")?;
             let list = frame["accounts"].clone();
             let ids = rows(&list)?

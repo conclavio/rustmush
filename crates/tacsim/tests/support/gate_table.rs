@@ -47,7 +47,7 @@ pub(crate) const CORE_SHOP: [Gate; 7] = [
     ),
     ("/fit", "fit", "+core/fit {core}=her go"),
     ("/fit/hulls/*", "fit", "+core/fit {core}={hull_id} go"),
-    ("/offers/rows/*", "accept", "+core/accept {object_id}=go"),
+    ("/offers/rows/*", "accept", "{accept_command}"),
     (
         "/offers/rows/*",
         "withdraw",

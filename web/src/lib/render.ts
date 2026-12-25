@@ -246,6 +246,10 @@ export function narrativeLine(
   }
 }
 
+/** The tag of words that another person wrote (`mush_proto::PLAYER_TEXT_TAG`). They are shown, and nothing is read from
+ * them. */
+export const PLAYER_TEXT_TAG = "player_text";
+
 /** Whether `text` is a one-line roll narration: its first span is tagged
  * `roll` (interface plan I3). */
 export function isRollNarration(text: RichText): boolean {
@@ -420,4 +424,13 @@ export function fmtClock(tsMs: number): string {
     return "";
   }
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** When a letter was sent: the time alone today, the day with it before that, and the year with it in another one. */
+export function fmtSent(tsMs: number, nowMs: number): string {
+  const [sent, now] = [new Date(tsMs), new Date(nowMs)];
+  if (sent.toDateString() === now.toDateString()) return fmtClock(tsMs);
+  const year = sent.getFullYear() === now.getFullYear() ? {} : ({ year: "numeric" } as const);
+  const day = Number.isNaN(sent.getTime()) ? "" : sent.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year });
+  return `${day} ${fmtClock(tsMs)}`.trim();
 }

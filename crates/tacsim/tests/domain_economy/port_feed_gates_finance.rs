@@ -25,8 +25,9 @@ use crate::in5_production::mint;
 /// the one who asks reads and that is not the payer's, and a dispute is agreed to end in a payment. A
 /// `{lot}`, a `{vault}`, an `{object}` and a lost `{ship}` are the row's, and what is recovered or put
 /// away goes `{into}` the first other vault of theirs.
-pub(crate) const GATES: [(&str, &str, &str); 23] = [
+pub(crate) const GATES: [(&str, &str, &str); 24] = [
     ("my_listings", "withdraw", "+market/withdraw {id}"),
+    ("my_sales", "ask_again", "+market/accept {id}"),
     ("obligations", "pay", "+debts/pay {id}"),
     ("obligations", "advance", "@obligation/advance {id}"),
     ("obligations", "reinstate", "@obligation/reinstate {id}"),
@@ -63,9 +64,10 @@ pub(crate) const GATES: [(&str, &str, &str); 23] = [
 const OBJECTS: &str = "vaults/objects";
 const CONDITIONS: &str = "contracts/conditions";
 
-const SECTIONS: [&str; 9] = [
+const SECTIONS: [&str; 10] = [
     "my_listings",
     "my_orders",
+    "my_sales",
     "obligations",
     "contracts",
     "approvals",
@@ -75,7 +77,7 @@ const SECTIONS: [&str; 9] = [
     "lots",
 ];
 /// Those of the exchange and the debts, whose hints the stories of CL.28a read.
-const OF_THE_EXCHANGE: [&str; 3] = ["my_listings", "my_orders", "obligations"];
+const OF_THE_EXCHANGE: [&str; 4] = ["my_listings", "my_orders", "my_sales", "obligations"];
 
 fn finance(rig: &mut Rig, who: ObjId, sections: &[&str]) -> Value {
     let asked = json!({ "sections": sections });
@@ -406,6 +408,8 @@ async fn port_feed_gates_match_the_commands() {
     let why = sold["withdraw_blocked_text"].as_str().expect("a reason");
     assert!(why.contains("is sold and on its way"), "{why}");
     assert_eq!(seen["my_listings"]["open_listing_count"], 0, "{seen}");
+    // Its buyer asks for those goods again, so the seller has no row of it.
+    assert_eq!(seen["my_sales"]["total"], 0, "{seen}");
     land(&mut rig);
     settle(&mut rig);
     assert_eq!(of_the_exchange(heard.news(&mut rig)), both);
@@ -514,9 +518,46 @@ async fn port_feed_gates_match_the_commands() {
     let out = run(&mut rig.tw, seller, &sell);
     assert!(out.contains("Sold "), "{out}");
     let news = heard.news(&mut rig);
-    assert_eq!(news, told(&[(buyer, "my_listings"), (buyer, "my_orders")]));
+    let of_both = [
+        (buyer, "my_listings"),
+        (buyer, "my_orders"),
+        (seller, "my_sales"),
+    ];
+    assert_eq!(news, told(&of_both));
+    // Unit OE: until the goods are there, the seller alone can ask for them again. No row says who buys.
+    let row = only(&agree(&mut rig, seller), "my_sales").clone();
+    for (key, value) in [
+        ("good", json!("metals")),
+        ("quantity", json!(10)),
+        ("unit_price_minor", json!(33)),
+        ("total_text", json!("3.30cr")),
+        ("port", json!("ceres_port")),
+        (
+            "ask_again_command",
+            json!(format!("+market/accept {}", row["id"])),
+        ),
+    ] {
+        assert_eq!(row[key], value, "{key}: {row}");
+    }
+    assert!(!row.to_string().contains("Buyer"), "{row}");
+    for other in [buyer, stranger, GOD] {
+        let theirs = finance(&mut rig, other, &["my_sales"]);
+        assert_eq!(theirs["my_sales"]["total"], 0, "#{}", other.0);
+    }
+    let _ = drain(&mut rig.tw);
+    let command = row["ask_again_command"].as_str().expect("a command");
+    let out = run(&mut rig.tw, seller, command);
+    assert!(out.contains("Asking again for the hand-over"), "{out}");
     land(&mut rig);
+    // They are there, and the sale settles soon: the row stays till then, with the reason.
+    let seen = agree(&mut rig, seller);
+    let row = only(&seen, "my_sales");
+    assert_eq!(row["ask_again_blocked_text"], mush_market::DELIVER_LANDED);
+    let _ = heard.news(&mut rig);
     settle(&mut rig);
+    let news = of_the_exchange(heard.news(&mut rig));
+    assert!(news.contains(&(seller, "my_sales".to_owned())), "{news:?}");
+    assert_eq!(agree(&mut rig, seller)["my_sales"]["total"], 0);
     let seen = agree(&mut rig, buyer);
     assert_eq!(only(&seen, "my_listings")["quantity"], 990);
     let states: Vec<&Value> = rows(&seen, "my_orders")
@@ -524,6 +565,23 @@ async fn port_feed_gates_match_the_commands() {
         .map(|row| &row["state"])
         .collect();
     assert_eq!(states, ["settled", "settled"]);
+    // Goods that never came, after the time for them.
+    let sell = format!("+market/sell {}=1 from={}", mine["id"], store.0);
+    seed_pool(&mut rig, store, "metals", 1, LotId(0xe284));
+    let out = run(&mut rig.tw, seller, &sell);
+    assert!(out.contains("Sold "), "{out}");
+    let _ = drain(&mut rig.tw);
+    let now = rig.tw.world().now();
+    rig.tw.set_now(now + 3_600);
+    let row = only(&agree(&mut rig, seller), "my_sales").clone();
+    assert_eq!(row["ask_again_blocked_text"], mush_market::DELIVER_TOO_LATE);
+    for _ in 0..2 {
+        settle(&mut rig);
+        let now = rig.tw.world().now();
+        rig.tw.set_now(now + 62);
+    }
+    settle(&mut rig);
+    assert_eq!(agree(&mut rig, seller)["my_sales"]["total"], 0);
     let out = press(&mut rig, buyer, &mine, ("my_listings", "withdraw"));
     assert!(out.contains("Withdrew bid #"), "{out}");
     let _ = heard.news(&mut rig);

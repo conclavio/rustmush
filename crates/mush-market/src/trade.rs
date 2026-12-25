@@ -3639,41 +3639,52 @@ pub fn restage_deliver(ctx: &mut Ctx<'_>, id: QuoteId) -> Result<Option<Contract
     else {
         return Ok(None);
     };
-    if q.seller != PrincipalId::Object(ctx.actor) || !q.activated || q.settled.is_some() {
+    let Some(may) = may_ask_again(ctx, ctx.actor, &q) else {
         return Ok(None);
-    }
+    };
+    may?;
     let (Some(lot), Some(contract)) = (q.lot.clone(), q.contract) else {
         return Ok(None);
     };
-    let (PaidKind::Deliver, Some(draw_by)) = (lot.kind, lot.draw_by) else {
-        return Ok(None);
-    };
-    let active = ctx
-        .w
-        .module_state::<EconomyStore>()
-        .and_then(|s| s.snapshot().contract(contract).map(|c| c.state))
-        .is_some_and(|state| matches!(state, ContractState::Active));
-    if !active {
-        return Ok(None);
-    }
-    // Doc 18 cut IC14 row 3 (lead ruling L3): the marker first, exactly as
-    // `delivery_pending` reads it, so a landed leg answers that the goods are in.
-    let landed = match (lot.marker.as_ref(), crate::module::lot_supply(ctx.w)) {
-        (Some(marker), Some(families)) => ctx.action_state(&families.applied, marker),
-        _ => return Err(MarketError::bad(DELIVER_UNCONFIRMED)),
-    };
-    match landed {
-        Ok(Some(_)) => return Err(MarketError::bad(DELIVER_LANDED)),
-        Err(_) => return Err(MarketError::bad(DELIVER_UNCONFIRMED)),
-        Ok(None) => {}
-    }
-    if ctx.w.now() > draw_by {
-        return Err(MarketError::bad(DELIVER_TOO_LATE));
-    }
     if !crate::lot::stage(ctx, &paid_leg(&q, &lot, contract)) {
         return Err(MarketError::bad(UNDELIVERABLE));
     }
     Ok(Some(contract))
+}
+
+/// **Whether `seller` may ask again now for the hand-over of their sale `q`**: the one gate of
+/// [`restage_deliver`] and of `my_sales` in `port.finance`. `None` for a quote that is no sale of
+/// theirs into a bid, or one that waits for no goods.
+pub fn may_ask_again(
+    ctx: &impl Reads,
+    seller: ObjId,
+    q: &Quote,
+) -> Option<Result<(), MarketError>> {
+    if q.seller != PrincipalId::Object(seller) || !q.activated || q.settled.is_some() {
+        return None;
+    }
+    let (lot, contract) = (q.lot.as_ref()?, q.contract?);
+    let (PaidKind::Deliver, Some(draw_by)) = (lot.kind, lot.draw_by) else {
+        return None;
+    };
+    let economy = ctx.world().module_state::<EconomyStore>()?;
+    if economy.snapshot().contract(contract)?.state != ContractState::Active {
+        return None;
+    }
+    // Doc 18 cut IC14 row 3 (lead ruling L3): the marker first, exactly as
+    // `delivery_pending` reads it, so a landed leg answers that the goods are in.
+    let families = crate::module::lot_supply(ctx.world());
+    let landed = lot
+        .marker
+        .as_ref()
+        .zip(families)
+        .map(|(marker, families)| ctx.record(&families.applied, marker));
+    Some(match landed {
+        Some(Ok(Some(_))) => Err(MarketError::bad(DELIVER_LANDED)),
+        Some(Ok(None)) if ctx.world().now() > draw_by => Err(MarketError::bad(DELIVER_TOO_LATE)),
+        Some(Ok(None)) => Ok(()),
+        Some(Err(_)) | None => Err(MarketError::bad(DELIVER_UNCONFIRMED)),
+    })
 }
 
 // ---- the settlement ear -----------------------------------------------------

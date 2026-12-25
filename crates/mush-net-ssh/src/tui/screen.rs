@@ -125,14 +125,9 @@ pub const RUN_ALLOWLIST: &[&str] = &[
     "+tv/plan/show",
 ];
 
-/// The body of a declared-but-unproduced pane (interface plan I8), two rows
-/// that fit the narrowest pane. Each names the PRODUCER that is missing,
-/// never a cut number, so the pane says what would fill it and a reader can
-/// tell "nothing yet" from "broken". The pane's title is its plain name.
-/// (The grid pane's producer landed with S4: the `atlas.map` frame.)
-pub const AWAITING_WEAPONS: &str = "awaiting a weapons-cycle\nprojection (plan \u{a7}9)";
-/// The comms pane's declaration.
-pub const AWAITING_COMMS: &str = "awaiting a station comms\nprojection (plan \u{a7}9)";
+/// The body of a pane that no feed of this server fills, so that a reader can tell it from a broken one.
+/// The pane's title is its plain name.
+pub const NOT_PUBLISHED: &str = "(not published by this server)";
 
 /// A screen's hotkey digit, `0..=9` (16b cut Q.4 took `0` for the cockpit).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -955,7 +950,7 @@ pub fn builtin_screens() -> Vec<Screen> {
                     title: "weapons",
                     role: BorderRole::Neutral,
                     slot: PaneSlot::Right,
-                    content: PaneContent::Placeholder(AWAITING_WEAPONS),
+                    content: PaneContent::Placeholder(NOT_PUBLISHED),
                     min_w: 20,
                     min_h: 2,
                     selectable: false,
@@ -965,7 +960,7 @@ pub fn builtin_screens() -> Vec<Screen> {
                     title: "comms",
                     role: BorderRole::Neutral,
                     slot: PaneSlot::Right,
-                    content: PaneContent::Placeholder(AWAITING_COMMS),
+                    content: PaneContent::Placeholder(NOT_PUBLISHED),
                     min_w: 20,
                     min_h: 2,
                     selectable: false,

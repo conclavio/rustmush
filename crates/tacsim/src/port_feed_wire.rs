@@ -664,7 +664,7 @@ mod tests {
             ("port.industry", "facilities recipes orders bay core_shop"),
             (
                 "port.finance",
-                "credit accounts approvals holds lots coop coop_offer obligations contracts my_listings my_orders market_history order_depth",
+                "credit accounts approvals holds lots coop coop_offer obligations contracts my_listings my_orders my_sales market_history order_depth",
             ),
             (
                 "port.fleet",

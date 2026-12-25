@@ -1901,7 +1901,7 @@
     <div class="summary-pane">
       <h4>Catalog &amp; Export</h4>
       <p class="muted">
-        Path: <code>{fullRepoPath(repoPath)}</code>
+        Path: <code>{#each fullRepoPath(repoPath).split("/") as part, at (at)}{#if at > 0}/<wbr />{/if}{part}{/each}</code>
       </p>
       {#if computedDigest}
         <p class="muted">
@@ -1917,7 +1917,7 @@
         <span>Live-world version bump (keep historical <code>{historicalSnapshotPath(repoPath, historicalVersionOf(baselineJson, latchedVersion) ?? 1)}</code>)</span>
       </label>
       <details class="snippet-box">
-        <summary>What a new file needs in the repository (D-34-5)</summary>
+        <summary>What a new file needs in the repository</summary>
         <pre>{newPackRegistrationSnippet(selectedPackId, repoPath)}</pre>
       </details>
     </div>
@@ -2258,7 +2258,7 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: 280px 1fr;
+    grid-template-columns: 280px minmax(0, 1fr);
   }
 
   .summary-pane {
@@ -2268,6 +2268,10 @@
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+  }
+
+  .summary-pane code {
+    overflow-wrap: anywhere;
   }
 
   .summary-pane h4 {
@@ -2289,10 +2293,17 @@
     font-size: 11px;
   }
 
+  /* A studio is longer than the pane, so the pane scrolls and presses none of it flat. */
   .editor-pane {
     display: flex;
     flex-direction: column;
     min-height: 0;
+    overflow-y: auto;
+    padding: 0.5rem;
+  }
+
+  .editor-pane > :global(*) {
+    flex-shrink: 0;
   }
 
   .pane-head {
@@ -2304,7 +2315,7 @@
   .json-textarea {
     flex: 1;
     width: 100%;
-    min-height: 0;
+    min-height: 24rem;
     resize: none;
     border: none;
     background: var(--bg, #0f1218);

@@ -1,0 +1,372 @@
+using System;
+using System.Linq;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.UI;
+using TacSim.World;
+
+namespace TacSim.Tests
+{
+    /// <summary>
+    /// Every picture of the Unity client. <see cref="ScreenTests"/> holds their ids to `docs/interface/screens.json`.
+    /// The player presses the buttons of the client where there are some, and a key's own call stands in for the key.
+    /// </summary>
+    internal static class ScreenPictures
+    {
+        private static Action<ScreenStage>[] Ways(params Action<ScreenStage>[] ways) => ways;
+        private static Action<ScreenStage> Press(string label) => stage => stage.Press(label);
+
+        // ---- The parts around the windows -------------------------------------------------------------------
+
+        private static readonly ScreenPicture[] Around =
+        {
+            new ScreenPicture { Id = "login", Room = null, At = "login", Words = "LOGIN TO MUSHD" },
+            new ScreenPicture
+            {
+                // What the server says to a wrong password. The client asks over the network, which a picture never does.
+                Id = "login-refused", Room = null, At = "login", Words = "invalid account or password",
+                Go = Ways(stage => stage.Hud.SetLoginStatus("<color=#FF8877>invalid account or password</color>")),
+            },
+            new ScreenPicture
+            {
+                Id = "login-register", Room = null, At = "login", Words = "Please enter a Character Name",
+                Go = Ways(stage => { stage.Type("Account Name", "ann"); stage.Type("Password", "example"); stage.Press("REGISTER ACCOUNT"); }),
+            },
+            new ScreenPicture
+            {
+                Id = "characters", Room = null, At = "login", Words = "ENTER WORLD AS  CORVA",
+                Go = Ways(stage => stage.Hud.ShowCharacterPicker(new MushAuthSession
+                {
+                    Account = "ann",
+                    Characters = { new MushCharacterSlot { Key = "7", Name = "Ann" }, new MushCharacterSlot { Key = "8", Name = "Bix" }, new MushCharacterSlot { Key = "9", Name = "Corva" } },
+                })),
+            },
+            new ScreenPicture { Id = "main-log", At = "StationWalk", Words = "The quote board flickers." },
+            new ScreenPicture { Id = "main-bridge", Room = "bridge", At = "ShipInteriorWalk", Words = "The helm is on the left" },
+            new ScreenPicture { Id = "main-under-way", Room = "underWay", Before = OnTheFirstLeg, At = "ShipInteriorWalk", Words = "The helm is on the left" },
+            new ScreenPicture { Id = "main-simulator", Room = "simulator", At = "StationWalk", Words = "Eight pods stand in two rows" },
+            new ScreenPicture
+            {
+                Id = "main-input", At = "StationWalk", Words = "say The berth is paid until Friday.",
+                Go = Ways(stage => stage.Hud.ChatInputForTests.text = "say The berth is paid until Friday. Load the ore first, and then the crates."),
+            },
+            new ScreenPicture { Id = "main-palette", At = "palette", Words = "QUICK COMMAND & FAST-TRAVEL PALETTE", Go = Ways(Press("CTRL+K")) },
+            new ScreenPicture
+            {
+                Id = "main-palette-search", At = "palette", Words = "+market",
+                Go = Ways(Press("CTRL+K"), stage => stage.Type("Type room, port", "market")),
+            },
+            new ScreenPicture { Id = "main-key-help", At = "keys", Words = "CONTROLS, KEYBINDS & CUSTOM MACROS", Go = Ways(Press("[?]")) },
+            new ScreenPicture
+            {
+                Id = "main-toasts", At = "StationWalk", Words = "IC MAIL: 3 UNREAD", Settle = 10,
+                Go = Ways(stage => stage.Tell("mail_notice", JsonNode.Parse(@"{""unread"":3}"))),
+            },
+            new ScreenPicture { Id = "main-ask-confirm", At = "detail", Words = "Seal the outcome of this scene?", Go = Ways(stage => stage.Ask("confirm", "Seal the outcome of this scene?")) },
+            new ScreenPicture { Id = "main-ask-text", At = "detail", Words = "Name this scene.", Go = Ways(stage => stage.Ask("text", "Name this scene.")) },
+            new ScreenPicture
+            {
+                Id = "main-disconnected", At = "login", Words = "Somebody signed in with this character elsewhere.",
+                Go = Ways(stage => stage.Tell("disconnect", JsonNode.Parse(@"{""reason"":[{""text"":""Somebody signed in with this character elsewhere.""}]}"))),
+            },
+            new ScreenPicture { Id = "main-3d-station", At = "StationWalk", Words = "[F9] RESTORE HUD", Go = Ways(stage => stage.Hud.DisplayOptions.ToggleCinematicHudMode()) },
+            new ScreenPicture { Id = "bug-report", At = "report", Words = "WHAT HAPPENED?", Go = Ways(Press("[BUG]")) },
+            new ScreenPicture { Id = "options-display", At = "options Display", Words = "WINDOW / SCREEN RESOLUTION", Go = Ways(Press("OPTIONS")) },
+            new ScreenPicture { Id = "options-audio", At = "options Audio", Words = "MASTER VOLUME", Go = Ways(Press("OPTIONS"), Press("AUDIO MIXER")) },
+            new ScreenPicture { Id = "options-camera", At = "options CameraAndHud", Words = "CAMERA ORBIT SENSITIVITY", Go = Ways(Press("OPTIONS"), Press("CAMERA & HUD")) },
+            new ScreenPicture { Id = "directory-decks", At = "directory DeckDirectory", Words = "Dockmaster's Office", Go = Ways(Press("[N] NAV")) },
+            new ScreenPicture { Id = "directory-people", At = "directory RoomPresence", Words = "LIVE ROOM PRESENCE", Go = Ways(Press("[N] NAV"), Press("ROOM CAST")) },
+            new ScreenPicture { Id = "directory-operations", At = "directory ActiveOps", Words = "ACTIVE WAYFINDER TRAIL", Go = Ways(Press("[N] NAV"), Press("ACTIVE OPS")) },
+            new ScreenPicture { Id = "quests-log", At = "quests", Words = "GUIDED CORRIDOR TOUR", Go = Ways(Press("[J]")) },
+            new ScreenPicture { Id = "quests-offer", At = "quest", Words = "REQUIREMENTS", Go = Ways(Press("[!] Yusra")) },
+        };
+
+        /// <summary>The ship of the player is on her way, as `voyage_strip.json` has it.</summary>
+        private static void OnTheFirstLeg(ScreenStage stage)
+        {
+            var ship = ScreenStage.Fixture("voyage_strip.json")["cases"].AsArray().Find(one => one.Str("name") == "on the first leg")["ship"].Clone();
+            ship["hull_id"] = JsonNode.FromString("#200");
+            ship["hull_name"] = JsonNode.FromString("Salt Moth");
+            stage.Server.Frames["port.trade"]["ship"].MergeObjectDelta(ship);
+        }
+
+        // ---- The sheet, the mail, the charts and the minds --------------------------------------------------
+
+        private static ScreenPicture Sheet(string id, string tab, string at, string words) =>
+            new ScreenPicture { Id = id, At = $"sheet {at}", Words = words, Go = tab == null ? Ways(Press("[C] SHEET")) : Ways(Press("[C] SHEET"), Press(tab)) };
+
+        private static readonly ScreenPicture[] Screens =
+        {
+            Sheet("sheet-pilot", null, "Pilot", "PILOT: Ann"),
+            Sheet("sheet-ship", "SHIP & CARGO", "ShipCargo", "ACTIVE SAILING PLAN & BERTH REGISTRY"),
+            Sheet("sheet-space-fit", "SPACE TACTICAL FIT", "SpaceFit", "HELD LOCK / TARGET"),
+            Sheet("sheet-ground", "GROUND & ARENA RIGS", "GroundArena", "OOC SIMULATOR COMBAT RIG"),
+            Sheet("unit-sections", "SHEET & CHASSIS", "RulesetAndUnit", "SECTIONS & FACETS"),
+            new ScreenPicture { Id = "avatar-hair", At = "sheet Pilot", Words = "HAIRSTYLE", Go = Ways(Press("[C] SHEET")) },
+            new ScreenPicture { Id = "mail-inbox", At = "squad Mail", Words = "FOLDER: INBOX (3)", Go = Ways(Press("MAIL("), Press("MAIL")) },
+            new ScreenPicture { Id = "mail-sent", At = "squad Mail", Words = "FOLDER: SENT", Go = Ways(Press("MAIL("), Press("MAIL"), Press("SENT")) },
+            new ScreenPicture
+            {
+                Id = "mail-compose", At = "squad Mail", Words = "The berth is paid until Friday.",
+                Go = Ways(Press("MAIL("), Press("MAIL"), stage => { stage.Type("Recipient pilot", "Bob"); stage.Type("Subject", "Your berth"); stage.Type("Message body", "The berth is paid until Friday."); }),
+            },
+            new ScreenPicture { Id = "channels-list", At = "squad Channels", Words = "Mind the patrol at Kirkwood.", Go = Ways(Press("MAIL("), Press("CHANNELS")) },
+            new ScreenPicture { Id = "who-list", At = "squad OnlineWho", Words = "Away until the evening", Go = Ways(Press("MAIL(")) },
+            new ScreenPicture { Id = "chart-sky", At = "chart", Words = "CORRIDOR DESTINATIONS", Go = Ways(Press("[M] MAP")) },
+            new ScreenPicture { Id = "quarry-ground", At = "ground", Words = "PROSPECTING SITES", Go = Ways(Press("[M] MAP"), Press("GROUND [G]")) },
+            new ScreenPicture
+            {
+                Id = "quarry-claims", At = "ground", Words = "The Registry at Ahuna Flank",
+                Before = stage =>
+                {
+                    // The Registry of one site has that site alone.
+                    var one = RecordedPortServer.Sample("port_operations.json");
+                    foreach (string list in new[] { "rows", "sites" })
+                    {
+                        var ofSite = JsonNode.NewArray();
+                        foreach (var row in one["claims"][list].AsArray().Where(row => row.Str("venue") == "ahuna")) ofSite.Add(row);
+                        one["claims"][list] = ofSite;
+                    }
+                    stage.Server.Frames["port.operations site"] = one;
+                },
+                Go = Ways(Press("[M] MAP"), Press("GROUND [G]"), stage => stage.Hud.GroundChart.SelectSite("ahuna", string.Empty), Press("CLAIMS")),
+            },
+            new ScreenPicture { Id = "quarry-site", Room = "underWay", At = "PlanetarySurface", Words = "HOPPER:", Go = Ways(OnTheGround) },
+            new ScreenPicture { Id = "mind-market", At = "minds Market", Words = "Drift Kestrel", Go = Ways(Press("[F10]")) },
+            new ScreenPicture { Id = "mind-buy", At = "minds Market", Words = "CONFIRM PAY", Go = Ways(Press("[F10]"), Press("Pay Quote")) },
+            new ScreenPicture
+            {
+                Id = "mind-market-closed", At = "minds Market", Words = "The mind market is not open here.",
+                Before = stage =>
+                {
+                    stage.Server.Frames["mind.market"] = ScreenStage.Fixture("market/closed_market.json");
+                    stage.Server.Frames["mind.holdings"] = ScreenStage.Fixture("market/closed_holdings.json");
+                },
+                Go = Ways(Press("[F10]")),
+            },
+            new ScreenPicture { Id = "mind-workshop", At = "minds Workshop", Words = "ore runner", Go = Ways(Press("[F10]"), Press("RHAI WORKSHOP")) },
+            new ScreenPicture { Id = "mind-workshop-draft", At = "minds Workshop", Words = "Holds the line and falls back", Go = Ways(Press("[F10]"), Press("RHAI WORKSHOP"), Press("night watch")) },
+            new ScreenPicture { Id = "mind-trace", At = "minds LiveTrace", Words = "Enter a unit or ship #", Go = Ways(Press("[F10]"), Press("LIVE MIND TRACE")) },
+        };
+
+        private static void OnTheGround(ScreenStage stage) => stage.Push("site.map", ScreenStage.Fixture("site/site_map.json"));
+
+        // ---- The trade window -------------------------------------------------------------------------------
+
+        private const string Board = "Visual Trade Board";
+
+        private static ScreenPicture Trade(string id, string at, string words, string top, Action<ScreenStage> before, params string[] presses) => new ScreenPicture
+        {
+            Id = id, At = $"trade {at}", Words = words, Top = top, Before = before,
+            Go = new[] { Board }.Concat(presses).Select(label => Press(label)).ToArray(),
+        };
+
+        private static ScreenPicture Works(string id, string words, string top, Action<ScreenStage> before, params string[] presses) =>
+            Trade(id, "Industry", words, top, before, new[] { "WORKS & YARD" }.Concat(presses).ToArray());
+
+        private static ScreenPicture Jobs(string id, string words, Action<ScreenStage> before = null) => Trade(id, "Jobs", words, words, before, "JOBS & CREW");
+
+        private static Action<ScreenStage> Take(string feed, string file, params string[] sections) => stage => stage.Take(feed, file, sections);
+
+        private static readonly ScreenPicture[] TradeWindow =
+        {
+            Trade("trade-exchange", "Exchange", "LOT QTY:", null, null),
+            Trade("trade-exchange-loading", "Exchange", "Loading...", null, stage => stage.Server.Silent = true),
+            new ScreenPicture
+            {
+                Id = "trade-exchange-no-answer", At = "trade Exchange", Words = "No answer from the game.", Before = stage => stage.Server.Silent = true,
+                Go = Ways(Press(Board), stage => stage.Pass(12_000)),
+            },
+            Trade("trade-exchange-empty", "Exchange", "Nothing is for sale.", null, stage =>
+            {
+                foreach (string key in new[] { "listings", "open_quotes", "market_bulletins" }) stage.Server.Frames["port.trade"][key] = JsonNode.NewArray();
+                stage.Server.Frames["port.trade"]["ship"] = JsonNode.Null;
+                foreach (string key in new[] { "my_listings", "my_orders" }) stage.Server.Frames["port.finance"][key] = NoRows();
+            }),
+            Trade("trade-listings", "History", "Choose what to sell", "[MY ASK #88]", null, "24W HISTORY", "Post Ask"),
+            Trade("trade-listings-confirm", "History", "CONFIRM WITHDRAW", "[MY ASK #88]", null, "24W HISTORY", "WITHDRAW"),
+            new ScreenPicture
+            {
+                Id = "trade-listings-refused", At = "trade History", Words = "Too many requests.",
+                Go = Ways(Press(Board), stage => { stage.Server.Refusal = "Too many requests. Wait a moment."; stage.Press("24W HISTORY"); }),
+            },
+            Trade("trade-history", "History", "24-WEEK HOUSE SERIES", null, null, "24W HISTORY"),
+            Trade("trade-depth", "History", "[PUBLIC DEPTH", "[PUBLIC DEPTH", null, "24W HISTORY"),
+            Trade("trade-debts", "History", "Debt #52", "Debt #52", null, "24W HISTORY"),
+            Trade("trade-help", "Exchange", "The trade run in one paragraph", null, null, "HELP: TRADE"),
+            Trade("trade-jobs", "Jobs", "Haul 19", null, null, "JOBS & CREW"),
+            Jobs("trade-jobs-work", "Haul 18"),
+            Jobs("trade-jobs-crew", "Rook Adeyemi", Take("port.jobs", "port_jobs_crew.json", "crew_for_hire", "crew")),
+            Jobs("trade-jobs-passengers", "Leila Mensah"),
+            Jobs("trade-jobs-salvage", "[SALVAGE CLAIMS", stage =>
+            {
+                stage.Take("port.operations", "port_operations_salvage.json", "salvage");
+                stage.Take("port.operations", "port_operations_used_hulls.json", "used_hulls");
+            }),
+            Works("trade-bay", "[SHIP BAY & ORDNANCE]", "[SHIP BAY & ORDNANCE]", Take("port.industry", "port_industry_bay.json", "bay", "orders")),
+            Works("trade-bay-workshop", "[SHIP BAY & ORDNANCE]", "[SHIP BAY & ORDNANCE]", stage =>
+            {
+                stage.Server.Frames["port.industry hull_id"] = RecordedPortServer.Sample("port_industry_workshop.json");
+                stage.Take("port.industry", "port_industry_workshop.json", "bay");
+            }),
+            Works("trade-works", "[WORKS & YARD]", "[WORKS & YARD]", null),
+            Works("trade-works-quote", "What an order takes", "What an order takes", stage => stage.Server.Frames["port.industry recipe"] = RecordedPortServer.Sample("port_industry_recipe.json"), "QUOTE"),
+            Works("trade-cores", "[GOVERNED CORE SHOP]", "[GOVERNED CORE SHOP]", stage =>
+            {
+                stage.Take("port.industry", "port_industry_core_shop.json", "core_shop");
+                stage.Take("port.operations", "port_operations_end_user.json", "end_user");
+            }, "Core Shop"),
+            Works("trade-mind-berth", "[MIND ABOARD]", "[MIND ABOARD]", Take("port.fleet", "port_fleet_held.json", "hulls"), "Ship Mind"),
+            Works("trade-refit", "[CO-OP YARD]", "[CO-OP YARD]", null, "Co-op Yard"),
+            Works("trade-posture", "a mind flies her on RETURN.", "[POSTURE & CAPTIVES]", null, "Posture"),
+            Works("trade-captives", "Yara has no way off this ground", "Cedar (#894)", Take("port.fleet", "port_fleet_captives.json", "captives"), "Posture"),
+            Works("trade-atlas", "Cycle Route", null, null, "Atlas/Clock"),
+            Works("trade-bench", "Win rate 19 of 30", "[PROVE #9]", null, "Mind Bench", "REPORT"),
+            new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Press("SCENE [L]"), Press("CONTACTS")) },
+            Works("trade-operations", "hold the refinery", null, null, "Operations"),
+            Works("trade-advisors", "[PORT ATLAS", null, null, "Smelt/Routes"),
+            Sailing("sailing-route", null, "CORRIDOR PORT:", null),
+            Sailing("sailing-plan", Take("port.fleet", "port_fleet_plan.json", "hulls"), "Sailing plan of the", "Sailing plan of the"),
+            Sailing("sailing-plan-held", Take("port.fleet", "port_fleet_held.json", "hulls"), "Sailing plan of the", "Sailing plan of the"),
+            new ScreenPicture
+            {
+                Id = "sailing-under-way", Room = "underWay", At = "trade Sailing", Words = "Next due: nothing; the plan is done.", Go = Ways(Press("Sailing & Route Plan")),
+                Before = stage => stage.AtSea("port_fleet_under_way.json", "The Salt Moth is under way; a passage is planned at a berth."),
+            },
+            Sailing("sailing-stopped", stage => stage.AtSea("port_fleet_stopped.json", "The Salt Moth is not at a berth."), "She can clear for no port from here.", null),
+            Sailing("trade-journeys", stage =>
+            {
+                stage.Take("port.fleet", "port_fleet_under_way.json", "hulls");
+                var hulls = stage.Server.Frames["port.fleet"]["hulls"];
+                hulls["rows"].Add(RecordedPortServer.Sample("port_fleet_stopped.json")["hulls"]["rows"][0]);
+                hulls["total"] = JsonNode.FromLong(hulls["rows"].Count);
+            }, "Her passage stopped:", "The passage of the Passenger Moth"),
+            Draft("sailing-draft", "port_plan.json", "Trade run"),
+            Draft("sailing-draft-refused", "port_plan_refused.json", "Trade run"),
+            new ScreenPicture { Id = "cargo-hold", At = "hold", Words = "CARGO HOLD & INVENTORY MANIFEST", Go = Ways(Press("[I] CARGO")) },
+            new ScreenPicture { Id = "cargo-locker", At = "hold", Words = "PORT LOCKER NOT OPEN", Go = Ways(Press("[I] CARGO"), Press("PORT LOCKER")) },
+            new ScreenPicture { Id = "coop-charter", At = "sheet ShipCargo", Words = "BUY HER OUT", Go = Ways(Press("[C] SHEET"), Press("SHIP & CARGO")) },
+            Trade("coop-treasury", "History", "MONEY SET ASIDE", null, null, "24W HISTORY", "Treasury"),
+            Trade("coop-vaults", "History", "VAULTS", null, Take("port.finance", "port_finance_lost_ship.json", "vaults", "lots"), "24W HISTORY", "Assets", "Vaults"),
+            Trade("coop-assets", "History", "sextant (#835)", null, Take("port.finance", "port_finance_assets.json", "assets"), "24W HISTORY", "Assets"),
+            Trade("coop-loans", "History", "UNIT GRANTS", "UNIT GRANTS", Take("port.fleet", "port_fleet_grants.json", "unit_grants"), "24W HISTORY", "Assets"),
+        };
+
+        private static JsonNode NoRows() => JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}");
+
+        private static ScreenPicture Sailing(string id, Action<ScreenStage> before, string words, string top) => Trade(id, "Sailing", words, top, before, "SAILING PLAN");
+
+        /// <summary>A run of orders that the player is about to file, and the server's check of it.</summary>
+        private static ScreenPicture Draft(string id, string file, string words) => new ScreenPicture
+        {
+            Id = id, At = "trade Sailing", Words = words, Top = words,
+            Go = Ways(Press(Board), Press("SAILING PLAN"), stage =>
+            {
+                var frame = RecordedPortServer.Sample(file);
+                stage.Hud.PlanDraft.Start("Trade run", frame["orders"].AsArray().Select(row => $"+ship/order {row.Str("typed_text")}").ToList());
+                frame["act"] = JsonNode.FromString("check");
+                frame["filed"] = JsonNode.FromBool(false);
+                stage.Push("port.plan", frame);
+            }),
+        };
+
+        // ---- The other windows ------------------------------------------------------------------------------
+
+        private static ScreenPicture World(string id, string tab, SceneIntelTab at, string words, Action<ScreenStage> before = null, params string[] presses) => new ScreenPicture
+        {
+            Id = id, At = $"world {at}", Words = words, Before = before,
+            Go = new[] { "SCENE [L]", tab }.Concat(presses).Select(label => Press(label)).ToArray(),
+        };
+
+        private static ScreenPicture Squad(string id, string tab, SocialModalTab at, string words, string top = null, Action<ScreenStage> before = null, params string[] presses) => new ScreenPicture
+        {
+            Id = id, At = $"squad {at}", Words = words, Top = top, Before = before,
+            Go = new[] { "MAIL(", tab }.Concat(presses).Select(label => Press(label)).ToArray(),
+        };
+
+        private static readonly ScreenPicture[] Desks =
+        {
+            World("world-factions", "FACTIONS", SceneIntelTab.FactionsClocks, "Belt Carriers' Cooperative"),
+            World("world-factions-dossier", "FACTIONS", SceneIntelTab.FactionsClocks, "DOCK GUILD — DOSSIER", null, "Dock Guild"),
+            World("world-territory", "CHRONICLE", SceneIntelTab.TerritoryChronicle, "CORRIDOR TERRITORY HOLDINGS"),
+            World("world-isidis", "CHRONICLE", SceneIntelTab.TerritoryChronicle, "ISIDIS CONCESSION OPERATION", Take("port.network", "port_network_isidis.json", "isidis_operation")),
+            World("world-compliance", "RECORD", SceneIntelTab.RecordTickets, "It costs 2500.00cr, once.", Take("port.operations", "port_operations_end_user.json", "end_user")),
+            World("world-ticket", "RECORD", SceneIntelTab.RecordTickets, "The mast lamp is out.", null, "#1 [REQ]"),
+            new ScreenPicture { Id = "world-scene", At = "world RpScene", Words = "TURN ORDER PARTICIPANTS", Go = Ways(Press("SCENE [L]")) },
+            World("world-intel", "INTEL & NPC", SceneIntelTab.NpcIntel, "INFORMANT INTEL LOG"),
+            World("world-site-builder", "BUILD", SceneIntelTab.SiteBuilder, "SITE BUILDER PROPOSALS"),
+            World("world-site-proposal", "BUILD", SceneIntelTab.SiteBuilder, "A pond", null, "READ IT"),
+            Squad("squad-party", "PARTY", SocialModalTab.PartySquad, "Wrecking Crew"),
+            Squad("squad-party-confirm", "PARTY", SocialModalTab.PartySquad, "CONFIRM", null, null, "DISBAND"),
+            Squad("squad-party-empty", "PARTY", SocialModalTab.PartySquad, "You are not in a party.", null, stage =>
+            {
+                foreach (string key in new[] { "parties", "invitations" }) stage.Server.Frames["party"][key] = NoRows();
+            }),
+            Squad("squad-quarters", "QUARTERS", SocialModalTab.QuartersRelay, "QUARTERS & GUEST ACCESS"),
+            Squad("squad-relay", "QUARTERS", SocialModalTab.QuartersRelay, "CORRIDOR RELAY BOARD", "CORRIDOR RELAY BOARD", Take("port.network", "port_network_foundry.json", "relay_foundry", "relay_fleet")),
+            Squad("squad-travel", "TRAVEL", SocialModalTab.TravelWatch, "CHECKPOINT WATCH & INTERCEPTION"),
+            Squad("squad-seats", "ORDERS", SocialModalTab.SeatsOrders, "PROXY SEATS & CREW CALL"),
+            Squad("squad-law", "LOG/LAW", SocialModalTab.LogAndLaw, "CUSTOMS & RESTRICTED-GOODS RECEIPTS", null, Take("port.network", "port_network_law.json", "law_receipts")),
+            World("squad-field", "FIELD & RIGS", SceneIntelTab.FieldRigs, "TACTICAL GROUND FIELD & ROE", Take("port.operations", "port_operations_field.json", "rigs", "active_fields", "claims")),
+            new ScreenPicture { Id = "simulator-lobby", Room = "simulator", At = "simulator", Words = "OPEN PODS (SIM START)", Go = Ways(stage => stage.Hud.Overlays.ShowArenaLobbyModal(true)) },
+            new ScreenPicture { Id = "simulator-matches", Room = "simulator", At = "simulator", Words = "LAST MATCHES", Go = Ways(stage => stage.Hud.Overlays.ShowArenaLobbyModal(true), Press("HISTORY")) },
+            new ScreenPicture { Id = "cockpit-seat", Room = "simulator", At = "SimulatorArena", Words = "LIVE MATCH", Go = Ways(Seat) },
+            new ScreenPicture
+            {
+                // It plays by itself, so the line on the keyframes is another one in the next moment.
+                Id = "replay-match", Room = "simulator", At = "replay", Words = "vs BLUE",
+                Go = Ways(stage =>
+                {
+                    stage.Server.Frames["arena.replay"] = ScreenStage.Fixture("replay/replay.json");
+                    stage.Push("arena.replay", ScreenStage.Fixture("replay/replay_window.json"));
+                    stage.Push("arena.map", ScreenStage.Fixture("cockpit/arena_map.json"));
+                }),
+            },
+            new ScreenPicture { Id = "space-bridge", Room = "underWay", Before = InSpace, At = "ShipHelmSeated", Words = "TAC STATUS", Go = Ways(Press("Take Helm")) },
+            new ScreenPicture
+            {
+                Id = "space-docking", Room = "underWay", Before = InSpace, At = "docking", Words = "6-DOF BOW COLLAR ALIGNMENT",
+                Go = Ways(Press("Take Helm"), stage => stage.Push("space.docking", ScreenStage.Fixture("space/space_docking.json"))),
+            },
+            new ScreenPicture { Id = "person-vendor", At = "detail", Words = "OKAFOR", Go = Ways(stage => stage.Use(InteractableKind.NpcActor, "Okafor")) },
+            new ScreenPicture { Id = "detail-note", At = "detail", Words = "A long hall under a price board", Go = Ways(stage => stage.Use(InteractableKind.RoomDetailPlaque)) },
+        };
+
+        private static void InSpace(ScreenStage stage)
+        {
+            foreach (string name in new[] { "cockpit", "holotank" }) stage.Server.Frames[$"space.{name}"] = ScreenStage.Fixture($"space/space_{name}.json");
+        }
+
+        /// <summary>The player sits in a tank of the simulator.</summary>
+        private static void Seat(ScreenStage stage)
+        {
+            stage.Push("arena.map", ScreenStage.Fixture("cockpit/arena_map.json"));
+            stage.Push("arena.cockpit", ScreenStage.Fixture("cockpit/cockpit_frame.json"));
+        }
+
+        // ---- The Content Studio -----------------------------------------------------------------------------
+
+        private static void OpenStudio(ScreenStage stage) => stage.Studio.SetStudioOpen(true);
+
+        private static ScreenPicture Studio(string id, ContentStudioTab tab, string label, string words) => new ScreenPicture
+        {
+            Id = id, At = $"studio {tab}", Words = words,
+            // The studio opens with its people, and by a key alone.
+            Go = tab == ContentStudioTab.Npcs ? Ways(OpenStudio) : Ways(OpenStudio, Press(label)),
+        };
+
+        private static readonly ScreenPicture[] StudioWindow =
+        {
+            Studio("studio-stations", ContentStudioTab.Stations, "Stations", "[Hub Station]"),
+            Studio("studio-npcs", ContentStudioTab.Npcs, "NPCs & Cast", "Dov Akintola"),
+            Studio("studio-quests", ContentStudioTab.Quests, "Quests", "Quest Prerequisite"),
+            Studio("studio-units", ContentStudioTab.Units, "Ships & Units", "Dray-class bulk hauler"),
+            Studio("studio-looks", ContentStudioTab.Looks, "Looks & Dolls", "Top Template"),
+            Studio("studio-components", ContentStudioTab.Components, "Components", "DRAY & DRAY-P HOLD UTILIZATION"),
+            Studio("studio-corridor", ContentStudioTab.Corridor, "Corridor", "Solar Corridor Ports & Routes"),
+            Studio("studio-workspace", ContentStudioTab.Workspace, "Workspace", "Source Tree Workspace & Audit"),
+        };
+
+        public static readonly ScreenPicture[] All = Around.Concat(Screens).Concat(TradeWindow).Concat(Desks).Concat(StudioWindow).ToArray();
+    }
+}

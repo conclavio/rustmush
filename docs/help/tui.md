@@ -95,11 +95,13 @@ Nav mode (the box is closed):
                ("help appearance"); again to close it. d puts your own
                description in the box.
   Ctrl-Y       Put the first offer shown above the box, such as a quest you
-               can accept, in the box. Nothing is sent until you press
-               Enter. Up brings back a line you had typed there. It works
-               only where the offers are shown. An offer stays until you
-               send it or it runs out; one that names no end goes after an
-               hour. Alt-Shift-X clears the offers.
+               can accept, in the box, and say what it does and costs.
+               Nothing is sent until you press Enter. Up brings back a line
+               you had typed there. It works only where the offers are
+               shown. A click on an offer sends it, and one that costs money
+               asks for a second click. An offer goes when it is taken or
+               over. Alt-Shift-X clears the offers that are shown, and the
+               next ones come up.
 
 Input mode (the box is open):
 

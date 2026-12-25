@@ -24,6 +24,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::Value;
 
+use super::fit::{column, cut};
 use super::panels::{ARENA_MAP_FEED, ChanMsg, PanelStore, rich_plain};
 use super::port_walk::QuestExitBreadcrumb;
 use super::quests::{QuestMarker, recover_rig_command};
@@ -846,7 +847,7 @@ pub fn render_who_rail(
     let player_style = to_ratatui_style(theme.style_for(Some("player")), depth);
     let here_mark = if utf8 { "\u{2022}" } else { "*" };
     for e in entries {
-        let name = truncate_chars(&clean(&e.name), 13);
+        let name = cut(&clean(&e.name), 13);
         let idle = fmt_duration(e.idle_s);
         let mark = if e.here { here_mark } else { " " };
         lines.push(Line::from(vec![
@@ -927,8 +928,8 @@ pub fn render_mail_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         rows.push(PaneRow::selectable(
             Line::from(vec![
                 Span::raw(format!("{index:>3}{marker} ")),
-                Span::styled(format!("{:<12} ", truncate_chars(&clean(from), 12)), player),
-                Span::raw(truncate_chars(&clean(subject), 60)),
+                Span::styled(format!("{} ", column(&clean(from), 12)), player),
+                Span::raw(cut(&clean(subject), 60)),
                 Span::styled(
                     e.get("delivery")
                         .and_then(Value::as_str)
@@ -1114,10 +1115,9 @@ fn lay(
         let cell = clean(cell);
         let text = match widths.get(i) {
             Some(w) if right == Some(i) => {
-                let cut = truncate_chars(&cell, *w);
-                format!("{cut:>w$}")
+                format!("{:>w$}", cut(&cell, *w))
             }
-            Some(w) => truncate_chars(&cell, *w),
+            Some(w) => cut(&cell, *w),
             None => cell,
         };
         used += text.chars().count();
@@ -1130,7 +1130,7 @@ fn lay(
 fn fitted(text: &str, width: Option<usize>) -> String {
     let text = clean(text);
     match width {
-        Some(w) => truncate_chars(&text, w),
+        Some(w) => cut(&text, w),
         None => text,
     }
 }
@@ -5019,9 +5019,11 @@ pub fn render_chart_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         Some((w, h)) => (usize::from(w).max(8), usize::from(h).max(4)),
         None => (width, height + 2),
     };
-    // The title is one clipped row; the legend wraps at entry boundaries over
-    // as many rows as it needs; the grid takes what is left, windowed around
+    // The title and the legend take as many rows as they need, and the legend
+    // breaks between its entries; the grid takes what is left, windowed around
     // the viewer's port.
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    let title = wrap_spans(&[Span::styled(clean(title), bold)], pane_w);
     let clip = |text: &str| -> String { clean(text).chars().take(pane_w).collect() };
     let entries: Vec<String> = data
         .get("legend")
@@ -5050,14 +5052,14 @@ pub fn render_chart_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
             _ => legend_rows.push(clip(&entry)),
         }
     }
-    let grid_h = pane_h.saturating_sub(1 + legend_rows.len()).max(1);
+    let grid_h = pane_h
+        .saturating_sub(title.len() + legend_rows.len())
+        .max(1);
     let you = chart_cell(data.get("you"));
     let (x0, y0, w, h) = mush_ansi::viewport(width, height, you, pane_w, grid_h);
     let grid = mush_ansi::window_rows(runs, width, height, x0, y0, w, h);
-    let mut rows = vec![PaneRow::plain(Line::from(Span::styled(
-        clip(title),
-        Style::default().add_modifier(Modifier::BOLD),
-    )))];
+    let title = title.into_iter().map(|row| PaneRow::plain(Line::from(row)));
+    let mut rows: Vec<PaneRow> = title.collect();
     // North up: the grid's row 0 is the south edge.
     for row in grid.iter().rev() {
         rows.push(PaneRow::plain(Line::from(row.iter().collect::<String>())));

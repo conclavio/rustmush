@@ -118,7 +118,7 @@ impl CommandLink {
 /// by another player (a mail, a note, a recap, a ship order), and the words
 /// alone cannot tell the two apart, so a client reads an offer only from a
 /// span with this tag. Never tag text that a player can write.
-/// `chatOffers.ts` and `MushProtocol.cs` carry the same word.
+/// `render.ts` and `MushProtocol.cs` carry the same word.
 pub const OFFER_TAG: &str = "offer";
 
 /// The [`Span::tag`] on words another person wrote, inside a line the game sends.
@@ -128,7 +128,7 @@ pub const OFFER_TAG: &str = "offer";
 /// line the game prints. A client shows these words and reads nothing from
 /// them: no command, no price and no state.
 /// [`Span::author`] says who wrote them where the reader may know it.
-/// `chatOffers.ts` and `MushProtocol.cs` carry the same word.
+/// `render.ts` and `MushProtocol.cs` carry the same word.
 pub const PLAYER_TEXT_TAG: &str = "player_text";
 
 /// One run of text with uniform styling/semantics inside a [`RichText`].
@@ -154,8 +154,6 @@ pub struct Span {
     /// to this reader anyway. `None` says no more than that a person wrote them: nobody knows who, or
     /// this reader may not. In an event with an `actor` of its own (`Narrative`, `Channel`), that is
     /// the writer, and it is not said again here.
-    // The web's types learn of it with the first client that reads it (doc 53 unit CL.10).
-    #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<ObjRef>,
 }

@@ -7,6 +7,8 @@
 // so every fact below is what a connected client would draw.
 
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -130,96 +132,63 @@ describe("the shell's one command box (16b cut B.1, `B-08`)", () => {
   });
 });
 
-describe("a chat chip only fills the input line (Q-53-6)", () => {
+describe("the first words of a command go into the input line (`fillComposer`)", () => {
   const lines = (ws: FakeSocket): string[] =>
     ws.sent
       .map((raw) => JSON.parse(raw) as { t: string; d?: unknown })
       .filter((msg) => msg.t === "line")
       .map((msg) => msg.d as string);
-
-  async function offer(ws: FakeSocket, command: string, seq: number): Promise<void> {
-    ws.deliver({ t: "sys", d: [{ text: command, tag: "offer" }] } as OutputEvent, seq);
-    await tick();
-  }
-  const bar = () => screen.queryByRole("region", { name: "actionable chat offers" });
   const box = () => commandBox() as HTMLTextAreaElement;
-  async function clickChip(label: RegExp): Promise<void> {
-    await fireEvent.click(within(bar()!).getByRole("button", { name: label }));
+  async function fill(app: GameApp): Promise<void> {
+    app.fillComposer("page Hand=");
+    await tick();
     await tick();
   }
 
-  it.each([
-    ["+market/accept #42", /Accept Quote #42/, "+market/accept 42"],
-    ["+sortie/hire #802", /Hire Crew/, "+sortie/hire #802"],
-    ["+passage/board #801", /Aboard/, "+passage/board #801"],
-    ["+core/accept #99", /Review Core/, "+core/accept #99"],
-  ])("%s waits in the focused box until Enter sends it", async (marked, label, command) => {
-    const { ws } = await mountGame();
-    await offer(ws, marked, 1);
-    ws.sent.length = 0;
-    await clickChip(label);
-    expect(box().value).toBe(command);
-    expect(document.activeElement).toBe(box());
-    expect(lines(ws)).toEqual([]);
-    expect(bar(), "the chip stays until its command is sent").not.toBeNull();
-
-    await fireEvent.keyDown(box(), { key: "Enter" });
-    await tick();
-    expect(lines(ws)).toEqual([command]);
-    expect(bar()).toBeNull();
-  });
-
-  it("keeps the line that was there one ArrowUp away, as it would have been sent", async () => {
-    const { ws } = await mountGame();
-    await offer(ws, "+market/accept #42", 1);
+  it("waits in the focused box, and the line that was there is one ArrowUp away, as it would have been sent", async () => {
+    const { app, ws } = await mountGame();
     await fireEvent.click(screen.getByRole("radio", { name: "say" }));
     await fireEvent.input(box(), { target: { value: "hold on a moment" } });
     ws.sent.length = 0;
-    await clickChip(/Accept Quote/);
-    await clickChip(/Accept Quote/);
-    expect(box().value).toBe("+market/accept 42");
+    await fill(app);
+    await fill(app);
+    expect(document.activeElement).toBe(box());
+    expect(box().value).toBe("page Hand=");
     await fireEvent.keyDown(box(), { key: "ArrowUp" });
     expect(box().value).toBe("say hold on a moment");
     await fireEvent.keyDown(box(), { key: "ArrowDown" });
-    expect(box().value).toBe("+market/accept 42");
-    // The sticky mode is off, or the offer would be spoken aloud.
+    expect(lines(ws)).toEqual([]);
+    // The sticky mode is off, or the command would be spoken aloud.
     await fireEvent.keyDown(box(), { key: "Enter" });
-    expect(lines(ws)).toEqual(["+market/accept 42"]);
+    expect(lines(ws)).toEqual(["page Hand="]);
   });
 
   it("keeps a line that ArrowUp had set aside", async () => {
-    const { ws } = await mountGame();
-    await offer(ws, "+market/accept #42", 1);
+    const { app } = await mountGame();
     await fireEvent.input(box(), { target: { value: "look" } });
     await fireEvent.keyDown(box(), { key: "Enter" });
     await fireEvent.input(box(), { target: { value: "hold on" } });
     await fireEvent.keyDown(box(), { key: "ArrowUp" });
     expect(box().value).toBe("look");
-    await clickChip(/Accept Quote/);
+    await fill(app);
     await fireEvent.keyDown(box(), { key: "ArrowUp" });
     await fireEvent.keyDown(box(), { key: "ArrowUp" });
     expect(box().value).toBe("hold on");
   });
 
-  it("leaves a hidden prompt alone", async () => {
-    const { ws } = await mountGame();
-    await offer(ws, "+market/accept #42", 1);
+  it("leaves a hidden prompt alone, and no offer near the chat answers it", async () => {
+    const { app, ws } = await mountGame();
+    const data = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/port/panel_offers.json"), "utf8")) as unknown;
+    ws.deliver({ t: "panel", d: { feed: "panel.offers", kind: "keyframe", data } } as OutputEvent, 1);
     ws.deliver({ t: "prompt", d: { mode: "masked", text: null } } as OutputEvent, 2);
     await tick();
     const hidden = screen.getByLabelText<HTMLInputElement>("command input (hidden)");
     await fireEvent.input(hidden, { target: { value: "hunter2" } });
-    await clickChip(/Accept Quote/);
+    ws.sent.length = 0;
+    await fill(app);
+    await fireEvent.click(screen.getByRole("button", { name: /Accept Passage/ }));
     expect(hidden.value).toBe("hunter2");
-    expect(bar()).not.toBeNull();
-  });
-
-  it("keeps the chip when the line could not be sent", async () => {
-    const { app, ws } = await mountGame();
-    await offer(ws, "+market/accept #42", 1);
-    ws.readyState = 3;
-    app.submit("+market/accept 42");
-    await tick();
-    expect(bar()).not.toBeNull();
+    expect(lines(ws)).toEqual([]);
   });
 });
 

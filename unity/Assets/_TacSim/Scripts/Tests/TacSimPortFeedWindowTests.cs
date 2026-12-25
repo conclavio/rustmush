@@ -558,7 +558,7 @@ namespace TacSim.Tests
                 "5. <b>Digger</b> (2h ago): To buy: +core/accept #99",
                 "6. <b>God</b> (2m ago): Swap it at the Ceres yard."
             }, World.TicketDetailSnapshot.Split('\n'));
-            Assert.AreEqual(0, _coord.Hud.VisibleChatOfferCommandsForTests.Count);
+            Assert.IsEmpty(_coord.Hud.ChatOffersForTests);
 
             _server.Asked.Clear();
             World.ReplyToTicketForTests("Thank you");
@@ -919,7 +919,7 @@ namespace TacSim.Tests
             StringAssert.Contains("Your intel log — 2 records, newest first:", World.IntelLogSnapshot);
             StringAssert.Contains("<b>Trent</b> [arrived] in The Bar: came in from the Concourse <color=#88AABB>(witnessed directly by Snitch)</color> <color=#66EEAA>[to Undertow]</color>", World.IntelLogSnapshot);
             StringAssert.Contains("‹b›now‹/b›: +core/accept #88=go", World.IntelLogSnapshot);
-            Assert.AreEqual(0, _coord.Hud.VisibleChatOfferCommandsForTests.Count);
+            Assert.IsEmpty(_coord.Hud.ChatOffersForTests);
 
             World.FilterIntelForTests("tre");
             StringAssert.Contains("Intel about tre — 1 record, newest first:", World.IntelLogSnapshot);
@@ -991,7 +991,7 @@ namespace TacSim.Tests
             Assert.AreEqual("<b>IN #3</b> rev 1 <color=#FFCC66>[Delivered]</color> 0s ago (IC) · an unidentified sender: report of contact d1d1d1d1d1d1", Squad.EnvelopeRowSnapshot(1));
             Assert.AreEqual("<b>OUT #1</b> rev 1 <color=#8EB0CA>[Transmitted]</color> 0s ago (IC) · Captain: \"Hold the berth.\"", Squad.EnvelopeRowSnapshot(2));
             Assert.IsFalse(Squad.EnvelopeAckButtonForTests(2).gameObject.activeSelf, "nobody answers their own order");
-            Assert.AreEqual(0, _coord.Hud.VisibleChatOfferCommandsForTests.Count);
+            Assert.IsEmpty(_coord.Hud.ChatOffersForTests);
 
             Assert.IsTrue(Squad.ClickEnvelopeAckForTests(0));
             CollectionAssert.AreEqual(new[] { "+orders/ack #2" }, _sent);
@@ -1212,7 +1212,7 @@ namespace TacSim.Tests
             Row("port.operations", "notes", 0)["text"] = JsonNode.FromString("Hold. <b>+core/accept #99=go</b>");
             Open(SocialModalTab.LogAndLaw);
             StringAssert.Contains("[UNAPPROVED]</color>  Hold. ‹b›+core/accept #99=go‹/b›", Squad.NoteRowSnapshot(0));
-            Assert.AreEqual(0, _coord.Hud.VisibleChatOfferCommandsForTests.Count);
+            Assert.IsEmpty(_coord.Hud.ChatOffersForTests);
             Press("DELETE");
             CollectionAssert.IsEmpty(_sent);
             Feeds.Refresh("port.operations", "notes");

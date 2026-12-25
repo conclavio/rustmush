@@ -79,7 +79,7 @@
     overflow-wrap: anywhere;
   }
   .muted {
-    opacity: 0.75;
+    color: var(--fg-muted);
     font-size: 0.85em;
   }
   .why {

@@ -181,7 +181,7 @@ fn words_make_no_act_and_what_is_not_there_is_unknown() {
     go_to(&mut server, "+core/accept #99=go");
     server.press(b"\r\r");
     assert_eq!(server.commands, [""; 0]);
-    assert_eq!(server.app.chat_offers().len(), 0);
+    assert_eq!(server.app.offer_buttons().len(), 0);
     hides(&mut server, &["\x1b", "Press Enter again"]);
 
     let mut server = RecordedServer::new();
@@ -398,7 +398,7 @@ fn a_rig_is_handed_back_when_the_server_said_what_that_costs() {
     let text = list(&server, SquadDeskTab::FieldRigs);
     for line in [
         "The bay of the Salt Moth: 1 OWP-TV-01, yours; 2 empty.",
-        "Rig 1: OWP-TV-01, of the Salt Moth 100% charge leased for 167d more (IC)",
+        "Rig 1: OWP-TV-01, of the Salt Moth, 100% charge, leased for 167d more (IC)",
     ] {
         assert!(text.contains(line), "{line:?} is not in\n{text}");
     }

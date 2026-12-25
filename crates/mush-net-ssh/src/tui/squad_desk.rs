@@ -719,7 +719,7 @@ mod tests {
                 "Throttled since January 4, 0, 09:15: an unpaid berth.",
                 "Standard admission 60 IC seconds",
                 "window 0..3600 / 86400,",
-                "now closed; aging 300",
+                "closed; aging 300",
             ],
         );
         hides(&mut server, &["unknown", "You speak for"]);
@@ -987,7 +987,7 @@ mod tests {
         );
         server.press(b"\r\r");
         assert_eq!(server.commands, [""; 0]);
-        assert_eq!(server.app.chat_offers().len(), 0);
+        assert_eq!(server.app.offer_buttons().len(), 0);
         hides(&mut server, &["\x1b", "Press Enter again"]);
 
         let mut server = RecordedServer::new();
@@ -1013,7 +1013,7 @@ mod tests {
         shows(&mut server, &["\"+orders/ack 9"]);
         server.press(b"\r\r\r");
         assert_eq!(server.commands, [""; 0]);
-        assert_eq!(server.app.chat_offers().len(), 0);
+        assert_eq!(server.app.offer_buttons().len(), 0);
         hides(&mut server, &["\x1b", "Press Enter again"]);
     }
 

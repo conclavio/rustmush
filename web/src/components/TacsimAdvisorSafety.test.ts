@@ -9,7 +9,8 @@ import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { QuestsStore } from "$lib/stores/quests.svelte";
 import { render } from "$lib/fixtures/passages";
-import { heldFeeds } from "$lib/fixtures/heldFeeds";
+import { claimsWith, ownClaim } from "$lib/fixtures/claims";
+import { heldFeeds, hold } from "$lib/fixtures/heldFeeds";
 import { shipWith } from "$lib/fixtures/hulls";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
@@ -142,7 +143,7 @@ it("opens the help page that owns the open tab's rules (B-127, Q-53-3)", async (
   expect(await helpFor()).toEqual([[`help ${TRADE_HELP_PAGES.sailing}`]]);
 }, 60_000);
 
-it("shows the whole help page in the trade dialog, line by line, and leaves the server's lines alone (Q-53-3)", async () => {
+it("shows the whole help page in the trade dialog, with none of its marks, and leaves the server's lines alone (Q-53-3)", async () => {
   const store = new TacsimPortStore({
     hasPanel: () => false,
     subscribePanel: () => false,
@@ -154,14 +155,14 @@ it("shows the whole help page in the trade dialog, line by line, and leaves the 
     const file = readFileSync(resolve(process.cwd(), "../docs/help", `${cmd.slice("help ".length)}.md`), "utf8");
     const [head, ...rest] = file.replace(/\r/g, "").split("\n");
     const page = { title: head!.replace("# ", ""), body: rest.join("\n").trim() };
-    store.observeSys(page.title);
-    store.observeSys(page.body);
+    store.showLine(page.title);
+    store.showLine(page.body);
     return page;
   };
   const onCmd = vi.fn();
   store.openModal("trade");
   render(TacsimPortModals, { props: { app: { quests: new QuestsStore(), portFeeds: heldFeeds(), tacsim: store } as unknown as GameApp, onCmd } });
-  store.observeSys("Your order 12 is ready.");
+  store.showLine("Your order 12 is ready.");
 
   for (const tab of ["Commodity Exchange", "24-Week History", "Jobs & Crew", "Works & Yard", "Sailing Plan & Route"]) {
     await fireEvent.click(screen.getByRole("button", { name: tab }));
@@ -169,9 +170,13 @@ it("shows the whole help page in the trade dialog, line by line, and leaves the 
     await fireEvent.click(screen.getByRole("button", { name: /^Help: / }));
     const { title, body } = answer(onCmd.mock.calls[0]![0] as string);
     const page = await screen.findByLabelText("help page");
-    expect(within(page).getByRole("heading").textContent).toBe(title);
-    // `pre` keeps the line breaks.
-    expect(page.querySelector("pre")!.textContent).toBe(body);
+    expect(within(page).getByRole("heading", { level: 4 }).textContent).toBe(title);
+    const text = page.querySelector(".help-text")!;
+    expect(within(page).queryAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual(
+      [...body.matchAll(/^## (.*)$/gm)].map(([, words]) => words!.replaceAll("`", "")),
+    );
+    expect(text.textContent).not.toMatch(/^#|\*\*|`/m);
+    expect(text.textContent).toContain(body.split(/\s+/).at(-1)!.replaceAll(/[`*]/g, ""));
     expect(screen.getByLabelText("terminal output").textContent).toBe("Your order 12 is ready.");
   }
   await fireEvent.click(screen.getByRole("button", { name: "Close Help" }));
@@ -182,6 +187,26 @@ it("shows the whole help page in the trade dialog, line by line, and leaves the 
   store.closeModal();
   store.openModal("trade");
   expect(store.helpPage).toBeNull();
+}, 60_000);
+
+it("plots the way to a claim only while the port clears for its site (B-063)", async () => {
+  for (const cleared of [true, false]) {
+    const onCmd = vi.fn();
+    const app = makeApp();
+    hold(app, { "port.operations/claims": claimsWith([ownClaim("ahuna", "C", 10, 40)]) });
+    app.tacsim.trade.clearedVenues = cleared ? ["ahuna", "stickney"] : ["stickney"];
+    render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+    const card = within(screen.getByLabelText("mining claims urgency summary"));
+    const plot = card.queryByRole("button", { name: /^Plot / });
+    expect(plot !== null).toBe(cleared);
+    if (plot) {
+      await fireEvent.click(plot);
+      expect(onCmd).toHaveBeenLastCalledWith("+ship/plan ahuna");
+    }
+    document.body.innerHTML = "";
+  }
 }, 60_000);
 
 const LOOP_CARDS = [

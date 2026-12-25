@@ -275,7 +275,7 @@ function withdrawal(row: Row): BayAct | null {
 // ---- Crew ---------------------------------------------------------------------------------------
 
 /** What somebody earns, or null when the port has nobody to pay it to. */
-const wageOf = (row: Row): string | null =>
+export const wageOf = (row: Row): string | null =>
   row["payee"] === null || row["daily_wage_minor"] === null ? null : `${price(row, "daily_wage", false)} an IC day`;
 
 /** The people for hire in the room where the player stands. */

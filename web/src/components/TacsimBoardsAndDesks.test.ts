@@ -90,7 +90,7 @@ describe("a button whose answer is in another tab", () => {
     flushSync();
     const log = screen.getByLabelText("terminal output");
     expect(log.textContent).toContain("> @corridor/show ");
-    app.tacsim.observeSys("The desk answers.");
+    app.tacsim.showLine("The desk answers.");
     flushSync();
     expect(log.lastElementChild?.textContent).toBe("The desk answers.");
     expect(log.scrollTop).toBe(900);
@@ -113,7 +113,7 @@ it("logs the answer of each read that a card asks for (B-088)", () => {
     app.tacsim.modalLog = [];
     app.tacsim.logAsk(asked);
     app.tacsim.recordOutboundCommand(asked);
-    app.tacsim.observeSys(answered);
+    app.tacsim.showLine(answered);
     expect(app.tacsim.modalLog, asked).toEqual([`> ${asked}`, answered]);
   }
 });

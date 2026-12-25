@@ -1734,6 +1734,7 @@
         "levy_text": "0.90cr",
         "seller_net_minor": 8640,
         "seller_net_text": "86.40cr",
+        "accept_command": "+core/accept #90=9000.100000 go",
         "can_accept": true,
         "accept_blocked_text": null,
         "can_withdraw": null,
@@ -1759,6 +1760,7 @@
         "levy_text": "0.90cr",
         "seller_net_minor": 8640,
         "seller_net_text": "86.40cr",
+        "accept_command": "+core/accept #41=9000.100000 go",
         "can_accept": false,
         "accept_blocked_text": "You are short of credit.",
         "can_withdraw": null,
@@ -1786,9 +1788,9 @@
     "  off: Fit core #90 to Dunnage (#42) -> +core/fit #90=#42 go: A mind is sealed aboard her.",
     "== Private offers",
     "Vex offers you core #90 for 90.00cr. It stands for 10 IC days more.",
-    "  Buy core #90 from Vex for 90.00cr -> +core/accept #90=go",
+    "  Buy core #90 from Vex for 90.00cr -> +core/accept #90=9000.100000 go",
     "Vex offers you Salt Moth (#41) with core #90 for 90.00cr. It stands for 10 IC days more.",
-    "  off: Buy Salt Moth (#41) with core #90 from Vex -> +core/accept #41=go: You are short of credit.",
+    "  off: Buy Salt Moth (#41) with core #90 from Vex -> +core/accept #41=9000.100000 go: You are short of credit.",
     "A record cannot be read, so there can be more."
    ]
   },

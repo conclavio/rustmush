@@ -229,9 +229,31 @@ it("sends a purchase once, and waits for the board", async () => {
   await pass(SECOND_PRESS_MS);
 });
 
+it("asks again for the goods of a sale on the second press, and only while the server says so", async () => {
+  await open("trade");
+  expect(text()).toContain("#7: 1 × metal concentrate for 280.00cr at Stickney Yards");
+  const words = "Ask again for the hand-over of sale #7. It pays nothing";
+  await press("Ask Again");
+  expect(server.commands).toEqual([]);
+  await press(`Confirm: ${words}`);
+  expect(server.commands).toEqual(["+market/accept 7"]);
+  const sale = (finance()["my_sales"] as { rows: Json[] }).rows[0]!;
+  Object.assign(sale, { can_ask_again: false, ask_again_blocked_text: "Those goods are already in." });
+  server.change("port.finance/my_sales");
+  await pass();
+  expect(text()).toContain("Those goods are already in.");
+  expect(button("Ask Again").disabled).toBe(true);
+  // A sale that is settled is off the list, and nothing stands in its place.
+  finance()["my_sales"] = list();
+  server.change("port.finance/my_sales");
+  await pass();
+  expect(text()).toContain("No sale of yours waits for its goods.");
+});
+
 it("opens the desk, the locker and the debts from the buttons of the exchange, and sends no command", async () => {
   finance()["my_listings"] = { ...list(), open_listing_count: 0, max_listings: 32 };
   finance()["my_orders"] = list();
+  finance()["my_sales"] = list();
   await open("trade");
   expect(screen.queryByLabelText("my listings")).toBeNull();
   await press("My Listings");

@@ -1647,7 +1647,7 @@
           <span>Overlay</span>
           <select bind:value={overlayMode}>
             <option value="none">None</option>
-            <option value="passability">Passability (§5)</option>
+            <option value="passability">Passability</option>
             <option value="viewshed">Viewshed (Camera Pin)</option>
           </select>
         </div>
@@ -1881,7 +1881,7 @@
       {#if !fileOpen || groundHere}
         <section class="dock-section check-report-panel" data-testid="ground-check-report">
           <div class="report-title-row">
-            <h3>§5 Check Report</h3>
+            <h3>Check Report</h3>
             <span class="verdict-badge" class:pass={checkReport.passed} class:fail={!checkReport.passed}>
               {checkReport.passed ? 'PASS' : 'FAIL'}
             </span>
@@ -2443,7 +2443,7 @@
 
   .swatch-list {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px;
   }
 
@@ -2573,15 +2573,11 @@
   }
 
   .preview-tag {
-    position: absolute;
-    top: 4px;
-    left: 6px;
+    /* Above the picture, which has words of its own at its top. */
+    display: block;
     padding: 1px 5px;
-    background: rgba(0, 0, 0, 0.68);
     color: #38bdf8;
     font-size: 9px;
-    border-radius: 2px;
-    pointer-events: none;
   }
 
   .report-title-row {
@@ -2641,6 +2637,7 @@
 
   .seed-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
@@ -2652,8 +2649,7 @@
   }
 
   .seed-row input {
-    flex: 1;
-    min-width: 0;
+    width: 5rem;
   }
 
   .canvas-zoom-bar {

@@ -1,0 +1,121 @@
+{
+  "cases": [
+    {
+      "name": "a price that the market quoted",
+      "offer": { "id": "accept_quote:6", "verb": "accept_quote", "act": "spending", "command": "+market/accept 6", "row": { "feed": "port.finance", "section": "my_orders", "params": {}, "list": "my_orders", "match": { "id": 6 } } },
+      "answer": { "my_orders": { "rows": [
+        { "id": 7, "state": "open", "quantity": 2, "good_label": "water", "port_name": "Ceres Freeport", "total_minor": 100, "total_text": "1.00cr" },
+        { "id": 6, "state": "open", "quantity": 1, "good_label": "structural alloy stock", "port_name": "Stickney Yards", "total_minor": 45000, "total_text": "450.00cr" }
+      ] } },
+      "button": { "label": "Accept Quote: 1 structural alloy stock (450.00cr)", "names": "Buy 1 structural alloy stock at Stickney Yards for 450.00cr", "twice": true, "disabled": false, "reason": null }
+    },
+    {
+      "name": "a quote without its total takes no money",
+      "offer": { "id": "accept_quote:6", "verb": "accept_quote", "act": "spending", "command": "+market/accept 6", "row": { "feed": "port.finance", "section": "my_orders", "params": {}, "list": "my_orders", "match": { "id": 6 } } },
+      "answer": { "my_orders": { "rows": [{ "id": 6, "state": "open", "quantity": 1, "good_label": "water", "port_name": "Stickney Yards" }] } },
+      "button": { "label": "Accept Quote: 1 water (unknown)", "names": "Buy 1 water at Stickney Yards", "twice": true, "disabled": true, "reason": "The server did not say how much it is." }
+    },
+    {
+      "name": "an order that is paid is no offer",
+      "offer": { "id": "accept_quote:6", "verb": "accept_quote", "act": "spending", "command": "+market/accept 6", "row": { "feed": "port.finance", "section": "my_orders", "params": {}, "list": "my_orders", "match": { "id": 6 } } },
+      "answer": { "my_orders": { "rows": [{ "id": 6, "state": "paid", "quantity": 1, "good_label": "water", "port_name": "Stickney Yards", "total_minor": 100, "total_text": "1.00cr" }] } },
+      "button": null
+    },
+    {
+      "name": "a fare has its terms and its gate in the offer",
+      "offer": { "id": "accept_fare:#805.991.30000", "verb": "accept_fare", "act": "plain", "command": "+passage/accept #805=30000.991.979a736e4e1bb0d6c95606dc", "row": null, "from": { "id": "#805", "name": "Nadia Okafor-Sato" }, "terms": { "fare_minor": 30000, "fare_text": "300.00cr", "hull_id": "#411", "hull_name": "Bar Moth", "to": { "port_name": "Stickney Yards" } }, "can_accept": true, "accept_blocked_text": null },
+      "answer": null,
+      "button": { "label": "Accept Passage: Nadia Okafor-Sato (300.00cr)", "names": "Carry Nadia Okafor-Sato to Stickney Yards aboard Bar Moth for 300.00cr", "twice": false, "disabled": false, "reason": null }
+    },
+    {
+      "name": "a closed gate shows the reason",
+      "offer": { "id": "accept_fare:#805.991.30000", "verb": "accept_fare", "act": "plain", "command": "+passage/accept #805=30000.991.979a736e4e1bb0d6c95606dc", "row": null, "from": { "id": "#805", "name": "Nadia Okafor-Sato" }, "terms": { "fare_minor": 30000, "fare_text": "300.00cr", "hull_id": "#411", "hull_name": "Bar Moth", "to": { "port_name": "Stickney Yards" } }, "can_accept": false, "accept_blocked_text": "That ship has no free berth." },
+      "answer": null,
+      "button": { "label": "Accept Passage: Nadia Okafor-Sato (300.00cr)", "names": "Carry Nadia Okafor-Sato to Stickney Yards aboard Bar Moth", "twice": false, "disabled": true, "reason": "That ship has no free berth." }
+    },
+    {
+      "name": "an act that the server marks asks twice, also when the list of the acts does not have it",
+      "offer": { "id": "accept_fare:#805.991.30000", "verb": "accept_fare", "act": "spending", "command": "+passage/accept #805=30000.991.979a736e4e1bb0d6c95606dc", "row": null, "from": { "id": "#805", "name": "Nadia Okafor-Sato" }, "terms": { "fare_minor": 30000, "fare_text": "300.00cr", "hull_id": "#411", "hull_name": "Bar Moth", "to": { "port_name": "Stickney Yards" } }, "can_accept": true, "accept_blocked_text": null },
+      "answer": null,
+      "button": { "label": "Accept Passage: Nadia Okafor-Sato (300.00cr)", "names": "Carry Nadia Okafor-Sato to Stickney Yards aboard Bar Moth for 300.00cr", "twice": true, "disabled": false, "reason": null }
+    },
+    {
+      "name": "a person for hire",
+      "offer": { "id": "hire_crew:#803.ca1d3a514ffc", "verb": "hire_crew", "act": "spending", "command": "+sortie/hire #803=ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23", "row": { "feed": "port.jobs", "section": "crew_for_hire", "params": {}, "list": "crew_for_hire", "match": { "person.id": "#803" } } },
+      "answer": { "crew_for_hire": { "rows": [{ "can_hire": true, "hire_blocked_text": null, "daily_wage_minor": 1000, "daily_wage_text": "10.00cr", "payee": { "name": "Freeport Registry" }, "person": { "id": "#803", "name": "Rook Adeyemi" } }] } },
+      "button": { "label": "Hire Rook Adeyemi (10.00cr an IC day)", "names": "Hire Rook Adeyemi for 10.00cr an IC day", "twice": true, "disabled": false, "reason": null }
+    },
+    {
+      "name": "a person whom nobody pays, and a gate that is not there",
+      "offer": { "id": "hire_crew:#803.ca1d3a514ffc", "verb": "hire_crew", "act": "spending", "command": "+sortie/hire #803=ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23", "row": { "feed": "port.jobs", "section": "crew_for_hire", "params": {}, "list": "crew_for_hire", "match": { "person.id": "#803" } } },
+      "answer": { "crew_for_hire": { "rows": [{ "daily_wage_minor": null, "daily_wage_text": null, "payee": null, "person": { "id": "#803", "name": "Rook Adeyemi" } }] } },
+      "button": { "label": "Hire Rook Adeyemi (no wage)", "names": "Hire Rook Adeyemi", "twice": true, "disabled": true, "reason": "The server did not say whether you can." }
+    },
+    {
+      "name": "a survey, which the list of the acts asks twice for",
+      "offer": { "id": "accept_survey:ahuna-a.991", "verb": "accept_survey", "act": "plain", "command": "+survey/accept ahuna-a go", "row": { "feed": "port.jobs", "section": "board", "params": { "kind": "survey", "venue": "ceres" }, "list": "board", "match": { "job": "ahuna-a" } } },
+      "answer": { "board": { "rows": [{ "job": "ahuna-a", "kind": "survey", "can_take": true, "take_blocked_text": null, "pay_minor": 50000, "pay_text": "500.00cr" }] } },
+      "button": { "label": "Take Survey ahuna-a (500.00cr)", "names": "Take survey ahuna-a for 500.00cr", "twice": true, "disabled": false, "reason": null }
+    },
+    {
+      "name": "a survey that the player may not take",
+      "offer": { "id": "accept_survey:ahuna-a.991", "verb": "accept_survey", "act": "plain", "command": "+survey/accept ahuna-a go", "row": { "feed": "port.jobs", "section": "board", "params": { "kind": "survey", "venue": "ceres" }, "list": "board", "match": { "job": "ahuna-a" } } },
+      "answer": { "board": { "rows": [{ "job": "ahuna-a", "kind": "survey", "can_take": false, "take_blocked_text": "Your account already has an unfinished survey commission.", "pay_minor": 50000, "pay_text": "500.00cr" }] } },
+      "button": { "label": "Take Survey ahuna-a (500.00cr)", "names": "Take survey ahuna-a", "twice": true, "disabled": true, "reason": "Your account already has an unfinished survey commission." }
+    },
+    {
+      "name": "a core, in a list inside its section",
+      "offer": { "id": "buy_core:#902.173226.9000", "verb": "buy_core", "act": "spending", "command": "+core/accept #902=9000.173226 go", "row": { "feed": "port.industry", "section": "core_shop", "params": {}, "list": "core_shop.offers", "match": { "object_id": "#902" } } },
+      "answer": { "core_shop": { "offers": { "rows": [{ "object_id": "#902", "core_id": "#902", "hull_id": null, "hull_name": null, "can_accept": true, "accept_blocked_text": null, "price_minor": 9000, "price_text": "90.00cr", "counterparty": { "id": "#7", "name": "Ann" } }] } } },
+      "button": { "label": "Buy Core #902 (90.00cr)", "names": "Buy core #902 from Ann for 90.00cr", "twice": true, "disabled": false, "reason": null }
+    },
+    {
+      "name": "a ship with her core",
+      "offer": { "id": "buy_core:#411.173226.9000", "verb": "buy_core", "act": "spending", "command": "+core/accept #411=9000.173226 go", "row": { "feed": "port.industry", "section": "core_shop", "params": {}, "list": "core_shop.offers", "match": { "object_id": "#411" } } },
+      "answer": { "core_shop": { "offers": { "rows": [{ "object_id": "#411", "core_id": "#902", "hull_id": "#411", "hull_name": "Salt Moth", "can_accept": true, "accept_blocked_text": null, "price_minor": 9000, "price_text": "90.00cr", "counterparty": { "id": "#7", "name": "Ann" } }] } } },
+      "button": { "label": "Buy Salt Moth (90.00cr)", "names": "Buy Salt Moth (#411) with core #902 from Ann for 90.00cr", "twice": true, "disabled": false, "reason": null }
+    },
+    {
+      "name": "an offer of the player's own has no gate for them",
+      "offer": { "id": "buy_core:#902.173226.9000", "verb": "buy_core", "act": "spending", "command": "+core/accept #902=9000.173226 go", "row": { "feed": "port.industry", "section": "core_shop", "params": {}, "list": "core_shop.offers", "match": { "object_id": "#902" } } },
+      "answer": { "core_shop": { "offers": { "rows": [{ "object_id": "#902", "core_id": "#902", "hull_id": null, "can_accept": null, "accept_blocked_text": null, "price_minor": 9000, "price_text": "90.00cr", "counterparty": { "id": "#7", "name": "Ann" } }] } } },
+      "button": null
+    },
+    {
+      "name": "a quest, in the plain list of a feed without sections",
+      "offer": { "id": "accept_quest:#325.tacsim.quests.first_steps/quest.ma_connections.991", "verb": "accept_quest", "act": "plain", "command": "+quest/accept #325=991.a9a6436fd2f1", "row": { "feed": "tacsim.quests", "section": null, "params": {}, "list": "available", "match": { "giver_id": "#325", "key": "tacsim.quests.first_steps/quest.ma_connections" } } },
+      "answer": { "available": [{ "key": "tacsim.quests.first_steps/quest.ma_connections", "title": "Ma's Connections", "giver_id": "#324", "giver_name": "Somebody Else" }, { "key": "tacsim.quests.first_steps/quest.ma_connections", "title": "Ma's Connections", "giver_id": "#325", "giver_name": "Ma Okafor" }] },
+      "button": { "label": "Accept Quest: Ma's Connections", "names": "Take on the quest Ma's Connections from Ma Okafor", "twice": false, "disabled": false, "reason": null }
+    },
+    {
+      "name": "an invitation to a party",
+      "offer": { "id": "join_party:2", "verb": "join_party", "act": "plain", "command": "+party/accept 2", "row": { "feed": "party", "section": "invitations", "params": {}, "list": "invitations", "match": { "party.id": 2 } } },
+      "answer": { "invitations": { "rows": [{ "can_accept": true, "accept_blocked_text": null, "from": { "id": "#7", "name": "Eve" }, "party": { "id": 2, "name": "Long Haul" } }] } },
+      "button": { "label": "Join Long Haul", "names": "Join the party Long Haul, by invitation of Eve", "twice": false, "disabled": false, "reason": null }
+    },
+    {
+      "name": "a seat of an operation, matched by two values",
+      "offer": { "id": "accept_seat:1.4", "verb": "accept_seat", "act": "plain", "command": "+seat/accept 1/4", "row": { "feed": "campaign", "section": "seats", "params": {}, "list": "seats", "match": { "operation_id": 1, "seat_id": 4 } } },
+      "answer": { "seats": { "rows": [{ "operation_id": 2, "seat_id": 4, "can_accept": true, "station": "gunner", "unit_name": "Tank" }, { "operation_id": 1, "seat_id": 4, "can_accept": true, "accept_blocked_text": null, "station": "pilot", "unit_name": "Jeep" }] } },
+      "button": { "label": "Accept Seat: pilot of Jeep", "names": "Accept the seat of pilot in Jeep, for operation #1", "twice": false, "disabled": false, "reason": null }
+    },
+    {
+      "name": "a row that is not in the answer",
+      "offer": { "id": "join_party:3", "verb": "join_party", "act": "plain", "command": "+party/accept 3", "row": { "feed": "party", "section": "invitations", "params": {}, "list": "invitations", "match": { "party.id": 3 } } },
+      "answer": { "invitations": { "rows": [{ "can_accept": true, "accept_blocked_text": null, "from": { "id": "#7", "name": "Eve" }, "party": { "id": 2, "name": "Long Haul" } }] } },
+      "button": null
+    },
+    {
+      "name": "no answer yet",
+      "offer": { "id": "join_party:3", "verb": "join_party", "act": "plain", "command": "+party/accept 3", "row": { "feed": "party", "section": "invitations", "params": {}, "list": "invitations", "match": { "party.id": 3 } } },
+      "answer": null,
+      "button": null
+    },
+    {
+      "name": "a word that this client does not know",
+      "offer": { "id": "sell_moon:1", "verb": "sell_moon", "act": "plain", "command": "+moon/sell 1", "row": null, "from": { "id": "#7", "name": "Eve" }, "terms": {}, "can_accept": true, "accept_blocked_text": null },
+      "answer": null,
+      "button": null
+    }
+  ]
+}

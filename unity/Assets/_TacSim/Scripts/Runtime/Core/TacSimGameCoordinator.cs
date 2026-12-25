@@ -82,7 +82,7 @@ namespace TacSim.Core
         {
             EnsureSubsystems();
             BindEvents();
-            if (Application.isPlaying && Hud != null)
+            if (Application.isPlaying && Hud != null && !_ws.IsRecorded)
             {
                 TriggerClientUpdateCheck(Hud.CurrentServerUrlText);
             }
@@ -1150,6 +1150,7 @@ namespace TacSim.Core
             _ws.OnSystemLineWithMarkupReceived += HandleServerSystemLine;
             _ws.OnPanelUpdated += HandleServerPanelUpdated;
             _ws.PortFeeds.OnViewsChanged += HandlePortFeedViews;
+            _ws.Offers.OnChanged += () => Hud?.ShowOffers(_ws.Offers);
             _ws.OnPlanAnswered += frame => Hud?.PlanDraft.Observe(frame);
             _ws.OnServerRequestReceived += req => { if (Hud != null) Hud.ShowServerRequestModal(req); };
             _ws.OnConnectionStatusChanged += status =>
@@ -1160,7 +1161,6 @@ namespace TacSim.Core
             _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
             _ws.OnLineSent += line =>
             {
-                Hud?.ChatOfferSent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
             };
             _ws.OnCommandRejected += reason =>
@@ -1824,7 +1824,7 @@ namespace TacSim.Core
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
         public void TriggerSpaceCombatHotkeyForTests(string actionKey) => HandleSpaceCombatHotkey(actionKey);
         public void DispatchCommandForTests(string cmd) => ExecutePlayerCommand(cmd);
-        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None, bool unasked = false) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText, unasked);
+        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, bool playerText = false, bool unasked = false) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, playerText, unasked);
         public void SimulateServerNarrativeForTests(MushNarrativeEvent nar) => HandleServerNarrative(nar);
         public void SimulateServerRoomViewForTests(MushRoomView rv) => HandleServerRoomView(rv);
 
@@ -5480,7 +5480,6 @@ namespace TacSim.Core
             _limboStepWaits = false;
             if (!string.IsNullOrEmpty(prevRoomId) && !string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal))
             {
-                Hud?.ClearChatOffers();
                 // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
                 TradeState?.Passages.Refresh();
             }
@@ -6114,26 +6113,8 @@ namespace TacSim.Core
 
         private void HandleServerNarrative(MushNarrativeEvent nar)
         {
-            if (!string.IsNullOrEmpty(nar.Text))
-            {
-                // Review B-29: Never synthesize clickable offer chips from player say, page, pose, or ooc lines.
-                // Only accept server-signed HMAC offers spoken by a verified room NPC.
-                bool isDirectSpeech = string.Equals(nar.Kind, "say", StringComparison.OrdinalIgnoreCase) ||
-                                      string.Equals(nar.Kind, "emit", StringComparison.OrdinalIgnoreCase);
-                bool isVerifiedNpc = nar.Actor != null &&
-                                     !string.IsNullOrEmpty(nar.Actor.Id) &&
-                                     _lastRoomView != null &&
-                                     _lastRoomView.NpcIds != null &&
-                                     _lastRoomView.NpcIds.Contains(nar.Actor.Id);
-                if (isDirectSpeech && isVerifiedNpc)
-                    Hud.ObserveChatOfferLine(nar.Text, nar.Actor.Name, signedOnly: true);
-            }
-
-            bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(nar.Text, out string cleanPlain);
             string speaker = nar.Actor != null ? MushProtocol.EscapeUnityRichText(nar.Actor.Name) : "";
-            string body = wasSanitized
-                ? MushProtocol.EscapeUnityRichText(cleanPlain)
-                : (!string.IsNullOrEmpty(nar.RichMarkup) ? nar.RichMarkup : MushProtocol.EscapeUnityRichText(nar.Text));
+            string body = !string.IsNullOrEmpty(nar.RichMarkup) ? nar.RichMarkup : MushProtocol.EscapeUnityRichText(nar.Text);
             string formatted = nar.Kind == "say" && !string.IsNullOrEmpty(speaker)
                 ? $"<b>{speaker}</b> says, \"{body}\""
                 : (!string.IsNullOrEmpty(speaker) ? $"<b>{speaker}</b> {body}" : body);
@@ -6144,11 +6125,10 @@ namespace TacSim.Core
 
             if (nar.Actor != null)
             {
-                string bubbleText = wasSanitized ? cleanPlain : nar.Text;
                 if (_isAboardShip)
-                    ShipInterior?.ShowActorSpeech(nar.Actor.Id, nar.Actor.Name, bubbleText);
+                    ShipInterior?.ShowActorSpeech(nar.Actor.Id, nar.Actor.Name, nar.Text);
                 else
-                    StationWorld?.ShowActorSpeech(nar.Actor.Id, nar.Actor.Name, bubbleText);
+                    StationWorld?.ShowActorSpeech(nar.Actor.Id, nar.Actor.Name, nar.Text);
             }
 
             // No hint tells of the seats in the simulator lobby, so ask for them when somebody there acts, at most every 0.6 s.
@@ -6203,52 +6183,20 @@ namespace TacSim.Core
         internal void HandleServerSystemLine(
             string plainLine,
             string richMarkup,
-            IReadOnlyList<string> serverOffers = null,
-            PlayerText playerText = PlayerText.None,
+            bool playerText = false,
             bool unasked = false)
         {
-            bool serverLine = playerText == PlayerText.None;
-
-            // Another person's words are shown and nothing is read from them.
-            if (playerText == PlayerText.Whole)
-            {
-                string theirDisp = !string.IsNullOrEmpty(richMarkup)
-                    ? $"<color=#BBD8EE>{richMarkup}</color>"
-                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-                Hud.AppendLogLine(theirDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true, unasked: unasked);
-                return;
-            }
-
+            string display = !string.IsNullOrEmpty(richMarkup)
+                ? $"<color=#BBD8EE>{richMarkup}</color>"
+                : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
             // No desk reads a help page. The open trade terminal shows it in a view of its own.
-            if (serverLine && Hud.TryShowTradeHelp(plainLine))
-            {
-                Hud.AppendLogLine(!string.IsNullOrEmpty(richMarkup)
-                    ? $"<color=#BBD8EE>{richMarkup}</color>"
-                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
-                return;
-            }
-
-            // A listing puts its commands on its own cards. Rows of them would push the offer the player was
-            // just made out of the chip bar.
-            if (serverLine && !string.IsNullOrEmpty(plainLine))
-            {
-                bool listed = TacSimEconomyParsers.IsJobListingLine(plainLine);
-                Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false, serverOffers: listed ? null : serverOffers);
-            }
-
-            bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(plainLine, out string cleanPlain);
-            string display = wasSanitized
-                ? $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(cleanPlain)}</color>"
-                : (!string.IsNullOrEmpty(richMarkup)
-                    ? $"<color=#BBD8EE>{richMarkup}</color>"
-                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
-
+            bool helps = !playerText && Hud.TryShowTradeHelp(plainLine);
             Hud.AppendLogLine(display);
-            if (Hud.IsModalOpen) Hud.AppendModalResponseLine(display, playerText: !serverLine);
+            if (helps) return;
+            if (Hud.IsModalOpen) Hud.AppendModalResponseLine(display, playerText: playerText, unasked: unasked);
 
             // What another person wrote stays off the walls: it can be a letter.
-            if (!serverLine) return;
+            if (playerText) return;
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
         }

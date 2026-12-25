@@ -94,6 +94,24 @@ namespace TacSim.UI
                 AcceptCommand = $"+market/accept #{row.Str("id")}"
             }).ToList();
 
+        /// <summary>
+        /// What the player sold into a bid and whose goods are still to be handed over. Who buys is not in the feed. The twins are
+        /// `mySales` in `tradeFeeds.ts` and `exchange_desk.rs` of the terminal.
+        /// </summary>
+        public static List<ParsedSaleCard> SalesOf(JsonNode sales) =>
+            TacSimFeedWords.Rows(sales).Select(row =>
+            {
+                string command = row.Str("ask_again_command");
+                return new ParsedSaleCard
+                {
+                    SaleId = row.Str("id"),
+                    Summary = $"{row.Str("quantity", TacSimFeedWords.Unknown)} × {row.Str("good_label", TacSimFeedWords.Unknown)} for " +
+                        $"{row.Str("total_text", TacSimFeedWords.Unknown)} at {row.Str("port_name", TacSimFeedWords.Unknown)}",
+                    AskAgain = PortGateButton.From(command != null ? row : JsonNode.Null, "can_ask_again"),
+                    AskAgainCommand = command
+                };
+            }).ToList();
+
         private static string StateOf(JsonNode row)
         {
             switch (row.Str("state"))

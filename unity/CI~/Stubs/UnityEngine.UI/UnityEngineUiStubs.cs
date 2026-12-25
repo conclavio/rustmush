@@ -74,7 +74,13 @@ namespace UnityEngine
 
         public class Text : MaskableGraphic
         {
-            public virtual string text { get; set; } = string.Empty;
+            private string _text = string.Empty;
+            /// <summary>One whose object was destroyed takes no words, as in the engine.</summary>
+            public virtual string text
+            {
+                get => _text;
+                set => _text = IsGone ? throw new MissingReferenceException("The object of type 'UnityEngine.UI.Text' has been destroyed but you are still trying to access it.") : value;
+            }
             public Font font { get; set; }
             public int fontSize { get; set; } = 14;
             public FontStyle fontStyle { get; set; }
@@ -141,6 +147,7 @@ namespace UnityEngine
             public LineType lineType { get; set; }
             public int characterLimit { get; set; }
             public bool readOnly { get; set; }
+            public float caretBlinkRate { get; set; } = 0.85f;
             public Color caretColor { get; set; }
             public Color selectionColor { get; set; }
             public bool customCaretColor { get; set; }

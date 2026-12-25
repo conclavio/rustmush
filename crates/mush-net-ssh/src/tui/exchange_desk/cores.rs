@@ -271,11 +271,14 @@ fn offer_line(offer: &Value, now_ic: Option<i64>) -> BayLine {
         let text = format!("You offer {what} to {other} for {cost}. {cuts} {stands}");
         return act_line(text, withdraw);
     }
-    let gate = priced(Gate::of(offer, "can_accept"), &cost);
+    // It names the terms that are shown here, so an offer with others is never paid for.
+    let command = offer["accept_command"].as_str();
+    let gate = command.map_or(&Value::Null, |_| offer);
+    let gate = priced(Gate::of(gate, "can_accept"), &cost);
     let does = format!("Buy {what} from {other}");
     let accept = BayAct {
         names: deed(&does, &format!(" for {cost}"), &gate),
-        command: format!("+core/accept {id}=go"),
+        command: command.unwrap_or_default().to_owned(),
         gate,
     };
     let text = format!("{other} offers you {what} for {cost}. {stands}");

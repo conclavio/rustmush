@@ -22,11 +22,11 @@ pub mod action_bar;
 pub mod app;
 pub mod avatar_modal;
 mod backend;
-pub mod chat_offers;
 mod cockpit_text;
 pub mod desk;
 mod detachment;
 pub mod exchange_desk;
+mod fit;
 pub mod ground_tactics;
 pub mod helm;
 mod key_help;
@@ -48,6 +48,8 @@ pub mod render;
 pub mod replay;
 mod sailing_plan;
 pub mod screen;
+#[cfg(test)]
+mod screens;
 mod second_press;
 pub mod sheet;
 pub mod sound;
@@ -66,6 +68,7 @@ pub use app::{
     TuiManifest, exit_command,
 };
 use backend::{ENTER_ALT_SCREEN, LEAVE_ALT_SCREEN, SshBackend};
+pub(crate) use exchange_desk::offers::OFFERS_FEED;
 
 use mush_pixel::caps::Encoder;
 use mush_proto::{ClientCaps, OutputEvent};
@@ -159,6 +162,16 @@ impl TuiSession {
     /// A `panel.changed` frame that this connection got before the TUI opened.
     pub fn panel_changed(&mut self, frame: &serde_json::Value) {
         self.app.port_feeds.changed(frame);
+    }
+
+    /// The last `panel.offers` frame that this connection got before the TUI opened.
+    pub fn panel_offers(&mut self, frame: &serde_json::Value) {
+        self.app.observe_offers(frame);
+    }
+
+    #[cfg(test)]
+    pub fn offer_count(&self) -> usize {
+        self.app.offer_buttons().len()
     }
 
     /// Feed a burst of raw input bytes; see [`InputResult`].

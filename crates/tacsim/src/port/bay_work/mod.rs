@@ -2723,15 +2723,19 @@ fn settle(ctx: &mut Ctx<'_>, hull: ObjId) {
                     hull = hull.0,
                     act = owed.act,
                     op = why,
-                    "tacsim: a bay mint was refused every try; no lot was laid in the hold and \
-                     nothing came off the hull"
+                    "tacsim: a bay mint was refused every try; no lot was laid and nothing came \
+                     off the hull"
+                );
+                // What is scrapped or returned goes to the holder's scrap, never into a hold.
+                let into = settle.as_ref().map_or_else(
+                    || "the carrier's hold".to_owned(),
+                    |settle| format!("your scrap at {}", settle.venue),
                 );
                 ctx.out.sys_to_actor(
                     owed.by,
                     "tacsim",
                     format!(
-                        "The {why} of #{} could not be laid into the carrier's hold; nothing \
-                         came off her.",
+                        "The {why} of #{} could not be laid into {into}; nothing came off her.",
                         hull.0
                     ),
                 );

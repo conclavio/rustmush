@@ -356,7 +356,7 @@ namespace TacSim.UI
         // ---- Crew ---------------------------------------------------------------------------------------
 
         /// <summary>What somebody earns, or null when the port has nobody to pay it to.</summary>
-        private static string WageOf(JsonNode row) =>
+        internal static string WageOf(JsonNode row) =>
             IsNullIn(row, "payee") || IsNullIn(row, "daily_wage_minor") ? null : $"{Price(row, "daily_wage")} an IC day";
 
         /// <summary>The people for hire in the room where the player stands.</summary>

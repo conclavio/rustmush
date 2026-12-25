@@ -217,6 +217,8 @@ pub const AUTHORIZE_HULL_PREVIEW: &str = "You would authorize {who} to recover t
 /// The authorize sent for a hull: `{name}`, `{who}`.
 pub const AUTHORIZE_HULL_SENT: &str =
     "You authorize {who} to recover the {name}; Org's unit authority records the grant.";
+/// An authorization that would end before it begins: `{until}`, `{now}`, each with its clock.
+pub const UNTIL_PAST: &str = "An authorization until {until} would end before it begins: it is {now} now. Name a later time in seconds, or leave until= out.";
 /// Not the hull's title holder: `{name}`.
 pub const NOT_TITLED: &str =
     "You do not answer for the {name}'s title, so its recovery is not yours to authorize.";
@@ -3235,6 +3237,22 @@ fn who_named(ctx: &Ctx<'_>, who: &str) -> Result<ObjId, CmdError> {
         .ok_or_else(|| CmdError::msg(NO_SUCH_WHO.replace("{who}", wanted)))
 }
 
+/// Refuse an authorization that ends at or before `now`; `clock` words a time of its clock.
+fn refuse_past_until(
+    until: Option<i64>,
+    now: i64,
+    clock: impl Fn(i64) -> String,
+) -> Result<(), CmdError> {
+    match until.filter(|at| *at <= now) {
+        Some(at) => Err(CmdError::msg(
+            UNTIL_PAST
+                .replace("{until}", &clock(at))
+                .replace("{now}", &clock(now)),
+        )),
+        None => Ok(()),
+    }
+}
+
 /// `+salvage/authorize <hull>|<site>/<block>=<who> [until=<when>] [go]` (doc 41 Q-41-21).
 fn authorize_cmd(
     ctx: &mut Ctx<'_>,
@@ -3268,8 +3286,10 @@ fn authorize_cmd(
     if !answering.contains(&ctx.actor) {
         return Err(CmdError::msg(NOT_TITLED.replace("{name}", &label)));
     }
+    let clock = |at: i64| format!("{at} (UTC)");
+    refuse_past_until(until, ctx.w.now(), clock)?;
     if !go {
-        let until_words = until.map_or_else(String::new, |at| format!(" until {at} (UTC)"));
+        let until_words = until.map_or_else(String::new, |at| format!(" until {}", clock(at)));
         ctx.out.sys_to_actor(
             ctx.actor,
             "tacsim.salvage",
@@ -3606,9 +3626,11 @@ fn authorize_block(
     if to == ctx.actor {
         return Err(CmdError::msg(SALVAGE_USAGE));
     }
+    let clock = |at: i64| format!("IC {at}");
+    refuse_past_until(until, now_ic, clock)?;
     let until_arg = until.map_or_else(String::new, |at| format!(" until={at}"));
     if !go {
-        let until_words = until.map_or_else(String::new, |at| format!(" until IC {at}"));
+        let until_words = until.map_or_else(String::new, |at| format!(" until {}", clock(at)));
         ctx.out.sys_to_actor(
             ctx.actor,
             "tacsim.salvage",

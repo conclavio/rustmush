@@ -122,6 +122,76 @@
     "rows": [
       {
         "accept_as": "#895",
+        "accept_blocked_text": "Contract #19 is not open for acceptance.",
+        "accepted_by_you": true,
+        "accepted_count": 2,
+        "agree_blocked_text": "Contract #19 is not disputed.",
+        "can_accept": false,
+        "can_agree": false,
+        "can_cancel": false,
+        "can_dispute": false,
+        "cancel_blocked_text": "Contract #19 is in force. Dispute it (@contract/dispute #19) and agree a refund, or wait for its deadline.",
+        "conditions": [
+          {
+            "attest_blocked_text": null,
+            "can_attest": null,
+            "is_met": false,
+            "number": 0,
+            "text": "before 296483 on RealUtc"
+          },
+          {
+            "attest_blocked_text": null,
+            "can_attest": null,
+            "is_met": false,
+            "number": 1,
+            "text": "the fact inventory/inventory.transferred/8000000000047813cfc113111c84e7dab2f7e7fb733adce4159842fbe13269eacbd970a7537f741b"
+          }
+        ],
+        "conditions_satisfied": 0,
+        "conditions_total": 2,
+        "deadline": {
+          "at": 296483,
+          "clock": "utc"
+        },
+        "dispute_blocked_text": "A sale into a bid settles when the goods are in the house's stores; ask staff if something is wrong with it.",
+        "escrow_hold_count": 1,
+        "id": 19,
+        "is_personal": true,
+        "is_terminal": false,
+        "name": "market sale #7 to bid #87",
+        "organization_id": null,
+        "organization_name": null,
+        "outcomes": [
+          {
+            "name": "delivered",
+            "you_get_minor": 26000,
+            "you_get_text": "260.00cr"
+          }
+        ],
+        "parties": [
+          {
+            "has_accepted": true,
+            "id": "#895",
+            "is_yours": true,
+            "kind": "object",
+            "name": "Captain"
+          },
+          {
+            "has_accepted": true,
+            "id": 22,
+            "is_yours": false,
+            "kind": "organization",
+            "name": "Kasei Metals"
+          }
+        ],
+        "party_count": 2,
+        "state": "active",
+        "visibility": "parties",
+        "you_pay_minor": 0,
+        "you_pay_text": "0.00cr"
+      },
+      {
+        "accept_as": "#895",
         "accept_blocked_text": null,
         "accepted_by_you": false,
         "accepted_count": 0,
@@ -323,7 +393,7 @@
         "you_pay_text": "0.00cr"
       }
     ],
-    "total": 3,
+    "total": 4,
     "truncated": false
   },
   "coop": {
@@ -1243,6 +1313,28 @@
     "total": 2,
     "truncated": false
   },
+  "my_sales": {
+    "rows": [
+      {
+        "ask_again_blocked_text": null,
+        "ask_again_command": "+market/accept 7",
+        "can_ask_again": true,
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "id": 7,
+        "port": "stickney_port",
+        "port_name": "Stickney Yards",
+        "price_text": "280.00cr",
+        "quantity": 1,
+        "total_minor": 28000,
+        "total_text": "280.00cr",
+        "unit_price_minor": 28000,
+        "venue": "stickney"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
   "now_ic": 292883,
   "now_utc": 292883,
   "obligations": {
@@ -1584,8 +1676,8 @@
         "bids": {
           "rows": [
             {
-              "cumulative_qty": 2150,
-              "funded_qty": 2150,
+              "cumulative_qty": 2149,
+              "funded_qty": 2149,
               "listing_count": 1,
               "net_unit_minor": 28000,
               "price_text": "280.00cr",
@@ -2360,12 +2452,12 @@
         "bids": {
           "rows": [
             {
-              "cumulative_qty": 3024,
-              "funded_qty": 3024,
+              "cumulative_qty": 3023,
+              "funded_qty": 3023,
               "listing_count": 1,
               "net_unit_minor": 20000,
               "price_text": "200.00cr",
-              "unfunded_qty": 6576,
+              "unfunded_qty": 6577,
               "unit_price_minor": 20000
             }
           ],
@@ -2403,6 +2495,7 @@
       "contracts",
       "my_listings",
       "my_orders",
+      "my_sales",
       "market_history",
       "order_depth"
     ]
@@ -2413,7 +2506,7 @@
     "port.finance/accounts": 12,
     "port.finance/approvals": 2,
     "port.finance/assets": 1,
-    "port.finance/contracts": 21,
+    "port.finance/contracts": 25,
     "port.finance/coop": 1,
     "port.finance/coop_offer": 0,
     "port.finance/credit": 7,
@@ -2422,6 +2515,7 @@
     "port.finance/market_history": 0,
     "port.finance/my_listings": 1,
     "port.finance/my_orders": 6,
+    "port.finance/my_sales": 1,
     "port.finance/obligations": 3,
     "port.finance/order_depth": 0,
     "port.finance/vaults": 2
