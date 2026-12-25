@@ -172,7 +172,7 @@ pub struct Departed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crew_days: Option<u32>,
     /// **The plan of the current passage**, frozen at launch and on recouple, from which
-    /// [`passage_motion`] reads her speed: the time of arrival is its last leg's end.
+    /// [`motion_at`] reads her speed: the time of arrival is its last leg's end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<PassagePlan>,
 }

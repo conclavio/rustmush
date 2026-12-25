@@ -102,6 +102,9 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     told(&events, guest, "free_flight", &Value::Null);
     let events = rig.tw.run(captain, "+helm/autopilot stickney");
     told(&events, captain, "passage", &bound);
+    // She flies the new plan, so her drive burns at its throttle.
+    let frame = last_cockpit_frame(&events, captain).expect("a frame");
+    assert!(frame["thrust_permille"].as_u64() > Some(0), "{frame}");
     for submit in drain(&mut rig.tw) {
         land(&mut rig, &submit).expect("the passage's burn lands");
     }
@@ -174,6 +177,7 @@ fn a_passage_tells_the_crew_her_real_speed_and_throttle() {
     let gain = 4_000.0 * leg.dist_km as f64 / f64::from(leg.secs).powi(2);
     let speed_at = |ic: i64| gain * ((ic - leg.t0).min(leg.t1 - ic)) as f64;
     let mut speeds = Vec::new();
+    let mut from_ceres = Vec::new();
     for part in [4, 2] {
         let _ = to_ic(&mut rig, leg.t0 + i64::from(leg.secs) / part);
         let mut told = 0;
@@ -189,10 +193,16 @@ fn a_passage_tells_the_crew_her_real_speed_and_throttle() {
             assert!((speed - want).abs() < 2.0, "{speed} is not {want}");
             assert_eq!(frame["thrust_permille"], plan.throttle_permille);
             speeds.push(speed);
+            let bodies = frame["bodies"].as_array().expect("the sky");
+            let ceres = bodies.iter().find(|body| body["id"] == "ceres");
+            from_ceres.push(ceres.expect("Ceres")["distance_km"].as_f64().expect("km"));
         }
         assert_eq!(told, 2, "one frame every five seconds");
     }
     assert!(speeds[0] > 100_000.0, "{speeds:?}");
+    // In twice the time she has made four times the way.
+    let ratio = from_ceres[2] / from_ceres[0];
+    assert!((ratio - 4.0).abs() < 0.2, "{from_ceres:?}");
     assert!(speeds[1] > speeds[0], "she gains: {speeds:?}");
     assert!(
         speeds[3] < speeds[2],
