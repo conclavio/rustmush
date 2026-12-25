@@ -1698,7 +1698,7 @@ namespace TacSim.Arena
 
             if (IsArenaActive || IsSpectatorTheaterActive)
             {
-                RenderSettings.ambientLight = ActiveBiomeLighting.AmbientColor;
+                InteriorLighting.ApplyOutsideAmbient(ActiveBiomeLighting.AmbientColor);
                 RenderSettings.fog = ActiveBiomeLighting.EnableFog;
                 RenderSettings.fogColor = ActiveBiomeLighting.FogColor;
                 RenderSettings.fogDensity = ActiveBiomeLighting.FogDensity;

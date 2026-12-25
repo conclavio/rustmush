@@ -63,20 +63,22 @@ namespace TacSim.Core
             bool inSurface = !inArena && _surfaceStage != null && _surfaceStage.IsExcursionActive;
             bool seatedAtHelm = !inArena && !inSurface && _player != null && _player.IsSeatedAtHelm;
 
-            bool wasInArena = CurrentStage == TacSimActiveStage.SimulatorArena;
             CurrentStage = inArena ? TacSimActiveStage.SimulatorArena
                          : inSurface ? TacSimActiveStage.PlanetarySurface
                          : seatedAtHelm ? TacSimActiveStage.ShipHelmSeated
                          : isAboardShip ? TacSimActiveStage.ShipInteriorWalk
                          : TacSimActiveStage.StationWalk;
-            if (wasInArena && !inArena) InteriorLighting.ApplyAmbient();
-            else if (inArena && !wasInArena && _arenaStage.TerrainGrid != null)
-                RenderSettings.ambientLight = _arenaStage.ActiveBiomeLighting.AmbientColor;
 
             bool orbitalCamActive = _cameraRig != null &&
                 (_cameraRig.Mode == CameraRigMode.OrbitalExterior ||
                  _cameraRig.Mode == CameraRigMode.OrbitalTacticalHigh ||
                  _cameraRig.Mode == CameraRigMode.BowDockingCollar);
+            if (inArena && _arenaStage.TerrainGrid != null)
+                InteriorLighting.ApplyOutsideAmbient(_arenaStage.ActiveBiomeLighting.AmbientColor);
+            else if (inArena || inSurface || (orbitalCamActive && CurrentStage != TacSimActiveStage.StationWalk))
+                InteriorLighting.ApplyOutsideAmbient(InteriorLighting.OutsideSky);
+            else
+                InteriorLighting.ApplyAmbient();
             SetActiveIfChanged(_station != null ? _station.gameObject : null, CurrentStage == TacSimActiveStage.StationWalk);
             SetActiveIfChanged(_shipInterior != null ? _shipInterior.gameObject : null, CurrentStage == TacSimActiveStage.ShipInteriorWalk || CurrentStage == TacSimActiveStage.ShipHelmSeated);
             SetActiveIfChanged(_spaceStage != null ? _spaceStage.gameObject : null, CurrentStage == TacSimActiveStage.ShipHelmSeated || (CurrentStage == TacSimActiveStage.ShipInteriorWalk && orbitalCamActive));

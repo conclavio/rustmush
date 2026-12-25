@@ -2,9 +2,11 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using TacSim.Arena;
+using TacSim.Character;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.Space;
+using TacSim.Surface;
 using TacSim.World;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -163,15 +165,49 @@ namespace TacSim.Tests
             {
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{ ""seated"": true, ""match"": 1, ""callsign"": ""ONE"" }"));
                 director.SyncFrame(isAboardShip: false, isTextInputFocused: false);
-                Assert.AreEqual(arena.ActiveBiomeLighting.AmbientColor.r, RenderSettings.ambientLight.r, $"visit {visit}");
+                AssertAmbient(arena.ActiveBiomeLighting.AmbientColor, InteriorLighting.OutsideEquator, InteriorLighting.OutsideGround);
 
-                // In Unity this is the color of the sky too. The stubs keep the two apart.
-                RenderSettings.ambientSkyColor = RenderSettings.ambientLight;
                 arena.ExitArena();
                 director.SyncFrame(isAboardShip: false, isTextInputFocused: false);
-                Assert.AreEqual(InteriorLighting.AmbientSky.r, RenderSettings.ambientSkyColor.r, $"visit {visit}");
-                RenderSettings.ambientLight = RenderSettings.ambientSkyColor;
+                AssertInteriorAmbient();
             }
+        }
+
+        // The brighter light of the rooms must not flatten the dark side of a hull or of the ground.
+        [Test]
+        public void TheGroundAndTheViewOfTheHullKeepTheDarkerAmbientLight()
+        {
+            var surface = new GameObject("Surface").AddComponent<SurfaceMiningController>();
+            surface.transform.SetParent(_root.transform, false);
+            var rig = new GameObject("Rig").AddComponent<TacSimCameraRig>();
+            rig.transform.SetParent(_root.transform, false);
+            var director = new TacSimStageDirector(null, null, null, surface, null, rig, null, null);
+
+            director.SyncFrame(isAboardShip: true, isTextInputFocused: false);
+            AssertInteriorAmbient();
+            foreach (var mode in new[] { CameraRigMode.OrbitalExterior, CameraRigMode.OrbitalTacticalHigh, CameraRigMode.BowDockingCollar })
+            {
+                rig.SetMode(mode);
+                director.SyncFrame(isAboardShip: true, isTextInputFocused: false);
+                AssertAmbient(InteriorLighting.OutsideSky, InteriorLighting.OutsideEquator, InteriorLighting.OutsideGround);
+            }
+            rig.SetMode(CameraRigMode.ThirdPersonWalk);
+            director.SyncFrame(isAboardShip: true, isTextInputFocused: false);
+            AssertInteriorAmbient();
+
+            surface.EnterSurfaceMode();
+            director.SyncFrame(isAboardShip: true, isTextInputFocused: false);
+            AssertAmbient(InteriorLighting.OutsideSky, InteriorLighting.OutsideEquator, InteriorLighting.OutsideGround);
+        }
+
+        private static void AssertInteriorAmbient() =>
+            AssertAmbient(InteriorLighting.AmbientSky, InteriorLighting.AmbientEquator, InteriorLighting.AmbientGround);
+
+        private static void AssertAmbient(Color sky, Color equator, Color ground)
+        {
+            Assert.AreEqual(sky, RenderSettings.ambientSkyColor);
+            Assert.AreEqual(equator, RenderSettings.ambientEquatorColor);
+            Assert.AreEqual(ground, RenderSettings.ambientGroundColor);
         }
 
         // B-563
