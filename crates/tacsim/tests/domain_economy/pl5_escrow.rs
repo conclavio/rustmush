@@ -419,6 +419,15 @@ async fn pl5_a_house_orders_a_dray_with_no_hold() {
     let exchange = station_room(&rig.tw, STICKNEY, "room.p08_exchange");
     crate::driving_rig::teleport(&mut rig.tw, GOD, exchange);
     assert_eq!(fund(&mut rig, GOD), serde_json::Value::Null);
+    // To ask for every organization's business is to ask for orders and bays, not for this.
+    let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    let asked = serde_json::json!({
+        "sections": ["recipes"], "recipe": "dray", "include_every_organization": true,
+    });
+    let every = crate::support::pull_feed(&mut rig.tw, GOD, feed, asked);
+    let row = &every["recipes"]["yard"]["rows"][0];
+    assert!(row["quote"].is_object(), "{row}");
+    assert_eq!(row["fund"], serde_json::Value::Null);
 
     // Staff fund the House (Q-48-55's income is EX.9's).
     let price = crate::driving_rig::staff_hand(&mut rig, |ctx| {

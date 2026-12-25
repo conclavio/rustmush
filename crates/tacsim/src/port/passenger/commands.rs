@@ -92,7 +92,7 @@ pub(crate) fn close(ctx: &impl Reads, npc: ObjId, asker: ObjId) -> bool {
         .is_some_and(|p| p.enabled && p.validate().is_ok());
     enabled
         && w.is_connected(asker)
-        && npc_object.location.is_some()
+        && crate::marks::in_the_open(w, npc)
         && w.get(asker)
             .is_some_and(|p| p.location == npc_object.location)
         && ctx.perceives(asker, npc)

@@ -358,7 +358,44 @@ fn sampled(world: &mut M8World, core: ObjId) {
     stand(world, desk);
     let shop = shop_agrees(world, captain);
     assert_eq!(shop["fit"]["hulls"], serde_json::json!([]), "{shop}");
+    // With both of them inside the shop she is told of once (R1-02-04).
+    let inside = world.deployment.hardware.factory;
+    stand(world, inside);
+    let shop = shop_agrees(world, captain);
+    let hulls = shop["fit"]["hulls"].as_array().expect("the hulls");
+    assert_eq!(hulls.len(), 1, "{shop}");
     stand(world, gallery);
+
+    // R1-02-06: what the shop itself would refuse is refused at its counter. While the economy is
+    // frozen no money moves, and it tells of no core. A hull that is frozen for recovery is nobody's
+    // to refit.
+    let freeze = |world: &mut M8World, frozen: bool| {
+        crate::support::with_ctx(&mut world.rig.tw, |ctx| {
+            mush_economy::set_economy_frozen(ctx, frozen)
+        });
+    };
+    assert_eq!(hulls[0]["can_fit"], true, "{shop}");
+    freeze(world, true);
+    let shop = shop_agrees(world, captain);
+    let stopped = tacsim::port::credit::MONEY_STOPPED;
+    assert_eq!(shop["classes"][0]["buy_blocked_text"], stopped, "{shop}");
+    let said = run(
+        &mut world.rig.tw,
+        captain,
+        &format!("+core/sell #{}", core.0),
+    );
+    assert!(said.contains(stopped), "{said}");
+    freeze(world, false);
+    let hold = |world: &mut M8World, held: bool| {
+        crate::support::with_ctx(&mut world.rig.tw, |ctx| {
+            mush_economy::set_asset_frozen(ctx, hull, held, None)
+        });
+    };
+    hold(world, true);
+    let shop = shop_agrees(world, captain);
+    let refused = &shop["fit"]["hulls"][0]["fit_blocked_text"];
+    assert_eq!(refused, &CORE_NOT_YOURS.replace("{hull}", "Salt Moth"));
+    hold(world, false);
 
     let buyer = world.rig.tw.spawn_player("Core Buyer");
     let says = |world: &mut M8World, line: String| {

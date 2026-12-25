@@ -2,9 +2,9 @@
 //! a walk of every contract in the game.
 //!
 //! A contract is a typed record under the hired person's number, so nothing in the family says whom an
-//! employer has. This index does, in RAM. [`fill`] reads the contracts once, at the first port fire
-//! after a boot, and from then on the observer of [`register`] follows each change. Until it is
-//! filled, [`of`] walks the contracts.
+//! employer has. This index does, in RAM. [`fill`] reads the contracts once, at the boot, and from then
+//! on the observer of [`register`] follows each change. When the boot could not read them all, each port
+//! fire tries again, and until it is filled [`of`] walks the contracts.
 //!
 //! The observer knows both the employer that a contract had and the one that it has, so it also tells
 //! them of the change ([`crate::port_jobs_feed::crew_changed`]).
@@ -87,7 +87,7 @@ pub(super) fn register(reg: &mut Registrar<'_>) {
 }
 
 /// Read every contract into the index, once.
-pub(super) fn fill(ctx: &mut Ctx<'_>) {
+pub(crate) fn fill(ctx: &mut Ctx<'_>) {
     if ctx
         .w
         .module_state::<Hires>()
@@ -156,6 +156,13 @@ pub(crate) fn of(ctx: &impl Reads, employer: ObjId) -> (Vec<CrewContract>, bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The index is whole from the boot on, before the first port fire.
+    #[test]
+    fn the_hires_are_known_from_the_boot_on() {
+        let tw = crate::port_feed_wire::test_rig::wired_world();
+        assert_eq!(is_hired(tw.world(), ObjId(7)), Ok(false));
+    }
 
     #[test]
     fn a_hired_person_is_found_under_their_employer_alone() {

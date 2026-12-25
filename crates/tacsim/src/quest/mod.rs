@@ -55,8 +55,7 @@ fn close_world(w: &World, npc: ObjId, actor: ObjId) -> bool {
         && !mush_sim::deployed::is_custodied(w, npc)
         && !mush_sim::deployed::is_custodied(w, actor)
         && w.is_connected(actor)
-        && object.location.is_some()
-        && !object.flags.intersects(Flags::GOING | Flags::DARK)
+        && crate::marks::in_the_open(w, npc)
         && w.get(actor).is_some_and(|p| {
             p.location == object.location && !p.flags.intersects(Flags::GOING | Flags::DARK)
         })

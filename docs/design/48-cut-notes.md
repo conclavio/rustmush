@@ -752,6 +752,15 @@ Row: §7.1 EX.1b; Q-48-49, Q-48-56; doc 48b G-6, G-7, G-8. Stacked on EX.1a (#63
 - **Collecting the locker's charge**: EX.4.
 - **Station and site venues**: none exists; `venue_room` is where each gets its row.
 
+**Open question for the owner** (found 2026-12-24). When an officer sells into a bid out of the hold of
+an organization's ship, is the officer paid, or the organization?
+- Today the officer is paid, by `+market/sell` and by a `sell` step of a plan. What they buy into that hold
+  they also pay for themselves, so to pay only the sale to the organization would take an officer's outlay.
+- `+market/sell` has no `as=`. If the organization is to be paid, the purchase and the sale both need it,
+  and a plan has to carry it.
+- A hauling house's helm sells its house's cargo through its own purse, and must go on doing so.
+- Any other vault is settled: goods in it are sold into a bid only by its owner (`trade::sale_source`).
+
 ## EX.2
 
 **Survey.**

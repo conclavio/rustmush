@@ -8,8 +8,8 @@
 //! 1. `+bay/strip` takes the escort's visual sight off: one lot of
 //!    `tacsim.part.sensor.visual_mk1` with a `Stripped` row naming the escort.
 //! 2. `@inv/split` on it refuses at once: a part is one identified lot (Q-39-27).
-//! 3. The seller lists **that lot** on the yard's board (`@market/vendor stock … lot=<lot>`): the
-//!    listing holds the lot itself, so the bay will not take it into an order meanwhile.
+//! 3. The seller lists **that lot** on the yard's board (`+market/post <lot>`): the listing
+//!    holds the lot itself, so the bay will not take it into an order meanwhile.
 //! 4. The buyer quotes and accepts it: the sale hands **the lot itself** to the buyer's berthed
 //!    hold — the same id, its row unchanged — never a tranche.
 //! 5. The buyer's scout's sight is wrecked; `+bay/fit` holds the lot for the order and fits it.
@@ -21,10 +21,8 @@
 //!
 //! **Seeds** (doc 43 rule 2.3 #4; doc 36a §8): the escort and the scout reach their captains'
 //! titles by staff (`@asset/transfer`, `@unit/create` + `@asset/title`) and the bays by staff
-//! placement, as IN.1's story does; the seller is made a broker of Stickney Yards
-//! (`@org/grant … economy.account.post`), which is what lets them list on the yard's board; the
-//! wrecked sight is staff damage through the unit's one plan path; the vacated claim is staff's
-//! `vacate_claim` (GC.8's seam). Every claim — the strip, the refusal, the listing, the sale, the
+//! placement, as IN.1's story does; the wrecked sight is staff damage through the unit's one plan
+//! path; the vacated claim is staff's `vacate_claim` (GC.8's seam). Every claim — the strip, the refusal, the listing, the sale, the
 //! fit, the hot refusal — is reached by the player's command.
 //!
 //! **No site**: the cut is port-side, so it has no 256/512 pair (IN.4's precedent).
@@ -267,27 +265,11 @@ async fn in2_a_sight_stripped_at_stickney_is_sold_bought_and_fitted_to_a_scout()
     assert!(split.contains("that is a part"), "{split}");
     assert!(drain(&mut rig.tw).is_empty(), "the refusal stages nothing");
 
-    // (3) The seller, a broker of the yard, lists that lot on the yard's board.
-    let vendor = port_map(&rig.tw, STICKNEY).vendors[&cid("stickney_yards")]
-        .vendor
-        .expect("the yard's vendor");
-    let org = market(&rig)
-        .vendor(mush_market::VendorId(vendor))
-        .map(|v| v.org)
-        .expect("the yard's org");
-    let granted = run(
-        &mut rig.tw,
-        GOD,
-        &format!("@org/grant #{}=#{} economy.account.post", seller.0, org.0),
-    );
-    assert!(!granted.contains("Permission denied"), "{granted}");
+    // (3) The seller lists that lot on the yard's board.
     let listed = run(
         &mut rig.tw,
         seller,
-        &format!(
-            "@market/vendor stock #{vendor}=tacsim:{SIGHT_PART} price=1500000 endpoint={} lot={lot}",
-            seller_hold.0
-        ),
+        &format!("+market/post {lot} price=1500000"),
     );
     let queued = drain(&mut rig.tw);
     assert_eq!(queued.len(), 1, "the listing holds its lot: {listed}");
@@ -396,10 +378,7 @@ async fn in2_a_sight_stripped_at_stickney_is_sold_bought_and_fitted_to_a_scout()
     let listed = run(
         &mut rig.tw,
         seller,
-        &format!(
-            "@market/vendor stock #{vendor}=tacsim:{MOUNT_PART} price=900000 endpoint={} lot={mount}",
-            seller_hold.0
-        ),
+        &format!("+market/post {mount} price=900000"),
     );
     let queued = drain(&mut rig.tw);
     land_all(&mut rig, &queued);
@@ -415,7 +394,7 @@ async fn in2_a_sight_stripped_at_stickney_is_sold_bought_and_fitted_to_a_scout()
     let withdrawn = run(
         &mut rig.tw,
         seller,
-        &format!("@market/vendor withdraw {mount_listing}"),
+        &format!("+market/withdraw {mount_listing}"),
     );
     let queued = drain(&mut rig.tw);
     assert_eq!(queued.len(), 1, "the release is staged: {withdrawn}");

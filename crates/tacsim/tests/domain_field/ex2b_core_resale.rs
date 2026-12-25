@@ -228,6 +228,32 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
         let money = made[money].as_str().expect("money");
         assert!(quote.contains(money), "{money}: {quote}");
     }
+    // R1-02-06: nobody takes it while no money moves, nor from a seller who cannot be paid, and such
+    // a seller makes no offer.
+    let staff = |world: &mut M8World, act: &dyn Fn(&mut mush_core::Ctx<'_>) -> bool| {
+        assert!(crate::support::with_ctx(&mut world.rig.tw, act));
+    };
+    staff(&mut world, &|ctx| {
+        mush_economy::set_economy_frozen(ctx, true)
+    });
+    let made = shop_agrees(&mut world, buyer)["offers"]["rows"][0].clone();
+    let stopped = tacsim::port::credit::MONEY_STOPPED;
+    assert_eq!(made["accept_blocked_text"], stopped, "{made}");
+    staff(&mut world, &|ctx| {
+        mush_economy::set_economy_frozen(ctx, false)
+    });
+    use mush_economy::AccountStatus::{Active, Frozen};
+    staff(&mut world, &|ctx| {
+        mush_economy::set_account_status(ctx, payer, Frozen)
+    });
+    let made = shop_agrees(&mut world, buyer)["offers"]["rows"][0].clone();
+    assert_eq!(made["accept_blocked_text"], r::RESALE_UNPAYABLE, "{made}");
+    let theirs = shop_agrees(&mut world, pilot);
+    let refused = &theirs["cores"][0]["offer_blocked_text"];
+    assert_eq!(refused, r::RESALE_NO_PAYEE, "{theirs}");
+    staff(&mut world, &|ctx| {
+        mush_economy::set_account_status(ctx, payer, Active)
+    });
     let _ = told(&mut world);
     let line = format!("+core/accept #{}=go", core.0);
     let events = world

@@ -15,8 +15,7 @@ const sends = ({ acts }: FoundryCard) => acts.map(({ label, command, reason, nam
 
 describe("the relay foundry", () => {
   it("shows its counts to an official who stands there, and to nobody else", () => {
-    const full =
-      "The relay registry can host 13 private pairs, and the foundry has issued 8 blanks for them; it takes no more.";
+    const issued = "The finite foundry stock was already issued.";
     const card = foundryCard(official["relay_foundry"]);
     expect(card).toMatchObject({ title: "Lunar entanglement foundry", state: "in service", tone: "accent" });
     expect(card.lines).toEqual([
@@ -25,7 +24,7 @@ describe("the relay foundry", () => {
       "Pairs made: 3 of 13.",
       "The starting blanks are issued.",
     ]);
-    expect(sends(card)).toEqual([["Issue Stock", null, full, "the foundry issues its starting blanks once"]]);
+    expect(sends(card)).toEqual([["Issue Stock", null, issued, "the foundry issues its starting blanks once"]]);
     // No count and no zero, and no button.
     const other = foundryCard(stranger["relay_foundry"]);
     expect(other.lines).toEqual(["It stands at Visiting Berth Gallery, and Concord Orbital Access runs it."]);

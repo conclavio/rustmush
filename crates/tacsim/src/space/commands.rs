@@ -6361,7 +6361,7 @@ pub(super) fn resolve_docking_target(
     let trimmed = token.trim();
     let lower = trimmed.to_ascii_lowercase();
 
-    // 1. Check disabled contacts in the hull's active bubble or `SpaceBubbleBook::derelicts`.
+    // 1. Check disabled contacts in the hull's active bubble, and the derelict she holds.
     if let Some(book) = w.module_state::<SpaceBubbleBook>() {
         if let Some(active) = book.active_for_hull(hull) {
             let own_ship_id = active.carrier_ship_id_for(hull);
@@ -6408,26 +6408,21 @@ pub(super) fn resolve_docking_target(
             }
         }
 
-        // Also check `SpaceBubbleBook::derelicts`:
         let parsed_obj = trimmed
             .strip_prefix('#')
             .or_else(|| trimmed.strip_prefix("ship."))
             .and_then(|s| s.parse::<u32>().ok())
             .map(ObjId);
-        // `SF.R25` (doc 35d §6.2): only a derelict this hull can reach is a target: one in her
-        // own bubble's domain, or the one she already holds by clamp or tow.
-        let own_domain = book.active_for_hull(hull).map(|a| a.domain);
+        // The one she already holds by clamp or tow is a target too, whatever her sensors say. Any
+        // other derelict on record is answered like one that is not there (`D-35-10`).
         let held = book
             .clamped_derelicts
             .get(&hull)
             .copied()
             .or_else(|| book.active_tows.get(&hull).map(|t| t.derelict_hull));
-        for (&derelict_hull, record) in &book.derelicts {
-            if w.get(derelict_hull).is_none()
-                || (Some(record.domain) != own_domain && Some(derelict_hull) != held)
-            {
-                continue;
-            }
+        if let Some(derelict_hull) =
+            held.filter(|held| book.derelicts.contains_key(held) && w.get(*held).is_some())
+        {
             let dname = display_name(w, derelict_hull);
             if trimmed.eq_ignore_ascii_case("derelict")
                 || parsed_obj == Some(derelict_hull)
@@ -7438,6 +7433,30 @@ pub(super) fn tow_masses(w: &World, hull: ObjId, derelict: ObjId) -> Result<(u32
     Ok((tug_dry_mass_t, derelict_dry_mass_t))
 }
 
+/// Whether `token` names `derelict`, which `hull` has in her collar: by the word `derelict`, by her
+/// number, or by her id among the contacts of the bubble, which the clients send.
+fn names_derelict(w: &World, hull: ObjId, derelict: ObjId, token: &str) -> bool {
+    let number = token
+        .strip_prefix('#')
+        .or_else(|| token.strip_prefix("ship."))
+        .and_then(|s| s.parse::<u32>().ok())
+        .map(ObjId);
+    token.eq_ignore_ascii_case("derelict")
+        || number == Some(derelict)
+        || w.module_state::<SpaceBubbleBook>()
+            .and_then(|book| book.active_for_hull(hull))
+            .is_some_and(|active| {
+                let mut ids = active.bubble.ships.keys();
+                ids.any(|id| {
+                    id.eq_ignore_ascii_case(token)
+                        && active
+                            .hull_for_ship_id(id)
+                            .unwrap_or(active.interdictor_hull)
+                            == derelict
+                })
+            })
+}
+
 fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     let raw = ctx.args.raw().trim().to_owned();
@@ -7478,17 +7497,10 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
     let clamped_derelict = derelict_to_tow(ctx.w, hull)?;
 
-    if !raw.is_empty()
-        && let Some(parsed_id) = raw
-            .strip_prefix('#')
-            .or_else(|| raw.strip_prefix("ship."))
-            .and_then(|s| s.parse::<u32>().ok())
-            .map(ObjId)
-        && parsed_id != clamped_derelict
-    {
+    if !raw.is_empty() && !names_derelict(ctx.w, hull, clamped_derelict, &raw) {
         return Err(CmdError::msg(format!(
-            "Ship is hard-docked to derelict #{}, not #{}.",
-            clamped_derelict.0, parsed_id.0
+            "Ship is hard-docked to derelict #{}, and the tow line takes no other.",
+            clamped_derelict.0
         )));
     }
 
@@ -9597,6 +9609,81 @@ mod space_engineering_tests {
                 check_eq!(held, refused[place], "{name}: {order}: {heard:?}");
             }
         }
+        Ok(())
+    }
+
+    /// **A derelict that her sensors do not hold is answered like one that is not there**, also when she is on
+    /// record (`D-35-10`): the dock names her once they do, or while the ship has her in the collar.
+    #[test]
+    fn a_dock_does_not_tell_of_a_derelict_out_of_sight() -> TestResult {
+        let (mut tw, hull, crew) = setup_active_bubble_world("command")?;
+        let w = tw.world_mut();
+        let wreck = w.create(mush_core::ObjKind::Thing, "Cold Wreck", ObjId(1), None)?;
+        let id = format!("hull.{}", wreck.0);
+        let mut ship = SpaceShipState::new_corvette(
+            id.clone(),
+            "Cold Wreck",
+            crate::space::BELT_RAIDER_PARTY,
+            [240_000, 0, 0],
+            [0; 3],
+        );
+        ship.emcon = EmconPosture::Ghost;
+        ship.heat_permille = 0;
+        ship.status = HullStatus::DisabledDerelict {
+            epoch_open: true,
+            life_support_remaining_s: 1,
+        };
+        let record = crate::space::tick::SpaceDerelictRecord {
+            hull: wreck,
+            domain: DomainId(77),
+            disabled_at_ic_s: 1_000,
+            epoch_open: true,
+            life_support_remaining_s: 1,
+            life_support_checked_wall_s: 0,
+            assessment: None,
+            salvage_title_status: None,
+        };
+        let tokens = ["derelict", "cold wreck", &id, &wreck.to_string()].map(str::to_owned);
+        let asked = |tw: &mush_testkit::TestWorld| {
+            tokens.clone().map(|token| {
+                let found = resolve_docking_target(tw.world(), hull, &token);
+                found.map_err(|error| error.to_string().replace(&token, "?"))
+            })
+        };
+        let none = asked(&tw);
+        check!(none.iter().all(Result::is_err), "{none:?}");
+        let book = |tw: &mut mush_testkit::TestWorld, change: &dyn Fn(&mut SpaceBubbleBook)| {
+            if let Some(book) = tw.world_mut().module_state_mut::<SpaceBubbleBook>() {
+                change(book);
+            }
+        };
+        book(&mut tw, &|book| {
+            book.derelicts.insert(wreck, record.clone());
+        });
+        check_eq!(asked(&tw), none, "on record, and not in the bubble");
+        book(&mut tw, &|book| {
+            if let Some(active) = book.active_for_hull_mut(hull) {
+                active.bubble.insert_ship(ship.clone());
+            }
+        });
+        check_eq!(asked(&tw), none, "in the bubble, and out of sight");
+        let heard = tw.run(crew, "+helm/dock derelict");
+        check!(sys_contains(&heard, "Unknown docking target"), "{heard:?}");
+
+        book(&mut tw, &|book| {
+            book.clamped_derelicts.insert(hull, wreck);
+        });
+        check!(asked(&tw)[0].is_ok(), "in the collar");
+        book(&mut tw, &|book| {
+            book.clamped_derelicts.clear();
+            let active = book.active_for_hull_mut(hull);
+            if let Some(ship) = active.and_then(|active| active.bubble.ships.get_mut(&id)) {
+                ship.heat_permille = 900;
+                ship.pos_m = [20_000, 0, 0];
+            }
+        });
+        let seen = asked(&tw);
+        check!(seen.iter().all(Result::is_ok), "{seen:?}");
         Ok(())
     }
 

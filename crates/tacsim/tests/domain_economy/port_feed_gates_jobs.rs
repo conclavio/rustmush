@@ -597,6 +597,30 @@ async fn port_feed_gates_match_the_commands() {
     assert!(left.all(|row| row["job"] != gone), "{seen}");
 }
 
+/// A commission is a contract that the pilot files, so one who has as many open as anybody may is told
+/// so before they press (R1-02-08).
+#[test]
+fn a_survey_is_not_offered_to_a_pilot_with_no_room_for_a_contract() {
+    let mut rig = stocked();
+    // Without a ship: a charter is among the contracts that count for its pilot's drafts.
+    let who = crate::ex6_haul::shipper(&mut rig);
+    let survey = |seen: &Value| {
+        let mut board = rows(seen, "board").iter();
+        board.find(|row| row["kind"] == "survey").cloned()
+    };
+    let seen = agree(&mut rig, who, "ceres");
+    assert_eq!(survey(&seen).expect("a survey")["can_take"], true);
+    for n in 0..mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER {
+        let said = run(&mut rig.tw, who, &format!("@contract/draft Deal {n}"));
+        assert!(said.contains(&format!("Deal {n}")), "{said}");
+    }
+    // The command says the same: `agree` asks it.
+    let seen = agree(&mut rig, who, "ceres");
+    let why = survey(&seen).expect("a survey")["take_blocked_text"].clone();
+    let why = why.as_str().expect("a refusal");
+    assert!(why.contains("the most open contracts allowed"), "{why}");
+}
+
 /// `who` docks their ship at `port` by hand, out of free flight, with the tape of a client.
 fn dock_by_hand(rig: &mut Rig, who: ObjId, port: &str) {
     let out = run(&mut rig.tw, who, "+helm/decouple");

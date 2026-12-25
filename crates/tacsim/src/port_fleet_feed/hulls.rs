@@ -44,6 +44,19 @@ const MAX_RECENT_ORDER_LOGS: usize = 8;
 #[derive(Clone, Debug, Default)]
 pub(super) struct ForecastLimiter(Arc<Mutex<ChartRateLimiter>>);
 
+/// **Whether `actor` may have a sailing plan dry-run now**, or the second from which they may.
+/// `port.fleet`, `+ship/order check` and `+ship/plan` ask this one limit, because each of them does the
+/// same work, so what a player asks of one counts for the others.
+pub(crate) fn admit_forecast(w: &World, actor: ObjId) -> Result<(), Option<i64>> {
+    let limiter = w.module_state::<ForecastLimiter>().ok_or(None)?;
+    let mut limiter = limiter.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if limiter.admit(actor, w.now()) {
+        Ok(())
+    } else {
+        Err(limiter.admits_from(actor))
+    }
+}
+
 /// The dry run of a plan for its reader.
 #[derive(Default)]
 struct Forecasts {
@@ -653,14 +666,9 @@ fn forecasts_of(
     let w = ctx.world();
     let mut from_utc = None;
     let by_step = executor::forecasts(ctx, view, plan, || {
-        w.module_state::<ForecastLimiter>().is_some_and(|limiter| {
-            let mut limiter = limiter.0.lock().unwrap_or_else(PoisonError::into_inner);
-            let admitted = limiter.admit(actor, w.now());
-            if !admitted {
-                from_utc = limiter.admits_from(actor);
-            }
-            admitted
-        })
+        admit_forecast(w, actor)
+            .map_err(|from| from_utc = from)
+            .is_ok()
     });
     Forecasts { by_step, from_utc }
 }

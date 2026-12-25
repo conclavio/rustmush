@@ -530,18 +530,19 @@ async fn port_feed_gates_match_the_commands() {
 }
 
 /// **An organization's listing is told to all who act for it**, and says so. One of them who may not
-/// take the goods back out of the lister's own locker reads the command's refusal. An offer to one
+/// take the goods back out of its stores reads the command's refusal. An offer to one
 /// person names them to its seller, and nobody else learns of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_organizations_listing_is_its_officers_business() {
     let mut rig = stocked();
     let mut heard = Heard::default();
-    let (officer, locker) = trader(&mut rig, "Officer", 54);
+    let (officer, _) = trader(&mut rig, "Officer", 54);
     let (colleague, _) = trader(&mut rig, "Colleague", 55);
     let (stranger, _) = trader(&mut rig, "Stranger", 56);
     for line in [
         "@org/create Lark".to_owned(),
         format!("@org/grant #{}=Lark economy.account.post", officer.0),
+        format!("@org/grant #{}=Lark vault.withdraw", officer.0),
         format!("@org/grant #{}=Lark economy.account.post", colleague.0),
         format!("@account/open org:Lark={}", tacsim::CREDIT),
     ] {
@@ -562,12 +563,20 @@ async fn an_organizations_listing_is_its_officers_business() {
         account.0
     );
     let _ = run(&mut rig.tw, GOD, &line);
+    let root = {
+        let orgs = rig.tw.world().module_state::<mush_org::OrgStore>();
+        let mut orgs = orgs.expect("the organizations").state().orgs();
+        orgs.find(|org| org.name == "Lark")
+            .expect("Lark")
+            .root_scope
+    };
+    let (_, stores) = chest_of(&mut rig, &format!("org:Lark scope=#{}", root.0));
     let _ = heard.news(&mut rig);
 
     post(
         &mut rig,
         officer,
-        locker,
+        stores,
         0xe284,
         &format!(" to=#{} as=Lark", stranger.0),
     );
@@ -1695,14 +1704,16 @@ fn vault_row(frame: &Value, vault: VaultId) -> &Value {
 
 /// A thing on Ceres' exchange that backs a vault of `owner`'s, made by staff.
 fn chest(rig: &mut Rig, owner: ObjId) -> (ObjId, VaultId) {
+    chest_of(rig, &format!("#{}", owner.0))
+}
+
+/// [`chest`], for the owner that `@vault/create` reads in `owner`.
+fn chest_of(rig: &mut Rig, owner: &str) -> (ObjId, VaultId) {
     let room = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
     let thing = mush_core::ObjKind::Thing;
     let made = rig.tw.world_mut().create(thing, "chest", GOD, Some(room));
     let made = made.expect("a chest");
-    let line = format!(
-        "@vault/create chest=container:#{} owner=#{}",
-        made.0, owner.0
-    );
+    let line = format!("@vault/create chest=container:#{} owner={owner}", made.0);
     let out = run(&mut rig.tw, GOD, &line);
     let backing = mush_economy::CustodyRef::Container(made);
     let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
