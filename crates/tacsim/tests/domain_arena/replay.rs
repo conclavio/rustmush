@@ -641,6 +641,11 @@ async fn cl49_a_ships_bay_tells_its_own_runs_and_offers_no_replay() {
 
     teleport(&mut rig.tw, captain, room(&ship, "bridge"));
     assert_eq!(section(&mut rig, captain), serde_json::Value::Null);
+    let said = run(&mut rig.tw, captain, "sim start");
+    assert!(
+        said.contains("The simulator is in Engineering, past the hold."),
+        "aboard, the refusal names the place aboard: {said}"
+    );
     teleport(&mut rig.tw, captain, room(&ship, "engineering"));
     teleport(&mut rig.tw, other, room(&next, "engineering"));
     assert_eq!(section(&mut rig, captain), none);

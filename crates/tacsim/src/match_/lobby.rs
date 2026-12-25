@@ -551,6 +551,9 @@ pub enum SimError {
     /// The actor is not in one of the centre's three rooms.
     #[error("{OUTSIDE_CENTRE}")]
     OutsideCentre,
+    /// The actor is aboard a ship, and not in the compartment that holds its simulator.
+    #[error("The simulator is in Engineering, past the hold.")]
+    OutsideEngineering,
     /// The tacsim layer did not compose.
     #[error("The arena is not available on this server.")]
     Unavailable,
@@ -1356,7 +1359,17 @@ fn in_centre(w: &World, actor: ObjId) -> Result<CentreRoom, SimError> {
     if centre::centre_rooms(w).is_none() {
         return Err(SimError::NoCentre);
     }
-    centre::where_in_centre(w, actor).ok_or(SimError::OutsideCentre)
+    centre::where_in_centre(w, actor).ok_or_else(|| {
+        let aboard = w
+            .get(actor)
+            .and_then(|object| object.location)
+            .and_then(|room| crate::port::ship::hull_of_room(w, room));
+        if aboard.is_some() {
+            SimError::OutsideEngineering
+        } else {
+            SimError::OutsideCentre
+        }
+    })
 }
 
 // ---------------------------------------------------------------------------

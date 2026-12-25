@@ -41611,7 +41611,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("74%", onlineThreatSub);
                 brackets.ScreenProjectionOverrideForTests = null;
 
-                // 3. Helm Flight Deck Bar SIM DRILL button disables when ship hull is wrecked or 6-DOF docking is active
+                // 3. Helm Flight Deck Bar WALK TO SIM BAY button disables when ship hull is wrecked or 6-DOF docking is active
                 var cmds = new List<string>();
                 hud.OnCommandSubmitted += cmds.Add;
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -41630,7 +41630,7 @@ namespace TacSim.Tests
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 hud.UpdateHelmStatus(0f, "standard", space);
-                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Active docking must disable Helm SIM DRILL button");
+                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Active docking must disable Helm WALK TO SIM BAY button");
                 cmds.Clear();
                 hud.TriggerHelmTransitSimForTests();
                 Assert.AreEqual(0, cmds.Count);
@@ -41638,7 +41638,7 @@ namespace TacSim.Tests
                 space.StopDockingSession();
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"" }"));
                 hud.UpdateHelmStatus(0f, "standard", space);
-                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Wrecked hull must disable Helm SIM DRILL button");
+                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Wrecked hull must disable Helm WALK TO SIM BAY button");
                 hud.TriggerHelmTransitSimForTests();
                 Assert.AreEqual(0, cmds.Count);
             }

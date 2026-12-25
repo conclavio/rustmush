@@ -1385,7 +1385,7 @@ namespace TacSim.Tests
 
                 hud.TriggerHelmTransitSimForTests();
                 hud.TriggerHelmTransitMarketPrepForTests();
-                CollectionAssert.Contains(emitted, "ui:open_ship_sim");
+                CollectionAssert.Contains(emitted, "ui:goto_engineering");
                 CollectionAssert.Contains(emitted, "ui:open_exchange");
 
                 trade.StandAboard("#99", docked: false, settledPad: false, port: string.Empty);

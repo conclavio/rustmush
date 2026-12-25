@@ -1996,11 +1996,11 @@ namespace TacSim.UI
             _helmArrivalManifestBtn.gameObject.SetActive(false);
 
             // Wave L: In-Transit Living Bridge Activity Quick-Buttons (Onboard Sim & Dest Market Prep)
-            _helmTransitSimBtn = CreateButton(primaryBtnStrip.transform, "SIM DRILL", new Color(0.54f, 0.36f, 0.10f), () =>
+            _helmTransitSimBtn = CreateButton(primaryBtnStrip.transform, "WALK TO SIM BAY", new Color(0.54f, 0.36f, 0.10f), () =>
             {
                 if (_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive))
                     return;
-                OnCommandSubmitted?.Invoke("ui:open_ship_sim");
+                OnCommandSubmitted?.Invoke("ui:goto_engineering");
             });
             ConfigureTopStripButtonLabel(_helmTransitSimBtn);
             _helmTransitSimBtn.gameObject.SetActive(false);
@@ -6236,7 +6236,7 @@ namespace TacSim.UI
                         string simBayBtnLabel = engSimCareer != null
                             ? $"Combat Sim Bay ({(engSimCareer.AllAce ? "All Ace" : $"{engSimCareer.ClearedDrills}/{engSimCareer.TotalDrills}")})"
                             : "Combat Sim Bay";
-                        AddQuickBtn(simBayBtnLabel, () => OnCommandSubmitted?.Invoke("ui:open_ship_sim"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                        AddQuickBtn(simBayBtnLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), isQuestHighlight: true, tone: QuickActionTone.Ready);
                         if (engSimCareer != null && !string.IsNullOrEmpty(engSimCareer.RecommendedDrillId))
                         {
                             string recId = engSimCareer.RecommendedDrillId;

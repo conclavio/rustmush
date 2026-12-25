@@ -4821,10 +4821,16 @@ namespace TacSim.Core
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
 
-            if (cmd == "ui:open_ship_sim")
+            // The simulator takes orders only from its own compartment, so elsewhere every button leads there.
+            if (cmd == "ui:goto_engineering")
             {
                 if (Audio != null) Audio.PlayUiClick();
-                OpenOnboardShipSimModal();
+                if (Player != null && Player.IsSeatedAtHelm)
+                    StandFromHelm();
+                if (ShipInterior != null && string.Equals(ShipInterior.ActiveCompartmentId, "engineering", StringComparison.OrdinalIgnoreCase))
+                    OpenOnboardShipSimModal();
+                else
+                    PlotShipWayfinderRoute("engineering", autoWalk: true);
                 return;
             }
             if (cmd == "ui:open_ship_hold")
@@ -4837,17 +4843,6 @@ namespace TacSim.Core
             {
                 if (Audio != null) Audio.PlayUiClick();
                 OpenCrewShipLogModal();
-                return;
-            }
-            if (cmd == "ui:goto_engineering")
-            {
-                if (Audio != null) Audio.PlayUiClick();
-                if (Player != null && Player.IsSeatedAtHelm)
-                    StandFromHelm();
-                if (ShipInterior != null && string.Equals(ShipInterior.ActiveCompartmentId, "engineering", StringComparison.OrdinalIgnoreCase))
-                    OpenOnboardShipSimModal();
-                else
-                    PlotShipWayfinderRoute("engineering", autoWalk: true);
                 return;
             }
             if (cmd == "ui:open_map" || cmd == "ui:solar_map")
