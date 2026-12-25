@@ -5849,6 +5849,13 @@ fn helm_approach(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // Doc 44 unit MW.12: her drones fly home to where she stands, so she holds her station
     // while any is out.
     refuse_while_drones_are_out(ctx.w, hull, None)?;
+    if let Some(session) = ctx
+        .w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|book| book.cluster_sessions.get(&hull))
+    {
+        refuse_matched_approach(session, spec)?;
+    }
     let burned_kg = debit_hull_propellant_for_dv(ctx, hull, 12, true)?;
 
     let now_ic = ctx.w.world_ic_now().at;
@@ -8345,6 +8352,24 @@ pub(super) fn require_match(
     .map_err(CmdError::msg)
 }
 
+/// Refuse an approach to the rock `spec` that she is matched to and near enough to work: it would
+/// burn reaction mass and drop the match. Too close to launch drones, an approach is what takes her
+/// back out to the standoff, so it stands.
+fn refuse_matched_approach(
+    session: &super::mining::ActiveClusterMiningSession,
+    spec: &super::mining::ClusterRockSpec,
+) -> Result<(), CmdError> {
+    if require_match(session, spec, "").is_ok()
+        && super::sortie::too_close_to_launch(session.ship_pos_m, spec.pos_m).is_none()
+    {
+        return Err(CmdError::msg(format!(
+            "You are already matched to Block {} and near enough to work it; no approach is needed.",
+            spec.letter
+        )));
+    }
+    Ok(())
+}
+
 /// Refuse a second cycle of the mining laser while one runs.
 pub(super) fn refuse_second_laser(
     session: &super::mining::ActiveClusterMiningSession,
@@ -9685,6 +9710,35 @@ mod space_engineering_tests {
         let seen = asked(&tw);
         check!(seen.iter().all(Result::is_ok), "{seen:?}");
         Ok(())
+    }
+
+    /// 53a B-321: an approach is refused only to the rock she is matched to, inside the envelope of
+    /// the match and outside the reach where drones cannot launch.
+    #[test]
+    fn b321_an_approach_to_the_matched_rock_is_refused_where_it_would_gain_nothing() {
+        let rock = |letter| super::super::mining::ClusterRockSpec {
+            letter,
+            alias: "ORE_A".into(),
+            spectral: super::super::mining::SpectralClass::SType,
+            pos_m: [0, 0, 0],
+            vel_mmps: [0, 0, 0],
+            gross_t: 120,
+            tenure: crate::port::def::Tenure::Commons,
+            holder_org: None,
+        };
+        let mut session = super::super::sortie::rig::session(Vec::new());
+        let refused = |session: &super::super::mining::ActiveClusterMiningSession, letter| {
+            refuse_matched_approach(session, &rock(letter)).is_err()
+        };
+        assert!(refused(&session, 'A'));
+        assert!(!refused(&session, 'B'), "another rock");
+        session.ship_pos_m = [249, 0, 0];
+        assert!(!refused(&session, 'A'), "too close to launch from");
+        session.ship_pos_m = [2_001, 0, 0];
+        assert!(!refused(&session, 'A'), "past the envelope");
+        session.ship_pos_m = [600, 0, 0];
+        session.matched_rock = None;
+        assert!(!refused(&session, 'A'), "not matched");
     }
 
     #[test]

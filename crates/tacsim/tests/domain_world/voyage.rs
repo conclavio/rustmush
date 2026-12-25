@@ -16644,6 +16644,34 @@ fn dray_p_matched_at_ceres_halo(rig: &mut Rig) -> (ObjId, ObjId, VaultId) {
     (pilot, hull, vault)
 }
 
+/// 53a B-321: an approach to the rock she is matched to is refused: it burns nothing and the match
+/// stands. One to another rock goes on as before.
+#[tokio::test]
+async fn b321_an_approach_to_the_matched_rock_is_refused_and_keeps_the_match() {
+    let mut rig = stocked();
+    let (pilot, hull, _) = dray_p_matched_at_ceres_halo(&mut rig);
+    let course = |rig: &Rig| {
+        let session = &rig
+            .tw
+            .world()
+            .module_state::<tacsim::space::SpaceBubbleBook>()
+            .expect("SpaceBubbleBook")
+            .cluster_sessions[&hull];
+        (session.matched_rock, session.approaching_rock)
+    };
+    let refused = run(&mut rig.tw, pilot, "+helm/approach A");
+    assert!(refused.contains("already matched to Block A"), "{refused}");
+    assert!(!refused.contains("burned"), "{refused}");
+    assert!(drain_space_and_industry(&mut rig.tw).is_empty());
+    assert_eq!(course(&rig), (Some('A'), None));
+    let ordered = run(&mut rig.tw, pilot, "+helm/approach B");
+    assert!(
+        ordered.contains("Braking approach ordered toward Block B"),
+        "{ordered}"
+    );
+    assert_eq!(course(&rig), (None, Some('B')));
+}
+
 /// The vault of `hull`'s cluster's Block A deposit.
 fn block_a_vault(tw: &TestWorld, hull: ObjId) -> VaultId {
     let book = tw
