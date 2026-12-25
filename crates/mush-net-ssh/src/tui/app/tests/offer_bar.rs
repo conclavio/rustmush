@@ -21,6 +21,7 @@ pub(super) fn offered(ids: &[&str]) -> OutputEvent {
 const FARE: &str = "+passage/accept #805=30000.991.979a736e4e1bb0d6c95606dc";
 const HIRE: &str =
     "+sortie/hire #803=ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23";
+const CORE: &str = "+core/accept #902=9000.173226 go";
 
 fn hello() -> OutputEvent {
     OutputEvent::Hello {
@@ -236,7 +237,8 @@ fn the_first_list_of_a_login_can_come_before_the_server_says_who_plays() {
     assert_eq!(labels(&server.app).len(), 2);
 }
 
-/// The offer of core #902 at this price, with its row. Each price has the same command.
+/// The offer of core #902 at this price, with its row. Each price has the same command here: the clients do not
+/// go by it.
 fn core_offer(server: &mut RecordedServer, minor: i64, text: &str) {
     let table = include_str!("../../../../../../web/src/lib/fixtures/offer_buttons.json");
     let table: Value = serde_json::from_str(table).unwrap();
@@ -275,7 +277,7 @@ fn another_price_behind_the_same_command_is_another_offer() {
 
     let _ = server.screen();
     server.press(&[0x19]);
-    assert_eq!(server.app.input_text(), "+core/accept #902=go");
+    assert_eq!(server.app.input_text(), CORE);
     core_offer(&mut server, 9_500, "95.00cr");
     assert_eq!(server.app.input_text(), "");
     assert!(
@@ -330,7 +332,7 @@ fn a_filled_line_is_over_with_its_offer_wherever_it_is() {
         server.pass(ANSWERED);
         let _ = server.screen();
         server.app.fill_from_offer();
-        assert_eq!(server.app.input_text(), "+core/accept #902=go", "{name}");
+        assert_eq!(server.app.input_text(), CORE, "{name}");
         away(&mut server);
         // The same list again ends nothing.
         core_offer(&mut server, 9_000, "90.00cr");

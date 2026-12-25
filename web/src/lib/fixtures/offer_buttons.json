@@ -65,19 +65,19 @@
     },
     {
       "name": "a core, in a list inside its section",
-      "offer": { "id": "buy_core:#902.173226.9000", "verb": "buy_core", "act": "spending", "command": "+core/accept #902=go", "row": { "feed": "port.industry", "section": "core_shop", "params": {}, "list": "core_shop.offers", "match": { "object_id": "#902" } } },
+      "offer": { "id": "buy_core:#902.173226.9000", "verb": "buy_core", "act": "spending", "command": "+core/accept #902=9000.173226 go", "row": { "feed": "port.industry", "section": "core_shop", "params": {}, "list": "core_shop.offers", "match": { "object_id": "#902" } } },
       "answer": { "core_shop": { "offers": { "rows": [{ "object_id": "#902", "core_id": "#902", "hull_id": null, "hull_name": null, "can_accept": true, "accept_blocked_text": null, "price_minor": 9000, "price_text": "90.00cr", "counterparty": { "id": "#7", "name": "Ann" } }] } } },
       "button": { "label": "Buy Core #902 (90.00cr)", "names": "Buy core #902 from Ann for 90.00cr", "twice": true, "disabled": false, "reason": null }
     },
     {
       "name": "a ship with her core",
-      "offer": { "id": "buy_core:#411.173226.9000", "verb": "buy_core", "act": "spending", "command": "+core/accept #411=go", "row": { "feed": "port.industry", "section": "core_shop", "params": {}, "list": "core_shop.offers", "match": { "object_id": "#411" } } },
+      "offer": { "id": "buy_core:#411.173226.9000", "verb": "buy_core", "act": "spending", "command": "+core/accept #411=9000.173226 go", "row": { "feed": "port.industry", "section": "core_shop", "params": {}, "list": "core_shop.offers", "match": { "object_id": "#411" } } },
       "answer": { "core_shop": { "offers": { "rows": [{ "object_id": "#411", "core_id": "#902", "hull_id": "#411", "hull_name": "Salt Moth", "can_accept": true, "accept_blocked_text": null, "price_minor": 9000, "price_text": "90.00cr", "counterparty": { "id": "#7", "name": "Ann" } }] } } },
       "button": { "label": "Buy Salt Moth (90.00cr)", "names": "Buy Salt Moth (#411) with core #902 from Ann for 90.00cr", "twice": true, "disabled": false, "reason": null }
     },
     {
       "name": "an offer of the player's own has no gate for them",
-      "offer": { "id": "buy_core:#902.173226.9000", "verb": "buy_core", "act": "spending", "command": "+core/accept #902=go", "row": { "feed": "port.industry", "section": "core_shop", "params": {}, "list": "core_shop.offers", "match": { "object_id": "#902" } } },
+      "offer": { "id": "buy_core:#902.173226.9000", "verb": "buy_core", "act": "spending", "command": "+core/accept #902=9000.173226 go", "row": { "feed": "port.industry", "section": "core_shop", "params": {}, "list": "core_shop.offers", "match": { "object_id": "#902" } } },
       "answer": { "core_shop": { "offers": { "rows": [{ "object_id": "#902", "core_id": "#902", "hull_id": null, "can_accept": null, "accept_blocked_text": null, "price_minor": 9000, "price_text": "90.00cr", "counterparty": { "id": "#7", "name": "Ann" } }] } } },
       "button": null
     },

@@ -60,6 +60,7 @@
       "rows": [
         {
           "accept_blocked_text": null,
+          "accept_command": null,
           "can_accept": null,
           "can_withdraw": true,
           "core_id": "#902",
@@ -70,10 +71,10 @@
           },
           "hull_id": null,
           "hull_name": null,
-          "lapses_ic": 2592426,
+          "lapses_ic": 2592444,
           "levy_minor": 90,
           "levy_text": "0.90cr",
-          "made_ic": 173226,
+          "made_ic": 173244,
           "object_id": "#902",
           "price_minor": 9000,
           "price_text": "90.00cr",
@@ -95,8 +96,8 @@
   },
   "enabled": true,
   "max_open_contracts": 16,
-  "now_ic": 173226,
-  "now_utc": 173226,
+  "now_ic": 173244,
+  "now_utc": 173244,
   "open_contract_count": 0,
   "params": {
     "sections": [
@@ -112,7 +113,7 @@
     "id": "port.industry",
     "version": 1
   },
-  "started_utc": 372,
+  "started_utc": 392,
   "storage_grace_ic_days": 28,
   "venue": "ceres"
 }

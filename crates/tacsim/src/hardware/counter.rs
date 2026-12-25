@@ -80,7 +80,7 @@ pub const CORE_HELP: &str = "+core  --  The fitting shop's counter: governed cor
 /// The grammar.
 pub const CORE_USAGE: &str = concat!(
     "Usage: +core  |  +core/buy <I|II|III> [go]  |  +core/fit <core>=<hull> [go]\n",
-    "  +core/sell <core>[=go]  |  +core/offers  |  +core/accept #<core or ship>[=go]\n",
+    "  +core/sell <core>[=go]  |  +core/offers  |  +core/accept #<core or ship>\n",
     "  +core/offer #<core or ship>=<player> price=<n>  |  +core/offer #<core or ship>=withdraw"
 );
 /// No Active launch, or no hardware composed.
