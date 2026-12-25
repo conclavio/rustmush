@@ -271,7 +271,6 @@ export class TacsimPortStore {
   fleetCustodyLines = $state<string[]>([]);
   /** Wave OI: Latest `@salvage/*`, & `@inv/show|reservations` lines. */
   wreckAndLedgerLines = $state<string[]>([]);
-  /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   /** Wave OP: Latest `@op/*` lines. */
   campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */

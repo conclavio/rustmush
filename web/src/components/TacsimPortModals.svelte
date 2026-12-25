@@ -427,6 +427,10 @@
     wantedTab = tab;
     app.tacsim.activeModal = modal;
   }
+  /** The claims have their desk on the Quarry screen, which a server without the mining sites does not offer. */
+  function showQuarry(): void {
+    if (app.switchScreen("quarry")) app.tacsim.closeModal();
+  }
   /** The desks that show from a feed what these commands of the cards only print. The press opens the desk and sends nothing. */
   const deskOf: Readonly<Record<string, () => void>> = {
     "+market": () => openTrade(),
@@ -436,6 +440,7 @@
     "+ship/posture": showPosture,
     "+ship/captives": showPosture,
     "+sortie/condition": () => app.tacsim.openModal("coop"),
+    "+claim": showQuarry,
   };
 
   /** Keeps the newest line of a log in view. An answer that is only read stays where the reader put it. */

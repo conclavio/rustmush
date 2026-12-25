@@ -56,3 +56,11 @@ it("Market opens the board of the port, and sends nothing", async () => {
   expect(screen.queryByLabelText("governed core shop")).toBeNull();
   expect(screen.getByLabelText("filter exchange listings")).toBeTruthy();
 }, 60_000);
+
+it("Claims opens the quarry, where the claims are, and sends nothing", async () => {
+  server.deliver("hello", { proto: 1, server: "test", features: [], panels: ["site.map"] });
+  await press("Claims");
+  expect(server.commands).toEqual([]);
+  expect(server.app.screens.active).toBe("quarry");
+  expect(server.app.tacsim.activeModal).toBeNull();
+}, 60_000);
