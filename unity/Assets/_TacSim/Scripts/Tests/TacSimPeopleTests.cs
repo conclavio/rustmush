@@ -114,6 +114,19 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void ATalkWindowEndsWithARoomViewThatHasNotThePerson() => WithCoordinator(coord =>
+        {
+            var all = JsonNode.Parse(Sample());
+            string roomId = all["rooms"][0].Str("room_id", string.Empty);
+            coord.SimulateServerRoomViewForTests(View(roomId));
+            Deliver(coord, all);
+            coord.Hud.ShowDetailModal(Nadia, "At the bar", npcName: Nadia);
+            coord.SimulateServerRoomViewForTests(View(roomId));
+            Assert.IsFalse(coord.Hud.IsDetailModalOpen);
+            StringAssert.Contains($"{Nadia} is no longer here.", string.Join("\n", coord.Hud.GetRecentCommsLogLines()));
+        });
+
+        [Test]
         public void ATravelerWhoComesAboardStandsInTheCompartment() => WithCoordinator(coord =>
         {
             var all = JsonNode.Parse(Sample());
