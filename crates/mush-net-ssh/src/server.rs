@@ -88,6 +88,7 @@ use crate::hooks::{
 };
 use crate::kill::{KillSwitch, Killable};
 use crate::tui::OFFERS_FEED;
+use crate::tui::app::people::{PEOPLE_FEED, with_people};
 use crate::tui::port_feeds::{PANEL_CHANGED_FEED, PortRequest, is_port_ask};
 use crate::tui::{MAX_TUI_BURST_OPS, MAX_TUI_BURST_SUBMIT_BYTES, TuiManifest, TuiSession};
 use crate::welcome::{WelcomeCmd, parse_welcome};
@@ -3375,7 +3376,8 @@ fn render_line_event(sh: &mut Shared, ev: &OutputEvent, theme: &AnsiTheme, bytes
 
 /// **Remember the room a later `@tui` opens on** (16b cut B.3, `B-66`): a bare
 /// `Room` event, or a `Reply` whose inner event is one (16b cut B.4 makes the
-/// attach look a `Reply { Room }`), replaces [`TuiManifest::room`].
+/// attach look a `Reply { Room }`), replaces [`TuiManifest::room`], and the people
+/// of a [`PEOPLE_FEED`] frame replace those in it.
 ///
 /// The output pump calls this for EVERY event BEFORE its line/TUI branch. In
 /// TUI mode the pump hands events to `TuiApp::apply_event` and
@@ -3388,8 +3390,15 @@ fn remember_the_room(manifest: &mut TuiManifest, ev: &OutputEvent) {
         OutputEvent::Reply { event, .. } => event.as_ref(),
         other => other,
     };
-    if let OutputEvent::Room(view) = inner {
-        manifest.room = Some(view.clone());
+    match inner {
+        OutputEvent::Room(view) => manifest.room = Some(view.clone()),
+        OutputEvent::Panel { feed, data, .. } if feed == PEOPLE_FEED => {
+            let room = manifest.room.as_ref();
+            if let Some(view) = room.and_then(|room| with_people(room, data)) {
+                manifest.room = Some(view);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -4098,6 +4107,19 @@ mod tests {
             Some("Pod"),
             "only a room replaces the room"
         );
+
+        // Somebody comes in: a TUI that opens now has them.
+        let data = serde_json::json!({ "rooms": [{
+            "room_id": "#2",
+            "contents": [{ "id": "#5", "name": "Ann" }],
+            "occupants": { "players": ["#5"] },
+        }] });
+        let feed = PEOPLE_FEED.into();
+        let kind = mush_proto::PanelFrameKind::Keyframe;
+        remember_the_room(&mut manifest, &OutputEvent::Panel { feed, kind, data });
+        let shown = manifest.room.expect("a room");
+        assert_eq!(shown.contents[0].name, "Ann");
+        assert_eq!(shown.name, "Pod");
     }
 
     /// 16b cut B.3 (`B-66`): a walk inside the TUI is a burst — the `Sys` line

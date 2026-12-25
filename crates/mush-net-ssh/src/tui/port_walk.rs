@@ -3044,6 +3044,43 @@ impl PortWalkState {
         self.sort_interactables_quest_first(true);
     }
 
+    /// The people of the room on screen are now those of `view`. If the talk drawer is open with somebody
+    /// who was there and is not any more, it closes, and their name comes back.
+    pub(super) fn observe_people(&mut self, view: &RoomView) -> Option<String> {
+        let focused = self.interactables.get(self.focus_idx);
+        let focused = focused.map(|target| target.action.clone());
+        let talking = self.drawer == Some(PortDrawerKind::Npc)
+            && self.actors.iter().any(|a| a.name == self.selected_npc_name);
+        self.last_room_view = Some(view.clone());
+        self.rebuild_last_room_interactions();
+        // The keys go on to act on what they acted on.
+        if let Some(at) = focused.and_then(|action| {
+            let mut targets = self.interactables.iter();
+            targets.position(|target| target.action == action)
+        }) {
+            self.focus_idx = at;
+        }
+        self.bump_scene();
+        if !talking || self.actors.iter().any(|a| a.name == self.selected_npc_name) {
+            return None;
+        }
+        self.close_drawer();
+        Some(std::mem::take(&mut self.selected_npc_name))
+    }
+
+    /// Whether a figure with this name stands in the room.
+    #[cfg(test)]
+    pub(super) fn has_person(&self, name: &str) -> bool {
+        self.actors.iter().any(|a| a.name == name)
+    }
+
+    /// Open the talk drawer with this person.
+    #[cfg(test)]
+    pub(super) fn talk_to(&mut self, name: &str) {
+        self.selected_npc_name = name.into();
+        self.drawer = Some(PortDrawerKind::Npc);
+    }
+
     /// Observe a live `RoomView` from the server.
     pub fn observe_room(&mut self, view: &RoomView, self_name: Option<&str>) {
         let was_aboard = self.aboard_ship;
