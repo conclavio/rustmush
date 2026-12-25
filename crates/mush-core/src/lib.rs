@@ -339,7 +339,7 @@ pub use offer::{
 pub use onboarding::OnboardingConfig;
 pub use output::{
     Audience, ConnId, DeliveryClass, DeliveryOutcome, OUTPUT_PREFIX_TAG, OUTPUT_SUFFIX_TAG, Outbox,
-    name_span, obj_ref, room_view,
+    name_span, obj_ref, room_view, spoken,
 };
 pub use panel_changes::PanelSectionHandle;
 pub use resolution::{

@@ -20,7 +20,7 @@ use crate::object_read::{ObjectRead, PlainRead};
 use crate::output::{Outbox, name_span, primary_name};
 use crate::world::World;
 
-use super::{attr_text, narrative_emit, show_room};
+use super::{attr_text, narrative_emit, show_room, told_or};
 
 /// Find an exit matching `name` from `actor`'s position: the room's own
 /// exits, then exits attached to the room's Zone Master Object, then
@@ -174,17 +174,17 @@ pub fn traverse_exit(
         return;
     }
     if let Some(fr) = from {
-        let leave = attr_text(w, exit, "osucc")
-            .map_or_else(|| format!(" goes {exit_name}."), |m| format!(" {m}"));
-        let text = RichText::new().span(name_span(w, actor)).text(leave);
+        let leave = told_or(attr_text(w, exit, "osucc"), || {
+            format!(" goes {exit_name}.")
+        });
+        let text = RichText::new().span(name_span(w, actor)).span(leave);
         out.to_room_from(fr, vec![actor], actor, narrative_emit(text));
     }
     if let Some(s) = attr_text(w, exit, "succ") {
-        out.player_text_to_actor(actor, "system", "", &s, "");
+        out.player_text_to_actor(actor, "system", "", &s, "", None);
     }
-    let arrive = attr_text(w, exit, "odrop")
-        .map_or_else(|| " has arrived.".to_string(), |m| format!(" {m}"));
-    let text = RichText::new().span(name_span(w, actor)).text(arrive);
+    let arrive = told_or(attr_text(w, exit, "odrop"), || " has arrived.".to_string());
+    let text = RichText::new().span(name_span(w, actor)).span(arrive);
     out.to_room_from(dest, vec![actor], actor, narrative_emit(text));
     show_room(reg, w, actor, dest, out, lens);
     emit_world_event(

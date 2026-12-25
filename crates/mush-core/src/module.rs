@@ -6840,7 +6840,7 @@ impl Ctx<'_> {
         actor: ObjId,
         severity: mush_proto::NoticeSeverity,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         let now_ms = self.w.now().saturating_mul(1000);
@@ -6853,7 +6853,7 @@ impl Ctx<'_> {
         &mut self,
         actor: ObjId,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice(
@@ -6870,7 +6870,7 @@ impl Ctx<'_> {
         &mut self,
         actor: ObjId,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice(
@@ -6887,7 +6887,7 @@ impl Ctx<'_> {
         &mut self,
         actor: ObjId,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice(

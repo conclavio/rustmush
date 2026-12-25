@@ -58,7 +58,7 @@ use mush_core::{
     ObjKind, Outbox, Powers, Registry, Role, ScheduledKind, World, match_object, obj_ref, perm,
 };
 use mush_core::{DetachedTypedState, TypedStateLens};
-use mush_proto::{NarrativeKind, OutputEvent, RichText};
+use mush_proto::{NarrativeKind, OutputEvent, Span};
 use smol_str::SmolStr;
 
 // ----------------------------------------------------------------------
@@ -1709,7 +1709,7 @@ fn emit_impl(target: ObjId, text: &str) -> Result<(), Box<EvalAltResult>> {
             OutputEvent::Narrative {
                 kind: NarrativeKind::Spoof,
                 actor,
-                text: RichText::plain(text),
+                text: Span::player_text(text, None).into(),
             },
         );
         let max_depth = sess
@@ -1765,7 +1765,7 @@ fn pemit_impl(player: ObjId, text: &str) -> Result<(), Box<EvalAltResult>> {
             OutputEvent::Narrative {
                 kind: NarrativeKind::Spoof,
                 actor,
-                text: RichText::plain(text),
+                text: Span::player_text(text, None).into(),
             },
         );
         Ok(())
