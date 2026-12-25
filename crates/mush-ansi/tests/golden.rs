@@ -1570,3 +1570,27 @@ fn control_bytes_in_room_fields_cannot_break_the_fact_gutter() {
     // field's line, which is the honest place for them.
     assert!(out.contains("Here     ball Here     forged"), "{out}");
 }
+
+/// The mark on a person's words is for the clients: a line of the game around them goes to a terminal
+/// with the bytes that it had as one span (doc 53 unit CL.10a).
+#[test]
+fn a_person_s_words_inside_a_line_of_the_game_change_no_byte() {
+    for (before, words, after) in [
+        ("You paged Ben with '", "hi", "'."),
+        ("You whisper \"", "come\nhere now", "\" to Ben."),
+    ] {
+        let marked = RichText::with_player_text("system", before, words, after, None);
+        let whole = RichText::tag("system", format!("{before}{words}{after}"));
+        for (color, width) in [(ColorDepth::Ansi16, 80), (ColorDepth::Ansi16, 12)] {
+            assert_eq!(
+                rendered(&OutputEvent::Sys(marked.clone()), color, width),
+                rendered(&OutputEvent::Sys(whole.clone()), color, width),
+            );
+        }
+    }
+    // Words after a name are not part of the name.
+    let look = RichText::tag("player", "Ann").span(Span::player_text(" waves.", None));
+    let bytes = rendered(&OutputEvent::Sys(look), ColorDepth::Ansi16, 80);
+    let line = String::from_utf8(bytes).unwrap();
+    assert!(line.ends_with("\u{1b}[0m waves.\r\n"), "{line:?}");
+}
