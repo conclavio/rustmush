@@ -75,6 +75,28 @@ fn a_seat_names_the_unit_the_npc_and_the_task_and_has_the_one_act_of_its_state()
 }
 
 #[test]
+fn a_seat_that_a_locked_roster_kept_says_why_it_can_be_taken_up() {
+    let mut server = RecordedServer::new();
+    for (at, can) in [(1, "can_activate"), (2, "can_accept")] {
+        row(&mut server, "seats", at)["expires_ic"] = json!(0);
+        row(&mut server, "seats", at)[can] = json!(true);
+    }
+    desk(&mut server, b"4");
+    let kept = "The offer has run out, but the locked roster keeps";
+    for seat in ["yours, not active yet", " open"] {
+        go_to(&mut server, seat);
+        shows(&mut server, &[kept]);
+    }
+    row(&mut server, "seats", 2)["can_accept"] = json!(false);
+    row(&mut server, "seats", 2)["accept_blocked_text"] = json!("No.");
+    server.change(&["campaign/seats"]);
+    server.pass(ANSWERED);
+    go_to(&mut server, " open");
+    shows(&mut server, &["The offer has run out."]);
+    hides(&mut server, &["locked roster"]);
+}
+
+#[test]
 fn an_offer_that_has_run_out_is_asked_for_once() {
     let mut server = RecordedServer::new();
     // That of a driven seat ends nothing.

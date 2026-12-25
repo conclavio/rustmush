@@ -66,6 +66,22 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ASeatThatALockedRosterKeptSaysWhyItCanBeTakenUp()
+        {
+            foreach (int at in new[] { 1, 2 }) Set(Campaign["seats"]["rows"][at], "expires_ic", "0");
+            OpenSeats();
+            const string kept = "The offer has run out, but the locked roster keeps this seat open to you.";
+            Assert.AreEqual(3, Seats.Split(kept).Length);
+            foreach (string label in new[] { "ACCEPT", "ACTIVATE" }) Assert.IsTrue(Squad.SeatRowsForTests.Buttons(label).Single().interactable);
+            Set(Campaign["seats"]["rows"][2], "can_accept", "false");
+            Set(Campaign["seats"]["rows"][2], "accept_blocked_text", @"""No.""");
+            _server.Change("campaign/seats");
+            Answered();
+            Assert.AreEqual(2, Seats.Split(kept).Length);
+            StringAssert.Contains("The offer has run out.\n<color=#FFCC66>ACCEPT: No.</color>", Seats);
+        }
+
+        [Test]
         public void AnOfferThatHasRunOutIsAskedForOnce()
         {
             OpenSeats();
