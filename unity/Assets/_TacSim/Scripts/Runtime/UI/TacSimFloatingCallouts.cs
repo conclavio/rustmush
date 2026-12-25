@@ -232,6 +232,9 @@ namespace TacSim.UI
         /// <summary>From one line to the next. In the room between the cards a line can need two rows.</summary>
         private float Gap => _pool.Count > 0 && _pool[0].Rect.sizeDelta.x < Width ? 40f : 26f;
 
+        /// <summary>A window has their place, and they would show through it.</summary>
+        internal void StepBack(bool away) => TacSimWindowRoom.StepBack(_container.gameObject, away);
+
         /// <summary>Keeps the lines to the room between the cards of a fight: how far from the middle of the screen, how wide, and how high they rise.</summary>
         internal void KeepTo(float middle, float width, float highest)
         {
@@ -352,7 +355,7 @@ namespace TacSim.UI
                 float top = _highest;
                 foreach (var ahead in _pool)
                     if (ahead != p && ahead.Active && ahead.Position.y > p.Position.y) top = Mathf.Min(top, ahead.Position.y - Gap);
-                p.Position = new Vector2(p.Position.x, Mathf.Max(p.Position.y, Mathf.Min(top, p.Position.y + DriftSpeedPxPerSec * safeDt)));
+                p.Position = new Vector2(p.Position.x, Mathf.Min(top, p.Position.y + DriftSpeedPxPerSec * safeDt));
                 p.Rect.anchoredPosition = p.Position;
 
                 float lifeFrac = Mathf.Clamp01(p.RemainingSec / p.TotalDurationSec);

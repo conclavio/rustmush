@@ -21,6 +21,8 @@ namespace TacSim.UI
         private const float BesideFrames = 572f;
         /// <summary>How far down the lines in the middle at the top of a fight reach, and half a line more.</summary>
         private const float BelowMiddle = 226f;
+        /// <summary>The same for the scene under the quest offer.</summary>
+        private const float BelowScene = 164f;
         /// <summary>How high the chat reaches when the player has not made it higher.</summary>
         internal const float ChatHeight = 282f;
 
@@ -111,6 +113,7 @@ namespace TacSim.UI
 
             if (Shown(ChartCard)) FitCard(Named(ChartCard), screen);
             FitMiddle(screen);
+            _callouts?.StepBack(open.Count > 0);
             if (Shown("OwnPlatformCard") && Named("ArenaContactsPanel") is { } contacts)
                 contacts.offsetMin = new Vector2(contacts.offsetMin.x, Mathf.Max(Made(contacts).yMin, 360f - screen.y));
 
@@ -203,7 +206,7 @@ namespace TacSim.UI
             string card = RightCards.FirstOrDefault(Shown);
             if (card == null)
             {
-                _callouts?.KeepTo(0f, float.MaxValue, float.MaxValue);
+                _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - BelowScene);
                 return;
             }
             float right = Place(Named(card), screen).xMin - 10f;

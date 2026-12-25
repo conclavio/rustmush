@@ -136,6 +136,24 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void TheLinesOfNewsDoNotRiseIntoTheScene_NorShowThroughAWindow()
+        {
+            With("main-log", (stage, room) =>
+            {
+                room.Arrange(Small, false);
+                stage.Hud.FloatingCallouts.ShowCallout("NEWS", Color.white, 9f);
+                for (int frame = 0; frame < 120; frame++) stage.Hud.FloatingCallouts.StepAnimation(0.05f);
+                var line = stage.Hud.FloatingCallouts.GetComponentsInChildren<Text>().Single(text => text.text == "NEWS").rectTransform;
+                Assert.LessOrEqual(Small.y * 0.5f + line.anchoredPosition.y + 18f, room.Place(room.Named("ActiveRpSceneBanner"), Small).yMin);
+            });
+            With("mail-inbox", (stage, room) =>
+            {
+                room.Arrange(Small, false);
+                Assert.IsFalse(Seen((RectTransform)stage.Hud.GetComponentsInChildren<Transform>(true).First(part => part.name == "FloatingCombatCallouts")));
+            });
+        }
+
+        [Test]
         public void ThePortWindowKeepsItsHeightWithAPaneOpen()
         {
             foreach (string id in new[] { "coop-treasury", "coop-vaults", "coop-assets", "trade-listings", "trade-atlas", "trade-posture", "trade-operations", "trade-bench" })
