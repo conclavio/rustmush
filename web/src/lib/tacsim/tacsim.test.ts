@@ -10971,7 +10971,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cutBtn.disabled).toBe(true);
 
     // B-117: an approach to a wreck is an order, not a hit, and flashes nothing
-    app.tacsim.observeSys(
+    app.tacsim.showLine(
       "Braking approach ordered toward disabled derelict `Hulk` (#42) (burned 12 kg reaction mass; standing order `thrust` rev 3).",
     );
     await tick();
@@ -16570,8 +16570,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const bridge = { seat: "tactical", assigned: true, guidance: null, autopilot: null };
     app.tacsim.observeSpaceCockpit(withOrders({ bridge, hull_pct: 95 }));
     expect(app.tacsim.spaceBridgeSeat).toBe("tactical");
-    app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
-    app.tacsim.observeSys("You vacate your bridge station aboard Phoenix.");
+    app.tacsim.showLine("Nick now holds `command` on Phoenix.");
+    app.tacsim.showLine("You vacate your bridge station aboard Phoenix.");
     expect(app.tacsim.spaceBridgeSeat).toBe("tactical");
     app.tacsim.observeSpaceCockpit(withOrders({ bridge: null, hull_pct: 95 }));
     expect(app.tacsim.spaceBridgeSeat).toBe("none");

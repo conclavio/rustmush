@@ -666,7 +666,7 @@ export class TacsimPortStore {
   }
 
   /** `playerText`: another person wrote a part of the line. */
-  observeSys(line: string, playerText = false): void {
+  showLine(line: string, playerText = false): void {
     // No desk reads a help page, and it is no line of the log.
     if (!playerText && (this.activeModal === "trade" || this.activeModal === "sailing") && isHelpPage(line)) {
       this.helpPage = { title: this.modalLog.at(-1) ?? "", body: line.trim() };

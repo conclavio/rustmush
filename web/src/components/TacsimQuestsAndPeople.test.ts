@@ -69,8 +69,8 @@ it("a window that opened with a thing's text does not add the same answer below 
   const app = new GameApp();
   const mars = "A quarter of the sky, the terminator a soft line. It never sets.";
   app.tacsim.openDetailModal("INSPECT MARS", mars, "look Mars");
-  app.tacsim.observeSys(mars, true);
+  app.tacsim.showLine(mars, true);
   expect(app.tacsim.modalLog).toEqual([]);
-  app.tacsim.observeSys("Phobos turns.", true);
+  app.tacsim.showLine("Phobos turns.", true);
   expect(app.tacsim.modalLog).toEqual(["Phobos turns."]);
 });

@@ -147,6 +147,7 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { "Take Survey ahuna-a (500.00cr): You have a survey already." }, OfferTexts);
             _coord.Hud.ClickChatOfferForTests(0);
+            _coord.Hud.ClickChatOfferForTests(0);
             CollectionAssert.IsEmpty(_sent);
         }
 
@@ -197,6 +198,7 @@ namespace TacSim.Tests
             var frame = Sample("panel_offers.json");
             frame["schema"]["version"] = JsonNode.FromLong(2);
             Push(frame);
+            CollectionAssert.IsEmpty(OfferTexts);
             Push(JsonNode.Null);
             CollectionAssert.IsEmpty(OfferTexts);
         }

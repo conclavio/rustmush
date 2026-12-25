@@ -34,6 +34,12 @@
       "button": { "label": "Accept Passage: Nadia Okafor-Sato (300.00cr)", "names": "Carry Nadia Okafor-Sato to Stickney Yards aboard Bar Moth", "twice": false, "disabled": true, "reason": "That ship has no free berth." }
     },
     {
+      "name": "an act that the server marks asks twice, also when the list of the acts does not have it",
+      "offer": { "id": "accept_fare:#805.991.30000", "verb": "accept_fare", "act": "spending", "command": "+passage/accept #805=30000.991.979a736e4e1bb0d6c95606dc", "row": null, "from": { "id": "#805", "name": "Nadia Okafor-Sato" }, "terms": { "fare_minor": 30000, "fare_text": "300.00cr", "hull_id": "#411", "hull_name": "Bar Moth", "to": { "port_name": "Stickney Yards" } }, "can_accept": true, "accept_blocked_text": null },
+      "answer": null,
+      "button": { "label": "Accept Passage: Nadia Okafor-Sato (300.00cr)", "names": "Carry Nadia Okafor-Sato to Stickney Yards aboard Bar Moth for 300.00cr", "twice": true, "disabled": false, "reason": null }
+    },
+    {
       "name": "a person for hire",
       "offer": { "id": "hire_crew:#803.ca1d3a514ffc", "verb": "hire_crew", "act": "spending", "command": "+sortie/hire #803=ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23", "row": { "feed": "port.jobs", "section": "crew_for_hire", "params": {}, "list": "crew_for_hire", "match": { "person.id": "#803" } } },
       "answer": { "crew_for_hire": { "rows": [{ "can_hire": true, "hire_blocked_text": null, "daily_wage_minor": 1000, "daily_wage_text": "10.00cr", "payee": { "name": "Freeport Registry" }, "person": { "id": "#803", "name": "Rook Adeyemi" } }] } },

@@ -29,7 +29,8 @@ describe("the button of an offer", () => {
   });
 
   it("each spending offer is on the list of the acts, so its line asks twice from every button", () => {
-    const spending = [...ROWS, ...TABLE.cases.map(({ offer }) => offer)].filter((offer) => offer["act"] === "spending");
+    const all = [...ROWS, ...TABLE.cases.map(({ offer }) => offer)];
+    const spending = all.filter((offer) => offer["act"] === "spending" && offer["verb"] !== "accept_fare");
     expect(new Set(spending.map((offer) => offer["verb"]))).toEqual(new Set(["accept_quote", "hire_crew", "buy_core"]));
     for (const offer of spending) expect(actOf(String(offer["command"])), String(offer["id"])).not.toBeNull();
   });
@@ -162,6 +163,7 @@ describe("the offers of a player", () => {
     expect(labels()).toEqual([]);
     const data = { ...sample("panel_offers.json"), schema: { id: "panel.offers", version: 2, retain: "latest" } };
     server.deliver("panel", { feed: "panel.offers", kind: "keyframe", data });
+    expect(labels()).toEqual([]);
     server.deliver("panel", { feed: "panel.offers", kind: "keyframe", data: null });
     expect(labels()).toEqual([]);
   });

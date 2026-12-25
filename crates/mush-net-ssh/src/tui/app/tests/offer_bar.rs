@@ -178,6 +178,8 @@ fn a_closed_gate_shows_its_reason_and_takes_no_press() {
     server.press(&[0x19]);
     assert_eq!(server.app.mode(), Mode::Nav);
     click(&mut server, 0);
+    server.app.asks_key.let_go();
+    click(&mut server, 0);
     assert_eq!(server.commands, [""; 0]);
 }
 
@@ -232,6 +234,7 @@ fn an_old_server_offers_nothing() {
     let mut frame = sample("panel_offers.json");
     frame["schema"]["version"] = json!(2);
     server.deliver(&panel(OFFERS_FEED, frame));
+    assert!(labels(&server.app).is_empty());
     server.deliver(&panel(OFFERS_FEED, Value::Null));
     server.pass(ANSWERED);
     assert!(labels(&server.app).is_empty());

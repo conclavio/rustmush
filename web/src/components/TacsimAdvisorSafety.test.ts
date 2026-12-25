@@ -154,14 +154,14 @@ it("shows the whole help page in the trade dialog, line by line, and leaves the 
     const file = readFileSync(resolve(process.cwd(), "../docs/help", `${cmd.slice("help ".length)}.md`), "utf8");
     const [head, ...rest] = file.replace(/\r/g, "").split("\n");
     const page = { title: head!.replace("# ", ""), body: rest.join("\n").trim() };
-    store.observeSys(page.title);
-    store.observeSys(page.body);
+    store.showLine(page.title);
+    store.showLine(page.body);
     return page;
   };
   const onCmd = vi.fn();
   store.openModal("trade");
   render(TacsimPortModals, { props: { app: { quests: new QuestsStore(), portFeeds: heldFeeds(), tacsim: store } as unknown as GameApp, onCmd } });
-  store.observeSys("Your order 12 is ready.");
+  store.showLine("Your order 12 is ready.");
 
   for (const tab of ["Commodity Exchange", "24-Week History", "Jobs & Crew", "Works & Yard", "Sailing Plan & Route"]) {
     await fireEvent.click(screen.getByRole("button", { name: tab }));

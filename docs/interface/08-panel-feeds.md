@@ -436,8 +436,9 @@ the newest frame counts. There is nothing to ask for.
 with `params` beside it. `list` leads to the list in the answer: `core_shop.offers` is `offers` in
 `core_shop`. The row is the one that has every value of `match`: `person.id` is `id` in `person`. Draw the
 button from the flag of that row, and take the names and the figures from it. When the row is not in the
-answer, or its flag is false, the offer cannot be taken now, so draw no button. `my_orders` has no flag: an
-order can be taken while its `state` is `"open"`.
+answer, or its flag is null, draw no button. When its flag is false, the offer cannot be taken now: draw the
+button closed, with the reason of the row. `my_orders` has no flag: an order can be taken while its `state`
+is `"open"`.
 
 `tacsim.quests` is the one feed there without sections, so `section` is null. The server pushes it too, and
 its list `available` is a plain array. The row has the command that declines the quest as well.
@@ -467,6 +468,10 @@ The `terms` of `accept_fare`:
   up. The frame does not say which. Take its button away.
 - **The newest offer comes first.** The list has 16 at most, and the oldest are cut.
 - **Hide an offer that the player dismissed by its `id`.** It stays in the list while it stands.
+- **The three clients say the same words** for each verb:
+  `web/src/lib/fixtures/offer_buttons.json` has them, with the row that each is made from.
+- **Two marks can disagree.** `+survey/accept <id> go` is `"plain"` here, and it is on the server's list of the
+  acts that ask again. Ask again when either says so.
 - **An offer can come back.** A person for hire and a quest are offered by who is beside the player: the
   offer is gone when one of them leaves the room, and it is there again when they are back and it still stands.
 - **Forget every offer** at a login, and when a resume is refused. The first frame of the connection comes

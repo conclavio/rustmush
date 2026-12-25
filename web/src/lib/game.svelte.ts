@@ -773,7 +773,7 @@ export class GameApp {
     });
     c.on("sys", (env) => {
       const plain = plainText(env.d);
-      this.tacsim.observeSys(plain, env.d.some((span) => span.tag === PLAYER_TEXT_TAG));
+      this.tacsim.showLine(plain, env.d.some((span) => span.tag === PLAYER_TEXT_TAG));
       this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
       // …and, while seated, the cockpit's notices ring too (16b cut B.1): a
       // pilot kept on screen 0 reads `Locking BA.` or a usage line there,
