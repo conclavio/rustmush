@@ -5643,7 +5643,21 @@ pub(crate) fn render_condition_for_contract(
 ) -> String {
     match c {
         TypedCondition::Before { deadline } => {
-            before_words(ctx, contract.effective_before_deadline(*deadline))
+            let deadline = contract.effective_before_deadline(*deadline);
+            // The time that is left does not run while the world clock is frozen: what the freeze
+            // recorded is the rest of the contract's last window, which says when it began.
+            let frozen = contract
+                .paused_real_remaining_secs
+                .filter(|_| deadline.clock == EconomicClock::RealUtc)
+                .zip(contract.effective_real_window_end())
+                .map(|(rest, end)| end.saturating_sub(rest));
+            match frozen {
+                Some(at) if deadline.at > at => format!(
+                    "within {} once the world clock runs again",
+                    span(deadline.at.saturating_sub(at))
+                ),
+                _ => before_words(ctx, deadline),
+            }
         }
         other => render_condition(ctx, other),
     }

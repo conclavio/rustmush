@@ -8458,6 +8458,27 @@ fn a_clock_goes_by_the_time_that_is_left(
         let said = mush_economy::condition_text(w, who, &c, 0);
         assert_eq!(said.as_deref(), Some(words));
     }
+    // The world clock stopped an hour ago: 2 h were left of the last window, and 1 h of the first.
+    let mut c = c.clone();
+    c.consent.deadline = None;
+    c.real_deadline_extension_secs = 0;
+    c.consent.conditions = vec![
+        before(EconomicClock::RealUtc, utc),
+        before(EconomicClock::RealUtc, utc + 3_600),
+        before(EconomicClock::RealUtc, utc - 3_600),
+        before(EconomicClock::WorldIc, ic + 7_200),
+    ];
+    c.paused_real_remaining_secs = Some(7_200);
+    let said = |n| mush_economy::condition_text(w, who, &c, n);
+    assert_eq!(
+        [said(0), said(1), said(2), said(3)].map(Option::unwrap_or_default),
+        [
+            "within 1h once the world clock runs again",
+            "within 2h once the world clock runs again",
+            "before a time that has passed",
+            "within 2h (IC)",
+        ]
+    );
 }
 
 /// A treasury of 1000 whose rule asks two of its officers above 100. Quinn may spend from it, and Ada

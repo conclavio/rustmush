@@ -4140,6 +4140,9 @@ pub fn reservation_words(kind: &str, id: Option<u64>) -> String {
         "tacsim.tv.deposit" => ("deposit", "a", "rig lease"),
         "relay.message" => ("fee", "a", "relay purchase"),
         "market.bid" => ("money", "a", "bid"),
+        crate::core_integration::HOLD_PURPOSE => ("price", "a", "core order"),
+        crate::core_refit::HOLD_PURPOSE => ("price", "a", "core fitting"),
+        crate::bay_refit::HOLD_PURPOSE => ("price", "a", "bay refit"),
         _ => return id.map_or_else(|| kind.to_owned(), |id| format!("{kind} #{id}")),
     };
     match id {
@@ -4724,6 +4727,14 @@ mod engine_reservation_tests {
                 }
             ));
             // A refusal names it to a player, so each has its words.
+            assert!(!reservation_words(kind, Some(3)).contains('.'), "{kind}");
+        }
+        // These stand on a player's own account, so a list of its holds names them.
+        for kind in [
+            crate::core_integration::HOLD_PURPOSE,
+            crate::core_refit::HOLD_PURPOSE,
+            crate::bay_refit::HOLD_PURPOSE,
+        ] {
             assert!(!reservation_words(kind, Some(3)).contains('.'), "{kind}");
         }
         assert_eq!(
