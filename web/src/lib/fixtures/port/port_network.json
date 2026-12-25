@@ -747,7 +747,7 @@
           },
           "service": "throttled",
           "service_class": "deferred",
-          "service_text": "operator.berth Throttled: an unpaid berth (IC 292523).",
+          "service_text": "Throttled since January 4, 0, 09:15: an unpaid berth.",
           "state": "live"
         },
         {
@@ -772,7 +772,7 @@
           },
           "service": "throttled",
           "service_class": "deferred",
-          "service_text": "operator.berth Throttled: an unpaid berth (IC 292523).",
+          "service_text": "Throttled since January 4, 0, 09:15: an unpaid berth.",
           "state": "live"
         },
         {
@@ -797,7 +797,7 @@
           },
           "service": "throttled",
           "service_class": "deferred",
-          "service_text": "operator.berth Throttled: an unpaid berth (IC 292523).",
+          "service_text": "Throttled since January 4, 0, 09:15: an unpaid berth.",
           "state": "live"
         },
         {
@@ -822,7 +822,7 @@
           },
           "service": "throttled",
           "service_class": "deferred",
-          "service_text": "operator.berth Throttled: an unpaid berth (IC 292523).",
+          "service_text": "Throttled since January 4, 0, 09:15: an unpaid berth.",
           "state": "live"
         }
       ],

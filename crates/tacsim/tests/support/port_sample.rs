@@ -35,7 +35,7 @@ fn shape(v: &Value) -> Value {
 }
 
 /// The sentences of a frame that hold a word which only the server knows: the id of a good, of a room
-/// or of a lot, or an amount without its currency. `typed_text` and `refused_text` are left out:
+/// or of a lot, the code of a cause, a number of the IC clock, or an amount without its currency. `typed_text` and `refused_text` are left out:
 /// they hold what a player types. With `bare`, the currency of the world has no sign.
 fn raw_words(v: &Value, goods: &[String], bare: bool, found: &mut Vec<String>) {
     let is_raw = |key: &str, text: &str| {
@@ -46,7 +46,17 @@ fn raw_words(v: &Value, goods: &[String], bare: bool, found: &mut Vec<String>) {
             || ["neighborhood.", "tacsim.", "industry.", "lot#", "RealUtc"]
                 .iter()
                 .any(|raw| text.contains(raw))
-            || words.any(|word| goods.iter().any(|good| good == word.trim_end_matches('.')))
+            || text
+                .split("IC ")
+                .skip(1)
+                .any(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+            || words.any(|word| {
+                let word = word.trim_end_matches('.');
+                goods.iter().any(|good| good == word)
+                    || ["operator.", "billing.", "relay."]
+                        .iter()
+                        .any(|raw| word.starts_with(raw))
+            })
     };
     match v {
         Value::Object(fields) => {

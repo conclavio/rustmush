@@ -213,9 +213,8 @@ impl Integration for RelayService {
             })
             .map(|loss| {
                 format!(
-                    "{}: permanent Exchange anathema; Tycho cover voided (IC {}).",
-                    loss.source(),
-                    loss.at
+                    "Suspended since {}: permanent Exchange anathema; Tycho cover voided.",
+                    mush_core::CivilDate::from_ic_seconds(loss.at)
                 )
             })
     }
