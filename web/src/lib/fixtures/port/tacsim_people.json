@@ -1,0 +1,50 @@
+{
+  "rooms": [
+    {
+      "contents": [
+        {
+          "id": "#325",
+          "name": "Yusra \"Ma\" Petrossian"
+        },
+        {
+          "id": "#802",
+          "name": "Ilya Mendes"
+        },
+        {
+          "id": "#803",
+          "name": "Rook Adeyemi"
+        },
+        {
+          "id": "#804",
+          "name": "Sana Okonkwo"
+        },
+        {
+          "id": "#805",
+          "name": "Nadia Okafor-Sato"
+        },
+        {
+          "id": "#891",
+          "name": "Guest"
+        }
+      ],
+      "occupants": {
+        "npcs": [
+          "#325",
+          "#802",
+          "#803",
+          "#804",
+          "#805"
+        ],
+        "players": [
+          "#891"
+        ]
+      },
+      "room_id": "#110"
+    }
+  ],
+  "schema": {
+    "id": "tacsim.people",
+    "retain": "latest",
+    "version": 1
+  }
+}

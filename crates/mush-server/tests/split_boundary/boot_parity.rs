@@ -315,7 +315,9 @@ fn expected_panels() -> Vec<&'static str> {
     panels.push("tacsim.sheet");
     // Structured dialog offers, tracker, and completed history.
     panels.push("tacsim.quests");
-    // Doc 53 unit CL.14b: the pushed marks over people, registered right after the quests.
+    // The pushed people of the reader's room, registered right after the quests and before the marks.
+    panels.push("tacsim.people");
+    // Doc 53 unit CL.14b: the pushed marks over people.
     panels.push("tacsim.marks");
     // Doc 19 cut A.3b: the sky chart's feed, registered by the tacsim layer with
     // its port verbs — before `arena_bridge::register` and so before the arena's.
