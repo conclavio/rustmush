@@ -42,7 +42,7 @@ namespace TacSim.UI
             RoomName = roomName ?? string.Empty;
         }
 
-        /// <summary>How much is still to be bought or sold: a purchase counts what is aboard already.</summary>
+        /// <summary>How much of a purchase is not aboard yet. Of a need that only sells, all of it.</summary>
         public int StillNeeded(TacSimTradeAndShipState trade) =>
             WantsBuy ? Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug)) : TargetQuantity;
 
@@ -2455,7 +2455,7 @@ namespace TacSim.UI
             return false;
         }
 
-        private static bool TryGetDestinationPortForQuest(MushActiveQuest q, out QuestDestinationHint hint)
+        private bool TryGetDestinationPortForQuest(MushActiveQuest q, out QuestDestinationHint hint)
         {
             hint = default;
             if (q == null) return false;
@@ -2524,7 +2524,10 @@ namespace TacSim.UI
                     }
                 }
                 string turnInPort = InferStationPortFromRoomEntry(roomEntry);
-                if (!string.IsNullOrEmpty(turnInPort))
+                string herePort = _boundTradeState == null ? string.Empty : NormalizeOriginRestockPort(
+                    !string.IsNullOrEmpty(_boundTradeState.ActiveVenue) ? _boundTradeState.ActiveVenue : _boundTradeState.AboardDockedPortHint);
+                // Nobody has to fly to the port where they are.
+                if (!string.IsNullOrEmpty(turnInPort) && turnInPort != herePort)
                 {
                     for (int d = 0; d < KnownDestinations.Length; d++)
                     {

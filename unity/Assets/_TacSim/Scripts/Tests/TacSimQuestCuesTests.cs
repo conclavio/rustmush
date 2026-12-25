@@ -75,7 +75,7 @@ namespace TacSim.Tests
             Assert.AreEqual((66, 30), (_coord.Hud.GetListingEffectiveQuantityForTests(fuel), _coord.Hud.GetListingEffectiveQuantityForTests(other)));
 
             HasFuel(30);
-            StringAssert.Contains("[QUEST: 36 more needed]", FuelRow);
+            StringAssert.Contains("[QUEST: 66, 30 aboard]", FuelRow);
             StringAssert.Contains("BUY 36", FuelRow);
             // A step goes from there, and the player's own number stays.
             _coord.Hud.StepListingQuantityForTests(fuel, -1);
@@ -90,8 +90,100 @@ namespace TacSim.Tests
 
             // No more than there is room for.
             HasQuests(Fuel(95));
-            StringAssert.Contains("[QUEST: 55 more needed]", FuelRow);
+            StringAssert.Contains("[QUEST: 95, 40 aboard]", FuelRow);
             StringAssert.Contains("BUY 40", FuelRow);
+        }
+
+        [Test]
+        public void AQuantityThatThePlayerPressesWins_UntilTheNextNeedOrTheQuestsOwnButton()
+        {
+            OpenTrade(TradeTerminalTab.Exchange);
+            HasQuests(Fuel(66));
+            StringAssert.Contains("BUY 66", FuelRow);
+            PressQuantity("25");
+            StringAssert.Contains("BUY 25", FuelRow);
+            Assert.AreEqual(25, _coord.Hud.GetListingEffectiveQuantityForTests(FuelAsk.ListingId));
+            HasFuel(10);
+            StringAssert.Contains("BUY 25", FuelRow);
+            Assert.IsTrue(_coord.Hud.ApplyQuestTradeQuantity());
+            StringAssert.Contains("BUY 56", FuelRow);
+            HasFuel(20);
+            StringAssert.Contains("BUY 46", FuelRow);
+
+            PressQuantity("5");
+            StringAssert.Contains("BUY 5\n", FuelRow + "\n");
+            HasQuests(Fuel(67));
+            StringAssert.Contains("BUY 47", FuelRow);
+
+            HasMetalsAndABid(40);
+            HasQuests(QuestOf(Stock, @"{""id"":""sell_metals"",""title"":""Sell at least 1 tonne of metals"",""checked"":false,""live_ready"":false}"));
+            StringAssert.Contains("SELL 1\n", Words("Listing_901") + "\n");
+            PressQuantity("25");
+            StringAssert.Contains("SELL 25", Words("Listing_901"));
+            Assert.AreEqual(25, _coord.Hud.GetListingEffectiveQuantityForTests(901));
+        }
+
+        [Test]
+        public void ADeliveryThatIsPartlySoldOffersTheRestOfTheHold()
+        {
+            OpenTrade(TradeTerminalTab.Exchange);
+            HasMetalsAndABid(50);
+            HasQuests(QuestOf(Stock, @"{""id"":""deliver_metals"",""title"":""Buy 60 tonnes of metals and deliver them to Stickney Yards"",""checked"":false,""live_ready"":false}"));
+            StringAssert.Contains("SELL 50", Words("Listing_901"));
+            Assert.AreEqual(50, _coord.Hud.GetListingEffectiveQuantityForTests(901));
+            StringAssert.Contains("SET QUEST QTY (60)", string.Join("\n", _coord.Hud.GetComponentsInChildren<Text>(true).Select(t => t.text)));
+            Assert.IsTrue(_coord.Hud.ApplyQuestTradeQuantity());
+            StringAssert.Contains("SELL 50", Words("Listing_901"));
+        }
+
+        private void PressQuantity(string label) => Card("QuantitySelectorBar").GetComponentsInChildren<Button>(true).Single(b => Label(b) == label).onClick.Invoke();
+
+        /// <summary>The board buys metals and sells none.</summary>
+        private void HasMetalsAndABid(int aboard)
+        {
+            var rows = Section("port.trade", "listings").AsArray();
+            var bid = rows.Find(row => row.Str("side") == "bid").Clone();
+            bid["id"] = JsonNode.FromLong(901);
+            bid["good"] = JsonNode.FromString("metals");
+            bid["good_label"] = JsonNode.FromString("metal concentrate");
+            bid["available_qty"] = JsonNode.FromLong(500);
+            rows.RemoveAll(row => row.Str("good") == "metals");
+            rows.Add(bid);
+            var lot = Section("port.trade", "ship")["stowage"]["items"].AsArray()[0];
+            lot["qty"] = lot["movable_qty"] = JsonNode.FromLong(aboard);
+            _server.Change("port.trade/listings");
+            _server.Change("port.trade/ship");
+            Follow();
+        }
+
+        [TestCase("propellant", 53, "[QUEST BUY] 40 ")]
+        [TestCase("propellant", 75, "[QUEST + ROUTE] 45 ")]
+        [TestCase("provisions", 53, "[QUEST BUY] 40 ")]
+        [TestCase("provisions", 75, "[QUEST + ROUTE] 45 ")]
+        public void TheTalkWindowOffersAllThatTheQuestStillMisses(string good, int routeNeeds, string offer)
+        {
+            HasEmptyTanks();
+            var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
+            passage[good == "propellant" ? "tank_needed_t" : "stores_needed_crew_days"] = JsonNode.FromLong(routeNeeds);
+            OpenClient();
+            Follow();
+            Section("port.trade", "ship")["stowage"]["stores_days"] = JsonNode.FromLong(30);
+            HasFuel(30);
+            HasQuests(QuestOf(Stock, $@"{{""id"":""buy_{good}"",""title"":""Buy at least 70 {good}"",""checked"":false,""live_ready"":false}}"));
+            Trade.Passages.Bound(null);
+            Follow();
+            Trade.Passages.To(Trade.Passages.Bound(null));
+            Follow();
+            var voyage = Trade.Passages.To(Trade.Passages.Bound(null));
+            Assert.AreEqual(routeNeeds, good == "propellant" ? voyage.TankNeededT : voyage.StoresNeededDays);
+            var rosalind = new GameObject("Rosalind").AddComponent<TacSim.World.WorldInteractable>();
+            rosalind.transform.SetParent(_root.transform, false);
+            rosalind.kind = TacSim.World.InteractableKind.NpcActor;
+            rosalind.actorId = "#31";
+            rosalind.commandOrKey = "Rosalind Qureshi-Mbeki";
+            typeof(TacSimGameCoordinator).GetMethod("OpenNpcConversationModal", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .Invoke(_coord, new object[] { rosalind });
+            Assert.IsTrue(TalkButtons.Any(label => label.StartsWith(offer)), string.Join("\n", TalkButtons));
         }
 
         [Test]
@@ -143,6 +235,16 @@ namespace TacSim.Tests
                 Assert.IsFalse(Journal.TryGetQuestPreflightReadinessSummary(Journal.GetTrackedActiveQuest(), out _, out _));
                 StringAssert.DoesNotContain("Stickney Yards", Journal.TrackerDetailSnapshot);
             }
+
+            // All is recorded, and the person who takes it in is in another room of this port or of another one.
+            string Done(string room) => QuestOf(Stock, @"{""id"":""buy_propellant"",""title"":""Buy 5 tonnes of propellant"",""checked"":true,""live_ready"":true}",
+                $@",""ready_to_finish"":true,""turn_in_here"":false,""can_finish_now"":false,""next_room_entry"":""{room}""");
+            HasQuests(Done("room.c05_registry"));
+            Assert.IsFalse(Journal.TryGetActiveDestinationPort(out _));
+            Assert.IsFalse(Journal.TryGetQuestPreflightReadinessSummary(Journal.GetTrackedActiveQuest(), out _, out _));
+            HasQuests(Done("room.p07_receiving"));
+            Assert.IsTrue(Journal.TryGetActiveDestinationPort(out var home));
+            Assert.AreEqual("stickney", home.PortId);
         }
 
         [Test]

@@ -3969,11 +3969,10 @@ namespace TacSim.Core
                             {
                                 if (isQuestGood && suggestedShopQty > 0)
                                 {
-                                    int haveFuel = Mathf.Max(0, TradeState.TankTonnes);
-                                    int targetTotal = Mathf.Max(suggestedShopQty, routeNeedFuelT);
-                                    if (routeNeedFuelT > suggestedShopQty)
-                                        routeBoosted = true;
-                                    baseTarget = Mathf.Max(1, targetTotal - haveFuel);
+                                    // Both are what is still missing aboard.
+                                    int routeMissing = routeNeedFuelT - Mathf.Max(0, TradeState.TankTonnes);
+                                    routeBoosted = routeMissing > suggestedShopQty;
+                                    baseTarget = Mathf.Max(suggestedShopQty, routeMissing);
                                 }
                                 else
                                 {
@@ -3984,11 +3983,9 @@ namespace TacSim.Core
                             {
                                 if (isQuestGood && suggestedShopQty > 0)
                                 {
-                                    int haveStores = Mathf.Max(0, TradeState.StoresCrewDays);
-                                    int targetTotal = Mathf.Max(suggestedShopQty, routeNeedStoresD);
-                                    if (routeNeedStoresD > suggestedShopQty)
-                                        routeBoosted = true;
-                                    baseTarget = Mathf.Max(1, targetTotal - haveStores);
+                                    int routeMissing = routeNeedStoresD - Mathf.Max(0, TradeState.StoresCrewDays);
+                                    routeBoosted = routeMissing > suggestedShopQty;
+                                    baseTarget = Mathf.Max(suggestedShopQty, routeMissing);
                                 }
                                 else
                                 {

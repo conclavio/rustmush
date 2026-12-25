@@ -822,6 +822,8 @@ namespace TacSim.UI
 
         private readonly List<PooledListingCard> _listingCardPool = new List<PooledListingCard>();
         private readonly Dictionary<ulong, int> _listingRowQuantities = new Dictionary<ulong, int>();
+        /// <summary>The need of the quest for which the player pressed a quantity on the strip. Until the next need, that number stands on its rows.</summary>
+        private string _presetPressedFor;
         private readonly List<PooledVendorHoldRow> _vendorHoldRowPool = new List<PooledVendorHoldRow>();
         private RectTransform _vendorHoldPaneRect;
         private Transform _vendorHoldContentRoot;
@@ -2491,7 +2493,7 @@ namespace TacSim.UI
                 int capturedIdx = i;
                 int val = presets[i];
                 float w = (i == 4) ? 120f : 44f;
-                var qb = CreateButton(qtyStrip.transform, presetLabels[i], new Color(0.14f, 0.26f, 0.38f), () => SelectTradeQuantityPreset(capturedIdx, val));
+                var qb = CreateButton(qtyStrip.transform, presetLabels[i], new Color(0.14f, 0.26f, 0.38f), () => SelectTradeQuantityPreset(capturedIdx, val, pressed: true));
                 SetRect(qb.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(cursorX, 4f), new Vector2(cursorX + w, -4f));
                 ConfigureTopStripButtonLabel(qb);
                 _qtyPresetImages.Add(qb.GetComponent<Image>());
@@ -6507,11 +6509,12 @@ namespace TacSim.UI
             if (_tradeHeaderText != null && !string.IsNullOrEmpty(header))
                 _tradeHeaderText.text = header;
             _lastListingsSignature = null;
+            _presetPressedFor = null;
             if (!openSailingTab && _boundTradeState != null && QuestJournal != null &&
                 QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var qNeed, out _) &&
                 qNeed.WantsBuy && qNeed.TargetQuantity > 0)
             {
-                SelectCustomTradeQuantity(qNeed.StillNeeded(_boundTradeState));
+                SelectCustomTradeQuantity(QuestQuantityHere(qNeed));
             }
             SwitchTradeTab(openSailingTab);
             RefreshTradeTerminal();
@@ -6532,6 +6535,7 @@ namespace TacSim.UI
             if (_tradeHeaderText != null && !string.IsNullOrEmpty(vendorHeader))
                 _tradeHeaderText.text = vendorHeader;
             _lastListingsSignature = null;
+            _presetPressedFor = null;
             if (suggestedQty > 0)
                 SelectCustomTradeQuantity(suggestedQty);
             ResetExchangeSearchFilters(rebuild: false);
@@ -7008,9 +7012,11 @@ namespace TacSim.UI
             return _spreadCardPool[index];
         }
 
-        private void SelectTradeQuantityPreset(int index, int val)
+        private void SelectTradeQuantityPreset(int index, int val, bool pressed = false)
         {
             _listingRowQuantities.Clear();
+            _presetPressedFor = pressed && _boundTradeState != null && QuestJournal != null &&
+                QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var need, out _) ? NeedKey(need) : null;
             if (_boundTradeState != null)
             {
                 if (val <= 0)
@@ -8005,8 +8011,9 @@ namespace TacSim.UI
             if (!hasNeed)
                 return false;
             _listingRowQuantities.Clear();
+            _presetPressedFor = null;
             _boundTradeState.SelectedSellAll = false;
-            _boundTradeState.SelectedTradeQuantity = Mathf.Max(1, need.StillNeeded(_boundTradeState));
+            _boundTradeState.SelectedTradeQuantity = QuestQuantityHere(need);
             int[] presets = { 1, 5, 10, 25 };
             int matchIdx = -1;
             for (int i = 0; i < presets.Length; i++)
@@ -8132,16 +8139,26 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// The quantity of a row that the quest needs, until the player steps it: what is still missing, as far as it is listed
-        /// and there is room for it. 0 for every other row, and when nothing is missing.
+        /// The quantity of a row that the quest needs, until the player chooses one: of an ask what is still missing, as far as it
+        /// is listed and there is room for it, and of a bid the quest's amount, as far as it can be sold. 0 for every other row,
+        /// and when nothing is missing.
         /// </summary>
         private int QuestRowQuantity(MarketListingRow row, QuestTradeNeed need)
         {
-            if (row == null || !need.MatchesListing(row)) return 0;
-            int needed = need.StillNeeded(_boundTradeState);
-            if (row.IsWantedBid) return needed;
+            if (row == null || !need.MatchesListing(row) || _presetPressedFor == NeedKey(need)) return 0;
+            if (row.IsWantedBid) return Mathf.Min(need.TargetQuantity, ComputeMaxStepperQuantity(row));
             int free = ComputeFreeUnitsForGood(_boundTradeState.FindGoodByNameOrCode(row.GoodCode));
-            return Mathf.Min(needed, Mathf.Min(row.Quantity, free));
+            return Mathf.Min(need.StillNeeded(_boundTradeState), Mathf.Min(row.Quantity, free));
+        }
+
+        private static string NeedKey(QuestTradeNeed need) => $"{need.QuestTitle}|{need.CheckpointTitle}|{need.CommoditySlug}";
+
+        /// <summary>The quest's quantity on this board: what is still to be bought, or where only bids match, what is to be sold.</summary>
+        private int QuestQuantityHere(QuestTradeNeed need)
+        {
+            var rows = _boundTradeState.Listings.FindAll(need.MatchesListing);
+            bool sells = rows.Count > 0 && rows.TrueForAll(row => row.IsWantedBid);
+            return Mathf.Max(1, sells ? need.TargetQuantity : need.StillNeeded(_boundTradeState));
         }
 
         public void StepListingQuantityForTests(ulong listingId, int delta)
@@ -8668,7 +8685,7 @@ namespace TacSim.UI
                         _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> {verb} <b>{questNeed.TargetQuantity}</b> × <b>{MushProtocol.EscapeUnityRichText(itemLabel)}</b>  <color=#BBD4E6>— {MushProtocol.EscapeUnityRichText(questNeed.QuestTitle)}</color>{holdPart}{extraPart}{haulPart}{stepSuffix}{secPart}";
                     }
                     if (_exchangeQuestQtyBtnLbl != null)
-                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({Mathf.Max(1, questNeed.StillNeeded(_boundTradeState))})";
+                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({QuestQuantityHere(questNeed)})";
                 }
                 else if (hasRefitPrep)
                 {
@@ -8728,7 +8745,7 @@ namespace TacSim.UI
                     if (_exchangeQuestQtyBtn != null)
                         _exchangeQuestQtyBtn.gameObject.SetActive(true);
                     if (_exchangeQuestQtyBtnLbl != null)
-                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({Mathf.Max(1, preExpRestock.StillNeeded(_boundTradeState))})";
+                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({QuestQuantityHere(preExpRestock)})";
                     if (_exchangeSailJumpBtn != null)
                         _exchangeSailJumpBtn.gameObject.SetActive(false);
                     if (_exchangeQuestBannerText != null)
@@ -9491,8 +9508,10 @@ namespace TacSim.UI
                 int maxSellQty = row.IsWantedBid ? ComputeMaxStepperQuantity(row) : 0;
                 int sellQty = row.IsWantedBid ? Mathf.Clamp(desiredQty, 1, maxSellQty) : 0;
 
-                int questNeeded = isTradeMatch && !row.IsWantedBid ? questNeed.StillNeeded(_boundTradeState) : 0;
-                string questTag = questNeeded > 0 ? $"[QUEST: {questNeeded} more needed]" : "[QUEST]";
+                // Only a purchase for the quest counts for its step, and what is aboard may be older: the row states both numbers.
+                string questTag = !isTradeMatch || row.IsWantedBid ? "[QUEST]"
+                    : ownedQty > 0 ? $"[QUEST: {questNeed.TargetQuantity}, {ownedQty} aboard]"
+                    : $"[QUEST: {questNeed.TargetQuantity} more needed]";
                 string questPrefix = isRefitClear
                     ? "<color=#FFDD44><b>[REFIT CLEAR]</b></color> "
                     : (isRestockAsk
