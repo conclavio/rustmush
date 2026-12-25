@@ -36,6 +36,21 @@ describe("the recover command", () => {
     expect(slots[0]).toMatchObject({ label: "[!] Recover Rig 2", action: "+tv/2 recover go" });
   });
 
+  it("comes before a step that is verified away from the person who takes the quest in", () => {
+    for (const [here, recover] of [[false, true], [true, false]] as const) {
+      const store = new QuestsStore();
+      const checkpoints = [{ id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: false, live_ready: true }];
+      store.applyFrame({ schema: 1, active: [{ ...mined.active[0], can_check_now: true, turn_in_here: here, checkpoints }] });
+      tell(store, 2, "out");
+      const quest = store.active[0]!;
+      expect(extractActiveSurfaceMiningStatus([quest], quest.key)?.recoverRig).toBe(recover);
+      expect(formatQuestHoldReadinessSummary(quest, HOLD)?.tag === "[RECOVER RIG FIRST]").toBe(recover);
+      // With the rig home, the step can be verified.
+      tell(store, 2, "bay");
+      expect(extractActiveSurfaceMiningStatus([store.active[0]!], quest.key)?.recoverRig).toBe(false);
+    }
+  });
+
   it("follows the rigs as they go out and come home", () => {
     const store = new QuestsStore();
     store.applyFrame(mined);

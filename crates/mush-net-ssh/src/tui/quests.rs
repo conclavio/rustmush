@@ -231,7 +231,8 @@ pub struct QuestSurfaceMiningStatus {
     pub scan_done: bool,
     pub sound_done: bool,
     pub mine_done: bool,
-    /// The ore is mined, a rig is known to be out, and the quest cannot be finished or checked here.
+    /// The ore is mined and a rig is known to be out. Not where the quest can be finished, or its last
+    /// steps verified beside the person who takes it in. A step verified elsewhere does not lift this.
     pub recover_rig: bool,
     /// See [`ActiveQuest::rig_out`].
     pub rig_out: Option<u8>,
@@ -1385,7 +1386,7 @@ impl QuestsSnapshot {
                     recover_rig: mine_done
                         && q.rig_out.is_some()
                         && !q.can_finish_now
-                        && !q.can_check_now,
+                        && !(q.can_check_now && q.turn_in_here),
                     rig_out: q.rig_out,
                 });
             }

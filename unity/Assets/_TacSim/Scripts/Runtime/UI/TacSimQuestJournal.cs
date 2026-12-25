@@ -119,7 +119,8 @@ namespace TacSim.UI
         public readonly bool SoundDone;
         public readonly bool HasMineStep;
         public readonly bool MineDone;
-        /// <summary>The ore is mined, a rig is known to be out, and the quest cannot be finished or checked here.</summary>
+        /// <summary>The ore is mined and a rig is known to be out. Not where the quest can be finished, or its last
+        /// steps verified beside the person who takes it in. A step verified elsewhere does not lift this.</summary>
         public readonly bool RecoverRig;
         public readonly string NextStepText;
 
@@ -2378,7 +2379,7 @@ namespace TacSim.UI
                     hasMine,
                     mineDone,
                     q.NextStep,
-                    mineDone && !q.CanFinishNow && !q.CanCheckNow && q.RigOut);
+                    mineDone && !q.CanFinishNow && !(q.CanCheckNow && q.TurnInHere) && q.RigOut);
                 return true;
             }
             return false;
@@ -4423,7 +4424,8 @@ namespace TacSim.UI
                 {
                     if (needsRigRecovery) _dlgPrimaryLbl.text = "RECOVER RIG [!]";
                     else if (active.CanFinishNow) _dlgPrimaryLbl.text = "COMPLETE QUEST";
-                    else if (active.CanCheckNow) _dlgPrimaryLbl.text = "VERIFY & TURN IN";
+                    else if (active.CanCheckNow)
+                        _dlgPrimaryLbl.text = active.TurnInHere ? "VERIFY & TURN IN" : "VERIFY OBJECTIVE";
                     else _dlgPrimaryLbl.text = "TRACK ON HUD";
                 }
                 if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(!string.IsNullOrEmpty(active.NextRoomEntry));

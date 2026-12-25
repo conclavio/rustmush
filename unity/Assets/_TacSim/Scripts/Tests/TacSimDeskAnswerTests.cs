@@ -250,6 +250,30 @@ namespace TacSim.Tests
                 Apply(false);
                 Assert.IsFalse(journal.HasActiveStep6RigRecovery(out _), "a new quest list keeps the rig's status");
                 Assert.IsFalse(journal.TryGetStowageAwareSuggestedCommand(journal.LatestPanel.Active[0], out _, out string next), next);
+
+                // A step is verified away from the giver, but the rig comes home first.
+                void Pending(bool here) => journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_id"": ""#31"",
+                        ""turn_in_here"": " + (here ? "true" : "false") + @",
+                        ""can_check_now"": true,
+                        ""check_cmd"": ""+quest/check #31"",
+                        ""checkpoints"": [{ ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": false, ""live_ready"": true }]
+                    }]
+                }")));
+                journal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
+                Pending(false);
+                Assert.AreEqual("VERIFY OBJECTIVE", journal.DialogPrimaryLabelSnapshot);
+                Pending(true);
+                Assert.AreEqual("VERIFY & TURN IN", journal.DialogPrimaryLabelSnapshot);
+                journal.ObserveRigStatus(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }"));
+                Pending(true);
+                Assert.AreEqual("VERIFY & TURN IN", journal.DialogPrimaryLabelSnapshot);
+                Pending(false);
+                Assert.AreEqual("RECOVER RIG [!]", journal.DialogPrimaryLabelSnapshot);
             }
             finally
             {
