@@ -2045,18 +2045,24 @@ impl PixelView {
             }
             return KeyUse::Used;
         }
-        // The 3D Holo-Tank's and the space canopy's keys (doc 35 cut SF.7, SF.R3, D-35-16,
-        // Waves Z–LR): full guarded space fire-control & helm hotkeys, `v` cycles space views,
-        // Esc/`q` close, global chords pass through. In the tank alone, `,`/`.` or `a`/`d`
-        // rotate azimuth and `=`/`-` zoom.
+        // The keys of the bridge, the same on all three clients (`fixtures/space/bridge_keys.json`). A
+        // letter means the same with Shift. `m` is the terminal's own: the others have a button for it.
         if matches!(self.kind, PictureKind::Holotank | PictureKind::SpaceCockpit) {
             let tank = self.kind == PictureKind::Holotank;
             match key {
-                Key::Char(',' | 'a') if tank => {
+                Key::Char(',') => {
                     self.look_mdeg = (self.look_mdeg - 15_000).rem_euclid(360_000);
                     self.last_sent = None;
                 }
-                Key::Char('.' | 'd') if tank => {
+                Key::Char('.') => {
+                    self.look_mdeg = (self.look_mdeg + 15_000).rem_euclid(360_000);
+                    self.last_sent = None;
+                }
+                Key::Char('a' | 'A') if tank => {
+                    self.look_mdeg = (self.look_mdeg - 15_000).rem_euclid(360_000);
+                    self.last_sent = None;
+                }
+                Key::Char('d' | 'D') if tank => {
                     self.look_mdeg = (self.look_mdeg + 15_000).rem_euclid(360_000);
                     self.last_sent = None;
                 }
@@ -2065,6 +2071,14 @@ impl PixelView {
                 }
                 Key::Char('-' | '_') if tank => {
                     let _ = self.zoom_delta(-250);
+                }
+                Key::Char('z' | 'Z') if tank => {
+                    let delta = match self.zoom_permille() {
+                        at @ ..1500 => 1500 - i32::from(at),
+                        at @ 1500..2000 => 2000 - i32::from(at),
+                        _ => -1000,
+                    };
+                    let _ = self.zoom_delta(delta as i16);
                 }
                 Key::Tab | Key::BackTab => {
                     let dir = if key == Key::Tab { 1 } else { -1 };
@@ -2081,16 +2095,15 @@ impl PixelView {
                         self.choose_rock(dir);
                     }
                 }
-                // B-104: Space bar no longer fires beams (keep `z` and `F1`).
-                Key::Char('z') | Key::F(1) => self.order("+tac/beam"),
-                Key::Char('x' | 't') | Key::F(2) => {
+                Key::Char(' ') | Key::F(1) => self.order("+tac/beam"),
+                Key::Char('t' | 'T') | Key::F(2) => {
                     if self.space_salvo > 1 {
                         self.order(format!("+tac/torp ={}", self.space_salvo));
                     } else {
                         self.order("+tac/torp");
                     }
                 }
-                Key::Char('c' | 'f') | Key::F(3) => self.order("+tac/railgun"),
+                Key::Char('f' | 'F') | Key::F(3) => self.order("+tac/railgun"),
                 Key::Char('g' | 'G') => {
                     let volley = super::space_tactics::evaluate_space_alpha_strike(
                         &self.space_snap,
@@ -2109,7 +2122,7 @@ impl PixelView {
                 }
                 Key::Char('r' | 'R') => self.order("+tac/scan"),
                 // B-04: toggling out of Auto sends `+tac/pdc manual`, not `+tac/pdc point`.
-                Key::Char('P') => {
+                Key::Char('p' | 'P') => {
                     let auto = Some(super::space_tactics::SpacePdcMode::Auto);
                     self.order(if self.space_snap.pdc_mode == auto {
                         "+tac/pdc manual"
@@ -2121,10 +2134,22 @@ impl PixelView {
                     let next = super::space_tactics::next_space_emcon(&self.space_snap.emcon);
                     self.order(format!("+helm/emcon {next}"));
                 }
-                Key::Char('X') => self.order("+helm/thrust 0"),
+                Key::Char('x' | 'X') => self.order("+helm/thrust 0"),
                 Key::Char('u' | 'U') => self.order("+helm/decouple"),
-                Key::Char('o' | 'O') => self.order("+helm/guidance prograde"),
-                Key::Char('b' | 'B') => self.order("+helm/guidance retrograde"),
+                Key::Char(c @ ('o' | 'O' | 'b' | 'B')) => {
+                    let against = c.eq_ignore_ascii_case(&'b');
+                    if let Some(line) =
+                        super::space_tactics::course_order(&self.space_snap, against)
+                    {
+                        self.order(line);
+                    }
+                }
+                Key::Char('j' | 'J') => {
+                    let (snap, contacts) = (&self.space_snap, &self.space_contacts);
+                    if let Some(line) = super::space_tactics::aim_order(snap, contacts) {
+                        self.order(line);
+                    }
+                }
                 // Q-53-15: in an encounter `h` matches the lock and `y` intercepts it, or approaches a
                 // locked derelict. At a cluster both act on a rock (B-09, B-30).
                 Key::Char('h' | 'H') => {
@@ -2153,8 +2178,8 @@ impl PixelView {
                     };
                 }
                 Key::Char('v') => self.cycle_space_view(),
-                Key::Esc | Key::Char('q') => self.close(),
-                Key::Char('0'..='9' | '"' | ':' | ';' | '\\' | '/' | '?' | '+' | 'p')
+                Key::Esc => self.close(),
+                Key::Char('0'..='9' | '"' | ':' | ';' | '\\' | '/' | '?' | '+')
                 | Key::Enter
                 | Key::F(7..=12)
                 | Key::Ctrl(_)
@@ -3002,7 +3027,7 @@ impl PixelView {
                         "Bridge Canopy{reticle_suffix}  |  {probe}, drawing {drawing}  {w}x{h} {clock}{slow}"
                     ),
                     format!(
-                        "Tab:{tab}  h/y:match/{approach}{rock}  z/F1:beam  x/F2:torp(x{salvo})  c/F3:rail  g:alpha  r:scan  P:PDC  k:EMCON  X:cut  o/b:pro/retro  m:salvo  L:copy  v:view"
+                        "Tab:{tab}  h/y:match/{approach}{rock}  Space:beam  t:torp(x{salvo})  f:rail  g:alpha  j:aim  r:scan  p:PDC  k:EMCON  x:cut  o/b:pro/retro  m:salvo  L:copy  v:view"
                     ),
                 )),
                 PictureKind::Holotank => Some((
@@ -3011,7 +3036,7 @@ impl PixelView {
                         self.look_mdeg() / 1_000
                     ),
                     format!(
-                        ",/.:rot  =/-:zoom  Tab:{tab}  h/y:match/{approach}{rock}  z/x/c:fire(x{salvo})  g:alpha  r:scan  P:PDC  k:EMCON  X:cut  L:copy  v:view"
+                        ",/.:rot  z:zoom  Tab:{tab}  h/y:match/{approach}{rock}  Space/t/f:fire(x{salvo})  g:alpha  r:scan  p:PDC  k:EMCON  x:cut  L:copy  v:view"
                     ),
                 )),
                 PictureKind::Docking => {
@@ -3389,12 +3414,14 @@ pub fn image_box(area: CellBox, size: Pixels, cell: CellSize) -> CellBox {
 }
 
 #[cfg(test)]
+mod bridge_keys;
+#[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
     use super::super::panels::{ARENA_MAP_FEED, COCKPIT_FEED};
     use super::super::space_orders::NO_SUCH_ORDER;
-    use super::super::space_orders::testing::{with_orders, without_orders};
+    use super::super::space_orders::testing::with_orders;
     use super::*;
 
     const COCKPIT: &str =
@@ -4832,13 +4859,13 @@ mod tests {
         v.close();
 
         v.observe_space(Some(&with_orders(serde_json::json!({}), &[])), None);
-        // 2. Space Bridge Canopy paints Neptune & Triton in Kitty and dispatches z/x/c (F1-F3)
+        // 2. Space Bridge Canopy paints Neptune & Triton in Kitty and dispatches Space, t and f (F1-F3)
         // weapon groups (`D-35-16`)
         assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
         assert!(!v.paint(&space_feeds, 120, 40, t0).is_empty());
-        assert_eq!(v.key(Key::Char('z'), t0), KeyUse::Used);
-        assert_eq!(v.key(Key::Char('x'), t0), KeyUse::Used);
-        assert_eq!(v.key(Key::Char('c'), t0), KeyUse::Used);
+        assert_eq!(v.key(Key::Char(' '), t0), KeyUse::Used);
+        assert_eq!(v.key(Key::Char('t'), t0), KeyUse::Used);
+        assert_eq!(v.key(Key::Char('f'), t0), KeyUse::Used);
         assert_eq!(v.take_orders(), ["+tac/beam", "+tac/torp", "+tac/railgun"]);
         // `v` cycles SpaceCockpit -> Docking -> Chart -> Holotank -> SpaceCockpit (`D-35-16`)
         assert_eq!(v.key(Key::Char('v'), t0), KeyUse::Used);
@@ -5173,25 +5200,26 @@ mod tests {
         let says = |line: &str| (Vec::<String>::new(), vec![line.to_owned()]);
         let helm = "Your bridge station (tactical) does not control the movement channel.";
         for (key, wants) in [
-            ('z', gives("+tac/beam")),
+            (' ', gives("+tac/beam")),
             ('g', gives("+tac/beam")),
             ('r', gives("+tac/scan")),
             ('P', gives("+tac/pdc auto")),
             ('k', gives("+helm/emcon ghost")),
-            ('x', says("No torpedo left her tubes: she carries none.")),
-            ('c', says("No round left her spinal gun: she carries none.")),
-            ('X', says(helm)),
+            ('t', says("No torpedo left her tubes: she carries none.")),
+            ('f', says("No round left her spinal gun: she carries none.")),
+            ('x', says(helm)),
             ('h', says(helm)),
             ('y', says(helm)),
-            // Free flight has these, and a passage has the first. A fight has none of them.
+            ('o', says(helm)),
+            ('b', says(helm)),
+            ('j', says(helm)),
+            // Free flight and a passage have this one, and a fight has not.
             ('u', says(NO_SUCH_ORDER)),
-            ('o', says(NO_SUCH_ORDER)),
-            ('b', says(NO_SUCH_ORDER)),
         ] {
             assert_eq!(press(Key::Char(key)), wants, "{key}");
         }
-        // B-104: these are no orders at all.
-        for key in [' ', 'd', 'D'] {
+        // These are no orders at all.
+        for key in ['z', 'c', 'q', 'd', 'D'] {
             assert_eq!(press(Key::Char(key)), (vec![], vec![]), "{key}");
         }
     }
@@ -5299,27 +5327,23 @@ mod tests {
         }
     }
 
-    /// B-007: the server takes these two modes in free flight alone, and has no row for them elsewhere.
+    /// A ship that hardly moves has no course to point her nose along.
     #[test]
-    fn b007_the_guidance_keys_work_in_free_flight_alone() {
+    fn the_course_keys_need_a_course() {
         let t0 = Instant::now();
         let mut v = PixelView::new();
         v.probe_sent(t0);
         v.graphics_reply(true);
         assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
-        let feed =
-            |mode: &str| serde_json::json!({ "hull_pct": 100, "mode": mode, "contacts": [] });
-        v.observe_space(Some(&with_orders(feed("free_flight"), &[])), None);
-        let _ = v.key(Key::Char('o'), t0);
-        let _ = v.key(Key::Char('b'), t0);
-        let both = ["+helm/guidance prograde", "+helm/guidance retrograde"];
-        assert_eq!(v.take_orders(), both);
-        let passage = without_orders(feed("passage"), &["+helm/guidance"]);
-        v.observe_space(Some(&passage), None);
-        let _ = v.key(Key::Char('o'), t0);
-        let _ = v.key(Key::Char('b'), t0);
-        assert!(v.take_orders().is_empty());
-        assert_eq!(v.take_notices(), [NO_SUCH_ORDER; 2]);
+        for (speed, orders) in [(4, vec![]), (5, vec!["+helm/heading 20,0"])] {
+            let feed = serde_json::json!({
+                "hull_pct": 100, "mode": "free_flight", "contacts": [], "speed_mps": speed,
+                "prograde_bearing_deg": 20, "prograde_pitch_deg": 0
+            });
+            v.observe_space(Some(&with_orders(feed, &[])), None);
+            let _ = v.key(Key::Char('o'), t0);
+            assert_eq!(v.take_orders(), orders, "{speed} m/s");
+        }
     }
 
     /// Q-53-15: in an encounter `h` and `y` order `match` and `intercept` against the lock when the

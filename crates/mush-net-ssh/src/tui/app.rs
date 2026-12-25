@@ -4750,11 +4750,9 @@ impl TuiApp {
         ) && self.active == ScreenId(1)
             && self.port_walk.seated_at_helm()
             && (key == Key::Esc
-                || (self.pixel.kind() != PictureKind::Docking
-                    && matches!(key, Key::Char('q' | 'Q'))))
+                || (self.pixel.kind() == PictureKind::Chart && matches!(key, Key::Char('q' | 'Q'))))
         {
-            // `SSH-C-05`: in 6-DOF `Docking`, `q` must reach `pixel.key()` for Roll CCW;
-            // only `Esc` stands up from Docking.
+            // `q` is no key of the bridge, and it rolls the ship in the docking view.
             self.stand_from_helm(r);
             self.pixel.switch_kind_live(PictureKind::StationWalk);
             return true;
@@ -16608,14 +16606,15 @@ mod tests {
         assert!(app.pixel.is_active());
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
-        // In SpaceCockpit on CHART_SCREEN, z/x/c submit +tac/beam, +tac/torp, +tac/railgun
+        // In SpaceCockpit on CHART_SCREEN, Space, t and f submit +tac/beam, +tac/torp, +tac/railgun
         app.apply_event(&cockpit_frame(with_orders(serde_json::json!({}), &[])));
-        let r_z = app.feed_input(b"z");
-        let r_x = app.feed_input(b"x");
-        let r_c = app.feed_input(b"c");
-        assert_eq!(r_z.submit, ["+tac/beam"]);
-        assert_eq!(r_x.submit, ["+tac/torp"]);
-        assert_eq!(r_c.submit, ["+tac/railgun"]);
+        for (key, order) in [
+            (b" ", "+tac/beam"),
+            (b"t", "+tac/torp"),
+            (b"f", "+tac/railgun"),
+        ] {
+            assert_eq!(app.feed_input(key).submit, [order]);
+        }
 
         // Press 'v' again -> Docking remains active on CHART_SCREEN
         let _ = app.feed_input(b"v");

@@ -1,0 +1,107 @@
+{
+  "about": "What each key does while the player is on a bridge. The tests of the web client, the terminal and Unity press every key of this table, and docs/help/space.md prints it. `gives` are the lines that go out, without the id of the lock, which the server knows. A test adds the rows of the orders to a frame, all on. `view` and `thrust` name what changes without a line.",
+  "frames": {
+    "fight": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO",
+        "yaw_deg": 0, "pitch_deg": 0, "speed_mps": 200, "prograde_bearing_deg": 45, "prograde_pitch_deg": 10,
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true },
+        "fire": {
+          "lock_id": "raider",
+          "lock": { "id": "raider", "label": "Raider", "range_m": 9000, "facet": "front" },
+          "mounts": [
+            { "id": "laser_1", "family": "laser", "mode": "offense", "state": "ready", "ready_in_ms": 0, "damage": 20 },
+            { "id": "rail_1", "family": "spinal", "state": "ready", "ready_in_ms": 0, "rounds": 4, "rounds_max": 8, "flight_ms": 2000 },
+            { "id": "torp_1", "family": "tubes", "state": "ready", "ready_in_ms": 0, "rounds": 8, "rounds_max": 8 }
+          ]
+        }
+      },
+      "holotank": {
+        "range_km": 100,
+        "contacts": [
+          { "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0, "vx_kms": 0, "vy_kms": 0, "vz_kms": 0 },
+          { "id": "raider", "kind": "ship", "label": "Raider", "relation": "hostile", "locked": true, "x_km": 9, "y_km": 0, "z_km": 0, "vx_kms": 0, "vy_kms": 0.5, "vz_kms": 0 },
+          { "id": "trader", "kind": "ship", "label": "Trader", "relation": "neutral", "locked": false, "x_km": 0, "y_km": 20, "z_km": 0, "vx_kms": 0, "vy_kms": 0, "vz_kms": 0 },
+          { "id": "hulk", "kind": "derelict", "label": "Hulk", "relation": "derelict", "locked": false, "x_km": 30, "y_km": 0, "z_km": 0, "vx_kms": 0, "vy_kms": 0, "vz_kms": 0 }
+        ]
+      }
+    },
+    "manual": {
+      "cockpit": { "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "COMBAT", "pdc_mode": "MAN", "fire": { "lock_id": null, "lock": null, "mounts": [] } },
+      "holotank": { "range_km": 100, "contacts": [{ "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 }] }
+    },
+    "salvage": {
+      "cockpit": {
+        "seated": true, "mode": "bubble", "bubble_active": true, "hull_pct": 90, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO", "yaw_deg": 0, "pitch_deg": 0,
+        "bridge": { "seat": "command", "assigned": true, "guidance": "manual", "autopilot": null, "can_intercept": true, "can_match": true },
+        "fire": { "lock_id": "hulk", "lock": { "id": "hulk", "label": "Hulk", "range_m": 20000, "facet": "front" }, "mounts": [] }
+      },
+      "holotank": {
+        "range_km": 100,
+        "contacts": [
+          { "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 },
+          { "id": "hulk", "kind": "derelict", "label": "Hulk", "relation": "derelict", "locked": true, "x_km": 0, "y_km": 20, "z_km": 0 }
+        ]
+      }
+    },
+    "cluster": {
+      "cockpit": {
+        "seated": true, "mode": "cluster", "bubble_active": false, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO", "contacts": [],
+        "bridge": { "seat": "command", "assigned": false, "guidance": null, "autopilot": null, "can_intercept": false, "can_match": false },
+        "mining": { "cluster": "belt", "cluster_label": "Belt", "zone": "frontier", "is_prospector": true, "matched_rock": null, "approaching_rock": null, "laser": null, "active_drones": 0, "max_drones": 4, "drones": [] }
+      },
+      "holotank": {
+        "range_km": 8,
+        "contacts": [
+          { "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 },
+          { "id": "A", "kind": "rock", "label": "ROCK A (S-TYPE)", "relation": "neutral", "locked": false, "x_km": 2, "y_km": 0, "z_km": 0 },
+          { "id": "B", "kind": "rock", "label": "ROCK B (M-TYPE)", "relation": "neutral", "locked": false, "x_km": 4, "y_km": 0, "z_km": 0 }
+        ]
+      }
+    }
+  },
+  "orders": [
+    { "keys": ["Space", "F1"], "does": "fire the lasers", "cases": [{ "frame": "fight", "gives": ["+tac/beam"] }] },
+    { "keys": ["T", "F2"], "does": "launch torpedoes", "cases": [{ "frame": "fight", "gives": ["+tac/torp"] }] },
+    { "keys": ["F", "F3"], "does": "fire the railguns", "cases": [{ "frame": "fight", "gives": ["+tac/railgun"] }] },
+    { "keys": ["G"], "does": "fire everything that is ready", "cases": [{ "frame": "fight", "gives": ["+tac/beam", "+tac/railgun", "+tac/torp"] }, { "frame": "manual", "gives": [] }] },
+    { "keys": ["R"], "does": "scan", "cases": [{ "frame": "fight", "gives": ["+tac/scan"] }] },
+    { "keys": ["P"], "does": "point defense: auto or manual", "cases": [{ "frame": "fight", "gives": ["+tac/pdc manual"] }, { "frame": "manual", "gives": ["+tac/pdc auto"] }] },
+    { "keys": ["K"], "does": "the next emissions posture", "cases": [{ "frame": "fight", "gives": ["+helm/emcon combat"] }, { "frame": "manual", "gives": ["+helm/emcon ghost"] }] },
+    { "keys": ["X"], "does": "cut the thrust", "cases": [{ "frame": "fight", "gives": ["+helm/thrust 0"] }] },
+    { "keys": ["U"], "does": "leave the corridor for free flight", "cases": [{ "frame": "fight", "gives": ["+helm/decouple"] }] },
+    { "keys": ["O"], "does": "point the ship along her course", "cases": [{ "frame": "fight", "gives": ["+helm/heading 45,10"] }, { "frame": "salvage", "gives": [] }] },
+    { "keys": ["B"], "does": "point the ship against her course", "cases": [{ "frame": "fight", "gives": ["+helm/heading 225,-10"] }, { "frame": "salvage", "gives": [] }] },
+    { "keys": ["J"], "does": "point the ship at your lock, or ahead of a hostile one that moves", "cases": [{ "frame": "fight", "gives": ["+helm/heading 6,0"] }, { "frame": "salvage", "gives": ["+helm/heading 90,0"] }, { "frame": "manual", "gives": [] }] },
+    { "keys": ["H"], "does": "match speed with the rock, or with your lock in an encounter", "cases": [{ "frame": "fight", "gives": ["+helm/guidance match"] }, { "frame": "cluster", "gives": ["+helm/match A"] }] },
+    { "keys": ["Y"], "does": "approach the rock or a locked derelict, or intercept your lock", "cases": [{ "frame": "fight", "gives": ["+helm/guidance intercept"] }, { "frame": "salvage", "gives": ["+helm/approach hulk"] }, { "frame": "cluster", "gives": ["+helm/approach A"] }] },
+    { "keys": ["Tab"], "does": "lock the next contact", "cases": [{ "frame": "fight", "gives": ["+tac/lock trader"] }, { "frame": "cluster", "gives": [] }] },
+    { "keys": ["Shift+Tab"], "does": "lock the previous contact", "cases": [{ "frame": "fight", "gives": ["+tac/lock hulk"] }] }
+  ],
+  "view": [
+    { "keys": ["V"], "does": "the next view", "view": "next" },
+    { "keys": ["Z"], "does": "the next zoom of the holotank", "view": "zoom_cycle" },
+    { "keys": ["="], "does": "zoom in", "view": "zoom_in" },
+    { "keys": ["-"], "does": "zoom out", "view": "zoom_out" },
+    { "keys": [",", "A"], "does": "turn the holotank left", "view": "turn_left" },
+    { "keys": [".", "D"], "does": "turn the holotank right", "view": "turn_right" }
+  ],
+  "docking": [
+    { "keys": ["W"], "does": "slide the ship up", "thrust": { "trans_y": 1 } },
+    { "keys": ["S"], "does": "slide the ship down", "thrust": { "trans_y": -1 } },
+    { "keys": ["A"], "does": "slide the ship left", "thrust": { "trans_x": -1 } },
+    { "keys": ["D"], "does": "slide the ship right", "thrust": { "trans_x": 1 } },
+    { "keys": ["Up"], "does": "turn her nose up", "thrust": { "pitch": 1 } },
+    { "keys": ["Down"], "does": "turn her nose down", "thrust": { "pitch": -1 } },
+    { "keys": ["Left"], "does": "turn her nose left", "thrust": { "yaw": -1 } },
+    { "keys": ["Right"], "does": "turn her nose right", "thrust": { "yaw": 1 } },
+    { "keys": ["Q"], "does": "roll left", "thrust": { "roll": -1 } },
+    { "keys": ["E"], "does": "roll right", "thrust": { "roll": 1 } },
+    { "keys": ["R"], "does": "close faster", "thrust": { "closure": 1 } },
+    { "keys": ["F"], "does": "close slower", "thrust": { "closure": -1 } },
+    { "keys": ["X"], "does": "the dampeners on or off", "thrust": { "dampeners": 1 } },
+    { "keys": ["Backspace"], "does": "break off the docking", "thrust": { "abort": 1 } }
+  ],
+  "no_order": ["C", "E", "Q", "S", "W", "Left", "Right", "Up", "Down"],
+  "no_thrust": ["Space", "G", "C", "Tab"]
+}
