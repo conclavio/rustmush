@@ -8645,9 +8645,8 @@ namespace TacSim.UI
             LayOutArenaBars();
 
             var s = _arena.State;
-            string clockTag = s.ArenaClockMs > 0
-                ? $" · {TacSimArenaReplayModel.FormatClockText(s.ArenaClockMs)}"
-                : string.Empty;
+            string clockText = s.ClockRichText;
+            string clockTag = clockText.Length > 0 ? $" · {clockText}" : string.Empty;
             string holdStr = s.Mode == "hold"
                 ? $"  |  MATCH #{s.MatchId} [HOLD]{clockTag}"
                 : $"  |  MATCH #{s.MatchId}{clockTag}";

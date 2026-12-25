@@ -1925,7 +1925,7 @@ namespace TacSim.UI
                 {
                     var st = _arena.State;
                     var ti = _arena.CurrentTerrainIntel;
-                    string clockTxt = st.ArenaClockMs > 0 ? $" · {TacSimArenaReplayModel.FormatClockText(st.ArenaClockMs)}" : string.Empty;
+                    string clockTxt = st.ClockText.Length > 0 ? $" · {st.ClockRichText}" : string.Empty;
                     string matchTag = st.MatchId > 0 ? $"MATCH #{st.MatchId}{clockTxt}  |  " : string.Empty;
                     sb.AppendFormat("{0}Callsign: <b>{1}</b> ({2})  |  Unit: <b>{3}</b>\n",
                         matchTag,

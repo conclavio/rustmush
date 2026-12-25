@@ -195,6 +195,11 @@ async fn cf4_one_picture_of_the_site_in_both_layers_and_what_a_party_remembers()
         "A's cockpit frame carries the campaign layer"
     );
     let frame_a = cockpit(&mut rig, a);
+    assert_eq!(
+        frame_a.get("time_left_ms"),
+        None,
+        "a field has no time limit to show"
+    );
     let campaign = &frame_a["campaign"];
     assert_eq!(campaign["field"], json!(1), "{campaign}");
     assert_eq!(campaign["site"], json!("Ahuna Flank"));

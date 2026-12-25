@@ -3185,10 +3185,24 @@ pub fn render_cockpit_status_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows
     } else {
         ""
     };
-    rows.push(PaneRow::plain(Line::from(Span::raw(format!(
+    let mut power = vec![Span::raw(format!(
         "power {}{held}",
         clean(data.get("power").and_then(Value::as_str).unwrap_or("?"))
-    )))));
+    ))];
+    // The time left rides this row, because the pane is sized at seven. The longest,
+    // `power starting  HELD  LEFT 14:59`, is the pane's 32 inner columns.
+    if let Some(left) = ctx.store.match_seconds_left(data) {
+        let style = match left {
+            0..=30 => Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            31..=120 => Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+            _ => Style::default(),
+        };
+        let clock = format!("  LEFT {}:{:02}", left / 60, left % 60);
+        power.push(Span::styled(clock, style));
+    }
+    rows.push(PaneRow::plain(Line::from(power)));
     // **16b cut B.1** (`T-86`): the pilot's own two limits (16b cut D.2's
     // `wreck` and `immobile`) on the speed line, the web's words in the web's
     // place — a wreck says only `DESTROYED`, because it is immobile as well.

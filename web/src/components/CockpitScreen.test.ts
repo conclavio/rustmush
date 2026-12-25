@@ -5792,5 +5792,31 @@ describe("interactive cockpit controls", () => {
     expect(tabEv.defaultPrevented).toBe(false);
     expect(focusComposer).not.toHaveBeenCalled();
   });
+
+  it("shows the time left of the match, counts it on without a frame, and warns twice", async () => {
+    vi.useFakeTimers();
+    try {
+      const { cockpit } = mount();
+      const clock = () => screen.queryByLabelText("time left in the match");
+      const after = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        const pill = clock()!;
+        const tone = pill.classList.contains("danger") ? "danger" : pill.classList.contains("warn") ? "warn" : "";
+        return [pill.textContent, tone];
+      };
+      cockpit.applyFrame({ ...json("cockpit_frame.json"), time_left_ms: 136_000 });
+      await tick();
+      expect(await after(0)).toEqual(["TIME LEFT 02:16", ""]);
+      expect(await after(16_000)).toEqual(["TIME LEFT 02:00", "warn"]);
+      expect(await after(90_000)).toEqual(["TIME LEFT 00:30", "danger"]);
+      expect(await after(60_000)).toEqual(["TIME LEFT 00:00", "danger"]);
+
+      cockpit.applyFrame(json("cockpit_frame.json"));
+      await tick();
+      expect(clock(), "a field has no time limit").toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 

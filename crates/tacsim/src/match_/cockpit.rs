@@ -895,7 +895,7 @@ pub use self::notices::{
 };
 pub(crate) use self::notices::{
     consequence_words, eject_all, eject_all_at_boot, eject_pilot, hand_seat_back, miss_words,
-    tell_hatch_open,
+    tell_hatch_open, time_left_ms,
 };
 #[allow(unused_imports)]
 use self::orders::*;

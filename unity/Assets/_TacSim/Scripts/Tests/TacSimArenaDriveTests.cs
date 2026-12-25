@@ -4,6 +4,7 @@ using System.Reflection;
 using NUnit.Framework;
 using TacSim.Arena;
 using TacSim.Core;
+using TacSim.UI;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -38,14 +39,15 @@ namespace TacSim.Tests
         }
 
         /// <summary>The server's frame at an instant of a tank that drives north at a steady speed.</summary>
-        private static JsonNode Frame(int tMs, float speedKph = SpeedKph, float? northM = null, int match = 7)
+        private static JsonNode Frame(int tMs, float speedKph = SpeedKph, float? northM = null, int match = 7, int? timeLeftMs = null)
         {
             float north = northM ?? 300f + speedKph / 3.6f * tMs / 1000f;
             return JsonNode.Parse(string.Format(CultureInfo.InvariantCulture,
                 "{{\"seated\":true,\"match\":{3},\"unit\":42,\"callsign\":\"RA\",\"party\":\"R\",\"unit_type\":\"tacsim.unit.line_tank\"," +
                 "\"power\":\"online\",\"tempo\":\"alert\",\"turn_rate_mdeg_s\":30000,\"max_speed_kph\":54,\"reverse_kph\":20," +
-                "\"heading_mdeg\":0,\"speed_kph\":{0},\"x_cm\":60000,\"y_cm\":{1},\"t_ms\":{2},\"contacts\":[],\"weapons\":[],\"sections\":[]}}",
-                Mathf.RoundToInt(speedKph), Mathf.RoundToInt(north * 100f), tMs, match));
+                "\"heading_mdeg\":0,\"speed_kph\":{0},\"x_cm\":60000,\"y_cm\":{1},\"t_ms\":{2},{4}\"contacts\":[],\"weapons\":[],\"sections\":[]}}",
+                Mathf.RoundToInt(speedKph), Mathf.RoundToInt(north * 100f), tMs, match,
+                timeLeftMs.HasValue ? $"\"time_left_ms\":{timeLeftMs}," : string.Empty));
         }
 
         private float DrawnNorth => _arena.PlayerRig.Root.transform.position.z;
@@ -107,6 +109,32 @@ namespace TacSim.Tests
             _arena.ApplyLiveCockpitFrame(Frame(1000));
             _arena.ApplyLiveCockpitFrame(Frame(1000, SpeedKph, 500f, match: 8));
             Assert.AreEqual(500f, _arena.State.Zm, 0.01f);
+        }
+
+        [Test]
+        public void TheClockShowsTheTimeLeftAndCountsOnWithoutAFrame()
+        {
+            var hud = _root.AddComponent<TacSimHudController>();
+            hud.BuildHud();
+            hud.Overlays.BindControllers(null, _arena, null);
+            var update = typeof(OocArenaController).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
+            string ClockAfter(float seconds)
+            {
+                Time.unscaledTime = _clockS + seconds;
+                update.Invoke(_arena, null);
+                return hud.Overlays.ArenaScoreboardSnapshot;
+            }
+
+            _arena.ApplyLiveCockpitFrame(Frame(764_000, 0f, 300f, timeLeftMs: 136_000));
+            StringAssert.Contains("MATCH #7 · LEFT 2:16", ClockAfter(0f));
+            StringAssert.DoesNotContain("12:44", hud.Overlays.ArenaScoreboardSnapshot);
+            StringAssert.Contains("<color=#FFBB44><b>TIME LEFT 2:00", ClockAfter(16f));
+            StringAssert.Contains("<color=#FF5544><b>TIME LEFT 0:30", ClockAfter(106f));
+            StringAssert.Contains("TIME LEFT 0:00", ClockAfter(200f));
+
+            // A field has no time limit, and keeps the time gone.
+            _arena.ApplyLiveCockpitFrame(Frame(765_000, 0f, 300f));
+            StringAssert.Contains("MATCH #7 · 12:45", ClockAfter(200f));
         }
     }
 }

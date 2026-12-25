@@ -471,6 +471,9 @@ export interface CockpitFrame {
   /** The arena millisecond the frame was built at (17b cut M1a.3), or `null`
    * from a server that does not send it. */
   t_ms: number | null;
+  /** What the match still has before its time limit, in milliseconds. Absent in an IC field,
+   * which has no limit. */
+  time_left_ms?: number | null;
   /** The hull's standing order (17b cut M1a.3), or `null` — every piloted
    * hull, and an older server. */
   order: CockpitOrder | null;
@@ -1177,6 +1180,7 @@ export function decodeCockpitFrame(data: unknown): CockpitFrame | null {
     ship_sim: Object.hasOwn(data, "ship_sim") ? decodeShipSim(data.ship_sim) : undefined,
     objective: Object.hasOwn(data, "objective") ? decodeObjective(data.objective) : undefined,
     ...(Object.hasOwn(data, "motor") ? { motor: decodeMotor(data.motor) } : {}),
+    ...(Object.hasOwn(data, "time_left_ms") ? { time_left_ms: optInt(data.time_left_ms) } : {}),
     ...(Object.hasOwn(data, "posture") ? { posture: optStr(data.posture, 16) } : {}),
   };
 }

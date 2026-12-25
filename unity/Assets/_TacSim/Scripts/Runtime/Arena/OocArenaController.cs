@@ -303,6 +303,24 @@ namespace TacSim.Arena
     {
         public ulong MatchId;
         public long ArenaClockMs;
+        /// <summary>What the match still has before its time limit, as the last frame said it, or null where there is no limit.</summary>
+        public long? TimeLeftMs;
+        public long TimeLeftReadAtMs;
+
+        /// <summary>The time left, counted on from the last frame: a tank that stands still is sent none.</summary>
+        internal long? TimeLeftNowMs => TimeLeftMs.HasValue
+            ? Math.Max(0L, TimeLeftMs.Value - Math.Max(0L, OocArenaController.CurrentHelmClockMs() - TimeLeftReadAtMs))
+            : (long?)null;
+
+        /// <summary>The clock of the match: the time left, or the time gone where there is no limit.</summary>
+        public string ClockText => TimeLeftNowMs is long left
+            ? $"LEFT {TacSimArenaReplayModel.FormatClockText(left + 999L)}"
+            : (ArenaClockMs > 0 ? TacSimArenaReplayModel.FormatClockText(ArenaClockMs) : string.Empty);
+
+        /// <summary><see cref="ClockText"/>, amber for the last two minutes and red for the last thirty seconds.</summary>
+        public string ClockRichText => TimeLeftNowMs is long left && left <= 120_000L
+            ? $"<color={(left <= 30_000L ? "#FF5544" : "#FFBB44")}><b>TIME {ClockText}</b></color>"
+            : ClockText;
         public string Callsign = "R1";
         public string Party = "R";
         public string UnitType = "tacsim.unit.line_tank";
@@ -1299,7 +1317,7 @@ namespace TacSim.Arena
             OnReplayStateChanged?.Invoke();
         }
 
-        private static long CurrentHelmClockMs() => (long)Math.Round(Time.unscaledTime * 1000.0);
+        internal static long CurrentHelmClockMs() => (long)Math.Round(Time.unscaledTime * 1000.0);
 
         private Transform _terrainRoot;
         private Transform _propsRoot;
@@ -1341,6 +1359,7 @@ namespace TacSim.Arena
         private long _lastFrameAnchorMs;
         private long? _placeTMs;
         private const float LongestLeadM = 20f;
+        private long? _toldSecondsLeft;
 
         private float _desiredLiveSpeedKph;
         private float _desiredLiveHeadingDeg = 90f;
@@ -2658,6 +2677,8 @@ namespace TacSim.Arena
 
             if (frameTMs.HasValue && frameTMs.Value >= 0L)
                 State.ArenaClockMs = frameTMs.Value;
+            State.TimeLeftMs = d["time_left_ms"].IsNumber ? d.Long("time_left_ms", 0) : (long?)null;
+            State.TimeLeftReadAtMs = nowMs;
             int? turnRateMdegS = (d["turn_rate_mdeg_s"].Kind == JsonKind.Int || d["turn_rate_mdeg_s"].Kind == JsonKind.Float)
                 ? d.Int("turn_rate_mdeg_s", 0)
                 : (int?)null;
@@ -4043,6 +4064,11 @@ namespace TacSim.Arena
                 State.Zm = Mathf.Clamp(State.Zm + fwd.z * mps * dt, minWorldZ, maxWorldZ);
             }
             UpdateOwnPlayerRigPose(dt);
+
+            long? secondsLeft = State.TimeLeftNowMs / 1000L;
+            if (secondsLeft == _toldSecondsLeft) return;
+            _toldSecondsLeft = secondsLeft;
+            OnArenaStateUpdated?.Invoke();
         }
 
         private void UpdateOwnPlayerRigPose(float dt)

@@ -618,6 +618,63 @@ fn o1_a_held_replay_carries_its_words_and_its_mode() {
     assert!(!header.contains("[hold]"), "{header}");
 }
 
+/// Ends the run of a ship's bay through the bridge's own completion, and gives the lines it said.
+fn end_a_ships_run(
+    rig: &mut crate::driving_rig::Rig,
+    hull: ObjId,
+    reason: EndReason,
+    t_ms: i64,
+) -> String {
+    use tacsim::match_::{MatchBook, ship_sim};
+    let running = rig
+        .tw
+        .world()
+        .module_state::<MatchBook>()
+        .and_then(|book| book.ship_sims().bay(hull))
+        .and_then(|bay| bay.match_id)
+        .expect("the bay runs a match");
+    let mut out = mush_core::Outbox::new();
+    let engine = rig.tw.engine_mut();
+    let mut ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: mush_core::GOD,
+        switches: mush_core::SwitchSet::default(),
+        args: mush_core::ParsedArgs::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: Some(SmolStr::new(tacsim::NS)),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    let end = tacsim::arena::MatchEnd { reason, t_ms };
+    ship_sim::on_ended(&mut ctx, running, end, "ab".repeat(32), &[]);
+    let lines = out.events().iter();
+    let lines = lines.map(|(_, event)| mush_testkit::text_of(event));
+    lines.collect::<Vec<String>>().join("\n")
+}
+
+/// **A run that the time limit ends says so first**, a drill too. A full ledger ends a match with the
+/// same reason before the limit, and the time was not up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ships_run_that_the_time_limit_ends_says_that_the_time_is_up() {
+    use crate::driving_rig::{cid, prospector, run, stocked, teleport};
+
+    let mut rig = stocked();
+    let (captain, ship) = prospector(&mut rig, "Captain", 1, "Sparrow");
+    teleport(&mut rig.tw, captain, ObjId(ship.rooms[&cid("engineering")]));
+    for (line, t_ms, up) in [
+        ("sim start", 900_000, true),
+        ("sim drill gunnery", 900_000, true),
+        ("sim start", 412_000, false),
+    ] {
+        run(&mut rig.tw, captain, line);
+        let told = end_a_ships_run(&mut rig, ObjId(ship.hull), EndReason::Timeout, t_ms);
+        let first = "TIME IS UP: draw. The simulator stops after 15 minutes.\n===";
+        assert_eq!(told.contains(first), up, "{line} at {t_ms}: {told}");
+        assert_eq!(told.contains("TIME IS UP"), up, "{line} at {t_ms}: {told}");
+        assert!(told.contains("==="), "the result follows: {told}");
+    }
+}
+
 /// **A ship's own bay keeps its runs to itself** (doc 53 unit CL.49): whoever stands in it reads what
 /// `SIM HISTORY` tells there, a drill with its score and an aborted run without one, and no match of
 /// the center. In the next ship's bay, or elsewhere aboard, nobody reads them.
@@ -626,7 +683,6 @@ fn o1_a_held_replay_carries_its_words_and_its_mode() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cl49_a_ships_bay_tells_its_own_runs_and_offers_no_replay() {
     use crate::driving_rig::{Rig, cid, prospector, run, stocked, teleport};
-    use tacsim::match_::{MatchBook, ship_sim};
 
     let mut rig = stocked();
     let (captain, ship) = prospector(&mut rig, "Captain", 1, "Sparrow");
@@ -658,27 +714,8 @@ async fn cl49_a_ships_bay_tells_its_own_runs_and_offers_no_replay() {
         ("sim start", EndReason::Abort, 12_000),
     ] {
         let said = run(&mut rig.tw, captain, line);
-        let running = rig
-            .tw
-            .world()
-            .module_state::<MatchBook>()
-            .and_then(|book| book.ship_sims().bay(ObjId(ship.hull)))
-            .and_then(|bay| bay.match_id)
-            .unwrap_or_else(|| panic!("{line}: {said}"));
-        let mut out = mush_core::Outbox::new();
-        let engine = rig.tw.engine_mut();
-        let mut ctx = mush_core::Ctx {
-            w: &mut engine.world,
-            actor: mush_core::GOD,
-            switches: mush_core::SwitchSet::default(),
-            args: mush_core::ParsedArgs::default(),
-            out: &mut out,
-            reg: &engine.registry,
-            module: Some(SmolStr::new(tacsim::NS)),
-            typed_state: mush_core::ModuleActionState::unavailable(),
-        };
-        let end = tacsim::arena::MatchEnd { reason, t_ms };
-        ship_sim::on_ended(&mut ctx, running, end, "ab".repeat(32), &[]);
+        let told = end_a_ships_run(&mut rig, ObjId(ship.hull), reason, t_ms);
+        assert!(!told.contains("TIME IS UP"), "{line}: {said} {told}");
     }
 
     let told = section(&mut rig, captain);

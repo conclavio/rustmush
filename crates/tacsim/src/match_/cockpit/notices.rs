@@ -2369,6 +2369,13 @@ pub(super) fn mind_now_ms(w: &World, held: &CockpitFrame) -> i64 {
         .max(held.arena_ms)
 }
 
+/// **How long the match of a held frame still has**, on the clock of
+/// [`mind_now_ms`]: a frame that is sent again is older than the time it
+/// states. `None` in an IC field.
+pub(crate) fn time_left_ms(w: &World, held: &CockpitFrame) -> Option<i64> {
+    lobby::time_left_ms(w, held.match_id, mind_now_ms(w, held))
+}
+
 /// **The whole seconds until the next switch is allowed** (17b cut M5.4),
 /// rounded up as every countdown a pilot reads is, read against `now_ms` (the
 /// mirror's arena clock, `mind_now_ms`); `None` when a switch is allowed

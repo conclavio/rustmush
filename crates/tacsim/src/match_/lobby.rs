@@ -1157,6 +1157,59 @@ pub(crate) fn configs(w: &World) -> Option<(ArenaConfig, MatchConfig, SensorsCon
     Some((cfg.arena.clone(), cfg.match_.clone(), cfg.sensors.clone()))
 }
 
+/// **The arena milliseconds before the time limit at which a match warns its pilots.**
+const TIME_WARNINGS_MS: [i64; 2] = [120_000, 30_000];
+
+/// **How long the match still has at `now_ms`**, in arena milliseconds, before
+/// `match.max_duration_ms` ends it. `None` for an IC field: its limit is a
+/// backstop and no rule of the fight.
+#[must_use]
+pub(crate) fn time_left_ms(w: &World, match_id: MatchId, now_ms: i64) -> Option<i64> {
+    if crate::field::hosts(w, match_id) {
+        return None;
+    }
+    let (_, match_cfg, _) = configs(w)?;
+    Some((i64::from(match_cfg.max_duration_ms) - now_ms).max(0))
+}
+
+/// **The line that warns the pilots**, when the clock passed one of
+/// [`TIME_WARNINGS_MS`] between `was_ms` and `now_ms`. It says the time that
+/// is left, because a pulse may pass the mark by some seconds.
+#[must_use]
+pub(crate) fn time_warning(
+    w: &World,
+    match_id: MatchId,
+    was_ms: i64,
+    now_ms: i64,
+) -> Option<String> {
+    let before = time_left_ms(w, match_id, was_ms)?;
+    let left = time_left_ms(w, match_id, now_ms)?;
+    let passed = |mark: &i64| before > *mark && left <= *mark;
+    (left > 0 && TIME_WARNINGS_MS.iter().any(passed)).then(|| {
+        format!(
+            "TIME LEFT {}. The match is a draw when the time is up.",
+            clock_text(left.saturating_add(999))
+        )
+    })
+}
+
+/// **What a match says when its time limit ended it**, and `None` for every
+/// other end — a full ledger too, which stops a match with the same reason and
+/// before the limit.
+#[must_use]
+pub(crate) fn time_is_up(w: &World, end: crate::arena::state::MatchEnd) -> Option<String> {
+    let (_, match_cfg, _) = configs(w)?;
+    let limit_s = match_cfg.max_duration_ms / 1_000;
+    let ended =
+        end.reason == EndReason::Timeout && end.t_ms >= i64::from(match_cfg.max_duration_ms);
+    let limit = match (limit_s / 60, limit_s % 60) {
+        (1, 0) => "1 minute".to_owned(),
+        (minutes, 0) => format!("{minutes} minutes"),
+        _ => format!("{limit_s} seconds"),
+    };
+    ended.then(|| format!("TIME IS UP: draw. The simulator stops after {limit}."))
+}
+
 /// The configured `[tacsim.command]` block (**16b cut Y.2**; doc 16 §2 W8):
 /// the span and the rate `ORDER` is held to, read from the one place
 /// [`configs`] reads, so the cockpit grows no second copy of where the blocks
@@ -5665,7 +5718,7 @@ pub(crate) fn on_match_finished(
     ctx: &mut Ctx<'_>,
     match_id: MatchId,
     outcome: MatchOutcome,
-    reason: EndReason,
+    end: crate::arena::state::MatchEnd,
 ) {
     // **16b cut U.4 (16c `T-52`)**: the `@arena/pose` overrides were for the
     // next match, and when that match is the one ending they have been honoured.
@@ -5690,7 +5743,10 @@ pub(crate) fn on_match_finished(
     release(ctx, state, Some(outcome));
     // 16b cut Q.7: the reason the board renders the outcome with.
     if let Some(book) = ctx.w.module_state_mut::<MatchBook>() {
-        book.centre_mut().outcome_reason = Some(reason);
+        book.centre_mut().outcome_reason = Some(end.reason);
+    }
+    if let Some(line) = time_is_up(ctx.w, end) {
+        announce(ctx, line);
     }
     announce(
         ctx,

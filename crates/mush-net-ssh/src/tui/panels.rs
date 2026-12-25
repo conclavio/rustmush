@@ -202,6 +202,8 @@ pub struct PanelStore {
     cockpit_notices_for: Option<i64>,
     /// **The quarry screen's view** (doc 20 cut SM.9; decision D12).
     quarry: QuarryView,
+    /// The client's clock, Unix seconds, for what counts on from a frame.
+    now: i64,
 }
 
 impl PanelStore {
@@ -220,6 +222,27 @@ impl PanelStore {
     /// Replace the quarry screen's view (doc 20 cut SM.9).
     pub fn set_quarry(&mut self, view: QuarryView) {
         self.quarry = view;
+    }
+
+    /// Set the client's clock (Unix seconds).
+    pub fn set_now(&mut self, now: i64) {
+        self.now = now;
+    }
+
+    /// **The seconds that the match in `cockpit` still has**, counted on from when the last
+    /// cockpit frame came: a tank that stands still is sent none. `None` where the frame states no
+    /// time limit.
+    #[must_use]
+    pub fn match_seconds_left(&self, cockpit: &Value) -> Option<i64> {
+        let left_ms = cockpit.get("time_left_ms")?.as_i64()?;
+        let held_s = self
+            .state(COCKPIT_FEED)
+            .map_or(0, |state| self.now.saturating_sub(state.updated_at).max(0));
+        Some(
+            (left_ms.saturating_add(999) / 1_000)
+                .saturating_sub(held_s)
+                .max(0),
+        )
     }
 
     /// The latest data of `feed`.

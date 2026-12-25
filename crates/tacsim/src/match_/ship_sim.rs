@@ -2671,7 +2671,7 @@ pub fn on_ended(
 
     let mut recorded_score: Option<u32> = None;
     let mut recorded_debrief: Option<ShipSimDebrief> = None;
-    let mut debrief_lines: Vec<String> = Vec::new();
+    let mut debrief_lines: Vec<String> = lobby::time_is_up(ctx.w, end).into_iter().collect();
     let mut history_label = "Custom Skirmish".to_owned();
     let mut outcome_word = outcome_label(end.reason).to_owned();
     let finished_at_s = ctx.w.now();

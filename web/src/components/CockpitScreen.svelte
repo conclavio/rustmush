@@ -1158,6 +1158,24 @@
     });
   }
 
+  /** The seconds that the match still has, counted on from the last frame: a tank that stands still is
+   * sent none. `null` where there is no time limit. */
+  let secondsLeft = $state<number | null>(null);
+  $effect(() => {
+    const left = frame?.time_left_ms ?? null;
+    if (left === null) {
+      secondsLeft = null;
+      return;
+    }
+    const read = Date.now();
+    const count = (): void => {
+      secondsLeft = Math.max(0, Math.ceil((left - (Date.now() - read)) / 1_000));
+    };
+    count();
+    const timer = setInterval(count, 1_000);
+    return () => clearInterval(timer);
+  });
+
   function formatSimClock(totalSec: number): string {
     const s = Math.max(0, Math.floor(totalSec));
     const m = Math.floor(s / 60);
@@ -1602,6 +1620,14 @@
           <header>
             <strong>{view.heading}</strong>
             <span class="grow"></span>
+            {#if secondsLeft !== null}
+              <span
+                class="map-hdr-pill time"
+                class:warn={secondsLeft <= 120}
+                class:danger={secondsLeft <= 30}
+                aria-label="time left in the match">TIME LEFT {formatSimClock(secondsLeft)}</span
+              >
+            {/if}
             {#if sensorForceTally && sensorForceTally.unknown > 0}
               <span class="map-hdr-pill unid" aria-label="map unidentified contacts"
                 >{sensorForceTally.unknown} Unid</span
@@ -3337,6 +3363,21 @@
     padding: 0.08rem 0.32rem;
     border-radius: 3px;
     border: 1px solid var(--border);
+  }
+
+  .map-hdr-pill.time {
+    background: rgba(148, 163, 184, 0.18);
+    color: #cbd5e1;
+  }
+
+  .map-hdr-pill.time.warn {
+    background: rgba(251, 191, 36, 0.22);
+    color: #fbbf24;
+  }
+
+  .map-hdr-pill.time.danger {
+    background: rgba(239, 68, 68, 0.28);
+    color: #fca5a5;
   }
 
   .map-hdr-pill.lock {
