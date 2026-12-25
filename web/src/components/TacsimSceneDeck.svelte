@@ -104,6 +104,7 @@
     readOrbitalClusterAssay,
     resolveCollectorDroneLaunchCount,
     resolveSpaceBridgeHotkey,
+    rockIsMatched,
     sortOrbitalContacts,
     summarizeCombinedTorpedoThreat,
     summarizeBeamReadiness,
@@ -2238,10 +2239,11 @@
         (lockedOrbitalAim
           ? buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)
           : null);
+      const rock = bridgeKeyRock(app.tacsim.spaceFire, app.picture.spaceHolotankData);
       const orders = resolveSpaceBridgeHotkey(ev.key, app.tacsim.spaceFire, {
         salvoCount: torpedoSalvoCount,
         slew: aimCmd,
-        rock: bridgeKeyRock(app.tacsim.spaceFire, app.picture.spaceHolotankData),
+        rock,
         inEncounter: app.tacsim.spaceFlightMode === "bubble",
         lockIsDerelict: lockedOrbitalRole === "derelict",
       });
@@ -2252,6 +2254,9 @@
         // No mount is ready, so the volley is empty. The lasers' row says why.
         ev.preventDefault();
         app.mayOrder("+tac/beam");
+      } else if (/^[hy]$/i.test(ev.key) && rock && rockIsMatched(app.tacsim.spaceFire, rock)) {
+        ev.preventDefault();
+        app.toast(`Already matched to rock ${rock}.`);
       }
     }
   }

@@ -3167,6 +3167,11 @@ export function bridgeKeyRock(snap: SpaceFireSnapshot, holotankData: unknown): s
   return named?.trim().toUpperCase() ?? nearest?.rockId ?? null;
 }
 
+/** Whether she is matched to `rock` already. She pays for a burn to it, and an approach drops the match (B-321). */
+export function rockIsMatched(snap: SpaceFireSnapshot, rock: string): boolean {
+  return snap.mining?.matchedRock?.trim().toUpperCase() === rock.toUpperCase();
+}
+
 /**
  * The orders of a key of the bridge, by the table that all three clients read
  * (`fixtures/space/bridge_keys.json`). Empty when the key has nothing to act on. Whether an order may be
@@ -3179,6 +3184,7 @@ export function resolveSpaceBridgeHotkey(
 ): string[] {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const only = (line: string | null) => (line ? [line] : []);
+  const toRock = (verb: "match" | "approach", id: string) => (rockIsMatched(snap, id) ? [] : [`+helm/${verb} ${id}`]);
   switch (key.toLowerCase()) {
     case " ":
     case "f1":
@@ -3210,10 +3216,10 @@ export function resolveSpaceBridgeHotkey(
       return only(slew);
     case "h":
       if (inEncounter) return ["+helm/guidance match"];
-      return rock ? [`+helm/match ${rock}`] : [];
+      return rock ? toRock("match", rock) : [];
     case "y":
       if (lockId && lockIsDerelict) return [`+helm/approach ${lockId}`];
-      if (rock) return [`+helm/approach ${rock}`];
+      if (rock) return toRock("approach", rock);
       return inEncounter ? ["+helm/guidance intercept"] : [];
     default:
       return [];

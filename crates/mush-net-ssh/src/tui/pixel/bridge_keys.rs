@@ -10,7 +10,16 @@ use serde_json::{Value, json};
 use super::super::space_orders::testing::{space_sample, with_orders};
 use super::*;
 
-/// The key of a name in the table. A letter is pressed without Shift.
+/// The key of a name in the table: a letter without Shift and with it, any other key once.
+fn presses(name: &str) -> Vec<Key> {
+    match named(name) {
+        Key::Char(c) if c.is_ascii_alphabetic() => {
+            vec![Key::Char(c), Key::Char(c.to_ascii_uppercase())]
+        }
+        key => vec![key],
+    }
+}
+
 fn named(name: &str) -> Key {
     match name {
         "Space" => Key::Char(' '),
@@ -57,12 +66,15 @@ fn every_order_key_gives_the_lines_of_the_table() {
     for row in table["orders"].as_array().unwrap() {
         for case in row["cases"].as_array().unwrap() {
             let frame = &table["frames"][case["frame"].as_str().unwrap()];
-            for name in list(row, "keys") {
+            for key in list(row, "keys").into_iter().flat_map(presses) {
                 for kind in BRIDGE {
                     let mut view = on(frame, kind);
-                    assert_eq!(view.key(named(name), Instant::now()), KeyUse::Used);
-                    assert_eq!(view.take_orders(), list(case, "gives"), "{name}: {case}");
-                    assert!(view.is_active(), "{name}");
+                    assert_eq!(view.key(key, Instant::now()), KeyUse::Used);
+                    assert_eq!(view.take_orders(), list(case, "gives"), "{key:?}: {case}");
+                    if let Some(says) = case["says"].as_str() {
+                        assert_eq!(view.take_notices(), [says], "{key:?}");
+                    }
+                    assert!(view.is_active(), "{key:?}");
                 }
             }
         }
@@ -72,12 +84,12 @@ fn every_order_key_gives_the_lines_of_the_table() {
 #[test]
 fn a_key_that_gives_no_order_leaves_the_view_open() {
     let table = space_sample("bridge_keys.json");
-    for name in list(&table, "no_order") {
+    for key in list(&table, "no_order").into_iter().flat_map(presses) {
         for kind in BRIDGE {
             let mut view = on(&table["frames"]["fight"], kind);
-            let _ = view.key(named(name), Instant::now());
-            assert_eq!(view.take_orders(), [""; 0], "{name}");
-            assert!(view.is_active() && view.look_mdeg() == 0, "{name}");
+            let _ = view.key(key, Instant::now());
+            assert_eq!(view.take_orders(), [""; 0], "{key:?}");
+            assert!(view.is_active() && view.look_mdeg() == 0, "{key:?}");
         }
     }
 }
@@ -86,9 +98,9 @@ fn a_key_that_gives_no_order_leaves_the_view_open() {
 fn the_view_keys_move_the_holotank() {
     let table = space_sample("bridge_keys.json");
     for row in table["view"].as_array().unwrap() {
-        for name in list(row, "keys") {
+        for key in list(row, "keys").into_iter().flat_map(presses) {
             let mut view = on(&table["frames"]["fight"], PictureKind::Holotank);
-            let _ = view.key(named(name), Instant::now());
+            let _ = view.key(key, Instant::now());
             let seen = (view.kind(), view.zoom_permille(), view.look_mdeg());
             let tank = PictureKind::Holotank;
             let wants = match row["view"].as_str().unwrap() {
@@ -99,7 +111,7 @@ fn the_view_keys_move_the_holotank() {
                 "turn_left" => (tank, 1000, -15_000),
                 _ => (tank, 1000, 15_000),
             };
-            assert_eq!(seen, wants, "{name}");
+            assert_eq!(seen, wants, "{key:?}");
         }
     }
     let mut view = on(&table["frames"]["fight"], PictureKind::Holotank);
@@ -118,17 +130,17 @@ fn the_view_keys_move_the_holotank() {
 fn the_docking_keys_thrust_as_the_table_says() {
     let table = space_sample("bridge_keys.json");
     for row in table["docking"].as_array().unwrap() {
-        for name in list(row, "keys") {
+        for key in list(row, "keys").into_iter().flat_map(presses) {
             let thrust = &row["thrust"];
             if thrust["abort"] == 1 {
                 let mut view = view(PictureKind::Docking);
                 view.observe_space(Some(&with_orders(json!({}), &[])), None);
                 view.observe_docking(&json!({ "session_id": "dock-1", "dz_mm": 2400 }));
-                let _ = view.key(named(name), Instant::now());
+                let _ = view.key(key, Instant::now());
                 assert_eq!(view.take_orders(), ["+helm/dock abort"]);
                 continue;
             }
-            let input = docking_input(named(name), 0).unwrap();
+            let input = docking_input(key, 0).unwrap();
             let axes = [
                 ("trans_x", input.trans_x),
                 ("trans_y", input.trans_y),
@@ -140,9 +152,15 @@ fn the_docking_keys_thrust_as_the_table_says() {
             ];
             for (axis, value) in axes {
                 let wants = thrust[axis].as_i64().unwrap_or(0);
-                assert_eq!(i64::from(value), wants, "{name}: {axis}");
+                assert_eq!(i64::from(value), wants, "{key:?}: {axis}");
             }
         }
+    }
+    // The next view is one key on every camera.
+    for key in presses("V") {
+        let mut view = view(PictureKind::Docking);
+        let _ = view.key(key, Instant::now());
+        assert_ne!(view.kind(), PictureKind::Docking, "{key:?}");
     }
     for name in list(&table, "no_thrust") {
         assert_eq!(docking_input(named(name), 0), None, "{name}");

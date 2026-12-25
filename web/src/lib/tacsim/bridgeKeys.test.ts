@@ -23,7 +23,7 @@ interface Row {
 }
 interface Table {
   frames: Record<string, { cockpit: Record<string, unknown>; holotank: unknown }>;
-  orders: (Row & { cases: { frame: string; gives: string[] }[] })[];
+  orders: (Row & { cases: { frame: string; gives: string[]; says?: string }[] })[];
   view: (Row & { view: string })[];
   docking: (Row & { thrust: Record<string, number> })[];
   no_order: string[];
@@ -38,7 +38,14 @@ function named(name: string): string {
   return name.length === 1 ? name.toLowerCase() : name;
 }
 
-async function press(frame: string, name: string): Promise<string[]> {
+/** A letter without Shift and with it, any other key once. */
+function presses(name: string): string[] {
+  const key = named(name);
+  return /^[a-z]$/.test(key) ? [key, key.toUpperCase()] : [key];
+}
+
+/** The lines that a press gives, and what the player is told. */
+async function press(frame: string, name: string, key = named(name.replace("Shift+", ""))): Promise<{ gives: string[]; said: string[] }> {
   const app = new GameApp({
     url: "ws://test/ws",
     webSocketFactory: () => ({ readyState: 0, send() {}, close() {} }) as unknown as WebSocketLike,
@@ -67,10 +74,11 @@ async function press(frame: string, name: string): Promise<string[]> {
   const strip = [...document.querySelectorAll("button")].find((node) => /Tactical/.test(node.textContent ?? ""));
   if (strip?.getAttribute("aria-expanded") === "false") await fireEvent.click(strip);
   onCmd.mockClear();
-  await fireEvent.keyDown(document.body, { key: named(name.replace("Shift+", "")), shiftKey: name.startsWith("Shift+") });
+  await fireEvent.keyDown(document.body, { key, shiftKey: name.startsWith("Shift+") || /^[A-Z]$/.test(key) });
   deck.unmount();
   const lock = (cockpit["fire"] as { lock_id: string | null } | undefined)?.lock_id;
-  return onCmd.mock.calls.map(([line]) => (line as string).replace(new RegExp(`^(\\+tac/(?:beam|torp|railgun)) ${lock}`), "$1"));
+  const gives = onCmd.mock.calls.map(([line]) => (line as string).replace(new RegExp(`^(\\+tac/(?:beam|torp|railgun)) ${lock}`), "$1"));
+  return { gives, said: app.toasts.map((toast) => toast.text) };
 }
 
 describe("the keys of the bridge are alike on all three clients", () => {
@@ -78,13 +86,19 @@ describe("the keys of the bridge are alike on all three clients", () => {
     row.keys.flatMap((key) => row.cases.map((it) => ({ key, does: row.does, ...it }))),
   );
 
-  it.each(orders)("$key in $frame: $does", async ({ key, frame, gives }) => {
-    expect(await press(frame, key)).toEqual(gives);
+  it.each(orders)("$key in $frame: $does", async ({ key, frame, gives, says }) => {
+    for (const pressed of presses(key.replace("Shift+", ""))) {
+      const seen = await press(frame, key, pressed);
+      expect(seen.gives, pressed).toEqual(gives);
+      if (says) expect(seen.said, pressed).toEqual([says]);
+    }
   });
 
   it.each(table.no_order)("%s gives no order", async (key) => {
-    expect(await press("fight", key)).toEqual([]);
-    for (const mode of ["holotank", "space_cockpit"] as const) expect(spacePictureKey(named(key), mode)).toBeNull();
+    for (const pressed of presses(key)) {
+      expect((await press("fight", key, pressed)).gives, pressed).toEqual([]);
+      for (const mode of ["holotank", "space_cockpit"] as const) expect(spacePictureKey(pressed, mode), pressed).toBeNull();
+    }
   });
 
   it.each(table.view.flatMap((row) => row.keys.map((key) => ({ key, view: row.view }))))("$key: $view", ({ key, view }) => {
@@ -96,7 +110,7 @@ describe("the keys of the bridge are alike on all three clients", () => {
       turn_left: { kind: "holotankOrbit", deltaMdeg: -15_000 },
       turn_right: { kind: "holotankOrbit", deltaMdeg: 15_000 },
     }[view];
-    expect(spacePictureKey(named(key), "holotank")).toEqual(does);
+    for (const pressed of presses(key)) expect(spacePictureKey(pressed, "holotank"), pressed).toEqual(does);
   });
 
   it("goes round three zooms of the holotank", () => {
@@ -107,6 +121,7 @@ describe("the keys of the bridge are alike on all three clients", () => {
     "docking, $key: $does",
     ({ key, thrust }) => {
       const order = spacePictureKey(named(key), "docking");
+      for (const pressed of presses(key)) expect(spacePictureKey(pressed, "docking"), pressed).toEqual(order);
       expect(order?.kind).toBe("dockOrder");
       if (thrust["abort"]) {
         expect(order).toEqual({ kind: "dockOrder", cmd: "+helm/dock abort" });

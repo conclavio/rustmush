@@ -1253,10 +1253,19 @@ namespace TacSim.UI
         {
             if (_space == null) return false;
             // Review B-09: Server `+helm/match` accepts only asteroid pockets A/B/C inside a cluster (never ships or derelicts).
+            return GiveRockOrder("match");
+        }
+        /// <summary>An order for the selected rock. She pays for a burn to the rock she is matched to already,
+        /// and an approach drops the match (B-321), so then it only says so.</summary>
+        private bool GiveRockOrder(string verb)
+        {
             string rockId = (_space.SelectedRockId ?? string.Empty).Trim().ToUpperInvariant();
             if (!IsClusterAsteroidPocketId(rockId))
                 return false;
-            return GiveSpaceOrder($"+helm/match {rockId}");
+            if (!_space.IsVelocityMatchedToRock(rockId))
+                return GiveSpaceOrder($"+helm/{verb} {rockId}");
+            _space.TellRefusal($"Already matched to rock {rockId}.");
+            return false;
         }
         /// <summary>H: in an encounter she matches her lock (Q-53-15), and in a cluster the rock.</summary>
         public bool GiveMatchByKey() => _space != null && (_space.IsInActiveSpaceBubble()
@@ -1270,7 +1279,7 @@ namespace TacSim.UI
             if (_space.IsLockedContactDerelictOrFriendly(out bool derelict) && derelict)
                 return MushProtocol.TryValidateSafeCommandToken(SpaceLockId, out string hulk) && GiveSpaceOrder($"+helm/approach {hulk}");
             if (IsClusterAsteroidPocketId(_space.SelectedRockId))
-                return GiveSpaceOrder($"+helm/approach {_space.SelectedRockId.Trim().ToUpperInvariant()}");
+                return GiveRockOrder("approach");
             return _space.IsInActiveSpaceBubble() && GiveSpaceOrder(TacSimSpaceCombatTactics.InterceptCommand);
         }
 

@@ -598,7 +598,7 @@ export type SpacePictureKey =
  * return `null`.
  */
 export function spacePictureKey(key: string, mode: SpaceCameraMode): SpacePictureKey | null {
-  if (key === "v") {
+  if (key === "v" || key === "V") {
     return { kind: "spaceView" };
   }
   if (key === "=") {
@@ -654,9 +654,11 @@ export function spacePictureKey(key: string, mode: SpaceCameraMode): SpacePictur
     switch (key) {
       case ",":
       case "a":
+      case "A":
         return { kind: "holotankOrbit", deltaMdeg: -15_000 };
       case ".":
       case "d":
+      case "D":
         return { kind: "holotankOrbit", deltaMdeg: 15_000 };
       case "z":
       case "Z":

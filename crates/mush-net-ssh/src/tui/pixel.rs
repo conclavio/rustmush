@@ -928,6 +928,20 @@ impl PixelView {
         }
     }
 
+    /// Give `verb` for the cluster rock, if there is one. She pays for a burn to the rock she is
+    /// matched to already, and an approach drops the match (B-321), so then it only says so.
+    fn order_rock(&mut self, verb: &str, rock: Option<String>) {
+        let Some(rock) = rock else { return };
+        let mining = self.space_snap.mining.as_ref();
+        let matched = mining.and_then(|m| m.matched_rock.as_deref());
+        if matched.is_some_and(|id| id.eq_ignore_ascii_case(&rock)) {
+            self.notices
+                .push(format!("Already matched to rock {rock}."));
+        } else {
+            self.order(format!("+helm/{verb} {rock}"));
+        }
+    }
+
     /// Choose the next (`dir` 1) or previous rock of the cluster, by name.
     fn choose_rock(&mut self, dir: i8) {
         let mut rocks: Vec<&str> = self
@@ -2153,21 +2167,21 @@ impl PixelView {
                 // Q-53-15: in an encounter `h` matches the lock and `y` intercepts it, or approaches a
                 // locked derelict. At a cluster both act on a rock (B-09, B-30).
                 Key::Char('h' | 'H') => {
-                    let rock = self.target_rock(&self.space_contacts, &self.space_snap);
                     if self.space_snap.bridge.in_encounter() {
                         self.order("+helm/guidance match");
-                    } else if let Some(line) = rock.map(|id| format!("+helm/match {id}")) {
-                        self.order(line);
+                    } else {
+                        let rock = self.target_rock(&self.space_contacts, &self.space_snap);
+                        self.order_rock("match", rock.map(str::to_owned));
                     }
                 }
                 Key::Char('y' | 'Y') => {
-                    let to = self
-                        .locked_derelict()
-                        .or_else(|| self.target_rock(&self.space_contacts, &self.space_snap));
-                    if let Some(line) = to.map(|id| format!("+helm/approach {id}")) {
-                        self.order(line);
-                    } else if self.space_snap.bridge.in_encounter() {
+                    let rock = self.target_rock(&self.space_contacts, &self.space_snap);
+                    if let Some(hulk) = self.locked_derelict() {
+                        self.order(format!("+helm/approach {hulk}"));
+                    } else if rock.is_none() && self.space_snap.bridge.in_encounter() {
                         self.order("+helm/guidance intercept");
+                    } else {
+                        self.order_rock("approach", rock.map(str::to_owned));
                     }
                 }
                 Key::Char('m' | 'M') => {
@@ -2177,7 +2191,7 @@ impl PixelView {
                         _ => 1,
                     };
                 }
-                Key::Char('v') => self.cycle_space_view(),
+                Key::Char('v' | 'V') => self.cycle_space_view(),
                 Key::Esc => self.close(),
                 Key::Char('0'..='9' | '"' | ':' | ';' | '\\' | '/' | '?' | '+')
                 | Key::Enter
@@ -2233,7 +2247,7 @@ impl PixelView {
             ) {
                 return KeyUse::Passed;
             }
-            if key == Key::Char('v') {
+            if matches!(key, Key::Char('v' | 'V')) {
                 self.cycle_space_view();
                 return KeyUse::Used;
             }

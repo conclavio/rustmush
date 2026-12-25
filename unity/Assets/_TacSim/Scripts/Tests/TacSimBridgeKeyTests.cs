@@ -62,7 +62,9 @@ namespace TacSim.Tests
         private static IEnumerable<string> Words(JsonNode list) => list.AsArray().Select(word => word.AsString());
 
         /// <summary>A new helm for each key, so that none goes on from the one before.</summary>
-        private List<string> Press(JsonNode frame, string name)
+        private List<string> Press(JsonNode frame, string name) => Press(frame, name, out _);
+
+        private List<string> Press(JsonNode frame, string name, out string said)
         {
             var go = new GameObject("Helm");
             go.transform.SetParent(_root.transform);
@@ -78,6 +80,7 @@ namespace TacSim.Tests
             coord.OnCommandDispatched += sent.Add;
             if (name.EndsWith("Tab")) coord.CycleTargetForTest(name == "Tab" ? 1 : -1);
             else coord.Hud.PressBridgeKey(Named(name));
+            said = coord.Hud.FloatingCallouts.LastShownText;
             Object.DestroyImmediate(go);
             string lockId = frame["cockpit"]["fire"].Str("lock_id", string.Empty);
             return sent.Select(line => lockId.Length > 0 && !line.StartsWith("+tac/lock") && line.StartsWith("+tac/")
@@ -91,8 +94,11 @@ namespace TacSim.Tests
             foreach (var row in table["orders"].AsArray())
                 foreach (var press in row["cases"].AsArray())
                     foreach (string key in Words(row["keys"]))
-                        CollectionAssert.AreEqual(Words(press["gives"]).ToList(), Press(table["frames"][press.Str("frame")], key),
+                    {
+                        CollectionAssert.AreEqual(Words(press["gives"]).ToList(), Press(table["frames"][press.Str("frame")], key, out string said),
                             $"{key} in {press.Str("frame")}");
+                        if (press.ContainsKey("says")) Assert.AreEqual(press.Str("says"), said, key);
+                    }
             foreach (string key in Words(table["no_order"]))
                 Assert.IsEmpty(Press(table["frames"]["fight"], key), key);
         }

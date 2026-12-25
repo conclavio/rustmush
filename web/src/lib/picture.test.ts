@@ -405,10 +405,10 @@ describe("the keyframes the picture is drawn from here (doc 21 cut G.3b)", () =>
     // The orders of the bridge are the scene deck's (`lib/tacsim/bridgeKeys.test.ts`).
     expect(spacePictureKey(",", "space_cockpit")).toEqual({ kind: "look", dir: -1 });
     expect(spacePictureKey(".", "space_cockpit")).toEqual({ kind: "look", dir: 1 });
-    for (const k of ["z", "x", "c", "r", "p", "g", "F1", "V"]) {
+    for (const k of ["z", "x", "c", "r", "p", "g", "F1"]) {
       expect(spacePictureKey(k, "space_cockpit"), k).toBeNull();
     }
-    expect(spacePictureKey("V", "docking")).toBeNull();
+    expect(spacePictureKey("V", "docking")).toEqual({ kind: "spaceView" });
     expect(spacePictureKey("W", "docking")).toEqual(spacePictureKey("w", "docking"));
     expect(spacePictureKey("v", "docking")).toEqual({ kind: "spaceView" });
 
