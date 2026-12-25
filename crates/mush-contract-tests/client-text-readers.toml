@@ -11,23 +11,17 @@
 # part (CL.38b), because a part can land while the other waits for an answer. `tests` is how many text
 # tests of a shared function belong to the line.
 #
-# `[hidden."<file>"]` holds the commands that a window sends by itself and whose reply is kept out of
-# the log, by the unit that ends it.
+# No list hides a reply any more (CL.41): each line of the server is in the log.
 #
 # Not here: what only shows a sentence to a person, and words that 53c gives to no unit.
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.35b", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.38b", "CL.39", "CL.40a", "CL.40b", "CL.52", "CL.53", "CL.54a", "CL.54b", "CL.55a", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
+landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.35b", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.38b", "CL.39", "CL.40a", "CL.40b", "CL.41", "CL.52", "CL.53", "CL.54a", "CL.54b", "CL.55a", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
-[readers."web/src/lib/tacsim/economyLines.ts"]
-"the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
-
 [readers."web/src/lib/stores/tacsim.svelte.ts"]
-"the pace of a batch" = { functions = ["observeBatchServerLine"], units = ["CL.41"] }
-"where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 4, units = ["CL.41"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
 
 [readers."web/src/lib/tacsim/chatOffers.ts"]
@@ -36,32 +30,15 @@ landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.35b"
 # ---- Unity --------------------------------------------------------------------------------------
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyParsers.cs"]
-"a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
-"the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs"]
-"the way in to the trade tabs" = { functions = ["IngestEchoLines", "IngestTabEchoLines"], units = ["CL.41"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuestJournal.cs"]
-"the journal's log of a quest command" = { functions = ["IngestServerOutput"], units = ["CL.41"] }
+"a row of the job board is no offer" = { functions = ["IsJobListingLine"], units = ["CL.10"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimHudController.cs"]
 "offer chips" = { functions = ["ObserveChatOfferLine"], units = ["CL.10"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
 "offer chips" = { functions = ["TrySanitizeChatProse"], units = ["CL.10"] }
-"which lines the log always shows" = { functions = ["ShouldAlwaysShowInComms"], units = ["CL.41"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/Core/TacSimGameCoordinator.cs"]
-"which family may read a reply" = { functions = ["RecordOutboundPendingParsers"], units = ["CL.41"] }
-"which replies are hidden while the trade window waits" = { functions = ["IsLikelySilentTradeModalReplyLine"], units = ["CL.41"] }
-"where a mail or a recap begins and ends" = { functions = ["HandleServerSystemLine"], tests = 5, units = ["CL.41"] }
 
 # ---- The terminal -------------------------------------------------------------------------------
 
 [readers."crates/mush-net-ssh/src/tui/chat_offers.rs"]
 "offer chips" = { functions = ["fold_chat_offers_from_source", "parse_actor_header", "quote_total", "sanitize_chat_offer_prose"], units = ["CL.10"] }
-"which lines the log always shows" = { functions = ["should_always_show_sys_in_scrollback"], units = ["CL.41"] }
-
-[hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
-"CL.41" = ["+avatar"]

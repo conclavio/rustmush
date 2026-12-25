@@ -12,7 +12,8 @@
 //!   `tryParse…`, `fold…`, `observe…` or `ingest…`, and takes text. Its parameter is named for a
 //!   line (`line`, `rawLines`), or its own name ends in `line`, `lines`, `output` or `sys`.
 //!   Private helpers are not found: something on the list calls them.
-//! - **A hidden command**: an entry of the lists that keep a reply out of the log.
+//! - **A way to hide a reply**: a name of the lists that kept replies out of the log until CL.41. Each line
+//!   of the server is in the log now, so no client may have one, and no row allows it.
 //! - **The tests of a shared listener.** Several units each delete a part of `observeSys` and of its
 //!   Unity twins. A row for one part gives in `tests` how many text tests it has there, and
 //!   together the rows must give what the function has. The count does not follow names, so renaming
@@ -43,34 +44,13 @@ const SOURCES: [(&str, &[&str]); 3] = [
     ("crates/mush-net-ssh/src/tui", &["rs"]),
 ];
 
-/// The lists of hidden commands: the file, where a list starts and where it ends. An array starts at
-/// its name, so a change of its type or a missing one hides nothing from this gate.
-const HIDDEN: [(&str, &str, &str); 5] = [
-    (
-        "web/src/lib/tacsim/chatOffers.ts",
-        "const SILENT_EXACT_OR_PREFIX_VERBS",
-        "])",
-    ),
-    (
-        "web/src/lib/tacsim/chatOffers.ts",
-        "const SILENT_BARE_ONLY_VERBS",
-        "])",
-    ),
-    (
-        "unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs",
-        "public static bool IsBackgroundUiQuery(",
-        "default:",
-    ),
-    (
-        "crates/mush-net-ssh/src/tui/chat_offers.rs",
-        "const SILENT_EXACT_OR_PREFIX_VERBS",
-        "];",
-    ),
-    (
-        "crates/mush-net-ssh/src/tui/chat_offers.rs",
-        "const SILENT_BARE_ONLY_VERBS",
-        "];",
-    ),
+/// What the clients called the lists of commands whose replies they hid, and the test for one of them.
+const HIDES: [&str; 5] = [
+    "SILENT_EXACT_OR_PREFIX_VERBS",
+    "SILENT_BARE_ONLY_VERBS",
+    "isBackgroundUiQuery",
+    "IsBackgroundUiQuery",
+    "is_background_ui_query",
 ];
 
 /// How a function of the web or of Unity tests a line: with a pattern, or against a sentence.
@@ -99,8 +79,6 @@ struct List {
     landed: Vec<String>,
     /// File, then what is read there.
     readers: BTreeMap<String, BTreeMap<String, Row>>,
-    /// File, then the unit that takes the commands off its lists.
-    hidden: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -289,34 +267,6 @@ fn count_tests(function: &Function<'_>) -> usize {
         .sum()
 }
 
-/// The words of a list in the source, from `start` to `end`: of an array, a `switch` or a type.
-fn quoted<'a>(source: &'a str, start: &str, end: &str) -> Vec<&'a str> {
-    let Some((_, rest)) = source.split_once(start) else {
-        return Vec::new();
-    };
-    // The entries of an array come after the first bracket of its value, not of its type.
-    let rest = if start.starts_with("const ") {
-        let value = rest.split_once('=').map_or("", |(_, value)| value);
-        match value.split_once('[') {
-            Some((open, entries)) if !open.contains(';') => entries,
-            _ => return Vec::new(),
-        }
-    } else {
-        rest
-    };
-    let list = rest.split_once(end).map_or(rest, |(list, _)| list);
-    let entry = |line: &&str| {
-        ["\"", "case \"", "| \""]
-            .iter()
-            .any(|open| line.starts_with(open))
-    };
-    list.lines()
-        .map(str::trim_start)
-        .filter(entry)
-        .flat_map(|line| line.split('"').skip(1).step_by(2))
-        .collect()
-}
-
 /// What of the list does not match `sources`, each a file by its path and its text.
 fn problems(list: &List, sources: &BTreeMap<String, String>) -> Vec<String> {
     let mut problems = Vec::new();
@@ -361,55 +311,25 @@ fn problems(list: &List, sources: &BTreeMap<String, String>) -> Vec<String> {
         }
     }
     let gone = |file: &&String| !sources.contains_key(*file);
-    for file in list.readers.keys().chain(list.hidden.keys()).filter(gone) {
+    for file in list.readers.keys().filter(gone) {
         problems.push(format!("{file}: there is no such file"));
     }
 
-    for file in HIDDEN
-        .iter()
-        .map(|(file, ..)| *file)
-        .collect::<BTreeSet<_>>()
-    {
-        let source = sources.get(file).map_or("", String::as_str);
-        let hidden: BTreeSet<&str> = HIDDEN
-            .iter()
-            .filter(|(of, ..)| *of == file)
-            .flat_map(|(_, start, end)| quoted(source, start, end))
-            .collect();
-        let mut listed = BTreeSet::new();
-        for command in list
-            .hidden
-            .get(file)
-            .into_iter()
-            .flat_map(BTreeMap::values)
-            .flatten()
-        {
-            if !listed.insert(command.as_str()) {
-                problems.push(format!("{file}: `{command}` is listed twice"));
-            }
-        }
-        for command in hidden.difference(&listed) {
+    for (file, source) in sources {
+        for name in HIDES.iter().filter(|name| source.contains(**name)) {
             problems.push(format!(
-                "{file}: `{command}` is hidden and is not on the list"
-            ));
-        }
-        for command in listed.difference(&hidden) {
-            problems.push(format!(
-                "{file}: `{command}` is on the list and is not hidden"
+                "{file}: `{name}` hides the reply to a command. Read a feed, and show each line"
             ));
         }
     }
 
     let of_readers = list.readers.values().flat_map(BTreeMap::iter);
-    let of_hidden = list.hidden.values().flat_map(BTreeMap::keys);
-    let units = of_readers
-        .flat_map(|(what, row)| {
-            // A row without a unit is a reader that nobody is going to delete.
-            let units = row.units.iter().map(String::as_str);
-            let missing = row.units.is_empty().then_some("");
-            units.chain(missing).map(move |unit| (what.as_str(), unit))
-        })
-        .chain(of_hidden.map(|unit| ("a hidden command", unit.as_str())));
+    let units = of_readers.flat_map(|(what, row)| {
+        // A row without a unit is a reader that nobody is going to delete.
+        let units = row.units.iter().map(String::as_str);
+        let missing = row.units.is_empty().then_some("");
+        units.chain(missing).map(move |unit| (what.as_str(), unit))
+    });
     for (what, unit) in units {
         if !unit.starts_with("CL.") {
             problems.push(format!("\"{what}\": \"{unit}\" is no unit that deletes it"));
@@ -446,8 +366,7 @@ fn sources() -> BTreeMap<String, String> {
     sources
 }
 
-/// The Rust source without its test-only items, wherever they stand. The strings stay: the hidden
-/// commands are read from them.
+/// The Rust source without its test-only items, wherever they stand.
 fn without_tests(mut text: String) -> String {
     let items = scan::cfg_test_items(&scan::strip_comments_and_literals(&text));
     for item in items.into_iter().rev() {
@@ -486,12 +405,6 @@ fn sample() -> (List, BTreeMap<String, String>) {
         debts = { functions = ["ParseDebtLines", "ParseFee"], units = ["CL.37"] }
         [readers."crates/mush-net-ssh/src/tui/world_desk.rs"]
         "the panes" = { functions = ["observe_sys_line"], units = ["CL.40"] }
-        [hidden."web/src/lib/tacsim/chatOffers.ts"]
-        "CL.37" = ["+debts", "+jobs"]
-        [hidden."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
-        "CL.37" = ["+debts"]
-        [hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
-        "CL.37" = ["+debts", "+jobs"]
     "##;
     let sources = [
         (
@@ -546,30 +459,6 @@ export function parseFee(words: string): number {
         (
             "crates/mush-net-ssh/src/tui/world_desk.rs",
             "    pub fn observe_sys_line(&mut self, raw: &str) {\n    }\n",
-        ),
-        (
-            "web/src/lib/tacsim/chatOffers.ts",
-            r##"
-const SILENT_EXACT_OR_PREFIX_VERBS: ReadonlySet<string> = new Set(["+debts"]);
-const SILENT_BARE_ONLY_VERBS = new Set([
-  "+jobs",
-]);
-"##,
-        ),
-        (
-            "unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs",
-            r##"
-        public static bool IsBackgroundUiQuery(string command)
-        {
-                case "+debts":
-                    return string.Equals(rest, "show");
-                default:
-"##,
-        ),
-        (
-            "crates/mush-net-ssh/src/tui/chat_offers.rs",
-            "const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[\n    \"+debts\",\n];\n\
-             const SILENT_BARE_ONLY_VERBS: &[&str] = &[\n    \"+jobs\",\n];\n",
         ),
     ];
     let sources = sources.map(|(file, text)| (file.to_owned(), text.to_owned()));
@@ -666,59 +555,14 @@ fn a_new_reader_fails() {
             "`observeSys` tests a text 4 times, and its rows give 3",
         );
     }
-    for (file, list) in [
-        ("web/src/lib/tacsim/chatOffers.ts", "  \"+jobs\","),
-        (
-            "crates/mush-net-ssh/src/tui/chat_offers.rs",
-            "    \"+jobs\",",
+    one_problem(
+        &after(
+            economy,
+            "function parseDebtRow",
+            "const SILENT_BARE_ONLY_VERBS = new Set([\"+tv\"]);\nfunction parseDebtRow",
         ),
-        (
-            "unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs",
-            "                case \"+debts\":",
-        ),
-    ] {
-        let longer = format!(
-            "{list}\n{}",
-            list.replace("+jobs", "+tv").replace("+debts", "+tv")
-        );
-        one_problem(
-            &after(file, list, &longer),
-            "`+tv` is hidden and is not on the list",
-        );
-    }
-    // A list may stand on one line, and with a type or without one.
-    let web = "web/src/lib/tacsim/chatOffers.ts";
-    let ssh = "crates/mush-net-ssh/src/tui/chat_offers.rs";
-    for (file, old, new) in [
-        (
-            web,
-            ": ReadonlySet<string> = new Set([\"+debts\"])",
-            ": ReadonlySet<string> = new Set([\"+debts\", \"+tv\"])",
-        ),
-        (
-            web,
-            ": ReadonlySet<string> = new Set([\"+debts\"])",
-            " = new Set([\n  \"+debts\",\n  \"+tv\",\n])",
-        ),
-        (
-            web,
-            ": ReadonlySet<string> = new Set([\"+debts\"])",
-            " = new Set<string>([\"+debts\", \"+tv\"])",
-        ),
-        (
-            ssh,
-            ": &[&str] = &[\n    \"+jobs\",\n]",
-            ": [&str; 2] = [\"+jobs\", \"+tv\"]",
-        ),
-    ] {
-        one_problem(
-            &after(file, old, new),
-            "`+tv` is hidden and is not on the list",
-        );
-    }
-    // An empty list does not take the entries of the next array.
-    let empty = "const FIRST = new Set();\nconst NEXT = new Set([\n  \"+tv\",\n]);\n";
-    assert_eq!(quoted(empty, "const FIRST", "])"), Vec::<&str>::new());
+        "hides the reply to a command",
+    );
 }
 
 #[test]
@@ -759,22 +603,9 @@ fn a_dead_row_fails() {
         ),
         "`observeSys` tests a text 2 times, and its rows give 3",
     );
-    one_problem(
-        &after("web/src/lib/tacsim/chatOffers.ts", "  \"+jobs\",\n", ""),
-        "`+jobs` is on the list and is not hidden",
-    );
     let (list, mut sources) = sample();
     sources.remove("crates/mush-net-ssh/src/tui/world_desk.rs");
     one_problem(&problems(&list, &sources), "there is no such file");
-}
-
-#[test]
-fn a_hidden_command_has_one_unit() {
-    let (mut list, sources) = sample();
-    let file = "web/src/lib/tacsim/chatOffers.ts";
-    let units = list.hidden.get_mut(file).expect("its commands");
-    units.insert("CL.40".to_owned(), vec!["+jobs".to_owned()]);
-    one_problem(&problems(&list, &sources), "`+jobs` is listed twice");
 }
 
 #[test]
