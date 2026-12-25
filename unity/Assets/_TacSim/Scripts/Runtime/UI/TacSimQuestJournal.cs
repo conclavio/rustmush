@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using TacSim.Core;
 using TacSim.Net;
@@ -1317,6 +1318,12 @@ namespace TacSim.UI
             string unit = need.CommoditySlug == "propellant"
                 ? "t"
                 : (need.CommoditySlug == "provisions" ? "d" : "u");
+            // The goods come aboard before the payment settles, and the step is met only after that.
+            if (have >= target && need.WantsBuy && !need.WantsSell && IsSettling(need.CommoditySlug))
+            {
+                badge = "Paid, settling...";
+                return true;
+            }
             if (have >= target)
             {
                 badge = need.WantsBuy && need.WantsSell ? "[LOADED -> SAIL]" : "[STOWED]";
@@ -1333,6 +1340,24 @@ namespace TacSim.UI
             }
             return false;
         }
+
+        private readonly PortFeedPane _ordersFeed = new PortFeedPane(TacSimMarketBooks.Feed, "my_orders");
+        private PortSectionView _orders = PortSectionView.Loading;
+        /// <summary>Whether a quest has something to buy that is not recorded yet.</summary>
+        private bool _buysForQuest;
+
+        internal void FollowFeeds(PortFeedStore feeds) => _ordersFeed.Follow(_buysForQuest, feeds);
+
+        internal void ReadFeeds()
+        {
+            var view = _ordersFeed.View("my_orders");
+            if (ReferenceEquals(view, _orders)) return;
+            _orders = view;
+            HandleBoundTradeStateChanged();
+        }
+
+        private bool IsSettling(string good) => TacSimFeedWords.Rows(_orders.Data).Any(row =>
+            row.Str("state") == "paid" && QuestTradeNeed.NormalizeGoodSlug(row.Str("good")) == good);
 
         public static string InferStationPortFromRoomEntry(string roomEntry)
         {
@@ -1748,6 +1773,8 @@ namespace TacSim.UI
         {
             if (panel == null) return;
             LatestPanel = panel;
+            _buysForQuest = panel.Active.Any(q => q.Checkpoints.Any(cp => !cp.Checked && !cp.LiveReady &&
+                TryExtractTradeNeedFromCheckpoint(q.Title, cp, out var need) && need.WantsBuy && !need.WantsSell));
             MarkRigOut(panel);
             _twice.Disarm();
 
@@ -3072,6 +3099,7 @@ namespace TacSim.UI
             _rigsOut.Clear();
             TacSimRecoverRig.Slot = null;
             LatestPanel = null;
+            _buysForQuest = false;
             RoomMarkers = _marks = Array.Empty<MushNpcQuestMarker>();
             _marksRoomId = string.Empty;
             _shownRoomId = null;
@@ -3458,7 +3486,7 @@ namespace TacSim.UI
                 if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
                 if (_trackerDetailText != null)
                 {
-                    _trackerDetailText.text = $"<b><color=#FFDF77>{multiPrefix}{MushProtocol.EscapeUnityRichText(active.Title)}{activeStepSuffix}</color></b>\n{sb}";
+                    _trackerDetailText.text = $"<b><color=#FFDF77>{multiPrefix}{MushProtocol.EscapeUnityRichText(active.Title)}{activeStepSuffix}</color></b>\n{sb.ToString().TrimEnd()}";
                 }
                 if (_trackerActionBtn != null)
                 {

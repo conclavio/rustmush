@@ -1168,6 +1168,7 @@ namespace TacSim.Core
             _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
             _ws.OnLineSent += line =>
             {
+                Hud?.BookedPassenger.LineSent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
             };
             _ws.OnCommandRejected += reason =>
@@ -3153,6 +3154,7 @@ namespace TacSim.Core
             _lastAutoTradeRefreshAt = -10f;
             StopBatchQueues(null);
             Hud?.PlanDraft.Forget();
+            Hud?.BookedPassenger.Forget();
 
             TacSimContentLoader.ClearDynamicPacks();
             TradeState?.ResetSessionState();

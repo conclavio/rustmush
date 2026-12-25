@@ -48,6 +48,13 @@ namespace TacSim.UI
             Draw();
         }
 
+        /// <summary>The window has other words above the license now.</summary>
+        public void Under(string words)
+        {
+            _above = words;
+            Draw();
+        }
+
         public void Draw()
         {
             if (!IsOpen) return;

@@ -174,6 +174,8 @@ namespace TacSim.UI
         private TacSimCoopOffer _coopOffer;
         internal TacSimDetailLicense DetailLicense => _detailLicense ??= new TacSimDetailLicense(this, () => _boundTradeState?.Charter);
         private TacSimDetailLicense _detailLicense;
+        internal TacSimBookedPassenger BookedPassenger => _bookedPassenger ??= new TacSimBookedPassenger(this);
+        private TacSimBookedPassenger _bookedPassenger;
 
         /// <summary>Asks for the parts of the port feeds that the windows here show. It runs in every frame.</summary>
         public void FollowPortFeeds(PortFeedStore feeds)
@@ -187,6 +189,8 @@ namespace TacSim.UI
             _boundTradeState?.Charter.Follow(feeds, sheet || advisor,
                 sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen);
             CoopOffer.Follow(feeds);
+            QuestJournal?.FollowFeeds(feeds);
+            BookedPassenger.Follow(feeds);
             // The loops of the other tabs go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
             PlanDraft.Tick();
@@ -209,6 +213,9 @@ namespace TacSim.UI
             SolarMap?.ReadLicense();
             CoopOffer.Draw();
             DetailLicense.Draw();
+            QuestJournal?.ReadFeeds();
+            BookedPassenger.Read();
+            DrawPerson();
             if (IsTradePanelOpen) RefreshTradeTerminal();
         }
 
@@ -1473,6 +1480,7 @@ namespace TacSim.UI
             QuestJournal.OnQuestsPanelUpdated += () =>
             {
                 _lastListingsSignature = null;
+                DrawPerson();
                 RefreshSailingQuestGuidance();
                 RefreshQuestTopBadgeAndRoomBanner();
                 RefreshEconomyPanelsQuestGuidance();
@@ -10290,7 +10298,7 @@ namespace TacSim.UI
             _modalPanel.SetActive(true);
             _modalPanel.transform.SetAsLastSibling();
             _modalHeaderText.text = header;
-            _modalBaseIntro = body ?? string.Empty;
+            _modalBody = _modalBaseIntro = body ?? string.Empty;
             _modalResponseLines.Clear();
             _modalNpcThinking = false;
             _modalBodyText.text = _modalBaseIntro;
@@ -10316,10 +10324,10 @@ namespace TacSim.UI
                 DestroysModalButton(old.gameObject);
             }
 
-            if (!string.IsNullOrWhiteSpace(npcName) && QuestJournal != null && QuestJournal.LatestPanel != null)
-            {
-                TryAddNpcQuestModalButtons(npcName.Trim());
-            }
+            _personButtons.Clear();
+            _personDrawn = null;
+            // The license of the window before this one is still held here.
+            DrawPerson(SetDetailModalWords);
 
             if (actions != null)
             {
@@ -10342,7 +10350,7 @@ namespace TacSim.UI
             DetailLicense.Open();
         }
 
-        private static bool NpcNamesMatch(string candidate, string target)
+        internal static bool NpcNamesMatch(string candidate, string target)
         {
             if (string.IsNullOrWhiteSpace(candidate) || string.IsNullOrWhiteSpace(target)) return false;
             string a = candidate.Trim();
@@ -10363,7 +10371,71 @@ namespace TacSim.UI
         /// <summary>Sends what the mark over a passenger or a person for hire leads to.</summary>
         public void SendServiceMark(MushNpcQuestMarker mark) => OnCommandSubmitted?.Invoke(mark.Command);
 
-        private void TryAddNpcQuestModalButtons(string npcName)
+        /// <summary>One button of the talk window that comes from what the server says of the person.</summary>
+        private readonly struct PersonButton
+        {
+            public readonly string Label;
+            public readonly Color Color;
+            /// <summary>What it sends or opens.</summary>
+            public readonly string Does;
+            public readonly bool IsOn;
+            public readonly Action Act;
+
+            public PersonButton(string label, Color color, string does, Action act, bool isOn = true)
+            {
+                Label = label;
+                Color = color;
+                Does = does;
+                Act = act;
+                IsOn = isOn;
+            }
+        }
+
+        /// <summary>The words that the detail window was opened with.</summary>
+        private string _modalBody = string.Empty;
+        private readonly List<Button> _personButtons = new List<Button>();
+        /// <summary>What the buttons of the person were drawn from.</summary>
+        private string _personDrawn;
+
+        /// <summary>The person that the open talk window is with, or null.</summary>
+        internal string TalksTo => IsDetailModalOpen && !string.IsNullOrWhiteSpace(_activeNpcTargetName) ? _activeNpcTargetName.Trim() : null;
+
+        /// <summary>Draws the buttons of the person in the talk window again, when what the server says of them has changed.</summary>
+        internal void DrawPerson() => DrawPerson(words =>
+        {
+            if (DetailLicense.IsOpen) DetailLicense.Under(words);
+            else SetDetailModalWords(words);
+        });
+
+        private void DrawPerson(Action<string> showWords)
+        {
+            string name = TalksTo;
+            if (name == null) return;
+            var buttons = new List<PersonButton>();
+            var brief = new StringBuilder(160);
+            BookedPassenger.AddInvite(name, (act, isOn) => buttons.Add(new PersonButton(act.Names, QuestActionColor, act.Command, () => BookedPassenger.Invite(act), isOn)), brief);
+            if (QuestJournal != null && QuestJournal.LatestPanel != null) AddNpcQuestButtons(name, buttons, brief);
+            string drawn = $"{brief}|{string.Join("|", buttons.Select(b => $"{b.Label}|{b.Does}|{b.IsOn}"))}";
+            if (drawn == _personDrawn) return;
+            _personDrawn = drawn;
+            foreach (var old in _personButtons)
+            {
+                old.transform.SetParent(null, false);
+                DestroysModalButton(old.gameObject);
+            }
+            _personButtons.Clear();
+            foreach (var button in buttons)
+            {
+                var act = button.Act;
+                var made = CreateButton(_modalButtonsRoot, button.Label, button.Color, () => act());
+                made.interactable = button.IsOn;
+                made.transform.SetSiblingIndex(_personButtons.Count);
+                _personButtons.Add(made);
+            }
+            showWords(brief.Length == 0 ? _modalBody : string.IsNullOrEmpty(_modalBody) ? brief.ToString().TrimStart('\n') : $"{_modalBody}\n{brief}");
+        }
+
+        private void AddNpcQuestButtons(string npcName, List<PersonButton> buttons, StringBuilder briefSb)
         {
             var qp = QuestJournal.LatestPanel;
             var distinctKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -10386,9 +10458,9 @@ namespace TacSim.UI
 
             if (serviceMarker != null && !string.IsNullOrEmpty(serviceMarker.Command))
             {
-                CreateButton(_modalButtonsRoot, serviceMarker.IsPassenger ? "[$] Ask for a fare" : "[#] Crew terms",
+                buttons.Add(new PersonButton(serviceMarker.IsPassenger ? "[$] Ask for a fare" : "[#] Crew terms",
                     serviceMarker.IsPassenger ? new Color(0.16f, 0.56f, 0.34f) : new Color(0.12f, 0.36f, 0.48f),
-                    () => SendServiceMark(serviceMarker));
+                    serviceMarker.Command, () => SendServiceMark(serviceMarker)));
             }
 
             MushAvailableQuest offer = null;
@@ -10467,52 +10539,51 @@ namespace TacSim.UI
             else
                 dlgLabel = $"[?] QUEST DIALOG{titleSuffix}{moreSuffix}{stepSuffix}";
 
-            CreateButton(_modalButtonsRoot, dlgLabel, new Color(0.68f, 0.48f, 0.12f), () =>
+            buttons.Add(new PersonButton(dlgLabel, new Color(0.68f, 0.48f, 0.12f), $"{targetNpcId}={targetKey}", () =>
             {
                 if (_modalPanel != null) _modalPanel.SetActive(false);
                 if (!string.IsNullOrEmpty(targetNpcId) && QuestJournal.OpenNpcQuestDialog(targetNpcId))
                     return;
                 if (!string.IsNullOrEmpty(targetKey))
                     QuestJournal.OpenQuestDialogByKey(targetKey);
-            });
+            }));
 
             if (recoverRigFirst)
             {
-                CreateButton(_modalButtonsRoot, $"RECOVER RIG ({TacSimRecoverRig.Command})", new Color(0.68f, 0.22f, 0.20f), () =>
+                buttons.Add(new PersonButton($"RECOVER RIG ({TacSimRecoverRig.Command})", new Color(0.68f, 0.22f, 0.20f), TacSimRecoverRig.Command, () =>
                 {
                     OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command);
                     if (_modalPanel != null) _modalPanel.SetActive(false);
-                });
+                }));
             }
             else if (active != null && active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
             {
                 string cmd = active.FinishCmd;
-                CreateButton(_modalButtonsRoot, "[?] COMPLETE NOW", new Color(0.16f, 0.56f, 0.34f), () =>
+                buttons.Add(new PersonButton("[?] COMPLETE NOW", new Color(0.16f, 0.56f, 0.34f), cmd, () =>
                 {
                     OnCommandSubmitted?.Invoke(cmd);
                     if (_modalPanel != null) _modalPanel.SetActive(false);
-                });
+                }));
             }
             else if (active != null && active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
             {
                 string cmd = active.CheckCmd;
-                CreateButton(_modalButtonsRoot, "[◆] VERIFY STEP", new Color(0.16f, 0.52f, 0.40f), () =>
+                buttons.Add(new PersonButton("[◆] VERIFY STEP", new Color(0.16f, 0.52f, 0.40f), cmd, () =>
                 {
                     OnCommandSubmitted?.Invoke(cmd);
                     if (_modalPanel != null) _modalPanel.SetActive(false);
-                });
+                }));
             }
             else if (offer != null && !string.IsNullOrEmpty(offer.AcceptCmd))
             {
                 string cmd = offer.AcceptCmd;
-                CreateButton(_modalButtonsRoot, "[!] ACCEPT NOW", new Color(0.16f, 0.56f, 0.34f), () =>
+                buttons.Add(new PersonButton("[!] ACCEPT NOW", new Color(0.16f, 0.56f, 0.34f), cmd, () =>
                 {
                     OnCommandSubmitted?.Invoke(cmd);
                     if (_modalPanel != null) _modalPanel.SetActive(false);
-                });
+                }));
             }
 
-            var briefSb = new StringBuilder(160);
             if (active != null && (turnInUrgent || recoverRigFirst || offer == null))
             {
                 if (!string.IsNullOrWhiteSpace(active.NextStep))
@@ -10529,17 +10600,6 @@ namespace TacSim.UI
                     briefSb.Append($"\n<color=#77DDFF><b>OBJECTIVE:</b></color> {MushProtocol.EscapeUnityRichText(offer.Checkpoints[0].Title)}");
                 if (!string.IsNullOrWhiteSpace(offer.RewardSummary))
                     briefSb.Append($"\n<color=#FFDF77><b>REWARD:</b></color> {MushProtocol.EscapeUnityRichText(offer.RewardSummary)}");
-            }
-            if (briefSb.Length > 0)
-            {
-                _modalBaseIntro = string.IsNullOrEmpty(_modalBaseIntro)
-                    ? briefSb.ToString().TrimStart('\n')
-                    : $"{_modalBaseIntro}\n{briefSb}";
-                if (_modalBodyText != null)
-                {
-                    _modalBodyText.text = _modalBaseIntro;
-                    LayoutRebuilder.ForceRebuildLayoutImmediate(_modalBodyText.rectTransform);
-                }
             }
         }
 

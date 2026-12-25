@@ -15,6 +15,8 @@ namespace TacSim.Tests
         private const string Stock = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
         private const string Papers = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
         private const string NextTable = "tacsim.quests.first_steps/quest.ma_connections";
+        private const string Orders = "port.finance/my_orders";
+        private const string InviteNadia = "Invite Nadia Okafor-Sato aboard";
 
         private TacSimQuestJournal Journal => _coord.Hud.QuestJournal;
 
@@ -93,6 +95,28 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void GoodsWhosePaymentIsOpenAreNotStowedYet()
+        {
+            OpenClient();
+            HasQuests(Fuel(66));
+            var order = BookFeed.Order(12, "paid", 66, "reaction mass", 264_000);
+            order["good"] = JsonNode.FromString("propellant");
+            Rows("my_orders", order);
+            Follow();
+            HasFuel(66);
+            StringAssert.Contains("Paid, settling...", Journal.TrackerDetailSnapshot);
+            StringAssert.DoesNotContain("[STOWED]", Journal.TrackerDetailSnapshot);
+
+            order["state"] = JsonNode.FromString("settled");
+            Rows("my_orders", order);
+            _server.Change(Orders);
+            Follow();
+            StringAssert.DoesNotContain("settling", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("[STOWED]", Journal.TrackerDetailSnapshot);
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
         public void TheNextStepStandsAboveTheLinesOfTheShip()
         {
             OpenClient();
@@ -135,5 +159,79 @@ namespace TacSim.Tests
             HasQuests(Meets(true));
             CollectionAssert.AreEqual(new[] { check }, _sent);
         }
+
+        // ---- A booked passenger ----------------------------------------------------------------------------
+
+        private void BooksNadia(string phase, bool reserved, string blocked)
+        {
+            var row = Sample("port_fleet.json")["passengers"]["rows"].AsArray()[0].Clone();
+            row["npc_id"] = JsonNode.FromString("#805");
+            row["npc_name"] = JsonNode.FromString("Nadia Okafor-Sato");
+            row["phase"] = JsonNode.FromString(phase);
+            row["fare_reserved"] = JsonNode.FromBool(reserved);
+            row["can_board"] = JsonNode.FromBool(blocked == null);
+            row["board_blocked_text"] = blocked == null ? JsonNode.Null : JsonNode.FromString(blocked);
+            _server.Frames["port.fleet"]["passengers"] = BookFeed.List(row);
+            _server.Change("port.fleet/passengers");
+            Follow();
+        }
+
+        private void MarksNadia(bool wantsPassage) => Journal.ApplyMarks("#110", MushProtocol.ParseQuestMarkers(JsonNode.Parse(wantsPassage
+            ? @"[{""npc_id"":""#805"",""npc_name"":""Nadia Okafor-Sato"",""marker"":""passenger"",""title"":""Seeking paid passage"",""command"":""+passage/offer #805""}]" : "[]")));
+
+        private string[] TalkButtons => _coord.Hud.GetComponentsInChildren<Button>(true)
+            .Where(b => b.transform.parent.name == "ModalActionButtons").Select(Label).ToArray();
+
+        [Test]
+        public void AfterTheFare_TheTalkWindowInvitesThePassengerAboard()
+        {
+            OpenClient();
+            _server.Frames["port.fleet"]["passengers"] = BookFeed.List();
+            HasQuests();
+            MarksNadia(true);
+            var hud = _coord.Hud;
+            int pressed = 0;
+            hud.ShowDetailModal("NADIA OKAFOR-SATO", "Yes?", new List<(string, System.Action)> { ("Ask", () => pressed++) }, npcName: "Nadia Okafor-Sato");
+            Follow();
+            hud.AppendModalResponseLine("She nods.");
+            CollectionAssert.AreEqual(new[] { "[$] Ask for a fare", "Ask" }, TalkButtons);
+
+            _server.Client.SendLine(Fare);
+            MarksNadia(false);
+            BooksNadia("booked", false, "The passage must be booked and its fare reserved before boarding.");
+            CollectionAssert.AreEqual(new[] { InviteNadia, "Ask" }, TalkButtons);
+            Assert.IsFalse(hud.DetailModalButton(InviteNadia).interactable);
+            StringAssert.Contains($"{InviteNadia}: The passage must be booked", hud.DetailModalBodySnapshot);
+            StringAssert.Contains("She nods.", hud.DetailModalBodySnapshot);
+            Assert.AreEqual(0, Callouts("Fare agreed."));
+
+            BooksNadia("booked", true, null);
+            Assert.AreEqual(1, Callouts($"Fare agreed. {InviteNadia} before you leave."));
+            StringAssert.DoesNotContain("The passage must be booked", hud.DetailModalBodySnapshot);
+            _sent.Clear();
+            var invite = hud.DetailModalButton(InviteNadia);
+            Assert.IsTrue(invite.interactable);
+            invite.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+passage/board #805" }, _sent);
+            Assert.IsFalse(hud.DetailModalButton(InviteNadia).interactable, "it waits for the feed");
+
+            BooksNadia("aboard", true, "Aboard already.");
+            CollectionAssert.AreEqual(new[] { "Ask" }, TalkButtons);
+            Assert.IsTrue(hud.TriggerDetailModalButtonContaining("Ask"));
+            Assert.AreEqual(1, pressed);
+        }
+
+        [Test]
+        public void ABookingFromBeforeIsNoNewFare_AndNobodyElseIsInvited()
+        {
+            OpenClient();
+            HasQuests();
+            _coord.Hud.ShowDetailModal("TOMAS LINDHOLM", "Yes?", npcName: "Tomas Lindholm");
+            BooksNadia("booked", true, null);
+            CollectionAssert.IsEmpty(TalkButtons);
+            Assert.AreEqual(0, Callouts("Fare agreed."));
+        }
+
+        private int Callouts(string words) => _coord.Hud.FloatingCallouts.GetComponentsInChildren<Text>(true).Count(t => t.text.Contains(words));
     }
 }
