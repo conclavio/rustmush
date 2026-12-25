@@ -7302,7 +7302,7 @@ namespace TacSim.UI
 
             int unread = facts?.Unread ?? 0;
             plan.ClaimsCount = plan.Claims.Count + unread;
-            plan.OpenClaimSlots = facts?.Cap == null ? (int?)null : Math.Max(0, facts.Cap.Value - (facts.Held ?? plan.ClaimsCount));
+            plan.OpenClaimSlots = facts?.Cap == null || facts.Held == null ? (int?)null : Math.Max(0, facts.Cap.Value - facts.Held.Value);
             plan.ReadyToRenewCount = plan.Claims.Count(row => row.CanRenew);
             plan.NeedsWorkCount = plan.Claims.Count - plan.ReadyToRenewCount;
             plan.TotalRemainingTonnes = plan.Claims.Sum(row => row.RemainingTonnes);
@@ -7310,10 +7310,13 @@ namespace TacSim.UI
             plan.TotalRenewalReserveMinor = plan.ClaimsCount * feeMinor;
             plan.ReadyNowFeeMinor = plan.ReadyToRenewCount * feeMinor;
             plan.ReserveCashGapMinor = Math.Max(0L, plan.TotalRenewalReserveMinor - cashMinor);
-            if (facts == null)
+            if (facts?.Held == null)
             {
                 plan.Status = "unread";
                 plan.StatusLabel = "Claims Not Read";
+            }
+            if (facts == null)
+            {
                 plan.AdvisoryNote = "Your claims are not read yet.";
                 return plan;
             }
@@ -7331,7 +7334,7 @@ namespace TacSim.UI
             {
                 plan.AdvisoryNote = facts.Contests.Count > 0
                     ? $"{facts.Contests.Count} block(s) can be contested by you now. A contest costs the same as a stake."
-                    : $"You hold none of at most {(facts.Cap.HasValue ? facts.Cap.Value.ToString() : TacSimFeedWords.Unknown)} claims ({Money(ClaimStakeFeeMinor)} stake + {Money(feeMinor)} term). Prospect a ground site first.";
+                    : $"{(facts.Held == null ? "It is unknown how many" : "You hold none")} of at most {(facts.Cap.HasValue ? facts.Cap.Value.ToString() : TacSimFeedWords.Unknown)} claims{(facts.Held == null ? " you hold" : string.Empty)} ({Money(ClaimStakeFeeMinor)} stake + {Money(feeMinor)} term). Prospect a ground site first.";
                 plan.TopAct = facts.Contests.Count > 0 ? facts.Contests[0] : null;
                 plan.AdvisoryNote += dark;
                 return plan;
@@ -14933,6 +14936,7 @@ namespace TacSim.UI
         public int ClaimsCount;
         /// <summary>Null when it is unknown.</summary>
         public int? ClaimsCap;
+        /// <summary>Null when the cap, or how many the player holds, is unknown.</summary>
         public int? OpenClaimSlots;
         public int ReadyToRenewCount;
         public int NeedsWorkCount;

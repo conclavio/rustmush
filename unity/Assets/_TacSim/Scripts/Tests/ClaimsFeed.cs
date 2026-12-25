@@ -22,11 +22,11 @@ namespace TacSim.Tests
                 ""can_release"":true, ""release_blocked_text"":null, ""can_contest"":null, ""contest_blocked_text"":null }}");
         }
 
-        /// <summary>The section with these claims.</summary>
+        /// <summary>The section with these claims. The server counts none while a block does not read.</summary>
         public static JsonNode With(params JsonNode[] rows)
         {
             var list = BookFeed.List(rows);
-            var head = JsonNode.Parse($@"{{ ""claims_held"":{rows.Length}, ""max_claims"":{Math.Max(2, rows.Length)}, ""record_unreadable"":false, ""stakes"":[], ""sites"":[],
+            var head = JsonNode.Parse($@"{{ ""claims_held"":{(rows.Any(row => row.Bool("record_unreadable")) ? "null" : rows.Length.ToString())}, ""max_claims"":{Math.Max(2, rows.Length)}, ""record_unreadable"":false, ""stakes"":[], ""sites"":[],
                 ""stake_fee_minor"":400000, ""stake_fee_text"":""4000.00cr"", ""renew_fee_minor"":200000, ""renew_fee_text"":""2000.00cr"" }}");
             foreach (var part in head.AsObject()) list[part.Key] = part.Value;
             return list;

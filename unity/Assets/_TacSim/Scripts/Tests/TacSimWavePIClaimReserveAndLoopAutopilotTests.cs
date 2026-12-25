@@ -88,9 +88,12 @@ namespace TacSim.Tests
 
             var unread = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(null, trade);
             Assert.AreEqual(("unread", "Claims Not Read"), (unread.Status, unread.StatusLabel), "unknown claims are not none");
-            Assert.AreEqual("no_claims", TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(ClaimsFeed.Facts(), trade).Status);
+            var none = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(ClaimsFeed.Facts(), trade);
+            Assert.AreEqual(("no_claims", (int?)2), (none.Status, none.OpenClaimSlots));
             var dark = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(ClaimsFeed.Facts(JsonNode.Parse(@"{ ""block"":""D"", ""record_unreadable"":true, ""claim"":null }")), trade);
-            Assert.AreEqual(("no_claims", 0, 0L), (dark.Status, dark.ClaimsCount, dark.TotalRenewalReserveMinor), "a block that nobody can read wants no reserve");
+            Assert.AreEqual(("unread", "Claims Not Read", (int?)null), (dark.Status, dark.StatusLabel, dark.OpenClaimSlots), "the server does not know how many are held");
+            StringAssert.StartsWith("It is unknown how many of at most 2 claims you hold ", dark.AdvisoryNote);
+            Assert.AreEqual((0, 0L), (dark.ClaimsCount, dark.TotalRenewalReserveMinor), "a block that nobody can read wants no reserve");
             StringAssert.Contains("Prospect a ground site first. 1 block(s) cannot be read and may be yours.", dark.AdvisoryNote);
             var toWork = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(ClaimsFeed.Facts(Claims[1]), BuildWavePITradeFixture(2000000L).Charted());
             Assert.AreEqual(("work_floor_needed", "+ship/plan occator"), (toWork.Status, toWork.TopActionCommand));
