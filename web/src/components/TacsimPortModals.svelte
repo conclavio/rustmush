@@ -18,6 +18,7 @@
   import SailingPlanDesk from "./SailingPlanDesk.svelte";
   import VoyageLegs from "./VoyageLegs.svelte";
   import { destinationsOf, leavesFrom, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
+  import { renderMarkdown } from "$lib/markdown";
   import SecondPressLine from "./SecondPressLine.svelte";
   import LicenseStrip from "./LicenseStrip.svelte";
   import TacsimCoopDesk from "./TacsimCoopDesk.svelte";
@@ -65,9 +66,9 @@
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
-  import { departPorts, FLEET_FEED, planEndsAt, sailingPlan, whyNotFiled } from "$lib/tacsim/sailingPlan";
+  import { departPorts, FLEET_FEED, planEndsAt, sailingPlan, stoppedText, whyNotFiled } from "$lib/tacsim/sailingPlan";
   import { jobFacts, JOBS_FEED, opensJobs, rosterFacts } from "$lib/tacsim/jobsDesk";
-  import { CONSTANTS, PORT_IDS, portRef, PORTS } from "$lib/tacsim/reference";
+  import { CONSTANTS, PORT_IDS, portRef, PORTS, withGoodNames } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
     shipDockedHere,
@@ -211,6 +212,7 @@
     rankProcurementReadyRecipes,
     PASSAGE_NOT_KNOWN,
     planLabel,
+    planTo,
     SIM_UNIT_CHASSIS,
     WORKS_RECIPES,
     YARD_RECIPES,
@@ -2397,10 +2399,13 @@
     }
     return null;
   });
+  /** On her passage, or with no port known, the sailing window is no exchange. */
+  const sailsWithoutPort = $derived(modal === "sailing" && (portUnderWay || !(trade.venueId || trade.portName)));
   /** Why `+ship/undock` would not take her now. The server's reason stands beside the passage too. */
   const undockBlocked = $derived(
     sailingUndockBlock?.reason ?? whyNoPort ?? (sailPassage.canDepart ? null : sailPassage.reason || "Whether she can leave is unknown."),
   );
+  const stopped = $derived(stoppedText(planView));
   const departNotFiled = $derived(sailingPlanBlock?.reason ?? whyNoPort ?? whyNotFiled(plan, 1));
   const legNotFiled = $derived(whyNotFiled(plan, 1));
   const departLegBlocked = $derived(legActionDraft === "depart" && sailingPlanBlock !== null);
@@ -2699,9 +2704,10 @@
 {#snippet charterForecast()}
   {@const coopForecast = evaluateCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade, app.tacsim.goodsById)}
   {#if coopForecast}
+    {@const plotCommand = planTo(app.tacsim.trade, coopForecast.holdBestPortId)}
     <div class="coop-forecast-bar" class:closes={coopForecast.holdClosesBuyout} role="status" aria-label="coop charter buyout forecast">
       <span>{coopForecast.summaryText}</span>
-      {#if coopForecast.holdClosesBuyout && coopForecast.holdBestPortId}
+      {#if coopForecast.holdClosesBuyout && plotCommand}
         <button
           type="button"
           class="buybtn sm"
@@ -2710,7 +2716,7 @@
           onclick={() => {
             if (!sailingPlanBlock && coopForecast.holdBestPortId) {
               app.tacsim.selectedDestination = coopForecast.holdBestPortId;
-              onCmd(`+ship/plan ${coopForecast.holdBestPortId}`);
+              onCmd(plotCommand);
             }
           }}
         >
@@ -2838,7 +2844,7 @@
       {#if modal === "trade" || modal === "sailing"}
         <header class="mhead">
           <div>
-            <h2>{trade.venueLabel.toUpperCase()}</h2>
+            <h2>{(sailsWithoutPort ? "Sailing Plan & Route" : trade.venueLabel).toUpperCase()}</h2>
             <span class="sub">Liquid Balance: <strong class="cr">{trade.creditsText}</strong></span>
           </div>
           <div class="tab-switch">
@@ -2917,7 +2923,8 @@
               <h4>{app.tacsim.helpPage.title}</h4>
               <button type="button" class="ghost sm" onclick={() => (app.tacsim.helpPage = null)}>Close Help</button>
             </div>
-            <pre>{app.tacsim.helpPage.body}</pre>
+            <!-- Safe: renderMarkdown escapes raw HTML and refuses unsafe link targets. -->
+            <div class="help-text">{@html renderMarkdown(app.tacsim.helpPage.body)}</div>
           </section>
         {/if}
         {@render tradeTroubleLine()}
@@ -4221,7 +4228,7 @@
                               type="button"
                               class="ghost sm"
                               disabled={portSailBlocked}
-                              title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodSlug}, depart ${sp.sellPortId}, sell all`}
+                              title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodLabel}, depart ${sp.sellPortName}, sell all`}
                               onclick={() => {
                                 if (portSailBlocked) return;
                                 draftRun(`${sp.goodLabel} → ${sp.sellPortName}`, spCmds, sp.buyPortId);
@@ -4242,7 +4249,7 @@
                               app.tacsim.activeModal = "sailing";
                             }}
                           >
-                            Plot Buy ({sp.buyPortId})
+                            Plot Buy ({sp.buyPortName})
                           </button>
                         {/if}
                         <button
@@ -4256,7 +4263,7 @@
                             app.tacsim.activeModal = "sailing";
                           }}
                         >
-                          Plot Sell ({sp.sellPortId})
+                          Plot Sell ({sp.sellPortName})
                         </button>
                       </div>
                     </div>
@@ -4624,7 +4631,9 @@
               <div class="hold-pane-bulletin">{bulletinAgeText}</div>
               {#if allStowedItems.length === 0}
                 <p class="muted hold-empty-msg">
-                  Hold &amp; lockers are empty. Buy items on the left and watch your inventory increment live here.
+                  {noHold === "unknown"
+                    ? "What lies in the hold is unknown."
+                    : "Hold & lockers are empty. Buy items on the left and watch your inventory increment live here."}
                 </p>
               {:else}
                 <div class="hold-rows">
@@ -4728,7 +4737,7 @@
                     historyGood = questTradeNeed.commoditySlug;
                   }}
                 >
-                  Load Quest Trend ({questTradeNeed.commoditySlug})
+                  Load Quest Trend ({withGoodNames(questTradeNeed.commoditySlug)})
                 </button>
               </div>
             {/if}
@@ -4787,7 +4796,7 @@
               <div class="depth-ladder-card" role="region" aria-label="public market depth ladder">
                 <div class="depth-head">
                   <strong>
-                    Public Depth — {historyGood} @ {book?.venue ?? historyDepthVenue}
+                    Public Depth — {withGoodNames(historyGood)} @ {portRef(book?.venue ?? historyDepthVenue)?.name ?? book?.venue ?? historyDepthVenue}
                   </strong>
                   {#if book && !book.fromBulletin}
                     <div class="depth-tape">
@@ -5708,6 +5717,7 @@
               <button type="button" class="ghost sm" onclick={showShipBay}>Ship Bay</button>
               <button
                 type="button"
+                class="ghost sm"
                 onclick={() => (coreShopOpen = !coreShopOpen)}
               >
                 Core Shop
@@ -6232,7 +6242,7 @@
                               : "No Quote"}
                         </span>
                         <span class="muted">
-                          {rm.inputsSummary} → {rm.outputSummary} ({rm.workUnits} WU)
+                          {withGoodNames(`${rm.inputsSummary} → ${rm.outputSummary}`)} ({rm.workUnits} WU)
                           {#if rm.stowedBatches > 0} · <strong>{rm.stowedBatches} batch(es) stowed</strong>{/if}
                         </span>
                         <button type="button" class="ghost sm" onclick={() => runQuery(rm.quoteCommand)}>
@@ -6318,7 +6328,7 @@
                         </span>
                         <span class="muted">
                           {#if pipe.isPreview}
-                            Preview {pipe.evaluatedQty} t {pipe.sourceGood} (0 batches stowed)
+                            Preview {pipe.evaluatedQty} t {withGoodNames(pipe.sourceGood)} (0 batches stowed)
                           {:else}
                             <strong>{pipe.stowedQty} t stowed</strong> ({pipe.stage1Batches} Stage-1 batch(es))
                           {/if}
@@ -6333,7 +6343,7 @@
                         {/if}
                       </div>
                       <div class="muted">
-                        Stage 1 ({pipe.stage1OutputQty} t {pipe.stage1OutputGood}, {pipe.stage1WorkUnits} WU):
+                        Stage 1 ({pipe.stage1OutputQty} t {withGoodNames(pipe.stage1OutputGood)}, {pipe.stage1WorkUnits} WU):
                         <strong>{pipe.stage1MassSavedTonnes >= 0 ? `-${pipe.stage1MassSavedTonnes} t mass` : `+${Math.abs(pipe.stage1MassSavedTonnes)} t mass`}</strong>,
                         {pipe.stage1VolumeSavedLiters >= 0
                           ? `-${pipe.stage1VolumeSavedLiters.toLocaleString("en-US")} L volume`
@@ -6342,7 +6352,7 @@
                           {" "}· vs Raw: <strong>{pipe.stage1DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage1DeltaVsRawMinor)}</strong> {BEFORE_WORKS_FEE}
                         {/if}
                         {#if pipe.stage2RecipeId && pipe.stage2Batches > 0}
-                          {" "}· Stage 2 ({pipe.stage2OutputQty} t {pipe.stage2OutputGood}, {pipe.stage2TotalWorkUnits} WU total{#if pipe.stage2AuxInputNote} {pipe.stage2AuxInputNote}{/if}):
+                          {" "}· Stage 2 ({pipe.stage2OutputQty} t {withGoodNames(pipe.stage2OutputGood ?? "")}, {pipe.stage2TotalWorkUnits} WU total{#if pipe.stage2AuxInputNote}{" "}{withGoodNames(pipe.stage2AuxInputNote)}{/if}):
                           <strong>{pipe.stage2MassSavedTonnes >= 0 ? `-${pipe.stage2MassSavedTonnes} t` : `+${Math.abs(pipe.stage2MassSavedTonnes)} t`}</strong> /
                           {pipe.stage2VolumeSavedLiters >= 0
                             ? `-${pipe.stage2VolumeSavedLiters.toLocaleString("en-US")} L`
@@ -6408,7 +6418,7 @@
                         {liveBomProcurementPlan.readinessPct}% {liveBomProcurementPlan.isYard ? "of Bulk Materials" : ""} Stowed
                       </span>
                       <span class="muted">
-                        {liveBomProcurementPlan.totalWorkUnits} WU · {liveBomProcurementPlan.outputSummary}
+                        {liveBomProcurementPlan.totalWorkUnits} WU · {withGoodNames(liveBomProcurementPlan.outputSummary)}
                         {#if liveBomProcurementPlan.allStowed}
                           {" "}· {liveBomProcurementPlan.isYard ? "Bulk materials" : "All materials"} stowed
                         {:else if liveBomProcurementPlan.estimatedShortfallCostMinor !== null}
@@ -6431,7 +6441,7 @@
                     <div class="order-cards" style="margin-top: 0.35rem;">
                       {#each liveBomProcurementPlan.ingredients as ing (`bom-ing-${liveBomProcurementPlan.recipeId}-${ing.goodId}`)}
                         <div class="act-row muted">
-                          <strong>{ing.goodId}</strong>:
+                          <strong>{withGoodNames(ing.goodId)}</strong>:
                           <span>{ing.stowedQty}/{ing.requiredQty} stowed</span>
                           {#if ing.shortfallQty > 0}
                             <span>
@@ -6610,14 +6620,17 @@
                     {/if}
                     {#if liveMiningYieldAdvisor.claimsUrgency.topClaim}
                       {@const top = liveMiningYieldAdvisor.claimsUrgency.topClaim}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        style="margin-left: 0.4rem;"
-                        onclick={() => runQuery(`+ship/plan ${top.venue}`)}
-                      >
-                        Plot {top.site}
-                      </button>
+                      {@const plotCommand = planTo(app.tacsim.trade, top.venue)}
+                      {#if plotCommand}
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          style="margin-left: 0.4rem;"
+                          onclick={() => runQuery(plotCommand)}
+                        >
+                          Plot {top.site}
+                        </button>
+                      {/if}
                       {#if canRenew(top)}
                         <button
                           type="button"
@@ -6714,7 +6727,7 @@
                     {#each liveCargoLiquidation.rows as cr (`cargoliq-${cr.goodId}`)}
                       <div class="order-card">
                         <div class="order-card-head">
-                          <strong>{cr.label}</strong>
+                          <strong>{withGoodNames(cr.label)}</strong>
                           <span
                             class="badge"
                             data-tone={cr.bestAction === "haul_remote" ? "ok" : cr.bestAction === "sell_local" ? "neutral" : "warn"}
@@ -7391,19 +7404,19 @@
                       {liveCommoditySpreadMatrix.statusLabel}
                     </span>
                     {#if liveCommoditySpreadMatrix.cheapestOreSummary}
-                      <span class="muted">Ore: {liveCommoditySpreadMatrix.cheapestOreSummary}</span>
+                      <span class="muted">Ore: {withGoodNames(liveCommoditySpreadMatrix.cheapestOreSummary)}</span>
                     {/if}
                     {#if liveCommoditySpreadMatrix.cheapestRefitSummary}
-                      <span class="muted">Refit: {liveCommoditySpreadMatrix.cheapestRefitSummary}</span>
+                      <span class="muted">Refit: {withGoodNames(liveCommoditySpreadMatrix.cheapestRefitSummary)}</span>
                     {/if}
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCommoditySpreadMatrix.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveCommoditySpreadMatrix.advisoryNote)}</p>
                   {#if liveCommoditySpreadMatrix.rows.length > 0}
                     <div class="stack-list" style="margin-top: 0.35rem;">
                       {#each liveCommoditySpreadMatrix.rows.slice(0, 6) as row (`spread-${row.goodSlug}`)}
                         <div class="order-card-head">
                           <span>
-                            <strong>{row.goodSlug}</strong> ({row.roleLabel}) ·
+                            <strong>{withGoodNames(row.goodSlug)}</strong> ({row.roleLabel}) ·
                             {#if row.cheapestAskMinor !== null}
                               Buy {formatMinorCreditsCompact(row.cheapestAskMinor)} @ {row.cheapestAskPortName || row.cheapestAskPortId}
                             {:else}
@@ -7472,7 +7485,7 @@
                       {#each liveSupplyChainBottleneck.materials.slice(0, 6) as mat (`sc-${mat.goodSlug}`)}
                         <div class="order-card-head">
                           <span>
-                            <strong>{mat.goodSlug}</strong>: need {mat.requiredQty}t (hold {mat.holdQty}t, locker {mat.lockerQty}t) · <em>{mat.coverageLabel}</em>
+                            <strong>{withGoodNames(mat.goodSlug)}</strong>: need {mat.requiredQty}t (hold {mat.holdQty}t, locker {mat.lockerQty}t) · <em>{mat.coverageLabel}</em>
                             {#if mat.estLocalFillCostMinor !== null && mat.shortfallQty > 0}
                               {" "}· ~{formatMinorCreditsCompact(mat.estLocalFillCostMinor)}
                             {/if}
@@ -7659,7 +7672,7 @@
                 </div>
                 <div class="order-card" aria-label="order book depth vwap slippage calculator">
                   <div class="order-card-head">
-                    <strong>{liveMarketDepthSlippage.goodSlug || "Depth Book"} Slippage</strong>
+                    <strong>{withGoodNames(liveMarketDepthSlippage.goodSlug) || "Depth Book"} Slippage</strong>
                     <span
                       class="badge"
                       data-tone={liveMarketDepthSlippage.liquidityGrade === "deep" ? "ok" : liveMarketDepthSlippage.liquidityGrade === "no_depth" ? "neutral" : "warn"}
@@ -7672,7 +7685,7 @@
                       </span>
                     {/if}
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketDepthSlippage.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveMarketDepthSlippage.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -7708,11 +7721,11 @@
                   <div class="act-row">
                     {#if liveWorkshopThroughput.topCraftableNow}
                       <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopThroughput.topCraftableNow!.quoteCommand)}>
-                        Quote Ready ({liveWorkshopThroughput.topCraftableNow.recipeId})
+                        Quote Ready ({liveWorkshopThroughput.topCraftableNow.label})
                       </button>
                     {:else if liveWorkshopThroughput.topRecipe}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopThroughput.topRecipe!.quoteCommand)}>
-                        Quote Top ({liveWorkshopThroughput.topRecipe.recipeId})
+                        Quote Top ({liveWorkshopThroughput.topRecipe.label})
                       </button>
                     {/if}
                   </div>
@@ -7735,11 +7748,11 @@
                   <div class="act-row">
                     {#if liveModuleCraftVsBuy.topCraftableNow}
                       <button type="button" class="buybtn sm" onclick={() => runQuery(liveModuleCraftVsBuy.topCraftableNow!.quoteCommand)}>
-                        Quote Ready ({liveModuleCraftVsBuy.topCraftableNow.recipeId})
+                        Quote Ready ({liveModuleCraftVsBuy.topCraftableNow.label})
                       </button>
                     {:else if liveModuleCraftVsBuy.topBuybackModule}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveModuleCraftVsBuy.topBuybackModule!.quoteCommand)}>
-                        Quote Top ({liveModuleCraftVsBuy.topBuybackModule.recipeId})
+                        Quote Top ({liveModuleCraftVsBuy.topBuybackModule.label})
                       </button>
                     {/if}
                   </div>
@@ -7801,14 +7814,14 @@
                 <div class="order-card" aria-label="prospector battery endurance and richness roi planner">
                   <div class="order-card-head">
                     <strong>Drill Endurance</strong>
-                    <span class="badge" data-tone="ok">{liveRigBatteryEndurance.statusLabel}</span>
+                    <span class="badge" data-tone="ok">{withGoodNames(liveRigBatteryEndurance.statusLabel)}</span>
                     {#if liveRigBatteryEndurance.bestRichProfile}
                       <span class="muted">
                         Safe Radius {liveRigBatteryEndurance.bestRichProfile.maxSafeOneWayKm} km · Rich {(liveRigBatteryEndurance.richVsLeanSpeedupPct / 100).toFixed(1)}x Lean
                       </span>
                     {/if}
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigBatteryEndurance.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveRigBatteryEndurance.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -7866,7 +7879,7 @@
                     </button>
                     {#if liveBidVsAskProceeds.topPostAskRow}
                       <button type="button" class="buybtn sm" onclick={() => showDepth(liveBidVsAskProceeds.topPostAskRow!.goodSlug)}>
-                        Depth ({liveBidVsAskProceeds.topPostAskRow.goodSlug})
+                        Depth ({withGoodNames(liveBidVsAskProceeds.topPostAskRow.goodSlug)})
                       </button>
                     {/if}
                   </div>
@@ -7881,7 +7894,7 @@
                       {liveBidVsAskProceeds.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBidVsAskProceeds.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveBidVsAskProceeds.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -7931,7 +7944,7 @@
                         class="buybtn sm"
                         onclick={() => runQuery(liveEmergencyReachPremium.topOpportunity!.planRouteCommand)}
                       >
-                        Plan ({liveEmergencyReachPremium.topOpportunity.portId})
+                        Plan ({liveEmergencyReachPremium.topOpportunity.portName})
                       </button>
                     {/if}
                   </div>
@@ -7946,7 +7959,7 @@
                       {liveEmergencyReachPremium.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEmergencyReachPremium.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveEmergencyReachPremium.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -7957,11 +7970,11 @@
                     </button>
                     {#if liveVendorOreIntake.topAttentionRow}
                       <button type="button" class="ghost sm" onclick={() => showDepth(liveVendorOreIntake.topAttentionRow!.oreSlug, liveVendorOreIntake.topAttentionRow!.depthVenue)}>
-                        Depth ({liveVendorOreIntake.topAttentionRow.oreSlug})
+                        Depth ({withGoodNames(liveVendorOreIntake.topAttentionRow.oreSlug)})
                       </button>
                       {#if liveVendorOreIntake.topAttentionRow.worksQuoteCommand}
                         <button type="button" class="buybtn sm" onclick={() => runQuery(liveVendorOreIntake.topAttentionRow!.worksQuoteCommand)}>
-                          Refine ({liveVendorOreIntake.topAttentionRow.worksRecipeId})
+                          Refine ({withGoodNames(liveVendorOreIntake.topAttentionRow.worksRecipeId)})
                         </button>
                       {/if}
                     {/if}
@@ -8019,7 +8032,7 @@
                       Ping Rocks
                     </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrbitalClusterMining.topAutopilotCommand)}>
-                      Autopilot ({liveOrbitalClusterMining.bestStrategicCluster?.clusterId ?? "ceres_halo"})
+                      Autopilot ({liveOrbitalClusterMining.bestStrategicCluster?.label ?? "Ceres Halo"})
                     </button>
                   </div>
                 </div>
@@ -8089,7 +8102,7 @@
                       {liveNpcHaulerCompetition.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveNpcHaulerCompetition.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveNpcHaulerCompetition.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8124,7 +8137,7 @@
                     </button>
                     {#if liveSurfaceMiningSites.recommendedPlanCommand}
                       <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceMiningSites.recommendedPlanCommand)}>
-                        Plan ({liveSurfaceMiningSites.recommendedSite?.portWord})
+                        Plan ({liveSurfaceMiningSites.recommendedSite?.name})
                       </button>
                     {/if}
                   </div>
@@ -8168,7 +8181,7 @@
                       {liveExportFaucetSinks.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveExportFaucetSinks.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveExportFaucetSinks.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8382,7 +8395,7 @@
                       {liveProcessMillFeedstock.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveProcessMillFeedstock.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveProcessMillFeedstock.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -9204,7 +9217,7 @@
                     <div class="lrow">
                       <div class="lmeta">
                         <strong>{r.label} <span class="muted">({r.workUnits} WU)</span></strong>
-                        <span class="muted">{r.inputsSummary} → {r.outputSummary}</span>
+                        <span class="muted">{withGoodNames(`${r.inputsSummary} → ${r.outputSummary}`)}</span>
                         {#if margin && (margin.hasOutputValuation || margin.inputsReadyInHold || margin.holdProgressText || margin.inputValueMinor > 0)}
                           <div class="works-margin-row" aria-label={`refining margin for ${r.id}`}>
                             {#if margin.inputsReadyInHold}
@@ -9271,7 +9284,7 @@
                             <span class="works-pill partial">Heavy Yard</span>
                           {/if}
                         </strong>
-                        <span class="muted">{y.inputsSummary} · {y.outputSummary}</span>
+                        <span class="muted">{withGoodNames(`${y.inputsSummary} · ${y.outputSummary}`)}</span>
                         {#if yMargin && (yMargin.inputsReadyInHold || yMargin.holdProgressText || yMargin.inputValueMinor > 0)}
                           <div class="works-margin-row">
                             {#if yMargin.inputsReadyInHold}
@@ -9431,7 +9444,7 @@
                   class="qbtn-gold"
                   onclick={() => (app.tacsim.selectedDestination = questDestPort.portId)}
                 >
-                  Select Quest Port ({questDestPort.portId})
+                  Select Quest Port ({portRef(questDestPort.portId)?.name ?? questDestPort.portId})
                 </button>
               </div>
               {#if sailingPreflight}
@@ -9588,11 +9601,12 @@
                     class="qbtn-gold"
                     onclick={() => (app.tacsim.selectedDestination = questMiningReturnDest.portId)}
                   >
-                    Select Quest Port ({questMiningReturnDest.portId})
+                    Select Quest Port ({portRef(questMiningReturnDest.portId)?.name ?? questMiningReturnDest.portId})
                   </button>
                 </div>
               {/if}
             {/if}
+            {#if stopped}<p class="refit-check-strip recover" role="status" aria-label="why she stopped">{stopped}</p>{/if}
             <h3>Select Corridor Destination Port</h3>
             <div class="dest-grid">
               {#each orderedDestinations as port (port.venue)}
@@ -9832,9 +9846,9 @@
                 title={undockBlocked ?? departure("undock")}
                 onclick={() => onCmd(departure("undock"))}
               >
-                {sailingUndockBlock ? sailingUndockBlock.label : `Clear & Undock (${departure("undock")})`}
+                {sailingUndockBlock ? sailingUndockBlock.label : sailTo ? `Clear & Undock (${departure("undock")})` : "Clear & Undock"}
               </button>
-              {#if undockBlocked}<span class="muted">{undockBlocked}</span>{/if}
+              {#each new Set([undockBlocked, departNotFiled].filter((why) => why !== null)) as why (why)}<span class="muted">{why}</span>{/each}
             </div>
             <section class="sailing-itinerary" aria-label="filed sailing plan orders">
               <PlanDraftDesk {app} />
@@ -10103,7 +10117,7 @@
 
       {:else if modal === "coop"}
         <header class="mhead">
-          <h2>CO-OP FIRST CAPTAIN PROGRAMME DESK</h2>
+          <h2>CO-OP FIRST CAPTAIN PROGRAM DESK</h2>
           <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
         </header>
         {#if questCoopAction}
@@ -11378,7 +11392,7 @@
               </span>
               <strong>{questMining.questTitle}</strong>
               <span class="muted">
-                {questMining.scanDone ? "[✓]" : "[ ]"} Scan · {questMining.soundDone ? "[✓]" : "[ ]"} Sound · {questMining.mineDone ? "[✓]" : "[ ]"} Mine {questMining.targetOreSlug}
+                {questMining.scanDone ? "[✓]" : "[ ]"} Scan · {questMining.soundDone ? "[✓]" : "[ ]"} Sound · {questMining.mineDone ? "[✓]" : "[ ]"} Mine {withGoodNames(questMining.targetOreSlug)}
                 · Hold: {questMiningHoldQty}t {questMining.targetOreSlug.replaceAll("_", " ")}{#if questMiningHoldState === "stowed" && rigVitals?.bestPayout} · Est. ~{Math.round(rigVitals.bestPayout.payout.estGrossMinor / 100)}cr at {rigVitals.bestPayout.payout.destLabel}{/if}
               </span>
             </div>
@@ -11549,20 +11563,15 @@
                 <button type="button" class="ghost sm" onclick={() => onCmd(app.quests.recoverRigCommand)}>
                   Recover Rig ({app.quests.recoverRigCommand})
                 </button>
-                {#if !portSailBlocked}
-                  {#if rigVitals.bestPayout}
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() => onCmd(`+ship/plan ${rigVitals.bestPayout!.portId}`)}
-                    >
-                      Return → {rigVitals.bestPayout.payout.destLabel} (+ship/plan {rigVitals.bestPayout.portId})
-                    </button>
-                  {:else}
-                    <button type="button" class="ghost sm" onclick={() => onCmd("+ship/plan ceres")}>
-                      Return → Ceres Freeport (+ship/plan ceres)
-                    </button>
-                  {/if}
+                {@const returnCommand = planTo(trade, rigVitals.bestPayout?.portId ?? "ceres")}
+                {#if !portSailBlocked && returnCommand}
+                  <button
+                    type="button"
+                    class={rigVitals.bestPayout ? "buybtn sm" : "ghost sm"}
+                    onclick={() => onCmd(returnCommand)}
+                  >
+                    Return → {rigVitals.bestPayout?.payout.destLabel ?? "Ceres Freeport"} ({returnCommand})
+                  </button>
                 {/if}
               {:else if !rigVitals.ready}
                 {#if app.tacsim.isAboardShip && !portAshoreBlocked}
@@ -12286,7 +12295,6 @@
                   <div class="muted">
                     <code>{item.good}</code> · {item.qty} {item.unit} stowed
                     {#if item.category}· {item.category}{/if}
-                    {#if item.stowage}· {item.stowage}{/if}
                   </div>
                   {#if item.note}
                     <p class="inv-note">{item.note}</p>
@@ -12488,7 +12496,7 @@
             <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
           </div>
         </header>
-        <p class="prose">{app.tacsim.detailModal.body}</p>
+        <p class="prose lines">{app.tacsim.detailModal.body}</p>
       {/if}
 
       <!-- The cards above can be longer than the window, so what waits and what the server answered stay in view. -->
@@ -12502,10 +12510,18 @@
 {/if}
 
 <style>
-  .reply-dock {
+  /* What a desk in this window shares with it, such as `TacsimDeskCards`, is in `:global` below. It counts as one class,
+     so a rule of a desk's own wins. */
+
+  /* It is a bar at the lower edge: nothing shows through it or under it. `:global`, since what waits is a component's. */
+  .reply-dock:has(:global(*)) {
     position: sticky;
-    bottom: 0;
+    bottom: -1rem;
     z-index: 2;
+    margin: 0 -1.2rem -1rem;
+    padding: 0.5rem 1.2rem 1rem;
+    border-top: 1px solid rgba(56, 189, 248, 0.42);
+    background: #0a1420;
   }
   .tac-backdrop {
     position: fixed;
@@ -12534,6 +12550,15 @@
       0 14px 40px rgb(0 0 0 / 68%),
       inset 0 1px 0 rgba(125, 211, 252, 0.24),
       inset 0 -1px 0 rgba(15, 32, 52, 0.9);
+  }
+
+  /* The corners are cut, and would cut a frame around the window or a button. */
+  .tac-modal:focus-visible {
+    outline: 1px solid rgba(56, 189, 248, 0.78);
+    outline-offset: -1px;
+  }
+  :global(:where(.tac-modal) :is(.tbtn, .buybtn, .sellbtn, .ghost):focus-visible) {
+    outline-offset: -2px;
   }
 
   .tac-modal.wide {
@@ -12642,7 +12667,7 @@
   .gfill.tank { background: #3dd68c; }
   .gfill.stores { background: #f5b642; }
 
-  .qty-row, .act-row, .foot-row {
+  .qty-row, :global(:where(.tac-modal) .act-row), .foot-row {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -12690,6 +12715,7 @@
 
   .lrow {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
@@ -12700,6 +12726,7 @@
   }
 
   .lmeta {
+    flex: 1 1 13rem;
     display: flex;
     flex-direction: column;
     font-size: 0.82rem;
@@ -12709,7 +12736,8 @@
     display: flex;
     align-items: center;
     gap: 0.35rem;
-    flex: none;
+    flex-wrap: wrap;
+    margin-left: auto;
   }
 
   .price {
@@ -12722,7 +12750,7 @@
     color: #ffd077;
   }
 
-  .buybtn, .sellbtn, .ghost {
+  :global(:where(.tac-modal) :is(.buybtn, .sellbtn, .ghost)) {
     border-radius: 2px;
     clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
     font: inherit;
@@ -12734,37 +12762,37 @@
     transition: filter 110ms ease, transform 80ms ease;
   }
 
-  .buybtn:hover, .sellbtn:hover, .ghost:hover {
+  :global(:where(.tac-modal) :is(.buybtn, .sellbtn, .ghost):hover:not(:disabled)) {
     filter: brightness(1.14);
   }
 
-  .buybtn:active, .sellbtn:active, .ghost:active {
+  :global(:where(.tac-modal) :is(.buybtn, .sellbtn, .ghost):active:not(:disabled)) {
     transform: translateY(1px);
   }
 
-  .buybtn {
+  :global(:where(.tac-modal) .buybtn) {
     background: linear-gradient(180deg, #1c7053, #114734);
     border: 1px solid #3dd69b;
     color: #eafff5;
   }
 
-  .sellbtn {
+  :global(:where(.tac-modal) .sellbtn) {
     background: linear-gradient(180deg, #75461d, #4b2c12);
     border: 1px solid #e59946;
     color: #fff5e8;
   }
 
-  .ghost {
+  :global(:where(.tac-modal) .ghost) {
     background: linear-gradient(180deg, rgba(19, 34, 52, 0.9), rgba(11, 20, 32, 0.94));
     border: 1px solid rgba(78, 130, 178, 0.5);
     color: #c2dff5;
   }
 
-  .ghost.sm {
+  :global(:where(.tac-modal) .ghost.sm) {
     padding: 0.22rem 0.48rem;
   }
 
-  .muted {
+  :global(:where(.tac-modal) .muted) {
     color: var(--fg-muted);
     font-size: 0.78rem;
   }
@@ -12776,12 +12804,17 @@
     color: var(--fg);
   }
 
-  .form-row {
+  .prose.lines {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  :global(:where(.tac-modal) .form-row) {
     display: flex;
     gap: 0.45rem;
   }
 
-  .form-row input {
+  :global(:where(.tac-modal) .form-row input) {
     flex: 1;
     background: var(--bg-input);
     border: 1px solid var(--border);
@@ -12939,7 +12972,7 @@
     gap: 0.65rem;
   }
 
-  .mini-input {
+  :global(:where(.tac-modal) .mini-input) {
     width: 5.5rem;
     background: var(--bg-input);
     border: 1px solid var(--border);
@@ -12951,6 +12984,16 @@
     padding: 0.25rem 0.45rem;
   }
 
+  /* As wide as its words or its hint, where the browser can. */
+  @supports (field-sizing: content) {
+    :global(:where(.tac-modal) .mini-input) {
+      field-sizing: content;
+      width: auto;
+      min-width: 5.5rem;
+      max-width: 100%;
+    }
+  }
+
   .mini-select {
     background: var(--bg-input);
     border: 1px solid var(--border);
@@ -12960,11 +13003,6 @@
     font-family: var(--font-mono);
     font-size: 0.76rem;
     padding: 0.25rem 0.45rem;
-  }
-
-  .sellbtn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
   }
 
   .spark-grid {
@@ -13028,7 +13066,7 @@
   .help-page {
     flex: none;
   }
-  .help-page pre {
+  .help-text {
     margin: 0;
     max-height: 45vh;
     overflow-y: auto;
@@ -13037,10 +13075,28 @@
     border-radius: 6px;
     background: #070d16;
     color: #b8d8f0;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    white-space: pre-wrap;
+    font-size: 0.86rem;
     overflow-wrap: anywhere;
+  }
+  .help-text :global(:is(h1, h2, h3)) {
+    margin: 0.9rem 0 0.3rem;
+    font-size: 0.95rem;
+    color: #eaf4fc;
+  }
+  .help-text :global(:is(p, ul, ol, pre)) {
+    margin: 0.45rem 0;
+  }
+  .help-text :global(:is(code, pre)) {
+    font-family: var(--font-mono);
+    color: #7dd3fc;
+  }
+  .help-text :global(:is(pre, .table-wrap)) {
+    overflow-x: auto;
+  }
+  .help-text :global(:is(th, td)) {
+    padding: 0.2rem 0.5rem;
+    text-align: left;
+    vertical-align: top;
   }
 
   .quest-banner {
@@ -13609,6 +13665,7 @@
   }
 
   .lrow-head {
+    flex: 1 1 13rem;
     display: flex;
     align-items: flex-start;
     gap: 0.5rem;
@@ -14302,12 +14359,12 @@
     font-size: 0.67rem;
   }
 
-  .buybtn.sm, .sellbtn.sm {
+  :global(:where(.tac-modal) :is(.buybtn, .sellbtn).sm) {
     font-size: 0.72rem;
     padding: 0.18rem 0.48rem;
   }
 
-  .card-section {
+  :global(:where(.tac-modal) .card-section) {
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
@@ -14317,7 +14374,7 @@
     background: rgba(9, 19, 32, 0.88);
   }
 
-  .card-section-head {
+  :global(:where(.tac-modal) .card-section-head) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -14325,7 +14382,7 @@
     flex-wrap: wrap;
   }
 
-  .card-section-head h3 {
+  :global(:where(.tac-modal) .card-section-head h3) {
     margin: 0;
     font-size: 0.8rem;
     text-transform: uppercase;
@@ -14875,6 +14932,7 @@
   }
 
   .qty-mini {
+    min-width: 0;
     width: 3.4rem;
   }
 
@@ -15059,7 +15117,6 @@
     font-weight: 700;
     cursor: pointer;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -15319,10 +15376,6 @@
     align-items: center;
     gap: 0.3rem;
     font-size: 0.76rem;
-  }
-
-  .mini-input.num {
-    width: 4.8rem;
   }
 
   .contracts-section {
@@ -15594,7 +15647,7 @@
     }
   }
 
-  .standing-card {
+  :global(:where(.tac-modal) .standing-card) {
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
@@ -15605,7 +15658,7 @@
     font-size: 0.8rem;
   }
 
-  .standing-head {
+  :global(:where(.tac-modal) .standing-head) {
     display: flex;
     align-items: center;
     justify-content: space-between;

@@ -4984,7 +4984,7 @@ namespace TacSim.UI
         {
             DateTime dt = unixMs.HasValue && unixMs.Value > 0
                 ? DateTimeOffset.FromUnixTimeMilliseconds(unixMs.Value).ToLocalTime().DateTime
-                : DateTime.Now;
+                : Time.Now;
             return $"<color=#5C7B96>[{dt:HH:mm}]</color> ";
         }
 

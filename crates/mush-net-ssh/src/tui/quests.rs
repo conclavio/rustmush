@@ -15,6 +15,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use serde_json::Value;
 
 use super::desk::HeldKey;
+use super::fit;
 use super::keys::Key;
 use super::passage::{Passage, Passages, departure_line, departure_style};
 use super::port_walk::QuestExitBreadcrumb;
@@ -4154,7 +4155,8 @@ pub fn render_quest_overlay_full(
     stowage: Option<&QuestStowageTelemetry>,
     current_port: Option<&str>,
 ) {
-    let w = area.width.saturating_sub(6).min(96);
+    // The longest line of keys has 102 columns.
+    let w = area.width.saturating_sub(6).min(104);
     let h = area.height.saturating_sub(4).min(28);
     if w < 30 || h < 10 {
         return;
@@ -4826,6 +4828,7 @@ pub fn render_quest_overlay_full(
     } else {
         Style::default().add_modifier(Modifier::DIM)
     };
+    let footer = fit::keys(footer, usize::from(chunks[2].width));
     f.render_widget(
         Paragraph::new(Span::styled(footer, footer_style)),
         chunks[2],

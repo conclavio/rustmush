@@ -198,9 +198,9 @@
       0 0 14px rgba(56, 189, 248, 0.28);
   }
 
+  /* No flex box: it cuts its words without an ellipsis. */
   .ctx-focus-pill {
-    display: inline-flex;
-    align-items: center;
+    display: inline-block;
     padding: 0.16rem 0.5rem;
     font-family: var(--font-mono);
     font-size: 0.69rem;

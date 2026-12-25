@@ -6,6 +6,7 @@ using System.Collections.Generic;
 namespace UnityEditor
 {
     public sealed class InitializeOnLoadAttribute : Attribute { }
+    public sealed class InitializeOnLoadMethodAttribute : Attribute { }
     public sealed class MenuItemAttribute : Attribute
     {
         public int priority;
@@ -19,6 +20,25 @@ namespace UnityEditor
         public delegate void CallbackFunction();
         public static CallbackFunction delayCall;
         public static bool isPlayingOrWillChangePlaymode => false;
+        public static event Action<PlayModeStateChange> playModeStateChanged { add { } remove { } }
+        public static void EnterPlaymode() { }
+        public static void ExitPlaymode() { }
+        public static void Exit(int returnValue) { }
+    }
+
+    public enum PlayModeStateChange { EnteredEditMode, ExitingEditMode, EnteredPlayMode, ExitingPlayMode }
+
+    public static class SessionState
+    {
+        public static bool GetBool(string key, bool defaultValue) => defaultValue;
+        public static void SetBool(string key, bool value) { }
+    }
+
+    public static class PlayModeWindow
+    {
+        public enum PlayModeViewTypes { GameView, SimulatorView }
+        public static void SetViewType(PlayModeViewTypes type) { }
+        public static void SetCustomRenderingResolution(uint width, uint height, string baseName) { }
     }
 
     public static class EditorPrefs
@@ -208,6 +228,7 @@ namespace UnityEditor
         public static class EditorSceneManager
         {
             public static UnityEngine.SceneManagement.Scene NewScene(NewSceneSetup setup, NewSceneMode mode = NewSceneMode.Single) => default;
+            public static bool SaveCurrentModifiedScenesIfUserWantsTo() => true;
             public static bool SaveScene(UnityEngine.SceneManagement.Scene scene, string dstScenePath = "") => true;
         }
     }

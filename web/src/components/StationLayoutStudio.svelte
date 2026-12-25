@@ -2235,8 +2235,8 @@
                 </text>
               {/if}
               {#if verticalExits.length > 0}
-                <rect x={rx + rw - 11} y={ry + 1.2} width="9.8" height="3.2" rx="0.6" fill="#6366f1" />
-                <text x={rx + rw - 10.2} y={ry + 3.4} class="badge-txt">Stair</text>
+                <rect x={rx + rw - 11} y={ry + 7.6} width="9.8" height="3.2" rx="0.6" fill="#6366f1" />
+                <text x={rx + rw - 10.2} y={ry + 9.8} class="badge-txt">Stair</text>
               {/if}
 
               <!-- Southeast resize handle when selected -->
@@ -3145,6 +3145,7 @@
     gap: 2px;
     font-size: 12px;
     flex: 1;
+    min-width: 0;
   }
   .field-row {
     display: flex;

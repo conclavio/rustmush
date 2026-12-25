@@ -41,7 +41,7 @@
   }
 </script>
 
-<!-- Toasts: top-right, transient -->
+<!-- Toasts: below the header at the right, transient -->
 <div class="toasts" aria-live="polite">
   {#each toasts as n (n.rowId)}
     <div class="toast sev-{n.severity}">
@@ -100,8 +100,8 @@
 
 <style>
   .toasts {
-    position: fixed;
-    top: 0.75rem;
+    position: absolute;
+    top: calc(100% + 0.4rem);
     right: 0.75rem;
     z-index: 60;
     display: flex;
@@ -169,7 +169,6 @@
   }
 
   .bell-wrap {
-    position: relative;
     display: inline-block;
   }
 
@@ -198,8 +197,8 @@
 
   .tray {
     position: absolute;
-    top: 2rem;
-    right: 0;
+    top: calc(100% + 0.4rem);
+    right: 0.75rem;
     width: min(24rem, calc(100vw - 1.5rem));
     max-height: 60vh;
     overflow-y: auto;

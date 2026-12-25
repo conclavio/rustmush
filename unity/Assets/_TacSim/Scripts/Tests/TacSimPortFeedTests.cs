@@ -46,9 +46,15 @@ namespace TacSim.Tests
         public long StartedUtc = 1_797_967_200;
         /// <summary>How often each section has changed, as `panel.changed` counts it.</summary>
         public JsonNode Revisions = JsonNode.NewObject();
+        /// <summary>
+        /// What answers a message that asks for no port feed: it gets the message as it was sent, and gives the events that
+        /// come back, each as it goes over the wire with `t` and `d`, or null.
+        /// </summary>
+        public Func<JsonNode, IEnumerable<JsonNode>> Other;
 
         private double _nowMs = 1000;
         private readonly List<(double at, ulong id, JsonNode inner)> _answers = new List<(double, ulong, JsonNode)>();
+        private readonly List<(double at, JsonNode told)> _told = new List<(double, JsonNode)>();
 
         public RecordedPortServer()
         {
@@ -74,17 +80,21 @@ namespace TacSim.Tests
         public void Dispose() => Client.Dispose();
 
         /// <summary>One sample file, such as `port_fleet.json`.</summary>
-        public static JsonNode Sample(string file)
+        public static JsonNode Sample(string file) => InRepository($"web/src/lib/fixtures/port/{file}");
+
+        /// <summary>A JSON file of the repository.</summary>
+        public static JsonNode InRepository(string file) => JsonNode.Parse(TextInRepository(file));
+
+        public static string TextInRepository(string file) => File.ReadAllText(Path.Combine(Root(file), file));
+
+        /// <summary>The folder of the repository, which has this file. The tests run in a folder below it, and so does the editor.</summary>
+        public static string Root(string file)
         {
-            string dir = TestContext.CurrentContext.TestDirectory;
-            while (!string.IsNullOrEmpty(dir))
+            for (string dir = Directory.GetCurrentDirectory(); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
             {
-                string path = Path.Combine(dir, "web", "src", "lib", "fixtures", "port", file);
-                if (File.Exists(path)) return JsonNode.Parse(File.ReadAllText(path));
-                dir = Path.GetDirectoryName(dir);
+                if (File.Exists(Path.Combine(dir, file))) return dir;
             }
-            Assert.Fail($"{file} was not found above the test directory");
-            return null;
+            throw new FileNotFoundException($"{file} was not found above {Directory.GetCurrentDirectory()}");
         }
 
         public static JsonNode Sections(params string[] names)
@@ -146,6 +156,8 @@ namespace TacSim.Tests
             {
                 foreach (var (_, id, inner) in _answers.Where(answer => answer.at <= _nowMs)) Reply(id, inner);
                 _answers.RemoveAll(answer => answer.at <= _nowMs);
+                foreach (var (_, told) in _told.Where(told => told.at <= _nowMs)) Deliver(told.Str("t"), told["d"].ToJson());
+                _told.RemoveAll(told => told.at <= _nowMs);
                 Client.PumpMainThread();
                 Read();
                 if (_nowMs >= end) return;
@@ -169,6 +181,12 @@ namespace TacSim.Tests
             {
                 var sent = JsonNode.Parse(raw);
                 if (sent.Str("t") == "line") Commands.Add(sent.Str("d"));
+                var told = Silent ? null : Other?.Invoke(sent);
+                if (told != null)
+                {
+                    _told.AddRange(told.Select(one => (_nowMs + LatencyMs, one)));
+                    continue;
+                }
                 var query = sent["d"]["q"];
                 if (sent.Str("t") != "req" || query.Str("t") != "panel_subscribe") continue;
                 string feed = query["d"].Str("feed");

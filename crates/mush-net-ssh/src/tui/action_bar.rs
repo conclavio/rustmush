@@ -10,6 +10,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::Value;
 
+use super::fit::cut;
 use super::port_walk::PortDrawerKind;
 
 /// The five unified gameplay contexts shared across TUI, Web, and Unity.
@@ -978,36 +979,52 @@ impl ContextActionBar {
                 .bg(self.context.badge_color())
                 .add_modifier(Modifier::BOLD)
         };
-        let sep = if utf8 { " │ " } else { " | " };
+        let wide = if utf8 { " │ " } else { " | " };
+        // `keycap` takes three columns with either mark.
+        let slot_len = |s: &ActionBarSlot| {
+            let badge = s.badge.as_deref().map_or(0, |b| b.chars().count() + 3);
+            4 + s.label.chars().count() + badge
+        };
+        let slots_len = |sep: &str| -> usize {
+            let sep_len = sep.chars().count();
+            self.slots.iter().map(|s| sep_len + slot_len(s)).sum()
+        };
         let mut spans = vec![Span::styled(badge_text.clone(), badge_style)];
         let mut hits: Vec<(u16, u16, u8)> = Vec::with_capacity(self.slots.len());
         let mut used = badge_text.chars().count();
 
-        if let Some(focus) = self.focus_summary.as_deref() {
-            let trimmed: String = focus.chars().take(24).collect();
-            let pill = if utf8 {
+        let hint = " (Shift+1-8)";
+        // The actions go before what stands before them: the hint goes first, then the lines between the actions,
+        // and then the focus, which the window beside the bar shows too.
+        let pill = self.focus_summary.as_deref().map(|focus| {
+            let trimmed = cut(focus, 24);
+            if utf8 {
                 format!(" ⟨{trimmed}⟩")
             } else {
                 format!(" <{trimmed}>")
-            };
-            let pill_len = pill.chars().count();
-            if used + pill_len + 18 < width {
-                spans.push(Span::styled(
-                    pill,
-                    if mono {
-                        Style::default().add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default()
-                            .fg(Color::LightCyan)
-                            .add_modifier(Modifier::BOLD)
-                    },
-                ));
-                used += pill_len;
             }
+        });
+        let pill_len = pill.as_deref().map_or(0, |pill| pill.chars().count());
+        let sep = if used + pill_len + slots_len(wide) <= width {
+            wide
+        } else {
+            " "
+        };
+        let has_hint = used + pill_len + hint.len() + slots_len(sep) <= width;
+        if let Some(pill) = pill
+            && used + pill_len + slots_len(sep) <= width
+        {
+            let style = Style::default().add_modifier(Modifier::BOLD);
+            let style = if mono {
+                style
+            } else {
+                style.fg(Color::LightCyan)
+            };
+            spans.push(Span::styled(pill, style));
+            used += pill_len;
         }
 
-        let hint = " (Shift+1-8)";
-        if used + hint.len() + 20 < width {
+        if has_hint {
             spans.push(Span::styled(
                 hint.to_string(),
                 if mono {
@@ -1020,7 +1037,7 @@ impl ContextActionBar {
         }
 
         let sep_len = sep.chars().count();
-        for s in &self.slots {
+        for (at, s) in self.slots.iter().enumerate() {
             let is_active = self.active_slot == Some(s.slot);
             let keycap = if mono {
                 if is_active {
@@ -1036,9 +1053,15 @@ impl ContextActionBar {
                 .as_deref()
                 .map(|b| format!(" ({b})"))
                 .unwrap_or_default();
-            let piece_len =
-                sep_len + keycap.len() + 1 + s.label.chars().count() + badge_tail.chars().count();
-            if used + piece_len > width {
+            let piece_len = sep_len + slot_len(s);
+            let rest = self.slots.len() - at;
+            // Room for the mark of those that do not fit, unless this one is the last.
+            let mark = if rest > 1 { " +8".len() } else { 0 };
+            if used + piece_len + mark > width {
+                spans.push(Span::raw(cut(
+                    &format!(" +{rest}"),
+                    width.saturating_sub(used),
+                )));
                 break;
             }
             let slot_start = used + sep_len;

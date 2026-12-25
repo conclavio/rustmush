@@ -110,14 +110,22 @@ pub(super) fn lines<'a>(feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskL
 fn recipe_row<'a>(front: &str, row: &'a Value) -> FeedRow<'a> {
     let recipe = said(row, "recipe", "");
     let days = ic_time(row["ic_days"].as_i64(), "day");
+    // Commands take the recipe by its id, and the catalog names what it makes.
+    let makes = row["outputs"].as_array().into_iter().flatten();
+    let makes: Vec<String> = makes.map(|good| said(good, "good_label", "")).collect();
+    let name = if makes.is_empty() {
+        recipe.clone()
+    } else {
+        makes.join(", ")
+    };
     FeedRow {
         key: format!("recipe {recipe}"),
         label: format!(
             "{} at the {front}: fee {}, {days}",
-            column(&recipe, 24),
+            column(&name, 36),
             price(row, "fee", false)
         ),
-        title: recipe.clone(),
+        title: format!("{name} ({recipe})"),
         act: RowAct::Open {
             id: format!("{recipe} 1"),
             what: "Show what an order takes",

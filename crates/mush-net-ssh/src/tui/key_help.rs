@@ -141,7 +141,11 @@ fn below<'a>(page: &'a str, heading: &str) -> &'a str {
 /// The code of a file, without its tests.
 fn code(file: &str) -> String {
     let source = read(&format!("src/tui/{file}")).replace("\r\n", "\n");
-    let end = source.find("\n#[cfg(test)]\nmod ").unwrap_or(source.len());
+    let end = ["mod ", "pub(super) mod "]
+        .iter()
+        .filter_map(|module| source.find(&format!("\n#[cfg(test)]\n{module}")))
+        .min()
+        .unwrap_or(source.len());
     source[..end].to_owned()
 }
 

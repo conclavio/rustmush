@@ -269,7 +269,7 @@
   function handleRemoveActiveQuest(): void {
     if (!documentJson || !activeQuest) return;
     if (latchedVersion !== null) {
-      onError(`Cannot remove quest ${activeQuest.entryId} from latched pack (D-34-9).`);
+      onError(`Cannot remove quest ${activeQuest.entryId} from latched pack.`);
       return;
     }
     const res = removeQuestFromDoc(documentJson, activeQuest.entryId);
@@ -676,7 +676,7 @@
                 class="small-btn"
                 disabled={latchedVersion !== null}
                 title={latchedVersion !== null
-                  ? "Quests on a latched live-world pack cannot be removed (D-34-9)"
+                  ? "Quests on a latched live-world pack cannot be removed"
                   : "Remove quest from pack"}
                 onclick={handleRemoveActiveQuest}
               >
@@ -686,7 +686,7 @@
           </div>
           {#if giverMeta && !giverMeta.interfaces.includes("quest")}
             <div class="guardrail-alert">
-              <strong>Interface Warning (D-34-9):</strong> Giver
+              <strong>Interface Warning:</strong> Giver
               <code>{giverMeta.name}</code> ({giverMeta.entry_id}) does not declare
               <code>"quest"</code> in <code>profile.interfaces</code>.
             </div>
@@ -702,7 +702,7 @@
         <div class="field-grid">
           <label class="field-label">
             <span>
-              Giver NPC {latchedVersion !== null ? "(Locked on latched pack — D-34-9)" : ""}
+              Giver NPC {latchedVersion !== null ? "(Locked on latched pack)" : ""}
             </span>
             <select
               value={activeQuest.npc}
@@ -1263,7 +1263,7 @@
   }
   .quest-workspace {
     display: grid;
-    grid-template-columns: 260px 1fr;
+    grid-template-columns: 260px minmax(0, 1fr);
     gap: 10px;
     min-height: 420px;
   }
@@ -1323,6 +1323,9 @@
     gap: 3px;
     font-size: 11px;
     color: #8b949e;
+  }
+  .prose-section textarea {
+    width: 100%;
   }
   .field-label input,
   .field-label select,

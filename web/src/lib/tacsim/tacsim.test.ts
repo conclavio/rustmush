@@ -1378,6 +1378,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       0,
     );
     app.tacsim.toggle3dView(true);
+    app.tacsim.viewportHeightPx = 380;
 
     const resizeSpy = vi.spyOn(TacsimStage3D.prototype, "resize");
     const disposeSpy = vi.spyOn(TacsimStage3D.prototype, "dispose");
@@ -2520,7 +2521,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.selectedDestination = "luna";
     app.tacsim.activeModal = "sailing";
     await tick();
-    const selPortBtn = screen.getByRole("button", { name: /Select Quest Port \(stickney\)/i });
+    const selPortBtn = screen.getByRole("button", { name: /Select Quest Port \(Stickney Yards\)/i });
     await fireEvent.click(selPortBtn);
     await tick();
     expect(app.tacsim.selectedDestination).toBe("stickney");
@@ -7749,6 +7750,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cardPad.textContent).toContain("Supplies Aboard");
     expect(cardPad.textContent).toContain("Fuel 45/80t · Stores 12d · Hold 6/100t");
     expect(cardPad.textContent).toContain("4t Carbon Ore + 2t Metal Ore · Est. ~340cr at Ceres Freeport");
+    app.tacsim.trade = { ...app.tacsim.trade, clearedVenues: ["ceres"] };
+    await tick();
     const retBtn = screen.getByRole("button", { name: /Return → Ceres Freeport/i });
     await fireEvent.click(retBtn);
     expect(cmds).toContain("+ship/plan ceres");

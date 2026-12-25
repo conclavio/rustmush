@@ -46,7 +46,9 @@
 use mush_core::ObjId;
 
 use crate::arena::clock::Tempo;
-use crate::arena::state::{Arena, Controller, Designator, PartyId, Power};
+use crate::arena::state::{
+    Arena, Controller, Designator, HoldObjective, HoldState, PartyId, Power,
+};
 
 /// **The field as staff see it** (16b cut I.4): the arena clock, the tempo,
 /// how many rounds are in flight and one row per unit in unit-id order.
@@ -62,6 +64,8 @@ pub struct Observer {
     /// Rounds in flight: `Arena::shots`' length (one row per accepted shot
     /// whose impact has not been applied).
     pub in_flight: u32,
+    /// The zone of a hold match, or `None`. Not who holds it.
+    pub objective: Option<HoldObjective>,
     /// Every unit, in unit-id order (the order [`Arena::units`] is kept in).
     pub units: Vec<ObserverUnit>,
 }
@@ -105,6 +109,7 @@ impl Arena {
             now_ms: self.now_ms,
             tempo: self.clock.tempo(),
             in_flight: u32::try_from(self.shots.len()).unwrap_or(u32::MAX),
+            objective: self.hold.as_ref().map(HoldState::objective),
             units: self
                 .units
                 .iter()

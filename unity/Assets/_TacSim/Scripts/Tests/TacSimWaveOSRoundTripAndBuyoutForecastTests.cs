@@ -140,5 +140,34 @@ namespace TacSim.Tests
                 Object.DestroyImmediate(root);
             }
         }
+
+        [Test]
+        public void AnAdvisedActThatIsGoneWhileItWaits_LeavesItsButtonAlone()
+        {
+            var root = new GameObject("WaveOSRoot");
+            ScreenStage.GoneIsNull(true);
+            try
+            {
+                var trade = BuildTradeFixture(5200000L);
+                CharterFeed.Give(trade, @"{""buyout_minor"":5000000,""buyout_gap_minor"":0,""can_buy_out"":true}", 5200000L);
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                hud.BindTradeState(trade);
+                var panels = hud.EconomyPanels;
+                panels.SetProfitAdvisorOpen(true);
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("buyout_sign", string.Empty));
+
+                // The server says no now, so the cards are made anew without the button.
+                CharterFeed.Give(trade, @"{""buyout_minor"":5000000,""buyout_gap_minor"":0,""can_buy_out"":false}", 5200000L);
+                panels.SetProfitAdvisorOpen(true);
+                Assert.IsFalse(panels.TriggerProfitAdvisorActionForTests("buyout_sign", string.Empty));
+                Assert.DoesNotThrow(TacSimSecondPress.DropWaiting);
+            }
+            finally
+            {
+                ScreenStage.GoneIsNull(false);
+                Object.DestroyImmediate(root);
+            }
+        }
     }
 }

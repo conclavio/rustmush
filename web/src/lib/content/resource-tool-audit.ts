@@ -510,7 +510,7 @@ export const MINING_TOOL_PRESETS: readonly MiningToolPreset[] = [
     roleKind: "drill",
     label: "Mk1 Core Drill",
     shortLabel: "Mk1 Core",
-    summary: "Doc 20 baseline 30m cycle, 2,000 cu, 1/2/3 t yields.",
+    summary: "Baseline 30m cycle, 2,000 cu, 1/2/3 t yields.",
     params: { cycle_s: 1800, rock_factor: 2, energy_cu: 2000, yield_t: { lean: 1, fair: 2, rich: 3 } },
   },
   {
@@ -534,7 +534,7 @@ export const MINING_TOOL_PRESETS: readonly MiningToolPreset[] = [
     roleKind: "battery",
     label: "Mk1 Rig Pack (100k)",
     shortLabel: "Mk1 100k",
-    summary: "Doc 20 baseline 100k cu pack, 50k/hr bay umbilical, 5% reserve.",
+    summary: "Baseline 100k cu pack, 50k/hr bay umbilical, 5% reserve.",
     params: { capacity_cu: 100000, bay_recharge_cu_per_ic_hour: 50000, drive_cu_per_nominal_cell: 15, reserve_permille: 50 },
   },
   {
@@ -558,7 +558,7 @@ export const MINING_TOOL_PRESETS: readonly MiningToolPreset[] = [
     roleKind: "scanner",
     label: "Mk1 Survey Mast",
     shortLabel: "Mk1 Mast",
-    summary: "Doc 20 baseline 48c wide scan / 16c sounding / 8c quiet mast.",
+    summary: "Baseline 48c wide scan / 16c sounding / 8c quiet mast.",
     params: { scan_s: 600, scan_radius_cells: 48, mast_cm: 250, scan_cu: 1000, sound_s: 1200, sound_radius_cells: 16, quiet_radius_cells: 8, sound_cu: 2000 },
   },
   {
@@ -1121,7 +1121,7 @@ export function analyzeResourceTableReadiness(
   } else if (audit.orphanFamilyCount > 0) {
     nextPriorityAction = `All ${resourceCount} resource row(s) valid (${audit.orphanFamilyCount} reserved family(s) awaiting market goods).`;
   } else {
-    nextPriorityAction = `All ${resourceCount} resource row(s) pass Doc 10 ticker, scale, and market-family checks.`;
+    nextPriorityAction = `All ${resourceCount} resource row(s) pass the ticker, scale, and market-family checks.`;
   }
 
   return {
@@ -1208,11 +1208,11 @@ export function analyzeMiningToolReadiness(
 
   let nextPriorityAction: string;
   if (unknownRole) {
-    nextPriorityAction = "Assign a Doc 20 mining tool role (drill, battery, or scanner).";
+    nextPriorityAction = "Assign a mining tool role (drill, battery, or scanner).";
   } else if (missingMetadata) {
     nextPriorityAction = "Populate missing tool id and label metadata.";
   } else if (totalErrors > 0) {
-    nextPriorityAction = `Repair ${totalErrors} Doc 20 mining tool bound / energy error(s).`;
+    nextPriorityAction = `Repair ${totalErrors} mining tool bound / energy error(s).`;
   } else if (totalWarnings > 0) {
     nextPriorityAction = `Resolve ${totalWarnings} mining tool sortie warning(s) (yield order, reserve floor, recharge, or scan radius).`;
   } else {
@@ -1589,7 +1589,7 @@ export function auditCatalogFieldOpsSuite(
           severity: "warning",
           code: "MISSING_MINING_TOOL_ROLE",
           targetId: mr,
-          message: `Surface mining tool suite is missing a '${mr}' pack to complete the Doc 20 triad.`,
+          message: `Surface mining tool suite is missing a '${mr}' pack to complete the triad.`,
         });
       }
       if (resourceTableCount === 0) {
@@ -1605,7 +1605,7 @@ export function auditCatalogFieldOpsSuite(
         severity: "warning",
         code: "MISSING_MINING_TOOL_SUITE",
         targetId: "tools",
-        message: "Mineral resource table is staged without any Doc 20 mining tool packs.",
+        message: "Mineral resource table is staged without any mining tool packs.",
       });
     }
   }

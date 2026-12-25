@@ -1524,7 +1524,7 @@
               {/if}
               <div class="calc-head">
                 <strong>
-                  Doc 16 Counter-Detection Matrix ({ewReport.clearRangeM}m clear → {ewReport.jammedOnePodRangeM}m jammed → {ewReport.burnThroughOnePodRangeM}m filtered)
+                  Counter-Detection Matrix ({ewReport.clearRangeM}m clear → {ewReport.jammedOnePodRangeM}m jammed → {ewReport.burnThroughOnePodRangeM}m filtered)
                 </strong>
                 {#if documentJson && normalizeSensorCounterBounds(documentJson, activeRuleEntry.id).fixedCount > 0}
                   <HealButton
@@ -1741,7 +1741,7 @@
               {/if}
               <div class="calc-head">
                 <strong>
-                  Doc 49 Engagement Envelope ({mountBallistics.sustainedDpm} sustained dmg/min · Max {mountBallistics.maxRangeKm} km)
+                  Engagement Envelope ({mountBallistics.sustainedDpm} sustained dmg/min · Max {mountBallistics.maxRangeKm} km)
                 </strong>
                 {#if documentJson && mountBallistics.errorCount > 0}
                   <HealButton
@@ -4354,7 +4354,7 @@
         </div>
         <div class="calc-head">
           <strong>
-            Doc 20 Sortie Endurance &amp; Coverage ({sortie.errorCount} errors, {sortie.warnCount} warnings)
+            Sortie Endurance &amp; Coverage ({sortie.errorCount} errors, {sortie.warnCount} warnings)
           </strong>
           {#if documentJson && normalizeToolSortieParams(documentJson).fixedCount > 0}
             <HealButton
@@ -4377,7 +4377,7 @@
       </div>
       <div class="calc-box" data-testid="mining-shift-sim">
         <div class="calc-head">
-          <strong>Doc 20 Full-Shift Sortie Yield &amp; Battery-Swap Optimizer</strong>
+          <strong>Full-Shift Sortie Yield &amp; Battery-Swap Optimizer</strong>
           <span class="band-pill" data-testid="mining-shift-summary">
             {#if shiftSim.reachable}
               {shiftSim.totalTonnes} t / {shiftSim.shiftHours}h ({shiftSim.tonnesPerHour} t/hr) · {shiftSim.sortiesPerShift} sorties × {shiftSim.tonnesPerSortie} t · Cycle {shiftSim.sortieCycleMin}m (bay {shiftSim.bayTurnaroundMin}m) · Limit: {shiftSim.limitingFactor} · Est. {shiftSim.grossRevenueCr.toLocaleString()} cr
@@ -4860,7 +4860,7 @@
   }
   .catalog-workspace {
     display: grid;
-    grid-template-columns: 260px 1fr;
+    grid-template-columns: 260px minmax(0, 1fr);
     gap: 10px;
     min-height: 360px;
   }

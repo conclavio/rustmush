@@ -425,3 +425,12 @@ export function fmtClock(tsMs: number): string {
   }
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
+
+/** When a letter was sent: the time alone today, the day with it before that, and the year with it in another one. */
+export function fmtSent(tsMs: number, nowMs: number): string {
+  const [sent, now] = [new Date(tsMs), new Date(nowMs)];
+  if (sent.toDateString() === now.toDateString()) return fmtClock(tsMs);
+  const year = sent.getFullYear() === now.getFullYear() ? {} : ({ year: "numeric" } as const);
+  const day = Number.isNaN(sent.getTime()) ? "" : sent.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year });
+  return `${day} ${fmtClock(tsMs)}`.trim();
+}

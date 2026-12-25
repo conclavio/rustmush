@@ -28,6 +28,7 @@
 </script>
 
 <div class="scene">
+  <div class="column">
   <RoomBand {app} {onCmd} />
   <QuestTrackerPanel {app} {onCmd} />
   <TacsimSceneDeck {app} {onCmd} />
@@ -61,6 +62,7 @@
   {#if app.map.loaded}
     <MapCanvas {app} />
   {/if}
+  </div>
   {#if app.vitals.loaded}
     <VitalsStrip {app} />
   {:else if promptText}
@@ -74,6 +76,19 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+  }
+
+  /* The bridge has more than fits: the column scrolls, and no part of it is pressed flat. */
+  .column {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .column > :global(*) {
+    flex-shrink: 0;
   }
 
   .prompt {

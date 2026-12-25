@@ -121,6 +121,9 @@ namespace TacSim.Arena
         public int Width;
         public int Height;
         public int InFlight;
+        /// <summary>The capture zone of a hold match, or null.</summary>
+        public ArenaKeySpotDef HoldSpot;
+        public int HoldRadiusCells;
         public readonly List<ArenaObserverUnit> Units = new List<ArenaObserverUnit>();
     }
 
@@ -368,6 +371,14 @@ namespace TacSim.Arena
                 InFlight = Math.Max(0, data.Int("in_flight", 0))
             };
 
+            var zone = data["objective"];
+            var zoneCell = zone["cell"].AsArray();
+            if (zoneCell != null && zoneCell.Count >= 2)
+            {
+                pic.HoldSpot = new ArenaKeySpotDef { Letter = zone.Str("letter", string.Empty), CellX = zoneCell[0].AsInt(0), CellY = zoneCell[1].AsInt(0) };
+                pic.HoldRadiusCells = Mathf.Clamp(zone.Int("radius_cells", 6), 1, 64);
+            }
+
             var uArr = data["units"].AsArray();
             if (uArr != null)
             {
@@ -404,6 +415,8 @@ namespace TacSim.Arena
                 CellCm = pic.CellCm,
                 Width = pic.Width,
                 Height = pic.Height,
+                HoldSpot = pic.HoldSpot,
+                HoldRadiusCells = pic.HoldRadiusCells,
                 EndMs = pic.NowMs
             };
             var units = new ArenaReplayUnitPose?[pic.Units.Count];

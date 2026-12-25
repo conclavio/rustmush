@@ -468,6 +468,8 @@
   }
 
   header {
+    /* The notices hang from its lower edge, wherever the bell stands in it. */
+    position: relative;
     display: flex;
     align-items: center;
     gap: 0.55rem;

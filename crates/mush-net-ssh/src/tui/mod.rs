@@ -26,6 +26,7 @@ mod cockpit_text;
 pub mod desk;
 mod detachment;
 pub mod exchange_desk;
+mod fit;
 pub mod ground_tactics;
 pub mod helm;
 mod key_help;
@@ -47,6 +48,8 @@ pub mod render;
 pub mod replay;
 mod sailing_plan;
 pub mod screen;
+#[cfg(test)]
+mod screens;
 mod second_press;
 pub mod sheet;
 pub mod sound;

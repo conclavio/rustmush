@@ -57,37 +57,10 @@ namespace TacSim.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // 1. Lighting & Sky / Volume
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.24f, 0.30f, 0.38f);
-            RenderSettings.ambientEquatorColor = new Color(0.16f, 0.20f, 0.26f);
-            RenderSettings.ambientGroundColor = new Color(0.08f, 0.10f, 0.14f);
-
-            var keyLightGo = new GameObject("DirectionalKeyLight");
-            keyLightGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
-            var dirLight = keyLightGo.AddComponent<Light>();
-            dirLight.type = LightType.Directional;
-            dirLight.color = new Color(0.95f, 0.97f, 1.0f);
-            dirLight.intensity = 1.15f;
-            dirLight.shadows = LightShadows.Soft;
-
-            var volumeProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/_TacSim/Settings/SampleSceneProfile.asset");
-            if (volumeProfile != null)
-            {
-                var volGo = new GameObject("GlobalPostProcessVolume");
-                var vol = volGo.AddComponent<Volume>();
-                vol.isGlobal = true;
-                vol.sharedProfile = volumeProfile;
-            }
+            AddLights();
 
             // 2. Main Camera + TacSimCameraRig
-            var camGo = new GameObject("Main Camera");
-            camGo.tag = "MainCamera";
-            var cam = camGo.AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.02f, 0.03f, 0.06f);
-            camGo.AddComponent<AudioListener>();
-            var camRig = camGo.AddComponent<TacSimCameraRig>();
-            camRig.ControlledCamera = cam;
+            var camRig = AddCamera();
 
             // 3. Top-Level Game Coordinator (builds stages, player, and HUD on Start)
             var coordGo = new GameObject("TacSimGameCoordinator");
@@ -258,27 +231,7 @@ namespace TacSim.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // 1. Lighting & Sky / Volume
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.24f, 0.30f, 0.38f);
-            RenderSettings.ambientEquatorColor = new Color(0.16f, 0.20f, 0.26f);
-            RenderSettings.ambientGroundColor = new Color(0.08f, 0.10f, 0.14f);
-
-            var keyLightGo = new GameObject("DirectionalKeyLight");
-            keyLightGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
-            var dirLight = keyLightGo.AddComponent<Light>();
-            dirLight.type = LightType.Directional;
-            dirLight.color = new Color(0.95f, 0.97f, 1.0f);
-            dirLight.intensity = 1.15f;
-            dirLight.shadows = LightShadows.Soft;
-
-            var volumeProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/_TacSim/Settings/SampleSceneProfile.asset");
-            if (volumeProfile != null)
-            {
-                var volGo = new GameObject("GlobalPostProcessVolume");
-                var vol = volGo.AddComponent<Volume>();
-                vol.isGlobal = true;
-                vol.sharedProfile = volumeProfile;
-            }
+            AddLights();
 
             // 2. Ceres Freeport Station (3 decks)
             var stationGo = new GameObject("CeresFreeportStation");
@@ -305,14 +258,7 @@ namespace TacSim.Editor
             arenaStage.Catalog = catalog;
 
             // 5. Main Camera + TacSimCameraRig
-            var camGo = new GameObject("Main Camera");
-            camGo.tag = "MainCamera";
-            var cam = camGo.AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.02f, 0.03f, 0.06f);
-            camGo.AddComponent<AudioListener>();
-            var camRig = camGo.AddComponent<TacSimCameraRig>();
-            camRig.ControlledCamera = cam;
+            var camRig = AddCamera();
 
             // 6. 3rd-Person Player Character spawned in Port Watch Arrivals
             var playerGo = new GameObject("PlayerCharacter");
@@ -321,7 +267,7 @@ namespace TacSim.Editor
             var vis = playerGo.AddComponent<CharacterVisualSpawner>();
             var player = playerGo.AddComponent<ThirdPersonPlayerController>();
             player.VisualSpawner = vis;
-            player.CameraTransform = cam.transform;
+            player.CameraTransform = camRig.transform;
             vis.BuildPlayerVisual(catalog, PlayerAvatarPreset.StellarTrooperFemale);
 
             Vector3 spawnPos = station.GetRoomSpawnPosition("room.c03_arrivals");
@@ -356,6 +302,45 @@ namespace TacSim.Editor
                 new EditorBuildSettingsScene(ScenePath, enabled: true)
             };
             AssetDatabase.SaveAssets();
+        }
+
+        /// <summary>The key light, the ambient light and the post-processing of the open scene.</summary>
+        public static void AddLights()
+        {
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.24f, 0.30f, 0.38f);
+            RenderSettings.ambientEquatorColor = new Color(0.16f, 0.20f, 0.26f);
+            RenderSettings.ambientGroundColor = new Color(0.08f, 0.10f, 0.14f);
+
+            var keyLightGo = new GameObject("DirectionalKeyLight");
+            keyLightGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
+            var dirLight = keyLightGo.AddComponent<Light>();
+            dirLight.type = LightType.Directional;
+            dirLight.color = new Color(0.95f, 0.97f, 1.0f);
+            dirLight.intensity = 1.15f;
+            dirLight.shadows = LightShadows.Soft;
+
+            var volumeProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/_TacSim/Settings/SampleSceneProfile.asset");
+            if (volumeProfile != null)
+            {
+                var volGo = new GameObject("GlobalPostProcessVolume");
+                var vol = volGo.AddComponent<Volume>();
+                vol.isGlobal = true;
+                vol.sharedProfile = volumeProfile;
+            }
+        }
+
+        public static TacSimCameraRig AddCamera()
+        {
+            var camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.02f, 0.03f, 0.06f);
+            camGo.AddComponent<AudioListener>();
+            var camRig = camGo.AddComponent<TacSimCameraRig>();
+            camRig.ControlledCamera = cam;
+            return camRig;
         }
 
         private static void EnsureFolder(string parent, string child)

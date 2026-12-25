@@ -61,10 +61,9 @@ fn again(server: &mut RecordedServer) {
 /// The screen as one text: a line that is wider than the desk goes on in the next row.
 fn flat(server: &mut RecordedServer) -> String {
     let screen = server.screen();
-    let rows = screen.lines().map(|row| {
-        let inner: String = row.chars().skip(3).take(114).collect();
-        inner.trim().to_owned()
-    });
+    let rows = screen
+        .lines()
+        .map(|row| row.trim_matches('│').trim().to_owned());
     rows.collect::<Vec<_>>().join(" ")
 }
 

@@ -31,6 +31,7 @@
     capabilityRows,
     componentGroups,
     CONTACTS_FEED,
+    CONTACTS_LOADING,
     CONTACTS_PLACEHOLDER,
     journalTableRows,
     mobilityLine,
@@ -76,7 +77,8 @@
    * pane with real data. */
   function placeholder(pane: string): UnitPlaceholder | null {
     if (pane === CONTACTS_PLACEHOLDER.id) {
-      return contacts !== null ? null : CONTACTS_PLACEHOLDER;
+      if (contacts !== null) return null;
+      return app.session.hasPanel(CONTACTS_FEED) ? CONTACTS_LOADING : CONTACTS_PLACEHOLDER;
     }
     return UNIT_PLACEHOLDERS.find((p) => p.id === pane) ?? null;
   }
@@ -288,6 +290,13 @@
 
   .pad {
     padding: 0.8rem;
+  }
+
+  /* The one pane with more columns than a card has room for. */
+  @media (min-width: 900px) {
+    .pane[aria-label="contacts"]:not(.placeholder) {
+      grid-column: span 2;
+    }
   }
 
   /* A phone drops what has no producer yet before it drops anything real.

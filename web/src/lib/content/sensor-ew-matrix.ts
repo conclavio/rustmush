@@ -223,7 +223,7 @@ export function analyzeSensorEwMatrix(
       findings.push({
         code: "OVER_RECOVERY_FILTER",
         severity: "warn",
-        message: `Signature recovery (${sigRecPm} permille) completely negates a standard jamming pod; Doc 16 requires partial recovery.`,
+        message: `Signature recovery (${sigRecPm} permille) completely negates a standard jamming pod; a filter may recover only a part.`,
       });
     }
 
@@ -898,15 +898,15 @@ export function analyzeSensorEwPackReadiness(
   } else if (dualRoleConflictIds.length > 0) {
     nextPriorityAction = `Resolve ${dualRoleConflictIds.length} dual-role sensor(s) declaring both jamming and emission blocks.`;
   } else if (ewFloorDriftIds.length > 0) {
-    nextPriorityAction = `Restore Doc 16 schema floor bounds on ${ewFloorDriftIds.length} jammer/filter entry(s).`;
+    nextPriorityAction = `Restore the lowest permitted figures on ${ewFloorDriftIds.length} jammer/filter entry(s).`;
   } else if (totalErrors > 0) {
-    nextPriorityAction = `Fix ${totalErrors} Doc 16 sensor/EW loader-bound error(s).`;
+    nextPriorityAction = `Fix ${totalErrors} sensor/EW loader-bound error(s).`;
   } else if (overCancellingFilterIds.length > 0) {
     nextPriorityAction = `Cap ${overCancellingFilterIds.length} counter-filter(s) that completely cancel pack jamming (partial burn-through required).`;
   } else if (totalWarnings > 0) {
     nextPriorityAction = `Resolve ${totalWarnings} sensor/EW balance warning(s) (signature order, share radius, or attenuation).`;
   } else {
-    nextPriorityAction = `All ${sensorCount} sensor/EW entry(s) pass Doc 16 attenuation, signature, and counter-detection checks.`;
+    nextPriorityAction = `All ${sensorCount} sensor/EW entry(s) pass the attenuation, signature, and counter-detection checks.`;
   }
 
   return {
@@ -1323,7 +1323,7 @@ export function auditCatalogSensorEwSuite(
         severity: "warning",
         code: "MISSING_EW_ROLE",
         targetId: mr,
-        message: `Sensor suite has zero '${mr}' entries; author sight, jammer, and burn-through filter packs for full Doc 16 coverage.`,
+        message: `Sensor suite has zero '${mr}' entries; author sight, jammer, and burn-through filter packs for full coverage.`,
       });
     }
 
@@ -1332,7 +1332,7 @@ export function auditCatalogSensorEwSuite(
         severity: "warning",
         code: "FULL_CANCEL_FILTER_SUITE",
         targetId: leadFilter?.entryId ?? "filter",
-        message: `Lead filter '${leadFilter?.entryId ?? "filter"}' fully cancels jamming (${triadBurnThroughOnePodRangeM}m >= ${triadClearRangeM}m clear); Doc 16 requires partial recovery only.`,
+        message: `Lead filter '${leadFilter?.entryId ?? "filter"}' fully cancels jamming (${triadBurnThroughOnePodRangeM}m >= ${triadClearRangeM}m clear); a filter may recover only a part.`,
       });
     }
 

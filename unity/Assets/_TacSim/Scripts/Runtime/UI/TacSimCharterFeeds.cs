@@ -41,7 +41,7 @@ namespace TacSim.UI
         public bool IsDue(PortSectionView view)
         {
             if (view.Frame == null) return false;
-            float now = UnityEngine.Time.unscaledTime;
+            float now = TacSim.Time.unscaledTime;
             if (!ReferenceEquals(view.Frame, _frame))
             {
                 _frame = view.Frame;

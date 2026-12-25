@@ -27,8 +27,8 @@ use crate::bay_gc8::{
 };
 use crate::driving_rig::{
     Rig, at_counter, cid, command, drain, fire, handles, hold_pool, hold_vault_of, land,
-    land_quietly, pilot, prospector, reseed_typed, rigs_of, run, seed_hold, seed_lot, station_room,
-    stocked, store, to_ic,
+    land_quietly, pilot, prospector, reseed_typed, rigs_of, run, said, seed_hold, seed_lot,
+    station_room, stocked, store, to_ic,
 };
 use crate::field_host_rig::site_record_at;
 
@@ -652,6 +652,42 @@ async fn b36a_5_b_a_lost_mint_destroys_nothing() {
         hold_pool(&mut rig.tw, vault, "structural_alloys"),
         HOLD_FULL_T
     );
+}
+
+/// 53a B-289: a scrap whose mint is refused every try names the captain's scrap, where the lots were
+/// to go, and never the carrier's hold. A lot already stands under an owed lot's number, so no try
+/// lands.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn b289_a_lost_scrap_names_the_scrap_and_not_the_hold() {
+    let mut rig = stocked();
+    let (pilot, row, spare) = berthed_spare(&mut rig);
+    let vault = hold_vault_of(&rig.tw, &row);
+    let out = run(&mut rig.tw, pilot, &format!("+bay/scrap #{}", spare.0));
+    assert!(out.contains("is broken up"), "{out}");
+    let lot = match bay_record(&rig, spare).owed.map(|owed| owed.kind) {
+        Some(tacsim::port::bay_work::act::OwedKind::Mint { lots, .. }) => lots[0].lot,
+        other => panic!("the scrap's mint is owed: {other:?}"),
+    };
+    seed_lot(&mut rig, vault, "structural_alloys", 1, lot);
+    let mut told = String::new();
+    for _ in 0..10 {
+        if bay_record(&rig, spare).owed.is_none() {
+            break;
+        }
+        let (events, queued) = fire(&mut rig);
+        told.push_str(&said(&rig.tw, &events, pilot));
+        land_quietly(&mut rig, &queued);
+    }
+    let record = bay_record(&rig, spare);
+    assert!(
+        record.owed.is_none() && record.scrapped_ic.is_none(),
+        "{record:?}"
+    );
+    assert!(
+        told.contains("could not be laid into your scrap at ceres; nothing came off her"),
+        "{told}"
+    );
+    assert!(!told.contains("hold"), "{told}");
 }
 
 /// **36a P2-4 (c) — `@inv/dissolve` consults the hold's room.** A tonne of alloy stands as a
