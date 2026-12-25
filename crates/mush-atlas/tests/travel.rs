@@ -1184,6 +1184,55 @@ fn k3_two_travelers_at_different_points_of_one_road_do_not_see_each_other() {
     assert!(!can_see(&tw, alice, bob));
 }
 
+/// Who sees whom at the moment when a move is told: the mover, somebody else there, and whether either
+/// sees the other.
+#[derive(Clone, Default)]
+struct SeenAtMove(std::sync::Arc<std::sync::Mutex<Vec<(ObjId, ObjId, bool)>>>);
+
+impl GameModule for SeenAtMove {
+    fn name(&self) -> &'static str {
+        "seen_at_move"
+    }
+
+    fn register(
+        &mut self,
+        reg: &mut mush_core::module::Registrar<'_>,
+    ) -> Result<(), mush_core::module::ModError> {
+        let seen = self.0.clone();
+        let observer = move |ctx: &mut mush_core::Ctx<'_>, event: &mush_core::WorldEvent| {
+            let mush_core::WorldEvent::Moved { who, to, .. } = event else {
+                return;
+            };
+            for other in ctx.w.contents_of(*to).to_vec() {
+                let sees = ctx.can_perceive(other, *who) || ctx.can_perceive(*who, other);
+                seen.lock().expect("lock").push((*who, other, sees));
+            }
+        };
+        reg.subscribe_moved("seen_at_move", 1, std::sync::Arc::new(observer))?;
+        Ok(())
+    }
+}
+
+/// A feed that tells who is in a room reads it when a move is told. The journey is on record by then.
+#[test]
+fn k3_a_traveler_who_sets_out_is_hidden_from_those_further_on_at_once() {
+    let seen = SeenAtMove::default();
+    let mut mods = modules(vec![region_pack(), west(), east(), hollow()]);
+    mods.insert(0, Box::new(seen.clone()));
+    let mut tw = TestWorld::with_modules(mods);
+    tw.set_now(T0);
+    let _ = tw.fire_due(T0 * 1000);
+    let west_gate = room(&tw, "West Gate");
+    let alice = player(&mut tw, "Alice", west_gate);
+    let bob = player(&mut tw, "Bob", west_gate);
+    let _ = run(&mut tw, alice, "+travel East End");
+    let _ = tick_at(&mut tw, T0 + 61);
+    let _ = run(&mut tw, bob, "+travel East End");
+    assert_eq!(loc(&tw, alice), loc(&tw, bob), "one transit room");
+    let seen = seen.0.lock().expect("lock");
+    assert!(seen.contains(&(bob, alice, false)), "{seen:?}");
+}
+
 #[test]
 fn k4_a_disconnect_leaves_the_traveler_where_it_is() {
     let mut tw = valley();
