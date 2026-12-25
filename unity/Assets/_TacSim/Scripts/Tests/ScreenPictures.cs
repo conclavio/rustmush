@@ -56,7 +56,7 @@ namespace TacSim.Tests
                 Id = "main-palette-search", At = "palette", Words = "+market",
                 Go = Ways(Press("CTRL+K"), stage => stage.Type("Type room, port", "market")),
             },
-            new ScreenPicture { Id = "main-key-help", At = "keys", Words = "CONTROLS, KEYBINDS & CUSTOM MACROS", Go = Ways(Press("[F1]")) },
+            new ScreenPicture { Id = "main-key-help", At = "keys", Words = "CONTROLS, KEYBINDS & CUSTOM MACROS", Go = Ways(Press("[?]")) },
             new ScreenPicture
             {
                 Id = "main-toasts", At = "StationWalk", Words = "IC MAIL: 3 UNREAD", Settle = 10,
@@ -114,6 +114,23 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "who-list", At = "squad OnlineWho", Words = "Away until the evening", Go = Ways(Press("MAIL(")) },
             new ScreenPicture { Id = "chart-sky", At = "chart", Words = "CORRIDOR DESTINATIONS", Go = Ways(Press("[M] MAP")) },
             new ScreenPicture { Id = "quarry-ground", At = "ground", Words = "PROSPECTING SITES", Go = Ways(Press("[M] MAP"), Press("GROUND [G]")) },
+            new ScreenPicture
+            {
+                Id = "quarry-claims", At = "ground", Words = "The Registry at Ahuna Flank",
+                Before = stage =>
+                {
+                    // The Registry of one site has that site alone.
+                    var one = RecordedPortServer.Sample("port_operations.json");
+                    foreach (string list in new[] { "rows", "sites" })
+                    {
+                        var ofSite = JsonNode.NewArray();
+                        foreach (var row in one["claims"][list].AsArray().Where(row => row.Str("venue") == "ahuna")) ofSite.Add(row);
+                        one["claims"][list] = ofSite;
+                    }
+                    stage.Server.Frames["port.operations site"] = one;
+                },
+                Go = Ways(Press("[M] MAP"), Press("GROUND [G]"), stage => stage.Hud.GroundChart.SelectSite("ahuna", string.Empty), Press("CLAIMS")),
+            },
             new ScreenPicture { Id = "quarry-site", Room = "underWay", At = "PlanetarySurface", Words = "HOPPER:", Go = Ways(OnTheGround) },
             new ScreenPicture { Id = "mind-market", At = "minds Market", Words = "Drift Kestrel", Go = Ways(Press("[F10]")) },
             new ScreenPicture { Id = "mind-buy", At = "minds Market", Words = "CONFIRM PAY", Go = Ways(Press("[F10]"), Press("Pay Quote")) },
@@ -200,9 +217,11 @@ namespace TacSim.Tests
                 stage.Take("port.operations", "port_operations_end_user.json", "end_user");
             }, "Core Shop"),
             Works("trade-mind-berth", "[MIND ABOARD]", "[MIND ABOARD]", Take("port.fleet", "port_fleet_held.json", "hulls"), "Ship Mind"),
-            Works("trade-posture", "Vale Oru", "Ship Posture", null, "Autonomy", "Captives"),
+            Works("trade-refit", "[CO-OP YARD]", "[CO-OP YARD]", null, "Co-op Yard"),
+            Works("trade-posture", "a mind flies her on RETURN.", "[POSTURE & CAPTIVES]", null, "Posture"),
+            Works("trade-captives", "Yara has no way off this ground", "Cedar (#894)", Take("port.fleet", "port_fleet_captives.json", "captives"), "Posture"),
             Works("trade-atlas", "Cycle Route", null, null, "Atlas/Clock"),
-            Works("trade-journeys", "Dry-Run", null, null, "Journeys/Bench"),
+            Works("trade-bench", "Win rate 19 of 30", "[PROVE #9]", null, "Mind Bench", "REPORT"),
             new ScreenPicture { Id = "trade-contacts", At = "world SignalContacts", Words = "SIGNAL PROPAGATION CONTACTS: 2", Go = Ways(Press("SCENE [L]"), Press("CONTACTS")) },
             Works("trade-operations", "hold the refinery", null, null, "Operations"),
             Works("trade-advisors", "[PORT ATLAS", null, null, "Smelt/Routes"),
@@ -215,6 +234,13 @@ namespace TacSim.Tests
                 Before = stage => stage.AtSea("port_fleet_under_way.json", "The Salt Moth is under way; a passage is planned at a berth."),
             },
             Sailing("sailing-stopped", stage => stage.AtSea("port_fleet_stopped.json", "The Salt Moth is not at a berth."), "She can clear for no port from here.", null),
+            Sailing("trade-journeys", stage =>
+            {
+                stage.Take("port.fleet", "port_fleet_under_way.json", "hulls");
+                var hulls = stage.Server.Frames["port.fleet"]["hulls"];
+                hulls["rows"].Add(RecordedPortServer.Sample("port_fleet_stopped.json")["hulls"]["rows"][0]);
+                hulls["total"] = JsonNode.FromLong(hulls["rows"].Count);
+            }, "Her passage stopped:", "The passage of the Passenger Moth"),
             Draft("sailing-draft", "port_plan.json", "Trade run"),
             Draft("sailing-draft-refused", "port_plan_refused.json", "Trade run"),
             new ScreenPicture { Id = "cargo-hold", At = "hold", Words = "CARGO HOLD & INVENTORY MANIFEST", Go = Ways(Press("[I] CARGO")) },
@@ -287,7 +313,8 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "cockpit-seat", Room = "simulator", At = "SimulatorArena", Words = "LIVE MATCH", Go = Ways(Seat) },
             new ScreenPicture
             {
-                Id = "replay-match", Room = "simulator", At = "replay", Words = "authoritative arena positions",
+                // It plays by itself, so the line on the keyframes is another one in the next moment.
+                Id = "replay-match", Room = "simulator", At = "replay", Words = "vs BLUE",
                 Go = Ways(stage =>
                 {
                     stage.Server.Frames["arena.replay"] = ScreenStage.Fixture("replay/replay.json");

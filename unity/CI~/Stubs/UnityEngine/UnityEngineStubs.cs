@@ -6,6 +6,7 @@ using System.Collections.Generic;
 
 namespace UnityEngine
 {
+    public class MissingReferenceException : SystemException { public MissingReferenceException(string message) : base(message) { } }
     public sealed class SerializeField : Attribute { }
     public sealed class HeaderAttribute : Attribute { public HeaderAttribute(string _) { } }
     public sealed class TooltipAttribute : Attribute { public TooltipAttribute(string _) { } }
@@ -511,6 +512,17 @@ namespace UnityEngine
     {
         public virtual string name { get; set; } = string.Empty;
         public HideFlags hideFlags { get; set; }
+        /// <summary>
+        /// Whether what was destroyed equals null and takes no words, as in the engine. The screens of the pictures go by it. Many
+        /// older tests build a window twice and hold on to the first, so it is off for them.
+        /// </summary>
+        public static bool GoneIsNull;
+        private bool _isGone;
+        protected internal bool IsGone { get => GoneIsNull && _isGone; internal set => _isGone = value; }
+        public static bool operator ==(Object one, Object other) => ReferenceEquals(one, other) || (one is null || one.IsGone) && (other is null || other.IsGone);
+        public static bool operator !=(Object one, Object other) => !(one == other);
+        public override bool Equals(object other) => ReferenceEquals(this, other);
+        public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
         public static void Destroy(Object obj, float t = 0f)
         {
             if (!Application.isPlaying && obj != null)
@@ -523,10 +535,13 @@ namespace UnityEngine
                 var cams = go.GetComponentsInChildren<Camera>(includeInactive: true);
                 for (int i = 0; i < cams.Length; i++)
                     Camera.Unregister(cams[i]);
-                foreach (var part in go.GetComponentsInChildren<Component>(includeInactive: true))
+                var parts = go.GetComponentsInChildren<Component>(includeInactive: true);
+                foreach (var part in parts)
                     part.OnGone();
                 if (go.transform != null)
                     go.transform.SetParent(null);
+                foreach (var part in parts)
+                    part.IsGone = part.gameObject.IsGone = true;
             }
             else if (obj is Component comp && comp.gameObject != null)
             {
@@ -681,7 +696,7 @@ namespace UnityEngine
         public GameObject gameObject { get; internal set; }
         public Transform transform => gameObject?.transform;
 
-        /// <summary>Its object was destroyed. In the engine it then equals null; here it only forgets its state.</summary>
+        /// <summary>Its object is being destroyed.</summary>
         protected internal virtual void OnGone() { }
         public override string name
         {

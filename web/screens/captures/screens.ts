@@ -52,6 +52,24 @@ export const SCREENS: Capture[] = [
       await hand.keys("z", "z");
     },
   },
+  {
+    id: "quarry-claims",
+    before: () => {
+      // The Registry of one site has that site alone.
+      const one = window.screens.sample("port_operations.json");
+      const claims = one["claims"] as Record<"rows" | "sites", { venue: string }[]>;
+      for (const list of ["rows", "sites"] as const) claims[list] = claims[list].filter(({ venue }) => venue === "ahuna");
+      window.screens.named["site"] = one;
+    },
+    go: async (hand) => {
+      await hand.screen("quarry");
+      await hand.keys("z", "z");
+      await hand.page.getByLabel("registry of a site").selectOption({ label: "Ahuna Flank" });
+      await hand.settle();
+      await hand.show(hand.region("The Registry at Ahuna Flank"));
+      await hand.show(hand.region("mining claims portfolio"));
+    },
+  },
   { id: "mind-market", go: (hand) => hand.screen("market") },
   {
     id: "mind-buy",

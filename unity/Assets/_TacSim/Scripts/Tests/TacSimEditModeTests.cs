@@ -4176,7 +4176,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(0, UnityPackageArchiveExtractor.ExtractPackageStream(dirTar, tempDir));
                 }
 
-                // 3. Oversized asset.meta (> MaxMetaHeaderBytes = 64 KiB) throws InvalidDataException.
+                // 3. Oversized asset.meta (> MaxMetaHeaderBytes) throws InvalidDataException.
                 byte[] oversizedMeta = new byte[UnityPackageArchiveExtractor.MaxMetaHeaderBytes + 1];
                 using (var bigMetaPkg = BuildSyntheticUnityPackage(
                     ("dddddddddddddddddddddddddddddddd/pathname", System.Text.Encoding.UTF8.GetBytes("Assets/Vendor/Mesh.prefab\n")),
