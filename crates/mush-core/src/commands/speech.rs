@@ -14,14 +14,14 @@
 
 use std::sync::Arc;
 
-use mush_proto::{NarrativeKind, OutputEvent, RichText};
+use mush_proto::{NarrativeKind, OutputEvent, PLAYER_TEXT_TAG, RichText, Span};
 
 use crate::cmd::{ArgShape, CmdError, CommandSpec, Ctx, Registry, RegistryError};
 use crate::flags::{Flags, Role};
 use crate::lock::{LockType, MAX_LOCK_DEPTH, eval_lock};
 use crate::matchit::{MatchErr, match_object_visible};
 use crate::obj::ObjId;
-use crate::output::{display_name, obj_ref};
+use crate::output::{display_name, obj_ref, spoken};
 use crate::perm;
 use crate::world::World;
 
@@ -41,7 +41,7 @@ fn room_narrative(ctx: &mut Ctx<'_>, kind: NarrativeKind, text: &str) -> Result<
     let ev = OutputEvent::Narrative {
         kind,
         actor: Some(obj_ref(w, ctx.actor)),
-        text: RichText::plain(text),
+        text: spoken(w, ctx.actor, text),
     };
     ctx.out.to_room(loc, Vec::new(), ev);
     // Post-mutation observer notification (comsys logging, NPC stimuli).
@@ -111,20 +111,31 @@ pub fn sees_spoof_source(w: &World, listener: ObjId) -> bool {
 /// The event `listener` receives for `event`: a [`NarrativeKind::Spoof`]
 /// line keeps its kind (renderers prefix the true sender) only for a
 /// listener who [`sees_spoof_source`]; everyone else gets the bare
-/// [`NarrativeKind::Emit`]. Any other event passes through untouched.
+/// [`NarrativeKind::Emit`] and no actor: that a person wrote it is all that
+/// they may know. A wizard's [`NarrativeKind::Emit`] loses its actor in the
+/// same way for everyone below Royalty: `NOSPOOF`, which any player may set,
+/// shows the source of a `Spoof` only. Any other event passes through
+/// untouched, the emit of an NPC too: its words are the game's.
 pub fn spoof_for_listener(w: &World, listener: ObjId, event: &OutputEvent) -> Option<OutputEvent> {
-    match event {
-        OutputEvent::Narrative {
-            kind: NarrativeKind::Spoof,
-            actor,
-            text,
-        } if !sees_spoof_source(w, listener) => Some(OutputEvent::Narrative {
-            kind: NarrativeKind::Emit,
-            actor: actor.clone(),
-            text: text.clone(),
-        }),
-        _ => None,
-    }
+    let a_person_s = |text: &RichText| {
+        let mut spans = text.spans().iter();
+        spans.all(|span| span.tag.as_deref() == Some(PLAYER_TEXT_TAG))
+    };
+    let OutputEvent::Narrative { kind, actor, text } = event else {
+        return None;
+    };
+    let hides_source = match kind {
+        NarrativeKind::Spoof => !sees_spoof_source(w, listener),
+        NarrativeKind::Emit => {
+            actor.is_some() && a_person_s(text) && !perm::has_role(w, listener, Role::Royalty)
+        }
+        _ => false,
+    };
+    hides_source.then(|| OutputEvent::Narrative {
+        kind: NarrativeKind::Emit,
+        actor: None,
+        text: text.clone(),
+    })
 }
 
 fn emit_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -153,10 +164,17 @@ fn think_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         OutputEvent::Narrative {
             kind: NarrativeKind::Emit,
             actor: None,
-            text: RichText::plain(text),
+            text: Span::player_text(text, None).into(),
         },
     );
     Ok(())
+}
+
+/// Tells the speaker what they said to somebody, in their own words.
+fn echo(ctx: &mut Ctx<'_>, before: &str, words: &str, after: &str) {
+    let author = Some(obj_ref(ctx.w, ctx.actor));
+    ctx.out
+        .player_text_to_actor(ctx.actor, "system", before, words, after, author);
 }
 
 fn whisper_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -186,13 +204,12 @@ fn whisper_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         let ev = OutputEvent::Narrative {
             kind: NarrativeKind::Whisper,
             actor: Some(obj_ref(ctx.w, ctx.actor)),
-            text: RichText::plain(&msg),
+            text: spoken(ctx.w, ctx.actor, &msg),
         };
         ctx.out.to_actor(target, ev);
     }
     let who = display_name(ctx.w, target);
-    ctx.out
-        .info(ctx.actor, format!("You whisper \"{msg}\" to {who}."));
+    echo(ctx, "You whisper \"", &msg, &format!("\" to {who}."));
     Ok(())
 }
 
@@ -244,7 +261,7 @@ fn page_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         let ev = OutputEvent::Narrative {
             kind: NarrativeKind::Page,
             actor: Some(obj_ref(ctx.w, ctx.actor)),
-            text: RichText::plain(&msg),
+            text: spoken(ctx.w, ctx.actor, &msg),
         };
         ctx.out.to_actor(target, ev);
         // Interface plan I11: a page also lands on the notification surface
@@ -252,16 +269,16 @@ fn page_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         // type — the affordance that matters when the target is on another
         // screen. Same gate as the line itself: never for an ignored sender.
         let sender = display_name(ctx.w, ctx.actor);
+        let author = Some(obj_ref(ctx.w, ctx.actor));
         ctx.notice_info(
             target,
             "page",
-            format!("{sender} pages: {msg}"),
+            RichText::plain(format!("{sender} pages: ")).span(Span::player_text(&msg, author)),
             Some(("Reply", &format!("page {sender}="))),
         );
     }
     let who = display_name(ctx.w, target);
-    ctx.out
-        .info(ctx.actor, format!("You paged {who} with '{msg}'."));
+    echo(ctx, &format!("You paged {who} with '"), &msg, "'.");
     Ok(())
 }
 

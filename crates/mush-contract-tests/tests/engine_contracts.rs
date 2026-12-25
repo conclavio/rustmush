@@ -50,8 +50,11 @@ mod pixel_hull_down;
 mod pixel_relief;
 #[path = "engine_contracts/pixel_sight_heights.rs"]
 mod pixel_sight_heights;
+// Doc 53 unit CL.10a: the modules that print what a person wrote mark it.
 #[path = "engine_contracts/player_wait_floors.rs"]
 mod player_wait_floors;
+#[path = "engine_contracts/player_words.rs"]
+mod player_words;
 #[path = "engine_contracts/sheet_write_republish.rs"]
 mod sheet_write_republish;
 #[path = "engine_contracts/space_mind_memory.rs"]

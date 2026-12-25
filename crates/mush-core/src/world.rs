@@ -323,6 +323,9 @@ pub struct World {
     /// [`World::set_connected`] ends it.
     /// Boxed, because a `World` lies on the stack in tests, and CI bounds that.
     pub(crate) panel_changes: Box<crate::panel_changes::PanelChanges>,
+    /// What each actor who is connected was last sent of the offers that stand for them
+    /// ([`panel_offers`](crate::panel_offers)). Transient and boxed, as the counts are.
+    pub(crate) panel_offers: Box<crate::panel_offers::PanelOffers>,
     /// Per-connection reply brackets (16b cut AP.4, 16c `N20`): PennMUSH's
     /// `OUTPUTPREFIX`/`OUTPUTSUFFIX`, keyed by the transport connection.
     /// Transient and engine-fed like `live_conns`, never persisted, never

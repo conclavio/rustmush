@@ -368,6 +368,13 @@ fn ex7_the_short_accept_hires_only_the_terms_that_were_read() {
         .expect("Mendes stands in the Slack Line");
     teleport(&mut rig.tw, who, room);
     let short = format!("+sortie/hire #{}", mendes.0);
+    // What stands in `panel.offers` of him (doc 53 unit CL.10a): the terms that she read, and only
+    // while they are his.
+    let standing = |rig: &mut Rig| -> Vec<String> {
+        let offers = rig.tw.panel_offers(who).into_iter();
+        let commands = offers.map(|offer| offer["command"].as_str().expect("a command").to_owned());
+        commands.filter(|line| line.starts_with(&short)).collect()
+    };
 
     let (said, queued) = command(&mut rig, who, &short);
     assert!(queued.is_empty(), "nothing hired unread: {said}");
@@ -378,6 +385,7 @@ fn ex7_the_short_accept_hires_only_the_terms_that_were_read() {
         "{said}"
     );
 
+    assert_eq!(standing(&mut rig), Vec::<String>::new());
     let offers = run(&mut rig.tw, who, "+sortie/crew");
     assert!(
         offers
@@ -386,6 +394,8 @@ fn ex7_the_short_accept_hires_only_the_terms_that_were_read() {
         "{offers}"
     );
     assert!(!offers.contains(&format!("{short}=")), "no hash: {offers}");
+    let first = standing(&mut rig);
+    assert_eq!(first.len(), 1, "{first:?}");
 
     // Staff change the offer after she read it: Mendes no longer takes recovery work.
     let mut changed = rig
@@ -406,6 +416,7 @@ fn ex7_the_short_accept_hires_only_the_terms_that_were_read() {
             mush_core::Attr::json(changed, mush_core::GOD),
         )
         .expect("staff rewrite the offer");
+    assert_eq!(standing(&mut rig), Vec::<String>::new());
 
     let (said, queued) = command(&mut rig, who, &short);
     assert!(queued.is_empty(), "the changed terms are not hired: {said}");
@@ -418,10 +429,14 @@ fn ex7_the_short_accept_hires_only_the_terms_that_were_read() {
 
     let offers = run(&mut rig.tw, who, "+sortie/crew");
     assert!(offers.contains("duties: mining; "), "{offers}");
+    let second = standing(&mut rig);
+    assert_eq!(second.len(), 1, "{second:?}");
+    assert_ne!(first, second, "other terms");
     // By name this time: the short accept takes the NPC's name as well as their number.
     let (said, queued) = command(&mut rig, who, &format!("+sortie/hire {MENDES}"));
     assert_eq!(queued.len(), 1, "one hire: {said}");
     land_composed(&mut rig, &queued[0]).expect("the hire lands");
+    assert_eq!(standing(&mut rig), Vec::<String>::new(), "hired");
     let contract = run(&mut rig.tw, who, &format!("+sortie/contract #{}", mendes.0));
     assert!(
         contract.contains("unit operator; duties: mining; hiring port: "),

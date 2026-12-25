@@ -13,6 +13,7 @@ use mush_core::{
     ArgShape, CmdError, CommandSpec, Ctx, Flags, LockExpr, LookupErr, ModError, ObjId, Powers,
     Registrar, Role, World, eval_lock, parse_lock, perm,
 };
+use mush_proto::ObjRef;
 use smol_str::SmolStr;
 
 use crate::data::{
@@ -898,14 +899,17 @@ fn channel_recall(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .ok_or_else(|| CmdError::msg("Recall how many?  (a positive number)"))?,
     }
     .min(MAX_RECALL);
-    let lines: Vec<String> = {
+    let lines: Vec<(String, ObjRef)> = {
         let st = ctx
             .w
             .module_state::<ComsysState>()
             .ok_or_else(|| CmdError::msg("Comsys is not loaded."))?;
         crate::transit::recall_tail(st, &mem, n)
             .into_iter()
-            .map(|(_, m)| render_recall(m))
+            .map(|(_, m)| {
+                let speaker = ObjRef::new(m.actor.to_string(), &m.actor_name);
+                (render_recall(m), speaker)
+            })
             .collect()
     };
     if lines.is_empty() {
@@ -923,9 +927,9 @@ fn channel_recall(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ),
     );
     let before = format!("[{}] ", c.name);
-    for l in lines {
+    for (l, speaker) in lines {
         ctx.out
-            .player_text_to_actor(actor, "channel", &before, &l, "");
+            .player_text_to_actor(actor, "channel", &before, &l, "", Some(speaker));
     }
     ctx.out.info(actor, "-- End of recall --");
     Ok(())

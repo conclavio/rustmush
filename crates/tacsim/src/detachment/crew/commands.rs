@@ -1,7 +1,7 @@
 //! Thin sortie adapters: inspect terms, then submit their exact acceptance.
 use super::{
     CrewHandles, HireTerms, NpcMissionScope, offers,
-    runtime::{ShownOffers, check_contract},
+    runtime::{ShownOffers, check_contract, shown_offer},
 };
 use mush_core::{CanonicalHash, CmdError, Ctx, IdempotencyKeyText, ObjId, PerceivedRef};
 use serde_json::json;
@@ -124,6 +124,7 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         if let Some(shown) = ctx.state_mut::<ShownOffers>() {
             shown.show(actor, rows.iter().map(|o| (o.npc, o.terms_hash)));
         }
+        mush_core::panel_offers::look(ctx.w, actor);
         for offer in rows {
             let name = ctx
                 .w
@@ -231,11 +232,8 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let terms = match typed {
         Some(terms) => terms.to_owned(),
         None => {
-            let shown = ctx
-                .w
-                .module_state::<ShownOffers>()
-                .and_then(|s| s.shown(ctx.actor, npc))
-                .ok_or_else(|| CmdError::msg(NOT_READ))?;
+            let shown =
+                shown_offer(ctx.w, ctx.actor, npc).ok_or_else(|| CmdError::msg(NOT_READ))?;
             let current = current.as_ref().ok_or_else(unavailable)?;
             if current.terms_hash != shown {
                 return Err(CmdError::msg(CHANGED));

@@ -1370,6 +1370,7 @@ fn cmd_intel(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             ),
             &r.detail,
             &format!("  ({}){via}", r.provenance),
+            None,
         );
     }
     Ok(())
