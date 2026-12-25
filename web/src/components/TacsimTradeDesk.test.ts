@@ -40,7 +40,7 @@ const text = () => document.body.textContent!;
 
 async function open(kind: "trade" | "coop" | "inventory", tab?: string) {
   server.app.tacsim.openModal(kind);
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   if (tab) await press(tab);
   // The second time for the passage, which waits for the ports that she can clear for.
   await pass();

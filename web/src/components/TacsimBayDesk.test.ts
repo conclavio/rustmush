@@ -34,7 +34,7 @@ function rows(...hulls: Frame[]): void {
 async function openDesk(...hulls: Frame[]): Promise<HTMLElement> {
   if (hulls.length > 0) rows(...hulls);
   server.app.tacsim.openModal("trade");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
   await pass();
   server.commands.length = 0;

@@ -388,8 +388,8 @@
 
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
-    if (typeof app.submit === "function") {
-      app.submit(cmd);
+    if (typeof app.press === "function") {
+      app.press(cmd);
       return;
     }
     app.focusComposer?.(cmd);

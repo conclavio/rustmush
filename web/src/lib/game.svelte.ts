@@ -139,7 +139,9 @@ import { WsClient, type EnvelopeOf, type WebSocketLike } from "./ws";
 import { parseResolutionOutcome } from "./view";
 import { TacsimPortStore } from "./stores/tacsim.svelte";
 import { tacsimAudio } from "./tacsim/audio";
+import { actOf } from "./tacsim/acts";
 import { AVATAR_FEED } from "./tacsim/avatar";
+import { mayGo, SecondPress } from "./tacsim/secondPress.svelte";
 import { VoidOffer } from "./tacsim/voidOffer.svelte";
 import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./tacsim/trade";
 import {
@@ -407,7 +409,7 @@ export class GameApp {
       ),
     refreshFeed: (feed, sections) => this.portFeeds.refresh(feed, sections),
     portFeeds: () => this.portFeeds,
-    sendCommand: (line) => this.submit(line),
+    sendCommand: (line) => this.press(line),
     selfCharacterId: () => this.session.character?.id ?? null,
     notice: (text) => this.#localNotice(text),
   });
@@ -3490,7 +3492,7 @@ export class GameApp {
         }
         if (run) {
           this.composer?.setText("");
-          this.submit(cmd);
+          this.press(cmd);
           return;
         }
         this.composer?.focus(cmd);
@@ -3527,11 +3529,11 @@ export class GameApp {
       }
       if (entry.combatCommands && entry.combatCommands.length > 0) {
         for (const cmd of entry.combatCommands) {
-          this.submit(cmd);
+          this.press(cmd);
         }
         return;
       }
-      this.submit(entry.insert);
+      this.press(entry.insert);
       return;
     }
     this.composer?.focus(entry.insert);
@@ -3582,6 +3584,20 @@ export class GameApp {
     const gate = this.tacsim.spaceOrder(line);
     if (gate.disabled) this.toast(gate.reason ?? "You cannot do this now.");
     return !gate.disabled;
+  }
+
+  /** What waits for its second press and has no words of its own: `Game.svelte` shows it over every window. */
+  readonly twice = new SecondPress();
+
+  /**
+   * **Sends the line of a button, a chip, a card or a row of the palette.** One that spends or ends something, by the
+   * server's list, goes out on a second press (Q-53-7). A desk that has asked already with its own figures is not asked
+   * again. A line that the player typed goes to `submit`.
+   */
+  press(line: string): void {
+    const act = actOf(line);
+    if (act !== null && !mayGo(line) && !(this.twice.press(line, act.says) && mayGo(line))) return;
+    this.submit(line);
   }
 
   /** Submit a line from the main input. Handles client-local /commands. */

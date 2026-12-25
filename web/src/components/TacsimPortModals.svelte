@@ -418,10 +418,8 @@
     return { update: follow };
   }
 
-  // Q-53-7: an act that spends or ends something asks again through this one. Unit CL.11 gives the
-  // act list and brings in those that still go on one press: single sales at the Exchange,
-  // bookings, bills and orders of the Works, the Yard and the bay, job posts and takes, the crew's
-  // discharge, canceled passages and jobs, and the rest of the quick actions.
+  // Q-53-7: an act that spends or ends something asks again through this one, with its own figures. One that does not
+  // is held by `GameApp.press`, by the server's list.
   const twice = secondPress(() => app);
   /** Sends a line. Whatever else waited for its second press is dropped. */
   function onCmd(cmd: string): void {
@@ -443,8 +441,9 @@
     onCmd(cmd);
     app.tacsim.requestPortTrade();
   }
-  /** Posts a job. The board has no hint, so it is asked for again. */
-  function postJob(cmd: string): void {
+  /** Posts a job on the second press. The board has no hint, so it is asked for again. */
+  function postJob(cmd: string | null, names = ""): void {
+    if (cmd === null || !twice.press(cmd, names)) return;
     onCmd(cmd);
     app.portFeeds.refresh(JOBS_FEED, ["board", "work"]);
   }
@@ -1378,6 +1377,8 @@
   const escortWordProblem = $derived(
     optionWordProblem(["Escort as org", escortAsOrgDraft, ORG_WORD_HINT]),
   );
+  /** The fee of a job goes from the account when it is posted. */
+  const jobFeeNames = $derived(`sets the fee of ${formatMinorCredits(Math.max(1, Math.trunc(haulFeeDraft)) * 100)} aside`);
   const haulPostPreviewLine = $derived(
     formatHaulPostCommand(
       haulQtyDraft,
@@ -5240,7 +5241,7 @@
                       class="buybtn sm"
                       disabled={!salvageRetrieveHullDraft.trim()}
                       onclick={() => {
-                        if (twice.press(salvageRetrieveCmd)) postJob(salvageRetrieveCmd!);
+                        postJob(salvageRetrieveCmd);
                       }}
                     >
                       {twice.armed(salvageRetrieveCmd)
@@ -5427,11 +5428,10 @@
                         "Enter a positive haul quantity and fee to post")
                       : haulPostCommitLine}
                     onclick={() => {
-                      if (!haulPostCanSubmit || haulPostCommitLine === null) return;
-                      postJob(haulPostCommitLine);
+                      if (haulPostCanSubmit) postJob(haulPostCommitLine, jobFeeNames);
                     }}
                   >
-                    Post Haul ({historyGood} → {app.tacsim.selectedDestination})
+                    {twice.armed(haulPostCommitLine, jobFeeNames) ? "Confirm Post" : "Post"} Haul ({historyGood} → {app.tacsim.selectedDestination})
                   </button>
                 </div>
                 {#if haulPostWordProblem ?? escortWordProblem}
@@ -5499,10 +5499,10 @@
                           : "No active ship docked here — board or refresh vessel status first.")
                       : escortPostLine}
                     onclick={() => {
-                      if (escortPostLine !== null) postJob(escortPostLine);
+                      postJob(escortPostLine, jobFeeNames);
                     }}
                   >
-                    Post Escort ({escortModeDraft === "haul"
+                    {twice.armed(escortPostLine, jobFeeNames) ? "Confirm Post" : "Post"} Escort ({escortModeDraft === "haul"
                       ? `haul #${escortHaulJobDraft.replace(/^#/, "") || "?"}`
                       : escortModeDraft === "field"
                         ? `${activeCharterHullName || escortHullRef || "no ship"} @ ${escortFieldSiteDraft}`

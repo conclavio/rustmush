@@ -28,7 +28,7 @@ const pass = async (ms = GATHER_MS + LATENCY_MS + 10): Promise<void> => {
 };
 async function open(modal: "trade" | "coop" | "squad", ...buttons: (string | RegExp)[]): Promise<void> {
   server.app.tacsim.openModal(modal);
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   for (const name of buttons) await fireEvent.click(screen.getByRole("button", { name }));
   await pass();
   await pass();

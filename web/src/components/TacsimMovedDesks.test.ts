@@ -27,7 +27,7 @@ afterEach(() => {
 
 async function press(label: string): Promise<void> {
   server.app.tacsim.openModal("trade");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
   await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
   await pass();

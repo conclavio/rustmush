@@ -1,5 +1,6 @@
 import type { PortFeedStore } from "../stores/portFeeds.svelte";
 import { INDUSTRY_FEED } from "./bayDesk";
+import { letGo, mayGo } from "./secondPress.svelte";
 import { PORT_TRADE_FEED } from "./trade";
 import { EVERY_ORDER } from "./worksDesk";
 import { asRow, FINANCE_FEED, listOf, said, type Row } from "./worldFeeds";
@@ -83,9 +84,11 @@ interface Act {
   readonly cmd: string;
   readonly id: string;
   readonly kind: Kind;
+  /** The press that began the run has asked for it, or it needs none. */
+  readonly mayGo: boolean;
 }
 
-function actOf(cmd: string): Act {
+function stepOf(cmd: string): Omit<Act, "mayGo"> {
   const [verb = "", rest = ""] = cmd.trim().split(/\s+/);
   const kind = KINDS[verb];
   if (!kind) throw new Error(`no section shows that ${verb} is done`);
@@ -119,7 +122,7 @@ export class BatchRun {
   start(commands: readonly string[], send: (cmd: string) => void, onEnd: (stopped: string | null) => void): boolean {
     const feeds = this.feeds();
     if (this.out || !feeds || commands.length === 0) return false;
-    this.#acts = commands.map(actOf);
+    this.#acts = commands.map((cmd) => ({ ...stepOf(cmd), mayGo: mayGo(cmd) }));
     this.#sent = 0;
     this.#before = null;
     this.#send = send;
@@ -159,6 +162,7 @@ export class BatchRun {
     this.#before = JSON.stringify(act.kind.reads(data, act.id));
     this.#sent += 1;
     this.#wait("The game does not show that the last one was done.");
+    if (act.mayGo) letGo([act.cmd]);
     this.#send(act.cmd);
     this.feeds()?.refresh(act.kind.feed, [act.kind.section]);
   }

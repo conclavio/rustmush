@@ -845,7 +845,7 @@
 
   /** Sends an act on a claim. The press before it named the block and the fee, so it does not wait in the input line. */
   function sendClaim(command: string): void {
-    app.submit(command);
+    app.press(command);
     refreshClaims();
   }
 
@@ -2116,7 +2116,7 @@
 
       <PortSection view={claimsView} onRefresh={refreshClaims}>
         {#snippet children(list, frame)}
-          <DeskGroups groups={claimsDesk(list, frame["now_ic"])} {twice} view={claimsView} send={sendClaim} />
+          <DeskGroups groups={claimsDesk(list, frame["now_ic"])} {twice} view={claimsView} send={sendClaim} held={app.tacsim?.batch?.out} />
           <div class="claims-toolbar">
             {#each claimSites(list) as { venue, name } (venue)}
               <button
@@ -2141,7 +2141,7 @@
       {#if registryView}
         <PortSection view={registryView} onRefresh={refreshClaims}>
           {#snippet children(list, frame)}
-            <DeskGroups groups={registryDesk(list, frame["now_ic"])} {twice} view={registryView} send={sendClaim} />
+            <DeskGroups groups={registryDesk(list, frame["now_ic"])} {twice} view={registryView} send={sendClaim} held={app.tacsim?.batch?.out} />
           {/snippet}
         </PortSection>
       {/if}

@@ -24,7 +24,7 @@ const button = (box: HTMLElement, name: string | RegExp): HTMLButtonElement => w
 
 async function openTab(): Promise<HTMLElement> {
   server.app.tacsim.openModal("trade");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
   await pass();
   return screen.getByLabelText("works and yard");
@@ -197,7 +197,7 @@ describe("the fitting shop and the register", () => {
 
   it("show the same register in the World window, which sends nothing when it opens", async () => {
     server.app.tacsim.openModal("world");
-    render(TacsimWorldModal, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd), onClose: () => {} } });
+    render(TacsimWorldModal, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd), onClose: () => {} } });
     await fireEvent.click(screen.getByRole("button", { name: /^Record/ }));
     await pass();
     expect(server.commands).toEqual([]);

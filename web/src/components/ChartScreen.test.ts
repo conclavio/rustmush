@@ -155,27 +155,27 @@ describe("ChartScreen quest destination guidance", () => {
     };
     const chart = new ChartStore();
     chart.applyKeyframe(at("Stickney Yards", "phobos"));
-    const submit = vi.fn();
+    const press = vi.fn();
     const app = {
       chart,
       quests: new QuestsStore(),
       tacsim: {
         spaceOrder: () => noOrder, selectedDestination: "stickney" },
       focusComposer: vi.fn(),
-      submit,
+      press,
     } as unknown as GameApp;
     const { container, rerender } = render(ChartScreen, { props: { app } });
     const sail = (voyage: object | null) =>
       rerender({ app: { ...app, tacsim: { ...app.tacsim, trade: { voyage } } } as unknown as GameApp });
     const depart = () => container.querySelector<HTMLButtonElement>(".drawer-btn.depart")!;
-    const press = async (body: string) => {
+    const pick = async (body: string) => {
       await fireEvent.click(container.querySelector(`[data-map-body="${body}"]`)!);
       await fireEvent.click(depart());
     };
 
     // Both Ahuna Flank and Ceres Freeport are on Ceres, and Ahuna Flank is listed first.
-    await press("ceres");
-    expect(submit.mock.calls).toEqual([["+ship/undock ceres"]]);
+    await pick("ceres");
+    expect(press.mock.calls).toEqual([["+ship/undock ceres"]]);
 
     // The ship arrives, and the player asks for a new chart.
     await sail({ destination: "ceres" });
@@ -185,11 +185,11 @@ describe("ChartScreen quest destination guidance", () => {
     await tick();
     expect(depart().textContent?.trim()).toBe("Pick a Route First");
     // The body that the ship is at names no one port.
-    await press("ceres");
+    await pick("ceres");
     expect(depart().disabled).toBe(true);
-    expect(submit).toHaveBeenCalledTimes(1);
-    await press("vesta");
-    expect(submit).toHaveBeenLastCalledWith("+ship/undock rheasilvia");
+    expect(press).toHaveBeenCalledTimes(1);
+    await pick("vesta");
+    expect(press).toHaveBeenLastCalledWith("+ship/undock rheasilvia");
     // The chart of a player who boards can name another port, but the ship did not move.
     chart.applyKeyframe(at("Stickney Yards", "phobos"));
     await tick();
@@ -801,7 +801,7 @@ describe("ChartScreen quest destination guidance", () => {
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
     const quests = new QuestsStore();
-    const submit = vi.fn();
+    const press = vi.fn();
     const focusComposer = vi.fn();
 
     const lowStowage = {
@@ -881,7 +881,7 @@ describe("ChartScreen quest destination guidance", () => {
           },
         },
       },
-      submit,
+      press,
       focusComposer,
     } as unknown as GameApp;
 
@@ -912,29 +912,29 @@ describe("ChartScreen quest destination guidance", () => {
     const requestPortTrade = vi.fn();
     Object.assign(app.tacsim, { requestPortTrade });
     await fireEvent.click(screen.getByRole("button", { name: /^Top Up Fuel \(\+30t/ }));
-    expect(submit).not.toHaveBeenCalled();
+    expect(press).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Fuel (+30t · 360.00cr)" }));
-    expect(submit).toHaveBeenCalledWith("+market/buy #501=30 go max=36000");
+    expect(press).toHaveBeenCalledWith("+market/buy #501=30 go max=36000");
     expect(requestPortTrade).toHaveBeenCalledTimes(1);
 
     await fireEvent.click(screen.getByRole("button", { name: /^Top Up Stores \(\+3d/ }));
-    expect(submit).toHaveBeenCalledTimes(1);
+    expect(press).toHaveBeenCalledTimes(1);
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Stores (+3d · 45.00cr)" }));
-    expect(submit).toHaveBeenCalledWith("+market/buy #502=3 go max=4500");
+    expect(press).toHaveBeenCalledWith("+market/buy #502=3 go max=4500");
 
     // Plot Route & Undock & Depart actions work cleanly
     await fireEvent.click(screen.getByRole("button", { name: "Plot Route" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
 
     await fireEvent.click(screen.getByRole("button", { name: "Undock & Depart" }));
-    expect(submit).not.toHaveBeenCalledWith("+ship/undock stickney");
+    expect(press).not.toHaveBeenCalledWith("+ship/undock stickney");
   });
 
   it("Wave JW: Route Preflight Drawer disables Undock & Depart when ship is wrecked, docking, or under way", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
-    const submit = vi.fn();
+    const press = vi.fn();
     const focusComposer = vi.fn();
 
     const makeChartApp = (opts: { hullPct?: number | null; docking?: boolean; underway?: boolean }) =>
@@ -954,7 +954,7 @@ describe("ChartScreen quest destination guidance", () => {
             asks: [],
           },
         },
-        submit,
+        press,
         focusComposer,
       }) as unknown as GameApp;
 
@@ -1050,7 +1050,7 @@ describe("ChartScreen quest destination guidance", () => {
             ],
           },
         },
-        submit: vi.fn(),
+        press: vi.fn(),
         focusComposer: vi.fn(),
       }) as unknown as GameApp;
 
@@ -1255,7 +1255,7 @@ describe("ChartScreen quest destination guidance", () => {
     };
 
     const makeApp = (opts: { hullPct?: number; underway?: boolean; emptyHold?: boolean } = {}) => {
-      const submit = vi.fn();
+      const press = vi.fn();
       const stowage = opts.emptyHold
         ? { ...loadedStowage, cargoKg: 0, cargoL: 0, cargoLines: [] }
         : loadedStowage;
@@ -1294,10 +1294,10 @@ describe("ChartScreen quest destination guidance", () => {
             ],
           },
         },
-        submit,
+        press,
         focusComposer: vi.fn(),
       } as unknown as GameApp;
-      return { app, submit };
+      return { app, press };
     };
 
     // 1. Docked with loaded cargo: drawer + Stickney passage show [BEST SELL], ~3400cr (+1400cr net), and 1-click Load 5t Metal Concentrate
@@ -1311,10 +1311,10 @@ describe("ChartScreen quest destination guidance", () => {
     expect(arbBar.textContent).toContain("+100cr/t, est. +500cr for 5t");
     const loadBtn = screen.getByRole("button", { name: "Load 5t Metal Concentrate" });
     await fireEvent.click(loadBtn);
-    expect(ok.submit).not.toHaveBeenCalled();
+    expect(ok.press).not.toHaveBeenCalled();
     const confirmLoadBtn = screen.getByRole("button", { name: "Confirm Buy 5t (1,000.00 Cr)" });
     await fireEvent.click(confirmLoadBtn);
-    expect(ok.submit).toHaveBeenCalledWith("+market/buy #701=5 go max=100000");
+    expect(ok.press).toHaveBeenCalledWith("+market/buy #701=5 go max=100000");
 
     const passageText = document.querySelector("ul.passage-list")?.textContent ?? "";
     expect(passageText).toContain("[BEST SELL]");
@@ -1343,9 +1343,9 @@ describe("ChartScreen quest destination guidance", () => {
     const rCap = render(ChartScreen, { props: { app: capped.app } });
     const capBtn = screen.getByRole("button", { name: "Load 12t Metal Concentrate" });
     await fireEvent.click(capBtn);
-    expect(capped.submit).not.toHaveBeenCalled();
+    expect(capped.press).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy 12t (2,400.00 Cr)" }));
-    expect(capped.submit).toHaveBeenCalledWith("+market/buy #701=12 go max=240000");
+    expect(capped.press).toHaveBeenCalledWith("+market/buy #701=12 go max=240000");
     rCap.unmount();
 
     // 5. A price with cents: the button names all that is taken, and does not cut it to whole credits
@@ -1356,7 +1356,7 @@ describe("ChartScreen quest destination guidance", () => {
     const centsBtn = screen.getByRole("button", { name: "Confirm Buy 3t (721.80 Cr)" });
     expect(centsBtn.title).toContain("Confirm spending 721.80 Cr");
     await fireEvent.click(centsBtn);
-    expect(cents.submit).toHaveBeenCalledWith("+market/buy #701=3 go max=72180");
+    expect(cents.press).toHaveBeenCalledWith("+market/buy #701=3 go max=72180");
     rCents.unmount();
   });
 
@@ -1391,7 +1391,7 @@ describe("ChartScreen quest destination guidance", () => {
     };
 
     const makeClusterApp = (opts: { docked?: boolean; hullPct?: number }) => {
-      const submit = vi.fn();
+      const press = vi.fn();
       const app = {
         chart,
         quests,
@@ -1413,10 +1413,10 @@ describe("ChartScreen quest destination guidance", () => {
             asks: [],
           },
         },
-        submit,
+        press,
         focusComposer: vi.fn(),
       } as unknown as GameApp;
-      return { app, submit };
+      return { app, press };
     };
 
     // 1. Undocked in free-flight: Kirkwood 3:1 Gap ranks #1 (Strategic Ore 820cr/t, ~65600cr hold) and clicking Autopilot submits +helm/autopilot kirkwood_gap_3_1
@@ -1430,7 +1430,7 @@ describe("ChartScreen quest destination guidance", () => {
     const apBtn = screen.getByRole("button", { name: "Autopilot to Kirkwood 3:1 Gap" }) as HTMLButtonElement;
     expect(apBtn.disabled).toBe(false);
     await fireEvent.click(apBtn);
-    expect(spaceFlight.submit).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
+    expect(spaceFlight.press).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
     r1.unmount();
 
     // 2. Docked at berth disables Autopilot with Undock First hint
@@ -1466,7 +1466,7 @@ describe("ChartScreen quest destination guidance", () => {
     };
     const bar = () => screen.getByRole("status", { name: "prospecting license readiness" }).textContent;
     const makeLicApp = (license: Record<string, unknown> | undefined) => {
-      const submit = vi.fn();
+      const press = vi.fn();
       const app = {
         chart,
         quests,
@@ -1489,10 +1489,10 @@ describe("ChartScreen quest destination guidance", () => {
             asks: [],
           },
         },
-        submit,
+        press,
         focusComposer: vi.fn(),
       } as unknown as GameApp;
-      return { app, submit };
+      return { app, press };
     };
 
     // Nothing is known of a license that was not read.
@@ -1507,11 +1507,11 @@ describe("ChartScreen quest destination guidance", () => {
     const r2 = render(ChartScreen, { props: { app: none.app } });
     expect(bar()).toBe("License: none");
     await fireEvent.click(screen.getByRole("button", { name: "Buy License" }));
-    expect(none.submit).not.toHaveBeenCalled();
+    expect(none.press).not.toHaveBeenCalled();
     const { fee_text: fee, term_ic_days: days } = operations.license;
     expect(screen.getByText(`Press again to send: pays ${fee} for ${days} IC days of the prospecting license`)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy License" }));
-    expect(none.submit).toHaveBeenCalledWith("+license/buy go");
+    expect(none.press).toHaveBeenCalledWith("+license/buy go");
     r2.unmount();
 
     // A gate that is shut gives its reason.
@@ -1534,7 +1534,7 @@ describe("ChartScreen quest destination guidance", () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
-    const submit = vi.fn();
+    const press = vi.fn();
     const stowage = {
       cargoKg: 40_000,
       cargoMaxKg: 100_000,
@@ -1602,7 +1602,7 @@ describe("ChartScreen quest destination guidance", () => {
           asks: [],
         },
       },
-      submit,
+      press,
       focusComposer: vi.fn(),
     } as unknown as GameApp;
 
@@ -1617,17 +1617,17 @@ describe("ChartScreen quest destination guidance", () => {
     expect(bestBar.textContent).toContain("Kirkwood 3:1 Gap");
     expect(bestBar.textContent).toContain("~49200cr / 60t free");
     await fireEvent.click(within(bestBar).getByRole("button", { name: "Autopilot Best (Kirkwood 3:1 Gap)" }));
-    expect(submit).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
+    expect(press).toHaveBeenCalledWith("+helm/autopilot kirkwood_gap_3_1");
 
     // 2. Core filter narrows to 1 safe Core belt (Ceres Halo) and Autopilot Best dispatches +helm/autopilot ceres_halo
-    submit.mockClear();
+    press.mockClear();
     const filters = screen.getByRole("group", { name: "filter orbital clusters by zone" });
     await fireEvent.click(within(filters).getByRole("button", { name: "Core (1)" }));
     expect(panel.querySelectorAll("li.cluster-item").length).toBe(1);
     expect(bestBar.textContent).toContain("Ceres Halo");
     expect(bestBar.textContent).toContain("Safe Commons");
     await fireEvent.click(within(bestBar).getByRole("button", { name: "Autopilot Best (Ceres Halo)" }));
-    expect(submit).toHaveBeenCalledWith("+helm/autopilot ceres_halo");
+    expect(press).toHaveBeenCalledWith("+helm/autopilot ceres_halo");
 
     // 3. Frontier filter narrows to 3 Frontier belts
     await fireEvent.click(within(filters).getByRole("button", { name: "Frontier (3)" }));

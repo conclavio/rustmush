@@ -95,7 +95,7 @@ function makeConnectedApp(): { app: GameApp; socket: FakeSocket } {
 describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
   it("asks for nothing in text, and leaves the record to its button", async () => {
     const { app, socket } = makeConnectedApp();
-    const onCmd = vi.fn((cmd: string) => app.submit(cmd));
+    const onCmd = vi.fn((cmd: string) => app.press(cmd));
     app.tacsim.openModal("world");
     render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
     await tick();
@@ -127,7 +127,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
   it("Q-53-30: what is only read is asked for by a press, and shows as the server wrote it", async () => {
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal("world");
-    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
+    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.press(cmd) } });
     let seq = 50;
     const press = async (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
     const asks = async (name: string, line: string) => {
@@ -172,7 +172,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(4_000);
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal("world");
-    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
+    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.press(cmd) } });
     let seq = 50;
     const say = async (text: string) => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
@@ -250,7 +250,7 @@ describe("TacsimWorldModal on the feeds", () => {
   /** The window as the player has it, with the server's lines under it, on the tab of that name. */
   const open = async (tab?: RegExp) => {
     server.app.tacsim.openModal("world");
-    render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+    render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
     await pass();
     if (tab) await press(tab);
     server.commands.length = 0;

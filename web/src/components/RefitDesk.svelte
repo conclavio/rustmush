@@ -42,7 +42,7 @@
 </div>
 <PortSection view={hulls} onRefresh={refresh}>
   {#snippet children(section, frame)}
-    <DeskGroups groups={refitDesk(section, frame)} {twice} view={hulls} {send} />
+    <DeskGroups groups={refitDesk(section, frame)} {twice} view={hulls} {send} held={app.tacsim.batch.out} />
   {/snippet}
 </PortSection>
 

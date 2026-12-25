@@ -6919,6 +6919,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const postBtn3 = screen.getByRole("button", { name: /Post Haul \(volatiles → luna\)/i }) as HTMLButtonElement;
     expect(postBtn3.disabled).toBe(false);
     await fireEvent.click(postBtn3);
+    expect(onCmd).not.toHaveBeenCalledWith("+haul/post 10 volatiles to=luna fee=250 go");
+    await fireEvent.click(postBtn3);
     expect(onCmd).toHaveBeenCalledWith("+haul/post 10 volatiles to=luna fee=250 go");
     r3.unmount();
   });

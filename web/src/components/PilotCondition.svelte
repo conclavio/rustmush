@@ -33,7 +33,7 @@
 <button type="button" onclick={refresh}>Refresh Condition</button>
 <PortSection view={status} onRefresh={refresh}>
   {#snippet children(section, frame)}
-    <DeskGroups groups={conditionDesk(section, frame["now_ic"])} {twice} view={status} {send} />
+    <DeskGroups groups={conditionDesk(section, frame["now_ic"])} {twice} view={status} {send} held={app.tacsim.batch.out} />
   {/snippet}
 </PortSection>
 

@@ -118,7 +118,7 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal("squad");
     app.tacsim.trade = { ...app.tacsim.trade, hullId: "#91", hullName: "Phoenix" };
-    render(TacsimSquadModal, { props: { app, onCmd: (cmd: string) => app.submit(cmd), onClose: vi.fn() } });
+    render(TacsimSquadModal, { props: { app, onCmd: (cmd: string) => app.press(cmd), onClose: vi.fn() } });
     let seq = 50;
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: "Hull Black Box" }));
@@ -138,7 +138,7 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
 
   it("B-161/B-185/B-190/B-191 & T-18: covers Relay, Travel, Command, Notes & Avatars", async () => {
     const { app, socket } = makeConnectedApp();
-    const onCmd = vi.fn((cmd: string) => app.submit(cmd));
+    const onCmd = vi.fn((cmd: string) => app.press(cmd));
     let seq = 100;
     const sendSys = (text: string) =>
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
@@ -216,7 +216,7 @@ describe("the Squad window on the feeds", () => {
   };
   const open = async (kind: "squad" | "trade", ...buttons: (string | RegExp)[]) => {
     server.app.tacsim.openModal(kind);
-    const onCmd = (cmd: string) => server.app.submit(cmd);
+    const onCmd = (cmd: string) => server.app.press(cmd);
     render(TacsimPortModals, { props: { app: server.app, onCmd } });
     await pass();
     for (const button of buttons) await press(button);

@@ -40,13 +40,13 @@
 
 <PortSection view={hulls} onRefresh={refresh}>
   {#snippet children(section, frame)}
-    <DeskGroups groups={postureDesk(section, frame)} {twice} view={hulls} {send} />
+    <DeskGroups groups={postureDesk(section, frame)} {twice} view={hulls} {send} held={app.tacsim.batch.out} />
   {/snippet}
 </PortSection>
 <div role="group" aria-label="captives aboard">
   <PortSection view={captives} onRefresh={refresh}>
     {#snippet children(section, frame)}
-      <DeskGroups groups={captivesDesk(section, frame["now_ic"])} {twice} view={captives} {send} />
+      <DeskGroups groups={captivesDesk(section, frame["now_ic"])} {twice} view={captives} {send} held={app.tacsim.batch.out} />
     {/snippet}
   </PortSection>
 </div>

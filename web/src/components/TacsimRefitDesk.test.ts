@@ -28,7 +28,7 @@ const refits = (): HTMLButtonElement[] => within(yard()).getAllByRole("button", 
 
 async function open(): Promise<void> {
   server.app.tacsim.openModal("trade");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
   await pass();
   await pass();
@@ -67,7 +67,7 @@ it("refits on the second press, which says what it does, and goes out once", asy
 });
 
 it("is where a quick action of the Registry leads, and a plain opening still starts on the board", async () => {
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   server.app.tacsim.executeUiOrMushAction("ui:open_yard");
   await pass();
   expect(yard()).toBeTruthy();

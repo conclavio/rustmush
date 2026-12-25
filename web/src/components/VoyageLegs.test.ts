@@ -34,7 +34,7 @@ const passage = (): string => screen.queryByRole("group", { name: /^The passage 
 async function open(frame: Frame): Promise<void> {
   server.frames["port.fleet"] = { ...frame, params: { sections: ["hulls"] } };
   server.app.tacsim.openModal("sailing");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await pass();
   await pass();
   server.asked.length = 0;

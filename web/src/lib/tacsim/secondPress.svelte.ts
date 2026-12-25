@@ -1,3 +1,5 @@
+import { actOf } from "./acts";
+
 /** How long a first press waits for the second one. */
 export const SECOND_PRESS_MS = 8_000;
 
@@ -38,6 +40,7 @@ export class SecondPress {
     const second = this.armed(command, names);
     this.disarm();
     const sends = linesOf(command);
+    if (second) letGo(sends.split("\n"));
     if (second || !sends) return second;
     this.#waiting = { sends, names };
     this.#timer = setTimeout(() => this.disarm(), SECOND_PRESS_MS);
@@ -49,6 +52,26 @@ export class SecondPress {
     this.#timer = null;
     this.#waiting = null;
   }
+}
+
+/** The lines that a second press sends now. */
+let going: string[] = [];
+
+/** Lets `lines` out, once each, before anything else can be pressed. */
+export function letGo(lines: readonly string[]): void {
+  going = lines.map((line) => line.trim());
+  const these = going;
+  queueMicrotask(() => {
+    if (going === these) going = [];
+  });
+}
+
+/** Whether `line` may go out from a button: it spends and ends nothing, or this is its second press. */
+export function mayGo(line: string): boolean {
+  if (actOf(line) === null) return true;
+  const at = going.indexOf(line.trim());
+  if (at >= 0) going.splice(at, 1);
+  return at >= 0;
 }
 
 function linesOf(command: string | readonly string[] | null | undefined): string {

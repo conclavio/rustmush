@@ -34,7 +34,7 @@ const press = async (name: string, at = 0) => {
 };
 const open = async () => {
   server.app.tacsim.openModal("squad");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: /^Seats/ }));
   await pass();
   server.commands.length = 0;

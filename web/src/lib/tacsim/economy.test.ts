@@ -373,6 +373,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(socket.sent.some((raw) => raw.includes("+market/jobs"))).toBe(false);
 
     await fireEvent.click(screen.getByRole("button", { name: /Post Escort \(Salt Moth/ }));
+    expect(socket.sent.some((raw) => raw.includes("+escort/post"))).toBe(false);
+    await fireEvent.click(screen.getByRole("button", { name: /Confirm Post Escort \(Salt Moth/ }));
     expect(socket.sent.some((raw) => raw.includes("+escort/post #99 to=stickney fee=250 go"))).toBe(true);
 
     // 3. Switch to Works & Yard tab & verify that the works and the bay are read from their feed (CL.35, CL.36)
