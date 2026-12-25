@@ -123,6 +123,9 @@ namespace TacSim.Tests
 
             Assert.AreEqual("HDG 045° · PIT +12° · ROL -90° · 240 m/s",
                 TacSimSpaceCombatTactics.FormatSpaceAttitudeBadge(45f, 12f, -90f, 240f));
+            // On a passage she is far faster, and the number stays short.
+            Assert.AreEqual("9999 m/s", TacSimSpaceCombatTactics.FormatShipSpeed(9999f));
+            StringAssert.EndsWith(" · 62.4 km/s", TacSimSpaceCombatTactics.FormatSpaceAttitudeBadge(45f, 12f, -90f, 62412f));
 
             Assert.AreEqual(250, TacSimSpaceCombatTactics.ComputeClosingSpeedMps(10, 0, 0, -0.25, 0, 0));
             Assert.AreEqual(-120, TacSimSpaceCombatTactics.ComputeClosingSpeedMps(10, 0, 0, 0.12, 0, 0));

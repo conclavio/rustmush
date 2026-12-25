@@ -1052,7 +1052,7 @@ namespace TacSim.UI
                 }
                 string speedTxt = (_space.ShipSpeedMps <= 0.5f && _space.IsInOrbitalCruiseMode)
                     ? SpaceFlightController.FormatOrbitalBurnPhaseTag(_space.CurrentOrbitalBurnPhase)
-                    : $"{_space.ShipSpeedMps:0} m/s";
+                    : TacSimSpaceCombatTactics.FormatShipSpeed(_space.ShipSpeedMps);
                 status = $"HDG {hdg:000}° · {speedTxt}{burnTag}{torpCue}{nearestFoeCue}{heatTag}{dvTag}{emconTag}";
             }
 

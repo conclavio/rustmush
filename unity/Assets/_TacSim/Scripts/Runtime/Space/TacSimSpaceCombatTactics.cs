@@ -651,14 +651,21 @@ namespace TacSim.Space
             return $"INCOMING TORPEDOES ({count}){rangePart}{pdcInPart}{pdcWarn}{laserWarn}";
         }
 
+        /// <summary>A ship's own speed: in km/s from 10,000 m/s up, as on any passage.</summary>
+        public static string FormatShipSpeed(float speedMps)
+        {
+            return speedMps >= 10000f
+                ? (speedMps / 1000f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " km/s"
+                : $"{Math.Max(0, (int)Math.Round(speedMps))} m/s";
+        }
+
         public static string FormatSpaceAttitudeBadge(float yawDeg, float pitchDeg, float rollDeg, float speedMps)
         {
             int yaw = (((int)Math.Round(yawDeg) % 360) + 360) % 360;
             int pitch = Math.Max(-90, Math.Min(90, (int)Math.Round(pitchDeg)));
             int roll = Math.Max(-180, Math.Min(180, (int)Math.Round(rollDeg)));
-            int speed = Math.Max(0, (int)Math.Round(speedMps));
             string pitchSign = pitch >= 0 ? $"+{pitch}" : pitch.ToString();
-            return $"HDG {yaw:000}° · PIT {pitchSign}° · ROL {roll}° · {speed} m/s";
+            return $"HDG {yaw:000}° · PIT {pitchSign}° · ROL {roll}° · {FormatShipSpeed(speedMps)}";
         }
 
         public static int ComputeClosingSpeedMps(
