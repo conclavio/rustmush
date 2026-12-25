@@ -2053,7 +2053,7 @@ impl PixelView {
         if self.kind == PictureKind::Chart {
             match key {
                 Key::Char('r') => self.chart_asked = None,
-                Key::Char('v') => self.cycle_space_view(),
+                Key::Char('v' | 'V') => self.cycle_space_view(),
                 Key::Esc | Key::Char('q') => self.close(),
                 _ => {}
             }

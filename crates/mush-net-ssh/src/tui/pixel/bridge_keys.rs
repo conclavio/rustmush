@@ -156,11 +156,20 @@ fn the_docking_keys_thrust_as_the_table_says() {
             }
         }
     }
-    // The next view is one key on every camera.
+    // The next view is one key on every camera, so it goes all the way round.
     for key in presses("V") {
-        let mut view = view(PictureKind::Docking);
-        let _ = view.key(key, Instant::now());
-        assert_ne!(view.kind(), PictureKind::Docking, "{key:?}");
+        let mut view = view(PictureKind::Holotank);
+        let round = [(); 4].map(|()| {
+            let _ = view.key(key, Instant::now());
+            view.kind()
+        });
+        let wants = [
+            PictureKind::SpaceCockpit,
+            PictureKind::Docking,
+            PictureKind::Chart,
+            PictureKind::Holotank,
+        ];
+        assert_eq!(round, wants, "{key:?}");
     }
     for name in list(&table, "no_thrust") {
         assert_eq!(docking_input(named(name), 0), None, "{name}");
