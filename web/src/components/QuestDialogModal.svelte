@@ -545,7 +545,7 @@
                 runAndReset(selectedActive.checkCmd, false);
               }}
             >
-              Verify &amp; Turn In
+              {selectedActive.turnInHere ? "Verify & Turn In" : "Verify Step"}
             </button>
           {:else}
             {@const suggested = extractQuestSuggestedAction(selectedActive, liveStowage, currentPort)}

@@ -1222,6 +1222,38 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     vDone.unmount();
   });
 
+  it("names the turn-in on the check only beside the person who takes the quest in", () => {
+    for (const [here, name] of [
+      [false, "Verify Step"],
+      [true, "Verify & Turn In"],
+    ] as const) {
+      const quests = new QuestsStore();
+      quests.applyFrame({
+        schema: 1,
+        active: [
+          {
+            key: GUIDED_TOUR_KEYS[1]!,
+            title: "Stock the Locker and Tanks",
+            category: "guided",
+            giver_id: "#55",
+            turn_in_id: "#55",
+            turn_in_here: here,
+            can_check_now: true,
+            check_cmd: "+quest/check #55=tok1",
+            checkpoints: [{ id: "buy_propellant", title: "Buy propellant", checked: false, live_ready: true }],
+          },
+        ],
+        available: [],
+        completed: [],
+      });
+      quests.openQuestDialog(GUIDED_TOUR_KEYS[1]!);
+      const app = { quests, tacsim: { ambient: {} }, focusComposer: vi.fn() } as unknown as GameApp;
+      const view = render(QuestDialogModal, { app, onCmd: vi.fn() });
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+      view.unmount();
+    }
+  });
+
   it("Wave 162: 1-click Verify & Turn In chains +quest/check to +quest/finish and auto-reopens same-NPC follow-up", async () => {
     const quests = new QuestsStore();
     const step1 = GUIDED_TOUR_KEYS[0]!;
