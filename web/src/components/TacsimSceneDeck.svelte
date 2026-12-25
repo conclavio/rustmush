@@ -54,6 +54,7 @@
     computeProgradeAngleDeg,
     computeMountCooldownPct,
     computeMountMagazinePct,
+    bridgeKeyRock,
     computeOrbitalMiningCollarState,
     computeOrbitalRadarPlot,
     describeSpaceStrikeBand,
@@ -103,6 +104,7 @@
     readOrbitalClusterAssay,
     resolveCollectorDroneLaunchCount,
     resolveSpaceBridgeHotkey,
+    rockIsMatched,
     sortOrbitalContacts,
     summarizeCombinedTorpedoThreat,
     summarizeBeamReadiness,
@@ -2237,10 +2239,14 @@
         (lockedOrbitalAim
           ? buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)
           : null);
+      const rock = bridgeKeyRock(app.tacsim.spaceFire, app.picture.spaceHolotankData);
       const orders = resolveSpaceBridgeHotkey(ev.key, app.tacsim.spaceFire, {
         salvoCount: torpedoSalvoCount,
         slew: aimCmd,
-        collar: orbitalCollar,
+        rock,
+        standoffReset: orbitalDroneBayGuard.resetStandoffCommand,
+        inEncounter: app.tacsim.spaceFlightMode === "bubble",
+        lockIsDerelict: lockedOrbitalRole === "derelict",
       });
       if (orders.length > 0) {
         ev.preventDefault();
@@ -2249,6 +2255,9 @@
         // No mount is ready, so the volley is empty. The lasers' row says why.
         ev.preventDefault();
         app.mayOrder("+tac/beam");
+      } else if (/^[hy]$/i.test(ev.key) && rock && rockIsMatched(app.tacsim.spaceFire, rock)) {
+        ev.preventDefault();
+        app.toast(`Already matched to rock ${rock}.`);
       }
     }
   }
@@ -3069,7 +3078,10 @@
                   {@render orderButton(dockingActive ? "+helm/dock abort" : `+helm/dock ${nearestDerelictOrbital.id}`, dockingActive ? "Abort Dock" : "Dock Derelict", {
                     class: dockingActive ? "qbtn danger" : "qbtn",
                   })}
-                  {@render orderButton(buildSalvageTowCommand(nearestDerelictOrbital.id), "Tow Salvage", { pressed: derelictTowed })}
+                  {@render orderButton(buildSalvageTowCommand(nearestDerelictOrbital.id), "Tow Salvage", {
+                    pressed: derelictTowed,
+                    off: !derelictClamped && "The clamp holds another contact.",
+                  })}
                 </div>
               </div>
             {/if}
@@ -3446,8 +3458,8 @@
 
             {#if showSpaceKeys}
               <div class="space-keys-strip" aria-label="space combat keyboard shortcuts">
-                <span class="sk-group"><strong>View:</strong> <kbd>v</kbd> Cycle · <kbd>Tab</kbd> Target · <kbd>Z</kbd> Holo Zoom · <kbd>+</kbd>/<kbd>-</kbd> Zoom · <kbd>,</kbd>/<kbd>.</kbd> Orbit/Look · <kbd>Ctrl+K</kbd> Palette</span>
-                <span class="sk-group"><strong>Fire:</strong> <kbd>Space</kbd>/<kbd>F1</kbd> Beam · <kbd>G</kbd> Alpha · <kbd>T</kbd>/<kbd>F2</kbd> Torp · <kbd>F</kbd>/<kbd>F3</kbd> Rail · <kbd>R</kbd> Scan · <kbd>P</kbd> PDC · <kbd>K</kbd> EMCON · <kbd>X</kbd> Stop · <kbd>U</kbd> Decouple · <kbd>O</kbd> Pro · <kbd>B</kbd> Retro · <kbd>J</kbd> Aim/Lead · <kbd>Y</kbd> Approach</span>
+                <span class="sk-group"><strong>View:</strong> <kbd>v</kbd> Cycle · <kbd>Tab</kbd> Target · <kbd>Z</kbd> Holo Zoom · <kbd>=</kbd>/<kbd>-</kbd> Zoom · <kbd>,</kbd>/<kbd>.</kbd> Orbit/Look · <kbd>A</kbd>/<kbd>D</kbd> Orbit · <kbd>Ctrl+K</kbd> Palette</span>
+                <span class="sk-group"><strong>Fire:</strong> <kbd>Space</kbd>/<kbd>F1</kbd> Beam · <kbd>G</kbd> Alpha · <kbd>T</kbd>/<kbd>F2</kbd> Torp · <kbd>F</kbd>/<kbd>F3</kbd> Rail · <kbd>R</kbd> Scan · <kbd>P</kbd> PDC · <kbd>K</kbd> EMCON · <kbd>X</kbd> Stop · <kbd>U</kbd> Decouple · <kbd>O</kbd> Pro · <kbd>B</kbd> Retro · <kbd>J</kbd> Aim/Lead · <kbd>H</kbd> Match · <kbd>Y</kbd> Approach/Intercept</span>
                 <span class="sk-group"><strong>Dock:</strong> <kbd>W/A/S/D</kbd> Trans · <kbd>Arrows</kbd> Pitch/Yaw · <kbd>Q</kbd>/<kbd>E</kbd> Roll · <kbd>R</kbd>/<kbd>F</kbd> Closure · <kbd>X</kbd> Dampeners · <kbd>Backspace</kbd> Abort</span>
               </div>
             {/if}
@@ -3898,7 +3910,6 @@
             {app}
             headingDeg={0}
             autoShow={true}
-            deckManagesKeys={true}
             waitingNote={activeVoyage
               ? `${voyageText} — awaiting orbital visor telemetry…`
               : ""}

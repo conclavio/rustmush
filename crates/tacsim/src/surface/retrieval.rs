@@ -318,27 +318,21 @@ pub fn order_of(w: &World, hull: ObjId) -> Option<RetrievalOrder> {
     }
 }
 
-/// Every readable retrieval record, by hull.
-pub(crate) fn orders(w: &World) -> Vec<RetrievalOrder> {
+/// Every readable retrieval record, by hull. Each one counts as read ([`mush_core::read_count`]).
+pub(crate) fn orders(w: &World) -> impl Iterator<Item = &RetrievalOrder> {
     w.module_state::<TacsimStore>()
-        .map(|store| {
-            store
-                .retrievals
-                .values()
-                .filter_map(|slot| match slot {
-                    RetrievalSlot::Present(order) => Some((**order).clone()),
-                    RetrievalSlot::Unreadable => None,
-                })
-                .collect()
+        .into_iter()
+        .flat_map(|store| store.retrievals.values())
+        .inspect(|_| mush_core::read_count::note())
+        .filter_map(|slot| match slot {
+            RetrievalSlot::Present(order) => Some(&**order),
+            RetrievalSlot::Unreadable => None,
         })
-        .unwrap_or_default()
 }
 
 /// The retrieval whose contract is `contract`, when it reads.
-pub(crate) fn order_of_contract(w: &World, contract: u64) -> Option<RetrievalOrder> {
-    orders(w)
-        .into_iter()
-        .find(|order| order.contract == contract)
+pub(crate) fn order_of_contract(w: &World, contract: u64) -> Option<&RetrievalOrder> {
+    orders(w).find(|order| order.contract == contract)
 }
 
 /// Whether a retrieval's record does not read. Nobody knows whose it is.
@@ -795,7 +789,7 @@ pub fn on_docked(ctx: &mut Ctx<'_>, carrier: ObjId, port: &CanonicalId) {
         return;
     };
     let lessor_port = crate::port::coop::programme_port(ctx.w).map(|p| p.entry.clone());
-    for order in orders(ctx.w) {
+    for order in orders(ctx.w).cloned().collect::<Vec<_>>() {
         if !order.active()
             || &order.destination != port
             || crate::surface::act::where_is(ctx.w, order.hull)
@@ -883,7 +877,7 @@ fn contract_state(w: &World, contract: u64) -> Option<ContractState> {
 /// settled; a contract that ended any other way closes its record.
 pub(crate) fn tick(ctx: &mut Ctx<'_>) {
     let now = ctx.w.world_ic_now().at;
-    for mut order in orders(ctx.w) {
+    for mut order in orders(ctx.w).cloned().collect::<Vec<_>>() {
         if order.stage == RetrievalStage::Closed {
             continue;
         }
@@ -1409,7 +1403,6 @@ fn credit_account_of(w: &World, org: &PrincipalId) -> Option<AccountId> {
 pub fn services(w: &World, venue: &mush_market::MarketId) -> Vec<mush_market::Service> {
     let instrument = mush_economy::InstrumentId::new(crate::economy::CREDIT);
     orders(w)
-        .into_iter()
         .filter(|order| order.stage == RetrievalStage::Open)
         .filter(|order| {
             venue_of(w, &order.destination).is_some_and(|v| v.as_str() == venue.as_str())

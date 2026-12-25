@@ -1800,7 +1800,7 @@ namespace TacSim.UI
                 if (_space != null && !_space.TriggerDockingAssistToggle()) return;
                 OnDockAssistToggleClicked?.Invoke();
             });
-            _dockAssistText = CreateText(assistGo.transform, "ASSIST: OFF [G]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.96f, 1f));
+            _dockAssistText = CreateText(assistGo.transform, "ASSIST: OFF", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.96f, 1f));
             SetRect(_dockAssistText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             var abortGo = CreatePanel(_dockingReticleWidget.transform, "DockAbortButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(74f, -64f), new Vector2(218f, -42f), new Color(0.56f, 0.14f, 0.16f, 0.94f));
@@ -1925,7 +1925,7 @@ namespace TacSim.UI
             if (_dockAssistText != null)
                 _dockAssistText.text = spaceWrecked
                     ? "ASSIST: OFFLINE"
-                    : (assistOn ? "ASSIST: ON [G]" : "ASSIST: OFF [G]");
+                    : (assistOn ? "ASSIST: ON" : "ASSIST: OFF");
             if (_dockAssistImg != null)
                 _dockAssistImg.color = spaceWrecked
                     ? new Color(0.22f, 0.14f, 0.16f, 0.72f)

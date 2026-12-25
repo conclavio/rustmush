@@ -78,6 +78,7 @@
     pictureKey,
     predictedOffsetCm,
     savePictureHd,
+    nextHolotankZoom,
     spacePictureKey,
     speedOutstanding,
     stepZoomPermille,
@@ -133,7 +134,6 @@
     terrainCover = null,
     targetTerrainCover = null,
     forceBalance = null,
-    deckManagesKeys = false,
     mayFire = () => !lockedContactNonFireable,
   }: {
     app: GameApp;
@@ -157,8 +157,6 @@
     targetTerrainCover?: string | null;
     /** Optional live team force balance ratio (`1v2`, `2v1`) passed from CockpitScreen. */
     forceBalance?: { text: string; tone: "ok" | "even" | "danger" } | null;
-    /** Review B-02: When hosted inside TacsimSceneDeck, the deck owns space order keys (`X`, `F1-F3`, `P`, `R`, etc.). */
-    deckManagesKeys?: boolean;
     /** The screen's word on a shot at what is locked, asked at each press. It answers a refused
      * press itself, and lets the second press on a neutral go (B-115). A picture with no screen
      * to answer for it fires on nothing but a live hostile. */
@@ -1093,8 +1091,6 @@
     if (app.picture.spaceMode !== null) {
       const skey = spacePictureKey(ev.key, app.picture.spaceMode);
       if (skey === null || isTextField(ev.target)) return;
-      // Review B-02: When hosted inside TacsimSceneDeck, let the deck own spaceOrder hotkeys so X never launches a torpedo.
-      if (deckManagesKeys && skey.kind === "spaceOrder") return;
       onKeyDown(ev);
       return;
     }
@@ -1116,7 +1112,6 @@
     if (app.picture.spaceMode !== null) {
       const skey = spacePictureKey(ev.key, app.picture.spaceMode);
       if (skey === null) return;
-      if (deckManagesKeys && skey.kind === "spaceOrder") return;
       if (!active) return;
       ev.preventDefault();
       switch (skey.kind) {
@@ -1133,12 +1128,6 @@
         case "dockOrder":
           runDockOrder(skey.cmd, ev.repeat);
           break;
-        case "spaceOrder":
-          if (!ev.repeat && app.mayOrder(skey.cmd)) {
-            tacsimAudio.playForCommand(skey.cmd);
-            app.helm(skey.cmd);
-          }
-          break;
         case "look":
           if (!ev.repeat) lookTurn = lookTurn === skey.dir ? 0 : skey.dir;
           break;
@@ -1146,6 +1135,12 @@
           lookTurn = 0;
           lookTo(0);
           local?.forget();
+          break;
+        case "zoomCycle":
+          if (!ev.repeat) {
+            app.picture.spaceZoomPermille = nextHolotankZoom(app.picture.spaceZoomPermille);
+            local?.forget();
+          }
           break;
         case "zoom":
           zoomStep(skey.dir);
@@ -1611,7 +1606,7 @@
         </span>
       {/if}
       <span class="dim legend"
-        >{#if spaceMode === "docking"}WASD translate · Arrows pitch/yaw · Q E roll · R F closure · X dampeners · v view{:else if spaceMode === "holotank"}a d / , . orbit · z x c fire · p pdc · r scan · + − zoom · v view{:else if spaceMode === "space_cockpit"}q e / , . look · z x c fire · p pdc · r scan · + − zoom · v view{:else}a d turn · w s speed · x stop · q e look · c centre · v view · f free/hold · g volley · t T lock · n scan ·
+        >{#if spaceMode === "docking"}WASD translate · Arrows pitch/yaw · Q E roll · R F closure · X dampeners · v view{:else if spaceMode === "holotank"}a d / , . orbit · z / = − zoom · v view{:else if spaceMode === "space_cockpit"}, . look · = − zoom · v view{:else}a d turn · w s speed · x stop · q e look · c centre · v view · f free/hold · g volley · t T lock · n scan ·
         b glass · z startup · m emcon · l auto-target · F auto-fire · y N answer · F1–F6 order{/if}</span
       >
       <button
@@ -1749,9 +1744,9 @@
       aria-label={spaceMode === "docking"
         ? "6-DOF docking view; WASD translates, arrows pitch and yaw, R and F adjust closure, X toggles dampeners, v switches view"
         : spaceMode === "holotank"
-          ? "3D space holo-tank view; a and d orbit, z x c fire weapons, p toggles PDC, r scans, v switches view"
+          ? "3D space holo-tank view; a and d orbit, z changes the zoom, v switches view"
           : spaceMode === "space_cockpit"
-            ? "space bridge canopy view; q and e look, z x c fire weapons, p toggles PDC, r scans, v switches view"
+            ? "space bridge canopy view; comma and period look, v switches view"
             : viewKind === "overhead"
               ? "overhead view; the cockpit's flight keys work here, v switches to 2.5D tactical"
               : viewKind === "iso25d"

@@ -437,6 +437,22 @@ namespace TacSim.Tests
             }
         }
 
+        [TestCase("BAY IN", "+tv/bay in")]
+        [TestCase("BAY OUT", "+tv/bay out")]
+        public void TheAnswerOfTheBayShowsInTheWindow_AndTheRigsAreReadAgain(string label, string command)
+        {
+            OpenClient();
+            Open(SceneIntelTab.FieldRigs);
+            _server.Asked.Clear();
+            _sent.Clear();
+            Press(label);
+            CollectionAssert.AreEqual(new[] { command }, _sent);
+            Say("There is no rig here.");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("There is no rig here.", World.AnswerSnapshot);
+            Assert.AreEqual(1, _server.Asked.Count(ask => ask.Contains(@"""rigs""")));
+        }
+
         [Test]
         public void AReturnGoesOnlyWhenItsCostIsKnown()
         {

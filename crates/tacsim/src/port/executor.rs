@@ -1695,12 +1695,7 @@ pub(crate) fn forecasts(
     let start = orders.cursor.and_then(|id| orders.position(id));
     let start = start.unwrap_or(orders.orders.len());
     // Without a trade ahead there is nothing to read her hold and her drive for.
-    let next = orders.orders.iter().skip(start).find(|order| {
-        matches!(order.state, OrderState::Pending | OrderState::Held)
-            && !matches!(order.what, What::AwaitTv { .. })
-    });
-    let trades = next.is_some_and(|o| matches!(o.what, What::Buy { .. } | What::Sell { .. }));
-    if !trades || !admit() {
+    if !trades_next(orders, start) || !admit() {
         return seen;
     }
     let Some(mut run) = DryRun::start(reads, view, (def, map), orders) else {
@@ -1742,13 +1737,22 @@ pub(crate) fn forecasts(
     seen
 }
 
+/// Whether the first order from `start` that is not done, but for an await, is a trade.
+fn trades_next(orders: &Orders, start: usize) -> bool {
+    let next = orders.orders.iter().skip(start).find(|order| {
+        matches!(order.state, OrderState::Pending | OrderState::Held)
+            && !matches!(order.what, What::AwaitTv { .. })
+    });
+    next.is_some_and(|o| matches!(o.what, What::Buy { .. } | What::Sell { .. }))
+}
+
 /// **`+ship/plan`'s queue block** (doc 18 §4.4 "`+ship/plan [<port>]` (a dry run of the
 /// queue against live listings, pools, funds, burn and ETA; writes nothing)"; the §5
 /// row "each buy's clamp and bound, the affordable tonnage at this board"): the orders
 /// from the cursor up to and including the first depart, or a trade at the counter, each
 /// through this module's functions over a projection of the live readings and the pilot's
 /// available funds.
-/// Writes nothing.
+/// Writes nothing. A pilot who asks for the dry run too often reads so in its place.
 #[allow(clippy::too_many_lines)] // one simulated walk, one line per order
 pub(crate) fn plan_queue(
     ctx: &Ctx<'_>,
@@ -1771,6 +1775,14 @@ pub(crate) fn plan_queue(
             .replace("{name}", &name)
             .replace(crate::port::voyage::NOTHING_BURNED, ""),
     ];
+    if trades_next(orders, start)
+        && crate::port_fleet_feed::hulls::admit_forecast(w, ctx.actor).is_err()
+    {
+        return vec![
+            format!("The sailing plan from order {cursor}, as it stands now:"),
+            format!("  {}", crate::port::chart::CHART_RATE_LIMITED),
+        ];
+    }
     let Some(mut run) = DryRun::start(ctx, view, (def, map), orders) else {
         return dark;
     };

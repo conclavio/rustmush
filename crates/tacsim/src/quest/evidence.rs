@@ -1762,9 +1762,7 @@ pub(crate) fn contact_available(w: &World, npc: ObjId, room: ObjId) -> bool {
     }) && w.get(npc).is_some_and(|object| {
         object.kind == mush_core::ObjKind::Npc
             && object.location == Some(room)
-            && !object
-                .flags
-                .intersects(mush_core::Flags::GOING | mush_core::Flags::DARK)
+            && crate::marks::in_the_open(w, npc)
             && !mush_sim::deployed::is_custodied(w, npc)
             && object
                 .attrs

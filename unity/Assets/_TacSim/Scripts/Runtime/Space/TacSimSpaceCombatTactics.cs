@@ -505,7 +505,6 @@ namespace TacSim.Space
             string actionKey,
             string lockedShipId,
             int salvoCount,
-            bool shiftHeld,
             string currentPdcMode = null)
         {
             switch ((actionKey ?? string.Empty).Trim().ToLowerInvariant())
@@ -519,7 +518,6 @@ namespace TacSim.Space
                 case "scan":
                     return "+tac/scan";
                 case "pdc":
-                    if (shiftHeld) return "+tac/pdc auto";
                     if (!string.IsNullOrWhiteSpace(currentPdcMode))
                         return string.Equals(currentPdcMode.Trim(), "AUTO", StringComparison.OrdinalIgnoreCase)
                             ? "+tac/pdc manual"

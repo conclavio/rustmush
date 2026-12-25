@@ -66,8 +66,9 @@ use mush_core::{
 
 pub use api::{
     JobsApi, OpenJob, PayloadHandlerFn, PlainJobError, StatusObserverFn, add_comment,
-    deny_plain_job, get_job, get_note, get_public_note, get_staff_note, jobs_for_actor, open_job,
-    register_payload_handler, register_status_observer, resolve_plain_job,
+    deny_plain_job, get_job, get_note, get_public_note, get_staff_note, job_for_actor,
+    jobs_for_actor, open_job, register_payload_handler, register_status_observer,
+    resolve_plain_job,
 };
 pub use commands::{NOTES_STAFF, OwnNote, own_notes};
 pub use data::{

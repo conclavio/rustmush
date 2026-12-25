@@ -270,9 +270,76 @@ async fn port_feed_gates_match_the_commands() {
     ] {
         assert!(beside[kept].is_null(), "{kept}: {beside}");
     }
-
+    // R1-02-01: the command tells them the same, and no price, no hold and no bale.
+    let look = format!("+bay #{}", escort.0);
+    let own = run(&mut rig.tw, captain, &look);
+    let told = run(&mut rig.tw, bystander, &look);
+    for shown in ["Condition:", cannon.as_str(), "jammed"] {
+        assert!(told.contains(shown), "{shown}: {told}");
+    }
+    for kept in [
+        "stands in a",
+        "floor",
+        "  all ",
+        "carrier's hold",
+        "Her bale",
+    ] {
+        assert!(own.contains(kept), "{kept}: {own}");
+        assert!(!told.contains(kept), "{kept}: {told}");
+    }
+    // A hull that they cannot see in the room is not told to them, by her number or by her name.
+    let flags = |rig: &mut Rig, dark: bool| {
+        let hull = rig.tw.world_mut().get_mut(escort).expect("the escort");
+        hull.flags.set(mush_core::Flags::DARK, dark);
+    };
+    let name = rig.tw.world().get(escort).expect("her").name.to_string();
+    flags(&mut rig, true);
+    let named = json!({ "hull_id": escort.to_string() });
+    let hidden = bay(&mut rig, bystander, named);
+    assert_eq!(hidden["bay"]["total"], 0, "{hidden}");
+    for word in [format!("#{}", escort.0), name] {
+        let said = run(&mut rig.tw, bystander, &format!("+bay {word}"));
+        assert!(said.contains(tacsim::port::bay_work::NO_RIGHT), "{said}");
+        assert!(!said.contains("Condition:"), "{said}");
+    }
+    // Nor does an act tell of her: she has an order open. It answers as for a number that is no hull.
+    let acts = [
+        "order #{}=all",
+        "fit #{}=gun part",
+        "strip #{}=gun",
+        "scrap #{}",
+        "return #{}",
+        "cancel #{}",
+        "berth #{}",
+        "stow #{}",
+    ];
+    for act in acts {
+        for id in [escort.0, u32::MAX] {
+            let line = format!("+bay/{}", act.replace("{}", &id.to_string()));
+            let said = run(&mut rig.tw, bystander, &line);
+            assert!(
+                said.contains(tacsim::port::bay_work::NO_RIGHT),
+                "{line}: {said}"
+            );
+        }
+    }
+    assert_eq!(row(&mut rig.tw, captain, escort)["right"]["kind"], "title");
+    assert_eq!(run(&mut rig.tw, captain, &look), own);
+    // The one who booked the order may cancel it, also when the hull is another's by now.
     let cancel = offered(&mut rig.tw, captain, escort, "cancel");
+    let give = |rig: &mut Rig, to: ObjId| {
+        let _ = run(
+            &mut rig.tw,
+            GOD,
+            &format!("@asset/transfer {escort}=#{}", to.0),
+        );
+    };
+    give(&mut rig, bystander);
+    let said = run(&mut rig.tw, captain, &look);
+    assert!(said.contains(tacsim::port::bay_work::NO_RIGHT), "{said}");
     let _ = run(&mut rig.tw, captain, &cancel);
+    give(&mut rig, captain);
+    flags(&mut rig, false);
     let (seen, _) = agree(&mut rig.tw, captain, escort);
     assert_eq!(seen["last_order"]["status"], "canceled");
     assert_eq!(seen["can_cancel"], false);

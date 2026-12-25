@@ -35,7 +35,7 @@ use crate::port::orders::{
 use crate::port::ship::{HullView, compartments, hull_view, no_charter};
 use crate::port::voyage::{self, NOTHING_WRITTEN};
 use crate::port_feed_wire::{merged, port_of_venue_word};
-use crate::port_fleet_feed::hulls::{build_forecast_json, build_step_what_json};
+use crate::port_fleet_feed::hulls::{admit_forecast, build_forecast_json, build_step_what_json};
 
 /// The frame that answers `+ship/order file` and `+ship/order check`. It is pushed to the connection
 /// that sent the command, and no query asks for it.
@@ -397,8 +397,13 @@ fn answer_json(ctx: &Ctx<'_>, draft: &Draft<'_>, answer: &Answer<'_>) -> (Value,
     let w: &World = ctx.w;
     let goods = orders::goods_of(w);
     let view = draft.hull.and_then(|hull| hull_view(w, hull));
+    let mut forecasts_from_utc = None;
     let mut forecasts: BTreeMap<u32, Result<Trade, String>> = match (&draft.plan, &view) {
-        (Some(plan), Some(view)) if !answer.files => executor::forecasts(ctx, view, plan, || true),
+        (Some(plan), Some(view)) if !answer.files => executor::forecasts(ctx, view, plan, || {
+            admit_forecast(w, ctx.actor)
+                .map_err(|from| forecasts_from_utc = from)
+                .is_ok()
+        }),
         _ => BTreeMap::new(),
     };
     let mut spend = Spend::default();
@@ -448,6 +453,7 @@ fn answer_json(ctx: &Ctx<'_>, draft: &Draft<'_>, answer: &Answer<'_>) -> (Value,
         "from": port_of_venue_word(w, venue.map(CanonicalId::as_str)),
         "rev": draft.plan.as_ref().map(|plan| plan.rev).or(draft.rev),
         "unlimited_buy_count": spend.open,
+        "forecasts_from_utc": forecasts_from_utc,
         "orders": rows,
     });
     let total = amount(w, "most", limited.then_some(spend.most));

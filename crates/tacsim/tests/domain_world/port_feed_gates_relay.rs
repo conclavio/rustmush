@@ -178,6 +178,42 @@ fn a_number_of_nobodys_and_a_half_of_somebody_elses_get_one_answer() {
     assert!(out.contains("Discovery filed"), "{out}");
 }
 
+/// **Where the other half of a pair stands is no answer of an installation** to somebody who owns one half alone: they
+/// read the same in that very room as in any other. The owner of both is told to find another place.
+#[test]
+fn an_owner_of_one_half_does_not_hear_where_the_other_stands() {
+    let mut story = Story::new();
+    let people = [("Owner", 78), ("Buyer", 79)];
+    let [owner, buyer] = people.map(|(name, seed)| pilot(&mut story.rig, name, seed));
+    for who in [owner, buyer] {
+        story.grant(who, story.operator, "economy.account.post");
+    }
+    story.claimed(&[(0xf1, owner)]);
+    let [up, sold] = story.collect(owner, 0xf1);
+    let [north, south] = ["room.c01_berth_gallery", "room.c07_exchange"].map(|r| story.room(r));
+    let _ = story.install(owner, up, north);
+    let tried = |story: &mut Story, who: ObjId, room: ObjId| {
+        story.carried(sold, room);
+        story.go(who, room);
+        let w = story.rig.tw.world_mut();
+        let mast = w.create(mush_core::ObjKind::Thing, "Mast", who, Some(room));
+        let mast = mast.expect("a mount");
+        let operator = story.operator;
+        story.say(
+            who,
+            &format!("+relaypair/install {sold}={mast} org:{operator}"),
+        )
+    };
+    let own = tried(&mut story, owner, north);
+    assert!(own.contains("need distinct places"), "{own}");
+
+    let out = story.say(GOD, &format!("@asset/transfer {sold}={buyer}"));
+    assert!(!out.contains("denied"), "{out}");
+    let [with_it, elsewhere] = [north, south].map(|room| tried(&mut story, buyer, room));
+    assert!(elsewhere.contains("unavailable"), "{elsewhere}");
+    assert_eq!(with_it, elsewhere);
+}
+
 fn pull(tw: &mut mush_testkit::TestWorld, who: ObjId) -> Value {
     let args = json!({ "sections": ["relay_foundry", "relay_fleet"] });
     support::pull_feed(tw, who, PORT_NETWORK_FEED, args)
@@ -291,6 +327,10 @@ fn port_feed_gates_match_the_commands() {
     let frame = story.agree(official);
     assert_eq!(counts(&frame), [json!(true), json!(8), json!(0), json!(13)]);
     assert_eq!(frame["relay_foundry"]["can_issue_stock"], false);
+    assert_eq!(
+        frame["relay_foundry"]["issue_stock_blocked_text"],
+        "The finite foundry stock was already issued."
+    );
 
     // ---- A pair to collect ----
     let (first, second) = (0xd1, 0xd2);
@@ -399,6 +439,25 @@ fn port_feed_gates_match_the_commands() {
     assert_eq!(hers, none);
     story.take(official, &refit);
 
+    // Her own pair is no private pair: nobody is offered to discover either half, and nobody can.
+    let Machines {
+        halves, installed, ..
+    } = story.machines(order);
+    let nothing = ObjId(rig_world(&story).next_id() + 40);
+    for (half, mount) in halves.into_iter().zip(installed) {
+        let at = mount.and_then(|mount| rig_world(&story).get(mount)?.location);
+        story.go(stranger, at.expect("it is mounted"));
+        assert_eq!(
+            story.agree(stranger)["relay_foundry"]["mounts_here"]["total"],
+            0
+        );
+        let [hers, none] =
+            [half, nothing].map(|half| story.say(stranger, &format!("+relaypair/discover {half}")));
+        assert_eq!(hers, none);
+    }
+    assert_eq!(story.machines(order).discovery, None);
+    story.go(stranger, luna);
+
     story.take(official, "+relayfleet/fund");
     let payments = |frame: &Value| frame["relay_fleet"]["payments"]["next_ic"].clone();
     assert!(payments(&story.agree(official)).is_i64());
@@ -409,6 +468,21 @@ fn port_feed_gates_match_the_commands() {
     assert_eq!(
         frame["relay_foundry"]["pairs"]["total"], 0,
         "staff own none"
+    );
+
+    // ---- A book that does not read: an official is told so, and nothing of what is wrong with it ----
+    let books = handles(&story.rig.tw).families.relay_fabrications;
+    let drifted = Fabrications {
+        facility: luna,
+        stocked: false,
+        receipts: BTreeMap::new(),
+        blanks: BTreeMap::new(),
+    };
+    put(&mut story.rig, &books, &story.f.facility, drifted);
+    let frame = story.agree(official);
+    assert_eq!(
+        frame["relay_foundry"]["issue_stock_blocked_text"],
+        "The foundry's book cannot be read right now."
     );
 }
 

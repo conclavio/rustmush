@@ -513,10 +513,16 @@ namespace TacSim.Net
                 LatestInstance = null;
         }
 
+        /// <summary>
+        /// A pasted text can have a tab in it, and that is no reason to refuse the line. It goes out as a space.
+        /// </summary>
+        internal static string WithoutTabs(string text) => text.Replace('\t', ' ');
+
         public void SendLine(string commandLine)
         {
             if (string.IsNullOrWhiteSpace(commandLine))
                 return;
+            commandLine = WithoutTabs(commandLine);
             if (MushProtocol.ContainsControlChars(commandLine))
             {
                 OnCommandRejected?.Invoke("Command rejected: control characters are not allowed.");
@@ -864,6 +870,8 @@ namespace TacSim.Net
                             SubscribeStandardPanels();
                         // The server shows the room by itself at each attach. A command would end an open void offer.
                     }
+                    // What was asked for on the last socket is never answered on this one.
+                    PortFeeds.Connected();
                     break;
 
                 case "session_info":

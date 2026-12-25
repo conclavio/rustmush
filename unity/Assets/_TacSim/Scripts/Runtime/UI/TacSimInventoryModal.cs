@@ -289,24 +289,35 @@ namespace TacSim.UI
         public string LockerLoadAllLabelSnapshot => _lockerLoadAllBtnLbl != null ? _lockerLoadAllBtnLbl.text : string.Empty;
         public bool TriggerLockerStowAllForTests()
         {
-            if (!IsLockerStowAllInteractable || _lockerBulkStowCmds.Count == 0) return false;
-            // Review B-86 / B-155: Send command 0 now and hold 1..N-1 until each server commit arrives;
-            // refresh port.trade once the entire locker transfer batch completes.
-            BatchQueue.Enqueue(
-                _lockerBulkStowCmds,
-                cmd => OnTransferCommandRequested?.Invoke(cmd),
-                onComplete: () => OnRefreshRequested?.Invoke());
-            return true;
+            return IsLockerStowAllInteractable && MoveInTurn(_lockerBulkStowCmds);
         }
         public bool TriggerLockerLoadAllForTests()
         {
-            if (!IsLockerLoadAllInteractable || _lockerBulkLoadCmds.Count == 0) return false;
-            // Review B-86 / B-155: Send command 0 now and hold 1..N-1 until each server commit arrives;
-            // refresh port.trade once the entire locker transfer batch completes.
-            BatchQueue.Enqueue(
-                _lockerBulkLoadCmds,
-                cmd => OnTransferCommandRequested?.Invoke(cmd),
-                onComplete: () => OnRefreshRequested?.Invoke());
+            return IsLockerLoadAllInteractable && MoveInTurn(_lockerBulkLoadCmds);
+        }
+
+        /// <summary>
+        /// Each command waits until the server is done with the one before it, and the board is read again when the run is over
+        /// (B-86, B-155). Meanwhile no other button of the locker is on.
+        /// </summary>
+        private bool MoveInTurn(List<string> commands)
+        {
+            if (commands.Count == 0 || _trade.IsRunOut) return false;
+            void Over()
+            {
+                OnRefreshRequested?.Invoke();
+                RefreshLockerTransferView();
+            }
+            BatchQueue.Enqueue(commands, cmd => OnTransferCommandRequested?.Invoke(cmd), Over, (_, _) => Over());
+            RefreshLockerTransferView();
+            return true;
+        }
+
+        /// <summary>One transfer or one sale out of the locker. None goes out beside a run.</summary>
+        private bool Transfer(string command)
+        {
+            if (_trade.IsRunOut) return false;
+            OnTransferCommandRequested?.Invoke(command);
             return true;
         }
 
@@ -343,18 +354,14 @@ namespace TacSim.UI
         {
             if (_trade == null || IsTurnaroundBlocked || !_trade.PortLockerOpen || _trade.ShipHoldCharterLocked) return false;
             string cmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, goodId, qty);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnTransferCommandRequested?.Invoke(cmd);
-            return true;
+            return !string.IsNullOrEmpty(cmd) && Transfer(cmd);
         }
 
         public bool TriggerTransferToHoldForTests(string goodId, int qty)
         {
             if (_trade == null || IsTurnaroundBlocked || !_trade.PortLockerOpen) return false;
             string cmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, goodId, qty);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnTransferCommandRequested?.Invoke(cmd);
-            return true;
+            return !string.IsNullOrEmpty(cmd) && Transfer(cmd);
         }
 
         public void BuildModal(Transform parent, Font sharedFont)
@@ -1099,7 +1106,7 @@ namespace TacSim.UI
                     }
                     VisibleLockerFilteredHoldCount++;
                     string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, lot.GoodId, lot.MovableQuantity);
-                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !string.IsNullOrEmpty(moveCmd);
+                    bool canMove = !_trade.IsRunOut && !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !string.IsNullOrEmpty(moveCmd);
 
                     if (!lot.IsSupply && lot.Quantity > 0 && _trade.PortLockerOpen && _trade.ShipHoldVaultId > 0 && _trade.PortLockerVaultId > 0)
                     {
@@ -1128,13 +1135,13 @@ namespace TacSim.UI
                     string stashLabel = lot.MovableQuantity <= 0 ? "SEALED" : lot.MovableQuantity < lot.Quantity ? $"STASH {lot.MovableQuantity} ->" : "STASH ->";
                     var btn = CreateButton(row.transform, stashLabel, canMove ? new Color(0.14f, 0.50f, 0.36f) : new Color(0.22f, 0.26f, 0.30f), () =>
                     {
-                        if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
+                        if (canMove) Transfer(moveCmd);
                     });
                     btn.interactable = canMove;
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 3f), new Vector2(-6f, -3f));
                 }
 
-                bool canBulkStow = !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && _lockerBulkStowCmds.Count > 0;
+                bool canBulkStow = !_trade.IsRunOut && !IsTurnaroundBlocked && _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && _lockerBulkStowCmds.Count > 0;
                 string stowAllLabel = _trade.ShipHoldCharterLocked
                     ? "CHARTER LOCKED"
                     : (_lockerBulkStowCmds.Count > 0 ? $"STOW ALL ({_lockerBulkStowCmds.Count} · {stowFitTonnes}t) ->" : "NOTHING TO STOW");
@@ -1184,7 +1191,7 @@ namespace TacSim.UI
                     vaultSb.Append(rowText);
 
                     string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, lot.MovableQuantity);
-                    bool canMove = !IsTurnaroundBlocked && _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
+                    bool canMove = !_trade.IsRunOut && !IsTurnaroundBlocked && _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
 
                     if (lot.Quantity > 0 && _trade.PortLockerOpen && _trade.ShipHoldVaultId > 0 && _trade.PortLockerVaultId > 0)
                     {
@@ -1215,21 +1222,22 @@ namespace TacSim.UI
                         string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(localBid.ListingId, lot.SellableQuantity, sellAll: !TacSimTradeAndShipState.IsPartGood(lot.GoodId), fromVaultId: _trade.PortLockerVaultId);
                         var sellBtn = CreateButton(row.transform, "SELL LOCKER", new Color(0.56f, 0.34f, 0.14f), () =>
                         {
-                            OnTransferCommandRequested?.Invoke(sellCmd);
+                            Transfer(sellCmd);
                         });
+                        sellBtn.interactable = !_trade.IsRunOut;
                         SetRect(sellBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-218f, 3f), new Vector2(-116f, -3f));
                         if (!string.IsNullOrEmpty(lot.GoodId)) _lockerDirectSellBtns[lot.GoodId] = sellBtn;
                     }
                     string loadLabel = lot.MovableQuantity <= 0 ? "SEALED" : lot.MovableQuantity < lot.Quantity ? $"<- LOAD {lot.MovableQuantity}" : "<- LOAD";
                     var btn = CreateButton(row.transform, loadLabel, canMove ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.22f, 0.26f, 0.30f), () =>
                     {
-                        if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
+                        if (canMove) Transfer(moveCmd);
                     });
                     btn.interactable = canMove;
                     SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 3f), new Vector2(-6f, -3f));
                 }
 
-                bool canBulkLoad = !IsTurnaroundBlocked && _trade.PortLockerOpen && _lockerBulkLoadCmds.Count > 0;
+                bool canBulkLoad = !_trade.IsRunOut && !IsTurnaroundBlocked && _trade.PortLockerOpen && _lockerBulkLoadCmds.Count > 0;
                 string loadAllLabel = _lockerBulkLoadCmds.Count > 0 ? $"<- LOAD ALL ({_lockerBulkLoadCmds.Count} · {loadFitTonnes}t)" : "NOTHING TO LOAD";
                 _lockerLoadAllBtn = CreateButton(vaultHeaderRow.transform, loadAllLabel, canBulkLoad ? new Color(0.14f, 0.48f, 0.60f) : new Color(0.24f, 0.26f, 0.30f), () =>
                 {
@@ -1275,7 +1283,7 @@ namespace TacSim.UI
         private bool BuySupplies(List<string> buys, long totalMinor, Text label)
         {
             string sends = string.Join("\n", buys);
-            if (_trade.IsTradeOut(sends)) return false;
+            if (_trade.AreSuppliesOut(sends)) return false;
             if (!_twice.PressToPay(sends, FormatCredits(totalMinor), label)) return true;
             OnTurnaroundCommandsRequested?.Invoke(buys);
             _trade.NoteTradeSent(sends);
@@ -1286,7 +1294,7 @@ namespace TacSim.UI
         private void DrawSupplies(List<string> buys, long totalMinor, Button button, Text label)
         {
             string sends = string.Join("\n", buys);
-            button.interactable = !_trade.IsTradeOut(sends);
+            button.interactable = !_trade.AreSuppliesOut(sends);
             if (button.interactable) _twice.RedrawnToPay(sends, FormatCredits(totalMinor), label);
             else label.text = TacSimHudController.SentLabel;
         }

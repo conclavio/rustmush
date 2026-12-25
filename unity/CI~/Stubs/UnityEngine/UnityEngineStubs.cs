@@ -368,7 +368,7 @@ namespace UnityEngine
     public enum KeyCode
     {
         None = 0, Backspace = 8, Tab = 9, Return = 13, Escape = 27, Space = 32,
-        Plus = 43, Minus = 45, Slash = 47,
+        Plus = 43, Comma = 44, Minus = 45, Period = 46, Slash = 47,
         Alpha0 = 48, Alpha1 = 49, Alpha2 = 50, Alpha3 = 51, Alpha4 = 52, Alpha5 = 53, Alpha6 = 54, Alpha7 = 55, Alpha8 = 56, Alpha9 = 57,
         Equals = 61, At = 64,
         LeftBracket = 91, RightBracket = 93,

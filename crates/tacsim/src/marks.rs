@@ -59,6 +59,18 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     Ok(())
 }
 
+/// Whether `who` stands in a room, and neither they nor the room is hidden or going. The marks, the quests, the
+/// passages and the hires all ask it of the person that they are about.
+pub(crate) fn in_the_open(w: &World, who: ObjId) -> bool {
+    let shown = |id: ObjId| {
+        w.get(id)
+            .filter(|object| !object.flags.intersects(Flags::GOING | Flags::DARK))
+    };
+    shown(who)
+        .and_then(|object| object.location)
+        .is_some_and(|room| shown(room).is_some())
+}
+
 /// The people in `reader`'s room whom they see. Nobody else has a mark or an offer.
 pub(crate) fn people_here(ctx: &impl Reads, reader: ObjId) -> Vec<ObjId> {
     let w = ctx.world();
@@ -69,9 +81,9 @@ pub(crate) fn people_here(ctx: &impl Reads, reader: ObjId) -> Vec<ObjId> {
         .iter()
         .copied()
         .filter(|&npc| {
-            w.get(npc).is_some_and(|object| {
-                object.kind == ObjKind::Npc && !object.flags.intersects(Flags::GOING | Flags::DARK)
-            }) && !mush_sim::deployed::is_custodied(w, npc)
+            w.get(npc).is_some_and(|object| object.kind == ObjKind::Npc)
+                && in_the_open(w, npc)
+                && !mush_sim::deployed::is_custodied(w, npc)
                 && ctx.perceives(reader, npc)
         })
         .collect()

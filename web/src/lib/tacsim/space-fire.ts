@@ -3151,19 +3151,38 @@ export interface SpaceHotkeyAim {
   salvoCount?: number;
   /** The slew of `J`: onto the lead of the lock, or onto the lock. */
   slew?: string | null;
-  /** The rock of the collar panel. */
-  collar?: Pick<OrbitalMiningCollarState, "rockId" | "matched"> | null;
+  /** The rock of `H` and `Y` in a cluster (`bridgeKeyRock`). */
+  rock?: string | null;
+  /** The approach of `Y` when she is matched too near the rock for a drone launch (`evaluateOrbitalDroneBayGuard`). */
+  standoffReset?: string | null;
+  /** Whether `H` and `Y` steer against the lock (Q-53-15). */
+  inEncounter?: boolean;
+  lockIsDerelict?: boolean;
+}
+
+/** The rock that `H` and `Y` act on: the one of an approach or of the collar panel, or the nearest. */
+export function bridgeKeyRock(snap: SpaceFireSnapshot, holotankData: unknown): string | null {
+  const nearest = extractOrbitalClusterRocks(snap, holotankData)
+    .filter((rock) => /^[ABC]$/.test(rock.rockId))
+    .sort((a, b) => (a.rangeM ?? Infinity) - (b.rangeM ?? Infinity))[0];
+  const named = snap.mining?.approachingRock ?? computeOrbitalMiningCollarState(snap, holotankData)?.rockId;
+  return named?.trim().toUpperCase() ?? nearest?.rockId ?? null;
+}
+
+/** Whether she is matched to `rock` already. She pays for a burn to it, and an approach drops the match (B-321). */
+export function rockIsMatched(snap: SpaceFireSnapshot, rock: string): boolean {
+  return snap.mining?.matchedRock?.trim().toUpperCase() === rock.toUpperCase();
 }
 
 /**
- * The orders of a key of the bridge, the same as Unity's: `Space` Beam, `G` Alpha Strike, `T` Torpedo Salvo,
- * `F` Railgun, `R` Scan, `P` PDC Auto/Manual, `X` Cut Thrust. Empty when the key has nothing to aim at. Whether
- * an order may be given is the answer of its row, which the caller asks before it sends (Q-53-1).
+ * The orders of a key of the bridge, by the table that all three clients read
+ * (`fixtures/space/bridge_keys.json`). Empty when the key has nothing to act on. Whether an order may be
+ * given is the answer of its row, which the caller asks before it sends (Q-53-1).
  */
 export function resolveSpaceBridgeHotkey(
   key: string,
   snap: SpaceFireSnapshot,
-  { salvoCount = 1, slew = null, collar = null }: SpaceHotkeyAim = {},
+  { salvoCount = 1, slew = null, rock = null, standoffReset = null, inEncounter = false, lockIsDerelict = false }: SpaceHotkeyAim = {},
 ): string[] {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const only = (line: string | null) => (line ? [line] : []);
@@ -3196,15 +3215,13 @@ export function resolveSpaceBridgeHotkey(
       return only(buildProgradeSlewCommand(snap, false));
     case "j":
       return only(slew);
-    case "h": {
-      // Review B-09: Server `+helm/match` accepts only asteroid pockets A/B/C inside a cluster.
-      // B-005: with no approach under way, the key matches the rock the collar panel shows.
-      const collarRock = collar && !collar.matched ? collar.rockId : "";
-      const rockId = (snap.mining?.approachingRock ?? collarRock).trim().toUpperCase();
-      return /^[ABC]$/.test(rockId) ? [`+helm/match ${rockId}`] : [];
-    }
+    case "h":
+      if (inEncounter) return ["+helm/guidance match"];
+      return rock && !rockIsMatched(snap, rock) ? [`+helm/match ${rock}`] : [];
     case "y":
-      return lockId ? [`+helm/approach ${lockId}`] : [];
+      if (lockId && lockIsDerelict) return [`+helm/approach ${lockId}`];
+      if (rock) return only(rockIsMatched(snap, rock) ? standoffReset : `+helm/approach ${rock}`);
+      return inEncounter ? ["+helm/guidance intercept"] : [];
     default:
       return [];
   }

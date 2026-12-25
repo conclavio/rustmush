@@ -12,9 +12,7 @@ pub(crate) use commands::describe as describe_terms;
 pub(crate) use commands::{SWITCHES, command, handles};
 
 use crate::port_tick::{Read, Reads};
-use mush_core::{
-    CanonicalHash, CanonicalId, ClockRef, ClockStamp, Flags, GOD, ObjId, ObjKind, World,
-};
+use mush_core::{CanonicalHash, CanonicalId, ClockRef, ClockStamp, GOD, ObjId, ObjKind, World};
 pub use mush_tactics::field_ops::NpcMissionScope;
 pub use runtime::{
     CAPTURED_ACTION, CapturedHandles, CrewHandles, action_descriptor, captured_action_descriptor,
@@ -100,17 +98,15 @@ pub(crate) struct HireOffer {
 fn present(world: &World, actor: ObjId, kind: ObjKind) -> Option<ObjId> {
     let object = world.get(actor)?;
     if object.kind != kind
-        || object.flags.intersects(Flags::GOING | Flags::DARK)
+        || !crate::marks::in_the_open(world, actor)
         || mush_sim::deployed::is_custodied(world, actor)
     {
         return None;
     }
     let room = object.location?;
-    world.get(room).filter(|room| {
-        room.kind == ObjKind::Room
-            && !room.flags.intersects(Flags::GOING | Flags::DARK)
-            && room.contents.contains(&actor)
-    })?;
+    world
+        .get(room)
+        .filter(|room| room.kind == ObjKind::Room && room.contents.contains(&actor))?;
     Some(room)
 }
 

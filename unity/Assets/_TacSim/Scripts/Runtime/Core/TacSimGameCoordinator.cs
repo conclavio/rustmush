@@ -103,6 +103,7 @@ namespace TacSim.Core
 
             if (TradeState == null)
                 TradeState = new TacSimTradeAndShipState();
+            TradeState.SupplyRun = _coordinatorBatchQueue;
 
             if (StationWorld == null)
             {
@@ -1897,7 +1898,7 @@ namespace TacSim.Core
 
         public void SyncStageDirectorForTests(bool isAboardShip = false) => _stageDirector?.SyncFrame(isAboardShip, isTextInputFocused: false);
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
-        public void TriggerSpaceCombatHotkeyForTests(string actionKey, bool shiftHeld = false) => HandleSpaceCombatHotkey(actionKey, shiftHeld);
+        public void TriggerSpaceCombatHotkeyForTests(string actionKey) => HandleSpaceCombatHotkey(actionKey);
         public void DispatchCommandForTests(string cmd) => ExecutePlayerCommand(cmd);
         public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None, bool isError = false) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText, isError);
         public void SimulateServerNarrativeForTests(MushNarrativeEvent nar) => HandleServerNarrative(nar);
@@ -1911,14 +1912,14 @@ namespace TacSim.Core
                 Hud?.FloatingCallouts?.ShowCallout("WEAPONS FREE — FIRING", new Color(1f, 0.44f, 0.28f, 1f));
         }
 
-        private void HandleSpaceCombatHotkey(string actionKey, bool shiftHeld)
+        private void HandleSpaceCombatHotkey(string actionKey)
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
             int salvo = Hud?.Overlays != null ? Hud.Overlays.SpaceTorpedoSalvoCount : 1;
             string lockId = SpaceStage.ActiveLock != null ? SpaceStage.ActiveLock.ShipId : SpaceStage.LockedContactId;
             string cmd = TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand(
-                actionKey, lockId, salvo, shiftHeld, SpaceStage.PdcModeLabel);
+                actionKey, lockId, salvo, SpaceStage.PdcModeLabel);
             if (string.IsNullOrEmpty(cmd) || !GivePanelCommand(cmd)) return;
 
             string callout = actionKey == "beam"
@@ -1929,7 +1930,7 @@ namespace TacSim.Core
                         ? "SPINAL RAILGUN FIRED [F3]"
                         : (actionKey == "pdc"
                             ? (string.Equals(cmd, "+tac/pdc auto", StringComparison.OrdinalIgnoreCase)
-                                ? (shiftHeld ? "PDC AUTO ENGAGED [SHIFT+P]" : "PDC AUTO ENGAGED [P]")
+                                ? "PDC AUTO ENGAGED [P]"
                                 : "PDC MANUAL [P]")
                             : "TACTICAL SCAN PING [R]")));
             Color col = actionKey == "pdc"
@@ -4673,7 +4674,7 @@ namespace TacSim.Core
         /// <summary>A trade is on its way until its batch is over and the board has been read after it.</summary>
         private void SettleTrades()
         {
-            if (!_coordinatorBatchQueue.IsInFlight && !Hud.BatchQueue.IsInFlight) TradeState.SettleTrades();
+            if (!TradeState.IsRunOut) TradeState.SettleTrades();
         }
 
         private static bool TryResolveVendorShopInfo(string npcName, out string shopTitle, out string[] preferredGoods)

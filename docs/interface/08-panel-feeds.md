@@ -549,7 +549,8 @@ stop, or after a step that would hold. It is null for every step in three cases:
   not there to count until it is done, as a rule in a minute or two.
 - The reader asked too often. A forecast takes work, so a reader gets it 8 times at once and then once in
   2 seconds. `forecasts_from_utc` of the plan is the second from which they get it again, so ask once more
-  then. It is null in every other case. The rest of the plan is there all the same.
+  then. It is null in every other case. The rest of the plan is there all the same. A check of a plan with
+  `+ship/order check` and the dry run of `+ship/plan` count for the same limit.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -620,6 +621,7 @@ header it has `schema`, `enabled` and the two clocks alone, and it goes by no nu
 | `act_kind` | `"spending"` when a buy is among them, else `"plain"` |
 | `most_minor` | The most that the buys with a price limit can pay, all together, or null when none has a limit. A `fill` counts as a full tank or locker. Each row has its own |
 | `unlimited_buy_count` | How many buys have no `max=`. They pay what the board asks, and are not in `most_minor` |
+| `forecasts_from_utc` | The second from which a check has forecasts again, for a player who asked too often. Null in every other case. It is one limit with that of `port.fleet` |
 | `rev` | The revision of the sailing plan |
 | `from` | The port where the first of these orders runs. Its keys are null for a ship in open space, or cleared for a place there |
 
@@ -892,7 +894,7 @@ a pair for the Concord Fleet.
 - **`mounts_here`** are the halves that stand installed in the player's room, whoever's they are, when `look` at the
   mount shows them the half. A row does not say whose it is, where the other half stands or whether the pair
   works, so do not guess at it on the screen. `can_discover` does not say either that the pair may not be complete:
-  `+relaypair/discover` says it to somebody who tries.
+  `+relaypair/discover` says it to somebody who tries. The Concord Fleet's own pair is no private pair, and has no row.
 - **One answer for every wrong number.** `+relaypair` says the same of a number that is no half and of a half that is
   somebody else's.
 - **`relay_fleet`** is null when there is no such program. How far it is goes to everybody, as with `+relayfleet`.
@@ -1573,8 +1575,10 @@ came off will take her back for them, and the `facility_id` of `last_order` only
 order. Those can name the carrier of somebody who sold her.
 
 One whose business her work is reads the quote, the flags, `facility`, `magazines` and `held_for` too:
-they hold a right over her, or are the one she is held for. To anybody else what `+bay` would not tell
-them is null, and so is the quote. The one who booked the last order reads that order whole and has
+they hold a right over her, or are the one she is held for. To anybody else, one who only stands by her
+or is held aboard her, both `+bay` and the row tell her condition, her sections and her parts, and no
+quote. What `+bay` would not tell them is null. Of a hull that they cannot see in the room they are told
+nothing, also not when `hull_id` names her. The one who booked the last order reads that order whole and has
 `can_cancel`, also when they hold no right over her any more.
 
 ## The fitting shop

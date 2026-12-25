@@ -93,7 +93,6 @@ pub(super) fn build_work_json(hook: &HookReadContext<'_>, actor: ObjId) -> Value
     );
     rows.extend(
         retrieval::orders(w)
-            .iter()
             .filter(|order| order.open() && retrieval::readers(w, order).contains(&actor))
             .map(|order| retrieval_row(w, actor, order)),
     );

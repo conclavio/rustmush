@@ -88,7 +88,7 @@ pub use pass::{
     CLOCK_GENERATION_REASON, CONTACT_TTL_SECS, DEFAULT_SIGNATURE, DeliveryReport, DetectionReport,
     MAX_ARM_DOCUMENT_BYTES, MAX_DETECTION_VISITS, MAX_ENVELOPES_PER_PASS, MAX_OBSERVERS_PER_PASS,
     MAX_REAP_PER_PASS, MAX_SUBJECTS_PER_OBSERVER, REFRESH_AFTER_SECS, Reaped, active_order,
-    active_order_from, delivery_pass, detection_pass, observers, observers_from, standing_orders,
+    delivery_pass, detection_pass, observers, observers_from, standing_orders,
 };
 pub use policy::PropagationSensorPolicy;
 pub use record::{

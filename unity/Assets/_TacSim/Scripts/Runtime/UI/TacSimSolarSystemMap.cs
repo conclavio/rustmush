@@ -1536,7 +1536,7 @@ namespace TacSim.UI
             if (_inlineTurnaroundCmds.Count > 0)
             {
                 string sends = string.Join("\n", _inlineTurnaroundCmds);
-                if (_boundTradeState.IsTradeOut(sends)) return false;
+                if (_boundTradeState.AreSuppliesOut(sends)) return false;
                 if (!_twice.PressToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl)) return true;
                 OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
                 _boundTradeState.NoteTradeSent(sends);
@@ -1559,7 +1559,7 @@ namespace TacSim.UI
 
         private bool DrawInlineFixAsSent(string sends)
         {
-            bool isOut = _boundTradeState.IsTradeOut(sends);
+            bool isOut = _boundTradeState.AreSuppliesOut(sends);
             if (isOut && _pfFixBtnLbl != null) _pfFixBtnLbl.text = TacSimHudController.SentLabel;
             if (_pfFixBtn != null) _pfFixBtn.interactable = !isOut;
             return isOut;

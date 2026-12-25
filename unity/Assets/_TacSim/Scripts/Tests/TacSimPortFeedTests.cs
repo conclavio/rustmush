@@ -533,6 +533,42 @@ namespace TacSim.Tests
             Assert.AreEqual((false, (string)null), (notes.Old, notes.Trouble));
         }
 
+        // The trouble that stood there as the act went out is not news of it, whichever answer brings it again.
+        [Test]
+        public void AnOlderAnswerAfterARefusal_GivesNoButtonBack_AndTheLossOfItsOwnReadDoes()
+        {
+            PortSectionView Notes() => Feeds.View("port.operations", "notes");
+            Show("port.operations", "notes");
+            _server.Pass(AnsweredMs);
+            _server.LatencyMs = 8 * GatherMs;
+            Feeds.Refresh("port.operations", "notes");
+            _server.Pass(GatherMs);
+            _server.LatencyMs = RecordedPortServer.UsualLatencyMs;
+            _server.Refusal = TooFast;
+            _server.Change("port.operations/notes");
+            _server.Pass(AnsweredMs);
+            _server.Silent = true;
+            var sent = new TacSim.UI.TacSimSentWords((_, _) => new List<string>());
+            Feeds.Refresh("port.operations", "notes");
+            var before = Notes();
+            Assert.AreEqual(TooFast, before.Trouble);
+            sent.Send("words", before, () => { });
+            _server.Pass(8 * GatherMs);
+            Assert.AreNotSame(before, Notes(), "the older answer came");
+            Assert.AreEqual(TooFast, Notes().Trouble);
+            sent.Settle(Notes());
+            Assert.IsTrue(sent.IsOut(Notes()));
+            _server.Pass(2 * AnswerMs);
+            Assert.IsFalse(sent.IsOut(Notes()));
+
+            // The next one is lost with the same line.
+            Feeds.Refresh("port.operations", "notes");
+            sent.Send("words", Notes(), () => { });
+            Assert.IsTrue(sent.IsOut(Notes()));
+            _server.Pass(GatherMs + 2 * AnswerMs);
+            Assert.IsFalse(sent.IsOut(Notes()));
+        }
+
         [Test]
         public void DropsAnOlderAnswerAfterANewerOne()
         {
@@ -550,6 +586,20 @@ namespace TacSim.Tests
                 Assert.AreEqual((2L, false, (string)null), (notes.Frame.Long("now_utc"), notes.Old, notes.Trouble));
                 _server.Pass(4 * GatherMs);
             }
+        }
+
+        [TestCase("true")]
+        [TestCase("false")]
+        public void AsksAgainAtOnceAfterAResumedConnection_OnWhichTheLastRequestIsNeverAnswered(string replayed)
+        {
+            _server.Silent = true;
+            Show("port.fleet", "hulls");
+            _server.Pass(GatherMs);
+            _server.Silent = false;
+            _server.Deliver("resumed", $@"{{""replayed"":{replayed}}}");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(2, _server.Asked.Count);
+            Assert.IsFalse(Data("port.fleet", "hulls").Old);
         }
 
         [Test]
@@ -853,6 +903,15 @@ namespace TacSim.Tests
             Assert.AreEqual(2, _server.Asked.Count);
             Assert.IsFalse(Data("port.trade", "ship").Old);
             CollectionAssert.IsEmpty(panels);
+        }
+
+        [Test]
+        public void ATabInALineGoesOutAsASpace_AndALineBreakDoesNotGoOut()
+        {
+            _server.Client.SendLine("+scene/pose one\ttwo");
+            _server.Client.SendLine("+scene/pose one\ntwo");
+            _server.Pass(0);
+            CollectionAssert.AreEqual(new[] { "+scene/pose one two" }, _server.Commands);
         }
 
         [Test]

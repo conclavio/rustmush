@@ -1459,7 +1459,8 @@ export function estimateDestinationCargoPayout(
   if (!destPort) return null;
   const d = destPort.trim().toLowerCase();
   const port = MARKET_PORT_IDS.find((id) => id === resolveCanonicalVenuePortId(d)) ?? null;
-  const hasBulletins = Boolean(marketBulletins?.byGood && Object.keys(marketBulletins.byGood).length > 0);
+  // One that was read and names no good is a bulletin too: then no port has a price.
+  const hasBulletins = marketBulletins != null;
   if (!port && !hasBulletins) return null;
 
   let destLabel = port ? PORTS[port].name : destPort.trim();
@@ -2441,6 +2442,13 @@ function resolveDestinationRefBidMinor(
   return null;
 }
 
+/** What the port's house posts for a good, for the time before the first bulletin is read. */
+function postedRefBid(destPort: string, goodSlug: string): { bidMinor: number; bidQty: number } | null {
+  const port = MARKET_PORT_IDS.find((id) => id === resolveCanonicalVenuePortId(destPort.trim().toLowerCase()));
+  const posted = port && postedBid(port, goodSlug);
+  return posted ? { bidMinor: posted.price_minor, bidQty: posted.cap } : null;
+}
+
 export interface DestinationCargoNetPnl {
   payout: DestinationCargoPayout;
   hasBasis: boolean;
@@ -2486,7 +2494,10 @@ export function estimateDestinationCargoNetPnl(
   let totalBasisMinor = 0;
   let hasUnknownCost = false;
   for (const [slug, heldQty] of qtyBySlug.entries()) {
-    const bidInfo = resolveDestinationRefBidMinor(destPort, slug, marketBulletins);
+    // The same prices as in the payout above.
+    const bidInfo = marketBulletins
+      ? resolveDestinationRefBidMinor(destPort, slug, marketBulletins)
+      : postedRefBid(destPort, slug);
     if (!bidInfo || bidInfo.bidMinor <= 0 || bidInfo.bidQty <= 0) continue;
     // Review B-80: Cap valued quantity by destination `bidQty`.
     const sellableQty = Math.min(heldQty, bidInfo.bidQty);

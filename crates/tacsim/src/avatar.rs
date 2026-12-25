@@ -841,6 +841,8 @@ impl WorldObserver for AvatarMoveObserver {
             return;
         }
         let (who, room, include_subject) = match *ev {
+            // Somebody who is off is in no full frame either. Their look goes out when they come on.
+            WorldEvent::Moved { who, .. } if !ctx.w.is_connected(who) => return,
             WorldEvent::Moved { who, to, .. } => (who, to, false),
             // Review B-37: broadcast saved custom avatar when a player connects in place so
             // existing room occupants see it without waiting for a room re-entry.
@@ -1449,6 +1451,35 @@ mod tests {
         };
         assert!(data["avatars"].get(dark_bob.to_string()).is_none());
         assert!(data["avatars"].get(offline.to_string()).is_none());
+    }
+
+    /// The full frame leaves out whoever is off, so a move of theirs sends no look either.
+    #[test]
+    fn a_player_who_is_moved_while_off_sends_no_look() {
+        let mut tw = boot_avatar_world();
+        let alice = tw.spawn_player("Alice");
+        let spec = AvatarSpec::default_for(AvatarArchetype::Celeste).to_wire();
+        let w = tw.world_mut();
+        let bay = w.create(ObjKind::Room, "Bay", GOD, None).expect("bay");
+        let bob = w.create(ObjKind::Player, "Bob", GOD, Some(bay));
+        let bob = bob.expect("bob");
+        w.set_attr(bob, AVATAR_ATTR, Attr::text(spec.as_str(), bob))
+            .expect("attr");
+        let hall = tw.world().get(alice).and_then(|o| o.location);
+        let hall = hall.expect("a room");
+        let looks = |events: &[(Audience, OutputEvent)]| {
+            events.iter().any(|(audience, event)| {
+                *audience == Audience::Actor(alice)
+                    && matches!(event, OutputEvent::Panel { feed, data, .. }
+                        if feed == AVATAR_FEED && !data["updates"][bob.to_string()].is_null())
+            })
+        };
+        let there = format!("@teleport {bob}={hall}");
+        assert!(!looks(&tw.run(GOD, &there)));
+        assert_eq!(tw.world().get(bob).and_then(|o| o.location), Some(hall));
+        let _ = tw.run(GOD, &format!("@teleport {bob}={bay}"));
+        tw.world_mut().set_connected(bob, true);
+        assert!(looks(&tw.run(GOD, &there)));
     }
 
     #[test]

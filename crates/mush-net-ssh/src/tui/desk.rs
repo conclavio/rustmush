@@ -15,7 +15,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::Value;
 
 use super::backend::sanitize_control_sequences as sanitize;
@@ -29,6 +29,8 @@ use super::render::{clean, dim_span_owned, wrap_spans};
 const LOG_CAP: usize = 2_000;
 /// The width of a desk, with the border. A terminal has 120 columns at least.
 const DESK_WIDTH: u16 = 116;
+/// On fewer rows a desk is not open: its keys would act on rows that nobody sees.
+pub(super) const DESK_MIN_ROWS: u16 = 16;
 /// The most rows of a desk.
 const DESK_HEIGHT: u16 = 40;
 /// The most rows of the game's last answers below the details of a row.
@@ -363,6 +365,8 @@ impl<T: DeskTab> DeskState<T> {
         self.cursor = 0;
         self.at = None;
         self.missing = None;
+        // Of the rows of the tab that was here before.
+        self.ran_out = None;
         self.armed = None;
         self.opened = None;
         self.detail_scroll = 0;
@@ -635,26 +639,11 @@ impl<T: DeskTab> DeskState<T> {
     }
 
     pub fn draw(&self, frame: &mut Frame<'_>, area: Rect, feeds: DeskFeeds<'_>) {
-        if !self.open || area.width < 4 || area.height < 3 {
+        if !self.open || area.height < DESK_MIN_ROWS {
             return;
         }
         let border = Style::default().fg(T::COLOR);
         let window = Block::default().borders(Borders::ALL).border_style(border);
-        if area.width < 52 || area.height < 16 {
-            frame.render_widget(Clear, area);
-            let block = window.title(format!(" {}: {} ", T::DESK, self.tab.label()));
-            let inner = block.inner(area);
-            frame.render_widget(block, area);
-            frame.render_widget(
-                Paragraph::new(Line::from(Span::styled(
-                    "Esc: close — resize window to view",
-                    Style::default().fg(Color::Yellow),
-                )))
-                .wrap(Wrap { trim: true }),
-                inner,
-            );
-            return;
-        }
         let w = area.width.min(DESK_WIDTH);
         let h = area.height.min(DESK_HEIGHT);
         let popup = Rect {

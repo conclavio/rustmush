@@ -25,7 +25,7 @@ use serde_json::Value;
 use super::app::TuiManifest;
 
 /// The most feeds the store keeps.
-pub const MAX_TUI_FEEDS: usize = 32;
+pub const MAX_TUI_FEEDS: usize = 64;
 /// The most `.roll` frames the rolls ring keeps.
 pub const ROLLS_RING: usize = 100;
 /// The most messages kept per channel.
@@ -773,7 +773,8 @@ impl PanelStore {
             st.updated_at = now;
             return PanelOutcome::Stored;
         }
-        if self.feeds.len() >= MAX_TUI_FEEDS && !feed.starts_with("port.") {
+        if self.feeds.len() >= MAX_TUI_FEEDS {
+            tracing::warn!(%feed, "the terminal holds {MAX_TUI_FEEDS} feeds and drops this one");
             return PanelOutcome::Ignored;
         }
         self.feeds.insert(
@@ -950,10 +951,6 @@ mod tests {
             );
         }
         assert_eq!(st.feeds().len(), MAX_TUI_FEEDS);
-        let trade = SmolStr::new("port.trade");
-        let ship = serde_json::json!({"ship": null});
-        st.apply_panel(&trade, PanelFrameKind::Keyframe, &ship, 0);
-        assert_eq!(st.get("port.trade"), Some(&ship), "past the limit too");
         let huge = Value::String("x".repeat(MAX_VIEW_DATA_BYTES + 1));
         assert_eq!(
             st.apply_panel(&f, PanelFrameKind::Keyframe, &huge, 0),
