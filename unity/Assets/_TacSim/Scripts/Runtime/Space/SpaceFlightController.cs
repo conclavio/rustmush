@@ -557,6 +557,10 @@ namespace TacSim.Space
             int count = _radarBlips.Count;
             if (count == 0) return false;
             int dir = direction < 0 ? -1 : 1;
+            // The next one is the one after the lock.
+            int locked = string.IsNullOrEmpty(LockedContactId) ? -1
+                : _radarBlips.FindIndex(b => string.Equals(b.Id, LockedContactId, StringComparison.OrdinalIgnoreCase));
+            if (locked >= 0) _cycleBlipIndex = locked;
             if (_cycleBlipIndex < 0 || _cycleBlipIndex >= count)
                 _cycleBlipIndex = dir < 0 ? 0 : -1;
             for (int step = 0; step < count; step++)
@@ -4656,7 +4660,6 @@ namespace TacSim.Space
             _dockingKeyHeld = flies;
             ProcessDockingHotkeys(
                 Input.GetKeyDown(KeyCode.X),
-                Input.GetKeyDown(KeyCode.G),
                 Input.GetKeyDown(KeyCode.Backspace));
 
             _dockingAccumulatorS += Mathf.Min(0.1f, Time.unscaledDeltaTime);
@@ -4899,21 +4902,16 @@ namespace TacSim.Space
             return true;
         }
 
-        public bool ProcessDockingHotkeys(bool keyXDown, bool keyGDown, bool keyBackspaceDown)
+        public bool ProcessDockingHotkeys(bool keyXDown, bool keyBackspaceDown)
         {
             if (KeyboardSuspended || ActiveDockingSession == null || _tapeSubmittedAwaitingServer)
                 return false;
             bool handled = false;
-            if ((keyXDown || keyGDown || keyBackspaceDown) && !MayOrder(DockingOrder))
+            if ((keyXDown || keyBackspaceDown) && !MayOrder(DockingOrder))
                 return true;
             if (keyXDown)
             {
                 _pendingDampenerToggle = true;
-                handled = true;
-            }
-            if (keyGDown)
-            {
-                GuidanceAssistEnabled = !GuidanceAssistEnabled;
                 handled = true;
             }
             if (keyBackspaceDown)
@@ -4926,29 +4924,32 @@ namespace TacSim.Space
 
         public DockingControlInput SamplePilotDockingInput()
         {
-            if (KeyboardSuspended)
-                return default;
+            return KeyboardSuspended ? default : SanitizePilotDockingInput(DockingInputOf(Input.GetKey));
+        }
 
+        /// <summary>What the held keys ask of the thrusters, as on the other two clients (`bridge_keys.json`).</summary>
+        public static DockingControlInput DockingInputOf(Func<KeyCode, bool> held)
+        {
             var inp = new DockingControlInput();
-            if (Input.GetKey(KeyCode.D)) inp.TransX = 1;
-            else if (Input.GetKey(KeyCode.A)) inp.TransX = -1;
+            if (held(KeyCode.D)) inp.TransX = 1;
+            else if (held(KeyCode.A)) inp.TransX = -1;
 
-            if (Input.GetKey(KeyCode.W)) inp.TransY = 1;
-            else if (Input.GetKey(KeyCode.S)) inp.TransY = -1;
+            if (held(KeyCode.W)) inp.TransY = 1;
+            else if (held(KeyCode.S)) inp.TransY = -1;
 
-            if (Input.GetKey(KeyCode.R) || Input.GetKey(KeyCode.Space)) inp.ClosurePulse = 1;
-            else if (Input.GetKey(KeyCode.F) || Input.GetKey(KeyCode.LeftControl)) inp.ClosurePulse = -1;
+            if (held(KeyCode.R)) inp.ClosurePulse = 1;
+            else if (held(KeyCode.F)) inp.ClosurePulse = -1;
 
-            if (Input.GetKey(KeyCode.UpArrow)) inp.PitchTrim = 1;
-            else if (Input.GetKey(KeyCode.DownArrow)) inp.PitchTrim = -1;
+            if (held(KeyCode.UpArrow)) inp.PitchTrim = 1;
+            else if (held(KeyCode.DownArrow)) inp.PitchTrim = -1;
 
-            if (Input.GetKey(KeyCode.RightArrow)) inp.YawTrim = 1;
-            else if (Input.GetKey(KeyCode.LeftArrow)) inp.YawTrim = -1;
+            if (held(KeyCode.RightArrow)) inp.YawTrim = 1;
+            else if (held(KeyCode.LeftArrow)) inp.YawTrim = -1;
 
-            if (Input.GetKey(KeyCode.E)) inp.RollTrim = 1;
-            else if (Input.GetKey(KeyCode.Q)) inp.RollTrim = -1;
+            if (held(KeyCode.E)) inp.RollTrim = 1;
+            else if (held(KeyCode.Q)) inp.RollTrim = -1;
 
-            return SanitizePilotDockingInput(inp);
+            return inp;
         }
 
         public DockingControlInput ResolveEffectiveDockingInput(DockingControlInput manualInput)

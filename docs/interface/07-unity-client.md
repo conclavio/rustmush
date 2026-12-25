@@ -53,7 +53,7 @@ in `Scripts/Runtime/UI`.
 | J | quests, passages, surveys and claims | `TacSimQuestJournal` |
 | O | who is on, mail, channels, squad | `TacSimSocialAndMailModal` |
 | L | scenes, contacts, factions, territory | `TacSimSceneAndIntelModal` |
-| F1 | keys, and four command macros for F5 to F8 | `TacSimKeybindHelp` |
+| F1 or ? | keys, and four command macros for F5 to F8 | `TacSimKeybindHelp` |
 | F9, F11 | hide the HUD; full screen | `TacSimDisplayOptions` |
 | F10 | mind market, holdings, workshop and live trace | `TacSimMindTerminal` |
 | F12 | report a bug, with a screenshot | `TacSimBugReportModal` |
@@ -66,11 +66,16 @@ tabs are the exchange, price history, jobs, industry and the sailing plan.
 first row, and so the one that Enter runs, when no entry holds your words.
 
 **Some letter keys are taken while you are at the controls**, so their windows do not open on them:
-- at the helm in space, G, O and J;
+- at the helm in space, G, O and J, and F1, which fires the lasers (`?` still shows the keys);
 - in the arena, G, M, N and L;
 - while docking by hand, all eight letters in the table.
 
 A window that is already open still closes on its key, except G while docking.
+
+**The keys of the bridge** do the same on all three clients. The table is in [the help on
+space](../help/space.md), under "The keys of the bridge". The file
+`web/src/lib/fixtures/space/bridge_keys.json` holds it for the tests: `TacSimBridgeKeyTests.cs` here,
+`bridgeKeys.test.ts` on the web and `tui/pixel/bridge_keys.rs` in the terminal press every key of it.
 
 **The stages.** The scene follows where the character is.
 

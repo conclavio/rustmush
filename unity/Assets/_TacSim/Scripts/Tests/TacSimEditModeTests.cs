@@ -3053,11 +3053,11 @@ namespace TacSim.Tests
 
                 // U-H13: KeyboardSuspended blocks Backspace abort & hotkeys
                 space.KeyboardSuspended = true;
-                Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: true, keyGDown: true, keyBackspaceDown: true));
+                Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: true, keyBackspaceDown: true));
                 Assert.IsFalse(space.HasPendingDockingAbort);
                 Assert.AreEqual(default(DockingControlInput), space.SamplePilotDockingInput());
                 space.KeyboardSuspended = false;
-                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true));
+                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyBackspaceDown: true));
                 Assert.IsTrue(space.HasPendingDockingAbort);
 
                 // U-H20: Refused cockpit ignored; holotank torpedoes rendered; contact Transform reused across updates
@@ -29715,8 +29715,7 @@ namespace TacSim.Tests
                     // Wave DI: J (Aim/Lead slew), O (Align Prograde), Y (Approach Lock) hotkeys
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.O));
                     Assert.AreEqual("+helm/heading 45,10", dhCmd);
-                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.Y));
-                    Assert.AreEqual("+helm/approach raider_cx", dhCmd);
+                    Assert.IsFalse(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.Y), "Y must not dispatch +helm/approach for a ship lock");
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.J));
                     StringAssert.StartsWith("+helm/heading ", dhCmd);
                 }
@@ -30292,11 +30291,11 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
                 StringAssert.Contains("ETA 6.0s", hud.TacticalBrackets.DockingReticleStatusSnapshot);
                 Assert.AreEqual("DAMP: COUPLED [X]", hud.TacticalBrackets.DockDampenersButtonLabelSnapshot);
-                Assert.AreEqual("ASSIST: OFF [G]", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
+                Assert.AreEqual("ASSIST: OFF", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
                 Assert.IsTrue(hud.TacticalBrackets.ClickDockAssistForTests());
                 Assert.IsTrue(space.GuidanceAssistEnabled);
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
-                Assert.AreEqual("ASSIST: ON [G]", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
+                Assert.AreEqual("ASSIST: ON", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
                 Assert.IsTrue(hud.TacticalBrackets.ClickDockDampenersForTests());
                 Assert.IsTrue(space.HasPendingDampenerToggle);
                 space.StopDockingSession();
@@ -37210,7 +37209,7 @@ namespace TacSim.Tests
 
                 // 1. Space Helm seated: T dispatches Torpedo Salvo and F dispatches Spinal Railgun (1:1 with [F1] Keybind Help & Web)
                 var dispatched = new System.Collections.Generic.List<string>();
-                hud.OnSpaceCombatHotkeyRequested += (act, _) => dispatched.Add(act);
+                hud.OnSpaceCombatHotkeyRequested += act => dispatched.Add(act);
                 overlays.SetHelmSeatedVisible(false);
                 Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.T), "T must not fire torpedoes when not at Space Helm");
                 Assert.IsFalse(hud.TryDispatchSpaceWeaponHotkey(UnityEngine.KeyCode.F), "F must not fire railgun when not at Space Helm");
@@ -38106,7 +38105,7 @@ namespace TacSim.Tests
                     ""fire"": { ""mounts"": [] }
                 }"));
                 spaceCmds.Clear();
-                coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: false);
+                coord.TriggerSpaceCombatHotkeyForTests("pdc");
                 CollectionAssert.AreEqual(new[] { "+tac/pdc manual" }, spaceCmds);
                 Assert.AreEqual("PDC MANUAL [P]", coord.Hud.FloatingCallouts.LastShownText);
 
@@ -38115,14 +38114,9 @@ namespace TacSim.Tests
                     ""fire"": { ""mounts"": [] }
                 }"));
                 spaceCmds.Clear();
-                coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: false);
+                coord.TriggerSpaceCombatHotkeyForTests("pdc");
                 CollectionAssert.AreEqual(new[] { "+tac/pdc auto" }, spaceCmds);
                 Assert.AreEqual("PDC AUTO ENGAGED [P]", coord.Hud.FloatingCallouts.LastShownText);
-
-                spaceCmds.Clear();
-                coord.TriggerSpaceCombatHotkeyForTests("pdc", shiftHeld: true);
-                CollectionAssert.AreEqual(new[] { "+tac/pdc auto" }, spaceCmds);
-                Assert.AreEqual("PDC AUTO ENGAGED [SHIFT+P]", coord.Hud.FloatingCallouts.LastShownText);
 
                 // 2. Ground Arena hotkeys: Shift+N detachment NEGATIVE, Y switch-to-WILCO, Shift+F auto-fire with dry guard, X All Stop
                 var arena = coord.ArenaStage;
@@ -40539,9 +40533,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, sanitized.TransX);
                 Assert.AreEqual(0, sanitized.TransY);
                 Assert.AreEqual(0, sanitized.ClosurePulse);
-                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: true, keyGDown: true, keyBackspaceDown: false));
+                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: true, keyBackspaceDown: false));
                 Assert.AreEqual(SpaceOrderFrames.Wrecked, coord.Hud.FloatingCallouts.LastShownText);
-                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true));
+                Assert.IsTrue(space.ProcessDockingHotkeys(keyXDown: false, keyBackspaceDown: true));
                 space.StopDockingSession();
             }
             finally
@@ -40741,7 +40735,7 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 overlays.OnCommandRequested += sent.Add;
                 var hotkeys = new List<string>();
-                hud.OnSpaceCombatHotkeyRequested += (k, _) => hotkeys.Add(k);
+                hud.OnSpaceCombatHotkeyRequested += k => hotkeys.Add(k);
                 hud.OnSpaceQuickFireRequested += () => hotkeys.Add("beam");
 
                 overlays.SetHelmSeatedVisible(true);
@@ -44541,7 +44535,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("COUPLED", hud.DockingTelemetrySnapshot);
                 StringAssert.DoesNotContain("ENGAGED", hud.DockingTelemetrySnapshot);
                 StringAssert.Contains("Dampeners [X]: <b>OFFLINE</b>", hud.DockingTelemetrySnapshot);
-                StringAssert.Contains("Guidance Assist [G]: <b>OFF</b>", hud.DockingTelemetrySnapshot);
+                StringAssert.Contains("Guidance Assist: <b>OFF</b>", hud.DockingTelemetrySnapshot);
             }
             finally
             {
@@ -45356,7 +45350,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("standard", coord.SpaceStage.EmconPosture, "B-24: Server STD must normalize to standard");
                 cmds.Clear();
                 coord.TriggerSpaceQuickFireForTests();
-                coord.TriggerSpaceCombatHotkeyForTests("beam", shiftHeld: false);
+                coord.TriggerSpaceCombatHotkeyForTests("beam");
                 Assert.AreEqual(0, cmds.Count, "B-08: Disabled hull must block weapon fire");
 
                 // B-07 + B-12: Operational hull with neutral lock blocks weapons; hostile torpedo aimed at wingman (> 1 km from self) counts INBOUND while wingman friendly torpedo counts OUTBOUND
@@ -45389,7 +45383,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, coord.SpaceStage.OutboundTorpedoCount, "B-12: Wingman friendly torpedo must count as outbound");
                 cmds.Clear();
                 coord.TriggerSpaceQuickFireForTests();
-                coord.TriggerSpaceCombatHotkeyForTests("beam", shiftHeld: false);
+                coord.TriggerSpaceCombatHotkeyForTests("beam");
 
                 // B-09: Asteroid cluster pocket B selected via mining telemetry -> MATCH TGT emits `+helm/match B`
                 coord.Hud.Overlays.SetHelmSeatedVisible(true);

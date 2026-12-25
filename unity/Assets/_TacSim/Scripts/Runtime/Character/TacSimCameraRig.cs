@@ -104,6 +104,28 @@ namespace TacSim.Character
             return BridgeHoloZoomFactor;
         }
 
+        private static readonly KeyCode[] BridgeViewKeys =
+        {
+            KeyCode.Equals, KeyCode.Minus, KeyCode.KeypadMinus, KeyCode.Comma, KeyCode.A, KeyCode.Period, KeyCode.D
+        };
+        public float BridgeHoloYawDeg => _bridgeHoloYawDeg;
+
+        /// <summary>A key of the bridge that turns or zooms the holo-tank, as on the other two clients
+        /// (`bridge_keys.json`). The pilot sits, so A and D walk nowhere.</summary>
+        public void PressBridgeViewKey(KeyCode key)
+        {
+            switch (key)
+            {
+                case KeyCode.Equals: StepBridgeHoloZoom(+1); break;
+                case KeyCode.Minus:
+                case KeyCode.KeypadMinus: StepBridgeHoloZoom(-1); break;
+                case KeyCode.Comma:
+                case KeyCode.A: _bridgeHoloYawDeg -= 15f; break;
+                case KeyCode.Period:
+                case KeyCode.D: _bridgeHoloYawDeg += 15f; break;
+            }
+        }
+
         public void ResetBridgeHoloView()
         {
             bridgeHoloDistance = 2.55f;
@@ -517,14 +539,10 @@ namespace TacSim.Character
                     float zoomScale = ZoomSpeedPct / 100f;
                     bridgeHoloDistance = Mathf.Clamp(bridgeHoloDistance - scroll * 0.34f * zoomScale, minBridgeHoloDistance, maxBridgeHoloDistance);
                 }
-                if (!overUi && (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)))
-                {
-                    StepBridgeHoloZoom(+1);
-                }
-                else if (!overUi && (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)))
-                {
-                    StepBridgeHoloZoom(-1);
-                }
+                // With Shift it is `+`, which opens the command line.
+                bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                foreach (KeyCode key in BridgeViewKeys)
+                    if (!overUi && Input.GetKeyDown(key) && !(shift && key == KeyCode.Equals)) PressBridgeViewKey(key);
             }
             else
             {

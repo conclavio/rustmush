@@ -827,7 +827,7 @@ namespace TacSim.Tests
             Hud();
             Assert.IsFalse(coord.Hud.GetDockingButtonInteractableForTests("abort"));
             Assert.IsFalse(space.TriggerDockingAbort());
-            Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true));
+            Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: false, keyBackspaceDown: true));
             Assert.IsFalse(space.HasPendingDockingAbort);
             space.StartDockingWithOrders(Run(3));
             Hud();

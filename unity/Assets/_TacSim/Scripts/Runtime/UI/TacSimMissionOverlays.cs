@@ -1258,6 +1258,22 @@ namespace TacSim.UI
                 return false;
             return GiveSpaceOrder($"+helm/match {rockId}");
         }
+        /// <summary>H: in an encounter she matches her lock (Q-53-15), and in a cluster the rock.</summary>
+        public bool GiveMatchByKey() => _space != null && (_space.IsInActiveSpaceBubble()
+            ? GiveSpaceOrder(TacSimSpaceCombatTactics.MatchCommand)
+            : ClickSpaceMatchLockForTests());
+
+        /// <summary>Y: she approaches the derelict on her lock or the rock, and intercepts any other lock.</summary>
+        public bool GiveApproachByKey()
+        {
+            if (_space == null) return false;
+            if (_space.IsLockedContactDerelictOrFriendly(out bool derelict) && derelict)
+                return MushProtocol.TryValidateSafeCommandToken(SpaceLockId, out string hulk) && GiveSpaceOrder($"+helm/approach {hulk}");
+            if (IsClusterAsteroidPocketId(_space.SelectedRockId))
+                return GiveSpaceOrder($"+helm/approach {_space.SelectedRockId.Trim().ToUpperInvariant()}");
+            return _space.IsInActiveSpaceBubble() && GiveSpaceOrder(TacSimSpaceCombatTactics.InterceptCommand);
+        }
+
         public bool ClickSpaceDecoupleForTests() => GiveSpaceOrder("+helm/decouple");
         public bool ClickSpaceFlipRetroForTests()
         {
