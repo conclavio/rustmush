@@ -1672,13 +1672,6 @@ describe("the cockpit feeds", () => {
     expect(lineTexts(app)).toContain("Not connected — command dropped.");
   });
 
-  it("a lost connection says how many commands of a run were not sent (53a B-229)", () => {
-    const { app, ws } = boot(ARENA_PANELS);
-    app.tacsim.batchDispatcher.enqueue(["+works/collect 1", "+works/collect 2", "+works/collect 3"], () => {});
-    ws.drop();
-    expect(lineTexts(app)).toContain("The connection was lost. 2 more commands were not sent.");
-  });
-
   it("a notice is rung once: the bridge's copy of its sentence is not a reply", () => {
     // What the bridge really sends each pulse (`arena_bridge.rs`, `on_frames`):
     // every notice's sentence as a `Sys` line tagged `arena-notice`, THEN the

@@ -264,7 +264,8 @@ function magazines(row: Row): BayGroup {
   const rows = listOf(row["magazines"]);
   const lines = rows?.map((magazine) => {
     const { rounds, rounds_max: most } = magazine;
-    const good = magazine["good_label"] === null ? "canisters" : `rounds, loaded with ${said(magazine["good_label"])}`;
+    // Null when no good of the market loads it.
+    const good = magazine["good_label"] === null ? "rounds" : `rounds, loaded with ${said(magazine["good_label"])}`;
     const full = typeof rounds === "number" && typeof most === "number" && rounds >= most;
     return line(`${said(magazine["mount"])}: ${said(rounds)}/${said(most)} ${good}`, !full);
   });

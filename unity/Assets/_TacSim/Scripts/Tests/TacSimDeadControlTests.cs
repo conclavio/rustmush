@@ -51,15 +51,15 @@ namespace TacSim.Tests
             StringAssert.Contains("\"tow\"", acts);
 
             // These act on the client alone. The four families ask the server for a panel, not with a line.
-            var quiet = new Regex("^(?:VOLATILES|METALS|STRATEGIC|CARBON|POCKETS: .*|DRIVE .*|AT .*|PLANET CHART \\[G\\]|CAB / CHASE CAM|RIG \\d.*)$");
+            var quiet = new Regex("^(?:VOLATILES|METALS|STRATEGIC|CARBON|POCKETS: .*|DRIVE .*|AT .*|PLANET CHART \\[G\\]|STAKE CLAIM|CAB / CHASE CAM|RIG \\d.*)$");
             var sentBy = new Dictionary<string, string>();
             foreach (string frame in new[]
             {
-                SiteFrame(@"{ ""slot"": 1, ""mark"": ""#1"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 in bay"" }", ""),
-                SiteFrame(@"{ ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 1"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": null, ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 2"" }",
-                          @"{ ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""line"": ""B 30m E strategic_ore rich pocket"" }"),
-                SiteFrame(@"{ ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 1"",
+                SiteFrame(@"{ ""slot"": 1, ""mark"": ""#1"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 in bay"" }", ""),
+                SiteFrame(@"{ ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper_kg"": 4000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": null, ""charge_pct"": 90, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2"" }",
+                          @"{ ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""B 30m E strategic_ore rich pocket"" }"),
+                SiteFrame(@"{ ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper_kg"": 4000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"",
                               ""run"": { ""k"": 2, ""cycles"": 5 }, ""plan"": { ""state"": ""live"", ""step"": 3, ""steps"": 9 } }", "")
             })
             {
@@ -72,6 +72,7 @@ namespace TacSim.Tests
                     var sent = new List<string>();
                     coord.OnCommandDispatched += sent.Add;
                     coord.SurfaceStage.EnterSurfaceMode();
+                    ClaimsFeed.Place(coord.SurfaceStage, ("#1", "bay"), ("#2", "bay"));
                     coord.SurfaceStage.ApplySiteMapFrame(JsonNode.Parse(frame));
                     var panel = Part(coord.Hud.gameObject, "SurfaceMiningHud");
                     Assert.IsTrue(panel.activeSelf);
@@ -117,67 +118,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+tv/1 plan B family=strategic go", sentBy["AUTO-FILL (B)"]);
             Assert.AreEqual("+tv/1 plan clear", sentBy["CLEAR PLAN (3/9)"]);
             Assert.AreEqual("+tv/1 mine stop", sentBy["STOP RUN (2/5)"]);
-        }
-
-        [Test]
-        public void ThePostureButton_ShowsWhatTheServerSaysEachRigHolds()
-        {
-            // The answers of posture/order.rs, filled as `tv()` fills them.
-            string source = File.ReadAllText(RepoPath("crates/tacsim/src/posture/order.rs"));
-            string Said(string name, int rig, string posture)
-            {
-                string text = Regex.Match(source, $@"pub const {name}: &str =\s*""([^""]+)""").Groups[1].Value;
-                Assert.IsNotEmpty(text, name);
-                return text.Replace("{unit}", $"Rig {rig}").Replace("{posture}", posture);
-            }
-            var root = new GameObject("PostureRoot");
-            try
-            {
-                var coord = root.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                var sent = new List<string>();
-                coord.OnCommandDispatched += sent.Add;
-                coord.SurfaceStage.EnterSurfaceMode();
-                string Rigs(string mark) => SiteFrame(@"{ ""slot"": 1, ""mark"": """ + mark + @""", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1"" },
-                    { ""slot"": 2, ""mark"": ""#2"", ""cell"": null, ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 2"" }", "");
-                coord.SurfaceStage.ApplySiteMapFrame(JsonNode.Parse(Rigs("#1")));
-                var panel = Part(coord.Hud.gameObject, "SurfaceMiningHud");
-                string Shown() => Label(panel.GetComponentsInChildren<Button>(true).Single(b => Label(b).StartsWith("POST")));
-                void Press(string label, string sends)
-                {
-                    sent.Clear();
-                    Click(panel, label);
-                    CollectionAssert.AreEqual(new[] { sends }, sent);
-                }
-
-                Press("POST", "+tv/1 posture guard");
-                Assert.AreEqual("POST", Shown(), "B-008: no rig took it yet");
-                coord.SimulateServerSystemLineForTests(Said("POSTURE_JAMMED", 1, "RETURN"), isError: true);
-                Assert.AreEqual("POST: RETURN", Shown());
-                Press("POST: RETURN", "+tv/1 posture guard");
-                coord.SimulateServerSystemLineForTests(Said("POSTURE_NO_PATH", 1, "GUARD"), isError: true);
-                Assert.AreEqual("POST: RETURN", Shown());
-                coord.SimulateServerSystemLineForTests(Said("POSTURE_RELAYED", 1, "GUARD"));
-                Assert.AreEqual("POST: GUARD", Shown());
-
-                coord.SurfaceStage.SelectRigSlot(2);
-                Assert.AreEqual("POST", Shown(), "B-008: the other rig has its own");
-                coord.SimulateServerSystemLineForTests(Said("POSTURE_KEPT", 2, "HOLD"));
-                Press("POST: HOLD", "+tv/2 posture return");
-                coord.SimulateServerSystemLineForTests(Said("POSTURE_SET", 2, "RETURN"));
-                Assert.AreEqual("POST: RETURN", Shown());
-                coord.SurfaceStage.SelectRigSlot(1);
-                Press("POST: GUARD", "+tv/1 posture hold");
-
-                coord.SurfaceStage.ApplySiteMapFrame(JsonNode.Parse(Rigs("#9")));
-                coord.SurfaceStage.SelectRigSlot(1);
-                Assert.AreEqual("POST", Shown(), "another rig in the same slot");
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
         }
 
         [Test]

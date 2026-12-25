@@ -188,11 +188,11 @@ namespace TacSim.Tests
         [Test]
         public void TheWarningOnStrategicOreStaysWhateverClaimsThePlayerHolds()
         {
-            var claims = new ParsedClaimsPortfolio();
-            claims.Claims.Add(new ParsedMiningClaim { Site = "kerwan_floor", Block = "A" });
+            var claims = ClaimsFeed.Facts(ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 1, 40));
             var card = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(Trade(hold: Lot("strategic_ore", 2)), (true, "In force"), claims);
             Assert.AreEqual(("restricted_risk", "verify_papers", "Claim Not Checked"), (card.Status, card.RestrictedStatus, card.StatusLabel), "B-241");
-            Assert.AreEqual("Need Strategic Claim", TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(Trade(hold: Lot("strategic_ore", 2)), (true, "In force")).StatusLabel);
+            Assert.AreEqual("Need Strategic Claim", TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(Trade(hold: Lot("strategic_ore", 2)), (true, "In force"), ClaimsFeed.Facts()).StatusLabel);
+            Assert.AreEqual("Claim Not Checked", TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(Trade(hold: Lot("strategic_ore", 2)), (true, "In force")).StatusLabel, "claims that are not read are not none");
         }
 
         [Test]

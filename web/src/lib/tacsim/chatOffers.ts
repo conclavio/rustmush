@@ -345,49 +345,6 @@ const QUEST_TOKEN_LINE_RE = /^\s*\+quest\/(?:accept|decline)\s+#\d+=\d+\.[0-9a-f
 const INLINE_PASSAGE_TOKEN_RE = /\+passage\/accept\s+#\d+=\d+\.\d+\.[0-9a-fA-F]{12,64}/gi;
 const INLINE_QUEST_TOKEN_RE = /\+quest\/(?:accept|decline)\s+#\d+=\d+\.[0-9a-fA-F]{12,64}/gi;
 
-const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
-  "+ship/captives",
-  "@journey",
-  "@journey/show",
-  "@journey/plan",
-]);
-
-const SILENT_BARE_ONLY_VERBS = new Set([
-  "+ship/posture",
-  "+tv/permissions",
-  "+tv/1/permissions",
-  "+tv/2/permissions",
-  "+tv/3/permissions",
-  "+tv/4/permissions",
-]);
-
-/**
- * Wave A (P1): Classifies read-only UI hydration queries so modal tab switches do not spam
- * raw `> +works` echoes and ASCII tables into the player's RP scrollback.
- */
-export function isBackgroundUiQuery(cmd: string): boolean {
-  const trimmed = (cmd ?? "").trim();
-  if (!trimmed) return false;
-  if (/^\+tv(?:\/[1-4])?\s+posture$/i.test(trimmed)) return true;
-  const sp = trimmed.indexOf(" ");
-  const verb = (sp > 0 ? trimmed.slice(0, sp) : trimmed).toLowerCase();
-  const rest = sp > 0 ? trimmed.slice(sp + 1).trim() : "";
-  if (SILENT_EXACT_OR_PREFIX_VERBS.has(verb)) return true;
-  if (SILENT_BARE_ONLY_VERBS.has(verb)) return rest.length === 0;
-  return false;
-}
-
-/**
- * Urgent errors, refusals, departures, arrivals, or combat events that should always
- * appear in the main scrollback even during a silent UI query window.
- */
-export function shouldAlwaysShowSysInScrollback(plainLine: string): boolean {
-  if (!plainLine || !plainLine.trim()) return false;
-  return /\b(?:refused|cannot|error|clearance granted|berth clamps|docked at|settled on the pad|fired|launched torpedo|doing that too fast|too many commands queued|too many actions are committing|still committing)\b/i.test(
-    plainLine,
-  );
-}
-
 /**
  * Wave A (P1): Strips raw signed HMAC offer tokens (`+passage/accept #801=30000...`,
  * `+quest/accept #18=...`) from graphical chat prose & 3D speech bubbles AFTER

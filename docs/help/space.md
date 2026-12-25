@@ -218,7 +218,7 @@ Backspace        break off the docking
 
 The rock of `H` and `Y` is the one that the client shows. On the web that is the one you approach, or else the nearest. In the 3D client it is the one you clicked, or else the first. In the TUI the key line names it: it is the nearest, until you choose another with `Tab` or `Shift+Tab`.
 
-A client can have keys of its own beside these. In the TUI `m` sets the torpedoes of a salvo (one, two or four), `L` copies the log of the fight, `PgUp` and `PgDn` scroll the comms, and `Esc` closes the picture or gets you up from the helm. The other two clients have buttons for the salvo and the log. In the 3D client the window keys work on the bridge too, but for `G`, `O` and `J`, and `?` shows the keys, because `F1` fires.
+A client can have keys of its own beside these. In the TUI `m` sets the torpedoes of a salvo (one, two or four), `_` zooms out as `-` does, `v` goes to the next view while she docks too, `L` copies the log of the fight, `PgUp` and `PgDn` scroll the comms, and `Esc` closes the picture or gets you up from the helm. The other two clients have buttons for the salvo and the log. In the 3D client the window keys work on the bridge too, but for `G`, `O` and `J`, and `?` shows the keys, because `F1` fires.
 
 The fire keys send nothing while your lock is not a hostile, and tell you what it is.
 

@@ -46,6 +46,42 @@ namespace TacSim.Tests
             foreach (string line in lines) _coord.SimulateServerSystemLineForTests(line);
         }
 
+        /// <summary>A command that nobody gave would fill the log and end an open void offer (doc 53 unit CL.41).</summary>
+        [Test]
+        public void NoWindowSendsACommandWhenItOpens()
+        {
+            var hud = _coord.Hud;
+            hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+            foreach (TradeTerminalTab tab in Enum.GetValues(typeof(TradeTerminalTab))) hud.SwitchTradeTerminalTab(tab);
+            foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab)))
+            {
+                hud.SceneIntelModal.SetOpen(true);
+                hud.SceneIntelModal.SelectTab(tab);
+            }
+            foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) hud.SocialModal.SetOpen(true, tab);
+            hud.QuestJournal.SetOpen(true);
+            hud.InventoryModal.SetOpen(true);
+            hud.GroundChart.SetOpen(true);
+            hud.SolarMap.SetOpen(true);
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void ALetterDoesNotStandOnTheWallOfTheStation()
+        {
+            _coord.StationWorld.BuildStation(null, "neighborhood.ceres_freeport");
+            _coord.StationWorld.HighlightActiveRoom("room.c04_concourse");
+            string Walls() => string.Join("\n", _coord.StationWorld.GetComponentsInChildren<TMPro.TextMeshPro>(true).Select(wall => wall.text));
+            Server("The next shuttle leaves at noon.");
+            StringAssert.Contains("The next shuttle leaves at noon.", Walls());
+            // The marks are those of `read_cmd` in `mush-mail`.
+            _coord.SimulateServerSystemLineForTests("From:    Kira", playerText: PlayerText.Part);
+            _coord.SimulateServerSystemLineForTests("To:      Kira, Pat", playerText: PlayerText.Part);
+            _coord.SimulateServerSystemLineForTests("Meet me at the lock.", playerText: PlayerText.Whole);
+            StringAssert.DoesNotContain("Kira", Walls());
+            StringAssert.DoesNotContain("Meet me", Walls());
+        }
+
         [Test]
         public void NoTabAsksByItselfForWhatIsOnlyRead()
         {
@@ -81,7 +117,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheAnswerToAWindowsOwnQueryStaysOutOfThePane()
+        public void APaneShowsTheAnswerToItsOwnPress()
         {
             var squad = _coord.Hud.SocialModal;
             squad.SetActiveHullId("#91");
@@ -90,9 +126,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+hull/box #91 24", _sent.Last());
             Server("06-01 08:00 out · surface from the bay of Phoenix", "  Valkyrie · Class I · governed · license active · seal 1a2b3c4d");
             StringAssert.Contains("seal 1a2b3c4d", squad.BlackBoxSnapshot);
-
-            _coord.Hud.AppendModalResponseLine("Parties you are in:", unasked: true);
-            StringAssert.DoesNotContain("Parties you are in:", squad.BlackBoxSnapshot);
 
             squad.SetOpen(false);
             squad.SetOpen(true, SocialModalTab.QuartersRelay);
@@ -116,12 +149,21 @@ namespace TacSim.Tests
             var kira = new MushObjRef { Id = "#12", Name = "Kira" };
             foreach (string kind in new[] { "say", "pose", "emit" })
                 _coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = kind, Actor = kira, Text = "The Registry holds your hull." });
-            _coord.SimulateServerSystemLineForTests("[NOTICE] The game restarts in 5 minutes.", playerText: PlayerText.Whole);
-            Server("MAIL: Message 3 in inbox", "From: Kira", "----", "You owe a fine.", "----");
+            _coord.SimulateServerSystemLineForTests("[NOTICE] The game restarts in 5 minutes.", playerText: PlayerText.Whole, unasked: true);
             Assert.AreEqual(record, world.RecordSummarySnapshot);
 
             Server("The Registry holds the core fitted on the Phoenix impounded.");
             StringAssert.Contains("impounded", world.RecordSummarySnapshot, "the pane still shows what the server answers");
+            _coord.SimulateServerSystemLineForTests("  Mara says it is hers.", playerText: PlayerText.Whole);
+            StringAssert.Contains("Mara says it is hers.", world.RecordSummarySnapshot, "a recap is another person's words");
+
+            // Whoever opens a letter ends the answer, and the letter is in the log whole.
+            _coord.DispatchCommandForTests("@mail id:3");
+            Server("MAIL: Message 3 in inbox", "----");
+            _coord.SimulateServerSystemLineForTests("You owe a fine.", playerText: PlayerText.Whole);
+            Server("----");
+            StringAssert.DoesNotContain("You owe a fine.", world.RecordSummarySnapshot);
+            StringAssert.Contains("You owe a fine.", _coord.Hud.ChatLogSnapshot);
         }
 
         [Test]

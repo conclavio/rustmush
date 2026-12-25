@@ -458,8 +458,11 @@ fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
     let to_names = name_list(ctx.w, &msg.to);
     ctx.out
         .info(me, format!("MAIL: Message {n} in {folder} (id {})", msg.id));
-    ctx.out.info(me, format!("From:    {from_name}"));
-    ctx.out.info(me, format!("To:      {to_names}"));
+    // Marked like the subject, so that no client puts who wrote to whom on a wall.
+    for (field, names) in [("From:    ", from_name), ("To:      ", to_names)] {
+        ctx.out
+            .player_text_to_actor(me, "system", field, &names, "");
+    }
     ctx.out
         .info(me, format!("Date:    {}", format_datetime(msg.sent_at)));
     ctx.out.player_text_to_actor(

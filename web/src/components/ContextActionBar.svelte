@@ -103,7 +103,7 @@
 
   function onWindowKeyDown(ev: KeyboardEvent): void {
     if (!enableHotkeys) return;
-    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (ev.repeat || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (isEditableTarget(ev.target)) return;
     if (dialogIsOpen()) return;
     const digit = Number(ev.key);

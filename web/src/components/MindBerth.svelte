@@ -29,7 +29,7 @@
 </div>
 <PortSection view={hulls} onRefresh={refresh}>
   {#snippet children(section, frame)}
-    <DeskGroups groups={mindBerth(section, frame, license, organization)} {twice} view={hulls} {send} />
+    <DeskGroups groups={mindBerth(section, frame, license, organization)} {twice} view={hulls} {send} held={app.tacsim.batch.out} />
     <div class="line" role="group" aria-label="mind to seal">
       <input type="text" aria-label="mind license number" placeholder="License #" bind:value={license} />
       <input type="text" aria-label="mind license organization" placeholder="Organization (opt)" bind:value={organization} />

@@ -63,19 +63,13 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] ClaimLines =
-        {
-            "Your claims (2 of 2):",
-            "Ahuna Mons block A: term to IC day 400; worked 52 of 50 t.",
-            "Occator Rim block C: term to IC day 420; worked 40 of 100 t."
-        };
+        private static JsonNode[] Claims => new[] { ClaimsFeed.Own("ahuna", "Ahuna Flank", "A", 52, 50), ClaimsFeed.Own("occator", "Occator Rim", "C", 40, 100) };
 
         [Test]
         public void BuildClaimWorkFloorReserveAdvisor_CalculatesProspectorTripsPaperedFloorAndCashReserve()
         {
             var trade = BuildWavePITradeFixture(250000L); // 2,500cr
-            var portfolio = TacSimClaimsParsers.ParseClaimsAndRegistryLines(ClaimLines);
-            var plan = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(portfolio, trade);
+            var plan = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(ClaimsFeed.Facts(Claims), trade);
 
             Assert.AreEqual(2, plan.ClaimsCount);
             Assert.AreEqual(1, plan.ReadyToRenewCount);
@@ -89,8 +83,20 @@ namespace TacSim.Tests
             Assert.IsTrue(plan.Claims[0].CanRenew);
             Assert.AreEqual("C", plan.Claims[1].Block);
             Assert.IsTrue(plan.Claims[1].IsPaperedFloor);
-            Assert.AreEqual("+claim/renew ahuna_mons A", plan.TopActionCommand);
-            Assert.AreEqual("+claim/renew ahuna_mons A go", plan.TopRenewCommitCommand);
+            Assert.AreEqual("+claim/renew ahuna_port A go", plan.TopAct.Command);
+            Assert.AreEqual(string.Empty, plan.TopActionCommand);
+
+            var unread = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(null, trade);
+            Assert.AreEqual(("unread", "Claims Not Read"), (unread.Status, unread.StatusLabel), "unknown claims are not none");
+            var none = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(ClaimsFeed.Facts(), trade);
+            Assert.AreEqual(("no_claims", (int?)2), (none.Status, none.OpenClaimSlots));
+            var dark = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(ClaimsFeed.Facts(JsonNode.Parse(@"{ ""block"":""D"", ""record_unreadable"":true, ""claim"":null }")), trade);
+            Assert.AreEqual(("unread", "Claims Not Read", (int?)null), (dark.Status, dark.StatusLabel, dark.OpenClaimSlots), "the server does not know how many are held");
+            StringAssert.StartsWith("It is unknown how many of at most 2 claims you hold ", dark.AdvisoryNote);
+            Assert.AreEqual((0, 0L), (dark.ClaimsCount, dark.TotalRenewalReserveMinor), "a block that nobody can read wants no reserve");
+            StringAssert.Contains("Prospect a ground site first. 1 block(s) cannot be read and may be yours.", dark.AdvisoryNote);
+            var toWork = TacSimEconomyParsers.BuildClaimWorkFloorReserveAdvisor(ClaimsFeed.Facts(Claims[1]), BuildWavePITradeFixture(2000000L).Charted());
+            Assert.AreEqual(("work_floor_needed", "+ship/plan occator"), (toWork.Status, toWork.TopActionCommand));
         }
 
         [Test]
@@ -128,7 +134,6 @@ namespace TacSim.Tests
             try
             {
                 var trade = BuildWavePITradeFixture(2000000L);
-                foreach (var line in ClaimLines) trade.MiningClaimLines.Add(line);
 
                 var hud = root.AddComponent<TacSimHudController>();
                 var emitted = new List<string>();
@@ -139,6 +144,8 @@ namespace TacSim.Tests
                 var panels = hud.EconomyPanels;
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
                 panels.SetProfitAdvisorOpen(true);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("claims", ClaimsFeed.With(Claims)));
+                panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestClaimWorkFloorReserve);
                 Assert.AreEqual("renew_ready", panels.LatestClaimWorkFloorReserve.Status);
@@ -147,10 +154,11 @@ namespace TacSim.Tests
 
                 // 2-click confirm guard on committing claim renewal
                 int beforeRenew = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("claim_reserve_renew", string.Empty));
+                const string renew = "+claim/renew ahuna_port A go";
+                panels.BayActForTests(renew).onClick.Invoke();
                 Assert.AreEqual(beforeRenew, emitted.Count, "First click on RENEW must arm confirm only.");
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("claim_reserve_renew", string.Empty));
-                Assert.AreEqual("+claim/renew ahuna_mons A go", emitted[emitted.Count - 1]);
+                panels.BayActForTests(renew).onClick.Invoke();
+                Assert.AreEqual(renew, emitted[emitted.Count - 1]);
 
                 // The loop goes to the sailing desk, where it is checked and filed whole
                 int beforeQueue = emitted.Count;

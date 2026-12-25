@@ -1,4 +1,769 @@
 {
+  "acts": [
+    {
+      "command": "+bay/cancel",
+      "ends": "",
+      "kind": "ending",
+      "says": "cancels the order of the workshop",
+      "words": ""
+    },
+    {
+      "command": "+bay/fit",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays the workshop to fit the part",
+      "words": ""
+    },
+    {
+      "command": "+bay/order",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays the workshop for the work",
+      "words": ""
+    },
+    {
+      "command": "+bay/return",
+      "ends": "",
+      "kind": "ending",
+      "says": "sells what is left of the hull for good",
+      "words": ""
+    },
+    {
+      "command": "+bay/scrap",
+      "ends": "",
+      "kind": "ending",
+      "says": "breaks the hull up for good",
+      "words": ""
+    },
+    {
+      "command": "+build/go",
+      "ends": "",
+      "kind": "spending",
+      "says": "builds the proposal, which nobody can withdraw then",
+      "words": ""
+    },
+    {
+      "command": "+build/withdraw",
+      "ends": "",
+      "kind": "ending",
+      "says": "drops the proposal and its request",
+      "words": ""
+    },
+    {
+      "command": "+claim/contest",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays the fee and contests the claim",
+      "words": ""
+    },
+    {
+      "command": "+claim/release",
+      "ends": "go",
+      "kind": "ending",
+      "says": "gives the claim up",
+      "words": ""
+    },
+    {
+      "command": "+claim/renew",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays the fee for one more term",
+      "words": ""
+    },
+    {
+      "command": "+claim/stake",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays the fee and stakes the block",
+      "words": ""
+    },
+    {
+      "command": "+coop/buyout",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays the buyout and takes the ship's title",
+      "words": ""
+    },
+    {
+      "command": "+coop/enroll",
+      "ends": "",
+      "kind": "spending",
+      "says": "signs on with the Co-op, which takes its share of the trading margin",
+      "words": ""
+    },
+    {
+      "command": "+coop/refit",
+      "ends": "",
+      "kind": "spending",
+      "says": "has the yard take the ship for the refit",
+      "words": ""
+    },
+    {
+      "command": "+coop/release",
+      "ends": "",
+      "kind": "ending",
+      "says": "gives the ship back to the Co-op, with the stores aboard",
+      "words": ""
+    },
+    {
+      "command": "+core/accept",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays for the core",
+      "words": ""
+    },
+    {
+      "command": "+core/buy",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays for the core",
+      "words": ""
+    },
+    {
+      "command": "+core/fit",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays for the fitting",
+      "words": ""
+    },
+    {
+      "command": "+core/sell",
+      "ends": "go",
+      "kind": "ending",
+      "says": "sells the core to the shop",
+      "words": ""
+    },
+    {
+      "command": "+debts/pay",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays the debt",
+      "words": ""
+    },
+    {
+      "command": "+enduser/apply",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays the fee of the register",
+      "words": ""
+    },
+    {
+      "command": "+escort/accept",
+      "ends": "go",
+      "kind": "spending",
+      "says": "takes the job, and leaves its bond",
+      "words": ""
+    },
+    {
+      "command": "+escort/post",
+      "ends": "go",
+      "kind": "spending",
+      "says": "posts the job and sets its fee aside",
+      "words": ""
+    },
+    {
+      "command": "+escort/withdraw",
+      "ends": "go",
+      "kind": "ending",
+      "says": "withdraws the job",
+      "words": ""
+    },
+    {
+      "command": "+haul/accept",
+      "ends": "go",
+      "kind": "spending",
+      "says": "takes the job, and leaves its bond",
+      "words": ""
+    },
+    {
+      "command": "+haul/post",
+      "ends": "go",
+      "kind": "spending",
+      "says": "posts the job and sets its fee aside",
+      "words": ""
+    },
+    {
+      "command": "+haul/withdraw",
+      "ends": "go",
+      "kind": "ending",
+      "says": "withdraws the job",
+      "words": ""
+    },
+    {
+      "command": "+helm/run",
+      "ends": "",
+      "kind": "ending",
+      "says": "runs from the picket, which is an offense",
+      "words": ""
+    },
+    {
+      "command": "+helm/tow",
+      "ends": "",
+      "kind": "ending",
+      "says": "lets the tow go",
+      "words": "release"
+    },
+    {
+      "command": "+home/leave",
+      "ends": "",
+      "kind": "ending",
+      "says": "moves you out for good",
+      "words": ""
+    },
+    {
+      "command": "+intel/clear",
+      "ends": "",
+      "kind": "ending",
+      "says": "clears your own intelligence log",
+      "words": ""
+    },
+    {
+      "command": "+law/report",
+      "ends": "go",
+      "kind": "ending",
+      "says": "files the report, which stands for good",
+      "words": ""
+    },
+    {
+      "command": "+license/buy",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays for the prospecting license",
+      "words": ""
+    },
+    {
+      "command": "+market/accept",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays the price of the quote",
+      "words": ""
+    },
+    {
+      "command": "+market/bid",
+      "ends": "",
+      "kind": "spending",
+      "says": "holds the money for the bid and pays the listing fee",
+      "words": ""
+    },
+    {
+      "command": "+market/buy",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays for the goods",
+      "words": ""
+    },
+    {
+      "command": "+market/post",
+      "ends": "",
+      "kind": "spending",
+      "says": "puts it up for sale and pays the listing fee",
+      "words": ""
+    },
+    {
+      "command": "+market/withdraw",
+      "ends": "",
+      "kind": "ending",
+      "says": "takes the listing down, and its fee is not paid back",
+      "words": ""
+    },
+    {
+      "command": "+mine/contest",
+      "ends": "",
+      "kind": "ending",
+      "says": "contests the claim on the rock",
+      "words": ""
+    },
+    {
+      "command": "+muster/lock",
+      "ends": "",
+      "kind": "ending",
+      "says": "locks the muster for good",
+      "words": ""
+    },
+    {
+      "command": "+note",
+      "ends": "=",
+      "kind": "ending",
+      "says": "erases the note",
+      "words": ""
+    },
+    {
+      "command": "+party/disband",
+      "ends": "",
+      "kind": "ending",
+      "says": "ends the party for everybody in it",
+      "words": ""
+    },
+    {
+      "command": "+party/kick",
+      "ends": "",
+      "kind": "ending",
+      "says": "removes them from the party",
+      "words": ""
+    },
+    {
+      "command": "+party/leave",
+      "ends": "",
+      "kind": "ending",
+      "says": "leaves the party",
+      "words": ""
+    },
+    {
+      "command": "+passage/cancel",
+      "ends": "",
+      "kind": "ending",
+      "says": "cancels the passage, and the fare goes back",
+      "words": ""
+    },
+    {
+      "command": "+quest/abandon",
+      "ends": "",
+      "kind": "ending",
+      "says": "gives the quest up for good",
+      "words": ""
+    },
+    {
+      "command": "+quest/decline",
+      "ends": "",
+      "kind": "ending",
+      "says": "declines the offer for good",
+      "words": ""
+    },
+    {
+      "command": "+relayfleet/consent",
+      "ends": "",
+      "kind": "ending",
+      "says": "records the Postmaster's consent for good",
+      "words": "yes"
+    },
+    {
+      "command": "+relayfleet/fund",
+      "ends": "",
+      "kind": "spending",
+      "says": "pledges the payments of the Fleet treasury",
+      "words": ""
+    },
+    {
+      "command": "+relayfleet/remove",
+      "ends": "",
+      "kind": "ending",
+      "says": "takes the relay pair out of the cruiser",
+      "words": ""
+    },
+    {
+      "command": "+relaypair/discover",
+      "ends": "",
+      "kind": "ending",
+      "says": "puts the pair in the public chronicle for good",
+      "words": ""
+    },
+    {
+      "command": "+relaypair/stock",
+      "ends": "",
+      "kind": "ending",
+      "says": "takes the starting blanks, which the foundry issues once",
+      "words": ""
+    },
+    {
+      "command": "+salvage/accept",
+      "ends": "go",
+      "kind": "spending",
+      "says": "takes the job",
+      "words": ""
+    },
+    {
+      "command": "+salvage/authorize",
+      "ends": "go",
+      "kind": "ending",
+      "says": "lets them salvage it",
+      "words": ""
+    },
+    {
+      "command": "+salvage/buy",
+      "ends": "go",
+      "kind": "spending",
+      "says": "pays for the hull",
+      "words": ""
+    },
+    {
+      "command": "+salvage/claim",
+      "ends": "go",
+      "kind": "ending",
+      "says": "files the salvage claim",
+      "words": ""
+    },
+    {
+      "command": "+salvage/contest",
+      "ends": "go",
+      "kind": "ending",
+      "says": "contests the salvage claim",
+      "words": ""
+    },
+    {
+      "command": "+salvage/refuse",
+      "ends": "go",
+      "kind": "ending",
+      "says": "refuses the salvage",
+      "words": ""
+    },
+    {
+      "command": "+salvage/retrieve",
+      "ends": "go",
+      "kind": "spending",
+      "says": "posts the job and sets its fee aside",
+      "words": ""
+    },
+    {
+      "command": "+seat/leave",
+      "ends": "",
+      "kind": "ending",
+      "says": "gives up your seat, which cannot be accepted again",
+      "words": ""
+    },
+    {
+      "command": "+ship/mind",
+      "ends": "go",
+      "kind": "ending",
+      "says": "changes who holds the ship while nobody is linked",
+      "words": ""
+    },
+    {
+      "command": "+ship/order",
+      "ends": "",
+      "kind": "spending",
+      "says": "buys for the ship at the port's price",
+      "words": "buy"
+    },
+    {
+      "command": "+ship/order",
+      "ends": "",
+      "kind": "ending",
+      "says": "strikes the whole sailing plan",
+      "words": "clear"
+    },
+    {
+      "command": "+ship/release",
+      "ends": "",
+      "kind": "ending",
+      "says": "lets the captive go",
+      "words": ""
+    },
+    {
+      "command": "+sortie/discharge",
+      "ends": "",
+      "kind": "ending",
+      "says": "ends the hire and settles the last wage",
+      "words": ""
+    },
+    {
+      "command": "+sortie/extract",
+      "ends": "",
+      "kind": "spending",
+      "says": "asks a recovery service to fetch you",
+      "words": ""
+    },
+    {
+      "command": "+sortie/hire",
+      "ends": "",
+      "kind": "spending",
+      "says": "hires them at their wage",
+      "words": ""
+    },
+    {
+      "command": "+survey/accept",
+      "ends": "go",
+      "kind": "ending",
+      "says": "takes the survey",
+      "words": ""
+    },
+    {
+      "command": "+survey/cancel",
+      "ends": "go",
+      "kind": "ending",
+      "says": "gives the survey up",
+      "words": ""
+    },
+    {
+      "command": "+timestop/end",
+      "ends": "",
+      "kind": "ending",
+      "says": "ends the scene for everybody in it",
+      "words": ""
+    },
+    {
+      "command": "+timestop/leave",
+      "ends": "",
+      "kind": "ending",
+      "says": "leaves the scene",
+      "words": ""
+    },
+    {
+      "command": "+tv",
+      "ends": "go",
+      "kind": "ending",
+      "says": "drops the load on the ground",
+      "words": "dump"
+    },
+    {
+      "command": "+tv",
+      "ends": "go",
+      "kind": "ending",
+      "says": "hands the leased rig back",
+      "words": "lease return"
+    },
+    {
+      "command": "+tv",
+      "ends": "go",
+      "kind": "ending",
+      "says": "breaks the rig up for good",
+      "words": "scrap"
+    },
+    {
+      "command": "+tv/forget",
+      "ends": "go",
+      "kind": "ending",
+      "says": "strikes your readings",
+      "words": ""
+    },
+    {
+      "command": "+tv/lease",
+      "ends": "go",
+      "kind": "spending",
+      "says": "signs the lease, and pays its price and its deposit",
+      "words": ""
+    },
+    {
+      "command": "+works/buy",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays for the goods of the order",
+      "words": ""
+    },
+    {
+      "command": "+works/cancel",
+      "ends": "",
+      "kind": "ending",
+      "says": "cancels the order",
+      "words": ""
+    },
+    {
+      "command": "+works/order",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays the works for the order",
+      "words": ""
+    },
+    {
+      "command": "+yard/buy",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays for the goods of the order",
+      "words": ""
+    },
+    {
+      "command": "+yard/cancel",
+      "ends": "",
+      "kind": "ending",
+      "says": "cancels the order",
+      "words": ""
+    },
+    {
+      "command": "+yard/fund",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays the yard from the treasury",
+      "words": ""
+    },
+    {
+      "command": "+yard/order",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays the yard for the order",
+      "words": ""
+    },
+    {
+      "command": "@asset/unassign",
+      "ends": "",
+      "kind": "ending",
+      "says": "takes the thing back from whoever has it",
+      "words": ""
+    },
+    {
+      "command": "@contract/accept",
+      "ends": "",
+      "kind": "spending",
+      "says": "accepts the contract and puts in your part",
+      "words": ""
+    },
+    {
+      "command": "@contract/agree",
+      "ends": "",
+      "kind": "ending",
+      "says": "agrees how the contract ends",
+      "words": ""
+    },
+    {
+      "command": "@contract/attest",
+      "ends": "",
+      "kind": "ending",
+      "says": "says for good that the condition is true",
+      "words": ""
+    },
+    {
+      "command": "@contract/cancel",
+      "ends": "",
+      "kind": "ending",
+      "says": "cancels the contract",
+      "words": ""
+    },
+    {
+      "command": "@contract/dispute",
+      "ends": "",
+      "kind": "ending",
+      "says": "freezes the contract until everybody in it agrees",
+      "words": ""
+    },
+    {
+      "command": "@econ/approve",
+      "ends": "",
+      "kind": "spending",
+      "says": "signs for the money",
+      "words": ""
+    },
+    {
+      "command": "@econ/deny",
+      "ends": "",
+      "kind": "ending",
+      "says": "denies the request",
+      "words": ""
+    },
+    {
+      "command": "@econ/pay",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays the money",
+      "words": ""
+    },
+    {
+      "command": "@hold/capture",
+      "ends": "",
+      "kind": "spending",
+      "says": "pays out the money that was held",
+      "words": ""
+    },
+    {
+      "command": "@hold/release",
+      "ends": "",
+      "kind": "ending",
+      "says": "gives the money back that was held",
+      "words": ""
+    },
+    {
+      "command": "@inv/dissolve",
+      "ends": "",
+      "kind": "ending",
+      "says": "turns the lot into a mere quantity",
+      "words": ""
+    },
+    {
+      "command": "@mail/purge",
+      "ends": "",
+      "kind": "ending",
+      "says": "empties the trash for good",
+      "words": ""
+    },
+    {
+      "command": "@mind/cancel",
+      "ends": "",
+      "kind": "ending",
+      "says": "cancels the run",
+      "words": ""
+    },
+    {
+      "command": "@mind/forget",
+      "ends": "",
+      "kind": "ending",
+      "says": "deletes the run for good",
+      "words": ""
+    },
+    {
+      "command": "@obligation/advance",
+      "ends": "",
+      "kind": "ending",
+      "says": "makes one payment fall due",
+      "words": ""
+    },
+    {
+      "command": "@obligation/cancel",
+      "ends": "",
+      "kind": "ending",
+      "says": "forgives the debt",
+      "words": ""
+    },
+    {
+      "command": "@obligation/reinstate",
+      "ends": "",
+      "kind": "ending",
+      "says": "takes payments again, without those that were missed",
+      "words": ""
+    },
+    {
+      "command": "@op/activate",
+      "ends": "",
+      "kind": "spending",
+      "says": "activates the operation and sets its bond aside",
+      "words": ""
+    },
+    {
+      "command": "@op/resolve",
+      "ends": "",
+      "kind": "ending",
+      "says": "ends the operation",
+      "words": ""
+    },
+    {
+      "command": "@station/release",
+      "ends": "",
+      "kind": "ending",
+      "says": "gives up control of the unit",
+      "words": ""
+    },
+    {
+      "command": "@unitgrant/issue",
+      "ends": "",
+      "kind": "ending",
+      "says": "lends the unit",
+      "words": ""
+    },
+    {
+      "command": "@unitgrant/revoke",
+      "ends": "",
+      "kind": "ending",
+      "says": "takes the loan back",
+      "words": ""
+    },
+    {
+      "command": "@vault/close",
+      "ends": "",
+      "kind": "ending",
+      "says": "closes the vault",
+      "words": ""
+    },
+    {
+      "command": "sim",
+      "ends": "",
+      "kind": "ending",
+      "says": "calls the match off for everybody in it",
+      "words": "abort"
+    },
+    {
+      "command": "sim",
+      "ends": "",
+      "kind": "ending",
+      "says": "gives the match to the other side",
+      "words": "concede"
+    }
+  ],
   "bodies": {
     "callisto": {
       "ascent_mps": 1712,

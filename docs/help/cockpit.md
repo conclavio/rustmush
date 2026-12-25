@@ -898,7 +898,7 @@ While the picture is showing (the bottom line names the keys):
   A, S           a set of orders for an ambush, or for an assault
   y, N           answer your detachment leader's order: wilco, or negative
   b              the glass overlay on the picture, on or off
-  +, -           zoom in or out
+  +, =, -, _     zoom in or out
   F1–F6          practice detachment: an order for the corresponding slot;
                  otherwise F1 opens `ORDER ALL `, F2–F6 `ORDER 2 ` to `ORDER 6 `.
                  Enter sends it, Esc drops it

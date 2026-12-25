@@ -9,6 +9,7 @@
   // too (16b cut B.1, Q5): they sit under every screen but the channel
   // screen, so a prefill never has to leave the screen it was typed on.
   import type { GameApp } from "$lib/game.svelte";
+  import { KEY_HELP, shownKeys } from "$lib/keyHelp";
   import { exitCommand, isInteractiveControl, isTextField, navIntent } from "$lib/keys";
   import { hasActionableTurnInHere, hasStep6RigRecovery } from "$lib/stores/quests.svelte";
   import { storageGet, storageSet } from "$lib/storage";
@@ -33,6 +34,7 @@
   import NotificationTray from "./NotificationTray.svelte";
   import QuestDialogModal from "./QuestDialogModal.svelte";
   import RequestModal from "./RequestModal.svelte";
+  import SecondPressAsk from "./SecondPressAsk.svelte";
   import LlmPanel from "./LlmPanel.svelte";
   import LazyPanel from "./LazyPanel.svelte";
   import MindReadout from "./MindReadout.svelte";
@@ -103,10 +105,15 @@
     storageSet("rustmush.rail.who", whoOpen ? "1" : "0");
   }
 
-  /** Click-to-run: submit like typed input (with echo). */
+  /** Click-to-run: like typed input, with its echo, but an act that spends or ends something asks first. */
   function runCmd(cmd: string): void {
-    app.submit(cmd);
+    app.press(cmd);
   }
+  // What waits for another character is dropped.
+  $effect(() => {
+    void app.session.character?.id;
+    return () => app.twice.disarm();
+  });
 
   /** Click-to-walk an exit chip through safe `goto <exit>` framing. */
   function walkExit(name: string): void {
@@ -386,6 +393,7 @@
 
   <QuestDialogModal {app} onCmd={runCmd} />
   <RequestModal {app} />
+  <SecondPressAsk {app} />
 
   {#if app.screens.helpOpen}
     <div class="backdrop" role="presentation" onclick={() => (app.screens.helpOpen = false)}>
@@ -403,12 +411,6 @@
       >
         <h2>{active.label} screen</h2>
         <dl>
-          <dt>0–9</dt><dd>switch screens (Alt+digit from the box); 0 is the cockpit</dd>
-          <dt>Enter</dt><dd>open the box; sends and stays; empty Enter closes it</dd>
-          <dt>" : ; \ + /</dt><dd>open the box with that character typed</dd>
-          <dt>^K</dt><dd>the command palette, from anywhere</dd>
-          <dt>Esc</dt><dd>leave the box, keeping the draft</dd>
-          <dt>Alt+key</dt><dd>the key's nav action from inside the box</dd>
           {#each activeKeys as b (b.key)}
             <dt>{b.key}</dt><dd>{b.label}</dd>
           {/each}
@@ -416,7 +418,18 @@
             <dt>exits</dt>
             <dd>{[...app.screens.exits].map(([k, n]) => `${k} ${n}`).join(", ")}</dd>
           {/if}
+          {#each screens.filter((s) => s.hotkey) as s (s.id)}
+            <dt>Alt+{s.hotkey}</dt><dd>the {s.label} screen</dd>
+          {/each}
         </dl>
+        {#each Object.values(KEY_HELP) as group (group.title)}
+          <h3>{group.title}</h3>
+          <dl>
+            {#each group.rows as keys (keys)}
+              <dt>{shownKeys(keys)}</dt><dd>{keys.does}</dd>
+            {/each}
+          </dl>
+        {/each}
         <div class="row">
           <button type="button" class="ghost" onclick={() => (app.screens.helpOpen = false)}>Close</button>
         </div>
@@ -746,6 +759,11 @@
     width: min(32rem, calc(100vw - 2rem));
     max-height: 80vh;
     overflow-y: auto;
+  }
+
+  .modal.help h3 {
+    margin: 0;
+    font-size: 0.9rem;
   }
 
   .modal h2 {

@@ -5,6 +5,7 @@
 //! inside the modal overlay (never from a bare nav key on the main screen).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::time::Instant;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -13,10 +14,12 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use serde_json::Value;
 
+use super::desk::HeldKey;
 use super::keys::Key;
 use super::passage::{Passage, Passages, departure_line, departure_style};
 use super::port_walk::QuestExitBreadcrumb;
 use super::render::clean;
+use super::second_press::SecondPress;
 
 /// Panel feed id carrying structured quest state.
 pub const QUESTS_FEED: &str = "tacsim.quests";
@@ -266,18 +269,10 @@ impl QuestSurfaceMiningStatus {
         }
     }
 
-    /// True when a reading/site text mentions the quest's target ore or recommended wash family.
+    /// True for the ore that this quest wants: the `family` of a reading, the `best_family` of a site.
     #[must_use]
-    pub fn matches_ore_text(&self, text: &str) -> bool {
-        if text.is_empty() {
-            return false;
-        }
-        let low = text.to_ascii_lowercase();
-        let slug = self.target_ore_slug.to_ascii_lowercase();
-        let spaced = slug.replace('_', " ");
-        let fam = self.recommended_family.to_ascii_lowercase();
-        (!slug.is_empty() && (low.contains(&slug) || low.contains(&spaced)))
-            || (!fam.is_empty() && low.contains(&fam))
+    pub fn wants(&self, family: &Value) -> bool {
+        family.as_str() == Some(self.recommended_family.as_str())
     }
 
     /// Pick the best non-`here` landing site from a live `body.ground` frame:
@@ -289,24 +284,21 @@ impl QuestSurfaceMiningStatus {
         ground_frame: &Value,
     ) -> Option<QuestGroundSiteRecommendation> {
         let sites = ground_frame.pointer("/ground/sites")?.as_array()?;
-        let parse_site = |item: &Value| -> Option<(String, String, bool, String, String, String)> {
+        let parse_site = |item: &Value| -> Option<(String, String, bool, bool, bool)> {
             let venue = str_field(item, "venue");
             if venue.is_empty() {
                 return None;
             }
             let site_name = str_field(item, "site");
             let here = bool_field(item, "here");
-            let best = str_field(item, "best");
-            let best_line = str_field(item, "best_line");
-            let tenure = str_field(item, "tenure");
-            Some((venue, site_name, here, best, best_line, tenure))
+            let wanted = self.wants(&item["best_family"]);
+            Some((venue, site_name, here, wanted, has_free_block(item)))
         };
         let parsed: Vec<_> = sites.iter().filter_map(parse_site).collect();
 
-        if let Some((venue, site_name, here, _, _, _)) =
-            parsed.iter().find(|(_, _, here, best, best_line, _)| {
-                !*here && (self.matches_ore_text(best_line) || self.matches_ore_text(best))
-            })
+        if let Some((venue, site_name, here, _, _)) = parsed
+            .iter()
+            .find(|(_, _, here, wanted, _)| !*here && *wanted)
         {
             return Some(QuestGroundSiteRecommendation {
                 venue: venue.clone(),
@@ -320,9 +312,9 @@ impl QuestSurfaceMiningStatus {
         }
 
         for preferred in ["commons", "ahuna"] {
-            if let Some((venue, site_name, here, _, _, _)) = parsed
+            if let Some((venue, site_name, here, _, _)) = parsed
                 .iter()
-                .find(|(v, _, here, _, _, _)| !*here && v.eq_ignore_ascii_case(preferred))
+                .find(|(v, _, here, _, _)| !*here && v.eq_ignore_ascii_case(preferred))
             {
                 return Some(QuestGroundSiteRecommendation {
                     venue: venue.clone(),
@@ -338,11 +330,9 @@ impl QuestSurfaceMiningStatus {
 
         parsed
             .into_iter()
-            .find(|(_, _, here, _, _, tenure)| {
-                !*here && tenure.to_ascii_lowercase().contains("open")
-            })
+            .find(|(_, _, here, _, free)| !*here && *free)
             .map(
-                |(venue, site_name, here, _, _, _)| QuestGroundSiteRecommendation {
+                |(venue, site_name, here, _, _)| QuestGroundSiteRecommendation {
                     site_name: if site_name.is_empty() {
                         venue.clone()
                     } else {
@@ -374,28 +364,29 @@ impl QuestSurfaceMiningStatus {
     }
 
     /// Return the first matching reading target (`"A"`, `"B"`, etc.) from a live `site.map`
-    /// frame whose ore family or reading text matches this quest's target ore.
+    /// frame of the ore that this quest wants.
     #[must_use]
     pub fn first_matching_site_reading(&self, site_frame: &Value) -> Option<String> {
-        let family = site_frame
-            .pointer("/site/family")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let family_matches = !self.recommended_family.is_empty()
-            && family.eq_ignore_ascii_case(&self.recommended_family);
+        let family_matches = self.wants(&site_frame["site"]["family_word"]);
         let readings = site_frame.pointer("/site/readings")?.as_array()?;
         for item in readings {
             let target = str_field(item, "target");
             if target.is_empty() {
                 continue;
             }
-            let line = str_field(item, "line");
-            if family_matches || self.matches_ore_text(&line) {
+            if family_matches || self.wants(&item["family"]) {
                 return Some(target);
             }
         }
         None
     }
+}
+
+/// Whether a site of the ground chart has a block that nobody claims.
+#[must_use]
+pub fn has_free_block(site: &Value) -> bool {
+    let count = |key: &str| site[key].as_u64().unwrap_or(0);
+    count("open_block_count") > 0 || count("commons_block_count") > 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -3028,15 +3019,16 @@ pub struct QuestOverlayState {
     pub tab: QuestTab,
     pub selected: usize,
     pub tracked_key: Option<String>,
-    pub confirm_abandon: bool,
-    pub confirm_decline: bool,
+    /// The `abandon` or `decline` command that waits for its second press.
+    twice: SecondPress<String, Instant>,
+    /// The key that asked for a second press.
+    key: HeldKey,
 }
 
 impl QuestOverlayState {
     pub fn open_for(&mut self, snap: &QuestsSnapshot) {
         self.open = true;
-        self.confirm_abandon = false;
-        self.confirm_decline = false;
+        self.twice.disarm();
         self.tab = if !snap.available.is_empty() && snap.active.is_empty() {
             QuestTab::Available
         } else if !snap.active.is_empty() {
@@ -3074,11 +3066,41 @@ impl QuestOverlayState {
         };
     }
 
+    /// An act that ends something goes out on its second press. A key that is held down is none.
+    fn ends(
+        &mut self,
+        command: String,
+        twice: &mut SecondPress<String, Instant>,
+        held: bool,
+        now: Instant,
+    ) -> QuestOverlayAction {
+        if held {
+            self.twice = std::mem::take(twice);
+            return QuestOverlayAction::None;
+        }
+        if twice.is_second(&command, now) {
+            return QuestOverlayAction::Submit(command);
+        }
+        self.key.press(now);
+        self.twice.wait(command, now);
+        QuestOverlayAction::None
+    }
+
+    /// Whether this act waits for its second press.
+    fn asks(&self, command: &str) -> bool {
+        self.twice.is_armed(&command.to_owned(), Instant::now())
+    }
+
+    /// The key is let go, for a test whose clock is its own.
+    #[cfg(test)]
+    pub fn let_go(&mut self) {
+        self.key.let_go();
+    }
+
     /// Open the quest dialog directly on a specific tab and list index (used by Command Palette).
     pub fn open_tab_index(&mut self, tab: QuestTab, index: usize) {
         self.open = true;
-        self.confirm_abandon = false;
-        self.confirm_decline = false;
+        self.twice.disarm();
         self.tab = tab;
         self.selected = index;
     }
@@ -3087,8 +3109,7 @@ impl QuestOverlayState {
     /// or turn-in ready at `npc_id` / `npc_name` (`turn_in` -> `available` -> `in_progress`).
     pub fn open_for_npc(&mut self, snap: &QuestsSnapshot, npc_id: &str, npc_name: &str) {
         self.open = true;
-        self.confirm_abandon = false;
-        self.confirm_decline = false;
+        self.twice.disarm();
 
         let prioritized = snap.prioritized_room_markers();
         let marker = prioritized.into_iter().find(|m| {
@@ -3163,8 +3184,7 @@ impl QuestOverlayState {
 
     pub fn close(&mut self) {
         self.open = false;
-        self.confirm_abandon = false;
-        self.confirm_decline = false;
+        self.twice.disarm();
     }
 
     /// Ensure `tracked_key` points at an active quest, preferring the active Guided Tour
@@ -3236,6 +3256,14 @@ impl QuestOverlayState {
         stowage: Option<&QuestStowageTelemetry>,
     ) -> QuestOverlayAction {
         self.clamp_selection(snap);
+        let now = Instant::now();
+        // Every key but the second press of the same act drops what waits.
+        let mut twice = std::mem::take(&mut self.twice);
+        let ends = matches!(key, Key::Char('x' | 'd'));
+        if !ends {
+            self.key.let_go();
+        }
+        let held = ends && self.key.repeats(now);
         match key {
             Key::Esc | Key::Char('q') => {
                 self.close();
@@ -3244,21 +3272,15 @@ impl QuestOverlayState {
             Key::Tab | Key::Right => {
                 self.tab = self.tab.next();
                 self.selected = 0;
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
                 QuestOverlayAction::None
             }
             Key::BackTab | Key::Left => {
                 self.tab = self.tab.prev();
                 self.selected = 0;
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
                 QuestOverlayAction::None
             }
             Key::Up | Key::Char('k') => {
                 self.selected = self.selected.saturating_sub(1);
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
                 QuestOverlayAction::None
             }
             Key::Down | Key::Char('j') => {
@@ -3266,13 +3288,9 @@ impl QuestOverlayState {
                 if len > 0 && self.selected + 1 < len {
                     self.selected += 1;
                 }
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
                 QuestOverlayAction::None
             }
             Key::Char('a') | Key::Enter if self.tab == QuestTab::Available => {
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
                 if let Some(offer) = snap.available.get(self.selected)
                     && !offer.accept_cmd.is_empty()
                 {
@@ -3285,24 +3303,15 @@ impl QuestOverlayState {
                 QuestOverlayAction::None
             }
             Key::Char('d') if self.tab == QuestTab::Available => {
-                self.confirm_abandon = false;
                 if let Some(offer) = snap.available.get(self.selected)
                     && !offer.allow_restart
                     && !offer.decline_cmd.is_empty()
                 {
-                    if self.confirm_decline {
-                        self.confirm_decline = false;
-                        return QuestOverlayAction::Submit(offer.decline_cmd.clone());
-                    }
-                    self.confirm_decline = true;
-                } else {
-                    self.confirm_decline = false;
+                    return self.ends(offer.decline_cmd.clone(), &mut twice, held, now);
                 }
                 QuestOverlayAction::None
             }
             Key::Enter | Key::Char('c') | Key::Char('f') if self.tab == QuestTab::Active => {
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
                 if let Some(item) = snap.active.get(self.selected) {
                     let needs_rig_recovery = stowage
                         .and_then(|st| QuestsSnapshot::hold_readiness_line_for(item, st))
@@ -3323,16 +3332,12 @@ impl QuestOverlayState {
                 QuestOverlayAction::None
             }
             Key::Char('t') if self.tab == QuestTab::Active => {
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
                 if let Some(item) = snap.active.get(self.selected) {
                     self.tracked_key = Some(item.key.clone());
                 }
                 QuestOverlayAction::None
             }
             Key::Char('p') if self.tab == QuestTab::Active => {
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
                 if let Some(item) = snap.active.get(self.selected)
                     && let Some(act) = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
                         item,
@@ -3358,8 +3363,6 @@ impl QuestOverlayState {
                 QuestOverlayAction::None
             }
             Key::Char('p') if self.tab == QuestTab::Completed => {
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
                 if snap.guided_tour_progress().is_some_and(|t| t.all_done) {
                     self.close();
                     return QuestOverlayAction::Prefill("+market/jobs".into());
@@ -3374,23 +3377,14 @@ impl QuestOverlayState {
                 QuestOverlayAction::None
             }
             Key::Char('x') if self.tab == QuestTab::Active => {
-                self.confirm_decline = false;
                 if let Some(item) = snap.active.get(self.selected)
                     && !item.abandon_cmd.is_empty()
                 {
-                    if self.confirm_abandon {
-                        self.confirm_abandon = false;
-                        return QuestOverlayAction::Submit(item.abandon_cmd.clone());
-                    }
-                    self.confirm_abandon = true;
+                    return self.ends(item.abandon_cmd.clone(), &mut twice, held, now);
                 }
                 QuestOverlayAction::None
             }
-            _ => {
-                self.confirm_abandon = false;
-                self.confirm_decline = false;
-                QuestOverlayAction::None
-            }
+            _ => QuestOverlayAction::None,
         }
     }
 }
@@ -4552,7 +4546,7 @@ pub fn render_quest_overlay_full(
                         Span::styled(mine.prep_hint_line(), Style::default().fg(Color::Cyan)),
                     ]));
                 }
-                if state.confirm_abandon {
+                if state.asks(&q.abandon_cmd) {
                     detail_lines.push(Line::from(Span::styled(
                         "Press 'x' again to confirm abandoning this quest.",
                         Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
@@ -4718,7 +4712,7 @@ pub fn render_quest_overlay_full(
                         "Optional · Restartable (abandon & restart any time without penalty)",
                         Style::default().add_modifier(Modifier::DIM),
                     )));
-                } else if !q.decline_cmd.is_empty() && state.confirm_decline {
+                } else if !q.decline_cmd.is_empty() && state.asks(&q.decline_cmd) {
                     detail_lines.push(Line::from(Span::styled(
                         "Press 'd' again to permanently decline this optional quest.",
                         Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
@@ -4928,7 +4922,13 @@ mod tests {
             overlay.handle_key(Key::Char('x'), &snap),
             QuestOverlayAction::None
         );
-        assert!(overlay.confirm_abandon);
+        assert!(overlay.asks("+quest/abandon #42=k1"));
+        // The key that is held down is no second press.
+        assert_eq!(
+            overlay.handle_key(Key::Char('x'), &snap),
+            QuestOverlayAction::None
+        );
+        overlay.let_go();
         assert_eq!(
             overlay.handle_key(Key::Char('x'), &snap),
             QuestOverlayAction::Submit("+quest/abandon #42=k1".into())
@@ -5319,13 +5319,13 @@ mod tests {
             Some(("room.c03_arrivals".to_string(), true))
         );
 
-        let mut overlay = QuestOverlayState {
-            confirm_abandon: true,
-            ..Default::default()
-        };
+        let mut overlay = QuestOverlayState::default();
+        overlay
+            .twice
+            .wait("+quest/abandon #1=k".into(), Instant::now());
         overlay.open_tab_index(QuestTab::Available, 2);
         assert!(overlay.open);
-        assert!(!overlay.confirm_abandon);
+        assert!(overlay.twice.waiting().is_none());
         assert_eq!(overlay.tab, QuestTab::Available);
         assert_eq!(overlay.selected, 2);
 
@@ -5808,8 +5808,8 @@ mod tests {
         let scanned_ground = json!({
             "ground": {
                 "sites": [
-                    { "venue": "commons", "site": "Freeport Commons", "here": false, "tenure": "open", "best": "", "best_line": "Your readings: none." },
-                    { "venue": "ahuna", "site": "Ahuna Flank", "here": false, "tenure": "open", "best": "carbon_ore", "best_line": "Your readings: carbon_ore rich." }
+                    { "venue": "commons", "site": "Freeport Commons", "here": false, "open_block_count": 16, "best_family": null },
+                    { "venue": "ahuna", "site": "Ahuna Flank", "here": false, "open_block_count": 16, "best_family": "carbon" }
                 ]
             }
         });
@@ -5824,8 +5824,8 @@ mod tests {
         let unscanned_ground = json!({
             "ground": {
                 "sites": [
-                    { "venue": "occator", "site": "Occator Rim", "here": false, "tenure": "open", "best": "", "best_line": "Your readings: none." },
-                    { "venue": "commons", "site": "Freeport Commons", "here": false, "tenure": "open", "best": "", "best_line": "Your readings: none." }
+                    { "venue": "occator", "site": "Occator Rim", "here": false, "open_block_count": 16, "best_family": null },
+                    { "venue": "commons", "site": "Freeport Commons", "here": false, "open_block_count": 16, "best_family": null }
                 ]
             }
         });
@@ -5834,6 +5834,28 @@ mod tests {
             .expect("expected Freeport Commons starter site");
         assert_eq!(starter.venue, "commons");
         assert_eq!(starter.site_name, "Freeport Commons");
+
+        // 3. Without a starter site it is the first that has a block nobody claims
+        let site = |venue: &str, open: u64, commons: u64| {
+            json!({
+                "venue": venue, "site": venue, "here": false, "best_family": "metals",
+                "open_block_count": open, "commons_block_count": commons,
+            })
+        };
+        let first = |sites: Value| {
+            qm.recommended_ground_site(&json!({ "ground": { "sites": sites } }))
+                .map(|site| site.venue)
+        };
+        let full = site("occator", 0, 0);
+        assert_eq!(
+            first(json!([full, site("kerwan", 3, 0)])).as_deref(),
+            Some("kerwan")
+        );
+        assert_eq!(
+            first(json!([full, site("juling", 0, 1)])).as_deref(),
+            Some("juling")
+        );
+        assert_eq!(first(json!([full])), None);
     }
 
     #[test]
@@ -6595,7 +6617,7 @@ mod tests {
             st.handle_key(Key::Char('d'), &snap),
             QuestOverlayAction::None
         );
-        assert!(!st.confirm_decline);
+        assert!(st.twice.waiting().is_none());
 
         // 3. Move to non-restartable offer: first 'd' arms confirm_decline, moving cancels it,
         //    then two 'd' presses submit +quest/decline
@@ -6605,21 +6627,22 @@ mod tests {
             st.handle_key(Key::Char('d'), &snap),
             QuestOverlayAction::None
         );
-        assert!(st.confirm_decline);
+        assert!(st.asks("+quest/decline #18 tok_side"));
 
         st.handle_key(Key::Up, &snap);
-        assert!(!st.confirm_decline);
+        assert!(st.twice.waiting().is_none());
         st.handle_key(Key::Down, &snap);
         assert_eq!(
             st.handle_key(Key::Char('d'), &snap),
             QuestOverlayAction::None
         );
-        assert!(st.confirm_decline);
+        assert!(st.asks("+quest/decline #18 tok_side"));
+        st.let_go();
         assert_eq!(
             st.handle_key(Key::Char('d'), &snap),
             QuestOverlayAction::Submit("+quest/decline #18 tok_side".to_string())
         );
-        assert!(!st.confirm_decline);
+        assert!(st.twice.waiting().is_none());
     }
 
     #[test]

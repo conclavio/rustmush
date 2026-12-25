@@ -25,13 +25,6 @@ namespace TacSim.Tests
             Assert.IsNull(TacSimFieldAndRigsCommands.BuildFieldMarkPartyCommand("ahuna_port", 2, "BB", "hostile"));
             Assert.IsNull(TacSimFieldAndRigsCommands.BuildFieldMarkPartyCommand("ahuna_port", 0, "B", "hostile"));
             Assert.IsNull(TacSimFieldAndRigsCommands.BuildFieldMarkPartyCommand("a b", 2, "B", "hostile"));
-
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+field"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+field/fire ne"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+field/void"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+tv"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+tv/lease escort"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+tv/1 board"));
         }
     }
 }

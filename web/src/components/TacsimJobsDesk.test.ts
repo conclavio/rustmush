@@ -24,7 +24,7 @@ const box = (name: string): HTMLElement => screen.getByRole("group", { name });
 
 async function openTab(tab = "Jobs & Crew"): Promise<void> {
   server.app.tacsim.openModal("trade");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: tab }));
   await pass();
 }
@@ -76,11 +76,10 @@ describe("the job board", () => {
     if (kind === "retrieval") await fireEvent.input(screen.getByLabelText("retrieval hull ref"), { target: { value: "#892" } });
     server.asked.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Post ${kind}`, "i") }));
-    if (kind === "retrieval") {
-      await pass();
-      expect([server.commands, asked("port.jobs")]).toEqual([[], []]);
-      await fireEvent.click(screen.getByRole("button", { name: "Confirm Post Retrieval" }));
-    }
+    await pass();
+    expect([server.commands, asked("port.jobs")]).toEqual([[], []]);
+    if (kind !== "retrieval") expect(screen.getByText(/Press again to send/).textContent).toContain("sets the fee of 250.00 Cr aside");
+    await fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Confirm Post ${kind}`, "i") }));
     await pass();
     expect(server.commands).toHaveLength(1);
     expect(server.commands[0]).toMatch(/ go$/);

@@ -918,14 +918,17 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(cargoRouteBtn.getAttribute("title")).toContain("Exchange Hall");
     rCargo.unmount();
 
-    // 2. Cargo sold, 8d provisions & propellant stay aboard -> already at Registry, offers Refit Dray-P action
-    const focusComposer = vi.fn();
+    // 2. Cargo sold, 8d provisions & propellant stay aboard -> already at Registry, its button opens the yard and sends nothing
+    const opens = vi.fn();
+    const onCmd = vi.fn();
     const clearApp = makeRegistryApp(0, 8, []);
-    clearApp.focusComposer = focusComposer;
-    render(QuestTrackerPanel, { props: { app: clearApp, onCmd: vi.fn() } });
+    clearApp.tacsim.executeUiOrMushAction = opens;
+    render(QuestTrackerPanel, { props: { app: clearApp, onCmd } });
     expect(screen.queryByRole("button", { name: /Walk →/i })).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Refit Dray-P" }));
-    expect(focusComposer).toHaveBeenCalledWith("+coop/refit prospector");
+    await fireEvent.click(screen.getByRole("button", { name: "Show the Co-op Yard" }));
+    expect(opens).toHaveBeenCalledWith("ui:open_yard");
+    expect(onCmd).not.toHaveBeenCalled();
+    expect(clearApp.focusComposer).not.toHaveBeenCalled();
   });
 
   it("advances Step 2 live stowage wayfinding from Chandlery -> Exchange Hall -> Co-op Registry", () => {

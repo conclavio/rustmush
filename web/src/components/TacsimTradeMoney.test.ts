@@ -268,6 +268,8 @@ it("a haul for an organization that is not one word is not posted as the player'
   await fireEvent.input(org, { target: { value: "org:vcc" } });
   flushSync();
   await fireEvent.click(post);
+  expect(onCmd).not.toHaveBeenCalled();
+  await fireEvent.click(post);
   expect(onCmd).toHaveBeenCalledWith(expect.stringMatching(/ as=org:vcc go$/));
 });
 

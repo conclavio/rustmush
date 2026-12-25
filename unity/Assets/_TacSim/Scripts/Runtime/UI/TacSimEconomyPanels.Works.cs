@@ -69,6 +69,7 @@ namespace TacSim.UI
         {
             RefreshBay();
             RefreshWorks();
+            RefreshField();
             _feedsHere?.Refresh(TacSimBayDesk.Feed, "core_shop");
         }
 
@@ -76,7 +77,7 @@ namespace TacSim.UI
         {
             _coreShopOpen = open;
             FollowWorks(_ordersFeed.IsShown, _feedsHere);
-            RebuildIndustryOrderCards(_lastIndustryEchoLines);
+            RebuildIndustryOrderCards();
         }
 
         /// <summary>Shows what an order of it takes, with its price. The order is booked there.</summary>
@@ -84,7 +85,7 @@ namespace TacSim.UI
         {
             _quoteAsks = TacSimWorksDesk.OfRecipe(recipe, quantity);
             FollowWorks(_ordersFeed.IsShown, _feedsHere);
-            RebuildIndustryOrderCards(_lastIndustryEchoLines);
+            RebuildIndustryOrderCards();
         }
 
         /// <summary>The Market screen and the Mind Workshop have what the desks of raw replies had.</summary>
@@ -155,20 +156,16 @@ namespace TacSim.UI
             if (ready.Count > 1)
             {
                 var all = BayRow($"{ready.Count} orders are ready to collect.", new Color(0.10f, 0.30f, 0.22f, 0.96f), 130f);
-                // Each goes out when the server has answered the one before it.
+                // Each goes out when the one before it is done.
                 bool isOut = _sentOrder.IsOut(orders);
                 var collect = CreateButton(all.transform, isOut ? "SENT" : $"COLLECT ALL ({ready.Count})", new Color(0.56f, 0.38f, 0.12f), () =>
                 {
                     if (_sentOrder.IsOut(_ordersFeed.View("orders")) || WaitsForRun()) return;
                     _collects = true;
-                    BatchQueue.Enqueue(ready, command => _emitCommand?.Invoke(command), RefreshWorks, (reason, dropped) =>
-                    {
-                        ShowConfirmText($"Stopped: {reason} Not sent: {dropped}.");
-                        RefreshWorks();
-                    });
+                    BatchQueue.Enqueue(ready, command => _emitCommand?.Invoke(command), _ => RefreshWorks());
                     RefreshWorks();
                     _sentOrder.Send(OneBatch(ready), _ordersFeed.View("orders"), () => { });
-                    RebuildIndustryOrderCards(_lastIndustryEchoLines);
+                    RebuildIndustryOrderCards();
                 });
                 collect.interactable = !isOut;
                 PlaceBayButton(collect, -126f, -6f);
@@ -180,7 +177,7 @@ namespace TacSim.UI
             PlaceBayButton(CreateButton(done.transform, _finishedOpen ? "HIDE" : "SHOW", new Color(0.18f, 0.36f, 0.50f), () =>
             {
                 _finishedOpen = !_finishedOpen;
-                RebuildIndustryOrderCards(_lastIndustryEchoLines);
+                RebuildIndustryOrderCards();
             }), -86f, -6f);
         }
 
@@ -210,7 +207,7 @@ namespace TacSim.UI
         internal void WriteCoreOfferForTests(string core, string buyer, string credits)
         {
             (_offerCore, _offerBuyer, _offerCredits) = (core, buyer, credits);
-            RebuildIndustryOrderCards(_lastIndustryEchoLines);
+            RebuildIndustryOrderCards();
         }
 
         /// <summary>The recipe and the runs of a `+works/quote` that a card of the profit advisor has, or null for another command.</summary>

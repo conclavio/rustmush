@@ -6,7 +6,7 @@ import { SKY_CHART_FEED, type ChartFrame } from "../chart";
 import type { NarrativeKind, ObjRef, RichText, RoomView } from "../proto";
 import { plainText } from "../render";
 import { storageGet, storageSet } from "../storage";
-import type { GateButton } from "./portFeeds.svelte";
+import type { GateButton, PortFeedStore } from "./portFeeds.svelte";
 import { tacsimAudio } from "../tacsim/audio";
 import {
   AVATAR_FEED,
@@ -27,16 +27,8 @@ import {
   type ChatOfferAction,
   type PlayerText,
 } from "../tacsim/chatOffers";
-import {
-  foldMiningClaimsLines,
-  foldPilotConditionLines,
-  foldAutonomyAndCaptivesLines,
-  foldJourneyLines,
-  deskListOf,
-  isValidHullDbref,
-  SequentialBatchDispatcher,
-  startDeskList,
-} from "../tacsim/economyLines";
+import { BatchRun } from "../tacsim/batchRun.svelte";
+import { isValidHullDbref } from "../tacsim/economyLines";
 import {
   areRoomsConnectedWithinHops,
   buildFallbackDray,
@@ -119,6 +111,7 @@ export interface TacsimTransportHooks {
   subscribePanel: (feed: string, params?: Record<string, unknown>) => boolean;
   /** Asks again for the sections of a port feed that a window shows. */
   refreshFeed?: (feed: string, sections: readonly string[]) => void;
+  portFeeds?: () => PortFeedStore;
   sendCommand: (line: string) => void;
   selfCharacterId: () => string | null;
   /** Writes a line of the client's own in the main scrollback. */
@@ -127,65 +120,8 @@ export interface TacsimTransportHooks {
   sessionScopeKey?: () => string | null;
 }
 
-export type PendingSysParserFamily =
-  | "autonomyAndCaptives"
-  | "journeyWorkshop"
-  | "pilotCondition"
-  | "miningClaims";
-
-export interface ObserveSysResult {
-  consumedBySilentQuery: boolean;
-}
-
-interface PendingSysQuery {
-  expiresAtMs: number;
-  /** Only the desk asked, so the scrollback leaves the answer out. */
-  silent: boolean;
-  /** The desk asked last, by itself. The panel shows the answer, so the strip of server lines leaves it out. */
-  deskAsked: boolean;
-}
-
-const PENDING_QUERY_WINDOW_MS = 6_000;
 /** More than an archive page can hold (four chunks of 16 KiB, some 500 events), so an answer stays whole. */
 const DIALOG_LOG_LINES = 1_000;
-const MAIL_HEADER_START_RE = /^MAIL:\s+Message\s+\d+\s+in\s+/i;
-const MAIL_HEADER_LINE_RE = /^(?:From|To|Date|Subject|In-Reply-To|Transit):/i;
-const RECAP_HEADER_RE = /^Recap of .+ \(scene #\d+\)/i;
-
-/**
- * Review B-01: Maps an outbound command sent by this client to the specific text-parser
- * families authorized to consume its system reply lines.
- */
-export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserFamily[] {
-  const trimmed = (rawCmd ?? "").trim();
-  if (!trimmed) return [];
-  const head = (trimmed.split(/\s+/)[0] ?? "").toLowerCase();
-  const out: PendingSysParserFamily[] = [];
-  if (head === "+ship") out.push("autonomyAndCaptives");
-  else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
-  else if (
-    head === "+ship/posture" ||
-    head === "+ship/captives" ||
-    head === "+ship/release" ||
-    head === "@station/handoff" ||
-    head === "@station/release" ||
-    head === "@station/cancel"
-  ) {
-    out.push("autonomyAndCaptives");
-  }
-  else if (head === "@journey" || head.startsWith("@journey/")) out.push("journeyWorkshop");
-  // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
-  else if (
-    head === "+mine" ||
-    head.startsWith("+mine/") ||
-    head === "+claim" ||
-    head.startsWith("+claim/") ||
-    head === "+registry" ||
-    head.startsWith("+registry/")
-  ) out.push("miningClaims");
-  else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
-  return out;
-}
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): ReturnType<typeof setTimeout> {
   if (typeof timer === "object" && timer !== null && "unref" in timer) {
@@ -233,34 +169,13 @@ export class TacsimPortStore {
   focusedNpc = $state<{ id: string; name: string; bio: string; isNpc: boolean } | null>(null);
   detailModal = $state<{ title: string; body: string } | null>(null);
   modalLog = $state<string[]>([]);
+  /** The trade dialog opens on the Co-op's yard, where a refit is confirmed. */
+  wantsYard = false;
   /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
-  /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
-  autonomyAndCaptivesLines = $state<string[]>([]);
-  /** Wave ON: Latest `@journey/*` lines. */
-  journeyWorkshopLines = $state<string[]>([]);
-  /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
-  batchDispatcher = new SequentialBatchDispatcher(undefined, (busy) => (this.batchOut = busy));
-  /** Whether a run of commands is going out, each after the server's answer to the one before. */
-  batchOut = $state(false);
-  batchReceiptSeq = $state(0);
+  /** The run of several acts that go out one by one. */
+  batch = new BatchRun(() => this.#hooks.portFeeds?.());
 
-  notifyBatchReceipt(line?: string, isError = false): boolean {
-    this.batchReceiptSeq += 1;
-    return this.batchDispatcher.onReceipt(line, isError);
-  }
-
-  observeBatchServerLine(line: string, isError = false): void {
-    const outcome = this.batchDispatcher.observeServerLine(line, isError);
-    if (outcome !== "ignored") {
-      this.batchReceiptSeq += 1;
-    }
-  }
-
-  /** Wave K: Latest `+sortie/condition` & medical/extraction lines for Pilot Medical Strip. */
-  pilotConditionLines = $state<string[]>([]);
-  /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
-  miningClaimLines = $state<string[]>([]);
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -371,15 +286,10 @@ export class TacsimPortStore {
   #deltaCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   #lastSimulatorRefreshAt = 0;
   #playerChoseBridgeInterior = false;
-  #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
-  /** The desk lists asked for whose answer has not started. */
-  #deskListsAsked = new Set<string>();
   /** The line that a dialog's button asks now. Its answer goes in the dialog's log. */
   #askedInLog: string | null = null;
   /** The line that asked for what the log shows from its start. */
   #readInLog: string | null = null;
-  #mailReadState: "idle" | "header" | "body" = "idle";
-  #inRecapStream = false;
   #avatarCharacterKey: string | null = null;
   /** The look last saved here or on the server. `selfAvatar` may show an edit on top of it. */
   #savedAvatar: AvatarProfile = loadLocalAvatar();
@@ -515,11 +425,7 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.helpPage = null;
-    this.autonomyAndCaptivesLines = [];
-    this.journeyWorkshopLines = [];
-    this.batchDispatcher.clear();
-    this.pilotConditionLines = [];
-    this.miningClaimLines = [];
+    this.batch.stop(null);
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -551,13 +457,9 @@ export class TacsimPortStore {
     this.recentArrivalPort = null;
     this.#activeSessionScopeKey = null;
     this.tradePage = null;
-    this.#pendingSysQueries.clear();
-    this.#deskListsAsked.clear();
     this.#chart = null;
     this.#chartAskedFor = null;
     this.icClock = null;
-    this.#mailReadState = "idle";
-    this.#inRecapStream = false;
     // Review B-38: Never leak prior character's avatar or synced wire into the next session/character.
     this.#scopeAvatars(this.#hooks.selfCharacterId());
     this.#resetPackCaches();
@@ -583,49 +485,10 @@ export class TacsimPortStore {
     this.#avatarEdited = false;
   }
 
-  /**
-   * Review B-01 / B-25: Authorizes the matching text-parser families for an outbound command
-   * sent by this client so unsolicited system lines (mail bodies, +recap emits, room prose)
-   * cannot inject rows or buttons into UI panels.
-   */
-  recordOutboundCommand(rawCmd: string, silent = false, nowMs = Date.now()): void {
-    const inLog = this.#askedInLog === rawCmd.trim();
-    const deskAsked = silent && !inLog;
-    if (!silent && !inLog) this.#readInLog = null;
+  /** Notes a command that goes out, so that the open dialog knows whether its log still shows the answer it asked for. */
+  recordOutboundCommand(rawCmd: string): void {
+    if (this.#askedInLog !== rawCmd.trim()) this.#readInLog = null;
     this.#askedInLog = null;
-    const families = classifyPendingParserFamilies(rawCmd);
-    if (families.length === 0) return;
-    const list = deskListOf(rawCmd);
-    if (list) this.#deskListsAsked.add(list);
-    for (const fam of families) {
-      const existing = this.#pendingSysQueries.get(fam);
-      // If a visible user command runs while a silent query is pending for the same family,
-      // clear the silent flag so the user's visible command reply is never hidden.
-      const keepSilent = silent && (existing ? existing.silent : true);
-      this.#pendingSysQueries.set(fam, {
-        expiresAtMs: nowMs + PENDING_QUERY_WINDOW_MS,
-        silent: keepSilent,
-        deskAsked,
-      });
-    }
-  }
-
-  /** A desk's kept lines, without the old answer when `line` starts the new one. */
-  #answerStart(desk: PendingSysParserFamily, kept: readonly string[], line: string): readonly string[] {
-    return startDeskList(desk, kept, line, this.#deskListsAsked);
-  }
-
-  #pendingQueryEntry(
-    fam: PendingSysParserFamily,
-    nowMs: number,
-  ): PendingSysQuery | null {
-    const entry = this.#pendingSysQueries.get(fam);
-    if (!entry) return null;
-    if (nowMs > entry.expiresAtMs) {
-      this.#pendingSysQueries.delete(fam);
-      return null;
-    }
-    return entry;
   }
 
   #isVerifiedRoomNpc(actor: ObjRef | null | undefined): boolean {
@@ -846,120 +709,31 @@ export class TacsimPortStore {
    */
   observeSys(
     line: string,
-    isError = false,
     serverOffers: readonly string[] = [],
     playerText: PlayerText = "none",
-  ): ObserveSysResult {
+  ): void {
     const trimmed = line.trim();
-    const now = Date.now();
     const serverLine = playerText === "none";
-
-    // Review B-01: Fence `@mail/read` headers & body (`MAIL: Message ...` .. `----` .. `----`)
-    // so arbitrary player-mailed text can NEVER fold into panel state or offer chips.
-    if (serverLine && MAIL_HEADER_START_RE.test(trimmed)) {
-      this.#mailReadState = "header";
-      this.#inRecapStream = false;
-      this.#showInDialog(line);
-      return { consumedBySilentQuery: false };
-    }
-    if (this.#mailReadState === "header") {
-      if (trimmed === "----") {
-        this.#mailReadState = "body";
-        return { consumedBySilentQuery: false };
-      }
-      if (MAIL_HEADER_LINE_RE.test(trimmed) || trimmed.length === 0) {
-        return { consumedBySilentQuery: false };
-      }
-      this.#mailReadState = "idle";
-    } else if (this.#mailReadState === "body") {
-      // The body can hold its own `----`; only the server's closes it.
-      if (serverLine && trimmed === "----") {
-        this.#mailReadState = "idle";
-      }
-      return { consumedBySilentQuery: false };
-    }
-
-    // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines), so that
-    // no panel ever reads replayed player emits.
-    if (serverLine && RECAP_HEADER_RE.test(trimmed)) {
-      this.#inRecapStream = true;
-      this.#showInDialog(line);
-      return { consumedBySilentQuery: false };
-    }
-    if (this.#inRecapStream) {
-      if (line.startsWith("  ") || trimmed.length === 0) {
-        this.#showInDialog(line);
-        return { consumedBySilentQuery: false };
-      }
-      this.#inRecapStream = false;
-    }
 
     // Another person's words are shown and nothing is read from them.
     if (playerText === "whole") {
       this.#showInDialog(line);
-      return { consumedBySilentQuery: false };
+      return;
     }
     // No desk reads a help page, and it is no line of the log.
     if (serverLine && (this.activeModal === "trade" || this.activeModal === "sailing") && isHelpPage(line)) {
       this.helpPage = { title: this.modalLog.at(-1) ?? "", body: trimmed };
       this.modalLog = this.modalLog.slice(0, -1);
-      return { consumedBySilentQuery: false };
-    }
-    const pending = (fam: PendingSysParserFamily): PendingSysQuery | null =>
-      serverLine ? this.#pendingQueryEntry(fam, now) : null;
-
-    let consumedBySilentQuery = false;
-    let answersDesk = false;
-    // Review B-86 / B-150: Feed server sys/error lines into the commit-paced batch queue
-    // (ignoring pre-commit handler lines & "Queued.", advancing on "Done.", aborting on refusals).
-    if (serverLine && trimmed.length > 0) {
-      this.observeBatchServerLine(trimmed, isError);
-    }
-    const markConsumed = (entry: PendingSysQuery): void => {
-      if (entry.silent) consumedBySilentQuery = true;
-      if (entry.deskAsked) answersDesk = true;
-    };
-
-    const pAutonomy = pending("autonomyAndCaptives");
-    if (pAutonomy) {
-      const au = foldAutonomyAndCaptivesLines(this.#answerStart("autonomyAndCaptives", this.autonomyAndCaptivesLines, line), line);
-      if (au !== null) {
-        this.autonomyAndCaptivesLines = au;
-        markConsumed(pAutonomy);
-      }
-    }
-    const pJourneyWorkshop = pending("journeyWorkshop");
-    if (pJourneyWorkshop) {
-      const jw = foldJourneyLines(this.journeyWorkshopLines, line);
-      if (jw !== null) {
-        this.journeyWorkshopLines = jw;
-        markConsumed(pJourneyWorkshop);
-      }
-    }
-    const pCond = pending("pilotCondition");
-    if (pCond) {
-      const pilotCond = foldPilotConditionLines(this.pilotConditionLines, line);
-      if (pilotCond !== null) {
-        this.pilotConditionLines = pilotCond;
-        markConsumed(pCond);
-      }
-    }
-    const pClaims = pending("miningClaims");
-    if (pClaims) {
-      const claims = foldMiningClaimsLines(this.miningClaimLines, line);
-      if (claims !== null) {
-        this.miningClaimLines = claims;
-        markConsumed(pClaims);
-      }
+      return;
     }
     // Another person's words are kept from the offers.
     if (!serverLine) {
-      if (!answersDesk) this.#showInDialog(line);
-      return { consumedBySilentQuery };
+      this.#showInDialog(line);
+      return;
     }
     // A listing puts its commands on its own cards. Rows of them would push the offer the player
     // was just made out of the chip bar.
-    const listed = consumedBySilentQuery || JOB_LISTING_RE.test(line);
+    const listed = JOB_LISTING_RE.test(line);
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
@@ -971,8 +745,7 @@ export class TacsimPortStore {
     if (nextOffers !== this.chatOffers) {
       this.chatOffers = nextOffers;
     }
-    if (!answersDesk) this.#showInDialog(line);
-    return { consumedBySilentQuery };
+    this.#showInDialog(line);
   }
 
   /** The sky chart as last read: the port it is of, and the ports that one clears for. */
@@ -1536,6 +1309,11 @@ export class TacsimPortStore {
       this.openModal("trade");
       return;
     }
+    if (action === "ui:open_yard") {
+      this.wantsYard = true;
+      this.openModal("trade");
+      return;
+    }
     if (action === "ui:open_inventory") {
       this.openInventoryModal();
       return;
@@ -1576,11 +1354,7 @@ export class TacsimPortStore {
     this.requestPortTrade();
   }
 
-  /**
-   * Review B-154: Commit-paced batch buy for multi-item Top Up All (fuel + stores),
-   * dispatching item 0 immediately and holding items 1..N-1 until each server `"Done."` receipt.
-   * `onEnd` runs when the last one is through or the run has stopped, after the board was asked for again.
-   */
+  /** Buys several things one by one. `onEnd` runs when the last one is through or the run has stopped. */
   buyListingsAtomicBatch(items: ReadonlyArray<{ ask: PortListingRow; qty: number }>, onEnd: () => void): void {
     const clean: Array<{ cmd: string; ask: PortListingRow; qty: number }> = [];
     for (const item of items) {
@@ -1601,23 +1375,28 @@ export class TacsimPortStore {
         cmds.push(entry.cmd);
       }
     }
-    this.batchDispatcher.enqueue(
+    this.startBatch(
       cmds,
       (cmd) => {
         this.#pushModalLine(`> ${cmd}`);
         tacsimAudio.playMarketFillChime();
         this.#hooks.sendCommand(cmd);
       },
-      () => {
-        this.requestPortTrade();
-        onEnd();
-      },
-      (reason, dropped) => {
-        this.logStoppedBatch(reason, dropped);
-        this.requestPortTrade();
-        onEnd();
-      },
+      onEnd,
     );
+  }
+
+  /** Sends several commands one by one. A run that is out must end first. `onEnd` runs after the board was asked for again. */
+  startBatch(commands: readonly string[], send: (cmd: string) => void, onEnd?: () => void): void {
+    this.batch.start(commands, send, (stopped) => {
+      if (stopped !== null) {
+        // The scrollback has it too, since the run also ends when its dialog closes (53a B-229).
+        this.#pushModalLine(stopped);
+        this.#hooks.notice?.(stopped);
+      }
+      this.requestPortTrade();
+      onEnd?.();
+    });
   }
 
   sellListing(
@@ -1626,8 +1405,8 @@ export class TacsimPortStore {
     sellAll = false,
     fromVaultId?: number | null,
   ): void {
-    // The server refuses it while a run goes out, and the run would take that refusal for its own.
-    if (this.batchOut) return;
+    // The server takes one act of a player at a time.
+    if (this.batch.out) return;
     // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
     const part = isPartGood(row.goodId);
     const cmd = formatOneClickSellCommand(row.listingId, part ? 1 : qty, sellAll && !part, fromVaultId);
@@ -1653,17 +1432,6 @@ export class TacsimPortStore {
   /** The log is for one long answer, which is read from its first line, until the next command. */
   get logReadsFromTop(): boolean {
     return this.#readInLog !== null && this.modalLog[0] === this.#readInLog;
-  }
-
-  /**
-   * A run of commands ended early: say why, and how many were not sent. The scrollback has it too, since the
-   * run also ends when its dialog closes (53a B-229).
-   */
-  logStoppedBatch(reason: string, dropped: number): void {
-    if (dropped === 0) return;
-    const said = `${reason} ${dropped} more ${dropped === 1 ? "command was" : "commands were"} not sent.`;
-    this.#pushModalLine(said);
-    this.#hooks.notice?.(said);
   }
 
   /** The server's line in the log of the open dialog, as it came. */

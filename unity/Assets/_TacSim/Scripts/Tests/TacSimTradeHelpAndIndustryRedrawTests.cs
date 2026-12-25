@@ -17,7 +17,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimTradeHelpAndIndustryRedrawTests
     {
-        private static readonly string[] JourneyReport = { "Carrier journey #4 for Phoenix on route `ceres_stickney` — Cruising, leg 0/2." };
+        private const string OperationReport = "Operation op4: window 1000-2000, notice 500.";
 
         private static void GiveBay(TacSimEconomyPanels panels) => BookFeed.Give(panels, TradeTerminalTab.Industry,
             ("bay", BookFeed.List(TacSimBayRows.Row(@"""hull_id"":""#99""", TacSimBayRows.Job("armor:hull", 120), TacSimBayRows.Job("mend:drive", 600)))));
@@ -100,7 +100,7 @@ namespace TacSim.Tests
                         BookFeed.Give(panels, tab, ("board", BookFeed.List(JobRows.Haul("metals", 3_000, 1_200))));
                     if (tab == TradeTerminalTab.Industry)
                     {
-                        foreach (string line in JourneyReport) coord.SimulateServerSystemLineForTests(line);
+                        coord.SimulateServerSystemLineForTests(OperationReport);
                         GiveBay(panels);
                         panels.BayPickForTests("armor:hull").onClick.Invoke();
                     }
@@ -156,7 +156,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void IndustryTab_LeavesItsCardsAlone_WhenALineChangesNothingOnThem()
+        public void IndustryTab_LeavesItsCardsAlone_WhenALineComes()
         {
             var root = new GameObject("IndustryRedraw");
             try
@@ -166,8 +166,8 @@ namespace TacSim.Tests
                 var hud = OpenIndustry(root, emitted, trade);
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
-                var lines = new List<string>(JourneyReport);
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                var lines = new List<string> { OperationReport };
+                panels.ShowTabLog(TradeTerminalTab.Industry, lines);
                 GiveBay(panels);
                 panels.SetProfitAdvisorOpen(true);
                 panels.BayPickForTests("armor:hull").onClick.Invoke();
@@ -176,32 +176,24 @@ namespace TacSim.Tests
 
                 // A pose and an equal feed: the picks and the very buttons stay.
                 lines.Add("Mara leans on the rail and watches the cradle turn.");
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                panels.ShowTabLog(TradeTerminalTab.Industry, lines);
                 trade.ApplyPortTradeFeed(Feed(500000));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                panels.ShowTabLog(TradeTerminalTab.Industry, lines);
                 Assert.AreEqual(drawn, panels.IndustryDrawCount);
                 Assert.AreSame(pick, panels.BayPickForTests("armor:hull"));
                 OrderPicked(panels);
                 Assert.AreEqual("+bay/order #99=armor:hull", emitted[emitted.Count - 1]);
                 drawn = panels.IndustryDrawCount;
 
-                // A line that the desk reads draws it again.
-                lines.Add("  ANOMALY: Gravity well shear");
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                // A feed with other figures draws them again.
+                trade.ApplyPortTradeFeed(Feed(900));
+                panels.ShowTabLog(TradeTerminalTab.Industry, lines);
                 Assert.AreEqual(drawn + 1, panels.IndustryDrawCount);
 
-                // So does a feed with other figures, at the next line.
-                trade.ApplyPortTradeFeed(Feed(900));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
-                Assert.AreEqual(drawn + 2, panels.IndustryDrawCount);
-
-                // After a reset the same lines are drawn again, on an empty desk.
-                panels.SetProfitAdvisorOpen(false);
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                Assert.IsNotNull(FindPart(root, "BayRow"));
+                // After a reset nothing of the desk is left.
                 panels.ResetSessionState();
-                Assert.IsNull(FindPart(root, "JourneyDetailCard_4"));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
-                Assert.IsNotNull(FindPart(root, "JourneyDetailCard_4"));
+                Assert.IsNull(FindPart(root, "BayRow"));
             }
             finally
             {

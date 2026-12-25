@@ -15,6 +15,7 @@ import {
   buildTvPostureCommand,
   buildTvQuietCommand,
   buildTvReturnCommand,
+  buildTvSignLoansCommand,
 } from "./fieldAndRigs";
 import {
   buildGuestRemoveCommand,
@@ -465,6 +466,9 @@ export interface RigCard {
   handBack: Act;
   /** What the return does, for its second press. */
   handBackNames: string;
+  /** Signs for the rights that Occator lends with the rig. Not offered once that is done. */
+  sign: Act;
+  signNames: string;
   reasons: string[];
 }
 
@@ -548,6 +552,21 @@ function sharesNumber(rigs: unknown, row: Row): boolean {
   return rows.some(isOther) || slots.some((it) => it["holder"] !== "empty" && isOther(it));
 }
 
+/** The rights that Occator lends with a rig, "" when there are none. The terminal and Unity say it in the same words. */
+export function loansLine(row: Row): string {
+  if (row["loans"] === null) return "";
+  const loans = listOf(row["loans"]);
+  if (loans === null) return `loans: ${UNKNOWN}`;
+  const each = loans.map((loan) => {
+    const right = said(loan["capability"]).replace(/^unit\./, "").replaceAll("_", " ");
+    const allowed = loan["is_allowed"];
+    if (allowed === false) return `${right} (not in force)`;
+    if (allowed !== true) return `${right} (in force: ${UNKNOWN})`;
+    return loan["is_delegable"] === true ? `${right} (you can lend it on)` : right;
+  });
+  return each.length > 0 ? `loans: ${each.join(", ")}` : "";
+}
+
 /** With `termEnded` the term of a rig has ended since, and nobody can agree to what the list says. */
 export function rigCards(rigs: unknown, termEnded = false): RigCard[] {
   const first = termEnded ? null : settles(rigs);
@@ -593,7 +612,9 @@ export function rigCards(rigs: unknown, termEnded = false): RigCard[] {
         : `hopper ${load == null || room == null ? UNKNOWN : `${tonnes(load)} of ${tonnes(room)} t`}`,
       row["queued_unload"] === true ? "it empties into the hold as soon as there is room" : "",
       row["posture"] === null ? "" : `posture: ${said(row["posture"])}`,
+      loansLine(row),
     ];
+    const sign = actOf("Sign Loans", gateButton(row, "can_sign_loans"), numbered(buildTvSignLoansCommand));
     return {
       title: `${slot === null ? "Rig" : `Rig ${slot}`}: ${mark}, of the ${said(row["hull_name"])}`,
       charge: row["charge_pct"] === null ? "" : `${said(row["charge_pct"])}% charge`,
@@ -602,7 +623,9 @@ export function rigCards(rigs: unknown, termEnded = false): RigCard[] {
       acts: acts.filter((act) => act.offered),
       handBack,
       handBackNames: names === null ? "" : names + (first ?? ""),
-      reasons: whyOff([...acts, handBack]),
+      sign,
+      signNames: `signs for the equipment loans of ${rig}`,
+      reasons: whyOff([...acts, sign, handBack]),
     };
   });
 }

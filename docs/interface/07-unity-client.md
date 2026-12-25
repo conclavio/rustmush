@@ -91,9 +91,8 @@ space](../help/space.md), under "The keys of the bridge". The file
 nothing else. What a player only reads there, such as the clocks or the chronicle, is shown in the server's
 words, and nothing is taken from it.
 
-Many desks of the trade terminal still send a command, such as `+ship/orders` or `@account/list`, and read the
-text of the reply (`TacSimEconomyParsers.cs`). So a change to the wording of a reply can empty a desk, in this
-client and in the web client. Change both parsers with the wording.
+No desk reads the text of a reply, and no reply is kept out of the log. Only the offer chips still take a command
+out of a line, and only where the server marked it. A wording can change without a change to this client.
 [The list of what still reads text](../../crates/mush-contract-tests/client-text-readers.toml) names each reader
 and the unit that ends it.
 

@@ -102,7 +102,8 @@ namespace TacSim.Tests
         private void Files(string file, string set = "{}")
         {
             var frame = HullsFeed.Sampled(file, JsonNode.Parse(set)).Frame;
-            frame["params"] = RecordedPortServer.Sections("hulls");
+            frame["params"] = RecordedPortServer.Sections("hulls", "crew_status");
+            frame["crew_status"] = Sample("port_fleet.json")["crew_status"];
             _server.Frames["port.fleet"] = frame;
         }
 
@@ -196,6 +197,8 @@ namespace TacSim.Tests
             PressPlan("Refresh");
             _server.Pass(AnsweredMs);
             Press("+ Bunker Fuel (fill)");
+            CollectionAssert.IsEmpty(_sent, "a docked ship buys at once, so it takes a second press");
+            Press("+ Bunker Fuel (fill)");
             CollectionAssert.AreEqual(new[] { "+ship/order buy propellant fill" }, _sent);
         }
 
@@ -227,7 +230,7 @@ namespace TacSim.Tests
             _coord.Hud.CharacterSheet.SetOpen(true);
             _sent.Clear();
             Follow();
-            CollectionAssert.Contains(_server.Asked, Hulls);
+            Assert.AreEqual(1, _server.Asked.Count(asked => asked.StartsWith("port.fleet") && asked.Contains(@"""hulls""")));
             var step = Sample("port_fleet_plan.json")["hulls"]["rows"][0]["orders_plan"]["steps"]["rows"][2];
             string Step = $"• 3. {step.Str("summary")} [pending] at Stickney Yards";
             int Shown() => _coord.Hud.GetComponentsInChildren<UnityEngine.UI.Text>(true).Count(text => text.text.Contains(Step));

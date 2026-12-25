@@ -3,12 +3,10 @@
 //! keys do nothing more until the server has sent again what the purchase changes, nor while the key is
 //! held down. The twins are `buy` in `TacsimPortModals.svelte` and Unity's `PressToPay`.
 
-use super::super::desk::{HeldKey, SECOND_PRESS_SECS};
+use super::super::desk::HeldKey;
 use super::super::port_feeds::{Params, PortFeedStore, SectionView};
 use super::*;
 
-/// How long a first press waits for the second one.
-pub(super) const SECOND_PRESS: Duration = Duration::from_secs(SECOND_PRESS_SECS.unsigned_abs());
 /// How long a price that was asked for is taken up when it comes.
 pub(super) const QUOTE_WAIT: Duration = Duration::from_secs(12);
 
@@ -50,17 +48,13 @@ impl Spending {
 impl PortWalkState {
     /// Whether `press` was the last first press, and in time.
     pub(super) fn is_armed(&self, press: &str, now: Instant) -> bool {
-        let armed = self.armed_drawer_action.as_ref();
-        armed.is_some_and(|(armed, at)| {
-            armed == press && now.saturating_duration_since(*at) < SECOND_PRESS
-        })
+        self.armed_drawer_action.is_armed(&press.to_owned(), now)
     }
 
     /// [`Self::is_armed`]. Either way none is armed any more.
     pub(super) fn is_second(&mut self, press: &str, now: Instant) -> bool {
-        let second = self.is_armed(press, now);
-        self.armed_drawer_action = None;
-        second
+        self.asked = self.armed_drawer_action.is_second(&press.to_owned(), now);
+        self.asked
     }
 
     /// **Whether this press spends.** `terms` are what the player reads before the second press, and one
@@ -92,7 +86,7 @@ impl PortWalkState {
         }
         if !second {
             self.spending.key.let_go();
-            self.armed_drawer_action = Some((press, now));
+            self.armed_drawer_action.wait(press, now);
             self.push_drawer_log(format!(
                 "[Confirm] {terms}. Press the key again to send it, or another to cancel."
             ));
