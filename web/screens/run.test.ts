@@ -1,7 +1,9 @@
 // What `scripts/screens/run.mjs` decides: which screens, what it keeps of the last run, what changed, and the page.
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 
 import { afterAll, expect, it } from "vitest";
@@ -35,6 +37,15 @@ it("finds the Unity editor of the project's version, or the one that is named", 
   expect(editorPath("6000.6.7f1", "win32", {}, "")).toBe("C:\\Program Files\\Unity\\Hub\\Editor\\6000.6.7f1\\Editor\\Unity.exe");
   expect(editorPath("6000.6.7f1", "linux", {}, "/home/me")).toBe("/home/me/Unity/Hub/Editor/6000.6.7f1/Editor/Unity");
   expect(editorPath("6000.6.7f1", "darwin", { UNITY_EDITOR: "/opt/Unity" }, "")).toBe("/opt/Unity");
+});
+
+it("leaves a client alone that has none of the chosen screens", () => {
+  const script = fileURLToPath(new URL("../../scripts/screens/run.mjs", import.meta.url));
+  // With no editor there, a run that goes on fails and opens nothing.
+  const env = { ...process.env, UNITY_EDITOR: join(dir, "none") };
+  const run = spawnSync(process.execPath, [script, "--client", "unity", "--only", "llm-dashboard", "--out", join(dir, "out")], { env, encoding: "utf8" });
+  expect(run.stdout).toContain("unity: has none of these screens.");
+  expect(run.status).toBe(0);
 });
 
 it("chooses a screen by its id, or a whole group", () => {

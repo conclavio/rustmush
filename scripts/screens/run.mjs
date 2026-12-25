@@ -36,6 +36,11 @@ async function main() {
 
   let failed = 0;
   for (const name of wants.clients) {
+    const ids = new Set(chosen.filter(({ clients }) => clients[name] === true).map(({ id }) => id));
+    if (ids.size === 0) {
+      console.log(`${name}: has none of these screens.`);
+      continue;
+    }
     const missing = await CLIENTS[name].missing();
     if (missing) {
       console.log(`${name}: left out, ${missing}.`);
@@ -43,7 +48,6 @@ async function main() {
       if (wants.named) failed += 1;
       continue;
     }
-    const ids = new Set(chosen.filter(({ clients }) => clients[name] === true).map(({ id }) => id));
     const dir = join(out, name);
     mkdirSync(dir, { recursive: true });
     const index = join(dir, "index.json");
