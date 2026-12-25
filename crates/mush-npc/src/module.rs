@@ -23,6 +23,7 @@ use smol_str::SmolStr;
 
 use mush_faction::{FactionId, FactionState, Principal};
 
+use crate::absent::{self, SeenHere};
 use crate::action::NpcAction;
 use crate::experience::{
     ExperienceKind, PersonalMemoryRecord, PersonalMemoryStore, RecallPerson, mind_key,
@@ -163,6 +164,7 @@ impl GameModule for NpcModule {
         state.config.wake_majors = self.wake_majors;
         let tick_period = state.config.tick;
         reg.state(state);
+        reg.state(SeenHere::default());
         // WS03-A1: `crate::content`'s entry appliers run under the CONTENT
         // module's identity — the content module's pack pass drives every
         // kind's applier itself — so the lore pools and people a pack places
@@ -497,9 +499,20 @@ impl WorldObserver for NpcObserver {
                 kind,
                 text,
             } => on_said(ctx, *who, *room, *kind, text),
-            WorldEvent::Moved { who, from, to } => on_moved(ctx, *who, *from, *to),
-            WorldEvent::Connected { who } => on_presence(ctx, *who, true),
-            WorldEvent::Disconnected { who } => on_presence(ctx, *who, false),
+            WorldEvent::Moved { who, from, to } => {
+                absent::came(ctx, *who, *to);
+                on_moved(ctx, *who, *from, *to);
+            }
+            WorldEvent::Connected { who } => {
+                if let Some(room) = ctx.w.get(*who).and_then(|o| o.location) {
+                    absent::came(ctx, *who, room);
+                }
+                on_presence(ctx, *who, true);
+            }
+            WorldEvent::Disconnected { who } => {
+                absent::forget(ctx, *who);
+                on_presence(ctx, *who, false);
+            }
             WorldEvent::PowerUsed {
                 who,
                 room,
@@ -606,6 +619,15 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
         return;
     }
 
+    // A line to somebody who is gone is for nobody here.
+    let absent = (kind == NarrativeKind::Say)
+        .then(|| absent::addressed(ctx, who, room, text))
+        .flatten();
+    if let Some(name) = &absent {
+        ctx.out
+            .sys_to_actor(who, "system", format!("{name} is not here."));
+    }
+
     // First pass: evaluate which perceivable enabled NPCs in this room are
     // directly addressed or continuing an active conversation with `who`.
     let mut evaluated: Vec<(ObjId, bool, bool, bool)> = Vec::new();
@@ -624,6 +646,10 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
             continue;
         };
         if !profile.enabled {
+            continue;
+        }
+        if absent.is_some() {
+            evaluated.push((npc, true, false, false));
             continue;
         }
         let addresses_self = addresses_in_room(ctx.w, room, npc, text);
@@ -659,6 +685,7 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
     // When another active perceivable NPC in the room is directly spoken to
     // (`owns_reply`), unaddressed bystander NPCs still remember the line for
     // room context and file any watched intel, but do NOT wake up to chime in.
+    // The same goes for all of them when the line is to somebody who is gone.
     for &(npc, addresses_other, directed, _) in &evaluated {
         if let Some(h) = ctx.state_mut::<NpcHostState>() {
             let rt = h.runtime_mut(npc);
@@ -677,7 +704,7 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
             && evaluated.iter().any(|&(other, _, _, other_owns)| {
                 other != npc && other_owns && ctx.can_perceive(npc, other)
             });
-        if other_npc_owns_reply {
+        if absent.is_some() || other_npc_owns_reply {
             record_event(
                 ctx,
                 npc,
@@ -4949,7 +4976,7 @@ fn bounded_text(mut value: String, maximum_bytes: usize) -> String {
     value
 }
 
-fn is_connected_player(w: &World, who: ObjId) -> bool {
+pub(crate) fn is_connected_player(w: &World, who: ObjId) -> bool {
     w.get(who).is_some_and(|o| o.kind == ObjKind::Player) && w.is_connected(who)
 }
 
@@ -5136,7 +5163,7 @@ fn strip_leading_opener(s: &str) -> Option<(usize, bool)> {
 /// (with byte offset `base` in `lower`). Supports `"Name, ..."`, `"Name: ..."`,
 /// `"Name!"`, `"Name?"`, bare `"Name"`, compound `"NameA and NameB, ..."`, and
 /// (when `allow_bare_rest` is true, e.g. after `"Hey "` or `"@"`) `"Name ..."`.
-fn match_leading_vocative(
+pub(crate) fn match_leading_vocative(
     slice: &str,
     base: usize,
     cand: &str,
@@ -5248,7 +5275,7 @@ fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> O
 
 /// Whether `text` explicitly addresses `who` as a vocative in `room`.
 /// Unlike a name mentioned inside a question, this ends another conversation.
-fn addresses_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> bool {
+pub(crate) fn addresses_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> bool {
     address_position_in_room(w, room, who, text).is_some()
 }
 
@@ -5275,7 +5302,7 @@ fn mentions_in_room(w: &World, room: ObjId, npc: ObjId, text: &str) -> bool {
     })
 }
 
-fn display_name(w: &World, id: ObjId) -> String {
+pub(crate) fn display_name(w: &World, id: ObjId) -> String {
     w.get(id)
         .map(|o| primary(&o.name).to_string())
         .unwrap_or_else(|| format!("#{}", id.0))

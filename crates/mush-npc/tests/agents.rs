@@ -5123,3 +5123,105 @@ fn room_arrivals_and_departures_record_memory_and_intel_without_waking_npcs() {
         "informant still files watched subject arrivals and departures"
     );
 }
+
+const NADIA: &str = "Nadia Okafor-Sato";
+
+/// Alice walks into the bar, where Nadia and Ilya are, and nobody has anything to answer yet.
+fn a_bar_with_nadia() -> (Rig, ObjId, [ObjId; 2], [ObjId; 2]) {
+    let mut rig = Rig::new();
+    rig.set_now(0);
+    let bar = rig.room("Bar");
+    let hall = rig.room("Hall");
+    rig.exit("hall", bar, hall);
+    rig.exit("bar", hall, bar);
+    let ilya = rig.npc("Ilya Moss", bar, &profile(NpcTier::Minor));
+    let nadia = rig.npc(NADIA, bar, &profile(NpcTier::Minor));
+    let alice = rig.player("Alice", hall, true);
+    rig.run(alice, "bar");
+    (rig, alice, [ilya, nadia], [bar, hall])
+}
+
+/// What Alice reads from the game after `line`, and how much speech waits for an answer from `npc`.
+fn told_and_woken(rig: &mut Rig, alice: ObjId, npc: ObjId, line: &str) -> (String, usize) {
+    let told = rig.actor_sys(alice, line);
+    let waits = rig.host().runtime(npc).map_or(0, |rt| {
+        let speech = |one: &&mush_npc::Stimulus| !one.is_low_value();
+        rt.mailbox.iter().filter(speech).count()
+    });
+    (told, waits)
+}
+
+/// **A line to a person who left wakes nobody else**, and the speaker reads that the person is not here
+/// (playtest report 16). The others remember the line. Ordinary openings still get an answer.
+#[test]
+fn a_line_to_somebody_who_left_wakes_nobody() {
+    let (mut rig, alice, [ilya, nadia], _) = a_bar_with_nadia();
+    let gone = "Nadia Okafor-Sato is not here.\n".to_string();
+    rig.run(nadia, "hall");
+    let heard = told_and_woken(&mut rig, alice, ilya, "say Nadia Okafor-Sato, hi");
+    assert_eq!(heard, (gone.clone(), 0));
+    let last = rig.host().runtime(ilya).unwrap().memory.events.last();
+    assert!(last.unwrap().text.contains("Nadia Okafor-Sato, hi"));
+    let heard = told_and_woken(&mut rig, alice, ilya, "say nadia okafor-sato: hi");
+    assert_eq!(heard, (gone, 0));
+
+    let open = [
+        "say Well, that was quick.",
+        "say Nadia Okafor-Sato went where?",
+        "say Nadia Okafor-Sato and Ilya Moss, hi",
+        ":Nadia Okafor-Sato, waves",
+    ];
+    for (count, line) in open.iter().enumerate() {
+        let heard = told_and_woken(&mut rig, alice, ilya, line);
+        assert_eq!(heard, (String::new(), count + 1), "{line}");
+    }
+    rig.run(nadia, "bar");
+    let heard = told_and_woken(&mut rig, alice, nadia, "say Nadia Okafor-Sato, hi");
+    assert_eq!(heard, (String::new(), 1));
+}
+
+/// **The answer tells nothing that the speaker did not see**: a person who hides in the room is as one
+/// who left, and a name that they never saw here is as one that nobody has.
+#[test]
+fn a_line_to_somebody_who_hides_tells_nothing() {
+    let (mut rig, alice, [ilya, nadia], [bar, hall]) = a_bar_with_nadia();
+    let hide = |rig: &mut Rig, who: ObjId, hidden: bool| {
+        let w = &mut rig.engine.world;
+        w.set_flag(who, mush_core::Flags::DARK, hidden).unwrap();
+    };
+    hide(&mut rig, nadia, true);
+    let hidden = rig.run(alice, "say Nadia Okafor-Sato, hi");
+    let woken = |rig: &Rig, npc: ObjId| {
+        rig.host()
+            .runtime(npc)
+            .unwrap()
+            .mailbox
+            .iter()
+            .any(|one| !one.is_low_value())
+    };
+    assert!(!woken(&rig, nadia) && !woken(&rig, ilya));
+    rig.run(nadia, "hall");
+    let gone = rig.run(alice, "say Nadia Okafor-Sato, hi");
+    assert_eq!(format!("{hidden:?}"), format!("{gone:?}"));
+    assert!(format!("{gone:?}").contains("is not here"));
+
+    // One is in the next room, one came in hidden, and nobody is called the third.
+    let _ = rig.npc("Rook Tam", hall, &profile(NpcTier::Minor));
+    let sana = rig.player("Sana Reyes", hall, true);
+    hide(&mut rig, sana, true);
+    rig.run(sana, "bar");
+    assert_eq!(rig.engine.world.get(sana).unwrap().location, Some(bar));
+    for (count, name) in ["Rook Tam", "Sana Reyes", "Nobody Atall"]
+        .iter()
+        .enumerate()
+    {
+        let heard = told_and_woken(&mut rig, alice, ilya, &format!("say {name}, hi"));
+        assert_eq!(heard, (String::new(), count + 1), "{name}");
+    }
+
+    // Whom they saw counts for the room where they saw them.
+    rig.run(alice, "hall");
+    rig.run(alice, "bar");
+    let heard = rig.actor_sys(alice, "say Nadia Okafor-Sato, hi");
+    assert_eq!(heard, "");
+}

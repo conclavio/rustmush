@@ -76,6 +76,15 @@ fn a_traveler_who_goes_aboard_leaves_the_bar_for_everybody_there() {
         .collect();
     assert_eq!(berth, [true, false], "they come to the lock and go in");
     assert_eq!(people_pushed(&events, far), NOBODY);
+
+    // A line to them is for nobody else in the bar (playtest report 16).
+    let events = rig.tw.run(reader, "say Nadia Okafor-Sato, hi");
+    let told = events.iter().any(|(audience, event)| {
+        *audience == Audience::Actor(reader)
+            && matches!(event, OutputEvent::Sys(line)
+                if line.to_plain_text() == "Nadia Okafor-Sato is not here.")
+    });
+    assert!(told, "{events:?}");
 }
 
 /// **A frame is what a look shows this reader**: also of a player who comes, and one whose link ends. The
