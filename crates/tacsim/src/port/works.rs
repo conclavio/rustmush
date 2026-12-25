@@ -60,6 +60,7 @@ use crate::port::coop::{money_minor, say};
 use crate::port::market::{PortCapacity, PortVenueGate};
 use crate::port::pools::{Bought, BuyError, Purchase, Wait};
 use crate::port_tick::{Reads, port_error};
+use crate::services::haul;
 use crate::store::TacsimStore;
 
 /// The contract documents' key prefix: `tacsim:works:{id}`.
@@ -1401,7 +1402,7 @@ fn show(ctx: &mut Ctx<'_>, front: Front) -> Result<(), String> {
         let order = bound_order(ctx, c);
         let order = order.as_ref().map(Option::as_ref).map_err(drop);
         let state = Phase::of(c, order, || shortfall(ctx, c).map_err(drop))
-            .map_or_else(|()| STATE_DARK.to_owned(), |phase| phase.text());
+            .map_or_else(|()| STATE_DARK.to_owned(), |phase| phase.text(ctx.w));
         lines.push(format!(
             "  Order {}: {} x{}, {state}.",
             c.id,
@@ -1508,10 +1509,11 @@ impl Phase {
     }
 
     /// The phase in words, for people.
-    pub(crate) fn text(&self) -> String {
+    pub(crate) fn text(&self, w: &World) -> String {
         match self {
             Self::Booked(short) if !short.is_empty() => {
-                format!("booked, short {}", bill_text(short))
+                let short = short.iter().map(|g| haul::units_of(w, g.units, &g.good));
+                format!("booked, short {}", short.collect::<Vec<_>>().join("; "))
             }
             Self::Supplied => "supplied, waiting for a slot".to_owned(),
             Self::Running(done, total) => format!("running, {done} of {total} work units"),
@@ -2322,19 +2324,20 @@ fn covered(c: &WorksContract) -> String {
 }
 
 /// Why `good` cannot be bought for an order now, as `/buy` says it.
-pub(crate) fn why_not_bought(good: &CanonicalId, error: &BuyError) -> String {
+pub(crate) fn why_not_bought(w: &World, good: &CanonicalId, error: &BuyError) -> String {
     use mush_market::MarketError;
+    let name = || haul::label(w, good);
     match error {
         BuyError::Wait(Wait::OnBoard) => BUY_ON_BOARD.to_owned(),
         BuyError::Wait(Wait::Busy) => BUY_BUSY.to_owned(),
-        BuyError::Wait(Wait::Pool) => BUY_POOL.replace("{good}", good.as_str()),
-        BuyError::Wait(Wait::Held) => BUY_HELD.replace("{good}", good.as_str()),
+        BuyError::Wait(Wait::Pool) => BUY_POOL.replace("{good}", &name()),
+        BuyError::Wait(Wait::Held) => BUY_HELD.replace("{good}", &name()),
         BuyError::Refused(why) | BuyError::Market(MarketError::NoStanding(why)) => {
             (*why).to_owned()
         }
         BuyError::Market(MarketError::Bad(why)) => why.clone(),
         BuyError::Market(MarketError::Contract(_) | MarketError::Economy(_))
-        | BuyError::Plain(_) => NO_SELLER.replace("{good}", good.as_str()),
+        | BuyError::Plain(_) => NO_SELLER.replace("{good}", &name()),
     }
 }
 
@@ -2372,7 +2375,7 @@ fn buy(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
             quantity,
             price,
         }) => fill(LISTED_TO_YOU, ctx, (&seller, quantity, &good, price), c.id),
-        Ok(Bought::Wait(wait)) => why_not_bought(&good, &BuyError::Wait(wait)),
+        Ok(Bought::Wait(wait)) => why_not_bought(ctx.w, &good, &BuyError::Wait(wait)),
         Err(BuyError::Market(error)) => {
             return Err(mush_market::refuse_market(ctx, &error).to_string());
         }
@@ -2380,7 +2383,7 @@ fn buy(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
             if let BuyError::Plain(why) = &error {
                 tracing::debug!(order = c.id, %why, "tacsim: a player's escrow purchase found no seller");
             }
-            return Err(why_not_bought(&good, &error));
+            return Err(why_not_bought(ctx.w, &good, &error));
         }
     };
     say(ctx, line);

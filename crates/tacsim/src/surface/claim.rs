@@ -3830,7 +3830,7 @@ fn at_risk_of(w: &World, row: &SalvageCustody) -> Option<AtRiskRepairEntry> {
     let mut description = order
         .jobs
         .iter()
-        .map(|job| job.job.describe())
+        .map(|job| crate::port::bay_work::job_words(w, row.hull, &job.job))
         .collect::<Vec<_>>()
         .join(", ");
     if description.len() > 160 {

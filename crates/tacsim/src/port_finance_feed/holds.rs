@@ -127,7 +127,7 @@ fn purpose_json(w: &World, reader: Reader, hold: &Hold) -> Value {
         HoldPurpose::Reservation { kind, id } => (
             Some("reservation"),
             None,
-            Some(format!("{kind} #{id}")),
+            Some(mush_economy::reservation_words(kind, Some(*id))),
             to(),
         ),
         HoldPurpose::Manual { reason } => (Some("manual"), None, Some(reason.to_string()), to()),

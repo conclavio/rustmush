@@ -113,13 +113,14 @@ fn build_bay_job_json(job: &BayJob) -> Value {
 /// has a price.
 pub(super) fn build_job_line_json(
     w: &World,
+    hull: ObjId,
     job: &QuotedJob,
     class: FacilityClass,
     charged: bool,
 ) -> Value {
     let line = json!({
         "job": build_bay_job_json(&job.job),
-        "text": job.job.describe(),
+        "text": bay_work::job_words(w, hull, &job.job),
         "needs_facility": job.job.needs().word(),
         "duration_ic_secs": BayQuote::secs(std::slice::from_ref(job), class),
         "points": job.points,
@@ -194,7 +195,7 @@ fn build_bay_order_json(w: &World, rec: &BayHull, now_ic: i64, shown_where: bool
         .jobs
         .iter()
         // An order that files no fee charges for no line of it.
-        .map(|job| build_job_line_json(w, job, ord.class, ord.contract.is_some()))
+        .map(|job| build_job_line_json(w, rec.hull, job, ord.class, ord.contract.is_some()))
         .collect();
     Some(json!({
         "seq": ord.seq,
@@ -569,9 +570,12 @@ mod tests {
     #[test]
     fn the_bay_sample_matches_the_live_frame() -> TestResult {
         use crate::port_feed_wire::port_sample::hold_sample;
-        use crate::port_feed_wire::test_rig::{port_map_at_ceres, wired_world, yard_ship};
+        use crate::port_feed_wire::test_rig::{
+            mint_credit, port_map_at_ceres, wired_world, yard_ship,
+        };
 
         let mut tw = wired_world();
+        mint_credit(&mut tw);
         port_map_at_ceres(&mut tw)?;
         let alice = tw.spawn_player("Alice");
         let hull = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;

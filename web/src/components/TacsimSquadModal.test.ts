@@ -236,7 +236,7 @@ describe("the Squad window on the feeds", () => {
       "Retail tariff: Standard 1.00cr / Priority 5.00cr per 128-byte unit per recipient copy. New traffic defaults to free Deferred.",
     );
     expect(squad()).toContain(
-      "luna_ceres: schedule v0; Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400, now closed; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units. deferred Throttled Link state: Live operator.berth Throttled: an unpaid berth (IC 292523).",
+      "luna_ceres: schedule v0; Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400, now closed; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units. deferred Throttled Link state: Live Throttled since January 4, 0, 09:15: an unpaid berth.",
     );
     expect(squad().split("You cannot send over this link.")).toHaveLength(2);
     const relays = server.frames["port.network"]!["relays"] as { tariff: object | null };

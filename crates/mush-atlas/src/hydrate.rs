@@ -789,24 +789,27 @@ fn rate_gate(st: &AtlasState, w: &World, who: ObjId) -> Result<(), String> {
     Ok(())
 }
 
+/// A kind of site for people: `park` for `site.park`.
+fn kind_name(kind: &str) -> &str {
+    kind.strip_prefix("site.").unwrap_or(kind)
+}
+
 /// The character's slot.
 fn slot_gate(st: &AtlasState, who: ObjId, released: &BTreeSet<String>) -> Result<(), String> {
     let cap = cap_of(st, who);
-    let outstanding: Vec<&str> = (st.hydration.outstanding_of(who))
-        .map(|r| r.id.as_str())
-        .filter(|id| !released.contains(*id))
-        .collect();
-    if outstanding.len() < usize::try_from(cap).unwrap_or(usize::MAX) {
+    let outstanding = (st.hydration.outstanding_of(who))
+        .filter(|r| !released.contains(&r.id))
+        .count();
+    if outstanding < usize::try_from(cap).unwrap_or(usize::MAX) {
         return Ok(());
     }
     Err(if cap == 0 {
         "Your standing allows no requests until staff reset it. See +build/status.".to_string()
     } else {
         format!(
-            "Your standing allows {cap} outstanding request{}; you have {} ({}). See +build/status.",
+            "Your standing allows {cap} outstanding request{}; you have {}. See +build/status.",
             if cap == 1 { "" } else { "s" },
-            outstanding.len(),
-            outstanding.join(", ")
+            outstanding
         )
     })
 }
@@ -947,8 +950,8 @@ pub fn request(
                     return Ok(Requested::Converged(other.clone()));
                 }
                 overlap_err = Some(format!(
-                    "That ground is spoken for: request {} ({}) is already {} there.",
-                    other.id,
+                    "That ground is spoken for: the {} that {} asked for is already {} there.",
+                    kind_name(&other.kind),
                     mush_core::output::display_name(ctx.w, other.character),
                     other.status.label()
                 ));
@@ -1240,8 +1243,9 @@ fn validate_activation_pack(ctx: &Ctx<'_>, rec: &RequestRec, pack: &Pack) -> Res
             && overlap(&req_shape, &Shape::Polygon(poly), nb.resolution_cm)
         {
             return Err(format!(
-                "The reserved footprint now overlaps request {}.",
-                other.id
+                "The reserved footprint now overlaps the {} that {} asked for.",
+                kind_name(&other.kind),
+                mush_core::output::display_name(ctx.w, other.character)
             ));
         }
     }

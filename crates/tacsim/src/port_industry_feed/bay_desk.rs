@@ -218,7 +218,7 @@ impl<'a, 'w> BayDesk<'a, 'w> {
         let mut alone = [job.clone()];
         let priced = magazines::rounds(self.hook, self.hull, facility, &mut alone).is_ok();
         let [alone] = &alone;
-        let mut line = build_job_line_json(w, alone, class, charged);
+        let mut line = build_job_line_json(w, self.hull, alone, class, charged);
         if !priced {
             line = merged(line, amount(w, "part", None));
         }

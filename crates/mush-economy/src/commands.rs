@@ -4903,8 +4903,8 @@ fn refuse_engine_reservation(ctx: &impl Asks, id: HoldId, verb: &str) -> Result<
     match kind {
         None => Ok(()),
         Some(kind) => Err(format!(
-            "Hold #{id} is a `{kind}` reservation: it is {verb} by that system's own settlement \
-             and by nothing else."
+            "Hold #{id} is the {}: it is {verb} when that is settled and by nothing else.",
+            crate::reservation_words(&kind, None)
         )
         .into()),
     }

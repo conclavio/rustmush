@@ -772,7 +772,7 @@ fn lay(
 }
 
 /// The design's label (`Dray-P`), else its id.
-fn design_label(w: &World, design: &CanonicalId) -> String {
+pub(crate) fn design_label(w: &World, design: &CanonicalId) -> String {
     w.module_state::<TacsimStore>()
         .and_then(|store| store.definitions().specs.get(design))
         .map_or_else(|| design.as_str().to_owned(), |spec| spec.label.clone())

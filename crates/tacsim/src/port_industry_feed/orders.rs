@@ -170,7 +170,7 @@ impl FrameLots {
     ) -> Result<Purchase, String> {
         let read = || {
             pools::next_buy(hook, actor, entry, (good, want))
-                .map_err(|error| works::why_not_bought(good, &error))
+                .map_err(|error| works::why_not_bought(hook.world(), good, &error))
         };
         if !crate::port_tick::is_part(good) {
             return read();
@@ -397,7 +397,7 @@ fn build_order_json(
         "closed": phase.as_ref().filter(|_| c.closed.is_some()).map(Phase::word),
         "record_unreadable": record_unreadable,
         "phase": phase.as_ref().map(Phase::word),
-        "phase_text": phase.as_ref().map(Phase::text),
+        "phase_text": phase.as_ref().map(|phase| phase.text(w)),
         "progress_units": progress.map(|(done, _)| done),
         "total_units": progress.map(|(_, total)| total),
         "delivered_ic": c.delivered_ic,

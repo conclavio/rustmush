@@ -481,6 +481,7 @@ mod tests {
     #[test]
     fn the_field_sample_matches_the_live_frame() -> TestResult {
         let mut tw = wired_world();
+        test_rig::mint_credit(&mut tw);
         port_map_at_ceres(&mut tw)?;
         let alice = tw.spawn_player("Alice");
         let now = tw.world().world_ic_now().at;

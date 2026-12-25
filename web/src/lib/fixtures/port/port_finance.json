@@ -214,7 +214,7 @@
             "can_attest": null,
             "is_met": false,
             "number": 1,
-            "text": "before 897623 on RealUtc"
+            "text": "within 6d"
           }
         ],
         "conditions_satisfied": 0,
@@ -512,7 +512,7 @@
         },
         "can_capture": false,
         "can_release": false,
-        "capture_blocked_text": "Hold #12 is a `industry.booking` reservation: it is captured by that system's own settlement and by nothing else.",
+        "capture_blocked_text": "Hold #12 is the booking fee of a works order: it is captured when that is settled and by nothing else.",
         "contract_id": null,
         "expires": null,
         "id": 12,
@@ -520,8 +520,8 @@
         "organization_id": null,
         "organization_name": null,
         "purpose": "reservation",
-        "reason": "industry.booking #170",
-        "release_blocked_text": "Hold #12 is a `industry.booking` reservation: it is released by that system's own settlement and by nothing else.",
+        "reason": "booking fee of works order 170",
+        "release_blocked_text": "Hold #12 is the booking fee of a works order: it is released when that is settled and by nothing else.",
         "role": "payer"
       }
     ],

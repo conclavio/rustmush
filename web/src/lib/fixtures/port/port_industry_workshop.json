@@ -77,7 +77,7 @@
             "rounds": 600,
             "rounds_max": 600,
             "section": "turret",
-            "strip_blocked_text": "cannot strip destroyed component machine_gun from #588"
+            "strip_blocked_text": "The machine_gun is destroyed: there is nothing left to take off."
           },
           {
             "can_strip": true,
@@ -155,7 +155,7 @@
                 "section": "hull"
               },
               "needs_facility": "carrier bay",
-              "order_blocked_text": "The work draws 1 industrial_parts from the carrier's hold, which carries 0.",
+              "order_blocked_text": "The work draws 1 of yard fittings, crated from the carrier's hold, which carries 0.",
               "part_minor": 0,
               "part_text": "0.00cr",
               "points": 1150,
@@ -174,7 +174,7 @@
                 "section": "left_track"
               },
               "needs_facility": "carrier bay",
-              "order_blocked_text": "The work draws 1 industrial_parts from the carrier's hold, which carries 0.",
+              "order_blocked_text": "The work draws 1 of yard fittings, crated from the carrier's hold, which carries 0.",
               "part_minor": 0,
               "part_text": "0.00cr",
               "points": 120,
@@ -193,7 +193,7 @@
                 "section": "right_track"
               },
               "needs_facility": "carrier bay",
-              "order_blocked_text": "The work draws 1 industrial_parts from the carrier's hold, which carries 0.",
+              "order_blocked_text": "The work draws 1 of yard fittings, crated from the carrier's hold, which carries 0.",
               "part_minor": 0,
               "part_text": "0.00cr",
               "points": 120,
@@ -212,7 +212,7 @@
                 "section": "turret"
               },
               "needs_facility": "carrier bay",
-              "order_blocked_text": "The work draws 1 industrial_parts from the carrier's hold, which carries 0.",
+              "order_blocked_text": "The work draws 1 of yard fittings, crated from the carrier's hold, which carries 0.",
               "part_minor": 0,
               "part_text": "0.00cr",
               "points": 930,
@@ -291,13 +291,13 @@
                 "units": 24
               },
               "needs_facility": "carrier bay",
-              "order_blocked_text": "The work draws 24 ammo_he_105 from the carrier's hold, which carries 0.",
+              "order_blocked_text": "The work draws 24 of 105 mm HE rounds from the carrier's hold, which carries 0.",
               "part_minor": 0,
               "part_text": "0.00cr",
               "points": 0,
               "selector": "rearm:cannon",
               "target": "cannon",
-              "text": "rearm cannon (24 rounds, 24 ammo_he_105)"
+              "text": "rearm cannon (24 rounds, 24 of 105 mm HE rounds)"
             }
           ],
           "total": {

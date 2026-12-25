@@ -63,7 +63,7 @@ pub(crate) struct Salvage {
     pub cell: (i64, i64),
     /// Seen now (in sight, or held by a sensor in a field); else remembered.
     pub now: bool,
-    /// Its words: a crate seen now names its manifest (`a crate of 2 metal_ore`), anything
+    /// Its words: a crate seen now names its manifest (`a crate with 2 of metal ore, run-of-mine`), anything
     /// remembered only what it was (`a crate`).
     pub words: String,
     /// Its number on the site, which `+tv/<n> pickup` and `+tv/<n> scrap` take: an object's that is
@@ -93,14 +93,17 @@ impl Salvage {
     }
 
     /// An object on the ground, seen now.
-    pub(crate) fn of_object(object: &crate::surface::site_record::GroundObject) -> Salvage {
+    pub(crate) fn of_object(
+        w: &World,
+        object: &crate::surface::site_record::GroundObject,
+    ) -> Salvage {
         Salvage {
             what: KnownWhat::of_object(&object.kind),
             cell: object.pose.cell(),
             now: true,
             words: match &object.kind {
                 GroundKind::Remains { .. } => "remains".to_owned(),
-                GroundKind::Cargo { .. } => object_words(&object.kind),
+                GroundKind::Cargo { .. } => object_words(w, &object.kind),
             },
             number: Some(object.id),
         }
@@ -277,7 +280,7 @@ pub(crate) fn campaign_layer(
     let record = reads.site_record(inputs.entry).ok().flatten();
     let salvage = record
         .as_ref()
-        .map(|record| salvage_of(record, actor, &inputs.eyes))
+        .map(|record| salvage_of(w, record, actor, &inputs.eyes))
         .unwrap_or_default();
     CampaignLayer {
         letters,
@@ -298,13 +301,23 @@ pub(crate) fn campaign_layer(
 /// record's units and objects in sight of a rig, in a field the objects the unit's sensors hold
 /// — nearest first; then what `actor` remembers that the eyes do not cover now, most recently
 /// learned first. Never the whole record.
-pub(crate) fn salvage_of(record: &SiteRecord, actor: ObjId, eyes: &Eyes<'_>) -> Vec<Salvage> {
+pub(crate) fn salvage_of(
+    w: &World,
+    record: &SiteRecord,
+    actor: ObjId,
+    eyes: &Eyes<'_>,
+) -> Vec<Salvage> {
     let mut now: Vec<Salvage> = match eyes {
         Eyes::Surface(_) => record
             .units
             .iter()
             .map(Salvage::of_unit)
-            .chain(record.objects.iter().map(Salvage::of_object))
+            .chain(
+                record
+                    .objects
+                    .iter()
+                    .map(|object| Salvage::of_object(w, object)),
+            )
             .filter(|thing| eyes.covers(thing.cell))
             .collect(),
         Eyes::Field { sensed, .. } => sensed.clone(),
@@ -574,7 +587,7 @@ pub(crate) fn enrich_cockpit(
         (Some(record), Some(terrain)) => {
             crate::field::known::sensed(terrain, (from, frame.sensor_height_cm), record)
                 .into_iter()
-                .map(Salvage::of_object)
+                .map(|object| Salvage::of_object(w, object))
                 .collect()
         }
         _ => Vec::new(),
@@ -680,9 +693,9 @@ mod tests {
     /// what is in sight.
     #[test]
     fn cf4_salvage_is_what_the_eyes_see_then_what_is_remembered_beyond_them() {
-        let site = record();
+        let (w, site) = (World::new_minimal(), record());
         let observers = [(1_u8, (100_i64, 100_i64))];
-        let seen = salvage_of(&site, ObjId(7), &Eyes::Surface(&observers));
+        let seen = salvage_of(&w, &site, ObjId(7), &Eyes::Surface(&observers));
         let shown: Vec<(KnownWhat, (i64, i64), bool)> =
             seen.iter().map(|s| (s.what, s.cell, s.now)).collect();
         assert_eq!(
@@ -693,13 +706,14 @@ mod tests {
             ],
             "the remembered crate is in sight, so it is drawn live, once"
         );
-        assert_eq!(seen[0].words, "a crate of 2 metal_ore");
+        assert_eq!(seen[0].words, "a crate with 2 of metal_ore");
         assert_eq!(seen[1].words, "a wreck");
         assert_eq!(seen[0].glyph(), CRATE_GLYPH);
         assert_eq!(seen[1].glyph(), SALVAGE_GLYPH);
-        let stranger = salvage_of(&site, ObjId(8), &Eyes::Surface(&[]));
+        let stranger = salvage_of(&w, &site, ObjId(8), &Eyes::Surface(&[]));
         assert!(stranger.is_empty(), "no rig out, no memory: nothing");
         let field = salvage_of(
+            &w,
             &site,
             ObjId(7),
             &Eyes::Field {

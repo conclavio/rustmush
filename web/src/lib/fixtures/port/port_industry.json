@@ -261,7 +261,7 @@
         "live_fee_text": "265.00cr",
         "pack": "tacsim.industry.recipes",
         "phase": "booked",
-        "phase_text": "booked, short 1 carbon_ore",
+        "phase_text": "booked, short 1 of carbon ore, run-of-mine",
         "pinned_fee_minor": 26500,
         "pinned_fee_text": "265.00cr",
         "progress_units": 0,

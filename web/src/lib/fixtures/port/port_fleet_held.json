@@ -65,17 +65,17 @@
           "debts": [
             {
               "amount_minor": 1500,
-              "amount_text": "1500",
+              "amount_text": "15.00cr",
               "can_pay": false,
               "debt_id": 0,
-              "pay_blocked_text": "Your account cannot cover 1500; nothing was paid.",
+              "pay_blocked_text": "Your account cannot cover 15.00cr; nothing was paid.",
               "port": "ceres_port",
               "port_name": "Ceres Freeport",
               "venue": "ceres"
             }
           ],
           "total_minor": 1500,
-          "total_text": "1500"
+          "total_text": "15.00cr"
         },
         "berth_state": "elsewhere",
         "board_blocked_text": "You are being processed at Ceres Freeport; about 25 IC h.",
@@ -164,7 +164,7 @@
                 "skip_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
                 "state": "held",
                 "strike_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
-                "summary": "buy metal concentrate, 10 t, not over 4000/t",
+                "summary": "buy metal concentrate, 10 t, not over 40.00cr/t",
                 "venue": null,
                 "what": {
                   "good": "metals",
@@ -224,7 +224,7 @@
                 "skip_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
                 "state": "pending",
                 "strike_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
-                "summary": "sell metal concentrate, all, not under 3000/t, if short skip",
+                "summary": "sell metal concentrate, all, not under 30.00cr/t, if short skip",
                 "venue": null,
                 "what": {
                   "good": "metals",
@@ -445,7 +445,7 @@
         "delivered_at_ic": 2100,
         "fare_minor": 35000,
         "fare_reserved": false,
-        "fare_text": "35000",
+        "fare_text": "350.00cr",
         "from": {
           "port": "ceres_port",
           "port_name": "Ceres Freeport",

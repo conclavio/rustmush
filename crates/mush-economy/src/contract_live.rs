@@ -5643,8 +5643,24 @@ pub(crate) fn render_condition_for_contract(
 ) -> String {
     match c {
         TypedCondition::Before { deadline } => {
-            let eff = contract.effective_before_deadline(*deadline);
-            format!("before {} on {:?}", eff.at, eff.clock)
+            let deadline = contract.effective_before_deadline(*deadline);
+            // The time that is left does not run while the world clock is frozen: what the freeze
+            // recorded is the rest of the contract's last window, which says when it began. A
+            // contract that ended in the freeze keeps the record, and nothing resumes it.
+            let frozen = contract
+                .paused_real_remaining_secs
+                .filter(|_| {
+                    !contract.state.is_terminal() && deadline.clock == EconomicClock::RealUtc
+                })
+                .zip(contract.effective_real_window_end())
+                .map(|(rest, end)| end.saturating_sub(rest));
+            match frozen {
+                Some(at) if deadline.at > at => format!(
+                    "within {} once the world clock runs again",
+                    span(deadline.at.saturating_sub(at))
+                ),
+                _ => before_words(ctx, deadline),
+            }
         }
         other => render_condition(ctx, other),
     }
@@ -5664,16 +5680,50 @@ fn render_condition(ctx: &impl Asks, c: &TypedCondition) -> String {
         TypedCondition::Fact { fact } => {
             format!("the fact {}/{}/{}", fact.provider, fact.kind, fact.id)
         }
-        TypedCondition::Before { deadline } => {
-            format!("before {} on {:?}", deadline.at, deadline.clock)
-        }
+        TypedCondition::Before { deadline } => before_words(ctx, *deadline),
         TypedCondition::After {
             condition,
             delay,
             clock,
-        } => {
-            format!("{delay} after condition {condition} on {clock:?}")
+        } => match clock {
+            EconomicClock::RealUtc => format!("{} after condition {condition}", span(*delay)),
+            EconomicClock::WorldIc => {
+                format!("{} (IC) after condition {condition}", span(*delay))
+            }
+            EconomicClock::Manual => {
+                format!("{delay} steps, counted by hand, after condition {condition}")
+            }
+            EconomicClock::Cadence(id) => {
+                format!("{delay} periods of cadence #{id} after condition {condition}")
+            }
+        },
+    }
+}
+
+/// A condition that holds until `deadline`, by the time that is left, as the desks say when a
+/// contract runs out.
+fn before_words(ctx: &impl Asks, deadline: EconomicDeadline) -> String {
+    let (now, ic) = match deadline.clock {
+        EconomicClock::RealUtc => (ctx.world().now(), ""),
+        EconomicClock::WorldIc => (ctx.world().game_now_unix(), " (IC)"),
+        EconomicClock::Manual => return format!("before step {}, counted by hand", deadline.at),
+        EconomicClock::Cadence(id) => {
+            return format!("before period {} of cadence #{id}", deadline.at);
         }
+    };
+    if deadline.at <= now {
+        return "before a time that has passed".to_owned();
+    }
+    format!("within {}{ic}", span(deadline.at.saturating_sub(now)))
+}
+
+/// A length of time in the largest unit that fits, as the desks print one.
+fn span(secs: i64) -> String {
+    match secs {
+        s @ ..60 => format!("{s}s"),
+        s @ 60..3_600 => format!("{}m", s / 60),
+        s @ 3_600..86_400 => format!("{}h", s / 3_600),
+        s => format!("{}d", s / 86_400),
     }
 }
 

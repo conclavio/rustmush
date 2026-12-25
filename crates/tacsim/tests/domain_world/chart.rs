@@ -214,7 +214,7 @@ fn a4b_chart_window_names_the_demand_side_and_the_emergency_line() {
     let out = run(&mut tw, walker, "+chart stickney");
     let metals = out
         .lines()
-        .find(|l| l.starts_with("  Kasei Metals bids metals: list 280, posts "))
+        .find(|l| l.starts_with("  Kasei Metals bids metal concentrate: list 280, posts "))
         .unwrap_or_else(|| panic!("a metals line:\n{out}"));
     assert!(
         metals.contains(" permille; reach ") && metals.contains(" now against a median of "),
@@ -222,7 +222,7 @@ fn a4b_chart_window_names_the_demand_side_and_the_emergency_line() {
     );
     assert!(
         out.lines()
-            .any(|l| l.starts_with("  Kasei Metals bids volatiles: list 200, posts ")),
+            .any(|l| l.starts_with("  Kasei Metals bids water ice: list 200, posts ")),
         "{out}"
     );
     let emergency = out
@@ -238,8 +238,9 @@ fn a4b_chart_window_names_the_demand_side_and_the_emergency_line() {
     let walker = constant.spawn_player("Walker");
     let out = run(&mut constant, walker, "+chart stickney");
     assert!(
-        out.lines()
-            .any(|l| l.starts_with("  Kasei Metals bids metals: list 280, posts 280 (+0 permille;")),
+        out.lines().any(|l| l.starts_with(
+            "  Kasei Metals bids metal concentrate: list 280, posts 280 (+0 permille;"
+        )),
         "{out}"
     );
     assert!(

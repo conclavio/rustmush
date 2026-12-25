@@ -2604,7 +2604,7 @@ async fn r7_damage_permanent_loss_consequences_repair_and_restart() {
     );
     assert!(
         rig.run(GOD, "+relay/status luna_ceres")
-            .contains("permanent Exchange anathema")
+            .contains(": permanent Exchange anathema; Tycho cover voided.")
     );
     rig.run(
         GOD,
@@ -3700,7 +3700,7 @@ async fn r8b_person_subscription_real_bills_queued_delivery_arrears_cure_restart
 
     assert!(
         rig.run(alice, "+relay/status luna_ceres")
-            .contains("Throttled")
+            .contains(&format!("Subscription {id} is throttled: 1 unpaid"))
     );
     let (_, waiting) = rig.retail_mail(alice, bob, "held by a missed bill");
     rig.pass();
@@ -3762,7 +3762,7 @@ async fn r8b_person_subscription_real_bills_queued_delivery_arrears_cure_restart
     assert_eq!(rig.account(payer).posted_balance.minor(), 10000);
     assert!(
         rig.run(alice, "+relay/status luna_ceres")
-            .contains("operator.incident Suspended")
+            .contains("Suspended since ")
     );
     rig.run(
         GOD,
