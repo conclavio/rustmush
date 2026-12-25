@@ -311,6 +311,10 @@ const type = async (label: string, value: string) => {
   await fireEvent.input(screen.getByLabelText(label), { target: { value } });
 };
 
+const choose = async (label: string, value: string) => {
+  await fireEvent.change(screen.getByLabelText(label), { target: { value } });
+};
+
 it("posts an ask once, on the second press that names its listing fee, and waits for the listings", async () => {
   finance()["my_listings"] = { ...list(), open_listing_count: 0, max_listings: 32 };
   await open("trade");
@@ -321,28 +325,39 @@ it("posts an ask once, on the second press that names its listing fee, and waits
     post().click();
     await tick();
   };
-  // Nobody read this lot, so its size is not known.
-  await type("listing lot or hull ref", "0123456789abcdef");
+  const lots = finance()["lots"] as { rows: Json[] };
+  const lot = lots.rows.find((row) => row["is_listed"] === false)!;
+  const ship = (finance()["assets"] as { rows: Json[] }).rows[0]!;
+  // The feed did not say how large the lot is, so the fee is not known.
+  lot["quantity"] = null;
+  ship["kind"] = "ship";
+  server.change("port.finance/lots", "port.finance/assets");
+  await pass();
+  await choose("what to list", lot["lot"] as string);
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 1%, at least 10.00 Cr");
+  const asks = (label: string, fee: string) => `Press again to send: sells ${label}, and pays a listing fee of ${fee}`;
+  const lotLabel = (quantity: string) => `${quantity} × ${lot["good_label"]}, grade ${lot["grade"]}, in ${lot["vault_name"]}`;
+  expect(text()).toContain(asks(lotLabel(""), "1%, at least 10.00 Cr"));
   // A hull is one piece.
-  await type("listing lot or hull ref", "#99");
+  await choose("what to list", ship["object_id"] as string);
   await type("listing unit price credits", "4000.5");
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 40.00 Cr");
-  server.app.tacsim.inventoryLotsLines = ["Lots at vault#101:", "  lot#0123456789abcdef — 10 metals (grade 75)"];
-  await type("listing lot or hull ref", "0123456789ABCDEF");
+  expect(text()).toContain(asks(`${ship["object_name"]} (${ship["object_id"]})`, "40.00 Cr"));
+  lot["quantity"] = 10;
+  server.change("port.finance/lots");
+  await pass();
+  await choose("what to list", lot["lot"] as string);
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 400.05 Cr");
+  expect(text()).toContain(asks(lotLabel("10"), "400.05 Cr"));
   // Another price is another ask, and it asks again.
   await type("listing unit price credits", "250");
   await ask();
-  expect(text()).toContain("Press again to send: pays a listing fee of 25.00 Cr");
+  expect(text()).toContain(asks(lotLabel("10"), "25.00 Cr"));
   expect(server.commands).toEqual([]);
   await press("Confirm Ask");
   await press("Sent — waiting for the game");
   expect(button("Sent — waiting for the game").disabled).toBe(true);
-  expect(server.commands).toEqual(["+market/post 0123456789ABCDEF price=25000 days=7"]);
+  expect(server.commands).toEqual([`+market/post ${lot["lot"]} price=25000 days=7`]);
   await pass();
   expect(sectionsAsked("port.trade")).toContain("listings");
   expect(sectionsAsked("port.finance")).toContain("my_listings");
@@ -518,6 +533,8 @@ it("reads the board of the port for the sky chart, and keeps none of another por
   await pass();
   expect(server.asked).toEqual([
     { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship"] } },
+    // The license stands beside the belts.
+    { feed: "port.operations", params: { sections: ["license"] } },
     { feed: "port.passage", params: { to: "stickney" } },
   ]);
 });

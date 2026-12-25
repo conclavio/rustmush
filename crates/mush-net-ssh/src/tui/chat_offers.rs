@@ -682,13 +682,7 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
 }
 
 /// Read-only hydration verbs allowed with or without arguments during silent UI queries.
-const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
-    "+license",
-    "+sortie/condition",
-    "+coop/statement",
-    "+claim/list",
-    "+registry",
-];
+const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &["+sortie/condition", "+claim/list", "+registry"];
 
 /// Verbs that are read-only ONLY when invoked bare (with no arguments).
 const SILENT_BARE_ONLY_VERBS: &[&str] = &["+avatar"];

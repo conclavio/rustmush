@@ -118,13 +118,7 @@ namespace TacSim.Tests
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatPersonalBidCommand("metals", 0, 100m, 202UL));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatPersonalBidCommand("metals", 5, 100m, 0UL));
 
-            Assert.AreEqual("@inv/lots 101 metals", TacSimEconomyParsers.FormatInvLotsCommand(101UL, "tacsim:metals"));
             Assert.AreEqual("@inv/lot lot#0123456789abcdef", TacSimEconomyParsers.FormatInvLotInspectCommand("0123456789abcdef"));
-            Assert.AreEqual("@inv/split lot#0123456789abcdef=4", TacSimEconomyParsers.FormatInvSplitCommand("lot#0123456789abcdef", 4));
-            Assert.AreEqual(
-                "@inv/merge lot#0123456789abcdef,lot#fedcba9876543210",
-                TacSimEconomyParsers.FormatInvMergeCommand(new[] { "lot#0123456789abcdef", "fedcba9876543210" }));
-            Assert.AreEqual("@inv/dissolve lot#0123456789abcdef", TacSimEconomyParsers.FormatInvDissolveCommand("lot#0123456789abcdef"));
             Assert.AreEqual("@inv/crystallize 101/metals=6/80", TacSimEconomyParsers.FormatInvCrystallizeCommand(101UL, "metals", 6, 80));
             Assert.AreEqual("@inv/crystallize 101/metals=6", TacSimEconomyParsers.FormatInvCrystallizeCommand(101UL, "metals", 6, 0));
 
@@ -134,27 +128,8 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Readers_DecodeInventoryLotsLineage_AndPersonalMetadata()
+        public void Readers_DecodePersonalMetadata()
         {
-            var lotsView = TacSimEconomyParsers.ParseInventoryLotsLines(new[]
-            {
-                "Lots at vault#101:",
-                "  lot#0123456789abcdef — 10 metals (grade 75)",
-                "  lot#fedcba9876543210 — 4 metals (grade 75)",
-                "  … 64 records visited and more remain; continue with @inv/lots 101 after=cursor99",
-                "lot#0123456789abcdef — 10 metals (grade 75) at vault#101, lineage depth 2",
-                "  origin: tacsim/extract/abcd1234",
-            });
-            Assert.AreEqual(101UL, lotsView.VaultId);
-            Assert.AreEqual(2, lotsView.Lots.Count);
-            Assert.AreEqual("lot#0123456789abcdef", lotsView.Lots[0].LotId);
-            Assert.AreEqual(10, lotsView.Lots[0].Quantity);
-            Assert.AreEqual(75, lotsView.Lots[0].Grade);
-            Assert.AreEqual("@inv/lots 101 after=cursor99", lotsView.ContinuationCommand);
-            Assert.IsNotNull(lotsView.InspectedDetail);
-            Assert.AreEqual(2, lotsView.InspectedDetail.LineageDepth);
-            Assert.AreEqual(1, lotsView.InspectedDetail.LineageLines.Count);
-
             var secret = BookFeed.Listing(901, "ask", "metals", "Refined Metals", 10, 25000);
             secret["private_to"] = JsonNode.Parse(@"{""id"":""#9"",""name"":""Vex""}");
             var theirs = BookFeed.Listing(902, "ask", "structural_alloys", "Structural Alloys", 5, 42000, "stickney", "Stickney Yards");
@@ -205,49 +180,17 @@ namespace TacSim.Tests
             StringAssert.Contains("INSUFFICIENT CREDITS", _panels.BidEscrowHintSnapshot);
             Assert.IsFalse(_panels.TriggerPersonalBidSubmitForTests());
 
-            // 2. Lot Inspector: Query, Crystallize, Use for Post Ask, Lineage, Split, Merge, 2-click Dissolve
+            // 2. A lot made of loose goods. TacSimPortFeedTreasuryTests has the rows of the lots.
             _dispatched.Clear();
-            Assert.IsTrue(_panels.TriggerInvLotsQueryForTests(lockerVault: false));
-            Assert.AreEqual("@inv/lots 101", _dispatched[0]);
-            Assert.IsTrue(_panels.TriggerInvLotsQueryForTests(lockerVault: true));
-            Assert.AreEqual("@inv/lots 202", _dispatched[1]);
             Assert.IsTrue(_panels.TriggerCrystallizeForTests("metals", 6, grade: 80, useLockerVault: false));
-            Assert.AreEqual("@inv/crystallize 101/metals=6/80", _dispatched[2]);
+            Assert.AreEqual("@inv/crystallize 101/metals=6/80", _dispatched[0]);
 
-            _panels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-            {
-                "Lots at vault#101:",
-                "  lot#0123456789abcdef — 10 metals (grade 75)",
-                "  lot#fedcba9876543210 — 4 metals (grade 75)",
-            });
-            Assert.AreEqual(2, _panels.ParsedInventoryLotCount);
             _dispatched.Clear();
-
-            Assert.IsTrue(_panels.TriggerUseLotForAskForTests("lot#0123456789abcdef"));
-            Assert.IsTrue(_panels.IsPersonalPostOpen);
-            _panels.SetPersonalPostTargetAndPriceForTests("lot#0123456789abcdef", 235m, 7, "Vex", "house_kestrel", "ceres");
+            _panels.SetPersonalPostOpen(true);
+            BookFeed.Give(_panels, TradeTerminalTab.History, ("lots", BookFeed.List(JsonNode.Parse(@"{""lot"":""lot#0123456789abcdef"",""good"":""metals"",""is_listed"":false,""is_personal"":true}"))));
+            _panels.SetPersonalPostTargetAndPriceForTests("lot#0123456789abcdef", 235m, 7, "Vex", "ceres");
             Assert.IsTrue(_panels.TriggerPersonalPostSubmitForTests());
-            Assert.AreEqual("+market/post lot#0123456789abcdef price=23500 days=7 to=Vex as=house_kestrel market=ceres", _dispatched[0]);
-
-            _dispatched.Clear();
-            Assert.IsTrue(_panels.TriggerInspectLotForTests("lot#0123456789abcdef"));
-            Assert.AreEqual("@inv/lot lot#0123456789abcdef", _dispatched[0]);
-
-            Assert.IsTrue(_panels.TriggerSplitLotForTests("lot#0123456789abcdef"));
-            Assert.AreEqual("@inv/split lot#0123456789abcdef=5", _dispatched[1]);
-
-            Assert.IsTrue(_panels.TriggerToggleMergeLotForTests("lot#0123456789abcdef"));
-            Assert.IsFalse(_panels.TriggerMergeSelectedLotsForTests(), "Need 2+ lots selected to merge");
-            Assert.IsTrue(_panels.TriggerToggleMergeLotForTests("lot#fedcba9876543210"));
-            Assert.IsTrue(_panels.TriggerMergeSelectedLotsForTests());
-            Assert.AreEqual("@inv/merge lot#0123456789abcdef,lot#fedcba9876543210", _dispatched[2]);
-
-            // 2-click armed Dissolve
-            _dispatched.Clear();
-            Assert.IsTrue(_panels.TriggerDissolveLotForTests("lot#0123456789abcdef"));
-            Assert.AreEqual(0, _dispatched.Count);
-            Assert.IsTrue(_panels.TriggerDissolveLotForTests("lot#0123456789abcdef"));
-            Assert.AreEqual("@inv/dissolve lot#0123456789abcdef", _dispatched[0]);
+            Assert.AreEqual("+market/post lot#0123456789abcdef price=23500 days=7 to=Vex market=ceres", _dispatched[0]);
 
             // 3. A listing's own words (`+market/show`)
             BookFeed.Give(_panels, TradeTerminalTab.History, ("my_listings", BookFeed.List(BookFeed.Listing(901, "ask", "metals", "Refined Metals", 10, 25000))));

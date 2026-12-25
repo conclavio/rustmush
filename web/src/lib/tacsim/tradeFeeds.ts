@@ -382,7 +382,7 @@ export function nextExpiry(rows: readonly { expiresUtc: number | null }[], frame
   return soonest(rows.flatMap(({ expiresUtc }) => (now === null || expiresUtc === null ? [] : [expiresUtc - now])));
 }
 
-function soonest(left: readonly number[]): number | null {
+export function soonest(left: readonly number[]): number | null {
   const next = Math.min(...left.filter((secs) => secs > 0));
   return Number.isFinite(next) ? next : null;
 }

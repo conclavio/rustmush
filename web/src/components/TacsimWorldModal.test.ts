@@ -217,8 +217,8 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, seq);
       await tick();
     };
-    app.submitUiQuery("+coop/statement");
-    await say("Statement: the Salt Moth (DR-01), First Captain program.", 91);
+    app.submitUiQuery("+ship/captives");
+    await say("Vale Oru (#7): held aboard the Moth, fit, for 3 IC h.", 91);
     expect(app.tacsim.modalLog).toEqual([]);
     await say("Only the party's leader may do that.", 94);
     const strip = screen.getByLabelText("terminal output");
@@ -233,7 +233,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     vi.useFakeTimers();
     try {
       const { app, socket } = makeConnectedApp();
-      const statement = ["Statement: the Salt Moth (DR-01), First Captain program."];
+      const captives = ["Vale Oru (#7): held aboard the Moth, fit, for 3 IC h."];
       let seq = 90;
       const say = async (lines: string[]) => {
         for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
@@ -246,15 +246,15 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.sent.length = 0;
       app.submit("+party/kick Kira");
       await say(["Only the party's leader may do that."]);
-      app.submitUiQuery("+coop/statement");
-      expect(sentLineCommands(socket)).toEqual(["+party/kick Kira", "+coop/statement"]);
-      await say(statement);
+      app.submitUiQuery("+ship/captives");
+      expect(sentLineCommands(socket)).toEqual(["+party/kick Kira", "+ship/captives"]);
+      await say(captives);
       expect(strip()).toBe("Only the party's leader may do that.");
 
       app.submit("+order Kira=Hold here");
       await say(["Kira is out of reach."]);
-      app.submitUiQuery("+coop/statement");
-      await say(statement);
+      app.submitUiQuery("+ship/captives");
+      await say(captives);
       expect(strip()).toBe("Only the party's leader may do that.Kira is out of reach.");
       // An answer that the player asked for still shows.
       app.submit("+orders");

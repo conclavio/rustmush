@@ -290,10 +290,6 @@ namespace TacSim.World
         /// <summary>Whole credits, with a comma between the thousands: `1,500cr`.</summary>
         public static string Credits(long minor) => (minor / 100L).ToString("N0", CultureInfo.InvariantCulture) + "cr";
 
-        /// <summary>What a prospecting license costs, and for how long it is.</summary>
-        public static string LicenseFee => Credits(Constant("license_fee_minor"));
-        public static string LicenseTerm => $"{Constant("license_term_ic_days")}d";
-
         /// <summary>How far from the sun a body is, in AU: a moon as far as its planet.</summary>
         public static double SolarAu(string body)
         {

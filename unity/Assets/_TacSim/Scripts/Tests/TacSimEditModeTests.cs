@@ -23415,7 +23415,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 mine go", c3);
                 StringAssert.Contains("carbon ore", l3);
 
-                // 3. Activate Step 6 Surface Mining quest -> Rosalind's NPC modal surfaces 1-click +license/buy go and +tv/lease go
+                // 3. Activate Step 6 Surface Mining quest -> Rosalind's NPC modal has the license and +tv/lease go
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -23444,14 +23444,11 @@ namespace TacSim.Tests
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 Assert.IsNotNull(openNpcMethod);
                 openNpcMethod.Invoke(coord, new object[] { rosWi });
-                // Q-53-7: the first press asks the server for its price, the second pays it.
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License"));
-                CollectionAssert.AreEqual(new[] { "+license/buy" }, sent);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License"));
-                CollectionAssert.AreEqual(new[] { "+license/buy", "+license/buy go" }, sent);
+                // The license has a button once it was read (TacSimPortFeedTreasuryTests).
+                StringAssert.Contains("License: not read yet", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsFalse(coord.Hud.TriggerDetailModalButtonContaining("BUY LICENSE"));
 
-                sent.Clear();
-                openNpcMethod.Invoke(coord, new object[] { rosWi });
+                // Q-53-7: the first press asks the server for its price, the second pays it.
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
                 CollectionAssert.AreEqual(new[] { "+tv/lease" }, sent);
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
@@ -25102,13 +25099,9 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 coord.OnCommandDispatched += emitted.Add;
 
-                // 1. Unenrolled pilot -> Starter Dray specs card + Roll Name updates input cleanly
+                // 1. Unenrolled pilot -> Roll Name updates the input cleanly. TacSimPortFeedTreasuryTests signs on.
                 coord.ExecutePlayerCommand("ui:open_coop_enrol");
-                StringAssert.Contains("Starter Dray Bulk Hauler", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("100t cargo hold", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("80t propellant tank", coord.Hud.DetailModalBodySnapshot);
-                // How long a passage takes is the chart's to say.
-                StringAssert.DoesNotMatch(@"IC days|~\d+h", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("What the Co-op offers", coord.Hud.DetailModalBodySnapshot);
 
                 string initialName = coord.Hud.GetModalInputValue();
                 Assert.IsFalse(string.IsNullOrWhiteSpace(initialName));
@@ -25116,8 +25109,9 @@ namespace TacSim.Tests
                 string rolledName = coord.Hud.GetModalInputValue();
                 Assert.AreNotEqual(initialName, rolledName, "Roll Name must generate a fresh distinct hull name");
 
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Enroll Charter Hull"));
-                CollectionAssert.AreEqual(new[] { $"+coop/enroll {rolledName}" }, emitted);
+                // Nobody signs on before the terms were read.
+                coord.Hud.TriggerDetailModalButtonContaining("SIGN ON");
+                CollectionAssert.IsEmpty(emitted);
 
                 // 2. Enrolled pilot -> Active Charter vitals block + 1-click Open Exchange & Board Ship CTAs
                 emitted.Clear();
@@ -45796,10 +45790,10 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
                 coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 coord.DispatchCommandForTests("+ship/order buy metals 10 max=210 short=partial");
-                coord.DispatchCommandForTests("+coop/statement");
-                coord.SimulateServerSystemLineForTests("You hold no charter.");
-                StringAssert.Contains("You hold no charter.", coord.Hud.ChatLogSnapshot,
-                    "B-46: Immediate +coop/statement after visible +ship/order must not arm silent suppression window");
+                coord.DispatchCommandForTests("@journey");
+                coord.SimulateServerSystemLineForTests("No carrier journeys.");
+                StringAssert.Contains("No carrier journeys.", coord.Hud.ChatLogSnapshot,
+                    "B-46: Immediate @journey after visible +ship/order must not arm silent suppression window");
 
                 // 6. B-46 (6): Minimap click near non-lockable arena contact falls through to cell click instead of swallowing
                 var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
@@ -46096,9 +46090,9 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
 
                 // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.RecordOutboundPendingParsers("+coop/statement", isSilent: true);
-                coord.SimulateServerSystemLineForTests("You hold no charter.");
-                StringAssert.DoesNotContain("You hold no charter.", coord.Hud.ChatLogSnapshot, "B-25: The query hides its own answer");
+                coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
+                coord.SimulateServerSystemLineForTests("You hold no claims.");
+                StringAssert.DoesNotContain("You hold no claims.", coord.Hud.ChatLogSnapshot, "B-25: The query hides its own answer");
                 coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
                 coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
                 StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
@@ -46361,11 +46355,11 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
-                // B-189: Per-family silent isolation — a silent query for the Co-op statement must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+coop/statement", isSilent: true);
+                // B-189: Per-family silent isolation — a silent query for the claims must NOT suppress a visible party line
+                coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
                 coord.RecordOutboundPendingParsers("+party", isSilent: false);
                 coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by the silent window of the Co-op statement");
+                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by the silent window of the claims");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{

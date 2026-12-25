@@ -118,8 +118,6 @@
     type SpaceManeuver,
     type SpaceSubsystemDamageItem,
   } from "$lib/tacsim/space-fire";
-  import { LICENSE_FEE } from "$lib/tacsim/reference";
-  import { parseAccountStandingLines } from "$lib/tacsim/economyLines";
   import {
     bulletinSaleValueMinor,
     classifyFlipBurnPhase,
@@ -136,6 +134,7 @@
   } from "$lib/tacsim/trade";
   import { isOnPassage, passageOf, secondsToArrival, voyageLine, voyageProgress01 } from "$lib/tacsim/voyageStrip";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
+  import LicenseStrip from "./LicenseStrip.svelte";
   import { copyText } from "./copyText";
   import PictureView from "./PictureView.svelte";
   import { destinationsOf, leavesFrom, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
@@ -1764,8 +1763,6 @@
   );
   const spaceCombatTally = $derived(app.tacsim.spaceCombatTally);
   const twice = secondPress(() => app);
-  const LICENSE_BUY = "+license/buy go";
-  const LICENSE_NAMES = `spends ${LICENSE_FEE} on a prospecting license`;
   $effect(() => {
     if (spaceHullWrecked || dockingActive) twice.disarm();
   });
@@ -1971,69 +1968,6 @@
       ? `Mining Bloom: ${Math.round(miningBloomPermille / 10)}%`
       : `Bloom Heat: ${orbitalBloomHeat}`,
   );
-  const orbitalLicenseReadiness = $derived.by(() => {
-    const standing = parseAccountStandingLines(app.tacsim.accountStandingLines ?? []);
-    const lic = standing.license;
-    if (!lic) {
-      return {
-        tone: "info" as const,
-        pillLabel: "License: Unchecked",
-        buttonLabel: "Check License",
-        command: "+license",
-        disabled: false,
-        showButton: true,
-      };
-    }
-    if (lic.state === "active") {
-      const daysText = lic.daysLeft !== null && lic.daysLeft > 0 ? ` (${lic.daysLeft}d)` : "";
-      return {
-        tone: "ok" as const,
-        pillLabel: `License: Active${daysText}`,
-        buttonLabel: null,
-        command: null,
-        disabled: false,
-        showButton: false,
-      };
-    }
-    if (lic.state === "grace") {
-      return {
-        tone: "warn" as const,
-        pillLabel: "License: Grace — Renew",
-        buttonLabel: "Renew License",
-        command: "+license/buy go",
-        disabled: false,
-        showButton: true,
-      };
-    }
-    if (lic.state === "preview") {
-      return {
-        tone: "warn" as const,
-        pillLabel: lic.badgeLabel || "License Quote",
-        buttonLabel: "Buy License",
-        command: "+license/buy go",
-        disabled: false,
-        showButton: true,
-      };
-    }
-    if (lic.state === "suspended") {
-      return {
-        tone: "bad" as const,
-        pillLabel: "License: Suspended",
-        buttonLabel: "License Suspended",
-        command: null,
-        disabled: true,
-        showButton: true,
-      };
-    }
-    return {
-      tone: "bad" as const,
-      pillLabel: `${lic.badgeLabel || "No License"} (${LICENSE_FEE})`,
-      buttonLabel: "Buy License",
-      command: "+license/buy go",
-      disabled: false,
-      showButton: true,
-    };
-  });
   const orbitalOreSaleMinor = (goodId: string, tonnes: number): number =>
     bulletinSaleValueMinor(app.tacsim.trade, goodId, tonnes);
   const activeCollarAssay = $derived.by(() => {
@@ -2797,9 +2731,6 @@
                   {orbitalBloomLabel}
                 </span>
               {/if}
-              <span class="oc-pill license {orbitalLicenseReadiness.tone}" aria-label="orbital prospecting license">
-                {orbitalLicenseReadiness.pillLabel}
-              </span>
               {#if orbitalHoldTelemetry?.isFull && (orbitalCollar.matched || orbitalCollar.laserActive)}
                 <span class="oc-pill hold-full-alert" role="alert">
                   Hold Full — Return to Port
@@ -2871,29 +2802,7 @@
               {/if}
               {@render orderButton("+mine/ping", "Ping Rocks")}
               {@render orderButton("+mine/status", "Mine Status")}
-              {#if orbitalLicenseReadiness.showButton && orbitalLicenseReadiness.buttonLabel}
-                {@const isPaidLicense = orbitalLicenseReadiness.command === "+license/buy go"}
-                <button
-                  type="button"
-                  class="qbtn oc-license-btn {orbitalLicenseReadiness.tone}"
-                  class:armed={isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)}
-                  disabled={orbitalLicenseReadiness.disabled}
-                  title={isPaidLicense
-                    ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                        ? `Confirm spending ${LICENSE_FEE} (+license/buy go)`
-                        : `Click twice to confirm spending ${LICENSE_FEE} (+license/buy go)`)
-                    : (orbitalLicenseReadiness.command ?? "Prospecting license suspended by Registry")}
-                  onclick={() => {
-                    if (orbitalLicenseReadiness.disabled || !orbitalLicenseReadiness.command) return;
-                    if (isPaidLicense && !twice.press(LICENSE_BUY, LICENSE_NAMES)) return;
-                    sendTacCmd(orbitalLicenseReadiness.command);
-                  }}
-                >
-                  {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                    ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (${LICENSE_FEE})`
-                    : orbitalLicenseReadiness.buttonLabel}
-                </button>
-              {/if}
+              <LicenseStrip {app} {twice} onCmd={sendTacCmd} look="qbtn" />
               {#if bestAssayedRockAction}
                 {@render orderButton(bestAssayedRockAction.command, bestAssayedRockAction.label, {
                   class: "qbtn oc-best-assay-btn",
@@ -6580,40 +6489,6 @@
   .oc-best-assay-btn {
     border-color: rgb(52 211 153 / 65%);
     color: #a7f3d0;
-  }
-
-  .oc-pill.license.ok {
-    background: rgb(16 74 52 / 78%);
-    border: 1px solid rgb(52 211 153 / 58%);
-    color: #a7f3d0;
-  }
-
-  .oc-pill.license.warn {
-    background: rgb(120 53 15 / 82%);
-    border: 1px solid rgb(250 204 21 / 62%);
-    color: #fef3c7;
-  }
-
-  .oc-pill.license.bad {
-    background: rgb(127 29 29 / 84%);
-    border: 1px solid rgb(248 113 113 / 68%);
-    color: #fecaca;
-  }
-
-  .oc-pill.license.info {
-    background: rgb(15 41 66 / 84%);
-    border: 1px solid rgb(56 189 248 / 50%);
-    color: #bae6fd;
-  }
-
-  .oc-license-btn.warn {
-    border-color: rgb(250 204 21 / 72%);
-    color: #fef3c7;
-  }
-
-  .oc-license-btn.bad {
-    border-color: rgb(248 113 113 / 72%);
-    color: #fecaca;
   }
 
   .or-split-bonus {

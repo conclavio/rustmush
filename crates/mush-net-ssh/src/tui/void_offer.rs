@@ -127,7 +127,7 @@ mod tests {
             let mut result = InputResult::default();
             server
                 .app
-                .submit_ui_command("+coop/statement".to_owned(), &mut result);
+                .submit_ui_command("+claim/list".to_owned(), &mut result);
             result.submit
         };
         assert_eq!(query(&mut server), [""; 0], "a query waits");
@@ -136,7 +136,7 @@ mod tests {
         server.press(b"\r\r");
         assert_eq!(server.commands, ["+field/void"]);
         assert!(!server.screen().contains("Void the friendly fire"));
-        assert_eq!(query(&mut server), ["+coop/statement"], "nothing waits now");
+        assert_eq!(query(&mut server), ["+claim/list"], "nothing waits now");
     }
 
     #[test]

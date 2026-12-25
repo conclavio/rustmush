@@ -170,12 +170,22 @@ namespace TacSim.UI
             (CommandPalette != null && CommandPalette.IsOpen) ||
             (QuestJournal != null && QuestJournal.HasAnyModalOpen);
 
+        internal TacSimCoopOffer CoopOffer => _coopOffer ??= new TacSimCoopOffer(this);
+        private TacSimCoopOffer _coopOffer;
+        internal TacSimDetailLicense DetailLicense => _detailLicense ??= new TacSimDetailLicense(this, () => _boundTradeState?.Charter);
+        private TacSimDetailLicense _detailLicense;
+
         /// <summary>Asks for the parts of the port feeds that the windows here show. It runs in every frame.</summary>
         public void FollowPortFeeds(PortFeedStore feeds)
         {
             EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen ? ActiveTradeTab : (TradeTerminalTab?)null);
             CharacterSheet?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
+            bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
+            bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
+            _boundTradeState?.Charter.Follow(feeds, sheet || advisor,
+                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen);
+            CoopOffer.Follow(feeds);
             // The loops of the other tabs go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
             PlanDraft.Tick();
@@ -193,6 +203,9 @@ namespace TacSim.UI
             ReadHulls(_hullsFeed.View("hulls"));
             EconomyPanels?.ReadFeeds(trade);
             Overlays?.RefreshSimHistory();
+            SolarMap?.ReadLicense();
+            CoopOffer.Draw();
+            DetailLicense.Draw();
             if (IsTradePanelOpen) RefreshTradeTerminal();
         }
 
@@ -3167,6 +3180,11 @@ namespace TacSim.UI
             EconomyPanels.OnPassageRequested += port => PlotCorridorPortFromExchange(port);
             EconomyPanels.OnDraftRequested += (label, commands) => DraftRun(label, commands);
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
+            EconomyPanels.OnTreasuryRequested += () =>
+            {
+                SwitchTradeTerminalTab(TradeTerminalTab.History);
+                EconomyPanels.SetTreasuryDeskOpen(true);
+            };
             EconomyPanels.OnTabRequested += tab => SwitchTradeTerminalTab(tab);
             EconomyPanels.OnWorldTabRequested += tab =>
             {
@@ -10714,7 +10732,12 @@ namespace TacSim.UI
             }
 
             for (int i = _modalButtonsRoot.childCount - 1; i >= 0; i--)
-                DestroySafe(_modalButtonsRoot.GetChild(i).gameObject);
+            {
+                // The game destroys at the end of the frame. Nobody may find the old button before that.
+                var old = _modalButtonsRoot.GetChild(i);
+                old.SetParent(null, false);
+                DestroysModalButton(old.gameObject);
+            }
 
             if (!string.IsNullOrWhiteSpace(npcName) && QuestJournal != null && QuestJournal.LatestPanel != null)
             {
@@ -10739,6 +10762,7 @@ namespace TacSim.UI
                 }
             }
             RefreshModalOfferRow();
+            DetailLicense.Open();
         }
 
         private static bool NpcNamesMatch(string candidate, string target)
@@ -10946,6 +10970,39 @@ namespace TacSim.UI
                 }
             }
         }
+
+        /// <summary>The words above the buttons of the detail window, for a window that a feed fills.</summary>
+        internal void SetDetailModalWords(string words)
+        {
+            if (_modalBaseIntro == words) return;
+            _modalBaseIntro = words;
+            float scrolled = _modalScrollRect != null ? _modalScrollRect.verticalNormalizedPosition : 0f;
+            RenderModalBodyText();
+            if (_modalScrollRect != null) _modalScrollRect.verticalNormalizedPosition = scrolled;
+        }
+
+        internal string DetailModalWords => _modalBaseIntro;
+
+        internal void SendCommand(string command) => OnCommandSubmitted?.Invoke(command);
+
+        internal bool IsDetailModalOpen => _modalPanel != null && _modalPanel.activeSelf;
+
+        internal bool IsDetailModalOpenFor(string commandPrefix) => IsDetailModalOpen && _modalCommandPrefix == commandPrefix;
+
+        /// <summary>A test replaces it, to keep the old buttons until later as the running game does.</summary>
+        internal Action<UnityEngine.Object> DestroysModalButton = DestroySafe;
+
+        internal Button DetailModalButton(string label)
+        {
+            for (int i = 0; i < _modalButtonsRoot.childCount; i++)
+            {
+                var button = _modalButtonsRoot.GetChild(i).GetComponent<Button>();
+                if (button != null && button.GetComponentInChildren<Text>(true).text == label) return button;
+            }
+            return null;
+        }
+
+        internal void OnDetailModalInput(Action changed) => _npcSayInput.onValueChanged.AddListener(_ => changed());
 
         public string DetailModalBodySnapshot => _modalBodyText != null ? _modalBodyText.text : string.Empty;
 

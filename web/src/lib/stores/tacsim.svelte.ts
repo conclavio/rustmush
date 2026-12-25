@@ -28,24 +28,15 @@ import {
   type PlayerText,
 } from "../tacsim/chatOffers";
 import {
-  foldAccountStandingLines,
-  foldCoopStatementLines,
   foldMiningClaimsLines,
-  foldInventoryLotsLines,
   foldPilotConditionLines,
-  foldTreasuryGovernanceLines,
-  foldFleetCustodyLines,
-  foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
   foldJourneyLines,
-  foldCampaignForcesAndOpsLines,
   deskListOf,
   isValidHullDbref,
   SequentialBatchDispatcher,
   startDeskList,
 } from "../tacsim/economyLines";
-import {
-} from "../tacsim/groundCombatTactics";
 import {
   areRoomsConnectedWithinHops,
   buildFallbackDray,
@@ -137,15 +128,8 @@ export interface TacsimTransportHooks {
 }
 
 export type PendingSysParserFamily =
-  | "coopStatement"
-  | "treasuryDesk"
-  | "fleetCustody"
-  | "wreckAndLedger"
   | "autonomyAndCaptives"
   | "journeyWorkshop"
-  | "campaignForcesOps"
-  | "inventoryLots"
-  | "accountStanding"
   | "pilotCondition"
   | "miningClaims";
 
@@ -177,49 +161,8 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   if (!trimmed) return [];
   const head = (trimmed.split(/\s+/)[0] ?? "").toLowerCase();
   const out: PendingSysParserFamily[] = [];
-  if (
-    head === "@inv/lots" ||
-    head === "@inv/lot" ||
-    head === "@inv/split" ||
-    head === "@inv/merge" ||
-    head === "@inv/dissolve" ||
-    head === "@inv/crystallize"
-  ) out.push("inventoryLots");
-  else if (head === "+ship") out.push("autonomyAndCaptives");
-  else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
+  if (head === "+ship") out.push("autonomyAndCaptives");
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
-  else if (
-    head === "@account" ||
-    head.startsWith("@account/") ||
-    head === "@econ" ||
-    head.startsWith("@econ/") ||
-    head === "@hold" ||
-    head.startsWith("@hold/") ||
-    head === "@obligation" ||
-    head.startsWith("@obligation/") ||
-    head === "@contract" ||
-    head.startsWith("@contract/")
-  ) {
-    out.push("treasuryDesk");
-  }
-  else if (
-    head === "@asset" ||
-    head.startsWith("@asset/") ||
-    head === "@vault" ||
-    head.startsWith("@vault/") ||
-    head === "@unitgrant" ||
-    head.startsWith("@unitgrant/")
-  ) {
-    out.push("fleetCustody");
-  }
-  else if (
-    head === "@salvage" ||
-    head.startsWith("@salvage/") ||
-    head === "@inv/show" ||
-    head === "@inv/reservations"
-  ) {
-    out.push("wreckAndLedger");
-  }
   else if (
     head === "+ship/posture" ||
     head === "+ship/captives" ||
@@ -231,8 +174,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     out.push("autonomyAndCaptives");
   }
   else if (head === "@journey" || head.startsWith("@journey/")) out.push("journeyWorkshop");
-  else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
-  else if (head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
   // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
   else if (
     head === "+mine" ||
@@ -294,20 +235,10 @@ export class TacsimPortStore {
   modalLog = $state<string[]>([]);
   /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
-  /** Latest `+coop/statement` ledger lines for the visual buyout progress meter. */
-  coopStatementLines = $state<string[]>([]);
-  /** Wave OE: Latest `@account`, `@econ`, `@hold`, `@obligation`, & `@contract` governance lines. */
-  treasuryDeskLines = $state<string[]>([]);
-  /** Wave OF: Latest `@asset`, `@vault`, & `@unitgrant` fleet custody lines. */
-  fleetCustodyLines = $state<string[]>([]);
-  /** Wave OI: Latest `@salvage/*`, & `@inv/show|reservations` lines. */
-  wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   autonomyAndCaptivesLines = $state<string[]>([]);
   /** Wave ON: Latest `@journey/*` lines. */
   journeyWorkshopLines = $state<string[]>([]);
-  /** Wave OP: Latest `@op/*` lines. */
-  campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher(undefined, (busy) => (this.batchOut = busy));
   /** Whether a run of commands is going out, each after the server's answer to the one before. */
@@ -326,10 +257,6 @@ export class TacsimPortStore {
     }
   }
 
-  /** Wave NX: Latest `@inv/lots` & `@inv/lot` lines for the Lot Inspector & Operations drawer. */
-  inventoryLotsLines = $state<string[]>([]);
-  /** Wave J: Latest `+license` lines for the license badge. */
-  accountStandingLines = $state<string[]>([]);
   /** Wave K: Latest `+sortie/condition` & medical/extraction lines for Pilot Medical Strip. */
   pilotConditionLines = $state<string[]>([]);
   /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
@@ -445,8 +372,8 @@ export class TacsimPortStore {
   #lastSimulatorRefreshAt = 0;
   #playerChoseBridgeInterior = false;
   #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
-  /** The desk lists asked for whose answer has not started, each with the line sent. */
-  #deskListsAsked = new Map<string, string>();
+  /** The desk lists asked for whose answer has not started. */
+  #deskListsAsked = new Set<string>();
   /** The line that a dialog's button asks now. Its answer goes in the dialog's log. */
   #askedInLog: string | null = null;
   /** The line that asked for what the log shows from its start. */
@@ -588,16 +515,9 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.helpPage = null;
-    this.coopStatementLines = [];
-    this.treasuryDeskLines = [];
-    this.fleetCustodyLines = [];
-    this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
     this.journeyWorkshopLines = [];
-    this.campaignForcesOpsLines = [];
-    this.inventoryLotsLines = [];
     this.batchDispatcher.clear();
-    this.accountStandingLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
     this.chatOffers = [];
@@ -673,18 +593,10 @@ export class TacsimPortStore {
     const deskAsked = silent && !inLog;
     if (!silent && !inLog) this.#readInLog = null;
     this.#askedInLog = null;
-    // `@force` fills no desk, but its "Permission denied." reads like an answer to `@op`. So a waiting question of
-    // that desk is silent no more, and the refusal shows in the log.
-    const waitingOps = this.#pendingQueryEntry("campaignForcesOps", nowMs);
-    if (waitingOps && /^@force(?:[/\s]|$)/i.test(rawCmd.trim())) {
-      waitingOps.silent = false;
-      waitingOps.deskAsked = false;
-    }
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
     const list = deskListOf(rawCmd);
-    if (list) this.#deskListsAsked.set(list, rawCmd.trim());
-    const trimmed = rawCmd.trim().toLowerCase();
+    if (list) this.#deskListsAsked.add(list);
     for (const fam of families) {
       const existing = this.#pendingSysQueries.get(fam);
       // If a visible user command runs while a silent query is pending for the same family,
@@ -1008,38 +920,6 @@ export class TacsimPortStore {
       if (entry.deskAsked) answersDesk = true;
     };
 
-    const pCoop = pending("coopStatement");
-    if (pCoop) {
-      const coopStmt = foldCoopStatementLines(this.coopStatementLines, line);
-      if (coopStmt !== null) {
-        this.coopStatementLines = coopStmt;
-        markConsumed(pCoop);
-      }
-    }
-    const pTreasury = pending("treasuryDesk");
-    if (pTreasury) {
-      const treasury = foldTreasuryGovernanceLines(this.#answerStart("treasuryDesk", this.treasuryDeskLines, line), line);
-      if (treasury !== null) {
-        this.treasuryDeskLines = treasury;
-        markConsumed(pTreasury);
-      }
-    }
-    const pCustody = pending("fleetCustody");
-    if (pCustody) {
-      const custody = foldFleetCustodyLines(this.#answerStart("fleetCustody", this.fleetCustodyLines, line), line);
-      if (custody !== null) {
-        this.fleetCustodyLines = custody;
-        markConsumed(pCustody);
-      }
-    }
-    const pWreckLedger = pending("wreckAndLedger");
-    if (pWreckLedger) {
-      const wl = foldWreckAndLedgerLines(this.#answerStart("wreckAndLedger", this.wreckAndLedgerLines, line), line);
-      if (wl !== null) {
-        this.wreckAndLedgerLines = wl;
-        markConsumed(pWreckLedger);
-      }
-    }
     const pAutonomy = pending("autonomyAndCaptives");
     if (pAutonomy) {
       const au = foldAutonomyAndCaptivesLines(this.#answerStart("autonomyAndCaptives", this.autonomyAndCaptivesLines, line), line);
@@ -1054,30 +934,6 @@ export class TacsimPortStore {
       if (jw !== null) {
         this.journeyWorkshopLines = jw;
         markConsumed(pJourneyWorkshop);
-      }
-    }
-    const pCampaignOps = pending("campaignForcesOps");
-    if (pCampaignOps) {
-      const co = foldCampaignForcesAndOpsLines(this.#answerStart("campaignForcesOps", this.campaignForcesOpsLines, line), line);
-      if (co !== null) {
-        this.campaignForcesOpsLines = co;
-        markConsumed(pCampaignOps);
-      }
-    }
-    const pLots = pending("inventoryLots");
-    if (pLots) {
-      const invLots = foldInventoryLotsLines(this.inventoryLotsLines, line);
-      if (invLots !== null) {
-        this.inventoryLotsLines = invLots;
-        markConsumed(pLots);
-      }
-    }
-    const pAcct = pending("accountStanding");
-    if (pAcct) {
-      const acctStanding = foldAccountStandingLines(this.accountStandingLines, line);
-      if (acctStanding !== null) {
-        this.accountStandingLines = acctStanding;
-        markConsumed(pAcct);
       }
     }
     const pCond = pending("pilotCondition");

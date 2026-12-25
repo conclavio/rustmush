@@ -9,7 +9,7 @@
 # family of replies, a member of `PendingSysParserFamily`. The others look at every line, read words
 # inside a frame of data, or read a value out of the words that a parser kept. `units` names more than
 # one unit when each deletes a part; the last one deletes the function. A unit in parts is named by the
-# part (CL.55a), because a part can land while the other waits for an answer. `tests` is how many text
+# part (CL.38b), because a part can land while the other waits for an answer. `tests` is how many text
 # tests of a shared function belong to the line.
 #
 # `[hidden."<file>"]` holds the commands that a window sends by itself and whose reply is kept out of
@@ -19,37 +19,22 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
+landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.39", "CL.40a", "CL.40b", "CL.52", "CL.54a", "CL.54b", "CL.55a", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
 [readers."web/src/lib/tacsim/economy.ts"]
-accountStanding = { functions = ["parseWavePpLicenseState"], units = ["CL.39"] }
 autonomyAndCaptives = { functions = ["parseAutonomyAndCaptivesLines"], units = ["CL.38b"] }
-campaignForcesOps = { functions = ["parseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
-coopStatement = { functions = ["parseCoopStatementLines"], units = ["CL.39"] }
-fleetCustody = { functions = ["parseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
-inventoryLots = { functions = ["parseInventoryLotsLines"], units = ["CL.39"] }
 pilotCondition = { functions = ["parsePilotConditionLines"], units = ["CL.38b"] }
-treasuryDesk = { functions = ["parseTreasuryGovernanceLines"], units = ["CL.39"] }
-wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.54a"] }
-"an amount in the words of a reply" = { functions = ["creditsTextMinor"], units = ["CL.39"] }
 "whether a Dray can be refitted, until `hulls` says so" = { functions = ["evaluateCoopDrydockReadiness"], units = ["CL.35b"] }
 
 [readers."web/src/lib/tacsim/economyLines.ts"]
-accountStanding = { functions = ["foldAccountStandingLines", "parseAccountStandingLines"], units = ["CL.39"] }
 autonomyAndCaptives = { functions = ["foldAutonomyAndCaptivesLines"], units = ["CL.38b"] }
-campaignForcesOps = { functions = ["foldCampaignForcesAndOpsLines"], units = ["CL.55a"] }
-coopStatement = { functions = ["foldCoopStatementLines"], units = ["CL.39"] }
-fleetCustody = { functions = ["foldFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
-inventoryLots = { functions = ["foldInventoryLotsLines"], units = ["CL.39"] }
 journeyWorkshop = { functions = ["foldJourneyLines", "parseJourneyLines"], units = ["CL.53"] }
 miningClaims = { functions = ["foldMiningClaimsLines", "parseMiningClaimsLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["foldPilotConditionLines"], units = ["CL.38b"] }
-treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] }
-wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.54a"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
-"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.38b", "CL.39", "CL.54a", "CL.54b", "CL.55a", "CL.41"] }
+"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.38b", "CL.41"] }
 
 [readers."web/src/lib/tacsim/trade.ts"]
 "the words of the quarry's frames" = { functions = ["parseGroundPassageBurnTonnes", "classifyGroundYieldGrade", "resolveGroundSiteOreFamily", "resolveSurfaceReadingOreMarket"], units = ["CL.38b"] }
@@ -76,32 +61,17 @@ wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.54a"] }
   "+ship/captives", "+ship/posture", "+tv/1/permissions", "+tv/2/permissions", "+tv/3/permissions",
   "+tv/4/permissions", "+tv/permissions",
 ]
-"CL.39" = [
-  "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
-  "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
-]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
-"CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
-"CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
-"CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
 
 # ---- Unity --------------------------------------------------------------------------------------
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyParsers.cs"]
-accountStanding = { functions = ["ParseAccountStandingLines", "ParseWavePpLicenseState"], units = ["CL.39"] }
 autonomyAndCaptives = { functions = ["ParseAutonomyAndCaptivesLines", "TryReadRigPosture"], units = ["CL.38b"] }
-campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
-coopStatement = { functions = ["ParseCoopStatementLines"], units = ["CL.39"] }
-fleetCustody = { functions = ["ParseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
-inventoryLots = { functions = ["ParseInventoryLotsLines"], units = ["CL.39"] }
 journeyWorkshop = { functions = ["ParseJourneyLines"], units = ["CL.53"] }
 miningClaims = { functions = ["ParseClaimsAndRegistryLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["ParsePilotConditionLines"], units = ["CL.38b"] }
-treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"] }
-wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.54a"] }
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
 "the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
-"an amount in the words of a reply" = { functions = ["CreditsTextMinor"], units = ["CL.39"] }
 "whether a Dray can be refitted, until `hulls` says so" = { functions = ["EvaluateCoopDrydockReadiness"], units = ["CL.35b"] }
 "the words of the quarry's frames" = { functions = ["ClassifySoundingYieldGrade"], units = ["CL.38b"] }
 
@@ -130,8 +100,6 @@ wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.54a"] 
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/World/TacSimTradeAndShipState.cs"]
 "the way in to the desks" = { functions = ["IngestServerLine"], units = ["CL.41"] }
-coopStatement = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.39"] }
-accountStanding = { functions = ["IngestServerLineScoped"], tests = 6, units = ["CL.39"] }
 pilotCondition = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.38b"] }
 # The holotank tells the same (CL.8e). It goes with the claims, because both stand in this file and in its text tests.
 orbitalAssay = { functions = ["IngestServerLineScoped"], tests = 9, units = ["CL.38b"] }
@@ -148,14 +116,7 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
   "+ship/captives", "+ship/posture", "+tv/1", "+tv/1/permissions", "+tv/2", "+tv/2/permissions", "+tv/3",
   "+tv/3/permissions", "+tv/4", "+tv/4/permissions", "+tv/permissions",
 ]
-"CL.39" = [
-  "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
-  "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
-]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
-"CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
-"CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
-"CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
 
 # ---- The terminal -------------------------------------------------------------------------------
 
@@ -168,5 +129,4 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 
 [hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
 "CL.38b" = ["+claim/list", "+registry", "+sortie/condition"]
-"CL.39" = ["+coop/statement", "+license"]
 "CL.41" = ["+avatar"]

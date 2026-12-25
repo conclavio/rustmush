@@ -346,34 +346,10 @@ const INLINE_PASSAGE_TOKEN_RE = /\+passage\/accept\s+#\d+=\d+\.\d+\.[0-9a-fA-F]{
 const INLINE_QUEST_TOKEN_RE = /\+quest\/(?:accept|decline)\s+#\d+=\d+\.[0-9a-fA-F]{12,64}/gi;
 
 const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
-  "@account/list",
-  "@account/show",
-  "@econ/approvals",
-  "@econ/history",
-  "@hold/list",
-  "@hold/show",
-  "@obligation/list",
-  "@obligation/show",
-  "@contract/list",
-  "@contract/show",
-  "@asset/list",
-  "@asset/show",
-  "@vault/list",
-  "@vault/show",
-  "@unitgrant/list",
-  "@unitgrant/check",
-  "@salvage/status",
-  "@inv/show",
-  "@inv/reservations",
-  "+coop/statement",
   "+ship/captives",
   "@journey",
   "@journey/show",
   "@journey/plan",
-  "@op/list",
-  "@op/show",
-  "@op/brief",
-  "@op/full",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([

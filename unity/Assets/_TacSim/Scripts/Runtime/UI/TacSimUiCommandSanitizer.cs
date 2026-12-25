@@ -46,34 +46,10 @@ namespace TacSim.UI
 
             switch (verb)
             {
-                case "+coop/statement":
-                case "@account/list":
-                case "@account/show":
-                case "@econ/approvals":
-                case "@econ/history":
-                case "@hold/list":
-                case "@hold/show":
-                case "@obligation/list":
-                case "@obligation/show":
-                case "@contract/list":
-                case "@contract/show":
-                case "@asset/list":
-                case "@asset/show":
-                case "@vault/list":
-                case "@vault/show":
-                case "@unitgrant/list":
-                case "@unitgrant/check":
-                case "@salvage/status":
-                case "@inv/show":
-                case "@inv/reservations":
                 case "+ship/captives":
                 case "@journey":
                 case "@journey/show":
                 case "@journey/plan":
-                case "@op/list":
-                case "@op/show":
-                case "@op/brief":
-                case "@op/full":
                     return true;
                 case "+ship/posture":
                 case "+tv/permissions":

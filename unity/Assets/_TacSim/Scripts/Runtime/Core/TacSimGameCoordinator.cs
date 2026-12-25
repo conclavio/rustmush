@@ -1226,36 +1226,9 @@ namespace TacSim.Core
         private static bool IsLikelySilentTradeModalReplyLine(string trimmed)
         {
             if (string.IsNullOrEmpty(trimmed)) return false;
-            return trimmed.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Quote ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Contract ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Haul ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Escort ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("No ", StringComparison.OrdinalIgnoreCase) ||
+            // Of the hidden queries only those for the journeys arm this family.
+            return trimmed.StartsWith("No ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Nothing ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Open ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Recent ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Showing ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Bay ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("You hold no", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Listing ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Account ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Approval ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Request ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Hold ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Obligation ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(store [ECONOMY FROZEN])", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("... and ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("asset #", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("vault #", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Unit permission ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("More: @unitgrant/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(more — @asset/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Wreck #", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(nothing to recover)", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Reservations at ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("vault#", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("{\"id\":", StringComparison.Ordinal) ||
                    trimmed.StartsWith("#", StringComparison.Ordinal);
         }
 
@@ -1305,11 +1278,9 @@ namespace TacSim.Core
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
             if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
-            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
-                // @formation and @force fill no desk. They stand here so that the guess at the trade window's own answers never hides theirs.
+            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "+coop" || head.StartsWith("+coop/") || head == "+license" || head.StartsWith("+license/"))
+                // Of these only the journeys still fill a desk. The others stand here so that the guess at the trade window's own answers never hides theirs.
                 Arm("tradeMarket");
-            else if (head == "+coop" || head.StartsWith("+coop/") || head == "+license" || head.StartsWith("+license/"))
-                Arm("coopCredit");
             else if (head == "+mine" || head.StartsWith("+mine/") || head == "+claim" || head.StartsWith("+claim/") || head == "+registry" || head.StartsWith("+registry/"))
                 Arm("miningClaims");
             else if (head == "+helm" || head.StartsWith("+helm/") || head == "+tac" || head.StartsWith("+tac/") || head == "+salvage" || head.StartsWith("+salvage/"))
@@ -3773,14 +3744,14 @@ namespace TacSim.Core
                                 }
                                 if (!bayMining.ScanDone)
                                 {
-                                    bayActions.Add(("Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                                    bayActions.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
                                     bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                                 }
                             }
                         }
                         bayActions.Add(("Launch Down Stern Ramp", () => ExecutePlayerCommand("surface:launch")));
                         if (!hasBayQuest || bayMining.ScanDone)
-                            bayActions.Add(("Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                            bayActions.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
                         bayActions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
                         bayActions.Add(("Return to Hold", () => ExecutePlayerCommand("+tv/bay out")));
                         Hud.ShowDetailModal(
@@ -4163,7 +4134,7 @@ namespace TacSim.Core
                         !qMining.MineDone;
                     if (ShouldShowRosalindProspectorPrep(name, hasPreMineQuest, ShipInterior?.LoadedUnitId))
                     {
-                        topics.Add(("[PROSPECTING] Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                        topics.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
                         topics.Add(("[PROSPECTING] Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
                         topics.Add(("[PROSPECTING] Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                     }
@@ -4411,28 +4382,20 @@ namespace TacSim.Core
             }
             else
             {
-                charterBlock =
-                    $"<color=#77DDFF><b>Starter Dray Bulk Hauler</b></color> · {TacSimReference.HullTonnes("dray", "cargo_kg")}t cargo hold · {TacSimReference.HullTonnes("dray", "propellant_kg")}t propellant tank\n" +
-                    "<color=#AADDFF>0 cr upfront · Co-op takes its lay from settled cargo sales until buyout.</color>\n\n";
+                charterBlock = string.Empty;
                 actions.Add(("Roll Name", () => Hud.SetModalInputValue(SuggestUniqueHullName())));
             }
 
             actions.Add(("Read Terms (+coop)", () => ExecutePlayerCommand("+coop")));
-            actions.Add(("Enroll Charter Hull", () =>
-            {
-                string chosenName = Hud.GetModalInputValue();
-                if (string.IsNullOrWhiteSpace(chosenName))
-                    chosenName = suggested;
-                ExecutePlayerCommand($"+coop/enroll {chosenName}");
-            }));
+            actions.Add((TacSimCoopOffer.SignOn, () => Hud.CoopOffer.Press()));
             actions.Add(("Refit Dray-P (+coop/refit prospector)", () => ExecutePlayerCommand("+coop/refit prospector")));
-            actions.Add(("Account Statement", () => ExecutePlayerCommand("+coop/statement")));
             Hud.ShowDetailModal(
                 "CO-OP FIRST CAPTAIN DESK",
-                $"{questBanner}{charterBlock}The Co-op stakes the Dray hull and your first hold; it takes its lay from settled sales until buyout.\n\nEnter your hull's registry name below (must be unique on the server) and click <b>Enroll Charter Hull</b>:",
+                $"{questBanner}{charterBlock}",
                 actions,
-                commandPrefix: "+coop/enroll",
+                commandPrefix: TacSimCoopOffer.SignOnCommand,
                 defaultInputValue: suggested);
+            Hud.CoopOffer.Open($"{questBanner}{charterBlock}");
         }
 
         private void OpenServiceDeskModal(string deskKey)
@@ -4989,6 +4952,13 @@ namespace TacSim.Core
                     Hud.GroundChart.SetOpen(!Hud.GroundChart.IsOpen);
                 return;
             }
+            if (cmd.StartsWith(TacSimCoopOffer.SignOnCommand + " ", StringComparison.Ordinal))
+            {
+                // Enter in the box of the name is a press of the button.
+                Hud?.SetModalInputValue(cmd.Substring(TacSimCoopOffer.SignOnCommand.Length + 1));
+                Hud?.CoopOffer.Press();
+                return;
+            }
             if (cmd == "ui:open_coop_enrol")
             {
                 if (Audio != null) Audio.PlayUiClick();
@@ -5121,15 +5091,6 @@ namespace TacSim.Core
                 if (Audio != null) Audio.PlayUiClick();
                 RecordOutboundPendingParsers("+mine/status", isSilent: false);
                 if (_ws != null && _ws.IsConnected) _ws.SendLine("+mine/status");
-                else LogDisconnectedCommandNotice();
-                return;
-            }
-            if (cmd == "space:license_check" || cmd == "space:license_buy")
-            {
-                if (Audio != null) Audio.PlayUiClick();
-                string licCmd = cmd == "space:license_buy" ? "+license/buy go" : "+license";
-                RecordOutboundPendingParsers(licCmd, isSilent: false);
-                if (_ws != null && _ws.IsConnected) _ws.SendLine(licCmd);
                 else LogDisconnectedCommandNotice();
                 return;
             }
@@ -5675,6 +5636,7 @@ namespace TacSim.Core
             Hud?.SocialModal?.SetActiveHullId(TradeState?.ShipHullId);
             Hud?.SocialModal?.ApplyRoom(rv.Id);
             Hud?.SceneIntelModal?.ApplyRoom(rv.Id);
+            Hud?.EconomyPanels?.ApplyRoom(rv.Id);
 
             if (rv.TacSim != null)
             {
@@ -6465,7 +6427,6 @@ namespace TacSim.Core
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
             // The desks of the Trade window that still read text take their lines from the window's own log.
             bool allowTradeMarket = TryGetPendingParser("tradeMarket", out bool silentTradeMarket);
-            bool allowCoopCredit = TryGetPendingParser("coopCredit", out bool silentCoopCredit);
             bool allowMiningClaims = TryGetPendingParser("miningClaims", out bool silentMiningClaims);
 
             // A line the server opens and a person's words close still fills the panels that list such words
@@ -6494,12 +6455,9 @@ namespace TacSim.Core
             {
                 TradeState.IngestServerLineScoped(
                     plainLine,
-                    allowCoopCredit: allowCoopCredit,
                     allowMiningClaims: allowMiningClaims,
-                    out bool cCoop,
                     out bool cMining);
-                if ((cCoop && silentCoopCredit) ||
-                    (cMining && silentMiningClaims))
+                if (cMining && silentMiningClaims)
                 {
                     consumedBySilentQuery = true;
                 }

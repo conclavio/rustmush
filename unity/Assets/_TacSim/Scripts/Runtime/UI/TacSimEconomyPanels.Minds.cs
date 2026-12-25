@@ -11,35 +11,36 @@ namespace TacSim.UI
     /// </summary>
     public sealed partial class TacSimEconomyPanels
     {
-        private readonly PortFeedPane _hullsFeed = new PortFeedPane(TacSimJobsDesk.FleetFeed, TacSimMindBerth.Section);
+        private readonly PortFeedPane _mindHullsFeed = new PortFeedPane(TacSimJobsDesk.FleetFeed, TacSimMindBerth.Section);
         private readonly TacSimSentWords _sentMind = new TacSimSentWords((_, _) => new List<string>());
         /// <summary>What the player has written of the mind to seal.</summary>
         private string _sealLicense = string.Empty, _sealOrganization = string.Empty;
 
-        private ActDesk MindActs => new ActDesk { View = () => _hullsFeed.View(TacSimMindBerth.Section), Refresh = RefreshMind, Sent = _sentMind };
+        private ActDesk MindActs => new ActDesk { View = () => _mindHullsFeed.View(TacSimMindBerth.Section), Refresh = RefreshMind, Sent = _sentMind };
 
-        private void FollowMind(bool onScreen, PortFeedStore feeds) => _hullsFeed.Follow(onScreen && IsWreckAndLedgerOpen, feeds);
+        private void FollowMind(bool onScreen, PortFeedStore feeds) => _mindHullsFeed.Follow(onScreen && IsMindAboardOpen, feeds);
 
         /// <summary>Whether she can take a mind goes by her core, and no hint tells of that.</summary>
         private void RefreshMind() => _feedsHere?.Refresh(TacSimJobsDesk.FleetFeed, TacSimMindBerth.Section);
 
         private void ForgetMind()
         {
+            IsMindAboardOpen = false;
             _sealLicense = _sealOrganization = string.Empty;
             _sentMind.Forget();
         }
 
         private string MindDrawnFrom()
         {
-            var view = _hullsFeed.View(TacSimMindBerth.Section);
-            return $"{_hullsFeed.IsShown}\n{_sealLicense}\n{_sealOrganization}\n{_sentMind.IsOut(view)}\n{view.Notice}\n{view.Data?.ToJson()}\n{view.Frame?.Str("no_ship_text")}";
+            var view = _mindHullsFeed.View(TacSimMindBerth.Section);
+            return $"{_mindHullsFeed.IsShown}\n{_sealLicense}\n{_sealOrganization}\n{_sentMind.IsOut(view)}\n{view.Notice}\n{view.Data?.ToJson()}\n{view.Frame?.Str("no_ship_text")}";
         }
 
         private void DrawMindDesk()
         {
-            if (!_hullsFeed.IsShown) return;
+            if (!_mindHullsFeed.IsShown) return;
             DeskHead("[MIND ABOARD]", RefreshMind);
-            var view = _hullsFeed.View(TacSimMindBerth.Section);
+            var view = _mindHullsFeed.View(TacSimMindBerth.Section);
             if (view.Notice != null) BayRow(view.Notice, Color.clear);
             if (view.Data == null) return;
             DrawGroup(TacSimMindBerth.Of(view.Data, view.Frame, _sealLicense, _sealOrganization), MindActs);

@@ -228,11 +228,9 @@ namespace TacSim.UI
         private Text _historyDepthText;
         private Text _depthVenueBtnLbl;
         private GameObject _postAskPanel;
-        private InputField _postTargetInput;
         private InputField _postPriceInput;
         private InputField _postDaysInput;
         private InputField _postPrivateToInput;
-        private InputField _postAsOrgInput;
         private InputField _postMarketVenueInput;
         private Text _postPricingHintText;
         private Button _postUndercutBtn;
@@ -271,8 +269,6 @@ namespace TacSim.UI
         private Button _bidSubmitBtn;
         private Button _postSubmitBtn;
         private GameObject _lotInspectorPanel;
-        private Transform _lotCardsRoot;
-        private Text _lotInspectorHeaderText;
         private InputField _crystallizeGoodInput;
         private InputField _crystallizeQtyInput;
         private InputField _crystallizeGradeInput;
@@ -280,22 +276,11 @@ namespace TacSim.UI
         private Button _crystallizeVaultBtn;
         private Text _crystallizeVaultBtnLbl;
         private Button _crystallizeSubmitBtn;
-        private Button _lotMergeSelectedBtn;
-        private Text _lotMergeSelectedBtnLbl;
-        private Button _lotHoldQueryBtn;
-        private Button _lotLockerQueryBtn;
-        private readonly HashSet<string> _selectedMergeLots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Button> _lotUseAskButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Button> _lotInspectButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Button> _lotSplitButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Button> _lotMergeToggleButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Button> _lotDissolveButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _listingShowButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        public ParsedInventoryLotsView LatestInventoryLots { get; private set; } = new ParsedInventoryLotsView();
         public bool IsPersonalBidOpen => _postBidPanel != null && _postBidPanel.activeSelf;
         public bool IsLotInspectorOpen => _lotInspectorPanel != null && _lotInspectorPanel.activeSelf;
         public string BidEscrowHintSnapshot => _bidEscrowHintText != null ? _bidEscrowHintText.text : string.Empty;
-        public int ParsedInventoryLotCount => LatestInventoryLots != null ? LatestInventoryLots.Lots.Count : 0;
+
         // Wave OE: Org Treasury, Escrow Holds, Recurring Obligations & Bilateral Contracts Governance
         private GameObject _treasuryDeskPanel;
         private InputField _treasuryFromInput;
@@ -303,81 +288,8 @@ namespace TacSim.UI
         private InputField _treasuryAmountInput;
         private InputField _treasuryAssetOrForInput;
         private InputField _treasuryReasonInput;
-        private Button _treasuryPayBtn;
-        private Button _treasuryHoldBtn;
-        private readonly Dictionary<string, Button> _treasuryApprovalApproveBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryApprovalDenyBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryHoldReleaseBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryHoldCaptureBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryObligationReinstateBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryObligationAdvanceBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryObligationCancelBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryContractAcceptBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryContractAttestBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryContractSettleBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _treasuryContractCancelBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        public ParsedTreasuryGovernanceDesk LatestTreasuryDesk { get; private set; } = new ParsedTreasuryGovernanceDesk();
-        public string TreasuryDeskSummarySnapshot { get; private set; } = string.Empty;
         public bool IsTreasuryDeskOpen => _treasuryDeskPanel != null && _treasuryDeskPanel.activeSelf;
-        public int ParsedTreasuryAccountCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Accounts.Count : 0;
-        public int ParsedTreasuryApprovalCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Approvals.Count : 0;
-        public int ParsedTreasuryHoldCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Holds.Count : 0;
-        public int ParsedTreasuryObligationCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Obligations.Count : 0;
-        public int ParsedTreasuryContractCount => LatestTreasuryDesk != null ? LatestTreasuryDesk.Contracts.Count : 0;
-        // Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer, Vaults & Hull Unit-Grants
-        private static readonly string[] StolenVisModes = { "public", "restricted", "covert" };
-        private GameObject _fleetCustodyPanel;
-        private InputField _custodyObjInput;
-        private InputField _custodyPrincipalInput;
-        private InputField _custodyDetailInput;
-        private InputField _custodyUpkeepInput;
-        private InputField _custodyVaultInput;
-        private InputField _grantUnitInput;
-        private InputField _grantCharInput;
-        private int _selectedStolenVisIndex;
-        private int _selectedGrantCapIndex;
-        private bool _grantDelegableFlag;
-        private bool _grantReturnOnlyFlag;
-        private Button _custodyStolenVisBtn;
-        private Text _custodyStolenVisBtnLbl;
-        private Button _custodyTransferBtn;
-        private Button _custodyAssignBtn;
-        private Button _custodyUpkeepBtn;
-        private Button _custodyStolenBtn;
-        private Button _custodyWriteoffBtn;
-        private Button _custodyDepositBtn;
-        private Button _grantCapBtn;
-        private Text _grantCapBtnLbl;
-        private Button _grantDelegableBtn;
-        private Text _grantDelegableBtnLbl;
-        private Button _grantReturnOnlyBtn;
-        private Text _grantReturnOnlyBtnLbl;
-        private Button _grantCheckBtn;
-        private Button _grantIssueBtn;
-        private readonly Dictionary<string, Button> _custodyVaultCloseBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _custodyVaultWithdrawBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Button> _custodyGrantRevokeBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        public ParsedFleetCustodyDesk LatestFleetCustody { get; private set; } = new ParsedFleetCustodyDesk();
-        public string FleetCustodySummarySnapshot { get; private set; } = string.Empty;
-        public bool IsFleetCustodyOpen => _fleetCustodyPanel != null && _fleetCustodyPanel.activeSelf;
-        public int ParsedFleetAssetCount => LatestFleetCustody != null ? LatestFleetCustody.Assets.Count : 0;
-        public int ParsedFleetVaultCount => LatestFleetCustody != null ? LatestFleetCustody.Vaults.Count : 0;
-        public int ParsedUnitGrantCount => LatestFleetCustody != null ? LatestFleetCustody.UnitGrants.Count : 0;
-        // Wave OI: Wreck Stranded-Lot Salvage, Endpoint Pool/Reservations
-        private GameObject _wreckLedgerPanel;
-        private InputField _wreckIdInput;
-        private InputField _wreckFromEpInput;
-        private InputField _wreckLotIdInput;
-        private InputField _wreckToEpInput;
-        private InputField _invLedgerEpInput;
-        private Button _wreckRecoverBtn;
-        private Button _invShowBtn;
-        private Button _invResBtn;
-        public ParsedWreckAndLedgerDesk LatestWreckAndLedger { get; private set; } = new ParsedWreckAndLedgerDesk();
-        public string WreckAndLedgerSummarySnapshot { get; private set; } = string.Empty;
-        public bool IsWreckAndLedgerOpen => _wreckLedgerPanel != null && _wreckLedgerPanel.activeSelf;
-        public int ParsedWreckSiteCount => LatestWreckAndLedger != null ? LatestWreckAndLedger.WreckSites.Count : 0;
-        public int ParsedInvReservationCount => LatestWreckAndLedger != null ? LatestWreckAndLedger.Reservations.Count : 0;
+        public bool IsMindAboardOpen { get; private set; }
         // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab Boarding, Permissions & Captives
         private GameObject _autonomyCaptivesPanel;
         private int _autonomyRigSlot = 1;
@@ -443,28 +355,6 @@ namespace TacSim.UI
         public int ParsedJourneyCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.Journeys.Count : 0;
         public int ParsedMindProvingRunCount => ProvingRuns.Count;
         public bool HasPlannedJourneyCommit => LatestJourneyWorkshop?.JourneyDetail != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.JourneyDetail.CommitDepartCommand);
-        // Wave OP: Declared Operations (@op/*)
-        private GameObject _campaignForcesOpsPanel;
-        private InputField _opObjectiveInput;
-        private InputField _opIdInput;
-        private InputField _opTermValueInput;
-        private InputField _opJoinTargetInput;
-        private InputField _opWithdrawUnitInput;
-        private int _opTermFieldIndex = 13; // visibility
-        private Text _opTermFieldBtnLbl;
-        private Button _opListBtn;
-        private Button _opDeclareBtn;
-        private Button _opSetTermBtn;
-        private Button _opActivateBtn;
-        private Button _opJoinBtn;
-        private Button _opWithdrawBtn;
-        private Button _opConcedeBtn;
-        private readonly Dictionary<string, Button> _opCardActivateBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, Button> _opCardConcedeBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        public ParsedCampaignForcesAndOpsDesk LatestCampaignForcesOps { get; private set; } = new ParsedCampaignForcesAndOpsDesk();
-        public string CampaignForcesOpsSummarySnapshot { get; private set; } = string.Empty;
-        public bool IsCampaignForcesOpsOpen => _campaignForcesOpsPanel != null && _campaignForcesOpsPanel.activeSelf;
-        public int ParsedCampaignOperationCount => LatestCampaignForcesOps != null ? LatestCampaignForcesOps.Operations.Count : 0;
         // Wave OQ: Live Refining Profit Analyzer, Corridor Hazard Trade Advisor & Bay Triage Presets
         private bool _profitAdvisorOpen;
         private readonly Dictionary<string, Button> _refiningQuoteBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
@@ -567,17 +457,10 @@ namespace TacSim.UI
         private Button _baleCraftPartsBtn;
         public PersonalOrderBookAdvisorPlan LatestPersonalOrderBook { get; private set; }
         public FieldRepairBalePlan LatestFieldRepairBale { get; private set; }
-        // Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner
-        private Button _treasuryLiqAccountsBtn;
-        private Button _treasuryLiqApprovalsBtn;
-        private Button _treasuryLiqObligationsBtn;
+        // Wave PF: Treasury Liquidity & Governance Action Advisor
+        private Button _treasuryLiqOpenBtn;
         private Button _treasuryLiqPriorityBtn;
-        private Button _wreckLogScanBtn;
-        private Button _wreckLogVaultsBtn;
-        private Button _wreckLogInspectDestBtn;
-        private readonly Dictionary<string, Button> _wreckLogListLotsBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public TreasuryLiquidityAdvisorPlan LatestTreasuryLiquidity { get; private set; }
-        public WreckRecoveryLogisticsPlan LatestWreckRecoveryLogistics { get; private set; }
         // Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor
         private Button _variantRefitBayBtn;
         private Button _variantRefitProspectorBtn;
@@ -835,8 +718,6 @@ namespace TacSim.UI
         private int _cachedPostUndercutCr;
         private int _cachedPostMatchAskCr;
         private int _cachedPostMatchBidCr;
-        private Transform _debtCardsRoot;
-        private GameObject _debtCardsPanel;
         private Text _historyOutputText;
         private RectTransform _historyViewportRect;
         private GameObject _historyQuestBanner;
@@ -894,7 +775,6 @@ namespace TacSim.UI
         private Button _coopDrydockProspectorBtn;
         private Button _coopDrydockStandardBtn;
         private int _firstRepriceSuggestedCr;
-        private string _postPricingGoodRef = string.Empty;
         private readonly List<string> _staleListingWithdrawCmds = new List<string>();
         private readonly List<string> _openQuoteAcceptCmds = new List<string>();
         private bool _openQuotesBatchAffordable = true;
@@ -932,6 +812,8 @@ namespace TacSim.UI
         public event Action OnLawReceiptsRequested;
         /// <summary>The player changed what is on the board. Its rows have no number, so no hint tells of it.</summary>
         public event Action OnBoardRefreshRequested;
+        /// <summary>The treasury is on another tab than the advisor.</summary>
+        public event Action OnTreasuryRequested;
 
         private Text _haulGoodBtnLabel;
         private InputField _jobIdInput;
@@ -1301,19 +1183,8 @@ namespace TacSim.UI
         {
             if (_postAskPanel == null) return;
             _postAskPanel.SetActive(open);
-            if (open)
-            {
-                // Review B-58: Never prefill bare goods slugs into `_postTargetInput` — server requires 16-hex lot ID or #hull.
-                _postPricingGoodRef = !string.IsNullOrEmpty(SelectedHistoryGood) ? SelectedHistoryGood : "metals";
-                RefreshPersonalPostPricingAssistant();
-            }
+            if (open) RefreshPersonalPostPricingAssistant();
             UpdateHistoryVerticalLayout();
-        }
-
-        public void SetPersonalPostPricingGoodRefForTests(string goodSlug)
-        {
-            _postPricingGoodRef = goodSlug ?? string.Empty;
-            RefreshPersonalPostPricingAssistant();
         }
 
         public void SetPersonalPostTargetAndPriceForTests(
@@ -1321,14 +1192,12 @@ namespace TacSim.UI
             decimal priceCr,
             int days = 7,
             string privateTo = null,
-            string asOrg = null,
             string marketVenue = null)
         {
-            if (_postTargetInput != null) _postTargetInput.text = target ?? string.Empty;
+            _postTarget?.Choose(target);
             if (_postPriceInput != null) _postPriceInput.text = priceCr.ToString("0", CultureInfo.InvariantCulture);
             if (_postDaysInput != null) _postDaysInput.text = days.ToString(CultureInfo.InvariantCulture);
             if (_postPrivateToInput != null) _postPrivateToInput.text = privateTo ?? string.Empty;
-            if (_postAsOrgInput != null) _postAsOrgInput.text = asOrg ?? string.Empty;
             if (_postMarketVenueInput != null) _postMarketVenueInput.text = marketVenue ?? string.Empty;
             RefreshPersonalPostPricingAssistant();
         }
@@ -1355,15 +1224,13 @@ namespace TacSim.UI
             box != null && decimal.TryParse(box.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal credits) ? credits : 0m;
 
         /// <summary>
-        /// What the drafted ask pays to be listed, in the words of the web. A hull is one piece. The size of a lot is known
-        /// once the lots were read.
+        /// What the drafted ask pays to be listed. A ship or a facility is one piece. The size of a lot is what the feed says.
         /// </summary>
         private string PostFeeText()
         {
-            string target = _postTargetInput != null ? _postTargetInput.text.Trim() : string.Empty;
-            string lotId = TacSimEconomyParsers.NormalizeLotIdToken(target);
-            long? pieces = target.StartsWith("#", StringComparison.Ordinal) ? 1L
-                : LatestInventoryLots.Lots.Find(lot => lot.LotId == lotId)?.Quantity;
+            string target = _postTarget.Value;
+            var size = LotRow(target)?["quantity"];
+            long? pieces = target.StartsWith("#", StringComparison.Ordinal) ? 1L : size?.IsNumber == true ? size.AsLong() : (long?)null;
             return pieces.HasValue
                 ? string.Format(CultureInfo.InvariantCulture, "{0:0.00}cr",
                     TacSimTradeAndShipState.PersonalListingFeeMinor(pieces.Value * TacSimEconomyParsers.UnitPriceMinor(CreditsIn(_postPriceInput))) / 100m)
@@ -1371,14 +1238,16 @@ namespace TacSim.UI
                     TacSimTradeAndShipState.PersonalListingFeePermille / 10m, TacSimTradeAndShipState.PersonalListingFeeFloorMinor / 100m);
         }
 
+        /// <summary>What the first press names and the second one confirms, in the words of the web.</summary>
+        private string PostNames() => $"sells {_postTarget.Chosen.Label}, and pays a listing fee of {PostFeeText()}";
+
         private string PersonalPostCommand()
         {
-            if (_postTargetInput == null || _postPriceInput == null) return string.Empty;
+            if (_postTarget == null || _postPriceInput == null) return string.Empty;
             int days = _postDaysInput != null && int.TryParse(_postDaysInput.text.Trim(), out int d) && d > 0 ? d : 7;
             string to = _postPrivateToInput != null ? _postPrivateToInput.text : string.Empty;
-            string org = _postAsOrgInput != null ? _postAsOrgInput.text : string.Empty;
             string venue = _postMarketVenueInput != null ? _postMarketVenueInput.text : string.Empty;
-            return TacSimEconomyParsers.FormatPersonalPostCommand(_postTargetInput.text, CreditsIn(_postPriceInput), days, to, org, venue);
+            return TacSimEconomyParsers.FormatPersonalPostCommand(_postTarget.Value, CreditsIn(_postPriceInput), days, to, _postTarget.Chosen.Seller, venue);
         }
 
         public void SetPersonalBidOpen(bool open)
@@ -1403,20 +1272,11 @@ namespace TacSim.UI
             UpdateHistoryVerticalLayout();
         }
 
-        public void SetFleetCustodyOpen(bool open)
+        public void SetMindAboardOpen(bool open)
         {
-            if (_fleetCustodyPanel == null) return;
-            _fleetCustodyPanel.SetActive(open);
-            UpdateHistoryVerticalLayout();
-        }
-
-        public void SetWreckAndLedgerOpen(bool open)
-        {
-            if (_wreckLedgerPanel == null) return;
-            _wreckLedgerPanel.SetActive(open);
+            IsMindAboardOpen = open;
             FollowMind(_bayFeed.IsShown, _feedsHere);
             RefreshIndustryCards();
-            UpdateIndustryVerticalLayout();
         }
 
         public void SetAutonomyAndCaptivesOpen(bool open)
@@ -1501,62 +1361,6 @@ namespace TacSim.UI
         {
             if (_mindDraftInput != null && !string.IsNullOrWhiteSpace(_mindDraftInput.text))
                 return _mindDraftInput.text.Trim();
-            return string.Empty;
-        }
-
-        public void SetCampaignForcesOpsOpen(bool open)
-        {
-            if (_campaignForcesOpsPanel == null) return;
-            _campaignForcesOpsPanel.SetActive(open);
-            UpdateIndustryVerticalLayout();
-        }
-
-        public void SetCampaignForcesOpsInputsForTests(
-            string opObjective = "",
-            string opId = "",
-            int opTermFieldIndex = 13,
-            string opTermValue = "public",
-            string opJoinTarget = "",
-            string opWithdrawUnit = "")
-        {
-            if (_opObjectiveInput != null) _opObjectiveInput.text = opObjective ?? string.Empty;
-            if (_opIdInput != null) _opIdInput.text = opId ?? string.Empty;
-            _opTermFieldIndex = Mathf.Clamp(opTermFieldIndex, 0, TacSimEconomyParsers.OperationTermFields.Length - 1);
-            if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = TacSimEconomyParsers.OperationTermFields[_opTermFieldIndex];
-            if (_opTermValueInput != null) _opTermValueInput.text = opTermValue ?? string.Empty;
-            if (_opJoinTargetInput != null) _opJoinTargetInput.text = opJoinTarget ?? string.Empty;
-            if (_opWithdrawUnitInput != null) _opWithdrawUnitInput.text = opWithdrawUnit ?? string.Empty;
-        }
-
-        public bool TriggerCampaignForcesOpsActionForTests(string action, string subjectId = "")
-        {
-            string key = (action ?? string.Empty).Trim().ToLowerInvariant();
-            Button btn = key switch
-            {
-                "op_list" => _opListBtn,
-                "op_declare" => _opDeclareBtn,
-                "op_set_term" => _opSetTermBtn,
-                "op_activate" => _opActivateBtn,
-                "op_join" => _opJoinBtn,
-                "op_withdraw" => _opWithdrawBtn,
-                "op_concede" => _opConcedeBtn,
-                "op_card_activate" => _opCardActivateBtns.TryGetValue(subjectId ?? string.Empty, out var ab) ? ab : null,
-                "op_card_concede" => _opCardConcedeBtns.TryGetValue(subjectId ?? string.Empty, out var cb) ? cb : null,
-                _ => null
-            };
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        private string ResolveEffectiveOpId()
-        {
-            if (_opIdInput != null && !string.IsNullOrWhiteSpace(_opIdInput.text))
-                return _opIdInput.text.Trim();
-            if (LatestCampaignForcesOps != null && !string.IsNullOrEmpty(LatestCampaignForcesOps.LatestDeclaredOpId))
-                return LatestCampaignForcesOps.LatestDeclaredOpId;
-            if (LatestCampaignForcesOps != null && LatestCampaignForcesOps.Operations.Count > 0)
-                return LatestCampaignForcesOps.Operations[0].Id;
             return string.Empty;
         }
 
@@ -1645,14 +1449,8 @@ namespace TacSim.UI
                 "bale_quote_parts" => _baleQuotePartsBtn,
                 "bale_craft_alloys" => _baleCraftAlloysBtn,
                 "bale_craft_parts" => _baleCraftPartsBtn,
-                "treasury_liq_accounts" => _treasuryLiqAccountsBtn,
-                "treasury_liq_approvals" => _treasuryLiqApprovalsBtn,
-                "treasury_liq_obligations" => _treasuryLiqObligationsBtn,
+                "treasury_liq_open" => _treasuryLiqOpenBtn,
                 "treasury_liq_priority" => _treasuryLiqPriorityBtn,
-                "wreck_log_scan" => _wreckLogScanBtn,
-                "wreck_log_vaults" => _wreckLogVaultsBtn,
-                "wreck_log_dest" => _wreckLogInspectDestBtn,
-                "wreck_log_lots" => _wreckLogListLotsBtns.TryGetValue(k, out var wll) ? wll : null,
                 "variant_refit_bay" => _variantRefitBayBtn,
                 "variant_refit_prospector" => _variantRefitProspectorBtn,
                 "variant_refit_standard" => _variantRefitStandardBtn,
@@ -1880,140 +1678,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public void SetWreckInputsForTests(
-            string wreckId = "",
-            string wreckFromEp = "",
-            string wreckLotId = "",
-            string wreckToEp = "",
-            string ledgerEp = "",
-            string shipMindLic = "",
-            string shipMindOrg = "")
-        {
-            if (_wreckIdInput != null) _wreckIdInput.text = wreckId ?? string.Empty;
-            if (_wreckFromEpInput != null) _wreckFromEpInput.text = wreckFromEp ?? string.Empty;
-            if (_wreckLotIdInput != null) _wreckLotIdInput.text = wreckLotId ?? string.Empty;
-            if (_wreckToEpInput != null) _wreckToEpInput.text = wreckToEp ?? string.Empty;
-            if (_invLedgerEpInput != null) _invLedgerEpInput.text = ledgerEp ?? string.Empty;
-        }
-
-        public bool TriggerWreckActionForTests(string action)
-        {
-            Button btn = (action ?? string.Empty).Trim().ToLowerInvariant() switch
-            {
-                "recover_lot" => _wreckRecoverBtn,
-                "inv_show" => _invShowBtn,
-                "inv_res" => _invResBtn,
-                _ => null
-            };
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        private string ResolveEffectiveInvLedgerEndpoint()
-        {
-            if (_invLedgerEpInput != null && !string.IsNullOrWhiteSpace(_invLedgerEpInput.text))
-                return _invLedgerEpInput.text.Trim();
-            var trade = _resolveTradeState != null ? _resolveTradeState() : null;
-            if (trade != null)
-            {
-                if (trade.ShipHoldVaultId > 0UL) return trade.ShipHoldVaultId.ToString(CultureInfo.InvariantCulture);
-                if (trade.PortLockerOpen && trade.PortLockerVaultId > 0UL) return trade.PortLockerVaultId.ToString(CultureInfo.InvariantCulture);
-            }
-            return string.Empty;
-        }
-
-        public void SetFleetCustodyInputsForTests(
-            string objId,
-            string principal = "",
-            string detail = "",
-            string upkeepAccount = "",
-            string vaultId = "",
-            string stolenVis = "public")
-        {
-            if (_custodyObjInput != null) _custodyObjInput.text = objId ?? string.Empty;
-            if (_custodyPrincipalInput != null) _custodyPrincipalInput.text = principal ?? string.Empty;
-            if (_custodyDetailInput != null) _custodyDetailInput.text = detail ?? string.Empty;
-            if (_custodyUpkeepInput != null) _custodyUpkeepInput.text = upkeepAccount ?? string.Empty;
-            if (_custodyVaultInput != null) _custodyVaultInput.text = vaultId ?? string.Empty;
-            for (int i = 0; i < StolenVisModes.Length; i++)
-            {
-                if (string.Equals(StolenVisModes[i], stolenVis, StringComparison.OrdinalIgnoreCase))
-                {
-                    _selectedStolenVisIndex = i;
-                    break;
-                }
-            }
-            if (_custodyStolenVisBtnLbl != null)
-                _custodyStolenVisBtnLbl.text = $"Vis: {StolenVisModes[_selectedStolenVisIndex]}";
-        }
-
-        public void SetUnitGrantInputsForTests(
-            string unitId,
-            string granteeCharId,
-            string capability = "operate_crew",
-            bool delegable = false,
-            bool returnOnly = false)
-        {
-            if (_grantUnitInput != null) _grantUnitInput.text = unitId ?? string.Empty;
-            if (_grantCharInput != null) _grantCharInput.text = granteeCharId ?? string.Empty;
-            for (int i = 0; i < TacSimEconomyParsers.UnitGrantCapabilities.Length; i++)
-            {
-                if (string.Equals(TacSimEconomyParsers.UnitGrantCapabilities[i].id, capability, StringComparison.OrdinalIgnoreCase))
-                {
-                    _selectedGrantCapIndex = i;
-                    break;
-                }
-            }
-            _grantDelegableFlag = delegable;
-            _grantReturnOnlyFlag = returnOnly;
-            RefreshUnitGrantControlLabels();
-        }
-
-        private void RefreshUnitGrantControlLabels()
-        {
-            if (_grantCapBtnLbl != null)
-                _grantCapBtnLbl.text = $"Cap: {TacSimEconomyParsers.UnitGrantCapabilities[_selectedGrantCapIndex].label}";
-            if (_grantDelegableBtnLbl != null)
-                _grantDelegableBtnLbl.text = _grantDelegableFlag ? "Delegate: ON" : "Delegate: OFF";
-            if (_grantReturnOnlyBtnLbl != null)
-                _grantReturnOnlyBtnLbl.text = _grantReturnOnlyFlag ? "Return: ON" : "Return: OFF";
-        }
-
-        public bool TriggerFleetCustodyActionForTests(string action)
-        {
-            Button btn = (action ?? string.Empty).Trim().ToLowerInvariant() switch
-            {
-                "transfer" => _custodyTransferBtn,
-                "assign" => _custodyAssignBtn,
-                "upkeep" => _custodyUpkeepBtn,
-                "stolen" => _custodyStolenBtn,
-                "writeoff" => _custodyWriteoffBtn,
-                "deposit" => _custodyDepositBtn,
-                "check_grant" => _grantCheckBtn,
-                "issue_grant" => _grantIssueBtn,
-                _ => null
-            };
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public bool ClickCustodyCardButtonForTests(string kind, string id)
-        {
-            Dictionary<string, Button> dict = (kind ?? string.Empty).Trim().ToLowerInvariant() switch
-            {
-                "vault_close" => _custodyVaultCloseBtns,
-                "vault_withdraw" => _custodyVaultWithdrawBtns,
-                "grant_revoke" => _custodyGrantRevokeBtns,
-                _ => null
-            };
-            if (dict == null || !dict.TryGetValue(id ?? string.Empty, out var btn) || btn == null || !btn.interactable)
-                return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
         public void SetTreasuryComposerInputsForTests(
             string fromAccount,
             string toAccount,
@@ -2026,83 +1690,6 @@ namespace TacSim.UI
             if (_treasuryAmountInput != null) _treasuryAmountInput.text = creditsText ?? string.Empty;
             if (_treasuryAssetOrForInput != null) _treasuryAssetOrForInput.text = assetOrFor ?? string.Empty;
             if (_treasuryReasonInput != null) _treasuryReasonInput.text = reason ?? string.Empty;
-        }
-
-        public bool TriggerTreasuryRefreshForTests(string section)
-        {
-            string s = (section ?? string.Empty).Trim().ToLowerInvariant();
-            string cmd = s switch
-            {
-                "accounts" => TacSimEconomyParsers.FormatAccountListCommand(),
-                "approvals" => TacSimEconomyParsers.FormatEconApprovalsCommand(),
-                "holds" => TacSimEconomyParsers.FormatHoldListCommand(),
-                "obligations" => TacSimEconomyParsers.FormatObligationListCommand(),
-                "contracts" => TacSimEconomyParsers.FormatContractListCommand(),
-                _ => string.Empty
-            };
-            if (string.IsNullOrEmpty(cmd)) return false;
-            _emitCommand?.Invoke(cmd);
-            return true;
-        }
-
-        public bool TriggerTreasuryPayForTests()
-        {
-            if (_treasuryPayBtn == null) return false;
-            _treasuryPayBtn.onClick.Invoke();
-            return true;
-        }
-
-        public bool TriggerTreasuryPlaceHoldForTests()
-        {
-            if (_treasuryHoldBtn == null) return false;
-            _treasuryHoldBtn.onClick.Invoke();
-            return true;
-        }
-
-        public bool ClickTreasuryApprovalButtonForTests(string requestId, bool approve)
-        {
-            var dict = approve ? _treasuryApprovalApproveBtns : _treasuryApprovalDenyBtns;
-            if (!dict.TryGetValue(requestId ?? string.Empty, out var btn) || btn == null || !btn.interactable)
-                return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public bool ClickTreasuryHoldActionForTests(string holdId, bool capture)
-        {
-            var dict = capture ? _treasuryHoldCaptureBtns : _treasuryHoldReleaseBtns;
-            if (!dict.TryGetValue(holdId ?? string.Empty, out var btn) || btn == null || !btn.interactable)
-                return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public bool ClickTreasuryObligationActionForTests(string obligationId, string action)
-        {
-            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
-            var dict = act == "reinstate"
-                ? _treasuryObligationReinstateBtns
-                : (act == "advance" ? _treasuryObligationAdvanceBtns : _treasuryObligationCancelBtns);
-            if (!dict.TryGetValue(obligationId ?? string.Empty, out var btn) || btn == null || !btn.interactable)
-                return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public bool ClickTreasuryContractActionForTests(string contractId, string action)
-        {
-            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
-            Dictionary<string, Button> dict = act switch
-            {
-                "accept" => _treasuryContractAcceptBtns,
-                "attest" => _treasuryContractAttestBtns,
-                "settle" => _treasuryContractSettleBtns,
-                _ => _treasuryContractCancelBtns
-            };
-            if (!dict.TryGetValue(contractId ?? string.Empty, out var btn) || btn == null || !btn.interactable)
-                return false;
-            btn.onClick.Invoke();
-            return true;
         }
 
         private decimal ResolveTreasuryAmountCredits()
@@ -2193,7 +1780,6 @@ namespace TacSim.UI
 
         private string PostWordProblem() => FirstProblem(
             WordProblem(_postPrivateToInput, "Private to", TacSimEconomyParsers.PlayerWordHint),
-            WordProblem(_postAsOrgInput, "Org", TacSimEconomyParsers.OrgWordHint),
             WordProblem(_postMarketVenueInput, "Venue", TacSimEconomyParsers.VenueWordHint));
 
         private string HaulWordProblem() => FirstProblem(
@@ -2234,14 +1820,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool TriggerInvLotsQueryForTests(bool lockerVault)
-        {
-            var btn = lockerVault ? _lotLockerQueryBtn : _lotHoldQueryBtn;
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
         public bool TriggerCrystallizeForTests(string goodSlug, int qty, int grade = 0, bool useLockerVault = false)
         {
             _crystallizeUseLockerVault = useLockerVault;
@@ -2250,53 +1828,6 @@ namespace TacSim.UI
             if (_crystallizeGradeInput != null) _crystallizeGradeInput.text = grade.ToString(CultureInfo.InvariantCulture);
             if (_crystallizeSubmitBtn == null) return false;
             _crystallizeSubmitBtn.onClick.Invoke();
-            return true;
-        }
-
-        public bool TriggerUseLotForAskForTests(string lotId)
-        {
-            if (string.IsNullOrWhiteSpace(lotId) || !_lotUseAskButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
-                return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public bool TriggerInspectLotForTests(string lotId)
-        {
-            if (string.IsNullOrWhiteSpace(lotId) || !_lotInspectButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
-                return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public bool TriggerSplitLotForTests(string lotId)
-        {
-            if (string.IsNullOrWhiteSpace(lotId) || !_lotSplitButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
-                return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public bool TriggerToggleMergeLotForTests(string lotId)
-        {
-            if (string.IsNullOrWhiteSpace(lotId) || !_lotMergeToggleButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
-                return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public bool TriggerMergeSelectedLotsForTests()
-        {
-            if (_lotMergeSelectedBtn == null || !_lotMergeSelectedBtn.interactable) return false;
-            _lotMergeSelectedBtn.onClick.Invoke();
-            return true;
-        }
-
-        public bool TriggerDissolveLotForTests(string lotId)
-        {
-            if (string.IsNullOrWhiteSpace(lotId) || !_lotDissolveButtons.TryGetValue(lotId.Trim(), out var btn) || btn == null)
-                return false;
-            btn.onClick.Invoke();
             return true;
         }
 
@@ -2702,19 +2233,17 @@ namespace TacSim.UI
             ForgetMind();
             ForgetJobs();
             ClearCardsContainer(_bookCardsRoot, _bookCardsPanel);
-            LatestInventoryLots = new ParsedInventoryLotsView();
-            _selectedMergeLots.Clear();
+            ForgetTreasury();
+            ForgetVaults();
+            ForgetAssets();
             if (_postBidPanel != null) _postBidPanel.SetActive(false);
             if (_lotInspectorPanel != null) _lotInspectorPanel.SetActive(false);
             if (_treasuryDeskPanel != null) _treasuryDeskPanel.SetActive(false);
-            if (_fleetCustodyPanel != null) _fleetCustodyPanel.SetActive(false);
-            if (_wreckLedgerPanel != null) _wreckLedgerPanel.SetActive(false);
             if (_autonomyCaptivesPanel != null) _autonomyCaptivesPanel.SetActive(false);
             if (_corridorAtlasPanel != null) _corridorAtlasPanel.SetActive(false);
             if (_journeyMindPanel != null) _journeyMindPanel.SetActive(false);
             LatestJourneyWorkshop = new ParsedJourneyDesk();
-            if (_campaignForcesOpsPanel != null) _campaignForcesOpsPanel.SetActive(false);
-            LatestCampaignForcesOps = new ParsedCampaignForcesAndOpsDesk();
+            ForgetOperations();
             _profitAdvisorOpen = false;
             LatestRefiningMargins.Clear();
             LatestCorridorTradeOpps.Clear();
@@ -2802,15 +2331,8 @@ namespace TacSim.UI
             _baleCraftAlloysBtn = null;
             _baleCraftPartsBtn = null;
             LatestTreasuryLiquidity = null;
-            LatestWreckRecoveryLogistics = null;
-            _treasuryLiqAccountsBtn = null;
-            _treasuryLiqApprovalsBtn = null;
-            _treasuryLiqObligationsBtn = null;
+            _treasuryLiqOpenBtn = null;
             _treasuryLiqPriorityBtn = null;
-            _wreckLogScanBtn = null;
-            _wreckLogVaultsBtn = null;
-            _wreckLogInspectDestBtn = null;
-            _wreckLogListLotsBtns.Clear();
             LatestHullVariantRefit = null;
             LatestCarrierJourneyAdvisor = null;
             _variantRefitBayBtn = null;
@@ -3029,16 +2551,6 @@ namespace TacSim.UI
             _spaceRcsMarketBtn = null;
             _lastParsedDebts = null;
             _lastIndustryEchoLines.Clear();
-            CampaignForcesOpsSummarySnapshot = string.Empty;
-            _opTermFieldIndex = 13;
-            if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = "visibility";
-            if (_opObjectiveInput != null) _opObjectiveInput.text = string.Empty;
-            if (_opIdInput != null) _opIdInput.text = string.Empty;
-            if (_opTermValueInput != null) _opTermValueInput.text = "public";
-            if (_opJoinTargetInput != null) _opJoinTargetInput.text = string.Empty;
-            if (_opWithdrawUnitInput != null) _opWithdrawUnitInput.text = string.Empty;
-            _opCardActivateBtns.Clear();
-            _opCardConcedeBtns.Clear();
             JourneyWorkshopSummarySnapshot = string.Empty;
             _mindProveScenarioIndex = 1;
             _mindProveGames = 30;
@@ -3068,49 +2580,11 @@ namespace TacSim.UI
             _cabFocusBtn = null;
             _cabHandoffBtn = null;
             _acceptRigLoansBtn = null;
-            LatestWreckAndLedger = new ParsedWreckAndLedgerDesk();
-            WreckAndLedgerSummarySnapshot = string.Empty;
-            if (_wreckIdInput != null) _wreckIdInput.text = string.Empty;
-            if (_wreckFromEpInput != null) _wreckFromEpInput.text = string.Empty;
-            if (_wreckLotIdInput != null) _wreckLotIdInput.text = string.Empty;
-            if (_wreckToEpInput != null) _wreckToEpInput.text = string.Empty;
-            if (_invLedgerEpInput != null) _invLedgerEpInput.text = string.Empty;
-            LatestFleetCustody = new ParsedFleetCustodyDesk();
-            FleetCustodySummarySnapshot = string.Empty;
-            _custodyVaultCloseBtns.Clear();
-            _custodyVaultWithdrawBtns.Clear();
-            _custodyGrantRevokeBtns.Clear();
-            _selectedStolenVisIndex = 0;
-            _selectedGrantCapIndex = 0;
-            _grantDelegableFlag = false;
-            _grantReturnOnlyFlag = false;
-            if (_custodyObjInput != null) _custodyObjInput.text = string.Empty;
-            if (_custodyPrincipalInput != null) _custodyPrincipalInput.text = string.Empty;
-            if (_custodyDetailInput != null) _custodyDetailInput.text = string.Empty;
-            if (_custodyUpkeepInput != null) _custodyUpkeepInput.text = string.Empty;
-            if (_custodyVaultInput != null) _custodyVaultInput.text = string.Empty;
-            if (_grantUnitInput != null) _grantUnitInput.text = string.Empty;
-            if (_grantCharInput != null) _grantCharInput.text = string.Empty;
-            RefreshUnitGrantControlLabels();
-            LatestTreasuryDesk = new ParsedTreasuryGovernanceDesk();
-            TreasuryDeskSummarySnapshot = string.Empty;
-            _treasuryApprovalApproveBtns.Clear();
-            _treasuryApprovalDenyBtns.Clear();
-            _treasuryHoldReleaseBtns.Clear();
-            _treasuryHoldCaptureBtns.Clear();
-            _treasuryObligationReinstateBtns.Clear();
-            _treasuryObligationAdvanceBtns.Clear();
-            _treasuryObligationCancelBtns.Clear();
-            _treasuryContractAcceptBtns.Clear();
-            _treasuryContractAttestBtns.Clear();
-            _treasuryContractSettleBtns.Clear();
-            _treasuryContractCancelBtns.Clear();
             if (_treasuryFromInput != null) _treasuryFromInput.text = string.Empty;
             if (_treasuryToInput != null) _treasuryToInput.text = string.Empty;
             if (_treasuryAmountInput != null) _treasuryAmountInput.text = "100";
             if (_treasuryAssetOrForInput != null) _treasuryAssetOrForInput.text = string.Empty;
             if (_treasuryReasonInput != null) _treasuryReasonInput.text = string.Empty;
-            ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
             ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
             _drawnIndustryData = null;
@@ -3119,7 +2593,6 @@ namespace TacSim.UI
             ParsedOpenQuoteCount = 0;
             PersonalListingAuditSummarySnapshot = string.Empty;
             _firstRepriceSuggestedCr = 0;
-            _postPricingGoodRef = string.Empty;
             _staleListingWithdrawCmds.Clear();
             _listingShowButtons.Clear();
             _openQuoteAcceptCmds.Clear();
@@ -3141,7 +2614,6 @@ namespace TacSim.UI
             if (_haulFeeInput != null) _haulFeeInput.text = "250";
             if (_bayHullInput != null) _bayHullInput.text = string.Empty;
             if (_postAskPanel != null) _postAskPanel.SetActive(false);
-            if (_postTargetInput != null) _postTargetInput.text = string.Empty;
             if (_postPriceInput != null) _postPriceInput.text = "250";
             if (_postDaysInput != null) _postDaysInput.text = "7";
             if (_postPricingHintText != null) _postPricingHintText.text = string.Empty;
@@ -3218,8 +2690,8 @@ namespace TacSim.UI
             if (_postAskPanel != null && _postAskPanel.activeSelf)
             {
                 var rt = _postAskPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 96f), new Vector2(0f, y));
-                y -= 100f;
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 128f), new Vector2(0f, y));
+                y -= 132f;
             }
             if (_postBidPanel != null && _postBidPanel.activeSelf)
             {
@@ -3230,20 +2702,24 @@ namespace TacSim.UI
             if (_lotInspectorPanel != null && _lotInspectorPanel.activeSelf)
             {
                 var rt = _lotInspectorPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 134f), new Vector2(0f, y));
-                y -= 138f;
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 220f), new Vector2(0f, y));
+                y -= 224f;
             }
             if (_treasuryDeskPanel != null && _treasuryDeskPanel.activeSelf)
             {
                 var rt = _treasuryDeskPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
-                y -= 76f;
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 300f), new Vector2(0f, y));
+                y -= 304f;
             }
-            if (_fleetCustodyPanel != null && _fleetCustodyPanel.activeSelf)
+            if (IsAssetsOpen)
             {
-                var rt = _fleetCustodyPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
-                y -= 108f;
+                SetRect(_assetsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 368f), new Vector2(0f, y));
+                y -= 372f;
+            }
+            if (IsVaultsOpen)
+            {
+                SetRect(_vaultsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 300f), new Vector2(0f, y));
+                y -= 304f;
             }
             if (_historyQuestBanner != null && _historyQuestBanner.activeSelf)
             {
@@ -3255,12 +2731,6 @@ namespace TacSim.UI
             {
                 SetRect(_bookCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 132f), new Vector2(0f, y));
                 y -= 136f;
-            }
-            if (_debtCardsPanel != null && _debtCardsPanel.activeSelf)
-            {
-                var rt = _debtCardsPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 96f), new Vector2(0f, y));
-                y -= 100f;
             }
             if (_historyViewportRect != null)
                 _historyViewportRect.offsetMax = new Vector2(0f, y - 2f);
@@ -3518,21 +2988,14 @@ namespace TacSim.UI
             if (_postPricingHintText == null) return;
 
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
-            string target = _postTargetInput != null ? _postTargetInput.text : string.Empty;
-            string pricingRef = !string.IsNullOrWhiteSpace(target) && !TacSimEconomyParsers.IsValidPersonalPostTarget(target)
-                ? target
-                : (!string.IsNullOrEmpty(_postPricingGoodRef) ? _postPricingGoodRef : SelectedHistoryGood);
-            bool hasInvalidTarget = !string.IsNullOrWhiteSpace(target) && !TacSimEconomyParsers.IsValidPersonalPostTarget(target);
+            string target = _postTarget?.Value ?? string.Empty;
+            string pricingRef = target.Length > 0 ? LotRow(target)?.Str("good") ?? target : SelectedHistoryGood;
             decimal draftCr = CreditsIn(_postPriceInput);
             bool hasPrice = TacSimEconomyParsers.UnitPriceMinor(draftCr) > 0L;
-            bool hasTarget = !hasInvalidTarget && !string.IsNullOrWhiteSpace(target);
+            bool hasTarget = target.Length > 0;
             if (_postSubmitBtn != null) _postSubmitBtn.interactable = hasTarget && hasPrice;
 
-            if (hasInvalidTarget)
-            {
-                _postPricingHintText.text = "Enter a 16-hex lot ID (lot#...) or #hull ref — goods names are refused by +market/post.";
-            }
-            else if (trade != null && trade.TryEvaluatePersonalPostPricing(pricingRef, draftCr, out var hint))
+            if (trade != null && trade.TryEvaluatePersonalPostPricing(pricingRef, draftCr, out var hint))
             {
                 _cachedPostUndercutCr = hint.UndercutAskCr;
                 _cachedPostMatchAskCr = hint.MatchAskCr;
@@ -3549,7 +3012,7 @@ namespace TacSim.UI
             }
             else
             {
-                _postPricingHintText.text = hasTarget ? string.Empty : "Enter a 16-hex lot ID or #hull ref to post (+market/post).";
+                _postPricingHintText.text = hasTarget ? string.Empty : "Choose what to sell, and give a price (+market/post).";
             }
             if (hasTarget)
             {
@@ -3586,12 +3049,6 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
                 y -= 42f;
             }
-            if (_wreckLedgerPanel != null && _wreckLedgerPanel.activeSelf)
-            {
-                var rt = _wreckLedgerPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
-                y -= 76f;
-            }
             if (_autonomyCaptivesPanel != null && _autonomyCaptivesPanel.activeSelf)
             {
                 var rt = _autonomyCaptivesPanel.GetComponent<RectTransform>();
@@ -3610,11 +3067,10 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
             }
-            if (_campaignForcesOpsPanel != null && _campaignForcesOpsPanel.activeSelf)
+            if (IsOperationsOpen)
             {
-                var rt = _campaignForcesOpsPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
-                y -= 76f;
+                SetRect(_operationsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 368f), new Vector2(0f, y));
+                y -= 372f;
             }
             // The advisor has hundreds of cards, so it takes all the height that is left, over a strip for the server's words.
             bool advisorFills = _profitAdvisorOpen && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
@@ -3817,8 +3273,6 @@ namespace TacSim.UI
 
             if (tab == TradeTerminalTab.History)
             {
-                RebuildInventoryLotCards(echoLines);
-                RebuildTreasuryAndCustodyCards(echoLines);
                 if (_historyOutputText != null) _historyOutputText.text = joined;
             }
             else if (tab == TradeTerminalTab.Jobs)
@@ -3959,29 +3413,11 @@ namespace TacSim.UI
             CreateButton(actRow, "Post Ask", new Color(0.16f, 0.48f, 0.44f), () => SetPersonalPostOpen(!IsPersonalPostOpen));
             CreateButton(actRow, "Post Bid", new Color(0.16f, 0.42f, 0.56f), () => SetPersonalBidOpen(!IsPersonalBidOpen));
             CreateButton(actRow, "Lots", new Color(0.24f, 0.40f, 0.48f), () =>
-            {
-                bool open = !IsLotInspectorOpen;
-                SetLotInspectorOpen(open);
-                if (open)
-                {
-                    var trade = _resolveTradeState != null ? _resolveTradeState() : null;
-                    ulong vid = trade != null ? (trade.ShipHoldVaultId > 0UL ? trade.ShipHoldVaultId : (trade.PortLockerOpen ? trade.PortLockerVaultId : 0UL)) : 0UL;
-                    if (vid > 0UL) _emitCommand?.Invoke(TacSimEconomyParsers.FormatInvLotsCommand(vid));
-                }
-            });
+                SetLotInspectorOpen(!IsLotInspectorOpen));
             CreateButton(actRow, "Open Locker", new Color(0.16f, 0.50f, 0.38f), () => _emitCommand?.Invoke("+locker/open"));
             CreateButton(actRow, "Treasury", new Color(0.24f, 0.34f, 0.56f), () =>
-            {
-                bool open = !IsTreasuryDeskOpen;
-                SetTreasuryDeskOpen(open);
-                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatAccountListCommand());
-            });
-            CreateButton(actRow, "Custody", new Color(0.20f, 0.38f, 0.48f), () =>
-            {
-                bool open = !IsFleetCustodyOpen;
-                SetFleetCustodyOpen(open);
-                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatAssetListCommand());
-            });
+                SetTreasuryDeskOpen(!IsTreasuryDeskOpen));
+            CreateButton(actRow, "Assets", new Color(0.20f, 0.38f, 0.48f), () => SetAssetsOpen(!IsAssetsOpen));
 
             var sparkCard = CreatePanel(HistoryTabBody.transform, "SparklineSummaryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -156f), new Vector2(0f, -88f), new Color(0.04f, 0.10f, 0.16f, 0.94f));
             _historySparkText = CreateText(sparkCard.transform, "Select a commodity above to view 24 IC-week house ask & bid price trends.", 13, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
@@ -4026,10 +3462,10 @@ namespace TacSim.UI
             SetRect(_historyDepthText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 3f), new Vector2(-10f, -3f));
             _historyDepthCard.SetActive(false);
 
-            _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -258f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
-            var postInputsRow = CreateRow(_postAskPanel.transform, "PostAskInputsRow", -32f, -4f);
-            _postTargetInput = CreateMiniInput(postInputsRow, "Lot ID/#Hull", string.Empty);
-            _postTargetInput.onValueChanged.AddListener(_ => RefreshPersonalPostPricingAssistant());
+            _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -290f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
+            // The words of a lot are long, and the end of them tells two lots apart, so the button has the row for itself.
+            _postTarget = NewChoiceList(CreateRow(_postAskPanel.transform, "PostAskTargetRow", -32f, -4f), "PostTargetChoices", RefreshPersonalPostPricingAssistant);
+            var postInputsRow = CreateRow(_postAskPanel.transform, "PostAskInputsRow", -64f, -36f);
             _postPriceInput = CreateMiniInput(postInputsRow, "Price cr", "250");
             _postPriceInput.onValueChanged.AddListener(_ => RefreshPersonalPostPricingAssistant());
             _postDaysInput = CreateMiniInput(postInputsRow, "Days", "7");
@@ -4050,14 +3486,13 @@ namespace TacSim.UI
                     if (_historyOutputText != null)
                         _historyOutputText.text = problem.Length > 0
                             ? $"<color=#FFAA55>Cannot post: {problem}</color>"
-                            : $"<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post): it pays a listing fee of {PostFeeText()}.</color>";
+                            : $"<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post): it {MushProtocol.EscapeUnityRichText(PostNames())}.</color>";
                 },
                 sends: PersonalPostCommand,
                 onSent: () => OnBoardRefreshRequested?.Invoke(),
-                names: PostFeeText);
-            var postOtcRow = CreateRow(_postAskPanel.transform, "PostAskOtcRow", -64f, -36f);
+                names: PostNames);
+            var postOtcRow = CreateRow(_postAskPanel.transform, "PostAskOtcRow", -96f, -68f);
             _postPrivateToInput = CreateMiniInput(postOtcRow, "Private to=", string.Empty);
-            _postAsOrgInput = CreateMiniInput(postOtcRow, "Org as=", string.Empty);
             _postMarketVenueInput = CreateMiniInput(postOtcRow, "Venue market=", string.Empty);
             _postPricingHintText = CreateText(_postAskPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.94f, 0.98f));
             FitWords(_postPricingHintText);
@@ -4115,21 +3550,10 @@ namespace TacSim.UI
             SetRect(_bidEscrowHintText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 4f), new Vector2(-10f, 28f));
             _postBidPanel.SetActive(false);
 
-            // Wave NX: Vault Lot Inspector (`@inv/lots`, `@inv/lot`, `@inv/split`, `@inv/merge`, `@inv/dissolve`, `@inv/crystallize`)
+            // The lots of every vault (CL.39), and the form that makes one (`@inv/crystallize`).
             _lotInspectorPanel = CreatePanel(HistoryTabBody.transform, "VaultLotInspectorPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -296f), new Vector2(0f, -162f), new Color(0.04f, 0.11f, 0.18f, 0.96f));
             var lotBarRow = CreateRow(_lotInspectorPanel.transform, "LotInspectorBarRow", -30f, -2f);
-            _lotHoldQueryBtn = CreateButton(lotBarRow, "Hold Lots", new Color(0.16f, 0.42f, 0.54f), () =>
-            {
-                var trade = _resolveTradeState != null ? _resolveTradeState() : null;
-                if (trade != null && trade.ShipHoldVaultId > 0UL)
-                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatInvLotsCommand(trade.ShipHoldVaultId));
-            });
-            _lotLockerQueryBtn = CreateButton(lotBarRow, "Locker Lots", new Color(0.16f, 0.46f, 0.38f), () =>
-            {
-                var trade = _resolveTradeState != null ? _resolveTradeState() : null;
-                if (trade != null && trade.PortLockerOpen && trade.PortLockerVaultId > 0UL)
-                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatInvLotsCommand(trade.PortLockerVaultId));
-            });
+            CreateButton(lotBarRow, "Refresh", new Color(0.16f, 0.42f, 0.54f), () => _lotsFeed.Refresh());
             _crystallizeVaultBtn = CreateButton(lotBarRow, "Cryst: Hold", new Color(0.20f, 0.34f, 0.44f), () =>
             {
                 _crystallizeUseLockerVault = !_crystallizeUseLockerVault;
@@ -4148,258 +3572,28 @@ namespace TacSim.UI
                 int qty = _crystallizeQtyInput != null && int.TryParse(_crystallizeQtyInput.text.Trim(), out int cq) ? cq : 0;
                 int grade = _crystallizeGradeInput != null && int.TryParse(_crystallizeGradeInput.text.Trim(), out int cg) ? cg : 0;
                 string cmd = TacSimEconomyParsers.FormatInvCrystallizeCommand(vid, gSlug, qty, grade);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
+                // One press is one lot: the next waits until the list has been read again.
+                if (!string.IsNullOrEmpty(cmd) && !_lotsFeed.Awaits("lots")) SendLotAct(cmd);
             });
-            _lotMergeSelectedBtn = CreateButton(lotBarRow, "Merge (0)", new Color(0.28f, 0.42f, 0.58f), () =>
-            {
-                var ids = new List<string>(_selectedMergeLots);
-                ids.Sort(StringComparer.Ordinal);
-                string cmd = TacSimEconomyParsers.FormatInvMergeCommand(ids);
-                if (!string.IsNullOrEmpty(cmd))
-                {
-                    _selectedMergeLots.Clear();
-                    _emitCommand?.Invoke(cmd);
-                }
-            });
-            _lotMergeSelectedBtnLbl = _lotMergeSelectedBtn.GetComponentInChildren<Text>();
-            _lotMergeSelectedBtn.interactable = false;
-            _lotInspectorHeaderText = CreateText(_lotInspectorPanel.transform, "Query Hold Lots or Locker Lots (@inv/lots) to inspect, split, merge, dissolve, or post exact lots.", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.75f, 0.90f, 0.96f));
-            SetRect(_lotInspectorHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -50f), new Vector2(-8f, -32f));
-            var lotScrollPanel = BuildCardSection(_lotInspectorPanel.transform, "LotCardsScroll", -132f, -52f, out _lotCardsRoot);
-            lotScrollPanel.SetActive(true);
             _lotInspectorPanel.SetActive(false);
 
-            // Wave OE: Org Treasury, Escrow Holds, Recurring Obligations & Bilateral Contracts Governance
+            // The treasury (CL.39): what to pay, and the rows of `port.finance` below it.
             _treasuryDeskPanel = CreatePanel(HistoryTabBody.transform, "TreasuryGovernancePanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -234f), new Vector2(0f, -162f), new Color(0.05f, 0.11f, 0.20f, 0.96f));
-            var treasQueryRow = CreateRow(_treasuryDeskPanel.transform, "TreasuryQueryRow", -32f, -4f);
-            CreateButton(treasQueryRow, "Accounts", new Color(0.18f, 0.38f, 0.54f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatAccountListCommand()));
-            CreateButton(treasQueryRow, "Approvals", new Color(0.44f, 0.32f, 0.14f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatEconApprovalsCommand()));
-            CreateButton(treasQueryRow, "Holds", new Color(0.20f, 0.42f, 0.44f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatHoldListCommand()));
-            CreateButton(treasQueryRow, "Obligations", new Color(0.36f, 0.28f, 0.46f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatObligationListCommand()));
-            CreateButton(treasQueryRow, "Contracts", new Color(0.16f, 0.44f, 0.36f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatContractListCommand()));
-
-            var treasActionRow = CreateRow(_treasuryDeskPanel.transform, "TreasuryComposerRow", -66f, -36f);
+            var treasActionRow = CreateRow(_treasuryDeskPanel.transform, "TreasuryComposerRow", -32f, -4f);
             _treasuryFromInput = CreateMiniInput(treasActionRow, "From #", string.Empty);
             _treasuryToInput = CreateMiniInput(treasActionRow, "To #", string.Empty);
             _treasuryAmountInput = CreateMiniInput(treasActionRow, "Credits", "100");
             _treasuryAssetOrForInput = CreateMiniInput(treasActionRow, "Asset/For", string.Empty);
             _treasuryReasonInput = CreateMiniInput(treasActionRow, "Reason", string.Empty);
-            _treasuryPayBtn = CreateConfirmButton(
-                treasActionRow,
-                "Pay Acct",
-                "CONFIRM PAY",
-                new Color(0.16f, 0.50f, 0.36f),
-                onFirstClickPreview: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatEconPayCommand(
-                        _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
-                        _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
-                        ResolveTreasuryAmountCredits(),
-                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty);
-                    if (_historyOutputText != null)
-                    {
-                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
-                            ? "<color=#FF9966>Enter valid From #, To #, and credit amount (> 0) to pay.</color>"
-                            : $"<color=#FFCC66>Preview transfer: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM PAY.</color>";
-                    }
-                },
-                sends: () => TacSimEconomyParsers.FormatEconPayCommand(
-                        _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
-                        _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
-                        ResolveTreasuryAmountCredits(),
-                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty));
-            _treasuryHoldBtn = CreateConfirmButton(
-                treasActionRow,
-                "Place Hold",
-                "CONFIRM HOLD",
-                new Color(0.24f, 0.42f, 0.58f),
-                onFirstClickPreview: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatHoldPlaceCommand(
-                        _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
-                        ResolveTreasuryAmountCredits(),
-                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty,
-                        null,
-                        _treasuryReasonInput != null ? _treasuryReasonInput.text : string.Empty);
-                    if (_historyOutputText != null)
-                    {
-                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
-                            ? "<color=#FF9966>Enter valid From # and credit amount (> 0) to place a hold.</color>"
-                            : $"<color=#FFCC66>Preview hold: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM HOLD.</color>";
-                    }
-                },
-                sends: () => TacSimEconomyParsers.FormatHoldPlaceCommand(
-                        _treasuryFromInput != null ? _treasuryFromInput.text : string.Empty,
-                        ResolveTreasuryAmountCredits(),
-                        _treasuryAssetOrForInput != null ? _treasuryAssetOrForInput.text : string.Empty,
-                        null,
-                        _treasuryReasonInput != null ? _treasuryReasonInput.text : string.Empty));
+            CreateButton(treasActionRow, "Refresh", new Color(0.18f, 0.38f, 0.54f), () => _treasuryFeed.Refresh());
+            BuildLotsAndTreasury();
             _treasuryDeskPanel.SetActive(false);
 
-            // Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer, Vaults & Hull Unit-Grants
-            _fleetCustodyPanel = CreatePanel(HistoryTabBody.transform, "FleetCustodyPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -266f), new Vector2(0f, -162f), new Color(0.04f, 0.12f, 0.19f, 0.96f));
-            var custQueryRow = CreateRow(_fleetCustodyPanel.transform, "CustodyQueryRow", -32f, -4f);
-            CreateButton(custQueryRow, "Assets", new Color(0.18f, 0.38f, 0.54f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatAssetListCommand()));
-            CreateButton(custQueryRow, "Vaults", new Color(0.18f, 0.44f, 0.42f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatVaultListCommand()));
-            CreateButton(custQueryRow, "Unit Grants", new Color(0.28f, 0.34f, 0.54f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatUnitGrantListCommand()));
-            _custodyStolenVisBtn = CreateButton(custQueryRow, "Vis: public", new Color(0.38f, 0.24f, 0.18f), () =>
-            {
-                _selectedStolenVisIndex = (_selectedStolenVisIndex + 1) % StolenVisModes.Length;
-                if (_custodyStolenVisBtnLbl != null)
-                    _custodyStolenVisBtnLbl.text = $"Vis: {StolenVisModes[_selectedStolenVisIndex]}";
-            });
-            _custodyStolenVisBtnLbl = _custodyStolenVisBtn.GetComponentInChildren<Text>();
-            _custodyStolenBtn = CreateConfirmButton(
-                custQueryRow,
-                "Report Stolen",
-                "CONFIRM STOLEN",
-                new Color(0.54f, 0.24f, 0.16f),
-                onFirstClickPreview: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatAssetStolenCommand(
-                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                        StolenVisModes[_selectedStolenVisIndex],
-                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
-                    if (_historyOutputText != null)
-                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
-                            ? "<color=#FF9966>Enter Obj # to file stolen report.</color>"
-                            : $"<color=#FFCC66>Preview: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM STOLEN.</color>";
-                },
-                sends: () => TacSimEconomyParsers.FormatAssetStolenCommand(
-                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                        StolenVisModes[_selectedStolenVisIndex],
-                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty));
-            _custodyWriteoffBtn = CreateConfirmButton(
-                custQueryRow,
-                "Write Off",
-                "CONFIRM W/O",
-                new Color(0.56f, 0.16f, 0.18f),
-                onFirstClickPreview: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatAssetWriteoffCommand(
-                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
-                    if (_historyOutputText != null)
-                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
-                            ? "<color=#FF9966>Enter Obj # and Reason for terminal asset write-off.</color>"
-                            : $"<color=#FF9966>Terminal write-off: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM W/O.</color>";
-                },
-                sends: () => TacSimEconomyParsers.FormatAssetWriteoffCommand(
-                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                        _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty));
-
-            var custAssetRow = CreateRow(_fleetCustodyPanel.transform, "CustodyAssetRow", -66f, -36f);
-            _custodyObjInput = CreateMiniInput(custAssetRow, "Obj #", string.Empty);
-            _custodyPrincipalInput = CreateMiniInput(custAssetRow, "Principal", string.Empty);
-            _custodyDetailInput = CreateMiniInput(custAssetRow, "Purpose/Reason", string.Empty);
-            _custodyUpkeepInput = CreateMiniInput(custAssetRow, "Upkeep #", string.Empty);
-            _custodyVaultInput = CreateMiniInput(custAssetRow, "Vault #", string.Empty);
-            _custodyTransferBtn = CreateConfirmButton(
-                custAssetRow,
-                "Transfer",
-                "CONFIRM XFER",
-                new Color(0.16f, 0.50f, 0.36f),
-                onFirstClickPreview: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatAssetTransferCommand(
-                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                        _custodyPrincipalInput != null ? _custodyPrincipalInput.text : string.Empty);
-                    if (_historyOutputText != null)
-                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
-                            ? "<color=#FF9966>Enter Obj # and recipient principal to transfer title.</color>"
-                            : $"<color=#FFCC66>Preview: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM XFER.</color>";
-                },
-                sends: () => TacSimEconomyParsers.FormatAssetTransferCommand(
-                        _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                        _custodyPrincipalInput != null ? _custodyPrincipalInput.text : string.Empty));
-            _custodyAssignBtn = CreateButton(custAssetRow, "Assign", new Color(0.20f, 0.38f, 0.50f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatAssetAssignCommand(
-                    _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                    _custodyPrincipalInput != null ? _custodyPrincipalInput.text : string.Empty,
-                    _custodyDetailInput != null ? _custodyDetailInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _custodyUpkeepBtn = CreateButton(custAssetRow, "Upkeep", new Color(0.22f, 0.36f, 0.46f), () =>
-            {
-                string rawAcct = _custodyUpkeepInput != null ? _custodyUpkeepInput.text.Trim() : string.Empty;
-                string cmd = TacSimEconomyParsers.FormatAssetMaintenanceCommand(
-                    _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                    string.IsNullOrEmpty(rawAcct) ? "none" : rawAcct);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _custodyDepositBtn = CreateButton(custAssetRow, "Deposit", new Color(0.16f, 0.46f, 0.42f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatVaultDepositCommand(
-                    _custodyObjInput != null ? _custodyObjInput.text : string.Empty,
-                    _custodyVaultInput != null ? _custodyVaultInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-
-            var grantRow = CreateRow(_fleetCustodyPanel.transform, "CustodyUnitGrantRow", -100f, -70f);
-            _grantUnitInput = CreateMiniInput(grantRow, "Unit #", string.Empty);
-            _grantCharInput = CreateMiniInput(grantRow, "Char #", string.Empty);
-            _grantCapBtn = CreateButton(grantRow, $"Cap: {TacSimEconomyParsers.UnitGrantCapabilities[0].label}", new Color(0.18f, 0.36f, 0.52f), () =>
-            {
-                _selectedGrantCapIndex = (_selectedGrantCapIndex + 1) % TacSimEconomyParsers.UnitGrantCapabilities.Length;
-                RefreshUnitGrantControlLabels();
-            });
-            _grantCapBtnLbl = _grantCapBtn.GetComponentInChildren<Text>();
-            _grantDelegableBtn = CreateButton(grantRow, "Delegate: OFF", new Color(0.20f, 0.32f, 0.44f), () =>
-            {
-                _grantDelegableFlag = !_grantDelegableFlag;
-                RefreshUnitGrantControlLabels();
-            });
-            _grantDelegableBtnLbl = _grantDelegableBtn.GetComponentInChildren<Text>();
-            _grantReturnOnlyBtn = CreateButton(grantRow, "Return: OFF", new Color(0.20f, 0.32f, 0.44f), () =>
-            {
-                _grantReturnOnlyFlag = !_grantReturnOnlyFlag;
-                RefreshUnitGrantControlLabels();
-            });
-            _grantReturnOnlyBtnLbl = _grantReturnOnlyBtn.GetComponentInChildren<Text>();
-            _grantCheckBtn = CreateButton(grantRow, "Check", new Color(0.22f, 0.40f, 0.50f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatUnitGrantCheckCommand(
-                    _grantUnitInput != null ? _grantUnitInput.text : string.Empty,
-                    TacSimEconomyParsers.UnitGrantCapabilities[_selectedGrantCapIndex].id,
-                    _grantDelegableFlag);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _grantIssueBtn = CreateConfirmButton(
-                grantRow,
-                "Issue Grant",
-                "CONFIRM GRANT",
-                new Color(0.16f, 0.50f, 0.38f),
-                onFirstClickPreview: () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatUnitGrantIssueCommand(
-                        _grantUnitInput != null ? _grantUnitInput.text : string.Empty,
-                        _grantCharInput != null ? _grantCharInput.text : string.Empty,
-                        TacSimEconomyParsers.UnitGrantCapabilities[_selectedGrantCapIndex].id,
-                        _grantDelegableFlag,
-                        0L,
-                        null,
-                        _grantReturnOnlyFlag);
-                    if (_historyOutputText != null)
-                        _historyOutputText.text = string.IsNullOrEmpty(cmd)
-                            ? "<color=#FF9966>Enter Unit # and Grantee Char # to issue unit grant.</color>"
-                            : $"<color=#FFCC66>Preview: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM GRANT.</color>";
-                },
-                sends: () => TacSimEconomyParsers.FormatUnitGrantIssueCommand(
-                        _grantUnitInput != null ? _grantUnitInput.text : string.Empty,
-                        _grantCharInput != null ? _grantCharInput.text : string.Empty,
-                        TacSimEconomyParsers.UnitGrantCapabilities[_selectedGrantCapIndex].id,
-                        _grantDelegableFlag,
-                        0L,
-                        null,
-                        _grantReturnOnlyFlag));
-            _fleetCustodyPanel.SetActive(false);
+            BuildVaults();
+            BuildAssets();
 
             _bookCardsPanel = BuildCardSection(HistoryTabBody.transform, "BookCardsPanel", -294f, -162f, out _bookCardsRoot);
             _bookCardsPanel.SetActive(false);
-
-            _debtCardsPanel = BuildCardSection(HistoryTabBody.transform, "DebtCardsPanel", -258f, -162f, out _debtCardsRoot);
-            _debtCardsPanel.SetActive(false);
 
             _historyQuestBanner = CreatePanel(HistoryTabBody.transform, "HistoryQuestBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -200f), new Vector2(0f, -162f), new Color(0.32f, 0.24f, 0.08f, 0.94f));
             _historyQuestLabel = CreateText(_historyQuestBanner.transform, "[QUEST] 24-WEEK TREND", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.93f, 0.68f));
@@ -4540,11 +3734,7 @@ namespace TacSim.UI
             _bayHullInput = CreateMiniInput(topRow, "Ship", string.Empty);
             CreateButton(topRow, "Ship Bay", new Color(0.18f, 0.42f, 0.36f), () => ShowBay(_bayHullInput != null ? _bayHullInput.text : string.Empty));
             CreateButton(topRow, "Core Shop", new Color(0.32f, 0.26f, 0.48f), () => SetCoreShopOpen(!_coreShopOpen));
-            CreateButton(topRow, "Mind/Wrecks", new Color(0.28f, 0.30f, 0.50f), () =>
-            {
-                bool open = !IsWreckAndLedgerOpen;
-                SetWreckAndLedgerOpen(open);
-            });
+            CreateButton(topRow, "Ship Mind", new Color(0.28f, 0.30f, 0.50f), () => SetMindAboardOpen(!IsMindAboardOpen));
             CreateButton(topRow, "Autonomy", new Color(0.20f, 0.38f, 0.50f), () =>
             {
                 bool open = !IsAutonomyAndCaptivesOpen;
@@ -4560,12 +3750,7 @@ namespace TacSim.UI
                 SetJourneyWorkshopOpen(open);
                 if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatJourneyListCommand());
             });
-            CreateButton(topRow, "Operations", new Color(0.26f, 0.30f, 0.48f), () =>
-            {
-                bool open = !IsCampaignForcesOpsOpen;
-                SetCampaignForcesOpsOpen(open);
-                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatOpListCommand());
-            });
+            CreateButton(topRow, "Operations", new Color(0.26f, 0.30f, 0.48f), () => SetOperationsOpen(!IsOperationsOpen));
             CreateButton(topRow, "Smelt/Routes", new Color(0.16f, 0.42f, 0.36f), () =>
             {
                 SetProfitAdvisorOpen(!_profitAdvisorOpen);
@@ -4606,58 +3791,6 @@ namespace TacSim.UI
             SetRect(iqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-8f, -4f));
             _industryQuestBtnLabel = iqBtn.GetComponentInChildren<Text>();
             _industryQuestBanner.SetActive(false);
-
-            // Wave OI: Wreck Stranded-Lot Salvage & Endpoint Pool/Reservations
-            _wreckLedgerPanel = CreatePanel(IndustryTabBody.transform, "WreckAndLedgerPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.05f, 0.11f, 0.21f, 0.96f));
-            var ledgerRow = CreateRow(_wreckLedgerPanel.transform, "VaultLedgerRow", -32f, -4f);
-            _invLedgerEpInput = CreateMiniInput(ledgerRow, "Ep #", string.Empty);
-            _invShowBtn = CreateButton(ledgerRow, "Pool Ledger", new Color(0.18f, 0.38f, 0.48f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatInvShowCommand(ResolveEffectiveInvLedgerEndpoint());
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _invResBtn = CreateButton(ledgerRow, "Reserves", new Color(0.20f, 0.36f, 0.50f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatInvReservationsCommand(ResolveEffectiveInvLedgerEndpoint());
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-
-            var wrkRow = CreateRow(_wreckLedgerPanel.transform, "WreckSalvageRow", -66f, -36f);
-            CreateButton(wrkRow, "Scan Wrecks", new Color(0.18f, 0.40f, 0.44f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatInvSalvageStatusCommand()));
-            _wreckIdInput = CreateMiniInput(wrkRow, "Wreck #", string.Empty);
-            _wreckFromEpInput = CreateMiniInput(wrkRow, "From Ep #", string.Empty);
-            _wreckLotIdInput = CreateMiniInput(wrkRow, "lot#", string.Empty);
-            _wreckToEpInput = CreateMiniInput(wrkRow, "To Ep #", string.Empty);
-            _wreckRecoverBtn = CreateConfirmButton(
-                wrkRow,
-                "Recover Lot",
-                "CONFIRM REC",
-                new Color(0.14f, 0.50f, 0.36f),
-                onFirstClickPreview: () =>
-                {
-                    string dest = _wreckToEpInput != null && !string.IsNullOrWhiteSpace(_wreckToEpInput.text)
-                        ? _wreckToEpInput.text.Trim()
-                        : ResolveEffectiveInvLedgerEndpoint();
-                    string cmd = TacSimEconomyParsers.FormatInvSalvageRecoverCommand(
-                        _wreckIdInput != null ? _wreckIdInput.text : string.Empty,
-                        _wreckFromEpInput != null ? _wreckFromEpInput.text : string.Empty,
-                        _wreckLotIdInput != null ? _wreckLotIdInput.text : string.Empty,
-                        dest);
-                    NotifyIndustryConfirm(string.IsNullOrEmpty(cmd) ? "Enter Wreck #, From Ep #, lot#<16hex>, and Dest Ep #" : cmd);
-                },
-                sends: () =>
-                {
-                    string dest = _wreckToEpInput != null && !string.IsNullOrWhiteSpace(_wreckToEpInput.text)
-                        ? _wreckToEpInput.text.Trim()
-                        : ResolveEffectiveInvLedgerEndpoint();
-                    string cmd = TacSimEconomyParsers.FormatInvSalvageRecoverCommand(
-                        _wreckIdInput != null ? _wreckIdInput.text : string.Empty,
-                        _wreckFromEpInput != null ? _wreckFromEpInput.text : string.Empty,
-                        _wreckLotIdInput != null ? _wreckLotIdInput.text : string.Empty,
-                        dest);
-                    return cmd;
-                });
-            _wreckLedgerPanel.SetActive(false);
 
             // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab Boarding, Permissions & Captives
             _autonomyCaptivesPanel = CreatePanel(IndustryTabBody.transform, "AutonomyAndCaptivesPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.05f, 0.13f, 0.22f, 0.96f));
@@ -4821,62 +3954,7 @@ namespace TacSim.UI
             });
             _journeyMindPanel.SetActive(false);
 
-            // Wave OP: Declared Operations (@op/*)
-            _campaignForcesOpsPanel = CreatePanel(IndustryTabBody.transform, "CampaignForcesAndOpsPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.24f, 0.96f));
-            var opRow1 = CreateRow(_campaignForcesOpsPanel.transform, "OpDeclareRow", -32f, -4f);
-            _opListBtn = CreateButton(opRow1, "Ops", new Color(0.20f, 0.34f, 0.50f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatOpListCommand()));
-            _opObjectiveInput = CreateMiniInput(opRow1, "Objective", string.Empty);
-            _opDeclareBtn = CreateConfirmButton(
-                opRow1,
-                "Declare",
-                "CONFIRM OP",
-                new Color(0.16f, 0.46f, 0.36f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpDeclareCommand(_opObjectiveInput != null ? _opObjectiveInput.text : string.Empty)),
-                sends: () => TacSimEconomyParsers.FormatOpDeclareCommand(_opObjectiveInput != null ? _opObjectiveInput.text : string.Empty));
-            _opIdInput = CreateMiniInput(opRow1, "op1", string.Empty);
-            _opActivateBtn = CreateConfirmButton(
-                opRow1,
-                "Activate",
-                "CONFIRM ACT",
-                new Color(0.18f, 0.46f, 0.34f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpActivateCommand(ResolveEffectiveOpId())),
-                sends: () => TacSimEconomyParsers.FormatOpActivateCommand(ResolveEffectiveOpId()));
-            _opConcedeBtn = CreateConfirmButton(
-                opRow1,
-                "Concede",
-                "CONFIRM FAIL",
-                new Color(0.54f, 0.20f, 0.22f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpConcedeFailureCommand(ResolveEffectiveOpId())),
-                sends: () => TacSimEconomyParsers.FormatOpConcedeFailureCommand(ResolveEffectiveOpId()));
-
-            var opRow2 = CreateRow(_campaignForcesOpsPanel.transform, "OpTermsRosterRow", -66f, -36f);
-            var termBtn = CreateButton(opRow2, "visibility", new Color(0.24f, 0.32f, 0.48f), () =>
-            {
-                _opTermFieldIndex = (_opTermFieldIndex + 1) % TacSimEconomyParsers.OperationTermFields.Length;
-                if (_opTermFieldBtnLbl != null) _opTermFieldBtnLbl.text = TacSimEconomyParsers.OperationTermFields[_opTermFieldIndex];
-            });
-            _opTermFieldBtnLbl = termBtn.GetComponentInChildren<Text>();
-            _opTermValueInput = CreateMiniInput(opRow2, "Value", "public");
-            _opSetTermBtn = CreateButton(opRow2, "Set Term", new Color(0.18f, 0.40f, 0.48f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatOpTermsCommand(ResolveEffectiveOpId(), TacSimEconomyParsers.OperationTermFields[_opTermFieldIndex], _opTermValueInput != null ? _opTermValueInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _opJoinTargetInput = CreateMiniInput(opRow2, "#unit", string.Empty);
-            _opJoinBtn = CreateButton(opRow2, "Join", new Color(0.16f, 0.46f, 0.38f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatOpJoinCommand(ResolveEffectiveOpId(), _opJoinTargetInput != null ? _opJoinTargetInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _opWithdrawUnitInput = CreateMiniInput(opRow2, "Wd #unit", string.Empty);
-            _opWithdrawBtn = CreateConfirmButton(
-                opRow2,
-                "Withdraw",
-                "CONFIRM WD",
-                new Color(0.52f, 0.22f, 0.20f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOpWithdrawCommand(ResolveEffectiveOpId(), _opWithdrawUnitInput != null ? _opWithdrawUnitInput.text : string.Empty)),
-                sends: () => TacSimEconomyParsers.FormatOpWithdrawCommand(ResolveEffectiveOpId(), _opWithdrawUnitInput != null ? _opWithdrawUnitInput.text : string.Empty));
-            _campaignForcesOpsPanel.SetActive(false);
+            BuildOperations();
 
             _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
             _industryOrderCardsPanel.SetActive(false);
@@ -5158,109 +4236,6 @@ namespace TacSim.UI
             img.raycastTarget = false;
         }
 
-        private void RebuildInventoryLotCards(IReadOnlyList<string> echoLines)
-        {
-            var view = TacSimEconomyParsers.ParseInventoryLotsLines(echoLines);
-            bool hasContent = view.Lots.Count > 0 || view.Empty || view.InspectedDetail != null || !string.IsNullOrEmpty(view.Notice);
-            if (!hasContent) return;
-            LatestInventoryLots = view;
-            RefreshPersonalPostPricingAssistant();
-            if (_lotInspectorPanel == null || _lotCardsRoot == null) return;
-
-            for (int c = _lotCardsRoot.childCount - 1; c >= 0; c--)
-                UnityEngine.Object.Destroy(_lotCardsRoot.GetChild(c).gameObject);
-            _lotUseAskButtons.Clear();
-            _lotInspectButtons.Clear();
-            _lotSplitButtons.Clear();
-            _lotMergeToggleButtons.Clear();
-            _lotDissolveButtons.Clear();
-            _selectedMergeLots.Clear();
-            if (_lotMergeSelectedBtn != null) _lotMergeSelectedBtn.interactable = false;
-            if (_lotMergeSelectedBtnLbl != null) _lotMergeSelectedBtnLbl.text = "Merge (0)";
-
-            var hdrSb = new StringBuilder(128);
-            hdrSb.Append(!string.IsNullOrEmpty(view.EndpointLabel) ? $"Vault {view.EndpointLabel}: {view.Lots.Count} lot(s)" : $"Vault Lots: {view.Lots.Count}");
-            if (view.InspectedDetail != null)
-            {
-                var d = view.InspectedDetail;
-                hdrSb.Append($" · Lineage {d.LotId} (depth {d.LineageDepth}");
-                if (d.LineageLines.Count > 0) hdrSb.Append(": ").Append(string.Join("; ", d.LineageLines));
-                hdrSb.Append(")");
-            }
-            if (!string.IsNullOrEmpty(view.Notice)) hdrSb.Append(" · ").Append(view.Notice);
-            if (_lotInspectorHeaderText != null) _lotInspectorHeaderText.text = hdrSb.ToString();
-
-            for (int i = 0; i < view.Lots.Count; i++)
-            {
-                var lot = view.Lots[i];
-                string capLotId = lot.LotId;
-                string capCommodity = lot.Commodity;
-                int capSplitQty = Math.Max(1, lot.Quantity / 2);
-                var row = CreateCardRow(_lotCardsRoot, $"LotCard_{lot.LotId}", new Color(0.08f, 0.16f, 0.25f, 0.95f), 34f);
-                var lbl = CreateText(row.transform, $"{lot.LotId} · {lot.Quantity} x {lot.Commodity} (grade {lot.Grade})", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-340f, -2f));
-
-                var useBtn = CreateButton(row.transform, "ASK", new Color(0.16f, 0.48f, 0.42f), () =>
-                {
-                    SetPersonalPostOpen(true);
-                    _postPricingGoodRef = capCommodity;
-                    if (_postTargetInput != null) _postTargetInput.text = capLotId;
-                    RefreshPersonalPostPricingAssistant();
-                });
-                SetRect(useBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-334f, 3f), new Vector2(-282f, -3f));
-                _lotUseAskButtons[capLotId] = useBtn;
-
-                var infoBtn = CreateButton(row.transform, "INFO", new Color(0.18f, 0.36f, 0.50f), () =>
-                {
-                    string cmd = TacSimEconomyParsers.FormatInvLotInspectCommand(capLotId);
-                    if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                });
-                SetRect(infoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-278f, 3f), new Vector2(-224f, -3f));
-                _lotInspectButtons[capLotId] = infoBtn;
-
-                Button mergeBtn = null;
-                Text mergeLbl = null;
-                mergeBtn = CreateButton(row.transform, "MRG+", new Color(0.22f, 0.34f, 0.48f), () =>
-                {
-                    if (!_selectedMergeLots.Add(capLotId)) _selectedMergeLots.Remove(capLotId);
-                    bool picked = _selectedMergeLots.Contains(capLotId);
-                    if (mergeLbl != null) mergeLbl.text = picked ? "MRG*" : "MRG+";
-                    if (_lotMergeSelectedBtn != null) _lotMergeSelectedBtn.interactable = _selectedMergeLots.Count >= 2;
-                    if (_lotMergeSelectedBtnLbl != null) _lotMergeSelectedBtnLbl.text = $"Merge ({_selectedMergeLots.Count})";
-                });
-                mergeLbl = mergeBtn.GetComponentInChildren<Text>();
-                SetRect(mergeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-220f, 3f), new Vector2(-162f, -3f));
-                _lotMergeToggleButtons[capLotId] = mergeBtn;
-
-                if (lot.Quantity >= 2)
-                {
-                    var splitBtn = CreateButton(row.transform, $"SPL {capSplitQty}", new Color(0.24f, 0.40f, 0.52f), () =>
-                    {
-                        string cmd = TacSimEconomyParsers.FormatInvSplitCommand(capLotId, capSplitQty);
-                        if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-                    });
-                    SetRect(splitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-158f, 3f), new Vector2(-94f, -3f));
-                    _lotSplitButtons[capLotId] = splitBtn;
-                }
-
-                var dissBtn = CreateConfirmButton(row.transform, "DISSOLVE", "CONFIRM", new Color(0.48f, 0.22f, 0.20f), null,
-                    () => TacSimEconomyParsers.FormatInvDissolveCommand(capLotId));
-                SetRect(dissBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 3f), new Vector2(-6f, -3f));
-                _lotDissolveButtons[capLotId] = dissBtn;
-            }
-
-            if (!string.IsNullOrEmpty(view.ContinuationCommand))
-            {
-                string capCont = view.ContinuationCommand;
-                var moreRow = CreateCardRow(_lotCardsRoot, "LotsLoadMoreRow", new Color(0.08f, 0.18f, 0.28f, 0.92f), 30f);
-                var moreBtn = CreateButton(moreRow.transform, "LOAD MORE LOTS", new Color(0.18f, 0.42f, 0.56f), () => _emitCommand?.Invoke(capCont));
-                SetRect(moreBtn.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(8f, 3f), new Vector2(-8f, -3f));
-            }
-
-            _lotInspectorPanel.SetActive(true);
-            UpdateHistoryVerticalLayout();
-        }
-
         // ---- The proving bench (`mind.bulk`). Nothing tells when a run is over, so there is a button to ask.
 
         private List<JsonNode> ProvingRuns => _provingFeed.View(PortFeedStore.WholeFrame).Data?["runs"].AsArray() ?? new List<JsonNode>();
@@ -5355,6 +4330,10 @@ namespace TacSim.UI
             _feedsHere = feeds;
             bool books = tab == TradeTerminalTab.History || (tab == TradeTerminalTab.Industry && _profitAdvisorOpen);
             _booksFeed.Follow(books, feeds);
+            FollowTreasury(feeds, tab == TradeTerminalTab.History, tab == TradeTerminalTab.Industry && _profitAdvisorOpen);
+            FollowVaults(feeds, tab == TradeTerminalTab.History);
+            FollowAssets(feeds, tab == TradeTerminalTab.History);
+            FollowOperations(feeds, tab == TradeTerminalTab.Industry);
             foreach (string section in new[] { "obligations", "my_orders" })
             {
                 if (!books || !_askBooksAt.TryGetValue(section, out var next) || Time.unscaledTime < next.At) continue;
@@ -5380,15 +4359,31 @@ namespace TacSim.UI
         /// <param name="trade">Whether there is something new of `port.trade` too.</param>
         public void ReadFeeds(bool trade = false)
         {
-            bool Fresh(PortFeedPane feed, string section, string key)
+            bool Fresh(PortFeedPane feed, string section, string key) => FreshView(feed.View(section), key);
+            bool FreshView(PortSectionView view, string key)
             {
-                var view = feed.View(section);
                 if (_drawnViews.TryGetValue(key, out var drawn) && ReferenceEquals(drawn, view)) return false;
                 _drawnViews[key] = view;
                 return true;
             }
             bool prices = Fresh(_pricesFeed, "market_history", "market_history") | Fresh(_pricesFeed, "order_depth", "order_depth");
             bool books = Fresh(_booksFeed, "obligations", "obligations") | Fresh(_booksFeed, "my_listings", "my_listings") | Fresh(_booksFeed, "my_orders", "my_orders");
+            bool treasury = false;
+            foreach (string list in TacSimTreasury.Lists) treasury |= Fresh(_treasuryFeed, list, "treasury/" + list);
+            if (treasury)
+            {
+                _advised.Settle(_treasuryFeed.View("accounts"));
+                DrawTreasury();
+            }
+            bool lots = Fresh(_lotsFeed, "lots", "lots");
+            if (lots) DrawLots();
+            bool titles = Fresh(_titlesFeed, "assets", "assets");
+            if (lots | Fresh(_vaultsFeed, "vaults", "vaults") | titles) DrawVaults();
+            if (titles) DrawAssets();
+            if (Fresh(_grantsFeed, "unit_grants", "unit_grants") | Fresh(_hullsFeed, "hulls", "hulls")) DrawGrants();
+            if (Fresh(_operationsFeed, "operations", "operations") | Fresh(_operationHullsFeed, "hulls", "operations/hulls")) DrawOperations();
+            var charter = _resolveTradeState?.Invoke()?.Charter;
+            bool papers = _profitAdvisorOpen && charter != null && (FreshView(charter.Coop, "coop") | FreshView(charter.License, "license"));
             bool bench = Fresh(_provingFeed, PortFeedStore.WholeFrame, "proving") | Fresh(_reportFeed, PortFeedStore.WholeFrame, "report");
             if (prices)
             {
@@ -5436,6 +4431,8 @@ namespace TacSim.UI
             // An answer to the list can name the hull that the desk is on, and so the row that it asks for.
             bool bay = Fresh(_bayFeed, TacSimBayDesk.Section, "bay") | Fresh(_bayHullFeed, TacSimBayDesk.Section, "bay of a hull");
             if (bay) _sentBay.Settle(BayView);
+            bool mind = Fresh(_mindHullsFeed, TacSimMindBerth.Section, "mind hulls");
+            if (mind) _sentMind.Settle(_mindHullsFeed.View(TacSimMindBerth.Section));
             bool works = Fresh(_frontsFeed, "facilities", "facilities") | Fresh(_ordersFeed, "orders", "orders") | Fresh(_recipeFeed, "recipes", "recipes");
             bool shop = Fresh(_coreFeed, "core_shop", "core_shop") | Fresh(_registerFeed, "end_user", "end_user");
             if (works) _sentOrder.Settle(_ordersFeed.View("orders"));
@@ -5443,7 +4440,7 @@ namespace TacSim.UI
             if (shop) _sentRegister.Settle(_registerFeed.View("end_user"));
             bool advisor = Fresh(_advisorJobsFeed, "board", "advisor board") | Fresh(_advisorJobsFeed, "crew", "advisor crew") | Fresh(_passengersFeed, "passengers", "advisor passengers");
             if (advisor) _sentStacked.Settle(_advisorJobsFeed.View("board"));
-            if (prices || books || bench || bay || works || shop || advisor) RefreshIndustryCards();
+            if (prices || books || bench || treasury || papers || bay || mind || works || shop || advisor) RefreshIndustryCards();
             bool jobs = false;
             foreach (var (feed, section, sent) in JobSections)
             {
@@ -5833,439 +4830,6 @@ namespace TacSim.UI
             Line("OrdersLine", "my_orders", "You have no orders.");
         }
 
-        private void RebuildTreasuryAndCustodyCards(IReadOnlyList<string> echoLines)
-        {
-            ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
-            var treasuryDesk = TacSimEconomyParsers.ParseTreasuryGovernanceLines(echoLines);
-            var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
-            LatestTreasuryDesk = treasuryDesk;
-            TreasuryDeskSummarySnapshot = string.Empty;
-            LatestFleetCustody = custodyDesk;
-            FleetCustodySummarySnapshot = string.Empty;
-            _custodyVaultCloseBtns.Clear();
-            _custodyVaultWithdrawBtns.Clear();
-            _custodyGrantRevokeBtns.Clear();
-            _treasuryApprovalApproveBtns.Clear();
-            _treasuryApprovalDenyBtns.Clear();
-            _treasuryHoldReleaseBtns.Clear();
-            _treasuryHoldCaptureBtns.Clear();
-            _treasuryObligationReinstateBtns.Clear();
-            _treasuryObligationAdvanceBtns.Clear();
-            _treasuryObligationCancelBtns.Clear();
-            _treasuryContractAcceptBtns.Clear();
-            _treasuryContractAttestBtns.Clear();
-            _treasuryContractSettleBtns.Clear();
-            _treasuryContractCancelBtns.Clear();
-            if (_debtCardsRoot == null || _debtCardsPanel == null) return;
-            _debtCardsPanel.SetActive(treasuryDesk.HasData || custodyDesk.HasData);
-            UpdateHistoryVerticalLayout();
-            if (!_debtCardsPanel.activeSelf) return;
-
-            // Wave OE: Org Treasury Accounts, Four-Eyes Approvals, Escrow Holds, Obligations & Bilateral Contracts
-            if (treasuryDesk.HasData)
-            {
-                var tSummary = new List<string>();
-                if (treasuryDesk.Accounts.Count > 0) tSummary.Add($"Accounts: {treasuryDesk.Accounts.Count}");
-                if (treasuryDesk.Approvals.Count > 0) tSummary.Add($"Approvals: {treasuryDesk.Approvals.Count}");
-                if (treasuryDesk.Holds.Count > 0) tSummary.Add($"Holds: {treasuryDesk.Holds.Count}");
-                if (treasuryDesk.Obligations.Count > 0) tSummary.Add($"Obligations: {treasuryDesk.Obligations.Count}");
-                if (treasuryDesk.Contracts.Count > 0) tSummary.Add($"Contracts: {treasuryDesk.Contracts.Count}");
-                if (!string.IsNullOrEmpty(treasuryDesk.LatestNotice)) tSummary.Add(treasuryDesk.LatestNotice);
-                TreasuryDeskSummarySnapshot = string.Join(" | ", tSummary);
-
-                void MoreNotShown(string list)
-                {
-                    if (!treasuryDesk.NotShown.TryGetValue(list, out string count)) return;
-                    var row = CreateCardRow(_debtCardsRoot, $"TreasuryNotShown_{list}", new Color(0.10f, 0.22f, 0.28f, 0.94f), 24f);
-                    var text = CreateText(row.transform, $"{count} more {list} not shown.", 11, FontStyle.Italic, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(text.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
-                }
-
-                for (int i = 0; i < treasuryDesk.Accounts.Count; i++)
-                {
-                    var acct = treasuryDesk.Accounts[i];
-                    string aid = acct.Id;
-                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryAccountCard_{aid}", new Color(0.08f, 0.20f, 0.30f, 0.95f), 40f);
-                    string ruleTag = acct.HasApprovalRule ? " [4-EYES]" : string.Empty;
-                    var lbl = CreateText(card.transform,
-                        $"[ACCT #{aid}] {acct.Name} ({acct.Instrument}) = {acct.BalanceText} [{acct.Status}]{ruleTag}",
-                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
-                    var fromBtn = CreateButton(card.transform, "FROM", new Color(0.18f, 0.34f, 0.48f), () => { if (_treasuryFromInput != null) _treasuryFromInput.text = aid; });
-                    SetRect(fromBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 4f), new Vector2(-228f, -4f));
-                    var toBtn = CreateButton(card.transform, "TO", new Color(0.18f, 0.42f, 0.38f), () => { if (_treasuryToInput != null) _treasuryToInput.text = aid; });
-                    SetRect(toBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-224f, 4f), new Vector2(-180f, -4f));
-                    var showBtn = CreateButton(card.transform, "SHOW", new Color(0.16f, 0.36f, 0.50f), () => _emitCommand?.Invoke(acct.ShowCommand));
-                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-176f, 4f), new Vector2(-122f, -4f));
-                    var histBtn = CreateButton(card.transform, "HIST", new Color(0.22f, 0.34f, 0.46f), () => _emitCommand?.Invoke(acct.HistoryCommand));
-                    SetRect(histBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 4f), new Vector2(-66f, -4f));
-                    var holdsBtn = CreateButton(card.transform, "HOLDS", new Color(0.20f, 0.38f, 0.42f), () => _emitCommand?.Invoke(acct.HoldsCommand));
-                    SetRect(holdsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-62f, 4f), new Vector2(-6f, -4f));
-                }
-
-                MoreNotShown("accounts");
-                for (int i = 0; i < treasuryDesk.Approvals.Count; i++)
-                {
-                    var appr = treasuryDesk.Approvals[i];
-                    string rid = appr.Id;
-                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryApprovalCard_{rid}", new Color(0.28f, 0.20f, 0.08f, 0.95f), 40f);
-                    string guardTag = appr.IsYours ? " [YOURS]" : (appr.AlreadyApproved ? " [APPROVED]" : string.Empty);
-                    var lbl = CreateText(card.transform,
-                        $"[APPROVAL #{rid}] by {appr.Requester} · {appr.ApprovalCount} ok · accts {appr.AccountsText}{guardTag}",
-                        11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.94f, 0.78f));
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
-                    var appBtn = CreateConfirmButton(
-                        card.transform,
-                        appr.CanDecide ? "APPROVE" : (appr.IsYours ? "YOURS" : "SIGNED"),
-                        "CONFIRM OK",
-                        appr.CanDecide ? new Color(0.14f, 0.50f, 0.34f) : new Color(0.30f, 0.30f, 0.34f),
-                        onFirstClickPreview: () =>
-                        {
-                            if (_historyOutputText != null)
-                                _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM OK to approve treasury request #{rid}.</color>";
-                        },
-                        sends: () => appr.ApproveCommand);
-                    appBtn.interactable = appr.CanDecide;
-                    SetRect(appBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 4f), new Vector2(-98f, -4f));
-                    _treasuryApprovalApproveBtns[rid] = appBtn;
-
-                    var denyBtn = CreateConfirmButton(
-                        card.transform,
-                        "DENY",
-                        "CONFIRM DENY",
-                        appr.CanDecide ? new Color(0.56f, 0.20f, 0.20f) : new Color(0.30f, 0.30f, 0.34f),
-                        onFirstClickPreview: () =>
-                        {
-                            if (_historyOutputText != null)
-                                _historyOutputText.text = $"<color=#FF9966>Click CONFIRM DENY to reject treasury request #{rid}.</color>";
-                        },
-                        sends: () => appr.DenyCommand);
-                    denyBtn.interactable = appr.CanDecide;
-                    SetRect(denyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-94f, 4f), new Vector2(-6f, -4f));
-                    _treasuryApprovalDenyBtns[rid] = denyBtn;
-                }
-
-                MoreNotShown("approvals");
-                for (int i = 0; i < treasuryDesk.Holds.Count; i++)
-                {
-                    var hold = treasuryDesk.Holds[i];
-                    string hid = hold.Id;
-                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryHoldCard_{hid}", hold.IsActive ? new Color(0.10f, 0.24f, 0.28f, 0.95f) : new Color(0.14f, 0.18f, 0.22f, 0.92f), 40f);
-                    var lbl = CreateText(card.transform,
-                        $"[HOLD #{hid}] {hold.AccountText} · {hold.AmountText} [{hold.Status.ToUpperInvariant()}]",
-                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(hold.IsActive ? -246f : -72f, -2f));
-                    var showBtn = CreateButton(card.transform, "INFO", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(hold.ShowCommand));
-                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(hold.IsActive ? -240f : -66f, 4f), new Vector2(hold.IsActive ? -184f : -6f, -4f));
-                    if (hold.IsActive)
-                    {
-                        var relBtn = CreateConfirmButton(
-                            card.transform,
-                            "RELEASE",
-                            "CONFIRM REL",
-                            new Color(0.46f, 0.30f, 0.14f),
-                            onFirstClickPreview: () =>
-                            {
-                                if (_historyOutputText != null)
-                                    _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM REL to release escrow hold #{hid}.</color>";
-                            },
-                            sends: () => hold.ReleaseCommand);
-                        SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 4f), new Vector2(-94f, -4f));
-                        _treasuryHoldReleaseBtns[hid] = relBtn;
-
-                        var capBtn = CreateConfirmButton(
-                            card.transform,
-                            "CAPTURE",
-                            "CONFIRM CAP",
-                            new Color(0.14f, 0.50f, 0.38f),
-                            onFirstClickPreview: () =>
-                            {
-                                string cmd = TacSimEconomyParsers.FormatHoldCaptureCommand(
-                                    hid,
-                                    _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
-                                    ResolveTreasuryAmountCredits());
-                                if (_historyOutputText != null)
-                                    _historyOutputText.text = string.IsNullOrEmpty(cmd)
-                                        ? "<color=#FF9966>Set To # and Credits in Treasury composer before capturing hold.</color>"
-                                        : $"<color=#FFCC66>Preview capture: <b>{MushProtocol.EscapeUnityRichText(cmd)}</b> — click CONFIRM CAP.</color>";
-                            },
-                            sends: () => TacSimEconomyParsers.FormatHoldCaptureCommand(
-                                    hid,
-                                    _treasuryToInput != null ? _treasuryToInput.text : string.Empty,
-                                    ResolveTreasuryAmountCredits()));
-                        SetRect(capBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
-                        _treasuryHoldCaptureBtns[hid] = capBtn;
-                    }
-                }
-
-                MoreNotShown("holds");
-                for (int i = 0; i < treasuryDesk.Obligations.Count; i++)
-                {
-                    var obl = treasuryDesk.Obligations[i];
-                    string oid = obl.Id;
-                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryObligationCard_{oid}", obl.IsDelinquent ? new Color(0.32f, 0.12f, 0.14f, 0.95f) : new Color(0.16f, 0.16f, 0.28f, 0.95f), 40f);
-                    var lbl = CreateText(card.transform,
-                        $"[OBLIGATION #{oid}] {obl.DebitAccount} -> {obl.CreditAccount} · {obl.AmountText} [{obl.Status}]",
-                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
-                    var infoBtn = CreateButton(card.transform, "INFO", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(obl.ShowCommand));
-                    SetRect(infoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 4f), new Vector2(-228f, -4f));
-                    if (obl.IsDelinquent)
-                    {
-                        var reinBtn = CreateConfirmButton(card.transform, "REINSTATE", "CONFIRM", new Color(0.18f, 0.50f, 0.36f), null, () => obl.ReinstateCommand);
-                        SetRect(reinBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-224f, 4f), new Vector2(-148f, -4f));
-                        _treasuryObligationReinstateBtns[oid] = reinBtn;
-                    }
-                    var advBtn = CreateConfirmButton(
-                        card.transform,
-                        "ADVANCE",
-                        "CONFIRM ADV",
-                        new Color(0.24f, 0.40f, 0.54f),
-                        onFirstClickPreview: () =>
-                        {
-                            if (_historyOutputText != null)
-                                _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM ADV to advance obligation #{oid} now.</color>";
-                        },
-                        sends: () => obl.AdvanceCommand);
-                    SetRect(advBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-76f, -4f));
-                    _treasuryObligationAdvanceBtns[oid] = advBtn;
-
-                    var canBtn = CreateConfirmButton(
-                        card.transform,
-                        "CANCEL",
-                        "CONFIRM CAN",
-                        new Color(0.52f, 0.20f, 0.22f),
-                        onFirstClickPreview: () =>
-                        {
-                            if (_historyOutputText != null)
-                                _historyOutputText.text = $"<color=#FF9966>Click CONFIRM CAN to cancel obligation #{oid}.</color>";
-                        },
-                        sends: () => obl.CancelCommand);
-                    SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-72f, 4f), new Vector2(-6f, -4f));
-                    _treasuryObligationCancelBtns[oid] = canBtn;
-                }
-
-                MoreNotShown("obligations");
-                for (int i = 0; i < treasuryDesk.Contracts.Count; i++)
-                {
-                    var con = treasuryDesk.Contracts[i];
-                    string cid = con.Id;
-                    var card = CreateCardRow(_debtCardsRoot, $"TreasuryContractCard_{cid}", new Color(0.08f, 0.24f, 0.22f, 0.95f), 40f);
-                    string pTag = con.PartyCount.HasValue ? $" ({con.PartyCount.Value}p)" : string.Empty;
-                    var lbl = CreateText(card.transform,
-                        $"[CONTRACT #{cid}] \"{con.Name}\" — {con.State}{pTag}",
-                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-368f, -2f));
-                    var infoBtn = CreateButton(card.transform, "INFO", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(con.ShowCommand));
-                    SetRect(infoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-362f, 4f), new Vector2(-314f, -4f));
-                    var accBtn = CreateConfirmButton(
-                        card.transform,
-                        "ACCEPT",
-                        "CONFIRM ACC",
-                        new Color(0.14f, 0.50f, 0.36f),
-                        onFirstClickPreview: () =>
-                        {
-                            if (_historyOutputText != null)
-                                _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM ACC to accept contract #{cid}.</color>";
-                        },
-                        sends: () => con.AcceptCommand);
-                    SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-250f, -4f));
-                    _treasuryContractAcceptBtns[cid] = accBtn;
-
-                    var condition = CreateCardInput(card.transform, "Cond #", string.Empty, $"Cond #{cid}");
-                    SetRect(condition.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-246f, 4f), new Vector2(-198f, -4f));
-                    var attBtn = CreateConfirmButton(card.transform, "ATTEST", "CONFIRM", new Color(0.22f, 0.42f, 0.56f), null,
-                        () => int.TryParse(condition.text, NumberStyles.None, CultureInfo.InvariantCulture, out int n)
-                            ? TacSimEconomyParsers.FormatContractActionCommand(cid, "attest", n)
-                            : string.Empty);
-                    SetRect(attBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-194f, 4f), new Vector2(-130f, -4f));
-                    _treasuryContractAttestBtns[cid] = attBtn;
-
-                    var setBtn = CreateConfirmButton(
-                        card.transform,
-                        "SETTLE",
-                        "CONFIRM SET",
-                        new Color(0.20f, 0.46f, 0.40f),
-                        onFirstClickPreview: () =>
-                        {
-                            if (_historyOutputText != null)
-                                _historyOutputText.text = $"<color=#FFCC66>Click CONFIRM SET to agree settlement on contract #{cid}.</color>";
-                        },
-                        sends: () => con.AgreeSettleCommand);
-                    SetRect(setBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-68f, -4f));
-                    _treasuryContractSettleBtns[cid] = setBtn;
-
-                    var canBtn = CreateConfirmButton(
-                        card.transform,
-                        "CANCEL",
-                        "CONFIRM CAN",
-                        new Color(0.52f, 0.20f, 0.22f),
-                        onFirstClickPreview: () =>
-                        {
-                            if (_historyOutputText != null)
-                                _historyOutputText.text = $"<color=#FF9966>Click CONFIRM CAN to cancel contract #{cid}.</color>";
-                        },
-                        sends: () => con.CancelCommand);
-                    SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-64f, 4f), new Vector2(-6f, -4f));
-                    _treasuryContractCancelBtns[cid] = canBtn;
-                }
-
-                MoreNotShown("contracts");
-                if (!string.IsNullOrEmpty(treasuryDesk.LatestNotice))
-                {
-                    var noteCard = CreateCardRow(_debtCardsRoot, "TreasuryNoticeCard", new Color(0.10f, 0.22f, 0.28f, 0.94f), 34f);
-                    var nLbl = CreateText(noteCard.transform, $"[TREASURY] {treasuryDesk.LatestNotice}", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
-                    SetRect(nLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
-                }
-            }
-
-            // Wave OF: Fleet Assets, Vault Custody & Hull Unit-Grants cards
-            if (custodyDesk.HasData)
-            {
-                var cSummary = new List<string>();
-                if (custodyDesk.Assets.Count > 0) cSummary.Add($"Assets: {custodyDesk.Assets.Count}");
-                if (custodyDesk.Vaults.Count > 0) cSummary.Add($"Vaults: {custodyDesk.Vaults.Count}");
-                if (custodyDesk.UnitGrants.Count > 0) cSummary.Add($"Grants: {custodyDesk.UnitGrants.Count}");
-                if (!string.IsNullOrEmpty(custodyDesk.PermissionCheckNotice)) cSummary.Add(custodyDesk.PermissionCheckNotice);
-                else if (!string.IsNullOrEmpty(custodyDesk.LatestNotice)) cSummary.Add(custodyDesk.LatestNotice);
-                FleetCustodySummarySnapshot = string.Join(" | ", cSummary);
-
-                for (int i = 0; i < custodyDesk.Assets.Count; i++)
-                {
-                    var a = custodyDesk.Assets[i];
-                    string aid = a.Id;
-                    var card = CreateCardRow(_debtCardsRoot, $"CustodyAssetCard_{aid}", new Color(0.08f, 0.22f, 0.28f, 0.95f), 40f);
-                    string frz = a.Frozen ? " [FROZEN]" : string.Empty;
-                    var lbl = CreateText(card.transform,
-                        $"[ASSET #{aid}] {a.Name} · {a.Owner} [{a.Lifecycle}]{frz}",
-                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-212f, -2f));
-                    var selBtn = CreateButton(card.transform, "SELECT", new Color(0.18f, 0.36f, 0.50f), () =>
-                    {
-                        if (_custodyObjInput != null) _custodyObjInput.text = aid;
-                        if (_grantUnitInput != null) _grantUnitInput.text = aid;
-                    });
-                    SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-206f, 4f), new Vector2(-148f, -4f));
-                    var showBtn = CreateButton(card.transform, "SHOW", new Color(0.16f, 0.38f, 0.48f), () => _emitCommand?.Invoke(a.ShowCommand));
-                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 4f), new Vector2(-90f, -4f));
-                    var unBtn = CreateButton(card.transform, "UNASSIGN", new Color(0.42f, 0.28f, 0.16f), () => _emitCommand?.Invoke(a.UnassignCommand));
-                    SetRect(unBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-86f, 4f), new Vector2(-6f, -4f));
-                }
-
-                if (custodyDesk.AssetDetail != null)
-                {
-                    var ad = custodyDesk.AssetDetail;
-                    string adId = ad.Id;
-                    string stTag = !string.IsNullOrEmpty(ad.StolenText) ? $" · STOLEN: {ad.StolenText}" : string.Empty;
-                    var card = CreateCardRow(_debtCardsRoot, $"CustodyAssetDetail_{adId}", !string.IsNullOrEmpty(ad.StolenText) ? new Color(0.34f, 0.14f, 0.12f, 0.95f) : new Color(0.10f, 0.24f, 0.32f, 0.95f), 38f);
-                    var lbl = CreateText(card.transform,
-                        $"[ASSET DETAIL #{adId}] Title {ad.TitleOwner} [{ad.Lifecycle}] · {ad.AssignmentText} · Enc: {ad.EncumbranceCount}{stTag}",
-                        10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
-                    for (int e = 1; e <= ad.EncumbranceCount; e++)
-                    {
-                        string relCmd = TacSimEconomyParsers.FormatAssetReleaseCommand(adId, e);
-                        var relRow = CreateCardRow(_debtCardsRoot, $"CustodyEncumbrance_{adId}_{e}", new Color(0.10f, 0.24f, 0.32f, 0.95f), 30f);
-                        var relLbl = CreateText(relRow.transform, $"  Claim {e} of {ad.EncumbranceCount} on asset #{adId}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                        SetRect(relLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-112f, -2f));
-                        var relBtn = CreateConfirmButton(relRow.transform, $"RELEASE #{e}", "CONFIRM", new Color(0.50f, 0.24f, 0.18f), null, () => relCmd);
-                        SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-106f, 4f), new Vector2(-6f, -4f));
-                    }
-                }
-
-                for (int i = 0; i < custodyDesk.Vaults.Count; i++)
-                {
-                    var v = custodyDesk.Vaults[i];
-                    string vid = v.Id;
-                    var card = CreateCardRow(_debtCardsRoot, $"CustodyVaultCard_{vid}", new Color(0.08f, 0.24f, 0.24f, 0.95f), 40f);
-                    var lbl = CreateText(card.transform,
-                        $"[VAULT #{vid}] {v.Name} · owner {v.Owner} [{v.Status}]",
-                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(v.IsActive ? -212f : -140f, -2f));
-                    var useBtn = CreateButton(card.transform, "USE", new Color(0.18f, 0.36f, 0.48f), () => { if (_custodyVaultInput != null) _custodyVaultInput.text = vid; });
-                    SetRect(useBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(v.IsActive ? -206f : -134f, 4f), new Vector2(v.IsActive ? -156f : -84f, -4f));
-                    var showBtn = CreateButton(card.transform, "CONTENTS", new Color(0.16f, 0.42f, 0.40f), () => _emitCommand?.Invoke(v.ShowCommand));
-                    SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(v.IsActive ? -152f : -80f, 4f), new Vector2(v.IsActive ? -84f : -6f, -4f));
-                    if (v.IsActive)
-                    {
-                        var closeBtn = CreateConfirmButton(
-                            card.transform,
-                            "CLOSE",
-                            "CONFIRM CLS",
-                            new Color(0.52f, 0.20f, 0.20f),
-                            onFirstClickPreview: () =>
-                            {
-                                if (_historyOutputText != null)
-                                    _historyOutputText.text = $"<color=#FF9966>Click CONFIRM CLS to close empty vault #{vid}.</color>";
-                            },
-                            sends: () => v.CloseCommand);
-                        SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 4f), new Vector2(-6f, -4f));
-                        _custodyVaultCloseBtns[vid] = closeBtn;
-                    }
-                }
-
-                if (custodyDesk.VaultDetail != null)
-                {
-                    var vd = custodyDesk.VaultDetail;
-                    for (int h = 0; h < vd.HeldObjects.Count; h++)
-                    {
-                        var item = vd.HeldObjects[h];
-                        string oid = item.Id;
-                        var card = CreateCardRow(_debtCardsRoot, $"CustodyVaultHeld_{vd.Id}_{oid}", new Color(0.10f, 0.26f, 0.24f, 0.95f), 38f);
-                        var lbl = CreateText(card.transform,
-                            $"[VAULT #{vd.Id} HOLDS #{oid}] {item.Name}",
-                            11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                        SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-186f, -2f));
-                        var wBtn = CreateButton(card.transform, "WITHDRAW", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(item.WithdrawCommand));
-                        SetRect(wBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 4f), new Vector2(-96f, -4f));
-                        _custodyVaultWithdrawBtns[oid] = wBtn;
-                        var whBtn = CreateButton(card.transform, "TO HERE", new Color(0.20f, 0.38f, 0.50f), () => _emitCommand?.Invoke(item.WithdrawHereCommand));
-                        SetRect(whBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 4f), new Vector2(-6f, -4f));
-                    }
-                }
-
-                for (int i = 0; i < custodyDesk.UnitGrants.Count; i++)
-                {
-                    var g = custodyDesk.UnitGrants[i];
-                    string gid = g.Id;
-                    var card = CreateCardRow(_debtCardsRoot, $"CustodyGrantCard_{gid}", g.IsActive ? new Color(0.12f, 0.20f, 0.32f, 0.95f) : new Color(0.16f, 0.16f, 0.20f, 0.90f), 40f);
-                    string flags = (g.Delegable ? " [DEL]" : string.Empty) + (g.ReturnOnly ? " [RET]" : string.Empty);
-                    var lbl = CreateText(card.transform,
-                        $"[GRANT #{gid}] {g.Capability} · {g.ScopeLabel} · {g.Grantor} -> {g.GranteeLabel}{flags} [{g.Status}]",
-                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(g.IsActive ? -102f : -10f, -2f));
-                    if (g.IsActive)
-                    {
-                        var revBtn = CreateConfirmButton(
-                            card.transform,
-                            "REVOKE",
-                            "CONFIRM REV",
-                            new Color(0.54f, 0.20f, 0.22f),
-                            onFirstClickPreview: () =>
-                            {
-                                if (_historyOutputText != null)
-                                    _historyOutputText.text = $"<color=#FF9966>Click CONFIRM REV to revoke unit grant #{gid}.</color>";
-                            },
-                            sends: () => g.RevokeCommand);
-                        SetRect(revBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 4f), new Vector2(-6f, -4f));
-                        _custodyGrantRevokeBtns[gid] = revBtn;
-                    }
-                }
-
-                if (custodyDesk.Assets.Count == 0 &&
-                    custodyDesk.Vaults.Count == 0 &&
-                    custodyDesk.UnitGrants.Count == 0 &&
-                    custodyDesk.AssetDetail == null &&
-                    custodyDesk.VaultDetail == null &&
-                    !string.IsNullOrEmpty(custodyDesk.LatestNotice))
-                {
-                    var cNote = CreateCardRow(_debtCardsRoot, "CustodyNoticeCard", new Color(0.10f, 0.22f, 0.28f, 0.94f), 34f);
-                    var cnLbl = CreateText(cNote.transform, $"[CUSTODY] {custodyDesk.LatestNotice}", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
-                    SetRect(cnLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
-                }
-            }
-        }
-
         /// <summary>The digest of what the cards of the Industry tab show now. Null when they show nothing.</summary>
         private ulong? _drawnIndustryData;
         /// <summary>How often the Industry tab has drawn its cards.</summary>
@@ -6290,27 +4854,20 @@ namespace TacSim.UI
 
         private void RebuildIndustryOrderCards(IReadOnlyList<string> echoLines, bool onlyIfChanged = false)
         {
-            var wrkDesk = TacSimEconomyParsers.ParseWreckAndLedgerLines(echoLines);
             var autoDesk = TacSimEconomyParsers.ParseAutonomyAndCaptivesLines(echoLines);
             var journeyMindDesk = TacSimEconomyParsers.ParseJourneyLines(echoLines);
-            var campaignDesk = TacSimEconomyParsers.ParseCampaignForcesAndOpsLines(echoLines);
-            var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
             ulong data = TacSimDrawnData.Digest(
-                BayDrawnFrom(), WorksDrawnFrom(), MindDrawnFrom(), wrkDesk, autoDesk,
-                journeyMindDesk, campaignDesk,
+                BayDrawnFrom(), WorksDrawnFrom(), MindDrawnFrom(), autoDesk, journeyMindDesk,
                 _resolveTradeState != null ? _resolveTradeState() : null,
                 // What the advisor takes from the other tabs, and what the player chose.
                 IsJourneyWorkshopOpen ? DrawnFrom(_provingFeed) : null, IsJourneyWorkshopOpen && _reportOf != null ? DrawnFrom(_reportFeed) : null,
-                _lastParsedDebts, JobsAdvisorDrawnFrom(), LatestHistory, LatestFleetCustody, _lastPersonalMarketDesk, LatestTreasuryDesk, LatestMarketDepth,
+                _lastParsedDebts, JobsAdvisorDrawnFrom(), LatestHistory, _lastPersonalMarketDesk, TreasuryDigest(), LatestMarketDepth,
                 _profitAdvisorOpen, PassageDrawn(), _selectedIndustryCategory, _bomRecipeId, _bomBatches, _preflightDestPortId,
-                custodyDesk,
                 ResolveIndustryOrg(), ResolveIndustryBatchQty(), ResolveBayTarget());
             if (onlyIfChanged && data == _drawnIndustryData) return;
             _drawnIndustryData = data;
             IndustryDrawCount++;
             ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
-            LatestWreckAndLedger = wrkDesk;
-            WreckAndLedgerSummarySnapshot = string.Empty;
             LatestAutonomyDesk = autoDesk;
             AutonomySummarySnapshot = string.Empty;
             LatestJourneyWorkshop = journeyMindDesk;
@@ -6319,10 +4876,6 @@ namespace TacSim.UI
             _mindProvingReportNextBtn = null;
             _mindProvingCancelBtns.Clear();
             _mindProvingForgetBtns.Clear();
-            LatestCampaignForcesOps = campaignDesk;
-            CampaignForcesOpsSummarySnapshot = string.Empty;
-            _opCardActivateBtns.Clear();
-            _opCardConcedeBtns.Clear();
             _captiveReleaseBtns.Clear();
             _cabFocusBtn = null;
             _cabHandoffBtn = null;
@@ -6386,14 +4939,8 @@ namespace TacSim.UI
             _baleQuotePartsBtn = null;
             _baleCraftAlloysBtn = null;
             _baleCraftPartsBtn = null;
-            _treasuryLiqAccountsBtn = null;
-            _treasuryLiqApprovalsBtn = null;
-            _treasuryLiqObligationsBtn = null;
+            _treasuryLiqOpenBtn = null;
             _treasuryLiqPriorityBtn = null;
-            _wreckLogScanBtn = null;
-            _wreckLogVaultsBtn = null;
-            _wreckLogInspectDestBtn = null;
-            _wreckLogListLotsBtns.Clear();
             _variantRefitBayBtn = null;
             _variantRefitProspectorBtn = null;
             _variantRefitStandardBtn = null;
@@ -6572,7 +5119,7 @@ namespace TacSim.UI
             _spaceRcsMarketBtn = null;
             
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (!_bayFeed.IsShown && !wrkDesk.HasData && !autoDesk.HasData && !journeyMindDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen && !IsJourneyWorkshopOpen)
+            if (!_bayFeed.IsShown && !autoDesk.HasData && !journeyMindDesk.HasData && !_profitAdvisorOpen && !IsJourneyWorkshopOpen)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -6595,51 +5142,6 @@ namespace TacSim.UI
 
             DrawCoreDesk();
             DrawWorksDesk();
-
-            // Wave OI: Wreck Sites & Endpoint Ledger cards
-            if (wrkDesk.HasData)
-            {
-                var wlParts = new List<string>();
-                if (wrkDesk.WreckSites.Count > 0) wlParts.Add($"Wrecks: {wrkDesk.WreckSites.Count}");
-                if (!string.IsNullOrEmpty(wrkDesk.EndpointHeader)) wlParts.Add(wrkDesk.EndpointHeader);
-                if (wrkDesk.Reservations.Count > 0) wlParts.Add($"Reserves: {wrkDesk.Reservations.Count}");
-                WreckAndLedgerSummarySnapshot = string.Join(" | ", wlParts);
-
-                for (int w = 0; w < wrkDesk.WreckSites.Count; w++)
-                {
-                    var ws = wrkDesk.WreckSites[w];
-                    string wid = ws.WreckId;
-                    string ep = ws.EndpointId;
-                    var wc = CreateCardRow(_industryOrderCardsRoot, $"WreckSiteCard_{wid}_{ep}", new Color(0.16f, 0.22f, 0.30f, 0.95f), 38f);
-                    var wl = CreateText(wc.transform, $"[WRECK #{wid}] in #{ws.SiteId} · Endpoint #{ep}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(wl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-176f, -2f));
-                    var selBtn = CreateButton(wc.transform, "SELECT", new Color(0.18f, 0.36f, 0.48f), () =>
-                    {
-                        if (_wreckIdInput != null) _wreckIdInput.text = wid;
-                        if (_wreckFromEpInput != null) _wreckFromEpInput.text = ep;
-                        if (_invLedgerEpInput != null) _invLedgerEpInput.text = ep;
-                    });
-                    SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-170f, 4f), new Vector2(-106f, -4f));
-                    var listBtn = CreateButton(wc.transform, "LOTS", new Color(0.16f, 0.42f, 0.40f), () => _emitCommand?.Invoke(ws.ListLotsCommand));
-                    SetRect(listBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-102f, 4f), new Vector2(-6f, -4f));
-                }
-
-                if (!string.IsNullOrEmpty(wrkDesk.EndpointHeader))
-                {
-                    string qTag = !string.IsNullOrEmpty(wrkDesk.QuarantineReason) ? $" · QUARANTINED: {wrkDesk.QuarantineReason}" : string.Empty;
-                    var epCard = CreateCardRow(_industryOrderCardsRoot, "InvEndpointLedgerCard", !string.IsNullOrEmpty(wrkDesk.QuarantineReason) ? new Color(0.36f, 0.12f, 0.14f, 0.95f) : new Color(0.08f, 0.20f, 0.28f, 0.95f), 34f);
-                    var epLbl = CreateText(epCard.transform, $"[LEDGER] {wrkDesk.EndpointHeader} · {wrkDesk.PoolRows.Count} pool(s){qTag}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(epLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
-                }
-
-                for (int r = 0; r < wrkDesk.Reservations.Count; r++)
-                {
-                    var res = wrkDesk.Reservations[r];
-                    var rc = CreateCardRow(_industryOrderCardsRoot, $"InvReservationCard_{r}", new Color(0.10f, 0.18f, 0.28f, 0.94f), 34f);
-                    var rl = CreateText(rc.transform, $"[RESERVE] {res.Commodity} · {res.Amount} x {res.ReservationHex} [{res.State}]", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.88f, 0.96f, 1f));
-                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
-                }
-            }
 
             // Wave OJ: Autonomy Posture, Rig Cab Console Handoff, Occator Operational Loans & Captives cards
             if (autoDesk.HasData)
@@ -6755,47 +5257,6 @@ namespace TacSim.UI
                 }
             }
             if (IsJourneyWorkshopOpen) DrawProvingBench();
-
-            // Wave OP: Declared Operations cards
-            if (campaignDesk.HasData)
-            {
-                CampaignForcesOpsSummarySnapshot = campaignDesk.Operations.Count > 0 ? $"Ops: {campaignDesk.Operations.Count}" : string.Empty;
-
-                for (int oi = 0; oi < campaignDesk.Operations.Count; oi++)
-                {
-                    var op = campaignDesk.Operations[oi];
-                    string oid = op.Id;
-                    string stTag = !string.IsNullOrEmpty(op.State) ? op.State.ToUpperInvariant() : (op.NoticeOnly ? "DEFENDER NOTICE" : "DECLARED");
-                    string objPart = !string.IsNullOrEmpty(op.Objective) ? $" · {op.Objective}" : string.Empty;
-                    var oc = CreateCardRow(_industryOrderCardsRoot, $"CampaignOpCard_{oid}", new Color(0.14f, 0.18f, 0.30f, 0.95f), 40f);
-                    var ol = CreateText(oc.transform, $"[{oid.ToUpperInvariant()} {stTag}] win {op.WindowOpen}-{op.WindowClose}{objPart}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-212f, -2f));
-                    var fullBtn = CreateButton(oc.transform, "PLAN", new Color(0.18f, 0.38f, 0.50f), () =>
-                    {
-                        if (_opIdInput != null) _opIdInput.text = oid;
-                        _emitCommand?.Invoke(op.ShowFullCommand);
-                    });
-                    SetRect(fullBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-206f, 4f), new Vector2(-120f, -4f));
-                    if (!string.IsNullOrEmpty(op.ActivateCommand))
-                    {
-                        string actCmd = op.ActivateCommand;
-                        var actBtn = CreateConfirmButton(oc.transform, "ACTIVATE", "CONFIRM", new Color(0.16f, 0.48f, 0.36f),
-                            () => NotifyIndustryConfirm(actCmd),
-                            () => actCmd);
-                        SetRect(actBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
-                        _opCardActivateBtns[oid] = actBtn;
-                    }
-                    else if (!string.IsNullOrEmpty(op.ConcedeCommand))
-                    {
-                        string conCmd = op.ConcedeCommand;
-                        var conBtn = CreateConfirmButton(oc.transform, "CONCEDE", "CONFIRM", new Color(0.54f, 0.20f, 0.22f),
-                            () => NotifyIndustryConfirm(conCmd),
-                            () => conCmd);
-                        SetRect(conBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-114f, 4f), new Vector2(-6f, -4f));
-                        _opCardConcedeBtns[oid] = conBtn;
-                    }
-                }
-            }
 
             // Wave OQ: Live Refining Profit Analyzer ("Smelt vs Sell Raw") & Corridor Hazard Trade Matrix cards
             if (_profitAdvisorOpen && tradeForIndustry != null)
@@ -6918,9 +5379,7 @@ namespace TacSim.UI
                 }
 
                 // Wave OS: Volume-Aware Round-Trip Net Profit Circuits & Co-op Charter Buyout Forecaster
-                ParsedCoopStatement parsedCoop = (tradeForIndustry.CoopStatementLines != null && tradeForIndustry.CoopStatementLines.Count > 0)
-                    ? TacSimEconomyParsers.ParseCoopStatementLines(tradeForIndustry.CoopStatementLines)
-                    : null;
+                ParsedCoopStatement parsedCoop = tradeForIndustry.Charter.Statement;
                 LatestRoundTripCircuits = TacSimEconomyParsers.BuildRoundTripCircuitPlan(tradeForIndustry, parsedCoop, 5)
                     .FindAll(loop => ClearsForLeg(tradeForIndustry, loop.OriginPortId, loop.DestPortId));
                 for (int ci = 0; ci < LatestRoundTripCircuits.Count; ci++)
@@ -6968,19 +5427,16 @@ namespace TacSim.UI
                     ? (bf.ReadyForBuyout
                         ? $"[BUYOUT READY {bf.ProgressPct}%] {bf.HullName} ({bf.Mark}) · Cash {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.AvailableCashMinor)} / {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.BuyoutMinor)}"
                         : $"[CHARTER {bf.ProgressPct}%] {bf.HullName} ({bf.Mark}) · Shortfall {TacSimEconomyParsers.FormatMinorCreditsCompact(bf.RemainingShortfallMinor)}")
-                    : "[CHARTER FORECAST] No active Co-op statement loaded — refresh +coop/statement";
+                    : "[CHARTER FORECAST] You hold no charter, or none was read yet";
                 var bfc = CreateCardRow(_industryOrderCardsRoot, "CoopBuyoutForecastCard", bf.ReadyForBuyout ? new Color(0.08f, 0.32f, 0.22f, 0.96f) : new Color(0.14f, 0.20f, 0.28f, 0.96f), 40f);
                 var bfl = CreateText(bfc.transform, bfSummary, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(bfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-220f, -2f));
-                string stmtCmd = bf.StatementCommand;
-                _buyoutRefreshBtn = CreateButton(bfc.transform, "STATEMENT", new Color(0.18f, 0.38f, 0.52f), () => _emitCommand?.Invoke(stmtCmd));
+                _buyoutRefreshBtn = CreateButton(bfc.transform, "REFRESH", new Color(0.18f, 0.38f, 0.52f), tradeForIndustry.Charter.AskCharter);
                 SetRect(_buyoutRefreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-214f, 4f), new Vector2(-114f, -4f));
-                if (!string.IsNullOrEmpty(bf.BuyoutCommand))
+                var buyOut = TacSimTreasury.CharterActs(tradeForIndustry.Charter.Coop.Data ?? JsonNode.Null)[0];
+                if (buyOut.IsOn)
                 {
-                    string boCmd = bf.BuyoutCommand;
-                    _buyoutSignBtn = CreateConfirmButton(bfc.transform, "BUY OUT", "CONFIRM", new Color(0.14f, 0.52f, 0.34f),
-                        () => NotifyIndustryConfirm(boCmd),
-                        () => boCmd);
+                    _buyoutSignBtn = CreateAdvisedButton(bfc.transform, buyOut);
                     SetRect(_buyoutSignBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -7459,62 +5915,18 @@ namespace TacSim.UI
                     SetRect(_baleQuotePartsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-82f, 4f), new Vector2(-6f, -4f));
                 }
 
-                // Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner
-                LatestTreasuryLiquidity = TacSimEconomyParsers.BuildTreasuryLiquidityAdvisor(LatestTreasuryDesk);
+                // Wave PF: Treasury Liquidity & Governance Action Advisor
+                LatestTreasuryLiquidity = TacSimTreasury.Advise(_treasuryFeed);
                 var tlq = LatestTreasuryLiquidity;
                 var tlqc = CreateCardRow(_industryOrderCardsRoot, "TreasuryLiquidityCard", tlq.Status == "liquid" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.32f, 0.16f, 0.14f, 0.96f), 40f);
-                var tlql = CreateText(tlqc.transform, $"[TREASURY: {tlq.StatusLabel}] Free {TacSimEconomyParsers.FormatMinorCreditsCompact(tlq.FreeLiquidCapitalMinor)} / {TacSimEconomyParsers.FormatMinorCreditsCompact(tlq.TotalTreasuryBalanceMinor)} (Held {TacSimEconomyParsers.FormatMinorCreditsCompact(tlq.TotalHeldCapitalMinor)})", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                var tlql = CreateText(tlqc.transform, $"[TREASURY: {tlq.StatusLabel}] Free {TacSimTreasury.SumText(tlq.AvailableMinor)} / {TacSimTreasury.SumText(tlq.PostedMinor)} (Held {TacSimTreasury.SumText(tlq.HeldMinor)})", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(tlql.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-384f, -2f));
-                string tAccCmd = tlq.RefreshAccountsCommand;
-                string tAppCmd = tlq.RefreshApprovalsCommand;
-                string tOblCmd = tlq.RefreshObligationsCommand;
-                _treasuryLiqAccountsBtn = CreateButton(tlqc.transform, "ACCTS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tAccCmd));
-                SetRect(_treasuryLiqAccountsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-378f, 4f), new Vector2(-318f, -4f));
-                _treasuryLiqApprovalsBtn = CreateButton(tlqc.transform, $"APPR ({tlq.ActionableApprovalCount})", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(tAppCmd));
-                SetRect(_treasuryLiqApprovalsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-312f, 4f), new Vector2(-236f, -4f));
-                _treasuryLiqObligationsBtn = CreateButton(tlqc.transform, "OBLIG", new Color(0.22f, 0.34f, 0.48f), () => _emitCommand?.Invoke(tOblCmd));
-                SetRect(_treasuryLiqObligationsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-230f, 4f), new Vector2(-164f, -4f));
-                if (!string.IsNullOrEmpty(tlq.PriorityActionCommand))
+                _treasuryLiqOpenBtn = CreateButton(tlqc.transform, $"OPEN TREASURY ({tlq.ActionableApprovalCount} TO SIGN)", new Color(0.18f, 0.36f, 0.50f), () => OnTreasuryRequested?.Invoke());
+                SetRect(_treasuryLiqOpenBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-378f, 4f), new Vector2(-164f, -4f));
+                if (tlq.Priority != null)
                 {
-                    string tpCmd = tlq.PriorityActionCommand;
-                    string tpLbl = tlq.PriorityActionLabel;
-                    _treasuryLiqPriorityBtn = tlq.PriorityRequiresConfirm
-                        ? CreateConfirmButton(tlqc.transform, tpLbl, "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
-                            () => NotifyIndustryConfirm(tpCmd),
-                            () => tpCmd)
-                        : CreateButton(tlqc.transform, tpLbl, new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(tpCmd));
+                    _treasuryLiqPriorityBtn = CreateAdvisedButton(tlqc.transform, tlq.Priority);
                     SetRect(_treasuryLiqPriorityBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-158f, 4f), new Vector2(-6f, -4f));
-                }
-
-                LatestWreckRecoveryLogistics = TacSimEconomyParsers.BuildWreckRecoveryLogisticsAdvisor(wrkDesk, LatestFleetCustody, tradeForIndustry);
-                var wrl = LatestWreckRecoveryLogistics;
-                string destTag = !string.IsNullOrEmpty(wrl.RecommendedDestEndpointId) ? $" · Dest #{wrl.RecommendedDestEndpointId}" : string.Empty;
-                var wrlc = CreateCardRow(_industryOrderCardsRoot, "WreckRecoveryLogisticsCard", wrl.Quarantined ? new Color(0.36f, 0.14f, 0.14f, 0.96f) : new Color(0.10f, 0.24f, 0.28f, 0.96f), 40f);
-                var wrll = CreateText(wrlc.transform, $"[WRECK LOGISTICS: {wrl.StatusLabel}] Pools {wrl.ActivePoolCount} · Res {wrl.HeldReservationCount}{destTag}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(wrll.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-290f, -2f));
-                string wScnCmd = wrl.RefreshWrecksCommand;
-                string wVltCmd = wrl.RefreshVaultsCommand;
-                _wreckLogScanBtn = CreateButton(wrlc.transform, "WRECKS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wScnCmd));
-                SetRect(_wreckLogScanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-284f, 4f), new Vector2(-206f, -4f));
-                _wreckLogVaultsBtn = CreateButton(wrlc.transform, "VAULTS", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(wVltCmd));
-                SetRect(_wreckLogVaultsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-126f, -4f));
-                if (!string.IsNullOrEmpty(wrl.InspectDestPoolCommand))
-                {
-                    string wDstCmd = wrl.InspectDestPoolCommand;
-                    _wreckLogInspectDestBtn = CreateButton(wrlc.transform, $"DEST #{wrl.RecommendedDestEndpointId}", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(wDstCmd));
-                    SetRect(_wreckLogInspectDestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-6f, -4f));
-                }
-                for (int wsi = 0; wsi < wrl.Sites.Count && wsi < 4; wsi++)
-                {
-                    var ws = wrl.Sites[wsi];
-                    string wid = ws.WreckId;
-                    string lCmd = ws.ListLotsCommand;
-                    var wsc = CreateCardRow(_industryOrderCardsRoot, $"WreckLogSite_{wid}", new Color(0.12f, 0.20f, 0.28f, 0.94f), 30f);
-                    var wsl = CreateText(wsc.transform, $"  Wreck #{wid} (in #{ws.SiteId}) · Endpoint #{ws.EndpointId}", 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(wsl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-114f, -2f));
-                    var lBtn = CreateButton(wsc.transform, "WRECK LOTS", new Color(0.16f, 0.46f, 0.36f), () => _emitCommand?.Invoke(lCmd));
-                    SetRect(lBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 3f), new Vector2(-6f, -3f));
-                    _wreckLogListLotsBtns[wid] = lBtn;
                 }
 
                 // Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor
@@ -7694,14 +6106,13 @@ namespace TacSim.UI
                 string nwDebtsCmd = nwa.CheckDebtsCommand;
                 string nwLockerCmd = nwa.CheckLockerCommand;
                 string nwMineCmd = nwa.CheckMineCommand;
-                string nwAccCmd = nwa.CheckAccountsCommand;
                 _netWorthDebtsBtn = CreateButton(nwac.transform, "DEBTS", new Color(0.20f, 0.34f, 0.48f), () => _emitCommand?.Invoke(nwDebtsCmd));
                 SetRect(_netWorthDebtsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-310f, 4f), new Vector2(-238f, -4f));
                 _netWorthLockerBtn = CreateButton(nwac.transform, "LOCKER", new Color(0.20f, 0.34f, 0.48f), () => _emitCommand?.Invoke(nwLockerCmd));
                 SetRect(_netWorthLockerBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-232f, 4f), new Vector2(-160f, -4f));
                 _netWorthMineBtn = CreateButton(nwac.transform, "BOOK", new Color(0.20f, 0.34f, 0.48f), () => _emitCommand?.Invoke(nwMineCmd));
                 SetRect(_netWorthMineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-154f, 4f), new Vector2(-86f, -4f));
-                _netWorthAccountsBtn = CreateButton(nwac.transform, "ACCTS", new Color(0.20f, 0.34f, 0.48f), () => _emitCommand?.Invoke(nwAccCmd));
+                _netWorthAccountsBtn = CreateButton(nwac.transform, "ACCTS", new Color(0.20f, 0.34f, 0.48f), () => OnTreasuryRequested?.Invoke());
                 SetRect(_netWorthAccountsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 4f), new Vector2(-6f, -4f));
 
                 LatestRepairBudget = TacSimBayDesk.Budget(deskBay, tradeForIndustry.HasCreditBalance ? tradeForIndustry.CreditsMinor : (long?)null);
@@ -7851,8 +6262,7 @@ namespace TacSim.UI
                 }
 
                 // Wave PP: Polity Customs & Duty Exposure Auditor + Emergency Stockout & Orbital Reach Premium Scanner
-                var standing = TacSimEconomyParsers.ParseAccountStandingLines(tradeForIndustry?.AccountStandingLines);
-                string licenseState = standing.HasLicense ? standing.LicenseState : null;
+                var licenseState = TacSimTreasury.LicenseStands(tradeForIndustry.Charter.License);
                 LatestPolityCustomsDuty = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(tradeForIndustry, licenseState, parsedClaims);
                 var pcd = LatestPolityCustomsDuty;
                 var pcdc = CreateCardRow(_industryOrderCardsRoot, "PolityCustomsDutyCard", pcd.Status == "restricted_risk" ? new Color(0.36f, 0.14f, 0.14f, 0.96f) : (pcd.Status == "duty_exposure" ? new Color(0.28f, 0.22f, 0.12f, 0.96f) : new Color(0.08f, 0.26f, 0.24f, 0.96f)), 40f);
@@ -7985,8 +6395,7 @@ namespace TacSim.UI
                 var fuoc = CreateCardRow(_industryOrderCardsRoot, "FacilityUpkeepOwnershipCard", fuo.Status == "reserve_funded" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.20f, 0.12f, 0.96f), 40f);
                 var fuol = CreateText(fuoc.transform, $"[FACILITY BURN: {fuo.StatusLabel}] {fuo.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(fuol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-114f, -2f));
-                string fuoAccCmd = fuo.ListAccountsCommand;
-                _facUpkeepAccountsBtn = CreateButton(fuoc.transform, "ACCOUNTS", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(fuoAccCmd));
+                _facUpkeepAccountsBtn = CreateButton(fuoc.transform, "ACCOUNTS", new Color(0.14f, 0.48f, 0.34f), () => OnTreasuryRequested?.Invoke());
                 SetRect(_facUpkeepAccountsBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
 
                 // Wave PT: Surface Mining Site Directory & Bonded Paper Planner + Hull Resale Admission Checklist

@@ -32,9 +32,6 @@ import {
   buildSpaceInterdictionThreatAdvisor,
   buildSurfaceRaiderThreatAdvisor,
   parseJourneyLines,
-  parseTreasuryGovernanceLines,
-  parseFleetCustodyLines,
-  parseWreckAndLedgerLines,
   planLabel,
   SequentialBatchDispatcher,
 } from "./economy";
@@ -200,34 +197,15 @@ describe("a plan button", () => {
 });
 
 describe("the desks", () => {
-  it("drop a list's old rows and its old page mark when the new answer starts (B-081)", () => {
+  it("drop a list's old rows when the new answer starts (B-081)", () => {
     const { port } = store();
-    const approval = (id: number) => `#${id} — requested by Mara, 1 approval(s) so far, account(s) #3`;
-    const approvals = () => parseTreasuryGovernanceLines(port.treasuryDeskLines).approvals.map((a) => a.id);
-    answer(port, "@account/list", "#3 Till tacsim:credit = 100.00cr [active]");
-    answer(port, "@econ/approvals", approval(7), approval(8));
-    expect(approvals()).toEqual(["7", "8"]);
-    // Nothing goes before the answer does, and no other list goes with it.
-    port.recordOutboundCommand("@econ/approvals");
-    expect(approvals()).toEqual(["7", "8"]);
-    port.observeSys(approval(8));
-    expect(approvals()).toEqual(["8"]);
-    expect(parseTreasuryGovernanceLines(port.treasuryDeskLines).accounts).toHaveLength(1);
-
-    const asset = (id: number) => `#${id} Hauler ${id} — Mara [Active]`;
-    const assets = () => {
-      const desk = parseFleetCustodyLines(port.fleetCustodyLines);
-      return [desk.assets.map((a) => a.id), desk.assetsNextAfter];
-    };
-    answer(port, "@asset/list", asset(1), asset(2), "(more — @asset/list after=#2)");
-    expect(assets()).toEqual([["1", "2"], "2"]);
-    // The next page keeps the first, and the last page has no mark of its own.
-    answer(port, "@asset/list after=#2", asset(3));
-    expect(assets()).toEqual([["1", "2", "3"], null]);
-    answer(port, "@asset/list", asset(3));
-    expect(assets()).toEqual([["3"], null]);
-    answer(port, "@asset/list", "No assets.");
-    expect(assets()).toEqual([[], null]);
+    const held = (id: number) => `Vale Oru (#${id}): held aboard the Moth, fit, for 3 IC h.`;
+    answer(port, "+ship/captives", held(1), held(2));
+    expect(port.autonomyAndCaptivesLines).toEqual([held(1), held(2)]);
+    answer(port, "+ship/captives", held(3));
+    expect(port.autonomyAndCaptivesLines).toEqual([held(3)]);
+    answer(port, "+ship/captives", "You hold nobody aboard.");
+    expect(port.autonomyAndCaptivesLines).toEqual(["You hold nobody aboard."]);
   });
 });
 
@@ -267,33 +245,6 @@ describe("a paced run of commands", () => {
 });
 
 describe("lists and buttons of the desks (unit T-2)", () => {
-  const ECONOMY = rust("mush-economy/src/commands.rs");
-
-  it("says that a treasury list was cut, and what came of an approval (B-246)", () => {
-    const cut = one(ECONOMY, /info\(ctx, format!\("(\(\{extra\} more\))"\)\)/);
-    const needed = one(ECONOMY, /"(Approval required: request #\{id\}\. Nothing has moved\.)"/);
-    const approved = one(ECONOMY, /"(Approved request #\{id\}\.)"/);
-    const denied = one(ECONOMY, /"(Denied request #\{id\}; it is canceled\.)"/);
-    const { port } = store();
-    const desk = () => parseTreasuryGovernanceLines(port.treasuryDeskLines);
-    const hold = (n: number) => `#${n} #1 5.00cr [held]`;
-    answer(port, "@hold/list", hold(1), say(cut, { extra: "3" }));
-    answer(port, "@account/list", "#1 Ops cr = 9.00cr [Active]", say(cut, { extra: "12" }));
-    expect(desk().notShown).toEqual({ holds: 3, accounts: 12 });
-    answer(port, "@account/list", "#1 Ops cr = 9.00cr [Active]");
-    expect(desk().notShown).toEqual({ holds: 3 });
-    // The next answers are whole, and the end of the old one does not pass to the list before it.
-    const next = store().port;
-    answer(next, "@hold/list", hold(1));
-    answer(next, "@account/list", "#1 Ops cr = 9.00cr [Active]", say(cut, { extra: "12" }));
-    answer(next, "@account/list", "#1 Ops cr = 9.00cr [Active]");
-    expect(parseTreasuryGovernanceLines(next.treasuryDeskLines).notShown).toEqual({});
-    for (const words of [needed, approved, denied]) {
-      answer(port, "@econ/approvals", say(words, { id: "9" }));
-      expect(desk().latestNotice).toBe(say(words, { id: "9" }));
-    }
-  });
-
   it("offers no departure after a dry run of a lane route, and says why (B-242)", () => {
     const end = one(rust("mush-sim/src/commands.rs"), /"(Nothing was written\. \{end\})"/);
     const why = one(rust("tacsim/src/port/voyage.rs"), /LANE_UNPLANNED: &str =\s*"([^"]+)"/);
@@ -302,13 +253,6 @@ describe("lists and buttons of the desks (unit T-2)", () => {
     answer(port, "@journey/plan #77=ceres_stickney", "Planned journey #0 for Lark on route `ceres_stickney` — Cruising, leg 0/2.", refused);
     const desk = parseJourneyLines(port.journeyWorkshopLines);
     expect([desk.journeyDetail?.isPlanned, desk.journeyDetail?.commitDepartCommand, desk.latestNotice]).toEqual([true, null, refused]);
-  });
-
-  it("reads an active extraction license (B-275)", () => {
-    const words = one(rust("mush-industry/src/commands.rs"), /"(Extraction license in \{\}: \{status:\?\}\.)"/);
-    const read = (status: string) =>
-      buildPolityCustomsDutyAdvisor(null, words.replace("{}", "cr").replace("{status:?}", status)).licenseLabel;
-    expect([read("Active"), read("Suspended"), read("Unknown")]).toEqual(["Active", "Suspended", "Unverified"]);
   });
 
   it("goes on collecting after an order whose escrow is empty (B-260)", () => {

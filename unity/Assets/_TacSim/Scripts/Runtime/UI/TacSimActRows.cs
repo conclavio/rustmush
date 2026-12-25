@@ -67,6 +67,12 @@ namespace TacSim.UI
         private string _line;
         private readonly List<Row> _pool = new List<Row>();
 
+        /// <summary>
+        /// Whether the list is being read again. An act that takes one press waits then, so that it goes out once. One with a
+        /// second press goes out also then: it is sent once anyway, and the player has confirmed it.
+        /// </summary>
+        public Func<bool> OnePressWaits = () => false;
+
         /// <param name="listLine">Stands under the rows: that there are none, or not all.</param>
         /// <param name="across">About how many characters go on one line.</param>
         /// <param name="send">Sends a command and asks again for what it changes.</param>
@@ -169,6 +175,7 @@ namespace TacSim.UI
                 act.Local();
                 return;
             }
+            if (act.Names == null && OnePressWaits()) return;
             if (act.Names != null && !_twice.Press(act.Command, act.Names, armed => ShowArmed(slot, armed))) return;
             _send(act.Command);
             if (act.Names == null) return;

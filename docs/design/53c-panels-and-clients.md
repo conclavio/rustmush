@@ -7,7 +7,7 @@ any client reads printed text (CL.42 to CL.62).
 
 Read at `e93adf7f1`. `port.operations` and `port.network` were read at `70769acb8` (branch
 `claude/w2-feeds-fleet`), where they are still being mended, so line numbers for those two feeds are from there.
-Line numbers will drift. The plan itself was made without building or running anything. **CL.30 (§5.3), CL.34 (§5.7) and CL.55b (§5.17) are built.**
+Line numbers will drift. The plan itself was made without building or running anything. **CL.30 (§5.3), CL.34 (§5.7), CL.54 (§5.16) and CL.55 (§5.17) are built.**
 **The small desks were read later, at `8341ef88d`,** so the line numbers in the units CL.42 to CL.62 and in rows 71 to 92
 of the map are from there.
 
@@ -123,8 +123,8 @@ touches the third and B-535 the seventh.
 |---|---|---|
 | **`@vault/close` does not see goods.** A full locker or a ship's hold counts as empty. Two presses close it, then nothing in it can be moved or sold, and only staff can open it again | `vault_close:4461` in `crates/mush-economy/src/commands.rs` | CL.48, as its first pull request, before CL.28c |
 | **`@op/join` refuses every player's ship.** It asks who controls the object, and a ship belongs to the owner of the content | `may_commit_unit:139` in `crates/mush-campaign/src/commands.rs`; `T/port/hull.rs:12` | Q-53-36, the pull request after CL.45b (§3.16) |
-| **To activate an operation reserves money that nothing names,** neither the second press nor any command (against Q-53-7) | `render:181` in `crates/mush-campaign/src/render.rs` | CL.45a, CL.55a |
-| Unity writes DECLARED on every operation in the list, also on one that is running or over | `TacSimEconomyPanels.cs:10971` | CL.55a |
+| **To activate an operation reserves money that nothing names,** neither the second press nor any command (against Q-53-7) | `render:181` in `crates/mush-campaign/src/render.rs` | CL.45a, CL.55a, built |
+| Unity writes DECLARED on every operation in the list, also on one that is running or over | the reader, which is gone | CL.55a, built |
 | A taken seat shows Activate to everybody to whom it was offered. After a restart of the server even the one who took it is refused, and each press pages staff | `seat_list:373`, `seat_activate:551` in `crates/mush-campaign/src/seatcmd.rs` | CL.45b, CL.58 |
 | Decline writes nothing, so the seat is back on the list with the next answer | `seat_decline:528`, the same file | CL.58 |
 | By a bare name, a guest can be let in or sent away only when they stand in the same room. Else the answer is "No such player." By `#123` or `*name` it works from anywhere | `cmd_guest:2195` in `crates/mush-housing/src/commands.rs`; `match_object:35` in `crates/mush-core/src/matchit.rs` | CL.43 |
@@ -211,12 +211,12 @@ client reads its text any more.
 | 44 | Public depth | — | — | — | `port.finance` `order_depth` | fields | CL.31, built |
 | 45 | Debts and fines | — | — | — | `port.finance` `obligations` | fields | CL.31, built |
 | 46 | Credit line | — | — | — | `port.finance` `credit` | ready | CL.31, built |
-| 47 | Lots of a vault | `E:3749` | `U:2285` | — | `port.finance` `lots` | section | CL.39 |
-| 48 | Co-op statement, buyout and release | `E:2981` | `U:1859` | raw | `port.finance` `coop` | fields | CL.39 |
-| 49 | Enrolling in the Co-op | none: the web's card is fixed text | — | raw | `port.finance` `coop_offer` | section | CL.39 |
-| 50 | Prospecting license | `E:5551`, `:22262` | `U:4123`, `:19225` | — | `port.operations` `license` | fields | CL.39 |
-| 51 | Treasury: accounts, approvals, holds | `E:7735-7739` | `U:6495-6503` | — | `port.finance` `accounts`, `approvals`, `holds` | section | CL.39 |
-| 52 | Treasury: obligations and contracts | `E:7741-7743` | `U:6507-6511` | — | `port.finance` `obligations`, `contracts` | fields | CL.39. The fines of the World window, from the same `obligations`: CL.40a, built |
+| 47 | Lots of a vault | — | — | — | `port.finance` `lots` | section | CL.39, built |
+| 48 | Co-op statement, buyout and release | — | — | — | `port.finance` `coop` | fields | CL.39, built |
+| 49 | Enrolling in the Co-op | — | — | — | `port.finance` `coop_offer` | section | CL.39, built |
+| 50 | Prospecting license | — | — | — | `port.operations` `license` | fields | CL.39, built |
+| 51 | Treasury: accounts, approvals, holds | — | — | — | `port.finance` `accounts`, `approvals`, `holds` | section | CL.39, built |
+| 52 | Treasury: obligations and contracts | — | — | — | `port.finance` `obligations`, `contracts` | fields | CL.39, built. The fines of the World window, from the same `obligations`: CL.40a, built |
 | | **The World and Squad windows** | | | | | | |
 | 54 | Factions, the dossier of one, and standing with its receipts | — | — | — | `port.network` `factions`, `my_memberships`, `stances`, `regions` | ready | CL.40a, built |
 | 55 | Territory, with each region's place on the map | — | — | — | `port.network` `regions` | ready | CL.40a, built |
@@ -236,16 +236,16 @@ client reads its text any more.
 | 74 | Stakeout and interception | — | — | — | `atlas.travel` `watch` | feed | CL.57a, built |
 | 75 | Seats of an operation, offered and driven | — | — | — | `campaign` `seats` | feed | CL.58, built |
 | 76 | Muster and roster lock | — | — | — | `campaign` `muster`, with `operations` to choose from | feed | CL.58, built |
-| 77 | Declared operations | `economy.ts:10252` | `U:11464` | — | `campaign` `operations` | feed | CL.55a |
+| 77 | Declared operations | — | — | — | `campaign` `operations` | feed | CL.55a, built |
 | 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete (Q-53-35) | CL.55b |
 | 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete (Q-53-35) | CL.55b |
 | 80 | The Isidis operation | — | — | — | `port.network` `isidis_operation` | section | CL.60, built |
 | 81 | Relay foundry | — | — | — | `port.network` `relay_foundry` | section | CL.59, built |
 | 82 | The relief cruiser's program (`+relayfleet`) | — | — | — | `port.network` `relay_fleet` | section | CL.59, built |
-| 83 | Assets | `economyLines.ts:2087-2092` | `U:6874-6894` | — | `port.finance` `assets` | section | CL.54b |
-| 84 | Vaults, with those of a lost ship | `economyLines.ts:2086`, `:2093-2095`, `:2196` | `U:6870`, `:6898-6906`, `:8156` | — | `port.finance` `vaults`, `lots` | section | CL.54a |
-| 85 | Unit grants | `economy.ts:6458` | `U:7106` | — | `port.fleet` `unit_grants` | section | CL.54b |
-| 86 | Pool ledger and reservations of a vault | `economyLines.ts:2199-2205` | `U:8164-8188` | — | the reply itself | text | CL.54a |
+| 83 | Assets | — | — | — | `port.finance` `assets` | section | CL.54b, built |
+| 84 | Vaults, with those of a lost ship | — | — | — | `port.finance` `vaults`, `lots` | section | CL.54a, built |
+| 85 | Unit grants | — | — | — | `port.fleet` `unit_grants` | section | CL.54b, built |
+| 86 | Pool ledger and reservations of a vault | — | — | — | the reply itself | text | CL.54a, built |
 | 87 | Carrier journeys | `economyLines.ts:2688-2697` | `U:10504-10522` | — | `port.fleet` `hulls` | fields | CL.53 |
 | 88 | Simulator history | — | — | — | `port.trade` `simulator_history` | section | CL.52, built |
 | 89 | Site builder | — | — | — | `build` | feed | CL.61, built |
@@ -1687,7 +1687,7 @@ name first:
 | `parseDebtLines` and its twin | `TacsimWorldModal.svelte:184`; `TacSimSceneAndIntelModal.cs:2351`. Both take the amount of a fine | CL.31 |
 | `parseMiningClaimsLines` | `QuarryScreen.svelte` | CL.38b |
 | `parseAccountStandingLines` and its twin | for the license: `ChartScreen.svelte:108`, `TacsimSceneDeck.svelte:2094`, `TacSimMissionOverlays.cs:2865`, `TacSimSolarSystemMap.cs:1221`. For the credit line and the license: `TacSimCharacterSheet.cs:1265` | CL.31 the credit, CL.39 the rest |
-| `ParseCoopStatementLines` | `TacSimCharacterSheet.cs` | CL.39 |
+| `ParseCoopStatementLines` | `TacSimCharacterSheet.cs` | CL.39, gone |
 
 **The list that keeps it so.** CL.20 adds `crates/mush-contract-tests/client-text-readers.toml`: one row for each
 parser, listener and hidden command, with its client, its file and the unit that deletes it. A test in
@@ -1961,8 +1961,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   A bale that was not read is unknown: the card for spares then calls nothing ready or short.
 - What the bay can do depends on what is in the hold, and no hint tells the bay of that. So the clients ask for it
   again after the player's own trades and in another room, and there is a Refresh button.
-- `parseBayQuoteCreditsMinor` had readers that belong to CL.36, CL.37 and CL.39. It stays with them as
-  `creditsTextMinor`.
+- `parseBayQuoteCreditsMinor` had readers that belong to CL.36, CL.37 and CL.39. It went with the last of them.
 - `+bay` is hidden no more. Who types it reads the answer in the log.
 - **Left for CL.35b:** the refit of a Dray. `refit[]` is not in `hulls` yet, so `evaluateCoopDrydockReadiness` and
   its twin stay, with three checks of the client's own. They read `needs_repair` and `last_order` of the bay now, and
@@ -2013,8 +2012,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - Left for CL.36b: the ship's berth for a mind.
 
 **CL.36b is built, with these differences.** Each of these holds on the web and in Unity:
-- **It is a desk of its own on the Industry tab,** "Mind aboard", and the button Ship Mind & Wrecks opens it with the desk for wrecks
-  and vaults. It shows the ship that the player commands, `is_commanded` of `hulls`, and no other. `mind_berth_words.json`
+- **It is a desk of its own on the Industry tab,** "Mind aboard", and the button Ship Mind opens it. It shows the ship that the player commands, `is_commanded` of `hulls`, and no other. `mind_berth_words.json`
   beside the web's fixtures holds the two clients to the same words. The rules are in `mindBerth.ts` and `TacSimMindBerth.cs`.
 - **The words are those of `+ship/mind`.** The class of the core that the command prints is not in the feed, so it does not show.
 - Seal and Unseal are drawn from `can_seal` and `can_unseal`, and take the second press, which says what each does. The
@@ -2024,8 +2022,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   posture follow the gates of the ship. What the game answers to such a command stands on the status line for some seconds, as plain
   text, because only that line says what is wrong with a license. The box for the license starts empty, and not with 1.
 - The terminal has no desk for it. `+ship/mind` is typed there, as before.
-- `+ship/mind` is hidden no more. Of the family `wreckAndLedger` only the wrecks, the pools and the reservations are left, which are
-  of CL.54a, so `+bay` has no reader on the web now.
+- `+ship/mind` is hidden no more. With CL.54a that ended the family `wreckAndLedger`.
 
 ### 5.10 CL.37 — jobs and crew
 
@@ -2135,6 +2132,50 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Lists | families `coopStatement`, `accountStanding`, `treasuryDesk`, `inventoryLots`; 11 hidden commands |
 | Tests | `TacSimWaveOETreasuryAndGovernanceTests`, half of `TacSimWavePFTreasuryLiquidityAndWreckLogisticsTests`, `TacSimWaveOSRoundTripAndBuyoutForecastTests`; the treasury and Co-op cases of `economy.test.ts` |
 | Done when | an approver sees the amount and the payee, escrow has no Release button, and the first condition can be attested |
+
+**Built, with these differences.** The words are the same on all three clients, and each has the same tests against
+`port_finance.json` and `port_operations.json`. They stand in `treasury.ts`, `TacSimTreasury.cs` and
+`treasury_desk.rs`.
+- **Every act that spends or ends something takes a second press,** and the first names its figures from the frame. When a
+  figure is not there the button is off (Q-53-7). When it changes, the press asks anew. The act goes out once, and waits
+  until its section was read again. Signing on with the Co-op, a buyout, a hand-back and a term of the license count here
+  too. To deny a request without its amount is allowed.
+- **Splitting and merging lots take one press on the web and in Unity,** because each undoes the other. In the terminal a
+  merge takes two, as every act of a desk does there, and how many to split off is typed in the input box.
+- **A merge takes all the lots that are alike,** 16 at most, and names how many. The boxes to choose some of them are gone.
+  `@inv/merge` still takes any.
+- **A hold for the player is taken whole,** into an account of the one whom it is for, with a button for each. A part of it
+  is for the typed command. An escrow has no button at all, and says which contract moves it.
+- **An act on a contract that belongs to another state has no button,** unless the server allows it: a contract in force
+  has no Accept. The three acts on a debt are not offered to the one who owes.
+- **Accept goes out with `as=` and the `accept_as` of the row,** and the first press names that party. When the row is of
+  another party now, the press asks anew. The button is off when the row does not say which party it is.
+- **Paying and setting money aside have a form on the web and in Unity.** The terminal puts the beginning of `@econ/pay`
+  into the input box, and has no form for a hold.
+- **The license stands in the desk of the Co-op (in Unity on the character sheet), and also beside the belts of the sky
+  chart and at the mining collar.** The web has it with the prospector and in the bay too. All show the same section, with the same button. While it is in force the chart and the collar
+  have no button. Nobody presses to check it any more. In the terminal the first press sends nothing, because its price is
+  on the screen. In Unity the detail windows of the bay and of the
+  prospector have it. The quick bar's "[Q] Buy License" sends `+license/buy` without its `go`, which only asks the price.
+- **Signing on is in the drawer in the terminal,** where the ship gets her name. The rest is a desk of its own, Treasury,
+  over the drawer. Its key on the Co-op tab is `s`. Under a picture the drawer has five or six rows, so the terms of the
+  second press, the ship's name and the keys come first, and the log makes room for the terms. The offer is cut there, and
+  says so. Where the terms do not fit whole, nobody signs. An offer that changes takes the old
+  terms off the screen, and the log says so.
+- **In Unity** the charter is on the character sheet, the offer in the window of the Co-op's desk, and the treasury and
+  the lots on the History tab. A press in the box of the name is a press of the button.
+- **No hint tells that a time has passed.** The clients ask once, one minute after a request lapses, a hold is given back,
+  a contract closes, a payment is due, or a term or the grace of the license ends. Every place that shows the license does
+  it, and each list goes by its own frame, so that one that was read again does not put off another.
+- **The planners of the trade window** read the charter and the license from the feeds. The buyout is called ready by its
+  gate and not by the player's cash. The advisor of the treasury offers the act of the desk itself. In the net worth
+  an account of the player's own counts once: it was in the cash and in the treasury.
+- `@econ/history`, `@inv/lot` and `+coop` are only read, on a press, and their answer shows in the log. `+license` and
+  the ten commands of the treasury and the statement are hidden no more.
+- **The wait after an act** ends with the read that belongs to it. An older read that failed does not end it, and neither
+  does a change of the tab. In the terminal a first press runs out after eight seconds, on the desk and on the Co-op tab.
+- **Left:** the tick box "approval rule" of an account is gone, because `accounts` does not say it. `approvals` says how
+  many signatures each account needs. Recovering a lot from a lost ship came with CL.54a.
 
 ### 5.13 CL.40 — the World and Squad windows, beside the trade desks
 
@@ -2263,6 +2304,59 @@ desk, and gets none.
 | Tests | the wreck half of `TacSimWaveOIWreckLotsAndShipMindTests`; the wreck half of `TacSimWavePFTreasuryLiquidityAndWreckLogisticsTests`; the vault and wreck cases of `economy.test.ts` | `TacSimWaveOFFleetCustodyAndGrantsTests`; the asset and grant cases of `economy.test.ts` |
 | Done when | a full locker has no Close button, and the cargo of a lost ship is chosen from a list | a rented rig is lent to a hired person from the window; a player whose titles come late in the world's list sees them, and so does one who only has a thing on loan; a thing that a contract asks for goes into the other party's vault without a number typed |
 
+**Part a is built, with these differences.** The words are the same on the web and in Unity, and both have the same tests
+against `port_finance_lost_ship.json`. They stand in `vaults.ts` and `TacSimVaults.cs`.
+- **The desk is called Vaults.** On the web it stands below the treasury, in Unity on the History tab, behind Custody. It
+  has a row for each vault, with what it is, whether goods lie in it, its things, and where a lost ship was last seen. In
+  Unity each thing has a row of its own below the vault, because the buttons of one row do not wrap there. The
+  lots that lie aboard a lost ship are listed below, with one button for each vault that `recover_into` names.
+- **A vault that stays has no Close button,** and the reason of the server is a line of the row. Closing one and bringing a
+  lot in take a second press, which names the vault. A thing is taken out on one press. It goes into the player's hands:
+  the gate is for that alone, so the button for `to=here` is gone, and the typed command has it.
+- **The clients ask again when the player comes to another room,** on each client by the id of the room.
+- **The pool ledger and the reservations** are a press on the row of the vault, and their answer shows in the log, a further
+  page too: the server's line names the command for it. The five commands are hidden no more.
+- **The list to choose from** is what an ask on the exchange sells. The vault of Deposit was a second one,
+  until part b. The list has the lots that no listing holds, and from `assets` the ships and the facilities, because `+market/post` takes those by title. What
+  is only lent to the player, given up or frozen is not offered.
+- **What an ask sells says who sells it.** A lot or a ship of an organization goes out with `as=` and its number, so the
+  field for the organization is gone from the ask. An organization's thing is offered to those who act for it, which are
+  those to whom the server names the claims on it. The first press names the thing and whose it is, and the listing fee.
+  The fee is reckoned from the size of the lot in the feed, and a ship or a facility counts as one piece. When the thing
+  or the fee changes, the press asks anew.
+- **A choice that is gone** from its list is no choice any more. The field no longer begins with the number of the player's
+  ship, so nobody offers her by mistake.
+- **The family `wreckAndLedger` is gone.** CL.36b took what `+ship/mind` prints.
+
+**Part b is built, with these differences.** The words are the same on the web and in Unity, and both have the same tests
+against `port_finance_assets.json` and `port_fleet_grants.json`. They stand in `assets.ts` and `TacSimAssets.cs`.
+- **There are two desks, Assets and Unit Grants.** On the web they stand below the vaults, in Unity behind the button Assets
+  of the History tab, which was Custody. The button for the vaults stands there still.
+- **An asset has Assign, Unassign and one button for each vault of `deposit_into`.** On the web the two boxes for who is to
+  have it and what for stand on its row. In Unity they stand once above the rows, and each vault has a row of its own,
+  because the buttons of one row do not wrap there.
+- **What takes a second press:** Unassign, Assign of a thing that somebody has already, because they lose it, and a thing that
+  goes into the vault of the other party of a contract. That vault is named by its contract. One's own vault takes one press.
+- **A state that the server does not tell is never called good.** No row says that a thing is free of claims or not reported
+  stolen, because a covert report is not told to everybody.
+- **The assets are asked for again** when the player comes to another room, and when `vaults` or `contracts` changes. So the
+  desk holds those two sections while it is open.
+- **A loan is made from `can_lend`:** the player chooses the unit, with the grant that it rests on, and then the right. The
+  number of that grant goes with the command, and the second press says when the loan ends. The person is still typed by
+  number.
+- **Neither client speaks of `return-only`.** The game notes it on a grant, but nothing acts on it yet: a grant that has
+  ended allows nothing. So the form does not offer it, and no row promises that a unit may be brought back. The typed
+  command still takes it.
+- **After Lend and Revoke the list is asked for twice,** at once and two seconds later, because no hint tells of a grant. It is
+  asked for again when a grant on the screen has ended.
+- **Check Access has a list of the ships and rigs** of `assets`, `hulls` and the grants. A rig of an organization that is in
+  none of them takes the typed command. It no longer asks whether the right may be lent on, because `can_lend` says that.
+  Its answer shows in the log.
+- **The typed lists `@asset/list`, `@asset/show`, `@unitgrant/list` and `@unitgrant/check`** are hidden no more. No window
+  sends the first three. The buttons for them on the two cards about a ship's readiness and her sale are gone, and the first
+  card no longer counts assets and grants. Both went with CL.35.
+- **`startDeskList` keeps no page of a list any more.** Only the assets and the grants had pages.
+
 ### 5.17 CL.55 — declared operations, and what goes with them
 
 Two parts: a is the move, and b only deletes, so it can land at any time. The terminal has no such desk, and gets none.
@@ -2276,6 +2370,34 @@ Two parts: a is the move, and b only deletes, so it can land at any time. The te
 | Lists | the operations' part of the family `campaignForcesOps`; 4 hidden commands | families `campaignForcesOps`, `vendorCustody`; 2 hidden commands |
 | Tests | `TacSimWaveOPOperationsTests`, and the operations' cases in `economy.test.ts` | the formations of the same file; the sale in `TacSimWaveOKCorridorAtlasAndClockTests`; their cases in `economy.test.ts` |
 | Done when | a running operation is not called declared; a declarer reads back every term that they set, and drops an operation that they never activated | no window shows a formation or sells to a vendor, and the typed commands still answer |
+
+**a is built, with these differences.** The words are the same on the web and in Unity, and both have the same tests
+against `campaign.json`. They stand in `operationsDesk.ts` and `TacSimOperationsDesk.cs`. What the Squad window reads of
+`campaign` they take from the readers of CL.58.
+- **The whole plan is in the row,** so Inspect Full and Full Plan are gone. A reader of the plan who did not declare it gets no
+  terms and no button for its state. A notice says that its declarer is not disclosed, and that it does not tell whether the
+  operation has begun, was called off or is over.
+- **What the second press names:** for Activate the operation, the amount of the bond, its account, and who gets it if the
+  operation fails, with their account. When the server left one of these out, the button is off. Concede names the same, Drop
+  the operation, and to take a unit out the unit. Commit takes one press.
+- **A name that the feed does not send** leaves the number that the declarer typed, as `#5` or `org:5`.
+- **The window of an operation that is only declared has no time yet:** the row says how long after the activation it opens.
+- **A bond is not called reserved when the money has gone,** though `bond_state` stays "reserved": `hold_id`, or an operation
+  that is over, decides. The second press of Drop follows the same rule: it promises the bond back only while the money is held.
+- **The operation and the term are chosen from lists.** Below them stands how the term is set now and what it takes. Those that
+  only clear something need no words. The words of the box go when another term is chosen, and the default "public" is gone.
+- **Commit Ship is on the row,** by the same function as in the Squad window. Any other unit goes in and out by its number,
+  because the feed does not name those of others. The player's own have a button to take them out. In Unity each has a row of its
+  own.
+- **The operations are asked for again** when `hulls` or `accounts` changes, because no hint tells what `can_activate` and
+  `can_join` ask of them, and once when a time of a window has passed. That an account's own rule asks for an approval the
+  window learns from the answer, which is in the log.
+- **To declare takes one press on both clients.** It costs nothing, and one that was not activated can be dropped. The box is
+  emptied when the list has the new operation. It takes 240 letters now, as many as the server does, and not 160.
+- **`@op/list`, `@op/show`, `@op/brief` and `@op/full` are hidden no more.** Who types one reads the answer in the log. The
+  special care for a typed `@force` on the web is gone with the family. The list of the Unity coordinator keeps `@op`, beside
+  `@formation` and `@force`, for the reason below.
+- **`startDeskList` stays for the captives,** until CL.38b.
 
 **b is built, 2026-12-23.** Three things that the table does not say:
 
@@ -2825,7 +2947,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.36b** | The ship's berth for a mind (§5.9): **built** | the trade files; the mind terminal in Unity | CL.25, CL.36 |
 | **CL.37** | Jobs and crew (§5.10): **built**, before CL.53 | the trade files | CL.24, CL.25, CL.26c, CL.36 |
 | **CL.38** | Party and field, in two parts (§5.11) | a: the World and Squad files. b: the trade files; the quarry | a: CL.20, CL.26a, CL.26d, CL.27. b: CL.25, CL.26a, CL.26b, CL.37 |
-| **CL.39** | Co-op and treasury (§5.12) | the trade files; the readers of the license in §5.1 | CL.26b, CL.28, CL.38b |
+| **CL.39** | Co-op and treasury (§5.12): **built** | the trade files; the readers of the license in §5.1 | CL.26b, CL.28, CL.38b |
 | **CL.40a** | World and Squad windows: factions, territory, relay board, orders, tickets, fines, scene, intel, contacts (§5.13): **built** | the World and Squad files | CL.20, CL.29 |
 | **CL.40b** | The rest of them: notes and law receipts (§5.13): **built** | the Squad files | CL.29b, CL.40a |
 | **CL.42** | The wire in one place (§3.13) | new `crates/mush-core/src/panel_wire.rs`; `T/port_feed_wire.rs`; `crates/mush-party/src/panel.rs` | CL.19b, CL.27 |
@@ -2840,8 +2962,8 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.51** | One letter (§3.22) | `crates/mush-mail/src/query.rs` | nothing |
 | **CL.52** | Simulator history (§5.14) | the trade files; the ground and simulator files of each client | CL.20, CL.49 |
 | **CL.53** | Carrier journeys (§5.15) | the trade files | CL.32, CL.36, CL.50 |
-| **CL.54** | Vaults, assets, grants, the cargo of a lost ship, in two parts (§5.16) | the trade files | a: CL.39, CL.48a. b: CL.48b, CL.48c, CL.54a |
-| **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17) | the trade files | a: CL.20, CL.45a. b: nothing |
+| **CL.54** | Vaults, assets, grants, the cargo of a lost ship, in two parts (§5.16): **built** | the trade files | a: CL.39, CL.48a. b: CL.48b, CL.48c, CL.54a |
+| **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17): **built** | the trade files | a: CL.20, CL.45a. b: nothing |
 | **CL.56** | Home and guests (§5.18): **built** | the Squad files | CL.38a, CL.40, CL.43 |
 | **CL.57** | Travel and stakeout; the roads, in two parts (§5.19): **built** | the Squad files | a: CL.40, CL.44. b: nothing |
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |

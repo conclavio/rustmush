@@ -1,6 +1,8 @@
 // The figures on the trade desks' cards (review 53a, unit T-1). A rule of the game is read from the shipped
 // content or from the server's source, so a figure that changes there fails here.
 
+import { charter } from "../fixtures/charter";
+import { licenseStands } from "./treasury";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -38,7 +40,6 @@ import {
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildTwoStageRelayChainPlanner,
   buildWorkshopLaborTariffSchedule,
-  parseCoopStatementLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
 import { haulRow } from "../fixtures/jobRows";
@@ -189,15 +190,15 @@ describe("the reference cards", () => {
 });
 
 describe("the mining site card", () => {
-  const card = (creditsMinor: number, license?: string) =>
-    buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", creditsMinor }, license);
+  const card = (creditsMinor: number, license?: Record<string, unknown>) =>
+    buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", creditsMinor }, licenseStands(license));
 
   it("counts the license until a valid one is read (B-240, B-280)", () => {
     const unread = card(200_000);
     expect(unread.status).toBe("commons_starter");
     expect(unread.affordableCount).toBe(2);
     expect(unread.advisoryNote).toContain("license is not read yet");
-    expect(card(200_000, "active").status).toBe("open_claim_ready");
+    expect(card(200_000, { authorized: true, status: "in_force" }).status).toBe("open_claim_ready");
     expect(card(450_000).status).toBe("open_claim_ready");
     expect(card(700_000)).toMatchObject({ status: "open_claim_ready", affordableCount: 6 });
     expect(card(950_000).status).toBe("bonded_tier_ready");
@@ -219,11 +220,13 @@ describe("the customs card", () => {
     canRenew: false, plotCommand: "", renewCommand: "", releaseCommand: "",
   };
 
+  const active = licenseStands({ authorized: true, status: "in_force" });
+
   it("keeps its warning on strategic ore whatever claims the player holds (B-241)", () => {
     const trade = { stowage: { cargoLines: [{ good: "strategic_ore", qty: 2 }] } };
-    const card = buildPolityCustomsDutyAdvisor(trade, "active", [claim] as Parameters<typeof buildPolityCustomsDutyAdvisor>[2]);
+    const card = buildPolityCustomsDutyAdvisor(trade, active, [claim] as Parameters<typeof buildPolityCustomsDutyAdvisor>[2]);
     expect(card).toMatchObject({ status: "restricted_risk", restrictedStatus: "verify_papers", statusLabel: "Claim Not Checked" });
-    expect(buildPolityCustomsDutyAdvisor(trade, "active", []).statusLabel).toBe("Need Strategic Claim");
+    expect(buildPolityCustomsDutyAdvisor(trade, active, []).statusLabel).toBe("Need Strategic Claim");
   });
 
   it("counts cargo and the locker, and not the ship's own tank and stores (B-279)", () => {
@@ -241,11 +244,7 @@ describe("the customs card", () => {
 });
 
 describe("the bid versus ask card", () => {
-  const COOP = parseCoopStatementLines([
-    "The Slack Water (FPC-D-04-01).",
-    "Charter: in force.",
-    "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
-  ]);
+  const COOP = charter();
   const card = (charterLocked: boolean, hold: number, locker: number, statement: typeof COOP | null = COOP) =>
     buildBidVsAskNetProceedsAdvisor(
       {
@@ -742,8 +741,7 @@ describe("one cheap listing (B-041)", () => {
       stowage: { propellantKg: 50_000, propellantMaxKg: 80_000, provisionsCrewDays: 30, provisionsMaxCrewDays: 120, cargoLines: [] },
     };
     const value = 100 + 49 * 4_000 + 30 * 1_000;
-    const charter = parseCoopStatementLines(["Statement: the Salt Moth (FPC-D-01-01), First Captain program.", "Charter: in force."]);
-    expect(buildCoopDormancyAndReleaseGuard(trade, charter, bayOf())).toMatchObject({
+    expect(buildCoopDormancyAndReleaseGuard(trade, charter(), bayOf())).toMatchObject({
       forfeitValueMinor: value, status: "high_forfeit_exposure", statusLabel: "Forfeit Risk 2,261cr",
     });
   });

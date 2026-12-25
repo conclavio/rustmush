@@ -153,6 +153,12 @@ namespace TacSim.Net
 
         public PortSectionView View(string section) => _store?.View(_feed, section, _params) ?? PortSectionView.Loading;
 
+        /// <summary>
+        /// Whether a section that is held has yet to be read since it was last asked for, whatever trouble it still shows from
+        /// before. A request that failed has ended too.
+        /// </summary>
+        public bool Awaits(string section) => _store != null && View(section).Old && _store.IsAsking(_feed, section, _params);
+
         /// <summary>Asks again: after the player's own act, and for a Refresh button.</summary>
         public void Refresh() => _store?.Refresh(_feed, _sections);
     }
@@ -304,6 +310,13 @@ namespace TacSim.Net
 
         public PortSectionView View(string feed, string section, JsonNode queryParams = null) =>
             Find(feed, section, queryParams)?.View ?? PortSectionView.Loading;
+
+        /// <summary>Whether a section goes into the next request, or has one that is open.</summary>
+        internal bool IsAsking(string feed, string section, JsonNode queryParams)
+        {
+            var slot = Find(feed, section, queryParams);
+            return slot != null && (slot.Due || slot.Ask != null);
+        }
 
         /// <summary>
         /// Whether a watched section is known on this connection: the first hint has come, and nothing that it names is still

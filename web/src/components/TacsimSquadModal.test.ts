@@ -100,14 +100,14 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     let seq = 1;
     const sendSys = (text: string) => socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     app.tacsim.openModal("squad");
-    app.submit("+coop/statement");
+    app.submit("+sortie/condition");
     app.submit("+recap");
     const recap = [
       "Recap of Dockside Meeting (scene #42) — as you witnessed it:",
-      "  Statement: the Salt Moth (DR-01), First Captain program.",
+      "  Crew: fit; the field has nothing on you.",
     ];
     recap.forEach(sendSys);
-    expect(app.tacsim.coopStatementLines).toEqual([]);
+    expect(app.tacsim.pilotConditionLines).toEqual([]);
     expect(app.tacsim.modalLog.slice(-3)).toEqual(recap);
   });
 
@@ -150,15 +150,15 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
     await tick();
-    app.submitUiQuery("+coop/statement");
-    sendSys("Statement: the Salt Moth (DR-01), First Captain program.");
+    app.submitUiQuery("+ship/captives");
+    sendSys("Vale Oru (#7): held aboard the Moth, fit, for 3 IC h.");
     sendSys("You're doing that too fast.");
     sendSys("Too many commands queued.");
     sendSys("Too many actions are committing right now.");
     const scrollAfter = app.scrollback.entries
       .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
       .join("\n");
-    expect(scrollAfter).not.toContain("First Captain program");
+    expect(scrollAfter).not.toContain("held aboard");
     expect(scrollAfter).toContain("You're doing that too fast.");
     expect(scrollAfter).toContain("Too many commands queued.");
     expect(scrollAfter).toContain("Too many actions are committing right now.");

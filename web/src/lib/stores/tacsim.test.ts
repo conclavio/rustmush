@@ -168,15 +168,8 @@ describe("tacsim.content pack sync (48e L8, clients:G1)", () => {
 describe("the desk that a reply feeds", () => {
   // Every parser family with the verbs that print its lines. A new family does not compile without a row.
   const VERBS: Record<PendingSysParserFamily, string[]> = {
-    coopStatement: ["+coop", "+coop/statement"],
-    treasuryDesk: ["@account", "@econ/pay", "@hold", "@obligation", "@contract"],
-    fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
-    wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1"],
     autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
     journeyWorkshop: ["@journey", "@journey/show #1"],
-    campaignForcesOps: ["@op", "@op/full op1"],
-    inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
-    accountStanding: ["+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
   };
@@ -206,6 +199,8 @@ describe("the desk that a reply feeds", () => {
       "+works", "+works/order metals", "+yard", "+yard/fund dray=org:3", "+core", "+core/offers", "+enduser", "+enduser/apply go",
       "+minds", "+minds/holdings", "@mind", "@mind/list", "@mind/publish 7 form=open", "@mind/attest 7", "@mind/rate scout@4",
       "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",
+      "@vault/list", "@vault/show 7", "@vault/close #7", "@vault/deposit #1=#7", "@salvage/status", "@salvage/recover 1/2/lot#3=4",
+      "@inv/show 1", "@inv/reservations 1",
       "+build", "+build/status", "+build/show 14", "+build/place shop=Hi",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);

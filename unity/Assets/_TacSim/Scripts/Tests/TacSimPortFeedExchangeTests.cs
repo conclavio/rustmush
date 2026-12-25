@@ -781,17 +781,19 @@ namespace TacSim.Tests
         [Test]
         public void APriceUnderHalfACentHasNoLiveButton()
         {
+            Set(Row("port.finance", "assets", 0), @"{""kind"":""ship"",""is_personal"":true}");
             var boxes = OpenBid();
             boxes[0].text = "1000";
             boxes[1].text = "0.004";
             Assert.IsFalse(Button("PostBidInputsRow", "Post Bid").interactable);
             Desk.SetPersonalPostOpen(true);
+            Follow();
             var ask = Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true);
             var post = Button("PostAskInputsRow", "Post Ask");
-            Assert.IsFalse(post.interactable, "nothing is named to sell");
-            ask[0].text = "#99";
+            Assert.IsFalse(post.interactable, "nothing is chosen to sell");
+            Desk.PostTarget.Choose(Row("port.finance", "assets", 0).Str("object_id"));
             Assert.IsTrue(post.interactable);
-            ask[1].text = "0.004";
+            ask[0].text = "0.004";
             Assert.IsFalse(post.interactable);
             StringAssert.Contains("Enter a price of 0.01cr or more.", Desk.PersonalPostPricingHintSnapshot);
         }
@@ -799,34 +801,41 @@ namespace TacSim.Tests
         [Test]
         public void AnAskNamesItsListingFee_AndAsksAgainWhenTheFeeChanges()
         {
+            var ship = Row("port.finance", "assets", 0);
+            Set(ship, @"{""kind"":""ship"",""is_personal"":true}");
+            var lot = Section("port.finance", "lots")["rows"].AsArray().First(row => !row.Bool("is_listed") && row.Bool("is_personal"));
+            lot.RemoveKey("quantity");
             OpenTrade(TradeTerminalTab.History);
             Desk.SetPersonalPostOpen(true);
+            Follow();
             var ask = Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true);
             var post = Button("PostAskInputsRow", "Post Ask");
             void Asks(string fee)
             {
                 post.onClick.Invoke();
-                StringAssert.Contains($"it pays a listing fee of {fee}.", Words("HistoryViewport"));
+                StringAssert.Contains($"it sells {Desk.PostTarget.Shown}, and pays a listing fee of {fee}.", Words("HistoryViewport"));
                 StringAssert.Contains($"LISTING FEE: {fee}", Desk.PersonalPostPricingHintSnapshot);
                 CollectionAssert.IsEmpty(_sent);
             }
-            // A hull is one piece.
-            ask[0].text = "#99";
+            // A ship is one piece.
+            Desk.PostTarget.Choose(ship.Str("object_id"));
             Asks("10.00cr");
-            ask[1].text = "4000.5";
+            ask[0].text = "4000.5";
             Asks("40.00cr");
-            // Nobody read this lot, so its size is not known. Then the player reads it, and the command stays the same.
-            ask[0].text = "0123456789ABCDEF";
+            // The feed does not say the size of this lot. Then it does, and the command stays the same.
+            Desk.PostTarget.Choose(lot.Str("lot"));
             Asks("1%, at least 10.00cr");
-            Desk.IngestTabEchoLines(TradeTerminalTab.History, new[] { "Lots at vault#101:", "  lot#0123456789abcdef — 10 metals (grade 75)" });
+            lot["quantity"] = JsonNode.FromLong(10);
+            _server.Change("port.finance/lots");
+            Follow();
             Asks("400.05cr");
             post.onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/post 0123456789ABCDEF price=400050 days=7" }, _sent);
+            CollectionAssert.AreEqual(new[] { $"+market/post {lot.Str("lot")} price=400050 days=7" }, _sent);
         }
 
         [TestCase("WITHDRAW", "+market/withdraw 88")]
         [TestCase("ACCEPT QUOTE", "+market/accept #6")]
-        [TestCase("Post Ask", "+market/post #99 price=25000 days=7")]
+        [TestCase("Post Ask", "+market/post lot#")]
         [TestCase("Post Bid", "+market/bid tacsim:")]
         public void WhatThePlayerChangesOnTheBoard_StandsOnTheExchangeTabToo(string act, string sends)
         {
@@ -836,7 +845,13 @@ namespace TacSim.Tests
             Button button = act == "WITHDRAW" ? Button("MyListingCard_88", act)
                 : act == "ACCEPT QUOTE" ? Button("OpenQuoteCard_6", act)
                 : Button(act == "Post Ask" ? "PostAskInputsRow" : "PostBidInputsRow", act);
-            if (act == "Post Ask") Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true)[0].text = "#99";
+            if (act == "Post Ask")
+            {
+                Desk.SetPersonalPostOpen(true);
+                Follow();
+                Desk.PostTarget.Buttons[0].onClick.Invoke();
+                _server.Asked.Clear();
+            }
             button.onClick.Invoke();
             Follow();
             Assert.AreEqual(0, _server.Asked.Count(ask => ask.StartsWith("port.trade")), "the first press changes nothing");
@@ -941,7 +956,7 @@ namespace TacSim.Tests
             _server.Asked.Clear();
             _coord.Hud.CharacterSheet.SetOpen(true);
             Follow();
-            CollectionAssert.Contains(_server.Asked, @"port.finance {""sections"":[""credit""]}");
+            CollectionAssert.Contains(_server.Asked, @"port.finance {""sections"":[""credit"",""coop""]}");
             CollectionAssert.DoesNotContain(_sent, "+credit");
             string Line()
             {

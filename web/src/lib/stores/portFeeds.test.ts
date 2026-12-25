@@ -715,8 +715,18 @@ describe("a desk that has moved", () => {
     // What the passage takes is asked for once the ports are known that she can clear for.
     ["trade", [], [exchange, passage(), hulls, finance(["my_listings", "my_orders"]), passage("ceres")], []],
     ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
+    [
+      "coop",
+      [],
+      [
+        finance(["coop", "coop_offer", "accounts", "approvals", "holds", "obligations", "contracts", "vaults", "lots", "assets", "credit"]),
+        { feed: "port.operations", params: { sections: ["license"] } },
+        { feed: "port.fleet", params: { sections: ["unit_grants", "hulls"] } },
+        exchange,
+      ],
+      [],
+    ],
     ["sailing", [], [exchange, passage(), hulls, passage("ceres")], []],
-    ["coop", [], [exchange, finance(["credit"])], []],
     ["sim", [], [{ feed: "port.trade", params: { sections: ["simulator", "simulator_history"] } }], []],
     ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
     ["squad", [], [{ feed: "party", params: { sections: ["parties", "invitations"] } }], []],

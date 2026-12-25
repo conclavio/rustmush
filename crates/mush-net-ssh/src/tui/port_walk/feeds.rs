@@ -134,12 +134,10 @@ impl PortWalkState {
                 vec![trade(&["simulator", "simulator_history"])]
             }
             Some(PortDrawerKind::Sim) => vec![trade(&["simulator"])],
-            Some(
-                PortDrawerKind::Jobs
-                | PortDrawerKind::Industry
-                | PortDrawerKind::Coop
-                | PortDrawerKind::Npc,
-            ) => vec![trade(&["ship"])],
+            Some(PortDrawerKind::Coop) => vec![trade(&["ship"]), super::coop::shows()],
+            Some(PortDrawerKind::Jobs | PortDrawerKind::Industry | PortDrawerKind::Npc) => {
+                vec![trade(&["ship"])]
+            }
         };
         // A price that was asked for is taken up when it comes, also after the player has moved on.
         if board || self.pending_quote.is_some() {
@@ -169,6 +167,7 @@ impl PortWalkState {
     /// last purchase.
     pub fn observe_trade_views(&mut self, feeds: &PortFeedStore) {
         self.spending.settle(feeds);
+        self.observe_coop(feeds);
         let whole = Params::new();
         self.matches
             .observe(feeds.view(PORT_TRADE_FEED, "simulator_history", &whole));
@@ -234,6 +233,7 @@ impl PortWalkState {
         self.own_quotes.clear();
         self.pending_quote = None;
         self.spending = super::spending::Spending::default();
+        self.coop = super::coop::CoopTab::default();
         self.armed_drawer_action = None;
         self.bulletins = None;
         self.filed = super::plan::FiledPlan::default();

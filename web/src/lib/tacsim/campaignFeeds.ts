@@ -1,5 +1,5 @@
 // What the Squad window shows of the seats of an operation and of its muster (doc 53 unit CL.58), from `campaign`, as
-// `docs/interface/08-panel-feeds.md` describes it. **Whose a taken seat is stays secret:** no line here says it. The
+// `docs/interface/08-panel-feeds.md` describes it. The operations of the trade window are in `operationsDesk.ts`. **Whose a taken seat is stays secret:** no line here says it. The
 // objective and the task are the declarer's own words: they are shown, and nothing is read from them. The twins are
 // `TacSimCampaignFeeds.cs` and the terminal's `squad_desk/seats.rs`.
 
@@ -109,48 +109,53 @@ export interface OperationCard {
   commit: Act | null;
 }
 
+/** One that is over takes no unit, and nothing can be done with it. */
+export const isOver = (row: Row): boolean => row["state"] === "resolved" || row["state"] === "aborted";
+
+/** Whether the player may change it: only its declarer and staff read the terms. */
+export const readsTerms = (row: Row): boolean => row["terms"] !== null;
+
 const count = (value: unknown, one: string, more: string): string =>
   value === 1 ? `1 ${one}` : `${said(value)} ${more}`;
 
 /**
- * The operations whose muster the player may read: those of which they read the plan. One that is over needs none.
- * `hulls` is the list of `port.fleet`, for the ship that they command. A captain commits their ship, and staff any unit:
- * the header has no `max_live` for them. An organization's ship in port with nothing filed has no captain, and is not named
- * among the player's when she is in it.
+ * How many units are in an operation, and the ship that the player commands and can commit to it. `hulls` is the list of
+ * `port.fleet`. A captain commits their ship, and staff any unit: the header has no `max_live` for them. An organization's
+ * ship in port with nothing filed has no captain, and is not named among the player's when she is in it.
  */
-export function operationCards(operations: unknown, hulls: unknown, frame: Row): OperationCard[] {
+export function rosterOf(row: Row, hulls: unknown, frame: Row): Pick<OperationCard, "lines" | "own" | "commit"> {
   const ship = listOf(hulls)?.find((hull) => hull["is_commanded"] === true);
+  const units = listOf(row["units"]);
+  const own = units?.length ?? null;
+  const isIn = units?.some((unit) => unit["id"] === ship?.["hull_id"]);
+  const offered = readsTerms(row) && !isIn && !isOver(row) ? ship : undefined;
+  const commits = offered?.["is_captain"] === true || frame["max_live"] === null ? offered : undefined;
+  return {
+    lines: [
+      `${count(row["unit_count"], "unit", "units")} in it, ${own ?? UNKNOWN} of them yours.`,
+      ...(commits ? [`The ${said(commits["hull_name"])}, which you command, is not in it.`] : []),
+      ...(!commits && offered?.["is_captain"] === false
+        ? [`The ${said(offered["hull_name"])} has no captain now. File a passage for her, and you can commit her until she docks.`]
+        : []),
+    ],
+    own,
+    commit: commits
+      ? actOf("Commit Ship", gateButton(row, "can_join"), formatOpJoinCommand(said(row["id"]), said(commits["hull_id"])))
+      : null,
+  };
+}
+
+/** The operations whose muster the player may read: those of which they read the plan. One that is over needs none. */
+export function operationCards(operations: unknown, hulls: unknown, frame: Row): OperationCard[] {
   return (listOf(operations) ?? [])
-    .filter((row) => row["lens"] === "plan" && row["state"] !== "resolved" && row["state"] !== "aborted")
-    .map((row) => {
-      const units = listOf(row["units"]);
-      const own = units?.length ?? null;
-      const isIn = units?.some((unit) => unit["id"] === ship?.["hull_id"]);
-      const movesRoster = row["terms"] !== null;
-      const offered = movesRoster && !isIn ? ship : undefined;
-      const commits = offered?.["is_captain"] === true || frame["max_live"] === null ? offered : undefined;
-      return {
-        id: numberIn(row["id"]),
-        title: `Operation #${said(row["id"])}: ${said(row["objective"])}`,
-        state: said(row["state"]),
-        lines: [
-          `${count(row["unit_count"], "unit", "units")} in it, ${own ?? UNKNOWN} of them yours.`,
-          ...(commits ? [`The ${said(commits["hull_name"])}, which you command, is not in it.`] : []),
-          ...(!commits && offered?.["is_captain"] === false
-            ? [`The ${said(offered["hull_name"])} has no captain now. File a passage for her, and you can commit her until she docks.`]
-            : []),
-        ],
-        own,
-        movesRoster,
-        commit: commits
-          ? actOf(
-              "Commit Ship",
-              gateButton(row, "can_join"),
-              formatOpJoinCommand(said(row["id"]), said(commits["hull_id"])),
-            )
-          : null,
-      };
-    });
+    .filter((row) => row["lens"] === "plan" && !isOver(row))
+    .map((row) => ({
+      id: numberIn(row["id"]),
+      title: `Operation #${said(row["id"])}: ${said(row["objective"])}`,
+      state: said(row["state"]),
+      movesRoster: readsTerms(row),
+      ...rosterOf(row, hulls, frame),
+    }));
 }
 
 export interface MusterCard {

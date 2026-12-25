@@ -32,7 +32,7 @@ async function open(row: Frame): Promise<void> {
   await pass();
   server.commands.length = 0;
   server.asked.length = 0;
-  await fireEvent.click(screen.getByRole("button", { name: "Ship Mind & Wrecks" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Ship Mind" }));
   await pass();
 }
 
