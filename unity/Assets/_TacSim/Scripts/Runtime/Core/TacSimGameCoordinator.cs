@@ -741,7 +741,7 @@ namespace TacSim.Core
                         _activeAvatarProfile.SwitchArchetype(preset);
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>. SAVE & SYNC LOOK keeps it.");
+                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>. SAVE keeps it.");
                 };
                 Hud.CharacterSheet.OnAvatarProfilePreviewed += profile =>
                 {
@@ -767,7 +767,7 @@ namespace TacSim.Core
                         return;
                     }
                     Hud.CharacterSheet.AdoptServerAvatar(_activeAvatarProfile, string.Empty);
-                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved customized look locally (connect to sync with other players).");
+                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved the look on this computer. Connect and press SAVE to show it to others.");
                 };
                 Hud.CharacterSheet.OnAvatarProfileResetRequested += () =>
                 {

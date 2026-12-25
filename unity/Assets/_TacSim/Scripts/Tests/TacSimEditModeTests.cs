@@ -28050,8 +28050,12 @@ namespace TacSim.Tests
                 hud.CharacterSheet.ToggleGear(TacSim.Core.AvatarGearFlags.OuterLayer);
                 hud.CharacterSheet.SetPrimarySuitHex("9c2b34");
                 Assert.IsTrue(hud.CharacterSheet.HasUnsavedAvatarChanges);
+                Assert.AreEqual(("PREVIEW ONLY. Press SAVE to keep this look.", true), hud.CharacterSheet.AvatarSaveSnapshot);
 
                 hud.CharacterSheet.SaveAndSyncCurrentAvatar();
+                Assert.AreEqual(("SAVING...", true), hud.CharacterSheet.AvatarSaveSnapshot, "the server can refuse it");
+                hud.CharacterSheet.AdoptServerAvatar(saved, saved.ToWireSpec());
+                Assert.AreEqual(("SAVED. This is the look others see.", false), hud.CharacterSheet.AvatarSaveSnapshot);
                 Assert.IsNotNull(saved);
                 Assert.AreEqual(TacSim.Core.PlayerAvatarPreset.StellarGirlCeleste, saved.Archetype);
                 Assert.AreEqual(1, saved.Hair);

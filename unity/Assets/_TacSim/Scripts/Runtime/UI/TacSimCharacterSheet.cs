@@ -57,6 +57,8 @@ namespace TacSim.UI
         private TacSimAvatarProfile _draftAvatar = TacSimAvatarProfile.CreateDefault();
         private TacSimAvatarProfile _committedAvatar = TacSimAvatarProfile.CreateDefault();
         private string _syncedAvatarWire = string.Empty;
+        /// <summary>A save was sent, and the server has not said that it holds the look. It can refuse, so SAVE stays on.</summary>
+        private bool _awaitsStoredAvatar;
         private TacSimAssetCatalog _assetCatalog;
         private TacSimAvatarPreviewStudio _previewStudio;
         private RawImage _previewRawImage;
@@ -70,6 +72,7 @@ namespace TacSim.UI
         private Text _eyesValueText;
         private Text _outfitValueText;
         private Text _avatarSyncStatusText;
+        private Button _avatarSaveBtn;
         // What people read when they look at the player: the game's line about the saved look, and the player's own text.
         private Text _lookLineText;
         private InputField _descriptionInput;
@@ -154,6 +157,8 @@ namespace TacSim.UI
         public PlayerAvatarPreset SelectedAvatar => _selectedAvatar;
         public TacSimAvatarProfile CurrentAvatarProfile => _draftAvatar != null ? _draftAvatar.Clone() : TacSimAvatarProfile.CreateDefault(_selectedAvatar);
         public bool HasUnsavedAvatarChanges => _draftAvatar != null && !string.Equals(_draftAvatar.ToWireSpec(), _syncedAvatarWire, StringComparison.Ordinal);
+        /// <summary>What stands beside SAVE, and whether SAVE can be pressed.</summary>
+        internal (string Words, bool CanSave) AvatarSaveSnapshot => (_avatarSyncStatusText.text, _avatarSaveBtn.interactable);
         public TacSimAvatarPreviewStudio StudioPreview => _previewStudio;
         public string PilotSummarySnapshot => _pilotSummaryText != null ? _pilotSummaryText.text : string.Empty;
         public string ShipIdentitySnapshot => _shipIdentityText != null ? _shipIdentityText.text : string.Empty;
@@ -350,7 +355,7 @@ namespace TacSim.UI
             // Right Column: 6-Archetype Wardrobe & Server-Synced Customizer
             var rightPane = CreatePanel(body.transform, "AvatarCustomizerPane", new Vector2(0.40f, 0f), new Vector2(1f, 1f), new Vector2(6f, 64f), new Vector2(-10f, -10f), new Color(0.05f, 0.09f, 0.15f, 0.92f));
 
-            var avHdr = CreateText(rightPane.transform, "CHARACTER CUSTOMIZER — 6 PLAYABLE IDA FABER RIGS (SERVER-SYNCED)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.90f, 1f));
+            var avHdr = CreateText(rightPane.transform, "CHARACTER CUSTOMIZER — 6 PLAYABLE IDA FABER RIGS", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.90f, 1f));
             SetRect(avHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -28f), new Vector2(-12f, -6f));
 
             string[] avLabels = { "Trooper (M)", "Trooper (F)", "Street Fighter (M)", "Street Fighter (F)", "Astra", "Celeste" };
@@ -390,11 +395,11 @@ namespace TacSim.UI
 
             // Sync footer bar inside right pane
             var syncBar = CreatePanel(rightPane.transform, "AvatarSyncBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-10f, 44f), new Color(0.06f, 0.12f, 0.19f, 0.96f));
-            _avatarSyncStatusText = CreateText(syncBar.transform, "READY TO SYNC", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.60f, 0.90f, 0.78f));
+            _avatarSyncStatusText = CreateText(syncBar.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.60f, 0.90f, 0.78f));
             SetRect(_avatarSyncStatusText.rectTransform, new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(10f, 0f), new Vector2(-4f, 0f));
 
-            var saveBtn = CreateButton(syncBar.transform, "SAVE & SYNC LOOK", new Color(0.14f, 0.52f, 0.38f), SaveAndSyncCurrentAvatar);
-            SetRect(saveBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0.10f), new Vector2(0.79f, 0.90f), Vector2.zero, Vector2.zero);
+            _avatarSaveBtn = CreateButton(syncBar.transform, "SAVE", new Color(0.14f, 0.52f, 0.38f), SaveAndSyncCurrentAvatar);
+            SetRect(_avatarSaveBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0.10f), new Vector2(0.79f, 0.90f), Vector2.zero, Vector2.zero);
 
             var resetBtn = CreateButton(syncBar.transform, "RESET", new Color(0.42f, 0.22f, 0.24f), ResetCurrentAvatarToDefault);
             SetRect(resetBtn.GetComponent<RectTransform>(), new Vector2(0.81f, 0.10f), new Vector2(0.98f, 0.90f), Vector2.zero, Vector2.zero);
@@ -703,6 +708,7 @@ namespace TacSim.UI
         public bool AdoptServerAvatar(TacSimAvatarProfile look, string storedWire)
         {
             _syncedAvatarWire = storedWire;
+            _awaitsStoredAvatar = false;
             if (IsEditingAvatar)
             {
                 _committedAvatar = look.Clone();
@@ -800,6 +806,7 @@ namespace TacSim.UI
             _draftAvatar.ClampForArchetype();
             _committedAvatar = _draftAvatar.Clone();
             _syncedAvatarWire = _draftAvatar.ToWireSpec();
+            _awaitsStoredAvatar = true;
             _draftAvatar.SaveLocal();
             RefreshAvatarCustomizerControls();
             OnAvatarProfileSaved?.Invoke(_draftAvatar.Clone());
@@ -873,8 +880,11 @@ namespace TacSim.UI
             if (_avatarSyncStatusText != null)
             {
                 bool unsaved = HasUnsavedAvatarChanges;
-                _avatarSyncStatusText.text = unsaved ? "UNSAVED — CLICK SAVE TO SYNC" : "SYNCED WITH SERVER";
-                _avatarSyncStatusText.color = unsaved ? new Color(1.0f, 0.84f, 0.42f) : new Color(0.45f, 0.95f, 0.72f);
+                _avatarSyncStatusText.text = unsaved ? "PREVIEW ONLY. Press SAVE to keep this look."
+                    : _awaitsStoredAvatar ? "SAVING..."
+                    : "SAVED. This is the look others see.";
+                _avatarSaveBtn.interactable = unsaved || _awaitsStoredAvatar;
+                _avatarSyncStatusText.color = unsaved || _awaitsStoredAvatar ? new Color(1.0f, 0.84f, 0.42f) : new Color(0.45f, 0.95f, 0.72f);
             }
         }
 
