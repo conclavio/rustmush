@@ -1462,10 +1462,13 @@ pub(crate) fn owe_npc_exit(ctx: &mut Ctx<'_>, exit: NpcExit) {
             return;
         }
     }
+    let organizer = exit.organizer;
     if let Some(book) = ctx.w.module_state_mut::<NpcExits>() {
         book.tries.remove(&exit.npc);
         book.owed.insert(exit.npc, exit);
     }
+    // The hire is off their list from now on, and not when the contract is gone.
+    crate::port_jobs_feed::crew_changed(ctx.w, [organizer]);
 }
 
 /// **The NPC pool room for `npc`** (doc 42 Q-42-5): the room the NPC was authored in, their home,

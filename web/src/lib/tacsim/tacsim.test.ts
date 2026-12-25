@@ -12194,6 +12194,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Releasing both tow line and collar clamp keeps Attach Tow & Tow Salvage disabled until re-clamped
     expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(true);
+    // With another contact in the collar the bar does not offer the nearest one under her name
+    feed(null, { hull_id: "#43", name: "Barge", contact_id: "picket.14.2" });
+    await tick();
+    const barred = screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement;
+    expect([barred.disabled, barred.title]).toEqual([true, "The clamp holds another contact."]);
     // Re-clamping collar re-enables both buttons cleanly
     feed(null, hulk);
     await tick();

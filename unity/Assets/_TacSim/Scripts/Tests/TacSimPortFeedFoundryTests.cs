@@ -48,7 +48,7 @@ namespace TacSim.Tests
             AsOfficial();
             _server.Change("port.network/relay_foundry");
             Answered();
-            StringAssert.Contains("Blanks: 0 received, 8 of 13 issued.\nPairs made: 3 of 13.\nThe starting blanks are issued.\n" + Shut + "ISSUE STOCK: The relay registry can host 13 private pairs", Works);
+            StringAssert.Contains("Blanks: 0 received, 8 of 13 issued.\nPairs made: 3 of 13.\nThe starting blanks are issued.\n" + Shut + $"ISSUE STOCK: {Foundry.Str("issue_stock_blocked_text")}</color>", Works);
         }
 
         [Test]

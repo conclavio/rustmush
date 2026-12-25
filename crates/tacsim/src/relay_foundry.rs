@@ -41,6 +41,10 @@ pub const HALF_KG: u64 = 5_000;
 /// The stock's or the receive's refusal past the registry's room: `{limit}`, `{issued}`.
 pub const BLANKS_PAST_LIMIT: &str = "The relay registry can host {limit} private pairs, and the \
      foundry has issued {issued} blanks for them; it takes no more.";
+/// The refusal of a second stock.
+const STOCK_ISSUED: &str = "The finite foundry stock was already issued.";
+/// The refusal of a stock while the foundry's book does not read. What is wrong goes to the log alone.
+const BOOK_UNREADABLE: &str = "The foundry's book cannot be read right now.";
 /// The refusal of a collection. A pair of somebody else's gets the same as an order that has none.
 const NOT_COLLECTED: &str = "Output owner must collect a claimed pair at the lunar foundry.";
 /// The refusal of a second claim on one order.
@@ -468,10 +472,7 @@ impl ActionProvider for Provider {
         let mut order = 0;
         if p["op"] == "stock" {
             if book.stocked {
-                return Err(err(
-                    ActionErrorCode::Conflict,
-                    "The finite foundry stock was already issued.",
-                ));
+                return Err(err(ActionErrorCode::Conflict, STOCK_ISSUED));
             }
             if book.issued().saturating_add(STOCK_BLANKS) > limit {
                 return Err(past());
@@ -647,9 +648,16 @@ pub(crate) fn may_issue_stock(ctx: &impl Reads, actor: ObjId, f: &Foundry) -> Re
     if !authorized(ctx.world(), actor, f) {
         return Err("Lunar foundry authority and presence required.".into());
     }
+    let book = book(ctx, f).map_err(|error| {
+        tracing::warn!(%error, "tacsim: the book of the relay foundry cannot be read");
+        BOOK_UNREADABLE
+    })?;
+    if book.as_ref().is_some_and(|b| b.stocked) {
+        return Err(STOCK_ISSUED.into());
+    }
     // Doc 48 unit PL.2b: the staff's stock is eight of the registry's room too.
     let limit = installable(ctx.world(), f) as u64;
-    let issued = book(ctx, f)?.as_ref().map_or(0, Fabrications::issued);
+    let issued = book.as_ref().map_or(0, Fabrications::issued);
     if issued.saturating_add(STOCK_BLANKS) > limit {
         return Err(BLANKS_PAST_LIMIT
             .replace("{limit}", &limit.to_string())
@@ -1446,9 +1454,6 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
         return Err("Relay registry capacity reached".into());
     }
     if let Some(other) = m.installed[1 - n] {
-        if ctx.w.get(other).and_then(|o| o.location) == Some(here) {
-            return Err("The two halves need distinct places".into());
-        }
         if !healthy(ctx.w, other)
             || !owns(ctx.w, ctx.actor, m.halves[1 - n])
             || ctx.w.get(m.halves[1 - n]).is_none_or(|h| {
@@ -1459,6 +1464,10 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
                 "The other mounting station or its titled half is damaged, missing or unavailable"
                     .into(),
             );
+        }
+        // Asked last, so that only somebody who owns both halves hears that the other one stands here.
+        if ctx.w.get(other).and_then(|o| o.location) == Some(here) {
+            return Err("The two halves need distinct places".into());
         }
     }
     mush_sim::relay::check_installer(ctx)?;
@@ -1560,11 +1569,14 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
 }
 /// **The halves that stand installed in `actor`'s room and that `look` at their mounts shows them**, each with the
 /// order of its pair, by number. Where the other half of one is, and whether it is up, is for no reader of this.
+/// The Concord Fleet's own pair is left out: the Postmaster consented to it, so it is no private pair to discover.
 pub(crate) fn halves_here(ctx: &impl Reads, actor: ObjId) -> Vec<(ObjId, u64)> {
     let w = ctx.world();
     let here = w.get(actor).and_then(|o| o.location);
+    let fleets = crate::relay_mobile::current(w).and_then(|p| p.refit);
     let machines = current(w).into_iter().flat_map(|f| &f.machines);
     let mut found: Vec<(ObjId, u64)> = machines
+        .filter(|(order, _)| Some(**order) != fleets)
         .flat_map(|(order, m)| {
             let mounts = m.halves.into_iter().zip(m.installed);
             mounts.filter_map(|(half, mount)| Some((half, mount?, *order)))

@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use mush_core::output::display_name;
 use mush_core::{ObjId, World};
-use mush_jobs::{Job, JobComment, JobStatus, jobs_for_actor};
+use mush_jobs::{Job, JobComment, JobStatus, job_for_actor, jobs_for_actor};
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
@@ -81,8 +81,10 @@ pub(super) fn build_tickets_json(
     ticket_id: Option<u64>,
 ) -> Value {
     let named = ticket_id.is_some();
-    let mut jobs = jobs_for_actor(w, actor, include_closed || named);
-    jobs.retain(|j| ticket_id.is_none_or(|id| j.id == id));
+    let mut jobs = match ticket_id {
+        Some(id) => job_for_actor(w, actor, id).into_iter().collect(),
+        None => jobs_for_actor(w, actor, include_closed),
+    };
     jobs.sort_by_key(|j| (j.status.is_terminal(), Reverse((j.updated_at, j.id))));
     capped(jobs, MAX_TICKETS, |j| build_ticket_json(w, actor, j, named))
 }
@@ -137,6 +139,14 @@ mod tests {
             check_eq!((&asked, list.len()), (&asked, shown));
             check!(list.iter().all(|row| row["status"] == json!("resolved")));
         }
+        // To name one reads no other (R1-10-03).
+        let named = |tw: &mush_testkit::TestWorld, id: u64| {
+            let _ = mush_core::read_count::take();
+            let list = build_tickets_json(tw.world(), alice, false, Some(id));
+            (list["total"].clone(), mush_core::read_count::take())
+        };
+        check_eq!(named(&tw, id.as_u64().ok_or("a number")?), (json!(1), 1));
+        check_eq!(named(&tw, 99), (json!(0), 0));
         // Nobody else is sent it, whatever they ask for.
         for more in [
             json!({ "include_closed_tickets": true }),

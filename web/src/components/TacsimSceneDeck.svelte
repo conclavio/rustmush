@@ -3069,7 +3069,10 @@
                   {@render orderButton(dockingActive ? "+helm/dock abort" : `+helm/dock ${nearestDerelictOrbital.id}`, dockingActive ? "Abort Dock" : "Dock Derelict", {
                     class: dockingActive ? "qbtn danger" : "qbtn",
                   })}
-                  {@render orderButton(buildSalvageTowCommand(nearestDerelictOrbital.id), "Tow Salvage", { pressed: derelictTowed })}
+                  {@render orderButton(buildSalvageTowCommand(nearestDerelictOrbital.id), "Tow Salvage", {
+                    pressed: derelictTowed,
+                    off: !derelictClamped && "The clamp holds another contact.",
+                  })}
                 </div>
               </div>
             {/if}

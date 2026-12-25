@@ -1053,6 +1053,10 @@ pub mod core_resale {
     pub const RESALE_SHORT: &str = "Your credit account cannot cover ";
     /// `tacsim::hardware::sale::resale::RESALE_NO_ACCOUNT`.
     pub const RESALE_NO_ACCOUNT: &str = "You hold no credit account to pay from.";
+    /// `tacsim::hardware::sale::resale::RESALE_NO_PAYEE`.
+    pub const RESALE_NO_PAYEE: &str = "You hold no credit account to be paid into.";
+    /// `tacsim::hardware::sale::resale::RESALE_UNPAYABLE`.
+    pub const RESALE_UNPAYABLE: &str = "Its seller cannot be paid for it now; ask them about it.";
     /// `tacsim::hardware::sale::resale::RESALE_ACCEPTING`'s head.
     pub const RESALE_ACCEPTING: &str = "You accept the offer of core #";
     /// `tacsim::hardware::sale::resale::RESALE_BOUGHT`'s middle.
@@ -1588,6 +1592,8 @@ mod tests {
             RESALE_HOW,
             RESALE_SHORT,
             RESALE_NO_ACCOUNT,
+            RESALE_NO_PAYEE,
+            RESALE_UNPAYABLE,
             RESALE_ACCEPTING,
             RESALE_BOUGHT,
             RESALE_BOUGHT_HULL,

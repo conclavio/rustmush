@@ -222,7 +222,9 @@ fn build_port_industry_frame(
             recipe: params.recipe.as_deref(),
             quantity: params.quantity.unwrap_or(1),
         };
-        desks.each(|front, desk| build_recipes_json(ctx, w, store, reader, asked, front, desk))
+        // `include_every_organization` is for the orders and the bay alone.
+        let own = Reader::own(actor);
+        desks.each(|front, desk| build_recipes_json(ctx, w, store, own, asked, front, desk))
     });
     frame.section("orders", || {
         let include_closed = params.include_closed.unwrap_or(false);

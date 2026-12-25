@@ -252,6 +252,8 @@ pub(crate) enum Refusal {
     NoPrice,
     ShopShort,
     NoAccount,
+    /// The economy is frozen.
+    Stopped,
 }
 impl Refusal {
     pub(crate) const fn line(self) -> &'static str {
@@ -265,6 +267,7 @@ impl Refusal {
             Self::NoPrice => SALE_NO_PRICE,
             Self::ShopShort => SALE_SHOP_SHORT,
             Self::NoAccount => SALE_NO_ACCOUNT,
+            Self::Stopped => crate::port::credit::MONEY_STOPPED,
         }
     }
 }
@@ -291,6 +294,7 @@ pub(crate) fn quote(
     if !mush_economy::core_refit::at_shop(world, seller, terms.factory) {
         return Err(Refusal::NotHere);
     }
+    crate::port::credit::money_moves(world).map_err(|_| Refusal::Stopped)?;
     let economy = world
         .module_state::<EconomyStore>()
         .ok_or(Refusal::NotCore)?;

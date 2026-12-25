@@ -1,13 +1,15 @@
 //! The `bay` section of `port.industry`: ships and rigs under repair.
 
 use mush_core::module::{ModError, Registrar};
-use mush_core::{CanonicalId, Ctx, Flags, HookReadContext, ObjId, PanelSectionHandle, World};
+use mush_core::{CanonicalId, Ctx, HookReadContext, ObjId, PanelSectionHandle, World};
 use mush_economy::Amount;
 use mush_market::MarketId;
 use serde_json::{Value, json};
 
 use super::bay_desk::{BayDesk, DESK, amount, build_components_json, build_magazines_json};
-use crate::port::bay_work::command::{doll, may_inspect, right_words, stands_by};
+use crate::port::bay_work::command::{
+    booked_by, doll, held_for, is_business_of, may_inspect, right_words, sees, stands_by,
+};
 use crate::port::bay_work::{
     self, BayHull, BayHullState, BayJob, BayQuote, FacilityClass, OrderStatus, QuotedJob, Right,
 };
@@ -63,10 +65,9 @@ pub(crate) fn bay_changed(
             || bay_work::right_of_other(ctx, reader, hull).is_some()
             || (worked && booked_by(record, reader))
             || (told
-                && (stands_by(w, reader, hull)
-                    || left.is_some_and(|room| w.contents_of(room).contains(&reader)))
-                && !is_dark(w, hull)
-                && ctx.can_perceive(reader, hull))
+                && (stands_by(ctx, reader, hull)
+                    || (left.is_some_and(|room| w.contents_of(room).contains(&reader))
+                        && sees(ctx, reader, hull))))
     };
     let readers: Vec<ObjId> = ctx.w.connected().collect();
     for reader in readers {
@@ -91,17 +92,6 @@ fn told_of_record(record: &BayHull) -> impl PartialEq + '_ {
 /// What a record tells the one who booked the last order in it, of that order.
 fn told_of_order(record: &BayHull) -> impl PartialEq + '_ {
     (&record.order, record.owed.is_some())
-}
-
-/// Whether `reader` answers for the one whom a vacated hull is held for.
-fn held_for(w: &World, record: &BayHull, reader: ObjId) -> bool {
-    let owner = record.held_for.as_ref();
-    owner.is_some_and(|owner| bay_work::answers_for(w, reader, owner))
-}
-
-/// Whether `hull` is out of the sight of those in her room.
-fn is_dark(w: &World, hull: ObjId) -> bool {
-    w.get(hull).is_none_or(|o| o.flags.contains(Flags::DARK))
 }
 
 /// A bay job as its record has it, with the feed's name for its kind, and its lot in the form that
@@ -286,14 +276,6 @@ const fn present(state: Option<&BayHullState>) -> Option<&BayHull> {
     }
 }
 
-/// Whether `actor` booked the hull's open or last order.
-fn booked_by(record: &BayHull, actor: ObjId) -> bool {
-    record
-        .order
-        .as_ref()
-        .is_some_and(|order| order.requester == actor)
-}
-
 /// **The hulls whose bay block a frame carries.** The one the client named, when `+bay` would tell
 /// the reader of her. Else the ship they act from, then the rigs in a bay or a workshop that they
 /// hold a right over, then the other rigs that stand in the room.
@@ -343,7 +325,7 @@ fn bay_hulls(
         .iter()
         .copied()
         .filter(|hull| !theirs.contains(hull) && bay_work::is_rig(w, *hull))
-        .filter(|hull| is_staff || (!is_dark(w, *hull) && hook.can_perceive(actor, *hull)));
+        .filter(|hull| is_staff || sees(hook, actor, *hull));
     ship.into_iter()
         .chain(theirs.iter().copied())
         .chain(beside)
@@ -407,8 +389,7 @@ fn build_bay_json(
     let booked = free && bay_record.is_some_and(|rec| booked_by(rec, actor));
     // Whose business her work is. One who booked her last order and has no right over her now is told
     // of that order alone.
-    let holder = full
-        || (free && (right.is_some() || bay_record.is_some_and(|rec| held_for(w, rec, actor))));
+    let holder = is_business_of(w, actor, bay_record, insider, right);
 
     let mut berthed_json = bay_record.and_then(|rec| {
         // A new title holder is not told which carrier she came off, when that one does not serve them.
