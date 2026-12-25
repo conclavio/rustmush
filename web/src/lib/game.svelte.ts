@@ -707,6 +707,7 @@ export class GameApp {
     this.planDraft.forget();
     this.voidOffer.clear();
     this.offers.clear();
+    this.#dropEndedOffer();
     this.quests.reset();
     this.paletteEntries = [];
     this.paletteSelected = 0;
@@ -838,8 +839,9 @@ export class GameApp {
         this.portFeeds.clear();
         this.planDraft.forget();
         this.voidOffer.clear();
-        this.offers.clear();
       }
+      this.offers.plays(env.d.character.id);
+      this.#dropEndedOffer();
       this.session.character = env.d.character;
       this.session.account = env.d.account;
       this.session.connections = env.d.connections;
@@ -902,6 +904,7 @@ export class GameApp {
   #hydrate(): void {
     this.portFeeds.connected();
     this.offers.connected();
+    this.#dropEndedOffer();
     // Likewise a backlog page requested on a previous socket never arrives
     // (I12): release the in-flight latch on every hello. Same rule for the
     // unit feed's coalesced resync (I8) — a request armed on a previous
@@ -1123,6 +1126,7 @@ export class GameApp {
     }
     if (pending?.kind === "port.feed") {
       const taken = this.portFeeds.answer(pending.ask, event);
+      this.#dropEndedOffer();
       if (taken) {
         this.voidOffer.read();
         this.tacsim.batch.read();
@@ -1449,11 +1453,8 @@ export class GameApp {
     } else if (d.feed === PANEL_CHANGED_FEED) {
       this.portFeeds.changed(d.data);
     } else if (d.feed === OFFERS_FEED) {
-      const waits = this.twice.waiting?.sends;
-      const offered = this.offers.has(waits);
       this.offers.observe(d.data);
-      // What waited for its second press is over.
-      if (offered && !this.offers.has(waits)) this.twice.disarm();
+      this.#dropEndedOffer();
     } else if (d.feed === PLAN_FEED) {
       this.planDraft.observe(d.data);
     } else if (d.feed === PORT_TRADE_FEED) {
@@ -3600,11 +3601,21 @@ export class GameApp {
     this.submit(line);
   }
 
+  /** The offer near the chat that was pressed last. */
+  #pressedOffer: OfferButton | null = null;
+
   /** Takes up an offer near the chat. One that costs money names it and asks again. */
-  takeOffer({ command, names, twice }: OfferButton): void {
+  takeOffer(offer: OfferButton): void {
     // The line would be the answer to a hidden prompt.
-    if (this.session.masked) this.#localNotice("Answer the prompt first. The offer stays.");
-    else this.press(command, twice ? names : undefined);
+    if (this.session.masked) return this.#localNotice("Answer the prompt first. The offer stays.");
+    this.#pressedOffer = offer;
+    this.press(offer.command, offer.twice ? offer.names : undefined);
+  }
+
+  /** The first press of an offer is over with the offer, and when it has other terms: the command can be the same. */
+  #dropEndedOffer(): void {
+    const offer = this.#pressedOffer;
+    if (offer && this.twice.armed(offer.command, offer.names) && !this.offers.has(offer)) this.twice.disarm();
   }
 
   /** Submit a line from the main input. Handles client-local /commands. */

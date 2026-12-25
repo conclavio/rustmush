@@ -102,7 +102,7 @@ describe("the offers of a player", () => {
     offers(row("hire_crew:#803"), row("accept_fare"));
     answered();
     const [hire] = server.app.offers.buttons;
-    server.app.press(hire!.command, hire!.names);
+    server.app.takeOffer(hire!);
     expect(server.app.twice.waiting?.names).toBe("Hire Rook Adeyemi for 10.00cr an IC day");
     offers(row("accept_fare"));
     expect(labels()).toEqual(["Accept Passage: Nadia Okafor-Sato (300.00cr)"]);
@@ -156,6 +156,49 @@ describe("the offers of a player", () => {
     expect(labels()).toEqual([]);
     offers(row("accept_fare"));
     expect(server.app.offers.buttons.map(({ id }) => id)).toEqual([FARE]);
+  });
+
+  it("the first list of a login can come before the server says who plays", () => {
+    server.deliver("hello", { proto: 1, server: "test", features: [], panels: [] });
+    offers(row("accept_fare"), row("hire_crew:#803"));
+    server.deliver("session_info", { character: { id: "#8", name: "Ben", kind: "player" }, account: "ann", connections: 1 });
+    answered();
+    expect(labels()).toHaveLength(2);
+  });
+
+  it("another price behind the same command is another offer: the first press is over, and the old row gives no button", () => {
+    const core = TABLE.cases.find(({ offer }) => offer["verb"] === "buy_core")!;
+    const priced = (minor: number): Row => ({ ...core.offer, id: `buy_core:#902.991.${minor}` });
+    const reads = (minor: number, text: string): void => {
+      const answer = structuredClone(core.answer)!;
+      for (const its of listOf(asRow(answer["core_shop"])["offers"])!) Object.assign(its, { price_minor: minor, price_text: text });
+      server.frames["port.industry"] = { ...sample("port_industry.json"), ...answer };
+    };
+    const { app } = server;
+    reads(9_000, "90.00cr");
+    offers(priced(9_000));
+    answered();
+    app.takeOffer(app.offers.buttons[0]!);
+    expect(app.twice.waiting?.names).toContain("for 90.00cr");
+
+    reads(900_000, "9,000.00cr");
+    offers(priced(900_000));
+    expect(app.twice.waiting).toBeNull();
+    expect(labels()).toEqual([]);
+    offers(priced(900_000));
+    expect(labels()).toEqual([]);
+    answered();
+    app.takeOffer(app.offers.buttons[0]!);
+    expect(app.twice.waiting?.names).toContain("for 9,000.00cr");
+    // Other words under the same id end the first press too, and so does a new login.
+    reads(800_000, "8,000.00cr");
+    server.change("port.industry/core_shop");
+    answered();
+    expect(app.twice.waiting).toBeNull();
+    app.takeOffer(app.offers.buttons[0]!);
+    server.login("#7");
+    expect(app.twice.waiting).toBeNull();
+    expect(server.commands).toEqual([]);
   });
 
   it("a server too old for the feed, or a newer version of it, gives no button and no error", () => {

@@ -115,13 +115,26 @@ export class OfferStore {
   #quests = $state.raw<Row | null>(null);
   /** What the player dismissed. It stays in the list while it stands, and can come back. */
   #dismissed = $state.raw<ReadonlySet<string>>(new Set());
+  /** What was held of its row when an offer came, by its id. It can have the terms of the offer before. */
+  #before: ReadonlyMap<string, Row> = new Map();
+  /** Who plays, and whether the server has said so on this connection. */
+  #player: string | null = null;
+  #isTold = false;
 
   constructor(private feeds: PortFeedStore) {}
 
   observe(data: unknown): void {
     const schema = asRow(asRow(data)["schema"]);
     const known = schema["id"] === OFFERS_FEED && schema["version"] === VERSION;
-    this.#offers = known ? (listOf(asRow(data)["offers"]) ?? []) : [];
+    const were = new Set(this.#offers.map(({ id }) => id));
+    const offers = known ? (listOf(asRow(data)["offers"]) ?? []) : [];
+    const before = offers.flatMap((offer): [string, Row][] => {
+      const [id, row] = [said(offer["id"]), asRow(offer["row"])];
+      const held = were.has(offer["id"]) ? this.#before.get(id) : typeof row["section"] === "string" && this.#answer(row);
+      return held ? [[id, held]] : [];
+    });
+    this.#before = new Map(before);
+    this.#offers = offers;
   }
 
   observeQuests(data: unknown): void {
@@ -140,12 +153,16 @@ export class OfferStore {
 
   /** The newest first. */
   get buttons(): readonly OfferButton[] {
-    return this.#standing.flatMap((offer) => offerButton(offer, this.#answer(asRow(offer["row"]))) ?? []);
+    return this.#standing.flatMap((offer) => {
+      const answer = this.#answer(asRow(offer["row"]));
+      const isRead = answer === null || answer !== this.#before.get(said(offer["id"]));
+      return (isRead && offerButton(offer, answer)) || [];
+    });
   }
 
-  /** Whether the server still offers this line. */
-  has(command: string | undefined): boolean {
-    return this.#offers.some((offer) => offer["command"] === command);
+  /** Whether this button still stands, with the same words. */
+  has({ id, names }: OfferButton): boolean {
+    return this.buttons.some((button) => button.id === id && button.names === names);
   }
 
   #answer(row: Row): Row | null {
@@ -163,9 +180,23 @@ export class OfferStore {
   connected(): void {
     this.#offers = [];
     this.#quests = null;
+    this.#isTold = false;
   }
 
-  /** Another character plays. */
+  /**
+   * The server says who plays. The first list of a connection can come before that, and it stays. Without a new login,
+   * the list of another character goes.
+   */
+  plays(player: string): void {
+    if (player !== this.#player) {
+      if (this.#isTold) this.connected();
+      this.#dismissed = new Set();
+    }
+    this.#player = player;
+    this.#isTold = true;
+  }
+
+  /** The player leaves the character. */
   clear(): void {
     this.connected();
     this.#dismissed = new Set();

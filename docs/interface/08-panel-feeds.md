@@ -390,7 +390,8 @@ stand for this player as data, and a client makes its buttons from them alone. A
 `web/src/lib/fixtures/port/panel_offers.json`.
 
 The server pushes the whole list, within about a second of a change, and to every new connection. Only
-the newest frame counts. There is nothing to ask for.
+the newest frame counts. There is nothing to ask for. The first frame of a connection can come before its
+`session_info`. Keep it: it is for the character of that connection, and the server does not send it again.
 
 ```json
 {
@@ -439,6 +440,10 @@ button from the flag of that row, and take the names and the figures from it. Wh
 answer, or its flag is null, draw no button. When its flag is false, the offer cannot be taken now: draw the
 button closed, with the reason of the row. `my_orders` has no flag: an order can be taken while its `state`
 is `"open"`.
+
+**An offer with other terms can have the same command and the same row.** So a first press belongs to the `id`,
+and it is over when that `id` is no longer in the list. When an `id` is new, a row that was read before it came
+can have the terms of the offer before: ask again, and draw no button until the answer is there.
 
 `tacsim.quests` is the one feed there without sections, so `section` is null. The server pushes it too, and
 its list `available` is a plain array. The row has the command that declines the quest as well.
