@@ -2271,6 +2271,8 @@ nothing to ask for: a `PanelSubscribe` gets one line and no frame. A sample is
 - **Close a talk window whose person is gone,** and say so. What it sends would be said to the whole room.
 - **The reason is not told.** A person who hid is gone in the same way as one who walked out. Nobody gets a
   frame because of somebody whom they do not see.
+- **After each room view the people come once more,** within about a second, though nothing changed. A frame
+  can reach the client before a view that was made earlier, and the view has the older people.
 - **Four changes of a room in one second are sent at once.** After that the last state comes within about a
   second.
 

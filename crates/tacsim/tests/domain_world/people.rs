@@ -4,25 +4,11 @@
 use super::onboarding_quests::{giver, visit};
 use super::port_feed_samples::port_sample::hold_sample;
 use super::*;
-use mush_core::{Flags, ObjKind};
+use crate::support::{people_pushed, with_ctx};
+use mush_core::{DeliveryClass, Flags, ObjKind, WorldEvent};
 use serde_json::{Value, json};
 
 const NOBODY: Vec<Value> = Vec::new();
-
-/// The one row of each frame that `events` push to `reader`.
-fn pushed(events: &[(Audience, OutputEvent)], reader: ObjId) -> Vec<Value> {
-    let rows = events.iter().filter_map(|(audience, event)| match event {
-        OutputEvent::Panel { feed, data, .. }
-            if feed == "tacsim.people" && *audience == Audience::Actor(reader) =>
-        {
-            let rows = data["rooms"].as_array().expect("the rooms of a frame");
-            assert_eq!(rows.len(), 1, "only the reader's own room: {data}");
-            Some(rows[0].clone())
-        }
-        _ => None,
-    });
-    rows.collect()
-}
 
 /// The same row, made of the room view that `reader` gets when they look.
 fn looked(rig: &mut Rig, reader: ObjId) -> Value {
@@ -80,16 +66,16 @@ fn a_traveler_who_goes_aboard_leaves_the_bar_for_everybody_there() {
     next_second(&mut rig);
 
     let events = rig.tw.run(captain, &format!("+passage/board #{}", npc.0));
-    let bar = pushed(&events, reader);
+    let bar = people_pushed(&events, reader);
     assert_eq!(bar.len(), 1, "{bar:?}");
     assert!(!has(&bar[0], npc), "{bar:?}");
     assert_eq!(bar[0], looked(&mut rig, reader));
-    let berth: Vec<bool> = pushed(&events, captain)
+    let berth: Vec<bool> = people_pushed(&events, captain)
         .iter()
         .map(|row| has(row, npc))
         .collect();
     assert_eq!(berth, [true, false], "they come to the lock and go in");
-    assert_eq!(pushed(&events, far), NOBODY);
+    assert_eq!(people_pushed(&events, far), NOBODY);
 }
 
 /// **A frame is what a look shows this reader**: also of a player who comes, and one whose link ends. The
@@ -105,7 +91,7 @@ fn a_frame_is_what_a_look_shows() {
     next_second(&mut rig);
 
     let events = sent_to(&mut rig, guest, bar);
-    let rows = pushed(&events, reader);
+    let rows = people_pushed(&events, reader);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(has(&rows[0], guest));
     let players = json!([guest.to_string()]);
@@ -122,7 +108,7 @@ fn a_frame_is_what_a_look_shows() {
     let shown = ["/rooms", "/rooms/0/contents", "/rooms/0/occupants/npcs"];
     hold_sample("tacsim_people.json", &whole.unwrap(), &shown).unwrap();
     // Whoever comes gets the room without themselves.
-    assert_eq!(pushed(&events, guest), [looked(&mut rig, guest)]);
+    assert_eq!(people_pushed(&events, guest), [looked(&mut rig, guest)]);
 
     let mut out = mush_core::Outbox::new();
     let mut fx = mush_core::Effects::new();
@@ -137,11 +123,11 @@ fn a_frame_is_what_a_look_shows() {
         rig.tw.engine_mut().step(step, &mut out, &mut fx);
     }
     let events = out.take();
-    let rows = pushed(&events, reader);
+    let rows = people_pushed(&events, reader);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(!has(&rows[0], guest), "{rows:?}");
     let events = rig.tw.connect(guest);
-    let rows = pushed(&events, reader);
+    let rows = people_pushed(&events, reader);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(has(&rows[0], guest), "{rows:?}");
 }
@@ -170,14 +156,14 @@ fn a_hidden_person_causes_no_frame() {
     next_second(&mut rig);
 
     let events = sent_to(&mut rig, ma, bar);
-    assert_eq!(pushed(&events, reader), NOBODY);
-    let rows = pushed(&events, staff);
+    assert_eq!(people_pushed(&events, reader), NOBODY);
+    let rows = people_pushed(&events, staff);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(has(&rows[0], ma), "{rows:?}");
 
     hide(&mut rig, ma, false);
     let (events, _) = fire(&mut rig);
-    let rows = pushed(&events, reader);
+    let rows = people_pushed(&events, reader);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(has(&rows[0], ma), "{rows:?}");
 
@@ -185,7 +171,7 @@ fn a_hidden_person_causes_no_frame() {
     hide(&mut rig, bar, true);
     let _ = fire(&mut rig);
     let events = sent_to(&mut rig, ma, registry);
-    assert_eq!(pushed(&events, reader), NOBODY);
+    assert_eq!(people_pushed(&events, reader), NOBODY);
 }
 
 /// **A crowd at the door has a bound**: four times in one second at once, and the last state with the
@@ -204,14 +190,97 @@ fn a_room_with_much_coming_and_going_waits_for_the_tick() {
     for step in 0..7 {
         let to = if step % 2 == 0 { registry } else { bar };
         let events = sent_to(&mut rig, ma, to);
-        at_once += pushed(&events, reader).len();
+        at_once += people_pushed(&events, reader).len();
     }
     assert_eq!(at_once, 4);
     // The last one at once had them here. They are gone, and the tick says so.
     let now = rig.tw.world().now() + 1;
     rig.tw.set_now(now);
     let events = rig.tw.fire_due(now * 1_000);
-    let rows = pushed(&events, reader);
+    let rows = people_pushed(&events, reader);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(!has(&rows[0], ma), "{rows:?}");
+}
+
+/// The next second begins, and its ticks run.
+fn next_tick(rig: &mut Rig) -> Vec<(Audience, OutputEvent)> {
+    next_second(rig);
+    let now = rig.tw.world().now();
+    rig.tw.fire_due(now * 1_000)
+}
+
+/// **Two who are put into one room in one step see each other**, though the frame that tells the first of
+/// the second goes out before the room view of that step, which waits for the commit.
+#[test]
+fn two_who_are_put_into_one_room_in_one_step_see_each_other() {
+    let mut rig = stocked();
+    let first = pilot(&mut rig, "First", 202);
+    let second = pilot(&mut rig, "Second", 203);
+    let registry = station_room(&rig.tw, "ceres_port", "room.c05_registry");
+    let gallery = station_room(&rig.tw, "ceres_port", "room.c01_berth_gallery");
+    for who in [first, second] {
+        let _ = sent_to(&mut rig, who, gallery);
+    }
+    let _ = next_tick(&mut rig);
+    let mut events = with_ctx(&mut rig.tw, |ctx| {
+        for who in [first, second] {
+            ctx.w.move_to(who, registry).unwrap();
+            ctx.emit_world_event(&WorldEvent::Moved {
+                who,
+                from: Some(gallery),
+                to: registry,
+            });
+            ctx.show_room(who, registry);
+        }
+        ctx.out.take_classified()
+    });
+    events.sort_by_key(|(class, ..)| *class != DeliveryClass::BestEffort);
+
+    // The client holds one room, and drops a frame for another.
+    let mut screen = (gallery.to_string(), false);
+    for (_, audience, event) in events {
+        match event {
+            OutputEvent::Room(view) if audience == Audience::Actor(first) => {
+                let there = view.contents.iter().any(|one| one.id == second.to_string());
+                screen = (view.id.to_string(), there);
+            }
+            event => {
+                for row in people_pushed(&[(audience, event)], first) {
+                    if row["room_id"] == screen.0.as_str() {
+                        screen.1 = has(&row, second);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(screen, (registry.to_string(), false), "the late view");
+    let rows = people_pushed(&next_tick(&mut rig), first);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(has(&rows[0], second), "{rows:?}");
+    // Once is enough.
+    assert_eq!(people_pushed(&next_tick(&mut rig), first), NOBODY);
+}
+
+/// **A look while the room waits for the tick** shows a state that no frame told. When the people are then
+/// as in the last frame again, the tick still sends them.
+#[test]
+fn a_look_between_two_frames_does_not_keep_the_wrong_people() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 202);
+    let ma = giver(&rig.tw, "quest.ma_connections");
+    let bar = rig.tw.world().get(ma).unwrap().location.unwrap();
+    let registry = station_room(&rig.tw, "ceres_port", "room.c05_registry");
+    visit(&mut rig, reader, ma);
+    let _ = next_tick(&mut rig);
+    next_second(&mut rig);
+    // Four at once, and the fifth waits.
+    for to in [registry, bar, registry, bar, registry] {
+        let _ = sent_to(&mut rig, ma, to);
+    }
+    assert!(!has(&looked(&mut rig, reader), ma));
+    let events = sent_to(&mut rig, ma, bar);
+    assert_eq!(people_pushed(&events, reader), NOBODY);
+    let rows = people_pushed(&next_tick(&mut rig), reader);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(has(&rows[0], ma), "{rows:?}");
 }

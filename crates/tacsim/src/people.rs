@@ -10,15 +10,20 @@
 //! [`AT_ONCE`] times in one second the room waits for the tick, which sends the last state once. The port
 //! tick looks at everybody, for what no event tells: a person who was hidden, a new name. Nothing is
 //! stored, and there is nothing to ask for: a client starts from the room view.
+//!
+//! A room view and a frame of one step can come in either order: the view waits for the commit, and a
+//! frame does not. So the tick sends the people once more to whoever got a room view. The look is their
+//! own, so this frame tells them of nobody.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use mush_core::module::{
-    ModError, Registrar, SceneId, TickCadence, WorldEvent, WorldEventKind, WorldObserver,
+    EventHook, HookPoint, HookReadContext, ModError, Registrar, SceneId, TickCadence, WorldEvent,
+    WorldEventKind, WorldObserver,
 };
-use mush_core::{Audience, Ctx, DeliveryClass, ObjId, ObjKind, contents_shown, obj_ref};
+use mush_core::{Audience, Ctx, DeliveryClass, ObjId, ObjKind, World, contents_shown, obj_ref};
 use mush_proto::{ObjRef, OutputEvent, PanelFrameKind};
 use serde_json::{Value, json};
 use smol_str::SmolStr;
@@ -66,6 +71,23 @@ impl Sent {
     }
 }
 
+/// Who got a room view since the last tick. The hook cannot write to the world, so it notes them here.
+#[derive(Clone, Default)]
+struct Looked(Arc<Mutex<BTreeSet<ObjId>>>);
+
+impl EventHook for Looked {
+    fn room_ambient(
+        &self,
+        _ctx: &HookReadContext<'_>,
+        looker: ObjId,
+        _room: ObjId,
+    ) -> Vec<(SmolStr, Value)> {
+        let mut looked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        looked.insert(looker);
+        Vec::new()
+    }
+}
+
 /// Register the feed and what makes it look again.
 ///
 /// # Errors
@@ -79,7 +101,24 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     reg.subscribe_moved(TICK, 1, Arc::clone(&observer))?;
     reg.subscribe(WorldEventKind::Connected, Arc::clone(&observer));
     reg.subscribe(WorldEventKind::Disconnected, observer);
-    reg.tick(TICK, TickCadence::Coarse(TICK_PERIOD), Arc::new(send_late))
+    let looked = Looked::default();
+    reg.hook(HookPoint::RoomAmbient, Arc::new(looked.clone()));
+    reg.tick(
+        TICK,
+        TickCadence::Coarse(TICK_PERIOD),
+        Arc::new(
+            move |ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>| {
+                send_late(ctx, &looked);
+            },
+        ),
+    )
+}
+
+/// Whether `who` is a player who is on.
+fn is_reader(w: &World, who: ObjId) -> bool {
+    w.is_connected(who)
+        && w.get(who)
+            .is_some_and(|object| object.kind == ObjKind::Player)
 }
 
 /// What `reader` sees where they stand, or `None` when they stand nowhere. `rooms` has one row, their own
@@ -126,19 +165,12 @@ fn push(ctx: &mut Ctx<'_>, reader: ObjId) {
 
 /// Somebody came into `room` or left it: tell the players there, now or with the tick.
 fn changed(ctx: &mut Ctx<'_>, room: ObjId) {
-    let is_reader = |&who: &ObjId| {
-        ctx.w.is_connected(who)
-            && ctx
-                .w
-                .get(who)
-                .is_some_and(|object| object.kind == ObjKind::Player)
-    };
     let readers: Vec<ObjId> = ctx
         .w
         .contents_of(room)
         .iter()
         .copied()
-        .filter(is_reader)
+        .filter(|&who| is_reader(ctx.w, who))
         .collect();
     let now = ctx.w.now();
     if readers.is_empty()
@@ -174,15 +206,22 @@ fn on_event(ctx: &mut Ctx<'_>, event: &WorldEvent) {
     }
 }
 
-/// The tick: the rooms that changed too often to be sent at once.
-fn send_late(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
-    let late = ctx
-        .w
-        .module_state_mut::<Sent>()
-        .map(|sent| std::mem::take(&mut sent.late))
-        .unwrap_or_default();
+/// The tick: the rooms that changed too often to be sent at once, and those who got a room view.
+fn send_late(ctx: &mut Ctx<'_>, looked: &Looked) {
+    let looked = std::mem::take(&mut *looked.0.lock().unwrap_or_else(PoisonError::into_inner));
+    let Some(sent) = ctx.w.module_state_mut::<Sent>() else {
+        return;
+    };
+    // Their client shows that view, and not the last frame.
+    sent.frames.retain(|reader, _| !looked.contains(reader));
+    let late = std::mem::take(&mut sent.late);
     for room in late {
         changed(ctx, room);
+    }
+    for reader in looked {
+        if is_reader(ctx.w, reader) {
+            push(ctx, reader);
+        }
     }
 }
 
