@@ -49,4 +49,3 @@ mended already. Each row has the id of its screen in [`screens.json`](screens.js
 | `studio-*` | Four rows of bars and a column with three lines take half of the pane at 1280x800 |
 | `studio-npcs`, `studio-quests`, `studio-units`, `studio-looks`, `studio-components` | The advice and the scores come before what is edited |
 | `studio-stations` | A wall that is drawn on the edge of a room runs through the name of the room |
-| `studio-components`, `studio-units` | Findings of the studio name the design documents by number, such as "Doc 20". The Unity studio says the same |

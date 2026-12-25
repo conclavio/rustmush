@@ -931,7 +931,7 @@ export function analyzeSpaceFitPackReadiness(
   } else if (totalWarnings > 0) {
     nextPriorityAction = `Resolve ${totalWarnings} remaining space fit warning(s) (decoys or PDC magazines).`;
   } else {
-    nextPriorityAction = `All ${fitCount} space fit(s) pass Doc 49 salvo screen, RCS damping, and catalog checks.`;
+    nextPriorityAction = `All ${fitCount} space fit(s) pass the salvo screen, RCS damping, and catalog checks.`;
   }
 
   return {
@@ -1628,7 +1628,7 @@ export function auditCatalogSpaceOrdnanceSuite(
           severity: "warning",
           code: "MISSING_SPACE_FAMILY",
           targetId: mf,
-          message: `Space mount catalog has zero '${mf}' entries across the 4 Doc 49 weapon families.`,
+          message: `Space mount catalog has zero '${mf}' entries across the 4 weapon families.`,
         });
       }
     }

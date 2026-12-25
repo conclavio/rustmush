@@ -9209,7 +9209,7 @@ export function buildVendorOreIntakeSaturationAdvisor(
     const refineHint = topAttention.worksRecipeId
       ? ` — refine excess via ${topAttention.worksQuoteCommand} instead of waiting ${topAttention.daysWaitForOverflow} IC day(s).`
       : ` — wait ${topAttention.daysWaitForOverflow} IC day(s) for +${topAttention.refreshPerIcDay}t/d refresh or post a personal ask.`;
-    advisoryNote = `Holding ${topAttention.playerHeldQty}t ${topAttention.oreSlug} vs ${topAttention.liveBidQty}/${topAttention.capTonnes}t live bid intake (+${topAttention.overflowQty}t excess)${refineHint}`;
+    advisoryNote = `Holding ${topAttention.playerHeldQty}t ${topAttention.label} vs ${topAttention.liveBidQty}/${topAttention.capTonnes}t live bid intake (+${topAttention.overflowQty}t excess)${refineHint}`;
   } else if (saturatedCount > 0 && topAttention) {
     status = "intake_tight";
     statusLabel = `${saturatedCount} Ore Quota Tight`;
@@ -9219,7 +9219,7 @@ export function buildVendorOreIntakeSaturationAdvisor(
     advisoryNote = `${topAttention.label} bid intake is down to ${topAttention.liveBidQty}/${topAttention.capTonnes}t (${topAttention.intakeRemainingPct}%, +${topAttention.refreshPerIcDay}t/IC day) — check depth${refineHint}.`;
   } else if (topAttention && topAttention.verdict === "refine_beats_bid") {
     statusLabel = `Works ${formatMinorCreditsCompact(topAttention.refinePremiumPerOreMinor)}/t ${BEFORE_WORKS_FEE}`;
-    advisoryNote = `All ore bids are open, and Works refining ${topAttention.oreSlug} -> ${topAttention.worksRecipeId} yields ${formatMinorCreditsCompact(topAttention.refinePremiumPerOreMinor)}/t over raw Exchange bids ${BEFORE_WORKS_FEE}.`;
+    advisoryNote = `All ore bids are open, and Works refining ${topAttention.label} -> ${topAttention.worksRecipeId} yields ${formatMinorCreditsCompact(topAttention.refinePremiumPerOreMinor)}/t over raw Exchange bids ${BEFORE_WORKS_FEE}.`;
   }
 
   return {

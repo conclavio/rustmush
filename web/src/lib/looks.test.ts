@@ -83,7 +83,11 @@ it("asks for an ellipsis only where a browser draws one", () => {
 });
 
 it("names no decision and no paragraph of the development plan on the screen", () => {
-  const named = components().flatMap(({ file, body }) =>
+  // The findings of the studio's audits are printed as they stand.
+  const audits = readdirSync(resolve(web, "src/lib/content"))
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+    .map((file) => ({ file, body: read(resolve(web, "src/lib/content", file)) }));
+  const named = [...components(), ...audits].flatMap(({ file, body }) =>
     body
       .replace(/<!--[^]*?-->|\/\*[^]*?\*\/|(^|[^:"'`])\/\/.*$/gm, "")
       .split("\n")
@@ -91,6 +95,13 @@ it("names no decision and no paragraph of the development plan on the screen", (
       .map((line) => `${file} ${line.trim()}`),
   );
   expect(named).toEqual([]);
+});
+
+it("names a good in the trade window by its name, and by its id only in a command or a key", () => {
+  const { body } = components().find(({ file }) => file === "TacsimPortModals.svelte")!;
+  // `Restock provisions` and `Restock propellant` are the words of the gauges beside them, and of the other screens.
+  const shown = body.match(/(?<![$=])\{[\w.!?]*(?:goodId|(?:good|ore|commodity)Slug)\b(?!\.replace| ===)[^}(]*\}/gi) ?? [];
+  expect(shown.filter((one) => !/restockNeed\./i.test(one))).toEqual([]);
 });
 
 it("lets the column of the scene and the pane of the studio scroll, and presses nothing in them flat", () => {

@@ -4247,7 +4247,7 @@
                               type="button"
                               class="ghost sm"
                               disabled={portSailBlocked}
-                              title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodSlug}, depart ${sp.sellPortId}, sell all`}
+                              title={portSailBlocked ? "Hull wrecked or docking active" : `Queue buy ${sp.holdLoadQty} ${sp.goodLabel}, depart ${sp.sellPortName}, sell all`}
                               onclick={() => {
                                 if (portSailBlocked) return;
                                 draftRun(`${sp.goodLabel} → ${sp.sellPortName}`, spCmds, sp.buyPortId);
@@ -4756,7 +4756,7 @@
                     historyGood = questTradeNeed.commoditySlug;
                   }}
                 >
-                  Load Quest Trend ({questTradeNeed.commoditySlug})
+                  Load Quest Trend ({withGoodNames(questTradeNeed.commoditySlug)})
                 </button>
               </div>
             {/if}
@@ -6760,7 +6760,7 @@
                     <div class="order-cards" style="margin-top: 0.35rem;">
                       {#each liveBomProcurementPlan.ingredients as ing (`bom-ing-${liveBomProcurementPlan.recipeId}-${ing.goodId}`)}
                         <div class="act-row muted">
-                          <strong>{ing.goodId}</strong>:
+                          <strong>{withGoodNames(ing.goodId)}</strong>:
                           <span>{ing.stowedQty}/{ing.requiredQty} stowed</span>
                           {#if ing.shortfallQty > 0}
                             <span>
@@ -7042,7 +7042,7 @@
                     {#each liveCargoLiquidation.rows as cr (`cargoliq-${cr.goodId}`)}
                       <div class="order-card">
                         <div class="order-card-head">
-                          <strong>{cr.label}</strong>
+                          <strong>{withGoodNames(cr.label)}</strong>
                           <span
                             class="badge"
                             data-tone={cr.bestAction === "haul_remote" ? "ok" : cr.bestAction === "sell_local" ? "neutral" : "warn"}
@@ -7814,19 +7814,19 @@
                       {liveCommoditySpreadMatrix.statusLabel}
                     </span>
                     {#if liveCommoditySpreadMatrix.cheapestOreSummary}
-                      <span class="muted">Ore: {liveCommoditySpreadMatrix.cheapestOreSummary}</span>
+                      <span class="muted">Ore: {withGoodNames(liveCommoditySpreadMatrix.cheapestOreSummary)}</span>
                     {/if}
                     {#if liveCommoditySpreadMatrix.cheapestRefitSummary}
-                      <span class="muted">Refit: {liveCommoditySpreadMatrix.cheapestRefitSummary}</span>
+                      <span class="muted">Refit: {withGoodNames(liveCommoditySpreadMatrix.cheapestRefitSummary)}</span>
                     {/if}
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCommoditySpreadMatrix.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveCommoditySpreadMatrix.advisoryNote)}</p>
                   {#if liveCommoditySpreadMatrix.rows.length > 0}
                     <div class="stack-list" style="margin-top: 0.35rem;">
                       {#each liveCommoditySpreadMatrix.rows.slice(0, 6) as row (`spread-${row.goodSlug}`)}
                         <div class="order-card-head">
                           <span>
-                            <strong>{row.goodSlug}</strong> ({row.roleLabel}) ·
+                            <strong>{withGoodNames(row.goodSlug)}</strong> ({row.roleLabel}) ·
                             {#if row.cheapestAskMinor !== null}
                               Buy {formatMinorCreditsCompact(row.cheapestAskMinor)} @ {row.cheapestAskPortName || row.cheapestAskPortId}
                             {:else}
@@ -7895,7 +7895,7 @@
                       {#each liveSupplyChainBottleneck.materials.slice(0, 6) as mat (`sc-${mat.goodSlug}`)}
                         <div class="order-card-head">
                           <span>
-                            <strong>{mat.goodSlug}</strong>: need {mat.requiredQty}t (hold {mat.holdQty}t, locker {mat.lockerQty}t) · <em>{mat.coverageLabel}</em>
+                            <strong>{withGoodNames(mat.goodSlug)}</strong>: need {mat.requiredQty}t (hold {mat.holdQty}t, locker {mat.lockerQty}t) · <em>{mat.coverageLabel}</em>
                             {#if mat.estLocalFillCostMinor !== null && mat.shortfallQty > 0}
                               {" "}· ~{formatMinorCreditsCompact(mat.estLocalFillCostMinor)}
                             {/if}
@@ -8083,7 +8083,7 @@
                 </div>
                 <div class="order-card" aria-label="order book depth vwap slippage calculator">
                   <div class="order-card-head">
-                    <strong>{liveMarketDepthSlippage.goodSlug || "Depth Book"} Slippage</strong>
+                    <strong>{withGoodNames(liveMarketDepthSlippage.goodSlug) || "Depth Book"} Slippage</strong>
                     <span
                       class="badge"
                       data-tone={liveMarketDepthSlippage.liquidityGrade === "deep" ? "ok" : liveMarketDepthSlippage.liquidityGrade === "no_depth" ? "neutral" : "warn"}
@@ -8096,7 +8096,7 @@
                       </span>
                     {/if}
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveMarketDepthSlippage.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveMarketDepthSlippage.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8225,14 +8225,14 @@
                 <div class="order-card" aria-label="prospector battery endurance and richness roi planner">
                   <div class="order-card-head">
                     <strong>Drill Endurance</strong>
-                    <span class="badge" data-tone="ok">{liveRigBatteryEndurance.statusLabel}</span>
+                    <span class="badge" data-tone="ok">{withGoodNames(liveRigBatteryEndurance.statusLabel)}</span>
                     {#if liveRigBatteryEndurance.bestRichProfile}
                       <span class="muted">
                         Safe Radius {liveRigBatteryEndurance.bestRichProfile.maxSafeOneWayKm} km · Rich {(liveRigBatteryEndurance.richVsLeanSpeedupPct / 100).toFixed(1)}x Lean
                       </span>
                     {/if}
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRigBatteryEndurance.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveRigBatteryEndurance.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8290,7 +8290,7 @@
                     </button>
                     {#if liveBidVsAskProceeds.topPostAskRow}
                       <button type="button" class="buybtn sm" onclick={() => showDepth(liveBidVsAskProceeds.topPostAskRow!.goodSlug)}>
-                        Depth ({liveBidVsAskProceeds.topPostAskRow.goodSlug})
+                        Depth ({withGoodNames(liveBidVsAskProceeds.topPostAskRow.goodSlug)})
                       </button>
                     {/if}
                   </div>
@@ -8305,7 +8305,7 @@
                       {liveBidVsAskProceeds.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveBidVsAskProceeds.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveBidVsAskProceeds.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8370,7 +8370,7 @@
                       {liveEmergencyReachPremium.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveEmergencyReachPremium.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveEmergencyReachPremium.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8381,7 +8381,7 @@
                     </button>
                     {#if liveVendorOreIntake.topAttentionRow}
                       <button type="button" class="ghost sm" onclick={() => showDepth(liveVendorOreIntake.topAttentionRow!.oreSlug, liveVendorOreIntake.topAttentionRow!.depthVenue)}>
-                        Depth ({liveVendorOreIntake.topAttentionRow.oreSlug})
+                        Depth ({withGoodNames(liveVendorOreIntake.topAttentionRow.oreSlug)})
                       </button>
                       {#if liveVendorOreIntake.topAttentionRow.worksQuoteCommand}
                         <button type="button" class="buybtn sm" onclick={() => runQuery(liveVendorOreIntake.topAttentionRow!.worksQuoteCommand)}>
@@ -8430,7 +8430,7 @@
                       {liveSpaceOrdnanceReadiness.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceOrdnanceReadiness.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveSpaceOrdnanceReadiness.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8513,7 +8513,7 @@
                       {liveNpcHaulerCompetition.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveNpcHaulerCompetition.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveNpcHaulerCompetition.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8592,7 +8592,7 @@
                       {liveExportFaucetSinks.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveExportFaucetSinks.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveExportFaucetSinks.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8806,7 +8806,7 @@
                       {liveProcessMillFeedstock.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveProcessMillFeedstock.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveProcessMillFeedstock.advisoryNote)}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -11903,7 +11903,7 @@
               </span>
               <strong>{questMining.questTitle}</strong>
               <span class="muted">
-                {questMining.scanDone ? "[✓]" : "[ ]"} Scan · {questMining.soundDone ? "[✓]" : "[ ]"} Sound · {questMining.mineDone ? "[✓]" : "[ ]"} Mine {questMining.targetOreSlug}
+                {questMining.scanDone ? "[✓]" : "[ ]"} Scan · {questMining.soundDone ? "[✓]" : "[ ]"} Sound · {questMining.mineDone ? "[✓]" : "[ ]"} Mine {withGoodNames(questMining.targetOreSlug)}
                 · Hold: {questMiningHoldQty}t {questMining.targetOreSlug.replaceAll("_", " ")}{#if questMiningHoldState === "stowed" && rigVitals?.bestPayout} · Est. ~{Math.round(rigVitals.bestPayout.payout.estGrossMinor / 100)}cr at {rigVitals.bestPayout.payout.destLabel}{/if}
               </span>
             </div>

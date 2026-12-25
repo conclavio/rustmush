@@ -325,7 +325,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const banner = screen.getByLabelText("active quest rig bay guidance");
     expect(banner.textContent).toContain("Scan, Sound, and Mine a Landing Site");
-    expect(banner.textContent).toContain("carbon_ore");
+    expect(banner.textContent).toContain("carbon ore");
 
     await fireEvent.click(screen.getByRole("button", { name: /Scan Site \(\+tv\/1 scan go\)/i }));
     expect(onCmd).toHaveBeenCalledWith("+tv/1 scan go");
