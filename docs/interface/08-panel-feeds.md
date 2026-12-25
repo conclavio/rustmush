@@ -446,8 +446,8 @@ its list `available` is a plain array. The row has the command that declines the
 | --- | --- | --- | --- |
 | `accept_quote` | `"spending"` | `my_orders` in `port.finance` | A price that the market quoted, by `+market/quote` or because it had moved |
 | `accept_fare` | `"plain"` | In the offer | What a traveler pays for their passage, by `+passage/offer` or in a talk with them |
-| `hire_crew` | `"spending"` | `crew_for_hire` in `port.jobs` | A person whom `+sortie/crew` showed, on those terms. Gone when the player leaves the room or reads the list anew |
-| `accept_survey` | `"plain"` | `board` in `port.jobs` | The commission that the player last read with `+survey <id>` |
+| `hire_crew` | `"spending"` | `crew_for_hire` in `port.jobs` | A person whom `+sortie/crew` showed, on those terms. Gone while the player is in another room, and when they read the list anew without that person |
+| `accept_survey` | `"plain"` | `board` in `port.jobs` | The commission that the player last read with `+survey <id>`, for ten minutes. It can be on the board for longer, and `+survey <id>` offers it again |
 | `buy_core` | `"spending"` | `core_shop` in `port.industry` | A core, or a ship with one, that another player offers to this one |
 | `accept_quest` | `"plain"` | `available` in `tacsim.quests` | A quest that a person here offered, by `+quest/offer` or in a talk |
 | `join_party` | `"plain"` | `invitations` in `party` | An invitation to a party |
@@ -467,7 +467,8 @@ The `terms` of `accept_fare`:
   up. The frame does not say which. Take its button away.
 - **The newest offer comes first.** The list has 16 at most, and the oldest are cut.
 - **Hide an offer that the player dismissed by its `id`.** It stays in the list while it stands.
-- **An offer can come back.** A person for hire is offered again when the player reads the list again.
+- **An offer can come back.** A person for hire and a quest are offered by who is beside the player: the
+  offer is gone when one of them leaves the room, and it is there again when they are back and it still stands.
 - **Forget every offer** at a login, and when a resume is refused. The first frame of the connection comes
   within about a second, also when it is empty.
 - **A command can still refuse**, as [behind every flag](#what-the-player-may-do). Show its sentence.

@@ -141,9 +141,12 @@
         "act": "plain",
         "can_accept": null,
         "command": "+survey/accept ahuna-a go",
-        "ends": null,
+        "ends": {
+          "at": 991,
+          "clock": "utc"
+        },
         "from": null,
-        "id": "accept_survey:ahuna-a",
+        "id": "accept_survey:ahuna-a.991",
         "row": {
           "feed": "port.jobs",
           "list": "board",

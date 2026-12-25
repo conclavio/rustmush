@@ -8,7 +8,9 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{HookReadContext, ObjId, OfferBody, OfferEnd, OfferVerb, PanelOffer, Registrar};
+use mush_core::{
+    HookReadContext, ObjId, OfferBody, OfferEnd, OfferVerb, PanelOffer, Registrar, World,
+};
 use serde_json::json;
 
 use crate::detachment::crew::{offers_to, shown_offer};
@@ -16,9 +18,13 @@ use crate::hardware::sale::resale::{self, ResaleHost};
 use crate::port::survey;
 use crate::port_tick::Read;
 
-/// The commission whose terms each player last read. RAM only, so a restart empties it.
+/// How long the terms of a commission stand as an offer after they were read, as those of a quest do.
+const SURVEY_SECONDS: i64 = 600;
+
+/// The commission whose terms each player last read, and when that ends as an offer. RAM only, so a
+/// restart empties it.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ReadSurveys(BTreeMap<ObjId, &'static str>);
+pub(crate) struct ReadSurveys(BTreeMap<ObjId, (&'static str, i64)>);
 
 pub(crate) fn register(reg: &mut Registrar<'_>) {
     reg.state(ReadSurveys::default());
@@ -31,10 +37,27 @@ pub(crate) fn register(reg: &mut Registrar<'_>) {
 /// `reader` was told the terms of the open commission `id`.
 pub(crate) fn survey_read(ctx: &mut mush_core::Ctx<'_>, id: &'static str) {
     let reader = ctx.actor;
+    let now = ctx.w.now();
     if let Some(read) = ctx.state_mut::<ReadSurveys>() {
-        read.0.insert(reader, id);
+        read.0.retain(|_, (_, until)| *until > now);
+        read.0
+            .insert(reader, (id, now.saturating_add(SURVEY_SECONDS)));
     }
     mush_core::panel_offers::look(ctx.w, reader);
+}
+
+/// `who` came into the room `to`. The quests and the people for hire that stand depend on who is beside
+/// whom, so those of the one who came are read again, or of the players whom an NPC came to.
+pub(crate) fn moved(w: &mut World, who: ObjId, to: ObjId) {
+    let concerned: Vec<ObjId> = if w.is_connected(who) {
+        vec![who]
+    } else {
+        let there = w.contents_of(to).iter().copied();
+        there.filter(|&id| w.is_connected(id)).collect()
+    };
+    for reader in concerned {
+        mush_core::panel_offers::look(w, reader);
+    }
 }
 
 fn quotes(hook: &HookReadContext<'_>, reader: ObjId) -> Vec<PanelOffer> {
@@ -88,17 +111,21 @@ fn people_for_hire(hook: &HookReadContext<'_>, reader: ObjId) -> Vec<PanelOffer>
 fn commission(hook: &HookReadContext<'_>, reader: ObjId) -> Vec<PanelOffer> {
     let w = hook.world();
     let read = w.module_state::<ReadSurveys>();
-    let Some(id) = read.and_then(|read| read.0.get(&reader).copied()) else {
+    let Some((id, until)) = read.and_then(|read| read.0.get(&reader).copied()) else {
         return Vec::new();
     };
+    if until <= w.now() {
+        return Vec::new();
+    }
     let Some(venue) = survey::board_of(w, id) else {
         return Vec::new();
     };
     vec![PanelOffer {
         verb: OfferVerb::AcceptSurvey,
-        key: id.to_owned(),
+        // Reading it again offers it again, also to a player who dismissed it.
+        key: format!("{id}.{until}"),
         command: format!("+survey/accept {id} go"),
-        ends: None,
+        ends: Some(OfferEnd::Utc(until)),
         body: OfferBody::Row {
             feed: "port.jobs",
             section: Some("board"),

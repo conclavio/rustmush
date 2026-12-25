@@ -654,8 +654,11 @@ struct QuestPushObserver;
 impl WorldObserver for QuestPushObserver {
     fn on_event(&self, ctx: &mut Ctx<'_>, ev: &WorldEvent) {
         match ev {
-            WorldEvent::Moved { who, .. } if ctx.w.is_connected(*who) => {
-                push_actor(ctx, *who, true, false);
+            WorldEvent::Moved { who, to, .. } => {
+                crate::panel_offers::moved(ctx.w, *who, *to);
+                if ctx.w.is_connected(*who) {
+                    push_actor(ctx, *who, true, false);
+                }
             }
             WorldEvent::ActionStateChanged { owner, family, .. }
                 if owner.as_str() == crate::NS
