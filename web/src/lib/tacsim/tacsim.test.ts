@@ -1383,6 +1383,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       0,
     );
     app.tacsim.toggle3dView(true);
+    app.tacsim.viewportHeightPx = 380;
 
     const resizeSpy = vi.spyOn(TacsimStage3D.prototype, "resize");
     const disposeSpy = vi.spyOn(TacsimStage3D.prototype, "dispose");

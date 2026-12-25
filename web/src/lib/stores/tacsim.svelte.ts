@@ -216,7 +216,7 @@ export class TacsimPortStore {
   /** Whether the 3D Scene Viewport split is open on Screen 1. */
   view3dOpen = $state<boolean>(storageGet(SCENE_3D_PREF_KEY) === "1");
   /** Viewport height in pixels (user-resizable). */
-  viewportHeightPx = $state<number>(380);
+  viewportHeightPx = $state<number>(Math.min(380, Math.round((globalThis.innerHeight ?? 1000) * 0.42)));
   /** Whether the pilot is currently seated in the Bridge Helm crash couch. */
   seatedAtBridgeHelm = $state<boolean>(false);
   /** Whether the 3D viewport is showing exterior orbital departure / transit cruise. */
