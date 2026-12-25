@@ -14,7 +14,7 @@ use mush_core::{GOD, ObjId};
 use mush_inventory::LotId;
 use mush_org::PrincipalId;
 use mush_tactics::UnitMutationOp;
-use mush_tactics::field_ops::ComponentCondition;
+use mush_tactics::field_ops::{ComponentCondition, ProvenanceLegalityStatus};
 use serde_json::json;
 use tacsim::port::HullRow;
 use tacsim::port::bay_work::{BayHull, BayHullState, OrderStatus, Right};
@@ -27,8 +27,8 @@ use crate::bay_gc8::{
 };
 use crate::driving_rig::{
     Rig, at_counter, cid, command, drain, fire, handles, hold_pool, hold_vault_of, land,
-    land_quietly, pilot, prospector, reseed_typed, rigs_of, run, seed_hold, seed_lot, station_room,
-    stocked, store, to_ic,
+    land_quietly, pilot, prospector, reseed_typed, rigs_of, run, seed_hold, seed_lot, seed_part,
+    station_room, stocked, store, to_ic,
 };
 use crate::field_host_rig::site_record_at;
 
@@ -330,6 +330,28 @@ async fn b36a_2_a_doomed_order_is_refused_at_the_counter() {
         bay_record(&rig, escort).open().is_none(),
         "nothing was taken: {:?}",
         bay_record(&rig, escort)
+    );
+    // A part from the hold goes in alone, so no rebuild can be ordered with it.
+    let (spare, vault) = (LotId(9_702), hold_vault_of(&rig.tw, &row));
+    seed_part(
+        &mut rig,
+        vault,
+        "tacsim.part.weapon.cannon_105",
+        spare,
+        ComponentCondition::Intact,
+        ProvenanceLegalityStatus::CleanTitle,
+    );
+    let refused = run(
+        &mut rig.tw,
+        pilot,
+        &format!("+bay/fit #{}=cannon {spare}", escort.0),
+    );
+    assert!(
+        refused.contains(
+            "That work cannot be done as ordered: the turret is destroyed: have a workshop \
+             rebuild it first."
+        ),
+        "{refused}"
     );
     // Doc 39 cut IN.6: one part from the workshop's stores an order, so the cannon alone.
     let taken = run(

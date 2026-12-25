@@ -611,8 +611,12 @@ pub fn work(
     let mut ordered: Vec<&QuotedJob> = jobs.iter().collect();
     ordered.sort_by_key(|job| rank(&job.job));
     let mut now = unit.clone();
-    // The one of the engine's refusals that a quoted job meets, in the bay's own words.
+    // The one of the engine's refusals that a quoted job meets, in the bay's own words. No rebuild
+    // goes with a part from a lot: `+bay/fit` takes that part alone.
     let say = |e: WorkshopError| match e {
+        WorkshopError::HostSectionNotFunctional { section, .. } if !fitted.is_empty() => {
+            format!("the {section} is destroyed: have a workshop rebuild it first")
+        }
         WorkshopError::HostSectionNotFunctional { section, .. } => {
             format!("the {section} is destroyed: order its rebuild with this work")
         }
