@@ -200,9 +200,13 @@ fn a_passage_tells_the_crew_her_real_speed_and_throttle() {
         assert_eq!(told, 2, "one frame every five seconds");
     }
     assert!(speeds[0] > 100_000.0, "{speeds:?}");
-    // In twice the time she has made four times the way.
-    let ratio = from_ceres[2] / from_ceres[0];
-    assert!((ratio - 4.0).abs() < 0.2, "{from_ceres:?}");
+    // The way she has made grows with the square of her speed until the turn.
+    let way = from_ceres[1] / from_ceres[0];
+    let want = (speeds[1] / speeds[0]).powi(2);
+    assert!(
+        (way / want - 1.0).abs() < 0.001,
+        "{from_ceres:?} {speeds:?}"
+    );
     assert!(speeds[1] > speeds[0], "she gains: {speeds:?}");
     assert!(
         speeds[3] < speeds[2],
