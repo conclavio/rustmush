@@ -224,7 +224,7 @@ fn b219_check_in_puts_the_patched_damage_back_on_her_record() {
         words.collect::<Vec<_>>()
     };
     assert!(mends(&unit).is_empty());
-    assert_eq!(mends(&after), ["mend:power", "mend:pdc", "mend:sensor"]);
+    assert_eq!(mends(&after), ["mend:power", "crit:pdc", "crit:sensor"]);
     let again = out(&after);
     for crit in hurt {
         assert!(again.crits.contains(&crit), "{crit:?} is on her record");
