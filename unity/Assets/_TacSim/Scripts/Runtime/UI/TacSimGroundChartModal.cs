@@ -1178,8 +1178,11 @@ namespace TacSim.UI
             var active = Selected;
             if (active != null && active.Here) return;
             if (TryResolveSelectedVenue(out string venue))
-                OnCommandRequested?.Invoke($"+ship/order depart {venue}");
+                OnCommandRequested?.Invoke(DepartureCommand("+ship/order depart", venue));
         }
+
+        /// <summary>The voyage that the chart shows.</summary>
+        private string DepartureCommand(string verb, string venue) => _tradeState?.Passages.Command(verb, venue) ?? $"{verb} {venue}";
 
         public void DispatchUndockToSite()
         {
@@ -1187,7 +1190,7 @@ namespace TacSim.UI
             var active = Selected;
             if (active != null && active.Here) return;
             if (TryResolveSelectedVenue(out string venue))
-                OnCommandRequested?.Invoke($"+ship/undock {venue}");
+                OnCommandRequested?.Invoke(DepartureCommand("+ship/undock", venue));
         }
 
         public void DispatchChartWindow()

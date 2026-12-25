@@ -27754,10 +27754,10 @@ namespace TacSim.Tests
                 onRoom.Invoke(coord, new object[] { bridgeDockedRv });
                 Assert.IsFalse(coord.TradeState.HasActiveVoyage, "Authoritative docked room view must clear stale IsVoyageUnderWay");
                 Assert.AreEqual("Stickney Yards", coord.TradeState.RecentArrivalPort);
-                StringAssert.DoesNotContain("BERTH CLAMPS RELEASED", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
+                StringAssert.DoesNotContain("DEPARTED FOR", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
 
                 // Even if a fresh departing clearance is active while docked, walking bridge -> passage must NEVER re-fire
-                // BERTH CLAMPS RELEASED or yank the player back into the helm seat / orbital camera.
+                // DEPARTED FOR or yank the player back into the helm seat / orbital camera.
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""ship"":{""hull_id"":""#77"",""hull_name"":""Phoenix"",""docked"":true,""berth_state"":""docked"",""port"":""stickney"",""voyage"":{""status"":""departing"",""destination"":""Ceres Freeport"",""is_held"":false}}}"));
                 Assert.IsTrue(coord.TradeState.IsVoyageDeparting);
                 coord.Hud.FloatingCallouts.ResetSessionState();
@@ -27767,7 +27767,7 @@ namespace TacSim.Tests
                 onRoom.Invoke(coord, new object[] { passageDockedRv });
                 Assert.IsFalse(coord.Player.IsSeatedAtHelm, "Moving compartments while docked must never seat player at helm");
                 Assert.AreEqual(TacSim.Character.CameraRigMode.ThirdPersonWalk, coord.CameraRig.Mode, "Moving compartments while docked must stay in ThirdPersonWalk");
-                StringAssert.DoesNotContain("BERTH CLAMPS RELEASED", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
+                StringAssert.DoesNotContain("DEPARTED FOR", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
 
                 // StandFromHelm while server compartment is passage and player is physically in passage must NOT teleport back to Bridge
                 UnityEngine.Vector3 passagePos = coord.ShipInterior.GetCompartmentSpawnWorldPos("passage");
@@ -27814,7 +27814,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/leave", dispatched[2]);
 
                 // 3. Logging in while ALREADY under way (docked: false) followed by initial port.trade must NOT fire
-                //    "BERTH CLAMPS RELEASED" (the ship already left port earlier).
+                //    "DEPARTED FOR" (the ship already left port earlier).
                 coord.ResetSessionState();
                 simConnField.SetValue(coord, true);
                 var bridgeUnderWayRv = MushProtocol.ParseRoomView(JsonNode.Parse(@"{
@@ -27857,7 +27857,7 @@ namespace TacSim.Tests
                         }
                     }")
                 });
-                StringAssert.DoesNotContain("BERTH CLAMPS RELEASED", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
+                StringAssert.DoesNotContain("DEPARTED FOR", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
 
                 // 4. Floating callout pool uses a wide best-fit rect so long departure banners never clip the destination.
                 UnityEngine.UI.Text calloutTxt = null;

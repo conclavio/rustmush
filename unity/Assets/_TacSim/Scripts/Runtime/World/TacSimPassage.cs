@@ -183,9 +183,35 @@ namespace TacSim.World
             return news;
         }
 
-        /// <summary>The voyage as the server has it for her now.</summary>
-        public TacSimPassage To(string port, string via = null, int throttle = 1000) =>
-            string.IsNullOrWhiteSpace(port) ? new TacSimPassage() : View(port.Trim().ToLowerInvariant(), via, throttle).Passage;
+        /// <summary>What every card says of the fuel while she is on a voyage: it is taken out of the tank when she is cleared.</summary>
+        public const string FuelIsSpent = "Fuel for this trip is already spent.";
+
+        /// <summary>
+        /// The voyage as the server has it for her now. To the port that the sailing desk is on it goes at the throttle and by the
+        /// way that are picked there, so that every card says the same of it. A ship on a voyage is short of nothing.
+        /// </summary>
+        public TacSimPassage To(string port)
+        {
+            if (string.IsNullOrWhiteSpace(port)) return new TacSimPassage();
+            if (_trade.HasPassage) return new TacSimPassage { Tag = "[IN TRANSIT]", Reason = FuelIsSpent, TankShortT = 0, StoresShortDays = 0 };
+            string at = port.Trim().ToLowerInvariant();
+            var (via, throttle) = Picked(at);
+            return View(at, via, throttle).Passage;
+        }
+
+        /// <summary>The command for the voyage that <see cref="To"/> tells of.</summary>
+        public string Command(string verb, string port)
+        {
+            var (via, throttle) = Picked(port);
+            return TacSimTradeAndShipState.FormatCorridorSailCommand(verb, port, via, throttle);
+        }
+
+        private (string Via, int Throttle) Picked(string port)
+        {
+            if (Throttle >= 1000 && string.IsNullOrEmpty(_trade.PreferredVia)) return (null, 1000);
+            string desk = Next(_trade.SelectedDestinationPort);
+            return string.Equals(desk, port.Trim(), StringComparison.OrdinalIgnoreCase) ? (Via(desk), Throttle) : (null, 1000);
+        }
 
         /// <summary>The ports that she can clear for, or null while nobody has said.</summary>
         public List<TacSimDestination> Ports => View(null, null, 1000).Ports;

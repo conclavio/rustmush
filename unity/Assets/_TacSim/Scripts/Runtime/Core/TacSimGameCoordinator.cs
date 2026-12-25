@@ -3140,6 +3140,7 @@ namespace TacSim.Core
             _playerChoseBridgeInteriorForCurrentVoyage = false;
             _pendingLeaveShipAtAirlock = false;
             _awaitingInitialRoomSync = true;
+            _arrivalTimeUntold = false;
             _limboAutoEnterAttempted = false;
             _limboStepWaits = false;
             _lastCelebratedSimDebriefMatchId = 0UL;
@@ -5169,7 +5170,7 @@ namespace TacSim.Core
             if (cmd == "action:undock_selected")
             {
                 string dest = Hud?.BoundPort ?? TradeState?.SelectedDestinationPort;
-                if (!string.IsNullOrEmpty(dest)) ExecutePlayerCommand($"+ship/undock {dest}");
+                if (!string.IsNullOrEmpty(dest)) ExecutePlayerCommand(TradeState.Passages.Command("+ship/undock", dest));
                 return;
             }
             if (cmd == "action:start_docking")
@@ -5354,6 +5355,19 @@ namespace TacSim.Core
             Hud.UpdateBridgeHoloControlsStrip(showHoloStrip, zoomFactor, modeLbl, TradeState);
         }
 
+        /// <summary>The room can tell that she has left before the feed tells when she arrives.</summary>
+        private bool _arrivalTimeUntold;
+
+        private void TellDeparture(string dest)
+        {
+            string arrival = TradeState != null ? TacSimVoyageStrip.Words(TradeState, Time.unscaledTime).Arrival : string.Empty;
+            _arrivalTimeUntold = arrival.Length == 0;
+            Hud?.FloatingCallouts?.ShowMilestoneBanner(
+                $"DEPARTED FOR {dest}{(arrival.Length > 0 ? $" · {arrival}" : string.Empty)}".ToUpperInvariant(),
+                new Color(0.40f, 0.96f, 0.72f, 1f),
+                6f);
+        }
+
         /// <summary>
         /// The departure view when the ship that the player is aboard leaves her berth, and the end of the flight when she comes
         /// to one. A clearance alone is no departure, and a ship that stopped on the way has not arrived.
@@ -5380,10 +5394,8 @@ namespace TacSim.Core
                 SpaceStage?.BeginStationDepartureSequence(origin, dest);
                 ShipInterior?.ApplyVoyageTransitToHolotank(true, origin, dest, TradeState?.GetVoyageProgress01() ?? 0f);
                 Audio?.PlayAirlockCycle();
-                Hud?.FloatingCallouts?.ShowCallout(
-                    $"BERTH CLAMPS RELEASED — DEPARTING FOR {dest.ToUpperInvariant()}",
-                    new Color(0.40f, 0.96f, 0.72f, 1f),
-                    3.2f);
+                Hud?.CloseSailingDesk();
+                TellDeparture(dest);
 
                 bool busyInOtherStage = (ArenaStage != null && ArenaStage.IsArenaActive) ||
                     (SurfaceStage != null && SurfaceStage.IsExcursionActive) ||
@@ -5407,9 +5419,14 @@ namespace TacSim.Core
                     Hud?.UpdateVoyageTransitBar(TradeState, isOrbitalCamera: true, Time.unscaledTime);
                 }
             }
+            else if (_arrivalTimeUntold && TradeState?.IsOnPassage == true)
+            {
+                TellDeparture(TradeState.VoyageDestination);
+            }
             else if (arrived)
             {
                 _playerChoseBridgeInteriorForCurrentVoyage = false;
+                _arrivalTimeUntold = false;
                 SpaceStage?.EndFlight();
                 Hud?.Overlays?.ClearSpaceCombatTally();
                 SpaceStage?.SetOrbitalTransitCruise(false, string.Empty, 0f);

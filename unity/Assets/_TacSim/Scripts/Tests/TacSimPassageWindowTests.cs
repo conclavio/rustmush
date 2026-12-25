@@ -45,6 +45,10 @@ namespace TacSim.Tests
             _server.Panel(TacSimPlanDraft.Feed, "keyframe", TacSimPlanDraftTests.AnswerTo(_sent[0], "plain"));
             Follow(0);
             Assert.AreEqual("+ship/order file rev=4 from=stickney depart ceres throttle=750", _sent.Last());
+
+            // The bar at the helm and the hot bar send the voyage that the desk shows.
+            _coord.ExecutePlayerCommand("action:undock_selected");
+            Assert.AreEqual("+ship/undock ceres throttle=750", _sent.Last());
         }
 
         [Test]

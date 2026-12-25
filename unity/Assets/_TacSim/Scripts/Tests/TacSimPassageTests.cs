@@ -108,6 +108,26 @@ namespace TacSim.Tests
             Assert.AreEqual(2, Asked.Count);
         }
 
+        /// <summary>The quest said FUEL SHORT for full throttle while the desk said READY TO LEAVE at the one that was picked.</summary>
+        [Test]
+        public void EveryCardAsksAtTheThrottleAndTheWayOfTheSailingDesk_ForThePortThatItIsOn()
+        {
+            _trade.SelectedDestinationPort = "ceres";
+            _trade.Passages.Follow(_server.Client.PortFeeds);
+            Assert.IsNull(_trade.Passages.Ports);
+            Pass(300);
+            Asked.Clear();
+            _trade.Passages.Throttle = 750;
+            _trade.PreferredVia = "kirkwood_depot";
+            _trade.Passages.To("Ceres");
+            _trade.Passages.To("isidis");
+            Pass(300);
+            CollectionAssert.AreEquivalent(
+                new[] { $@"{Feed} {{""to"":""ceres"",""via"":""kirkwood_depot"",""throttle"":750}}", $@"{Feed} {{""to"":""isidis""}}" }, Asked);
+            Assert.AreEqual("+ship/undock ceres via=kirkwood_depot throttle=750", _trade.Passages.Command("+ship/undock", "ceres"));
+            Assert.AreEqual("+ship/undock isidis", _trade.Passages.Command("+ship/undock", "isidis"));
+        }
+
         [Test]
         public void AsksAgainWhenTheShipOrTheMoneyHasChanged_AndNotForAShipThatHasLeft()
         {
@@ -274,6 +294,53 @@ namespace TacSim.Tests
             ""listings"": [{ ""id"": 42, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""available_qty"": 200, ""unit_price_minor"": 4000, ""vendor_name"": ""Yard Fuel"", ""funded"": true }],
             ""ship"": { ""hull_id"": ""#77"", ""hull_name"": ""Lark"", ""docked"": true, ""port"": ""stickney"",
                 ""stowage"": { ""cargo_kg"": 45000, ""cargo_limit_kg"": 100000, ""tank_kg"": 42000, ""tank_limit_kg"": 80000, ""stores_days"": 146, ""stores_limit_days"": 180, ""items"": [] } } }");
+
+        /// <summary>The fuel is taken at the clearance, so the empty tank of a ship on her way is not short.</summary>
+        [Test]
+        public void AShipOnHerWayIsShortOfNothing_AndTheDeskSaysWhenSheArrives()
+        {
+            PassageFeed.Reset();
+            PassageFeed.Need("ceres", 59, 10, 356_451);
+            var root = new GameObject("ShipOnHerWay");
+            try
+            {
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState { SelectedDestinationPort = "ceres" };
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(LoadedShip());
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{ ""active"": [{
+                    ""key"": ""return_cargo"", ""title"": ""Return Cargo"",
+                    ""checkpoints"": [{ ""id"": ""return_to_ceres"", ""title"": ""Return to Ceres Freeport (+ship/plan ceres)"", ""checked"": false }] }] }")));
+                hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: true);
+                StringAssert.Contains("[FUEL SHORT]", hud.SailingOutputSnapshot);
+                StringAssert.Contains("[FUEL SHORT]", hud.SailingQuestBannerText);
+                Assert.IsTrue(hud.IsSailingUndockShown);
+
+                var away = LoadedShip();
+                away["venue"] = JsonNode.FromString(string.Empty);
+                away["ship"]["docked"] = JsonNode.FromBool(false);
+                away["ship"]["berth_state"] = JsonNode.FromString("under_way");
+                away["ship"]["stowage"]["tank_kg"] = JsonNode.FromLong(0);
+                away["ship"]["voyage"] = JsonNode.Parse(@"{ ""status"": ""under_way"", ""destination"": ""Ceres Freeport"", ""leg"": 1, ""legs"": 1, ""eta_real_seconds"": 21342 }");
+                trade.ApplyPortTradeFeed(away);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
+                StringAssert.Contains("Under way for Ceres Freeport", hud.SailingOutputSnapshot);
+                StringAssert.Contains("arrives in 05:55:4", hud.SailingOutputSnapshot);
+                StringAssert.Contains(TacSimPassages.FuelIsSpent, hud.SailingOutputSnapshot);
+                StringAssert.Contains("[IN TRANSIT]", hud.SailingQuestBannerText);
+                foreach (string words in new[] { hud.SailingOutputSnapshot, hud.SailingQuestBannerText, TacSimQuestJournal.DepartureMarkup(trade, "ceres") })
+                {
+                    StringAssert.DoesNotContain("SHORT", words);
+                    StringAssert.DoesNotContain("before departing", words);
+                }
+                Assert.IsFalse(hud.IsSailingUndockShown);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
 
         [Test]
         public void EveryCardSays59TonnesOfTheLoadedShip()
