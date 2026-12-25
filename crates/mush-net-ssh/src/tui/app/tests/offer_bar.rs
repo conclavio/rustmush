@@ -212,10 +212,12 @@ fn a_dismissed_offer_stays_away_until_its_id_changes() {
 #[test]
 fn another_character_and_a_new_login_see_nothing_of_the_last_one() {
     let mut server = server();
+    server.log_in("#7", "Ann");
     server.deliver(&offered(&["accept_fare"]));
     assert_eq!(labels(&server.app).len(), 1);
     server.deliver(&hello());
     assert!(labels(&server.app).is_empty());
+    server.log_in("#7", "Ann");
     server.deliver(&offered(&["accept_fare"]));
     let _ = server.screen();
     server.press(b"\x1bX");
@@ -223,6 +225,69 @@ fn another_character_and_a_new_login_see_nothing_of_the_last_one() {
     assert!(labels(&server.app).is_empty());
     server.deliver(&offered(&["accept_fare"]));
     assert_eq!(labels(&server.app).len(), 1, "Ben has dismissed nothing");
+}
+
+#[test]
+fn the_first_list_of_a_login_can_come_before_the_server_says_who_plays() {
+    let mut server = server();
+    server.deliver(&offered(&["accept_fare", "hire_crew:#803"]));
+    server.log_in("#7", "Ann");
+    server.pass(ANSWERED);
+    assert_eq!(labels(&server.app).len(), 2);
+}
+
+/// Another price behind the same command is another offer. Its button waits for the new row, and neither the first
+/// press nor the line in the box takes it up.
+#[test]
+fn another_price_behind_the_same_command_is_another_offer() {
+    fn offers(server: &mut RecordedServer, minor: i64, text: &str) {
+        let table = include_str!("../../../../../../web/src/lib/fixtures/offer_buttons.json");
+        let table: Value = serde_json::from_str(table).unwrap();
+        let mut cases = table["cases"].as_array().unwrap().iter();
+        let case = cases.find(|case| case["offer"]["verb"] == "buy_core");
+        let (mut offer, mut shop) = (
+            case.unwrap()["offer"].clone(),
+            case.unwrap()["answer"].clone(),
+        );
+        offer["id"] = json!(format!("buy_core:#902.991.{minor}"));
+        let row = &mut shop["core_shop"]["offers"]["rows"][0];
+        (row["price_minor"], row["price_text"]) = (json!(minor), json!(text));
+        let industry = server.frames.get_mut("port.industry").unwrap();
+        industry["core_shop"] = shop["core_shop"].take();
+        let mut frame = sample("panel_offers.json");
+        frame["offers"]["rows"] = json!([offer]);
+        server.deliver(&panel(OFFERS_FEED, frame));
+    }
+    let mut server = server();
+    offers(&mut server, 9_000, "90.00cr");
+    server.pass(ANSWERED);
+    let _ = server.screen();
+    click(&mut server, 0);
+    assert!(server.app.asks.waiting().unwrap().1.contains("for 90.00cr"));
+
+    offers(&mut server, 900_000, "9,000.00cr");
+    assert_eq!(server.app.asks.waiting(), None);
+    assert!(labels(&server.app).is_empty(), "the row is the old one");
+    server.pass(ANSWERED);
+    assert_eq!(labels(&server.app), ["Buy Core #902 (9,000.00cr)"]);
+
+    let _ = server.screen();
+    server.press(&[0x19]);
+    assert_eq!(server.app.input_text(), "+core/accept #902=go");
+    offers(&mut server, 9_500, "95.00cr");
+    assert_eq!(server.app.input_text(), "");
+    assert!(
+        server
+            .screen()
+            .contains("This offer is over: Buy core #902")
+    );
+    server.press(b"\r");
+    assert!(
+        server
+            .commands
+            .iter()
+            .all(|line| !line.starts_with("+core"))
+    );
 }
 
 /// A server too old for the feed never sends it, and a newer version of it is not read.

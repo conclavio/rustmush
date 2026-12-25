@@ -785,7 +785,8 @@ struct Shared {
     /// The last `panel.changed` frame. The server sends the first one of a
     /// connection at once, and a TUI can open much later (doc 53 unit CL.20c).
     panel_changed: Option<serde_json::Value>,
-    /// The last `panel.offers` frame of this character, for the same reason (unit CL.10b).
+    /// The last `panel.offers` frame, for the same reason (unit CL.10b). It can come before the
+    /// `SessionInfo`, which says who plays. A connection plays one character.
     panel_offers: Option<serde_json::Value>,
     /// Signals the output pump to repaint the TUI without a world event
     /// (resize, input edit). Only pulsed while `Mode::Tui`, so line mode is
@@ -845,7 +846,7 @@ impl Shared {
             OutputEvent::Panel { feed, data, .. } if feed == OFFERS_FEED => {
                 self.panel_offers = Some(data.clone());
             }
-            OutputEvent::Hello { .. } | OutputEvent::SessionInfo { .. } => self.panel_offers = None,
+            OutputEvent::Hello { .. } => self.panel_offers = None,
             _ => {}
         }
     }
@@ -4621,7 +4622,8 @@ mod tests {
         assert_eq!(hulls(&mut tui), SectionView::Loading);
     }
 
-    /// The same for `panel.offers`, and a frame for another character is not kept.
+    /// The same for `panel.offers`. It can come before the server says who plays, and one from before a
+    /// restart is not kept.
     #[test]
     fn a_tui_that_opens_late_shows_what_stands_on_offer() {
         let data = include_str!("../../../web/src/lib/fixtures/port/panel_offers.json");
@@ -4637,6 +4639,14 @@ mod tests {
             character: mush_proto::ObjRef::new("#8", "Ben"),
             account: "ann".to_owned(),
             connections: 1,
+        });
+        assert_eq!(sh.new_tui().offer_count(), 1);
+        sh.remember(&OutputEvent::Hello {
+            proto: 1,
+            server: "test".into(),
+            features: Vec::new(),
+            panels: Vec::new(),
+            asset_pack: None,
         });
         assert_eq!(sh.new_tui().offer_count(), 0);
     }

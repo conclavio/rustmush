@@ -1296,7 +1296,6 @@ impl TuiApp {
         self.port_walk.observe_quest_markers(&[]);
         self.port_walk.observe_avatar_tints(None, HashMap::new());
         self.forget_port_feeds();
-        self.offers = Default::default();
         self.world_desk = Default::default();
         self.squad_desk = Default::default();
         self.exchange_desk = Default::default();
@@ -3603,6 +3602,7 @@ impl TuiApp {
             OutputEvent::SessionInfo { character, .. } => {
                 // SessionInfo is an attachment boundary even when labels match.
                 self.forget_character();
+                self.offers.plays(&character.id);
                 self.panels.forget_ended_scene();
                 self.manifest.character = Some(sanitize(&character.name));
             }

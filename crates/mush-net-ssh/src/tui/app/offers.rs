@@ -17,13 +17,21 @@ impl TuiApp {
 
     /// A frame of `panel.offers`.
     pub fn observe_offers(&mut self, frame: &Value) {
-        let waits = self.asks.waiting().map(|(command, _)| command.clone());
-        let is_offered = |app: &Self| waits.as_deref().is_some_and(|line| app.offers.has(line));
-        let was_offered = is_offered(self);
+        let were = self.offer_buttons();
         self.offers.observe(frame, &mut self.port_feeds);
-        // What waited for its second press is over.
-        if was_offered && !is_offered(self) {
-            self.asks.disarm();
+        let now = self.offer_buttons();
+        // One with other terms has another id, and can have the same command.
+        let ended = |offer: &&OfferButton| now.iter().all(|other| other.id != offer.id);
+        for offer in were.iter().filter(ended) {
+            let press = (offer.command.clone(), offer.names.clone());
+            // What waited for its second press is over, and so is the line that Ctrl+Y put in the box.
+            if self.asks.waiting() == Some(&press) {
+                self.asks.disarm();
+            }
+            if offer.twice && self.line.text() == offer.command {
+                self.line.clear();
+                self.push_local_line(&format!("This offer is over: {}", offer.names));
+            }
         }
     }
 

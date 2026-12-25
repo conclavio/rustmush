@@ -3,7 +3,8 @@
 //! game. The twins are `offers.svelte.ts` on the web and Unity's `TacSimOffers`. All three make the same buttons with
 //! the same words, and `web/src/lib/fixtures/offer_buttons.json` holds them to that.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use mush_proto::acts::act_of;
 
@@ -209,6 +210,24 @@ pub(in super::super) struct Offers {
     quests: Option<Value>,
     /// What the player dismissed. It stays in the list while it stands, and can come back.
     dismissed: HashSet<String>,
+    /// What was held of its row when an offer came, by its id. It can have the terms of the offer before.
+    before: HashMap<String, Arc<Value>>,
+    /// Who plays, and whether the server has said so on this connection.
+    player: Option<String>,
+    is_told: bool,
+}
+
+/// The answer that is held for the row of `offer`.
+fn held<'a>(offer: &Value, feeds: &'a PortFeedStore) -> Option<&'a Arc<Value>> {
+    let shown = section_of(offer)?;
+    match feeds.view(shown.feed, shown.sections.first()?, &shown.params) {
+        SectionView::Data(section) => Some(section.answer()),
+        _ => None,
+    }
+}
+
+fn id_of(offer: &Value) -> &str {
+    offer["id"].as_str().unwrap_or_default()
 }
 
 impl Offers {
@@ -217,7 +236,19 @@ impl Offers {
         let schema = &frame["schema"];
         let is_known = schema["id"] == OFFERS_FEED && schema["version"] == 1;
         let rows = list_of(&frame["offers"]).filter(|_| is_known);
-        self.offers = rows.cloned().unwrap_or_default();
+        let offers = rows.cloned().unwrap_or_default();
+        let before = offers.iter().filter_map(|offer| {
+            let id = id_of(offer);
+            let was_here = self.offers.iter().any(|old| id_of(old) == id);
+            let answer = if was_here {
+                self.before.get(id)
+            } else {
+                held(offer, feeds)
+            };
+            Some((id.to_owned(), Arc::clone(answer?)))
+        });
+        self.before = before.collect();
+        self.offers = offers;
         for shown in self.shown() {
             feeds.refresh(shown.feed, shown.sections);
         }
@@ -227,17 +258,9 @@ impl Offers {
         self.quests = Some(frame.clone());
     }
 
-    /// Whether the server still offers this line.
-    pub fn has(&self, command: &str) -> bool {
-        self.offers.iter().any(|offer| offer["command"] == command)
-    }
-
     fn standing(&self) -> impl Iterator<Item = &Value> {
-        let is_dismissed = |offer: &Value| {
-            let id = offer["id"].as_str().unwrap_or_default();
-            self.dismissed.contains(id)
-        };
-        self.offers.iter().filter(move |offer| !is_dismissed(offer))
+        let stands = |offer: &&Value| !self.dismissed.contains(id_of(offer));
+        self.offers.iter().filter(stands)
     }
 
     pub fn shown(&self) -> Vec<PortSections> {
@@ -250,14 +273,10 @@ impl Offers {
             if offer["row"]["feed"] == QUESTS_FEED {
                 return offer_button(offer, self.quests.as_ref());
             }
-            let Some(shown) = section_of(offer) else {
-                return offer_button(offer, None);
-            };
-            let section = shown.sections.first()?;
-            match feeds.view(shown.feed, section, &shown.params) {
-                SectionView::Data(section) => offer_button(offer, Some(section.frame())),
-                _ => None,
-            }
+            let answer = held(offer, feeds);
+            let before = self.before.get(id_of(offer));
+            let is_read = |answer: &&Arc<Value>| before.is_none_or(|old| !Arc::ptr_eq(old, answer));
+            offer_button(offer, answer.filter(is_read).map(|answer| &**answer))
         };
         self.standing().filter_map(button).collect()
     }
@@ -271,6 +290,20 @@ impl Offers {
     pub fn connected(&mut self) {
         self.offers.clear();
         self.quests = None;
+        self.is_told = false;
+    }
+
+    /// The server says who plays. The first list of a connection can come before that, and it stays. Without a new
+    /// login, the list of another character goes.
+    pub fn plays(&mut self, player: &str) {
+        if self.player.as_deref() != Some(player) {
+            if self.is_told {
+                self.connected();
+            }
+            self.dismissed.clear();
+        }
+        self.player = Some(player.to_owned());
+        self.is_told = true;
     }
 }
 
