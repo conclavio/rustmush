@@ -32,7 +32,6 @@ import {
   buildSpaceInterdictionThreatAdvisor,
   buildSurfaceRaiderThreatAdvisor,
   planLabel,
-  SequentialBatchDispatcher,
 } from "./economy";
 import { haulRow } from "../fixtures/jobRows";
 import { jobFacts } from "./jobsDesk";
@@ -187,52 +186,6 @@ describe("a plan button", () => {
     port.observeRoom({ id: "#901", name: "Exchange", contents: [], exits: [] } as never);
     docked("luna");
     expect(asked).toHaveLength(3);
-  });
-});
-
-describe("a paced run of commands", () => {
-  const WITHDRAWN = one(rust("mush-market/src/seller.rs"), /BID_WITHDRAWN: &str = "([^"]+)"/);
-  const LISTING = one(rust("mush-market/src/seller.rs"), /pub const WITHDRAWN: &str = "([^"]+)"/);
-
-  it("goes on after a withdrawn bid, which the server only tells (B-089)", () => {
-    const sent: string[] = [];
-    const done = vi.fn();
-    const run = new SequentialBatchDispatcher(0);
-    run.enqueue(["+market/withdraw 1", "+market/withdraw 2", "+market/withdraw 3"], (c) => sent.push(c), done);
-    run.observeServerLine(say(WITHDRAWN, { listing: "1" }));
-    expect(sent).toEqual(["+market/withdraw 1", "+market/withdraw 2"]);
-    // An ask gives its goods back through the queue, so its own line is not the end of it.
-    run.observeServerLine(say(LISTING, { listing: "2" }));
-    expect(sent).toHaveLength(2);
-    run.observeServerLine("Queued.");
-    run.observeServerLine("Done.");
-    expect(sent).toHaveLength(3);
-    run.observeServerLine(say(WITHDRAWN, { listing: "3" }));
-    expect(done).toHaveBeenCalledTimes(1);
-  });
-
-  it("says how many commands were not sent (B-089)", () => {
-    const { port, notice } = store();
-    port.activeModal = "trade";
-    port.logStoppedBatch("That is not yours to sell.", 2);
-    port.logStoppedBatch("Nothing was left.", 0);
-    expect(port.modalLog).toEqual(["That is not yours to sell. 2 more commands were not sent."]);
-    // The run ends with its dialog too, so the scrollback has the line as well (B-229).
-    expect(notice.mock.calls).toEqual([["That is not yours to sell. 2 more commands were not sent."]]);
-    const run = new SequentialBatchDispatcher(0);
-    run.enqueue(["+market/withdraw 1", "+market/withdraw 2", "+market/withdraw 3"], () => {});
-    expect([run.clear(), run.clear()]).toEqual([2, 0]);
-  });
-});
-
-describe("lists and buttons of the desks (unit T-2)", () => {
-  it("goes on collecting after an order whose escrow is empty (B-260)", () => {
-    const empty = one(rust("tacsim/src/port/works.rs"), /"(Order \{\} is closed; its escrow was empty\.)"/).replace("{}", "5");
-    const sent: string[] = [];
-    const run = new SequentialBatchDispatcher(0);
-    run.enqueue(["+works/collect 5", "+works/collect 6"], (c) => sent.push(c));
-    run.observeServerLine(empty);
-    expect(sent).toEqual(["+works/collect 5", "+works/collect 6"]);
   });
 });
 

@@ -345,21 +345,6 @@ const QUEST_TOKEN_LINE_RE = /^\s*\+quest\/(?:accept|decline)\s+#\d+=\d+\.[0-9a-f
 const INLINE_PASSAGE_TOKEN_RE = /\+passage\/accept\s+#\d+=\d+\.\d+\.[0-9a-fA-F]{12,64}/gi;
 const INLINE_QUEST_TOKEN_RE = /\+quest\/(?:accept|decline)\s+#\d+=\d+\.[0-9a-fA-F]{12,64}/gi;
 
-/** Empty: every desk reads a feed. CL.41 takes it away with what still asks it. */
-const SILENT_EXACT_OR_PREFIX_VERBS: ReadonlySet<string> = new Set([]);
-
-/**
- * Wave A (P1): Classifies read-only UI hydration queries so modal tab switches do not spam
- * raw `> +works` echoes and ASCII tables into the player's RP scrollback.
- */
-export function isBackgroundUiQuery(cmd: string): boolean {
-  const trimmed = (cmd ?? "").trim();
-  if (!trimmed) return false;
-  const sp = trimmed.indexOf(" ");
-  const verb = (sp > 0 ? trimmed.slice(0, sp) : trimmed).toLowerCase();
-  return SILENT_EXACT_OR_PREFIX_VERBS.has(verb);
-}
-
 /**
  * Wave A (P1): Strips raw signed HMAC offer tokens (`+passage/accept #801=30000...`,
  * `+quest/accept #18=...`) from graphical chat prose & 3D speech bubbles AFTER

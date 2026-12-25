@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { isBackgroundUiQuery } from "./chatOffers";
 import {
   buildMusterLockCommand,
   buildRelayFleetConsentCommand,
@@ -29,10 +28,5 @@ describe("the commands of the foundry, the relief cruiser and the muster", () =>
     expect(buildRelayFleetRemoveCommand()).toBe("+relayfleet/remove");
     expect(buildMusterLockCommand("12")).toBe("+muster/lock op12");
     expect(buildRelayFleetRefitCommand("short")).toBeNull();
-
-    // No window reads their answers, so whoever asks sees them in the log.
-    for (const typed of ["+relaypair", "+relaypair/stock", "+relayfleet", "+relayfleet/fund", "+muster op12", "+muster/lock op12"]) {
-      expect(isBackgroundUiQuery(typed), typed).toBe(false);
-    }
   });
 });

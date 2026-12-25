@@ -163,11 +163,10 @@ describe("CL.0: the text fence", () => {
     expectNoButtons(app);
   });
 
-  it("shows the answer to a command whose desk is gone, also while the trade window waits for one of its own (Q-53-35, CL.55a)", () => {
+  it("shows the answer to a command whose desk is gone (Q-53-35, CL.55a)", () => {
     const { app, deliver } = connectedApp();
     const offer = "Offered. Contract #551 already holds the vendor's payment. Accept it (@contract/accept #551).";
     app.tacsim.activeModal = "trade";
-    app.submitUiQuery("+ship/captives");
     for (const [command, answer] of [
       ["@formation/list", "No formations exist."],
       ["@formation/show fm7", "Formation fm7: lance in scope 3, 2 member(s), parent fm2."],
@@ -176,7 +175,7 @@ describe("CL.0: the text fence", () => {
       ["@op/full op4", "Operation op4 declared by #42: window 1000-2000, notice 500."],
       ["@force/create lance=1", "Permission denied."],
     ] as const) {
-      app.submitUiQuery(command);
+      app.submit(command);
       expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain(`> ${command}`);
       deliver(sys([{ text: answer, tag: "system" }]));
       expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain(answer.slice(0, 40));

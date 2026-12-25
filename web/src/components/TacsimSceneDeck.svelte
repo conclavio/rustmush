@@ -4384,7 +4384,7 @@
   <LazyPanel
     name="this window"
     load={() => import("./TacsimPortModals.svelte")}
-    props={{ app, onCmd, onSilentCmd: (cmd: string) => app.submitUiQuery(cmd) }}
+    props={{ app, onCmd }}
     open={app.tacsim.activeModal !== null}
     onClose={() => app.tacsim.closeModal()}
   />

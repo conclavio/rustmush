@@ -102,7 +102,7 @@ describe("a button whose answer is in another tab", () => {
   });
 });
 
-it("logs the answer of each read that a card asks for, also one that the scrollback leaves out (B-088)", () => {
+it("logs the answer of each read that a card asks for (B-088)", () => {
   const { app } = open("trade");
   for (const [asked, answered] of [
     ["+law", "You hold no receipts of private sales of restricted goods."],
@@ -112,7 +112,7 @@ it("logs the answer of each read that a card asks for, also one that the scrollb
   ] as const) {
     app.tacsim.modalLog = [];
     app.tacsim.logAsk(asked);
-    app.tacsim.recordOutboundCommand(asked, true);
+    app.tacsim.recordOutboundCommand(asked);
     app.tacsim.observeSys(answered);
     expect(app.tacsim.modalLog, asked).toEqual([`> ${asked}`, answered]);
   }

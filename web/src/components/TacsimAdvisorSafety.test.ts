@@ -12,7 +12,6 @@ import { render } from "$lib/fixtures/passages";
 import { heldFeeds } from "$lib/fixtures/heldFeeds";
 import { shipWith } from "$lib/fixtures/hulls";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
-import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
 import { TRADE_HELP_PAGES } from "$lib/tacsim/tradeHelp";
 
@@ -53,7 +52,6 @@ function makeApp(destination = "stickney", clears: readonly string[] = ["stickne
       pilotConditionLines: [],
       modalLog: [],
       logAsk: vi.fn(),
-      logStoppedBatch: vi.fn(),
       focusedNpc: null,
       detailModal: null,
       ambient: { ownHullName: "Starling", hullName: "Starling", simSlots: [] },
@@ -108,10 +106,8 @@ function makeApp(destination = "stickney", clears: readonly string[] = ["stickne
       },
       closeModal: vi.fn(),
       requestPortTrade: vi.fn(),
-      batchDispatcher: new SequentialBatchDispatcher(),
-      notifyBatchReceipt(): boolean {
-        return (this as { batchDispatcher: SequentialBatchDispatcher }).batchDispatcher.onReceipt();
-      },
+      batch: { out: false, stop: vi.fn() },
+      startBatch: vi.fn(),
     },
   } as unknown as GameApp;
 }

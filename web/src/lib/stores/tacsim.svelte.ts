@@ -6,7 +6,7 @@ import { SKY_CHART_FEED, type ChartFrame } from "../chart";
 import type { NarrativeKind, ObjRef, RichText, RoomView } from "../proto";
 import { plainText } from "../render";
 import { storageGet, storageSet } from "../storage";
-import type { GateButton } from "./portFeeds.svelte";
+import type { GateButton, PortFeedStore } from "./portFeeds.svelte";
 import { tacsimAudio } from "../tacsim/audio";
 import {
   AVATAR_FEED,
@@ -27,10 +27,8 @@ import {
   type ChatOfferAction,
   type PlayerText,
 } from "../tacsim/chatOffers";
-import {
-  isValidHullDbref,
-  SequentialBatchDispatcher,
-} from "../tacsim/economyLines";
+import { BatchRun } from "../tacsim/batchRun.svelte";
+import { isValidHullDbref } from "../tacsim/economyLines";
 import {
   areRoomsConnectedWithinHops,
   buildFallbackDray,
@@ -113,6 +111,7 @@ export interface TacsimTransportHooks {
   subscribePanel: (feed: string, params?: Record<string, unknown>) => boolean;
   /** Asks again for the sections of a port feed that a window shows. */
   refreshFeed?: (feed: string, sections: readonly string[]) => void;
+  portFeeds?: () => PortFeedStore;
   sendCommand: (line: string) => void;
   selfCharacterId: () => string | null;
   /** Writes a line of the client's own in the main scrollback. */
@@ -123,9 +122,6 @@ export interface TacsimTransportHooks {
 
 /** More than an archive page can hold (four chunks of 16 KiB, some 500 events), so an answer stays whole. */
 const DIALOG_LOG_LINES = 1_000;
-const MAIL_HEADER_START_RE = /^MAIL:\s+Message\s+\d+\s+in\s+/i;
-const MAIL_HEADER_LINE_RE = /^(?:From|To|Date|Subject|In-Reply-To|Transit):/i;
-const RECAP_HEADER_RE = /^Recap of .+ \(scene #\d+\)/i;
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): ReturnType<typeof setTimeout> {
   if (typeof timer === "object" && timer !== null && "unref" in timer) {
@@ -177,23 +173,8 @@ export class TacsimPortStore {
   wantsYard = false;
   /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
-  /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
-  batchDispatcher = new SequentialBatchDispatcher(undefined, (busy) => (this.batchOut = busy));
-  /** Whether a run of commands is going out, each after the server's answer to the one before. */
-  batchOut = $state(false);
-  batchReceiptSeq = $state(0);
-
-  notifyBatchReceipt(line?: string, isError = false): boolean {
-    this.batchReceiptSeq += 1;
-    return this.batchDispatcher.onReceipt(line, isError);
-  }
-
-  observeBatchServerLine(line: string, isError = false): void {
-    const outcome = this.batchDispatcher.observeServerLine(line, isError);
-    if (outcome !== "ignored") {
-      this.batchReceiptSeq += 1;
-    }
-  }
+  /** The run of several acts that go out one by one. */
+  batch = new BatchRun(() => this.#hooks.portFeeds?.());
 
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
@@ -309,8 +290,6 @@ export class TacsimPortStore {
   #askedInLog: string | null = null;
   /** The line that asked for what the log shows from its start. */
   #readInLog: string | null = null;
-  #mailReadState: "idle" | "header" | "body" = "idle";
-  #inRecapStream = false;
   #avatarCharacterKey: string | null = null;
   /** The look last saved here or on the server. `selfAvatar` may show an edit on top of it. */
   #savedAvatar: AvatarProfile = loadLocalAvatar();
@@ -446,7 +425,7 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.helpPage = null;
-    this.batchDispatcher.clear();
+    this.batch.stop(null);
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -481,8 +460,6 @@ export class TacsimPortStore {
     this.#chart = null;
     this.#chartAskedFor = null;
     this.icClock = null;
-    this.#mailReadState = "idle";
-    this.#inRecapStream = false;
     // Review B-38: Never leak prior character's avatar or synced wire into the next session/character.
     this.#scopeAvatars(this.#hooks.selfCharacterId());
     this.#resetPackCaches();
@@ -509,8 +486,8 @@ export class TacsimPortStore {
   }
 
   /** Notes a command that goes out, so that the open dialog knows whether its log still shows the answer it asked for. */
-  recordOutboundCommand(rawCmd: string, silent = false): void {
-    if (!silent && this.#askedInLog !== rawCmd.trim()) this.#readInLog = null;
+  recordOutboundCommand(rawCmd: string): void {
+    if (this.#askedInLog !== rawCmd.trim()) this.#readInLog = null;
     this.#askedInLog = null;
   }
 
@@ -732,52 +709,11 @@ export class TacsimPortStore {
    */
   observeSys(
     line: string,
-    isError = false,
     serverOffers: readonly string[] = [],
     playerText: PlayerText = "none",
   ): void {
     const trimmed = line.trim();
     const serverLine = playerText === "none";
-
-    // Review B-01: Fence `@mail/read` headers & body (`MAIL: Message ...` .. `----` .. `----`)
-    // so arbitrary player-mailed text can NEVER fold into panel state or offer chips.
-    if (serverLine && MAIL_HEADER_START_RE.test(trimmed)) {
-      this.#mailReadState = "header";
-      this.#inRecapStream = false;
-      this.#showInDialog(line);
-      return;
-    }
-    if (this.#mailReadState === "header") {
-      if (trimmed === "----") {
-        this.#mailReadState = "body";
-        return;
-      }
-      if (MAIL_HEADER_LINE_RE.test(trimmed) || trimmed.length === 0) {
-        return;
-      }
-      this.#mailReadState = "idle";
-    } else if (this.#mailReadState === "body") {
-      // The body can hold its own `----`; only the server's closes it.
-      if (serverLine && trimmed === "----") {
-        this.#mailReadState = "idle";
-      }
-      return;
-    }
-
-    // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines), so that
-    // no panel ever reads replayed player emits.
-    if (serverLine && RECAP_HEADER_RE.test(trimmed)) {
-      this.#inRecapStream = true;
-      this.#showInDialog(line);
-      return;
-    }
-    if (this.#inRecapStream) {
-      if (line.startsWith("  ") || trimmed.length === 0) {
-        this.#showInDialog(line);
-        return;
-      }
-      this.#inRecapStream = false;
-    }
 
     // Another person's words are shown and nothing is read from them.
     if (playerText === "whole") {
@@ -789,11 +725,6 @@ export class TacsimPortStore {
       this.helpPage = { title: this.modalLog.at(-1) ?? "", body: trimmed };
       this.modalLog = this.modalLog.slice(0, -1);
       return;
-    }
-    // Review B-86 / B-150: Feed server sys/error lines into the commit-paced batch queue
-    // (ignoring pre-commit handler lines & "Queued.", advancing on "Done.", aborting on refusals).
-    if (serverLine && trimmed.length > 0) {
-      this.observeBatchServerLine(trimmed, isError);
     }
     // Another person's words are kept from the offers.
     if (!serverLine) {
@@ -1423,11 +1354,7 @@ export class TacsimPortStore {
     this.requestPortTrade();
   }
 
-  /**
-   * Review B-154: Commit-paced batch buy for multi-item Top Up All (fuel + stores),
-   * dispatching item 0 immediately and holding items 1..N-1 until each server `"Done."` receipt.
-   * `onEnd` runs when the last one is through or the run has stopped, after the board was asked for again.
-   */
+  /** Buys several things one by one. `onEnd` runs when the last one is through or the run has stopped. */
   buyListingsAtomicBatch(items: ReadonlyArray<{ ask: PortListingRow; qty: number }>, onEnd: () => void): void {
     const clean: Array<{ cmd: string; ask: PortListingRow; qty: number }> = [];
     for (const item of items) {
@@ -1448,23 +1375,28 @@ export class TacsimPortStore {
         cmds.push(entry.cmd);
       }
     }
-    this.batchDispatcher.enqueue(
+    this.startBatch(
       cmds,
       (cmd) => {
         this.#pushModalLine(`> ${cmd}`);
         tacsimAudio.playMarketFillChime();
         this.#hooks.sendCommand(cmd);
       },
-      () => {
-        this.requestPortTrade();
-        onEnd();
-      },
-      (reason, dropped) => {
-        this.logStoppedBatch(reason, dropped);
-        this.requestPortTrade();
-        onEnd();
-      },
+      onEnd,
     );
+  }
+
+  /** Sends several commands one by one. A run that is out must end first. `onEnd` runs after the board was asked for again. */
+  startBatch(commands: readonly string[], send: (cmd: string) => void, onEnd?: () => void): void {
+    this.batch.start(commands, send, (stopped) => {
+      if (stopped !== null) {
+        // The scrollback has it too, since the run also ends when its dialog closes (53a B-229).
+        this.#pushModalLine(stopped);
+        this.#hooks.notice?.(stopped);
+      }
+      this.requestPortTrade();
+      onEnd?.();
+    });
   }
 
   sellListing(
@@ -1473,8 +1405,8 @@ export class TacsimPortStore {
     sellAll = false,
     fromVaultId?: number | null,
   ): void {
-    // The server refuses it while a run goes out, and the run would take that refusal for its own.
-    if (this.batchOut) return;
+    // The server takes one act of a player at a time.
+    if (this.batch.out) return;
     // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
     const part = isPartGood(row.goodId);
     const cmd = formatOneClickSellCommand(row.listingId, part ? 1 : qty, sellAll && !part, fromVaultId);
@@ -1500,17 +1432,6 @@ export class TacsimPortStore {
   /** The log is for one long answer, which is read from its first line, until the next command. */
   get logReadsFromTop(): boolean {
     return this.#readInLog !== null && this.modalLog[0] === this.#readInLog;
-  }
-
-  /**
-   * A run of commands ended early: say why, and how many were not sent. The scrollback has it too, since the
-   * run also ends when its dialog closes (53a B-229).
-   */
-  logStoppedBatch(reason: string, dropped: number): void {
-    if (dropped === 0) return;
-    const said = `${reason} ${dropped} more ${dropped === 1 ? "command was" : "commands were"} not sent.`;
-    this.#pushModalLine(said);
-    this.#hooks.notice?.(said);
   }
 
   /** The server's line in the log of the open dialog, as it came. */

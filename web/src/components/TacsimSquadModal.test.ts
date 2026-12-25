@@ -217,8 +217,7 @@ describe("the Squad window on the feeds", () => {
   const open = async (kind: "squad" | "trade", ...buttons: (string | RegExp)[]) => {
     server.app.tacsim.openModal(kind);
     const onCmd = (cmd: string) => server.app.submit(cmd);
-    const onSilentCmd = (cmd: string) => server.app.submitUiQuery(cmd);
-    render(TacsimPortModals, { props: { app: server.app, onCmd, onSilentCmd } });
+    render(TacsimPortModals, { props: { app: server.app, onCmd } });
     await pass();
     for (const button of buttons) await press(button);
     server.commands.length = 0;

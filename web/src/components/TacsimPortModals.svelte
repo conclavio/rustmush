@@ -367,15 +367,13 @@
   let {
     app,
     onCmd: sendCmd,
-    onSilentCmd,
   }: {
     app: GameApp;
     onCmd: (cmd: string) => void;
-    onSilentCmd?: (cmd: string) => void;
   } = $props();
 
   /**
-   * Sends a read. The scrollback leaves such a reply out, and its card can be in another tab, so the dialog's own log
+   * Sends a read. Its card can be in another tab, so the dialog's own log
    * shows the line and what the server answers (53a B-088).
    */
   function runQuery(cmd: string): void {
@@ -386,7 +384,7 @@
     if (opensJobs(cmd)) return openTrade("jobs");
     if (deskOf[cmd]) return deskOf[cmd]();
     app.tacsim.logAsk(cmd);
-    (onSilentCmd ?? sendCmd)(cmd);
+    sendCmd(cmd);
   }
   /** The tab that another window opens on, when a card here points to it. */
   let wantedTab = $state<"field" | "law" | "territory" | null>(null);
@@ -435,13 +433,13 @@
     if (twice.press(cmd, names)) onCmd(cmd!);
     else if (cmd && termsCmd) sendCmd(termsCmd);
   }
-  /** Sells on the second press. The server refuses it while a run goes out, and the run would take that refusal for its own. */
+  /** Sells on the second press. The server takes one act of a player at a time, so it waits for a run. */
   function sellTwice(cmd: string | null): void {
-    if (!app.tacsim.batchOut) sendTwice(cmd);
+    if (!app.tacsim.batch.out) sendTwice(cmd);
   }
   /** Loads goods from the locker for a sale from the hold, and waits for a run in the same way. */
   function loadToSell(cmd: string): void {
-    if (app.tacsim.batchOut) return;
+    if (app.tacsim.batch.out) return;
     onCmd(cmd);
     app.tacsim.requestPortTrade();
   }
@@ -482,7 +480,7 @@
   /** The lines of a purchase of several that goes out one by one. */
   let buyingRun = $state<string | null>(null);
   /** Nothing more is bought while a purchase is on its way, or a run of commands that go out one by one. */
-  const buyOut = $derived(buying.out || app.tacsim.batchOut);
+  const buyOut = $derived(buying.out || app.tacsim.batch.out);
   function openLocker(): void {
     onCmd("+locker/open");
     app.tacsim.requestPortTrade();
@@ -995,7 +993,7 @@
     ),
   );
   function clearBatches(): void {
-    app.tacsim.logStoppedBatch("The window closed.", app.tacsim.batchDispatcher.clear());
+    untrack(() => app.tacsim.batch.stop("The window closed."));
   }
   // Review B-172: a paced batch ends when the dialog closes and when this component goes. It lives
   // through a change of dialog: a run queued at the Exchange shows the sailing desk while it files.
@@ -1004,25 +1002,17 @@
   });
   $effect(() => clearBatches);
   /** Sends several commands one by one. A run that is out must end first: a second one would send its commands again. */
-  function dispatchPacedBatch(commands: readonly string[], onComplete?: () => void): void {
-    if (app.tacsim.batchOut) return;
-    const clean = commands.map((c) => c.trim()).filter((c) => c.length > 0);
-    if (clean.length === 0) return;
-    if (clean.length === 1) {
-      onCmd(clean[0]!);
-      onComplete?.();
-      return;
-    }
-    app.tacsim.batchDispatcher.enqueue(clean, sendCmd, onComplete, (reason, dropped) => {
-      app.tacsim.logStoppedBatch(reason, dropped);
-      onComplete?.();
-    });
+  function dispatchPacedBatch(commands: readonly string[]): void {
+    if (app.tacsim.batch.out) return;
+    if (commands.length !== 1) return app.tacsim.startBatch(commands, sendCmd);
+    onCmd(commands[0]!);
+    app.tacsim.requestPortTrade();
   }
   const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
   const withdrawing = sentWords(() => listingsView, () => []);
   /** Sends a command about my listings on the second press. It goes out once, and waits for the listings. */
   function sendListing(sent: typeof withdrawing, cmd: string | null, names: string): void {
-    if (cmd === null || sent.out || app.tacsim.batchOut || !twice.press(cmd, names)) return;
+    if (cmd === null || sent.out || app.tacsim.batch.out || !twice.press(cmd, names)) return;
     onCmd(cmd);
     app.tacsim.requestPortTrade();
     sent.send(cmd, () => {});
@@ -1032,8 +1022,7 @@
   function handleWithdrawAllStaleListings(): void {
     if (stalePersonalListings.length < 2) return;
     if (!twice.press(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)) return;
-    // Review B-86: Pace multi-command withdrawals one per server receipt (server holds 1 pending action per actor).
-    dispatchPacedBatch(withdrawAllStaleCmds, () => app.tacsim.requestPortTrade());
+    dispatchPacedBatch(withdrawAllStaleCmds);
   }
   const openQuotesAudit = $derived.by(() => {
     // A price that the server did not tell cannot be taken up.
@@ -1061,15 +1050,12 @@
   function handleAcceptAllOpenQuotes(): void {
     if (openQuotesAudit.count < 2 || !openQuotesAudit.allAffordable) return;
     if (!twice.press(acceptAllQuotesCmds, acceptAllQuotesNames)) return;
-    dispatchPacedBatch(
-      acceptAllQuotesCmds,
-      () => app.tacsim.requestPortTrade(),
-    );
+    dispatchPacedBatch(acceptAllQuotesCmds);
   }
   const accepting = sentWords(() => ordersView, () => []);
   /** Takes up a price on the second press. The order stays on the desk until its goods are in. */
   function acceptOrder(order: MyOrder): void {
-    if (accepting.out || app.tacsim.batchOut || !twice.press(order.acceptCommand, orderNames(order))) return;
+    if (accepting.out || app.tacsim.batch.out || !twice.press(order.acceptCommand, orderNames(order))) return;
     onCmd(order.acceptCommand);
     app.tacsim.requestPortTrade();
     accepting.send(order.acceptCommand, () => {});
@@ -1953,9 +1939,7 @@
   function handleSellAllHoldClick(): void {
     if (!holdLiquidation || holdLiquidation.totalLotCount < 2 || portAshoreBlocked) return;
     if (!twice.press(sellAllHoldCmds, sellAllHoldNames)) return;
-    // Review B-154: Pace multi-lot Sell All commands via the commit-paced batch queue
-    // so back-to-back authoritative `+market/sell` submissions never hit engine.rs:5342.
-    dispatchPacedBatch(sellAllHoldCmds, () => app.tacsim.requestPortTrade?.());
+    dispatchPacedBatch(sellAllHoldCmds);
   }
   const sellableBidIds = $derived(new Set(sellableCargoOffers.map((o) => o.bid.listingId)));
 
@@ -3102,7 +3086,7 @@
                     <button
                       type="button"
                       class="sellbtn"
-                      disabled={app.tacsim.batchOut}
+                      disabled={app.tacsim.batch.out}
                       onclick={() => app.tacsim.sellListing(entry.bid, entry.qty, false)}
                     >
                       Sell Leftover {entry.qty} {entry.bid.itemName} ({entry.revText})
@@ -3297,7 +3281,7 @@
                     type="button"
                     class="sell-all-lots-btn"
                     class:armed={twice.armed(sellAllHoldCmds, sellAllHoldNames)}
-                    disabled={portAshoreBlocked || app.tacsim.batchOut}
+                    disabled={portAshoreBlocked || app.tacsim.batch.out}
                     title={portHullWrecked
                       ? "Hull wrecked — cargo liquidation unavailable"
                       : portDockingActive
@@ -3326,7 +3310,7 @@
                   <button
                     type="button"
                     class="qbtn-gold"
-                    disabled={app.tacsim.batchOut}
+                    disabled={app.tacsim.batch.out}
                     onclick={() =>
                       onCmd(
                         formatOneClickSellCommand(
@@ -3488,7 +3472,7 @@
                       type="button"
                       class="sellbtn sm"
                       class:armed={twice.armed(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)}
-                      disabled={withdrawing.out || app.tacsim.batchOut}
+                      disabled={withdrawing.out || app.tacsim.batch.out}
                       onclick={handleWithdrawAllStaleListings}
                     >
                       {twice.armed(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)
@@ -3539,7 +3523,7 @@
                     type="button"
                     class="buybtn sm"
                     class:armed={twice.armed(personalPostPreviewCmd, personalPostNames)}
-                    disabled={personalPostPreviewCmd === null || posting.out || app.tacsim.batchOut}
+                    disabled={personalPostPreviewCmd === null || posting.out || app.tacsim.batch.out}
                     title={personalPostPreviewCmd ?? personalPostWordProblem ?? undefined}
                     onclick={() => sendListing(posting, personalPostPreviewCmd, personalPostNames)}
                   >
@@ -3747,7 +3731,7 @@
                       type="button"
                       class="buybtn sm"
                       class:armed={twice.armed(personalBidPreviewCmd, personalBidNames)}
-                      disabled={personalBidPreviewCmd === null || !personalBidAffordable || bidding.out || app.tacsim.batchOut}
+                      disabled={personalBidPreviewCmd === null || !personalBidAffordable || bidding.out || app.tacsim.batch.out}
                       title={personalBidPreviewCmd ?? personalBidWordProblem ?? "Requires valid commodity, qty, price, and an open port locker"}
                       onclick={postBid}
                     >
@@ -3884,7 +3868,7 @@
                       type="button"
                       class="buybtn sm"
                       class:armed={twice.armed(acceptAllQuotesCmds, acceptAllQuotesNames)}
-                      disabled={!openQuotesAudit.allAffordable || accepting.out || app.tacsim.batchOut}
+                      disabled={!openQuotesAudit.allAffordable || accepting.out || app.tacsim.batch.out}
                       onclick={handleAcceptAllOpenQuotes}
                     >
                       {#if !openQuotesAudit.allAffordable}
@@ -3945,7 +3929,7 @@
                                 class="sellbtn sm"
                                 class:armed={twice.armed(item.withdrawCommand, FORFEITS_LISTING_FEE)}
                                 title="Withdrawing cancels the listing and forfeits the listing fee — click twice to confirm"
-                                disabled={item.withdraw.disabled || withdrawing.out || app.tacsim.batchOut}
+                                disabled={item.withdraw.disabled || withdrawing.out || app.tacsim.batch.out}
                                 onclick={() => handleWithdrawSingleListing(item.withdrawCommand)}
                               >
                                 {withdrawing.words === item.withdrawCommand
@@ -3988,7 +3972,7 @@
                               <button
                                 type="button"
                                 class="buybtn sm"
-                                disabled={shortMinor > 0 || q.totalMinor === null || accepting.out || app.tacsim.batchOut}
+                                disabled={shortMinor > 0 || q.totalMinor === null || accepting.out || app.tacsim.batch.out}
                                 title={shortMinor > 0 ? "Insufficient credits for this quote" : q.acceptCommand}
                                 onclick={() => acceptOrder(q)}
                               >
@@ -4568,7 +4552,7 @@
                           <button
                             type="button"
                             class="sellbtn"
-                            disabled={sellBlock !== null || app.tacsim.batchOut}
+                            disabled={sellBlock !== null || app.tacsim.batch.out}
                             title={sellBlock ?? (bidPreview.grossMinor > 0 ? `Sell ${qty} ${row.unit} for +${formatMinorCredits(bidPreview.grossMinor)}${activeSellFromVaultId ? ` from locker #${activeSellFromVaultId}` : ""}` : undefined)}
                             onclick={() => app.tacsim.sellListing(row, qty, false, activeSellFromVaultId)}
                           >
@@ -4577,7 +4561,7 @@
                           <button
                             type="button"
                             class="ghost sm"
-                            disabled={sellBlock !== null || app.tacsim.batchOut}
+                            disabled={sellBlock !== null || app.tacsim.batch.out}
                             title={sellBlock ?? (activeSellFromVaultId ? `Sell all matching stock from locker #${activeSellFromVaultId}` : undefined)}
                             onclick={() => app.tacsim.sellListing(row, qty, true, activeSellFromVaultId)}
                           >
@@ -4671,7 +4655,7 @@
                           <button
                             type="button"
                             class="sellbtn sm"
-                            disabled={app.tacsim.batchOut}
+                            disabled={app.tacsim.batch.out}
                             onclick={() => app.tacsim.sellListing(localBid, 1, false)}
                             title={`Sell 1 ${item.label} to ${localBid.vendorName} (${localBid.unitPriceText})`}
                           >
@@ -4680,7 +4664,7 @@
                           <button
                             type="button"
                             class="ghost sm"
-                            disabled={app.tacsim.batchOut}
+                            disabled={app.tacsim.batch.out}
                             onclick={() => app.tacsim.sellListing(localBid, localSellQty, true)}
                             title={`Sell all ${item.label} to ${localBid.vendorName}`}
                           >
@@ -5603,7 +5587,7 @@
                       <button
                         type="button"
                         class="sellbtn"
-                        disabled={app.tacsim.batchOut}
+                        disabled={app.tacsim.batch.out}
                         onclick={() => app.tacsim.sellListing(entry.bid, entry.qty, false)}
                       >
                         Sell Leftover {entry.qty} {entry.bid.itemName} ({entry.revText})
@@ -6733,7 +6717,7 @@
                             <button
                               type="button"
                               class={twice.armed(cr.sellLocalCommand) ? "sellbtn sm" : "ghost sm"}
-                              disabled={app.tacsim.batchOut}
+                              disabled={app.tacsim.batch.out}
                               onclick={() => sellTwice(cr.sellLocalCommand)}
                             >
                               {twice.armed(cr.sellLocalCommand) ? `Confirm Sell ×${cr.localSellQty}` : `Sell Local ×${cr.localSellQty}`}
@@ -6743,7 +6727,7 @@
                             <button
                               type="button"
                               class={twice.armed(cr.sellLockerCommand) ? "sellbtn sm" : "ghost sm"}
-                              disabled={app.tacsim.batchOut}
+                              disabled={app.tacsim.batch.out}
                               onclick={() => sellTwice(cr.sellLockerCommand)}
                             >
                               {twice.armed(cr.sellLockerCommand) ? `Confirm Sell Locker ×${cr.lockerSellQty}` : `Sell Locker ×${cr.lockerSellQty}`}
@@ -6754,7 +6738,7 @@
                               type="button"
                               class="ghost sm"
                               title={HOUSE_NEEDS_HOLD_HINT}
-                              disabled={app.tacsim.batchOut}
+                              disabled={app.tacsim.batch.out}
                               onclick={() => loadToSell(cr.loadLockerCommand!)}
                             >
                               Load ×{cr.loadLockerQty} to Sell
@@ -7113,7 +7097,7 @@
                       <button
                         type="button"
                         class={twice.armed(liveHistoryPriceSignal.sellPeakCommand) ? "sellbtn sm" : "buybtn sm"}
-                        disabled={app.tacsim.batchOut}
+                        disabled={app.tacsim.batch.out}
                         onclick={() => sellTwice(liveHistoryPriceSignal.sellPeakCommand)}
                       >
                         {twice.armed(liveHistoryPriceSignal.sellPeakCommand)
@@ -7125,7 +7109,7 @@
                       <button
                         type="button"
                         class={twice.armed(liveHistoryPriceSignal.sellLockerCommand) ? "sellbtn sm" : "buybtn sm"}
-                        disabled={app.tacsim.batchOut}
+                        disabled={app.tacsim.batch.out}
                         onclick={() => sellTwice(liveHistoryPriceSignal.sellLockerCommand)}
                       >
                         {twice.armed(liveHistoryPriceSignal.sellLockerCommand)
@@ -7138,7 +7122,7 @@
                         type="button"
                         class="buybtn sm"
                         title={HOUSE_NEEDS_HOLD_HINT}
-                        disabled={app.tacsim.batchOut}
+                        disabled={app.tacsim.batch.out}
                         onclick={() => loadToSell(liveHistoryPriceSignal.loadLockerCommand!)}
                       >
                         Load x{liveHistoryPriceSignal.loadLockerQty} to Sell
@@ -7284,7 +7268,7 @@
                               type="button"
                               class={twice.armed(pl.withdrawCommand, FORFEITS_LISTING_FEE) ? "sellbtn sm" : "ghost sm"}
                               title={pl.withdraw.reason ?? undefined}
-                              disabled={pl.withdraw.disabled || withdrawing.out || app.tacsim.batchOut}
+                              disabled={pl.withdraw.disabled || withdrawing.out || app.tacsim.batch.out}
                               onclick={() => handleWithdrawSingleListing(pl.withdrawCommand)}
                             >
                               {twice.armed(pl.withdrawCommand, FORFEITS_LISTING_FEE) ? `Confirm Withdraw #${pl.listingId}` : "Withdraw"}
@@ -10456,7 +10440,7 @@
               <button
                 type="button"
                 class="sellbtn"
-                disabled={app.tacsim.batchOut}
+                disabled={app.tacsim.batch.out}
                 onclick={() => app.tacsim.sellListing(vendorQuickBid.bid, vendorQuickBid.qty)}
               >
                 {vendorQuickBid.isQuest ? "[Q] " : ""}Sell {vendorQuickBid.qty} {vendorQuickBid.bid.itemName} (+{((vendorQuickBid.bid.unitPriceMinor * vendorQuickBid.qty) / 100).toFixed(2)}cr)
@@ -11950,7 +11934,7 @@
                       <button
                         type="button"
                         class="buybtn sm locker-bulk-btn"
-                        disabled={Boolean(st.charterLocked) || sailingPlanBlock !== null || lkBulk.stowCommands.length === 0 || app.tacsim.batchOut}
+                        disabled={Boolean(st.charterLocked) || sailingPlanBlock !== null || lkBulk.stowCommands.length === 0 || app.tacsim.batch.out}
                         title={st.charterLocked
                           ? "Chartered hold cargo cannot be moved to locker"
                           : sailingPlanBlock
@@ -11960,7 +11944,7 @@
                               : `Stow ${lkBulk.stowLotCount} fitting lot(s) (${lkBulk.stowTonnes}t) into port locker`}
                         onclick={() => {
                           if (st.charterLocked || sailingPlanBlock || lkBulk.stowCommands.length === 0) return;
-                          dispatchPacedBatch(lkBulk.stowCommands, () => app.tacsim.requestPortTrade());
+                          dispatchPacedBatch(lkBulk.stowCommands);
                         }}
                       >
                         {st.charterLocked
@@ -11986,7 +11970,7 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          disabled={Boolean(st.charterLocked) || moveCmd === null || app.tacsim.batchOut}
+                          disabled={Boolean(st.charterLocked) || moveCmd === null || app.tacsim.batch.out}
                           title={st.charterLocked
                             ? "Chartered hold cargo cannot be moved to locker"
                             : movableQty <= 0
@@ -12012,7 +11996,7 @@
                       <button
                         type="button"
                         class="buybtn sm locker-bulk-btn load"
-                        disabled={sailingPlanBlock !== null || lkBulk.loadCommands.length === 0 || app.tacsim.batchOut}
+                        disabled={sailingPlanBlock !== null || lkBulk.loadCommands.length === 0 || app.tacsim.batch.out}
                         title={sailingPlanBlock
                           ? sailingPlanBlock.reason
                           : lkBulk.loadCommands.length === 0
@@ -12020,7 +12004,7 @@
                             : `Load ${lkBulk.loadLotCount} fitting lot(s) (${lkBulk.loadTonnes}t) into ship hold`}
                         onclick={() => {
                           if (sailingPlanBlock || lkBulk.loadCommands.length === 0) return;
-                          dispatchPacedBatch(lkBulk.loadCommands, () => app.tacsim.requestPortTrade());
+                          dispatchPacedBatch(lkBulk.loadCommands);
                         }}
                       >
                         {lkBulk.loadCommands.length > 0
@@ -12051,7 +12035,7 @@
                               type="button"
                               class="sellbtn sm"
                               title={`Sell directly from port locker #${lk.vaultId} into #${lockerBid.listingId} (${lockerBid.unitPriceText})`}
-                              disabled={app.tacsim.batchOut}
+                              disabled={app.tacsim.batch.out}
                               onclick={() => app.tacsim.sellListing(lockerBid, Math.min(sellableUnits(item), lockerBid.quantity), true, lk.vaultId)}
                             >
                               Sell Locker
@@ -12060,7 +12044,7 @@
                           <button
                             type="button"
                             class="buybtn sm"
-                            disabled={moveCmd === null || app.tacsim.batchOut}
+                            disabled={moveCmd === null || app.tacsim.batch.out}
                             title={movableQty <= 0
                               ? CANNOT_MOVE_HINT
                               : moveCmd === null

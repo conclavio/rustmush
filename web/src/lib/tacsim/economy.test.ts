@@ -160,7 +160,6 @@ import {
   formatSurfaceQuietSoundCommand,
   formatSurfaceRoutePlanCommand,
   formatSurfaceTargetedMineCommand,
-  SequentialBatchDispatcher,
   HISTORY_GOODS,
   isStandingOrderEligibleGood,
   isValidHullDbref,
@@ -784,86 +783,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     );
     expect(planPnl).toMatchObject({ spentMinor: 660_000, earnedMinor: 1_000_000, netMinor: 340_000 });
     expect([planEndsAt(steps, "luna"), planEndsAt(steps.slice(0, 3), "luna"), planEndsAt([], "luna")]).toEqual(["ceres", "stickney", "luna"]);
-  });
-
-  it("Review T-14 / B-150 / B-172: SequentialBatchDispatcher ignores pre-Queued lines & Queued., advances on Done., aborts on refusal, chains onComplete, and recovers on watchdog timeout", () => {
-    vi.useFakeTimers();
-    try {
-      const sent: string[] = [];
-      let completedCount = 0;
-      const aborts: Array<{ reason: string; dropped: number }> = [];
-      const disp = new SequentialBatchDispatcher(500);
-
-      // 1. Authoritative commands hold through handler info + "Queued." and advance on "Done."
-      disp.enqueue(
-        ["+market/sell 801=all", "+market/sell 802=all"],
-        (cmd) => sent.push(cmd),
-        () => {
-          completedCount += 1;
-        },
-        (reason, dropped) => aborts.push({ reason, dropped }),
-      );
-      expect(sent).toEqual(["+market/sell 801=all"]);
-      expect(disp.isInFlight).toBe(true);
-
-      // Local echo & room speech & synchronous handler info do NOT advance
-      expect(disp.observeServerLine("> +market/sell 801=all")).toBe("ignored");
-      expect(disp.observeServerLine("Mitya arrives from the concourse.")).toBe("ignored");
-      expect(disp.observeServerLine("Selling 10 metals into listing #801.")).toBe("ignored");
-      expect(disp.observeServerLine("Queued.")).toBe("queued");
-      expect(sent).toEqual(["+market/sell 801=all"]);
-
-      // Re-entrant enqueue preserves both onComplete callbacks
-      disp.enqueue(["+market/sell 803=all"], (cmd) => sent.push(cmd), () => {
-        completedCount += 1;
-      });
-      expect(disp.pendingCount).toBe(2);
-
-      // "Done." commits cmd 0 and dispatches cmd 1
-      expect(disp.observeServerLine("Done.")).toBe("advanced");
-      expect(sent).toEqual(["+market/sell 801=all", "+market/sell 802=all"]);
-
-      // Server refusal aborts remaining cmd 2 instead of firing blindly
-      expect(
-        disp.observeServerLine("Insufficient stock to cover listing #802.", false),
-      ).toBe("aborted");
-      expect(disp.isInFlight).toBe(false);
-      expect(disp.pendingCount).toBe(0);
-      expect(aborts).toEqual([
-        { reason: "Insufficient stock to cover listing #802.", dropped: 1 },
-      ]);
-      expect(completedCount).toBe(0);
-
-      // 2. Clean 2-step completion invokes chained onComplete callbacks
-      sent.length = 0;
-      disp.enqueue(["+market/buy #42=10 go max=1000", "+market/buy #44=3 go max=300"], (c) => sent.push(c), () => {
-        completedCount += 1;
-      });
-      expect(disp.observeServerLine("Queued.")).toBe("queued");
-      expect(disp.observeServerLine("Done.")).toBe("advanced");
-      expect(disp.observeServerLine("Queued.")).toBe("queued");
-      expect(disp.observeServerLine("Done.")).toBe("completed");
-      expect(sent).toEqual(["+market/buy #42=10 go max=1000", "+market/buy #44=3 go max=300"]);
-      expect(completedCount).toBe(1);
-
-      // 3. Watchdog timeout releases wedged #inFlight
-      sent.length = 0;
-      aborts.length = 0;
-      disp.enqueue(
-        ["+claim/renew commons A go", "+claim/renew commons B go"],
-        (c) => sent.push(c),
-        undefined,
-        (reason, dropped) => aborts.push({ reason, dropped }),
-      );
-      expect(disp.isInFlight).toBe(true);
-      vi.advanceTimersByTime(600);
-      expect(disp.isInFlight).toBe(false);
-      expect(disp.pendingCount).toBe(0);
-      expect(aborts).toHaveLength(1);
-      expect(aborts[0]!.dropped).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("Review PR 3 / T-22: Waves NS-NU alignment (B-156..B-159, B-173..B-180)", () => {

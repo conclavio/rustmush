@@ -61,7 +61,6 @@ import type { PixelModule } from "./pixel/wasm";
 
 import { exitCommand, exitKeys, type NavIntent } from "./keys";
 import {
-  isBackgroundUiQuery,
   playerTextIn,
   sanitizeChatOfferProse,
   serverOffersIn,
@@ -407,6 +406,7 @@ export class GameApp {
         },
       ),
     refreshFeed: (feed, sections) => this.portFeeds.refresh(feed, sections),
+    portFeeds: () => this.portFeeds,
     sendCommand: (line) => this.submit(line),
     selfCharacterId: () => this.session.character?.id ?? null,
     notice: (text) => this.#localNotice(text),
@@ -480,7 +480,7 @@ export class GameApp {
         // connection carried go with it.
         if (s !== "connected") {
           this.picture.clear();
-          this.tacsim.logStoppedBatch("The connection was lost.", this.tacsim.batchDispatcher.clear());
+          this.tacsim.batch.stop("The connection was lost.");
         }
         if (s === "closed") {
           // A clean close never reconnects on its own: nothing will answer
@@ -540,7 +540,7 @@ export class GameApp {
         // may be reminted for something else — drop it so a stale answer is
         // never sent.
         this.requests.clear();
-        this.tacsim.logStoppedBatch("The session started again.", this.tacsim.batchDispatcher.clear());
+        this.tacsim.batch.stop("The session started again.");
         // Channel tabs have the same seam: their cached backlog may now be
         // missing the same messages, but `backlogFetched` would otherwise
         // block ever re-requesting it. Clear it (applyBacklog dedups by seq,
@@ -776,13 +776,7 @@ export class GameApp {
     });
     c.on("sys", (env) => {
       const plain = plainText(env.d);
-      const isErrorSys = env.d.some((span) => span.tag?.toLowerCase() === "error");
-      this.tacsim.observeSys(
-        plain,
-        isErrorSys,
-        serverOffersIn(env.d),
-        playerTextIn(env.d),
-      );
+      this.tacsim.observeSys(plain, serverOffersIn(env.d), playerTextIn(env.d));
       const cleanPlain = sanitizeChatOfferProse(plain);
       if (cleanPlain !== plain) {
         this.scrollback.pushText("ev-sys ev-demoted", cleanPlain, env.ts);
@@ -1135,7 +1129,10 @@ export class GameApp {
     }
     if (pending?.kind === "port.feed") {
       const taken = this.portFeeds.answer(pending.ask, event);
-      if (taken) this.voidOffer.read();
+      if (taken) {
+        this.voidOffer.read();
+        this.tacsim.batch.read();
+      }
       // Many screens read the ship, the board and the balance from one snapshot, which each answer renews in part.
       if (taken && event.t === "panel" && event.d.feed === PORT_TRADE_FEED) this.#routePanel(event.d, null);
       return;
@@ -3587,21 +3584,6 @@ export class GameApp {
     return !gate.disabled;
   }
 
-  /** Submit a read-only background UI hydration query without echoing CLI spam to scrollback. */
-  submitUiQuery(line: string): void {
-    const trimmed = line.trim();
-    // Q-53-9: a query closes an open void offer like any other command, so none is sent until then.
-    if (trimmed.length === 0 || this.voidOffer.open) return;
-    if (!isBackgroundUiQuery(trimmed)) {
-      this.submit(trimmed);
-      return;
-    }
-    this.tacsim.recordOutboundCommand(trimmed, true);
-    if (!this.#sendLine(trimmed)) {
-      this.#localNotice("Not connected — command dropped.");
-    }
-  }
-
   /** Submit a line from the main input. Handles client-local /commands. */
   submit(line: string): void {
     const trimmed = line.trim();
@@ -3612,7 +3594,7 @@ export class GameApp {
       this.#localCommand(trimmed);
       return;
     }
-    this.tacsim.recordOutboundCommand(trimmed, false);
+    this.tacsim.recordOutboundCommand(trimmed);
     if (!this.session.masked) {
       this.scrollback.pushText("ev-echo", `> ${line}`);
     }

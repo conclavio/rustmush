@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { isBackgroundUiQuery } from "./chatOffers";
 import {
   buildNewRequestCommand,
   buildPayFineCommand,
@@ -14,11 +13,5 @@ describe("the commands of the fines and the tickets", () => {
     );
     expect(buildTicketCommentCommand("12", "Still stuck")).toBe("+job/comment #12=Still stuck");
     expect(buildNewRequestCommand("", "no title")).toBeNull();
-  });
-
-  it("hides none of them, nor what the register was asked with", () => {
-    for (const typed of ["+record", "+enduser", "+enduser/show", "+enduser/apply", "+jobs", "+job #12", "+request Bug=Help", "+job/comment #12=Hi"]) {
-      expect(isBackgroundUiQuery(typed), typed).toBe(false);
-    }
   });
 });

@@ -183,9 +183,6 @@ it("keeps a void offer open through the tabs, and opens on it", async () => {
   await press("Void Friendly Fire");
   expect(server.commands).toEqual(["+field/void"]);
   expect(screen.queryByRole("button", { name: "Void Friendly Fire" })).toBeNull();
-  // Nothing waits any more, so the client may ask by itself again.
-  server.app.submitUiQuery("+ship/captives");
-  expect(server.commands).toEqual(["+field/void", "+ship/captives"]);
 });
 
 it("marks the parties of the field from their gates, and opens none from inside one", async () => {

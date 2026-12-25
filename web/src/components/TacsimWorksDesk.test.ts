@@ -68,7 +68,7 @@ describe("the works and the yard", () => {
     expect(all().disabled).toBe(true);
     expect(singles().map(({ disabled }) => disabled)).toEqual([true, true]);
     expect(server.commands).toEqual(["+works/collect 1"]);
-    expect(server.app.tacsim.batchDispatcher.clear()).toBe(1);
+    server.app.tacsim.batch.stop(null);
     await tick();
     expect(all().disabled).toBe(false);
     expect(singles().map(({ disabled }) => disabled)).toEqual([false, false]);
