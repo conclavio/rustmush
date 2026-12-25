@@ -20,7 +20,7 @@ raises.
 - **81 more came the same day,** from the five new panel feeds: 3 P1, 40 P2 and 38 P3. They are in §10,
   with their own fix order, and are not in the counts above.
 - **14 more came from players** (§11): 5 P2 and 9 P3, from twelve reports sent inside the game.
-- **Nothing here is fixed.** The review changed no code.
+- **The review changed no code.** What has become of each entry since then stands in §12: none is open.
 
 ## 1. How the list was made
 
@@ -6551,3 +6551,78 @@ only judged from the picture is said so.
   Ceres and sees no line, because the tank knows only bodies without a parent, and Stickney lies on Phobos. **Fix:** Take
   the place of the parent when a body has none of its own. Then exactly one line shows, from Mars to Ceres.
   `ShipInteriorController.cs:3114`
+
+## 12. What became of each entry
+
+Written 2026-12-25. Every one of the 574 entries of this page was looked up in the code of that day, and those that seemed
+open were looked up twice. None is open. 526 are fixed. 48 are gone with the screen, card or tool that had them. An entry stands
+at the pull request that ended it; where several had a part, at the one that mattered most.
+
+| Pull request | Fixed | Gone |
+|---|---|---|
+| #2372 | B-356 |  |
+| #2373 | B-482, B-483, B-515, B-517, B-522 to B-524, B-550 |  |
+| #2375 | B-481, B-497, B-503, B-507, B-543, B-545 |  |
+| #2376 | B-013, B-014, B-044, B-046 to B-050, B-054, B-383, B-411 |  |
+| #2377 | B-136, B-138 to B-140, B-142 to B-146, B-221, B-351 |  |
+| #2378 | B-005, B-007, B-115, B-117, B-119 to B-122, B-450, B-451 |  |
+| #2379 | B-006, B-123, B-134, B-441, B-442, B-449, B-452 |  |
+| #2380 | B-016, B-018, B-020, B-022, B-023, B-200 to B-203 | B-019, B-021 |
+| #2381 | B-322 |  |
+| #2382 | B-024, B-219 |  |
+| #2383 | B-151, B-164 to B-171, B-392 |  |
+| #2384 | B-051 to B-053, B-152 to B-156, B-158 to B-161 |  |
+| #2385 | B-001, B-002, B-026 to B-028, B-141, B-358, B-453 |  |
+| #2386 | B-010, B-172 to B-181, B-393, B-395 |  |
+| #2387 | B-187, B-189, B-192, B-196 to B-199, B-207, B-401, B-403 | B-188, B-195, B-400 |
+| #2388 | B-147 to B-149, B-183, B-194, B-204, B-412, B-446 |  |
+| #2389 | B-025, B-029 to B-032, B-035 to B-037, B-039, B-128, B-132, B-133, B-264, B-455, B-472 |  |
+| #2390 | B-205, B-208 to B-214 |  |
+| #2391 | B-040, B-041, B-222, B-428, B-430, B-448 |  |
+| #2392 | B-116, B-137, B-215, B-220 |  |
+| #2393 | B-491, B-498, B-511, B-530, B-552 to B-554, B-556, B-557, B-559 |  |
+| #2394 | B-009, B-055, B-182, B-185, B-186, B-193 | B-011, B-012, B-056, B-150, B-157, B-184, B-190, B-191 |
+| #2395 | B-003, B-004, B-008, B-091, B-100 to B-104 |  |
+| #2397 | B-033, B-034, B-038, B-124 to B-127, B-129 to B-131, B-426, B-454, B-456, B-457, B-479 |  |
+| #2398 | B-107, B-108 | B-109 to B-114, B-259, B-282 to B-284, B-286 to B-288, B-290 to B-292, B-294, B-296, B-298 to B-301, B-303 to B-305, B-307 to B-311 |
+| #2399 | B-504 to B-506, B-508 to B-510 |  |
+| #2400 | B-312, B-313, B-315 to B-317, B-320, B-324, B-325, B-327 to B-329, B-346, B-463 to B-465, B-467, B-480 |  |
+| #2401 | B-359 to B-376, B-421 |  |
+| #2402 | B-135 |  |
+| #2403 | B-042, B-043, B-061, B-072, B-084, B-085, B-087, B-092, B-095, B-096, B-223 |  |
+| #2404 | B-323, B-330, B-337 to B-340, B-343 to B-345, B-349, B-355, B-466, B-474 to B-477 |  |
+| #2405 | B-484 to B-490, B-501 |  |
+| #2406 | B-058, B-059, B-062, B-064 to B-067, B-071, B-073, B-074, B-078, B-086, B-090 |  |
+| #2407 | B-015, B-017, B-045, B-057, B-162, B-163, B-216 to B-218, B-224 to B-227, B-413, B-439, B-443, B-444, B-447 |  |
+| #2408 | B-377 to B-382, B-384, B-386 to B-388, B-397, B-405, B-408 to B-410, B-414, B-415, B-418, B-459 |  |
+| #2409 | B-492 to B-496, B-499, B-502 |  |
+| #2411 | B-295, B-326, B-350, B-385, B-389 to B-391, B-394, B-398, B-399, B-402, B-404, B-406, B-407, B-416, B-419, B-460, B-461 |  |
+| #2412 | B-512 to B-514, B-516, B-518 to B-521 |  |
+| #2413 | B-060, B-068 to B-070, B-075 to B-077, B-079 to B-083, B-088, B-089, B-093, B-097 to B-099, B-105, B-106, B-256, B-470 |  |
+| #2415 | B-118 |  |
+| #2417 | B-285, B-293, B-297, B-302, B-422, B-424, B-425, B-427, B-429, B-431, B-432, B-440, B-458, B-462, B-560, B-562 |  |
+| #2418 | B-314, B-318, B-319, B-342, B-417, B-471, B-478 |  |
+| #2420 | B-229 to B-242, B-245 to B-250, B-252 to B-255, B-258, B-260 to B-263, B-265 to B-271, B-274 to B-281, B-306, B-333 to B-335, B-347, B-348 |  |
+| #2424 | B-538 to B-542 |  |
+| #2425 | B-433 to B-438 |  |
+| #2428 | B-551 |  |
+| #2429 |  | B-228, B-243, B-273 |
+| #2431 | B-352 |  |
+| #2434 | B-500, B-532 to B-537 |  |
+| #2438 | B-563 to B-568, B-571 to B-573, B-576 |  |
+| #2439 | B-353 |  |
+| #2440 | B-528, B-529, B-546 to B-549, B-555, B-558 |  |
+| #2444 | B-570 |  |
+| #2447 | B-357 |  |
+| #2449 | B-569 |  |
+| #2450 | B-423 |  |
+| #2452 | B-272 |  |
+| #2455 | B-525 to B-527, B-531, B-544, B-561 |  |
+| #2456 | B-332 |  |
+| #2458 | B-575 |  |
+| #2461 | B-341 |  |
+| #2462 | B-354, B-396 | B-420 |
+| #2468 | B-257, B-331, B-336, B-574 |  |
+| #2477 | B-251, B-469, B-473 | B-244 |
+| #2482 | B-321 |  |
+| #2486 | B-063, B-094, B-289, B-468 |  |
