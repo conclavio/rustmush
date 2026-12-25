@@ -40,7 +40,7 @@ use super::render::{
 /// The armour column's width: the doll and a section a row.
 const ARMOUR_W: u16 = 26;
 /// A mount's row whole, with its odds.
-const WEAPON_ROW_W: u16 = 33;
+const MOUNT_ROW_W: u16 = 33;
 /// A contact's row to its bearing.
 const CONTACT_ROW_W: u16 = 27;
 /// The arena notices shown over the comms, at most.
@@ -160,7 +160,7 @@ pub fn draw_panel(
         let column = |widest: u16| Constraint::Length((rest * 3 / 10).max(widest));
         let [armour, weapons, contacts, talk] = Layout::horizontal([
             Constraint::Length(ARMOUR_W),
-            column(WEAPON_ROW_W),
+            column(MOUNT_ROW_W),
             column(CONTACT_ROW_W),
             Constraint::Min(0),
         ])

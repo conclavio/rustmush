@@ -44,7 +44,11 @@ const AT_120: [Mend; 25] = [
         &["[QUEST -> Co-op Ch…", "Petrossian — …"],
         &["drawing kitty"],
     ),
-    ("chart-sky", &["Ceres Freeport on ceres"], &[]),
+    (
+        "chart-sky",
+        &["Ceres Freeport on ceres", "S saturn with titan"],
+        &[],
+    ),
     ("chart-orbits", &["(+under a mi…"], &[]),
     (
         "unit-sections",
