@@ -30,13 +30,10 @@ import {
 import {
   foldAccountStandingLines,
   foldCoopStatementLines,
-  foldMiningClaimsLines,
   foldInventoryLotsLines,
-  foldPilotConditionLines,
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
   foldWreckAndLedgerLines,
-  foldAutonomyAndCaptivesLines,
   foldCampaignForcesAndOpsLines,
   deskListOf,
   isValidHullDbref,
@@ -140,12 +137,9 @@ export type PendingSysParserFamily =
   | "treasuryDesk"
   | "fleetCustody"
   | "wreckAndLedger"
-  | "autonomyAndCaptives"
   | "campaignForcesOps"
   | "inventoryLots"
-  | "accountStanding"
-  | "pilotCondition"
-  | "miningClaims";
+  | "accountStanding";
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -183,9 +177,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@inv/dissolve" ||
     head === "@inv/crystallize"
   ) out.push("inventoryLots");
-  else if (head === "+ship") out.push("autonomyAndCaptives");
   else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
-  else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
   else if (
     head === "@account" ||
     head.startsWith("@account/") ||
@@ -218,28 +210,8 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("wreckAndLedger");
   }
-  else if (
-    head === "+ship/posture" ||
-    head === "+ship/captives" ||
-    head === "+ship/release" ||
-    head === "@station/handoff" ||
-    head === "@station/release" ||
-    head === "@station/cancel"
-  ) {
-    out.push("autonomyAndCaptives");
-  }
   else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
   else if (head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
-  // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
-  else if (
-    head === "+mine" ||
-    head.startsWith("+mine/") ||
-    head === "+claim" ||
-    head.startsWith("+claim/") ||
-    head === "+registry" ||
-    head.startsWith("+registry/")
-  ) out.push("miningClaims");
-  else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   return out;
 }
 
@@ -300,7 +272,6 @@ export class TacsimPortStore {
   /** Wave OI: Latest `@salvage/*`, & `@inv/show|reservations` lines. */
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
-  autonomyAndCaptivesLines = $state<string[]>([]);
   /** Wave OP: Latest `@op/*` lines. */
   campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
@@ -325,10 +296,6 @@ export class TacsimPortStore {
   inventoryLotsLines = $state<string[]>([]);
   /** Wave J: Latest `+license` lines for the license badge. */
   accountStandingLines = $state<string[]>([]);
-  /** Wave K: Latest `+sortie/condition` & medical/extraction lines for Pilot Medical Strip. */
-  pilotConditionLines = $state<string[]>([]);
-  /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
-  miningClaimLines = $state<string[]>([]);
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -587,13 +554,10 @@ export class TacsimPortStore {
     this.treasuryDeskLines = [];
     this.fleetCustodyLines = [];
     this.wreckAndLedgerLines = [];
-    this.autonomyAndCaptivesLines = [];
     this.campaignForcesOpsLines = [];
     this.inventoryLotsLines = [];
     this.batchDispatcher.clear();
     this.accountStandingLines = [];
-    this.pilotConditionLines = [];
-    this.miningClaimLines = [];
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -1034,14 +998,6 @@ export class TacsimPortStore {
         markConsumed(pWreckLedger);
       }
     }
-    const pAutonomy = pending("autonomyAndCaptives");
-    if (pAutonomy) {
-      const au = foldAutonomyAndCaptivesLines(this.#answerStart("autonomyAndCaptives", this.autonomyAndCaptivesLines, line), line);
-      if (au !== null) {
-        this.autonomyAndCaptivesLines = au;
-        markConsumed(pAutonomy);
-      }
-    }
     const pCampaignOps = pending("campaignForcesOps");
     if (pCampaignOps) {
       const co = foldCampaignForcesAndOpsLines(this.#answerStart("campaignForcesOps", this.campaignForcesOpsLines, line), line);
@@ -1064,22 +1020,6 @@ export class TacsimPortStore {
       if (acctStanding !== null) {
         this.accountStandingLines = acctStanding;
         markConsumed(pAcct);
-      }
-    }
-    const pCond = pending("pilotCondition");
-    if (pCond) {
-      const pilotCond = foldPilotConditionLines(this.pilotConditionLines, line);
-      if (pilotCond !== null) {
-        this.pilotConditionLines = pilotCond;
-        markConsumed(pCond);
-      }
-    }
-    const pClaims = pending("miningClaims");
-    if (pClaims) {
-      const claims = foldMiningClaimsLines(this.miningClaimLines, line);
-      if (claims !== null) {
-        this.miningClaimLines = claims;
-        markConsumed(pClaims);
       }
     }
     // Another person's words are kept from the offers.

@@ -14,31 +14,31 @@
   import { portRef } from "$lib/tacsim/reference";
   import PassageCheck from "./PassageCheck.svelte";
   import {
-    classifySoundingYieldGrade,
     filterGroundSites,
     filterSiteReadingsByGrade,
     glyphColour,
     groundPoint,
+    groundPassage,
     groundPrintRows,
+    hasFreeBlock,
     icNow,
-    isSiteRigAway,
     isValidSurfacePlanAddress,
     matchGroundSiteClaim,
-    parseGroundPassage,
     pickBestSurfaceReading,
     placedRows,
     projectSoundingPins,
     rankSiteAutoFillTargets,
+    rigHopper,
     rigPrefill,
     siteCellOf,
     summarizeGroundRigFleetTriage,
     summarizeRigFleetStatus,
     summarizeSiteReadingPortfolio,
+    yieldBadge,
     type GroundSiteFilter,
     type SiteReadingGradeFilter,
   } from "$lib/quarry";
   import {
-    formatClaimContestCommand,
     formatSurfaceFieldRecoveryCommand,
     formatSurfaceForgetCommand,
     formatSurfaceMindLaunchCommand,
@@ -49,8 +49,9 @@
     formatSurfaceQuietSoundCommand,
     formatSurfaceRoutePlanCommand,
     formatSurfaceTargetedMineCommand,
-    parseMiningClaimsLines,
   } from "$lib/tacsim/economyLines";
+  import { canRenew, claimFacts, claimsAt, claimsDesk, claimSites, OWN_CLAIMS, registryDesk, rigPlaces } from "$lib/tacsim/fieldDesk";
+  import { OPERATIONS_FEED } from "$lib/tacsim/worldFeeds";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     compareGroundWashFamilies,
@@ -71,6 +72,8 @@
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
   import ContextActionBar, { type ContextActionSlot } from "./ContextActionBar.svelte";
+  import DeskGroups from "./DeskGroups.svelte";
+  import PortSection from "./PortSection.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
 
@@ -96,31 +99,13 @@
   });
 
   // Wave D (P4): Live 4-Stage Surface Prospecting Pipeline state (1. Scan -> 2. Sound -> 3. Drill -> 4. Recover)
-  function parseHopperText(raw: string | null | undefined): { loaded: number; cap: number } {
-    const s = (raw ?? "").trim().toLowerCase();
-    if (!s || s === "empty") return { loaded: 0, cap: 0 };
-    const ofM = /(\d+)\s+of\s+(\d+)\s*t\b/.exec(s);
-    if (ofM) {
-      return { loaded: Number.parseInt(ofM[1]!, 10) || 0, cap: Number.parseInt(ofM[2]!, 10) || 0 };
-    }
-    const slashM = /(\d+)\s*\/\s*(\d+)\s*t\b/.exec(s);
-    if (slashM) {
-      return { loaded: Number.parseInt(slashM[1]!, 10) || 0, cap: Number.parseInt(slashM[2]!, 10) || 0 };
-    }
-    const singleM = /(\d+)\s*t\b/.exec(s);
-    if (singleM) {
-      return { loaded: Number.parseInt(singleM[1]!, 10) || 0, cap: 0 };
-    }
-    return { loaded: 0, cap: 0 };
-  }
-
   const surfacePipeline = $derived.by(() => {
     if (q.mode === "ground" || !block) return null;
     const activeRig =
       block.rigs.find((r) => r.slot === q.selectedRig) ?? block.rigs[0] ?? null;
-    const parsedHopper = parseHopperText(activeRig?.hopper);
-    const hopperT = parsedHopper.loaded;
-    const hopperCapT = parsedHopper.cap;
+    const hopper = activeRig && rigHopper(activeRig);
+    const hopperT = hopper?.loadedT ?? 0;
+    const hopperCapT = hopper?.capT ?? 0;
     const chargePct = activeRig?.charge_pct ?? 100;
     const hopperFull = hopperCapT > 0 && hopperT >= hopperCapT;
     const lowBattery = chargePct <= 25;
@@ -137,9 +122,8 @@
       recoverDone = questMiningHoldState === "stowed" && hopperT <= 0;
     } else {
       const hasReadings = block.readings.length > 0;
-      const hasSounded = block.readings.some((r) =>
-        /pocket|sound|vein|grade|rich/i.test(r.line),
-      );
+      // A scan reads a field, such as F-SE. Only a sounding finds the address of a pocket, such as G71.
+      const hasSounded = block.readings.some((r) => /^[A-P]\d+$/.test(r.target));
       scanDone = hasReadings || hopperT > 0;
       soundDone = hasSounded || hopperT > 0;
       drillDone = hopperT > 0;
@@ -167,6 +151,7 @@
       rigSlot: activeRig?.slot ?? q.selectedRig ?? 1,
       hopperT,
       hopperCapT,
+      hopperUnread: activeRig !== null && hopper === null,
       chargePct,
       hopperFull,
       lowBattery,
@@ -185,29 +170,21 @@
     return estimateBestDestinationCargoPayout(liveStowage, app.tacsim?.trade?.marketBulletins);
   });
 
-  function matchesQuestOre(text: string | null | undefined): boolean {
-    if (!questMining || !text) return false;
-    const low = text.toLowerCase();
-    const slug = questMining.targetOreSlug.toLowerCase();
-    const spaced = slug.replace(/_/g, " ");
-    const fam = questMining.recommendedFamily.toLowerCase();
-    return low.includes(slug) || low.includes(spaced) || (fam.length > 0 && low.includes(fam));
-  }
-
-  function matchesQuestSite(s: { best?: string | null; best_line?: string | null }): boolean {
-    return matchesQuestOre(s.best_line) || matchesQuestOre(s.best);
+  /** `family` is the word of a reading, which is that of the `family` parameter. */
+  function matchesQuestOre(family: string | null): boolean {
+    return questMining !== null && family !== null && family === normalizeCanonicalFamilyWord(questMining.recommendedFamily);
   }
 
   const recommendedQuestSite = $derived.by(() => {
     if (!questMining || questMining.mineDone || !groundBlock) return null;
-    const matched = groundBlock.sites.find((s) => !s.here && matchesQuestSite(s));
+    const matched = groundBlock.sites.find((s) => !s.here && matchesQuestOre(s.best_family));
     if (matched) return matched;
     // Before the player has surface readings at any site, guide them to the open Ceres
     // starter sites named in Step 6 (Freeport Commons / Ahuna Flank), or first open site.
     return (
       groundBlock.sites.find((s) => !s.here && s.venue.toLowerCase() === "commons") ??
       groundBlock.sites.find((s) => !s.here && s.venue.toLowerCase() === "ahuna") ??
-      groundBlock.sites.find((s) => !s.here && s.tenure.toLowerCase().includes("open")) ??
+      groundBlock.sites.find((s) => !s.here && hasFreeBlock(s)) ??
       null
     );
   });
@@ -339,12 +316,12 @@
   });
 
   function isQuestReadingMatch(
-    r: { target: string; line: string },
+    r: { family: string | null },
     family: string,
   ): boolean {
     if (!questMining || questMining.mineDone) return false;
     return (
-      matchesQuestOre(r.line) ||
+      matchesQuestOre(r.family) ||
       family.toLowerCase() === questMining.recommendedFamily.toLowerCase()
     );
   }
@@ -357,7 +334,7 @@
     const rest: typeof block.readings = [];
     const famMatch = block.family.toLowerCase() === questMining.recommendedFamily.toLowerCase();
     for (const r of block.readings) {
-      if (matchesQuestOre(r.line)) direct.push(r);
+      if (matchesQuestOre(r.family)) direct.push(r);
       else if (famMatch) familyOnly.push(r);
       else rest.push(r);
     }
@@ -371,12 +348,11 @@
 
   function isHighlightedQuestSite(s: {
     venue: string;
-    best?: string | null;
-    best_line?: string | null;
+    best_family: string | null;
   }): boolean {
     if (!questMining || questMining.mineDone) return false;
     return (
-      matchesQuestSite(s) ||
+      matchesQuestOre(s.best_family) ||
       (recommendedQuestSite !== null && recommendedQuestSite.venue === s.venue)
     );
   }
@@ -388,7 +364,7 @@
     const recommended: typeof groundBlock.sites = [];
     const rest: typeof groundBlock.sites = [];
     for (const s of groundBlock.sites) {
-      if (matchesQuestSite(s)) direct.push(s);
+      if (matchesQuestOre(s.best_family)) direct.push(s);
       else if (recommendedQuestSite !== null && recommendedQuestSite.venue === s.venue) {
         recommended.push(s);
       } else {
@@ -398,14 +374,37 @@
     return [...direct, ...recommended, ...rest];
   });
 
-  const parsedClaims = $derived(parseMiningClaimsLines(app.tacsim?.miningClaimLines ?? []));
+  // The player's claims, the blocks of the site on the screen, and where their rigs are.
+  $effect(() => app.portFeeds.show(OPERATIONS_FEED, ["claims"], OWN_CLAIMS));
+  $effect(() => app.portFeeds.show(OPERATIONS_FEED, ["rigs"]));
+  /** On the chart of the ground, the site whose blocks the player looks at. */
+  let registryPick = $state("");
+  const registryOf = $derived(q.mode === "ground" ? registryPick : (block?.site ?? ""));
+  const registryAsks = $derived(registryOf ? claimsAt(registryOf) : null);
+  $effect(() => (registryAsks ? app.portFeeds.show(OPERATIONS_FEED, ["claims"], registryAsks) : undefined));
+  const claimsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "claims", OWN_CLAIMS));
+  const registryView = $derived(registryAsks ? app.portFeeds.view(OPERATIONS_FEED, "claims", registryAsks) : null);
+  const refreshClaims = (): void => app.portFeeds.refresh(OPERATIONS_FEED, ["claims"]);
+  const ownClaims = $derived(claimsView.state === "data" ? claimFacts(claimsView.data) : null);
+  const claims = $derived(ownClaims?.claims ?? []);
+  const places = $derived.by(() => {
+    const rigs = app.portFeeds.view(OPERATIONS_FEED, "rigs");
+    return rigPlaces(rigs.state === "data" ? rigs.data : null);
+  });
+  // What a stake and a contest ask goes by what the rigs have read and by where the ship is. Each is on the map.
+  const mapGoesBy = $derived(JSON.stringify([block?.site, block?.readings.map((r) => r.target), block?.rigs.map((r) => r.cell)]));
+  let mapWas: string | null = null;
+  $effect(() => {
+    if (mapWas !== null && mapWas !== mapGoesBy) refreshClaims();
+    mapWas = mapGoesBy;
+  });
   let groundSiteFilter = $state<GroundSiteFilter>("all");
   let sortSitesByYield = $state(false);
   const myClaimsSiteCount = $derived(
-    filterGroundSites(orderedGroundSites, "mine", parsedClaims.claims).length,
+    filterGroundSites(orderedGroundSites, "mine", claims).length,
   );
   const filteredGroundSites = $derived(
-    filterGroundSites(orderedGroundSites, groundSiteFilter, parsedClaims.claims),
+    filterGroundSites(orderedGroundSites, groundSiteFilter, claims),
   );
   const groundSiteYieldAnalysis = $derived.by(() => {
     if (q.mode !== "ground" || !groundBlock) return null;
@@ -468,10 +467,9 @@
     } | null = null;
     for (const r of block.readings) {
       if (!r?.target) continue;
-      const mkt = resolveSurfaceReadingOreMarket(r.line, block.family, app.tacsim?.trade, liveStowage);
+      const mkt = resolveSurfaceReadingOreMarket(r.family, block.family, app.tacsim?.trade, liveStowage);
       if (!mkt || mkt.bestBidMinor <= 0) continue;
-      const grade = classifySoundingYieldGrade(r.line).grade;
-      const mult = grade === "rich" ? 1.5 : grade === "fair" ? 1.0 : 0.6;
+      const mult = r.grade === "rich" ? 1.5 : r.grade === "fair" ? 1.0 : 0.6;
       const score = mkt.bestBidMinor * mult;
       if (
         !best ||
@@ -514,10 +512,10 @@
     if (q.mode === "ground" || !block || block.rigs.length === 0) return null;
     return block.rigs.find((r) => r.slot === q.selectedRig) ?? block.rigs[0] ?? null;
   });
-  const activeRigAway = $derived(Boolean(activeSurfaceRig && isSiteRigAway(activeSurfaceRig)));
-  const activeRigInBay = $derived(
-    Boolean(activeSurfaceRig && activeSurfaceRig.cell === null && !activeRigAway),
-  );
+  // One that is not on the map is in the bay or on another site, and only the list of rigs says which.
+  const placeOf = (rig: { mark: string; cell: unknown }): string | undefined => (rig.cell === null ? places.get(rig.mark) : "ground");
+  const activeRigPlace = $derived(activeSurfaceRig ? placeOf(activeSurfaceRig) : undefined);
+  const activeRigInBay = $derived(activeRigPlace === "bay");
   const autoFillPlanTargets = $derived.by((): string[] => {
     if (q.mode === "ground" || !block) return [];
     const pool = filteredOrderedReadings.length > 0 ? filteredOrderedReadings : orderedReadings;
@@ -543,22 +541,10 @@
     if (q.mode === "ground" || !block || block.rigs.length === 0) return null;
     let fleetLoadedT = 0;
     let fleetCapT = 0;
-    let knownUnitCapT = 0;
-    const parsedHoppers = block.rigs.map((r) => {
-      const h = parseHopperText(r.hopper);
-      if (h.cap > 0 && knownUnitCapT === 0) knownUnitCapT = h.cap;
-      return { r, h };
-    });
-    for (const { r, h } of parsedHoppers) {
-      fleetLoadedT += Math.max(0, h.loaded);
-      // Review B-144: Server sends `"empty"` (without capacity) for 0t hoppers; infer capacity so empty rigs stay in fleet total.
-      const cap =
-        h.cap > 0
-          ? h.cap
-          : /^\s*empty\s*$/i.test(r.hopper ?? "")
-            ? (knownUnitCapT > 0 ? knownUnitCapT : 6)
-            : 0;
-      fleetCapT += Math.max(0, cap);
+    for (const rig of block.rigs) {
+      const hopper = rigHopper(rig);
+      fleetLoadedT += hopper?.loadedT ?? 0;
+      fleetCapT += hopper?.capT ?? 0;
     }
     if (fleetCapT <= 0) return null;
     const maxHoldT =
@@ -588,7 +574,7 @@
   });
   const targetSite = $derived(
     recommendedQuestSite ??
-      orderedGroundSites.find((s) => !s.here && Boolean(parseGroundPassage(s.passage))) ??
+      orderedGroundSites.find((s) => !s.here && s.passage_ic_secs !== null) ??
       orderedGroundSites.find((s) => !s.here) ??
       null,
   );
@@ -621,18 +607,6 @@
       aboardDocked,
     };
   });
-
-  function resolveClaimPlotCommand(claim: { site: string; plotCommand: string }): string {
-    const sites = groundBlock?.sites;
-    if (sites && sites.length > 0) {
-      const targetNorm = claim.site.trim().toLowerCase();
-      const matched = sites.find((s) => s.site.trim().toLowerCase() === targetNorm);
-      if (matched && matched.venue.trim().length > 0) {
-        return `+ship/plan ${matched.venue.trim()}`;
-      }
-    }
-    return claim.plotCommand;
-  }
 
   function selectQuestWash(): void {
     if (!questMining) return;
@@ -829,57 +803,30 @@
   function prefillTwice(cmd: string | null): void {
     if (cmd && twice.press(cmd)) prefill(cmd);
   }
-  const orderedClaims = $derived.by(() =>
-    [...parsedClaims.claims].sort((a, b) => {
-      if (a.canRenew !== b.canRenew) return a.canRenew ? -1 : 1;
-      return b.workedPct - a.workedPct;
-    }),
-  );
-  const renewableClaims = $derived(orderedClaims.filter((c) => c.canRenew && Boolean(c.renewCommand)));
+  const renewableClaims = $derived(claims.filter(canRenew));
   const activeRenewClaim = $derived(
     renewableClaims.length > 0 ? renewableClaims[renewCycleIndex % renewableClaims.length] : null,
   );
-  const priorityUnworkedClaim = $derived.by(() => {
-    let best: (typeof orderedClaims)[number] | null = null;
-    let bestNeed = -1;
-    for (const c of orderedClaims) {
-      if (c.canRenew || c.floorT <= c.workedT || !c.plotCommand) continue;
-      const need = c.floorT - c.workedT;
-      if (
-        best === null ||
-        need > bestNeed ||
-        (need === bestNeed && c.workedPct < best.workedPct)
-      ) {
-        best = c;
-        bestNeed = need;
-      }
-    }
-    return best;
-  });
+  /** The claim that wants the most work. */
+  const priorityUnworkedClaim = $derived(
+    claims
+      .filter((c) => !canRenew(c) && c.floorT > c.workedT)
+      .reduce<(typeof claims)[number] | null>((best, c) => (best === null || c.floorT - c.workedT > best.floorT - best.workedT ? c : best), null),
+  );
   const claimsWorkSummary = $derived.by(() => {
-    if (orderedClaims.length === 0) return null;
-    let renewableCount = 0;
-    let remainingFloorT = 0;
-    for (const c of orderedClaims) {
-      if (c.canRenew) renewableCount++;
-      else if (c.floorT > c.workedT) remainingFloorT += c.floorT - c.workedT;
-    }
+    if (claims.length === 0) return null;
+    const remainingFloorT = claims.reduce((sum, c) => sum + Math.max(0, c.floorT - c.workedT), 0);
     const refMarket = siteOreMarket ?? washFamilyOreMarket;
     const estFloorWorkCr =
       remainingFloorT > 0 && refMarket && refMarket.bestBidMinor > 0
         ? Math.round(oreSaleMinor(refMarket, remainingFloorT) / 100)
         : 0;
-    return {
-      claimCount: orderedClaims.length,
-      renewableCount,
-      remainingFloorT,
-      estFloorWorkCr,
-    };
+    return { claimCount: claims.length, renewableCount: renewableClaims.length, remainingFloorT, estFloorWorkCr };
   });
   const rigFleetStatus = $derived(
     summarizeRigFleetStatus(block?.rigs, q.selectedRig ?? block?.addressed ?? 1),
   );
-  const rigFleetTriage = $derived(summarizeGroundRigFleetTriage(block?.rigs));
+  const rigFleetTriage = $derived(summarizeGroundRigFleetTriage(block?.rigs, places));
   const activeRegistrySiteSlug = $derived(
     block?.site
       ? block.site.toLowerCase().replace(/\s+/g, "_")
@@ -894,6 +841,12 @@
 
   function prefill(line: string): void {
     app.focusComposer(line);
+  }
+
+  /** Like every act of this screen it goes into the input line, and the player sends it. A hint tells what became of it. */
+  function sendClaim(command: string): void {
+    prefill(command);
+    refreshClaims();
   }
 
   function clickCell(fx: number, fy: number): void {
@@ -955,11 +908,11 @@
               {r.line}
             </button>
             {#if status}
-              {@const rigIsAway = isSiteRigAway(r)}
+              {@const rigPlace = placeOf(r)}
               <div class="rig-vitals-strip">
-                {#if rigIsAway}
+                {#if rigPlace === "away"}
                   <span class="rig-pill away">Away</span>
-                {:else if r.cell === null}
+                {:else if rigPlace === "bay"}
                   <span class="rig-pill bay">In Bay</span>
                   <button
                     type="button"
@@ -975,6 +928,8 @@
                   <span class="rig-pill" class:full={status.isHopperFull}>
                     Hopper {status.hopperLoadedT}/{status.hopperCapT}t
                   </span>
+                {:else}
+                  <span class="rig-pill">Hopper unknown</span>
                 {/if}
                 {#if r.cell !== null && status.hopperLoadedT > 0}
                   <button
@@ -986,7 +941,7 @@
                     Dump
                   </button>
                 {/if}
-                {#if r.cell === null && !rigIsAway && status.hopperLoadedT > 0}
+                {#if rigPlace === "bay" && status.hopperLoadedT > 0}
                   <button
                     type="button"
                     class="mini-pin-btn"
@@ -1342,10 +1297,10 @@
             {#each groundBlock.sites as s (s.letter)}
               {@const at = groundPoint(s, GW, GH)}
               {@const isQuestSite = isHighlightedQuestSite(s)}
-              {@const siteGrade = classifySoundingYieldGrade(s.best || s.best_line)}
+              {@const siteGrade = yieldBadge(s.best_grade, s.best_grade_low)}
               {#if isQuestSite}
                 <circle cx={at.x} cy={at.y} r="8" fill="none" stroke="#f2c94c" stroke-width="2" />
-              {:else if siteGrade.grade !== "trace"}
+              {:else if siteGrade.grade !== "unknown"}
                 <circle cx={at.x} cy={at.y} r="7" fill="none" stroke={siteGrade.color} stroke-width="1.5" opacity="0.85" />
               {/if}
               <circle cx={at.x} cy={at.y} r="4" fill={s.here ? "#ffffff" : isQuestSite ? "#f2c94c" : siteGrade.color} />
@@ -1397,7 +1352,7 @@
             {/each}
           </div>
           <span class="sp-telemetry">
-            Rig {surfacePipeline.rigSlot} · Hopper {surfacePipeline.hopperT}{#if surfacePipeline.hopperCapT > 0}/{surfacePipeline.hopperCapT}{/if}t · Battery {surfacePipeline.chargePct}%
+            Rig {surfacePipeline.rigSlot} · Hopper {#if surfacePipeline.hopperUnread}unknown{:else}{surfacePipeline.hopperT}{#if surfacePipeline.hopperCapT > 0}/{surfacePipeline.hopperCapT}{/if}t{/if} · Battery {surfacePipeline.chargePct}%
           </span>
           {#if fleetExtractionSummary}
             <span class="sp-fleet-est" role="status" aria-label="fleet extraction estimator">
@@ -1445,7 +1400,7 @@
               Drive Top Value ({topValueSurfaceReading.market.oreLabel} · {Math.round(topValueSurfaceReading.market.bestBidMinor / 100)}cr/t)
             </button>
           {/if}
-          {#if activeSurfaceRig?.plan || activeSurfaceRig?.run || (!activeRigInBay && autoFillPlanCommand) || activeRigInBay || (!activeRigInBay && surfacePipeline.hopperT > 0)}
+          {#if activeSurfaceRig?.plan || activeSurfaceRig?.run || (activeRigPlace === "ground" && autoFillPlanCommand) || activeRigInBay || (!activeRigInBay && surfacePipeline.hopperT > 0)}
             <div class="sp-auto-ops" role="group" aria-label="surface automation controls">
               {#if activeRigInBay}
                 <button
@@ -1466,7 +1421,7 @@
                 >
                   {activeSurfaceRig.plan.state === "ended" ? "Strike Plan" : "Clear Plan"} ({activeSurfaceRig.plan.step}/{activeSurfaceRig.plan.steps})
                 </button>
-              {:else if !activeRigInBay && !activeRigAway && autoFillPlanCommand}
+              {:else if activeRigPlace === "ground" && autoFillPlanCommand}
                 <button
                   type="button"
                   class="sp-auto-btn ready"
@@ -1498,7 +1453,7 @@
                   {activeSurfaceRig.run.stop ? "Stopping..." : "Stop Run"} ({activeSurfaceRig.run.k}/{activeSurfaceRig.run.cycles})
                 </button>
               {/if}
-              {#if !activeRigInBay && !activeRigAway && surfacePipeline.hopperT > 0}
+              {#if activeRigPlace === "ground" && surfacePipeline.hopperT > 0}
                 <button
                   type="button"
                   class="sp-auto-btn dump"
@@ -1686,8 +1641,8 @@
         <ul>
           {#each displayedGroundSites as s (s.letter)}
             {@const isQuestSite = isHighlightedQuestSite(s)}
-            {@const siteClaim = matchGroundSiteClaim(s, parsedClaims.claims)}
-            {@const siteTel = parseGroundPassage(s.passage)}
+            {@const siteClaim = matchGroundSiteClaim(s, claims)}
+            {@const siteTel = groundPassage(s)}
             {@const siteEval = groundSiteYieldAnalysis?.byLetter.get(s.letter) ?? null}
             {@const isBestSite = Boolean(
               displayedGroundSites.length >= 2 &&
@@ -1711,7 +1666,7 @@
                   if (!quarryPlanBlock) prefill(`+ship/plan ${s.venue}`);
                 }}
               >
-                {#if isQuestSite}<span class="qm-badge">[QUEST]</span>{" "}{/if}{#if isBestSite}<span class="best-site-badge">Best Yield</span>{" "}{/if}{#if siteClaim}<span class="site-claim-pill" class:renew={siteClaim.canRenew}>My Claim: Blk {siteClaim.block} · {siteClaim.canRenew ? "Renew Ready" : `-${Math.max(0, siteClaim.floorT - siteClaim.workedT)}t`}</span>{" "}{/if}{s.letter} {s.site}{s.passage ? `: ${s.passage}` : ""}
+                {#if isQuestSite}<span class="qm-badge">[QUEST]</span>{" "}{/if}{#if isBestSite}<span class="best-site-badge">Best Yield</span>{" "}{/if}{#if siteClaim}<span class="site-claim-pill" class:renew={canRenew(siteClaim)}>My Claim: Blk {siteClaim.block} · {canRenew(siteClaim) ? "Renew Ready" : `-${Math.max(0, siteClaim.floorT - siteClaim.workedT)}t`}</span>{" "}{/if}{s.letter} {s.site}{s.passage ? `: ${s.passage}` : ""}
               </button>
               <div class="sub site-sub-row">
                 <span>
@@ -1806,8 +1761,8 @@
         <ul>
           {#each filteredOrderedReadings as r, i (i)}
             {@const isQuestReading = isQuestReadingMatch(r, block.family)}
-            {@const rGrade = classifySoundingYieldGrade(r.line)}
-            {@const rMarket = resolveSurfaceReadingOreMarket(r.line, block.family, app.tacsim?.trade, liveStowage)}
+            {@const rGrade = yieldBadge(r.grade, r.grade_low)}
+            {@const rMarket = resolveSurfaceReadingOreMarket(r.family, block.family, app.tacsim?.trade, liveStowage)}
             <li class="reading-row-item">
               <button
                 type="button"
@@ -2104,26 +2059,19 @@
     <section class="claims-portfolio" aria-label="mining claims portfolio">
       <div class="claims-head">
         <h3>
-          Claims{#if parsedClaims.hasData && !parsedClaims.noClaims}{" "}({parsedClaims.claimsCount}/{parsedClaims.claimsCap}){/if}
+          Claims{#if ownClaims?.held && ownClaims.cap !== null}{" "}({ownClaims.held}/{ownClaims.cap}){/if}
         </h3>
         <div class="claims-toolbar">
-          <button type="button" class="mini-pin-btn" onclick={() => prefill("+claim/list")}>
-            My Claims
-          </button>
-          <button
-            type="button"
-            class="mini-pin-btn"
-            onclick={() => prefill(`+registry ${activeRegistrySiteSlug}`)}
-          >
-            Registry
-          </button>
+          <button type="button" class="mini-pin-btn" onclick={refreshClaims}>Refresh Claims</button>
           {#if activeRenewClaim}
             <button
               type="button"
               class="mini-pin-btn mine"
-              title={`Prefill ${activeRenewClaim.renewCommand}`}
+              title={`Prefill ${activeRenewClaim.renew.command}`}
               onclick={() => {
-                prefill(activeRenewClaim.renewCommand);
+                const { command, names } = activeRenewClaim.renew;
+                if (!twice.press(command, names)) return;
+                prefill(command);
                 if (renewableClaims.length >= 2) {
                   renewCycleIndex = (renewCycleIndex + 1) % renewableClaims.length;
                 }
@@ -2137,7 +2085,7 @@
             </button>
           {/if}
           {#if priorityUnworkedClaim}
-            {@const workPlotCmd = resolveClaimPlotCommand(priorityUnworkedClaim)}
+            {@const workPlotCmd = `+ship/plan ${priorityUnworkedClaim.venue}`}
             <button
               type="button"
               class="mini-pin-btn"
@@ -2166,102 +2114,36 @@
         </div>
       {/if}
 
-      {#if orderedClaims.length > 0}
-        <ul class="claims-list">
-          {#each orderedClaims as c (`${c.site}:${c.block}`)}
-            {@const isReleaseArmed = twice.armed(c.releaseCommand)}
-            {@const claimPlotCmd = resolveClaimPlotCommand(c)}
-            <li class="claim-card" class:renew-ready={c.canRenew}>
-              <div class="claim-top">
-                <strong>
-                  {c.site} · Block {c.block}
-                  {#if c.canRenew}<span class="claim-renew-pill">Renew Ready</span>{/if}
-                </strong>
-                <span class="muted">to {c.untilText}</span>
-              </div>
-              <div class="claim-meter">
-                <div class="claim-meter-fill" class:ready={c.canRenew} style={`width: ${c.workedPct}%`}></div>
-              </div>
-              <div class="claim-foot">
-                <span class="muted">
-                  Worked {c.workedT}/{c.floorT}t ({c.workedPct}%){#if !c.canRenew && c.floorT > c.workedT}{" "}· need {c.floorT - c.workedT}t{/if}
-                </span>
-                <div class="reading-quick-btns">
-                  <button
-                    type="button"
-                    class="mini-pin-btn"
-                    disabled={quarryPlanBlock !== null}
-                    title={quarryPlanBlock?.reason ?? `Prefill ${claimPlotCmd}`}
-                    onclick={() => {
-                      if (!quarryPlanBlock) prefill(claimPlotCmd);
-                    }}
-                  >
-                    Plot
-                  </button>
-                  <button
-                    type="button"
-                    class="mini-pin-btn"
-                    class:mine={c.canRenew}
-                    onclick={() => prefill(c.renewCommand)}
-                  >
-                    Renew
-                  </button>
-                  <button
-                    type="button"
-                    class="mini-pin-btn warn"
-                    class:armed={isReleaseArmed}
-                    title={isReleaseArmed
-                      ? `Click again to prefill ${c.releaseCommand}`
-                      : "Click twice to confirm releasing this claim"}
-                    onclick={() => prefillTwice(c.releaseCommand)}
-                  >
-                    {isReleaseArmed ? "Confirm Release" : "Release"}
-                  </button>
-                </div>
-              </div>
-            </li>
-          {/each}
-        </ul>
-      {:else if parsedClaims.noClaims}
-        <p class="muted">No mining claims held yet — scan/sound a block then click Stake Block.</p>
-      {/if}
-
-      {#if parsedClaims.registrySite}
-        <div class="reg-block-box">
-          <div class="claim-top">
-            <strong>{parsedClaims.registrySite} Registry</strong>
-            {#if parsedClaims.registryOpenSummary}
-              <span class="muted">{parsedClaims.registryOpenSummary}</span>
-            {/if}
+      <PortSection view={claimsView} onRefresh={refreshClaims}>
+        {#snippet children(list, frame)}
+          <DeskGroups groups={claimsDesk(list, frame["now_ic"])} {twice} view={claimsView} send={sendClaim} />
+          <div class="claims-toolbar">
+            {#each claimSites(list) as { venue, name } (venue)}
+              <button
+                type="button"
+                class="mini-pin-btn"
+                disabled={quarryPlanBlock !== null}
+                title={quarryPlanBlock?.reason ?? `Prefill +ship/plan ${venue}`}
+                onclick={() => prefill(`+ship/plan ${venue}`)}
+              >
+                Plot {name}
+              </button>
+            {/each}
           </div>
-          {#each parsedClaims.registryBlocks as rb (`${rb.block}-${rb.statusKind}`)}
-            {@const contestGoCmd = rb.contestGoCommand ?? formatClaimContestCommand(rb.block, true)}
-            <div class="reg-row">
-              <strong>Block {rb.block}</strong>
-              <span class="muted">{rb.holderOrIssuer} · {rb.detailText}</span>
-              {#if rb.contestable}
-                <div class="reading-quick-btns">
-                  <button
-                    type="button"
-                    class="mini-pin-btn"
-                    title={`Prefill ${rb.contestCommand ?? formatClaimContestCommand(rb.block, false)}`}
-                    onclick={() => prefill(rb.contestCommand ?? formatClaimContestCommand(rb.block, false))}
-                  >
-                    Preview Contest
-                  </button>
-                  <button
-                    type="button"
-                    class="mini-pin-btn warn"
-                    class:armed={twice.armed(contestGoCmd)}
-                    onclick={() => prefillTwice(contestGoCmd)}
-                  >
-                    {twice.armed(contestGoCmd) ? "Confirm Contest" : "Contest Block"}
-                  </button>
-                </div>
-              {/if}
-            </div>
-          {/each}
-        </div>
+        {/snippet}
+      </PortSection>
+      {#if q.mode === "ground" && groundBlock}
+        <select class="mini-pin-btn" aria-label="registry of a site" bind:value={registryPick}>
+          <option value="">Registry of a Site</option>
+          {#each groundBlock.sites as s (s.letter)}<option value={s.entry}>{s.site}</option>{/each}
+        </select>
+      {/if}
+      {#if registryView}
+        <PortSection view={registryView} onRefresh={refreshClaims}>
+          {#snippet children(list, frame)}
+            <DeskGroups groups={registryDesk(list, frame["now_ic"])} {twice} view={registryView} send={sendClaim} />
+          {/snippet}
+        </PortSection>
       {/if}
     </section>
   </div>
@@ -2429,26 +2311,6 @@
     font-size: 0.74rem;
     font-weight: 700;
     cursor: pointer;
-  }
-  .claim-card.renew-ready {
-    border-color: rgba(52, 211, 153, 0.65);
-  }
-  .claim-renew-pill {
-    display: inline-block;
-    margin-left: 0.3rem;
-    padding: 0.03rem 0.32rem;
-    border-radius: 4px;
-    font-family: var(--mono, monospace);
-    font-size: 0.68rem;
-    font-weight: 700;
-    color: #6ee7b7;
-    background: rgba(16, 74, 52, 0.62);
-    border: 1px solid rgba(52, 211, 153, 0.65);
-  }
-  .sub {
-    padding-left: 1rem;
-    font-size: 0.85rem;
-    color: var(--muted, #9aa);
   }
   .muted {
     color: var(--muted, #9aa);
@@ -3068,52 +2930,13 @@
     flex-direction: column;
     gap: 0.35rem;
   }
-  .claims-head,
-  .claim-top,
-  .claim-foot {
+  .claims-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.35rem;
     flex-wrap: wrap;
     font-size: 0.76rem;
-  }
-  .claims-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-  .claim-card,
-  .reg-block-box {
-    padding: 0.35rem 0.45rem;
-    border-radius: 4px;
-    border: 1px solid rgba(56, 189, 248, 0.28);
-    background: rgba(12, 22, 36, 0.9);
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-  .claim-meter {
-    height: 5px;
-    border-radius: 999px;
-    background: rgba(30, 41, 59, 0.9);
-    overflow: hidden;
-  }
-  .claim-meter-fill {
-    height: 100%;
-    background: #38bdf8;
-  }
-  .claim-meter-fill.ready {
-    background: #34d399;
-  }
-  .reg-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.3rem;
-    font-size: 0.74rem;
   }
   .site-ore-market-bar {
     display: flex;

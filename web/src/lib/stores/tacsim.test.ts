@@ -172,12 +172,9 @@ describe("the desk that a reply feeds", () => {
     treasuryDesk: ["@account", "@econ/pay", "@hold", "@obligation", "@contract"],
     fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
     wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1"],
-    autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
     campaignForcesOps: ["@op", "@op/full op1"],
     inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
     accountStanding: ["+license", "+license/buy"],
-    pilotCondition: ["+sortie/condition", "+sortie/extract"],
-    miningClaims: ["+mine", "+claim/list", "+registry"],
   };
 
   it("is reached from each of its own verbs (B-125)", () => {

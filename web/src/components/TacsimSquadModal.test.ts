@@ -177,12 +177,6 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Notes/i }));
     await tick();
 
-    // B-161: Newly mapped reply-window heads populate miningClaimLines
-    app.submit("+claim/list");
-    sendSys("Your claims (1 of 3):");
-    sendSys("  Ceres Basin block B: term to 2142-09-01; worked 10 of 40 t.");
-    expect(app.tacsim.miningClaimLines.length).toBeGreaterThan(0);
-
     // B-166 & B-191: Avatar null reset & spaceClampedDerelict clear on disconnect/reset
     app.tacsim.observeAvatarPanel({
       self_id: "#7",

@@ -366,20 +366,10 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "@inv/show",
   "@inv/reservations",
   "+coop/statement",
-  "+ship/captives",
   "@op/list",
   "@op/show",
   "@op/brief",
   "@op/full",
-]);
-
-const SILENT_BARE_ONLY_VERBS = new Set([
-  "+ship/posture",
-  "+tv/permissions",
-  "+tv/1/permissions",
-  "+tv/2/permissions",
-  "+tv/3/permissions",
-  "+tv/4/permissions",
 ]);
 
 /**
@@ -389,13 +379,9 @@ const SILENT_BARE_ONLY_VERBS = new Set([
 export function isBackgroundUiQuery(cmd: string): boolean {
   const trimmed = (cmd ?? "").trim();
   if (!trimmed) return false;
-  if (/^\+tv(?:\/[1-4])?\s+posture$/i.test(trimmed)) return true;
   const sp = trimmed.indexOf(" ");
   const verb = (sp > 0 ? trimmed.slice(0, sp) : trimmed).toLowerCase();
-  const rest = sp > 0 ? trimmed.slice(sp + 1).trim() : "";
-  if (SILENT_EXACT_OR_PREFIX_VERBS.has(verb)) return true;
-  if (SILENT_BARE_ONLY_VERBS.has(verb)) return rest.length === 0;
-  return false;
+  return SILENT_EXACT_OR_PREFIX_VERBS.has(verb);
 }
 
 /**

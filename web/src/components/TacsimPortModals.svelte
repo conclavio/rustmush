@@ -124,17 +124,7 @@
     formatInvSalvageRecoverCommand,
     formatInvSalvageStatusCommand,
     formatInvShowCommand,
-    formatShipCaptivesCommand,
-    formatShipPostureCommand,
-    formatShipReleaseCaptiveCommand,
-    formatTvBayAccessCommand,
-    formatTvBoardCommand,
     formatTvLaunchMindCommand,
-    formatTvLeaveCommand,
-    formatTvPermissionsCommand,
-    formatTvPostureCommand,
-    parseAutonomyAndCaptivesLines,
-    type AutonomyPostureWord,
     formatCorridorDomainCommand,
     formatCorridorRulesCommand,
     formatCorridorShowCommand,
@@ -248,12 +238,10 @@
     buildWorkshopThroughputOptimizer,
     buildWreckRecoveryLogisticsAdvisor,
     formatMinorCreditsCompact,
-    parseMiningClaimsLines,
     rankCorridorTradeOpportunities,
     rankProcurementReadyRecipes,
     parseCoopStatementLines,
     parseInventoryLotsLines,
-    parsePilotConditionLines,
     PASSAGE_NOT_KNOWN,
     planLabel,
     SIM_UNIT_CHASSIS,
@@ -382,7 +370,9 @@
     listOf,
     MORE_DEBTS,
     NETWORK_FEED,
+    OPERATIONS_FEED,
     said,
+    UNKNOWN,
   } from "$lib/tacsim/worldFeeds";
   import {
     type BayAct,
@@ -397,9 +387,12 @@
     repairBudget,
   } from "$lib/tacsim/bayDesk";
   import { EVERY_ORDER, ofRecipe, orderFacts, quotedIn, quoteFacts } from "$lib/tacsim/worksDesk";
+  import { canRenew, claimFacts, rigFacts } from "$lib/tacsim/fieldDesk";
   import CoreDesk from "./CoreDesk.svelte";
   import JobsDesk from "./JobsDesk.svelte";
   import MindBerth from "./MindBerth.svelte";
+  import PilotCondition from "./PilotCondition.svelte";
+  import PostureDesk from "./PostureDesk.svelte";
   import RefitDesk from "./RefitDesk.svelte";
   import SalvageDesk from "./SalvageDesk.svelte";
   import WorksDesk from "./WorksDesk.svelte";
@@ -440,6 +433,9 @@
     "+tv": () => openWindow("squad", "field"),
     "+law": () => openWindow("squad", "law"),
     "+territory": () => openWindow("world", "territory"),
+    "+ship/posture": showPosture,
+    "+ship/captives": showPosture,
+    "+sortie/condition": () => app.tacsim.openModal("coop"),
   };
 
   /** Keeps the newest line of a log in view. An answer that is only read stays where the reader put it. */
@@ -586,7 +582,12 @@
   let wreckToEpDraft = $state<string>("");
   let invLedgerEpDraft = $state<string>("");
   // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab & Permissions, and Ship Captives
-  let autonomyCaptivesOpen = $state<boolean>(false);
+  let postureOpen = $state<boolean>(false);
+  let postureDesk = $state<PostureDesk | undefined>();
+  function showPosture(): void {
+    openTrade("industry");
+    postureOpen = true;
+  }
   let autonomyRigSlotDraft = $state<number>(1);
   let autonomyLaunchMindDraft = $state<string>("");
   let autonomyLaunchOrgDraft = $state<string>("");
@@ -1293,9 +1294,6 @@
       effectiveWreckDestEndpoint,
     ),
   );
-  const parsedAutonomyDesk = $derived(
-    parseAutonomyAndCaptivesLines(app.tacsim.autonomyAndCaptivesLines ?? []),
-  );
   const autonomyLaunchPreviewCmd = $derived(
     formatTvLaunchMindCommand(autonomyRigSlotDraft, autonomyLaunchMindDraft, autonomyLaunchOrgDraft, false),
   );
@@ -1353,11 +1351,20 @@
     buildBayRefitPartsPlan(app.tacsim.trade, deskBay, 8),
   );
   const bayPartsUnnamed = $derived(bayPartsNeeded(deskBay).unnamed);
-  const parsedMiningClaims = $derived(
-    parseMiningClaimsLines(app.tacsim.miningClaimLines ?? []),
-  );
+  // The cards of the profit advisor count with the claims and the rigs. The desk of the claims is on the Quarry screen, and
+  // that of the rigs in the Squad window.
+  $effect(() => (onAdvisor ? app.portFeeds.show(OPERATIONS_FEED, ["claims", "rigs"]) : undefined));
+  const claimsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "claims"));
+  const claimsNow = $derived(claimsView.state === "data" ? claimFacts(claimsView.data) : null);
+  const rigsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "rigs"));
+  const refreshClaims = (): void => app.portFeeds.refresh(OPERATIONS_FEED, ["claims"]);
+  function sendClaim({ command, names }: BayAct): void {
+    if (!twice.press(command, names)) return;
+    onCmd(command);
+    refreshClaims();
+  }
   const liveMiningYieldAdvisor = $derived(
-    buildMiningYieldAdvisor(app.tacsim.trade, parsedMiningClaims),
+    buildMiningYieldAdvisor(app.tacsim.trade, claimsNow),
   );
   const liveMunitionsRestock = $derived(
     buildMunitionsRestockPlan(app.tacsim.trade, deskBay),
@@ -1407,7 +1414,7 @@
     ),
   );
   const liveMiningRigCycles = $derived(
-    buildMiningRigCyclePlanner(app.tacsim.trade, parsedAutonomyDesk),
+    buildMiningRigCyclePlanner(app.tacsim.trade, rigsView.state === "data" ? rigFacts(rigsView.data) : null),
   );
   const livePersonalOrderBook = $derived(
     buildPersonalOrderBookAdvisor(ownListings, ownOrders, app.tacsim.trade),
@@ -1427,7 +1434,6 @@
   const liveSupplyChainBottleneck = $derived(
     buildSupplyChainBottleneckAdvisor(app.tacsim.trade, openOrders, quoteTakes, deskBay),
   );
-  const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
   const personalPostPreviewCmd = $derived(
     formatPersonalPostCommand(
@@ -2248,7 +2254,7 @@
   });
   const profitableCorridorLoad = $derived(bulletinArbitrageOpportunities[0] ?? null);
   const liveClaimWorkFloorReserve = $derived(
-    buildClaimWorkFloorReserveAdvisor(parsedMiningClaims, app.tacsim.trade),
+    buildClaimWorkFloorReserveAdvisor(claimsNow, app.tacsim.trade),
   );
   const liveLoopAutopilotSequence = $derived(
     buildLoopAutopilotSequencer(
@@ -2308,7 +2314,7 @@
     buildPolityCustomsDutyAdvisor(
       app.tacsim.trade,
       parsedAccountStanding.license?.state ?? null,
-      parsedMiningClaims,
+      claimsNow,
     ),
   );
   const liveEmergencyReachPremium = $derived(
@@ -6013,12 +6019,9 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  autonomyCaptivesOpen = true;
-                  runQuery(formatShipPostureCommand());
-                }}
+                onclick={showPosture}
               >
-                Autonomy &amp; Captives
+                Posture &amp; Captives
               </button>
               <button
                 type="button"
@@ -6213,123 +6216,24 @@
               </section>
             {/if}
 
-            {#if autonomyCaptivesOpen || parsedAutonomyDesk.hasData}
-              <section class="card-section bay-panel" aria-label="ship and rig autonomy posture cab boarding permissions and captives">
+            {#if postureOpen}
+              <section class="card-section bay-panel" aria-label="ship posture, captives and rig launch">
                 <div class="card-section-head">
-                  <h3>Autonomy Posture, Rig Cab, Permissions &amp; Captives (+ship/posture · +tv · +ship/captives)</h3>
+                  <h3>Posture, Captives &amp; Rig Launch</h3>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatShipPostureCommand())}>
-                      Ship Posture
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        const c = formatTvPostureCommand(autonomyRigSlotDraft);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      Rig {autonomyRigSlotDraft} Posture
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        const c = formatTvPermissionsCommand(autonomyRigSlotDraft, false);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      Rig {autonomyRigSlotDraft} Perms
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatShipCaptivesCommand())}>
-                      Captives
-                    </button>
+                    <button type="button" class="ghost sm" onclick={() => postureDesk?.refresh()}>Refresh Posture</button>
+                    <button type="button" class="ghost sm" onclick={() => openWindow("squad", "field")}>Rigs, Cabs &amp; Loans</button>
                   </div>
                 </div>
+                <PostureDesk bind:this={postureDesk} {app} {onCmd} {twice} />
 
-                {#if parsedAutonomyDesk.latestNotice}
-                  <div class="bay-alert muted">{parsedAutonomyDesk.latestNotice}</div>
-                {/if}
-
-                <div class="act-row" aria-label="ship offline posture controls">
-                  <span>
-                    <strong>Ship Offline Posture:</strong>
-                    {parsedAutonomyDesk.shipPosture.posture
-                      ? ` ${parsedAutonomyDesk.shipPosture.posture}${parsedAutonomyDesk.shipPosture.unitName ? ` (${parsedAutonomyDesk.shipPosture.unitName})` : ""}`
-                      : " unread"}
-                  </span>
-                  {#each ["return", "guard", "hold"] as AutonomyPostureWord[] as word (word)}
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      class:active={parsedAutonomyDesk.shipPosture.posture === word.toUpperCase()}
-                      onclick={() => onCmd(formatShipPostureCommand(word))}
-                    >
-                      {word.toUpperCase()}
-                    </button>
-                  {/each}
-                </div>
-
-                <div class="act-row" aria-label="rig slot posture bay hatch and cab boarding controls">
+                <div class="act-row" aria-label="mind guided rig launch controls">
                   <select class="mini-input" aria-label="rig slot" bind:value={autonomyRigSlotDraft}>
                     <option value={1}>Rig 1</option>
                     <option value={2}>Rig 2</option>
                     <option value={3}>Rig 3</option>
                     <option value={4}>Rig 4</option>
                   </select>
-                  {#each ["return", "guard", "hold"] as AutonomyPostureWord[] as word (word)}
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        const c = formatTvPostureCommand(autonomyRigSlotDraft, word);
-                        if (c) onCmd(c);
-                      }}
-                    >
-                      Rig {word.toUpperCase()}
-                    </button>
-                  {/each}
-                  <button type="button" class="ghost sm" onclick={() => onCmd(formatTvBayAccessCommand("in"))}>
-                    Enter Bay
-                  </button>
-                  <button type="button" class="ghost sm" onclick={() => onCmd(formatTvBayAccessCommand("out"))}>
-                    To Hold
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => {
-                      const c = formatTvBoardCommand(autonomyRigSlotDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Board Rig {autonomyRigSlotDraft}
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => {
-                      const c = formatTvLeaveCommand(autonomyRigSlotDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Leave Rig {autonomyRigSlotDraft}
-                  </button>
-                </div>
-
-                {#if parsedAutonomyDesk.rigPostures.length > 0}
-                  <div class="treasury-sublist" aria-label="rig autonomy postures">
-                    {#each parsedAutonomyDesk.rigPostures as rp (rp.slot)}
-                      <div class="act-row">
-                        <span>
-                          <strong>Rig {rp.slot}:</strong> {rp.posture} · [{rp.delivery}]
-                        </span>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <div class="act-row" aria-label="mind guided rig launch controls">
                   <input
                     type="text"
                     class="mini-input"
@@ -6364,79 +6268,6 @@
                   </button>
                 </div>
 
-                {#if parsedAutonomyDesk.activeCabConsole}
-                  <div class="bay-alert" aria-label="active rig cab console handoff">
-                    <strong>Rig {parsedAutonomyDesk.activeCabConsole.slot} {parsedAutonomyDesk.activeCabConsole.station} Console (#{parsedAutonomyDesk.activeCabConsole.unitId}):</strong>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => onCmd(parsedAutonomyDesk.activeCabConsole!.focusCommand)}
-                    >
-                      Focus Console
-                    </button>
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() => onCmd(parsedAutonomyDesk.activeCabConsole!.handoffCommand)}
-                    >
-                      Request Control
-                    </button>
-                  </div>
-                {/if}
-
-                {#if parsedAutonomyDesk.pendingLoanOffer}
-                  <div class="bay-alert" aria-label="occator operational loan offer">
-                    <span>{parsedAutonomyDesk.pendingLoanOffer.text}</span>
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() =>
-                        sendTwice(parsedAutonomyDesk.pendingLoanOffer!.acceptCommand)}
-                    >
-                      {twice.armed(parsedAutonomyDesk.pendingLoanOffer.acceptCommand)
-                        ? `Confirm Rig ${parsedAutonomyDesk.pendingLoanOffer.slot} Loans`
-                        : `Accept Rig ${parsedAutonomyDesk.pendingLoanOffer.slot} Loans`}
-                    </button>
-                  </div>
-                {/if}
-
-                {#if parsedAutonomyDesk.rigLoans.length > 0}
-                  <div class="treasury-sublist" aria-label="occator rig operational loans">
-                    {#each parsedAutonomyDesk.rigLoans as loan (`${loan.slot}:${loan.grantId}`)}
-                      <div class="act-row">
-                        <span>
-                          <strong>Rig {loan.slot} Loan #{loan.grantId}:</strong> {loan.capability} ·
-                          {loan.allowed ? "allowed now" : "inactive"} ·
-                          {loan.delegable ? "delegable" : "no onward delegation"}
-                        </span>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedAutonomyDesk.captives.length > 0}
-                  <div class="treasury-sublist" aria-label="ship captives roster">
-                    {#each parsedAutonomyDesk.captives as cap (cap.id)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{cap.name} (#{cap.id})</strong> · aboard {cap.carrier} · {cap.condition} · {cap.hoursHeld} IC h
-                        </span>
-                        <button
-                          type="button"
-                          class="sellbtn sm"
-                          onclick={() =>
-                            sendTwice(formatShipReleaseCaptiveCommand(cap.id))}
-                        >
-                          {twice.armed(formatShipReleaseCaptiveCommand(cap.id))
-                            ? `Confirm Release ${cap.name}`
-                            : "Release"}
-                        </button>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedAutonomyDesk.captivesEmpty}
-                  <div class="muted">You hold nobody aboard.</div>
-                {/if}
               </section>
             {/if}
 
@@ -7392,7 +7223,7 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Mining Haul &amp; Deposit Yield Advisor</h4>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningYieldAdvisor.refreshClaimsCommand)}>
+                  <button type="button" class="ghost sm" onclick={refreshClaims}>
                     Refresh Claims
                   </button>
                 </div>
@@ -7403,25 +7234,26 @@
                     {#if liveMiningYieldAdvisor.claimsUrgency.renewalReadyCount > 0}
                       {" "}· <strong>{liveMiningYieldAdvisor.claimsUrgency.renewalReadyCount} ready to renew</strong>
                     {/if}
-                    {#if liveMiningYieldAdvisor.claimsUrgency.topClaimPlotCommand}
+                    {#if liveMiningYieldAdvisor.claimsUrgency.topClaim}
+                      {@const top = liveMiningYieldAdvisor.claimsUrgency.topClaim}
                       <button
                         type="button"
                         class="ghost sm"
                         style="margin-left: 0.4rem;"
-                        onclick={() => runQuery(liveMiningYieldAdvisor.claimsUrgency.topClaimPlotCommand!)}
+                        onclick={() => runQuery(`+ship/plan ${top.venue}`)}
                       >
-                        Plot {liveMiningYieldAdvisor.claimsUrgency.topClaimSite}
+                        Plot {top.site}
                       </button>
-                    {/if}
-                    {#if liveMiningYieldAdvisor.claimsUrgency.topClaimRenewCommand}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        style="margin-left: 0.3rem;"
-                        onclick={() => onCmd(liveMiningYieldAdvisor.claimsUrgency.topClaimRenewCommand!)}
-                      >
-                        Renew {liveMiningYieldAdvisor.claimsUrgency.topClaimBlock}
-                      </button>
+                      {#if canRenew(top)}
+                        <button
+                          type="button"
+                          class={twice.armed(top.renew.command, top.renew.names) ? "sellbtn sm" : "buybtn sm"}
+                          style="margin-left: 0.3rem;"
+                          onclick={() => sendClaim(top.renew)}
+                        >
+                          {twice.armed(top.renew.command, top.renew.names) ? `Confirm: ${top.renew.names}` : `Renew ${top.block}`}
+                        </button>
+                      {/if}
                     {/if}
                   </div>
                 {/if}
@@ -7999,21 +7831,13 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Prospector Rig Hopper &amp; Carrier Fill Cycle Planner</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningRigCycles.refreshClaimsCommand)}>
-                      Claims
-                    </button>
+                    <button type="button" class="ghost sm" onclick={refreshClaims}>Refresh Claims</button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningRigCycles.bayAccessOutCommand)}>
                       Deploy Bay
                     </button>
-                    {#if liveMiningRigCycles.pendingLoanOfferCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveMiningRigCycles.pendingLoanOfferCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveMiningRigCycles.pendingLoanOfferCommand)}
-                      >
-                        {twice.armed(liveMiningRigCycles.pendingLoanOfferCommand) ? "Confirm Rig Loans" : "Accept Rig Loans"}
-                      </button>
-                    {/if}
+                    <button type="button" class={liveMiningRigCycles.rigs?.toSign ? "buybtn sm" : "ghost sm"} onclick={() => openWindow("squad", "field")}>
+                      {liveMiningRigCycles.rigs?.toSign ? "Sign Rig Loans" : "Rigs"}
+                    </button>
                   </div>
                 </div>
                 <div class="order-card" aria-label="mining rig hopper cycle planner">
@@ -8023,12 +7847,9 @@
                       {formatMinorCreditsCompact(liveMiningRigCycles.bestRigTripRevenueMinor)}/trip
                     </span>
                     <span class="muted">
-                      Free Hold {liveMiningRigCycles.carrierFreeMassTonnes}t / {(liveMiningRigCycles.carrierFreeVolumeL / 1000).toFixed(1)} m3 · Rigs {liveMiningRigCycles.trackedRigCount}
-                      {#if liveMiningRigCycles.jammedRigCount > 0}
-                        {" "}({liveMiningRigCycles.jammedRigCount} jammed)
-                      {/if}
-                      {#if liveMiningRigCycles.activeRigLoanCount > 0}
-                        {" "}· {liveMiningRigCycles.activeRigLoanCount} loan(s)
+                      Free Hold {liveMiningRigCycles.carrierFreeMassTonnes}t / {(liveMiningRigCycles.carrierFreeVolumeL / 1000).toFixed(1)} m3 · Rigs {liveMiningRigCycles.rigs?.count ?? UNKNOWN}
+                      {#if liveMiningRigCycles.rigs?.loans}
+                        {" "}· {liveMiningRigCycles.rigs.loans} loan(s)
                       {/if}
                     </span>
                   </div>
@@ -8357,21 +8178,18 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Mining Claim Work-Floor &amp; Renewal Reserve</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveClaimWorkFloorReserve.refreshClaimsCommand)}>
-                      Claims ({liveClaimWorkFloorReserve.claimsCount}/{liveClaimWorkFloorReserve.claimsCap})
+                    <button type="button" class="ghost sm" onclick={refreshClaims}>
+                      Refresh Claims ({liveClaimWorkFloorReserve.claimsCount}/{liveClaimWorkFloorReserve.claimsCap ?? UNKNOWN})
                     </button>
                     {#if liveClaimWorkFloorReserve.topActionCommand && liveClaimWorkFloorReserve.topActionLabel}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveClaimWorkFloorReserve.topActionCommand!)}>
                         {liveClaimWorkFloorReserve.topActionLabel}
                       </button>
                     {/if}
-                    {#if liveClaimWorkFloorReserve.topRenewCommitCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveClaimWorkFloorReserve.topRenewCommitCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveClaimWorkFloorReserve.topRenewCommitCommand)}
-                      >
-                        {twice.armed(liveClaimWorkFloorReserve.topRenewCommitCommand) ? "Confirm Renew" : "Renew Now"}
+                    {#if liveClaimWorkFloorReserve.topAct}
+                      {@const top = liveClaimWorkFloorReserve.topAct}
+                      <button type="button" class={twice.armed(top.command, top.names) ? "sellbtn sm" : "buybtn sm"} title={top.names} onclick={() => sendClaim(top)}>
+                        {twice.armed(top.command, top.names) ? `Confirm: ${top.names}` : `${top.label} Now`}
                       </button>
                     {/if}
                   </div>
@@ -8386,7 +8204,7 @@
                       {liveClaimWorkFloorReserve.statusLabel}
                     </span>
                     <span class="muted">
-                      Open Slots {liveClaimWorkFloorReserve.openClaimSlots} · Remaining {liveClaimWorkFloorReserve.totalRemainingTonnes}t (~{liveClaimWorkFloorReserve.totalProspectorTripsRemaining} rig trips)
+                      Open Slots {liveClaimWorkFloorReserve.openClaimSlots ?? UNKNOWN} · Remaining {liveClaimWorkFloorReserve.totalRemainingTonnes}t (~{liveClaimWorkFloorReserve.totalProspectorTripsRemaining} rig trips)
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveClaimWorkFloorReserve.advisoryNote}</p>
@@ -8396,8 +8214,8 @@
                         <div class="order-card-head">
                           <span>
                             <strong>{cl.site} {cl.block}</strong> ({cl.workedT}/{cl.floorT}t, {cl.workedPct}%{#if cl.isPaperedFloor} · Papered 100t{/if}) ·
-                            {#if cl.canRenew}
-                              Ready to renew ({formatMinorCreditsCompact(cl.renewalFeeMinor)})
+                            {#if canRenew(cl)}
+                              Ready to renew
                             {:else}
                               {cl.remainingTonnes}t left (~{cl.estProspectorTrips} trips)
                             {/if}
@@ -8408,14 +8226,16 @@
                                 Plot
                               </button>
                             {/if}
-                            {#if cl.canRenew}
+                            {#if canRenew(cl)}
                               <button
                                 type="button"
-                                class={twice.armed(cl.renewCommitCommand, `pays ${formatMinorCredits(cl.renewalFeeMinor)}`) ? "sellbtn sm" : "buybtn sm"}
-                                onclick={() => sendTwice(cl.renewCommitCommand, `pays ${formatMinorCredits(cl.renewalFeeMinor)}`)}
+                                class={twice.armed(cl.renew.command, cl.renew.names) ? "sellbtn sm" : "buybtn sm"}
+                                onclick={() => sendClaim(cl.renew)}
                               >
-                                {twice.armed(cl.renewCommitCommand, `pays ${formatMinorCredits(cl.renewalFeeMinor)}`) ? "Confirm Renew" : "Renew"}
+                                {twice.armed(cl.renew.command, cl.renew.names) ? `Confirm: ${cl.renew.names}` : "Renew"}
                               </button>
+                            {:else if cl.renew.gate.reason}
+                              <span class="muted">{cl.renew.gate.reason}</span>
                             {/if}
                           </div>
                         </div>
@@ -11754,48 +11574,8 @@
           {/if}
         </section>
         <section class="standing-card medical-strip" aria-label="pilot medical and condition status">
-          <div class="standing-head">
-            <strong>Pilot Medical &amp; Field Condition</strong>
-            <div class="act-row">
-              {#if parsedPilotCondition.hasStatus}
-                <span
-                  class="lic-pill"
-                  class:active={parsedPilotCondition.severity === "fit"}
-                  class:warn={parsedPilotCondition.severity === "injured" || parsedPilotCondition.severity === "processing"}
-                  class:bad={parsedPilotCondition.severity === "incapacitated" || parsedPilotCondition.severity === "stranded" || parsedPilotCondition.severity === "captured"}
-                >
-                  {parsedPilotCondition.badgeLabel}
-                </span>
-              {:else}
-                <span class="lic-pill">Unchecked</span>
-              {/if}
-              <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/condition")}>
-                Check Condition
-              </button>
-              {#if parsedPilotCondition.canRequestExtract}
-                <button type="button" class="sellbtn sm" onclick={() => onCmd("+sortie/extract")}>
-                  Request Extraction
-                </button>
-              {/if}
-            </div>
-          </div>
-          <div class="standing-body">
-            {#if parsedPilotCondition.hasStatus}
-              <span class="muted">
-                {parsedPilotCondition.locationText}
-                {#if parsedPilotCondition.treatmentPort}
-                  {" "}· Under treatment at {parsedPilotCondition.treatmentPort}{#if parsedPilotCondition.inMedicalRoom}'s medical room{/if}{#if parsedPilotCondition.waitingForBed} (waiting for bed){/if} — fit in {parsedPilotCondition.treatmentHoursText ?? "—"}
-                {:else if parsedPilotCondition.needsPortForTreatment}
-                  {" "}· Stand in any IC port room (Ceres or Stickney Medical Room for faster care) to begin treatment.
-                {/if}
-                {#if parsedPilotCondition.extractionPort}
-                  {" "}· Extraction inbound to {parsedPilotCondition.extractionPort} ({parsedPilotCondition.extractionHoursText ?? "—"})
-                {/if}
-              </span>
-            {:else}
-              <span class="muted">Check injury, recovery timer, medical room bed status, or stranded extraction state.</span>
-            {/if}
-          </div>
+          <strong>Pilot Medical &amp; Field Condition</strong>
+          <PilotCondition {app} {onCmd} {twice} />
         </section>
         {#if parsedCoopStatement.hasStatement}
           {@const coopForecast = evaluateCoopBuyoutForecast(

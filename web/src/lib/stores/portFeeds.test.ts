@@ -718,7 +718,7 @@ describe("a desk that has moved", () => {
     ["trade", [], [exchange, passage(), hulls, finance(["my_listings", "my_orders"]), passage("ceres")], []],
     ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
     ["sailing", [], [exchange, passage(), hulls, passage("ceres")], []],
-    ["coop", [], [exchange, finance(["credit"])], []],
+    ["coop", [], [{ feed: "port.fleet", params: { sections: ["crew_status"] } }, exchange, finance(["credit"])], []],
     ["sim", [], [{ feed: "port.trade", params: { sections: ["simulator", "simulator_history"] } }], []],
     ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
     ["squad", [], [{ feed: "party", params: { sections: ["parties", "invitations"] } }], []],
@@ -729,6 +729,7 @@ describe("a desk that has moved", () => {
     ["squad", [/^Customs/], [network("law_receipts")], []],
     ["squad", [/^Captain's/], [{ feed: "port.operations", params: { sections: ["notes"] } }], []],
     ["trade", ["Works & Yard"], works, []],
+    ["trade", ["Works & Yard", "Posture & Captives"], [{ feed: "port.fleet", params: { sections: ["hulls", "captives"] } }, ...works.slice(1)], []],
     ["trade", ["Works & Yard", "Contacts"], [...works, { feed: "tactics.contacts", params: {} }, envelopes], []],
   ])("opens %s %s with one request and no command of its own", async (kind, way, asked, commands) => {
     server.app.tacsim.openModal(kind);

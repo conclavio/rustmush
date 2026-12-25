@@ -4592,28 +4592,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
-  it("Wave K: renders the Pilot Medical & Extraction strip", async () => {
-    const quests = new QuestsStore();
-    const onCmd = vi.fn();
-    const onSilentCmd = vi.fn();
-    const app = makeApp(quests, "trade");
-    app.tacsim.pilotConditionLines = [
-      "Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.",
-    ];
-
-    // Co-op Desk renders Pilot Medical & Field Condition strip with 1-click Request Extraction when stranded/incapacitated
-    app.tacsim.activeModal = "coop";
-    const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
-    const med = screen.getByLabelText("pilot medical and condition status");
-    expect(med.textContent).toContain("Incapacitated");
-    expect(med.textContent).toContain("stranded on Ahuna Flank");
-    await fireEvent.click(within(med).getByRole("button", { name: "Check Condition" }));
-    expect(onSilentCmd).toHaveBeenCalledWith("+sortie/condition");
-    await fireEvent.click(within(med).getByRole("button", { name: "Request Extraction" }));
-    expect(onCmd).toHaveBeenCalledWith("+sortie/extract");
-    r2.unmount();
-  });
-
   it("renders Wave AE simulator chassis dossier, AI fill/core class cap, quick presets, and match lifecycle controls", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();

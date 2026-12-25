@@ -384,7 +384,16 @@
     if (!ends.command || sent.out || !twice.press(ends.command, names)) return;
     act(ends.command, feed, section, ...also);
     sent.send(ends.command, () => {});
+    if (ends.command.endsWith("/permissions go")) askForLoans();
   }
+
+  /** The loans of a rig land a moment after the command, and nothing tells of it. */
+  let loansLand: ReturnType<typeof setTimeout> | undefined;
+  function askForLoans(): void {
+    clearTimeout(loansLand);
+    loansLand = setTimeout(() => app.portFeeds.refresh(OPERATIONS_FEED, ["rigs"]), 2_000);
+  }
+  $effect(() => () => clearTimeout(loansLand));
 
   function fileReport(sale: SaleCard): void {
     const cmd = buildLawReportCommand(sale.id);
@@ -1479,6 +1488,7 @@
                   <div class="sq-sub">{rig.detail}</div>
                   <div class="sq-actions">
                     {#each rig.acts as it (it.label)}{@render actButton(it, OPERATIONS_FEED, "rigs")}{/each}
+                    {#if rig.sign.offered}{@render endButton("rigs", rig.sign, rig.signNames)}{/if}
                     {#if rig.handBack.offered}{@render endButton("rigs", rig.handBack, rig.handBackNames)}{/if}
                   </div>
                   {@render reasons(rig.reasons)}
