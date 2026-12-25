@@ -619,7 +619,7 @@ namespace TacSim.Space
                     sb.AppendFormat(CultureInfo.InvariantCulture,
                         "Loaded ({0} t on {1}): <b>{2}</b> | Burn <b>{3:0.0} t</b> | {4:0.0} crew-d\n",
                         Math.Floor(Vantage.PayloadKg / 1000.0),
-                        string.IsNullOrEmpty(Vantage.Hull) ? "hull" : Vantage.Hull,
+                        string.IsNullOrEmpty(Vantage.Hull) ? "hull" : Vantage.Hull.Replace("tacsim.unit.", string.Empty),
                         FormatHours(route.Loaded.TotalSeconds),
                         route.Loaded.BurnTonnes,
                         route.Loaded.CrewDays);
