@@ -24,14 +24,30 @@ impl TuiApp {
         let ended = |offer: &&OfferButton| now.iter().all(|other| other.id != offer.id);
         for offer in were.iter().filter(ended) {
             let press = (offer.command.clone(), offer.names.clone());
-            // What waited for its second press is over, and so is the line that Ctrl+Y put in the box.
+            // What waited for its second press is over.
             if self.asks.waiting() == Some(&press) {
                 self.asks.disarm();
             }
-            if offer.twice && self.line.text() == offer.command {
-                self.line.clear();
-                self.push_local_line(&format!("This offer is over: {}", offer.names));
-            }
+        }
+        if let Some(offer) = self.offers.take_ended_fill() {
+            self.drop_filled_line(&offer);
+        }
+    }
+
+    /// The line that Ctrl+Y put in the box is over with its offer, also when it is kept as the draft or behind the
+    /// history. One that the player changed is their own.
+    fn drop_filled_line(&mut self, offer: &OfferButton) {
+        let mut is_dropped = self.line.drop_set_aside(&offer.command);
+        if self.draft.as_ref() == Some(&offer.command) {
+            self.draft = None;
+            is_dropped = true;
+        }
+        if self.line.text() == offer.command {
+            self.line.clear();
+            is_dropped = true;
+        }
+        if is_dropped {
+            self.push_local_line(&format!("This offer is over: {}", offer.names));
         }
     }
 
@@ -45,7 +61,8 @@ impl TuiApp {
             && !self.is_answering()
         {
             self.push_local_line(&format!("Enter sends: {}", offer.names));
-            self.fill_with_command(offer.command);
+            self.fill_with_command(offer.command.clone());
+            self.offers.filled(offer);
         }
     }
 

@@ -212,6 +212,8 @@ pub(in super::super) struct Offers {
     dismissed: HashSet<String>,
     /// What was held of its row when an offer came, by its id. It can have the terms of the offer before.
     before: HashMap<String, Arc<Value>>,
+    /// The offer whose line Ctrl+Y put in the box last, when it asks again.
+    filled: Option<OfferButton>,
     /// Who plays, and whether the server has said so on this connection.
     player: Option<String>,
     is_told: bool,
@@ -284,6 +286,19 @@ impl Offers {
     /// Takes these buttons away, each until its offer has another id.
     pub fn dismiss(&mut self, ids: impl IntoIterator<Item = String>) {
         self.dismissed.extend(ids);
+    }
+
+    /// The line of `offer` is in the box now.
+    pub fn filled(&mut self, offer: OfferButton) {
+        self.filled = Some(offer).filter(|offer| offer.twice);
+    }
+
+    /// The offer whose line was put in the box, once the server's list has it no more. A button that is gone says
+    /// nothing of that: the player can have dismissed it.
+    pub fn take_ended_fill(&mut self) -> Option<OfferButton> {
+        let offers = &self.offers;
+        self.filled
+            .take_if(|filled| offers.iter().all(|offer| id_of(offer) != filled.id))
     }
 
     /// A new login: the first frame of the connection says what stands.

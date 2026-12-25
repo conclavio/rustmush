@@ -236,36 +236,38 @@ fn the_first_list_of_a_login_can_come_before_the_server_says_who_plays() {
     assert_eq!(labels(&server.app).len(), 2);
 }
 
+/// The offer of core #902 at this price, with its row. Each price has the same command.
+fn core_offer(server: &mut RecordedServer, minor: i64, text: &str) {
+    let table = include_str!("../../../../../../web/src/lib/fixtures/offer_buttons.json");
+    let table: Value = serde_json::from_str(table).unwrap();
+    let mut cases = table["cases"].as_array().unwrap().iter();
+    let case = cases.find(|case| case["offer"]["verb"] == "buy_core");
+    let (mut offer, mut shop) = (
+        case.unwrap()["offer"].clone(),
+        case.unwrap()["answer"].clone(),
+    );
+    offer["id"] = json!(format!("buy_core:#902.991.{minor}"));
+    let row = &mut shop["core_shop"]["offers"]["rows"][0];
+    (row["price_minor"], row["price_text"]) = (json!(minor), json!(text));
+    let industry = server.frames.get_mut("port.industry").unwrap();
+    industry["core_shop"] = shop["core_shop"].take();
+    let mut frame = sample("panel_offers.json");
+    frame["offers"]["rows"] = json!([offer]);
+    server.deliver(&panel(OFFERS_FEED, frame));
+}
+
 /// Another price behind the same command is another offer. Its button waits for the new row, and neither the first
 /// press nor the line in the box takes it up.
 #[test]
 fn another_price_behind_the_same_command_is_another_offer() {
-    fn offers(server: &mut RecordedServer, minor: i64, text: &str) {
-        let table = include_str!("../../../../../../web/src/lib/fixtures/offer_buttons.json");
-        let table: Value = serde_json::from_str(table).unwrap();
-        let mut cases = table["cases"].as_array().unwrap().iter();
-        let case = cases.find(|case| case["offer"]["verb"] == "buy_core");
-        let (mut offer, mut shop) = (
-            case.unwrap()["offer"].clone(),
-            case.unwrap()["answer"].clone(),
-        );
-        offer["id"] = json!(format!("buy_core:#902.991.{minor}"));
-        let row = &mut shop["core_shop"]["offers"]["rows"][0];
-        (row["price_minor"], row["price_text"]) = (json!(minor), json!(text));
-        let industry = server.frames.get_mut("port.industry").unwrap();
-        industry["core_shop"] = shop["core_shop"].take();
-        let mut frame = sample("panel_offers.json");
-        frame["offers"]["rows"] = json!([offer]);
-        server.deliver(&panel(OFFERS_FEED, frame));
-    }
     let mut server = server();
-    offers(&mut server, 9_000, "90.00cr");
+    core_offer(&mut server, 9_000, "90.00cr");
     server.pass(ANSWERED);
     let _ = server.screen();
     click(&mut server, 0);
     assert!(server.app.asks.waiting().unwrap().1.contains("for 90.00cr"));
 
-    offers(&mut server, 900_000, "9,000.00cr");
+    core_offer(&mut server, 900_000, "9,000.00cr");
     assert_eq!(server.app.asks.waiting(), None);
     assert!(labels(&server.app).is_empty(), "the row is the old one");
     server.pass(ANSWERED);
@@ -274,7 +276,7 @@ fn another_price_behind_the_same_command_is_another_offer() {
     let _ = server.screen();
     server.press(&[0x19]);
     assert_eq!(server.app.input_text(), "+core/accept #902=go");
-    offers(&mut server, 9_500, "95.00cr");
+    core_offer(&mut server, 9_500, "95.00cr");
     assert_eq!(server.app.input_text(), "");
     assert!(
         server
@@ -288,6 +290,61 @@ fn another_price_behind_the_same_command_is_another_offer() {
             .iter()
             .all(|line| !line.starts_with("+core"))
     );
+}
+
+/// The line that Ctrl+Y put in the box is over with its offer wherever it is kept, and when the bar has no button.
+#[test]
+fn a_filled_line_is_over_with_its_offer_wherever_it_is() {
+    let password = OutputEvent::Prompt(PromptSpec {
+        mode: InputMode::Masked,
+        text: Some(RichText::plain("Password:")),
+    });
+    let normal = OutputEvent::Prompt(PromptSpec {
+        mode: InputMode::Normal,
+        text: None,
+    });
+    type Step<'a> = &'a dyn Fn(&mut RecordedServer);
+    let cases: [(&str, Step<'_>, Step<'_>); 4] = [
+        ("the draft", &|s| s.press(b"\x1b[27u"), &|s| {
+            s.press(b"\r\r")
+        }),
+        (
+            "the draft behind a password",
+            &|s| s.deliver(&password),
+            &|s| {
+                s.deliver(&normal);
+                s.press(b"\x1b[27u\r\r");
+            },
+        ),
+        ("behind the history", &|s| s.press(b"\x1b[A"), &|s| {
+            s.press(b"\x1b[B\r");
+        }),
+        ("dismissed", &|s| s.app.dismiss_offers(), &|s| {
+            s.press(b"\r")
+        }),
+    ];
+    for (name, away, back) in cases {
+        let mut server = server();
+        server.press(b"\rlook\r");
+        core_offer(&mut server, 9_000, "90.00cr");
+        server.pass(ANSWERED);
+        let _ = server.screen();
+        server.app.fill_from_offer();
+        assert_eq!(server.app.input_text(), "+core/accept #902=go", "{name}");
+        away(&mut server);
+        // The same list again ends nothing.
+        core_offer(&mut server, 9_000, "90.00cr");
+        assert!(!server.screen().contains("This offer is over"), "{name}");
+        core_offer(&mut server, 900_000, "9,000.00cr");
+        let screen = server.screen();
+        assert!(
+            screen.contains("This offer is over: Buy core #902"),
+            "{name}: {screen}"
+        );
+        back(&mut server);
+        let mut sent = server.commands.iter();
+        assert!(sent.all(|line| !line.starts_with("+core")), "{name}");
+    }
 }
 
 /// A server too old for the feed never sends it, and a newer version of it is not read.
