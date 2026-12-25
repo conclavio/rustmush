@@ -157,11 +157,24 @@ namespace TacSim.Net
             get
             {
                 if (!_isConnected) return false;
+                if (IsRecorded) return true;
                 lock (_socketLock)
                 {
                     return _runtime != null && _runtime.Socket.State == WebSocketState.Open;
                 }
             }
+        }
+
+        /// <summary>A recorded server stands in for the network: nothing goes out of this computer.</summary>
+        internal bool IsRecorded { get; private set; }
+
+        /// <summary>From here on the client is online with a recorded server, until that ends the session.</summary>
+        internal void ConnectToRecordedServer()
+        {
+            IsRecorded = true;
+            _isConnected = true;
+            _intentionalDisconnect = false;
+            State = MushWsConnectionState.Online;
         }
 
         /// <summary>

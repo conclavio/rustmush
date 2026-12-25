@@ -269,6 +269,8 @@ namespace TacSim.UI
         private bool _bannerHiddenByStageOrPreset;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
+        /// <summary>What time it is. A picture has the time of its recorded server.</summary>
+        internal Func<long> NowUtc = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         public bool IsSceneBannerVisible => _sceneBannerRoot != null && _sceneBannerRoot.activeSelf;
         public bool IsArenaSignalModeActive => _activeStage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsArenaActive;
         public SceneIntelTab ActiveTab { get; private set; } = SceneIntelTab.RpScene;
@@ -1783,7 +1785,7 @@ namespace TacSim.UI
                 else if (shown.Count == 0) lines.Add(filter.Length == 0 ? "You have no intel on file. Your informants report here when they have something to tell you." : $"No intel on file about {about}.");
                 else lines.Add($"<color=#66EECC><b>{(filter.Length == 0 ? "Your intel log" : $"Intel about {about}")} — {shown.Count} {(shown.Count == 1 ? "record" : "records")}, newest first:</b></color>");
                 // This feed is older than the port feeds and does not say what time it is.
-                long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                long now = NowUtc();
                 foreach (var r in shown ?? new List<JsonNode>())
                 {
                     string room = TacSimFeedWords.Of(r, "room", string.Empty);

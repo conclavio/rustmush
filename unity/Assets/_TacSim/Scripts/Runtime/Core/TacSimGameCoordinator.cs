@@ -81,7 +81,7 @@ namespace TacSim.Core
         {
             EnsureSubsystems();
             BindEvents();
-            if (Application.isPlaying && Hud != null)
+            if (Application.isPlaying && Hud != null && !_ws.IsRecorded)
             {
                 TriggerClientUpdateCheck(Hud.CurrentServerUrlText);
             }
