@@ -1089,7 +1089,9 @@ namespace TacSim.UI
             {
                 bool isSurfaceMining = TryGetSurfaceMiningStatusForQuest(q, out _);
                 bool wantsSell = TryGetFirstTradeNeedForQuest(q, out var destNeed) && destNeed.WantsSell;
-                if (!isSurfaceMining && wantsSell && IsQuestAtDestinationPort(q))
+                // Nobody has to fly to the port where they are, to sell there or to turn the quest in.
+                bool allMet = q.Checkpoints.All(cp => cp.Checked || cp.LiveReady);
+                if ((allMet || (!isSurfaceMining && wantsSell)) && IsQuestAtDestinationPort(q))
                     return false;
                 destLabel = dest.PortLabel;
                 destPortId = dest.PortId ?? string.Empty;
@@ -2524,10 +2526,7 @@ namespace TacSim.UI
                     }
                 }
                 string turnInPort = InferStationPortFromRoomEntry(roomEntry);
-                string herePort = _boundTradeState == null ? string.Empty : NormalizeOriginRestockPort(
-                    !string.IsNullOrEmpty(_boundTradeState.ActiveVenue) ? _boundTradeState.ActiveVenue : _boundTradeState.AboardDockedPortHint);
-                // Nobody has to fly to the port where they are.
-                if (!string.IsNullOrEmpty(turnInPort) && turnInPort != herePort)
+                if (!string.IsNullOrEmpty(turnInPort))
                 {
                     for (int d = 0; d < KnownDestinations.Length; d++)
                     {

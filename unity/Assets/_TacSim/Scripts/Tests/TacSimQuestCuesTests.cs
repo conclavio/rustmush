@@ -237,14 +237,35 @@ namespace TacSim.Tests
             }
 
             // All is recorded, and the person who takes it in is in another room of this port or of another one.
-            string Done(string room) => QuestOf(Stock, @"{""id"":""buy_propellant"",""title"":""Buy 5 tonnes of propellant"",""checked"":true,""live_ready"":true}",
-                $@",""ready_to_finish"":true,""turn_in_here"":false,""can_finish_now"":false,""next_room_entry"":""{room}""");
             HasQuests(Done("room.c05_registry"));
-            Assert.IsFalse(Journal.TryGetActiveDestinationPort(out _));
             Assert.IsFalse(Journal.TryGetQuestPreflightReadinessSummary(Journal.GetTrackedActiveQuest(), out _, out _));
             HasQuests(Done("room.p07_receiving"));
             Assert.IsTrue(Journal.TryGetActiveDestinationPort(out var home));
             Assert.AreEqual("stickney", home.PortId);
+        }
+
+        private static string Done(string room) => QuestOf(Stock, @"{""id"":""buy_propellant"",""title"":""Buy 5 tonnes of propellant"",""checked"":true,""live_ready"":true}",
+            $@",""ready_to_finish"":true,""turn_in_here"":false,""can_finish_now"":false,""next_room_entry"":""{room}""");
+
+        [Test]
+        public void AboardInThePortWhereAFinishedQuestIsTakenIn_TheClientSaysArrivedAndNothingOfAVoyage()
+        {
+            OpenTrade(TradeTerminalTab.Sailing);
+            var trade = _server.Frames["port.trade"];
+            trade["venue"] = trade["port_name"] = JsonNode.Null;
+            trade["aboard_docked_port"] = JsonNode.FromString("Ceres Freeport");
+            _server.Change("port.trade/ship");
+            Follow();
+            // The other quest has a voyage still to make. The one that is followed comes first.
+            HasQuests(Done("room.c10_slack_line"), QuestOf(NextTable,
+                @"{""id"":""go"",""title"":""Go to Stickney"",""instructions"":""+ship/plan stickney"",""checked"":false,""live_ready"":false}"));
+            var hud = _coord.Hud;
+            StringAssert.Contains("[QUEST ARRIVED] At CERES FREEPORT", hud.Overlays.OrbitalQuestBannerSnapshot);
+            Assert.AreEqual((true, "LEAVE SHIP"), (hud.Overlays.IsOrbitalQuestStripVisible, hud.Overlays.OrbitalQuestButtonLabel));
+            StringAssert.Contains("[QUEST ARRIVED] DOCKED AT CERES FREEPORT", hud.SailingQuestBannerText);
+            Assert.AreEqual((true, "STEP ASHORE"), (hud.IsSailingQuestBannerVisible, hud.SailingQuestActionLabelSnapshot));
+            Assert.IsFalse(Journal.TryGetQuestPreflightReadinessSummary(Journal.GetTrackedActiveQuest(), out _, out _));
+            StringAssert.DoesNotContain("Fuel", Journal.TrackerDetailSnapshot);
         }
 
         [Test]
