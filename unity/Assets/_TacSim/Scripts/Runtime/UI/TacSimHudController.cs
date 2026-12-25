@@ -379,6 +379,7 @@ namespace TacSim.UI
         private GameObject _topStripPanel;
         private GameObject _topRightClockPill;
         private GameObject _cinematicRestoreChip;
+        private GameObject _bugReportChip;
         private bool _isCinematicHudActive;
         private Text _locationText;
         private Text _netBadgeText;
@@ -1521,7 +1522,14 @@ namespace TacSim.UI
             _cinematicRestoreChip = restoreBtn.gameObject;
             _cinematicRestoreChip.SetActive(false);
 
-            var answer = CreatePanel(_hudRoot.transform, TacSimWindowRoom.AnswerStrip, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 6f), new Vector2(-16f, TacSimWindowRoom.AnswerTop), new Color(0.03f, 0.06f, 0.10f, 0.98f));
+            var bugChip = CreateButton(canvasGo.transform, "[F12] BUG", new Color(0.56f, 0.22f, 0.20f), () => OnBugReportRequested?.Invoke());
+            bugChip.name = "BugReportChip";
+            SetRect(bugChip.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-108f, 8f), new Vector2(-16f, 40f));
+            ConfigureTopStripButtonLabel(bugChip);
+            _bugReportChip = bugChip.gameObject;
+            _bugReportChip.SetActive(false);
+
+            var answer = CreatePanel(_hudRoot.transform, TacSimWindowRoom.AnswerStrip, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 6f), new Vector2(-116f, TacSimWindowRoom.AnswerTop), new Color(0.03f, 0.06f, 0.10f, 0.98f));
             _answerText = CreateText(answer.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
             TacSimEconomyPanels.MakeScrolling(answer, _answerText);
             answer.SetActive(false);
@@ -1530,6 +1538,19 @@ namespace TacSim.UI
 
             IsInitialized = true;
             ShowLoginOverlay(true, "Sign in to mushd (e.g. https://dev1.conclav.io) to enter the 2350 Corridor.");
+        }
+
+        /// <summary>
+        /// A chart and the options dim the whole screen, and take each press on the strip at the top. The button for a bug report
+        /// has a second place then, below the window.
+        /// </summary>
+        internal void SyncBugReportChip()
+        {
+            bool shown = (Room.Dimmed || DisplayOptions.IsOpen) && !BugReportModal.IsOpen && !_isCinematicHudActive && !IsLoginOverlayVisible;
+            if (_bugReportChip.activeSelf != shown) _bugReportChip.SetActive(shown);
+            // The options put themselves above all others when they open.
+            var chip = _bugReportChip.transform;
+            if (shown && chip.GetSiblingIndex() != chip.parent.childCount - 1) chip.SetAsLastSibling();
         }
 
         public bool IsCinematicHudActive => _isCinematicHudActive;
@@ -1605,7 +1626,7 @@ namespace TacSim.UI
             _locationText.resizeTextForBestFit = true;
             _locationText.resizeTextMinSize = 11;
             _locationText.resizeTextMaxSize = 18;
-            SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-824f, 0f));
+            SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-852f, 0f));
 
             // 1a. Dedicated dark-backed Top-Right Clock & Network Status Card (docked cleanly above TacticalMinimap at x = -232..-16)
             // Keeps IC clock, ship state, and [ONLINE] badge high-contrast and completely clear of TopStrip buttons at every UI scale!
@@ -1625,14 +1646,14 @@ namespace TacSim.UI
 
             _topUpdateBtn = CreateButton(topBar.transform, "UPDATE!", new Color(0.14f, 0.56f, 0.36f), () => OnClientUpdateInstallRequested?.Invoke());
             _topUpdateBtn.name = "TopUpdateAvailableButton";
-            SetRect(_topUpdateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-896f, 6f), new Vector2(-824f, -6f));
+            SetRect(_topUpdateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-924f, 6f), new Vector2(-852f, -6f));
             ConfigureTopStripButtonLabel(_topUpdateBtn);
             _topUpdateBtnLabel = _topUpdateBtn.GetComponentInChildren<Text>();
             _topUpdateBtn.gameObject.SetActive(false);
 
             var cargoTopBtn = CreateButton(topBar.transform, "[I] CARGO", new Color(0.16f, 0.44f, 0.42f), () => InventoryModal?.ToggleOpen());
             cargoTopBtn.name = "TopCargoButton";
-            SetRect(cargoTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-820f, 6f), new Vector2(-754f, -6f));
+            SetRect(cargoTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-848f, 6f), new Vector2(-782f, -6f));
             ConfigureTopStripButtonLabel(cargoTopBtn);
 
             _hudUpdateProgressBanner = CreatePanel(_hudRoot.transform, "HudUpdateProgressBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-240f, -104f), new Vector2(240f, -70f), new Color(0.06f, 0.24f, 0.18f, 0.96f));
@@ -1640,9 +1661,9 @@ namespace TacSim.UI
             SetRect(_hudUpdateProgressText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
             _hudUpdateProgressBanner.SetActive(false);
 
-            var bugTopBtn = CreateButton(topBar.transform, "[BUG]", new Color(0.56f, 0.22f, 0.20f), () => OnBugReportRequested?.Invoke());
+            var bugTopBtn = CreateButton(topBar.transform, "[F12] BUG", new Color(0.56f, 0.22f, 0.20f), () => OnBugReportRequested?.Invoke());
             bugTopBtn.name = "TopBugReportButton";
-            SetRect(bugTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-748f, 6f), new Vector2(-700f, -6f));
+            SetRect(bugTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-776f, 6f), new Vector2(-700f, -6f));
             ConfigureTopStripButtonLabel(bugTopBtn);
 
             var keysTopBtn = CreateButton(topBar.transform, "[?]", new Color(0.14f, 0.30f, 0.42f), () => KeybindHelp?.ToggleOpen());
@@ -3975,6 +3996,7 @@ namespace TacSim.UI
                 LayOutChat();
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 Room.FitCard(DisplayOptions?.Card);
+                SyncBugReportChip();
             }
             if (_pendingChatCaretToEndFrames > 0)
             {
