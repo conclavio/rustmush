@@ -81,14 +81,18 @@ pub(super) fn keys(line: &str, width: usize) -> String {
     cut(&(kept + &end), width)
 }
 
-/// The top line of a picture in `width` columns: what draws the picture is needed least.
-pub(super) fn status(line: &str, width: usize) -> String {
+/// The whole top line of a picture in `width` columns: what draws the picture is needed least. The first span has it.
+pub(super) fn status(mut line: Line<'static>, width: usize) -> Line<'static> {
     const GAP: &str = "  |  ";
-    if line.chars().count() <= width {
-        return line.to_owned();
+    let long: usize = line.iter().map(|span| span.content.chars().count()).sum();
+    if long > width
+        && let Some(first) = line.spans.first_mut()
+    {
+        let parts = first.content.split(GAP);
+        let parts = parts.filter(|part| !part.contains("drawing "));
+        first.content = parts.collect::<Vec<_>>().join(GAP).into();
     }
-    let parts = line.split(GAP).filter(|part| !part.contains("drawing "));
-    cut(&parts.collect::<Vec<_>>().join(GAP), width)
+    cut_line(line, width)
 }
 
 #[cfg(test)]
@@ -118,10 +122,19 @@ mod tests {
 
     #[test]
     fn a_top_line_first_loses_what_draws_the_picture() {
-        let line = "REPLAY  paused  |  kitty OK, drawing kitty  |  Quest";
-        assert_eq!(status(line, 80), line);
-        assert_eq!(status(line, 30), "REPLAY  paused  |  Quest");
-        assert_eq!(status(line, 20), "REPLAY  paused  |  …");
+        let line = || {
+            Line::from_iter([
+                "Bridge  |  kitty OK, drawing kitty",
+                "  |  Quest: drawing lots",
+            ])
+        };
+        assert_eq!(status(line(), 80), line());
+        // The two fit one by one, and not together.
+        assert_eq!(
+            status(line(), 40).to_string(),
+            "Bridge  |  Quest: drawing lots"
+        );
+        assert_eq!(status(line(), 20).to_string(), "Bridge  |  Quest: d…");
     }
 
     #[test]

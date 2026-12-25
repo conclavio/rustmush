@@ -9303,7 +9303,6 @@ impl TuiApp {
         }
         let chatting = self.mode == Mode::Input;
         let areas = cockpit_text::areas(area);
-        let top = fit::status(&top, usize::from(areas.status.width));
         let bottom = fit::keys(&bottom, usize::from(areas.legend.width));
         frame.render_widget(Clear, area);
         let mut status_spans = if self.pixel.kind() == PictureKind::StationWalk {
@@ -9592,7 +9591,8 @@ impl TuiApp {
                 ));
             }
         }
-        frame.render_widget(Paragraph::new(Line::from(status_spans)), areas.status);
+        let status = fit::status(status_spans.into(), usize::from(areas.status.width));
+        frame.render_widget(Paragraph::new(status), areas.status);
         let held = cockpit.clone().unwrap_or(Value::Null);
         let panel_area = if !chatting
             && self.pixel.kind() == PictureKind::StationWalk

@@ -3077,7 +3077,7 @@ impl PixelView {
                             ""
                         };
                         format!(
-                            "6-DOF Docking  Gates {}/5  dz {:.2}m  vz {:.2}m/s  T-{:.0}s{danger}  {}  |  {drawing}",
+                            "6-DOF Docking  Gates {}/5  dz {:.2}m  vz {:.2}m/s  T-{:.0}s{danger}  {}  |  drawing {drawing}",
                             tel.gates_green,
                             s.pose.dz_mm as f64 / 1000.0,
                             s.pose.vz_mmps as f64 / 1000.0,
@@ -3190,8 +3190,11 @@ impl PixelView {
             .as_deref()
             .map(|s| format!("  |  {s}"))
             .unwrap_or_default();
+        // With the diagnostics on, the size and the clock answer `r` and `u`, so they are no part of what a narrow
+        // terminal loses first.
+        let gap = if self.cfg.diagnostics { "  |  " } else { "  " };
         let mut top = format!(
-            "{}  camera {camera:03}° (tank {:03}°{ordered}, look {:+}°)  {turning}  {speed}  {weapons}{range}{ecm_tag}{alert_tag}{sim_tag}  |  {probe}, drawing {drawing}  {size} {clock}{slow}",
+            "{}  camera {camera:03}° (tank {:03}°{ordered}, look {:+}°)  {turning}  {speed}  {weapons}{range}{ecm_tag}{alert_tag}{sim_tag}  |  {probe}, drawing {drawing}{gap}{size} {clock}{slow}",
             match self.camera {
                 CockpitCamera::FirstPerson => "PIXEL VIEW",
                 CockpitCamera::Overhead => "PIXEL OVERHEAD",

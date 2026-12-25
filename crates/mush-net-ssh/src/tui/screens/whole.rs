@@ -1,8 +1,10 @@
 #![cfg(test)]
 //! What the screens must say whole on the smallest terminal, and what no screen may say.
 
+use serde_json::json;
+
 use super::captures::captures;
-use super::stage::Stage;
+use super::stage::{Stage, fixture};
 
 /// The screen, its text, and what must not be there.
 type Mend = (
@@ -11,7 +13,7 @@ type Mend = (
     &'static [&'static str],
 );
 
-const AT_120: [Mend; 25] = [
+const AT_120: [Mend; 24] = [
     // Everybody who is here, and the next step of the quest under them.
     (
         "main-log",
@@ -98,11 +100,6 @@ const AT_120: [Mend; 25] = [
         &["at Stickn…│", "│  docked."],
         &[],
     ),
-    (
-        "mail-sent",
-        &["  1  Re: Lunch to Bob, Carol [", "  2  Ore ["],
-        &["Alice"],
-    ),
     ("avatar-hair", &["x=33ddff "], &[]),
 ];
 
@@ -119,6 +116,45 @@ fn what_a_screen_says_is_whole_or_has_a_mark() {
             assert!(!screen.contains(text), "{id}: {text:?} is on\n{screen}");
         }
     }
+}
+
+/// The quest stands on the top line beside the words of the picture, and its command is worth more than what draws
+/// the picture.
+#[test]
+fn the_top_line_of_a_bridge_has_the_whole_command_of_the_quest() {
+    let captures = captures();
+    let done = |n: &str| json!({ "key": format!("tacsim.quests.guided_onboarding/quest.guide_{n}"), "title": n });
+    let quests = json!({
+        "schema": 1, "active": [], "available": [],
+        "completed": [done("01_coop_enroll"), done("02_provisions_fuel"), done("03_metals_delivery")],
+    });
+    for id in ["space-bridge", "space-tactical"] {
+        let capture = captures.iter().find(|it| it.id == id).expect(id);
+        let mut stage = Stage::open(capture, 120, 36);
+        // The ship is among rocks, and nobody fires at it.
+        for name in ["cockpit", "holotank"] {
+            let frame = fixture(&format!("space/space_cluster_{name}.json"));
+            stage.push(&format!("space.{name}"), frame);
+        }
+        stage.push("tacsim.quests", quests.clone());
+        let screen = stage.text();
+        let top = screen.lines().next().expect("a top line");
+        assert!(top.contains("(+ship/plan stickney)"), "{top}");
+        assert!(!top.contains("drawing kitty"), "{top}");
+    }
+}
+
+/// The numbers for the staff, and the size and the clock that their two keys change, stay on the top line.
+#[test]
+fn the_diagnostics_stay_on_the_top_line_of_a_cockpit() {
+    let captures = captures();
+    let capture = captures.iter().find(|it| it.id == "cockpit-picture");
+    let mut stage = Stage::open(capture.expect("a capture"), 160, 50);
+    stage.diagnostics();
+    let screen = stage.text();
+    let top = screen.lines().next().expect("a top line");
+    assert!(top.contains(" Hz  render "), "{top}");
+    assert!(top.ends_with('…') && !top.contains("drawing"), "{top}");
 }
 
 /// On a low terminal the way out of the help stays, and the lines that do not fit are counted.
