@@ -729,7 +729,7 @@ describe("a desk that has moved", () => {
       [],
     ],
     // What the passage takes is asked for once the ports are known that she can clear for.
-    ["trade", [], [exchange, passage(), hulls, finance(["my_listings", "my_orders"]), passage("ceres")], []],
+    ["trade", [], [exchange, passage(), hulls, finance(["my_listings", "my_orders", "my_sales"]), passage("ceres")], []],
     ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
     [
       "coop",

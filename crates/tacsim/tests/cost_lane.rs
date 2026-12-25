@@ -8044,7 +8044,7 @@ fn feed_reads(
     has_none: &[&str],
     finished: bool,
 ) -> BTreeMap<&'static str, u64> {
-    let feeds: [(&'static str, &[&str], &[&str]); 8] = [
+    let feeds: [(&'static str, &[&str], &[&str]); 9] = [
         (
             tacsim::client_sync::PORT_TRADE_FEED,
             &[
@@ -8138,6 +8138,12 @@ fn feed_reads(
             ],
             &["include_closed_accounts", "include_terminal_contracts"],
         ),
+        // With both of those a request has no room for the name of one more.
+        (
+            tacsim::port_finance_feed::PORT_FINANCE_FEED,
+            &["my_sales"],
+            &[],
+        ),
         // A voyage that the captain could file, which plans the passage.
         (tacsim::port_passage_feed::PORT_PASSAGE_FEED, &[], &[]),
     ];
@@ -8163,7 +8169,7 @@ fn feed_reads(
             "cost_lane: {feed} finished={finished} reads {read} records for #{}",
             who.0
         );
-        reads.insert(feed, read);
+        *reads.entry(feed).or_insert(0) += read;
     }
     reads
 }

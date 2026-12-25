@@ -167,7 +167,7 @@ here.
 | Feed | Sections |
 | --- | --- |
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay`, `core_shop` |
-| `port.finance` | `credit`, `accounts`, `approvals`, `holds`, `assets`, `vaults`, `lots`, `coop`, `coop_offer`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
+| `port.finance` | `credit`, `accounts`, `approvals`, `holds`, `assets`, `vaults`, `lots`, `coop`, `coop_offer`, `obligations`, `contracts`, `my_listings`, `my_orders`, `my_sales`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status`, `unit_grants` |
 | `port.operations` | `license`, `end_user`, `rigs`, `stations`, `claims`, `salvage`, `used_hulls`, `open_fields`, `active_fields`, `tickets`, `notes` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts`, `relay_foundry`, `relay_fleet`, `isidis_operation` |
@@ -239,6 +239,7 @@ with the data. These sections have a number:
 | `port.trade/locker` | The player opens the locker of the port where they stand, or goods come into it, leave or are set aside |
 | `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer, or staff take her from a berth, and so she is no longer theirs to take out, or when she is theirs again, wherever she is |
 | `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
+| `port.finance/my_sales` | The player sold into a bid, or such a sale settled or fell through. Not when the goods are handed over: the sale settles within about a minute after that. Not when the time for the hand-over is up either |
 | `port.finance/my_orders` | The player has asked a price, paid, or had the goods come, or a sale fell through. Also when nothing can come of an open order any more, because the listing changed or is gone |
 | `port.finance/credit` | As `port.trade/balance` |
 | `port.finance/accounts` | The same of an account in the list, and when one is opened, closed or frozen or gets another rule. Also when a payment begins or ends to wait for the player's signature, and when staff change who signs while one waits: whoever signed before is told too |
@@ -441,7 +442,7 @@ answer, or its flag is null, draw no button. When its flag is false, the offer c
 button closed, with the reason of the row. `my_orders` has no flag: an order can be taken while its `state`
 is `"open"`.
 
-**An offer with other terms can have the same command and the same row.** So a first press belongs to the `id`,
+**An offer with other terms can have the same row, and for some verbs the same command.** So a first press belongs to the `id`,
 and it is over when that `id` is no longer in the list. When an `id` is new, a row that was read before it came
 can have the terms of the offer before: ask again, and draw no button until the answer is there.
 
@@ -486,8 +487,8 @@ The `terms` of `accept_fare`:
   gets one.
 - **Not every command in a sentence is an offer.** The jobs that `+market/jobs` prints, the step after a
   fare is agreed (`+passage/board`) or a person is hired (`+sortie/board`), and the second asking for goods
-  that are late (`+market/accept` of an order that is `"paid"`) are not in the list. Their feeds have the
-  rows and the flags.
+  that are late (`+market/accept` of an order that is `"paid"`, or of a row of `my_sales`) are not in the
+  list. Their feeds have the rows and the flags.
 
 ## The header
 
@@ -1536,6 +1537,7 @@ the [orders of the bridge](#what-the-reader-may-order) are a list in `space.cock
 | `end_user` in `port.operations` | `can_apply` | `apply_blocked_text` | `+enduser/apply go` |
 | A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
 | A row of `my_listings` in `port.finance` | `can_withdraw` | `withdraw_blocked_text` | `+market/withdraw <id>` |
+| A row of `my_sales` in `port.finance` | `can_ask_again` | `ask_again_blocked_text` | `ask_again_command`, as it is |
 | A row of `unit_grants` in `port.fleet` | `can_revoke` | `revoke_blocked_text` | `@unitgrant/revoke <grant_id>`. [`can_lend`](#who-may-use-whose-vehicles) beside the rows is a list |
 | A row of `envelopes` in `port.network` | `can_acknowledge` | `acknowledge_blocked_text` | `+orders/ack <id>` |
 | A row of `law_receipts` in `port.network` | `can_report` | `report_blocked_text` | `+law/report <quote_id> go` |
@@ -1712,11 +1714,13 @@ the other. With a `hull_id` the hull is sold with the core that is fitted in her
 | | `can_offer` | `+core/offer <core_id>=<player> price=<n>`. The player and the price are asked later |
 | `fit` | `can_fit` | `+core/fit`, whatever the hull. A hull can still be refused |
 | A row of `fit.hulls` | `can_fit` | `+core/fit <core_id>=<hull_id> go` |
-| A row of `offers` | `can_accept` | `+core/accept <object_id>=go`. Null for the seller |
+| A row of `offers` | `can_accept` | `accept_command`, as it is. Both are null for the seller |
 | | `can_withdraw` | `+core/offer <object_id>=withdraw`. Null for the buyer |
 
 `object_id` of an offer is what these commands name: the hull when she is sold with it, and the core
-otherwise.
+otherwise. `accept_command` also names the price and when the offer was made. When the seller has made another
+offer since, the command is refused with the price that stands now, and nothing is paid. Without those terms,
+`+core/accept <object_id>` shows them and the command that takes them.
 
 `end_user` in `port.operations` is the Registry's register of Class III end users, without which no shop
 makes a player a Class III core. `status` is `"unlisted"`, `"registered"` or `"suspended"`, and
@@ -1974,6 +1978,11 @@ market takes one at a time.
 from then until the goods are in, and `"settled"` after that. An open order that nothing can come of any
 more has no row, though `+market/orders` prints it a while longer. A sale into the player's own bid is
 an order of theirs too. `expires_utc` is there while it is open, and `settled_utc` when it is settled.
+
+`my_sales` in `port.finance` is what the player sold into a bid, until the sale settles. When the goods do not
+leave their store, the player can ask for them again: `can_ask_again`, with `ask_again_blocked_text`, says whether
+they can now, and `ask_again_command` is the command. It pays nothing and moves nothing twice. The row does not
+name the buyer.
 
 `is_personal` in the `listings` of `port.trade` says that a person or an organization posted a row, and not
 a house. Whether the reader did is in `my_listings`.

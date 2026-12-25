@@ -27,6 +27,7 @@ struct Counted {
     coop: PanelSectionHandle,
     my_listings: PanelSectionHandle,
     my_orders: PanelSectionHandle,
+    my_sales: PanelSectionHandle,
     obligations: PanelSectionHandle,
 }
 
@@ -45,6 +46,7 @@ pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         coop: reg.panel_section("port.finance/coop")?,
         my_listings: reg.panel_section("port.finance/my_listings")?,
         my_orders: reg.panel_section("port.finance/my_orders")?,
+        my_sales: reg.panel_section("port.finance/my_sales")?,
         obligations: reg.panel_section("port.finance/obligations")?,
     };
     reg.state(counted);
@@ -142,6 +144,12 @@ impl MarketWatch for FinanceWatch {
         if let PrincipalId::Object(person) = buyer {
             mark(w, &[|c| &c.my_orders], |_| vec![*person]);
             crate::panel_marks::open_quotes_changed(w, *person);
+        }
+    }
+
+    fn sales_changed(&self, w: &mut World, seller: &PrincipalId) {
+        if let PrincipalId::Object(person) = seller {
+            mark(w, &[|c| &c.my_sales], |_| vec![*person]);
         }
     }
 }

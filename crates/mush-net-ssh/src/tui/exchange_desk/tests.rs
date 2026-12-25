@@ -82,7 +82,7 @@ fn opening_a_tab_sends_no_command_and_asks_for_its_sections_once() {
         (b"1", json!(["market_history"])),
         (b"2", json!(["order_depth"])),
         (b"3", json!(["my_listings"])),
-        (b"4", json!(["my_orders"])),
+        (b"4", json!(["my_orders", "my_sales"])),
         (b"5", json!(["credit", "obligations"])),
     ] {
         server.press(key);
@@ -411,6 +411,36 @@ fn an_open_order_is_taken_up_and_stays_until_its_goods_are_in() {
     assert_eq!(server.commands, [""; 0], "it is paid once");
 }
 
+/// Unit OE: the goods of a sale can be asked for again, while the server says so.
+#[test]
+fn the_goods_of_a_sale_are_asked_for_again() {
+    let mut server = at_the_sample();
+    finance(&mut server)["my_orders"] = json!({ "rows": [], "total": 0, "truncated": false });
+    desk(&mut server, b"4");
+    shows(
+        &mut server,
+        &[
+            "Sales that wait for their goods",
+            "#7       1 × metal concentrate",
+            "Ask again for the hand-over of sale #7. It pays nothing",
+        ],
+    );
+    server.press(b"\r");
+    assert_eq!(server.commands, [""; 0]);
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+market/accept 7"]);
+
+    server.commands.clear();
+    let row = &mut finance(&mut server)["my_sales"]["rows"][0];
+    row["can_ask_again"] = json!(false);
+    row["ask_again_blocked_text"] = json!("Those goods are already in.");
+    server.change(&["port.finance/my_sales"]);
+    server.pass(ANSWERED);
+    shows(&mut server, &["Those goods are already in."]);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, [""; 0]);
+}
+
 /// The time that an offer has left passes with no hint, so the desk asks once when it is over. Until the
 /// answer is there, and when it is lost, nothing is taken up at a price that has run out.
 #[test]
@@ -425,7 +455,7 @@ fn an_order_that_runs_out_on_the_screen_is_asked_for_once_and_not_taken_up() {
     server.app.set_clock(|| 296_159);
     server.silent = true;
     server.pass(ANSWERED);
-    assert_eq!(asked(&mut server), [json!(["my_orders"])]);
+    assert_eq!(asked(&mut server), [json!(["my_orders", "my_sales"])]);
     let over = "Accept for 450.00cr: This price has run out. Ask for a new one.";
     shows(&mut server, &["run out", over]);
     server.press(b"\r\r");
@@ -474,7 +504,10 @@ fn a_change_of_tab_asks_for_what_ran_out_there() {
     // The first is for the tab. By the server's clock the order is open still, so it is asked for once more.
     assert_eq!(
         asked(&mut server),
-        [json!(["my_orders"]), json!(["my_orders"])]
+        [
+            json!(["my_orders", "my_sales"]),
+            json!(["my_orders", "my_sales"])
+        ]
     );
 }
 

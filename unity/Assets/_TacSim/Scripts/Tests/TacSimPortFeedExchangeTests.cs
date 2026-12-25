@@ -19,7 +19,7 @@ namespace TacSim.Tests
     public sealed partial class TacSimPortFeedTests
     {
         private const string Bar = @"port.trade {""sections"":[""ship"",""listings"",""market_bulletins""]}";
-        private const string Books = @"port.finance {""sections"":[""obligations"",""my_listings"",""my_orders""]}";
+        private const string Books = @"port.finance {""sections"":[""obligations"",""my_listings"",""my_orders"",""my_sales""]}";
 
         private TacSimTradeAndShipState Trade => _coord.TradeState;
         private TacSimEconomyPanels Desk => _coord.Hud.EconomyPanels;
@@ -696,7 +696,7 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { @"port.finance {""good"":""metals"",""sections"":[""market_history"",""order_depth""]}" }, _server.Asked);
             StringAssert.Contains("No price history is kept here for <b>metals</b>.", Desk.HistorySparkSummarySnapshot);
-            StringAssert.Contains("280.00cr</b></color> ×2150", Desk.HistoryDepthSummarySnapshot);
+            StringAssert.Contains("280.00cr</b></color> ×2149", Desk.HistoryDepthSummarySnapshot);
             CollectionAssert.IsEmpty(_sent);
         }
 
@@ -1045,6 +1045,32 @@ namespace TacSim.Tests
             _server.Change("port.finance/my_orders");
             Follow();
             StringAssert.Contains("settled", Words("OpenQuoteCard_6"));
+        }
+
+        /// <summary>Unit OE: the goods of a sale can be asked for again, while the server says so.</summary>
+        [Test]
+        public void TheGoodsOfASaleAreAskedForAgain_OnTheSecondPress()
+        {
+            OpenTrade(TradeTerminalTab.History);
+            StringAssert.Contains("[SALE #7] 1 × metal concentrate for 280.00cr at Stickney Yards · waits for its goods", Words("SaleCard_7"));
+            Button("SaleCard_7", "ASK AGAIN").onClick.Invoke();
+            CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains("Press again to ask again for the hand-over of sale #7. It pays nothing.", Words("HistoryViewport"));
+            Button("SaleCard_7", "CONFIRM ASK").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+market/accept 7" }, _sent);
+            Assert.IsFalse(Button("SaleCard_7", "SENT").interactable);
+
+            var sale = Row("port.finance", "my_sales", 0);
+            sale["can_ask_again"] = JsonNode.FromBool(false);
+            sale["ask_again_blocked_text"] = JsonNode.FromString("Those goods are already in.");
+            _server.Change("port.finance/my_sales");
+            Follow();
+            StringAssert.Contains("— Those goods are already in.", Words("SaleCard_7"));
+            Assert.IsFalse(Button("SaleCard_7", "ASK AGAIN").interactable);
+            Rows("my_sales");
+            _server.Change("port.finance/my_sales");
+            Follow();
+            StringAssert.Contains("No sale of yours waits for its goods.", Words("SalesLine"));
         }
 
         [Test]

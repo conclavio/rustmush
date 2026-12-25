@@ -2822,8 +2822,12 @@ printed text.
 
 **Built 2026-12-24 (CL.10b):** the offer chips were on this list until the clients read `panel.offers`. Their buttons
 come from it now, and no line of the game makes one. `+passage/board`, `+sortie/board` and the jobs of a board have their
-buttons in the Jobs desk of each client, from the gates of `port.jobs` and `port.fleet`. To ask again for the goods of the
-player's own sale (`+market/accept` of a sale that is paid) is typed, since no feed has a row for it.
+buttons in the Jobs desk of each client, from the gates of `port.jobs` and `port.fleet`. The goods of the player's
+own sale are asked for again from their row of `my_sales` in `port.finance`, below the orders of each exchange desk.
+
+The words of a traveler or of a person with a quest still have their command whole in the log and over their heads. A
+client cannot leave it out yet: the server tags a command as an offer in the reply to a command and not in what a person
+says aloud, and the list of the offers comes up to a second after the words.
 
 ### 5.27 CL.6 — the server's figures in one file
 

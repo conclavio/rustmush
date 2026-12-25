@@ -924,6 +924,14 @@ fn order_changed(ctx: &mut Ctx<'_>, q: &Quote) {
     let store = ctx.w.module_state::<MarketStore>();
     if let Some(watch) = store.and_then(|store| store.tables.watch.clone()) {
         watch.orders_changed(ctx.w, &q.buyer);
+        // Whoever has something listed is not told that somebody asks its price or tries to buy it.
+        let is_into_bid = q
+            .lot
+            .as_ref()
+            .is_some_and(|l| l.kind == crate::record::PaidKind::Deliver);
+        if is_into_bid && q.activated {
+            watch.sales_changed(ctx.w, &q.seller);
+        }
     }
 }
 

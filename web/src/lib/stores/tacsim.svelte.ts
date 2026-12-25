@@ -972,7 +972,7 @@ export class TacsimPortStore {
       "balance", "listings", "market_bulletins", "ship", "locker", "simulator", "simulator_history",
     ]);
     this.#hooks.refreshFeed?.("port.finance", [
-      "my_listings", "my_orders", "obligations", "market_history", "order_depth", "credit",
+      "my_listings", "my_orders", "my_sales", "obligations", "market_history", "order_depth", "credit",
     ]);
     // What the bay, the works and the fitting shop can do depends on what is in the hold, and on where the player is.
     this.#hooks.refreshFeed?.("port.industry", ["bay", "facilities", "orders", "recipes", "core_shop"]);

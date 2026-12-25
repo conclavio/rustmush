@@ -81,11 +81,21 @@ namespace TacSim.UI
         public string AcceptCommand = string.Empty;
     }
 
+    /// <summary>A sale of the player's into a bid, whose goods are still to be handed over.</summary>
+    public sealed class ParsedSaleCard
+    {
+        public string SaleId = string.Empty;
+        public string Summary = string.Empty;
+        public PortGateButton AskAgain;
+        public string AskAgainCommand = string.Empty;
+    }
+
     public sealed class ParsedPersonalMarketDesk
     {
         public string SlotSummary = string.Empty;
         public List<ParsedPersonalListingCard> Listings = new List<ParsedPersonalListingCard>();
         public List<ParsedOpenQuoteCard> Quotes = new List<ParsedOpenQuoteCard>();
+        public List<ParsedSaleCard> Sales = new List<ParsedSaleCard>();
     }
     /// <summary>
     /// Wave B (P0): Deterministic parsers turning `+market/jobs`, `+sortie/crew`, `+works` and `+yard`

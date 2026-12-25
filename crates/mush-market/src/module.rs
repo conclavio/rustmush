@@ -601,6 +601,8 @@ pub trait MarketWatch: Send + Sync + std::fmt::Debug {
     /// `buyer`'s orders are not what they were: one was quoted, paid, settled or dropped, or what an
     /// open one was quoted on changed.
     fn orders_changed(&self, w: &mut mush_core::World, buyer: &PrincipalId);
+    /// `seller`'s sales into bids are not what they were: one was made, settled or dropped.
+    fn sales_changed(&self, w: &mut mush_core::World, seller: &PrincipalId);
 }
 
 /// The market [`GameModule`].

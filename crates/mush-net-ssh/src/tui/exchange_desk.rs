@@ -60,7 +60,7 @@ impl ExchangeTab {
             Self::History => &["market_history"],
             Self::Depth => &["order_depth"],
             Self::Listings => &["my_listings"],
-            Self::Orders => &["my_orders"],
+            Self::Orders => &["my_orders", "my_sales"],
             Self::Debts => &["credit", "obligations"],
             Self::Bay | Self::Works | Self::Cores => &[],
             Self::Plan => HULLS,
@@ -118,7 +118,11 @@ impl DeskTab for ExchangeTab {
             Self::History => history(finance(feeds, "market_history")),
             Self::Depth => depth(finance(feeds, "order_depth")),
             Self::Listings => listings(finance(feeds, "my_listings"), feeds.now),
-            Self::Orders => orders(finance(feeds, "my_orders"), feeds.now),
+            Self::Orders => {
+                let mut lines = orders(finance(feeds, "my_orders"), feeds.now);
+                lines.extend(sales(finance(feeds, "my_sales")));
+                lines
+            }
             Self::Debts => {
                 let mut lines = credit(finance(feeds, "credit"));
                 lines.extend(debts(feeds));
@@ -525,6 +529,43 @@ fn orders(view: &SectionView, now: i64) -> Vec<DeskLine<'_>> {
                 }),
             })
         })
+    })
+}
+
+/// What the player sold into a bid and whose goods are still to be handed over. The twins are `mySales` in
+/// `tradeFeeds.ts` and Unity's `SalesOf`.
+fn sales(view: &SectionView) -> Vec<DeskLine<'_>> {
+    section_rows("Sales that wait for their goods", view, |section| {
+        list_rows(
+            section.data(),
+            "No sale of yours waits for its goods.",
+            |row| {
+                let id = word(row, "id");
+                // The command is on the list of the acts, since it pays for a quote. So this one asks again too.
+                let ask = |command: &str| RowAct::Told {
+                    gate: Gate::of(row, "can_ask_again"),
+                    act: format!("Ask again for the hand-over of sale #{id}. It pays nothing"),
+                    command: command.to_owned(),
+                };
+                let total = word(row, "total_text");
+                Some(FeedRow {
+                    key: format!("sale {id}"),
+                    label: format!(
+                        "{} {} {} {}",
+                        column(&format!("#{id}"), 8),
+                        column(&wares(row), 36),
+                        column(&total, 14),
+                        word(row, "port_name"),
+                    ),
+                    title: format!("Sale #{id}"),
+                    act: row["ask_again_command"].as_str().map_or(RowAct::Read, ask),
+                    detail: Box::new(move || {
+                        let (wares, each) = (wares(row), word(row, "price_text"));
+                        vec![Line::raw(format!("{wares} at {each} each: {total}"))]
+                    }),
+                })
+            },
+        )
     })
 }
 

@@ -105,6 +105,7 @@ impl mush_market::MarketWatch for Ear {
     fn orders_changed(&self, _: &mut mush_core::World, buyer: &PrincipalId) {
         HEARD.with_borrow_mut(|heard| heard.push(buyer.clone()));
     }
+    fn sales_changed(&self, _: &mut mush_core::World, _: &PrincipalId) {}
 }
 
 /// Whose orders changed since the last time it was asked.
