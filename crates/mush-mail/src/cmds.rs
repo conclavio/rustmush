@@ -461,7 +461,7 @@ fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
     // Marked like the subject, so that no client puts who wrote to whom on a wall.
     for (field, names) in [("From:    ", from_name), ("To:      ", to_names)] {
         ctx.out
-            .player_text_to_actor(me, "system", field, &names, "");
+            .player_text_to_actor(me, "system", field, &names, "", None);
     }
     ctx.out
         .info(me, format!("Date:    {}", format_datetime(msg.sent_at)));
