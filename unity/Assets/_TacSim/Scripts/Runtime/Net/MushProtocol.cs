@@ -1122,6 +1122,28 @@ namespace TacSim.Net
             }
         }
 
+        /// <summary>
+        /// A line of the log for what somebody said or did, as `narrativeLine` of the web writes it. The name and the words are
+        /// escaped already. An emit names nobody: it is the words alone.
+        /// </summary>
+        public static string NarrativeLine(string kind, string name, string words)
+        {
+            kind = (kind ?? string.Empty).ToLowerInvariant();
+            if (kind == "emit") return words;
+            if (string.IsNullOrEmpty(name)) return kind == "ooc" ? $"‹OOC› {words}" : words;
+            string who = $"<b>{name}</b>";
+            return kind switch
+            {
+                "say" => $"{who} says, \"{words}\"",
+                "semi_pose" => $"{who}{words}",
+                "spoof" => $"[{who}] {words}",
+                "page" => $"{who} pages: {words}",
+                "whisper" => $"{who} whispers, \"{words}\"",
+                "ooc" => $"‹OOC› {who} says, \"{words}\"",
+                _ => $"{who} {words}",
+            };
+        }
+
         public static MushNarrativeEvent ParseNarrative(JsonNode d)
         {
             if (d == null || !d.IsObject) return null;

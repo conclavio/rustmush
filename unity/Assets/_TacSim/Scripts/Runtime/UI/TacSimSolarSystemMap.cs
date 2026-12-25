@@ -301,7 +301,7 @@ namespace TacSim.UI
             var listHdr = CreateText(rightPane.transform, "CORRIDOR DESTINATIONS & SYSTEM BODIES", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.98f));
             SetRect(listHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -30f), new Vector2(-12f, -6f));
 
-            var listViewport = CreatePanel(rightPane.transform, "DestinationsViewport", new Vector2(0f, 0.50f), new Vector2(1f, 1f), new Vector2(10f, 4f), new Vector2(-10f, -34f), new Color(0.02f, 0.04f, 0.07f, 0.92f));
+            var listViewport = CreatePanel(rightPane.transform, "DestinationsViewport", new Vector2(0f, 0.60f), new Vector2(1f, 1f), new Vector2(10f, 4f), new Vector2(-10f, -34f), new Color(0.02f, 0.04f, 0.07f, 0.92f));
             listViewport.AddComponent<RectMask2D>();
             var listScroll = listViewport.AddComponent<ScrollRect>();
             var contentGo = new GameObject("DestinationsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -316,7 +316,8 @@ namespace TacSim.UI
             vlg.spacing = 4f;
             vlg.padding = new RectOffset(6, 6, 6, 6);
             vlg.childControlWidth = true;
-            vlg.childControlHeight = false;
+            // The height of a row is in its layout element, which the group reads only when it controls the height.
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             var fitter = contentGo.GetComponent<ContentSizeFitter>();
@@ -329,12 +330,9 @@ namespace TacSim.UI
             listScroll.scrollSensitivity = 26f;
             _routeListRoot = contentGo.transform;
 
-            var dossierBox = CreatePanel(rightPane.transform, "TargetDossierBox", new Vector2(0f, 0.255f), new Vector2(1f, 0.495f), new Vector2(10f, 4f), new Vector2(-10f, -4f), new Color(0.04f, 0.08f, 0.13f, 0.95f));
+            var dossierBox = CreatePanel(rightPane.transform, "TargetDossierBox", new Vector2(0f, 0.255f), new Vector2(1f, 0.595f), new Vector2(10f, 4f), new Vector2(-10f, -4f), new Color(0.04f, 0.08f, 0.13f, 0.95f));
             _dossierText = CreateText(dossierBox.transform, "Press <b>REFRESH SKY</b> or wait for the server's live <i>sky.chart</i> ephemeris feed to inspect orbital bodies, light lag, and corridor launch windows.", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 0.98f));
-            _dossierText.supportRichText = true;
-            _dossierText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _dossierText.verticalOverflow = VerticalWrapMode.Overflow;
-            SetRect(_dossierText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 6f), new Vector2(-10f, -6f));
+            TacSimEconomyPanels.MakeScrolling(dossierBox, _dossierText);
 
             // Wave C (P3): Map-First 3-Icon Route & Preflight Drawer Strip
             _preflightDrawerBar = CreatePanel(rightPane.transform, "PreflightDrawerBar", new Vector2(0f, 0.155f), new Vector2(1f, 0.25f), new Vector2(10f, 2f), new Vector2(-10f, -2f), new Color(0.04f, 0.09f, 0.14f, 0.96f));

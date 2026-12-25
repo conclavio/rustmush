@@ -1777,6 +1777,7 @@ namespace TacSim.UI
             _dockClosureFill.raycastTarget = false;
 
             _dockStatusText = CreateText(_dockingReticleWidget.transform, "6-DOF COLLAR ALIGNMENT  |  0/5 GATES", 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.75f, 0.95f, 1f));
+            _dockStatusText.name = "DockStatusLine";
             SetRect(_dockStatusText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-210f, -38f), new Vector2(210f, -4f));
 
             var dampGo = CreatePanel(_dockingReticleWidget.transform, "DockDampButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-218f, -64f), new Vector2(-78f, -42f), new Color(0.14f, 0.36f, 0.44f, 0.94f));
@@ -1941,8 +1942,8 @@ namespace TacSim.UI
                 "SurfaceRoverCompassStrip",
                 new Vector2(0.5f, 0f),
                 new Vector2(0.5f, 0f),
-                new Vector2(-215f, 72f),
-                new Vector2(215f, 102f),
+                new Vector2(-188f, 72f),
+                new Vector2(242f, 102f),
                 new Color(0.03f, 0.07f, 0.11f, 0.90f));
             TacSimUiTheme.ApplyPanelChrome(_surfaceCompassWidget.GetComponent<Image>(), new Color(0.03f, 0.07f, 0.11f, 0.90f), TacSimUiTheme.ChromeKind.Panel);
 
@@ -2008,6 +2009,7 @@ namespace TacSim.UI
                 new Color(0.03f, 0.06f, 0.11f, 0.90f));
             TacSimUiTheme.ApplyPanelChrome(_arenaCompassWidget.GetComponent<Image>(), new Color(0.03f, 0.06f, 0.11f, 0.90f), TacSimUiTheme.ChromeKind.Panel);
             _arenaCompassWidget.GetComponent<Image>().raycastTarget = false;
+            _arenaCompassWidget.AddComponent<RectMask2D>();
 
             // Subtle top & bottom horizon hairlines + center bearing notch
             CreateStroke(_arenaCompassWidget.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -2f), new Vector2(-4f, 0f), new Color(0.28f, 0.72f, 0.90f, 0.48f));
@@ -2066,6 +2068,9 @@ namespace TacSim.UI
             SetRect(_arenaCompassHeadingTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             _arenaCompassTelemetryTxt = CreateText(_arenaCompassWidget.transform, "SCOPE CLEAR  |  TEMPO ALERT  |  SIGHT 120m  |  RCVR 100%", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.74f, 0.90f, 0.98f));
+            _arenaCompassTelemetryTxt.resizeTextForBestFit = true;
+            _arenaCompassTelemetryTxt.resizeTextMinSize = 7;
+            _arenaCompassTelemetryTxt.resizeTextMaxSize = 10;
             SetRect(_arenaCompassTelemetryTxt.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 2f), new Vector2(-6f, 16f));
 
             _arenaCompassWidget.SetActive(false);
@@ -2239,6 +2244,9 @@ namespace TacSim.UI
             _arenaCritBannerBg = _arenaCritBannerRoot.GetComponent<Image>();
             _arenaCritBannerBg.raycastTarget = false;
             _arenaCritBannerText = CreateText(_arenaCritBannerRoot.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.78f));
+            _arenaCritBannerText.resizeTextForBestFit = true;
+            _arenaCritBannerText.resizeTextMinSize = 8;
+            _arenaCritBannerText.resizeTextMaxSize = 11;
             SetRect(_arenaCritBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
             _arenaCritBannerRoot.SetActive(false);
         }

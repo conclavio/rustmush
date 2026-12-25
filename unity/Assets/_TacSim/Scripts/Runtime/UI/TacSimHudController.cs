@@ -1520,8 +1520,11 @@ namespace TacSim.UI
             _cinematicRestoreChip = restoreBtn.gameObject;
             _cinematicRestoreChip.SetActive(false);
 
-            if (_modalPanel != null) _modalPanel.transform.SetAsLastSibling();
-            if (_tradePanel != null) _tradePanel.transform.SetAsLastSibling();
+            var answer = CreatePanel(_hudRoot.transform, TacSimWindowRoom.AnswerStrip, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 6f), new Vector2(-16f, TacSimWindowRoom.AnswerTop), new Color(0.03f, 0.06f, 0.10f, 0.98f));
+            _answerText = CreateText(answer.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            TacSimEconomyPanels.MakeScrolling(answer, _answerText);
+            answer.SetActive(false);
+            Room = new TacSimWindowRoom(_hudRoot.transform, FloatingCallouts);
             ApplyHudDensityPreset(TacSimDisplayOptions.CurrentHudDensity);
 
             IsInitialized = true;
@@ -1529,6 +1532,22 @@ namespace TacSim.UI
         }
 
         public bool IsCinematicHudActive => _isCinematicHudActive;
+        internal TacSimWindowRoom Room { get; private set; }
+        /// <summary>What the game answers to a press in a window that has no place for it and that covers the chat.</summary>
+        private Text _answerText;
+        private readonly List<string> _answerLines = new List<string>();
+        private const int MaxAnswerLines = 60;
+
+        private void ShowInAnswerStrip(string richLine, bool begins)
+        {
+            if (_answerText == null || string.IsNullOrWhiteSpace(richLine)) return;
+            if (begins || !Room.Answered) _answerLines.Clear();
+            _answerLines.Add(richLine);
+            if (_answerLines.Count > MaxAnswerLines) _answerLines.RemoveAt(0);
+            _answerText.text = string.Join("\n", _answerLines);
+            if (begins) _answerText.rectTransform.anchoredPosition = Vector2.zero;
+            Room.Answered = true;
+        }
 
         public void ApplyHudDensityPreset(TacSimHudDensityPreset preset)
         {
@@ -3149,7 +3168,7 @@ namespace TacSim.UI
         /// <summary>The help page of the trade terminal. It lies over the open tab until it is closed.</summary>
         private void BuildTradeHelpView()
         {
-            _tradeHelpView = CreatePanel(_tradePanel.transform, "TradeHelpView", Vector2.zero, Vector2.one, new Vector2(16f, 14f), new Vector2(-16f, -154f), new Color(0.03f, 0.07f, 0.12f, 1f));
+            _tradeHelpView = CreatePanel(_tradePanel.transform, "TradeHelpView", Vector2.zero, Vector2.one, new Vector2(12f, 12f), new Vector2(-12f, -152f), new Color(0.03f, 0.07f, 0.12f, 1f));
             _tradeHelpTitle = CreateText(_tradeHelpView.transform, string.Empty, 15, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.42f, 0.92f, 1f));
             SetRect(_tradeHelpTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -34f), new Vector2(-130f, -2f));
             var closeBtn = CreateButton(_tradeHelpView.transform, "CLOSE HELP", new Color(0.45f, 0.16f, 0.18f), () => _tradeHelpView.SetActive(false));
@@ -3199,9 +3218,10 @@ namespace TacSim.UI
             var content = _tradeHelpScroll.content;
             for (int i = content.childCount - 1; i >= 0; i--)
                 DestroySafe(content.GetChild(i).gameObject);
-            foreach (string section in plainLine.Replace("\r", string.Empty).Replace("\n## ", "\0## ").Split('\0'))
+            foreach (string section in TacSimHelpText.Sections(plainLine))
             {
-                var text = CreateText(content, section.Trim(), 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.93f, 0.97f));
+                var text = CreateText(content, section, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.93f, 0.97f));
+                text.supportRichText = true;
                 text.horizontalOverflow = HorizontalWrapMode.Wrap;
                 text.verticalOverflow = VerticalWrapMode.Overflow;
             }
@@ -3369,7 +3389,8 @@ namespace TacSim.UI
                 Environment.GetCommandLineArgs(),
                 Environment.GetEnvironmentVariable("TACSIM_SERVER_URL"),
                 prefUrl);
-            string savedAcct = Application.isPlaying ? PlayerPrefs.GetString(PrefLastAccount, "nick") : "nick";
+            // The last account of this computer, and none on a new one.
+            string savedAcct = Application.isPlaying ? PlayerPrefs.GetString(PrefLastAccount, string.Empty) : string.Empty;
             string savedChar = Application.isPlaying ? PlayerPrefs.GetString(PrefLastCharacter, string.Empty) : string.Empty;
             int savedAvatarInt = Application.isPlaying ? PlayerPrefs.GetInt(PrefLastAvatar, (int)PlayerAvatarPreset.StellarTrooperFemale) : (int)PlayerAvatarPreset.StellarTrooperFemale;
             PlayerAvatarPreset initialAvatar = (savedAvatarInt >= 0 && savedAvatarInt <= (int)PlayerAvatarPreset.StellarGirlCeleste)
@@ -3949,6 +3970,12 @@ namespace TacSim.UI
 
         private void LateUpdate()
         {
+            if (_hudRoot != null && Room != null)
+            {
+                LayOutChat();
+                Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
+                Room.FitCard(DisplayOptions?.Card);
+            }
             if (_pendingChatCaretToEndFrames > 0)
             {
                 _pendingChatCaretToEndFrames--;
@@ -4931,10 +4958,15 @@ namespace TacSim.UI
         public void ToggleCommsExpanded()
         {
             _commsExpanded = !_commsExpanded;
-            if (_commsPanelRect != null)
-                _commsPanelRect.offsetMax = new Vector2(436f, _commsExpanded ? 430f : 282f);
+            LayOutChat();
             if (_commsExpandLabel != null)
                 _commsExpandLabel.text = _commsExpanded ? "v" : "^";
+        }
+
+        private void LayOutChat()
+        {
+            if (_commsPanelRect != null)
+                _commsPanelRect.offsetMax = new Vector2(436f, _commsExpanded ? 430f : Room.ChatTop(_hudRoot.GetComponent<RectTransform>().rect.height));
         }
 
         private void AddCommsPrefixChip(Transform parent, string label, Action onClick)
@@ -5076,9 +5108,7 @@ namespace TacSim.UI
                         rich = MushProtocol.EscapeUnityRichText(MushProtocol.FlattenRichText(item["text"]));
                     if (string.IsNullOrEmpty(rich)) continue;
 
-                    string formatted = string.Equals(kind, "say", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(speaker)
-                        ? $"<b>{speaker}</b> says, \"{rich}\""
-                        : (!string.IsNullOrEmpty(speaker) ? $"<b>{speaker}</b> {rich}" : rich);
+                    string formatted = MushProtocol.NarrativeLine(kind, speaker, rich);
 
                     long ts = item.Long("ts", 0);
                     string tsPrefix = ShowCommsTimestamps && ts > 0 ? FormatTimestampPrefix(ts) : string.Empty;
@@ -5259,11 +5289,14 @@ namespace TacSim.UI
             if (_shipAndClockText == null) return;
             var trade = _boundTradeState;
             string suffix = trade != null && trade.IsAboard ? $" | {trade.VoyageLine}" : string.Empty;
+            // The feed can name the ship after the room was drawn.
+            if (trade != null && trade.ShipHullName.Length > 0 && !_lastTopBarClockAndHullLabel.Contains(trade.ShipHullName))
+                suffix = $" | {trade.ShipHullName}{suffix}";
             if (trade != null && !string.IsNullOrEmpty(trade.ShipHullId) && !trade.IsAwayOrCleared)
             {
                 suffix += $" | Fuel {trade.TankTonnes}/{trade.TankLimitTonnes}t · Stores {trade.StoresCrewDays}d · Hold {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t";
             }
-            _shipAndClockText.text = _lastTopBarClockAndHullLabel + suffix;
+            _shipAndClockText.text = (_lastTopBarClockAndHullLabel + suffix).TrimStart(' ', '|');
         }
 
         public string InteractBannerTitleText => _interactTitleText != null ? (_interactTitleText.text ?? string.Empty) : string.Empty;
@@ -7795,6 +7828,8 @@ namespace TacSim.UI
             string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
             AppendLogLine(rich);
             AppendModalResponseLine(rich);
+            // No echo comes before a note of the client, and below a long answer nobody would see it.
+            ShowInAnswerStrip(rich, begins: true);
         }
 
         public bool TriggerExchangeRouteTopUpFuel() =>
@@ -8197,6 +8232,9 @@ namespace TacSim.UI
 
                 var txt = CreateText(card.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
                 txt.supportRichText = true;
+                txt.resizeTextForBestFit = true;
+                txt.resizeTextMinSize = 9;
+                txt.resizeTextMaxSize = txt.fontSize;
                 SetRect(txt.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(56f, 2f), new Vector2(-252f, -2f));
                 slot.Description = txt;
 
@@ -10192,6 +10230,7 @@ namespace TacSim.UI
             {
                 var badge = CreateText(btn.transform, slotNum.ToString(), 10, FontStyle.Bold, TextAnchor.UpperLeft, badgeColor);
                 SetRect(badge.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(4f, -15f), new Vector2(18f, -1f));
+                btn.GetComponentInChildren<Text>().rectTransform.offsetMin = new Vector2(14f, 2f);
             }
         }
 
@@ -10581,6 +10620,7 @@ namespace TacSim.UI
             {
                 SceneIntelModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
                 SocialModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
+                ShowInAnswerStrip(richLine, resetPreviousResponses);
             }
             // The echo of the help button clears nothing: the tab's cards are drawn from its lines.
             bool helpEcho = resetPreviousResponses && _askingForTradeHelp;

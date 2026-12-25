@@ -541,6 +541,8 @@ namespace TacSim.UI
         private string _orbitalOreReturnPlanCmd = string.Empty;
         private GameObject _spaceFireCard;
         private Text _spaceFireHeaderText;
+        private RectTransform _spaceManeuvers;
+        private const float ManeuverHeight = 22f;
         private GameObject _spaceVitalsBar;
         private Text _spaceVitalsText;
         private Button _spacePdcToggleBtn;
@@ -1639,6 +1641,7 @@ namespace TacSim.UI
             public Text StatusBadgeText;
             public Image CooldownSweepImage;
             public RectTransform CooldownSweepRect;
+            public Text Number;
             public string LastStatusBadge = string.Empty;
             public float LastCooldownFrac;
         }
@@ -1927,6 +1930,9 @@ namespace TacSim.UI
         public bool IsArenaDriveHoldInteractable => _mobDriveHoldBtn != null && _mobDriveHoldBtn.interactable;
 
         // OOC Arena Detachment Squad Command & Incoming Order Banner (`arena.cockpit.detachment`)
+        private RectTransform _mobilityBarRect;
+        private GridLayoutGroup _mobilityGrid;
+        private float _arenaBarsTop = 146f;
         private GameObject _detachmentBar;
         private GameObject _detachmentOrderRow;
         private Text _detachmentOrderText;
@@ -4341,6 +4347,7 @@ namespace TacSim.UI
             // Incoming Torpedo Threat Emergency Strip (visible only when torpedoes are live in the bubble)
             _spaceTorpedoAlertBar = CreatePanel(_spaceFireCard.transform, "SpaceTorpedoAlertBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -52f), new Vector2(-8f, -26f), new Color(0.54f, 0.10f, 0.12f, 0.95f));
             _spaceTorpedoAlertText = CreateTxt(_spaceTorpedoAlertBar.transform, "INCOMING TORPEDO ALERT", 9, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.80f));
+            Shrinks(_spaceTorpedoAlertText, 7);
             SetRect(_spaceTorpedoAlertText.rectTransform, new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(6f, 0f), new Vector2(-2f, 0f));
             var torpDefBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "PDC DEF", new Color(0.16f, 0.44f, 0.58f), () => OnCommandRequested?.Invoke("+tac/pdc point"));
             _spaceTorpDefBtn = torpDefBtn;
@@ -4363,17 +4370,19 @@ namespace TacSim.UI
 
             _spaceLockSummaryText = CreateTxt(_spaceFireCard.transform, "NO ACTIVE LOCK — Click 3D contact or press <b>SCAN</b>", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.92f, 0.96f, 1.0f));
             _spaceLockSummaryText.supportRichText = true;
+            Shrinks(_spaceLockSummaryText, 8);
             SetRect(_spaceLockSummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -76f), new Vector2(-10f, -54f));
 
             // 5-Band Aspect Strip + Salvo Selector + Lock/Hail Quick Actions
             var lockCtrlRow = CreatePanel(_spaceFireCard.transform, "SpaceLockControlsRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -104f), new Vector2(-8f, -78f), Color.clear);
             _spaceBandDiagramText = CreateTxt(lockCtrlRow.transform, "F L R A T", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 1f));
             _spaceBandDiagramText.supportRichText = true;
-            SetRect(_spaceBandDiagramText.rectTransform, new Vector2(0f, 0f), new Vector2(0.38f, 1f), new Vector2(2f, 0f), new Vector2(-2f, 0f));
+            Shrinks(_spaceBandDiagramText, 8);
+            SetRect(_spaceBandDiagramText.rectTransform, new Vector2(0f, 0f), new Vector2(0.24f, 1f), new Vector2(2f, 0f), new Vector2(-2f, 0f));
 
-            var lockBtnsArea = CreatePanel(lockCtrlRow.transform, "LockBtnsArea", new Vector2(0.38f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Color.clear);
+            var lockBtnsArea = CreatePanel(lockCtrlRow.transform, "LockBtnsArea", new Vector2(0.24f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Color.clear);
             var lbHlg = lockBtnsArea.AddComponent<HorizontalLayoutGroup>();
-            lbHlg.spacing = 4f; lbHlg.childControlWidth = true; lbHlg.childControlHeight = true; lbHlg.childForceExpandWidth = true;
+            lbHlg.spacing = 2f; lbHlg.childControlWidth = true; lbHlg.childControlHeight = true; lbHlg.childForceExpandWidth = true;
 
             _spaceSalvoToggleBtn = CreateBtn(lockBtnsArea.transform, "SALVO x1", new Color(0.48f, 0.28f, 0.14f), CycleSpaceTorpedoSalvo);
             _spaceSalvoToggleLabel = _spaceSalvoToggleBtn.GetComponentInChildren<Text>();
@@ -4432,14 +4441,17 @@ namespace TacSim.UI
 
             // Wave AC: 5-Band Armor Roll, Tactical Combat Micro-Burns & Post-Combat Salvage Tow Strip
             var maneuverRow = CreatePanel(_spaceFireCard.transform, "SpaceManeuverAndSalvageRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -134f), new Vector2(-8f, -108f), Color.clear);
-            var mvHlg = maneuverRow.AddComponent<HorizontalLayoutGroup>();
-            mvHlg.spacing = 3f; mvHlg.childControlWidth = true; mvHlg.childControlHeight = true; mvHlg.childForceExpandWidth = true;
+            _spaceManeuvers = maneuverRow.GetComponent<RectTransform>();
+            var maneuverGrid = maneuverRow.AddComponent<GridLayoutGroup>();
+            maneuverGrid.cellSize = new Vector2(47f, ManeuverHeight - 2f);
+            maneuverGrid.spacing = new Vector2(3f, 2f);
 
             Button AddSpaceManeuverBtn(string label, Color col, Action onClick)
             {
                 var b = CreateBtn(maneuverRow.transform, label, col, onClick);
                 var lbl = b.GetComponentInChildren<Text>();
-                if (lbl != null) lbl.fontSize = 8;
+                lbl.fontSize = 8;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(1f, 0f), new Vector2(-1f, 0f));
                 return b;
             }
 
@@ -4529,16 +4541,17 @@ namespace TacSim.UI
             _spaceHeatBarFill = heatFill.GetComponent<Image>();
             _spaceHeatBarFillRect = heatFill.GetComponent<RectTransform>();
             _spaceVitalsText = CreateTxt(_spaceVitalsBar.transform, string.Empty, 9, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.94f, 1f));
+            Shrinks(_spaceVitalsText, 7);
             _spaceVitalsText.supportRichText = true;
-            SetRect(_spaceVitalsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-148f, -1f));
+            SetRect(_spaceVitalsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-180f, -1f));
             _spaceEmconToggleBtn = CreateBtn(_spaceVitalsBar.transform, "EMCON: STD", new Color(0.16f, 0.28f, 0.42f), () => HandleSpaceEmconToggleClick());
-            SetRect(_spaceEmconToggleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 2f), new Vector2(-72f, -1f));
+            SetRect(_spaceEmconToggleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-176f, 2f), new Vector2(-84f, -1f));
             _spaceEmconToggleBg = _spaceEmconToggleBtn.GetComponent<Image>();
             _spaceEmconToggleLabel = _spaceEmconToggleBtn.GetComponentInChildren<Text>();
             if (_spaceEmconToggleLabel != null) _spaceEmconToggleLabel.fontSize = 8;
             _spaceEmconToggleBtn.gameObject.SetActive(false);
             _spacePdcToggleBtn = CreateBtn(_spaceVitalsBar.transform, "PDC AUTO", new Color(0.14f, 0.36f, 0.48f), () => HandleSpacePdcToggleClick());
-            SetRect(_spacePdcToggleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-68f, 2f), new Vector2(-3f, -1f));
+            SetRect(_spacePdcToggleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 2f), new Vector2(-3f, -1f));
             _spacePdcToggleBg = _spacePdcToggleBtn.GetComponent<Image>();
             _spacePdcToggleLabel = _spacePdcToggleBtn.GetComponentInChildren<Text>();
             if (_spacePdcToggleLabel != null) _spacePdcToggleLabel.fontSize = 8;
@@ -4572,7 +4585,7 @@ namespace TacSim.UI
             var vlg = mountsArea.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 3f;
             vlg.childControlWidth = true;
-            vlg.childControlHeight = false;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
@@ -4580,7 +4593,9 @@ namespace TacSim.UI
             {
                 int capturedIdx = i;
                 var rowGo = CreatePanel(mountsArea.transform, $"MountRow_{i}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.08f, 0.15f, 0.22f, 0.90f));
-                rowGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 25f);
+                var rowHeight = rowGo.AddComponent<LayoutElement>();
+                rowHeight.preferredHeight = 25f;
+                rowHeight.minHeight = 15f;
 
                 var row = new PooledSpaceMountRow
                 {
@@ -4767,6 +4782,26 @@ namespace TacSim.UI
             string bestTag = isBestMount ? "<color=#FFD166><b>[BEST]</b></color> " : string.Empty;
             string safeId = MushProtocol.EscapeUnityRichText((m.Id ?? string.Empty).ToUpperInvariant());
             return $"{bestTag}<b>{safeId}</b> [{famLabel}{magOrMode}]  {stateWord}{atLock}";
+        }
+
+        /// <summary>The maneuvers take as many rows as they need, and what stands below them moves down.</summary>
+        private void LayOutSpaceCard(bool engineering)
+        {
+            int shown = 0;
+            foreach (Transform maneuver in _spaceManeuvers)
+                if (maneuver.gameObject.activeSelf) shown++;
+            float y = -108f - ManeuverHeight * ((shown + 7) / 8);
+            _spaceManeuvers.offsetMin = new Vector2(8f, y);
+            foreach (var bar in new[] { _spaceVitalsBar, _spaceEngineeringBar })
+            {
+                var place = bar.GetComponent<RectTransform>();
+                y -= 4f;
+                place.offsetMin = new Vector2(8f, y - 20f);
+                place.offsetMax = new Vector2(-8f, y);
+                y -= 20f;
+                if (!engineering) break;
+            }
+            _spaceMountsAreaRect.offsetMax = new Vector2(-8f, y - 4f);
         }
 
         public void RefreshSpaceFireCard()
@@ -5128,8 +5163,7 @@ namespace TacSim.UI
                 var damaged = _space.DamagedSubsystems;
                 bool showEng = _space.HasHullVitals && (damaged.Count > 0 || _space.HasPropellantKg || _space.HasDecoysRemaining || _space.ActiveDecoyMs > 0 || _space.HeatPermille >= 400);
                 _spaceEngineeringBar.SetActive(showEng);
-                if (_spaceMountsAreaRect != null)
-                    _spaceMountsAreaRect.offsetMax = new Vector2(-8f, showEng ? -186f : -162f);
+                LayOutSpaceCard(showEng);
                 if (showEng)
                 {
                     var coolant = SpaceOrder("+helm/coolant");
@@ -5724,7 +5758,7 @@ namespace TacSim.UI
         {
             _surfaceHudRoot = CreatePanel(parent, "SurfaceMiningHud", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
 
-            var card = CreatePanel(_surfaceHudRoot.transform, "QuarryCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-470f, -408f), new Vector2(-16f, -74f), new Color(0.04f, 0.08f, 0.12f, 0.92f));
+            var card = CreatePanel(_surfaceHudRoot.transform, "QuarryCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-470f, -464f), new Vector2(-16f, -74f), new Color(0.04f, 0.08f, 0.12f, 0.92f));
             _surfaceHeaderText = CreateTxt(card.transform, "OCCATOR RIM — SURFACE PROSPECTOR RIG 1", 15, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.84f, 0.42f));
             SetRect(_surfaceHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -32f), new Vector2(-12f, -6f));
 
@@ -5899,7 +5933,7 @@ namespace TacSim.UI
 
             _surfaceReadingsText = CreateTxt(card.transform, "WASD or Left-Click terrain to drive Rig 1.\n1) Click SCAN 9 FIELDS  2) Drive near beacon & SOUND  3) CORE / DRILL!", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _surfaceReadingsText.supportRichText = true;
-            SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, -154f));
+            SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, -236f));
 
             var actionBar = CreatePanel(_surfaceHudRoot.transform, "SurfaceRoverActions", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 16f), new Vector2(-16f, 66f), new Color(0.05f, 0.09f, 0.13f, 0.94f));
             var aHlg = actionBar.AddComponent<HorizontalLayoutGroup>();
@@ -5921,6 +5955,7 @@ namespace TacSim.UI
             });
             AttachSlotKeycapBadge(_surfReturnPortBtn, 7, new Color(0.42f, 0.98f, 0.70f, 0.98f));
             _surfReturnPortBtnLbl = _surfReturnPortBtn.GetComponentInChildren<Text>();
+            _surfReturnPortBtnLbl.rectTransform.offsetMax = new Vector2(-4f, -11f);
             _surfReturnPortBtn.gameObject.SetActive(false);
             RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 7, "PLANET CHART [G]", new Color(0.14f, 0.38f, 0.44f), () => OnOpenGroundChartRequested?.Invoke());
             CreateBtn(actionBar.transform, "CAB / CHASE CAM", new Color(0.24f, 0.32f, 0.42f), () => OnToggleVehicleCameraViewRequested?.Invoke());
@@ -6238,9 +6273,8 @@ namespace TacSim.UI
 
             if (_surfaceReadingsText != null)
             {
-                float readingsTop = hasBestBeacon
-                    ? (showAutoRow ? -210f : -182f)
-                    : (showAutoRow ? -182f : -154f);
+                // Below the row that begins at -208, whether the rows above it show or not.
+                const float readingsTop = -236f;
                 SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, readingsTop));
             }
 
@@ -6557,6 +6591,8 @@ namespace TacSim.UI
                 _familyBtnLabels[i].text = isQuestFam ? $"[Q] {famUp}" : famUp;
             }
 
+            // Key 7 is the button for the port as long as there is one.
+            _surfaceSlotChrome[6].Number.gameObject.SetActive(!IsSurfaceReturnPortButtonVisible);
             RefreshSurfacePipelineStrip(HasSurfaceQuestChecklist ? activeQuestMine : (QuestSurfaceMiningStatus?)null);
             sb.AppendLine($"<color=#FFEE77>{MushProtocol.EscapeUnityRichText(_surface.StatusSummaryLine)}</color>");
             if (!string.IsNullOrEmpty(_surface.ActiveRunSummary))
@@ -7973,6 +8009,7 @@ namespace TacSim.UI
             var scorePanel = CreatePanel(_arenaBattleHudRoot.transform, "RedVsBlueScoreboard", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-340f, -118f), new Vector2(340f, -68f), new Color(0.03f, 0.06f, 0.10f, 0.93f));
             _arenaScoreboardText = CreateTxt(scorePanel.transform, "", 16, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             _arenaScoreboardText.supportRichText = true;
+            Shrinks(_arenaScoreboardText, 9);
             SetRect(_arenaScoreboardText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
 
             // Wave 197: Compact Onboard Ship Engineering Sim Drill & Live Transit Telemetry Banner
@@ -7980,6 +8017,7 @@ namespace TacSim.UI
             CreatePanel(_arenaShipSimBannerPanel.transform, "ShipSimAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.32f, 0.88f, 1.0f, 0.95f));
             _arenaShipSimBannerText = CreateTxt(_arenaShipSimBannerPanel.transform, "", 12, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.84f, 0.96f, 1f));
             _arenaShipSimBannerText.supportRichText = true;
+            Shrinks(_arenaShipSimBannerText, 8);
             SetRect(_arenaShipSimBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
             _arenaShipSimBannerPanel.SetActive(false);
 
@@ -8030,6 +8068,8 @@ namespace TacSim.UI
             _arenaCriticalAlertBar.SetActive(false);
 
             _arenaBannerText = CreateTxt(_arenaBattleHudRoot.transform, "", 24, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.35f));
+            _arenaBannerText.name = "ArenaBannerLine";
+            Shrinks(_arenaBannerText, 11);
             _arenaBannerText.supportRichText = false;
             SetRect(_arenaBannerText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-420f, -206f), new Vector2(420f, -166f));
 
@@ -8292,15 +8332,17 @@ namespace TacSim.UI
 
             // Tactical Mobility, Cardinal Heading Snap & Extended Squad Orders Bar (sits cleanly at y=112..140 above ArenaSquadOrderBar)
             var mobilityBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaMobilityBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 112f), new Vector2(-446f, 140f), new Color(0.03f, 0.07f, 0.12f, 0.92f));
-            var mobHlg = mobilityBar.AddComponent<HorizontalLayoutGroup>();
-            mobHlg.spacing = 4f; mobHlg.padding = new RectOffset(8, 8, 3, 3);
-            mobHlg.childControlWidth = true; mobHlg.childControlHeight = true; mobHlg.childForceExpandWidth = true;
+            _mobilityBarRect = mobilityBar.GetComponent<RectTransform>();
+            _mobilityGrid = mobilityBar.AddComponent<GridLayoutGroup>();
+            _mobilityGrid.padding = new RectOffset(8, 8, 3, 3);
+            _mobilityGrid.spacing = new Vector2(4f, 2f);
 
             Button AddMobBtn(string label, Color col, Action onClick)
             {
                 var b = CreateBtn(mobilityBar.transform, label, col, onClick);
                 var t = b.GetComponentInChildren<Text>();
-                if (t != null) t.fontSize = 10;
+                t.fontSize = 10;
+                SetRect(t.rectTransform, Vector2.zero, Vector2.one, new Vector2(1f, 0f), new Vector2(-1f, 0f));
                 return b;
             }
 
@@ -8409,9 +8451,10 @@ namespace TacSim.UI
 
             _mindHeaderText = CreateTxt(_mindStrip.transform, "MIND", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.56f, 0.92f, 1f));
             _mindHeaderText.supportRichText = true;
-            SetRect(_mindHeaderText.rectTransform, new Vector2(0f, 0f), new Vector2(0.32f, 1f), new Vector2(10f, 2f), new Vector2(-4f, -2f));
+            Shrinks(_mindHeaderText, 8);
+            SetRect(_mindHeaderText.rectTransform, new Vector2(0f, 0f), new Vector2(0.25f, 1f), new Vector2(10f, 2f), new Vector2(-4f, -2f));
 
-            var mindProfRow = CreatePanel(_mindStrip.transform, "MindProfilesRow", new Vector2(0.32f, 0f), new Vector2(0.72f, 1f), new Vector2(4f, 4f), new Vector2(-4f, -4f), Color.clear);
+            var mindProfRow = CreatePanel(_mindStrip.transform, "MindProfilesRow", new Vector2(0.25f, 0f), new Vector2(0.52f, 1f), new Vector2(4f, 4f), new Vector2(-4f, -4f), Color.clear);
             var mpHlg = mindProfRow.AddComponent<HorizontalLayoutGroup>();
             mpHlg.spacing = 4f; mpHlg.childControlWidth = true; mpHlg.childControlHeight = true; mpHlg.childForceExpandWidth = true;
             for (int p = 0; p < MaxPooledMindProfiles; p++)
@@ -8428,7 +8471,7 @@ namespace TacSim.UI
                 _mindProfilePool.Add(mpBtn);
             }
 
-            var postureRow = CreatePanel(_mindStrip.transform, "MindPostureRow", new Vector2(0.73f, 0f), new Vector2(0.90f, 1f), new Vector2(4f, 4f), new Vector2(-4f, -4f), Color.clear);
+            var postureRow = CreatePanel(_mindStrip.transform, "MindPostureRow", new Vector2(0.52f, 0f), new Vector2(0.88f, 1f), new Vector2(2f, 4f), new Vector2(-2f, -4f), Color.clear);
             var posHlg = postureRow.AddComponent<HorizontalLayoutGroup>();
             posHlg.spacing = 4f; posHlg.childControlWidth = true; posHlg.childControlHeight = true; posHlg.childForceExpandWidth = true;
             string[] postureWords = { "return", "guard", "hold" };
@@ -8437,12 +8480,13 @@ namespace TacSim.UI
                 string pw = postureWords[i];
                 var pBtn = CreateBtn(postureRow.transform, pw.ToUpperInvariant(), new Color(0.16f, 0.24f, 0.34f), () => HandleMindPostureClick(pw));
                 var lbl = pBtn.GetComponentInChildren<Text>();
-                if (lbl != null) lbl.fontSize = 10;
+                lbl.fontSize = 10;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(1f, 0f), new Vector2(-1f, 0f));
                 _postureButtons[pw] = (pBtn, pBtn.GetComponent<Image>());
             }
 
             _rulesToggleBtn = CreateBtn(_mindStrip.transform, "RULES", new Color(0.22f, 0.34f, 0.46f), ToggleRulesDrawer);
-            SetRect(_rulesToggleBtn.GetComponent<RectTransform>(), new Vector2(0.905f, 0f), new Vector2(1f, 1f), new Vector2(2f, 4f), new Vector2(-6f, -4f));
+            SetRect(_rulesToggleBtn.GetComponent<RectTransform>(), new Vector2(0.88f, 0f), new Vector2(1f, 1f), new Vector2(2f, 4f), new Vector2(-6f, -4f));
             _rulesToggleBtnLabel = _rulesToggleBtn.GetComponentInChildren<Text>();
             if (_rulesToggleBtnLabel != null) _rulesToggleBtnLabel.fontSize = 10;
             _mindStrip.SetActive(false);
@@ -8479,7 +8523,7 @@ namespace TacSim.UI
             _rulesDrawer.SetActive(false);
 
             // Live Arena Combat & Kill Feed Ticker (docked cleanly at Mid-Left below TacticalMinimap y=-412, well above CommsDrawer)
-            _combatFeedPanel = CreatePanel(_arenaBattleHudRoot.transform, "ArenaCombatFeedPanel", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -542f), new Vector2(346f, -424f), new Color(0.03f, 0.06f, 0.10f, 0.86f));
+            _combatFeedPanel = CreatePanel(_arenaBattleHudRoot.transform, "ArenaCombatFeedPanel", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -530f), new Vector2(346f, -412f), new Color(0.03f, 0.06f, 0.10f, 0.86f));
             _combatFeedPanel.GetComponent<Image>().raycastTarget = false;
             var cfHdr = CreateTxt(_combatFeedPanel.transform, "COMBAT", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.54f, 0.88f, 1f));
             SetRect(cfHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.24f, 1f), new Vector2(8f, -18f), new Vector2(-2f, -2f));
@@ -8574,6 +8618,23 @@ namespace TacSim.UI
             return $"{rem}s";
         }
 
+        /// <summary>The orders to drive take as many rows as their names need, and what stands above them moves up.</summary>
+        private void LayOutArenaBars()
+        {
+            const float around = 452f + 446f, gap = 4f, narrowest = 48f;
+            float width = _arenaBattleHudRoot.GetComponent<RectTransform>().rect.width;
+            float room = (width > 1f ? width : 1280f) - around - 16f;
+            int columns = Mathf.Clamp(Mathf.FloorToInt((room + gap) / (narrowest + gap)), 1, _mobilityBarRect.childCount);
+            int rows = (_mobilityBarRect.childCount + columns - 1) / columns;
+            _mobilityGrid.cellSize = new Vector2((room + gap) / columns - gap, 20f);
+            float top = 112f + 6f + rows * 22f;
+            _mobilityBarRect.offsetMax = new Vector2(-446f, top);
+            _arenaBarsTop = top + 6f;
+            var detachment = _detachmentBar.GetComponent<RectTransform>();
+            detachment.offsetMin = new Vector2(452f, _arenaBarsTop);
+            detachment.offsetMax = new Vector2(-446f, _arenaBarsTop + 70f);
+        }
+
         public void RefreshArenaHud()
         {
             if (_arenaBattleHudRoot == null) return;
@@ -8581,6 +8642,7 @@ namespace TacSim.UI
             _arenaBattleHudRoot.SetActive(active);
 
             if (!active) return;
+            LayOutArenaBars();
 
             var s = _arena.State;
             string clockTag = s.ArenaClockMs > 0
@@ -9660,7 +9722,7 @@ namespace TacSim.UI
             }
 
             // Dynamically stack cleanly above DetachmentBar when present, else directly above ArenaMobilityBar
-            float yBot = (_detachmentBar != null && _detachmentBar.activeSelf) ? 222f : 146f;
+            float yBot = _arenaBarsTop + ((_detachmentBar != null && _detachmentBar.activeSelf) ? 76f : 0f);
             if (_mindStripRect != null)
                 SetRect(_mindStripRect, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, yBot), new Vector2(-446f, yBot + 36f));
 
@@ -9743,7 +9805,7 @@ namespace TacSim.UI
 
             if (_rulesDrawerRect != null)
             {
-                float yBot = forcedBottomY ?? ((_detachmentBar != null && _detachmentBar.activeSelf) ? 262f : 186f);
+                float yBot = forcedBottomY ?? _arenaBarsTop + ((_detachmentBar != null && _detachmentBar.activeSelf) ? 116f : 40f);
                 SetRect(_rulesDrawerRect, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, yBot), new Vector2(-446f, yBot + 122f));
             }
 
@@ -10409,8 +10471,7 @@ namespace TacSim.UI
                 bool isBestSlot = !s.IsWreck && !powerNotOnline && hasLiveLock && bestSlotWpn.Found && string.Equals(w.Id, bestSlotWpn.WeaponId, StringComparison.OrdinalIgnoreCase);
                 string wKey = w.Id ?? $"W{i + 1}";
                 slot.BoundWeaponId = w.Id ?? string.Empty;
-                string shortName = wKey.ToUpperInvariant();
-                if (shortName.Length > 8) shortName = shortName.Substring(0, 8);
+                string shortName = wKey.Replace('_', ' ').ToUpperInvariant();
 
                 bool outOfAmmo = fit.OutOfAmmo;
                 bool lowAmmo = fit.LowAmmo;
@@ -10987,9 +11048,11 @@ namespace TacSim.UI
             var btn = CreateBtn(parent, label, bg, onClick);
             slotActions.Add(onClick);
             slotLabels.Add(label);
-            AttachSlotKeycapBadge(btn, slotNumber, new Color(0.58f, 0.92f, 1f, 0.95f));
+            var number = AttachSlotKeycapBadge(btn, slotNumber, new Color(0.58f, 0.92f, 1f, 0.95f));
+            // The number and the state stand in a line of their own over the words.
+            btn.GetComponentInChildren<Text>().rectTransform.offsetMax = new Vector2(-4f, -11f);
 
-            var chrome = new OverlaySlotChrome { Button = btn };
+            var chrome = new OverlaySlotChrome { Button = btn, Number = number };
             var pip = CreateTxt(btn.transform, string.Empty, 9, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.52f, 0.98f, 0.74f, 0.96f));
             SetRect(pip.rectTransform, new Vector2(0.35f, 1f), new Vector2(1f, 1f), new Vector2(0f, -13f), new Vector2(-4f, -1f));
             pip.gameObject.SetActive(false);
@@ -11019,11 +11082,20 @@ namespace TacSim.UI
             return btn;
         }
 
-        private void AttachSlotKeycapBadge(Button btn, int slotNumber, Color badgeColor)
+        /// <summary>Lets a text have smaller letters where its place is too small for it.</summary>
+        private static void Shrinks(Text text, int smallest)
         {
-            if (btn == null || slotNumber < 1 || slotNumber > 9) return;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = smallest;
+            text.resizeTextMaxSize = text.fontSize;
+        }
+
+        private Text AttachSlotKeycapBadge(Button btn, int slotNumber, Color badgeColor)
+        {
+            if (btn == null || slotNumber < 1 || slotNumber > 9) return null;
             var badge = CreateTxt(btn.transform, slotNumber.ToString(), 10, FontStyle.Bold, TextAnchor.UpperLeft, badgeColor);
             SetRect(badge.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(4f, -15f), new Vector2(18f, -1f));
+            return badge;
         }
 
         private static void SetRect(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)

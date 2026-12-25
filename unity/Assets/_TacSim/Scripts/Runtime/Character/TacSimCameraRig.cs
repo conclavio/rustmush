@@ -373,6 +373,21 @@ namespace TacSim.Character
             bridgeHoloDistance = Mathf.Clamp(distance, minBridgeHoloDistance, maxBridgeHoloDistance);
         }
 
+        /// <summary>
+        /// The way to look for one who comes in here: this one, or the opposite when there is more room for the camera behind
+        /// them then. With a wall or a console right behind them the picture is the back of their head.
+        /// </summary>
+        public float YawWithRoom(Vector3 position, float yawDeg)
+        {
+            // What was built in this frame has no place in the physics yet.
+            Physics.SyncTransforms();
+            float RoomBehind(float yaw) => Physics.SphereCast(
+                position + Vector3.up * shoulderOffset.y, 0.22f, Quaternion.Euler(16f, yaw, 0f) * Vector3.back, out RaycastHit hit, walkDistance, ~0, QueryTriggerInteraction.Ignore)
+                ? hit.distance : walkDistance;
+            float room = RoomBehind(yawDeg);
+            return room < minWalkDistance && RoomBehind(yawDeg + 180f) > room ? Mathf.Repeat(yawDeg + 180f, 360f) : yawDeg;
+        }
+
         public void SnapBehindTarget(float yawDeg)
         {
             _yawDeg = yawDeg;

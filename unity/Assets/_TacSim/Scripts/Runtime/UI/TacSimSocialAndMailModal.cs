@@ -25,6 +25,8 @@ namespace TacSim.UI
         public int Index;
         public long Id;
         public string FromName = string.Empty;
+        /// <summary>What became of a letter that the player sent, for each one it went to.</summary>
+        public string Delivery = string.Empty;
         public string Subject = string.Empty;
         public string Status = "read"; // "urgent" | "unread" | "read"
     }
@@ -159,6 +161,7 @@ namespace TacSim.UI
 
         // Tab 1: Mail
         private Text _mailFolderStatusText;
+        private readonly Dictionary<string, Image> _mailFolderImages = new Dictionary<string, Image>();
         private TacSimReadingPane _mailReaderPane;
         /// <summary>The letter in the reader, as the parameters that ask for it, or null.</summary>
         private JsonNode _letterOf;
@@ -618,9 +621,9 @@ namespace TacSim.UI
             fHlg.childControlHeight = true;
             fHlg.childForceExpandWidth = true;
 
-            CreateButton(fBar.transform, "INBOX", new Color(0.14f, 0.38f, 0.50f), () => SwitchMailFolder("inbox"));
-            CreateButton(fBar.transform, "SENT", new Color(0.14f, 0.28f, 0.40f), () => SwitchMailFolder("sent"));
-            CreateButton(fBar.transform, "ARCHIVE", new Color(0.14f, 0.28f, 0.40f), () => SwitchMailFolder("archive"));
+            _mailFolderImages.Clear();
+            foreach (string folder in new[] { "inbox", "sent", "archive" })
+                _mailFolderImages[folder] = CreateButton(fBar.transform, folder.ToUpperInvariant(), Color.gray, () => SwitchMailFolder(folder)).GetComponent<Image>();
             CreateButton(fBar.transform, "REFRESH", new Color(0.16f, 0.46f, 0.38f), () =>
             {
                 OnRefreshMailRequested?.Invoke(_activeMailFolder);
@@ -1450,6 +1453,7 @@ namespace TacSim.UI
                         Index = e.Int("index", i + 1),
                         Id = e.Long("id", 0),
                         FromName = fromName,
+                        Delivery = e.Str("delivery", string.Empty),
                         Subject = e.Str("subject", "(no subject)"),
                         Status = e.Str("status", "read")
                     });
@@ -2074,10 +2078,15 @@ namespace TacSim.UI
         {
             if (_mailFolderStatusText != null)
             {
-                string unreadBadge = UnreadMailCount > 0 ? $"  |  <color=#FFCC55>{UnreadMailCount} UNREAD</color>" : string.Empty;
+                // The number is that of the inbox, whichever folder is open.
+                string where = _activeMailFolder == "inbox" ? string.Empty : " IN THE INBOX";
+                string unreadBadge = UnreadMailCount > 0 ? $"  |  <color=#FFCC55>{UnreadMailCount} UNREAD{where}</color>" : string.Empty;
                 _mailFolderStatusText.supportRichText = true;
                 _mailFolderStatusText.text = $"FOLDER: <b>{_activeMailFolder.ToUpperInvariant()}</b> ({_mailEntries.Count}){unreadBadge}  |  {_mailQuotaLabel}";
             }
+
+            foreach (var folder in _mailFolderImages)
+                folder.Value.color = folder.Key == _activeMailFolder ? new Color(0.16f, 0.50f, 0.66f) : new Color(0.14f, 0.28f, 0.40f);
 
             for (int i = 0; i < _mailPool.Count; i++)
             {
@@ -2092,7 +2101,9 @@ namespace TacSim.UI
                         ? new Color(0.11f, 0.22f, 0.34f, 0.96f)
                         : new Color(0.05f, 0.10f, 0.16f, 0.90f);
                     string prefix = urgent ? "<color=#FF6655>[!]</color> " : (unread ? "<color=#66FFAA>[NEW]</color> " : "");
-                    row.Label.text = $"{prefix}<b>#{e.Index}</b> {MushProtocol.EscapeUnityRichText(e.FromName)}: {MushProtocol.EscapeUnityRichText(e.Subject)}";
+                    // Whom a letter of one's own went to is in its delivery.
+                    string words = _activeMailFolder == "sent" && e.Delivery.Length > 0 ? $"{e.Subject} — {e.Delivery}" : $"{e.FromName}: {e.Subject}";
+                    row.Label.text = $"{prefix}<b>#{e.Index}</b> {MushProtocol.EscapeUnityRichText(words)}";
                     row.Root.SetActive(true);
                 }
                 else

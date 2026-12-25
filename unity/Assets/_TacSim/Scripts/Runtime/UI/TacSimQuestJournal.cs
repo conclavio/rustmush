@@ -4309,7 +4309,7 @@ namespace TacSim.UI
                     if (offerStep > 0)
                         sb.Append($"<b><color=#66EEAA>[Step {offerStep}/7]</color></b>\n");
                     sb.Append(MushProtocol.EscapeUnityRichText(offer.Introduction)).Append("\n\n");
-                    sb.Append("<b><color=#FFDF77>REQUIREMENTS &amp; STEPS</color></b>\n");
+                    sb.Append("<b><color=#FFDF77>REQUIREMENTS & STEPS</color></b>\n");
                     for (int i = 0; i < offer.Checkpoints.Count; i++)
                     {
                         var cp = offer.Checkpoints[i];

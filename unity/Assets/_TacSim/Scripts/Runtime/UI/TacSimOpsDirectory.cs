@@ -1172,7 +1172,7 @@ namespace TacSim.UI
                     st.BlueAliveCount);
                 sb.AppendFormat("• Combat: <b>{0}</b>  |  {1}\n",
                     string.IsNullOrEmpty(st.ScoreText) ? "no shots" : st.ScoreText, lockDesc);
-                sb.AppendFormat("• Terrain &amp; Sensors: Cover <b>{0}</b>{1} · Sight {2:0}m · Scope {3}\n",
+                sb.AppendFormat("• Terrain & Sensors: Cover <b>{0}</b>{1} · Sight {2:0}m · Scope {3}\n",
                     MushProtocol.EscapeUnityRichText(coverDesc),
                     MushProtocol.EscapeUnityRichText(losDesc),
                     st.SightMeters,
@@ -1396,7 +1396,7 @@ namespace TacSim.UI
                 sb.AppendLine("• No active 3D wayfinder trail. Use the Deck Directory tab or click any room on the minimap.\n");
             }
 
-            sb.AppendLine("<color=#FFCC66><b>SAILING PLAN &amp; CORRIDOR ORDERS</b></color>");
+            sb.AppendLine("<color=#FFCC66><b>SAILING PLAN & CORRIDOR ORDERS</b></color>");
             if (_trade != null && !string.IsNullOrEmpty(_trade.ShipHullId))
             {
                 if (_trade.IsAwayOrCleared)
@@ -1435,7 +1435,7 @@ namespace TacSim.UI
             }
             foreach (string line in _sailingPlan.Lines(6)) sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(line));
 
-            sb.AppendLine("\n<color=#66FFAA><b>TACTICAL &amp; FIELD TELEMETRY</b></color>");
+            sb.AppendLine("\n<color=#66FFAA><b>TACTICAL & FIELD TELEMETRY</b></color>");
             if (_space != null && (_space.ActiveLock != null || !string.IsNullOrEmpty(_space.SelectedRockId)))
             {
                 string lockDesc = _space.ActiveLock != null

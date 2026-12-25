@@ -149,7 +149,7 @@
       "d": {
         "kind": "pose",
         "actor": { "id": "#4", "name": "Carol" },
-        "text": [ { "text": "Carol slides a chit across the counter and taps it twice." } ]
+        "text": [ { "text": "slides a chit across the counter and taps it twice." } ]
       }
     },
     {

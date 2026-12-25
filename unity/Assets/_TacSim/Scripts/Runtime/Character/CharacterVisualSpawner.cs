@@ -260,7 +260,9 @@ namespace TacSim.Character
             string wire = resolved.ToWireSpec();
 
             // Fast in-place update when the same modular archetype is already spawned (zero T-pose flash!)
-            if (_activeModel != null && _appliedAvatarProfile != null && _appliedAvatarProfile.Archetype == resolved.Archetype)
+            // A figure of simple shapes stands in only until the models are there.
+            bool standsIn = _hipsFallback != null && catalog != null && catalog.GetModularPlayerPrefab(resolved.Archetype) != null;
+            if (!standsIn && _activeModel != null && _appliedAvatarProfile != null && _appliedAvatarProfile.Archetype == resolved.Archetype)
             {
                 if (string.Equals(_appliedAvatarWireSpec, wire, StringComparison.Ordinal))
                     return;

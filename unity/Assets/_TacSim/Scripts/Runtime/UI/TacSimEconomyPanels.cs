@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using TacSim.Core;
@@ -280,6 +281,7 @@ namespace TacSim.UI
         public string BidEscrowHintSnapshot => _bidEscrowHintText != null ? _bidEscrowHintText.text : string.Empty;
 
         // Wave OE: Org Treasury, Escrow Holds, Recurring Obligations & Bilateral Contracts Governance
+        private GameObject _historySparkCard;
         private GameObject _treasuryDeskPanel;
         private InputField _treasuryFromInput;
         private InputField _treasuryToInput;
@@ -1207,14 +1209,28 @@ namespace TacSim.UI
         public void SetLotInspectorOpen(bool open)
         {
             if (_lotInspectorPanel == null) return;
-            _lotInspectorPanel.SetActive(open);
-            UpdateHistoryVerticalLayout();
+            OpenDesk(_lotInspectorPanel, open);
         }
 
         public void SetTreasuryDeskOpen(bool open)
         {
             if (_treasuryDeskPanel == null) return;
-            _treasuryDeskPanel.SetActive(open);
+            OpenDesk(_treasuryDeskPanel, open);
+        }
+
+        private GameObject _frontDesk;
+
+        /// <summary>The desk that shows. The others that are open wait behind it, and their buttons bring them back to the front.</summary>
+        private GameObject FrontDesk =>
+            _frontDesk != null && _frontDesk.activeSelf ? _frontDesk
+            : new[] { _lotInspectorPanel, _treasuryDeskPanel, _assetsPanel, _vaultsPanel }.LastOrDefault(desk => desk != null && desk.activeSelf);
+
+        private bool IsInFront(GameObject desk) => desk.activeSelf && FrontDesk == desk;
+
+        private void OpenDesk(GameObject desk, bool open)
+        {
+            desk.SetActive(open);
+            if (open) _frontDesk = desk;
             UpdateHistoryVerticalLayout();
         }
 
@@ -1619,7 +1635,7 @@ namespace TacSim.UI
             ulong vaultId = ResolveBidLockerVaultId();
             bool lockerUnread = trade != null && trade.PortLockerUnread;
             if (_bidGoodBtnLbl != null)
-                _bidGoodBtnLbl.text = $"Good: {BidCommodityGoods[_selectedBidGoodIndex].code}";
+                _bidGoodBtnLbl.text = $"Good: {BidCommodityGoods[_selectedBidGoodIndex].label}";
             if (_bidVaultLbl != null)
                 _bidVaultLbl.text = vaultId > 0UL ? $"Into: Locker #{vaultId}" : lockerUnread ? "Into: Not Known" : "Into: No Locker";
             string wordProblem = BidWordProblem();
@@ -2064,7 +2080,7 @@ namespace TacSim.UI
                 }
             }
             if (_haulGoodBtnLabel != null)
-                _haulGoodBtnLabel.text = $"Good: {SelectedHaulGood}";
+                _haulGoodBtnLabel.text = $"Good: {ShortName(HistoryAndHaulGoods, SelectedHaulGood)}";
             RefreshJobsHaulReadiness();
         }
 
@@ -2110,7 +2126,7 @@ namespace TacSim.UI
             _selectedJobsVenueIndex = 0;
             if (_jobsVenueBtnLbl != null) _jobsVenueBtnLbl.text = "Board: Here";
             _selectedBidGoodIndex = 0;
-            if (_bidGoodBtnLbl != null) _bidGoodBtnLbl.text = $"Good: {BidCommodityGoods[0].code}";
+            if (_bidGoodBtnLbl != null) _bidGoodBtnLbl.text = $"Good: {BidCommodityGoods[0].label}";
             SelectedHistoryGood = "volatiles";
             SetSelectedHaulGood("volatiles");
             ApplyQuestGuidance(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, false);
@@ -2546,16 +2562,30 @@ namespace TacSim.UI
 
         private static bool IsShown(GameObject tab) => tab != null && tab.activeInHierarchy;
 
+        /// <summary>How high the body of a tab is. The port window keeps its size, and what is longer scrolls in its pane.</summary>
+        internal const float BodyHeight = 452f;
+        /// <summary>The strip for the server's words at the foot of a tab whose pane takes the rest.</summary>
+        private const float ReplyHeight = 72f;
+        /// <summary>The same below lists that have little room themselves.</summary>
+        private const float ShortReplyHeight = 40f;
+
         private void UpdateHistoryVerticalLayout()
         {
-            float y = -162f;
-            if (_historyLiveStrip != null && _historyLiveStrip.activeSelf)
+            var front = FrontDesk;
+            bool writes = _postAskPanel != null && _postAskPanel.activeSelf || _postBidPanel != null && _postBidPanel.activeSelf;
+            // A form needs the prices of now, but not the series or the quest. A desk needs neither, and has the height between the buttons and the server's words.
+            foreach (var prices in new[] { _historyLiveStrip, _historyDepthCard, _bookCardsPanel })
+                if (prices != null) TacSimWindowRoom.StepBack(prices, front != null);
+            foreach (var card in new[] { _historySparkCard, _historyQuestBanner })
+                if (card != null) TacSimWindowRoom.StepBack(card, front != null || writes);
+            float y = front != null || writes ? -88f : -162f;
+            if (front == null && _historyLiveStrip != null && _historyLiveStrip.activeSelf)
             {
                 var rt = _historyLiveStrip.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 36f), new Vector2(0f, y));
                 y -= 40f;
             }
-            if (_historyDepthCard != null && _historyDepthCard.activeSelf)
+            if (front == null && _historyDepthCard != null && _historyDepthCard.activeSelf)
             {
                 var rt = _historyDepthCard.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 76f), new Vector2(0f, y));
@@ -2573,38 +2603,24 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 96f), new Vector2(0f, y));
                 y -= 100f;
             }
-            if (_lotInspectorPanel != null && _lotInspectorPanel.activeSelf)
+            foreach (var desk in new[] { _lotInspectorPanel, _treasuryDeskPanel, _assetsPanel, _vaultsPanel })
+                if (desk != null) TacSimWindowRoom.StepBack(desk, desk != front);
+            if (front != null)
             {
-                var rt = _lotInspectorPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 220f), new Vector2(0f, y));
-                y -= 224f;
+                SetRect(front.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, ReplyHeight + 4f - BodyHeight), new Vector2(0f, y));
+                y = ReplyHeight + 2f - BodyHeight;
             }
-            if (_treasuryDeskPanel != null && _treasuryDeskPanel.activeSelf)
-            {
-                var rt = _treasuryDeskPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 300f), new Vector2(0f, y));
-                y -= 304f;
-            }
-            if (IsAssetsOpen)
-            {
-                SetRect(_assetsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 368f), new Vector2(0f, y));
-                y -= 372f;
-            }
-            if (IsVaultsOpen)
-            {
-                SetRect(_vaultsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 300f), new Vector2(0f, y));
-                y -= 304f;
-            }
-            if (_historyQuestBanner != null && _historyQuestBanner.activeSelf)
+            if (front == null && !writes && _historyQuestBanner != null && _historyQuestBanner.activeSelf)
             {
                 var rt = _historyQuestBanner.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
                 y -= 42f;
             }
-            if (_bookCardsPanel != null && _bookCardsPanel.activeSelf)
+            if (front == null && _bookCardsPanel != null && _bookCardsPanel.activeSelf)
             {
-                SetRect(_bookCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 132f), new Vector2(0f, y));
-                y -= 136f;
+                float height = Mathf.Clamp(BodyHeight + y - ShortReplyHeight - 6f, 0f, 132f);
+                SetRect(_bookCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - height), new Vector2(0f, y));
+                y -= height + 4f;
             }
             if (_historyViewportRect != null)
                 _historyViewportRect.offsetMax = new Vector2(0f, y - 2f);
@@ -2628,8 +2644,8 @@ namespace TacSim.UI
             if (_jobCardsPanel != null && _jobCardsPanel.activeSelf)
             {
                 var rt = _jobCardsPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, Vector2.zero, Vector2.one, new Vector2(0f, AdvisorReplyHeight + 4f), new Vector2(0f, y));
-                if (_jobsViewportRect != null) SetRect(_jobsViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, AdvisorReplyHeight));
+                if (rt != null) SetRect(rt, Vector2.zero, Vector2.one, new Vector2(0f, ReplyHeight + 4f), new Vector2(0f, y));
+                if (_jobsViewportRect != null) SetRect(_jobsViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, ReplyHeight));
                 return;
             }
             if (_jobsViewportRect != null) SetRect(_jobsViewportRect, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, y - 2f));
@@ -2906,8 +2922,6 @@ namespace TacSim.UI
                 _postMatchBidBtnLbl.text = _cachedPostMatchBidCr > 0 ? $"MATCH BID ({_cachedPostMatchBidCr}cr)" : "MATCH BID";
         }
 
-        private const float AdvisorReplyHeight = 72f;
-
         private void UpdateIndustryVerticalLayout()
         {
             float y = -132f;
@@ -2941,30 +2955,34 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
                 y -= 42f;
             }
+            // The operations take the height down to the server's words, and the lists of the works wait behind them.
+            foreach (var list in new[] { _industryOrderCardsPanel, _industryCatalogPanel })
+                if (list != null) TacSimWindowRoom.StepBack(list, IsOperationsOpen);
             if (IsOperationsOpen)
             {
-                SetRect(_operationsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 368f), new Vector2(0f, y));
-                y -= 372f;
+                SetRect(_operationsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, ReplyHeight + 4f - BodyHeight), new Vector2(0f, y));
+                y = ReplyHeight + 2f - BodyHeight;
             }
             // The advisor has hundreds of cards, so it takes all the height that is left, over a strip for the server's words.
-            bool advisorFills = _profitAdvisorOpen && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
-            if (_industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf && !advisorFills)
+            bool advisorFills = !IsOperationsOpen && _profitAdvisorOpen && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
+            bool orders = !IsOperationsOpen && !advisorFills && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
+            bool catalog = !IsOperationsOpen && _industryCatalogPanel != null && _industryCatalogPanel.activeSelf;
+            float half = orders && catalog ? Mathf.Min(158f, (BodyHeight + y - ShortReplyHeight - 2f) * 0.5f) : 158f;
+            if (orders)
             {
-                var rt = _industryOrderCardsPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 152f), new Vector2(0f, y - 2f));
-                y -= 158f;
+                SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - half + 6f), new Vector2(0f, y - 2f));
+                y -= half;
             }
-            if (_industryCatalogPanel != null && _industryCatalogPanel.activeSelf)
+            if (catalog)
             {
-                var rt = _industryCatalogPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 146f), new Vector2(0f, y - 2f));
-                y -= 152f;
+                SetRect(_industryCatalogPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - half + 6f), new Vector2(0f, y - 2f));
+                y -= half;
             }
             if (advisorFills)
-                SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(0f, AdvisorReplyHeight + 4f), new Vector2(0f, y - 2f));
+                SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(0f, ReplyHeight + 4f), new Vector2(0f, y - 2f));
             if (_industryViewportRect != null)
             {
-                if (advisorFills) SetRect(_industryViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, AdvisorReplyHeight));
+                if (advisorFills) SetRect(_industryViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, ReplyHeight));
                 else SetRect(_industryViewportRect, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, y - 2f));
             }
         }
@@ -3239,13 +3257,13 @@ namespace TacSim.UI
         {
             HistoryTabBody = CreatePanel(parent, "HistoryTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
 
-            var goodRow = CreateRow(HistoryTabBody.transform, "HistoryGoodsRow", -38f, 0f);
+            // On one row the buttons are narrower than the names of the goods.
+            var goodRows = new[] { CreateRow(HistoryTabBody.transform, "HistoryGoodsRow", -19f, 0f), CreateRow(HistoryTabBody.transform, "HistoryGoodsRow2", -40f, -21f) };
             _goodBtnImages.Clear();
             for (int i = 0; i < HistoryAndHaulGoods.Length; i++)
             {
-                int idx = i;
                 string code = HistoryAndHaulGoods[i].code;
-                var b = CreateButton(goodRow, HistoryAndHaulGoods[i].label, new Color(0.14f, 0.28f, 0.40f), () =>
+                var b = CreateButton(goodRows[i * 2 / HistoryAndHaulGoods.Length], HistoryAndHaulGoods[i].label, new Color(0.14f, 0.28f, 0.40f), () =>
                 {
                     DisarmConfirm();
                     ShowGood(code);
@@ -3275,13 +3293,13 @@ namespace TacSim.UI
             CreateButton(actRow, "Post Ask", new Color(0.16f, 0.48f, 0.44f), () => SetPersonalPostOpen(!IsPersonalPostOpen));
             CreateButton(actRow, "Post Bid", new Color(0.16f, 0.42f, 0.56f), () => SetPersonalBidOpen(!IsPersonalBidOpen));
             CreateButton(actRow, "Lots", new Color(0.24f, 0.40f, 0.48f), () =>
-                SetLotInspectorOpen(!IsLotInspectorOpen));
+                SetLotInspectorOpen(!IsInFront(_lotInspectorPanel)));
             CreateButton(actRow, "Open Locker", new Color(0.16f, 0.50f, 0.38f), () => _emitCommand?.Invoke("+locker/open"));
             CreateButton(actRow, "Treasury", new Color(0.24f, 0.34f, 0.56f), () =>
-                SetTreasuryDeskOpen(!IsTreasuryDeskOpen));
-            CreateButton(actRow, "Assets", new Color(0.20f, 0.38f, 0.48f), () => SetAssetsOpen(!IsAssetsOpen));
+                SetTreasuryDeskOpen(!IsInFront(_treasuryDeskPanel)));
+            CreateButton(actRow, "Assets", new Color(0.20f, 0.38f, 0.48f), () => SetAssetsOpen(!IsInFront(_assetsPanel)));
 
-            var sparkCard = CreatePanel(HistoryTabBody.transform, "SparklineSummaryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -156f), new Vector2(0f, -88f), new Color(0.04f, 0.10f, 0.16f, 0.94f));
+            var sparkCard = _historySparkCard = CreatePanel(HistoryTabBody.transform, "SparklineSummaryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -156f), new Vector2(0f, -88f), new Color(0.04f, 0.10f, 0.16f, 0.94f));
             _historySparkText = CreateText(sparkCard.transform, "Select a commodity above to view 24 IC-week house ask & bid price trends.", 13, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
             _historySparkText.supportRichText = true;
             SetRect(_historySparkText.rectTransform, new Vector2(0f, 0f), new Vector2(0.62f, 1f), new Vector2(12f, 4f), new Vector2(-8f, -4f));
@@ -3364,7 +3382,7 @@ namespace TacSim.UI
             // Wave NX: Player Buy Bid (`+market/bid`) composer
             _postBidPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostBidPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -258f), new Vector2(0f, -162f), new Color(0.05f, 0.13f, 0.22f, 0.96f));
             var bidInputsRow = CreateRow(_postBidPanel.transform, "PostBidInputsRow", -32f, -4f);
-            _bidGoodBtn = CreateButton(bidInputsRow, $"Good: {BidCommodityGoods[0].code}", new Color(0.16f, 0.36f, 0.48f), () =>
+            _bidGoodBtn = CreateButton(bidInputsRow, $"Good: {BidCommodityGoods[0].label}", new Color(0.16f, 0.36f, 0.48f), () =>
             {
                 _selectedBidGoodIndex = (_selectedBidGoodIndex + 1) % BidCommodityGoods.Length;
                 RefreshPersonalBidEscrowPreview();
@@ -3491,7 +3509,7 @@ namespace TacSim.UI
             var paramsRow = CreateRow(JobsTabBody.transform, "JobsParamsRow", -82f, -44f);
             // The job box starts empty: a placeholder id such as "1" matches no real job.
             _jobIdInput = CreateMiniInput(paramsRow, "Job #", string.Empty);
-            var haulGoodBtn = CreateButton(paramsRow, $"Good: {SelectedHaulGood}", new Color(0.16f, 0.34f, 0.42f), () =>
+            var haulGoodBtn = CreateButton(paramsRow, $"Good: {ShortName(HistoryAndHaulGoods, SelectedHaulGood)}", new Color(0.16f, 0.34f, 0.42f), () =>
             {
                 _selectedHaulGoodIndex = (_selectedHaulGoodIndex + 1) % HistoryAndHaulGoods.Length;
                 SetSelectedHaulGood(HistoryAndHaulGoods[_selectedHaulGoodIndex].code);
@@ -3876,7 +3894,7 @@ namespace TacSim.UI
                     string txt = $"{e.Label}{heavyTag} ({e.WorkUnits} WU)\n{e.InputsSummary} -> {e.OutputSummary}";
                     summaryLines.Add(txt);
 
-                    var lbl = CreateText(row.transform, txt, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    var lbl = CreateText(row.transform, GoodsByName(txt), 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-100f, -2f));
 
                     int runs = e.IsYard ? 1 : batchQty;
@@ -3889,6 +3907,15 @@ namespace TacSim.UI
             IndustryCatalogSummarySnapshot = string.Join(" | ", summaryLines);
             UpdateIndustryVerticalLayout();
         }
+
+        private static readonly Regex GoodId = new Regex("[a-z][a-z0-9_]+", RegexOptions.Compiled);
+
+        /// <summary>The same words with the catalog's name of a good where they have its id.</summary>
+        internal static string GoodsByName(string words) =>
+            GoodId.Replace(words, id => TacSimReference.HasGood(id.Value) ? TacSimReference.Text("goods", id.Value, "label") : id.Value);
+
+        private static string ShortName((string code, string label)[] goods, string code) =>
+            goods.FirstOrDefault(good => good.code == code).label ?? code;
 
         /// <summary>Pixels a wheel notch moves a list, as in the other panels.</summary>
         private const float ScrollSpeed = 28f;

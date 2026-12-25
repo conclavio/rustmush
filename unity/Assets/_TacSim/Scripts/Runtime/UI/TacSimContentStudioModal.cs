@@ -55,6 +55,7 @@ namespace TacSim.UI
         }
 
         public bool IsStudioOpen => _windowRoot != null && _windowRoot.activeSelf;
+        internal RectTransform Window => _windowRoot != null ? (RectTransform)_windowRoot.transform : null;
 
         public bool HasFocusedInput =>
             IsStudioOpen && (
@@ -3680,10 +3681,10 @@ namespace TacSim.UI
             _windowRoot = CreatePanel(
                 canvasGo.transform,
                 "ContentStudioWindow",
-                new Vector2(0.04f, 0.05f),
-                new Vector2(0.96f, 0.95f),
                 Vector2.zero,
-                Vector2.zero,
+                Vector2.one,
+                new Vector2(14f, 14f),
+                new Vector2(-14f, -8f),
                 new Color(0.03f, 0.05f, 0.09f, 0.975f),
                 TacSimUiTheme.ChromeKind.Panel);
 
@@ -3801,7 +3802,7 @@ namespace TacSim.UI
             // Summary / live calculator / DAG / digest box
             var summaryBox = CreatePanel(_structuredPanel.transform, "SummaryBox", new Vector2(0f, 0.68f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -34f), new Color(0.03f, 0.05f, 0.09f, 0.94f), TacSimUiTheme.ChromeKind.Input);
             _inspectorSummaryText = CreateText(summaryBox.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.78f, 0.88f, 0.96f));
-            SetRect(_inspectorSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -6f));
+            TacSimEconomyPanels.MakeScrolling(summaryBox, _inspectorSummaryText);
 
             // 3 compact single-line fields + 1 multiline body editor
             _fieldALabel = CreateText(_structuredPanel.transform, "Field A", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.65f, 0.78f, 0.90f));

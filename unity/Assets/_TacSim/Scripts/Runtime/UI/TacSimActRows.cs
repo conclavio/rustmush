@@ -36,6 +36,9 @@ namespace TacSim.UI
             public GameObject Root;
             public Text Label;
             public Transform Strip;
+            /// <summary>The lines of buttons in the strip. The last ones can be off.</summary>
+            public readonly List<Transform> Lines = new List<Transform>();
+            public int LinesShown = 1;
             public string Words = string.Empty;
             public readonly List<Slot> Slots = new List<Slot>();
             public InputField Box;
@@ -145,6 +148,7 @@ namespace TacSim.UI
                 slot.Label.text = ends && waits && slot.Act.Command == _sentCommand ? "SENT" : slot.Act.Label;
             }
             DrawBox(row, card);
+            LayOutButtons(row, card);
             Resize(row, row.Words);
             foreach (var slot in row.Slots.Where(slot => slot.Act?.Names != null && slot.Act.IsOn))
                 _twice.Redrawn(slot.Act.Command, slot.Act.Names, armed => ShowArmed(slot, armed));
@@ -168,6 +172,40 @@ namespace TacSim.UI
             if (row.Box.placeholder is Text label) label.text = row.Holds.Label;
             // The list is drawn anew while the player types.
             if (!row.Box.isFocused && row.Box.text != row.Holds.Text) row.Box.text = row.Holds.Text;
+        }
+
+        /// <summary>How many buttons go on one line, so that the longest of their labels stays whole.</summary>
+        internal static int OnOneLine(IEnumerable<string> labels, int across) =>
+            Math.Max(1, across / (labels.Select(label => label.Length).DefaultIfEmpty(0).Max() + 4));
+
+        private void LayOutButtons(Row row, TacSimActCard card)
+        {
+            int each = OnOneLine(card.Acts.Where(act => act != null).Select(act => act.Label), _across);
+            row.LinesShown = Math.Max(1, (card.Acts.Count + each - 1) / each);
+            while (row.Lines.Count < row.LinesShown) row.Lines.Add(NewLine(row.Strip));
+            for (int i = 0; i < row.Lines.Count; i++) row.Lines[i].gameObject.SetActive(i < row.LinesShown);
+            for (int i = 0; i < card.Acts.Count; i++)
+            {
+                row.Slots[i].Button.transform.SetParent(row.Lines[i / each], false);
+                row.Slots[i].Button.transform.SetAsLastSibling();
+            }
+            if (row.Box == null) return;
+            row.Box.transform.SetParent(row.Lines[row.LinesShown - 1], false);
+            row.Box.transform.SetAsLastSibling();
+        }
+
+        private Transform NewLine(Transform strip)
+        {
+            var line = _newPanel(strip);
+            var clear = line.GetComponent<Image>();
+            clear.color = Color.clear;
+            clear.raycastTarget = false;
+            var layout = line.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 4f;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            return line.transform;
         }
 
         private void Press(Slot slot)
@@ -203,8 +241,10 @@ namespace TacSim.UI
             int lines = Tags.Replace(words, string.Empty).Split('\n').Sum(line => 1 + line.Length / _across);
             bool acts = row.Slots.Exists(slot => slot.Act != null) || (row.Box != null && row.Box.gameObject.activeSelf);
             row.Strip.gameObject.SetActive(acts);
-            row.Root.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 8f + LineHeight * lines + (acts ? ButtonsHeight : 0f));
-            row.Label.rectTransform.offsetMin = new Vector2(8f, acts ? ButtonsHeight : 2f);
+            float buttons = ButtonsHeight * row.LinesShown;
+            row.Root.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 8f + LineHeight * lines + (acts ? buttons : 0f));
+            row.Label.rectTransform.offsetMin = new Vector2(8f, acts ? buttons : 2f);
+            row.Strip.GetComponent<RectTransform>().offsetMax = new Vector2(-6f, buttons - 1f);
         }
 
         private Row RowAt(int index)
@@ -218,11 +258,12 @@ namespace TacSim.UI
                 Stretch(row.Label.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, -3f));
                 var strip = _newPanel(row.Root.transform);
                 Stretch(strip.GetComponent<RectTransform>(), Vector2.zero, new Vector2(1f, 0f), new Vector2(6f, 3f), new Vector2(-6f, ButtonsHeight - 1f));
-                var layout = strip.AddComponent<HorizontalLayoutGroup>();
-                layout.spacing = 4f;
+                var layout = strip.AddComponent<VerticalLayoutGroup>();
+                layout.spacing = 3f;
                 layout.childControlWidth = true;
                 layout.childControlHeight = true;
                 layout.childForceExpandWidth = true;
+                layout.childForceExpandHeight = true;
                 row.Strip = strip.transform;
                 _pool.Add(row);
             }

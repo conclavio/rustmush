@@ -678,6 +678,9 @@ namespace TacSim.UI
             var costCard = CreatePanel(metricsRow.transform, "CostBasisCard", new Vector2(0.51f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.05f, 0.11f, 0.17f, 0.95f));
             _inspectorCostBasisText = CreateText(costCard.transform, "<color=#77FFBB><b>WHAT YOU PAID</b></color>\n—", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.95f, 0.99f));
             _inspectorCostBasisText.supportRichText = true;
+            _inspectorCostBasisText.resizeTextForBestFit = true;
+            _inspectorCostBasisText.resizeTextMinSize = 8;
+            _inspectorCostBasisText.resizeTextMaxSize = 12;
             SetRect(_inspectorCostBasisText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 6f), new Vector2(-10f, -6f));
 
             // Bottom section: Daily Published Port Offers Table
@@ -1380,12 +1383,13 @@ namespace TacSim.UI
                 seg.Root.name = $"HoldCrate_{lot.GoodId}";
                 SetRect(seg.Rect, new Vector2(x0, 0f), new Vector2(x1, 1f), new Vector2(1f, 1f), new Vector2(-1f, -1f));
 
-                TacSimUiTheme.GetCommodityIcon(lot.GoodId, out var tint);
+                // Not the tint of the icon: a bought icon has none, and the crate would be white under white words.
+                TacSimUiTheme.NormalizeCommodityIconFamily(lot.GoodId, out var tint);
                 bool isSel = !string.IsNullOrEmpty(_selectedGoodId) &&
                     string.Equals(lot.GoodId, _selectedGoodId, StringComparison.OrdinalIgnoreCase);
                 seg.Background.color = isSel
-                    ? new Color(Mathf.Min(1f, tint.r * 1.05f), Mathf.Min(1f, tint.g * 1.05f), Mathf.Min(1f, tint.b * 1.05f), 0.95f)
-                    : new Color(tint.r * 0.62f, tint.g * 0.62f, tint.b * 0.62f, 0.88f);
+                    ? new Color(tint.r * 0.68f, tint.g * 0.68f, tint.b * 0.68f, 0.95f)
+                    : new Color(tint.r * 0.45f, tint.g * 0.45f, tint.b * 0.45f, 0.88f);
 
                 string shortLbl = !string.IsNullOrEmpty(lot.Label) ? lot.Label : lot.GoodId;
                 if (shortLbl.Length > 14) shortLbl = shortLbl.Substring(0, 12) + "…";

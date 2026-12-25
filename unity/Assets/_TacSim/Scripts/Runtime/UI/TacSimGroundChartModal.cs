@@ -629,10 +629,7 @@ namespace TacSim.UI
 
             var dossierBox = CreatePanel(rightPane.transform, "GroundSiteDossier", new Vector2(0f, 0.16f), new Vector2(1f, 0.43f), new Vector2(10f, 4f), new Vector2(-10f, -4f), new Color(0.04f, 0.08f, 0.13f, 0.95f));
             _dossierText = CreateText(dossierBox.transform, "Click <b>REFRESH GROUND</b> or press <b>[G]</b> while in-system to load the live planetary survey wash (`body.ground`).", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 0.98f));
-            _dossierText.supportRichText = true;
-            _dossierText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _dossierText.verticalOverflow = VerticalWrapMode.Truncate;
-            SetRect(_dossierText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 6f), new Vector2(-10f, -6f));
+            TacSimEconomyPanels.MakeScrolling(dossierBox, _dossierText);
 
             var act1 = CreatePanel(rightPane.transform, "GroundActs1", new Vector2(0f, 0.08f), new Vector2(1f, 0.15f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
             var a1 = act1.AddComponent<HorizontalLayoutGroup>();

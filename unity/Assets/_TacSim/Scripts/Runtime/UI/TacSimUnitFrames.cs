@@ -127,9 +127,15 @@ namespace TacSim.UI
             SetRect(_targetCrestText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             _targetTitle = CreateText(_targetRoot.transform, "NO TARGET", 13, FontStyle.Bold, TextAnchor.UpperLeft, new Color(1f, 0.92f, 0.78f));
+            _targetTitle.resizeTextForBestFit = true;
+            _targetTitle.resizeTextMinSize = 9;
+            _targetTitle.resizeTextMaxSize = 13;
             SetRect(_targetTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(62f, -22f), new Vector2(-8f, -4f));
 
             _targetSubtitle = CreateText(_targetRoot.transform, "", 10, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.76f, 0.86f, 0.94f));
+            _targetSubtitle.resizeTextForBestFit = true;
+            _targetSubtitle.resizeTextMinSize = 7;
+            _targetSubtitle.resizeTextMaxSize = 10;
             SetRect(_targetSubtitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(62f, -36f), new Vector2(-8f, -21f));
 
             BuildResourceBar(_targetRoot.transform, "TargetBar", -54f, -39f, new Color(0.84f, 0.34f, 0.26f, 0.95f), out _targetBarFill, out _targetBarText);

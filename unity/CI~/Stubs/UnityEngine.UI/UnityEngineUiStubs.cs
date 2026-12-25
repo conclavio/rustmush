@@ -34,6 +34,20 @@ namespace UnityEngine
 
     namespace UI
     {
+        public struct TextGenerationSettings
+        {
+            public Vector2 generationExtents;
+            public int fontSize;
+            public bool resizeTextForBestFit;
+        }
+
+        /// <summary>Has no letters, so it can measure none.</summary>
+        public class TextGenerator
+        {
+            public float GetPreferredWidth(string str, TextGenerationSettings settings) => 0f;
+            public float GetPreferredHeight(string str, TextGenerationSettings settings) => 0f;
+        }
+
         public sealed class UnityEvent
         {
             private Action _listeners;
@@ -92,6 +106,9 @@ namespace UnityEngine
             public int resizeTextMinSize { get; set; } = 10;
             public int resizeTextMaxSize { get; set; } = 40;
             public float lineSpacing { get; set; } = 1f;
+            public float pixelsPerUnit => 1f;
+            public TextGenerator cachedTextGeneratorForLayout { get; } = new TextGenerator();
+            public TextGenerationSettings GetGenerationSettings(Vector2 extents) => new TextGenerationSettings { generationExtents = extents, fontSize = fontSize };
         }
 
         public struct ColorBlock
@@ -286,6 +303,13 @@ namespace UnityEngine
             public enum FitMode { Unconstrained, MinSize, PreferredSize }
             public FitMode horizontalFit { get; set; }
             public FitMode verticalFit { get; set; }
+        }
+
+        public class AspectRatioFitter : EventSystems.UIBehaviour
+        {
+            public enum AspectMode { None, WidthControlsHeight, HeightControlsWidth, FitInParent, EnvelopeParent }
+            public AspectMode aspectMode { get; set; }
+            public float aspectRatio { get; set; } = 1f;
         }
 
         public class LayoutElement : EventSystems.UIBehaviour

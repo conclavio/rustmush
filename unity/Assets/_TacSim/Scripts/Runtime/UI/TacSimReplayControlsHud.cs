@@ -293,15 +293,21 @@ namespace TacSim.UI
             _root = CreatePanel(gameplayHudRoot, "ArenaReplayTheaterHud", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
 
             // 1. Top-Center Theater Header & Provenance Banner
-            var topCard = CreatePanel(_root.transform, "ReplayTopBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-390f, -132f), new Vector2(390f, -68f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
+            var topCard = CreatePanel(_root.transform, "ReplayTopBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-390f, -148f), new Vector2(390f, -68f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
             CreatePanel(topCard.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.95f, 0.68f, 0.22f, 0.95f));
 
             _headerBannerText = CreateTxt(topCard.transform, "3D ARENA REPLAY THEATER", 15, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             _headerBannerText.supportRichText = true;
+            _headerBannerText.resizeTextForBestFit = true;
+            _headerBannerText.resizeTextMinSize = 9;
+            _headerBannerText.resizeTextMaxSize = 15;
             SetRect(_headerBannerText.rectTransform, new Vector2(0f, 0.48f), new Vector2(1f, 1f), new Vector2(12f, 0f), new Vector2(-12f, -4f));
 
             _provenanceLabelText = CreateTxt(topCard.transform, "Waiting for replay document...", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.76f, 0.88f, 0.96f));
             _provenanceLabelText.supportRichText = false;
+            _provenanceLabelText.resizeTextForBestFit = true;
+            _provenanceLabelText.resizeTextMinSize = 7;
+            _provenanceLabelText.resizeTextMaxSize = 11;
             SetRect(_provenanceLabelText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.48f), new Vector2(12f, 4f), new Vector2(-12f, 0f));
 
             // 2. Right-Edge Spectator Roster (with ALL/RED/BLUE filter) & Clickable Shot/Wreck Feed

@@ -55,7 +55,7 @@ namespace TacSim.UI
             _assetsPanel = CreatePanel(HistoryTabBody.transform, "AssetsPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -530f), new Vector2(0f, -162f), new Color(0.04f, 0.12f, 0.19f, 0.96f));
             var bar = CreateRow(_assetsPanel.transform, "AssetsBarRow", -32f, -4f);
             CreateButton(bar, "Refresh", new Color(0.18f, 0.38f, 0.54f), RefreshAssets);
-            CreateButton(bar, "Vaults", new Color(0.18f, 0.44f, 0.42f), () => SetVaultsOpen(!IsVaultsOpen));
+            CreateButton(bar, "Vaults", new Color(0.18f, 0.44f, 0.42f), () => SetVaultsOpen(!IsInFront(_vaultsPanel)));
             _loanToInput = CreateMiniInput(bar, "Lend to: #, name or org:name", string.Empty);
             _loanForInput = CreateMiniInput(bar, "What for", string.Empty);
 
@@ -96,8 +96,7 @@ namespace TacSim.UI
         public void SetAssetsOpen(bool open)
         {
             if (_assetsPanel == null) return;
-            _assetsPanel.SetActive(open);
-            UpdateHistoryVerticalLayout();
+            OpenDesk(_assetsPanel, open);
         }
 
         private void RefreshAssets()
