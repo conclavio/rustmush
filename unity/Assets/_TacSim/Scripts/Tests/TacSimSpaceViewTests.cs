@@ -66,17 +66,63 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheLaunchPutsTheCameraBehindTheShip()
+        public void TheLaunchLooksBackAtTheStation_ThenForwardFromBehindTheShip()
+        {
+            const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            var game = Launched();
+            var rig = game.CameraRig;
+            var station = game.SpaceStage.GetComponentsInChildren<Transform>(true).Single(one => one.name == "DepartureStationComplex");
+            var update = typeof(TacSimCameraRig).GetMethod("UpdateOrbitalChase", Hidden);
+            for (int tick = 0; tick <= 100; tick++)
+            {
+                update.Invoke(rig, new object[] { 0.1f });
+                game.SpaceStage.StepDepartureAndCruise(0.1f);
+                // The place of the camera by hand: the engine of the CI build turns no vector.
+                float yaw = Yaw(rig) * Mathf.Deg2Rad, pitch = 16f * Mathf.Deg2Rad;
+                Vector3 back = new Vector3(-Mathf.Sin(yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), -Mathf.Cos(yaw) * Mathf.Cos(pitch));
+                Vector3 eye = SpaceFlightController.OrbitalStageOrigin + back * rig.orbitalDistance + Vector3.up * 2.2f;
+                if (tick <= 50) Assert.Less(Vector3.Angle(SpaceFlightController.OrbitalStageOrigin - eye, station.position - eye), 31f, $"the station is in the view at tick {tick}");
+                Vector3 off = eye - (station.position + new Vector3(0f, 0f, -10f));
+                float fromRim = new Vector2(new Vector2(off.x, off.y).magnitude - 26f, off.z).magnitude;
+                Assert.Greater(fromRim, 15f, $"clear of the ring of the station at tick {tick}");
+            }
+            Assert.AreEqual(0f, Yaw(rig), "at rest behind the ship");
+        }
+
+        private static float Yaw(TacSimCameraRig rig) =>
+            (float)typeof(TacSimCameraRig).GetField("_orbitalYawDeg", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(rig);
+
+        [Test]
+        public void TheShotOfTheLaunchEndsWhenThePlayerTurnsTheView_OrLeavesIt()
+        {
+            const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            var rig = Launched().CameraRig;
+            var update = typeof(TacSimCameraRig).GetMethod("UpdateOrbitalChase", Hidden);
+            var turn = typeof(TacSimCameraRig).GetMethod("TurnOrbitalView", Hidden);
+            turn.Invoke(rig, new object[] { 0f, 0f });
+            update.Invoke(rig, new object[] { 7f });
+            Assert.Greater(Yaw(rig), -179f, "a press without a move does not stop it");
+            turn.Invoke(rig, new object[] { 5f, 0f });
+            float theirs = Yaw(rig);
+            update.Invoke(rig, new object[] { 9f });
+            Assert.AreEqual(theirs, Yaw(rig));
+
+            rig.StartLaunchLookBack();
+            rig.SetMode(CameraRigMode.ShipBridgeHolo);
+            rig.SetMode(CameraRigMode.OrbitalExterior);
+            Assert.AreEqual(0f, Yaw(rig), "one who comes back looks forward");
+        }
+
+        private TacSimGameCoordinator Launched()
         {
             var game = _root.AddComponent<TacSimGameCoordinator>();
             game.EnsureSubsystems();
             const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(TacSimGameCoordinator).GetField("_isAboardShip", Hidden).SetValue(game, true);
             typeof(TacSimGameCoordinator).GetField("_hullIsDocked", Hidden).SetValue(game, false);
-            game.CameraRig.SetOrbitalChasePose(90f, 16f, 34f);
             typeof(TacSimGameCoordinator).GetMethod("FollowShip", Hidden).Invoke(game, new object[] { true, true });
             Assert.IsTrue(game.SpaceStage.IsDepartureSequenceActive);
-            Assert.AreEqual(0f, typeof(TacSimCameraRig).GetField("_orbitalYawDeg", Hidden).GetValue(game.CameraRig));
+            return game;
         }
 
         [Test]

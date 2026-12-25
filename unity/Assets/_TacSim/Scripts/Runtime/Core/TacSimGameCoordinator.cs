@@ -5398,7 +5398,7 @@ namespace TacSim.Core
                     _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
                     if (CameraRig != null)
                     {
-                        CameraRig.SetOrbitalChasePose(0f, 16f, 34f);
+                        CameraRig.StartLaunchLookBack();
                         CameraRig.AmbientOrbitalDriftEnabled = true;
                         CameraRig.SetMode(CameraRigMode.OrbitalExterior);
                     }
