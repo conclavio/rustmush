@@ -692,11 +692,13 @@ describe("a desk that has moved", () => {
   const network = (...sections: string[]) => ({ feed: "port.network", params: { sections } });
   const envelopes = { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } };
   const exchange = { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship", "locker"] } };
+  const hulls = { feed: "port.fleet", params: { sections: ["hulls"] } };
   const works = [
+    hulls,
+    { feed: "port.operations", params: { sections: ["rigs"] } },
     { feed: "port.industry", params: { sections: ["facilities", "bay"] } },
     { feed: "port.industry", params: { sections: ["orders"], include_closed: true } },
   ];
-  const hulls = { feed: "port.fleet", params: { sections: ["hulls"] } };
   const passage = (to?: string) => ({ feed: PASSAGE_FEED, params: to ? { to } : {} });
   const finance = (sections: string[], good?: string) => ({ feed: "port.finance", params: { sections, ...(good && { good }) } });
   it.each<["world" | "squad" | "trade" | "sailing" | "coop" | "sim", (string | RegExp)[], object[], string[]]>([
@@ -735,7 +737,7 @@ describe("a desk that has moved", () => {
       [
         finance(["coop", "coop_offer", "accounts", "approvals", "holds", "obligations", "contracts", "vaults", "lots", "assets", "credit"]),
         { feed: "port.operations", params: { sections: ["license"] } },
-        { feed: "port.fleet", params: { sections: ["unit_grants", "hulls"] } },
+        { feed: "port.fleet", params: { sections: ["unit_grants", "hulls", "crew_status"] } },
         exchange,
       ],
       [],
@@ -751,6 +753,7 @@ describe("a desk that has moved", () => {
     ["squad", [/^Customs/], [network("law_receipts")], []],
     ["squad", [/^Captain's/], [{ feed: "port.operations", params: { sections: ["notes"] } }], []],
     ["trade", ["Works & Yard"], works, []],
+    ["trade", ["Works & Yard", "Posture & Captives"], [{ feed: "port.fleet", params: { sections: ["hulls", "captives"] } }, ...works.slice(1)], []],
     ["trade", ["Works & Yard", "Contacts"], [...works, { feed: "tactics.contacts", params: {} }, envelopes], []],
   ])("opens %s %s with one request and no command of its own", async (kind, way, asked, commands) => {
     server.app.tacsim.openModal(kind);

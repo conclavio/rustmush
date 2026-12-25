@@ -73,6 +73,9 @@ namespace TacSim.UI
         /// </summary>
         public Func<bool> OnePressWaits = () => false;
 
+        /// <summary>Whether no act may go out now. It tells the player why.</summary>
+        public Func<bool> Held = () => false;
+
         /// <param name="listLine">Stands under the rows: that there are none, or not all.</param>
         /// <param name="across">About how many characters go on one line.</param>
         /// <param name="send">Sends a command and asks again for what it changes.</param>
@@ -163,7 +166,8 @@ namespace TacSim.UI
             }
             row.Box.gameObject.SetActive(true);
             if (row.Box.placeholder is Text label) label.text = row.Holds.Label;
-            if (row.Box.text != row.Holds.Text) row.Box.text = row.Holds.Text;
+            // The list is drawn anew while the player types.
+            if (!row.Box.isFocused && row.Box.text != row.Holds.Text) row.Box.text = row.Holds.Text;
         }
 
         private void Press(Slot slot)
@@ -175,7 +179,7 @@ namespace TacSim.UI
                 act.Local();
                 return;
             }
-            if (act.Names == null && OnePressWaits()) return;
+            if (Held() || (act.Names == null && OnePressWaits())) return;
             if (act.Names != null && !_twice.Press(act.Command, act.Names, armed => ShowArmed(slot, armed))) return;
             _send(act.Command);
             if (act.Names == null) return;

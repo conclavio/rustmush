@@ -6,9 +6,8 @@ const SECTION = "active_fields";
 
 /**
  * The void that the server offers after a field in which the player's party fired on a friend (doc 53 unit CL.38a).
- * **The server drops it at the player's next command** (Q-53-9), and a question that a window sends by itself is one. So
- * while an offer is open the client sends none. To ask for a feed is no command. The twins are `TacSimVoidOffer.cs`
- * and the terminal's `void_offer.rs`.
+ * **The server drops it at the player's next command** (Q-53-9). To ask for a feed is no command, and the
+ * windows send no other question. The twins are `TacSimVoidOffer.cs` and the terminal's `void_offer.rs`.
  */
 export class VoidOffer {
   #offer = $state.raw<Row | null>(null);

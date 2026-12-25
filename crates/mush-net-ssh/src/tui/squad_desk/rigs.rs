@@ -1,10 +1,10 @@
 //! The player's rigs, the bay that `+tv` reads and what Occator leases, from `port.operations` (doc 53 unit
 //! CL.38a).
 
+use super::super::desk::Clock;
 use super::super::desk::{rows_of, span_words};
 use super::super::port_feeds::{Section, SectionView};
 use super::super::trade_desk::format_minor_credits;
-use super::travel::Clock;
 use super::*;
 
 pub(super) fn lines(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
@@ -138,6 +138,31 @@ fn hopper(row: &Value) -> Option<String> {
     ))
 }
 
+/// The rights that Occator lends with a rig, in the words of the other clients. None for a rig without any.
+pub(super) fn loans(row: &Value) -> Option<String> {
+    if row.get("loans").is_some_and(Value::is_null) {
+        return None;
+    }
+    let Some(loans) = row["loans"].as_array() else {
+        return Some(format!("loans: {UNKNOWN}"));
+    };
+    let each = loans.iter().map(|loan| {
+        let right = word(loan, "capability");
+        let right = right
+            .strip_prefix("unit.")
+            .unwrap_or(&right)
+            .replace('_', " ");
+        match loan["is_allowed"].as_bool() {
+            Some(false) => format!("{right} (not in force)"),
+            None => format!("{right} (in force: {UNKNOWN})"),
+            Some(true) if loan["is_delegable"] == true => format!("{right} (you can lend it on)"),
+            Some(true) => right,
+        }
+    });
+    let each: Vec<_> = each.collect();
+    (!each.is_empty()).then(|| format!("loans: {}", each.join(", ")))
+}
+
 /// The name of a rig in a sentence.
 fn rig_name(row: &Value) -> String {
     let mark = word(row, "mark");
@@ -197,7 +222,7 @@ fn rig<'a>(row: &'a Value, first: Result<&str, &str>) -> Vec<DeskLine<'a>> {
     let unload = (row["queued_unload"] == true)
         .then(|| "it empties into the hold as soon as there is room".to_owned());
     let posture = tells("posture").then(|| format!("posture: {}", word(row, "posture")));
-    let detail = [place, hopper(row), unload, posture];
+    let detail = [place, hopper(row), unload, posture, loans(row)];
     let detail = detail.into_iter().flatten().collect::<Vec<_>>().join(", ");
     let key = word(row, "tv_id");
     let hull = format!("{title}, of the {}", word(row, "hull_name"));
@@ -229,6 +254,17 @@ fn rig<'a>(row: &'a Value, first: Result<&str, &str>) -> Vec<DeskLine<'a>> {
                 Vec::new(),
             ));
         }
+    }
+    let gate = Gate::of(row, "can_sign_loans");
+    if gate != Gate::NotOffered {
+        let act = format!("Sign for the equipment loans of {rig}");
+        let command = slot.map(|slot| format!("+tv/{slot}/permissions go"));
+        lines.push(act_row(
+            format!("loans {key}"),
+            act.clone(),
+            sends(gate, act, command),
+            Vec::new(),
+        ));
     }
     let terms = return_terms(&row["return_terms"]);
     let gate = match (Gate::of(row, "can_return"), &terms, first) {

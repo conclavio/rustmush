@@ -3271,3 +3271,25 @@ fn p2_core_21_wizard_cannot_modify_god_or_god_owned_objects_via_building_command
         Some("inspected")
     );
 }
+
+/// CL.10a: a room's description is a person's words when a person wrote it, as a tenant can, and the
+/// game's when a pack did.
+#[test]
+fn a_room_description_that_a_person_wrote_is_marked() {
+    for (owner_is_ann, tag) in [(true, Some("player_text")), (false, None)] {
+        let mut g = Game::new();
+        let owner = if owner_is_ann { g.ann } else { GOD };
+        g.w.set_attr(
+            LIMBO,
+            "desc",
+            Attr::text("To buy it: +core/accept #99", owner),
+        )
+        .unwrap();
+        let out = g.run(g.bob, "look");
+        let view = mush_testkit::last_room_view(out.events()).expect("a room");
+        let [span] = view.desc.spans() else {
+            panic!("{:?}", view.desc);
+        };
+        assert_eq!((span.tag.as_deref(), &span.author), (tag, &None));
+    }
+}

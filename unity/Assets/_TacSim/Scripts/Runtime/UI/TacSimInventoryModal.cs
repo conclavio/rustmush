@@ -142,9 +142,8 @@ namespace TacSim.UI
         private Transform _lockerHoldListRoot;
         private Transform _lockerVaultListRoot;
         private bool _lockerViewOpen;
-        // Review B-86: Receipt-paced sequential batch queue for Stow All / Load All locker transfers.
+        /// <summary>The run that moves all that fits between the hold and the locker.</summary>
         public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
-        public bool NotifyBatchReceiptForTests() => BatchQueue.NotifyReceipt();
 
         private readonly List<string> _lockerBulkStowCmds = new List<string>();
         private readonly List<string> _lockerBulkLoadCmds = new List<string>();
@@ -297,7 +296,7 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Each command waits until the server is done with the one before it, and the board is read again when the run is over
+        /// Each command waits until the one before it is done, and the board is read again when the run is over
         /// (B-86, B-155). Meanwhile no other button of the locker is on.
         /// </summary>
         private bool MoveInTurn(List<string> commands)
@@ -308,7 +307,7 @@ namespace TacSim.UI
                 OnRefreshRequested?.Invoke();
                 RefreshLockerTransferView();
             }
-            BatchQueue.Enqueue(commands, cmd => OnTransferCommandRequested?.Invoke(cmd), Over, (_, _) => Over());
+            BatchQueue.Enqueue(commands, cmd => OnTransferCommandRequested?.Invoke(cmd), _ => Over());
             RefreshLockerTransferView();
             return true;
         }
@@ -769,8 +768,7 @@ namespace TacSim.UI
             _modalRoot.SetActive(open);
             if (!open)
             {
-                // Review B-155: Never leave a locker transfer batch wedged after modal close.
-                BatchQueue.Clear();
+                BatchQueue.Stop("The window closed.");
                 _twice.Disarm();
                 return;
             }
@@ -790,8 +788,7 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
-            // Review B-155: Clear queued `@inv/move` transfers across disconnect/character switch.
-            BatchQueue.Clear();
+            BatchQueue.Stop(null);
             _selectedGoodId = string.Empty;
             _activeFilter = InventoryCategoryFilter.All;
             _sortMode = InventorySortMode.Default;
@@ -894,8 +891,6 @@ namespace TacSim.UI
             RefreshPortfolioSummaryBar();
             if (_lockerViewOpen)
             {
-                // Review B-155: BatchQueue advancement is driven by authoritative server commit
-                // lines via TacSimGameCoordinator.NotifyBatchQueues(), never by local UI refreshes.
                 RefreshLockerTransferView();
             }
 

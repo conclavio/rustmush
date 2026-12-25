@@ -324,7 +324,8 @@ namespace TacSim.UI
             if (IsNullIn(row, "magazines")) return group;
             group.Lines = ListOf(row["magazines"])?.ConvertAll(magazine => Line(
                 $"{Said(magazine, "mount")}: {Said(magazine, "rounds")}/{Said(magazine, "rounds_max")} " +
-                (IsNullIn(magazine, "good_label") ? "canisters" : $"rounds, loaded with {Said(magazine, "good_label")}"),
+                // Null when no good of the market loads it.
+                (IsNullIn(magazine, "good_label") ? "rounds" : $"rounds, loaded with {Said(magazine, "good_label")}"),
                 !IsFull(magazine, "rounds", "rounds_max"))) ?? new List<TacSimBayLine> { Line("Her magazines are unknown.") };
             return group;
         }

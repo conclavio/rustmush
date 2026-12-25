@@ -315,6 +315,8 @@ namespace TacSim.UI
     public sealed class TacSimQuestJournal : MonoBehaviour
     {
         public event Action<string> OnCommandRequested;
+        /// <summary>The journal wants its feed again.</summary>
+        public event Action OnRefreshRequested;
         public event Action<string> OnPrefillCommandRequested;
         public event Action<string> OnWayfinderRoomRequested;
         public event Action OnQuestsPanelUpdated;
@@ -325,7 +327,6 @@ namespace TacSim.UI
         /// </summary>
         public event Action<string, string> OnQuestMilestoneReached;
 
-        private const int MaxQuestLines = 48;
         private const string QuestsTitle = "QUESTS & FAVORS";
 
         private Font _font;
@@ -381,10 +382,6 @@ namespace TacSim.UI
         private bool _trackerCollapsed;
 
         /// <summary>What the server answered to the last `+quest`. It shows until the panel feed has quests.</summary>
-        private readonly List<string> _questLines = new List<string>();
-        private readonly List<string> _questPlainLines = new List<string>();
-        private bool _capturing;
-        private float _captureExpiresAt;
         private bool _manualPinActive;
         private int _selectedQuestIndex;
         /// <summary>The second press of ABANDON and DECLINE, in the journal and in the talk window.</summary>
@@ -1527,7 +1524,6 @@ namespace TacSim.UI
         public string PinnedTitle { get; private set; } = string.Empty;
         public string PinnedDetail { get; private set; } = string.Empty;
 
-        public int QuestLineCount => _questLines.Count;
 
         public void BuildUi(Transform hudRoot, Font sharedFont)
         {
@@ -1656,7 +1652,7 @@ namespace TacSim.UI
             aHlg.childControlHeight = true;
             aHlg.childForceExpandWidth = true;
 
-            CreateButton(actRow.transform, "REFRESH", new Color(0.14f, 0.44f, 0.56f), QueryQuestsFromServer);
+            CreateButton(actRow.transform, "REFRESH", new Color(0.14f, 0.44f, 0.56f), () => OnRefreshRequested?.Invoke());
             CreateButton(actRow.transform, "PIN ACTIVE TO HUD", new Color(0.46f, 0.36f, 0.14f), PinActiveQuestSummary);
             CreateButton(actRow.transform, "CLEAR PIN", new Color(0.36f, 0.18f, 0.20f), ClearPinnedObjective);
             CreateButton(actRow.transform, "HAUL BOARD (+haul)", new Color(0.16f, 0.38f, 0.48f), () => OnCommandRequested?.Invoke("+haul"));
@@ -3061,7 +3057,7 @@ namespace TacSim.UI
             if (!open) _twice.Disarm();
             _modalRoot.SetActive(open);
             if (!open) return;
-            QueryQuestsFromServer();
+            OnRefreshRequested?.Invoke();
             RefreshJournalBody();
         }
 
@@ -3071,8 +3067,6 @@ namespace TacSim.UI
         {
             _rigsOut.Clear();
             TacSimRecoverRig.Slot = null;
-            _questLines.Clear();
-            _questPlainLines.Clear();
             LatestPanel = null;
             RoomMarkers = _marks = Array.Empty<MushNpcQuestMarker>();
             _marksRoomId = string.Empty;
@@ -3099,68 +3093,17 @@ namespace TacSim.UI
             LastCompletedNextStepHint = string.Empty;
             LastMilestoneStep = 0;
             _manualPinActive = false;
-            _capturing = false;
             ClearPinnedObjective();
             CloseQuestDialog();
             SetOpen(false);
             OnQuestsPanelUpdated?.Invoke();
         }
 
-        public void QueryQuestsFromServer()
-        {
-            _capturing = true;
-            _captureExpiresAt = Time.unscaledTime + 4.5f;
-            _questLines.Clear();
-            _questPlainLines.Clear();
-            OnCommandRequested?.Invoke("+quest");
-        }
-
-        public bool IngestServerOutput(string plain, string rich)
-        {
-            if (!_capturing || string.IsNullOrWhiteSpace(plain))
-                return false;
-            if (Time.unscaledTime > _captureExpiresAt)
-            {
-                _capturing = false;
-                return false;
-            }
-            string trimmed = plain.Trim();
-            if (trimmed.StartsWith("> ", StringComparison.Ordinal) ||
-                trimmed.StartsWith("[NET]", StringComparison.Ordinal) ||
-                trimmed.StartsWith("[PACK SYNC]", StringComparison.Ordinal))
-                return false;
-
-            string richClean = !string.IsNullOrWhiteSpace(rich) ? rich.TrimEnd('\r') : MushProtocol.EscapeUnityRichText(trimmed);
-            _questPlainLines.Add(trimmed);
-            _questLines.Add(richClean);
-            while (_questPlainLines.Count > MaxQuestLines) _questPlainLines.RemoveAt(0);
-            while (_questLines.Count > MaxQuestLines) _questLines.RemoveAt(0);
-
-            if (IsOpen) RefreshJournalBody();
-            return true;
-        }
-
         public void PinActiveQuestSummary()
         {
             string title;
             string detail;
-            if (_questPlainLines.Count > 0)
-            {
-                title = _questPlainLines[0];
-                int extra = Mathf.Min(3, _questPlainLines.Count - 1);
-                if (extra > 0)
-                {
-                    var parts = new List<string>(extra);
-                    for (int i = 1; i <= extra; i++)
-                        parts.Add(_questPlainLines[i]);
-                    detail = string.Join("\n", parts);
-                }
-                else
-                {
-                    detail = "Run +quest to check live progress.";
-                }
-            }
-            else if (LatestPanel != null && LatestPanel.Active.Count > 0)
+            if (LatestPanel != null && LatestPanel.Active.Count > 0)
             {
                 var q = LatestPanel.Active[0];
                 title = q.Title;
@@ -4914,14 +4857,9 @@ namespace TacSim.UI
             }
 
             if (_tabHintText != null)
-                _tabHintText.text = $"{QuestsTitle}  ·  Live command: +quest  ({_questLines.Count} lines captured)";
+                _tabHintText.text = QuestsTitle;
             if (_bodyText != null)
-            {
-                if (_questLines.Count > 0)
-                    _bodyText.text = string.Join("\n", _questLines);
-                else
-                    _bodyText.text = "<color=#88AAC8>Click <b>REFRESH</b> to query live <b>+quest</b> telemetry from mushd.</color>";
-            }
+                _bodyText.text = "<color=#88AAC8>The game has not sent your quests. Press <b>REFRESH</b> to ask again.</color>";
         }
 
         private GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color bg)

@@ -28,6 +28,16 @@ fn order_state(w: &World, q: &Quote) -> Option<&'static str> {
     }
 }
 
+/// The quotes that `buyer` can still take up.
+pub(crate) fn open_quotes(w: &World, buyer: ObjId) -> Vec<&Quote> {
+    let me = PrincipalId::Object(buyer);
+    w.module_state::<MarketStore>()
+        .into_iter()
+        .flat_map(|market| market.quotes_of_buyer(&me))
+        .filter(|q| order_state(w, q) == Some("open"))
+        .collect()
+}
+
 /// The orders of `+market/orders`: those that are not settled first, then the newest.
 pub(super) fn build_my_orders_json(w: &World, store: &TacsimStore, actor: ObjId) -> Value {
     let me = PrincipalId::Object(actor);

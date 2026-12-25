@@ -57,7 +57,7 @@
   </div>
   <PortSection view={facilities} onRefresh={refresh}>
     {#snippet children(section, frame)}
-      <DeskGroups groups={[frontsDesk(section, frame)]} {twice} view={facilities} {send} held={app.tacsim.batchOut} />
+      <DeskGroups groups={[frontsDesk(section, frame)]} {twice} view={facilities} {send} held={app.tacsim.batch.out} />
     {/snippet}
   </PortSection>
   {#if recipe !== null}
@@ -65,7 +65,7 @@
       {#snippet children(section)}
         {@const { row, front } = quotedRow(section)}
         {@const fronts = facilities.state === "data" ? asRow(facilities.data) : {}}
-        <DeskGroups groups={[quoteDesk(row, front, fronts[front], organization)]} {twice} view={orders} {send} held={app.tacsim.batchOut} />
+        <DeskGroups groups={[quoteDesk(row, front, fronts[front], organization)]} {twice} view={orders} {send} held={app.tacsim.batch.out} />
       {/snippet}
     </PortSection>
   {/if}
@@ -74,9 +74,9 @@
       {@const groups = ordersDesk(section)}
       {@const ready = collects(section)}
       {#if ready.length > 1}
-        <button type="button" disabled={app.tacsim.batchOut} onclick={() => { onBatch(ready); refresh(); }}>Collect All Ready ({ready.length})</button>
+        <button type="button" disabled={app.tacsim.batch.out} onclick={() => { onBatch(ready); refresh(); }}>Collect All Ready ({ready.length})</button>
       {/if}
-      <DeskGroups groups={groups.filter(({ title }) => finished || title !== FINISHED)} {twice} view={orders} {send} held={app.tacsim.batchOut} />
+      <DeskGroups groups={groups.filter(({ title }) => finished || title !== FINISHED)} {twice} view={orders} {send} held={app.tacsim.batch.out} />
       {#if groups.some(({ title }) => title === FINISHED)}
         <button type="button" onclick={() => (finished = !finished)}>{finished ? "Hide" : "Show"} {FINISHED}</button>
       {/if}

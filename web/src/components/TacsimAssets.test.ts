@@ -67,7 +67,7 @@ const choose = async (label: string, value: string) => {
 };
 const open = async () => {
   server.app.tacsim.openModal("coop");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await pass();
   server.asked.length = 0;
 };

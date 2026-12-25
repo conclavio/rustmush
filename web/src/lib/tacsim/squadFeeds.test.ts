@@ -204,7 +204,9 @@ describe("rigs", () => {
       title: "Rig 1: OWP-TV-01, of the Quiet Finch",
       charge: "100% charge",
       lease: "leased for 168d more (IC)",
-      detail: "in the bay · hopper 0 of 12 t · posture: return",
+      detail:
+        "in the bay · hopper 0 of 12 t · posture: return · " +
+        "loans: operate crew (you can lend it on), deploy, command assigned ai (you can lend it on), recover load",
     });
     // The player sits in it.
     expect(sends(card().acts)).toEqual([
@@ -219,6 +221,16 @@ describe("rigs", () => {
     expect(card({ hopper_kg: 1_250, queued_unload: true }).detail).toContain(
       "hopper 1.25 of 12 t · it empties into the hold as soon as there is room",
     );
+  });
+
+  it("signs for the loans of a rig, once, and offers it no more when that is done", () => {
+    expect(card().sign.offered).toBe(false);
+    const sign = card({ can_sign_loans: true });
+    expect(sign.sign).toMatchObject({ label: "Sign Loans", disabled: false, command: "+tv/1/permissions go" });
+    expect(sign.signNames).toBe("signs for the equipment loans of rig 1 (OWP-TV-01)");
+    const shut = card({ can_sign_loans: false, sign_loans_blocked_text: "Not here." });
+    expect(shut.sign.command).toBeNull();
+    expect(shut.reasons).toContain("Sign Loans: Not here.");
   });
 
   it("says where the lease stands, and guesses none", () => {

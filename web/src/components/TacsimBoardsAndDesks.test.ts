@@ -85,10 +85,11 @@ describe("a button whose answer is in another tab", () => {
     const { app } = open("trade");
     await fireEvent.click(button("Works & Yard"));
     app.tacsim.modalLog = [];
-    await fireEvent.click(button("Autonomy & Captives"));
+    await fireEvent.click(button("Corridor Atlas"));
+    await fireEvent.click(button("Show Route"));
     flushSync();
     const log = screen.getByLabelText("terminal output");
-    expect(log.textContent).toContain("> +ship/posture");
+    expect(log.textContent).toContain("> @corridor/show ");
     app.tacsim.observeSys("The desk answers.");
     flushSync();
     expect(log.lastElementChild?.textContent).toBe("The desk answers.");
@@ -101,7 +102,7 @@ describe("a button whose answer is in another tab", () => {
   });
 });
 
-it("logs the answer of each read that a card asks for, also one that the scrollback leaves out (B-088)", () => {
+it("logs the answer of each read that a card asks for (B-088)", () => {
   const { app } = open("trade");
   for (const [asked, answered] of [
     ["+law", "You hold no receipts of private sales of restricted goods."],
@@ -111,7 +112,7 @@ it("logs the answer of each read that a card asks for, also one that the scrollb
   ] as const) {
     app.tacsim.modalLog = [];
     app.tacsim.logAsk(asked);
-    app.tacsim.recordOutboundCommand(asked, true);
+    app.tacsim.recordOutboundCommand(asked);
     app.tacsim.observeSys(answered);
     expect(app.tacsim.modalLog, asked).toEqual([`> ${asked}`, answered]);
   }

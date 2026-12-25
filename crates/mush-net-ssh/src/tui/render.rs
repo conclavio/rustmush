@@ -5685,27 +5685,22 @@ fn quarry_marks(frame: &Value) -> HashMap<(usize, usize), (char, Style)> {
     let Some(block) = frame.pointer("/site/marks") else {
         return marks;
     };
-    let mut letter_grades: HashMap<char, super::trade_desk::SoundingYieldGrade> = HashMap::new();
+    let mut letter_grades: HashMap<char, usize> = HashMap::new();
     for reading in frame
         .pointer("/site/readings")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
     {
-        let line = reading.get("line").and_then(Value::as_str).unwrap_or("");
-        let ch = reading
-            .get("letter")
-            .and_then(Value::as_str)
-            .and_then(|s| s.chars().next())
-            .or_else(|| line.trim().chars().next())
-            .filter(|c| c.is_ascii_alphabetic());
-        if let Some(c) = ch {
-            let grade = super::trade_desk::classify_sounding_yield_grade(line);
+        // A pocket or a field begins with the letter of its block.
+        let target = reading["target"].as_str().unwrap_or_default();
+        if let Some(block) = target.chars().next() {
+            let rank = super::trade_desk::grade_rank(reading);
             // A block shows the best of its readings.
             letter_grades
-                .entry(c.to_ascii_uppercase())
-                .and_modify(|best| *best = grade.min(*best))
-                .or_insert(grade);
+                .entry(block)
+                .and_modify(|best| *best = rank.min(*best))
+                .or_insert(rank);
         }
     }
     for letter in block
@@ -5721,16 +5716,13 @@ fn quarry_marks(frame: &Value) -> HashMap<(usize, usize), (char, Style)> {
                 .and_then(Value::as_str)
                 .and_then(|s| s.chars().next()),
         ) {
-            let style = match letter_grades.get(&glyph.to_ascii_uppercase()) {
-                Some(super::trade_desk::SoundingYieldGrade::Rich) => Style::default()
+            let grade = letter_grades.get(&glyph.to_ascii_uppercase());
+            let style = match grade {
+                Some(0) => Style::default()
                     .fg(Color::Green)
                     .add_modifier(Modifier::BOLD),
-                Some(super::trade_desk::SoundingYieldGrade::Moderate) => {
-                    Style::default().fg(Color::Yellow)
-                }
-                Some(super::trade_desk::SoundingYieldGrade::Barren) => {
-                    Style::default().fg(Color::Red).add_modifier(Modifier::DIM)
-                }
+                Some(1) => Style::default().fg(Color::Yellow),
+                Some(3) => Style::default().fg(Color::Red).add_modifier(Modifier::DIM),
                 _ => Style::default().add_modifier(Modifier::DIM),
             };
             marks.insert(at, (glyph, style));
@@ -5958,19 +5950,6 @@ pub fn render_quarry_side_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
     render_quarry_side_rows_with_quest(data, ctx, None)
 }
 
-fn matches_quest_ore_text(text: &str, m: &super::quests::QuestSurfaceMiningStatus) -> bool {
-    if text.is_empty() {
-        return false;
-    }
-    let low = text.to_ascii_lowercase();
-    let slug = m.target_ore_slug.to_ascii_lowercase();
-    let spaced = slug.replace('_', " ");
-    let fam = m.recommended_family.to_ascii_lowercase();
-    (!slug.is_empty() && low.contains(&slug))
-        || (!spaced.is_empty() && low.contains(&spaced))
-        || (!fam.is_empty() && low.contains(&fam))
-}
-
 /// Quest guidance context for the TUI Quarry & Ground Chart side pane.
 #[derive(Default)]
 pub struct QuarryQuestContext<'a> {
@@ -6085,9 +6064,7 @@ pub fn render_quarry_side_rows_with_quest_context(
         {
             let mut matched: Vec<&Value> = Vec::new();
             for s in sites {
-                let best = s.get("best").and_then(Value::as_str).unwrap_or("");
-                let best_line = s.get("best_line").and_then(Value::as_str).unwrap_or("");
-                if matches_quest_ore_text(best_line, m) || matches_quest_ore_text(best, m) {
+                if m.wants(&s["best_family"]) {
                     matched.push(s);
                 }
             }
@@ -6111,9 +6088,7 @@ pub fn render_quarry_side_rows_with_quest_context(
                     .or_else(|| {
                         sites.iter().find(|s| {
                             !s.get("here").and_then(Value::as_bool).unwrap_or(false)
-                                && s.get("tenure")
-                                    .and_then(Value::as_str)
-                                    .is_some_and(|t| t.to_ascii_lowercase().contains("open"))
+                                && super::quests::has_free_block(s)
                         })
                     })
             {
@@ -6185,12 +6160,12 @@ pub fn render_quarry_side_rows_with_quest_context(
         format!("readings, {family}"),
         system,
     ))));
-    let readings: Vec<String> = data
+    let readings: Vec<(&Value, String)> = data
         .pointer("/site/readings")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|r| r.get("line").and_then(Value::as_str).map(str::to_owned))
+        .filter_map(|r| Some((&r["family"], r["line"].as_str()?.to_owned())))
         .collect();
     if readings.is_empty() {
         // The frame's own sentence for no readings (`site.no_readings`, `MAP_NO_READINGS`
@@ -6199,12 +6174,12 @@ pub fn render_quarry_side_rows_with_quest_context(
             rows.push(PaneRow::plain(Line::from(line)));
         }
     } else if let Some(m) = active_mine {
-        let fam_match = family.eq_ignore_ascii_case(&m.recommended_family);
+        let fam_match = m.wants(&data["site"]["family_word"]);
         let mut direct = Vec::new();
         let mut family_only = Vec::new();
         let mut rest = Vec::new();
-        for line in readings {
-            if matches_quest_ore_text(&line, m) {
+        for (ore, line) in readings {
+            if m.wants(ore) {
                 direct.push(line);
             } else if fam_match {
                 family_only.push(line);
@@ -6220,7 +6195,8 @@ pub fn render_quarry_side_rows_with_quest_context(
         }
         rows.extend(line_rows(&rest));
     } else {
-        rows.extend(line_rows(&readings));
+        let lines: Vec<String> = readings.into_iter().map(|(_, line)| line).collect();
+        rows.extend(line_rows(&lines));
     }
     // The other-rigs sentence whole (`site.other_rigs`; `site.lines` holds it wrapped for line
     // mode): one row, which the pane wraps at its own width.
@@ -9732,8 +9708,8 @@ mod tests {
             "site": {
                 "family": "volatiles",
                 "readings": [
-                    { "target": "A", "line": "A · 90 m W — lean water_ice trace" },
-                    { "target": "C", "line": "C · 170 m NE — rich carbon_ore pocket" }
+                    { "target": "A", "family": "volatiles", "line": "A · 90 m W — lean water_ice trace" },
+                    { "target": "C", "family": "carbon", "line": "C · 170 m NE — rich carbon_ore pocket" }
                 ],
                 "log": []
             }
@@ -9773,8 +9749,8 @@ mod tests {
                 "width": 56,
                 "ground": {
                     "sites": [
-                        { "letter": "A", "site": "Occator Rim", "venue": "occator", "here": false, "best": "water_ice", "best_line": "lean water_ice" },
-                        { "letter": "B", "site": "Freeport Commons", "venue": "commons", "here": false, "best": "carbon_ore", "best_line": "rich carbon_ore" }
+                        { "letter": "A", "site": "Occator Rim", "venue": "occator", "here": false, "best_family": "volatiles" },
+                        { "letter": "B", "site": "Freeport Commons", "venue": "commons", "here": false, "best_family": "carbon" }
                     ],
                     "lines": ["A Occator Rim", "B Freeport Commons"]
                 }
@@ -10052,7 +10028,7 @@ mod tests {
             "width": 16,
             "site": {
                 "family": "carbon",
-                "readings": [{ "target": "A", "line": "A · 90 m W — carbon_ore pocket" }],
+                "readings": [{ "target": "A", "family": "carbon", "line": "A · 90 m W — carbon_ore pocket" }],
                 "log": []
             }
         });
@@ -10480,14 +10456,15 @@ mod tests {
     /// B-369: a block takes the color of its best reading, not of its farthest.
     #[test]
     fn a_quarry_block_shows_its_best_reading() {
-        let color = |lines: [&str; 2]| {
-            let readings = lines.map(|l| serde_json::json!({ "line": l }));
+        let color = |readings: [(&str, &str); 2]| {
+            let readings = readings
+                .map(|(target, grade)| serde_json::json!({ "target": target, "grade": grade }));
             let frame = serde_json::json!({
                 "site": { "marks": { "letters": [[4, 2, "A"]] }, "readings": readings }
             });
             quarry_marks(&frame)[&(4, 2)].1.fg
         };
-        let (fair, lean) = ("A12 fair metals 100 m N", "A40 lean metals 900 m N");
+        let (fair, lean) = (("A12", "fair"), ("A-NE", "lean"));
         assert_eq!(color([fair, lean]), Some(Color::Yellow));
         assert_eq!(color([lean, fair]), Some(Color::Yellow));
     }

@@ -47,22 +47,19 @@ namespace TacSim.Tests
         {
             "deposit#0123456789abcdef - strategic_ore at #55",
             "deposit#0123456789abcdef: grade band Rich | reserve band Large",
-            "Rig 1 now holds GUARD.",
-            "Your order does not reach Rig 2: the relay to it is jammed. It still holds RETURN.",
-            "Occator offers rig 1 operational loans under the recorded agreement. Confirm with +tv/1/permissions go",
         };
 
         [Test]
         public void BuildMiningRigCyclePlanner_ModelsProspectorHopperMassAndVolumeConstraints()
         {
             var trade = BuildTradeFixture();
-            var autoDesk = TacSimEconomyParsers.ParseAutonomyAndCaptivesLines(IndustryEchoLines);
+            var rigs = TacSimFieldDesk.RigFacts(RecordedPortServer.Sample("port_operations.json")["rigs"]);
 
-            var plan = TacSimEconomyParsers.BuildMiningRigCyclePlanner(trade, autoDesk);
+            var plan = TacSimEconomyParsers.BuildMiningRigCyclePlanner(trade, rigs);
 
-            Assert.AreEqual(2, plan.TrackedRigCount);
-            Assert.AreEqual(1, plan.JammedRigCount);
-            Assert.AreEqual("+tv/1/permissions go", plan.PendingLoanOfferCommand);
+            Assert.AreSame(rigs, plan.Rigs);
+            Assert.Greater(rigs.Count, 0);
+            Assert.IsNull(TacSimEconomyParsers.BuildMiningRigCyclePlanner(trade).Rigs, "unknown, and not none");
             Assert.AreEqual("strategic_ore", plan.BestOreGood);
             Assert.AreEqual(300000L, plan.BestRigTripRevenueMinor);
 
@@ -93,7 +90,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, IndustryEchoLines);
+                panels.ShowTabLog(TradeTerminalTab.Industry, IndustryEchoLines);
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestMiningRigCyclePlanner);

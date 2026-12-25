@@ -28,6 +28,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use mush_ansi::AnsiTheme;
+use mush_proto::acts::act_of;
 use mush_proto::{
     ClientCaps, ExitRef, InputMode, OutputEvent, PanelFrameKind, ProjectedActionReceipt,
     RequestKind, RequestOption, RespondChoice, RichText, RoomView, ViewEnvelope, WhoEntry,
@@ -49,11 +50,10 @@ use super::action_bar::{
 use super::backend::{DISABLE_MOUSE_REPORTING, ENABLE_MOUSE_REPORTING};
 use super::chat_offers::{
     CHAT_OFFER_LIFE_S, ChatOfferAction, OfferSource, consume_chat_offer_key,
-    fold_chat_offers_from_source, is_background_ui_query, osc52_copy_bytes,
-    sanitize_chat_offer_prose, server_offers, should_always_show_sys_in_scrollback,
+    fold_chat_offers_from_source, osc52_copy_bytes, sanitize_chat_offer_prose, server_offers,
 };
 use super::cockpit_text;
-use super::desk::{DESK_MIN_ROWS, DeskFeeds, DeskOutcome, DeskTab};
+use super::desk::{DESK_MIN_ROWS, DeskFeeds, DeskOutcome, DeskTab, HeldKey};
 use super::exchange_desk::{self, ExchangeDeskState, ExchangeTab, JobsDeskState, JobsTab};
 use super::fit;
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
@@ -93,6 +93,7 @@ use super::screen::{
     KeyBinding, LocalAction, MARKET_SCREEN, NOT_PUBLISHED, PaneContent, PaneId, PaneSlot, PaneSpec,
     QUARRY_SCREEN, Screen, ScreenId, builtin_screens, validate_screens,
 };
+use super::second_press::SecondPress;
 use super::space_orders::{is_space_order, order_refusal, space_order};
 use super::squad_desk::{SquadDeskState, SquadDeskTab};
 use super::treasury_desk::{TreasuryDeskState, TreasuryTab};
@@ -822,9 +823,6 @@ pub struct TuiApp {
     /// (Quests, Palette, Help, Workshop, Market, Requests, etc.) is on screen,
     /// restored seamlessly once the modal closes.
     pixel_suspended_kind: Option<PictureKind>,
-    /// Wave A: suppress non-urgent `Sys` scrollback echoes while a read-only
-    /// background UI hydration query is in flight.
-    silent_ui_query_until: Option<Instant>,
     /// PR #1347: up to 3 live chat offer chips extracted from NPC speech / Sys.
     chat_offers: Vec<ChatOfferAction>,
     /// Actor `#id -> full name` cache used to label short chat offer chips.
@@ -845,6 +843,9 @@ pub struct TuiApp {
     exchange_desk: ExchangeDeskState,
     treasury_desk: TreasuryDeskState,
     jobs_desk: JobsDeskState,
+    /// The command that waits for its second press because no desk has asked for it.
+    asks: SecondPress<String, Instant>,
+    asks_key: HeldKey,
     /// Click hit-test caches refreshed on each paint for SGR mouse interactions.
     last_action_bar_hits: Option<ActionBarHits>,
     last_offer_bar_hits: Option<OfferBarHits>,
@@ -1241,7 +1242,6 @@ impl TuiApp {
             last_action_bar_slot: None,
             last_stance_notice: None,
             pixel_suspended_kind: None,
-            silent_ui_query_until: None,
             chat_offers: Vec::new(),
             known_offer_actors: HashMap::new(),
             mouse_enabled: false,
@@ -1253,6 +1253,8 @@ impl TuiApp {
             exchange_desk: ExchangeDeskState::default(),
             treasury_desk: TreasuryDeskState::default(),
             jobs_desk: JobsDeskState::default(),
+            asks: SecondPress::default(),
+            asks_key: HeldKey::default(),
             last_action_bar_hits: None,
             last_offer_bar_hits: None,
             last_tab_hits: None,
@@ -2752,7 +2754,7 @@ impl TuiApp {
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
-        let counts = self.follow_voyage(now);
+        let counts = self.follow_voyage(now) | self.follow_legs(utc);
         let (requests, lost) = self.port_feeds.tick(now);
         (requests, lost || disarmed || counts || !over.is_empty())
     }
@@ -3468,20 +3470,6 @@ impl TuiApp {
                     self.exchange_desk.append_lines(&plain);
                     self.treasury_desk.append_lines(&plain);
                     self.jobs_desk.append_lines(&plain);
-                    // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
-                    // scrollback ONLY while a desk/drawer that consumes them is open
-                    // and a background UI hydration query is active.
-                    let desk_consuming = self.world_desk.open
-                        || self.squad_desk.open
-                        || self.port_walk.drawer_open();
-                    if desk_consuming
-                        && self
-                            .silent_ui_query_until
-                            .is_some_and(|until| Instant::now() < until)
-                        && !should_always_show_sys_in_scrollback(&safe_plain)
-                    {
-                        return queries;
-                    }
                 }
             }
             OutputEvent::MailNotice { unread, .. } => {
@@ -4417,6 +4405,7 @@ impl TuiApp {
                     self.prefill(&cmd);
                 }
                 QuestOverlayAction::Submit(cmd) => {
+                    // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
                     if self.manifest.panels.iter().any(|p| p == QUESTS_FEED) {
                         r.push_query((QUESTS_FEED.to_string(), Value::Null));
@@ -4543,8 +4532,9 @@ impl TuiApp {
 
     /// What a key in the drawer or in the walk view asks for.
     fn walk_outcome(&mut self, out: WalkKeyOutcome, r: &mut InputResult) {
+        let asked = self.port_walk.take_asked();
         for cmd in out.commands {
-            self.submit_ui_command(cmd, r);
+            self.submit_command(cmd, asked, r);
         }
         r.extend_submits(self.port_walk.take_orders());
         r.extend_queries(out.queries);
@@ -4590,7 +4580,7 @@ impl TuiApp {
     /// What a desk asks for. A command goes out before the questions about what it did.
     fn desk_outcome(&mut self, out: DeskOutcome, r: &mut InputResult) {
         for cmd in out.commands {
-            self.submit_ui_command(cmd, r);
+            self.submit_command(cmd, out.asked, r);
         }
         for shown in out.refresh {
             self.port_feeds.refresh(shown.feed, shown.sections);
@@ -4670,6 +4660,7 @@ impl TuiApp {
                     self.prefill(&cmd);
                 }
                 QuestOverlayAction::Submit(cmd) => {
+                    // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
                     if self.manifest.panels.iter().any(|p| p == QUESTS_FEED) {
                         r.push_query((QUESTS_FEED.to_string(), Value::Null));
@@ -6219,7 +6210,6 @@ impl TuiApp {
         } else {
             format!("{prefix}{line}")
         };
-        self.silent_ui_query_until = None;
         self.port_walk.observe_player_command(&out, Instant::now());
         r.push_submit(out);
     }
@@ -8504,7 +8494,8 @@ impl TuiApp {
 
     /// Paint one frame into `frame`.
     pub fn draw(&mut self, frame: &mut Frame<'_>) {
-        self.port_walk.observe_trade_views(&self.port_feeds);
+        let utc = self.now();
+        self.port_walk.observe_trade_views(&self.port_feeds, utc);
         let ports = self.passage_ports();
         let news = self.port_walk.observe_passages(&self.port_feeds, &ports);
         if news && let Some(at) = self.palette.as_ref().map(|palette| palette.selected) {
@@ -9851,14 +9842,38 @@ impl TuiApp {
         }
     }
 
-    /// Wave A: arm the 2.2s silent-query suppression window when `cmd` is a
-    /// read-only background UI hydration command, then push it onto `r`. Any other command
-    /// ends the window, or its own reply would be hidden. While a void is on offer no such query goes
-    /// out, because the server drops the offer at the next command.
+    /// **Whether `cmd` goes out now.** An act that spends or ends something, by the server's list, waits here for a
+    /// second press when no desk has `asked` for one with its own words (Q-53-7).
+    fn goes_out(&mut self, cmd: &str, asked: bool) -> bool {
+        let Some(act) = act_of(cmd).filter(|_| !asked) else {
+            return true;
+        };
+        let (press, now) = (cmd.to_owned(), Instant::now());
+        let waits = self.asks.waiting() == Some(&press);
+        if waits && self.asks_key.repeats(now) {
+            return false;
+        }
+        if self.asks.is_second(&press, now) {
+            return true;
+        }
+        self.asks_key.press(now);
+        self.asks.wait(press, now);
+        let says = format!("Press again to send: {} ({cmd})", act.says);
+        self.port_walk.push_drawer_log(format!("[Confirm] {says}"));
+        self.push_local_line(&says);
+        false
+    }
+
+    /// Sends the command of a desk's button or key.
+    pub fn submit_ui_command(&mut self, cmd: String, r: &mut InputResult) {
+        self.submit_command(cmd, false, r);
+    }
+
+    /// The same for one that the player may have been `asked` about already.
     ///
     /// An order of the bridge goes out only when its row is on, and otherwise says why (Q-53-1). Taking
     /// the helm asks for the command, which a person who may not assign the stations goes without.
-    pub fn submit_ui_command(&mut self, cmd: String, r: &mut InputResult) {
+    fn submit_command(&mut self, cmd: String, asked: bool, r: &mut InputResult) {
         if is_space_order(&cmd)
             && let Some(why) = order_refusal(self.bridge_frame(), &cmd)
         {
@@ -9870,13 +9885,9 @@ impl TuiApp {
                 return;
             }
         }
-        let is_query = is_background_ui_query(&cmd);
-        if is_query && self.void_offer.open(&self.port_feeds, self.now()).is_some() {
-            return;
+        if self.goes_out(&cmd, asked) {
+            r.push_submit(cmd);
         }
-        self.silent_ui_query_until =
-            is_query.then(|| Instant::now() + std::time::Duration::from_millis(2_200));
-        r.push_submit(cmd);
     }
 
     /// Whether the room frame lists `id` among its NPCs.
@@ -17532,6 +17543,7 @@ mod tests {
             r_arm.submit.is_empty(),
             "first x must arm abandon confirmation"
         );
+        app.quests_overlay.let_go();
         let r_ab = app.feed_input(b"x");
         assert_eq!(
             r_ab.submit,
@@ -17847,6 +17859,36 @@ mod tests {
             let order = "+helm/thrust 0".to_owned();
             assert_eq!(app.palette_entries().contains(&order), listed, "{mode}");
         }
+    }
+
+    /// CL.11 (Q-53-7): no act that spends or ends something goes out on one press, by the server's list.
+    #[test]
+    fn every_act_of_the_list_takes_two_presses_and_goes_out_once() {
+        for act in mush_proto::acts::ACTS {
+            let line = format!("{} {} 7 {}", act.command, act.words, act.ends);
+            let mut app = app();
+            // Which orders of a ship are on is not asked here: that is Q-53-1.
+            let press = |app: &mut TuiApp| app.goes_out(&line, false);
+            assert!(!press(&mut app), "{line}");
+            assert!(!press(&mut app), "a key held down: {line}");
+            app.asks_key.let_go();
+            assert!(press(&mut app), "{line}");
+            assert!(!press(&mut app), "the third is a first one again: {line}");
+            app.asks_key.let_go();
+            app.asks.wait(
+                line.clone(),
+                Instant::now() - std::time::Duration::from_secs(8),
+            );
+            assert!(!press(&mut app), "it has run out: {line}");
+            assert!(app.goes_out(&line, true), "its desk has asked: {line}");
+        }
+        let mut app = app();
+        let mut r = InputResult::default();
+        app.submit_ui_command("+quest/abandon #1=k".to_owned(), &mut r);
+        app.submit_ui_command("+quest/abandon #2=k".to_owned(), &mut r);
+        app.submit_ui_command("+credit".to_owned(), &mut r);
+        assert_eq!(r.submit, ["+credit"], "another line asks anew");
+        assert!(super::super::frame_text(&mut app, 160, 40).contains("gives the quest up"));
     }
 
     /// **A slot of the bar and a line of the palette follow the rows** (CL.8e): the gunner of the
@@ -19226,9 +19268,10 @@ mod tests {
                 "width": 10,
                 "height": 10,
                 "site": {
-                    "family": "carbon",
+                    "family": "carbon feedstock",
+                    "family_word": "carbon",
                     "readings": [
-                        { "target": "B", "line": "B · 140 m N — rich carbon_ore pocket" }
+                        { "target": "B", "family": "carbon", "line": "B · 140 m N — rich carbon_ore pocket" }
                     ]
                 }
             }),
@@ -19241,7 +19284,7 @@ mod tests {
                 "height": 28,
                 "ground": {
                     "sites": [
-                        { "venue": "commons", "site": "Freeport Commons", "here": false, "best": null, "best_line": "", "tenure": "open" }
+                        { "venue": "commons", "site": "Freeport Commons", "here": false, "best_family": null, "open_block_count": 16 }
                     ]
                 }
             }),
@@ -21045,9 +21088,9 @@ mod tests {
                         "letter": "A",
                         "site": "Freeport Commons",
                         "venue": "commons",
-                        "tenure": "open",
+                        "open_block_count": 16,
                         "here": false,
-                        "best": "carbon"
+                        "best_family": "carbon"
                     }]
                 }
             }),
@@ -22121,30 +22164,6 @@ mod tests {
         app.set_clock(|| 52_201 + CHAT_OFFER_LIFE_S);
         let _ = super::super::frame_text(&mut app, 120, 34);
         assert!(app.chat_offers().is_empty(), "the other is an hour old");
-    }
-
-    /// B-360: an open desk hides the answers to its own queries, but not the answer to what the
-    /// player then does there.
-    #[test]
-    fn a_desk_command_ends_the_silence_of_its_queries() {
-        let mut app = app();
-        assert_eq!(app.feed_input(b"\x1b[24~").submit, [""; 0]);
-        let mut r = InputResult::default();
-        app.submit_ui_command("+claim/list".to_owned(), &mut r);
-        assert_eq!(r.submit, ["+claim/list"]);
-        let before = app.scrollback.len();
-        app.apply_event(&OutputEvent::Sys(RichText::plain("You hold no claim.")));
-        assert_eq!(
-            app.scrollback.len(),
-            before,
-            "a query's answer is the desk's"
-        );
-        let r = app.feed_input(b"3\r");
-        assert_eq!(r.submit, ["+record"]);
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "The Registry has nothing against you.",
-        )));
-        assert_eq!(app.scrollback.len(), before + 1, "the player's own answer");
     }
 
     /// B-361: while a desk is open no key acts behind it, and the key that opened it closes it.

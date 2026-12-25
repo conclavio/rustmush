@@ -393,6 +393,8 @@
             Walk → {routeCrumb.nextRoomName} ({routeCrumb.hops}h)
           {/if}
         </button>
+      {:else if suggested?.command.startsWith("+coop/refit")}
+        <button type="button" class="tbtn primary" onclick={() => app.tacsim.executeUiOrMushAction("ui:open_yard")}>Show the Co-op Yard</button>
       {:else if suggested && !isBlockedTrackerCmd(suggested.command)}
         <button
           type="button"

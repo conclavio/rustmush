@@ -1,0 +1,174 @@
+{
+  "offers": {
+    "rows": [
+      {
+        "accept_blocked_text": null,
+        "act": "plain",
+        "can_accept": true,
+        "command": "+passage/accept #805=30000.991.979a736e4e1bb0d6c95606dc",
+        "ends": {
+          "at": 991,
+          "clock": "utc"
+        },
+        "from": {
+          "id": "#805",
+          "name": "Nadia Okafor-Sato"
+        },
+        "id": "accept_fare:#805.991.30000",
+        "row": null,
+        "terms": {
+          "fare_minor": 30000,
+          "fare_text": "300.00cr",
+          "hull_id": "#411",
+          "hull_name": "Bar Moth",
+          "to": {
+            "port": "stickney_port",
+            "port_name": "Stickney Yards",
+            "venue": "stickney"
+          }
+        },
+        "verb": "accept_fare"
+      },
+      {
+        "accept_blocked_text": null,
+        "act": "plain",
+        "can_accept": null,
+        "command": "+quest/accept #325=991.a9a6436fd2f1789420b118a736aa52816e42db7b3f2333a46e3c68f054376633",
+        "ends": {
+          "at": 991,
+          "clock": "utc"
+        },
+        "from": null,
+        "id": "accept_quest:#325.tacsim.quests.first_steps/quest.ma_connections.991",
+        "row": {
+          "feed": "tacsim.quests",
+          "list": "available",
+          "match": {
+            "giver_id": "#325",
+            "key": "tacsim.quests.first_steps/quest.ma_connections"
+          },
+          "params": {},
+          "section": null
+        },
+        "terms": null,
+        "verb": "accept_quest"
+      },
+      {
+        "accept_blocked_text": null,
+        "act": "spending",
+        "can_accept": null,
+        "command": "+market/accept 1",
+        "ends": {
+          "at": 3991,
+          "clock": "utc"
+        },
+        "from": null,
+        "id": "accept_quote:1",
+        "row": {
+          "feed": "port.finance",
+          "list": "my_orders",
+          "match": {
+            "id": 1
+          },
+          "params": {},
+          "section": "my_orders"
+        },
+        "terms": null,
+        "verb": "accept_quote"
+      },
+      {
+        "accept_blocked_text": null,
+        "act": "spending",
+        "can_accept": null,
+        "command": "+sortie/hire #802=dd7b4e7013c8d7dffd64fbf2f978dcb83d70f026cccdeb7b3e21c496dba767b1",
+        "ends": null,
+        "from": null,
+        "id": "hire_crew:#802.dd7b4e7013c8",
+        "row": {
+          "feed": "port.jobs",
+          "list": "crew_for_hire",
+          "match": {
+            "person.id": "#802"
+          },
+          "params": {},
+          "section": "crew_for_hire"
+        },
+        "terms": null,
+        "verb": "hire_crew"
+      },
+      {
+        "accept_blocked_text": null,
+        "act": "spending",
+        "can_accept": null,
+        "command": "+sortie/hire #803=ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23",
+        "ends": null,
+        "from": null,
+        "id": "hire_crew:#803.ca1d3a514ffc",
+        "row": {
+          "feed": "port.jobs",
+          "list": "crew_for_hire",
+          "match": {
+            "person.id": "#803"
+          },
+          "params": {},
+          "section": "crew_for_hire"
+        },
+        "terms": null,
+        "verb": "hire_crew"
+      },
+      {
+        "accept_blocked_text": null,
+        "act": "spending",
+        "can_accept": null,
+        "command": "+sortie/hire #804=3c1823228fbac16e371528bd098d47ba8218f63cf42cd8f4aca5cbbb6e42ec44",
+        "ends": null,
+        "from": null,
+        "id": "hire_crew:#804.3c1823228fba",
+        "row": {
+          "feed": "port.jobs",
+          "list": "crew_for_hire",
+          "match": {
+            "person.id": "#804"
+          },
+          "params": {},
+          "section": "crew_for_hire"
+        },
+        "terms": null,
+        "verb": "hire_crew"
+      },
+      {
+        "accept_blocked_text": null,
+        "act": "plain",
+        "can_accept": null,
+        "command": "+survey/accept ahuna-a go",
+        "ends": {
+          "at": 991,
+          "clock": "utc"
+        },
+        "from": null,
+        "id": "accept_survey:ahuna-a.991",
+        "row": {
+          "feed": "port.jobs",
+          "list": "board",
+          "match": {
+            "job": "ahuna-a"
+          },
+          "params": {
+            "kind": "survey",
+            "venue": "ceres"
+          },
+          "section": "board"
+        },
+        "terms": null,
+        "verb": "accept_survey"
+      }
+    ],
+    "total": 7,
+    "truncated": false
+  },
+  "schema": {
+    "id": "panel.offers",
+    "retain": "latest",
+    "version": 1
+  }
+}

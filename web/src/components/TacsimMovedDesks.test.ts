@@ -27,7 +27,7 @@ afterEach(() => {
 
 async function press(label: string): Promise<void> {
   server.app.tacsim.openModal("trade");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
   await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
   await pass();
@@ -55,4 +55,12 @@ it("Market opens the board of the port, and sends nothing", async () => {
   expect(server.app.tacsim.activeModal).toBe("trade");
   expect(screen.queryByLabelText("governed core shop")).toBeNull();
   expect(screen.getByLabelText("filter exchange listings")).toBeTruthy();
+}, 60_000);
+
+it("Claims opens the quarry, where the claims are, and sends nothing", async () => {
+  server.deliver("hello", { proto: 1, server: "test", features: [], panels: ["site.map"] });
+  await press("Claims");
+  expect(server.commands).toEqual([]);
+  expect(server.app.screens.active).toBe("quarry");
+  expect(server.app.tacsim.activeModal).toBeNull();
 }, 60_000);

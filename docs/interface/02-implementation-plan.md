@@ -2305,6 +2305,8 @@ Six standing rules:
   bars built since depart from this. The web client's (`ContextActionBar.svelte`)
   sends a slot's command on a bare digit 1 to 8. The TUI's prefills on Shift+1
   to 8, but its slot for leaving the helm sends `+helm/station off` at once.)*
+  *(Q-53-7, 2026-12-21: this rule is for keys. A button sends a plain act on one press, and an act that spends or
+  ends something, by the list in `crates/mush-proto/src/acts.rs`, asks for a second one.)*
 - **D-I-19** **Exits are nav keys on the scene screen** (owner 2026-09-05).
   A one-letter exit name or alias in the current `RoomView` binds that
   letter while the scene screen shows; the binding is rebuilt on every

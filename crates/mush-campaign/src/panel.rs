@@ -32,7 +32,10 @@ use mush_core::module::{ModError, Registrar};
 use mush_core::panel_wire::{
     FeedFrame, NO_CAP, Sections, capped, decode_closed_params, gated, merged, panel_reply,
 };
-use mush_core::{CmdError, ObjId, ObjKind, PanelSectionHandle, QueryHandler, World};
+use mush_core::{
+    CmdError, HookReadContext, ObjId, ObjKind, OfferBody, OfferEnd, OfferVerb, PanelOffer,
+    PanelSectionHandle, QueryHandler, World,
+};
 use mush_org::PrincipalId;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
@@ -90,6 +93,7 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     // Never pushed, so the handle is dropped.
     drop(reg.panel_feed(CAMPAIGN_FEED)?);
     reg.query_handler(CAMPAIGN_FEED, Arc::new(CampaignQuery))?;
+    reg.panel_offers(open_seats);
     reg.state(counts);
     Ok(())
 }
@@ -216,6 +220,30 @@ fn seats(w: &World, who: ObjId) -> Value {
     capped(seats_for(w, who, None), NO_CAP, |(offer, standing)| {
         seat_row(w, who, offer, standing)
     })
+}
+
+/// The seats that `who` can still take, for `panel.offers`: each points at its row here.
+fn open_seats(hook: &HookReadContext<'_>, who: ObjId) -> Vec<PanelOffer> {
+    seats_for(hook.world(), who, None)
+        .into_iter()
+        .filter(|(_, standing)| *standing == SeatStanding::Open)
+        .map(|(offer, _)| {
+            let (operation, seat) = (offer.operation.0, offer.id.0);
+            PanelOffer {
+                verb: OfferVerb::AcceptSeat,
+                key: format!("{operation}.{seat}"),
+                command: format!("+seat/accept {operation}/{seat}"),
+                ends: Some(OfferEnd::Ic(offer.expires.at)),
+                body: OfferBody::Row {
+                    feed: CAMPAIGN_FEED,
+                    section: Some(SEATS),
+                    params: json!({}),
+                    list: SEATS,
+                    row: json!({ "operation_id": operation, "seat_id": seat }),
+                },
+            }
+        })
+        .collect()
 }
 
 /// One seat, as `+seat/list` tells it. Whoever is asked to consent reads what they consent to.

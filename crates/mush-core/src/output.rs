@@ -16,7 +16,7 @@ use crate::cmd::{CmdError, Registry};
 use crate::engine::Deferred;
 use crate::flags::{Flags, Powers};
 use crate::module::perceives_via;
-use crate::obj::{ObjId, ObjKind};
+use crate::obj::{GOD, ObjId, ObjKind};
 use crate::perm;
 use crate::world::World;
 
@@ -292,6 +292,7 @@ impl Outbox {
     /// between the game's own `before` and `after`. The words are marked
     /// ([`mush_proto::PLAYER_TEXT_TAG`]), so no client reads a command, a price
     /// or a state from them.
+    /// `author` is who wrote them, where the line names them to this reader anyway.
     pub fn player_text_to_actor(
         &mut self,
         actor: ObjId,
@@ -299,10 +300,13 @@ impl Outbox {
         before: &str,
         words: &str,
         after: &str,
+        author: Option<ObjRef>,
     ) {
         self.to_actor(
             actor,
-            OutputEvent::Sys(RichText::with_player_text(tag, before, words, after)),
+            OutputEvent::Sys(RichText::with_player_text(
+                tag, before, words, after, author,
+            )),
         );
     }
 
@@ -324,7 +328,7 @@ impl Outbox {
         now_ms: i64,
         severity: NoticeSeverity,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<RichText>,
         action: Option<(&str, &str)>,
     ) {
         static NEXT_NOTICE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -336,7 +340,7 @@ impl Outbox {
                 id,
                 severity,
                 category: SmolStr::new_static(category),
-                text: RichText::plain(&text),
+                text,
                 action: action.map(|(label, prefill)| NoticeAction {
                     label: label.to_string(),
                     prefill: prefill.to_string(),
@@ -352,7 +356,7 @@ impl Outbox {
         actor: ObjId,
         now_ms: i64,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice_to_actor(actor, now_ms, NoticeSeverity::Info, category, text, action);
@@ -364,7 +368,7 @@ impl Outbox {
         actor: ObjId,
         now_ms: i64,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice_to_actor(actor, now_ms, NoticeSeverity::Warn, category, text, action);
@@ -376,7 +380,7 @@ impl Outbox {
         actor: ObjId,
         now_ms: i64,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice_to_actor(
@@ -390,13 +394,17 @@ impl Outbox {
     }
 
     /// Cut a notice's text to [`MAX_NOTICE_TEXT_BYTES`] on a char boundary.
-    fn bound_notice_text(mut text: String) -> String {
-        if text.len() > MAX_NOTICE_TEXT_BYTES {
-            let mut cut = MAX_NOTICE_TEXT_BYTES;
-            while !text.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            text.truncate(cut);
+    fn bound_notice_text(mut text: RichText) -> RichText {
+        let mut left = MAX_NOTICE_TEXT_BYTES;
+        for span in &mut text.0 {
+            let whole = span.text.len();
+            span.text.truncate(span.text.floor_char_boundary(left));
+            // Nothing follows a cut.
+            left = if span.text.len() < whole {
+                0
+            } else {
+                left - whole
+            };
         }
         text
     }
@@ -428,9 +436,7 @@ impl Outbox {
                 DeliveryClass::OnAbort,
                 Audience::Actor(actor),
                 // The empty span in front keeps the line an error for the clients.
-                OutputEvent::Sys(
-                    RichText::tag("error", "").tagged(mush_proto::PLAYER_TEXT_TAG, words),
-                ),
+                OutputEvent::Sys(RichText::tag("error", "").span(Span::player_text(words, None))),
             ),
             e => self.error(actor, e.to_string()),
         }
@@ -721,6 +727,17 @@ pub fn obj_ref(w: &World, id: ObjId) -> ObjRef {
     ObjRef::new(id.to_string(), display_name(w, id))
 }
 
+/// What `speaker` says, for an event that names them as its `actor`: marked as a person's words
+/// ([`mush_proto::PLAYER_TEXT_TAG`]), but for an NPC, whose words are the game's.
+#[must_use]
+pub fn spoken(w: &World, speaker: ObjId, words: &str) -> RichText {
+    if w.get(speaker).is_some_and(|o| o.kind == ObjKind::Npc) {
+        RichText::plain(words)
+    } else {
+        Span::player_text(words, None).into()
+    }
+}
+
 /// A [`Span`] carrying the object's display name, semantically tagged by
 /// its kind — the building block for MUSH-style narrative lines.
 #[must_use]
@@ -763,10 +780,15 @@ pub fn room_view(
     let inside = w.get(looker).and_then(|o| o.location) == Some(room);
     let room_privileged = see_hidden || perm::controls(w, looker, room);
 
-    let desc = w.attr(room, "desc").and_then(|a| a.as_text()).map_or_else(
-        || RichText::plain("You see nothing special."),
-        RichText::plain,
-    );
+    // What the packs write is God's. Any other description is a person's, who can be a tenant.
+    let desc = w
+        .attr(room, "desc")
+        .and_then(|a| Some((a.owner, a.as_text()?)));
+    let desc = match desc {
+        None => RichText::plain("You see nothing special."),
+        Some((GOD, text)) => RichText::plain(text),
+        Some((_, text)) => Span::player_text(text, None).into(),
+    };
 
     let hide_contents = !room_privileged
         && (r.flags.contains(Flags::DARK) || (r.flags.contains(Flags::OPAQUE) && !inside));

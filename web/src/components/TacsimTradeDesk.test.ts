@@ -40,7 +40,7 @@ const text = () => document.body.textContent!;
 
 async function open(kind: "trade" | "coop" | "inventory", tab?: string) {
   server.app.tacsim.openModal(kind);
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   if (tab) await press(tab);
   // The second time for the passage, which waits for the ports that she can clear for.
   await pass();
@@ -321,16 +321,18 @@ it("sends nothing of the market while a run of commands goes out, and lets go wh
   server.app.tacsim.sellListing(ask!, 1);
   expect(server.commands).toHaveLength(1);
 
-  server.app.tacsim.notifyBatchReceipt();
-  server.app.tacsim.notifyBatchReceipt();
+  finance()["my_orders"] = list(ownOrder({ id: 88, total_minor: 100, state: "settled" }), ownOrder({ id: 89, total_minor: 100 }));
   await pass();
   expect(server.commands).toEqual(["+market/accept #88", "+market/accept #89"]);
-  expect(held().map(({ disabled }) => disabled)).toEqual([false, false, false, false]);
+  server.app.tacsim.batch.stop(null);
+  await tick();
+  expect([button("Withdraw"), ...screen.getAllByRole<HTMLButtonElement>("button", { name: "Accept Quote" })].map(({ disabled }) => disabled)).toEqual([false, false]);
   server.app.tacsim.sellListing(ask!, 1);
   expect(server.commands).toHaveLength(3);
 });
 
 it.each([true, false])("the advisor sells and loads nothing while a run goes out (a player's own bid: %s)", async (personal) => {
+  finance()["my_listings"] = { ...list(ownListing({ id: 5 }), ownListing({ id: 6 })), open_listing_count: 2, max_listings: 32 };
   const stowage = (trade()["ship"] as Json)["stowage"] as Json;
   const [metals] = stowage["items"] as Json[];
   stowage["charter_locked"] = false;
@@ -352,15 +354,15 @@ it.each([true, false])("the advisor sells and loads nothing while a run goes out
   const second = personal ? "Sell Locker" : "Load to Sell";
   expect(buttons().map((node) => node.textContent!.trim().replace(/ [x×]\d+/, ""))).toEqual(["Sell Local", second, "Sell Peak", second]);
   server.commands.length = 0;
-  const run = server.app.tacsim.batchDispatcher;
-  run.enqueue(["+market/withdraw 5", "+market/withdraw 6"], (cmd) => server.app.submit(cmd));
+  const run = server.app.tacsim.batch;
+  run.start(["+market/withdraw 5", "+market/withdraw 6"], (cmd) => server.app.submit(cmd), () => {});
   // Pressed before the window is drawn again, twice for those that ask first.
   for (const node of [...buttons(), ...buttons()]) node.click();
   await tick();
   expect(buttons().map(({ disabled }) => disabled)).toEqual([true, true, true, true]);
   expect(server.commands).toEqual(["+market/withdraw 5"]);
 
-  run.clear();
+  run.stop(null);
   await tick();
   expect(buttons().map(({ disabled }) => disabled)).toEqual([false, false, false, false]);
   buttons()[1]!.click();
@@ -479,19 +481,20 @@ it("buys fuel and stores in the hold's window on the second press, and once, how
   await pressIn(/^Turnaround All/);
   expect(server.commands).toEqual([]);
   await pressIn(/^Confirm Turnaround All/);
+  await pass();
   expect(server.commands).toHaveLength(1);
   // The second line has not gone out yet, and the board may be read again meanwhile.
   await pass(2_000);
   expect(buttons().map((node) => node.disabled)).toEqual([true, true, true]);
   expect(buttons()[2]!.textContent!.trim()).toBe("Sent — waiting for the game");
-  server.deliver("sys", [{ text: "Queued." }]);
-  server.deliver("sys", [{ text: "Done." }]);
-  await tick();
+  finance()["my_orders"] = list(ownOrder({ id: 91, state: "paid" }));
+  server.change("port.finance/my_orders");
+  await pass();
   expect(server.commands).toHaveLength(2);
   expect(buttons()[0]!.disabled).toBe(true);
-  server.deliver("sys", [{ text: "Queued." }]);
-  server.deliver("sys", [{ text: "Done." }]);
-  await tick();
+  finance()["my_orders"] = list(ownOrder({ id: 91, state: "paid" }), ownOrder({ id: 92, state: "paid" }));
+  server.change("port.finance/my_orders");
+  await pass();
   // The run is over, and what is on the screen is still from before it.
   expect(buttons()[2]!.disabled).toBe(true);
   await pass();
@@ -503,7 +506,8 @@ it("gives the buttons back when the run of a purchase stops", async () => {
   await open("inventory");
   await press(/^Turnaround All/);
   await press(/^Confirm Turnaround All/);
-  // No answer to the first line within its time ends the run.
+  await pass();
+  // Nothing shows that the first purchase is done within its time, and that ends the run.
   await pass(8_000);
   await pass();
   expect(button(/^Turnaround All/).disabled).toBe(false);

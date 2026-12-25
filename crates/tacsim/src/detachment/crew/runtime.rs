@@ -41,6 +41,16 @@ impl ShownOffers {
         self.0.get(&(viewer, npc)).copied()
     }
 }
+/// Whether `+sortie/crew` showed `viewer` anybody.
+pub(crate) fn was_shown_any(w: &World, viewer: ObjId) -> bool {
+    let theirs = (viewer, ObjId(0))..=(viewer, ObjId(u32::MAX));
+    w.module_state::<ShownOffers>()
+        .is_some_and(|shown| shown.0.range(theirs).next().is_some())
+}
+/// The terms of `npc` that `+sortie/crew` last showed `viewer`.
+pub(crate) fn shown_offer(w: &World, viewer: ObjId, npc: ObjId) -> Option<CanonicalHash> {
+    w.module_state::<ShownOffers>()?.shown(viewer, npc)
+}
 fn bad(e: impl std::fmt::Display) -> ModError {
     ModError::msg(e.to_string())
 }

@@ -4329,6 +4329,21 @@ fn a_seat_is_told_to_whoever_reads_it() {
             let expected = told.split_whitespace().any(|one| one == name);
             assert_eq!(old.1 != new.1, expected, "{what}: {name}: {new:?}");
             assert_eq!(old.0 != new.0, expected, "{what}: {name}: {new:?}");
+            // Doc 53 unit CL.10a: `panel.offers` points them at each seat that nobody has, and at no other.
+            let open = new.0.iter().filter(|row| row["state"] == "open");
+            let open: Vec<Value> = open
+                .map(
+                    |row| json!({ "operation_id": row["operation_id"], "seat_id": row["seat_id"] }),
+                )
+                .collect();
+            let offers = tw.panel_offers(who);
+            let at: Vec<&Value> = offers.iter().map(|offer| &offer["row"]["match"]).collect();
+            assert_eq!(at, open.iter().collect::<Vec<_>>(), "{what}: {name}");
+            for offer in &offers {
+                let at = &offer["row"]["match"];
+                let line = format!("+seat/accept {}/{}", at["operation_id"], at["seat_id"]);
+                assert_eq!(offer["command"], line);
+            }
         }
     }
 }

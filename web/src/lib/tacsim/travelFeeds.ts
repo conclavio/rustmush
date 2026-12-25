@@ -35,7 +35,7 @@ export function secondsSince(frame: Row, nowMs: number): number {
 }
 
 /** The real seconds until `at`, both by one clock of the server, `passed` seconds after the answer. */
-function secondsTo(at: unknown, now: unknown, rate: number, passed: number): number | null {
+export function secondsTo(at: unknown, now: unknown, rate: number, passed: number): number | null {
   const [then, read] = [numberIn(at), numberIn(now)];
   return then === null || read === null ? null : (then - read) / rate - passed;
 }

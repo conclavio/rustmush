@@ -899,38 +899,29 @@ pub fn diff_trade_deltas(prev: TradeDeltaSnapshot, curr: TradeDeltaSnapshot) -> 
     out
 }
 
-/// Yield grade classification for Quarry sounding pins (Waves D, M, LV), the best first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum SoundingYieldGrade {
-    Rich,
-    Moderate,
-    Trace,
-    Barren,
+/// The grades that the server names, the best first.
+const GRADES: [&str; 4] = ["rich", "fair", "lean", "barren"];
+
+/// How good the best is that a reading can be, 0 for the best. One without a grade comes last.
+#[must_use]
+pub fn grade_rank(reading: &Value) -> usize {
+    let grade = reading["grade"].as_str();
+    let known = GRADES.iter().position(|known| Some(*known) == grade);
+    known.unwrap_or(GRADES.len())
 }
 
-/// Classify a `site.readings[].line` into a yield grade for color-coded sounding pins.
+/// The grade of a reading in words, "Fair or lean" for a field that reads two. The twins are `yieldBadge` on the web and
+/// Unity's `GradeWords`.
 #[must_use]
-pub fn classify_sounding_yield_grade(line: &str) -> SoundingYieldGrade {
-    let low = line.to_ascii_lowercase();
-    if low.contains("barren") || low.contains("empty") || low.contains("none") || low.contains("0%")
-    {
-        SoundingYieldGrade::Barren
-    } else if low.contains("rich")
-        || low.contains("high")
-        || low.contains("bonanza")
-        || low.contains("vein")
-        || low.contains("dense")
-    {
-        SoundingYieldGrade::Rich
-    } else if low.contains("moderate")
-        || low.contains("good")
-        || low.contains("fair")
-        || low.contains("medium")
-    {
-        SoundingYieldGrade::Moderate
-    } else {
-        SoundingYieldGrade::Trace
-    }
+pub fn grade_words(reading: &Value) -> String {
+    let Some(grade) = GRADES.get(grade_rank(reading)) else {
+        return "Unknown".to_owned();
+    };
+    let words = match reading["grade_low"].as_str() {
+        Some(low) if low != *grade => format!("{grade} or {low}"),
+        _ => (*grade).to_owned(),
+    };
+    super::sheet::capitalize(&words)
 }
 
 /// Quarry 4-stage workflow pipeline summary + nearest rich pocket drive hint (Waves D, M, LV).
@@ -957,26 +948,12 @@ pub fn evaluate_quarry_pipeline(
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
     let has_readings = !readings.is_empty();
-    let any_drilling = rigs.iter().any(|r| {
-        r.pointer("/run/text")
-            .and_then(Value::as_str)
-            .is_some_and(|s| !s.is_empty())
-    });
-    let claim_active = site
-        .get("claim")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty())
-        || site
-            .get("hold")
-            .and_then(|h| h.get("line"))
-            .and_then(Value::as_str)
-            .is_some_and(|s| s.to_ascii_lowercase().contains("claim"));
-
+    let any_drilling = rigs.iter().any(|rig| rig["run"].is_object());
     let stage_idx = if ore_stowed == Some(true) {
         4
     } else if any_drilling {
         3
-    } else if claim_active || has_readings {
+    } else if has_readings {
         2
     } else {
         1
@@ -999,32 +976,15 @@ pub fn evaluate_quarry_pipeline(
         mark(4, "Recover & Sell")
     );
 
-    // The readings come nearest first: offer the nearest Rich one, else the nearest Moderate one.
-    let mut nearest_pocket_hint = None;
-    for r in readings {
-        let text = r.get("line").and_then(Value::as_str).unwrap_or("");
-        let grade = classify_sounding_yield_grade(text);
-        if grade == SoundingYieldGrade::Rich
-            || grade == SoundingYieldGrade::Moderate && nearest_pocket_hint.is_none()
-        {
-            let tag = r
-                .get("letter")
-                .and_then(Value::as_str)
-                .or_else(|| text.split_whitespace().next())
-                .unwrap_or("A");
-            let grade_lbl = if grade == SoundingYieldGrade::Rich {
-                "Rich"
-            } else {
-                "Moderate"
-            };
-            nearest_pocket_hint = Some(format!(
-                "Best Pocket [{tag}] ({grade_lbl}): +tv/1 drive {tag}  |  +claim / +registry"
-            ));
-            if grade == SoundingYieldGrade::Rich {
-                break;
-            }
-        }
-    }
+    // The readings come nearest first: offer the nearest rich one, else the nearest fair one.
+    let nearest = |rank: usize| readings.iter().find(|reading| grade_rank(reading) == rank);
+    let nearest_pocket_hint = nearest(0).or_else(|| nearest(1)).and_then(|reading| {
+        let target = reading["target"].as_str()?;
+        let grade = grade_words(reading);
+        Some(format!(
+            "Best Pocket [{target}] ({grade}): +tv/1 drive {target}  |  +claim / +registry"
+        ))
+    });
 
     Some(QuarryPipelineSummary {
         stage_idx,
@@ -1249,7 +1209,7 @@ mod tests {
             &json!({
                 "site": {
                     "rigs": [],
-                    "readings": [{"letter": "B", "line": "B metal_ore rich vein"}]
+                    "readings": [{"target": "B", "grade": "rich", "grade_low": "rich"}]
                 }
             }),
             Some(false),
@@ -1314,15 +1274,38 @@ mod tests {
     /// B-369: with only fair readings the hint names the nearest, which comes first.
     #[test]
     fn the_best_pocket_is_the_nearest_of_its_grade() {
-        let hint = |lines: &[&str]| {
-            let readings: Vec<Value> = lines.iter().map(|l| json!({ "line": l })).collect();
+        let hint = |readings: &[(&str, &str)]| {
+            let readings: Vec<Value> = readings
+                .iter()
+                .map(|(target, grade)| json!({ "target": target, "grade": grade }))
+                .collect();
             evaluate_quarry_pipeline(&json!({ "site": { "readings": readings } }), None)
                 .and_then(|p| p.nearest_pocket_hint)
-                .expect("a hint")
         };
-        let fair = ["A12 fair metals 100 m N", "B40 fair metals 900 m N"];
-        assert!(hint(&fair).starts_with("Best Pocket [A12] (Moderate)"));
-        let rich = [fair[0], fair[1], "C7 rich metals 1200 m E"];
-        assert!(hint(&rich).starts_with("Best Pocket [C7] (Rich)"));
+        let starts = |readings: &[(&str, &str)], words: &str| {
+            let hint = hint(readings).expect("a hint");
+            assert!(hint.starts_with(words), "{hint}");
+        };
+        let fair = [("A12", "fair"), ("B40", "fair")];
+        starts(&fair, "Best Pocket [A12] (Fair)");
+        starts(
+            &[fair[0], fair[1], ("C7", "rich")],
+            "Best Pocket [C7] (Rich)",
+        );
+        assert_eq!(hint(&[("A1", "lean"), ("A2", "barren")]), None);
+    }
+
+    /// The terminal says a grade as the other clients do (CL.38b).
+    #[test]
+    fn a_grade_reads_the_same_as_on_the_other_clients() {
+        let words = super::super::recorded_server::sample("../field_desk_words.json");
+        let cases = words["cases"].as_array().expect("cases").iter();
+        let cases: Vec<_> = cases.filter(|case| case["desk"] == "grades").collect();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let readings = case["set"]["/site/readings"].as_array().expect("readings");
+            let said: Vec<_> = readings.iter().map(grade_words).collect();
+            assert_eq!(json!(said), case["words"], "{}", case["name"]);
+        }
     }
 }

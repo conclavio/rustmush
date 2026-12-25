@@ -66,7 +66,6 @@ namespace TacSim.UI
 
         public event Action<string, string, string, string, bool, PlayerAvatarPreset> OnAuthSubmitted;
         public event Action<MushAuthSession, MushCharacterSlot, PlayerAvatarPreset> OnCharacterSelected;
-        public bool IsSubmittingTypedChat { get; private set; }
         public event Action<string> OnCommandSubmitted;
         public event Action<bool> OnComposingChanged;
         public event Action OnRefreshTradeRequested;
@@ -180,6 +179,7 @@ namespace TacSim.UI
         {
             EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen ? ActiveTradeTab : (TradeTerminalTab?)null);
             CharacterSheet?.FollowFeeds(feeds);
+            GroundChart?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
             bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
             bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
@@ -190,8 +190,9 @@ namespace TacSim.UI
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
             PlanDraft.Tick();
             _hullsFeed.Follow(trades || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false), feeds);
-            if (Time.unscaledTime < _askForecastsAt) return;
-            _askForecastsAt = float.MaxValue;
+            if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing) DrawSailingPlan();
+            if (Time.unscaledTime < _askHullsAt) return;
+            _askHullsAt = float.MaxValue;
             _hullsFeed.Refresh();
         }
 
@@ -202,7 +203,8 @@ namespace TacSim.UI
             if (trade) NoteShipAndPort();
             ReadHulls(_hullsFeed.View("hulls"));
             EconomyPanels?.ReadFeeds(trade);
-            Overlays?.RefreshSimHistory();
+            GroundChart?.ReadFeeds();
+            Overlays?.ReadFeeds();
             SolarMap?.ReadLicense();
             CoopOffer.Draw();
             DetailLicense.Draw();
@@ -218,8 +220,10 @@ namespace TacSim.UI
         }
 
         private PortSectionView _hullsView = PortSectionView.Loading;
-        /// <summary>When a player who asked too often gets the forecasts of the plan again.</summary>
-        private float _askForecastsAt = float.MaxValue;
+        /// <summary>When a player who asked too often gets the forecasts of the plan again, or the end of a leg has passed.</summary>
+        private float _askHullsAt = float.MaxValue;
+        /// <summary>When the times of a passage read anew.</summary>
+        private float _drawLegsAt = float.MaxValue;
         /// <summary>The filed sailing plan of the ship that the player commands.</summary>
         public TacSimSailingPlan SailingPlan { get; private set; } = new TacSimSailingPlan();
 
@@ -228,7 +232,11 @@ namespace TacSim.UI
             if (ReferenceEquals(view, _hullsView)) return;
             _hullsView = view;
             SailingPlan = TacSimSailingPlan.Read(view);
-            _askForecastsAt = !view.Old && SailingPlan.ForecastsInSecs is long secs ? Time.unscaledTime + secs : float.MaxValue;
+            double since = TacSimTravelFeeds.SecondsSince(view.Frame, Time.unscaledTime);
+            double? leg = view.Data == null ? null : TacSimVoyageLegs.NextIn(view.Data, view.Frame) - since;
+            _drawLegsAt = leg.HasValue ? Time.unscaledTime : float.MaxValue;
+            _askHullsAt = !view.Old && SailingPlan.ForecastsInSecs is long secs ? Time.unscaledTime + secs : float.MaxValue;
+            if (!view.Old && leg > 0) _askHullsAt = Math.Min(_askHullsAt, Time.unscaledTime + (float)leg.Value);
             if (EconomyPanels != null) EconomyPanels.SailingPlan = SailingPlan;
             CharacterSheet?.ShowSailingPlan(SailingPlan);
             OpsDirectory?.ShowSailingPlan(SailingPlan);
@@ -326,7 +334,7 @@ namespace TacSim.UI
         private const string PrefShowCommsTimestamps = "TacSim.ShowCommsTimestamps";
 
         public bool ShowCommsTimestamps { get; private set; }
-        // Review B-154: Commit-paced sequential batch queue for Exchange Sell All & Fuel+Stores Top Up All.
+        /// <summary>The run that sells all of the hold, or buys fuel and stores at the Exchange.</summary>
         public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
         public bool IsCommsSearchOpen => _commsSearchRow != null && _commsSearchRow.activeSelf;
         public string CommsSearchQuery => _commsSearchQuery ?? string.Empty;
@@ -2470,8 +2478,8 @@ namespace TacSim.UI
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
                 _twice.Disarm();
-                EconomyPanels?.BatchQueue.Clear();
-                BatchQueue.Clear();
+                EconomyPanels?.BatchQueue.Stop("The window closed.");
+                BatchQueue.Stop("The window closed.");
             });
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-118f, -42f), new Vector2(-16f, -10f));
 
@@ -3191,11 +3199,24 @@ namespace TacSim.UI
                 SceneIntelModal.SetOpen(true);
                 SceneIntelModal.SelectTab(tab);
             };
+            EconomyPanels.OnClaimsRequested += OpenClaims;
+            EconomyPanels.OnConditionRequested += () =>
+            {
+                CharacterSheet.SetOpen(true);
+                CharacterSheet.SelectTab(CharacterSheetTab.Pilot);
+            };
             EconomyPanels.OnLawReceiptsRequested += () => SocialModal.SetOpen(true, SocialModalTab.LogAndLaw);
 
             _sailingTabBody.SetActive(false);
             BuildTradeHelpView();
             _tradePanel.SetActive(false);
+        }
+
+        /// <summary>Opens the claims of the player, where a block is staked, renewed and given up.</summary>
+        internal void OpenClaims()
+        {
+            GroundChart.SetOpen(true);
+            GroundChart.SetClaimsPaneOpen(true);
         }
 
         /// <summary>The help page of the trade terminal. It lies over the open tab until it is closed.</summary>
@@ -3233,8 +3254,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// Shows a help page if this line is one and the trade terminal is open. `help` sends a page as one line
-        /// with headings in it, right after a line with its title. The page never goes into the tab's log: that
-        /// log is short, and the tab draws its cards from it.
+        /// with headings in it, right after a line with its title. The page never goes into the tab's log, which is
+        /// short.
         /// </summary>
         public bool TryShowTradeHelp(string plainLine)
         {
@@ -4791,8 +4812,8 @@ namespace TacSim.UI
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
                 _twice.Disarm();
-                EconomyPanels?.BatchQueue.Clear();
-                BatchQueue.Clear();
+                EconomyPanels?.BatchQueue.Stop("The window closed.");
+                BatchQueue.Stop("The window closed.");
                 return true;
             }
             if (Overlays != null && Overlays.IsLobbyModalOpen)
@@ -5290,15 +5311,9 @@ namespace TacSim.UI
             RecordCommandHistory(line);
             _chatInput.text = string.Empty;
             SetComposingState(false);
-            IsSubmittingTypedChat = true;
-            try
-            {
-                OnCommandSubmitted?.Invoke(line);
-            }
-            finally
-            {
-                IsSubmittingTypedChat = false;
-            }
+            // What the player typed is no press of a button.
+            TacSimSecondPress.LetGo(line);
+            OnCommandSubmitted?.Invoke(line);
         }
 
         public List<string> GetRecentCommsLogLines(int maxCount = 25)
@@ -6426,13 +6441,13 @@ namespace TacSim.UI
                     if (refitHoldBlocked)
                     {
                         AddQuickBtn("[Q] Clear Hold (Exchange)", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                        AddQuickBtn("Refit Dray-P", () => OnCommandSubmitted?.Invoke("+coop/refit prospector"));
+                        AddQuickBtn("Co-op Yard", () => OnCommandSubmitted?.Invoke("ui:open_yard"));
                     }
                     else
                     {
                         AddQuickBtn(
-                            questWantsRefit ? "[Q] Refit Dray-P" : "Refit Dray-P",
-                            () => OnCommandSubmitted?.Invoke("+coop/refit prospector"),
+                            questWantsRefit ? "[Q] Co-op Yard" : "Co-op Yard",
+                            () => OnCommandSubmitted?.Invoke("ui:open_yard"),
                             questWantsRefit,
                             questWantsRefit ? QuickActionTone.Ready : QuickActionTone.Default);
                     }
@@ -7102,7 +7117,7 @@ namespace TacSim.UI
 
             if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs || tab == TradeTerminalTab.Industry)
             {
-                EconomyPanels?.IngestTabEchoLines(tab, _tabEchoLines[tab]);
+                EconomyPanels?.ShowTabLog(tab, _tabEchoLines[tab]);
                 if (tab == TradeTerminalTab.History)
                     EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
                 else if (tab == TradeTerminalTab.Jobs)
@@ -7648,6 +7663,7 @@ namespace TacSim.UI
         public void JumpFromExchangeToRefitYard()
         {
             SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
+            EconomyPanels?.ShowYard();
         }
 
         public bool TriggerExchangeQuestTurnIn()
@@ -8119,8 +8135,7 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Buys on the second press. The first one shows the total (Q-53-7). Several purchases go out in turn, and a refusal
-        /// stops the rest.
+        /// Buys on the second press. The first one shows the total (Q-53-7). Several purchases go out in turn.
         /// </summary>
         private bool Spend(Text label, List<string> buys, long totalMinor)
         {
@@ -8129,9 +8144,7 @@ namespace TacSim.UI
             if (buys.Count == 0 || IsTradeOut(sends)) return false;
             if (!_twice.PressToPay(sends, FormatTotal(totalMinor), label)) return true;
             if (buys.Count == 1) OnCommandSubmitted?.Invoke(buys[0]);
-            else BatchQueue.Enqueue(buys, cmd => OnCommandSubmitted?.Invoke(cmd),
-                onComplete: () => OnRefreshTradeRequested?.Invoke(),
-                onAbort: (_, _) => OnRefreshTradeRequested?.Invoke());
+            else BatchQueue.Enqueue(buys, cmd => OnCommandSubmitted?.Invoke(cmd), _ => OnRefreshTradeRequested?.Invoke());
             OnRefreshTradeRequested?.Invoke();
             NoteTradeSent(sends);
             RefreshTradeTerminal();
@@ -8359,9 +8372,7 @@ namespace TacSim.UI
             {
                 if (offerByCmd.TryGetValue(cmd, out var offer))
                     OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, offer.SellAll);
-            },
-                onComplete: () => OnRefreshTradeRequested?.Invoke(),
-                onAbort: (_, _) => OnRefreshTradeRequested?.Invoke());
+            }, _ => OnRefreshTradeRequested?.Invoke());
             RefreshTradeTerminal();
             return true;
         }
@@ -9080,7 +9091,7 @@ namespace TacSim.UI
                         SetRect(_exchangeSailJumpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-176f, 3f), new Vector2(-6f, -3f));
                     }
                     if (showRefitJump && _exchangeSailJumpBtnLbl != null)
-                        _exchangeSailJumpBtnLbl.text = "WORKS & REFIT";
+                        _exchangeSailJumpBtnLbl.text = "SHOW THE CO-OP YARD";
                     if (!refitReadiness.Ready && _boundTradeState != null && _boundTradeState.IsShipDockedHere && _exchangeRefitClearBtn != null)
                     {
                         for (int bIdx = 0; bIdx < _boundTradeState.Listings.Count; bIdx++)
@@ -9110,7 +9121,7 @@ namespace TacSim.UI
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";
                         if (refitReadiness.Ready)
                         {
-                            _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> <color=#55EE99><b>[REFIT HOLD CLEAR]</b></color> Cargo empty (tank & stores OK) — Ready for <b>+coop/refit prospector</b>{stepSuffix}";
+                            _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> <color=#55EE99><b>[REFIT HOLD CLEAR]</b></color> Cargo empty. The Co-op's yard says whether it refits her now.{stepSuffix}";
                         }
                         else
                         {
@@ -10580,6 +10591,9 @@ namespace TacSim.UI
             _boundTradeState.TryPlanProfit(SailingPlan.Steps, out _, out _, out string profit);
             var cards = _hullsView.State == PortSectionState.Data ? SailingPlan.Cards(profit) : new List<TacSimActCard> { new TacSimActCard("Filed sailing plan") };
             cards[0].Acts.Add(new TacSimAct { Label = "Refresh", Local = _hullsFeed.Refresh });
+            if (_hullsView.Data != null)
+                cards.InsertRange(0, TacSimVoyageLegs.Cards(_hullsView.Data, _hullsView.Frame, TacSimTravelFeeds.SecondsSince(_hullsView.Frame, Time.unscaledTime)));
+            if (_drawLegsAt < float.MaxValue) _drawLegsAt = Time.unscaledTime + 1f;
             cards.InsertRange(0, PlanDraft.Cards());
             _sailingPlanRows.Draw(cards, _hullsView.Notice);
             _sailingOrdersCardsPanel.SetActive(true);
@@ -11024,17 +11038,14 @@ namespace TacSim.UI
 
         /// <summary>
         /// Adds a line to the open modal's reply log. `playerText` marks words another player may have written
-        /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
-        /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
-        /// marked as its own offers in this line. `unasked` marks what is no answer to the player's last
-        /// command (speech, a mail, a notice, the answer to a query that a window sent by itself): the panes that show
-        /// what a player asked to read leave it out.
+        /// (speech, a mail, a recap, a note): they are shown, but not in the short logs of the trade terminal's tabs.
+        /// `unasked` marks speech and notices, which are no answer to the player's last command: the panes that show what a player
+        /// asked to read leave it out.
         /// </summary>
         public void AppendModalResponseLine(
             string richLine,
             bool resetPreviousResponses = false,
             bool playerText = false,
-            IReadOnlyList<string> serverOffers = null,
             bool unasked = false)
         {
             if (!unasked)
@@ -11057,7 +11068,6 @@ namespace TacSim.UI
                         {
                             if (string.IsNullOrWhiteSpace(sub)) continue;
                             string clean = sub.TrimEnd('\r');
-                            if (TacSimEconomyParsers.IsUnofferedJobLine(clean, serverOffers)) continue;
                             tabLines.Add(clean);
                         }
                         // The card of a first press stays: its line is not dropped while the press waits.
@@ -11101,7 +11111,7 @@ namespace TacSim.UI
             else if (ActiveTradeTab == TradeTerminalTab.History ||
                      ActiveTradeTab == TradeTerminalTab.Jobs ||
                      ActiveTradeTab == TradeTerminalTab.Industry)
-                EconomyPanels?.IngestTabEchoLines(ActiveTradeTab, tabLines);
+                EconomyPanels?.ShowTabLog(ActiveTradeTab, tabLines);
         }
 
         public void ShowServerRequestModal(MushServerRequest req)

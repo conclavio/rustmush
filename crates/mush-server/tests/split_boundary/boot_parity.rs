@@ -279,6 +279,7 @@ fn expected_panels() -> Vec<&'static str> {
         // Doc 53 unit CL.19a: core's pushed signal that a section changed, which the boot
         // registers before the modules.
         "panel.changed",
+        "panel.offers",
         "comsys",
         "scenes",
         "tactics.unit",
