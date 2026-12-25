@@ -516,7 +516,7 @@ namespace TacSim.World
                 var lt = ltGo.AddComponent<Light>();
                 lt.type = LightType.Point;
                 lt.range = 13f;
-                lt.intensity = 2.85f;
+                lt.intensity = InteriorLighting.ShipLamp;
                 lt.color = lightCol;
                 if (comp.Id == "bridge")
                     _bridgeMainLight = lt;
@@ -695,13 +695,14 @@ namespace TacSim.World
                 CreateHoloSphere(vistaRoot, new Vector3(sx, sy, sz), dia, (s % 2 == 0) ? starCool : starWarm);
             }
 
-            // Overhead Bridge Status / Red-Alert Canopy Strip
+            // The alert strip in its housing: dark when all is well, lit by ApplyAlertLightingVisuals for amber and red.
+            CreateLocalBox(cRoot, "BridgeAlertStripHousing", new Vector3(comp.LocalCenter.x, ceilY - 0.14f, maxZ - 0.15f), new Vector3(w * 0.72f + 0.08f, 0.12f, 0.08f), frameMat, false);
             var alertBar = CreateLocalBox(
                 cRoot,
                 "BridgeAlertStatusStrip",
                 new Vector3(comp.LocalCenter.x, ceilY - 0.14f, maxZ - 0.16f),
                 new Vector3(w * 0.72f, 0.06f, 0.08f),
-                UrpMaterialFactory.GetEmissive("BridgeAlert_Normal", new Color(0.18f, 0.56f, 0.72f), new Color(0.24f, 0.78f, 0.96f) * 1.1f),
+                AlertStripDark(),
                 false);
             _bridgeAlertStripRenderer = alertBar.GetComponent<MeshRenderer>();
 
@@ -741,8 +742,8 @@ namespace TacSim.World
                         cRoot,
                         "HoldManifestConsole",
                         new Vector3(comp.LocalCenter.x - 1.55f, floorY, comp.LocalCenter.z + 3.4f),
-                        Quaternion.Euler(0f, 155f, 0f),
-                        new Color(0.95f, 0.72f, 0.22f),
+                        155f,
+                        "HOLD MANIFEST",
                         "Cargo Hold Manifest & Stowage Console",
                         "Inspect cargo lots, reaction mass, provisions & market headroom (+ship/hold)",
                         "desk:ship_hold");
@@ -798,8 +799,8 @@ namespace TacSim.World
                         cRoot,
                         "CrewLogTerminal",
                         new Vector3(comp.LocalCenter.x - 2.35f, floorY, comp.LocalCenter.z - 0.55f),
-                        Quaternion.Euler(0f, 90f, 0f),
-                        new Color(0.28f, 0.86f, 1.0f),
+                        90f,
+                        "SHIP LOG",
                         "Crew Quarters Ship Log & Tournament Desk",
                         "Review voyage orders, hull status & Co-op Async Sim Tournament records",
                         "desk:ship_log");
@@ -835,8 +836,8 @@ namespace TacSim.World
             Transform cRoot,
             string terminalName,
             Vector3 localFloorPos,
-            Quaternion localRot,
-            Color screenAccent,
+            float yawDeg,
+            string screenTitle,
             string promptTitle,
             string promptSubtitle,
             string deskKey)
@@ -844,12 +845,8 @@ namespace TacSim.World
             var termGo = new GameObject(terminalName);
             termGo.transform.SetParent(cRoot, false);
             termGo.transform.position = ShipInteriorWorldOrigin + localFloorPos;
-            termGo.transform.rotation = localRot;
-
-            Material bodyMat = UrpMaterialFactory.GetOpaque($"{terminalName}_Body", new Color(0.16f, 0.20f, 0.26f), 0.55f, 0.50f);
-            Material screenMat = UrpMaterialFactory.GetEmissive($"{terminalName}_Screen", screenAccent * 0.45f, screenAccent * 1.35f);
-            CreateChildBox(termGo.transform, "Pedestal", new Vector3(0f, 0.52f, 0f), new Vector3(0.76f, 1.04f, 0.48f), bodyMat, false);
-            CreateChildBox(termGo.transform, "ConsoleScreen", new Vector3(0f, 1.18f, 0.14f), new Vector3(0.68f, 0.42f, 0.08f), screenMat, false);
+            termGo.transform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+            BuildConsoleBody(termGo.transform, yawDeg, 1.10f, screenTitle);
 
             var col = termGo.AddComponent<BoxCollider>();
             col.size = new Vector3(1.1f, 1.8f, 1.0f);
@@ -864,6 +861,25 @@ namespace TacSim.World
             wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
         }
 
+        /// <summary>The console that the desks of the station and the bridge use. Without the bought model: a gray box whose dark screen says what it is.</summary>
+        private void BuildConsoleBody(Transform console, float yawDeg, float widthM, string screenTitle)
+        {
+            if (Catalog != null && Catalog.stationConsoleProp != null)
+            {
+                StationWorldController.SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, console, "ConsoleDesk", console.position, inwardYawDeg: yawDeg, targetHeightM: 1.05f, maxDimensionM: widthM);
+                return;
+            }
+            Material bodyMat = UrpMaterialFactory.GetOpaque("ShipConsoleBody", new Color(0.16f, 0.20f, 0.26f), 0.55f, 0.50f);
+            Material screenMat = UrpMaterialFactory.GetOpaque("ShipConsoleScreenDark", new Color(0.03f, 0.05f, 0.08f), 0.60f, 0.20f);
+            CreateChildBox(console, "ConsolePedestal", new Vector3(0f, 0.52f, 0f), new Vector3(widthM, 1.04f, 0.48f), bodyMat, false);
+            CreateChildBox(console, "ConsoleScreen", new Vector3(0f, 1.25f, 0.14f), new Vector3(widthM * 0.9f, 0.42f, 0.08f), screenMat, false);
+            // A 3D text is read from behind its own forward axis, so it turns around to face the reader.
+            var title = CreateLocalTmp(console, new Vector3(0f, 1.25f, 0.19f), Quaternion.Euler(0f, 180f, 0f), screenTitle, 0.72f);
+            title.name = "ConsoleTitle";
+            title.alignment = TextAlignmentOptions.Center;
+            title.rectTransform.sizeDelta = new Vector2(widthM * 0.85f, 0.38f);
+        }
+
         private void BuildEngineeringSimulatorBay(Transform cRoot, ShipCompartmentDef comp, float floorY)
         {
             var bayRoot = new GameObject("EngineeringCombatSimBay").transform;
@@ -871,7 +887,6 @@ namespace TacSim.World
 
             Material shellMat = UrpMaterialFactory.GetOpaque("SimPodShell", new Color(0.16f, 0.20f, 0.26f), 0.55f, 0.48f);
             Material trimMat = UrpMaterialFactory.GetOpaque("SimPodTrim", new Color(0.10f, 0.13f, 0.18f), 0.40f, 0.52f);
-            Material visorCyanMat = UrpMaterialFactory.GetEmissive("SimPodVisorCyan", new Color(0.12f, 0.58f, 0.78f), new Color(0.24f, 0.85f, 1.0f) * 1.45f);
             Material beaconAmberMat = UrpMaterialFactory.GetEmissive("SimPodBeaconAmber", new Color(0.85f, 0.52f, 0.10f), new Color(1.0f, 0.72f, 0.22f) * 1.35f);
 
             // Two angled hull-isolated armored combat simulator pods flanking forward Engineering
@@ -895,9 +910,7 @@ namespace TacSim.World
                 // Back shroud & upper acoustic cowl
                 CreateChildBox(podGo.transform, "PodBackCowl", new Vector3(0f, 0.96f, -0.62f), new Vector3(1.16f, 1.46f, 0.18f), shellMat, false);
                 CreateChildBox(podGo.transform, "PodCanopyHood", new Vector3(0f, 1.62f, -0.18f), new Vector3(1.14f, 0.14f, 0.96f), shellMat, false);
-                // Glowing holographic tactical canopy arc & status beacon
-                CreateChildBox(podGo.transform, "PodHoloVisor", new Vector3(0f, 1.32f, 0.36f), new Vector3(0.92f, 0.42f, 0.05f), visorCyanMat, false);
-                CreateChildBox(podGo.transform, "PodStatusLed", new Vector3(0f, 1.72f, 0.22f), new Vector3(0.46f, 0.05f, 0.06f), beaconAmberMat, false);
+                CreateChildBox(podGo.transform, "PodStatusLed", new Vector3(0.44f, 1.64f, 0.31f), new Vector3(0.05f, 0.05f, 0.03f), beaconAmberMat, false);
 
                 if (Catalog != null && Catalog.shipHelmSeatPrefab != null)
                 {
@@ -934,11 +947,9 @@ namespace TacSim.World
             var consoleGo = new GameObject("ShipSimBayConsole");
             consoleGo.transform.SetParent(bayRoot, false);
             consoleGo.transform.position = ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x + 2.65f, floorY, comp.LocalCenter.z - 0.35f);
-            consoleGo.transform.rotation = Quaternion.Euler(0f, -90f, 0f);
-
-            CreateChildBox(consoleGo.transform, "ConsolePedestal", new Vector3(0f, 0.56f, 0f), new Vector3(1.35f, 1.12f, 0.62f), shellMat, false);
-            CreateChildBox(consoleGo.transform, "ConsoleScreen", new Vector3(0f, 1.24f, 0.08f), new Vector3(1.22f, 0.54f, 0.06f), visorCyanMat, false);
-            CreateChildBox(consoleGo.transform, "ConsoleHeaderBar", new Vector3(0f, 1.56f, 0.08f), new Vector3(1.22f, 0.08f, 0.08f), beaconAmberMat, false);
+            const float consoleYawDeg = -90f;
+            consoleGo.transform.rotation = Quaternion.Euler(0f, consoleYawDeg, 0f);
+            BuildConsoleBody(consoleGo.transform, consoleYawDeg, 1.35f, "SIM BAY");
 
             var cCol = consoleGo.AddComponent<BoxCollider>();
             cCol.size = new Vector3(1.45f, 1.70f, 0.78f);
@@ -1118,7 +1129,6 @@ namespace TacSim.World
 
         private void BuildShipExitTriggers()
         {
-            Material hatchGlow = UrpMaterialFactory.GetEmissive("ShipHatchGlow", new Color(0.1f, 0.4f, 0.55f), new Color(0.2f, 0.85f, 1f) * 0.9f);
             Material frameBulkheadMat = UrpMaterialFactory.GetOpaque("ShipDoorBulkhead", new Color(0.24f, 0.28f, 0.34f), 0.45f, 0.60f);
             Material trimMat = UrpMaterialFactory.GetOpaque("ShipDoorTrim", new Color(0.16f, 0.20f, 0.25f), 0.60f, 0.72f);
 
@@ -1159,7 +1169,7 @@ namespace TacSim.World
                     float doorW = Mathf.Clamp(spanW - 1.4f, 2.3f, 2.8f);
                     float doorH = Mathf.Min(2.48f, deckH - 0.35f);
                     Vector3 stripSize = spansAlongZ ? new Vector3(doorW, 0.04f, 0.18f) : new Vector3(0.18f, 0.04f, doorW);
-                    CreateLocalBox(go.transform, "HatchStrip", new Vector3(0f, localFloorY + 0.02f, 0f), stripSize, hatchGlow, false);
+                    CreateLocalBox(go.transform, "HatchStrip", new Vector3(0f, localFloorY + 0.02f, 0f), stripSize, trimMat, false);
 
                     // Flush full-height architectural bulkhead frame sealing cleanly to both sidewalls and ceiling
                     float sideW = Mathf.Max(0.25f, (spanW - doorW) * 0.5f);
@@ -1453,7 +1463,7 @@ namespace TacSim.World
             {
                 float rate = ActiveAlertLevel == ShipAlertLevel.RedAlert ? 6.5f : 2.8f;
                 float pulse = 0.65f + 0.35f * Mathf.Sin(Time.time * rate);
-                _bridgeMainLight.intensity = ActiveAlertLevel == ShipAlertLevel.RedAlert ? (2.2f + 1.8f * pulse) : (2.5f + 0.7f * pulse);
+                _bridgeMainLight.intensity = InteriorLighting.ShipLamp * (ActiveAlertLevel == ShipAlertLevel.RedAlert ? (0.77f + 0.63f * pulse) : (0.88f + 0.25f * pulse));
             }
 
             if (_holotankBlipsRoot != null)
@@ -1625,6 +1635,9 @@ namespace TacSim.World
             OnAlertLevelChanged?.Invoke(level);
         }
 
+        private static Material AlertStripDark() =>
+            UrpMaterialFactory.GetOpaque("BridgeAlert_Off", new Color(0.07f, 0.10f, 0.14f), 0.35f, 0.30f);
+
         private void ApplyAlertLightingVisuals()
         {
             if (_bridgeMainLight != null)
@@ -1633,15 +1646,15 @@ namespace TacSim.World
                 {
                     case ShipAlertLevel.RedAlert:
                         _bridgeMainLight.color = new Color(1.0f, 0.24f, 0.18f);
-                        _bridgeMainLight.intensity = 3.4f;
+                        _bridgeMainLight.intensity = InteriorLighting.ShipLamp * 1.2f;
                         break;
                     case ShipAlertLevel.Caution:
                         _bridgeMainLight.color = new Color(1.0f, 0.74f, 0.32f);
-                        _bridgeMainLight.intensity = 3.0f;
+                        _bridgeMainLight.intensity = InteriorLighting.ShipLamp * 1.05f;
                         break;
                     default:
                         _bridgeMainLight.color = new Color(0.85f, 0.94f, 1.0f);
-                        _bridgeMainLight.intensity = 2.85f;
+                        _bridgeMainLight.intensity = InteriorLighting.ShipLamp;
                         break;
                 }
             }
@@ -1651,7 +1664,7 @@ namespace TacSim.World
                     ? UrpMaterialFactory.GetEmissive("BridgeAlert_Red", new Color(0.85f, 0.14f, 0.12f), new Color(1.0f, 0.22f, 0.16f) * 2.4f)
                     : (ActiveAlertLevel == ShipAlertLevel.Caution
                         ? UrpMaterialFactory.GetEmissive("BridgeAlert_Amber", new Color(0.82f, 0.54f, 0.12f), new Color(1.0f, 0.72f, 0.20f) * 1.8f)
-                        : UrpMaterialFactory.GetEmissive("BridgeAlert_Normal", new Color(0.18f, 0.56f, 0.72f), new Color(0.24f, 0.78f, 0.96f) * 1.1f));
+                        : AlertStripDark());
                 _bridgeAlertStripRenderer.sharedMaterial = m;
             }
             if (_holoGridLines.Count > 0)
