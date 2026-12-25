@@ -5822,6 +5822,28 @@ mod tests {
             .expect("expected Freeport Commons starter site");
         assert_eq!(starter.venue, "commons");
         assert_eq!(starter.site_name, "Freeport Commons");
+
+        // 3. Without a starter site it is the first that has a block nobody claims
+        let site = |venue: &str, open: u64, commons: u64| {
+            json!({
+                "venue": venue, "site": venue, "here": false, "best_family": "metals",
+                "open_block_count": open, "commons_block_count": commons,
+            })
+        };
+        let first = |sites: Value| {
+            qm.recommended_ground_site(&json!({ "ground": { "sites": sites } }))
+                .map(|site| site.venue)
+        };
+        let full = site("occator", 0, 0);
+        assert_eq!(
+            first(json!([full, site("kerwan", 3, 0)])).as_deref(),
+            Some("kerwan")
+        );
+        assert_eq!(
+            first(json!([full, site("juling", 0, 1)])).as_deref(),
+            Some("juling")
+        );
+        assert_eq!(first(json!([full])), None);
     }
 
     #[test]

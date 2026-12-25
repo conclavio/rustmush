@@ -190,6 +190,21 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ALoadBelowATonneIsNotEmpty_AndAFieldIsNoSoundedPocket()
+        {
+            OpenClient();
+            var stage = _coord.SurfaceStage;
+            stage.EnterSurfaceMode();
+            void Map(string target, int kg) => stage.ApplySiteMapFrame(JsonNode.Parse($@"{{ ""width"": 8, ""height"": 8, ""rows"": [""8."",""8."",""8."",""8."",""8."",""8."",""8."",""8.""], ""you"": [3, 3],
+                ""site"": {{ ""site"": ""Ahuna Flank"", ""addressed"": 1, ""readings"": [{{ ""target"": ""{target}"", ""grade"": ""fair"", ""grade_low"": ""lean"" }}],
+                ""rigs"": [{{ ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""hopper_kg"": {kg}, ""hopper_capacity_kg"": 12000 }}] }} }}"));
+            Map("F-SE", 400);
+            Assert.AreEqual((1, 12, false), (stage.HopperLoadedTonnes, stage.HopperCapacityTonnes, stage.HasSoundedPocket));
+            Map("G71", 0);
+            Assert.AreEqual((0, true), (stage.HopperLoadedTonnes, stage.HasSoundedPocket));
+        }
+
+        [Test]
         public void TheLoansOfARigAreSignedForOnTheSecondPress_AndReadAgainWhenTheyHaveLanded()
         {
             var rig = _server.Frames["port.operations"]["rigs"]["rows"][0];

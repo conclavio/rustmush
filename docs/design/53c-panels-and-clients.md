@@ -163,7 +163,7 @@ client reads its text any more.
 | 1 | Filed sailing plan | — | — | — | `port.fleet` `hulls` | fields | CL.33, built |
 | 2 | Choosing a passage | — | — | — | `port.passage` | feed | CL.34, built |
 | 3 | Voyage strip: cleared, held, under way, docked, stopped | — | — | — | `port.trade` `ship`, with the hint | fields | CL.32, built |
-| 4 | Ship status and her posture | `E:9896` | `U:8585` | — | `port.fleet` `hulls` | fields | where she is: CL.32, built. Her posture: CL.38b |
+| 4 | Ship status and her posture | — | — | — | `port.fleet` `hulls` | fields | where she is: CL.32, built. Her posture: CL.38b, built |
 | 5 | Hold, tank and stores | — | — | — | `port.trade` `ship.stowage` | ready | CL.31, built |
 | 6 | Berths, and what is owed for them | — | — | — | `port.trade` `berth`; `port.fleet` `hulls` | fields | CL.31, built. What an organization's ship owes waits for CL.21 |
 | 7 | Hard dock and tow of a derelict | `tacsim.svelte.ts:327-331` | `TacSimMissionOverlays.cs:978-1067` | — | `space.docking`, `space.cockpit` | later | CL.8 |
@@ -198,11 +198,11 @@ client reads its text any more.
 | 32 | Field, marks and the void offer | — | — | — | `port.operations` `active_fields`, `open_fields` | fields | CL.38a, built |
 | 33 | Rigs | — | — | — | `port.operations` `rigs` | fields | CL.38a, built |
 | 34 | Billets and station handoff | `E:11485` | `U:9927` | — | `port.operations` `stations` | section | CL.38a, built |
-| 35 | A rig's posture, cab and loans | `E:9891-9902` | `U:8573-8605`, `:8732` | — | `port.operations` `rigs` | fields | CL.38b |
-| 36 | Captives aboard | `E:9906` | `U:8609` | — | `port.fleet` `captives` | section | CL.38b |
-| 37 | Pilot condition | `E:6310` | `U:4966` | — | `port.fleet` `crew_status` | fields | CL.38b |
-| 38 | Mining claims and a site's registry | `E:6629` | `U:5256` | — | `port.operations` `claims` | fields | CL.38b |
-| 39 | Words inside the quarry's frames | `quarry.ts:601-955`; `trade.ts:5582`, `:6276` | `SurfaceMiningController.cs:101`; `TacSimGroundChartModal.cs:199` | `trade_desk.rs:1204` | `site.map`, `body.ground` | fields | CL.38b |
+| 35 | A rig's posture, cab and loans | — | — | — | `port.operations` `rigs` | fields | CL.38b, built |
+| 36 | Captives aboard | — | — | — | `port.fleet` `captives` | section | CL.38b, built |
+| 37 | Pilot condition | — | — | — | `port.fleet` `crew_status` | fields | CL.38b, built |
+| 38 | Mining claims and a site's registry | — | — | — | `port.operations` `claims` | fields | CL.38b, built |
+| 39 | Words inside the quarry's frames | — | — | — | `site.map`, `body.ground` | fields | CL.38b, built |
 | | **Money** | | | | | | |
 | 40 | Exchange board, and one listing | — | — | — | `port.trade` `listings` | ready | CL.31, built |
 | 41 | My orders on the exchange: open, paid, settled | — | — | — | `port.trade` `open_quotes` has the open ones; `port.finance` `my_orders` | section | CL.31, built |
@@ -257,7 +257,7 @@ client reads its text any more.
 |---|---|---|---|---|---|---|
 | 67 | Pacing of a batch: "Queued.", "Done.", refusals | `E:6815` | `U:330` | — | the answer to the next request | CL.41 |
 | 68 | Chips for fares, hires, surveys, cores and quotes | `chatOffers.ts:110` | `TacSimHudController.cs:430-465` | `chat_offers.rs:304-543` | typed offers | CL.10 |
-| 69 | The space log, the seat, helm guidance, orbital mining | `space-fire.ts:2541-2619`, `:5505` | `TacSimSpaceCombatTactics.cs` | `space_tactics.rs:1219` | rows in `space.cockpit` | CL.8, and CL.38b for the assay in Unity |
+| 69 | The space log, the seat, helm guidance, orbital mining | `space-fire.ts:2541-2619`, `:5505` | `TacSimSpaceCombatTactics.cs` | `space_tactics.rs:1219` | rows in `space.cockpit` | CL.8, and CL.38b for the assay in Unity, built |
 | 70 | Urgent-line tests that decide what the log shows | `chatOffers.ts:520` | `TacSimUiCommandSanitizer.cs:214` | `chat_offers.rs:828` | nothing: once no reply is hidden, none is needed | CL.41 |
 | 91 | The ways in to the World and the Squad window, and the terminal's panes of raw text | — | — | — | a strip that shows replies and takes nothing from them | CL.62, built |
 | 92 | The log of the terminal's drawer | — | — | — | the same: it stays a log, and nothing reads it | CL.52, built |
@@ -1674,7 +1674,7 @@ purchase changes the buyer's `ship` when the goods land, and that the sender of 
 8. **A card whose command only prints what a desk shows from its feed opens that desk** and sends nothing. The table is `deskOf` in
    `TacsimPortModals.svelte`, and the start of `TacSimEconomyPanels` and `ShowMovedDesk` in Unity. These commands stay on cards,
    because their desks have not moved, or because no desk shows the same: `+ship`, `+ship/orders`, `+chart`,
-   `+chart/ground`, `+claim`, `+mine`, `+license`, `+coop`, `+locker`, `+quest`, `+market/vendors` and the staff commands
+   `+chart/ground`, `+mine`, `+license`, `+coop`, `+locker`, `+quest`, `+market/vendors` and the staff commands
    of the treasury and the vaults.
 
 **Some parsers have a reader outside the trade files.** A move that forgets one does not compile, so search for the
@@ -1683,7 +1683,6 @@ name first:
 | Parser | Also read in | Goes with |
 |---|---|---|
 | `parseDebtLines` and its twin | `TacsimWorldModal.svelte:184`; `TacSimSceneAndIntelModal.cs:2351`. Both take the amount of a fine | CL.31 |
-| `parseMiningClaimsLines` | `QuarryScreen.svelte` | CL.38b |
 | `parseAccountStandingLines` and its twin | for the license: `ChartScreen.svelte:108`, `TacsimSceneDeck.svelte:2094`, `TacSimMissionOverlays.cs:2865`, `TacSimSolarSystemMap.cs:1221`. For the credit line and the license: `TacSimCharacterSheet.cs:1265` | CL.31 the credit, CL.39 the rest |
 | `ParseCoopStatementLines` | `TacSimCharacterSheet.cs` | CL.39 |
 
@@ -1908,8 +1907,8 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - **The terminal files no runs** (Q-53-26). Its Sailing tab lists the ports, with the verdict and the reason of the one that it
   is on, and `u` does not undock her until the server lets her go. Its bars have room for the tag and the supplies only.
 - **What still reads the sky chart:** the chart screens, which say "empty hull", the ranking of the clusters of rocks on them,
-  and the times in the advisor of payroll, which counts no fuel. The rows of the ground chart keep the words of their own
-  frame until CL.38b.
+  and the times in the advisor of payroll, which counts no fuel. The rows of the ground chart show the words of their own
+  frame, and reckon with its figures (CL.38b).
 - **The sums for a round trip are gone.** They doubled the figure of an empty hull, and a voyage home burns by what is loaded
   there. The server counts the leg home from a mining site itself.
 - **B-336:** the preview of a sale reads `net_unit_minor` and takes only the share of the Co-op from it.
@@ -2142,6 +2141,35 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   another rig's, because a lessee aboard clears their plan without the helm. The terminal never had them (Q-53-26).
 - `crew_status` is read by no desk of this part. It is of part b.
 - `+party`, `+field`, `+tv` and `+focus` are hidden no more. Who types one reads the answer in the log.
+
+**Built, with these differences (CL.38b).** Each of these holds on all three clients where none is named:
+- **The words are shared.** `field_desk_words.json` holds the web and Unity to the same lines, acts and reasons for the
+  condition, the posture, the captives, the claims, the registry, the loans and the grades, and the terminal for the last two.
+- **Each desk stands in one place.** A rig's posture, cab, bay and loans are in the World window of Unity and the Squad window
+  of the web, and the trade window has a button there. It keeps the launch of a rig with a mind, which no other window has.
+  The claims are at the quarry on the web and in the ground chart in Unity, and a card that names `+claim` opens them. The
+  pilot's condition is in the window of the Co-op on the web and on the character sheet in Unity.
+- **The terminal has no desk for the posture, the captives, the condition and the claims** (§2.1 gives it none). They are typed
+  there, and `+sortie/condition`, `+claim/list` and `+registry` are hidden no more. A row of a rig there shows its loans, and
+  the player signs for them on it.
+- **An act on a claim goes out with `go` on the second press,** which names the block, the site and the fee. The previews are
+  gone from the windows. Without a price from the server the act is off. Unity keeps its button that renews all claims at once.
+- The posture of a ship is ordered on one press, because an order is taken back by another. Whether it reached her is in no
+  feed, so that line of the server shows in the log. The advisor of rigs no longer counts the jammed ones.
+- **A list that is not read yet is not an empty one.** The advisors of the claims say so, and the customs card says that a claim
+  is not checked.
+- **The map of a site does not say whether a rig that is not on it is in the bay or away.** Its line did. The clients take that
+  from `where` of `rigs`, by the mark. While it is unknown they offer neither a launch nor an unloading.
+- A grade is the server's word. "Trace" was one of the clients' own and is gone: a reading without a grade is "Unknown", and a field
+  that reads two says "Fair or lean". A pocket or a site counts by the best that it can be.
+- Which ore a reading is of, how full a hopper is, what a passage burns and how many blocks are free come from the figures
+  of the frames.
+- **No hint tells of three things.** That a captive may ask for extraction: the clients ask once when that time has come. That
+  the ship lies at a port, where a captive is set down: they ask for `captives` again after each new `hulls`. That the loans
+  of a rig have landed: they ask again two seconds after the player signed.
+- Unity takes the assay of a rock from `space.holotank` (CL.8e), and the name, the zone and the bloom of its cluster from
+  `space.cockpit`. Its stage shows a scan, a sounding or a cycle of the drill when the row of the rig says that one has begun,
+  and no longer when a line in the log has such a word.
 
 ### 5.12 CL.39 — the Co-op and the treasury
 

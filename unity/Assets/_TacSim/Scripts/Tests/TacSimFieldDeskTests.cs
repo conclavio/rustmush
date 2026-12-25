@@ -60,6 +60,9 @@ namespace TacSim.Tests
             var facts = ClaimsFeed.Facts(ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40), ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40), dark);
             CollectionAssert.AreEqual(new[] { ("ahuna", "C", 100, true), ("kerwan", "A", 38, false) }, facts.Claims.Select(claim => (claim.Venue, claim.Block, claim.WorkedPct, claim.CanRenew)));
             Assert.AreEqual((1, 3, 200_000L), (facts.Unread, facts.Held, facts.RenewFeeMinor));
+            var ofAnOrganization = ClaimsFeed.Own("ahuna", "Ahuna Flank", "E", 1, 2);
+            ofAnOrganization["claim"]["player_held"] = JsonNode.FromBool(false);
+            Assert.IsEmpty(ClaimsFeed.Facts(ofAnOrganization).Claims, "the player does not renew it");
             Assert.IsNull(TacSimFieldDesk.ClaimFacts(null));
             Assert.IsNull(TacSimFieldDesk.RigFacts(null));
         }
