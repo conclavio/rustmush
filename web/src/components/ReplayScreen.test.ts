@@ -510,6 +510,37 @@ describe("ReplayScreen mounted live", () => {
     expect(body).not.toContain("#909");
   });
 
+  it("draws the zone of a running hold match, and none in a match without one (B-468)", async () => {
+    const plain = HTMLCanvasElement.prototype.getContext;
+    const squares: number[][] = [];
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
+      const ctx = plain.call(this, "2d") as unknown as Record<string, unknown>;
+      ctx["strokeRect"] = (...at: number[]) => ctx["strokeStyle"] === "#f2c94c" && squares.push(at);
+      return ctx;
+    } as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    const { replay } = mount();
+    replay.applyMap(read("cockpit", "arena_map.json"));
+    const picture = (seq: number, objective: unknown): void => {
+      replay.applyObserver(
+        { match: 7, now_ms: seq * 1_000, cell_cm: 1_000, width: 96, height: 64, objective, units: [["RA", "R", 6, 4, 90, 301, "pm"]] },
+        seq,
+        0,
+      );
+    };
+    picture(1, null);
+    replay.applyMap(read("cockpit", "arena_map.json"));
+    await tick();
+    expect(document.querySelector("canvas")).not.toBeNull();
+    expect(squares).toEqual([]);
+    picture(2, { cell: [10, 8], letter: "B", radius_cells: 2 });
+    await tick();
+    const canvas = document.querySelector("canvas")!;
+    const win = composeReplayWindow(replay.map!, replay.doc!, frameAt(replay.doc!, 2_000), 0, COCKPIT_VIEW_CELLS, COCKPIT_VIEW_CELLS);
+    const px = canvas.width / win.w;
+    expect([win.x0, win.y0]).toEqual([0, 0]);
+    expect(squares.at(-1)).toEqual([8 * px, (win.h - 11) * px, 5 * px, 5 * px]);
+  });
+
   it("Wave GA: exposes aria-pressed states across replay camera, HD, play/pause, team/shot filter, and unit focus controls", async () => {
     await opened();
 

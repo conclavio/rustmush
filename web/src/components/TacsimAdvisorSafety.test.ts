@@ -9,7 +9,8 @@ import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { QuestsStore } from "$lib/stores/quests.svelte";
 import { render } from "$lib/fixtures/passages";
-import { heldFeeds } from "$lib/fixtures/heldFeeds";
+import { claimsWith, ownClaim } from "$lib/fixtures/claims";
+import { heldFeeds, hold } from "$lib/fixtures/heldFeeds";
 import { shipWith } from "$lib/fixtures/hulls";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
@@ -186,6 +187,26 @@ it("shows the whole help page in the trade dialog, with none of its marks, and l
   store.closeModal();
   store.openModal("trade");
   expect(store.helpPage).toBeNull();
+}, 60_000);
+
+it("plots the way to a claim only while the port clears for its site (B-063)", async () => {
+  for (const cleared of [true, false]) {
+    const onCmd = vi.fn();
+    const app = makeApp();
+    hold(app, { "port.operations/claims": claimsWith([ownClaim("ahuna", "C", 10, 40)]) });
+    app.tacsim.trade.clearedVenues = cleared ? ["ahuna", "stickney"] : ["stickney"];
+    render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+    const card = within(screen.getByLabelText("mining claims urgency summary"));
+    const plot = card.queryByRole("button", { name: /^Plot / });
+    expect(plot !== null).toBe(cleared);
+    if (plot) {
+      await fireEvent.click(plot);
+      expect(onCmd).toHaveBeenLastCalledWith("+ship/plan ahuna");
+    }
+    document.body.innerHTML = "";
+  }
 }, 60_000);
 
 const LOOP_CARDS = [

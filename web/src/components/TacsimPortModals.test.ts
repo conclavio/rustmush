@@ -8,6 +8,8 @@ import { describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
+import { MARKET_PORT_IDS } from "$lib/tacsim/reference";
+import { estimateBestDestinationCargoPayout } from "$lib/tacsim/trade";
 import finance from "$lib/fixtures/port/port_finance.json";
 import { render } from "$lib/fixtures/passages";
 import { bayRow, heldFeeds, hold, list, ownDebt, ownListing, ownOrder, series } from "$lib/fixtures/heldFeeds";
@@ -5101,9 +5103,22 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     rigHealthyApp.tacsim.ambient.settledPad = true;
     (rigHealthyApp.tacsim as unknown as { spaceFire?: { hullPct: number } }).spaceFire = { hullPct: 90 };
 
-    const rRigHealthy = render(TacsimPortModals, { props: { app: rigHealthyApp, onCmd } });
-    expect(screen.getByRole("button", { name: /Return →/i })).toBeTruthy();
-    rRigHealthy.unmount();
+    // B-063: the button is there only for a port that this one clears for, and sends that plan.
+    const returnFrom = async (clearedVenues: string[]): Promise<unknown> => {
+      rigHealthyApp.tacsim.trade.clearedVenues = clearedVenues;
+      onCmd.mockClear();
+      const rRigHealthy = render(TacsimPortModals, { props: { app: rigHealthyApp, onCmd } });
+      const button = screen.queryByRole("button", { name: /Return →/i });
+      if (button) await fireEvent.click(button);
+      rRigHealthy.unmount();
+      return onCmd.mock.calls.flat().filter((line) => String(line).startsWith("+ship/plan"));
+    };
+    const best = estimateBestDestinationCargoPayout(rigHealthyApp.tacsim.trade.stowage)!.portId;
+    expect(await returnFrom([best])).toEqual([`+ship/plan ${best}`]);
+    expect(await returnFrom(MARKET_PORT_IDS.filter((id) => id !== best))).toEqual([]);
+    rigHealthyApp.tacsim.trade.stowage.cargoLines = [];
+    expect(await returnFrom(["ceres"])).toEqual(["+ship/plan ceres"]);
+    expect(await returnFrom(["stickney"])).toEqual([]);
 
     const rigWreckApp = makeApp(emptyQuests, "rig", {
       cargoKg: 2000,
@@ -5983,6 +5998,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       "port.finance/coop": { ...finance.coop, share_permille: 150, buyout_minor: 2_000_000, buyout_gap_minor: 200_000 },
       "port.finance/credit": finance.credit,
     });
+
+    // B-063: no Plot button while the port does not clear for that port.
+    app.tacsim.trade.clearedVenues = ["luna"];
+    const r0 = render(TacsimPortModals, { props: { app, onCmd } });
+    const bar0 = screen.getByRole("status", { name: "coop charter buyout forecast" });
+    expect(within(bar0).queryByRole("button")).toBeNull();
+    r0.unmount();
+    app.tacsim.trade.clearedVenues = ["stickney"];
 
     // 1. Loaded hold closes buyout (+850cr surplus) and exposes 1-click Plot Stickney Yards CTA
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });

@@ -68,7 +68,7 @@ Assign or claim a bridge station before issuing flight or tactical orders:
 ```
 
 - `+helm/autopilot <port|cluster_id>` plans and flies a passage from live `(pos, vel)` to an open port, an orbital asteroid cluster (`ceres_halo`, `kirkwood_gap_3_1`, `pallas_inclined_belt`, `saturn_b_ring_edge`), or an outer-system body (`ceres`, `jupiter`, `saturn`, `titan`, `enceladus`, `uranus`, `neptune`, `triton`).
-- `+helm/approach <rock|derelict>` executes a braking approach toward asteroid pocket `A`, `B`, or `C`, or toward a disabled derelict in the current bubble.
+- `+helm/approach <rock|derelict>` executes a braking approach toward asteroid pocket `A`, `B`, or `C`, or toward a disabled derelict in the current bubble. It is refused, and burns nothing, for the rock you are already matched to, unless you stand within 250 m of it: then it takes you back out to 600 m.
 - `+helm/match <rock>` locks an RCS velocity match (`|Δv| < 5 m/s` within `2,000 m`) with rock `A`, `B`, or `C`.
 - From a berth, `+ship/undock` sails for a cluster or an outer body as it does for a port; `+helm/autopilot` is for a ship already in flight. If the tank cannot cover the burn at full thrust, she is planned at a quarter of her thrust (250 permille), and for an outer body, or from a berth, at 180 permille if that still does not fit: a longer passage that takes more provisions. `+ship/plan` does not plan these passages and nothing is held back for the way home, so carry the reaction mass and the provisions for both ways.
 - `+helm/submit` heaves to and submits the hull's cargo manifest to a customs picket inspection; `+helm/run` refuses inspection and runs the picket.

@@ -7753,6 +7753,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cardPad.textContent).toContain("Supplies Aboard");
     expect(cardPad.textContent).toContain("Fuel 45/80t · Stores 12d · Hold 6/100t");
     expect(cardPad.textContent).toContain("4t Carbon Ore + 2t Metal Ore · Est. ~340cr at Ceres Freeport");
+    app.tacsim.trade = { ...app.tacsim.trade, clearedVenues: ["ceres"] };
+    await tick();
     const retBtn = screen.getByRole("button", { name: /Return → Ceres Freeport/i });
     await fireEvent.click(retBtn);
     expect(cmds).toContain("+ship/plan ceres");

@@ -516,6 +516,7 @@
     const hPx = activeH;
     const cursorMs = app.replay.cursorMs;
     const focusIdx = app.replay.focus;
+    const zone = live ? observer?.objective : null;
     if (!w || !c || !g || !d) return;
     const ctx = c.getContext("2d");
     if (!ctx) return;
@@ -570,6 +571,14 @@
       terrainGround = g;
     }
     ctx.drawImage(terrainCanvas, 0, 0);
+    // The zone of a hold match: a square, for the arena counts whole cells on both axes.
+    if (zone) {
+      const [x, y] = zone.cell;
+      const r = zone.radius_cells;
+      ctx.lineWidth = Math.max(1, px * 0.2);
+      ctx.strokeStyle = "#f2c94c";
+      ctx.strokeRect((x - r - w.x0) * px, (w.h - 1 - (y + r - w.y0)) * px, (2 * r + 1) * px, (2 * r + 1) * px);
+    }
     // The focus is labelled at every zoom (it takes the lock's place in the
     // plan); every other label as the cockpit's rule places it.
     const labels = labelPlan(w.markers, focusCallsign, px);

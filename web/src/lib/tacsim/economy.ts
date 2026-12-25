@@ -1917,7 +1917,7 @@ export interface CorridorTradeOpportunity {
  * `+ship/plan` to the first of `wanted` that the port here clears a ship for, or "" when it clears for none of them.
  * The server plans no other passage (53a B-063).
  */
-function planTo(
+export function planTo(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   ...wanted: readonly (string | null | undefined)[]
 ): string {
