@@ -2156,6 +2156,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   gone from the windows. Without a price from the server the act is off. Unity keeps its button that renews all claims at once.
   The stake button of a rig there opens the claims. The one at the quarry on the web types `+claim/stake`, which is a preview.
 - **A block whose record cannot be read is not counted as a claim of the player's.** The advisor says that it may be one.
+  The server then does not say how many claims the player holds, so the advisor shows no number of open slots.
 - The posture of a ship is ordered on one press, because an order is taken back by another. Whether it reached her is in no
   feed, so that line of the server shows in the log. The advisor of rigs no longer counts the jammed ones.
 - **A list that is not read yet is not an empty one.** The advisors of the claims say so, and the customs card says that a claim
