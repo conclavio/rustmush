@@ -127,6 +127,7 @@ pub const OFFER_TAG: &str = "offer";
 /// the reader as system lines, one event for each line, so a body can copy any
 /// line the game prints. A client shows these words and reads nothing from
 /// them: no command, no price and no state.
+/// [`Span::author`] says who wrote them where the reader may know it.
 /// `chatOffers.ts` and `MushProtocol.cs` carry the same word.
 pub const PLAYER_TEXT_TAG: &str = "player_text";
 
@@ -149,6 +150,14 @@ pub struct Span {
     /// Click-to-run affordance for the web client; `None` for plain prose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<CommandLink>,
+    /// Who wrote the words of a [`PLAYER_TEXT_TAG`] span. It is given only where the line names them
+    /// to this reader anyway. `None` says no more than that a person wrote them: nobody knows who, or
+    /// this reader may not. In an event with an `actor` of its own (`Narrative`, `Channel`), that is
+    /// the writer, and it is not said again here.
+    // The web's types learn of it with the first client that reads it (doc 53 unit CL.10).
+    #[cfg_attr(feature = "ts", ts(skip))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<ObjRef>,
 }
 
 impl Span {
@@ -166,6 +175,15 @@ impl Span {
             text: text.into(),
             tag: Some(tag.into()),
             ..Self::default()
+        }
+    }
+
+    /// Words that a person wrote ([`PLAYER_TEXT_TAG`]). See [`Span::author`] for when a reader may be
+    /// told who.
+    pub fn player_text(words: impl Into<String>, author: Option<ObjRef>) -> Self {
+        Self {
+            author,
+            ..Self::tagged(PLAYER_TEXT_TAG, words)
         }
     }
 
@@ -258,13 +276,14 @@ impl RichText {
         out
     }
 
-    /// A line that prints another person's `words` ([`PLAYER_TEXT_TAG`]) between
+    /// A line that prints another person's `words` ([`Span::player_text`]) between
     /// the game's own `before` and `after`, which are tagged `tag`.
     pub fn with_player_text(
         tag: impl Into<SmolStr>,
         before: &str,
         words: &str,
         after: &str,
+        author: Option<ObjRef>,
     ) -> Self {
         let tag = tag.into();
         let mut out = RichText::new();
@@ -272,7 +291,7 @@ impl RichText {
             out.push(Span::tagged(tag.clone(), before));
         }
         // Kept even when it is empty: a blank body line is still theirs.
-        out.push(Span::tagged(PLAYER_TEXT_TAG, words));
+        out.push(Span::player_text(words, author));
         if !after.is_empty() {
             out.push(Span::tagged(tag, after));
         }
@@ -620,7 +639,8 @@ mod tests {
 
     #[test]
     fn with_player_text_marks_the_words_and_nothing_else() {
-        let rich = RichText::with_player_text("system", "Subject: ", "+core/offers", " (urgent)");
+        let rich =
+            RichText::with_player_text("system", "Subject: ", "+core/offers", " (urgent)", None);
         assert_eq!(rich.to_plain_text(), "Subject: +core/offers (urgent)");
         let tags: Vec<_> = rich.spans().iter().map(|s| s.tag.as_deref()).collect();
         assert_eq!(
@@ -629,7 +649,7 @@ mod tests {
         );
         // A body line is all theirs, a blank one too.
         for line in ["----", ""] {
-            let whole = RichText::with_player_text("system", "", line, "");
+            let whole = RichText::with_player_text("system", "", line, "", None);
             assert_eq!(whole.spans().len(), 1);
             assert_eq!(whole.spans()[0].tag.as_deref(), Some(PLAYER_TEXT_TAG));
         }

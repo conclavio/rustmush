@@ -18,7 +18,7 @@ pub use runtime::{
     CAPTURED_ACTION, CapturedHandles, CrewHandles, action_descriptor, captured_action_descriptor,
     captured_outcome_descriptor, outcome_descriptor, register, register_captured,
 };
-pub(crate) use runtime::{FAMILY, submit_captured};
+pub(crate) use runtime::{FAMILY, shown_offer, submit_captured, was_shown_any};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

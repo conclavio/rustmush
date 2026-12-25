@@ -44,13 +44,23 @@ impl Rig {
         )
         .unwrap()
     }
-    fn finish_channel(&mut self, channel: mush_comsys::ChannelId, seq: u64) {
+    /// Runs line `seq` to its end, and gives how many live members it reached. Each of them reads the
+    /// words marked as a person's (doc 53 unit CL.10a).
+    fn finish_channel(&mut self, channel: mush_comsys::ChannelId, seq: u64) -> usize {
+        let mut heard = 0;
         let prefix = format!("channel:v1:{}:{seq}:", channel.0);
         for _ in 0..100 {
             if !self.channels().ic.pending.contains(&(channel, seq)) {
-                return;
+                return heard;
             }
-            self.mail_tick();
+            for (_, event) in self.mail_tick() {
+                let mush_proto::OutputEvent::Channel { text, .. } = event else {
+                    continue;
+                };
+                let tag = text.spans()[0].tag.as_deref();
+                assert_eq!(tag, Some(mush_proto::PLAYER_TEXT_TAG), "{text}");
+                heard += 1;
+            }
             let next = self
                 .tw
                 .world()
@@ -284,7 +294,10 @@ async fn r6b_identified_relay_retries_survive_restart_without_duplicate_fanout()
         ),
         Err(mush_core::RelayRefusal::RetryIdentity)
     );
-    rig.finish_channel(chan, 1);
+    assert!(
+        rig.finish_channel(chan, 1) > 0,
+        "a member who is on heard it"
+    );
     assert_eq!(rig.backlog(bob).matches("provider-private").count(), 1);
 }
 impl Drop for Rig {
