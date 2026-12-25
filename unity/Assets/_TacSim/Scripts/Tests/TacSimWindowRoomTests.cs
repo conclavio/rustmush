@@ -121,6 +121,21 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void TheLinesOfNewsStandBelowOneAnother_AndBelowTheMatchLine() => With("cockpit-seat", (stage, room) =>
+        {
+            room.Arrange(Small, false);
+            stage.Hud.FloatingCallouts.ResetSessionState();
+            for (int line = 0; line < 3; line++) stage.Hud.FloatingCallouts.ShowCallout($"NEWS {line}", Color.white, 9f);
+            for (int frame = 0; frame < 120; frame++) stage.Hud.FloatingCallouts.StepAnimation(0.05f);
+            var at = stage.Hud.FloatingCallouts.GetComponentsInChildren<Text>().Where(text => text.text.StartsWith("NEWS", StringComparison.Ordinal))
+                .Select(text => text.rectTransform.anchoredPosition.y).OrderByDescending(y => y).ToList();
+            Assert.AreEqual(3, at.Count);
+            Assert.LessOrEqual(at[0] + 18f, Small.y * 0.5f - 206f, "the line of the arena ends there");
+            Assert.GreaterOrEqual(at[0] - at[1], 36f);
+            Assert.GreaterOrEqual(at[1] - at[2], 36f);
+        });
+
+        [Test]
         public void ThePortWindowKeepsItsHeightWithAPaneOpen()
         {
             foreach (string id in new[] { "coop-treasury", "coop-vaults", "coop-assets", "trade-listings", "trade-atlas", "trade-posture", "trade-operations", "trade-bench" })

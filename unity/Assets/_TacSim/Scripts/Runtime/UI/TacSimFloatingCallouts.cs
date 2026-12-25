@@ -229,6 +229,9 @@ namespace TacSim.UI
             _milestoneRoot.SetActive(false);
         }
 
+        /// <summary>From one line to the next. In the room between the cards a line can need two rows.</summary>
+        private float Gap => _pool.Count > 0 && _pool[0].Rect.sizeDelta.x < Width ? 40f : 26f;
+
         /// <summary>Keeps the lines to the room between the cards of a fight: how far from the middle of the screen, how wide, and how high they rise.</summary>
         internal void KeepTo(float middle, float width, float highest)
         {
@@ -275,8 +278,8 @@ namespace TacSim.UI
             float stackOffset = 0f;
             for (int i = 0; i < _pool.Count; i++)
             {
-                if (_pool[i].Active && Mathf.Abs(_pool[i].Position.y - (yStartPx + stackOffset)) < 24f)
-                    stackOffset -= 26f;
+                if (_pool[i].Active && Mathf.Abs(_pool[i].Position.y - (yStartPx + stackOffset)) < Gap - 2f)
+                    stackOffset -= Gap;
             }
 
             var slot = _pool[_nextSlot];
@@ -345,7 +348,11 @@ namespace TacSim.UI
                     continue;
                 }
 
-                p.Position = new Vector2(p.Position.x, Mathf.Max(p.Position.y, Mathf.Min(_highest, p.Position.y + DriftSpeedPxPerSec * safeDt)));
+                // The first line stops where the lines of the fight begin, and those behind it stop below it.
+                float top = _highest;
+                foreach (var ahead in _pool)
+                    if (ahead != p && ahead.Active && ahead.Position.y > p.Position.y) top = Mathf.Min(top, ahead.Position.y - Gap);
+                p.Position = new Vector2(p.Position.x, Mathf.Max(p.Position.y, Mathf.Min(top, p.Position.y + DriftSpeedPxPerSec * safeDt)));
                 p.Rect.anchoredPosition = p.Position;
 
                 float lifeFrac = Mathf.Clamp01(p.RemainingSec / p.TotalDurationSec);
