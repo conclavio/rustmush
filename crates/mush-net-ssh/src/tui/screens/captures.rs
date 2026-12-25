@@ -413,7 +413,7 @@ fn sailing_and_coop() -> Vec<Capture> {
     let (filed, held) = ("port_fleet_plan.json", "port_fleet_held.json");
     let (under_way, stopped) = ("port_fleet_under_way.json", "port_fleet_stopped.json");
     let all = vec![
-        shot("sailing-route", "READY TO LEAVE", |it| drawer(it, 3)).at("port_passage.json"),
+        shot("sailing-route", "[READY TO LEAVE]", |it| drawer(it, 3)).at("port_passage.json"),
         shot("sailing-plan", "Filed sailing plan", |it| {
             exchange(it, b"9")
         })

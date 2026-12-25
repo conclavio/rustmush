@@ -21,11 +21,12 @@ it("puts each run at its cell, and rounds a line down so that the lines of a box
 
 it("has the colors of a terminal: its names, the 256, whole ones, and what is reversed or dim", () => {
   const rows = [[
-    [0, "a", "Black", "Reset", "r"], [1, "b", "196", "3", ""], [2, "c", "#010203", "Reset", "d"],
+    [0, "a", "Red", "Reset", "r"], [1, "b", "196", "3", ""], [2, "c", "#010203", "Reset", "d"],
   ], [[0, "&<", "240", "Reset", ""]]];
   const html = drawn({ rows });
   // Reversed, the letter has the color of the paper, and stands on that of the letter.
   expect(of(html, "a")).toContain("color:#0c0c0c");
+  expect(html).toContain("width:10px;background:#c50f1f");
   expect(of(html, "b")).toContain("color:rgb(255,0,0)");
   expect(html).toContain("width:10px;background:#c19c00");
   expect(of(html, "c")).toContain("color-mix(in srgb, #010203 60%, #0c0c0c)");
