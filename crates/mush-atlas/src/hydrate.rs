@@ -789,6 +789,11 @@ fn rate_gate(st: &AtlasState, w: &World, who: ObjId) -> Result<(), String> {
     Ok(())
 }
 
+/// A kind of site for people: `park` for `site.park`.
+fn kind_name(kind: &str) -> &str {
+    kind.strip_prefix("site.").unwrap_or(kind)
+}
+
 /// The character's slot.
 fn slot_gate(st: &AtlasState, who: ObjId, released: &BTreeSet<String>) -> Result<(), String> {
     let cap = cap_of(st, who);
@@ -946,7 +951,7 @@ pub fn request(
                 }
                 overlap_err = Some(format!(
                     "That ground is spoken for: the {} that {} asked for is already {} there.",
-                    other.kind,
+                    kind_name(&other.kind),
                     mush_core::output::display_name(ctx.w, other.character),
                     other.status.label()
                 ));
@@ -1239,7 +1244,7 @@ fn validate_activation_pack(ctx: &Ctx<'_>, rec: &RequestRec, pack: &Pack) -> Res
         {
             return Err(format!(
                 "The reserved footprint now overlaps the {} that {} asked for.",
-                other.kind,
+                kind_name(&other.kind),
                 mush_core::output::display_name(ctx.w, other.character)
             ));
         }
