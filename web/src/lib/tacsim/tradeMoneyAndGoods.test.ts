@@ -219,6 +219,24 @@ describe("a best price covers only the units at it (B-041)", () => {
     expect([gross("stickney", read), gross("luna", read)]).toEqual([210_000, 0]);
   });
 
+  it("has no posted price beside a bulletin that names no good", () => {
+    const ice = { ...emptyStowageSnapshot(), cargoLines: [{ good: "volatiles", label: "water ice", qty: 10 }] } as never;
+    expect(estimateDestinationCargoPayout("stickney", ice, null)).not.toBeNull();
+    expect(estimateDestinationCargoPayout("stickney", ice, { ...trade.marketBulletins!, byGood: {} })).toBeNull();
+  });
+
+  it("knows the profit at the posted price until a bulletin comes, as it knows the payout", () => {
+    const posted = postedBid("stickney", "volatiles")!;
+    const held = decode(frameWith([{ good: "volatiles", label: "water ice", qty: posted.cap + 1, avg_cost_minor: 100, total_cost_minor: 100 * (posted.cap + 1), cost_source: "purchased" }]));
+    const live = {
+      ...trade.marketBulletins!,
+      byGood: { volatiles: [{ venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: posted.price_minor, bidQty: posted.cap }] },
+    } as never;
+    const net = estimateDestinationCargoNetPnl("stickney", held.stowage, null)!;
+    expect(net).toMatchObject({ hasBasis: true, matchedCostBasisMinor: 100 * posted.cap });
+    expect(net.netPnlMinor).toBe(estimateDestinationCargoNetPnl("stickney", held.stowage, live)!.netPnlMinor);
+  });
+
   it("sells no more of a plan's goods than it could buy at that price", () => {
     const filed = [
       step(1, "", buy("structural_alloys", 50), "ceres"),

@@ -695,16 +695,15 @@ pub fn is_background_ui_query(cmd: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    let (verb_raw, rest) = match trimmed.find(char::is_whitespace) {
-        Some(sp) => (&trimmed[..sp], trimmed[sp + 1..].trim()),
-        None => (trimmed, ""),
-    };
+    let (verb_raw, rest) = trimmed
+        .split_once(char::is_whitespace)
+        .unwrap_or((trimmed, ""));
     let verb = verb_raw.to_ascii_lowercase();
     if SILENT_EXACT_OR_PREFIX_VERBS.contains(&verb.as_str()) {
         return true;
     }
     if SILENT_BARE_ONLY_VERBS.contains(&verb.as_str()) {
-        return rest.is_empty();
+        return rest.trim().is_empty();
     }
     false
 }
@@ -884,6 +883,9 @@ mod tests {
         }
         assert!(!is_background_ui_query("+haul/deliver 1 go"));
         assert!(!is_background_ui_query("+market/buy #5=1 go"));
+        // Spaces of more than one byte.
+        assert!(is_background_ui_query("+sortie/condition\u{a0}\u{3000}1"));
+        assert!(!is_background_ui_query("+works\u{3000}x"));
 
         assert!(should_always_show_sys_in_scrollback(
             "Refused: insufficient funds."

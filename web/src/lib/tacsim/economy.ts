@@ -7157,7 +7157,7 @@ export function buildMarketDepthSlippageAdvisor(
   );
 
   const sorted = levels
-    .filter((l) => l.priceMinor > 0 && l.quantity > 0)
+    .flatMap((l) => (l.priceMinor > 0 && l.quantity !== null && l.quantity > 0 ? [{ ...l, quantity: l.quantity }] : []))
     .slice()
     .sort((a, b) => a.priceMinor - b.priceMinor);
 

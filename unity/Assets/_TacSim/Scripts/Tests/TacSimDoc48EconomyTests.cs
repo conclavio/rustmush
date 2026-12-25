@@ -3358,9 +3358,16 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(soldCmds, "+market/sell 801=all");
                 Assert.AreEqual(BatchObserveOutcome.Queued, hud.BatchQueue.ObserveServerLine("Queued."));
                 Assert.AreEqual(1, soldCmds.Count);
+                Assert.AreEqual(("SENT", false), (hud.ExchangeSellAllButtonLabelSnapshot, hud.IsExchangeSellAllInteractable));
+                Assert.IsFalse(hud.TriggerExchangeSellAll() || hud.TriggerExchangeSellAll());
                 Assert.AreEqual(BatchObserveOutcome.Advanced, hud.BatchQueue.ObserveServerLine("Done."));
                 Assert.AreEqual(2, soldCmds.Count);
                 CollectionAssert.Contains(soldCmds, "+market/sell 802=all");
+                int asked = 0;
+                hud.OnRefreshTradeRequested += () => asked++;
+                hud.BatchQueue.ObserveServerLine("Queued.");
+                Assert.AreEqual(BatchObserveOutcome.Completed, hud.BatchQueue.ObserveServerLine("Done."));
+                Assert.AreEqual((2, 1), (soldCmds.Count, asked), "the board is read again when the run is over");
 
                 // 3. Wrecked hull disables Sell All button
                 var spaceGo = new GameObject("WaveMOSpaceStage");
@@ -4845,6 +4852,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.InventoryModal.TriggerLockerStowAllForTests());
                 Assert.AreEqual(1, transfers.Count);
                 Assert.AreEqual("@inv/move 401/metal_ore:10=502", transfers[0]);
+                Assert.IsFalse(hud.InventoryModal.IsLockerStowAllInteractable || hud.InventoryModal.IsLockerLoadAllInteractable);
+                Assert.IsFalse(hud.InventoryModal.TriggerLockerLoadAllForTests());
+                Assert.AreEqual(1, transfers.Count);
                 Assert.IsTrue(hud.InventoryModal.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(transfers, "@inv/move 401/carbon_ore:2=502");
                 hud.InventoryModal.NotifyBatchReceiptForTests();
@@ -5463,6 +5473,23 @@ namespace TacSim.Tests
                 Assert.AreEqual("+claim/renew ahuna_flank C go", emitted[0]);
                 Assert.IsTrue(hud.GroundChart.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(emitted, "+claim/renew occator_rim B go");
+
+                // Nothing goes out beside a run, neither its own again nor another, and a run that stops says so.
+                string Footer() => string.Join("\n", rootGo.GetComponentsInChildren<Text>(true).Select(t => t.text));
+                Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
+                Assert.IsFalse(hud.GroundChart.TriggerReleaseClaimForTests() || hud.GroundChart.TriggerReleaseClaimForTests());
+                Assert.AreEqual((2, 0), (emitted.Count, hud.GroundChart.BatchQueue.PendingCount));
+                StringAssert.Contains("Not sent: the commands before this one are still on their way.", Footer());
+                hud.GroundChart.NotifyBatchReceiptForTests();
+                trade.SupplyRun = new TacSimBatchCommandQueue();
+                trade.SupplyRun.Enqueue(new[] { "+market/buy 1=1" }, _ => { });
+                Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
+                Assert.AreEqual(2, emitted.Count);
+                trade.SupplyRun.Clear();
+                Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
+                Assert.AreEqual(3, emitted.Count);
+                hud.GroundChart.BatchQueue.ObserveServerLine("That claim is not yours.", isError: true);
+                StringAssert.Contains("Stopped: That claim is not yours. Not sent: 1.", Footer());
 
                 // 1-click Work Floor navigator targets Kerwan Floor block A (-25t) using canonical venue key (`kerwan`)
                 emitted.Clear();

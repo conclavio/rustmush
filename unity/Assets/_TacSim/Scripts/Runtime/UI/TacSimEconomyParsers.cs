@@ -53,6 +53,8 @@ namespace TacSim.UI
         public bool IsBid;
         /// <summary>One that has run out or is sold stays until its goods are out of it.</summary>
         public bool IsOpen;
+        /// <summary>How long it stands, or why it does not.</summary>
+        public string Standing = string.Empty;
         public string GoodCode = string.Empty;
         public string ItemName = string.Empty;
         public long? Quantity;
@@ -389,7 +391,17 @@ namespace TacSim.UI
         /// multiplies the price that it was sent. Zero when there is no price, or less than half a minor unit.
         /// </summary>
         public static long UnitPriceMinor(decimal priceCredits) =>
-            priceCredits <= 0m ? 0L : (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
+            priceCredits <= 0m || priceCredits > MostMinor / 100L ? 0L : (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
+
+        /// <summary>What so many units cost at the price that goes out. 0 when that is more than can be reckoned with.</summary>
+        public static long TotalMinor(long quantity, decimal priceCredits)
+        {
+            long unit = UnitPriceMinor(priceCredits);
+            return unit <= 0L || quantity <= 0L || quantity > MostMinor / unit ? 0L : quantity * unit;
+        }
+
+        /// <summary>A thousandth of what a long holds, because a fee is reckoned in thousandths of the price.</summary>
+        private const long MostMinor = long.MaxValue / 1000L;
 
         public static string FormatPersonalPostCommand(
             string targetLotOrHull,
@@ -432,7 +444,7 @@ namespace TacSim.UI
             if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
             if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_]+$")) return string.Empty;
             long minor = UnitPriceMinor(priceCredits);
-            if (quantity < 1 || minor <= 0L || intoVaultId == 0UL) return string.Empty;
+            if (TotalMinor(quantity, priceCredits) <= 0L || intoVaultId == 0UL) return string.Empty;
             var sb = new System.Text.StringBuilder(96);
             sb.Append("+market/bid tacsim:").Append(cleanGood)
               .Append(" qty=").Append(quantity)
@@ -1445,7 +1457,8 @@ namespace TacSim.UI
     {
         public string PriceText;
         public long PriceMinor;
-        public int Quantity;
+        /// <summary>Null when the server did not say.</summary>
+        public int? Quantity;
         public int CumulativeQty;
         public int SharePct;
     }
@@ -1462,6 +1475,7 @@ namespace TacSim.UI
         public string VolumeText = "—";
         /// <summary>Offers that are sold only whole. They are in no level.</summary>
         public int WholeLots;
+        /// <summary>What can be bought in any amount, and 0 while some of it is unknown.</summary>
         public int TotalDepthQty;
         public long WeightedAvgMinor;
         public readonly List<ParsedMarketDepthLevel> Levels = new List<ParsedMarketDepthLevel>();
@@ -7123,11 +7137,12 @@ namespace TacSim.UI
             for (int i = 0; i < sorted.Count; i++)
             {
                 var lvl = sorted[i];
-                totalBookQty += lvl.Quantity;
-                if (lvl.PriceMinor <= lowSlipCeil) lowSlipQty += lvl.Quantity;
+                int quantity = lvl.Quantity.Value;
+                totalBookQty += quantity;
+                if (lvl.PriceMinor <= lowSlipCeil) lowSlipQty += quantity;
                 if (filledQty < targetQty)
                 {
-                    int take = Math.Min(lvl.Quantity, targetQty - filledQty);
+                    int take = Math.Min(quantity, targetQty - filledQty);
                     filledQty += take;
                     totalCost += take * lvl.PriceMinor;
                     worstFill = lvl.PriceMinor;

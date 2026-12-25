@@ -190,7 +190,8 @@ tab of the port drawer the Exchange desk. The rows of the drawer's Jobs tab
 open the Jobs desk. Each has tabs. A tab lists first what
 the game has for you on its subject, then rows that send a command or put one
 in the box. Below the list are the details of the row under the cursor, and
-below those the game's last answers.
+below those the game's last answers. A desk needs 120 columns and 16 rows: in a
+smaller window none opens, and one that is open closes.
 
   1–8, Tab, Left/Right   Another tab.
   Up/Down, k/j           Another row. The list goes around at its ends.

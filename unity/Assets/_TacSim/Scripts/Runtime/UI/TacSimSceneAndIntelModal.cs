@@ -1122,13 +1122,19 @@ namespace TacSim.UI
             SetRect(rTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.36f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
             var rRefBtn = CreateButton(rPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), _rigsFeed.Refresh);
             SetRect(rRefBtn.GetComponent<RectTransform>(), new Vector2(0.37f, 1f), new Vector2(0.58f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
-            var bayInBtn = CreateButton(rPane.transform, "BAY IN", new Color(0.14f, 0.40f, 0.50f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsCommands.BuildTvBayCommand(true)));
+            var bayInBtn = CreateButton(rPane.transform, "BAY IN", new Color(0.14f, 0.40f, 0.50f), () => ActOnRig(TacSimFieldAndRigsCommands.BuildTvBayCommand(true)));
             SetRect(bayInBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 1f), new Vector2(0.79f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
             // Review B-184: Expose `+tv/bay out` alongside `BAY IN` so pilots can deploy out of the bay.
-            _rigBayOutBtn = CreateButton(rPane.transform, "BAY OUT", new Color(0.18f, 0.46f, 0.38f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsCommands.BuildTvBayCommand(false)));
+            _rigBayOutBtn = CreateButton(rPane.transform, "BAY OUT", new Color(0.18f, 0.46f, 0.38f), () => ActOnRig(TacSimFieldAndRigsCommands.BuildTvBayCommand(false)));
             SetRect(_rigBayOutBtn.GetComponent<RectTransform>(), new Vector2(0.80f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
 
-            _rigRows = CreateActRows(rPane.transform, "RigRows", new Vector2(4f, 6f), new Vector2(-4f, -30f), command => { Act(command); _rigsFeed.Refresh(); }, () => _rigsFeed.View("rigs"));
+            _rigRows = CreateActRows(rPane.transform, "RigRows", new Vector2(4f, 6f), new Vector2(-4f, -30f), ActOnRig, () => _rigsFeed.View("rigs"));
+        }
+
+        private void ActOnRig(string command)
+        {
+            Act(command);
+            _rigsFeed.Refresh();
         }
 
         /// <summary>Marks a contact or fires on it, on the second press. Both open a field, which the feed tells of.</summary>

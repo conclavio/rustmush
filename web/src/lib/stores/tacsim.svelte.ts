@@ -1626,6 +1626,8 @@ export class TacsimPortStore {
     sellAll = false,
     fromVaultId?: number | null,
   ): void {
+    // The server refuses it while a run goes out, and the run would take that refusal for its own.
+    if (this.batchOut) return;
     // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
     const part = isPartGood(row.goodId);
     const cmd = formatOneClickSellCommand(row.listingId, part ? 1 : qty, sellAll && !part, fromVaultId);

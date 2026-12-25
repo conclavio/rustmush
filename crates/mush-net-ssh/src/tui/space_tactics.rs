@@ -129,6 +129,9 @@ pub struct OrbitalContact {
     pub pitch_deg: f64,
     pub closing_mps: f64,
     pub dz_km: f64,
+    /// Where she is and how she moves, by your own ship, in km and km a second. `None` for a contact
+    /// that only the cockpit has.
+    pub track: Option<([f64; 3], [f64; 3])>,
     pub burn_g: f64,
     pub tti_s: Option<f64>,
 }
@@ -506,6 +509,68 @@ impl SpaceFireSnapshot {
     }
 }
 
+/// The heading and the pitch of a point, in degrees, as `+helm/heading` takes them.
+fn bearing_pitch([x, y, z]: [f64; 3]) -> (f64, f64) {
+    let bearing = y.atan2(x).to_degrees().rem_euclid(360.0);
+    (bearing, z.atan2(x.hypot(y).max(1e-6)).to_degrees())
+}
+
+fn heading_order(bearing: f64, pitch: f64) -> String {
+    let bearing = (bearing.round() as i64).rem_euclid(360);
+    format!("+helm/heading {bearing},{}", pitch.round() as i64)
+}
+
+/// The order that points the ship along her course, or against it. `None` while she makes less than
+/// 5 m/s.
+#[must_use]
+pub fn course_order(snap: &SpaceFireSnapshot, against: bool) -> Option<String> {
+    let (bearing, pitch) = (snap.prograde_bearing_deg?, snap.prograde_pitch_deg?);
+    if snap.speed_mps.is_some_and(|speed| speed < 5.0) {
+        return None;
+    }
+    Some(if against {
+        heading_order(bearing + 180.0, -pitch)
+    } else {
+        heading_order(bearing, pitch)
+    })
+}
+
+/// The order that points the ship at her lock, or at where a hostile one will be when a round that is
+/// fired now gets there.
+#[must_use]
+pub fn aim_order(snap: &SpaceFireSnapshot, contacts: &[OrbitalContact]) -> Option<String> {
+    let lock = snap.lock_id.as_deref()?;
+    let target = contacts
+        .iter()
+        .find(|c| c.id.eq_ignore_ascii_case(lock) && !c.is_rock() && !c.is_torpedo())?;
+    let flight_ms = |ready: bool| {
+        let mounts = snap.mounts.iter().filter(move |m| {
+            !m.is_down()
+                && m.state != "empty"
+                && m.rounds != Some(0)
+                && (!ready || m.state == "ready")
+        });
+        mounts
+            .filter_map(|m| m.flight_ms)
+            .filter(|ms| *ms > 0)
+            .min()
+    };
+    let flight = flight_ms(true).or_else(|| flight_ms(false));
+    if let (Some(ms), Some((at, moves)), true) = (flight, target.track, target.is_hostile_ship()) {
+        let flight_s = (ms as f64 / 1_000.0).clamp(0.1, 60.0);
+        let shift = moves.map(|axis| axis * flight_s);
+        if shift.iter().map(|axis| axis * axis).sum::<f64>().sqrt() >= 0.3 {
+            let ahead = [at[0] + shift[0], at[1] + shift[1], at[2] + shift[2]];
+            let (bearing, pitch) = bearing_pitch(ahead);
+            return Some(heading_order(bearing, pitch));
+        }
+    }
+    Some(heading_order(target.bearing_deg, target.pitch_deg))
+}
+
+/// Nearer to a rock than this she launches no collector drones (`tacsim::space::sortie`).
+pub const DRONE_LAUNCH_STANDOFF_KM: f64 = 0.25;
+
 /// Extract merged orbital contacts from `space.holotank` (3D coordinates/velocities)
 /// and `space.cockpit` (bearings/pitches/locks).
 #[must_use]
@@ -560,9 +625,7 @@ pub fn extract_orbital_contacts(
             let ay = c.get("ay_mps2").and_then(Value::as_f64).unwrap_or(0.0);
             let az = c.get("az_mps2").and_then(Value::as_f64).unwrap_or(0.0);
             let burn_g = (ax * ax + ay * ay + az * az).sqrt() / 9.80665;
-            let bearing_deg = dx.atan2(dy).to_degrees().rem_euclid(360.0);
-            let horiz = (dx * dx + dy * dy).sqrt();
-            let pitch_deg = dz.atan2(horiz.max(1e-6)).to_degrees();
+            let (bearing_deg, pitch_deg) = bearing_pitch([dx, dy, dz]);
             let locked = c.get("locked").and_then(Value::as_bool) == Some(true)
                 || lock_id.is_some_and(|l| l.eq_ignore_ascii_case(id));
 
@@ -591,6 +654,7 @@ pub fn extract_orbital_contacts(
                 pitch_deg,
                 closing_mps,
                 dz_km: dz,
+                track: Some(([dx, dy, dz], [rvx, rvy, rvz])),
                 burn_g,
                 tti_s: None,
             });
@@ -642,6 +706,7 @@ pub fn extract_orbital_contacts(
                 pitch_deg: c.get("pitch_deg").and_then(Value::as_f64).unwrap_or(0.0),
                 closing_mps: 0.0,
                 dz_km: 0.0,
+                track: None,
                 burn_g: 0.0,
                 tti_s: c.get("tti_s").and_then(Value::as_f64),
             });

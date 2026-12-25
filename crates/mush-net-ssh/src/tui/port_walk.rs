@@ -965,7 +965,12 @@ pub fn apply_npc_address_prefill(
     if trimmed.is_empty() {
         return prefix;
     }
-    if trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("say ") {
+    let opens = |word: &str| {
+        trimmed
+            .get(..word.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(word))
+    };
+    if opens("say ") {
         let after_say = trimmed[4..].trim_start();
         if after_say.is_empty() {
             return prefix;
@@ -984,9 +989,7 @@ pub fn apply_npc_address_prefill(
         }
         return format!("{prefix}{after_say}");
     }
-    if trimmed.starts_with(['+', '@', '/', ':'])
-        || (trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("page "))
-    {
+    if trimmed.starts_with(['+', '@', '/', ':']) || opens("page ") {
         return prefix;
     }
     format!("{prefix}{trimmed}")
@@ -4701,9 +4704,11 @@ impl PortWalkState {
     ) -> Option<String> {
         let mut trimmed = speech_text.trim_start();
         for opener in ["hey ", "hi "] {
-            if trimmed.len() > opener.len() && trimmed[..opener.len()].eq_ignore_ascii_case(opener)
+            if let Some((start, rest)) = trimmed.split_at_checked(opener.len())
+                && !rest.is_empty()
+                && start.eq_ignore_ascii_case(opener)
             {
-                trimmed = trimmed[opener.len()..].trim_start();
+                trimmed = rest.trim_start();
                 break;
             }
         }
@@ -18189,6 +18194,15 @@ mod tests {
         assert_eq!(
             apply_npc_address_prefill("+market/list", "Rosalind Qureshi-Mbeki", &cast),
             "say Rosalind, "
+        );
+        assert_eq!(
+            apply_npc_address_prefill("鉱石です", "Rosalind Qureshi-Mbeki", &cast),
+            "say Rosalind, 鉱石です"
+        );
+        let nobody = PortWalkState::new();
+        assert_eq!(
+            nobody.detect_handoff_colleague("Rosalind", "鉱石です"),
+            None
         );
 
         let now = Instant::now();

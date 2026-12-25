@@ -746,15 +746,15 @@ namespace TacSim.UI
                     string dampDetail = dockSession != null
                         ? (dockSession.DampenersOn ? "Currently COUPLED — release RCS dampeners" : "Currently FREE — couple RCS dampeners")
                         : "Stabilize 6-DOF translation & rotation";
-                    _allEntries.Add(new PaletteEntry("DOCKING", "Toggle Docking Dampeners [X]", dampDetail, () => _space.ProcessDockingHotkeys(keyXDown: true, keyGDown: false, keyBackspaceDown: false), "dock dampeners rcs stabilize"));
-                    _allEntries.Add(new PaletteEntry("DOCKING", _space.GuidanceAssistEnabled ? "Disable Guidance Assist [G]" : "Enable Guidance Assist [G]", "Toggle 6-DOF docking guidance assist", () => _space.ProcessDockingHotkeys(keyXDown: false, keyGDown: true, keyBackspaceDown: false), "dock guidance assist auto"));
+                    _allEntries.Add(new PaletteEntry("DOCKING", "Toggle Docking Dampeners [X]", dampDetail, () => _space.ProcessDockingHotkeys(keyXDown: true, keyBackspaceDown: false), "dock dampeners rcs stabilize"));
+                    _allEntries.Add(new PaletteEntry("DOCKING", _space.GuidanceAssistEnabled ? "Disable Guidance Assist" : "Enable Guidance Assist", "Toggle 6-DOF docking guidance assist", () => _space.TriggerDockingAssistToggle(), "dock guidance assist auto"));
                     if (!overSpeed)
                     {
                         _allEntries.Add(new PaletteEntry("DOCKING", "Closure Brake Pulse [F]", "Reduce forward docking closure speed", () => _space.TriggerDockingBrakePulse(), "dock brake slow reverse closure"));
                     }
                 }
                 if (mayDock)
-                    _allEntries.Add(new PaletteEntry("DOCKING", "Abort 6-DOF Docking [Backspace]", "+helm/dock abort", () => _space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true), "dock abort cancel exit"));
+                    _allEntries.Add(new PaletteEntry("DOCKING", "Abort 6-DOF Docking [Backspace]", "+helm/dock abort", () => _space.ProcessDockingHotkeys(keyXDown: false, keyBackspaceDown: true), "dock abort cancel exit"));
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null && !_space.IsDockingActive)
             {
@@ -1407,7 +1407,7 @@ namespace TacSim.UI
             _allEntries.Add(new PaletteEntry("UI", "Open Social, Online Pilots, IC Mail & Channels [O]", "Live WHO roster, @mail inbox/compose & comsys channels", () => OnUiActionRequested?.Invoke("ui:social")));
             _allEntries.Add(new PaletteEntry("UI", "Open Mission, Passage, Survey & Claims Journal [J]", "Active quests, passages, surveys, claims & HUD objective pin", () => OnUiActionRequested?.Invoke("ui:journal")));
             _allEntries.Add(new PaletteEntry("UI", "Open RP Scene Tracker & Signal Contacts Intel [L]", "Active timestop scene turn order, recap & light-delay signal contacts", () => OnUiActionRequested?.Invoke("ui:scene_intel")));
-            _allEntries.Add(new PaletteEntry("UI", "Open Controls, Keybinds & Macros [F1]", "Keybind reference & F5-F8 custom macros", () => OnUiActionRequested?.Invoke("ui:keybinds")));
+            _allEntries.Add(new PaletteEntry("UI", "Open Controls, Keybinds & Macros [?]", "Keybind reference & F5-F8 custom macros", () => OnUiActionRequested?.Invoke("ui:keybinds")));
             _allEntries.Add(new PaletteEntry("UI", "Open Port Commodity Exchange", "Live market book, cargo gauges & trade", () => OnCommandRequested?.Invoke("ui:open_exchange")));
             _allEntries.Add(new PaletteEntry("UI", "Open Sailing Plan Builder", "Plot corridor fuel burn & departure orders", () => OnCommandRequested?.Invoke("ui:open_sailing")));
             _allEntries.Add(new PaletteEntry("UI", "Open Display, Audio & Camera Options", "Window size, UI scale, audio mixer, camera FOV & HUD density", () => OnUiActionRequested?.Invoke("ui:options")));

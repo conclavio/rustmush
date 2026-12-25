@@ -50,6 +50,7 @@
   import { nextOperationTime, operationCard, OPERATION_SECTION, type WorkAct } from "$lib/tacsim/isidisOperation";
   import { whyOff } from "$lib/tacsim/squadFeeds";
   import {
+    asRow,
     cutLine,
     dossier,
     emptyLine,
@@ -167,6 +168,12 @@
     if (activeTab === "build") app.portFeeds.refresh(BUILD_FEED, ["places"]);
   });
   const sceneView = $derived(app.portFeeds.view(SCENES_FEED, WHOLE));
+  // Nobody tells staff who walk in or out, so ask again when the room names another scene, or none.
+  const roomSceneId = $derived(asRow(app.roomView?.ambient?.["scene"])["id"]);
+  $effect(() => {
+    void roomSceneId;
+    if (activeTab === "scene") app.portFeeds.refresh(SCENES_FEED, [WHOLE]);
+  });
   const inScene = $derived(sceneView.state === "data" && !sceneIsOver(sceneView.data));
   /** The scene that is over, or null. */
   const lastScene = $derived(sceneView.state === "data" && !inScene ? sceneView.data : null);

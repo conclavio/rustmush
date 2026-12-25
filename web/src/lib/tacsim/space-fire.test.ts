@@ -63,6 +63,7 @@ import {
   pickNextOrbitalTarget,
   readOrbitalClusterAssay,
   resolveCollectorDroneLaunchCount,
+  bridgeKeyRock,
   resolveSpaceBridgeHotkey,
   sortOrbitalContacts,
   summarizeCombinedTorpedoThreat,
@@ -1276,7 +1277,7 @@ describe("space-fire combat tactics", () => {
     expect(resolveSpaceBridgeHotkey("h", dhSnap)).toEqual([]);
     // Wave DI: O (align prograde), Y (approach lock), J (aim/lead nose slew) hotkeys
     expect(resolveSpaceBridgeHotkey("o", dhSnap)).toEqual(["+helm/heading 45,10"]);
-    expect(resolveSpaceBridgeHotkey("y", dhSnap)).toEqual(["+helm/approach raider_dh"]);
+    expect(resolveSpaceBridgeHotkey("y", dhSnap, { lockIsDerelict: true })).toEqual(["+helm/approach raider_dh"]);
     expect(resolveSpaceBridgeHotkey("j", dhSnap, { slew: "+helm/heading 12,-3" })).toEqual(["+helm/heading 12,-3"]);
     // Wave DK: Space reticle live closing velocity (`+140 m/s`) & space mount low-ammo `!` warning
     expect(
@@ -1604,8 +1605,8 @@ describe("space-fire combat tactics", () => {
       delta_v_mps: 300,
       mining: { cluster: "ceres_halo", approaching_rock: "B" },
     });
-    expect(resolveSpaceBridgeHotkey("h", rockSnap, { salvoCount: 2 })).toEqual(["+helm/match B"]);
-    expect(resolveSpaceBridgeHotkey("y", readySnap, { salvoCount: 2 })).toEqual(["+helm/approach raider_fy"]);
+    expect(resolveSpaceBridgeHotkey("h", rockSnap, { rock: bridgeKeyRock(rockSnap, null) })).toEqual(["+helm/match B"]);
+    expect(resolveSpaceBridgeHotkey("y", readySnap, { inEncounter: true })).toEqual(["+helm/guidance intercept"]);
   });
 
   it("cycles ships and never a rock, because a rock takes a burn (B-314)", () => {
@@ -2554,13 +2555,7 @@ describe("space-fire combat tactics", () => {
       matched: false,
       primaryActionCmd: "+helm/match A",
     });
-    expect(resolveSpaceBridgeHotkey("h", clusterSnap, { collar: arrived })).toEqual([
-      "+helm/match A",
-    ]);
-    // A matched rock is not matched again, and with every rock out of range there is no panel.
-    expect(
-      resolveSpaceBridgeHotkey("h", clusterSnap, { collar: { rockId: "A", matched: true } }),
-    ).toEqual([]);
+    expect(resolveSpaceBridgeHotkey("h", clusterSnap, { rock: arrived?.rockId })).toEqual(["+helm/match A"]);
     expect(computeOrbitalMiningCollarState(clusterSnap, clusterHoloRaw)).toBeNull();
 
     // 3. Live 60 Hz 6-DOF docking: `space_docking.json`

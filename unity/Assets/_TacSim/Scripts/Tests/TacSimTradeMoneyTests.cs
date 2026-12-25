@@ -121,6 +121,18 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ABulletinThatNamesNoGoodLeavesNoPostedPrice()
+        {
+            var hold = Lot("volatiles", 10, 10);
+            var trade = Apply($@"{{""enabled"":true,""venue"":""ceres"",""ship"":{{""hull_id"":""#91"",""docked"":true,""stowage"":{{""items"":[{hold}]}}}}}}");
+            Assert.IsTrue(trade.TryEstimateDestinationCargoPayout("stickney", out _), "the posted bid stands in until one is read");
+            trade.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""market_bulletins"":{""by_good"":{}}}"));
+            Assert.IsFalse(trade.TryEstimateDestinationCargoPayout("stickney", out _));
+            trade.ResetSessionState();
+            Assert.IsFalse(trade.HasMarketBulletin);
+        }
+
+        [Test]
         public void ABestPriceCoversOnlyTheUnitsAtIt()
         {
             var real = Apply(ServerFrame());

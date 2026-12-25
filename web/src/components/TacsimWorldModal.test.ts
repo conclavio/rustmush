@@ -553,6 +553,24 @@ describe("TacsimWorldModal on the feeds", () => {
     for (const act of ["Next Turn", "Pause", "Rewind", "Leave", "End Scene"]) expect(buttons()).not.toContain(act);
   });
 
+  it("asks again when the room names another scene, or none, and not when its scene goes on", async () => {
+    const enter = async (scene?: object) => {
+      const place = { id: "#2", name: "The Tap Room", desc: [], contents: [], exits: [], zone: null };
+      server.deliver("room", { ...place, ambient: { ...(scene && { scene }) } });
+      await pass();
+    };
+    lookAtTheScene();
+    await open(/Scene & Recap/);
+    server.asked.length = 0;
+    const { id, title } = sample("scenes.json");
+    await enter({ id, title, status: "paused" });
+    expect(server.asked).toEqual([]);
+    await enter({ id: Number(id) + 1, title, status: "active" });
+    expect(server.asked).toEqual([{ feed: "scenes", params: {} }]);
+    await enter();
+    expect(server.asked).toHaveLength(2);
+  });
+
   it("does not deny the scene of a room to somebody who is not in it", async () => {
     server.frames["scenes"] = null;
     lookAtTheScene();

@@ -67,13 +67,14 @@ impl VoidOffer {
     }
 }
 
-/// Whether the time of the offer has passed at `now`. Never when the server did not say when it does.
+/// Whether the time of the offer has passed at `now`. Never when the server did not say when it does. The
+/// server still takes the void at `until_ic` itself, so in the last second the offer is open.
 fn has_run_out(section: &Section, now: i64) -> bool {
     let (offer, header) = (&section.data()["void_offer"], section.frame());
     let until = offer["until_ic"].as_i64().zip(header["now_ic"].as_i64());
     let until = until.zip(header["now_utc"].as_i64());
     until.is_some_and(|((until, now_ic), read)| {
-        now >= read.saturating_add(until.saturating_sub(now_ic).div_euclid(IC_RATE))
+        now.saturating_sub(read).saturating_mul(IC_RATE) > until.saturating_sub(now_ic)
     })
 }
 
@@ -139,6 +140,24 @@ mod tests {
         assert_eq!(query(&mut server), ["+claim/list"], "nothing waits now");
     }
 
+    /// The clocks count whole seconds. The last one of an offer is the player's.
+    #[test]
+    fn the_last_second_of_an_offer_is_open() {
+        let mut server = offered();
+        server.app.set_clock(|| 100);
+        let operations = server.frames.get_mut(FEED).unwrap();
+        operations["now_utc"] = json!(100);
+        operations["now_ic"] = json!(577);
+        server.change(OFFERED);
+        server.pass(ANSWERED);
+        server.press(b"\x02");
+        server.pass(ANSWERED);
+        let offer = "Void the friendly fire";
+        assert!(server.screen().contains(offer), "23 IC seconds are left");
+        server.app.set_clock(|| 101);
+        assert!(!server.screen().contains(offer));
+    }
+
     #[test]
     fn it_ends_with_the_next_command_and_by_the_clock_and_asks_once() {
         let mut server = offered();
@@ -149,10 +168,10 @@ mod tests {
         assert_eq!(server.asked.len(), 1, "after the command");
 
         let mut server = offered();
-        server.app.set_clock(|| 24);
+        server.app.set_clock(|| 25);
         server.pass(ANSWERED);
         assert_eq!(server.asked, []);
-        server.app.set_clock(|| 25);
+        server.app.set_clock(|| 26);
         for _ in 0..4 {
             server.pass(ANSWERED);
         }

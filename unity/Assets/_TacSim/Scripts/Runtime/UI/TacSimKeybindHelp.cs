@@ -6,7 +6,7 @@ using UnityEngine.UI;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Interactive `[F1]` Controls / Keybinds Reference &amp; Persistent Custom Macro Hotbar (`F5`–`F8`).
+    /// Interactive `[?]` Controls (also `[F1]`, which fires at the helm) / Keybinds Reference &amp; Persistent Custom Macro Hotbar (`F5`–`F8`).
     /// Saves user-defined command macros to `PlayerPrefs` so players can bind favorite `mushd` workflows
     /// to single-key F5–F8 shortcuts across every gameplay stage.
     /// </summary>
@@ -76,7 +76,7 @@ namespace TacSim.UI
 
             CreatePanel(_modalRoot.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.35f, 0.88f, 1f, 0.95f));
 
-            var hdr = CreateText(_modalRoot.transform, "CONTROLS, KEYBINDS & CUSTOM MACROS [F1]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.92f, 1f));
+            var hdr = CreateText(_modalRoot.transform, "CONTROLS, KEYBINDS & CUSTOM MACROS [?]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.92f, 1f));
             SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.76f, 1f), new Vector2(18f, -42f), new Vector2(0f, -8f));
 
             var closeBtn = CreateButton(_modalRoot.transform, "CLOSE [ESC]", new Color(0.46f, 0.16f, 0.18f), () => SetOpen(false));
@@ -93,7 +93,7 @@ namespace TacSim.UI
                 "<b>[N]</b> 3D Wayfinder Directory & Room Roster\n" +
                 "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
                 "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
-                "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)\n" +
+                "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)   <b>[?]</b> Keys\n" +
                 "<b>[Shift+F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen");
 
             BuildKeybindCard(
@@ -108,13 +108,13 @@ namespace TacSim.UI
                 "<b>[Enter / Up / Down]</b> Chat & Command History");
 
             string spaceCardBody =
-                "<b>[V]</b> Cycle Camera: Bridge / Chase / High-Orbit\n" +
-                "<b>[Tab]</b> Cycle Radar Contacts   <b>[R]</b> Scan\n" +
-                "<b>[Space]</b> Beam  <b>[G]</b> Alpha  <b>[T/F2]</b> Torp  <b>[F/F3]</b> Railgun\n" +
-                "<b>[P]</b> PDC Toggle  <b>[K]</b> EMCON  <b>[X]</b> Cut Thrust (0%)  <b>[Z]</b> Holo Zoom\n" +
-                "<b>[U]</b> Decouple  <b>[O]</b> Pro  <b>[B]</b> Retro  <b>[J]</b> Aim/Lead  <b>[H]</b> Match  <b>[Y]</b> Approach\n" +
+                "<b>[V]</b> Next View   <b>[Z / = / -]</b> Holo Zoom   <b>[, / .]</b> or <b>[A / D]</b> Turn Holo\n" +
+                "<b>[Tab]</b> Next Contact   <b>[R]</b> Scan   <b>[?]</b> These Keys\n" +
+                "<b>[Space/F1]</b> Beam  <b>[G]</b> Alpha  <b>[T/F2]</b> Torp  <b>[F/F3]</b> Railgun\n" +
+                "<b>[P]</b> PDC Toggle  <b>[K]</b> EMCON  <b>[X]</b> Cut Thrust (0%)\n" +
+                "<b>[U]</b> Decouple  <b>[O]</b> Pro  <b>[B]</b> Retro  <b>[J]</b> Aim/Lead  <b>[H]</b> Match  <b>[Y]</b> Approach/Intercept\n" +
                 "<b>[LMB 3D / Bracket]</b> Lock Ship or Approach Rock\n" +
-                "<b>Docking:</b> [WASD] Trans  [R/F] Closure  [Q/E] Roll  [X] Damp  [G] Assist  [Bksp] Abort";
+                "<b>Docking:</b> [WASD] Trans  [Arrows] Nose  [R/F] Closure  [Q/E] Roll  [X] Damp  [Bksp] Abort";
             SpaceKeybindCardSnapshot = spaceCardBody;
             BuildKeybindCard(
                 grid.transform,

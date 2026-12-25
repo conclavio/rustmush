@@ -461,6 +461,23 @@ fn a_listing_that_runs_out_on_the_screen_is_closed_and_asked_for_once() {
     shows(&mut server, &["ends none"]);
 }
 
+/// Each tab asks for the rows of its own that ran out, whatever ran out on the tab before.
+#[test]
+fn a_change_of_tab_asks_for_what_ran_out_there() {
+    let mut server = at_the_sample();
+    server.app.set_clock(|| 1_502_195);
+    desk(&mut server, b"3");
+    server.press(b"4");
+    for _ in 0..20 {
+        server.pass(ANSWERED);
+    }
+    // The first is for the tab. By the server's clock the order is open still, so it is asked for once more.
+    assert_eq!(
+        asked(&mut server),
+        [json!(["my_orders"]), json!(["my_orders"])]
+    );
+}
+
 /// The drawer stays open behind the desk, and no hint names its board.
 #[test]
 fn an_act_in_the_desk_asks_for_the_board_behind_it_too() {
