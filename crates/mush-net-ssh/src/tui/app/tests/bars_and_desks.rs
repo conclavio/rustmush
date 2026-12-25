@@ -440,6 +440,47 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
     assert!(transit.contains("Est Payout 600cr"));
 }
 
+/// The keys of a desk act on rows that the player sees, so there is no desk without room for one.
+#[test]
+fn no_desk_is_open_in_a_window_that_cannot_show_it() {
+    let sized = |server: &RecordedServer, width, height| ClientCaps {
+        width,
+        height,
+        ..server.app.caps()
+    };
+    for key in [&b"\x1b[24~"[..], b"\x02"] {
+        let mut server = RecordedServer::new();
+        let whole = server.app.caps();
+        for (width, height) in [(119, 34), (120, 15)] {
+            server.app.set_caps(whole);
+            server.press(key);
+            assert!(server.app.desk_open());
+            let small = sized(&server, width, height);
+            server.app.set_caps(small);
+            assert!(!server.app.desk_open(), "{width} by {height} closes it");
+            server.press(key);
+            assert!(!server.app.desk_open(), "{width} by {height} opens none");
+            let screen = crate::tui::frame_text(&mut server.app, width, height);
+            let line = if width < 120 {
+                "The TUI needs at least 120 columns"
+            } else {
+                "A desk needs 120 columns and 16 rows."
+            };
+            assert!(screen.contains(line), "{screen}");
+        }
+        let least = sized(&server, 120, 16);
+        server.app.set_caps(least);
+        server.press(key);
+        assert!(server.app.desk_open());
+    }
+    // The drawer is open on 12 rows, and its keys open no desk there.
+    let mut server = RecordedServer::new();
+    let low = sized(&server, 120, 15);
+    server.app.set_caps(low);
+    server.press(b"\x14\x1b[Ze");
+    assert!(server.app.port_walk.drawer_open() && !server.app.desk_open());
+}
+
 /// Nothing that one character read on a desk or saw on the bridge is there for the next one.
 #[test]
 fn the_desks_and_the_space_log_are_the_characters_own() {

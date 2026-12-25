@@ -52,7 +52,7 @@ use super::chat_offers::{
     sanitize_chat_offer_prose, server_offers, should_always_show_sys_in_scrollback,
 };
 use super::cockpit_text;
-use super::desk::{DeskFeeds, DeskOutcome, DeskTab};
+use super::desk::{DESK_MIN_ROWS, DeskFeeds, DeskOutcome, DeskTab};
 use super::exchange_desk::{self, ExchangeDeskState, ExchangeTab, JobsDeskState, JobsTab};
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
 use super::market::{HOLDINGS_FEED, MARKET_FEED, MarketDesk, MarketPane};
@@ -1580,6 +1580,33 @@ impl TuiApp {
             self.port_walk.close_drawer();
         }
         self.caps = caps;
+        if !self.desks_fit() {
+            self.close_desks();
+        }
+    }
+
+    /// Whether a desk is drawn whole. Below the floor the sentence of the floor says what to do.
+    fn desks_fit(&self) -> bool {
+        self.caps.width >= FLOOR_COLS && self.caps.height >= DESK_MIN_ROWS
+    }
+
+    /// The same for a key that opens one. When there is no room, a line says so.
+    fn room_for_a_desk(&mut self) -> bool {
+        let fits = self.desks_fit();
+        if !fits {
+            self.push_local_line(&format!(
+                "A desk needs {FLOOR_COLS} columns and {DESK_MIN_ROWS} rows. Make the window larger."
+            ));
+        }
+        fits
+    }
+
+    fn close_desks(&mut self) {
+        self.world_desk.close();
+        self.squad_desk.close();
+        self.exchange_desk.close();
+        self.treasury_desk.close();
+        self.jobs_desk.close();
     }
 
     /// The current capabilities, for the backend geometry sync.
@@ -4525,7 +4552,9 @@ impl TuiApp {
         if out.ask_passages {
             self.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
         }
-        if let Some((tab, good)) = out.open_list {
+        let opens = out.open_list.is_some() || out.open_treasury || out.open_jobs.is_some();
+        let room = opens && self.room_for_a_desk();
+        if let Some((tab, good)) = out.open_list.filter(|_| room) {
             let row = good.map(|good| exchange_desk::row_of_good(&good));
             let out = self.exchange_desk.open_on_row(tab, row);
             self.desk_outcome(out, r);
@@ -4533,11 +4562,11 @@ impl TuiApp {
         for shown in &out.refresh {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
-        if out.open_treasury {
+        if out.open_treasury && room {
             let out = self.treasury_desk.open_on(TreasuryTab::default());
             self.desk_outcome(out, r);
         }
-        if let Some((tab, kind)) = out.open_jobs {
+        if let Some((tab, kind)) = out.open_jobs.filter(|_| room) {
             let out = self.jobs_desk.open_opened(tab, kind);
             self.desk_outcome(out, r);
         }
@@ -5010,7 +5039,7 @@ impl TuiApp {
         self.avatar_modal.close_modal();
         if self.world_desk.open {
             self.world_desk.close();
-        } else {
+        } else if self.room_for_a_desk() {
             let out = self.world_desk.open_on(WorldDeskTab::default());
             self.desk_outcome(out, r);
         }
@@ -5026,7 +5055,7 @@ impl TuiApp {
         self.avatar_modal.close_modal();
         if self.squad_desk.open {
             self.squad_desk.close();
-        } else {
+        } else if self.room_for_a_desk() {
             // A void on offer is open for seconds, so the desk opens on the tab that takes it.
             let offered = self.void_offer.open(&self.port_feeds, self.now()).is_some();
             let out = self.squad_desk.open_on(if offered {
@@ -5041,11 +5070,7 @@ impl TuiApp {
     fn open_avatar_modal(&mut self, r: &mut InputResult) {
         self.palette = None;
         self.help = false;
-        self.world_desk.close();
-        self.squad_desk.close();
-        self.exchange_desk.close();
-        self.treasury_desk.close();
-        self.jobs_desk.close();
+        self.close_desks();
         if self.avatar_modal.open {
             self.avatar_modal.close_modal();
         } else {
