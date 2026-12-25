@@ -4268,7 +4268,7 @@
                               app.tacsim.activeModal = "sailing";
                             }}
                           >
-                            Plot Buy ({sp.buyPortId})
+                            Plot Buy ({sp.buyPortName})
                           </button>
                         {/if}
                         <button
@@ -4282,7 +4282,7 @@
                             app.tacsim.activeModal = "sailing";
                           }}
                         >
-                          Plot Sell ({sp.sellPortId})
+                          Plot Sell ({sp.sellPortName})
                         </button>
                       </div>
                     </div>
@@ -8132,11 +8132,11 @@
                   <div class="act-row">
                     {#if liveWorkshopThroughput.topCraftableNow}
                       <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopThroughput.topCraftableNow!.quoteCommand)}>
-                        Quote Ready ({liveWorkshopThroughput.topCraftableNow.recipeId})
+                        Quote Ready ({liveWorkshopThroughput.topCraftableNow.label})
                       </button>
                     {:else if liveWorkshopThroughput.topRecipe}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopThroughput.topRecipe!.quoteCommand)}>
-                        Quote Top ({liveWorkshopThroughput.topRecipe.recipeId})
+                        Quote Top ({liveWorkshopThroughput.topRecipe.label})
                       </button>
                     {/if}
                   </div>
@@ -8159,11 +8159,11 @@
                   <div class="act-row">
                     {#if liveModuleCraftVsBuy.topCraftableNow}
                       <button type="button" class="buybtn sm" onclick={() => runQuery(liveModuleCraftVsBuy.topCraftableNow!.quoteCommand)}>
-                        Quote Ready ({liveModuleCraftVsBuy.topCraftableNow.recipeId})
+                        Quote Ready ({liveModuleCraftVsBuy.topCraftableNow.label})
                       </button>
                     {:else if liveModuleCraftVsBuy.topBuybackModule}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveModuleCraftVsBuy.topBuybackModule!.quoteCommand)}>
-                        Quote Top ({liveModuleCraftVsBuy.topBuybackModule.recipeId})
+                        Quote Top ({liveModuleCraftVsBuy.topBuybackModule.label})
                       </button>
                     {/if}
                   </div>
@@ -8355,7 +8355,7 @@
                         class="buybtn sm"
                         onclick={() => runQuery(liveEmergencyReachPremium.topOpportunity!.planRouteCommand)}
                       >
-                        Plan ({liveEmergencyReachPremium.topOpportunity.portId})
+                        Plan ({liveEmergencyReachPremium.topOpportunity.portName})
                       </button>
                     {/if}
                   </div>
@@ -8385,7 +8385,7 @@
                       </button>
                       {#if liveVendorOreIntake.topAttentionRow.worksQuoteCommand}
                         <button type="button" class="buybtn sm" onclick={() => runQuery(liveVendorOreIntake.topAttentionRow!.worksQuoteCommand)}>
-                          Refine ({liveVendorOreIntake.topAttentionRow.worksRecipeId})
+                          Refine ({withGoodNames(liveVendorOreIntake.topAttentionRow.worksRecipeId)})
                         </button>
                       {/if}
                     {/if}
@@ -8430,7 +8430,7 @@
                       {liveSpaceOrdnanceReadiness.statusLabel}
                     </span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{withGoodNames(liveSpaceOrdnanceReadiness.advisoryNote)}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveSpaceOrdnanceReadiness.advisoryNote}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -8443,7 +8443,7 @@
                       Ping Rocks
                     </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveOrbitalClusterMining.topAutopilotCommand)}>
-                      Autopilot ({liveOrbitalClusterMining.bestStrategicCluster?.clusterId ?? "ceres_halo"})
+                      Autopilot ({liveOrbitalClusterMining.bestStrategicCluster?.label ?? "Ceres Halo"})
                     </button>
                   </div>
                 </div>
@@ -8548,7 +8548,7 @@
                     </button>
                     {#if liveSurfaceMiningSites.recommendedPlanCommand}
                       <button type="button" class="buybtn sm" onclick={() => runQuery(liveSurfaceMiningSites.recommendedPlanCommand)}>
-                        Plan ({liveSurfaceMiningSites.recommendedSite?.portWord})
+                        Plan ({liveSurfaceMiningSites.recommendedSite?.name})
                       </button>
                     {/if}
                   </div>
@@ -9907,7 +9907,7 @@
                   class="qbtn-gold"
                   onclick={() => (app.tacsim.selectedDestination = questDestPort.portId)}
                 >
-                  Select Quest Port ({questDestPort.portId})
+                  Select Quest Port ({portRef(questDestPort.portId)?.name ?? questDestPort.portId})
                 </button>
               </div>
               {#if sailingPreflight}
@@ -10064,7 +10064,7 @@
                     class="qbtn-gold"
                     onclick={() => (app.tacsim.selectedDestination = questMiningReturnDest.portId)}
                   >
-                    Select Quest Port ({questMiningReturnDest.portId})
+                    Select Quest Port ({portRef(questMiningReturnDest.portId)?.name ?? questMiningReturnDest.portId})
                   </button>
                 </div>
               {/if}

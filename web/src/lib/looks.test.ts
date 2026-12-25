@@ -6,6 +6,9 @@ import { resolve } from "node:path";
 import { compile } from "svelte/compiler";
 import { expect, it } from "vitest";
 
+import { buildCargoDensityCubeOutOptimizer, buildOuterSystemBodiesAtlas, buildPolityCustomsDutyAdvisor, buildSpaceOrdnanceReadinessAdvisor } from "./tacsim/economy";
+import { GOODS } from "./tacsim/reference";
+
 const web = process.cwd();
 const COMPONENTS = resolve(web, "src/components");
 const read = (path: string): string => readFileSync(path, "utf8");
@@ -102,6 +105,37 @@ it("names a good in the trade window by its name, and by its id only in a comman
   // `Restock provisions` and `Restock propellant` are the words of the gauges beside them, and of the other screens.
   const shown = body.match(/(?<![$=])\{[\w.!?]*(?:goodId|(?:good|ore|commodity)Slug)\b(?!\.replace| ===)[^}(]*\}/gi) ?? [];
   expect(shown.filter((one) => !/restockNeed\./i.test(one))).toEqual([]);
+});
+
+it("names a good by its name in the sentences of the trade desks too", () => {
+  const ids = Object.keys(GOODS).filter((id) => /[_.]/.test(id));
+  const id = new RegExp(`(?<!\\w)(${ids.join("|").replaceAll(".", "\\.")})(?!\\w)`);
+  const code = read(resolve(web, "src/lib/tacsim/economy.ts")).replace(/^\s*(\/\/|\/?\*).*$/gm, "");
+  const lines = [...code.matchAll(/`[^`]*`|"[^"\n]*"/g)].map(([one]) => one.slice(1, -1).replace(/\$\{[^}]*\}/g, ""));
+  // A line that starts with a plus sign is a command, which takes the id.
+  const raw = lines.filter((line) => line.includes(" ") && !line.startsWith("+") && id.test(line));
+  expect(lines.length).toBeGreaterThan(1_000);
+  expect(raw).toEqual([]);
+
+  const hold = { cargoKg: 0, cargoMaxKg: 100_000, cargoL: 0, cargoMaxL: 120_000 };
+  for (const hull of ["dray", "corvette", "raider_heavy", "halcyon"]) {
+    const { advisoryNote, screenAdvisory } = buildSpaceOrdnanceReadinessAdvisor({ hullUnit: `tacsim.unit.${hull}` });
+    expect(advisoryNote).not.toMatch(id);
+    expect(advisoryNote).toContain(hull === "dray" ? "decoy canister, crated" : "space torpedoes, canistered (");
+    // The sentence about the screen has the word `torpedo`, which is an id too, and keeps it in the window.
+    expect(advisoryNote.endsWith(screenAdvisory)).toBe(true);
+    if (hull !== "dray") expect(screenAdvisory).toContain("a lone 2-torpedo salvo");
+  }
+  const { body } = components().find(({ file }) => file === "TacsimPortModals.svelte")!;
+  expect(body).toContain("{liveSpaceOrdnanceReadiness.advisoryNote}");
+  // A button says what it is for in parentheses: a recipe, a port, a site or a cluster, by its name.
+  expect(body.match(/\(\{[\w.?!]*\.(?:recipeId|worksRecipeId|portId|buyPortId|sellPortId|clusterId|portWord)\b[^{}(\n]*\}\)/g) ?? []).toEqual([]);
+  // What a desk says of the best recipe has the name of the recipe.
+  expect(code.match(/statusLabel(?::| =) `.*[iI]d\}.*/g) ?? []).toEqual([]);
+  expect(buildOuterSystemBodiesAtlas({}).advisoryNote).not.toMatch(id);
+  const customs = buildPolityCustomsDutyAdvisor({ stowage: { ...hold, cargoLines: [{ good: "strategic_ore", qty: 2 }] } });
+  expect(customs.advisoryNote).toContain("2t of strategic ore, run-of-mine on board/locker");
+  expect(buildCargoDensityCubeOutOptimizer({ stowage: hold }).advisoryNote).toContain("52t of yard fittings, crated or 47t of instrument boards, crated.");
 });
 
 it("lets the column of the scene and the pane of the studio scroll, and presses nothing in them flat", () => {

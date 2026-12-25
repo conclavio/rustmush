@@ -2526,7 +2526,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.selectedDestination = "luna";
     app.tacsim.activeModal = "sailing";
     await tick();
-    const selPortBtn = screen.getByRole("button", { name: /Select Quest Port \(stickney\)/i });
+    const selPortBtn = screen.getByRole("button", { name: /Select Quest Port \(Stickney Yards\)/i });
     await fireEvent.click(selPortBtn);
     await tick();
     expect(app.tacsim.selectedDestination).toBe("stickney");

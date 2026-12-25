@@ -1900,7 +1900,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(destBanner.classList.contains("ready")).toBe(true);
     expect(destBanner.classList.contains("recover")).toBe(false);
     expect(destBanner.textContent).toContain("RETURN TO: CERES FREEPORT");
-    await fireEvent.click(screen.getByRole("button", { name: /Select Quest Port \(ceres\)/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /Select Quest Port \(Ceres Freeport\)/i }));
     expect(stowedApp.tacsim.selectedDestination).toBe("ceres");
   });
 
@@ -5579,12 +5579,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const searchInput = screen.getByLabelText("filter exchange listings") as HTMLInputElement;
     expect(searchInput.value).toBe("Metals");
 
-    // 4. Reopen Spreads (All Corridors) and click Plot Sell (ceres) on remote corridor -> emits +ship/plan ceres
+    // 4. Reopen Spreads (All Corridors) and click Plot Sell (Ceres Freeport) on remote corridor -> emits +ship/plan ceres
     await fireEvent.input(searchInput, { target: { value: "" } });
     await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
     const matrix2 = screen.getByLabelText("multi-port bulletin spread matrix");
     await fireEvent.click(within(matrix2).getByRole("button", { name: "All Corridors" }));
-    await fireEvent.click(within(matrix2).getByRole("button", { name: "Plot Sell (ceres)" }));
+    await fireEvent.click(within(matrix2).getByRole("button", { name: "Plot Sell (Ceres Freeport)" }));
     expect(app.tacsim.selectedDestination).toBe("ceres");
     expect(app.tacsim.activeModal).toBe("sailing");
     r.unmount();
@@ -5595,8 +5595,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const rW = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
     const matrixW = screen.getByLabelText("multi-port bulletin spread matrix");
-    expect((within(matrixW).getByRole("button", { name: "Plot Buy (stickney)" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(matrixW).getByRole("button", { name: "Plot Sell (stickney)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(matrixW).getByRole("button", { name: "Plot Buy (Stickney Yards)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(matrixW).getByRole("button", { name: "Plot Sell (Stickney Yards)" }) as HTMLButtonElement).disabled).toBe(true);
     rW.unmount();
   });
 
