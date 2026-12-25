@@ -200,14 +200,13 @@ fn rig<'a>(row: &'a Value, first: Result<&str, &str>) -> Vec<DeskLine<'a>> {
     let detail = [place, hopper(row), unload, posture];
     let detail = detail.into_iter().flatten().collect::<Vec<_>>().join(", ");
     let key = word(row, "tv_id");
+    let hull = format!("{title}, of the {}", word(row, "hull_name"));
+    let parts = [Some(hull), charge, Some(lease(row))].into_iter().flatten();
+    let parts: Vec<String> = parts.filter(|part| !part.is_empty()).collect();
+    let label = parts.join(", ");
     let mut lines = vec![DeskLine::Row(FeedRow {
         key: format!("rig {key}"),
-        label: format!(
-            "{title}, of the {} {} {}",
-            word(row, "hull_name"),
-            charge.unwrap_or_default(),
-            lease(row)
-        ),
+        label,
         title,
         act: RowAct::Read,
         detail: Box::new(move || vec![Line::raw(detail.clone())]),

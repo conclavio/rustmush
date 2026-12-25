@@ -15784,7 +15784,7 @@ mod tests {
         assert!(app.pixel_active() && app.pixel.letters_held());
         assert!(app.feed_input(b"g").submit.is_empty());
         let text = super::super::frame_text(&mut app, 120, 40);
-        assert!(text.contains("BA is neutral. Press a"), "{text}");
+        assert!(text.contains("BA is neutral. Press"), "{text}");
         assert_eq!(app.feed_input(b"g").submit, ["FIRE ALL"]);
     }
 

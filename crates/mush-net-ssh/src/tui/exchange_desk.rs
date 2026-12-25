@@ -277,7 +277,7 @@ fn history(view: &SectionView) -> Vec<DeskLine<'_>> {
                 key: good_key(&word(good, "good")),
                 label: format!(
                     "{} Ask {} Bid {}",
-                    column(&word(good, "good_label"), 26),
+                    column(&word(good, "good_label"), 32),
                     side("latest_ask_minor", "ask_minor"),
                     side("latest_bid_minor", "bid_minor"),
                 ),

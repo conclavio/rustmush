@@ -11,7 +11,7 @@ type Mend = (
     &'static [&'static str],
 );
 
-const AT_120: [Mend; 22] = [
+const AT_120: [Mend; 25] = [
     // Everybody who is here, and the next step of the quest under them.
     (
         "main-log",
@@ -47,6 +47,13 @@ const AT_120: [Mend; 22] = [
         &["(not published by this server)"],
         &["projection", "plan §"],
     ),
+    ("cockpit-picture", &["ready   14/20    62%"], &[]),
+    (
+        "trade-other-ports",
+        &["water ice ", "reaction mass "],
+        &["volatiles"],
+    ),
+    ("trade-history", &["anti-armor missiles, canistered "], &[]),
     ("mind-workshop-draft", &["edit 3 / revision 1"], &["Some("]),
     (
         "mind-workshop-flight",

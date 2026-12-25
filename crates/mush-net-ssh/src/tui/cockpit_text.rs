@@ -39,6 +39,10 @@ use super::render::{
 
 /// The armour column's width: the doll and a section a row.
 const ARMOUR_W: u16 = 26;
+/// A mount's row whole, with its odds.
+const WEAPON_ROW_W: u16 = 33;
+/// A contact's row to its bearing.
+const CONTACT_ROW_W: u16 = 27;
 /// The arena notices shown over the comms, at most.
 const NOTICE_ROWS: u16 = 3;
 /// What the chat line starts with.
@@ -152,11 +156,13 @@ pub fn draw_panel(
         column(frame, roster, "DETACHMENT", lines, false);
         (armour, weapons, contacts, talk)
     } else {
+        let rest = area.width.saturating_sub(ARMOUR_W + 3);
+        let column = |widest: u16| Constraint::Length((rest * 3 / 10).max(widest));
         let [armour, weapons, contacts, talk] = Layout::horizontal([
             Constraint::Length(ARMOUR_W),
-            Constraint::Fill(3),
-            Constraint::Fill(3),
-            Constraint::Fill(4),
+            column(WEAPON_ROW_W),
+            column(CONTACT_ROW_W),
+            Constraint::Min(0),
         ])
         .spacing(1)
         .areas(area);

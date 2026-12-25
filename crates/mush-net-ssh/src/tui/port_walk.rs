@@ -8997,10 +8997,11 @@ impl PortWalkState {
                                 } else {
                                     Style::default().fg(Color::Gray)
                                 };
+                                let (good, _, _) = self.lookup_goods_meta(&opp.good);
                                 let (good_w, port_w) = (14 + name_room / 2, 14 + name_room / 2);
                                 let row = format!(
                                     "{mark}{:<good_w$} -> {:<port_w$} +{} (+{}%) est:{}",
-                                    truncate_str(&opp.good, good_w),
+                                    truncate_str(&good, good_w),
                                     truncate_str(&opp.sell_port_name, port_w),
                                     super::trade_desk::format_minor_credits(opp.spread_minor),
                                     opp.spread_pct,
