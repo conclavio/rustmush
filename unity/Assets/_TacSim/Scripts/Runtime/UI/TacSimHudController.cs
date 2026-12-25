@@ -175,6 +175,7 @@ namespace TacSim.UI
         {
             EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen ? ActiveTradeTab : (TradeTerminalTab?)null);
             CharacterSheet?.FollowFeeds(feeds);
+            GroundChart?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
             // The loops of the other tabs go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
@@ -193,7 +194,8 @@ namespace TacSim.UI
             if (trade) NoteShipAndPort();
             ReadHulls(_hullsFeed.View("hulls"));
             EconomyPanels?.ReadFeeds(trade);
-            Overlays?.RefreshSimHistory();
+            GroundChart?.ReadFeeds();
+            Overlays?.ReadFeeds();
             if (IsTradePanelOpen) RefreshTradeTerminal();
         }
 
@@ -3179,6 +3181,16 @@ namespace TacSim.UI
             {
                 SceneIntelModal.SetOpen(true);
                 SceneIntelModal.SelectTab(tab);
+            };
+            EconomyPanels.OnClaimsRequested += () =>
+            {
+                GroundChart.SetOpen(true);
+                GroundChart.SetClaimsPaneOpen(true);
+            };
+            EconomyPanels.OnConditionRequested += () =>
+            {
+                CharacterSheet.SetOpen(true);
+                CharacterSheet.SelectTab(CharacterSheetTab.Pilot);
             };
             EconomyPanels.OnLawReceiptsRequested += () => SocialModal.SetOpen(true, SocialModalTab.LogAndLaw);
 

@@ -454,6 +454,7 @@ namespace TacSim.Core
                 if (_ws != null && _ws.IsConnected)
                     SendSiteMapPull(SurfaceStage.ActiveOreFamily);
             };
+            SurfaceStage.OnRigActBegun += ShowRigAct;
             SurfaceStage.OnSurfaceLogEvent += ln =>
             {
                 if (Hud != null)
@@ -1310,8 +1311,6 @@ namespace TacSim.Core
                 Arm("tradeMarket");
             else if (head == "+coop" || head.StartsWith("+coop/") || head == "+license" || head.StartsWith("+license/"))
                 Arm("coopCredit");
-            else if (head == "+mine" || head.StartsWith("+mine/") || head == "+claim" || head.StartsWith("+claim/") || head == "+registry" || head.StartsWith("+registry/"))
-                Arm("miningClaims");
             else if (head == "+helm" || head.StartsWith("+helm/") || head == "+tac" || head.StartsWith("+tac/") || head == "+salvage" || head.StartsWith("+salvage/"))
                 Arm("spaceHelm");
         }
@@ -6465,7 +6464,6 @@ namespace TacSim.Core
             // The desks of the Trade window that still read text take their lines from the window's own log.
             bool allowTradeMarket = TryGetPendingParser("tradeMarket", out bool silentTradeMarket);
             bool allowCoopCredit = TryGetPendingParser("coopCredit", out bool silentCoopCredit);
-            bool allowMiningClaims = TryGetPendingParser("miningClaims", out bool silentMiningClaims);
 
             // A line the server opens and a person's words close still fills the panels that list such words
             // (ship orders); their rows are told by those opening words.
@@ -6491,17 +6489,8 @@ namespace TacSim.Core
 
             if (serverLine && TradeState != null)
             {
-                TradeState.IngestServerLineScoped(
-                    plainLine,
-                    allowCoopCredit: allowCoopCredit,
-                    allowMiningClaims: allowMiningClaims,
-                    out bool cCoop,
-                    out bool cMining);
-                if ((cCoop && silentCoopCredit) ||
-                    (cMining && silentMiningClaims))
-                {
-                    consumedBySilentQuery = true;
-                }
+                TradeState.IngestServerLineScoped(plainLine, allowCoopCredit: allowCoopCredit, out bool cCoop);
+                if (cCoop && silentCoopCredit) consumedBySilentQuery = true;
             }
 
             // The guess below hides more than a window's own answers, so a reading pane does not go by it.
@@ -6542,36 +6531,6 @@ namespace TacSim.Core
                     playerText: !serverLine,
                     serverOffers: serverOffers,
                     unasked: answersWindow && suppressCommsSpam);
-
-            // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
-            if (serverLine && !string.IsNullOrEmpty(plainLine))
-            {
-                if (SurfaceStage != null && SurfaceStage.IsExcursionActive)
-                {
-                    if (plainLine.IndexOf("sounding", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                        plainLine.IndexOf("refused", StringComparison.OrdinalIgnoreCase) < 0)
-                    {
-                        SurfaceStage.TriggerScanPulseVfx(seismicSounding: true);
-                        if (Audio != null) Audio.PlayRadarScanPing();
-                        Hud?.FloatingCallouts?.ShowCallout("SEISMIC SOUNDING PULSE", new Color(1f, 0.78f, 0.28f, 1f));
-                    }
-                    else if (plainLine.IndexOf("scan", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                             plainLine.IndexOf("field", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        SurfaceStage.TriggerScanPulseVfx(seismicSounding: false);
-                        if (Audio != null) Audio.PlayRadarScanPing();
-                        Hud?.FloatingCallouts?.ShowCallout("SURFACE RADAR SWEEP", new Color(0.32f, 0.94f, 1f, 1f));
-                    }
-                    else if (plainLine.IndexOf("mining cycle", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                             plainLine.IndexOf("hopper", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        SurfaceStage.TriggerDrillVfx(3.0f);
-                        Hud?.FloatingCallouts?.ShowCallout("CORE DRILL EXTRACTING ORE", new Color(0.35f, 1f, 0.62f, 1f));
-                    }
-                }
-
-                Hud?.Overlays?.ObserveRigPostureLine(plainLine);
-            }
 
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
@@ -6780,6 +6739,7 @@ namespace TacSim.Core
                     int prevTorps = SpaceStage.IncomingTorpedoCount;
                     ShipInterior.PopulateHoloBlips(data);
                     SpaceStage.ApplyHolotankFeed(data);
+                    ReadOrbitalAssay();
                     if (SpaceStage.IncomingTorpedoCount > prevTorps)
                     {
                         Audio?.PlayRedAlertKlaxon();
@@ -6795,8 +6755,7 @@ namespace TacSim.Core
                 case "space.cockpit":
                     SpaceStage.ApplyCockpitFeed(data);
                     ApplySpaceCombatRows(data);
-                    // Review B-92: Clear stale `+mine/ping` rock assays when switching/leaving orbital clusters.
-                    TradeState?.ReconcileOrbitalCluster(SpaceStage.AuthoritativeMiningClusterId, SpaceStage.HasClusterMiningTelemetry);
+                    ReadOrbitalAssay();
                     ShipInterior?.SetHoloHullWrecked(SpaceStage.IsHullWrecked);
                     Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     RefreshOrbitalReadout();
@@ -6964,6 +6923,27 @@ namespace TacSim.Core
                 CameraRig?.SetMode(CameraRigMode.BowDockingCollar);
                 if (Audio != null) Audio.SetSoundscape(AmbientSoundscape.OrbitalSpace);
                 _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
+            }
+        }
+
+        private void ReadOrbitalAssay() =>
+            TradeState?.ReadOrbitalAssay(SpaceStage.RadarBlips, SpaceStage.AuthoritativeMiningClusterLabel, SpaceStage.AuthoritativeMiningZone);
+
+        /// <summary>Shows on the stage what the rig has begun to do.</summary>
+        private void ShowRigAct(string kind)
+        {
+            if (!SurfaceStage.IsExcursionActive) return;
+            bool sounds = kind == "sound";
+            if (sounds || kind == "scan")
+            {
+                SurfaceStage.TriggerScanPulseVfx(seismicSounding: sounds);
+                if (Audio != null) Audio.PlayRadarScanPing();
+                Hud?.FloatingCallouts?.ShowCallout(sounds ? "SEISMIC SOUNDING PULSE" : "SURFACE RADAR SWEEP", sounds ? new Color(1f, 0.78f, 0.28f, 1f) : new Color(0.32f, 0.94f, 1f, 1f));
+            }
+            else if (kind == "mine")
+            {
+                SurfaceStage.TriggerDrillVfx(3.0f);
+                Hud?.FloatingCallouts?.ShowCallout("CORE DRILL EXTRACTING ORE", new Color(0.35f, 1f, 0.62f, 1f));
             }
         }
 

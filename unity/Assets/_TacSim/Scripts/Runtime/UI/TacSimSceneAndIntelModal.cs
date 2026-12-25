@@ -234,6 +234,8 @@ namespace TacSim.UI
         /// <summary>When the next term of a rig ends, and a second later, when the rigs are asked for again.</summary>
         private float _rigTermEndsAt = float.MaxValue;
         private float _askRigsAt = float.MaxValue;
+        /// <summary>The loans of a rig land a moment after the command, and nothing tells of it.</summary>
+        private float _askLoansAt = float.MaxValue;
         private bool _rigTermEnded;
         private string _selectedBearing = "n";
         private Text _fieldSelectionText;
@@ -1128,7 +1130,14 @@ namespace TacSim.UI
             _rigBayOutBtn = CreateButton(rPane.transform, "BAY OUT", new Color(0.18f, 0.46f, 0.38f), () => OnCommandRequested?.Invoke(TacSimFieldAndRigsCommands.BuildTvBayCommand(false)));
             SetRect(_rigBayOutBtn.GetComponent<RectTransform>(), new Vector2(0.80f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
 
-            _rigRows = CreateActRows(rPane.transform, "RigRows", new Vector2(4f, 6f), new Vector2(-4f, -30f), command => { Act(command); _rigsFeed.Refresh(); }, () => _rigsFeed.View("rigs"));
+            _rigRows = CreateActRows(rPane.transform, "RigRows", new Vector2(4f, 6f), new Vector2(-4f, -30f), ActOnRigs, () => _rigsFeed.View("rigs"));
+        }
+
+        private void ActOnRigs(string command)
+        {
+            Act(command);
+            _rigsFeed.Refresh();
+            if (command.EndsWith("/permissions go", StringComparison.Ordinal)) _askLoansAt = Time.unscaledTime + 2f;
         }
 
         /// <summary>Marks a contact or fires on it, on the second press. Both open a field, which the feed tells of.</summary>
@@ -1462,9 +1471,10 @@ namespace TacSim.UI
                 _rigTermEnded = true;
                 RefreshFieldRigsUi();
             }
-            if (Time.unscaledTime >= _askRigsAt)
+            if (Time.unscaledTime >= Math.Min(_askRigsAt, _askLoansAt))
             {
-                _askRigsAt = float.MaxValue;
+                if (Time.unscaledTime >= _askRigsAt) _askRigsAt = float.MaxValue;
+                _askLoansAt = float.MaxValue;
                 _rigsFeed.Refresh();
             }
             if (IsOpen && IsArenaSignalModeActive && Time.unscaledTime >= _nextArenaIntelRefreshAt)

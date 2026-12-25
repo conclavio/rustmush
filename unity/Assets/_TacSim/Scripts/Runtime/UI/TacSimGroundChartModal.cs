@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using TacSim.Core;
 using TacSim.Net;
@@ -32,10 +33,17 @@ namespace TacSim.UI
         public string Survey = string.Empty;
         public string Tenure = string.Empty;
         public string Passage = string.Empty;
+        /// <summary>By the player's own clock. Null when no passage is planned, as is the fuel that it burns.</summary>
+        public double? PassageIcSecs;
+        public int? PassageBurnTonnes;
         public bool Here;
-        public string Best = string.Empty;
         public bool Dark;
         public string BestLine = string.Empty;
+        /// <summary>The ore and the grade of the player's best reading there, or null when they have none.</summary>
+        public string BestFamily;
+        public string BestGrade;
+        /// <summary>Blocks that nobody claims, open or common.</summary>
+        public int FreeBlockCount;
     }
 
     /// <summary>
@@ -141,10 +149,14 @@ namespace TacSim.UI
                         Survey = s.Str("survey", string.Empty),
                         Tenure = s.Str("tenure", string.Empty),
                         Passage = s.Str("passage", string.Empty),
+                        PassageIcSecs = s["passage_ic_secs"].IsNumber ? s.Double("passage_ic_secs") : (double?)null,
+                        PassageBurnTonnes = s["passage_burn_t"].IsNumber ? s.Int("passage_burn_t") : (int?)null,
                         Here = s.Bool("here", false),
-                        Best = s.Str("best", string.Empty),
                         Dark = s.Bool("dark", false),
-                        BestLine = s.Str("best_line", string.Empty)
+                        BestLine = s.Str("best_line", string.Empty),
+                        BestFamily = s.Str("best_family"),
+                        BestGrade = s.Str("best_grade"),
+                        FreeBlockCount = s.Int("open_block_count") + s.Int("commons_block_count")
                     });
                 }
             }
@@ -195,60 +207,6 @@ namespace TacSim.UI
             }
             return best;
         }
-
-        public static bool TryParsePassageTelemetry(string passage, out int burnTonnes, out double icSeconds)
-        {
-            burnTonnes = 0;
-            icSeconds = 0.0;
-            if (string.IsNullOrWhiteSpace(passage)) return false;
-
-            var burnMatch = System.Text.RegularExpressions.Regex.Match(
-                passage,
-                @"burn\s+(\d+(?:\.\d+)?)\s*t\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (burnMatch.Success &&
-                double.TryParse(burnMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double burnVal) &&
-                burnVal > 0.0)
-            {
-                burnTonnes = Mathf.CeilToInt((float)burnVal);
-            }
-
-            string head = passage;
-            int commaIdx = head.IndexOf(',');
-            if (commaIdx >= 0) head = head.Substring(0, commaIdx);
-
-            var dayMatch = System.Text.RegularExpressions.Regex.Match(
-                head,
-                @"(\d+(?:\.\d+)?)\s*d\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (dayMatch.Success &&
-                double.TryParse(dayMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double daysVal))
-            {
-                icSeconds += daysVal * 86400.0;
-            }
-
-            var hourMatch = System.Text.RegularExpressions.Regex.Match(
-                head,
-                @"(\d+(?:\.\d+)?)\s*h\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (hourMatch.Success &&
-                double.TryParse(hourMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double hoursVal))
-            {
-                icSeconds += hoursVal * 3600.0;
-            }
-
-            var minMatch = System.Text.RegularExpressions.Regex.Match(
-                head,
-                @"(\d+(?:\.\d+)?)\s*min\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (minMatch.Success &&
-                double.TryParse(minMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double minsVal))
-            {
-                icSeconds += minsVal * 60.0;
-            }
-
-            return burnTonnes > 0 || icSeconds > 0.0;
-        }
     }
 
     public enum GroundSiteFilter
@@ -265,6 +223,7 @@ namespace TacSim.UI
         public string OreLabel;
         public long BestBidMinor;
         public string BestPortLabel;
+        /// <summary>Null for a site of which the player has no reading.</summary>
         public string YieldGrade;
         public double YieldScore;
         public int EstHoldTonnes;
@@ -279,7 +238,7 @@ namespace TacSim.UI
     /// Renders the 56x28 equirectangular mineral survey wash map, port &amp; site beacons, ore-family wash switcher,
     /// site dossier, and one-click corridor sailing plan actions (`+ship/plan`, `+ship/order depart`, `+chart`).
     /// </summary>
-    public sealed class TacSimGroundChartModal : MonoBehaviour
+    public sealed partial class TacSimGroundChartModal : MonoBehaviour
     {
         public event Action<string> OnRefreshGroundChartRequested; // (familyOrNull)
         public event Action<string> OnCommandRequested;
@@ -363,22 +322,11 @@ namespace TacSim.UI
         private Button _renewClaimBtn;
         private Text _renewClaimBtnLbl;
         private Image _renewClaimBtnBg;
-        private string _renewClaimCmd = string.Empty;
-        private string _renewClaimBlock = string.Empty;
-        private string _renewClaimsSignature = string.Empty;
-        /// <summary>The second press of RENEW and RELEASE.</summary>
+        /// <summary>The second press of the acts on the claims.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
-        private readonly List<string> _renewableClaimCmds = new List<string>();
         private Button _workClaimBtn;
         private Text _workClaimBtnLbl;
         private string _workClaimCmd = string.Empty;
-        private Button _releaseClaimBtn;
-        private Text _releaseClaimBtnLbl;
-        private Image _releaseClaimBtnBg;
-        private string _releaseClaimKey = string.Empty;
-        private string _releaseClaimSite = string.Empty;
-        private string _releaseClaimBlock = string.Empty;
-        private string _releaseClaimCmd = string.Empty;
 
         public bool IsOpen => _overlay != null && _overlay.activeSelf;
         public GroundSiteFilter ActiveSiteFilter => _siteFilter;
@@ -432,99 +380,18 @@ namespace TacSim.UI
         }
         public bool IsRenewClaimButtonVisible => _renewClaimBtn != null && _renewClaimBtn.gameObject.activeSelf;
         public string RenewClaimButtonLabelSnapshot => _renewClaimBtnLbl != null ? _renewClaimBtnLbl.text : string.Empty;
-        public int RenewableClaimCountSnapshot => _renewableClaimCmds.Count;
-        public bool IsRenewClaimArmed => _twice.IsArmed(RenewCommands);
-        private string RenewCommands => _renewableClaimCmds.Count > 0 ? string.Join("\n", _renewableClaimCmds) : _renewClaimCmd;
+        public int RenewableClaimCountSnapshot => _renewable.Count;
+        public bool IsRenewClaimArmed => _twice.IsArmed(RenewCommands, RenewNames);
         public bool IsWorkUnworkedClaimButtonVisible => _workClaimBtn != null && _workClaimBtn.gameObject.activeSelf;
         public bool IsWorkUnworkedClaimButtonInteractable => _workClaimBtn != null && _workClaimBtn.gameObject.activeSelf && _workClaimBtn.interactable;
         public string WorkUnworkedClaimLabelSnapshot => _workClaimBtnLbl != null ? _workClaimBtnLbl.text : string.Empty;
         public string WorkUnworkedClaimCommandSnapshot => _workClaimCmd;
-        public bool IsReleaseClaimButtonVisible => _releaseClaimBtn != null && _releaseClaimBtn.gameObject.activeSelf;
-        public string ReleaseClaimButtonLabelSnapshot => _releaseClaimBtnLbl != null ? _releaseClaimBtnLbl.text : string.Empty;
-        public bool IsReleaseClaimArmed => _twice.IsArmed(_releaseClaimCmd, _releaseClaimKey);
-
-        private bool DispatchRenewReadyClaims()
-        {
-            if (_renewableClaimCmds.Count == 0 && string.IsNullOrEmpty(_renewClaimCmd))
-                return false;
-            // Review B-85: Require 2-click confirmation before paying/renewing claims.
-            if (!_twice.Press(RenewCommands, string.Empty, _ => RefreshRenewClaimButtonVisuals())) return false;
-            if (_renewableClaimCmds.Count > 0)
-            {
-                // Review B-86: Pace multi-claim renewals sequentially on server receipts.
-                BatchQueue.Enqueue(_renewableClaimCmds, cmd => OnCommandRequested?.Invoke(cmd));
-                return true;
-            }
-            if (!string.IsNullOrEmpty(_renewClaimCmd))
-            {
-                OnCommandRequested?.Invoke(_renewClaimCmd);
-                return true;
-            }
-            return false;
-        }
-
-        private void RefreshRenewClaimButtonVisuals()
-        {
-            if (_renewClaimBtn == null) return;
-            bool armed = IsRenewClaimArmed;
-            if (_renewClaimBtnLbl != null)
-            {
-                if (_renewableClaimCmds.Count >= 2)
-                {
-                    _renewClaimBtnLbl.text = armed
-                        ? $"CONFIRM RENEW ALL ({_renewableClaimCmds.Count})"
-                        : $"RENEW ALL ({_renewableClaimCmds.Count})";
-                }
-                else
-                {
-                    _renewClaimBtnLbl.text = armed
-                        ? $"CONFIRM RENEW {_renewClaimBlock}"
-                        : $"RENEW BLK {_renewClaimBlock}";
-                }
-            }
-            if (_renewClaimBtnBg != null)
-            {
-                _renewClaimBtnBg.color = armed
-                    ? new Color(0.68f, 0.42f, 0.12f, 1f)
-                    : new Color(0.14f, 0.58f, 0.38f, 1f);
-            }
-        }
-
         private bool DispatchWorkUnworkedClaim()
         {
             if (IsPlanBlocked(out _) || (_tradeState != null && _tradeState.HasActiveVoyage)) return false;
             if (string.IsNullOrEmpty(_workClaimCmd)) return false;
             OnCommandRequested?.Invoke(_workClaimCmd);
             return true;
-        }
-
-        private bool DispatchReleaseClaimGuarded()
-        {
-            if (string.IsNullOrEmpty(_releaseClaimKey) || string.IsNullOrEmpty(_releaseClaimCmd))
-                return false;
-            if (!_twice.Press(_releaseClaimCmd, _releaseClaimKey, _ => RefreshReleaseClaimButtonVisuals())) return false;
-            OnCommandRequested?.Invoke(_releaseClaimCmd);
-            return true;
-        }
-
-        private void RefreshReleaseClaimButtonVisuals()
-        {
-            if (_releaseClaimBtn == null) return;
-            bool armed = IsReleaseClaimArmed;
-            string sitePart = !string.IsNullOrEmpty(_releaseClaimSite) ? $"{_releaseClaimSite} " : string.Empty;
-            if (_releaseClaimBtnLbl != null)
-            {
-                // Review B-87: Name the target site on both the initial and confirmation labels.
-                _releaseClaimBtnLbl.text = armed
-                    ? $"CONFIRM REL {sitePart}{_releaseClaimBlock}"
-                    : $"RELEASE {sitePart}BLK {_releaseClaimBlock}";
-            }
-            if (_releaseClaimBtnBg != null)
-            {
-                _releaseClaimBtnBg.color = armed
-                    ? new Color(0.72f, 0.20f, 0.16f, 1f)
-                    : new Color(0.46f, 0.22f, 0.18f, 1f);
-            }
         }
 
         public bool TriggerRenewClaimForTests()
@@ -539,11 +406,7 @@ namespace TacSim.UI
             return DispatchWorkUnworkedClaim();
         }
 
-        public bool TriggerReleaseClaimForTests()
-        {
-            if (!IsReleaseClaimButtonVisible) return false;
-            return DispatchReleaseClaimGuarded();
-        }
+
         public bool HasQuestMiningBanner => _questBanner != null && _questBanner.activeSelf;
         public string QuestMiningBannerText => _questBannerText != null ? _questBannerText.text : string.Empty;
         public string QuestBannerButtonLabelSnapshot => _questWashBtnLbl != null ? _questWashBtnLbl.text : string.Empty;
@@ -558,6 +421,7 @@ namespace TacSim.UI
         public string QueueDepartButtonLabelSnapshot => _departSiteLbl != null ? _departSiteLbl.text : string.Empty;
         public bool IsSelectedSiteLowSupplies { get; private set; }
         public GroundChartFrame CurrentFrame { get; private set; }
+        private GroundChartSite Selected => CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
         public string ActiveFamily { get; private set; } = "volatiles";
         public string SelectedSiteVenue { get; private set; } = string.Empty;
         public string SelectedSiteLetter { get; private set; } = string.Empty;
@@ -773,9 +637,7 @@ namespace TacSim.UI
             var a2 = act2.AddComponent<HorizontalLayoutGroup>();
             a2.spacing = 6f; a2.childControlWidth = true; a2.childControlHeight = true; a2.childForceExpandWidth = true;
             CreateButton(act2.transform, "CHART WINDOW (+chart)", new Color(0.24f, 0.34f, 0.52f), DispatchChartWindow);
-            CreateButton(act2.transform, "MY CLAIMS", new Color(0.18f, 0.44f, 0.48f), DispatchMyClaims);
-            CreateButton(act2.transform, "REGISTRY", new Color(0.24f, 0.38f, 0.52f), DispatchSiteRegistry);
-            CreateButton(act2.transform, "STAKE BLOCK", new Color(0.16f, 0.50f, 0.34f), DispatchStakeBlock);
+            CreateButton(act2.transform, "CLAIMS", new Color(0.18f, 0.44f, 0.48f), () => SetClaimsPaneOpen(!IsClaimsPaneOpen));
             _renewClaimBtn = CreateButton(act2.transform, "RENEW CLAIM", new Color(0.14f, 0.58f, 0.38f), () => DispatchRenewReadyClaims());
             _renewClaimBtnBg = _renewClaimBtn.GetComponent<Image>();
             _renewClaimBtnLbl = _renewClaimBtn.GetComponentInChildren<Text>();
@@ -783,12 +645,9 @@ namespace TacSim.UI
             _workClaimBtn = CreateButton(act2.transform, "WORK CLAIM", new Color(0.20f, 0.44f, 0.60f), () => DispatchWorkUnworkedClaim());
             _workClaimBtnLbl = _workClaimBtn.GetComponentInChildren<Text>();
             _workClaimBtn.gameObject.SetActive(false);
-            _releaseClaimBtn = CreateButton(act2.transform, "RELEASE CLAIM", new Color(0.46f, 0.22f, 0.18f), () => DispatchReleaseClaimGuarded());
-            _releaseClaimBtnBg = _releaseClaimBtn.GetComponent<Image>();
-            _releaseClaimBtnLbl = _releaseClaimBtn.GetComponentInChildren<Text>();
-            _releaseClaimBtn.gameObject.SetActive(false);
             CreateButton(act2.transform, "OPEN SAILING PLAN", new Color(0.46f, 0.34f, 0.14f), DispatchOpenSailingPlan);
 
+            BuildClaimsPane(rightPane.transform);
             RedrawMapTexture();
             _overlay.SetActive(false);
         }
@@ -916,23 +775,8 @@ namespace TacSim.UI
             return true;
         }
 
-        private static bool MatchesQuestOreText(string text, in QuestSurfaceMiningStatus qMine)
-        {
-            if (string.IsNullOrEmpty(text)) return false;
-            string low = text.ToLowerInvariant();
-            string slug = (qMine.TargetOreSlug ?? string.Empty).ToLowerInvariant();
-            string spaced = slug.Replace('_', ' ');
-            string fam = (qMine.RecommendedFamily ?? string.Empty).ToLowerInvariant();
-            if (!string.IsNullOrEmpty(slug) && (low.Contains(slug, StringComparison.Ordinal) || low.Contains(spaced, StringComparison.Ordinal)))
-                return true;
-            return !string.IsNullOrEmpty(fam) && low.Contains(fam, StringComparison.Ordinal);
-        }
-
-        private static bool MatchesQuestSite(GroundChartSite site, in QuestSurfaceMiningStatus qMine)
-        {
-            if (site == null) return false;
-            return MatchesQuestOreText(site.BestLine, qMine) || MatchesQuestOreText(site.Best, qMine);
-        }
+        private static bool MatchesQuestSite(GroundChartSite site, in QuestSurfaceMiningStatus qMine) =>
+            !string.IsNullOrEmpty(site?.BestFamily) && site.BestFamily == qMine.RecommendedFamily;
 
         public bool TryGetRecommendedQuestSite(out GroundChartSite site)
         {
@@ -966,9 +810,7 @@ namespace TacSim.UI
             for (int i = 0; i < CurrentFrame.Sites.Count; i++)
             {
                 var s = CurrentFrame.Sites[i];
-                if (!s.Here && !string.IsNullOrEmpty(s.Venue) &&
-                    !string.IsNullOrEmpty(s.Tenure) &&
-                    s.Tenure.IndexOf("open", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (!s.Here && !string.IsNullOrEmpty(s.Venue) && s.FreeBlockCount > 0)
                 {
                     site = s;
                     return true;
@@ -1140,15 +982,12 @@ namespace TacSim.UI
             _questReturnBlocked = false;
             _questRestockCmd = string.Empty;
             BatchQueue.Clear();
-            _renewableClaimCmds.Clear();
-            _renewClaimCmd = string.Empty;
-            _renewClaimBlock = string.Empty;
-            _renewClaimsSignature = string.Empty;
+            _renewable.Clear();
             _workClaimCmd = string.Empty;
-            _releaseClaimKey = string.Empty;
-            _releaseClaimSite = string.Empty;
-            _releaseClaimBlock = string.Empty;
-            _releaseClaimCmd = string.Empty;
+            _claimRows?.Forget();
+            _registryRows?.Forget();
+            _claimsDrawn.Clear();
+            _claimsPane?.SetActive(false);
             SetOpen(false);
             RefreshUi();
         }
@@ -1187,36 +1026,18 @@ namespace TacSim.UI
             }
         }
 
-        private string ResolveSiteOreFamily(GroundChartSite site)
-        {
-            if (site == null) return ActiveFamily;
-            string hintText = !string.IsNullOrEmpty(site.BestLine) ? site.BestLine : (site.Best ?? string.Empty);
-            string lowHint = hintText.ToLowerInvariant();
-            if (lowHint.Contains("strategic")) return "strategic";
-            if (lowHint.Contains("metal")) return "metals";
-            if (lowHint.Contains("carbon")) return "carbon";
-            if (lowHint.Contains("ice") || lowHint.Contains("volatile")) return "volatiles";
-            return ActiveFamily;
-        }
-
         private bool TryEvaluateSiteYield(GroundChartSite site, out GroundSiteYieldEvaluation eval)
         {
             eval = default;
             if (site == null || _tradeState == null) return false;
-            string fam = ResolveSiteOreFamily(site);
-            if (!_tradeState.TryResolveWashFamilyOreMarket(fam, out var mkt) || mkt.BestBidMinor <= 0)
+            if (!_tradeState.TryResolveWashFamilyOreMarket(site.BestFamily ?? ActiveFamily, out var mkt) || mkt.BestBidMinor <= 0)
                 return false;
-            string grade = TacSimClaimsParsers.ClassifySoundingYieldGrade(!string.IsNullOrEmpty(site.Best) ? site.Best : site.BestLine);
             // Review B-202: Score barren sites at 0.0x so they never outrank rich ore sites.
-            double mult = string.Equals(grade, "rich", StringComparison.OrdinalIgnoreCase) ? 1.5
-                : string.Equals(grade, "fair", StringComparison.OrdinalIgnoreCase) ? 1.0
-                : string.Equals(grade, "lean", StringComparison.OrdinalIgnoreCase) ? 0.6
-                : string.Equals(grade, "barren", StringComparison.OrdinalIgnoreCase) ? 0.0
-                : 0.5;
+            double mult = site.BestGrade switch { "rich" => 1.5, "fair" => 1.0, "lean" => 0.6, "barren" => 0.0, _ => 0.5 };
             // Review B-201: Respect actual free hold (0t when full or unhydrated; never invent 100t).
             int estHoldT = Math.Max(0, mkt.FreeHoldTonnes);
             long estHoldGrossMinor = mkt.BestBidMinor * Math.Min(estHoldT, mkt.BestBidQty);
-            GroundChartFrame.TryParsePassageTelemetry(site.Passage, out int burnT, out _);
+            int burnT = site.PassageBurnTonnes ?? 0;
             int rtFuelT = burnT > 0 ? burnT * 2 : 0;
             long crPerFuelT = rtFuelT > 0
                 ? (long)Math.Round((estHoldGrossMinor / 100.0) / rtFuelT)
@@ -1227,7 +1048,7 @@ namespace TacSim.UI
                 OreLabel = mkt.OreLabel,
                 BestBidMinor = mkt.BestBidMinor,
                 BestPortLabel = mkt.BestPortLabel,
-                YieldGrade = grade,
+                YieldGrade = site.BestGrade,
                 YieldScore = mkt.BestBidMinor * mult,
                 EstHoldTonnes = estHoldT,
                 EstHoldGrossMinor = estHoldGrossMinor,
@@ -1251,58 +1072,15 @@ namespace TacSim.UI
             return string.Compare(a.Site?.Letter ?? string.Empty, b.Site?.Letter ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string NormalizeGroundSiteKey(string raw)
+        private static bool MatchesSiteFilter(GroundChartSite site, GroundSiteFilter filter, TacSimClaimsFacts claims)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            string s = raw.Trim().ToLowerInvariant().Replace('-', '_').Replace(' ', '_');
-            while (s.Contains("__")) s = s.Replace("__", "_");
-            return s;
-        }
-
-        private static ParsedMiningClaim MatchClaimForSite(GroundChartSite site, IReadOnlyList<ParsedMiningClaim> claims)
-        {
-            if (site == null || claims == null || claims.Count == 0) return null;
-            string siteKey = NormalizeGroundSiteKey(site.Site);
-            string venueKey = NormalizeGroundSiteKey(site.Venue);
-            ParsedMiningClaim best = null;
-            for (int i = 0; i < claims.Count; i++)
+            switch (filter)
             {
-                var cl = claims[i];
-                if (cl == null) continue;
-                string clKey = NormalizeGroundSiteKey(cl.Site);
-                if (string.IsNullOrEmpty(clKey)) continue;
-                bool matched =
-                    (!string.IsNullOrEmpty(siteKey) && (clKey == siteKey || siteKey.StartsWith(clKey + "_", StringComparison.Ordinal) || clKey.StartsWith(siteKey + "_", StringComparison.Ordinal))) ||
-                    (!string.IsNullOrEmpty(venueKey) && (clKey == venueKey || clKey.StartsWith(venueKey + "_", StringComparison.Ordinal) || venueKey.StartsWith(clKey + "_", StringComparison.Ordinal)));
-                if (!matched) continue;
-                if (best == null ||
-                    (cl.CanRenew && !best.CanRenew) ||
-                    (cl.CanRenew == best.CanRenew && (cl.FloorT - cl.WorkedT) > (best.FloorT - best.WorkedT)))
-                {
-                    best = cl;
-                }
+                case GroundSiteFilter.Open: return site.Here || site.FreeBlockCount > 0;
+                case GroundSiteFilter.MyClaims: return ClaimAt(site, claims) != null;
+                case GroundSiteFilter.Rich: return site.BestGrade == "rich";
+                default: return true;
             }
-            return best;
-        }
-
-        private static bool MatchesSiteFilter(GroundChartSite site, GroundSiteFilter filter, IReadOnlyList<ParsedMiningClaim> claims = null)
-        {
-            if (site == null) return false;
-            if (filter == GroundSiteFilter.All) return true;
-            if (filter == GroundSiteFilter.Open)
-            {
-                if (site.Here) return true;
-                string tenure = (site.Tenure ?? string.Empty).ToLowerInvariant();
-                return tenure.Contains("open") || tenure.Contains("commons") || tenure.Contains("unclaimed");
-            }
-            if (filter == GroundSiteFilter.MyClaims)
-            {
-                if (MatchClaimForSite(site, claims) != null) return true;
-                string tenure = (site.Tenure ?? string.Empty).ToLowerInvariant();
-                return tenure.Contains("your") || tenure.Contains("mine");
-            }
-            string grade = TacSimClaimsParsers.ClassifySoundingYieldGrade(!string.IsNullOrEmpty(site.Best) ? site.Best : site.BestLine);
-            return string.Equals(grade, "rich", StringComparison.OrdinalIgnoreCase);
         }
 
         public void SetOpen(bool open)
@@ -1316,6 +1094,7 @@ namespace TacSim.UI
                 _twice.Disarm();
                 return;
             }
+            _overlay.transform.SetAsLastSibling();
             OnRefreshGroundChartRequested?.Invoke(ActiveFamily);
             RefreshUi();
         }
@@ -1388,7 +1167,7 @@ namespace TacSim.UI
         public void DispatchQueueDepart()
         {
             if (IsShipDepartureBlocked(out _)) return;
-            var active = CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
+            var active = Selected;
             if (active != null && active.Here) return;
             if (TryResolveSelectedVenue(out string venue))
                 OnCommandRequested?.Invoke($"+ship/order depart {venue}");
@@ -1397,7 +1176,7 @@ namespace TacSim.UI
         public void DispatchUndockToSite()
         {
             if (IsShipDepartureBlocked(out _)) return;
-            var active = CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
+            var active = Selected;
             if (active != null && active.Here) return;
             if (TryResolveSelectedVenue(out string venue))
                 OnCommandRequested?.Invoke($"+ship/undock {venue}");
@@ -1411,51 +1190,12 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+chart/ground");
         }
 
-        public ParsedClaimsPortfolio LatestClaimsPortfolio { get; private set; } = new ParsedClaimsPortfolio();
-
-        public void DispatchMyClaims() => OnCommandRequested?.Invoke("+claim/list");
-
-        public void DispatchSiteRegistry()
-        {
-            if (TryResolveSelectedVenue(out string venue))
-                OnCommandRequested?.Invoke($"+registry {venue}");
-            else
-                OnCommandRequested?.Invoke("+claim/list");
-        }
-
-        public void DispatchStakeBlock() => OnCommandRequested?.Invoke("+claim/stake");
-
-        public bool TriggerContestRegistryBlockForTests(string block, bool confirm = false)
-        {
-            string cmd = TacSimEconomyParsers.FormatClaimContestCommand(block, confirm);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
-            return true;
-        }
-
         public bool TriggerForgetSiteChartForTests(bool confirm = false)
         {
             if (!TryResolveSelectedVenue(out string venue)) return false;
             string cmd = TacSimEconomyParsers.FormatSurfaceForgetCommand(venue, confirm);
             if (string.IsNullOrEmpty(cmd)) return false;
             OnCommandRequested?.Invoke(cmd);
-            return true;
-        }
-
-        public bool TriggerRenewClaimForTests(int index = 0)
-        {
-            if (LatestClaimsPortfolio == null || index < 0 || index >= LatestClaimsPortfolio.Claims.Count)
-                return false;
-            OnCommandRequested?.Invoke(LatestClaimsPortfolio.Claims[index].RenewCommand);
-            return true;
-        }
-
-        public bool TriggerPlotClaimForTests(int index = 0)
-        {
-            if (IsPlanBlocked(out _)) return false;
-            if (LatestClaimsPortfolio == null || index < 0 || index >= LatestClaimsPortfolio.Claims.Count)
-                return false;
-            OnCommandRequested?.Invoke(LatestClaimsPortfolio.Claims[index].PlotCommand);
             return true;
         }
 
@@ -1699,17 +1439,14 @@ namespace TacSim.UI
                     orderedSites = CurrentFrame.Sites;
                 }
             }
-            var portfolio = _tradeState != null
-                ? TacSimClaimsParsers.ParseClaimsAndRegistryLines(_tradeState.MiningClaimLines)
-                : new ParsedClaimsPortfolio();
-            LatestClaimsPortfolio = portfolio;
+            var claims = Claims;
 
             int claimedSiteCount = 0;
             if (orderedSites != null)
             {
                 for (int i = 0; i < orderedSites.Count; i++)
                 {
-                    if (MatchesSiteFilter(orderedSites[i], GroundSiteFilter.MyClaims, portfolio.Claims))
+                    if (MatchesSiteFilter(orderedSites[i], GroundSiteFilter.MyClaims, claims))
                         claimedSiteCount++;
                 }
             }
@@ -1729,7 +1466,7 @@ namespace TacSim.UI
                     filteredSites = new List<GroundChartSite>(orderedSites.Count);
                     for (int i = 0; i < orderedSites.Count; i++)
                     {
-                        if (MatchesSiteFilter(orderedSites[i], _siteFilter, portfolio.Claims))
+                        if (MatchesSiteFilter(orderedSites[i], _siteFilter, claims))
                             filteredSites.Add(orderedSites[i]);
                     }
                 }
@@ -1839,7 +1576,7 @@ namespace TacSim.UI
                                 : new Color(0.06f, 0.12f, 0.18f, 0.90f);
                     string questTag = isQuestSite ? "<color=#FFDD44>[!]</color> " : string.Empty;
                     string bestTag = isBestYieldSite ? "<color=#FFDD66>[BEST]</color> " : string.Empty;
-                    var siteClaim = MatchClaimForSite(s, portfolio.Claims);
+                    var siteClaim = ClaimAt(s, claims);
                     string claimTag = string.Empty;
                     if (siteClaim != null)
                     {
@@ -1878,7 +1615,7 @@ namespace TacSim.UI
             if (_planSiteBtn != null) _planSiteBtn.interactable = !planBlocked;
             if (_planSiteLbl != null) _planSiteLbl.text = planBlocked ? planBlockedLabel : "Plan (+ship/plan)";
             bool departBlocked = IsShipDepartureBlocked(out string departBlockedLabel);
-            var active = CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
+            var active = Selected;
             if (active == null)
             {
                 if (_undockSiteBtn != null) _undockSiteBtn.interactable = false;
@@ -1892,10 +1629,8 @@ namespace TacSim.UI
                 return;
             }
 
-            bool hasPassageTel = GroundChartFrame.TryParsePassageTelemetry(active.Passage, out int siteBurnT, out double siteIcSec);
-            string siteRealEta = hasPassageTel && siteIcSec > 0.0
-                ? TacSimTradeAndShipState.FormatRealTransitDuration(siteIcSec)
-                : string.Empty;
+            int siteBurnT = active.PassageBurnTonnes ?? 0;
+            string siteRealEta = active.PassageIcSecs is double icSecs ? TacSimTradeAndShipState.FormatRealTransitDuration(icSecs) : string.Empty;
 
             var sb = new StringBuilder(256);
             sb.AppendFormat("<color=#FFDD66><b>[{0}] {1}</b></color>  <color=#88CCEE>(venue: {2})</color>\n",
@@ -1917,14 +1652,7 @@ namespace TacSim.UI
                 sb.AppendLine($"READINGS: {MushProtocol.EscapeUnityRichText(active.BestLine)}");
             if (_tradeState != null)
             {
-                string hintText = !string.IsNullOrEmpty(active.BestLine) ? active.BestLine : (active.Best ?? string.Empty);
-                string lowHint = hintText.ToLowerInvariant();
-                string siteOreFamily = lowHint.Contains("strategic") ? "strategic"
-                    : lowHint.Contains("metal") ? "metals"
-                    : lowHint.Contains("carbon") ? "carbon"
-                    : (lowHint.Contains("ice") || lowHint.Contains("volatile")) ? "volatiles"
-                    : ActiveFamily;
-                if (_tradeState.TryResolveWashFamilyOreMarket(siteOreFamily, out var siteVal))
+                if (_tradeState.TryResolveWashFamilyOreMarket(active.BestFamily ?? ActiveFamily, out var siteVal))
                 {
                     long crPerT = (long)Math.Round(siteVal.BestBidMinor / 100.0);
                     string freeHoldBit = siteVal.EstFullHoldMinor > 0
@@ -1991,191 +1719,24 @@ namespace TacSim.UI
                 sb.AppendLine($"<color=#FFDD44>[PROSPECTING]</color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(qMineRow.FormatPrepHintLine())}</color>");
 
             ClaimsWorkSummarySnapshot = string.Empty;
-            _renewClaimCmd = string.Empty;
-            _renewClaimBlock = string.Empty;
-            _renewClaimsSignature = string.Empty;
-            _renewableClaimCmds.Clear();
-            _workClaimCmd = string.Empty;
-            _releaseClaimKey = string.Empty;
-            _releaseClaimSite = string.Empty;
-            _releaseClaimBlock = string.Empty;
-            _releaseClaimCmd = string.Empty;
-            ParsedMiningClaim firstRenewable = null;
-            ParsedMiningClaim priorityUnworked = null;
-            ParsedMiningClaim releaseCandidate = null;
-            if (portfolio.HasData)
+            _renewable = claims?.Claims.FindAll(claim => claim.CanRenew) ?? new List<TacSimClaimFacts>();
+            ShowRenewButton();
+            var toWork = claims?.Claims.Where(claim => !claim.CanRenew && claim.FloorT > claim.WorkedT).OrderByDescending(claim => claim.FloorT - claim.WorkedT).ToList() ?? new List<TacSimClaimFacts>();
+            _workClaimBtn.gameObject.SetActive(toWork.Count > 0);
+            _workClaimCmd = toWork.Count > 0 ? $"+ship/plan {toWork[0].Venue}" : string.Empty;
+            if (toWork.Count > 0)
             {
-                if (portfolio.Claims.Count > 0)
-                {
-                    var orderedClaims = new List<ParsedMiningClaim>(portfolio.Claims);
-                    orderedClaims.Sort((a, b) =>
-                    {
-                        int rCmp = b.CanRenew.CompareTo(a.CanRenew);
-                        return rCmp != 0 ? rCmp : b.WorkedPct.CompareTo(a.WorkedPct);
-                    });
-
-                    int renewCount = 0;
-                    int remFloorT = 0;
-                    int maxUnworkedNeed = -1;
-                    for (int ci = 0; ci < orderedClaims.Count; ci++)
-                    {
-                        var cl = orderedClaims[ci];
-                        if (cl.CanRenew)
-                        {
-                            renewCount++;
-                            if (firstRenewable == null) firstRenewable = cl;
-                            if (!string.IsNullOrEmpty(cl.RenewCommand))
-                                _renewableClaimCmds.Add(cl.RenewCommand);
-                        }
-                        else if (cl.FloorT > cl.WorkedT)
-                        {
-                            int need = cl.FloorT - cl.WorkedT;
-                            remFloorT += need;
-                            if (!string.IsNullOrEmpty(cl.PlotCommand) &&
-                                (priorityUnworked == null ||
-                                 need > maxUnworkedNeed ||
-                                 (need == maxUnworkedNeed && cl.WorkedPct < priorityUnworked.WorkedPct)))
-                            {
-                                priorityUnworked = cl;
-                                maxUnworkedNeed = need;
-                            }
-                        }
-                    }
-                    // Review B-87: Target the currently selected site's claim first (falling back
-                    // to lowest-progress only when the selected site has no held claim).
-                    string selectedSiteNorm = (active != null && !string.IsNullOrEmpty(active.Venue)
-                        ? active.Venue
-                        : (SelectedSiteVenue ?? string.Empty)).Trim().ToLowerInvariant();
-                    string selectedNameNorm = (active != null && !string.IsNullOrEmpty(active.Site)
-                        ? active.Site
-                        : string.Empty).Trim().ToLowerInvariant();
-                    if (!string.IsNullOrEmpty(selectedSiteNorm) || !string.IsNullOrEmpty(selectedNameNorm))
-                    {
-                        for (int ci = orderedClaims.Count - 1; ci >= 0; ci--)
-                        {
-                            var cl = orderedClaims[ci];
-                            string cSite = (cl.Site ?? string.Empty).Trim().ToLowerInvariant();
-                            string cSlug = cSite.Replace(' ', '_');
-                            string cVenue = TacSimClaimsParsers.ResolveGroundSiteVenueKey(cl.Site);
-                            bool siteMatch =
-                                (!string.IsNullOrEmpty(selectedSiteNorm) &&
-                                 (string.Equals(cVenue, selectedSiteNorm, StringComparison.OrdinalIgnoreCase) ||
-                                  string.Equals(cSlug, selectedSiteNorm, StringComparison.OrdinalIgnoreCase) ||
-                                  string.Equals(cSite, selectedSiteNorm, StringComparison.OrdinalIgnoreCase))) ||
-                                (!string.IsNullOrEmpty(selectedNameNorm) &&
-                                 (string.Equals(cSite, selectedNameNorm, StringComparison.OrdinalIgnoreCase) ||
-                                  string.Equals(cSlug, selectedNameNorm.Replace(' ', '_'), StringComparison.OrdinalIgnoreCase)));
-                            if (siteMatch)
-                            {
-                                releaseCandidate = cl;
-                                break;
-                            }
-                        }
-                    }
-                    if (releaseCandidate == null)
-                        releaseCandidate = orderedClaims[orderedClaims.Count - 1];
-                    string floorValBit = string.Empty;
-                    if (remFloorT > 0 && _tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var clMkt) && clMkt.BestBidMinor > 0)
-                    {
-                        long estFloorCr = (long)Math.Round((Math.Min(remFloorT, clMkt.BestBidQty) * (double)clMkt.BestBidMinor) / 100.0);
-                        floorValBit = $" (~{estFloorCr:0}cr)";
-                    }
-                    ClaimsWorkSummarySnapshot =
-                        $"CLAIMS SUMMARY: {orderedClaims.Count} held · {renewCount} renew ready · {remFloorT}t floor left{floorValBit}";
-
-                    sb.AppendFormat("<color=#66EECC><b>MY CLAIMS ({0}/{1}):</b></color> ", portfolio.ClaimsCount, portfolio.ClaimsCap);
-                    for (int c = 0; c < orderedClaims.Count && c < 2; c++)
-                    {
-                        var cl = orderedClaims[c];
-                        if (c > 0) sb.Append("  |  ");
-                        string renewTag = cl.CanRenew
-                            ? " <color=#55EE99><b>[RENEW READY]</b></color>"
-                            : (cl.FloorT > cl.WorkedT ? $" <color=#FFCC66>(need {cl.FloorT - cl.WorkedT}t)</color>" : string.Empty);
-                        sb.AppendFormat("{0} Blk {1} ({2}/{3}t · {4}% to {5}){6}",
-                            MushProtocol.EscapeUnityRichText(cl.Site),
-                            MushProtocol.EscapeUnityRichText(cl.Block),
-                            cl.WorkedT, cl.FloorT, cl.WorkedPct,
-                            MushProtocol.EscapeUnityRichText(cl.UntilText),
-                            renewTag);
-                    }
-                    sb.AppendLine();
-                    sb.AppendLine($"<color=#99DDFF>{MushProtocol.EscapeUnityRichText(ClaimsWorkSummarySnapshot)}</color>");
-                }
-                else if (portfolio.NoClaims)
-                {
-                    sb.AppendLine("<color=#99B8CC>MY CLAIMS:</color> None held yet (Stake Block on open ground).");
-                }
-                if (!string.IsNullOrEmpty(portfolio.RegistrySite))
-                {
-                    sb.AppendFormat("<color=#88CCFF><b>REGISTRY ({0}):</b></color> {1} blocks · {2}\n",
-                        MushProtocol.EscapeUnityRichText(portfolio.RegistrySite),
-                        portfolio.RegistryBlocks.Count,
-                        MushProtocol.EscapeUnityRichText(portfolio.RegistryOpenSummary));
-                    for (int rbIdx = 0; rbIdx < portfolio.RegistryBlocks.Count; rbIdx++)
-                    {
-                        var rb = portfolio.RegistryBlocks[rbIdx];
-                        string cTag = rb.Contestable ? " <color=#FFCC66>[CONTESTABLE]</color>" : string.Empty;
-                        sb.AppendFormat("  Blk <b>{0}</b> ({1}): {2}{3}\n",
-                            MushProtocol.EscapeUnityRichText(rb.Block),
-                            MushProtocol.EscapeUnityRichText(rb.HolderOrIssuer),
-                            MushProtocol.EscapeUnityRichText(rb.DetailText),
-                            cTag);
-                    }
-                }
+                _workClaimBtn.interactable = !IsPlanBlocked(out _) && (_tradeState == null || !_tradeState.HasActiveVoyage);
+                _workClaimBtnLbl.text = $"WORK BLK {toWork[0].Block} (-{toWork[0].FloorT - toWork[0].WorkedT}t)";
             }
-            if (_renewClaimBtn != null)
+            if (claims != null && claims.Claims.Count > 0)
             {
-                bool showRenew = _renewableClaimCmds.Count > 0 && firstRenewable != null;
-                _renewClaimBtn.gameObject.SetActive(showRenew);
-                if (showRenew)
-                {
-                    _renewClaimCmd = firstRenewable.RenewCommand;
-                    _renewClaimBlock = firstRenewable.Block;
-                    _renewClaimsSignature = string.Join("|", _renewableClaimCmds);
-                    RefreshRenewClaimButtonVisuals();
-                }
-            }
-            if (_workClaimBtn != null)
-            {
-                bool showWork = priorityUnworked != null && !string.IsNullOrEmpty(priorityUnworked.PlotCommand);
-                _workClaimBtn.gameObject.SetActive(showWork);
-                if (showWork)
-                {
-                    string resolvedPlotCmd = priorityUnworked.PlotCommand;
-                    if (CurrentFrame != null && CurrentFrame.Sites != null)
-                    {
-                        for (int si = 0; si < CurrentFrame.Sites.Count; si++)
-                        {
-                            var siteRow = CurrentFrame.Sites[si];
-                            if (siteRow != null &&
-                                !string.IsNullOrEmpty(siteRow.Venue) &&
-                                string.Equals(siteRow.Site, priorityUnworked.Site, StringComparison.OrdinalIgnoreCase))
-                            {
-                                resolvedPlotCmd = $"+ship/plan {siteRow.Venue.Trim()}";
-                                break;
-                            }
-                        }
-                    }
-                    _workClaimCmd = resolvedPlotCmd;
-                    int needT = Math.Max(1, priorityUnworked.FloorT - priorityUnworked.WorkedT);
-                    bool workPlanBlocked = IsPlanBlocked(out _) || (_tradeState != null && _tradeState.HasActiveVoyage);
-                    _workClaimBtn.interactable = !workPlanBlocked;
-                    if (_workClaimBtnLbl != null)
-                        _workClaimBtnLbl.text = $"WORK BLK {priorityUnworked.Block} (-{needT}t)";
-                }
-            }
-            if (_releaseClaimBtn != null)
-            {
-                bool showRel = releaseCandidate != null && !string.IsNullOrEmpty(releaseCandidate.ReleaseCommand);
-                _releaseClaimBtn.gameObject.SetActive(showRel);
-                if (showRel)
-                {
-                    _releaseClaimKey = $"{releaseCandidate.Site}:{releaseCandidate.Block}";
-                    _releaseClaimSite = releaseCandidate.Site;
-                    _releaseClaimBlock = releaseCandidate.Block;
-                    _releaseClaimCmd = releaseCandidate.ReleaseCommand;
-                    RefreshReleaseClaimButtonVisuals();
-                }
+                int remFloorT = claims.Claims.Sum(claim => Math.Max(0, claim.FloorT - claim.WorkedT));
+                string floorValBit = remFloorT > 0 && _tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var clMkt) && clMkt.BestBidMinor > 0
+                    ? $" (~{(long)Math.Round(Math.Min(remFloorT, clMkt.BestBidQty) * (double)clMkt.BestBidMinor / 100.0):0}cr)"
+                    : string.Empty;
+                ClaimsWorkSummarySnapshot = $"CLAIMS SUMMARY: {claims.Claims.Count} held · {_renewable.Count} renew ready · {remFloorT}t floor left{floorValBit}";
+                sb.AppendLine($"<color=#99DDFF>{MushProtocol.EscapeUnityRichText(ClaimsWorkSummarySnapshot)}</color>");
             }
             _dossierText.text = sb.ToString();
         }
@@ -2245,7 +1806,7 @@ namespace TacSim.UI
                                        (MatchesQuestSite(s, qMineMap) ||
                                         (!string.IsNullOrEmpty(recMapVenue) && string.Equals(s.Venue, recMapVenue, StringComparison.OrdinalIgnoreCase)));
 
-                    string yieldGrade = TacSimClaimsParsers.ClassifySoundingYieldGrade(!string.IsNullOrEmpty(s.Best) ? s.Best : s.BestLine);
+                    string yieldGrade = s.BestGrade;
                     Color32 yieldRing = yieldGrade == "rich"
                         ? new Color32(251, 191, 36, 255)
                         : yieldGrade == "fair"

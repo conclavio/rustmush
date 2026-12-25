@@ -1387,517 +1387,6 @@ namespace TacSim.UI
         public string LicenseDetail = string.Empty;
     }
 
-    // ── Wave K: Pilot Medical & Condition Strip ──
-
-    public sealed class ParsedPilotCondition
-    {
-        public bool HasStatus;
-        public string Severity = "fit";
-        public string BadgeLabel = "FIT";
-        public string LocationText = string.Empty;
-        public string TreatmentPort = string.Empty;
-        public bool InMedicalRoom;
-        public bool WaitingForBed;
-        public string TreatmentHoursText = string.Empty;
-        public bool NeedsPortForTreatment;
-        public string ExtractionPort = string.Empty;
-        public string ExtractionHoursText = string.Empty;
-        public bool CanRequestExtract;
-        public string SummaryText = string.Empty;
-    }
-
-    public static class TacSimSortieParsers
-    {
-        private static readonly Regex RxCrewFitClear = new Regex(
-            @"^Crew:\s*fit;\s*the\s+field\s+has\s+nothing\s+on\s+you\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxCrewStatus = new Regex(
-            @"^Crew:\s*(fit|injured|incapacitated),\s*(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxCrewTreatBegun = new Regex(
-            @"^You\s+are\s+under\s+treatment\s+at\s+([^:]+):\s*(?:every\s+bed\s+in\s+its\s+medical\s+room\s+is\s+taken,\s*so\s+it\s+is\s+the\s+full\s+time,\s*)?fit\s+again\s+in\s+about\s+([^\s]+)\s+IC\s+h",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxCrewFitAgain = new Regex(
-            @"^Your\s+treatment\s+is\s+done:\s*you\s+are\s+fit\s+again\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxCrewStranded = new Regex(
-            @"^#(\d+)\s+cannot\s+bring\s+you\s+home:\s*you\s+are\s+stranded\s+on\s+([^.]+)\.",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxCrewIncap = new Regex(
-            @"^Your\s+([^\s]+)\s+is\s+gone\s+and\s+you\s+with\s+it,\s*for\s+now:\s*you\s+are\s+incapacitated\.",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxCrewExtractTaken = new Regex(
-            @"^Extraction\s+requested\.\s+A\s+recovery\s+service\s+will\s+lift\s+you\s+to\s+(.+?)\s+in\s+about\s+([^\s]+)\s+IC\s+h",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxCrewExtracted = new Regex(
-            @"^The\s+recovery\s+service\s+sets\s+you\s+down\s+at\s+([^.]+)\.",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxClauseExtract = new Regex(
-            @"(?:extraction\s+to|pickup\s+after\s+your\s+ejection,\s*to)\s+(.+?)\s+in\s+about\s+([^\s]+)\s+IC\s+h",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxClauseTreat = new Regex(
-            @"under\s+treatment\s+at\s+([^,]+?)(?:'s\s+medical\s+room)?(?:,\s*waiting\s+for\s+a\s+bed)?,\s*fit\s+again\s+in\s+about\s+([^\s]+)\s+IC\s+h",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        public static ParsedPilotCondition ParsePilotConditionLines(IReadOnlyList<string> rawLines)
-        {
-            var res = new ParsedPilotCondition();
-            if (rawLines == null || rawLines.Count == 0) return res;
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
-                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int k = 0; k < sublines.Length; k++)
-                {
-                    string line = sublines[k].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    if (RxCrewFitClear.IsMatch(line) || RxCrewFitAgain.IsMatch(line))
-                    {
-                        res.HasStatus = true;
-                        res.Severity = "fit";
-                        res.BadgeLabel = "FIT";
-                        res.LocationText = "Cleared for duty";
-                        res.TreatmentPort = string.Empty;
-                        res.TreatmentHoursText = string.Empty;
-                        res.NeedsPortForTreatment = false;
-                        res.ExtractionPort = string.Empty;
-                        res.ExtractionHoursText = string.Empty;
-                        res.CanRequestExtract = false;
-                        res.SummaryText = line;
-                        continue;
-                    }
-
-                    var sm = RxCrewStatus.Match(line);
-                    if (sm.Success)
-                    {
-                        res.HasStatus = true;
-                        string condWord = sm.Groups[1].Value.ToLowerInvariant();
-                        string[] clauses = sm.Groups[2].Value.Split(';');
-                        string loc = clauses.Length > 0 ? clauses[0].Trim() : string.Empty;
-                        res.LocationText = loc;
-                        res.SummaryText = line;
-
-                        bool isStranded = loc.StartsWith("stranded on", StringComparison.OrdinalIgnoreCase);
-                        bool isCaptured = loc.StartsWith("held aboard", StringComparison.OrdinalIgnoreCase);
-                        bool isProcessing = loc.StartsWith("in processing", StringComparison.OrdinalIgnoreCase);
-
-                        if (isCaptured) { res.Severity = "captured"; res.BadgeLabel = "HELD CAPTIVE"; }
-                        else if (isProcessing) { res.Severity = "processing"; res.BadgeLabel = "PROCESSING"; }
-                        else if (condWord == "incapacitated") { res.Severity = "incapacitated"; res.BadgeLabel = "INCAPACITATED"; }
-                        else if (isStranded) { res.Severity = "stranded"; res.BadgeLabel = "STRANDED"; }
-                        else if (condWord == "injured") { res.Severity = "injured"; res.BadgeLabel = "INJURED"; }
-                        else { res.Severity = "fit"; res.BadgeLabel = "FIT"; }
-
-                        res.TreatmentPort = string.Empty;
-                        res.InMedicalRoom = false;
-                        res.WaitingForBed = false;
-                        res.TreatmentHoursText = string.Empty;
-                        res.NeedsPortForTreatment = false;
-                        res.ExtractionPort = string.Empty;
-                        res.ExtractionHoursText = string.Empty;
-
-                        for (int c = 1; c < clauses.Length; c++)
-                        {
-                            string cl = clauses[c].Trim();
-                            var extM = RxClauseExtract.Match(cl);
-                            if (extM.Success)
-                            {
-                                res.ExtractionPort = extM.Groups[1].Value.Trim();
-                                res.ExtractionHoursText = $"{extM.Groups[2].Value.Trim()} IC h";
-                                continue;
-                            }
-                            var trM = RxClauseTreat.Match(cl);
-                            if (trM.Success)
-                            {
-                                res.TreatmentPort = trM.Groups[1].Value.Trim();
-                                res.InMedicalRoom = cl.IndexOf("'s medical room", StringComparison.OrdinalIgnoreCase) >= 0;
-                                res.WaitingForBed = cl.IndexOf("waiting for a bed", StringComparison.OrdinalIgnoreCase) >= 0;
-                                res.TreatmentHoursText = $"{trM.Groups[2].Value.Trim()} IC h";
-                                continue;
-                            }
-                            if (cl.IndexOf("treatment begins at the next port", StringComparison.OrdinalIgnoreCase) >= 0)
-                            {
-                                res.NeedsPortForTreatment = true;
-                            }
-                        }
-                        res.CanRequestExtract = (isStranded || condWord == "incapacitated") && !isCaptured && string.IsNullOrEmpty(res.ExtractionPort);
-                        continue;
-                    }
-
-                    var tb = RxCrewTreatBegun.Match(line);
-                    if (tb.Success)
-                    {
-                        res.HasStatus = true;
-                        res.Severity = "injured";
-                        res.BadgeLabel = "IN TREATMENT";
-                        string rawPort = tb.Groups[1].Value.Trim();
-                        res.InMedicalRoom = rawPort.IndexOf("'s medical room", StringComparison.OrdinalIgnoreCase) >= 0;
-                        res.WaitingForBed = line.IndexOf("every bed in its medical room is taken", StringComparison.OrdinalIgnoreCase) >= 0;
-                        res.TreatmentPort = rawPort.Replace("'s medical room", string.Empty).Trim();
-                        res.TreatmentHoursText = $"{tb.Groups[2].Value.Trim()} IC h";
-                        res.LocationText = $"At {res.TreatmentPort}";
-                        res.NeedsPortForTreatment = false;
-                        res.CanRequestExtract = false;
-                        res.SummaryText = line;
-                        continue;
-                    }
-
-                    var st = RxCrewStranded.Match(line);
-                    if (st.Success)
-                    {
-                        res.HasStatus = true;
-                        res.Severity = "stranded";
-                        res.BadgeLabel = "STRANDED";
-                        res.LocationText = $"Stranded on {st.Groups[2].Value.Trim()} in #{st.Groups[1].Value}";
-                        res.CanRequestExtract = true;
-                        res.SummaryText = line;
-                        continue;
-                    }
-
-                    var inc = RxCrewIncap.Match(line);
-                    if (inc.Success)
-                    {
-                        res.HasStatus = true;
-                        res.Severity = "incapacitated";
-                        res.BadgeLabel = "INCAPACITATED";
-                        res.LocationText = $"Control section ({inc.Groups[1].Value}) destroyed";
-                        res.CanRequestExtract = true;
-                        res.SummaryText = line;
-                        continue;
-                    }
-
-                    var ext = RxCrewExtractTaken.Match(line);
-                    if (ext.Success)
-                    {
-                        res.HasStatus = true;
-                        res.Severity = "stranded";
-                        res.BadgeLabel = "EXTRACTING";
-                        res.ExtractionPort = ext.Groups[1].Value.Trim();
-                        res.ExtractionHoursText = $"{ext.Groups[2].Value.Trim()} IC h";
-                        res.CanRequestExtract = false;
-                        res.SummaryText = line;
-                        continue;
-                    }
-
-                    var ed = RxCrewExtracted.Match(line);
-                    if (ed.Success)
-                    {
-                        res.HasStatus = true;
-                        res.Severity = "fit";
-                        res.BadgeLabel = "EXTRACTED";
-                        res.LocationText = $"At {ed.Groups[1].Value.Trim()}";
-                        res.ExtractionPort = string.Empty;
-                        res.ExtractionHoursText = string.Empty;
-                        res.CanRequestExtract = false;
-                        res.SummaryText = line;
-                    }
-                }
-            }
-
-            return res;
-        }
-    }
-
-    // ── Wave M: Visual Mining Claims Portfolio (`+claim/list`, `+registry`) & Sounding Yield Classification ──
-
-    public sealed class ParsedMiningClaim
-    {
-        public string Site = string.Empty;
-        public string Block = string.Empty;
-        public string UntilText = string.Empty;
-        public int WorkedT;
-        public int FloorT;
-        public int WorkedPct;
-        public bool CanRenew;
-        public string PlotCommand = string.Empty;
-        public string RenewCommand = string.Empty;
-        public string ReleaseCommand = string.Empty;
-    }
-
-    public sealed class ParsedRegistryBlock
-    {
-        public string Block = string.Empty;
-        public string StatusKind = string.Empty;
-        public string HolderOrIssuer = string.Empty;
-        public string DetailText = string.Empty;
-        public bool Contestable;
-        public string ContestCommand = string.Empty;
-        public string ContestGoCommand = string.Empty;
-    }
-
-    public sealed class ParsedClaimsPortfolio
-    {
-        public bool HasData;
-        public int ClaimsCount;
-        public int ClaimsCap = 2;
-        public bool NoClaims;
-        public List<ParsedMiningClaim> Claims { get; } = new List<ParsedMiningClaim>();
-        public string RegistryIssuer = string.Empty;
-        public string RegistrySite = string.Empty;
-        public string RegistryOpenSummary = string.Empty;
-        public List<ParsedRegistryBlock> RegistryBlocks { get; } = new List<ParsedRegistryBlock>();
-    }
-
-    public static class TacSimClaimsParsers
-    {
-        private static readonly Regex RxClaimHead = new Regex(
-            @"^Your\s+claims\s*\((\d+)\s+of\s+(\d+)\):$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxClaimNone = new Regex(
-            @"^You\s+hold\s+no\s+claims\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxClaimRow = new Regex(
-            @"^(.+?)\s+block\s+([A-P]):\s*term\s+to\s+([^;]+);\s*worked\s+(\d+)\s+of\s+(\d+)\s+t\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxRegHead = new Regex(
-            @"^The\s+(.+?)'s\s+claims\s+at\s+([^:]+):$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxRegClaim = new Regex(
-            @"^Block\s+([A-P]):\s*([^;]+);\s*term\s+to\s+([^;]+);\s*epoch\s+(\d+);\s*([^;]+);\s*first\s+reading\s+([^;]+);\s*worked\s+(\d+)\s+of\s+(\d+)\s+t;\s*(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxRegLapsing = new Regex(
-            @"^Block\s+([A-P]):\s*([^;]+);\s*term\s+ended\s+([^,]+),\s*lapsing\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxRegHeld = new Regex(
-            @"^Block\s+([A-P]):\s*held\s+by\s+(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxRegPaper = new Regex(
-            @"^Block\s+([A-P]):\s*the\s+(.+?)'s\s+paper,\s*(.+?)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxRegTail = new Regex(
-            @"^(\d+)\s+open,\s*(\d+)\s+commons,\s*unclaimed\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        public static string ClassifySoundingYieldGrade(string text)
-        {
-            // Review B-202 / B-139: Empty, ".", barren, none, or depleted readings are "barren" (0.0x), never "trace".
-            if (string.IsNullOrWhiteSpace(text)) return "barren";
-            string s = text.Trim().ToLowerInvariant();
-            if (s == "." || s == "—" || Regex.IsMatch(s, @"\b(barren|none|empty|depleted|exhausted|spent)\b")) return "barren";
-            if (s == "*" || Regex.IsMatch(s, @"\b(rich|high|dense|bonanza|grade\s*3)\b")) return "rich";
-            if (s == "+" || Regex.IsMatch(s, @"\b(fair|medium|moderate|good|pocket|vein|grade\s*2)\b")) return "fair";
-            if (s == "-" || Regex.IsMatch(s, @"\b(lean|low|weak|grade\s*1)\b")) return "lean";
-            return "trace";
-        }
-
-        // Review B-96: Map shipped ground site display names / location slugs to canonical `+ship/plan` venue keys.
-        private static readonly Dictionary<string, string> GroundSiteVenueKeys =
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                { "freeport commons", "commons" },
-                { "freeport_commons", "commons" },
-                { "commons", "commons" },
-                { "kerwan floor", "kerwan" },
-                { "kerwan_floor", "kerwan" },
-                { "kerwan", "kerwan" },
-                { "ahuna flank", "ahuna" },
-                { "ahuna_flank", "ahuna" },
-                { "ahuna", "ahuna" },
-                { "juling shadow", "juling" },
-                { "juling_shadow", "juling" },
-                { "juling", "juling" },
-                { "occator rim", "occator" },
-                { "occator_rim", "occator" },
-                { "occator", "occator" },
-                { "rheasilvia commons", "rheasilvia" },
-                { "rheasilvia_commons", "rheasilvia" },
-                { "rheasilvia", "rheasilvia" },
-                { "urvara reach", "urvara" },
-                { "urvara_reach", "urvara" },
-                { "urvara", "urvara" },
-            };
-
-        public static string ResolveGroundSiteVenueKey(string siteName)
-        {
-            string norm = (siteName ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(norm)) return string.Empty;
-            if (GroundSiteVenueKeys.TryGetValue(norm, out string direct)) return direct;
-            string slug = Regex.Replace(norm, @"\s+", "_");
-            if (GroundSiteVenueKeys.TryGetValue(slug, out string bySlug)) return bySlug;
-            int sep = norm.IndexOfAny(new[] { ' ', '_' });
-            return sep > 0 ? norm.Substring(0, sep) : slug;
-        }
-
-        public static ParsedClaimsPortfolio ParseClaimsAndRegistryLines(IReadOnlyList<string> rawLines)
-        {
-            var res = new ParsedClaimsPortfolio();
-            if (rawLines == null || rawLines.Count == 0) return res;
-            var claimMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
-                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int k = 0; k < sublines.Length; k++)
-                {
-                    string line = sublines[k].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    var ch = RxClaimHead.Match(line);
-                    if (ch.Success)
-                    {
-                        res.HasData = true;
-                        res.NoClaims = false;
-                        int.TryParse(ch.Groups[1].Value, out res.ClaimsCount);
-                        int.TryParse(ch.Groups[2].Value, out int cap);
-                        res.ClaimsCap = Math.Max(1, cap);
-                        continue;
-                    }
-
-                    if (RxClaimNone.IsMatch(line))
-                    {
-                        res.HasData = true;
-                        res.NoClaims = true;
-                        res.ClaimsCount = 0;
-                        res.Claims.Clear();
-                        claimMap.Clear();
-                        continue;
-                    }
-
-                    var cr = RxClaimRow.Match(line);
-                    if (cr.Success)
-                    {
-                        res.HasData = true;
-                        res.NoClaims = false;
-                        string site = cr.Groups[1].Value.Trim();
-                        string blk = cr.Groups[2].Value.ToUpperInvariant();
-                        int.TryParse(cr.Groups[4].Value, out int worked);
-                        int.TryParse(cr.Groups[5].Value, out int floor);
-                        floor = Math.Max(1, floor);
-                        string slug = Regex.Replace(site.ToLowerInvariant(), @"\s+", "_");
-                        string venueKey = ResolveGroundSiteVenueKey(site);
-                        var item = new ParsedMiningClaim
-                        {
-                            Site = site,
-                            Block = blk,
-                            UntilText = cr.Groups[3].Value.Trim(),
-                            WorkedT = worked,
-                            FloorT = floor,
-                            WorkedPct = Math.Max(0, Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt(worked * 100.0 / floor))),
-                            CanRenew = worked >= floor,
-                            PlotCommand = $"+ship/plan {venueKey}",
-                            RenewCommand = $"+claim/renew {slug} {blk} go",
-                            // Review B-87: Confirmed release requires trailing `go` (`crates/tacsim/src/port/claims.rs:114-126`).
-                            ReleaseCommand = $"+claim/release {slug} {blk} go"
-                        };
-                        string key = $"{site}:{blk}";
-                        if (claimMap.TryGetValue(key, out int idx)) res.Claims[idx] = item;
-                        else { claimMap[key] = res.Claims.Count; res.Claims.Add(item); }
-                        continue;
-                    }
-
-                    var rh = RxRegHead.Match(line);
-                    if (rh.Success)
-                    {
-                        res.HasData = true;
-                        res.RegistryIssuer = rh.Groups[1].Value.Trim();
-                        res.RegistrySite = rh.Groups[2].Value.Trim();
-                        res.RegistryBlocks.Clear();
-                        continue;
-                    }
-
-                    var rc = RxRegClaim.Match(line);
-                    if (rc.Success)
-                    {
-                        res.HasData = true;
-                        string blk = rc.Groups[1].Value.ToUpperInvariant();
-                        string contestRaw = rc.Groups[9].Value.Trim();
-                        bool contestable = !Regex.IsMatch(contestRaw, @"\b(?:closed|shut|past|uncontestable)\b", RegexOptions.IgnoreCase);
-                        res.RegistryBlocks.Add(new ParsedRegistryBlock
-                        {
-                            Block = blk,
-                            StatusKind = "player",
-                            HolderOrIssuer = rc.Groups[2].Value.Trim(),
-                            DetailText = $"{rc.Groups[5].Value.Trim()} · to {rc.Groups[3].Value.Trim()} · {rc.Groups[7].Value}/{rc.Groups[8].Value}t · {contestRaw}",
-                            Contestable = contestable,
-                            ContestCommand = $"+claim/contest {blk}",
-                            ContestGoCommand = $"+claim/contest {blk} go"
-                        });
-                        continue;
-                    }
-
-                    var rl = RxRegLapsing.Match(line);
-                    if (rl.Success)
-                    {
-                        res.HasData = true;
-                        res.RegistryBlocks.Add(new ParsedRegistryBlock
-                        {
-                            Block = rl.Groups[1].Value.ToUpperInvariant(),
-                            StatusKind = "lapsing",
-                            HolderOrIssuer = rl.Groups[2].Value.Trim(),
-                            DetailText = $"Term ended {rl.Groups[3].Value.Trim()} (lapsing)"
-                        });
-                        continue;
-                    }
-
-                    var ro = RxRegHeld.Match(line);
-                    if (ro.Success)
-                    {
-                        res.HasData = true;
-                        res.RegistryBlocks.Add(new ParsedRegistryBlock
-                        {
-                            Block = ro.Groups[1].Value.ToUpperInvariant(),
-                            StatusKind = "org",
-                            HolderOrIssuer = ro.Groups[2].Value.Trim(),
-                            DetailText = $"Held by {ro.Groups[2].Value.Trim()}"
-                        });
-                        continue;
-                    }
-
-                    var rp = RxRegPaper.Match(line);
-                    if (rp.Success)
-                    {
-                        res.HasData = true;
-                        res.RegistryBlocks.Add(new ParsedRegistryBlock
-                        {
-                            Block = rp.Groups[1].Value.ToUpperInvariant(),
-                            StatusKind = "paper",
-                            HolderOrIssuer = rp.Groups[2].Value.Trim(),
-                            DetailText = $"{rp.Groups[2].Value.Trim()} paper ({rp.Groups[3].Value.Trim()})"
-                        });
-                        continue;
-                    }
-
-                    var rt = RxRegTail.Match(line);
-                    if (rt.Success)
-                    {
-                        res.HasData = true;
-                        res.RegistryOpenSummary = $"{rt.Groups[1].Value} open · {rt.Groups[2].Value} commons";
-                    }
-                    else if (line.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        res.HasData = true;
-                        res.RegistryOpenSummary = "No block under claim";
-                    }
-                }
-            }
-
-            if (res.Claims.Count > res.ClaimsCount) res.ClaimsCount = res.Claims.Count;
-            return res;
-        }
-    }
-
     // ── Wave NL: Public Market Depth Order-Book Ladder (`order_depth` of `port.finance`) ────
 
     public sealed class ParsedMarketDepthLevel
@@ -2343,13 +1832,6 @@ namespace TacSim.UI
             }
             if (confirm) parts.Add("go");
             return string.Join(" ", parts);
-        }
-
-        public static string FormatClaimContestCommand(string block, bool confirm)
-        {
-            string clean = Regex.Replace((block ?? string.Empty).Trim().ToUpperInvariant(), @"[^A-P]", string.Empty);
-            if (clean.Length != 1) return string.Empty;
-            return confirm ? $"+claim/contest {clean} go" : $"+claim/contest {clean}";
         }
 
         // ── Wave OE: Org Treasury, Escrow Holds, Recurring Obligations & Bilateral Contracts Governance ──
@@ -3562,81 +3044,6 @@ namespace TacSim.UI
             @"^[A-Za-z0-9_.-]{1,32}$",
             RegexOptions.Compiled);
 
-        private static readonly Regex RxSafeCaptiveName = new Regex(
-            @"^[A-Za-z0-9._ -]{1,48}$",
-            RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyRigHold = new Regex(
-            @"^Rig\s+(\d+)\s+(holds|now holds|already holds)\s+(RETURN|GUARD|HOLD)\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyRigRelayed = new Regex(
-            @"^Your order reaches Rig\s+(\d+)\s+over the relay:\s+it now holds\s+(RETURN|GUARD|HOLD)\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyRigJammed = new Regex(
-            @"^Your order does not reach Rig\s+(\d+):\s+the relay to it is jammed\.\s+It still holds\s+(RETURN|GUARD|HOLD)\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyShipHold = new Regex(
-            @"^(.+?)\s+(holds|now holds|already holds)\s+(RETURN|GUARD|HOLD)\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyShipStatusLine = new Regex(
-            @"^Posture:\s+(RETURN|GUARD|HOLD)\.",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyRigLoan = new Regex(
-            @"^Rig\s+(\d+)\s+loan\s+(\d+):\s+([A-Za-z0-9_./-]+)\s+(allowed now|inactive);\s+(delegable within this lease|no onward delegation)\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyRigLoanOffer = new Regex(
-            @"^Occator offers rig\s+(\d+)\s+operational loans\b.*?\+tv/(\d+)/permissions\s+go$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyRigCab = new Regex(
-            @"^You are at rig\s+(\d+)'s\s+([A-Za-z0-9_.-]+)\s+console\.\s+Choose\s+\+focus\s+#(\d+)/([A-Za-z0-9_.-]+)\s+then\s+@station/handoff\s+#(\d+)/([A-Za-z0-9_.-]+)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyBayAccess = new Regex(
-            @"^(?:Carrier #\d+ internal bay access:|Control release requested\.|You step into the vehicle bay and give back your rig billet\.)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyCaptiveRow = new Regex(
-            @"^(.+?)\s+\(#(\d+)\):\s+held aboard the\s+(.+?),\s+(fit|injured|incapacitated),\s+for\s+(\d+)\s+IC h\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyNoCaptives = new Regex(
-            @"^You hold nobody aboard\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyReleased = new Regex(
-            @"^You release\s+(.+?)\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxAutonomyNotice = new Regex(
-            @"^(?:A posture is an order|A posture is RETURN|A crew sets its rig's posture|Your order does not reach|You hold nobody aboard|You release |.+? has no way off this ground|The recorded equipment agreement is unchanged|The existing equipment loan needs lender review|Current OperateCrew permission is required|Stand in the carrier's actual vehicle bay|Use \+tv/|You are not inside that rig|The unit still has an open flight|Release the existing helm billet|Board your carrier first|Carrier has no vehicle bay|Vehicle bay access unavailable|Control release requested|You step into the vehicle bay|Carrier #\d+ internal bay access:)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        public static string NormalizeAutonomyPostureWord(string raw)
-        {
-            string s = (raw ?? string.Empty).Trim().ToLowerInvariant();
-            return (s == "return" || s == "guard" || s == "hold") ? s : string.Empty;
-        }
-
-        public static string FormatShipPostureCommand(string posture = null)
-        {
-            string w = NormalizeAutonomyPostureWord(posture);
-            return string.IsNullOrEmpty(w) ? "+ship/posture" : $"+ship/posture {w}";
-        }
-
-        public static string FormatTvPostureCommand(int slot, string posture = null)
-        {
-            if (slot < 1 || slot > 4) return string.Empty;
-            string w = NormalizeAutonomyPostureWord(posture);
-            return string.IsNullOrEmpty(w) ? $"+tv/{slot} posture" : $"+tv/{slot} posture {w}";
-        }
-
         public static string FormatTvLaunchMindCommand(int slot, string mindSpec, string orgName = null, bool commit = false)
         {
             if (slot < 1 || slot > 4) return string.Empty;
@@ -3677,35 +3084,6 @@ namespace TacSim.UI
             return cmd;
         }
 
-        public static string FormatTvPermissionsCommand(int slot, bool commit = false)
-        {
-            if (slot < 1 || slot > 4) return string.Empty;
-            return commit ? $"+tv/{slot}/permissions go" : $"+tv/{slot}/permissions";
-        }
-
-        public static string FormatTvBayAccessCommand(bool enterBay)
-            => enterBay ? "+tv/bay in" : "+tv/bay out";
-
-        public static string FormatTvBoardCommand(int slot)
-            => (slot >= 1 && slot <= 4) ? $"+tv/{slot} board" : string.Empty;
-
-        public static string FormatTvLeaveCommand(int slot)
-            => (slot >= 1 && slot <= 4) ? $"+tv/{slot} leave" : string.Empty;
-
-        public static string FormatShipCaptivesCommand() => "+ship/captives";
-
-        public static string FormatShipReleaseCaptiveCommand(string target)
-        {
-            string clean = (target ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(clean) || clean.IndexOfAny(new[] { '\r', '\n' }) >= 0)
-                return string.Empty;
-            string digits = clean.TrimStart('#');
-            if (!string.IsNullOrEmpty(digits) && Regex.IsMatch(digits, @"^\d+$"))
-                return $"+ship/release #{digits}";
-            if (!RxSafeCaptiveName.IsMatch(clean)) return string.Empty;
-            return $"+ship/release {clean}";
-        }
-
         /// <summary>
         /// A command on one station of a unit, by the unit's number: alone, or after its name as `+stations` prints it.
         /// From inside a cab or a bridge the name matches nothing in the room, so the server finds the unit by number
@@ -3724,229 +3102,6 @@ namespace TacSim.UI
         public static string FormatStationHandoffCommand(string unit, string station) => FormatStationCommand("@station/handoff", unit, station);
 
         public static string FormatStationReleaseCommand(string unit, string station) => FormatStationCommand("@station/release", unit, station);
-
-        /// <summary>The posture a rig holds, from any answer of the server to `+tv/&lt;n&gt; posture` that names it.</summary>
-        public static bool TryReadRigPosture(string line, out int slot, out string posture)
-        {
-            slot = 0;
-            posture = string.Empty;
-            var m = RxAutonomyRigHold.Match(line);
-            if (!m.Success) m = RxAutonomyRigRelayed.Match(line);
-            if (!m.Success) m = RxAutonomyRigJammed.Match(line);
-            if (!m.Success) return false;
-            posture = m.Groups[m.Groups.Count - 1].Value.ToUpperInvariant();
-            return int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out slot);
-        }
-
-        public static ParsedAutonomyAndCaptivesDesk ParseAutonomyAndCaptivesLines(IEnumerable<string> lines)
-        {
-            var desk = new ParsedAutonomyAndCaptivesDesk();
-            if (lines == null) return desk;
-
-            var rigPostureMap = new Dictionary<int, ParsedRigPostureRow>();
-            var rigLoanMap = new Dictionary<string, ParsedRigLoanRow>(StringComparer.Ordinal);
-            var captiveMap = new Dictionary<string, ParsedShipCaptiveRow>(StringComparer.Ordinal);
-
-            foreach (string rawLine in lines)
-            {
-                if (string.IsNullOrWhiteSpace(rawLine)) continue;
-                string[] parts = rawLine.Replace("\r", string.Empty).Split('\n');
-                for (int p = 0; p < parts.Length; p++)
-                {
-                    string s = TacSimEconomyPanels.StripRichTags(parts[p]).Trim();
-                    if (string.IsNullOrEmpty(s)) continue;
-
-                    var mRigHold = RxAutonomyRigHold.Match(s);
-                    if (mRigHold.Success && int.TryParse(mRigHold.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rhSlot))
-                    {
-                        string verb = mRigHold.Groups[2].Value.ToLowerInvariant();
-                        rigPostureMap[rhSlot] = new ParsedRigPostureRow
-                        {
-                            Slot = rhSlot,
-                            Posture = mRigHold.Groups[3].Value.ToUpperInvariant(),
-                            Delivery = verb == "already holds" ? "kept" : "direct",
-                            StatusText = s
-                        };
-                        continue;
-                    }
-
-                    var mRigRelayed = RxAutonomyRigRelayed.Match(s);
-                    if (mRigRelayed.Success && int.TryParse(mRigRelayed.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rrSlot))
-                    {
-                        rigPostureMap[rrSlot] = new ParsedRigPostureRow
-                        {
-                            Slot = rrSlot,
-                            Posture = mRigRelayed.Groups[2].Value.ToUpperInvariant(),
-                            Delivery = "relayed",
-                            StatusText = s
-                        };
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    var mRigJammed = RxAutonomyRigJammed.Match(s);
-                    if (mRigJammed.Success && int.TryParse(mRigJammed.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rjSlot))
-                    {
-                        rigPostureMap[rjSlot] = new ParsedRigPostureRow
-                        {
-                            Slot = rjSlot,
-                            Posture = mRigJammed.Groups[2].Value.ToUpperInvariant(),
-                            Delivery = "jammed",
-                            StatusText = s
-                        };
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    var mShipStatus = RxAutonomyShipStatusLine.Match(s);
-                    if (mShipStatus.Success)
-                    {
-                        desk.ShipPosture = mShipStatus.Groups[1].Value.ToUpperInvariant();
-                        desk.ShipPostureStatusText = s;
-                        continue;
-                    }
-
-                    var mShipHold = RxAutonomyShipHold.Match(s);
-                    if (mShipHold.Success && !Regex.IsMatch(mShipHold.Groups[1].Value.Trim(), @"^Rig\s+\d+$", RegexOptions.IgnoreCase))
-                    {
-                        desk.ShipUnitName = mShipHold.Groups[1].Value.Trim();
-                        desk.ShipPosture = mShipHold.Groups[3].Value.ToUpperInvariant();
-                        desk.ShipPostureStatusText = s;
-                        continue;
-                    }
-
-                    var mLoan = RxAutonomyRigLoan.Match(s);
-                    if (mLoan.Success && int.TryParse(mLoan.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int loanSlot))
-                    {
-                        string gid = mLoan.Groups[2].Value;
-                        rigLoanMap[$"{loanSlot}:{gid}"] = new ParsedRigLoanRow
-                        {
-                            Slot = loanSlot,
-                            GrantId = gid,
-                            Capability = mLoan.Groups[3].Value,
-                            Allowed = string.Equals(mLoan.Groups[4].Value, "allowed now", StringComparison.OrdinalIgnoreCase),
-                            Delegable = mLoan.Groups[5].Value.StartsWith("delegable", StringComparison.OrdinalIgnoreCase),
-                            RawLine = s
-                        };
-                        if (desk.PendingLoanOffer != null && desk.PendingLoanOffer.Slot == loanSlot)
-                            desk.PendingLoanOffer = null;
-                        continue;
-                    }
-
-                    var mLoanOffer = RxAutonomyRigLoanOffer.Match(s);
-                    if (mLoanOffer.Success && int.TryParse(mLoanOffer.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int offerSlot))
-                    {
-                        desk.PendingLoanOffer = new ParsedPendingRigLoanOffer
-                        {
-                            Slot = offerSlot,
-                            AcceptCommand = $"+tv/{offerSlot}/permissions go",
-                            Text = s
-                        };
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    var mCab = RxAutonomyRigCab.Match(s);
-                    if (mCab.Success && int.TryParse(mCab.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cabSlot))
-                    {
-                        string uid = mCab.Groups[3].Value;
-                        string st = mCab.Groups[4].Value;
-                        desk.ActiveCabConsole = new ParsedRigCabConsole
-                        {
-                            Slot = cabSlot,
-                            Station = st,
-                            UnitId = uid,
-                            FocusCommand = $"+focus #{uid}/{st}",
-                            HandoffCommand = $"@station/handoff #{uid}/{st}"
-                        };
-                        desk.BayAccessNotice = s;
-                        continue;
-                    }
-
-                    if (RxAutonomyBayAccess.IsMatch(s))
-                    {
-                        desk.BayAccessNotice = s;
-                        if (s.StartsWith("You step into the vehicle bay and give back your rig billet.", StringComparison.OrdinalIgnoreCase))
-                            desk.ActiveCabConsole = null;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    var mCap = RxAutonomyCaptiveRow.Match(s);
-                    if (mCap.Success)
-                    {
-                        string cid = mCap.Groups[2].Value;
-                        int.TryParse(mCap.Groups[5].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hrs);
-                        desk.CaptivesEmpty = false;
-                        captiveMap[cid] = new ParsedShipCaptiveRow
-                        {
-                            Name = mCap.Groups[1].Value.Trim(),
-                            Id = cid,
-                            Carrier = mCap.Groups[3].Value.Trim(),
-                            Condition = mCap.Groups[4].Value.ToLowerInvariant(),
-                            HoursHeld = hrs,
-                            ReleaseCommand = $"+ship/release #{cid}"
-                        };
-                        continue;
-                    }
-
-                    if (RxAutonomyNoCaptives.IsMatch(s))
-                    {
-                        captiveMap.Clear();
-                        desk.CaptivesEmpty = true;
-                        continue;
-                    }
-
-                    var mRel = RxAutonomyReleased.Match(s);
-                    if (mRel.Success)
-                    {
-                        string relName = mRel.Groups[1].Value.Trim();
-                        string removeKey = null;
-                        foreach (var kv in captiveMap)
-                        {
-                            if (string.Equals(kv.Value.Name, relName, StringComparison.OrdinalIgnoreCase))
-                            {
-                                removeKey = kv.Key;
-                                break;
-                            }
-                        }
-                        if (removeKey != null) captiveMap.Remove(removeKey);
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    if (RxAutonomyNotice.IsMatch(s))
-                        desk.LatestNotice = s;
-                }
-            }
-
-            var rpList = new List<ParsedRigPostureRow>(rigPostureMap.Values);
-            rpList.Sort((a, b) => a.Slot.CompareTo(b.Slot));
-            desk.RigPostures.AddRange(rpList);
-
-            var rlList = new List<ParsedRigLoanRow>(rigLoanMap.Values);
-            rlList.Sort((a, b) =>
-            {
-                int c = a.Slot.CompareTo(b.Slot);
-                return c != 0 ? c : string.Compare(a.GrantId, b.GrantId, StringComparison.Ordinal);
-            });
-            desk.RigLoans.AddRange(rlList);
-
-            var capList = new List<ParsedShipCaptiveRow>(captiveMap.Values);
-            capList.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
-            desk.Captives.AddRange(capList);
-
-            desk.HasData = !string.IsNullOrEmpty(desk.ShipPosture) ||
-                           desk.RigPostures.Count > 0 ||
-                           desk.RigLoans.Count > 0 ||
-                           desk.PendingLoanOffer != null ||
-                           desk.ActiveCabConsole != null ||
-                           !string.IsNullOrEmpty(desk.BayAccessNotice) ||
-                           desk.Captives.Count > 0 ||
-                           desk.CaptivesEmpty ||
-                           !string.IsNullOrEmpty(desk.LatestNotice);
-            return desk;
-        }
 
         // ── Wave OK: The corridor atlas, the world clock and the rules packs are only read, and the tab shows the server's words ──
 
@@ -5656,7 +4811,7 @@ namespace TacSim.UI
 
         public static MiningYieldAdvisorPlan BuildMiningYieldAdvisor(
             TacSimTradeAndShipState trade,
-            ParsedClaimsPortfolio miningClaims = null)
+            TacSimClaimsFacts miningClaims = null)
         {
             var stowed = CollectStowedQuantities(trade);
             var hold = HoldRoom(trade);
@@ -5715,29 +4870,12 @@ namespace TacSim.UI
 
             if (miningClaims?.Claims != null && miningClaims.Claims.Count > 0)
             {
-                int renewCount = 0;
-                int floorRem = 0;
-                ParsedMiningClaim topClaim = null;
-                for (int c = 0; c < miningClaims.Claims.Count; c++)
-                {
-                    var cl = miningClaims.Claims[c];
-                    if (cl.CanRenew) renewCount++;
-                    floorRem += Math.Max(0, cl.FloorT - cl.WorkedT);
-                    if (topClaim == null) topClaim = cl;
-                    else if (cl.CanRenew && !topClaim.CanRenew) topClaim = cl;
-                    else if (cl.CanRenew == topClaim.CanRenew && cl.WorkedPct < topClaim.WorkedPct) topClaim = cl;
-                }
+                var ready = miningClaims.Claims.FindAll(claim => claim.CanRenew);
                 plan.ClaimsUrgency.TotalClaims = miningClaims.Claims.Count;
-                plan.ClaimsUrgency.RenewalReadyCount = renewCount;
-                plan.ClaimsUrgency.WorkFloorRemainingTonnes = floorRem;
-                if (topClaim != null)
-                {
-                    plan.ClaimsUrgency.TopClaimSite = topClaim.Site;
-                    plan.ClaimsUrgency.TopClaimBlock = topClaim.Block;
-                    plan.ClaimsUrgency.TopClaimWorkedPct = topClaim.WorkedPct;
-                    plan.ClaimsUrgency.TopClaimPlotCommand = PlanTo(trade, TacSimTradeAndShipState.VenueNamed(topClaim.Site, out _));
-                    plan.ClaimsUrgency.TopClaimRenewCommand = topClaim.CanRenew ? topClaim.RenewCommand : string.Empty;
-                }
+                plan.ClaimsUrgency.RenewalReadyCount = ready.Count;
+                plan.ClaimsUrgency.WorkFloorRemainingTonnes = miningClaims.Claims.Sum(claim => Math.Max(0, claim.FloorT - claim.WorkedT));
+                plan.ClaimsUrgency.TopClaim = ready.Count > 0 ? ready[0] : miningClaims.Claims.OrderBy(claim => claim.WorkedPct).First();
+                plan.ClaimsUrgency.TopClaimPlotCommand = PlanTo(trade, plan.ClaimsUrgency.TopClaim.Venue);
             }
 
             if (plan.Ores.Count > 0)
@@ -5747,7 +4885,6 @@ namespace TacSim.UI
                 plan.BestFullHoldRevenueMinor = plan.Ores[0].FullHoldRawValueMinor;
             }
             plan.TotalStowedOreValueMinor = totalStowedVal;
-            plan.RefreshClaimsCommand = "+claim/list";
             return plan;
         }
 
@@ -7244,7 +6381,7 @@ namespace TacSim.UI
 
         public static MiningRigCyclePlannerPlan BuildMiningRigCyclePlanner(
             TacSimTradeAndShipState trade,
-            ParsedAutonomyAndCaptivesDesk autonomyDesk = null)
+            TacSimRigFacts rigs = null)
         {
             var hold = HoldRoom(trade);
             int freeMassT = Math.Max(1, (int)(hold.FreeKg / 1000L));
@@ -7253,7 +6390,8 @@ namespace TacSim.UI
             var plan = new MiningRigCyclePlannerPlan
             {
                 CarrierFreeMassTonnes = freeMassT,
-                CarrierFreeVolumeL = freeVolL
+                CarrierFreeVolumeL = freeVolL,
+                Rigs = rigs
             };
 
             for (int i = 0; i < ShippedMiningOres.Length; i++)
@@ -7296,17 +6434,6 @@ namespace TacSim.UI
                 int rCmp = b.RigTripRevenueMinor.CompareTo(a.RigTripRevenueMinor);
                 return rCmp != 0 ? rCmp : b.CarrierFillRevenueMinor.CompareTo(a.CarrierFillRevenueMinor);
             });
-
-            if (autonomyDesk != null)
-            {
-                plan.TrackedRigCount = autonomyDesk.RigPostures.Count;
-                for (int i = 0; i < autonomyDesk.RigPostures.Count; i++)
-                    if (autonomyDesk.RigPostures[i].Delivery == "jammed") plan.JammedRigCount++;
-                for (int i = 0; i < autonomyDesk.RigLoans.Count; i++)
-                    if (autonomyDesk.RigLoans[i].Allowed) plan.ActiveRigLoanCount++;
-                if (autonomyDesk.PendingLoanOffer != null)
-                    plan.PendingLoanOfferCommand = autonomyDesk.PendingLoanOffer.AcceptCommand;
-            }
 
             if (plan.Ores.Count > 0)
             {
@@ -8147,153 +7274,88 @@ namespace TacSim.UI
         public static readonly int ProspectorStandardTripT = ProspectorHopperMaxKg / 1000;
 
         public static ClaimWorkFloorReservePlan BuildClaimWorkFloorReserveAdvisor(
-            ParsedClaimsPortfolio claimsPortfolio,
+            TacSimClaimsFacts facts,
             TacSimTradeAndShipState trade)
         {
-            var plan = new ClaimWorkFloorReservePlan();
             long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
-            int cap = (claimsPortfolio != null && claimsPortfolio.ClaimsCap > 0) ? claimsPortfolio.ClaimsCap : 2;
-            plan.ClaimsCap = cap;
-            plan.CashMinor = cashMinor;
-
-            if (claimsPortfolio != null && claimsPortfolio.Claims != null)
+            long feeMinor = facts?.RenewFeeMinor ?? ClaimTermFeeMinor;
+            string Money(long minor) => FormatMinorCreditsCompact(minor);
+            var plan = new ClaimWorkFloorReservePlan { ClaimsCap = facts?.Cap, CashMinor = cashMinor };
+            foreach (var claim in facts?.Claims ?? new List<TacSimClaimFacts>())
             {
-                for (int i = 0; i < claimsPortfolio.Claims.Count; i++)
+                int remaining = Math.Max(0, claim.FloorT - claim.WorkedT);
+                plan.Claims.Add(new ClaimWorkFloorRow
                 {
-                    var c = claimsPortfolio.Claims[i];
-                    int floorT = c.FloorT > 0 ? c.FloorT : ClaimStandardFloorT;
-                    int workedT = Math.Max(0, c.WorkedT);
-                    int remT = Math.Max(0, floorT - workedT);
-                    int trips = (remT + ProspectorStandardTripT - 1) / ProspectorStandardTripT;
-                    bool canRenew = c.CanRenew || workedT >= floorT;
-                    string baseRenew = Regex.Replace((c.RenewCommand ?? string.Empty).Trim(), @"\s+go$", string.Empty, RegexOptions.IgnoreCase);
-                    plan.Claims.Add(new ClaimWorkFloorRow
-                    {
-                        Site = c.Site ?? string.Empty,
-                        Block = c.Block ?? string.Empty,
-                        UntilText = c.UntilText ?? string.Empty,
-                        WorkedT = workedT,
-                        FloorT = floorT,
-                        WorkedPct = Math.Min(100, TacSimTradeAndShipState.RoundHalfUpInt((workedT * 100.0) / Math.Max(1, floorT))),
-                        RemainingTonnes = remT,
-                        EstProspectorTrips = trips,
-                        IsPaperedFloor = floorT >= ClaimRegistrarPaperFloorT,
-                        CanRenew = canRenew,
-                        RenewalFeeMinor = ClaimTermFeeMinor,
-                        Status = canRenew ? "ready_to_renew" : "needs_work",
-                        PlotCommand = PlanTo(trade, TacSimTradeAndShipState.VenueNamed(c.Site, out _)),
-                        RenewPreviewCommand = baseRenew,
-                        RenewCommitCommand = !string.IsNullOrEmpty(baseRenew) ? $"{baseRenew} go" : string.Empty
-                    });
-                }
+                    Claim = claim,
+                    RemainingTonnes = remaining,
+                    EstProspectorTrips = (remaining + ProspectorStandardTripT - 1) / ProspectorStandardTripT,
+                    IsPaperedFloor = claim.FloorT >= ClaimRegistrarPaperFloorT,
+                    PlotCommand = PlanTo(trade, claim.Venue)
+                });
             }
-
             plan.Claims.Sort((a, b) =>
             {
                 if (a.CanRenew != b.CanRenew) return a.CanRenew ? -1 : 1;
                 int cmp = a.RemainingTonnes.CompareTo(b.RemainingTonnes);
-                if (cmp != 0) return cmp;
-                return string.CompareOrdinal($"{a.Site}:{a.Block}", $"{b.Site}:{b.Block}");
+                return cmp != 0 ? cmp : string.CompareOrdinal($"{a.Site}:{a.Block}", $"{b.Site}:{b.Block}");
             });
 
-            plan.ClaimsCount = plan.Claims.Count;
-            plan.OpenClaimSlots = Math.Max(0, cap - plan.ClaimsCount);
-            int readyCnt = 0;
-            int totalRemT = 0;
-            int totalTrips = 0;
-            for (int i = 0; i < plan.Claims.Count; i++)
-            {
-                if (plan.Claims[i].CanRenew) readyCnt++;
-                totalRemT += plan.Claims[i].RemainingTonnes;
-                totalTrips += plan.Claims[i].EstProspectorTrips;
-            }
-            plan.ReadyToRenewCount = readyCnt;
-            plan.NeedsWorkCount = plan.ClaimsCount - readyCnt;
-            plan.TotalRemainingTonnes = totalRemT;
-            plan.TotalProspectorTripsRemaining = totalTrips;
-            plan.TotalRenewalReserveMinor = plan.ClaimsCount * ClaimTermFeeMinor;
-            plan.ReadyNowFeeMinor = readyCnt * ClaimTermFeeMinor;
+            int unread = facts?.Unread ?? 0;
+            plan.ClaimsCount = plan.Claims.Count + unread;
+            plan.OpenClaimSlots = facts?.Cap == null ? (int?)null : Math.Max(0, facts.Cap.Value - (facts.Held ?? plan.ClaimsCount));
+            plan.ReadyToRenewCount = plan.Claims.Count(row => row.CanRenew);
+            plan.NeedsWorkCount = plan.Claims.Count - plan.ReadyToRenewCount;
+            plan.TotalRemainingTonnes = plan.Claims.Sum(row => row.RemainingTonnes);
+            plan.TotalProspectorTripsRemaining = plan.Claims.Sum(row => row.EstProspectorTrips);
+            plan.TotalRenewalReserveMinor = plan.ClaimsCount * feeMinor;
+            plan.ReadyNowFeeMinor = plan.ReadyToRenewCount * feeMinor;
             plan.ReserveCashGapMinor = Math.Max(0L, plan.TotalRenewalReserveMinor - cashMinor);
-
-            int contestCnt = 0;
-            string topContestCmd = string.Empty;
-            if (claimsPortfolio != null && claimsPortfolio.RegistryBlocks != null)
+            if (facts == null)
             {
-                for (int i = 0; i < claimsPortfolio.RegistryBlocks.Count; i++)
-                {
-                    var rb = claimsPortfolio.RegistryBlocks[i];
-                    if (rb.Contestable && !string.IsNullOrEmpty(rb.ContestCommand))
-                    {
-                        contestCnt++;
-                        if (string.IsNullOrEmpty(topContestCmd)) topContestCmd = rb.ContestCommand;
-                    }
-                }
+                plan.Status = "unread";
+                plan.StatusLabel = "Claims Not Read";
+                plan.AdvisoryNote = "Your claims are not read yet.";
+                return plan;
             }
-            plan.ContestableRegistryCount = contestCnt;
-            plan.TopContestableCommand = topContestCmd;
 
-            if (plan.ClaimsCount > 0)
+            void Plot(ClaimWorkFloorRow row)
             {
-                ClaimWorkFloorRow firstReady = null;
-                ClaimWorkFloorRow firstWork = null;
-                for (int i = 0; i < plan.Claims.Count; i++)
-                {
-                    if (plan.Claims[i].CanRenew && firstReady == null) firstReady = plan.Claims[i];
-                    if (!plan.Claims[i].CanRenew && firstWork == null) firstWork = plan.Claims[i];
-                }
-
-                if (firstReady != null && cashMinor >= ClaimTermFeeMinor)
-                {
-                    plan.Status = "renew_ready";
-                    plan.StatusLabel = $"{readyCnt} Ready to Renew";
-                    plan.AdvisoryNote = $"{firstReady.Site} block {firstReady.Block} met its {firstReady.FloorT}t work floor — renew for {FormatMinorCreditsCompact(ClaimTermFeeMinor)} (reserve {FormatMinorCreditsCompact(plan.TotalRenewalReserveMinor)} for {plan.ClaimsCount} claim(s)).";
-                    plan.TopActionLabel = $"Preview Renew {firstReady.Block}";
-                    plan.TopActionCommand = firstReady.RenewPreviewCommand;
-                    plan.TopRenewCommitCommand = firstReady.RenewCommitCommand;
-                }
-                else if (plan.ReserveCashGapMinor > 0L)
-                {
-                    plan.Status = "reserve_shortfall";
-                    plan.StatusLabel = $"Short {FormatMinorCreditsCompact(plan.ReserveCashGapMinor)}";
-                    plan.AdvisoryNote = $"Need {FormatMinorCreditsCompact(plan.TotalRenewalReserveMinor)} reserve across {plan.ClaimsCount} claim(s) (short {FormatMinorCreditsCompact(plan.ReserveCashGapMinor)}){(totalRemT > 0 ? $" and {totalRemT}t (~{totalTrips} rig trips)" : string.Empty)}.";
-                    if (firstReady != null)
-                    {
-                        plan.TopActionLabel = $"Preview Renew {firstReady.Block}";
-                        plan.TopActionCommand = firstReady.RenewPreviewCommand;
-                    }
-                    else if (firstWork != null && !string.IsNullOrEmpty(firstWork.PlotCommand))
-                    {
-                        plan.TopActionLabel = $"Plot {firstWork.Site}";
-                        plan.TopActionCommand = firstWork.PlotCommand;
-                    }
-                }
-                else
-                {
-                    plan.Status = "work_floor_needed";
-                    plan.StatusLabel = $"{totalRemT}t Left (~{totalTrips} trips)";
-                    plan.AdvisoryNote = $"{plan.NeedsWorkCount} claim(s) need {totalRemT}t mined (~{totalTrips} Prospector trips at {ProspectorStandardTripT}t) to qualify for renewal; cash covers {FormatMinorCreditsCompact(plan.TotalRenewalReserveMinor)} reserve.";
-                    if (firstWork != null && !string.IsNullOrEmpty(firstWork.PlotCommand))
-                    {
-                        plan.TopActionLabel = $"Plot {firstWork.Site}";
-                        plan.TopActionCommand = firstWork.PlotCommand;
-                    }
-                }
+                if (string.IsNullOrEmpty(row?.PlotCommand)) return;
+                plan.TopActionLabel = $"Plot {row.Site}";
+                plan.TopActionCommand = row.PlotCommand;
             }
-            else if (!string.IsNullOrEmpty(topContestCmd))
+            var firstReady = plan.Claims.Find(row => row.CanRenew);
+            var firstWork = plan.Claims.Find(row => !row.CanRenew);
+            if (plan.ClaimsCount == 0)
             {
-                plan.Status = "no_claims";
-                plan.StatusLabel = "No Active Claims";
-                plan.AdvisoryNote = $"{contestCnt} contestable block(s) spotted on registry — preview contest priority before staking.";
-                plan.TopActionLabel = "Preview Contest";
-                plan.TopActionCommand = topContestCmd;
+                plan.AdvisoryNote = facts.Contests.Count > 0
+                    ? $"{facts.Contests.Count} block(s) can be contested by you now. A contest costs the same as a stake."
+                    : $"You hold none of at most {(facts.Cap.HasValue ? facts.Cap.Value.ToString() : TacSimFeedWords.Unknown)} claims ({Money(ClaimStakeFeeMinor)} stake + {Money(feeMinor)} term). Prospect a ground site first.";
+                plan.TopAct = facts.Contests.Count > 0 ? facts.Contests[0] : null;
+                return plan;
+            }
+            plan.TopAct = firstReady?.Claim.Renew;
+            if (firstReady != null && cashMinor >= feeMinor)
+            {
+                plan.Status = "renew_ready";
+                plan.StatusLabel = $"{plan.ReadyToRenewCount} Ready to Renew";
+                plan.AdvisoryNote = $"{firstReady.Site} block {firstReady.Block} met its {firstReady.Claim.FloorT}t work floor — renew for {Money(feeMinor)} (reserve {Money(plan.TotalRenewalReserveMinor)} for {plan.ClaimsCount} claim(s)).";
+            }
+            else if (plan.ReserveCashGapMinor > 0L)
+            {
+                plan.Status = "reserve_shortfall";
+                plan.StatusLabel = $"Short {Money(plan.ReserveCashGapMinor)}";
+                plan.AdvisoryNote = $"Need {Money(plan.TotalRenewalReserveMinor)} reserve across {plan.ClaimsCount} claim(s) (short {Money(plan.ReserveCashGapMinor)}){(plan.TotalRemainingTonnes > 0 ? $" and {plan.TotalRemainingTonnes}t (~{plan.TotalProspectorTripsRemaining} rig trips)" : string.Empty)}.";
+                if (firstReady == null) Plot(firstWork);
             }
             else
             {
-                plan.Status = "no_claims";
-                plan.StatusLabel = "No Active Claims";
-                plan.AdvisoryNote = $"You hold 0/{cap} claims ({FormatMinorCreditsCompact(ClaimStakeFeeMinor)} stake + {FormatMinorCreditsCompact(ClaimTermFeeMinor)} term). Run +claim/list or prospect a ground site.";
+                plan.Status = "work_floor_needed";
+                plan.StatusLabel = $"{plan.TotalRemainingTonnes}t Left (~{plan.TotalProspectorTripsRemaining} trips)";
+                plan.AdvisoryNote = $"{plan.NeedsWorkCount} claim(s) need {plan.TotalRemainingTonnes}t mined (~{plan.TotalProspectorTripsRemaining} Prospector trips at {ProspectorStandardTripT}t) to qualify for renewal; cash covers {Money(plan.TotalRenewalReserveMinor)} reserve.";
+                Plot(firstWork);
             }
-
+            if (unread > 0) plan.AdvisoryNote += $" What was worked on {unread} more is unknown.";
             return plan;
         }
 
@@ -9774,7 +8836,7 @@ namespace TacSim.UI
         public static PolityCustomsDutyPlan BuildPolityCustomsDutyAdvisor(
             TacSimTradeAndShipState trade,
             string licenseState = null,
-            ParsedClaimsPortfolio claimsPortfolio = null)
+            TacSimClaimsFacts claims = null)
         {
             var plan = new PolityCustomsDutyPlan
             {
@@ -9887,7 +8949,7 @@ namespace TacSim.UI
                 : 0L;
 
             var lic = ParseWavePpLicenseState(licenseState);
-            int activeClaims = (claimsPortfolio != null && claimsPortfolio.Claims != null) ? claimsPortfolio.Claims.Count : 0;
+            int activeClaims = claims?.Held ?? 0;
 
             string rStatus = "clear";
             string rLabel = "No Restricted Cargo";
@@ -9902,7 +8964,7 @@ namespace TacSim.UI
                 {
                     // The claim list does not say that a claim is on a strategic rock of an orbital cluster (53a B-241).
                     rStatus = "verify_papers";
-                    rLabel = lic.Valid == null ? "Verify License + Claim" : (activeClaims > 0 ? "Claim Not Checked" : "Need Strategic Claim");
+                    rLabel = lic.Valid == null ? "Verify License + Claim" : (claims?.Held == 0 ? "Need Strategic Claim" : "Claim Not Checked");
                 }
             }
 
@@ -14802,66 +13864,6 @@ namespace TacSim.UI
         public List<ParsedInvReservationRow> Reservations { get; } = new List<ParsedInvReservationRow>();
     }
 
-    public sealed class ParsedRigPostureRow
-    {
-        public int Slot;
-        public string Posture = string.Empty;
-        public string Delivery = string.Empty;
-        public string StatusText = string.Empty;
-    }
-
-    public sealed class ParsedRigLoanRow
-    {
-        public int Slot;
-        public string GrantId = string.Empty;
-        public string Capability = string.Empty;
-        public bool Allowed;
-        public bool Delegable;
-        public string RawLine = string.Empty;
-    }
-
-    public sealed class ParsedPendingRigLoanOffer
-    {
-        public int Slot;
-        public string AcceptCommand = string.Empty;
-        public string Text = string.Empty;
-    }
-
-    public sealed class ParsedRigCabConsole
-    {
-        public int Slot;
-        public string Station = string.Empty;
-        public string UnitId = string.Empty;
-        public string FocusCommand = string.Empty;
-        public string HandoffCommand = string.Empty;
-    }
-
-    public sealed class ParsedShipCaptiveRow
-    {
-        public string Name = string.Empty;
-        public string Id = string.Empty;
-        public string Carrier = string.Empty;
-        public string Condition = string.Empty;
-        public int HoursHeld;
-        public string ReleaseCommand = string.Empty;
-    }
-
-    public sealed class ParsedAutonomyAndCaptivesDesk
-    {
-        public bool HasData;
-        public string ShipUnitName = string.Empty;
-        public string ShipPosture = string.Empty;
-        public string ShipPostureStatusText = string.Empty;
-        public ParsedPendingRigLoanOffer PendingLoanOffer;
-        public ParsedRigCabConsole ActiveCabConsole;
-        public string BayAccessNotice = string.Empty;
-        public bool CaptivesEmpty;
-        public string LatestNotice = string.Empty;
-        public List<ParsedRigPostureRow> RigPostures { get; } = new List<ParsedRigPostureRow>();
-        public List<ParsedRigLoanRow> RigLoans { get; } = new List<ParsedRigLoanRow>();
-        public List<ParsedShipCaptiveRow> Captives { get; } = new List<ParsedShipCaptiveRow>();
-    }
-
     public sealed class ParsedCampaignOperationRow
     {
         public string Id = string.Empty;
@@ -15197,11 +14199,9 @@ namespace TacSim.UI
         public int TotalClaims;
         public int RenewalReadyCount;
         public int WorkFloorRemainingTonnes;
-        public string TopClaimSite = string.Empty;
-        public string TopClaimBlock = string.Empty;
-        public int TopClaimWorkedPct;
+        /// <summary>One that can be renewed, or else the one with the least work done. Null without a claim.</summary>
+        public TacSimClaimFacts TopClaim;
         public string TopClaimPlotCommand = string.Empty;
-        public string TopClaimRenewCommand = string.Empty;
     }
 
     public sealed class MiningYieldAdvisorPlan
@@ -15210,7 +14210,6 @@ namespace TacSim.UI
         public string BestOreLabel = string.Empty;
         public long BestFullHoldRevenueMinor;
         public long TotalStowedOreValueMinor;
-        public string RefreshClaimsCommand = "+claim/list";
         public MiningClaimUrgencySummary ClaimsUrgency { get; } = new MiningClaimUrgencySummary();
         public List<MiningOreYieldRow> Ores { get; } = new List<MiningOreYieldRow>();
     }
@@ -15565,15 +14564,12 @@ namespace TacSim.UI
     {
         public int CarrierFreeMassTonnes;
         public long CarrierFreeVolumeL;
-        public int TrackedRigCount;
-        public int JammedRigCount;
-        public int ActiveRigLoanCount;
-        public string PendingLoanOfferCommand = string.Empty;
+        /// <summary>Null while nothing is known of the player's rigs.</summary>
+        public TacSimRigFacts Rigs;
         public string BestOreGood = string.Empty;
         public string BestOreLabel = string.Empty;
         public long BestRigTripRevenueMinor;
         public string BayAccessOutCommand = "+tv/bay out";
-        public string RefreshClaimsCommand = "+claim/list";
         public List<MiningRigOreCycleRow> Ores { get; } = new List<MiningRigOreCycleRow>();
     }
 
@@ -15918,29 +14914,23 @@ namespace TacSim.UI
 
     public sealed class ClaimWorkFloorRow
     {
-        public string Site = string.Empty;
-        public string Block = string.Empty;
-        public string UntilText = string.Empty;
-        public int WorkedT;
-        public int FloorT;
-        public int WorkedPct;
+        public TacSimClaimFacts Claim;
+        public string Site => Claim.Site;
+        public string Block => Claim.Block;
+        public bool CanRenew => Claim.CanRenew;
         public int RemainingTonnes;
         public int EstProspectorTrips;
         public bool IsPaperedFloor;
-        public bool CanRenew;
-        public long RenewalFeeMinor;
-        public string Status = string.Empty;
         public string PlotCommand = string.Empty;
-        public string RenewPreviewCommand = string.Empty;
-        public string RenewCommitCommand = string.Empty;
     }
 
     public sealed class ClaimWorkFloorReservePlan
     {
         public List<ClaimWorkFloorRow> Claims { get; } = new List<ClaimWorkFloorRow>();
         public int ClaimsCount;
-        public int ClaimsCap;
-        public int OpenClaimSlots;
+        /// <summary>Null when it is unknown.</summary>
+        public int? ClaimsCap;
+        public int? OpenClaimSlots;
         public int ReadyToRenewCount;
         public int NeedsWorkCount;
         public int TotalRemainingTonnes;
@@ -15949,15 +14939,13 @@ namespace TacSim.UI
         public long ReadyNowFeeMinor;
         public long CashMinor;
         public long ReserveCashGapMinor;
-        public int ContestableRegistryCount;
-        public string TopContestableCommand = string.Empty;
         public string Status = "no_claims";
         public string StatusLabel = "No Active Claims";
         public string AdvisoryNote = string.Empty;
-        public string RefreshClaimsCommand = "+claim/list";
         public string TopActionLabel = string.Empty;
         public string TopActionCommand = string.Empty;
-        public string TopRenewCommitCommand = string.Empty;
+        /// <summary>The renewal or the contest to do first, or null.</summary>
+        internal TacSimBayAct TopAct;
     }
 
     public sealed class LoopAutopilotSequencePlan

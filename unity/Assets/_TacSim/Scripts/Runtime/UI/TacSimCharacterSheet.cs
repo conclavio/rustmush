@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using TacSim.Arena;
 using TacSim.Core;
@@ -106,7 +107,12 @@ namespace TacSim.UI
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
         private ParsedCoopStatement _lastCoopStatement;
         private ParsedAccountStanding _lastAccountStanding;
-        private ParsedPilotCondition _lastPilotCondition;
+        /// <summary>The pilot's own condition (CL.38b). Its button asks for the extraction.</summary>
+        private readonly PortFeedPane _statusFeed = new PortFeedPane(TacSimJobsDesk.FleetFeed, "crew_status");
+        private readonly TacSimSentWords _sentExtract = new TacSimSentWords((_, _) => new List<string>());
+        private TacSimBayAct _extract;
+        private JsonNode _statusOf;
+        private float _askStatusAt = float.MaxValue;
         private Button _licenseCheckBtn;
         private Button _licenseActionBtn;
         private Text _licenseActionBtnLabel;
@@ -162,7 +168,6 @@ namespace TacSim.UI
         public bool CoopCanBuyout => _lastCoopStatement != null && _lastCoopStatement.CanBuyout;
         public int CoopProgressPct => _lastCoopStatement != null ? _lastCoopStatement.ProgressPct : 0;
         public ParsedAccountStanding LastAccountStanding => _lastAccountStanding;
-        public ParsedPilotCondition LastPilotCondition => _lastPilotCondition;
         /// <summary>Review T-15: Invokes live button `.onClick` handlers (honoring `.interactable` gates).</summary>
         public bool TriggerConditionCheckForTests()
         {
@@ -176,6 +181,42 @@ namespace TacSim.UI
             _extractActionBtn.onClick.Invoke();
             return true;
         }
+        /// <summary>The first press shows on the sheet what the extraction does, and the second sends for it.</summary>
+        private void PressExtract()
+        {
+            if (_extract == null || _sentExtract.IsOut(_statusFeed.View("crew_status"))) return;
+            if (!_twice.Press(_extract.Command, _extract.Names, _ => RefreshPilotTab())) return;
+            OnCommandRequested?.Invoke(_extract.Command);
+            _statusFeed.Refresh();
+            _sentExtract.Send(_extract.Command, _statusFeed.View("crew_status"), () => { });
+            RefreshPilotTab();
+        }
+
+        private void AddCondition(StringBuilder sb)
+        {
+            var view = _statusFeed.View("crew_status");
+            _sentExtract.Settle(view);
+            _extract = null;
+            sb.Append("<color=#99CCEE><b>MEDICAL / CONDITION:</b></color>");
+            if (view.Notice != null) sb.Append(' ').Append(MushProtocol.EscapeUnityRichText(view.Notice));
+            sb.Append('\n');
+            foreach (var line in (view.Data == null ? new List<TacSimBayGroup>() : TacSimFieldDesk.Condition(view.Data, TacSimBayDesk.Number(view.Frame, "now_ic"))).SelectMany(group => group.Lines))
+            {
+                string text = MushProtocol.EscapeUnityRichText(line.Text);
+                sb.Append(line.Warn ? $"<color=#FFDD66>{text}</color>\n" : $"{text}\n");
+                if (line.Act == null) continue;
+                _extract = line.Act;
+                if (_extract.Gate.Reason != null) sb.Append($"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(_extract.Gate.Reason)}</color>\n");
+            }
+            bool armed = _extract != null && _twice.IsArmed(_extract.Command, _extract.Names);
+            if (armed) sb.Append($"<color=#FFDF9E>Confirm: {MushProtocol.EscapeUnityRichText(_extract.Names)}</color>\n");
+            if (_extractActionBtn == null) return;
+            bool waits = _sentExtract.IsOut(view);
+            _extractActionBtn.gameObject.SetActive(_extract != null);
+            _extractActionBtn.interactable = _extract != null && _extract.Gate.Interactable && !waits;
+            _extractActionBtn.GetComponentInChildren<Text>(true).text = waits ? "SENT" : armed ? "CONFIRM" : "EXTRACT";
+        }
+
         private void ShowLicenseWaits(bool waits)
         {
             if (_licenseActionBtnLabel == null) return;
@@ -404,8 +445,8 @@ namespace TacSim.UI
                 // The first press asks the server for its price, and the sheet shows the answer.
                 OnCommandRequested?.Invoke(_twice.Press(LicenseBuy, string.Empty, ShowLicenseWaits) ? LicenseBuy : "+license/buy"));
             _licenseActionBtnLabel = _licenseActionBtn.GetComponentInChildren<Text>();
-            _conditionCheckBtn = CreateButton(actRow.transform, "CONDITION", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+sortie/condition"));
-            _extractActionBtn = CreateButton(actRow.transform, "EXTRACT", new Color(0.54f, 0.18f, 0.18f), () => OnCommandRequested?.Invoke("+sortie/extract"));
+            _conditionCheckBtn = CreateButton(actRow.transform, "CONDITION", new Color(0.24f, 0.36f, 0.48f), _statusFeed.Refresh);
+            _extractActionBtn = CreateButton(actRow.transform, "EXTRACT", new Color(0.54f, 0.18f, 0.18f), PressExtract);
             _extractActionBtn.interactable = false;
             CreateButton(actRow.transform, "CO-OP LEDGER", new Color(0.18f, 0.38f, 0.54f), () => OnCommandRequested?.Invoke("+coop/statement"));
             CreateButton(actRow.transform, "PORT EXCHANGE", new Color(0.20f, 0.46f, 0.52f), () =>
@@ -1252,6 +1293,7 @@ namespace TacSim.UI
             LiveSheet = null;
             LiveUnitChassis = null;
             LiveVitals.Clear();
+            _sentExtract.Forget();
             ClearLookParts();
             SetOpen(false);
         }
@@ -1329,8 +1371,23 @@ namespace TacSim.UI
 
         private readonly PortFeedPane _creditFeed = new PortFeedPane(TacSimMarketBooks.Feed, "credit");
 
-        /// <summary>Asks for the credit line while the sheet is open.</summary>
-        public void FollowFeeds(PortFeedStore feeds) => _creditFeed.Follow(IsOpen, feeds);
+        /// <summary>Asks for the credit line and the pilot's condition while the sheet is open.</summary>
+        public void FollowFeeds(PortFeedStore feeds)
+        {
+            _creditFeed.Follow(IsOpen, feeds);
+            _statusFeed.Follow(IsOpen, feeds);
+            var view = _statusFeed.View("crew_status");
+            if (!ReferenceEquals(view.Frame, _statusOf))
+            {
+                _statusOf = view.Frame;
+                // A captive may ask for extraction after some days, and no hint tells of it.
+                double? asks = view.Data == null ? null : TacSimFieldDesk.ExtractsIn(view.Data, view.Frame);
+                _askStatusAt = asks.HasValue ? Time.unscaledTime + (float)asks.Value : float.MaxValue;
+            }
+            if (Time.unscaledTime < _askStatusAt) return;
+            _askStatusAt = float.MaxValue;
+            _statusFeed.Refresh();
+        }
 
         private TacSimSailingPlan _sailingPlan = new TacSimSailingPlan();
         public void ShowSailingPlan(TacSimSailingPlan plan)
@@ -1374,30 +1431,7 @@ namespace TacSim.UI
                 _licenseActionBtn.interactable = standing.LicenseState != "suspended";
                 ShowLicenseWaits(_twice.IsArmed(LicenseBuy));
             }
-            var cond = _trade != null
-                ? TacSimSortieParsers.ParsePilotConditionLines(_trade.PilotConditionLines)
-                : new ParsedPilotCondition();
-            _lastPilotCondition = cond;
-            if (cond.HasStatus)
-            {
-                string condHex = cond.Severity == "fit" ? "#55EE99"
-                    : (cond.Severity == "injured" || cond.Severity == "processing") ? "#FFDD66"
-                    : "#FF7766";
-                string extra = !string.IsNullOrEmpty(cond.TreatmentPort)
-                    ? $" · Treatment at {cond.TreatmentPort}{(cond.InMedicalRoom ? "'s medical room" : string.Empty)} ({cond.TreatmentHoursText})"
-                    : (cond.NeedsPortForTreatment ? " · Stand at an IC port medical room to treat" : string.Empty);
-                string extExtra = !string.IsNullOrEmpty(cond.ExtractionPort)
-                    ? $" · Extraction to {cond.ExtractionPort} ({cond.ExtractionHoursText})"
-                    : string.Empty;
-                sb.AppendFormat("<color={0}><b>MEDICAL / CONDITION:</b></color> <b>[{1}]</b> {2}{3}{4}\n",
-                    condHex,
-                    MushProtocol.EscapeUnityRichText(cond.BadgeLabel),
-                    MushProtocol.EscapeUnityRichText(cond.LocationText),
-                    MushProtocol.EscapeUnityRichText(extra),
-                    MushProtocol.EscapeUnityRichText(extExtra));
-            }
-            if (_extractActionBtn != null)
-                _extractActionBtn.interactable = cond.CanRequestExtract;
+            AddCondition(sb);
             string vitalsCompact = LiveVitals.FormatRichSummary(compact: true);
             if (!string.IsNullOrEmpty(vitalsCompact))
                 sb.Append(vitalsCompact).Append('\n');

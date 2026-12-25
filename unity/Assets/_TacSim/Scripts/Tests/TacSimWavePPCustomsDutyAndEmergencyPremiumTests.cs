@@ -89,8 +89,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+claim", blocked.CheckClaimsCommand);
 
             // An active license and a claim on the ground: the claim is not one on a strategic rock.
-            var claims = new ParsedClaimsPortfolio();
-            claims.Claims.Add(new ParsedMiningClaim { Site = "ahuna_mons", Block = "A" });
+            var claims = ClaimsFeed.Facts(ClaimsFeed.Own("ahuna", "Ahuna Flank", "A", 1, 40));
             var claimed = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, "active", claims);
             Assert.AreEqual("verify_papers", claimed.RestrictedStatus);
             Assert.AreEqual("restricted_risk", claimed.Status);

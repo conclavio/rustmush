@@ -65,6 +65,7 @@ namespace TacSim.UI
         {
             RefreshBay();
             RefreshWorks();
+            RefreshField();
             _feedsHere?.Refresh(TacSimBayDesk.Feed, "core_shop");
         }
 

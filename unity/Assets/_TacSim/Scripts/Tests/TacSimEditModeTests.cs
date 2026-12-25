@@ -792,21 +792,6 @@ namespace TacSim.Tests
         [Test]
         public void P0_SurfaceSiteMap512_RigHopperTelemetry_AndDockingTapeBudgetHold()
         {
-            // 1. Parse canonical `tv::hopper_text` ("3 of 6 t", "12 of 12 t", "empty", and "3/6 t")
-            Assert.IsTrue(TacSim.Surface.SurfaceMiningController.TryParseHopperTonnes("3 of 6 t", out int loadedOf, out int capOf, out bool hasCapOf));
-            Assert.AreEqual(3, loadedOf);
-            Assert.AreEqual(6, capOf);
-            Assert.IsTrue(hasCapOf);
-
-            Assert.IsTrue(TacSim.Surface.SurfaceMiningController.TryParseHopperTonnes("12 of 12 t", out int loaded12, out int cap12, out bool hasCap12));
-            Assert.AreEqual(12, loaded12);
-            Assert.AreEqual(12, cap12);
-            Assert.IsTrue(hasCap12);
-
-            Assert.IsTrue(TacSim.Surface.SurfaceMiningController.TryParseHopperTonnes("empty", out int emptyT, out _, out bool hasCapEmpty));
-            Assert.AreEqual(0, emptyT);
-            Assert.IsFalse(hasCapEmpty, "'empty' carries no capacity figure so prior unit capacity is preserved");
-
             // 2. Verify 28x28 drive window (`origin [114, 114]`, rig `[128, 128]`) maps to +145m (never double-subtracting to -995m!)
             var driveWindowFrame = JsonNode.Parse(@"{
                 ""width"": 28,
@@ -825,7 +810,7 @@ namespace TacSim.Tests
                             ""slot"": 1,
                             ""cell"": [128, 128],
                             ""charge_pct"": 82,
-                            ""hopper"": ""3 of 6 t"",
+                            ""hopper_kg"": 3000, ""hopper_capacity_kg"": 6000,
                             ""leg"": {
                                 ""started_ic"": 1000,
                                 ""waypoints"": [
@@ -3108,7 +3093,7 @@ namespace TacSim.Tests
                 var siteFrame1 = JsonNode.Parse(@"{
                     ""width"": 4, ""height"": 4, ""cell_cm"": 1000, ""origin_cell"": [10, 10], ""you"": [2, 2],
                     ""rows"": [[["","", 2], [""="", 2]], [["","", 4]], [["","", 4]], [["","", 4]]],
-                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":80,""hopper"":""2 of 6 t""}] }
+                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":80,""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000}] }
                 }");
                 surf.ApplySiteMapFrame(siteFrame1);
                 Assert.AreEqual(TerrainCellClass.Ice, surf.TerrainGrid.GetCellClass(2, 0), "site.map '=' must decode as Ice");
@@ -3118,7 +3103,7 @@ namespace TacSim.Tests
                 var siteFrame2 = JsonNode.Parse(@"{
                     ""width"": 4, ""height"": 4, ""cell_cm"": 1000, ""origin_cell"": [10, 10], ""you"": [1, 1],
                     ""rows"": [[["","", 2], [""="", 2]], [["","", 4]], [["","", 4]], [["","", 4]]],
-                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": null }, ""rigs"": [{""slot"":1,""cell"":[11,11],""charge_pct"":78,""hopper"":""2 of 6 t""}] }
+                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": null }, ""rigs"": [{""slot"":1,""cell"":[11,11],""charge_pct"":78,""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000}] }
                 }");
                 surf.ApplySiteMapFrame(siteFrame2);
                 Assert.IsTrue(surf.IsPadVisible, "Landed carrier pad must remain visible when rover covers 'H' cell");
@@ -5705,8 +5690,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 },
                         ""rigs"": [{ ""slot"": 1, ""cell"": [1, 1] }],
                         ""readings"": [
-                            { ""cell"": [6, 6], ""text"": ""Trace silicates"" },
-                            { ""cell"": [2, 2], ""text"": ""Rich volatiles vein"" }
+                            { ""cell"": [6, 6], ""family"": null, ""grade"": null, ""grade_low"": null, ""text"": ""Trace silicates"" },
+                            { ""cell"": [2, 2], ""family"": ""volatiles"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""text"": ""Rich volatiles vein"" }
                         ]
                     },
                     ""rows"": [""........"",""........"",""........"",""........"",""........"",""........"",""........"",""........""],
@@ -6563,8 +6548,8 @@ namespace TacSim.Tests
                             { ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 12000, ""lon_mdeg"": 90000, ""drawn"": true }
                         ],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""lat_mdeg"": 19800, ""lon_mdeg"": 239300, ""survey"": ""rich volatiles"", ""tenure"": ""open"", ""passage"": ""1h 20m / 0.8 t"", ""here"": true, ""best"": ""rich"", ""dark"": false, ""best_line"": ""Best: rich brines at rim"" },
-                            { ""letter"": ""B"", ""site"": ""Juling Shadow"", ""venue"": ""juling"", ""lat_mdeg"": -35900, ""lon_mdeg"": 168200, ""survey"": ""fair ice"", ""tenure"": ""claimed"", ""passage"": ""2h 10m / 1.3 t"", ""here"": false, ""best"": ""fair"", ""dark"": true, ""best_line"": ""Best: dark permanent ice"" }
+                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""lat_mdeg"": 19800, ""lon_mdeg"": 239300, ""survey"": ""rich volatiles"", ""tenure"": ""open"", ""passage"": ""1h 20m / 0.8 t"", ""here"": true, ""dark"": false, ""best_line"": ""Best: rich brines at rim"", ""best_family"": ""volatiles"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 1, ""passage_ic_secs"": 4800 },
+                            { ""letter"": ""B"", ""site"": ""Juling Shadow"", ""venue"": ""juling"", ""lat_mdeg"": -35900, ""lon_mdeg"": 168200, ""survey"": ""fair ice"", ""tenure"": ""claimed"", ""passage"": ""2h 10m / 1.3 t"", ""here"": false, ""dark"": true, ""best_line"": ""Best: dark permanent ice"", ""best_family"": ""volatiles"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 2, ""passage_ic_secs"": 7800 }
                         ],
                         ""lines"": [ ""A Occator Rim — rich volatiles"" ]
                     }
@@ -6619,14 +6604,14 @@ namespace TacSim.Tests
                         ""presence_line"": ""Presence: 1 other flight in basin."",
                         ""rigs"": [
                             {
-                                ""slot"": 1, ""mark"": ""@"", ""cell"": [121, 121], ""charge_pct"": 82, ""hopper"": ""3 of 6 t"",
+                                ""slot"": 1, ""mark"": ""@"", ""cell"": [121, 121], ""charge_pct"": 82, ""hopper_kg"": 3000, ""hopper_capacity_kg"": 6000,
                                 ""line"": ""Rig 1 (82%, 3/6 t)"",
                                 ""run"": { ""text"": ""Drilling pocket A (2/4 cycles)"" },
                                 ""plan"": { ""text"": ""Plan #3 live: step 2/5"" },
                                 ""queued"": ""Unload queued at pad""
                             },
                             {
-                                ""slot"": 2, ""mark"": ""2"", ""cell"": [122, 122], ""charge_pct"": 95, ""hopper"": ""0 of 6 t"",
+                                ""slot"": 2, ""mark"": ""2"", ""cell"": [122, 122], ""charge_pct"": 95, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000,
                                 ""line"": ""Rig 2 (95%, 0/6 t)""
                             }
                         ]
@@ -11137,8 +11122,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 },
                         ""rigs"": [{ ""slot"": 1, ""cell"": [1, 1] }],
                         ""readings"": [
-                            { ""cell"": [3, 3], ""text"": ""B1: rich carbon_ore pocket"" },
-                            { ""cell"": [5, 5], ""text"": ""C2: trace silicates"" }
+                            { ""cell"": [3, 3], ""family"": ""carbon"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""text"": ""B1: rich carbon_ore pocket"" },
+                            { ""cell"": [5, 5], ""family"": null, ""grade"": null, ""grade_low"": null, ""text"": ""C2: trace silicates"" }
                         ]
                     },
                     ""rows"": [""........"",""........"",""........"",""........"",""........"",""........"",""........"",""........""],
@@ -12503,8 +12488,8 @@ namespace TacSim.Tests
                         ""families"": [ ""volatiles"", ""metals"", ""strategic"", ""carbon"" ],
                         ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""lat_mdeg"": 19800, ""lon_mdeg"": 239300, ""tenure"": ""open"", ""here"": false, ""best"": ""water_ice"", ""best_line"": ""water_ice fair"" },
-                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 12000, ""tenure"": ""open"", ""here"": false, ""best"": ""carbon_ore"", ""best_line"": ""carbon_ore rich"" }
+                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""lat_mdeg"": 19800, ""lon_mdeg"": 239300, ""tenure"": ""open"", ""here"": false, ""best_line"": ""water_ice fair"", ""best_family"": ""volatiles"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 16, ""commons_block_count"": 0 },
+                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 12000, ""tenure"": ""open"", ""here"": false, ""best_line"": ""carbon_ore rich"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0 }
                         ],
                         ""lines"": [ ""A Occator Rim"", ""C Freeport Commons"" ]
                     }
@@ -14691,8 +14676,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 },
                         ""rigs"": [{ ""slot"": 1, ""cell"": [1, 1] }],
                         ""readings"": [
-                            { ""cell"": [2, 2], ""text"": ""A1: trace silicates"" },
-                            { ""cell"": [6, 6], ""text"": ""B2: carbon_ore vein"" }
+                            { ""cell"": [2, 2], ""family"": null, ""grade"": null, ""grade_low"": null, ""text"": ""A1: trace silicates"" },
+                            { ""cell"": [6, 6], ""family"": ""carbon"", ""grade"": null, ""grade_low"": null, ""text"": ""B2: carbon_ore vein"" }
                         ]
                     },
                     ""rows"": [""........"",""........"",""........"",""........"",""........"",""........"",""........"",""........""],
@@ -15014,8 +14999,8 @@ namespace TacSim.Tests
                         ""family_word"": ""volatiles"",
                         ""families"": [""volatiles"", ""carbon"", ""metals""],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""tenure"": ""open"", ""here"": false, ""best"": ""water_ice"", ""best_line"": ""lean water_ice"" },
-                            { ""letter"": ""B"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""tenure"": ""open"", ""here"": false, ""best"": ""carbon_ore"", ""best_line"": ""rich carbon_ore"" }
+                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""tenure"": ""open"", ""here"": false, ""best_line"": ""lean water_ice"", ""best_family"": ""volatiles"", ""best_grade"": ""lean"", ""best_grade_low"": ""lean"", ""open_block_count"": 16, ""commons_block_count"": 0 },
+                            { ""letter"": ""B"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""tenure"": ""open"", ""here"": false, ""best_line"": ""rich carbon_ore"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0 }
                         ],
                         ""lines"": [""A Occator Rim"", ""B Freeport Commons""]
                     }
@@ -17567,7 +17552,7 @@ namespace TacSim.Tests
                         ""height"": 12,
                         ""family"": ""carbon"",
                         ""grid"": [],
-                        ""rigs"": [{ ""slot"": 1, ""x"": 4, ""y"": 4, ""load_t"": 1, ""cap_t"": 4, ""battery_pct"": 88, ""on_ground"": true }],
+                        ""rigs"": [{ ""slot"": 1, ""x"": 4, ""y"": 4, ""hopper_kg"": 1000, ""hopper_capacity_kg"": 4000, ""battery_pct"": 88, ""on_ground"": true }],
                         ""hold"": { ""unreserved_t"": 90 }
                     }
                 }"));
@@ -17606,7 +17591,7 @@ namespace TacSim.Tests
                         ""height"": 12,
                         ""family"": ""carbon"",
                         ""grid"": [],
-                        ""rigs"": [{ ""slot"": 1, ""x"": 4, ""y"": 4, ""load_t"": 0, ""cap_t"": 4, ""battery_pct"": 88, ""on_ground"": true }],
+                        ""rigs"": [{ ""slot"": 1, ""x"": 4, ""y"": 4, ""hopper_kg"": 0, ""hopper_capacity_kg"": 4000, ""battery_pct"": 88, ""on_ground"": true }],
                         ""hold"": { ""unreserved_t"": 89 }
                     }
                 }"));
@@ -25034,9 +25019,9 @@ namespace TacSim.Tests
                         ""families"": [""metals"", ""volatiles"", ""carbon"", ""strategic""],
                         ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10500, ""lon_mdeg"": 316200, ""tenure"": ""16 open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""best_line"": ""Your readings: none."" },
-                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 20300, ""lon_mdeg"": 240400, ""tenure"": ""16 commons"", ""passage"": """", ""here"": true, ""best_line"": ""Your readings: none."" },
-                            { ""letter"": ""D"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""lat_mdeg"": 1000, ""lon_mdeg"": 120000, ""tenure"": ""16 open"", ""passage"": ""no passage from Ceres Freeport"", ""here"": false, ""best_line"": ""Your readings: none."" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10500, ""lon_mdeg"": 316200, ""tenure"": ""16 open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""best_line"": ""Your readings: none."", ""best_family"": null, ""best_grade"": null, ""best_grade_low"": null, ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 12, ""passage_ic_secs"": 21600 },
+                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 20300, ""lon_mdeg"": 240400, ""tenure"": ""16 commons"", ""passage"": """", ""here"": true, ""best_line"": ""Your readings: none."", ""best_family"": null, ""best_grade"": null, ""best_grade_low"": null, ""open_block_count"": 0, ""commons_block_count"": 16 },
+                            { ""letter"": ""D"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""lat_mdeg"": 1000, ""lon_mdeg"": 120000, ""tenure"": ""16 open"", ""passage"": ""no passage from Ceres Freeport"", ""here"": false, ""best_line"": ""Your readings: none."", ""best_family"": null, ""best_grade"": null, ""best_grade_low"": null, ""open_block_count"": 16, ""commons_block_count"": 0 }
                         ]
                     }
                 }"));
@@ -25699,7 +25684,7 @@ namespace TacSim.Tests
 
                 // 2. Sandbox prospector with 0t fuel & 2t ore still in rig hopper -> Rig Hopper guard (Return button hidden)
                 surface.EnterSurfaceMode();
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 2, ""cap_t"": 4, ""charge_pct"": 82 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 4000, ""charge_pct"": 82 }"));
                 hud.Overlays.RefreshSurfaceHud();
                 Assert.IsFalse(hud.Overlays.HasSurfaceQuestChecklist);
                 StringAssert.Contains("Fuel 0/80t | Stores 10d | Hold 6/100t", hud.Overlays.SurfaceReadingsTextForTests);
@@ -25708,7 +25693,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSurfaceReturnPortButtonVisible, "Return button must stay hidden while rig hopper still holds unrecovered ore");
 
                 // 3. After recovering rig (hopper=0t) & fueled ship -> Return button emits +ship/plan ceres
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 0, ""cap_t"": 4, ""charge_pct"": 100 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 0, ""hopper_capacity_kg"": 4000, ""charge_pct"": 100 }"));
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
                     ""ship"": {
@@ -41415,7 +41400,7 @@ namespace TacSim.Tests
 
                 // 5. Surface Rover HUD return-port button disables on wrecked ship hull and re-enables when healthy
                 surface.EnterSurfaceMode();
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 0, ""cap_t"": 4, ""charge_pct"": 100 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 0, ""hopper_capacity_kg"": 4000, ""charge_pct"": 100 }"));
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
                     ""ship"": {
@@ -43138,7 +43123,7 @@ namespace TacSim.Tests
                         ""footer"": ""Registry R0 survey — Ceres"",
                         ""ports"": [{ ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 12000, ""lon_mdeg"": 90000, ""drawn"": true }],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 120000, ""survey"": ""rich carbon"", ""tenure"": ""open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""best"": ""rich carbon_ore"", ""dark"": false, ""best_line"": ""Best: rich carbon_ore seam"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 120000, ""survey"": ""rich carbon"", ""tenure"": ""open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""dark"": false, ""best_line"": ""Best: rich carbon_ore seam"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 12, ""passage_ic_secs"": 21600 }
                         ],
                         ""lines"": [ ""A Ahuna Flank — rich carbon"" ]
                     }
@@ -46337,17 +46322,12 @@ namespace TacSim.Tests
 
                 // B-163: Forged market/claim lines outside pending windows are ignored by TradeState
                 coord.HandleServerSystemLine("#99 metals (ask): 10 t @ 150.00cr at Ceres Freeport", null);
-                coord.HandleServerSystemLine("Your claims (1 of 3):", null);
                 Assert.AreEqual(0, coord.TradeState.Listings.Count, "B-163: Unscoped market listing must be rejected");
-                Assert.AreEqual(0, coord.TradeState.MiningClaimLines.Count, "B-163: Unscoped claim line must be rejected");
 
-                // B-161 & B-163: Pending window admits +claim/list, +market/orders, +ship/plan, and suppresses silent trade lines
-                int commsBeforeSilentClaim = coord.Hud.GetRecentCommsLogLines(50).Count;
+                // What is typed about claims shows in Comms, and nothing reads it (CL.38b)
                 coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
                 coord.HandleServerSystemLine("Your claims (1 of 3):", null);
-                coord.HandleServerSystemLine("  Ceres Basin block B: term to 2142-09-01; worked 10 of 40 t.", null);
-                Assert.AreEqual(2, coord.TradeState.MiningClaimLines.Count);
-                Assert.AreEqual(commsBeforeSilentClaim, coord.Hud.GetRecentCommsLogLines(50).Count, "B-163: Silent claim query must be suppressed from Comms");
+                StringAssert.Contains("Your claims (1 of 3):", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)));
 
                 // B-190: Server flood/queue refusal during silent query MUST remain visible in Comms
                 coord.HandleServerSystemLine("You're doing that too fast.", null);

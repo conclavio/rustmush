@@ -1045,7 +1045,7 @@ namespace TacSim.Tests
                 surf.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 4, ""height"": 4, ""cell_cm"": 1000, ""origin_cell"": [10, 10], ""you"": [2, 2],
                     ""rows"": [[["","", 4]], [["","", 4]], [["","", 4]], [["","", 4]]],
-                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":90,""hopper"":""2 of 6 t""}] }
+                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":90,""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000}] }
                 }"));
                 hud.Overlays.RefreshSurfaceHud();
                 Assert.AreEqual(3, hud.Overlays.SurfacePipelineStageIndex, "Hopper loaded (2t) should highlight stage 4 (RECOVER)");
@@ -1433,40 +1433,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveK_PilotMedicalConditionStrip()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveKMedicalTest");
-            try
-            {
-                var hud = rootGo.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var trade = new TacSimTradeAndShipState();
-                hud.BindTradeState(trade);
-
-                var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
-                sheet.BuildModal(rootGo.transform, null);
-                sheet.BindTradeState(trade);
-                var sheetCmds = new List<string>();
-                sheet.OnCommandRequested += cmd => sheetCmds.Add(cmd);
-
-                trade.IngestServerLine("Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.");
-                sheet.RefreshContents();
-                Assert.IsNotNull(sheet.LastPilotCondition);
-                Assert.AreEqual("incapacitated", sheet.LastPilotCondition.Severity);
-                Assert.IsTrue(sheet.LastPilotCondition.CanRequestExtract);
-                StringAssert.Contains("MEDICAL / CONDITION:", sheet.PilotSummarySnapshot);
-                Assert.IsTrue(sheet.TriggerConditionCheckForTests());
-                Assert.IsTrue(sheet.TriggerExtractForTests());
-                CollectionAssert.Contains(sheetCmds, "+sortie/condition");
-                CollectionAssert.Contains(sheetCmds, "+sortie/extract");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
         public void WaveL_InTransitLivingBridgeRelayLag_ActivityButtons_AndArrivalManifestHandoff()
         {
             var rootGo = new UnityEngine.GameObject("WaveLLivingBridgeTest");
@@ -1567,74 +1533,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.IsHelmTransitActivityVisible);
                 hud.TriggerHelmArrivalManifestForTests();
                 CollectionAssert.Contains(emitted, "ui:open_ship_hold");
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        [Test]
-        public void WaveM_MiningClaimsPortfolio_RegistryParser_AndGroundChartYieldPins()
-        {
-            var rootGo = new UnityEngine.GameObject("WaveMClaimsAtlasTest");
-            try
-            {
-                var trade = new TacSimTradeAndShipState();
-                var chart = rootGo.AddComponent<TacSimGroundChartModal>();
-                chart.BuildModal(rootGo.transform, null);
-                chart.BindTradeState(trade);
-                var emitted = new List<string>();
-                chart.OnCommandRequested += cmd => emitted.Add(cmd);
-
-                // 1. Yield grade classifier maps wash glyphs & reading lines cleanly
-                Assert.AreEqual("rich", TacSimClaimsParsers.ClassifySoundingYieldGrade("sounded rich carbon_ore pocket"));
-                Assert.AreEqual("fair", TacSimClaimsParsers.ClassifySoundingYieldGrade("+"));
-                Assert.AreEqual("lean", TacSimClaimsParsers.ClassifySoundingYieldGrade("lean trace"));
-
-                // 2. Live +claim/list & +registry lines hydrate Ground Chart dossier & 1-click actions
-                trade.IngestServerLine("Your claims (1 of 2):");
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
-                trade.IngestServerLine("The Freeport Registry's claims at Ahuna Flank:");
-                trade.IngestServerLine("  Block C: Pilot; term to Day 196; epoch 1; carbon_ore; first reading Day 10; worked 40 of 40 t; uncontested.");
-                trade.IngestServerLine("  12 open, 2 commons, unclaimed.");
-
-                chart.ApplyGroundFrame(JsonNode.Parse(@"{
-                    ""title"": ""Ceres Surface Survey"",
-                    ""width"": 16,
-                    ""height"": 8,
-                    ""rows"": [],
-                    ""ground"": {
-                        ""body"": ""ceres"",
-                        ""name"": ""Ceres"",
-                        ""family"": ""carbon"",
-                        ""family_word"": ""carbon"",
-                        ""families"": [""carbon"", ""volatiles""],
-                        ""ports"": [],
-                        ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 120000, ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
-                        ],
-                        ""lines"": []
-                    }
-                }"));
-
-                Assert.IsTrue(chart.LatestClaimsPortfolio.HasData);
-                Assert.AreEqual(1, chart.LatestClaimsPortfolio.Claims.Count);
-                Assert.IsTrue(chart.LatestClaimsPortfolio.Claims[0].CanRenew);
-                Assert.AreEqual("Ahuna Flank", chart.LatestClaimsPortfolio.RegistrySite);
-                StringAssert.Contains("MY CLAIMS (1/2):", chart.DossierTextSnapshot);
-                StringAssert.Contains("REGISTRY (Ahuna Flank):", chart.DossierTextSnapshot);
-
-                chart.DispatchMyClaims();
-                chart.DispatchSiteRegistry();
-                chart.DispatchStakeBlock();
-                Assert.IsTrue(chart.TriggerPlotClaimForTests(0));
-                Assert.IsTrue(chart.TriggerRenewClaimForTests(0));
-                CollectionAssert.Contains(emitted, "+claim/list");
-                CollectionAssert.Contains(emitted, "+registry ahuna");
-                CollectionAssert.Contains(emitted, "+claim/stake");
-                CollectionAssert.Contains(emitted, "+ship/plan ahuna");
-                CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
             }
             finally
             {
@@ -1833,16 +1731,16 @@ namespace TacSim.Tests
                         ""family"": ""carbon"",
                         ""grid"": { ""x0"": 120, ""y0"": 120, ""span"": 1 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""1"", ""cell"": [128, 128], ""charge_pct"": 20, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 1: on ground"" }
+                            { ""slot"": 1, ""mark"": ""1"", ""cell"": [128, 128], ""charge_pct"": 20, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1: on ground"" }
                         ],
                         ""readings"": [
-                            { ""cell"": [128, 129], ""text"": ""lean carbon_ore trace"" },
-                            { ""cell"": [130, 130], ""text"": ""rich carbon_ore vein"" }
+                            { ""cell"": [128, 129], ""family"": ""carbon"", ""grade"": ""lean"", ""grade_low"": ""lean"", ""text"": ""lean carbon_ore trace"" },
+                            { ""cell"": [130, 130], ""family"": ""carbon"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""text"": ""rich carbon_ore vein"" }
                         ],
                         ""hold"": { ""room_t"": 96 }
                     }
                 }"));
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 6, ""cap_t"": 6, ""charge_pct"": 20 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""charge_pct"": 20 }"));
                 hud.Overlays.RefreshSurfaceHud();
 
                 // Hopper Full + Low Battery alerts surface clearly
@@ -1860,7 +1758,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(130, drivenY);
 
                 // 3. After recovering rig (hopper=0t, charge=100%) -> Surface HUD recommends highest-paying port (Titan / Ligeia Terminal)
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 0, ""cap_t"": 6, ""charge_pct"": 100 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""charge_pct"": 100 }"));
                 hud.Overlays.RefreshSurfaceHud();
                 StringAssert.Contains("Est. ~480cr at Ligeia Terminal", hud.Overlays.SurfaceReadingsTextForTests);
                 Assert.IsTrue(hud.Overlays.IsSurfaceReturnPortButtonVisible);
@@ -2121,9 +2019,9 @@ namespace TacSim.Tests
                         ""families"": [""carbon"", ""metals"", ""volatiles"", ""strategic""],
                         ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""open ground"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 4 h 0 min, burn 8 t"" },
-                            { ""letter"": ""B"", ""site"": ""Occator Lease"", ""venue"": ""occator"", ""tenure"": ""claimed"", ""best"": ""+"", ""best_line"": ""Fair carbon seam"", ""passage"": ""passage 2 h 0 min, burn 3 t"" },
-                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""tenure"": ""open commons"", ""best"": ""-"", ""best_line"": ""Lean carbon trace"", ""passage"": ""passage 3 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""open ground"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 8, ""passage_ic_secs"": 14400, ""passage"": ""passage 4 h 0 min, burn 8 t"" },
+                            { ""letter"": ""B"", ""site"": ""Occator Lease"", ""venue"": ""occator"", ""tenure"": ""claimed"", ""best_line"": ""Fair carbon seam"", ""best_family"": ""carbon"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 3, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 3 t"" },
+                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""tenure"": ""open commons"", ""best_line"": ""Lean carbon trace"", ""best_family"": ""carbon"", ""best_grade"": ""lean"", ""best_grade_low"": ""lean"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 10800, ""passage"": ""passage 3 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -2464,8 +2362,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1"", ""run"": { ""text"": ""Drilling C4 carbon_ore (2/4)"" } },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"", ""run"": { ""text"": ""Drilling C4 carbon_ore (2/4)"" } },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2"" }
                         ],
                         ""readings"": []
                     }
@@ -2481,16 +2379,14 @@ namespace TacSim.Tests
                 StringAssert.Contains("Drilling C4 carbon_ore (2/4)", hud.Overlays.SurfaceReadingsTextForTests);
 
                 // 2. Ground Chart claims portfolio sorts renewable claim first, marks [RENEW READY] + (need 25t), and exposes 1-click RENEW BLK C
-                trade.IngestServerLine("Your claims (2 of 2):");
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.");
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
+                ClaimsFeed.Give(hud.GroundChart, ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40), ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40));
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
                     ""ground"": {
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -2498,15 +2394,14 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.GroundChart.IsRenewClaimButtonVisible);
                 Assert.AreEqual("RENEW BLK C", hud.GroundChart.RenewClaimButtonLabelSnapshot);
-                StringAssert.Contains("[RENEW READY]", hud.GroundChart.DossierTextSnapshot);
-                StringAssert.Contains("(need 25t)", hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("[MY CLAIM: Blk C · RENEW]", hud.GroundChart.FirstSiteRowLabelSnapshot);
                 // Review B-85: Paid claim renewal requires 2-click confirm before emitting +claim/renew ... go
                 Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests());
                 Assert.IsTrue(hud.GroundChart.IsRenewClaimArmed);
-                Assert.AreEqual("CONFIRM RENEW C", hud.GroundChart.RenewClaimButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM RENEW BLK C: 2,000cr", hud.GroundChart.RenewClaimButtonLabelSnapshot);
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
-                CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
+                CollectionAssert.Contains(emitted, "+claim/renew ahuna_port C go");
             }
             finally
             {
@@ -2884,7 +2779,7 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 76 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 1"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper_kg"": 4000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" }
                         ],
                         ""readings"": []
                     }
@@ -2904,7 +2799,7 @@ namespace TacSim.Tests
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon"", ""strategic""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""tenure"": ""open"", ""best"": ""*"", ""best_line"": ""Rich strategic_ore pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""tenure"": ""open"", ""best_line"": ""Rich strategic_ore pocket"", ""best_family"": ""strategic"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -3293,8 +3188,8 @@ namespace TacSim.Tests
                         ""families"": [""volatiles"", ""metals"", ""strategic"", ""carbon""],
                         ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 10000, ""lon_mdeg"": 20000, ""tenure"": ""open"", ""passage"": ""12h, burn 4t"", ""here"": false, ""best"": ""*"", ""best_line"": ""carbon ore — rich"" },
-                            { ""letter"": ""B"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""lat_mdeg"": 25000, ""lon_mdeg"": 40000, ""tenure"": ""open"", ""passage"": ""1d, burn 10t"", ""here"": false, ""best"": ""+"", ""best_line"": ""strategic ore — fair"" }
+                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 10000, ""lon_mdeg"": 20000, ""tenure"": ""open"", ""passage"": ""12h, burn 4t"", ""here"": false, ""best_line"": ""carbon ore — rich"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 43200 },
+                            { ""letter"": ""B"", ""site"": ""Occator Ridge"", ""venue"": ""occator"", ""lat_mdeg"": 25000, ""lon_mdeg"": 40000, ""tenure"": ""open"", ""passage"": ""1d, burn 10t"", ""here"": false, ""best_line"": ""strategic ore — fair"", ""best_family"": ""strategic"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 10, ""passage_ic_secs"": 86400 }
                         ],
                         ""lines"": []
                     }
@@ -3772,8 +3667,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2"" }
                         ],
                         ""readings"": []
                     }
@@ -3795,7 +3690,7 @@ namespace TacSim.Tests
                         ""site"": ""Occator Ridge"", ""family"": ""strategic"", ""addressed"": 1,
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
-                        ""rigs"": [ { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1"" } ],
+                        ""rigs"": [ { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" } ],
                         ""readings"": []
                     }
                 }"));
@@ -3812,8 +3707,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 80, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 18, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2"" }
                         ],
                         ""readings"": []
                     }
@@ -3822,16 +3717,14 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSurfaceDrillInteractable);
 
                 // 3. Claims portfolio work-floor summary computes 2 held, 1 renew ready, 25t remaining floor (~1000cr: the bid takes 10t @ 100cr/t carbon)
-                trade.IngestServerLine("Your claims (2 of 2):");
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.");
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
+                ClaimsFeed.Give(hud.GroundChart, ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40), ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40));
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
                     ""ground"": {
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -3887,37 +3780,32 @@ namespace TacSim.Tests
                 }"));
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 98, ""delta_v_mps"": 400,
-                    ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 1 }
+                    ""mining"": { ""matched_rock"": ""B"", ""active_drones"": 1, ""frontier_bloom_heat"": 45 }
                 }"));
 
-                // Ingest real +mine/ping and +mine/status server output lines
-                Assert.IsTrue(trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):"));
-                Assert.IsTrue(trade.IngestServerLine("  Block A (`rock_1` S-TYPE): range 600 m, rel speed 0.40 m/s, reserves [metal_ore=150 t (420 L/t)], tenure: open."));
-                Assert.IsTrue(trade.IngestServerLine("  Block B (`rock_2` M-TYPE): range 900 m, rel speed 0.25 m/s, reserves [metal_ore=180 t (420 L/t), strategic_ore=65 t (380 L/t)], tenure: held by pallas_syndicate."));
-                Assert.IsTrue(trade.IngestServerLine("  Block C (`rock_3` C-TYPE): range 1200 m, rel speed 0.10 m/s, reserves [ice_ore=120 t (1200 L/t)], tenure: commons (Freeport Registry)."));
-                Assert.IsTrue(trade.IngestServerLine("Mining status aboard Belt Prospector in Kirkwood Gap 3:1 (`kirkwood_gap_3_1`): pos=(0, 0, 0) m, vel=(0, 0, 0) mm/s, matched=Block B, laser=idle, active drones=1/4, frontier bloom heat=45, `stow.ore` hold=10/100 t (100000 kg capacity)."));
-
-                // Ping rock lines must not pollute ground MiningClaimLines
-                Assert.AreEqual(0, trade.MiningClaimLines.Count);
+                ClaimsFeed.Ping(trade,
+                    ("A", "S-TYPE", 0.6, "open", null, @"{ ""metal_ore"": 150 }"),
+                    ("B", "M-TYPE", 0.9, "held", "pallas_syndicate", @"{ ""metal_ore"": 180, ""strategic_ore"": 65 }"),
+                    ("C", "C-TYPE", 1.2, "commons", null, @"{ ""ice_ore"": 120 }"));
 
                 // 1. Matched on Block B (M-TYPE, held by pallas_syndicate): reserves 180*60 + 65*820 = 10800 + 53300 = 64100cr; Stake disabled, Contest enabled
                 hud.Overlays.UpdateOrbitalTargetReadout("B", null, "B", null, null, 900.0, 0.25);
-                StringAssert.Contains("Assay: 180t Metal + 65t Strategic (~64100cr) · HELD: pallas_syndicate", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Assay: 180t Metal + 65t Strategic (~64100cr) · Held by pallas_syndicate", hud.Overlays.OrbitalCollarSnapshot);
                 StringAssert.Contains("Bloom Heat: 45", hud.Overlays.OrbitalCollarSnapshot);
                 StringAssert.Contains("Kirkwood Gap 3:1 (Frontier)", hud.Overlays.OrbitalAssaySummarySnapshot);
-                StringAssert.Contains("Block A [S-TYPE]: 150t Metal (~9000cr) · OPEN", hud.Overlays.OrbitalAssaySummarySnapshot);
+                StringAssert.Contains("Block A [S-TYPE]: 150t Metal (~9000cr) · Open", hud.Overlays.OrbitalAssaySummarySnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceStakeClaimInteractable);
                 Assert.IsTrue(hud.Overlays.IsSpaceContestClaimInteractable);
 
                 // 2. Matched on Block A (OPEN): Stake enabled, Contest disabled
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.40);
-                StringAssert.Contains("Assay: 150t Metal (~9000cr) · OPEN", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Assay: 150t Metal (~9000cr) · Open", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsTrue(hud.Overlays.IsSpaceStakeClaimInteractable);
                 Assert.IsFalse(hud.Overlays.IsSpaceContestClaimInteractable);
 
                 // 3. Matched on Block C (COMMONS): Both Stake and Contest disabled
                 hud.Overlays.UpdateOrbitalTargetReadout("C", null, "C", null, null, 1200.0, 0.10);
-                StringAssert.Contains("Assay: 120t Ice (~4800cr) · COMMONS", hud.Overlays.OrbitalCollarSnapshot);
+                StringAssert.Contains("Assay: 120t Ice (~4800cr) · Commons", hud.Overlays.OrbitalCollarSnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceStakeClaimInteractable);
                 Assert.IsFalse(hud.Overlays.IsSpaceContestClaimInteractable);
             }
@@ -3953,11 +3841,11 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""1 of 6 t"", ""line"": ""Rig 1"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 1000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 50, ""dir"": ""NE"", ""line"": ""A 50m NE strategic_ore fair pocket"" },
-                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""line"": ""B 30m E strategic_ore rich pocket"" }
+                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 50, ""dir"": ""NE"", ""family"": ""strategic"", ""grade"": ""fair"", ""grade_low"": ""fair"", ""line"": ""A 50m NE strategic_ore fair pocket"" },
+                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""B 30m E strategic_ore rich pocket"" }
                         ]
                     }
                 }"));
@@ -3980,7 +3868,7 @@ namespace TacSim.Tests
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
                             {
-                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper"": ""3 of 6 t"", ""line"": ""Rig 1"",
+                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper_kg"": 3000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"",
                                 ""run"": { ""addr"": ""B"", ""ore"": ""strategic_ore"", ""k"": 2, ""cycles"": 5, ""due_ic"": 100, ""stop"": false, ""blind"": false, ""text"": ""Drilling B (2/5)"" },
                                 ""plan"": { ""no"": 1, ""state"": ""live"", ""step"": 3, ""steps"": 9, ""next"": [""mine"", ""recover""], ""deadline_ic"": 500, ""end"": null, ""text"": ""Plan #1 live (3/9)"" }
                             }
@@ -4012,12 +3900,12 @@ namespace TacSim.Tests
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
                             {
-                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 15, ""hopper"": ""3 of 6 t"", ""line"": ""Rig 1"",
+                                ""slot"": 1, ""mark"": ""#1"", ""cell"": [4, 4], ""charge_pct"": 15, ""hopper_kg"": 3000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"",
                                 ""run"": { ""addr"": ""B"", ""ore"": ""strategic_ore"", ""k"": 2, ""cycles"": 5, ""due_ic"": 100, ""stop"": true, ""blind"": false, ""text"": ""Stopping B (2/5)"" }
                             }
                         ],
                         ""readings"": [
-                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""line"": ""B 30m E strategic_ore rich pocket"" }
+                            { ""target"": ""B"", ""cell"": [4, 4], ""m"": 30, ""dir"": ""E"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""B 30m E strategic_ore rich pocket"" }
                         ]
                     }
                 }"));
@@ -4132,6 +4020,7 @@ namespace TacSim.Tests
                 surface.EnterSurfaceMode();
 
                 // 1. Rig cradled in Vehicle Bay (cell: null) -> shows LAUNCH RIG 1, disables CORE/DRILL, hides AUTO-FILL & DUMP
+                ClaimsFeed.Place(surface, ("#1", "bay"));
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
                     ""site"": {
@@ -4139,10 +4028,10 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 in bay"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 in bay"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 30, ""dir"": ""NE"", ""line"": ""A 30m NE strategic_ore rich pocket"" }
+                            { ""target"": ""A"", ""cell"": [3, 3], ""m"": 30, ""dir"": ""NE"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""A 30m NE strategic_ore rich pocket"" }
                         ]
                     }
                 }"));
@@ -4168,7 +4057,7 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 1 on ground"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [3, 3], ""charge_pct"": 80, ""hopper_kg"": 4000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 on ground"" }
                         ],
                         ""readings"": []
                     }
@@ -4411,7 +4300,7 @@ namespace TacSim.Tests
                         ""families"": [""volatiles"", ""metals"", ""carbon"", ""strategic""],
                         ""ports"": [{ ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 0, ""lon_mdeg"": 0, ""drawn"": true }],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 1000, ""tenure"": ""open"", ""passage"": ""1h, burn 4 t"", ""best"": ""volatiles fair"", ""best_line"": ""volatiles fair"" }
+                            { ""letter"": ""A"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 1000, ""tenure"": ""open"", ""passage"": ""1h, burn 4 t"", ""best_line"": ""volatiles fair"", ""best_family"": ""volatiles"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 3600 }
                         ],
                         ""lines"": []
                     }
@@ -4650,6 +4539,7 @@ namespace TacSim.Tests
 
                 // 1. 3-rig fleet: Rig 1 drilling healthy, Rig 2 full hopper (6/6t), Rig 3 low battery (15%), Rig 4 in bay
                 // Priority 1: Low Battery Recover beats Full Hopper Unload & Bay Launch
+                ClaimsFeed.Place(surface, ("#3", "bay"), ("#4", "bay"));
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
                     ""site"": {
@@ -4657,10 +4547,10 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 drilling"", ""run"": { ""k"": 1, ""cycles"": 4, ""stop"": false, ""text"": ""Drilling A (1/4)"" } },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2 full"" },
-                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": [6, 6], ""charge_pct"": 15, ""hopper"": ""1 of 6 t"", ""line"": ""Rig 3 low bat"" },
-                            { ""slot"": 4, ""mark"": ""#4"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 4 in bay"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 drilling"", ""run"": { ""k"": 1, ""cycles"": 4, ""stop"": false, ""text"": ""Drilling A (1/4)"" } },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 full"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": [6, 6], ""charge_pct"": 15, ""hopper_kg"": 1000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 3 low bat"" },
+                            { ""slot"": 4, ""mark"": ""#4"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 4 in bay"" }
                         ],
                         ""readings"": []
                     }
@@ -4682,9 +4572,9 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2 full"" },
-                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 3 in bay"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 full"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 3 in bay"" }
                         ],
                         ""readings"": []
                     }
@@ -4703,8 +4593,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
-                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""4 of 6 t"", ""line"": ""Rig 3 bay full"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 4000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 3 bay full"" }
                         ],
                         ""readings"": []
                     }
@@ -4723,9 +4613,9 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 2 ok"" },
-                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 3 in bay"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 60, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 ok"" },
+                            { ""slot"": 3, ""mark"": ""#3"", ""cell"": null, ""charge_pct"": 100, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 3 in bay"" }
                         ],
                         ""readings"": []
                     }
@@ -4744,8 +4634,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1 ok"" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper"": ""1 of 6 t"", ""line"": ""Rig 2 ok"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 85, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 70, ""hopper_kg"": 1000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 ok"" }
                         ],
                         ""readings"": []
                     }
@@ -4806,11 +4696,11 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                // Ingest live +mine/ping with Block A depleted (0t), Block B Syndicate-held (Bloom risk), Block C safe (Your Claim, 100t @ 120cr = 12000cr)
-                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):");
-                trade.IngestServerLine("  Block A (`alpha` M-TYPE): range 500 m, rel speed 0.10 m/s, reserves [metal_ore=0 t (250 L/t), strategic_ore=0 t (180 L/t)], tenure: open.");
-                trade.IngestServerLine("  Block B (`bravo` M-TYPE): range 800 m, rel speed 0.20 m/s, reserves [strategic_ore=40 t (180 L/t)], tenure: held by pallas_syndicate.");
-                trade.IngestServerLine("  Block C (`charlie` S-TYPE): range 1100 m, rel speed 0.15 m/s, reserves [metal_ore=100 t (250 L/t)], tenure: your claim (expires in 120d).");
+                // Block A is worked out, Block B is held by somebody else (bloom risk), Block C is the player's (100t @ 120cr = 12000cr)
+                ClaimsFeed.Ping(trade,
+                    ("A", "M-TYPE", 0.5, "open", null, @"{ ""metal_ore"": 0, ""strategic_ore"": 0 }"),
+                    ("B", "M-TYPE", 0.8, "held", "pallas_syndicate", @"{ ""strategic_ore"": 40 }"),
+                    ("C", "S-TYPE", 1.1, "yours", null, @"{ ""metal_ore"": 100 }"));
 
                 // 1. Matched to depleted Rock A -> extraction disabled with ROCK DEPLETED, Best Assay prefers safe Rock C
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 } }"));
@@ -5039,14 +4929,14 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""A"", ""cell"": [1, 1], ""m"": 380, ""dir"": ""SW"", ""line"": ""A 380m SW strategic_ore trace"" },
-                            { ""target"": ""B"", ""cell"": [2, 3], ""m"": 190, ""dir"": ""N"", ""line"": ""B 190m N strategic_ore lean"" },
-                            { ""target"": ""E"", ""cell"": [3, 4], ""m"": 110, ""dir"": ""NW"", ""line"": ""E 110m NW strategic_ore fair"" },
-                            { ""target"": ""D"", ""cell"": [5, 5], ""m"": 140, ""dir"": ""E"", ""line"": ""D 140m E strategic_ore rich"" },
-                            { ""target"": ""C"", ""cell"": [4, 4], ""m"": 80, ""dir"": ""NE"", ""line"": ""C 80m NE strategic_ore rich"" }
+                            { ""target"": ""A"", ""cell"": [1, 1], ""m"": 380, ""dir"": ""SW"", ""family"": ""strategic"", ""grade"": null, ""grade_low"": null, ""line"": ""A 380m SW strategic_ore trace"" },
+                            { ""target"": ""B"", ""cell"": [2, 3], ""m"": 190, ""dir"": ""N"", ""family"": ""strategic"", ""grade"": ""lean"", ""grade_low"": ""lean"", ""line"": ""B 190m N strategic_ore lean"" },
+                            { ""target"": ""E"", ""cell"": [3, 4], ""m"": 110, ""dir"": ""NW"", ""family"": ""strategic"", ""grade"": ""fair"", ""grade_low"": ""fair"", ""line"": ""E 110m NW strategic_ore fair"" },
+                            { ""target"": ""D"", ""cell"": [5, 5], ""m"": 140, ""dir"": ""E"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""D 140m E strategic_ore rich"" },
+                            { ""target"": ""C"", ""cell"": [4, 4], ""m"": 80, ""dir"": ""NE"", ""family"": ""strategic"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""C 80m NE strategic_ore rich"" }
                         ]
                     }
                 }"));
@@ -5057,8 +4947,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, surface.ReadingPortfolio.RichCount);
                 Assert.AreEqual(1, surface.ReadingPortfolio.FairCount);
                 Assert.AreEqual(1, surface.ReadingPortfolio.LeanCount);
-                Assert.AreEqual(1, surface.ReadingPortfolio.TraceCount);
-                StringAssert.Contains("POCKETS (5): 2 Rich · 1 Fair · 1 Lean · 1 Trace · Top: C (80m NE)", hud.Overlays.SurfaceReadingPortfolioSnapshot);
+                Assert.AreEqual(1, surface.ReadingPortfolio.UnknownCount);
+                StringAssert.Contains("POCKETS (5): 2 Rich · 1 Fair · 1 Lean · 1 Unknown · Top: C (80m NE)", hud.Overlays.SurfaceReadingPortfolioSnapshot);
                 StringAssert.Contains("POCKETS (5): 2 Rich", hud.Overlays.SurfaceReadingsTextForTests);
 
                 // 2. All mode ranks Auto-Fill Plan Rich > Fair > Lean > Trace (C,D,E,B — dropping Trace A)
@@ -5490,10 +5380,7 @@ namespace TacSim.Tests
                 hud.GroundChart.OnCommandRequested += cmd => emitted.Add(cmd);
 
                 // 1. 3 claims: 2 renew-ready (Ahuna Flank C, Occator Rim B) + 1 unworked (Kerwan Floor A, 15/40t)
-                trade.IngestServerLine("Your claims (3 of 3):");
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.");
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
-                trade.IngestServerLine("  Occator Rim block B: term to Day 198; worked 45 of 40 t.");
+                ClaimsFeed.Give(hud.GroundChart, ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40), ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40), ClaimsFeed.Own("occator", "Occator Rim", "B", 45, 40));
 
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
@@ -5501,7 +5388,7 @@ namespace TacSim.Tests
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -5513,13 +5400,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("RENEW ALL (2)", hud.GroundChart.RenewClaimButtonLabelSnapshot);
                 Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests());
                 Assert.IsTrue(hud.GroundChart.IsRenewClaimArmed);
-                Assert.AreEqual("CONFIRM RENEW ALL (2)", hud.GroundChart.RenewClaimButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM RENEW ALL (2): 4,000cr", hud.GroundChart.RenewClaimButtonLabelSnapshot);
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
                 Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+claim/renew ahuna_flank C go", emitted[0]);
+                Assert.AreEqual("+claim/renew ahuna_port C go", emitted[0]);
                 Assert.IsTrue(hud.GroundChart.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(emitted, "+claim/renew occator_rim B go");
+                CollectionAssert.Contains(emitted, "+claim/renew occator_port B go");
 
                 // 1-click Work Floor navigator targets Kerwan Floor block A (-25t) using canonical venue key (`kerwan`)
                 emitted.Clear();
@@ -5529,20 +5416,15 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.GroundChart.TriggerWorkUnworkedClaimForTests());
                 CollectionAssert.Contains(emitted, "+ship/plan kerwan");
 
-                // Review B-87: Release targets selected site (Ahuna Flank block C), names the site on the button, and emits trailing `go` after 2-click confirm
+                // Each claim has its own release on the desk of the claims, which names the block and the site (B-87)
                 emitted.Clear();
-                Assert.IsTrue(hud.GroundChart.IsReleaseClaimButtonVisible);
-                Assert.AreEqual("RELEASE Ahuna Flank BLK C", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
-                Assert.IsFalse(hud.GroundChart.IsReleaseClaimArmed);
-                Assert.IsFalse(hud.GroundChart.TriggerReleaseClaimForTests());
+                hud.GroundChart.SetClaimsPaneOpen(true);
+                var release = hud.GroundChart.ClaimRowsForTests.Buttons("RELEASE")[1];
+                release.onClick.Invoke();
                 Assert.AreEqual(0, emitted.Count);
-                Assert.IsTrue(hud.GroundChart.IsReleaseClaimArmed);
-                Assert.AreEqual("CONFIRM REL Ahuna Flank C", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
-                Assert.IsTrue(hud.GroundChart.TriggerReleaseClaimForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+claim/release ahuna_flank C go", emitted[0]);
-                Assert.IsFalse(hud.GroundChart.IsReleaseClaimArmed);
-                Assert.AreEqual("RELEASE Ahuna Flank BLK C", hud.GroundChart.ReleaseClaimButtonLabelSnapshot);
+                StringAssert.Contains("Press again to send: Release block C at Ahuna Flank: the claim ends now", hud.GroundChart.ClaimRowsForTests.Shown);
+                release.onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+claim/release ahuna_port C go" }, emitted);
 
                 // 2. Under way voyage disables WORK BLK A navigator cleanly
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -5558,7 +5440,7 @@ namespace TacSim.Tests
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" }
                         ],
                         ""lines"": []
                     }
@@ -5748,9 +5630,7 @@ namespace TacSim.Tests
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
 
-                trade.IngestServerLine("Your claims (2 of 2):");
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.");
+                ClaimsFeed.Give(hud.GroundChart, ClaimsFeed.Own("ahuna", "Ahuna Flank", "C", 40, 40), ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 15, 40));
 
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
@@ -5758,9 +5638,9 @@ namespace TacSim.Tests
                         ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"",
                         ""families"": [""carbon""], ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" },
-                            { ""letter"": ""B"", ""site"": ""Occator Crater"", ""venue"": ""occator"", ""tenure"": ""open"", ""best"": ""+"", ""best_line"": ""Fair carbon pocket"", ""passage"": ""passage 3 h 0 min, burn 5 t"" },
-                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan_floor"", ""tenure"": ""claimed"", ""best"": ""-"", ""best_line"": ""Lean carbon pocket"", ""passage"": ""passage 4 h 0 min, burn 6 t"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""tenure"": ""claimed"", ""best_line"": ""Rich carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 4, ""passage_ic_secs"": 7200, ""passage"": ""passage 2 h 0 min, burn 4 t"" },
+                            { ""letter"": ""B"", ""site"": ""Occator Crater"", ""venue"": ""occator"", ""tenure"": ""open"", ""best_line"": ""Fair carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 5, ""passage_ic_secs"": 10800, ""passage"": ""passage 3 h 0 min, burn 5 t"" },
+                            { ""letter"": ""C"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""tenure"": ""claimed"", ""best_line"": ""Lean carbon pocket"", ""best_family"": ""carbon"", ""best_grade"": ""lean"", ""best_grade_low"": ""lean"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 6, ""passage_ic_secs"": 14400, ""passage"": ""passage 4 h 0 min, burn 6 t"" }
                         ],
                         ""lines"": []
                     }
@@ -6335,11 +6215,11 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 ok"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""line"": ""Rich metals scan field"" },
-                            { ""target"": ""B-SE-NE"", ""m"": 180, ""dir"": ""SE"", ""line"": ""Rich metals field"" }
+                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals scan field"" },
+                            { ""target"": ""B-SE-NE"", ""m"": 180, ""dir"": ""SE"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals field"" }
                         ]
                     }
                 }"));
@@ -6352,12 +6232,12 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper"": ""0 of 6 t"", ""line"": ""Rig 1 ok"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 90, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 ok"" }
                         ],
                         ""readings"": [
-                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""line"": ""Rich metals scan field"" },
-                            { ""target"": ""A1"", ""m"": 340, ""dir"": ""N"", ""line"": ""Fair metals pocket"" },
-                            { ""target"": ""D4"", ""m"": 210, ""dir"": ""E"", ""line"": ""Rich metals pocket"" }
+                            { ""target"": ""C-NW"", ""m"": 120, ""dir"": ""NW"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals scan field"" },
+                            { ""target"": ""A1"", ""m"": 340, ""dir"": ""N"", ""family"": ""metals"", ""grade"": ""fair"", ""grade_low"": ""fair"", ""line"": ""Fair metals pocket"" },
+                            { ""target"": ""D4"", ""m"": 210, ""dir"": ""E"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals pocket"" }
                         ]
                     }
                 }"));
@@ -6371,8 +6251,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 1 busy"", ""run"": { ""k"": 1, ""cycles"": 3, ""stop"": false, ""text"": ""Drilling"" } },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 75, ""hopper"": ""6 of 6 t"", ""line"": ""Rig 2 idle full"" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1 busy"", ""run"": { ""k"": 1, ""cycles"": 3, ""stop"": false, ""text"": ""Drilling"" } },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": [4, 4], ""charge_pct"": 75, ""hopper_kg"": 6000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2 idle full"" }
                         ],
                         ""readings"": []
                     }
@@ -6395,9 +6275,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0.60, blipB.RangeKm, 0.005, "Off-origin rock B range must be 600m relative to ship");
 
                 // B-93: Real Frontier ping with an OPEN rock flags +18 Bloom Heat risk!
-                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):");
-                trade.IngestServerLine("Block A (`rock_1` M-TYPE): range 150 m, rel speed 0.0 m/s, reserves [metal_ore=40t (200 L/t)], tenure: Open.");
-                trade.IngestServerLine("Block B (`rock_2` C-TYPE): range 600 m, rel speed 0.0 m/s, reserves [ice_ore=20t (1000 L/t)], tenure: Your claim (until Day 210).");
+                ClaimsFeed.Ping(trade, ("A", "M-TYPE", 0.15, "open", null, @"{ ""metal_ore"": 40 }"), ("B", "C-TYPE", 0.6, "yours", null, @"{ ""ice_ore"": 20 }"));
                 var ranked = trade.RankOrbitalClusterAssays();
                 Assert.AreEqual(2, ranked.Count);
                 Assert.AreEqual("B", ranked[0].RockId, "Safe Your Claim rock B must outrank Frontier Open bloom-risk rock A");
@@ -6412,29 +6290,15 @@ namespace TacSim.Tests
                     ""site_id"": ""kirkwood_gap_3_1"", ""hull_pct"": 100, ""delta_v_mps"": 250,
                     ""mining"": { ""cluster"": ""kirkwood_gap_3_1"", ""matched_rock"": ""A"", ""approaching_rock"": null, ""active_drones"": 0, ""drones"": [], ""laser"": null }
                 }"));
-                trade.ReconcileOrbitalCluster(space.AuthoritativeMiningClusterId, space.HasClusterMiningTelemetry);
                 overlays.SetHelmSeatedVisible(true);
                 overlays.SetOpsDrawerExpanded(true);
                 overlays.RefreshSpaceFireCard();
                 Assert.IsFalse(overlays.IsSpaceRockApproachInteractable, "ROCK A button must disable while velocity-matched to Rock A");
 
-                // B-92: Switching to a different orbital cluster clears stale Rock A/B assays
-                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{
-                    ""site_id"": ""ceres_halo"", ""hull_pct"": 100, ""delta_v_mps"": 240,
-                    ""mining"": { ""cluster"": ""ceres_halo"", ""matched_rock"": null, ""approaching_rock"": null, ""active_drones"": 0, ""drones"": [], ""laser"": null }
-                }"));
-                trade.ReconcileOrbitalCluster(space.AuthoritativeMiningClusterId, space.HasClusterMiningTelemetry);
-                Assert.AreEqual(0, trade.OrbitalRockAssays.Count, "Switching clusters must clear cached rock assays");
-                Assert.AreEqual(string.Empty, trade.OrbitalAssayZone);
-
-                // B-96: Canonical venue key lookup covers all shipped ground sites
-                Assert.AreEqual("commons", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Freeport Commons"));
-                Assert.AreEqual("kerwan", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Kerwan Floor"));
-                Assert.AreEqual("ahuna", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Ahuna Flank"));
-                Assert.AreEqual("juling", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Juling Shadow"));
-                Assert.AreEqual("occator", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Occator Rim"));
-                Assert.AreEqual("rheasilvia", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Rheasilvia Commons"));
-                Assert.AreEqual("urvara", TacSimClaimsParsers.ResolveGroundSiteVenueKey("Urvara Reach"));
+                // B-92: the rocks of another cluster take their place, and one that is not pinged has no assay
+                trade.ReadOrbitalAssay(space.RadarBlips, "Ceres Halo", "core");
+                Assert.AreEqual(0, trade.OrbitalRockAssays.Count);
+                Assert.AreEqual("Ceres Halo (Core)", trade.FormatOrbitalAssaySummary());
             }
             finally
             {
@@ -6478,6 +6342,7 @@ namespace TacSim.Tests
 
                 // B-144a + B-144b + B-142a: 15% charge stays drillable, "empty" hopper stays in fleet capacity (2/12t), Away rig is labeled AWAY and skipped by triage
                 surface.EnterSurfaceMode();
+                ClaimsFeed.Place(surface, ("#2", "away"));
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""width"": 10, ""height"": 10, ""rows"": ["".........."", ""..........""],
                     ""site"": {
@@ -6485,11 +6350,11 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 10, ""cell_cm"": 1000 },
                         ""hold"": { ""room_t"": 80 },
                         ""rigs"": [
-                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper"": ""2 of 6 t"", ""line"": ""Rig 1: (2, 2), charge 15 %, hopper 2 of 6 t."" },
-                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": null, ""charge_pct"": 95, ""hopper"": ""empty"", ""line"": ""Rig 2: away, charge 95 %, hopper empty."" }
+                            { ""slot"": 1, ""mark"": ""#1"", ""cell"": [2, 2], ""charge_pct"": 15, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 1: (2, 2), charge 15 %, hopper 2 of 6 t."" },
+                            { ""slot"": 2, ""mark"": ""#2"", ""cell"": null, ""charge_pct"": 95, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000, ""line"": ""Rig 2: away, charge 95 %, hopper empty."" }
                         ],
                         ""readings"": [
-                            { ""target"": ""A1"", ""m"": 90, ""dir"": ""N"", ""line"": ""Rich metals pocket"" }
+                            { ""target"": ""A1"", ""m"": 90, ""dir"": ""N"", ""family"": ""metals"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""line"": ""Rich metals pocket"" }
                         ]
                     }
                 }"));
@@ -6647,9 +6512,6 @@ namespace TacSim.Tests
             }
 
             // 3. B-199 (0 cr CanBuyAll), B-201 (full hold 0t), B-202 (barren 0.0x), B-203 (bid_qty 12 cap)
-            Assert.AreEqual("barren", TacSimClaimsParsers.ClassifySoundingYieldGrade(""));
-            Assert.AreEqual("barren", TacSimClaimsParsers.ClassifySoundingYieldGrade("."));
-            Assert.AreEqual("barren", TacSimClaimsParsers.ClassifySoundingYieldGrade("barren"));
             var st = new TacSimTradeAndShipState();
             st.ApplyPortTradeFeed(JsonNode.Parse(@"{
                 ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 0, ""balance_text"": ""0.00cr"",
