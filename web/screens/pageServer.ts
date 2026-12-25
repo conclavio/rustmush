@@ -4,7 +4,7 @@
 import { type Frame, RecordedAnswers } from "../src/lib/fixtures/recordedAnswers";
 import { createDefaultAvatar, encodeAvatarSpec } from "../src/lib/tacsim/avatar";
 import { contentPack, studioAnswer } from "./content";
-import { ACTIONS, BACKLOG, COMMANDS, DRAFT, LOG, MAIL, MIND, MINDS, OTHER_FEEDS, PANELS, ROLL, SHEET, WHO } from "./parts";
+import { ACTIONS, BACKLOG, COMMANDS, DRAFT, LOG, MAIL, MIND, MINDS, OTHER_FEEDS, PANELS, PRINTED, ROLL, SHEET, WHO } from "./parts";
 import { type RoomName, ROOMS } from "./rooms";
 
 const FILES = import.meta.glob<Frame>("../src/lib/fixtures/**/*.json", { eager: true, import: "default" });
@@ -69,6 +69,36 @@ export class PageServer extends RecordedAnswers {
     }
   }
 
+  /** The ship of a sample of `port.fleet` is the player's, and lies at no port. The other feeds say so too. */
+  atSea(file: string, refused: string): void {
+    const renamed = JSON.stringify(sample(file)).replaceAll("Passenger Moth", "Salt Moth").replaceAll("#449", "#200");
+    const { hulls } = JSON.parse(renamed);
+    this.frames["port.fleet"]!["hulls"] = hulls;
+    const { hull_id, hull_name, berth_state, voyage } = hulls.rows[0];
+    const on = voyage.passage;
+    const told = on && {
+      ...on,
+      origin: on.from_port_name,
+      destination: on.to_port_name,
+      eta_ic_days: on.eta_ic_days_text,
+      eta_real_seconds: on.remaining_utc_secs,
+      eta_utc: on.eta_text,
+    };
+    const trade = this.frames["port.trade"]!;
+    trade["ship"] = { ...(trade["ship"] as Frame), hull_id, hull_name, berth_state, docked: false, port: null, port_name: null, voyage: told };
+    // Aboard, the player stands in no market. The captain of a ship that was stopped is still in port.
+    if (on) Object.assign(trade, { venue: null, port_name: null, listings: [], locker: null, berth: null });
+    Object.assign(this.frames["port.passage"]!, {
+      hull_id,
+      hull_name,
+      aboard_docked_port_name: null,
+      from: { port: null, port_name: null, venue: null },
+      destinations: [],
+      passage: null,
+      refused_text: refused,
+    });
+  }
+
   notice(category: string, severity: string, words: string): void {
     this.told += 1;
     const action = { label: "Inspect", prefill: "+market/orders" };
@@ -100,6 +130,10 @@ export class PageServer extends RecordedAnswers {
   override send(raw: string): void {
     const { t, d } = JSON.parse(raw) as Sent;
     if (t === "invoke") return this.invoked(d.id, d as unknown as Frame);
+    if (t === "line" && !this.silent) {
+      const lines = PRINTED[d as unknown as string] ?? [];
+      setTimeout(() => lines.forEach((text) => this.tell("sys", [{ text }])), this.latencyMs);
+    }
     const event = t === "req" ? this.other(d.q) : null;
     if (!event) return super.send(raw);
     if (!this.silent) setTimeout(() => this.tell("reply", { id: d.id, event }), this.latencyMs);

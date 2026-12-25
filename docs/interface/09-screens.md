@@ -77,5 +77,6 @@ A test on each client holds its pictures to the list. The web's is `web/screens/
 
 `web/screens/pageServer.ts` is the recorded server in a browser. It has its answers from the same class as the tests,
 `web/src/lib/fixtures/recordedAnswers.ts`. What no sample has, such as the mail or who is on, is in `parts.ts` and
-`rooms.ts`, and is made up. The page is built for each run into a folder of its own. It is no part of the client, and a
+`rooms.ts`, and is made up. A window that still reads the lines of a typed command has them from `PRINTED` in `parts.ts`.
+Let such a capture end with `show` on what the lines fill, so that it fails when they do not come. The page is built for each run into a folder of its own. It is no part of the client, and a
 test holds that nothing in the production build reaches it.

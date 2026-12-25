@@ -1,6 +1,9 @@
 // What the parts around the port windows show, made up in the shapes that the tests of their stores use. The server has
 // recorded no sample of these. The people are those of the samples.
+import tradeHelpFile from "../../docs/help/trade.md?raw";
 import type { Frame } from "../src/lib/fixtures/recordedAnswers";
+
+const tradeHelp = tradeHelpFile.replaceAll("\r", "");
 
 /** The feeds that the game offers, so that every screen has its tab. */
 export const PANELS = [
@@ -18,6 +21,23 @@ export const WHO: Frame[] = [
   { name: "Carol", idle_s: 900, conn_s: 86_400, doing: null, here: true, location: "Exchange Hall" },
   { name: "Dee", idle_s: 7_300, conn_s: 12_000, doing: "Away until the evening" },
 ];
+
+/** What the server prints for the typed commands whose answer a window reads or shows. */
+export const PRINTED: Record<string, string[]> = {
+  // As `help` answers: the title is one line, and the rest of the file is one more.
+  "help trade": [tradeHelp.slice(2, tradeHelp.indexOf("\n")), tradeHelp.slice(tradeHelp.indexOf("\n")).trim()],
+  "+ship/posture": ["The Salt Moth holds GUARD."],
+  "+tv/1 posture": ["Rig 1 holds RETURN."],
+  "+ship/captives": [
+    "Vale Oru (#892): held aboard the Salt Moth, fit, for 3 IC h.",
+    "Wren Tao (#893): held aboard the Salt Moth, injured, for 14 IC h.",
+  ],
+  "+chronicle": [
+    "Previously, in the chronicle:",
+    "  The Dock Guild and the Co-op settled the berth fees at Ceres.",
+    "  Stickney Yards reopened its second slip.  (retconned)",
+  ],
+};
 
 const SENT_AT = 1_797_900_000;
 export const MAIL: Frame = {

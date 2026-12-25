@@ -49,7 +49,10 @@ export const TRADE: Capture[] = [
     await hand.window("trade", "Arrears & Debts");
     await hand.show(hand.region("open debts cards"));
   } },
-  { id: "trade-help", go: (hand) => hand.window("trade", /^Help:/) },
+  { id: "trade-help", go: async (hand) => {
+    await hand.window("trade", /^Help:/);
+    await hand.show(hand.region("help page"));
+  } },
   { id: "trade-jobs", go: (hand) => hand.window("trade", "Jobs & Crew") },
   { id: "trade-jobs-work", go: jobs("your work") },
   { id: "trade-jobs-crew", before: () => window.screens.take("port.jobs", "port_jobs_crew.json", "crew_for_hire", "crew"), go: jobs("crew for hire") },
@@ -74,10 +77,12 @@ export const TRADE: Capture[] = [
     window.screens.take("port.operations", "port_operations_end_user.json", "end_user");
   }, go: works("governed core shop", "Core Shop") },
   { id: "trade-mind-berth", before: () => window.screens.take("port.fleet", "port_fleet_held.json", "hulls"), go: works("mind aboard", "Ship Mind") },
-  { id: "trade-posture", before: () => {
-    window.screens.take("port.fleet", "port_fleet_captives.json", "captives");
-    window.screens.take("port.operations", "port_operations_cab.json", "rigs", "stations");
-  }, go: works("ship and rig autonomy posture cab boarding permissions and captives", "Autonomy & Captives") },
+  { id: "trade-posture", go: async (hand) => {
+    await hand.window("trade", "Works & Yard", "Autonomy & Captives", "Rig 1 Posture", /^Captives$/);
+    await hand.show(hand.region("rig autonomy postures"));
+    await hand.show(hand.region("ship captives roster"));
+    await hand.show(hand.region("ship and rig autonomy posture cab boarding permissions and captives"));
+  } },
   { id: "trade-atlas", go: works("corridor atlas, world clock and rules packs", "Corridor Atlas") },
   { id: "trade-journeys", go: works("carrier journeys and mind workshop desk", "Journeys & Mind Bench") },
   { id: "trade-contacts", go: works("sensor contacts desk", "Contacts") },
@@ -86,8 +91,8 @@ export const TRADE: Capture[] = [
   { id: "sailing-route", go: (hand) => hand.window("sailing") },
   { id: "sailing-plan", before: () => window.screens.take("port.fleet", "port_fleet_plan.json", "hulls"), go: sailing },
   { id: "sailing-plan-held", before: () => window.screens.take("port.fleet", "port_fleet_held.json", "hulls"), go: sailing },
-  { id: "sailing-under-way", before: () => window.screens.take("port.fleet", "port_fleet_under_way.json", "hulls"), go: sailing },
-  { id: "sailing-stopped", before: () => window.screens.take("port.fleet", "port_fleet_stopped.json", "hulls"), go: sailing },
+  { id: "sailing-under-way", room: "underWay", before: () => window.screens.atSea("port_fleet_under_way.json", "The Salt Moth is under way; a passage is planned at a berth."), go: sailing },
+  { id: "sailing-stopped", before: () => window.screens.atSea("port_fleet_stopped.json", "The Salt Moth is not at a berth."), go: sailing },
   { id: "sailing-draft", go: draft("port_plan.json") },
   { id: "sailing-draft-refused", go: draft("port_plan_refused.json") },
   { id: "cargo-hold", go: (hand) => hand.window("inventory") },

@@ -9,7 +9,10 @@ export const DESKS: Capture[] = [
   { id: "world-factions-dossier", go: (hand) => hand.window("world", /^Dock Guild/) },
   { id: "world-territory", go: world(/^Territory/) },
   { id: "world-isidis", before: () => window.screens.take("port.network", "port_network_isidis.json", "isidis_operation"), go: world(/^Territory/) },
-  { id: "world-reading", go: world(/^Clocks/) },
+  { id: "world-reading", go: async (hand) => {
+    await hand.window("world", /^Clocks/, "Read Chronicle");
+    await hand.show(hand.region("terminal output").getByText("Previously, in the chronicle:"));
+  } },
   { id: "world-compliance", before: () => window.screens.take("port.operations", "port_operations_end_user.json", "end_user"), go: world(/^Record/) },
   { id: "world-scene", go: world(/^Scene/) },
   { id: "world-intel", go: world(/^Intel/) },
