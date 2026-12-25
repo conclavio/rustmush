@@ -144,15 +144,16 @@ namespace TacSim.Core
         private static Texture2D _proceduralCeilingTex;
         private static Texture2D _proceduralCeilingNormal;
 
-        public static Material GetArmourglass(string key, Color tint)
+        /// <summary>
+        /// Makes a URP Lit material see-through. The keep-alive material of a player build is made by this too: a
+        /// build holds only the shader variants that a saved material asks for, so both must ask for the same one.
+        /// </summary>
+        public static void MakeGlass(Material mat)
         {
-            string fullKey = $"glass:{key}";
-            if (Cache.TryGetValue(fullKey, out Material existing) && existing != null)
-                return existing;
-
-            var mat = CreateMaterialSafe(FindLitShader(), $"TacSim_Glass_{key}");
             if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f); // Transparent in URP Lit
             if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
+            // On by default. The editor then turns _ALPHAPREMULTIPLY_ON on when it saves a new material.
+            if (mat.HasProperty("_BlendModePreserveSpecular")) mat.SetFloat("_BlendModePreserveSpecular", 0f);
             mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             mat.SetOverrideTag("RenderType", "Transparent");
@@ -162,6 +163,16 @@ namespace TacSim.Core
             mat.SetInt("_DstBlendAlpha", (int)BlendMode.OneMinusSrcAlpha);
             mat.SetInt("_ZWrite", 0);
             mat.renderQueue = (int)RenderQueue.Transparent;
+        }
+
+        public static Material GetArmourglass(string key, Color tint)
+        {
+            string fullKey = $"glass:{key}";
+            if (Cache.TryGetValue(fullKey, out Material existing) && existing != null)
+                return existing;
+
+            var mat = CreateMaterialSafe(FindLitShader(), $"TacSim_Glass_{key}");
+            MakeGlass(mat);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.42f);

@@ -4237,6 +4237,27 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheGlassOfAFreshCheckoutAsksForTheVariantThatTheBuildKeeps()
+        {
+            UnityEngine.Material runtime = UrpMaterialFactory.GetArmourglass("VariantTest", UnityEngine.Color.white);
+            // The editor turns premultiplied alpha on for a new material that still has this property on.
+            var saved = new UnityEngine.Material(UrpMaterialFactory.FindSafeLitShader()) { name = "KeepAlive" };
+            saved.SetFloat("_BlendModePreserveSpecular", 1f);
+            saved.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+            Assert.Throws<UnityEditor.Build.BuildFailedException>(
+                () => TacSim.Editor.VerticalSliceSceneBuilder.RequireSameVariant(saved, runtime));
+
+            UrpMaterialFactory.MakeGlass(saved);
+            Assert.AreEqual(0f, saved.GetFloat("_BlendModePreserveSpecular"));
+            CollectionAssert.AreEqual(new[] { "_SURFACE_TYPE_TRANSPARENT" }, saved.shaderKeywords);
+            Assert.DoesNotThrow(() => TacSim.Editor.VerticalSliceSceneBuilder.RequireSameVariant(saved, runtime));
+
+            saved.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+            Assert.Throws<UnityEditor.Build.BuildFailedException>(
+                () => TacSim.Editor.VerticalSliceSceneBuilder.RequireSameVariant(saved, runtime));
+        }
+
+        [Test]
         public void Security_P2_CLIENT_9_NonExitCommandInterpolation_ControlChars_AndStrictTokenAllowlists()
         {
             // 1. MushWsClient.SendLine rejects C0/DEL/C1 control characters centrally; BuildLineCommand strips them.

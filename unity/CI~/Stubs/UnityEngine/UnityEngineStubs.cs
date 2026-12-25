@@ -977,28 +977,33 @@ namespace UnityEngine
         public int renderQueue { get; set; }
         public Material(Shader shader) { this.shader = shader; }
         private readonly Dictionary<string, Color> _colors = new Dictionary<string, Color>();
+        private readonly Dictionary<string, float> _floats = new Dictionary<string, float>();
+        private readonly HashSet<string> _keywords = new HashSet<string>();
         public Material(Material source)
         {
             this.shader = source?.shader;
             this.color = source != null ? source.color : Color.white;
             if (source != null) _colors = new Dictionary<string, Color>(source._colors);
+            if (source != null) _floats = new Dictionary<string, float>(source._floats);
+            if (source != null) _keywords = new HashSet<string>(source._keywords);
         }
         public bool HasProperty(string name) => true;
         public Color GetColor(string name) => _colors.TryGetValue(name, out Color set) ? set : color;
-        public float GetFloat(string name) => 0f;
+        public float GetFloat(string name) => _floats.TryGetValue(name, out float set) ? set : 0f;
         public Texture GetTexture(string name) => null;
         public Vector2 GetTextureScale(string name) => Vector2.one;
         public Vector2 GetTextureOffset(string name) => Vector2.zero;
-        public bool IsKeywordEnabled(string keyword) => false;
+        public string[] shaderKeywords { get => new List<string>(_keywords).ToArray(); set { _keywords.Clear(); if (value != null) _keywords.UnionWith(value); } }
+        public bool IsKeywordEnabled(string keyword) => _keywords.Contains(keyword);
         public void SetColor(string name, Color value) { _colors[name] = value; }
-        public void SetFloat(string name, float value) { }
-        public void SetInt(string name, int value) { }
+        public void SetFloat(string name, float value) { _floats[name] = value; }
+        public void SetInt(string name, int value) { _floats[name] = value; }
         public void SetVector(string name, Vector4 value) { }
         public void SetTexture(string name, Texture value) { }
         public void SetTextureScale(string name, Vector2 value) { }
         public void SetTextureOffset(string name, Vector2 value) { }
-        public void EnableKeyword(string keyword) { }
-        public void DisableKeyword(string keyword) { }
+        public void EnableKeyword(string keyword) { _keywords.Add(keyword); }
+        public void DisableKeyword(string keyword) { _keywords.Remove(keyword); }
         public void SetOverrideTag(string tag, string val) { }
     }
 
