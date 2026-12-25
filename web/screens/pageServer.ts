@@ -4,8 +4,9 @@
 import { type Frame, RecordedAnswers } from "../src/lib/fixtures/recordedAnswers";
 import { createDefaultAvatar, encodeAvatarSpec } from "../src/lib/tacsim/avatar";
 import { contentPack, studioAnswer } from "./content";
-import { ACTIONS, BACKLOG, COMMANDS, DRAFT, LOG, MAIL, MIND, MINDS, OTHER_FEEDS, PANELS, PRINTED, ROLL, SHEET, WHO } from "./parts";
-import { type RoomName, ROOMS } from "./rooms";
+import {
+  ACTIONS, BACKLOG, COMMANDS, DRAFT, LOG, MAIL, MIND, MINDS, OTHER_FEEDS, PANELS, PRINTED, ROLL, type RoomName, ROOMS, SHEET, WHO,
+} from "./parts";
 
 const FILES = import.meta.glob<Frame>("../src/lib/fixtures/**/*.json", { eager: true, import: "default" });
 

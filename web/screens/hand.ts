@@ -1,7 +1,7 @@
 // What a capture can do in the client: press and type as a player does, and open a window by the client's own call.
 import type { Locator, Page } from "@playwright/test";
 
-import type { RoomName } from "./rooms";
+import type { RoomName } from "./parts";
 
 export class Hand {
   constructor(
