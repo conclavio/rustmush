@@ -1095,6 +1095,8 @@ fn build_tier1_space_panel_payloads(
 ) -> Option<(serde_json::Value, CockpitFrame)> {
     let book = w.module_state::<SpaceBubbleBook>();
     let now_ic = w.world_ic_now().at;
+    // What her drive gives on a passage. The other modes read theirs further down.
+    let mut passage_thrust_permille = 0;
     let (mode, site_id, speed_mps, observer_pos_km) = if let Some(ff) =
         book.and_then(|b| b.free_flight_for_hull(hull))
     {
@@ -1141,23 +1143,26 @@ fn build_tier1_space_panel_payloads(
         let dest_name = display_name(w, dest_host);
         let p0 = resolve_sky_body_pos_km(w, &origin_name, now_ic).unwrap_or([414_000_000, 0, 0]);
         let p1 = resolve_sky_body_pos_km(w, &dest_name, now_ic).unwrap_or([228_000_000, 0, 0]);
-        let legs_len = journey.route().legs().len().max(1);
-        let cur = usize::try_from(journey.cursor())
-            .unwrap_or(0)
-            .min(legs_len.saturating_sub(1));
-        let frac = ((cur as f64) + 0.35) / (legs_len as f64);
-        let t = frac.clamp(0.08, 0.92);
+        let motion = crate::port::voyage::passage_motion(w, hull, journey);
+        // Without a plan nobody knows her speed. The legs behind her still tell where she is.
+        let t = motion.map_or_else(
+            || f64::from(journey.cursor()) / journey.route().legs().len().max(1) as f64,
+            |motion| motion.fraction,
+        );
         let pos_km = [
             p0[0] + (((p1[0] - p0[0]) as f64) * t) as i64,
             p0[1] + (((p1[1] - p0[1]) as f64) * t) as i64,
             p0[2] + (((p1[2] - p0[2]) as f64) * t) as i64,
         ];
-        let mode = if journey.state().is_under_way() {
-            FlightMode::Passage
+        // A wreck lies where her journey stopped, with her drive dead.
+        let (mode, speed_mps) = if journey.state().is_under_way() {
+            passage_thrust_permille = motion.map_or(0, |motion| motion.thrust_permille);
+            let speed_mps = motion.map_or(0, |motion| motion.speed_mps.round() as i64);
+            (FlightMode::Passage, speed_mps)
         } else {
-            FlightMode::Adrift
+            (FlightMode::Adrift, 0)
         };
-        (mode, dest_name, 12_500, pos_km)
+        (mode, dest_name, speed_mps, pos_km)
     } else if let crate::port::ship::Berth::Docked { def, .. } =
         crate::port::ship::berth_of(w, hull)
     {
@@ -1446,7 +1451,7 @@ fn build_tier1_space_panel_payloads(
     {
         350
     } else {
-        0
+        passage_thrust_permille
     };
     // In free flight she has a nose and a course of her own. Elsewhere the canopy faces its first body.
     let camera = (f64::from(cam_yaw_deg), f64::from(cam_pitch_deg));
@@ -4663,6 +4668,7 @@ pub(crate) fn engage_port_autopilot(
                     .saturating_add(charge_burn_t),
             );
             dep.crew_days = Some(plan.crew_days);
+            dep.plan = Some(plan.clone());
         }
         crate::store::put_voyage(ctx, &voyage);
     }

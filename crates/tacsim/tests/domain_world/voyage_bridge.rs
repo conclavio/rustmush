@@ -151,6 +151,64 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     told(&events, captain, "docked", &by_right);
 }
 
+/// **The bridge shows the speed that the time of arrival is made of**, and the crew is told of it all
+/// the way, without asking. A ship that staff diverted flies no plan, and nobody knows her speed.
+#[test]
+fn a_passage_tells_the_crew_her_real_speed_and_throttle() {
+    let mut rig = stocked_with(Roster::default());
+    let (captain, row) = chartered(&mut rig, "Captain", 1);
+    let hull = ObjId(row.hull);
+    let vault = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, vault, "propellant", 54, LotId(903));
+    seed_pool(&mut rig, vault, "provisions", 60, LotId(904));
+    set_rate(&mut rig.tw, 3_600);
+    board(&mut rig, captain);
+    let plan = undock_and_burn(&mut rig, captain, hull).plan;
+    let events = fire_quietly(&mut rig);
+    let frame = last_cockpit_frame(&events, captain).expect("a frame at the launch");
+    assert_eq!(frame["mode"], serde_json::json!("passage"));
+    set_rate(&mut rig.tw, 24);
+
+    // What she gains each second, from the length of the leg and the time it takes.
+    let leg = &plan.legs[0];
+    let gain = 4_000.0 * leg.dist_km as f64 / f64::from(leg.secs).powi(2);
+    let speed_at = |ic: i64| gain * ((ic - leg.t0).min(leg.t1 - ic)) as f64;
+    let mut speeds = Vec::new();
+    for part in [4, 2] {
+        let _ = to_ic(&mut rig, leg.t0 + i64::from(leg.secs) / part);
+        let mut told = 0;
+        for _ in 0..10 {
+            let next = ic_now(&rig.tw) + 24;
+            let events = to_ic(&mut rig, next);
+            let Some(frame) = last_cockpit_frame(&events, captain) else {
+                continue;
+            };
+            told += 1;
+            let speed = frame["speed_mps"].as_f64().expect("a speed");
+            let want = speed_at(ic_now(&rig.tw));
+            assert!((speed - want).abs() < 2.0, "{speed} is not {want}");
+            assert_eq!(frame["thrust_permille"], plan.throttle_permille);
+            speeds.push(speed);
+        }
+        assert_eq!(told, 2, "one frame every five seconds");
+    }
+    assert!(speeds[0] > 100_000.0, "{speeds:?}");
+    assert!(speeds[1] > speeds[0], "she gains: {speeds:?}");
+    assert!(
+        speeds[3] < speeds[2],
+        "she brakes past the turn: {speeds:?}"
+    );
+
+    let luna = port_map(&rig.tw, "luna_port").host.expect("its host");
+    let divert = format!("@journey/divert #{}=to_luna #{luna}:600", hull.0);
+    let events = rig.tw.run(GOD, &divert);
+    let frame = last_cockpit_frame(&events, captain).expect("a frame");
+    assert_eq!(
+        (&frame["speed_mps"], &frame["thrust_permille"]),
+        (&serde_json::json!(0), &serde_json::json!(0))
+    );
+}
+
 /// **Doc 53 unit CL.8b (Q-53-15): in an encounter the server steers against the lock.**
 ///
 /// A captain, a gunner and a guest meet an interdictor. The frame says to each reader whether they

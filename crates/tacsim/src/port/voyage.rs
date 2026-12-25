@@ -48,6 +48,7 @@ use mush_core::{
 use mush_economy::{EconomyStore, VaultId};
 use mush_inventory::record::EndpointRef;
 use mush_market::{ListingId, LotMatter, MarketStore, PaidKind, QuoteId};
+use mush_sim::JourneyState;
 use mush_sim::data::{SpatialParent, SpatialState};
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
@@ -64,8 +65,8 @@ use crate::port::families::{MAX_TICKET_OCCUPANTS, PassagePlan, PortHandles, Tick
 use crate::port::gauges;
 use crate::port::map::PortMap;
 use crate::port::passage::{
-    DEFAULT_THROTTLE_PERMILLE, MAX_THROTTLE_PERMILLE, MIN_THROTTLE_PERMILLE, PlanError,
-    RoutePolicy, choose_route, flip_profile, payload_kg, route_landing_floor,
+    DEFAULT_THROTTLE_PERMILLE, MAX_THROTTLE_PERMILLE, MIN_THROTTLE_PERMILLE, PassageMotion,
+    PlanError, RoutePolicy, choose_route, flip_profile, motion_at, payload_kg, route_landing_floor,
 };
 use crate::port::readiness::report_ports;
 use crate::port::ship::{
@@ -170,6 +171,10 @@ pub struct Departed {
     /// autopilot only credits crew-days actually paid for the unflown passage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crew_days: Option<u32>,
+    /// **The plan of the current passage**, frozen at launch and on recouple, from which
+    /// [`passage_motion`] reads her speed: the time of arrival is its last leg's end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<PassagePlan>,
 }
 
 /// **What a hull bound for a site will arrive with** (doc 20 cut SM.2; Q-20-7): the
@@ -813,6 +818,32 @@ pub(crate) fn passage_of(w: &World, hull: ObjId) -> Option<Passage> {
     pending_of(w, hull).map(|pending| Passage::Departing {
         port: venue_name(w, &pending.to_venue),
     })
+}
+
+/// How `journey` of `hull` moves by the plan that it flies ([`motion_at`]). A pause holds her where
+/// she is. `None` when she flies no plan: staff sent her, or diverted her.
+pub(crate) fn passage_motion(
+    w: &World,
+    hull: ObjId,
+    journey: &mush_sim::CarrierJourney,
+) -> Option<PassageMotion> {
+    let VoyageState::Present(voyage) = w.module_state::<TacsimStore>()?.voyage_state(hull) else {
+        return None;
+    };
+    let plan = voyage.departed.as_ref()?.plan.as_ref()?;
+    let departed = journey.departed().at;
+    if journey.arrival_at()?.checked_sub(departed)? != plan.total_s {
+        return None;
+    }
+    // A journey that stopped, or is paused, got no further than its last advance.
+    let at = match journey.state() {
+        JourneyState::Cruising | JourneyState::Diverted { .. } => w.world_ic_now().at,
+        JourneyState::Promoted { .. }
+        | JourneyState::Arrived
+        | JourneyState::Captured { .. }
+        | JourneyState::Failed => journey.advanced_at().at,
+    };
+    motion_at(plan, at.saturating_sub(departed))
 }
 
 /// `+ship`'s first line for a hull on passage (`{name}`, `{class}` left for the caller).
@@ -4361,6 +4392,7 @@ fn departed_of(
         terms: pending.terms.clone(),
         burn_t: Some(pending.plan.burn_t),
         crew_days: Some(pending.plan.crew_days),
+        plan: Some(pending.plan.clone()),
     })
 }
 
@@ -5232,6 +5264,7 @@ mod tests {
                 terms: None,
                 burn_t: None,
                 crew_days: None,
+                plan: None,
             }),
         };
         flown.check().unwrap();

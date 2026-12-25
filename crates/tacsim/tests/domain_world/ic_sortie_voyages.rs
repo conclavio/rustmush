@@ -132,6 +132,7 @@ fn s2_ceres_to_stickney_opens_and_closes() {
             terms: tacsim::space::duty::live_terms(rig.tw.world()),
             burn_t: Some(t.plan.burn_t),
             crew_days: Some(t.plan.crew_days),
+            plan: Some(t.plan.clone()),
         }),
         "the launch records the departure (V5)"
     );

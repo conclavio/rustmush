@@ -13792,6 +13792,8 @@ fn assert_frame_of_a_wreck(frame: Option<serde_json::Value>) {
     let frame = frame.expect("a cockpit frame as she is settled out of the bubble");
     assert_eq!(frame["bubble_active"], serde_json::json!(false), "{frame}");
     assert_eq!(frame["mode"], serde_json::json!("adrift"), "{frame}");
+    assert_eq!(frame["speed_mps"], serde_json::json!(0), "{frame}");
+    assert_eq!(frame["thrust_permille"], serde_json::json!(0), "{frame}");
     assert_eq!(frame["disabled"], serde_json::json!(true), "{frame}");
     assert_eq!(
         frame["picket"]["hailed"],
