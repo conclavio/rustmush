@@ -38,8 +38,10 @@
 // object numbers on purpose.
 
 import {
+  decodeObjective,
   windowGround,
   type ArenaMap,
+  type CockpitObjective,
   type ComposedWindow,
   type Marker,
   type MarkerKind,
@@ -325,6 +327,8 @@ export interface ObserverPicture {
   width: number;
   height: number;
   in_flight: number;
+  /** The zone of a hold match, or `null`. */
+  objective: CockpitObjective | null;
   units: ObserverUnit[];
 }
 
@@ -367,6 +371,7 @@ export function decodeObserver(data: unknown): ObserverPicture | null {
     width: Math.max(0, int(data.width, 0)),
     height: Math.max(0, int(data.height, 0)),
     in_flight: nat(data.in_flight) ?? 0,
+    objective: decodeObjective(data.objective),
     units,
   };
 }

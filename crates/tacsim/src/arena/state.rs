@@ -7595,6 +7595,16 @@ mod tests {
         // A hold on a ground that declares one opens with its state resolved.
         let held = hold_arena(vec![tank(ObjId(4), PartyId::RED, pose(1_500, 1_500))]);
         assert_eq!(held.mode, MatchMode::Hold);
+        // 53a B-468: the staff picture names the zone, and none in a skirmish.
+        assert_eq!(opened.observer().objective, None);
+        assert_eq!(
+            held.observer().objective,
+            Some(HoldObjective {
+                spot: (4, 4),
+                letter: Some('A'),
+                radius_cells: 1,
+            })
+        );
         assert_eq!(
             held.hold,
             Some(HoldState {
