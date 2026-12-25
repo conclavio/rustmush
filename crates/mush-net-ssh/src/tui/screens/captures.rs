@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 
 use super::super::mind_workshop::tests::trace_data;
+use super::super::recorded_server::sample;
 use super::super::voyage_strip::tests::recorded;
 use super::stage::{PARTS, Stage, event, fixture};
 
@@ -509,6 +510,17 @@ fn sailing_and_coop() -> Vec<Capture> {
         })
         .at(stopped)
         .before(move |it| at_sea(it, stopped, "The Salt Moth is not at a berth.")),
+        shot("trade-journeys", "Her passage stopped: ", |it| {
+            drawer(it, 3)
+        })
+        .at(under_way)
+        .before(move |it| {
+            it.take(FLEET, under_way, &["hulls"]);
+            let hulls = &mut it.server.frames.get_mut(FLEET).expect(FLEET)["hulls"];
+            let rows = hulls["rows"].as_array_mut().expect("ships");
+            rows.push(sample(stopped)["hulls"]["rows"][0].clone());
+            hulls["total"] = json!(rows.len());
+        }),
         shot("coop-sign-on", "Your charter", |it| drawer(it, 4)),
         shot("coop-charter", "Your Charter", |it| {
             drawer(it, 4);

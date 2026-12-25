@@ -53,8 +53,12 @@ namespace TacSim.Tests
 
         public TacSimHudController Hud => Game.Hud;
 
+        /// <summary>CI's stand-in for the engine then treats what was destroyed as the engine does.</summary>
+        internal static void GoneIsNull(bool on) => typeof(Object).GetField("GoneIsNull")?.SetValue(null, on);
+
         public ScreenStage(ScreenPicture picture)
         {
+            GoneIsNull(true);
             TacSim.Time.StartPicture(DateTimeOffset.FromUnixTimeSeconds(Server.StartedUtc).LocalDateTime);
             // The client starts these two by itself, once, and they would go on with the client of the last picture.
             if (TacSimMindTerminal.ActiveInstance != null) Object.DestroyImmediate(TacSimMindTerminal.ActiveInstance.gameObject);
@@ -75,6 +79,9 @@ namespace TacSim.Tests
             Server.Frames["mind.holdings"] = Fixture("market/owner_page.json");
             Server.Frames["site.map"] = Fixture("site/site_map.json");
             Server.Frames["body.ground"] = Fixture("site/body_ground.json");
+            Server.Frames["mind.bulk run"] = Parts["proving"];
+            Server.Frames["mind.bulk"] = Parts["proving"].Clone();
+            Server.Frames["mind.bulk"]["report"] = JsonNode.Null;
             picture.Before?.Invoke(this);
             Server.Client.ConnectToRecordedServer();
 
@@ -97,12 +104,15 @@ namespace TacSim.Tests
 
         public void Dispose()
         {
+            // A button that waits for its second press is drawn again when another one is pressed, and this one is gone then.
+            TacSimSecondPress.DropWaiting();
             Object.DestroyImmediate(Studio.gameObject);
             Object.DestroyImmediate(Minds.gameObject);
             Object.DestroyImmediate(Hud.gameObject);
             Object.DestroyImmediate(Game.gameObject);
             Server.Dispose();
             TacSim.Time.EndPicture();
+            GoneIsNull(false);
         }
 
         /// <summary>Signs in to the game, in a room where some things were said.</summary>
@@ -194,8 +204,7 @@ namespace TacSim.Tests
                 if (sent.Str("d") == "help trade")
                     return RecordedPortServer.TextInRepository("docs/help/trade.md").Replace("\r", string.Empty).Substring(2).Split(new[] { '\n' }, 2)
                         .Select(part => Event("sys", JsonNode.Parse($@"[{{""text"":{JsonNode.FromString(part.Trim()).ToJson()}}}]")));
-                return Parts["printed"][sent.Str("d")].AsArray()?.Select(line =>
-                    Event("sys", JsonNode.Parse($@"[{{""text"":{line.ToJson()}}}]")));
+                return null;
             }
             var id = sent["d"]["id"];
             if (sent.Str("t") == "invoke")

@@ -5,7 +5,7 @@ import { type Frame, RecordedAnswers } from "../src/lib/fixtures/recordedAnswers
 import { createDefaultAvatar, encodeAvatarSpec } from "../src/lib/tacsim/avatar";
 import { contentPack, studioAnswer } from "./content";
 import {
-  ACTIONS, BACKLOG, COMMANDS, DRAFT, LOG, MAIL, MIND, MINDS, OTHER_FEEDS, PANELS, PRINTED, ROLL, type RoomName, ROOMS, SHEET, WHO,
+  ACTIONS, BACKLOG, COMMANDS, DRAFT, LOG, MAIL, MIND, MINDS, OTHER_FEEDS, PANELS, PRINTED, PROVING, ROLL, type RoomName, ROOMS, SHEET, WHO,
 } from "./parts";
 
 const FILES = import.meta.glob<Frame>("../src/lib/fixtures/**/*.json", { eager: true, import: "default" });
@@ -151,6 +151,7 @@ export class PageServer extends RecordedAnswers {
       const feed = d?.["kind"] === "listings" ? "mind.market" : "mind.holdings";
       return panel(feed, this.frames[feed]);
     }
+    if (t === "mind_bulk") return panel("mind.bulk", d?.["run"] == null ? { ...PROVING, report: null } : PROVING);
     if (t === "channel_backlog") return { t: "panel", d: { feed: "comsys", kind: "delta", data: BACKLOG } };
     if (d?.["feed"] === "legal.actions") return { t: "view", d: ACTIONS };
     if (d?.["feed"] === "tacsim.content") {

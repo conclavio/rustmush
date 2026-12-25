@@ -1,7 +1,7 @@
 // The trade window, with its works, its jobs and its sailing plan, and the cargo and Co-op windows that it leads to.
 import type { Capture, Hand } from "../hand";
 
-const works = (at: string, open?: string) => async (hand: Hand) => {
+const works = (at: string | RegExp, open?: string) => async (hand: Hand) => {
   await hand.window("trade", "Works & Yard");
   if (open) await hand.press(open);
   await hand.show(hand.region(at));
@@ -77,14 +77,15 @@ export const TRADE: Capture[] = [
     window.screens.take("port.operations", "port_operations_end_user.json", "end_user");
   }, go: works("governed core shop", "Core Shop") },
   { id: "trade-mind-berth", before: () => window.screens.take("port.fleet", "port_fleet_held.json", "hulls"), go: works("mind aboard", "Ship Mind") },
-  { id: "trade-posture", go: async (hand) => {
-    await hand.window("trade", "Works & Yard", "Autonomy & Captives", "Rig 1 Posture", /^Captives$/);
-    await hand.show(hand.region("rig autonomy postures"));
-    await hand.show(hand.region("ship captives roster"));
-    await hand.show(hand.region("ship and rig autonomy posture cab boarding permissions and captives"));
-  } },
+  { id: "trade-refit", go: works("coop yard") },
+  { id: "trade-posture", go: works(/^The posture of the/, "Posture & Captives") },
+  { id: "trade-captives", before: () => window.screens.take("port.fleet", "port_fleet_captives.json", "captives"), go: works("captives aboard", "Posture & Captives") },
   { id: "trade-atlas", go: works("corridor atlas, world clock and rules packs", "Corridor Atlas") },
-  { id: "trade-journeys", go: works("carrier journeys and mind workshop desk", "Journeys & Mind Bench") },
+  { id: "trade-bench", go: async (hand) => {
+    await hand.window("trade", "Works & Yard", "Mind Bench", "Report");
+    await hand.show(hand.region("proving run report"));
+    await hand.show(hand.region("proving bench"));
+  } },
   { id: "trade-contacts", go: works("sensor contacts desk", "Contacts") },
   { id: "trade-operations", go: works("declared operations", "Declared Operations") },
   { id: "trade-advisors", go: works("refining profit analyzer and corridor risk trade matrix", "Smelt & Route Advisor") },
@@ -93,6 +94,18 @@ export const TRADE: Capture[] = [
   { id: "sailing-plan-held", before: () => window.screens.take("port.fleet", "port_fleet_held.json", "hulls"), go: sailing },
   { id: "sailing-under-way", room: "underWay", before: () => window.screens.atSea("port_fleet_under_way.json", "The Salt Moth is under way; a passage is planned at a berth."), go: sailing },
   { id: "sailing-stopped", before: () => window.screens.atSea("port_fleet_stopped.json", "The Salt Moth is not at a berth."), go: sailing },
+  { id: "trade-journeys", before: () => {
+    const { frames, sample } = window.screens;
+    const [ships, stopped] = ["port_fleet_under_way.json", "port_fleet_stopped.json"].map((file) => sample(file)["hulls"] as { rows: object[]; total: number });
+    ships!.rows.push(...stopped!.rows);
+    ships!.total = ships!.rows.length;
+    frames["port.fleet"]!["hulls"] = ships;
+    window.screens.take("port.fleet", "port_fleet_under_way.json");
+  }, go: async (hand) => {
+    await sailing(hand);
+    await hand.show(hand.page.getByText("Her passage stopped"));
+    await hand.show(hand.region(/^The passage of the Passenger Moth/));
+  } },
   { id: "sailing-draft", go: draft("port_plan.json") },
   { id: "sailing-draft-refused", go: draft("port_plan_refused.json") },
   { id: "cargo-hold", go: (hand) => hand.window("inventory") },

@@ -54,7 +54,7 @@ takes all of them to `screens/unity/`, and the next run of the script for anothe
 It shows the bought models when they are imported in that folder, and gray boxes when they are not. The script says which.
 
 **The web needs** `npm ci` in `web/`, the generated files (`npm run wasm`) and Playwright's Chromium
-(`npx playwright install chromium`). The script says which of them is missing. All 128 screens take about four minutes.
+(`npx playwright install chromium`). The script says which of them is missing. All 132 screens take about four minutes.
 
 **Compare runs of one machine only.** Another system has other fonts, and then every picture differs. Chromium does not
 draw each edge alike when it draws a very long pane, so now and then a `-full` picture is marked for a few pixels.
@@ -78,6 +78,7 @@ elsewhere keeps the id. When it is only a part of another screen, the reason is 
 A test on each client holds its pictures to the list. The web's is `web/screens/captures.test.ts`, and the terminal's is in
 `crates/mush-net-ssh/src/tui/screens.rs`. Unity's is `unity/Assets/_TacSim/Scripts/Tests/ScreenTests.cs`: CI opens each of
 its screens there and checks that the window, its tab and its words are on the screen. CI has no editor and takes no picture.
+What a screen destroyed equals null there and takes no words, as in the editor.
 
 ## Adding a screen of the web
 

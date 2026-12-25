@@ -28,12 +28,13 @@ export const ROLL: Frame = parts.roll;
 export const OTHER_FEEDS: Record<string, Frame> = parts.feeds;
 export const MINDS = parts.minds;
 export const MIND: Frame = parts.mind;
+/** What `mind.bulk` answers: the runs of the proving bench, and the report on one of them when it is asked for. */
+export const PROVING: Frame = parts.proving;
 
 /** What the server prints for the typed commands whose answer a window reads or shows. */
 export const PRINTED: Record<string, string[]> = {
   // As `help` answers: the title is one line, and the rest of the file is one more.
   "help trade": [tradeHelp.slice(2, tradeHelp.indexOf("\n")), tradeHelp.slice(tradeHelp.indexOf("\n")).trim()],
-  ...parts.printed,
   "+chronicle": parts.chronicle,
 };
 
