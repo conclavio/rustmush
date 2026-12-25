@@ -4736,36 +4736,17 @@ namespace TacSim.Core
             RequestPortTradeRefresh();
         }
 
-        public void SendRawWireCommand(string cmd)
+        /// <summary>
+        /// Whether the line of a button goes out now. An act that spends or ends something waits for a second press when
+        /// its window has not asked for one (Q-53-7).
+        /// </summary>
+        private bool GoesOut(string cmd) => TacSimSecondPress.GoesOut(cmd, says =>
         {
-            if (string.IsNullOrWhiteSpace(cmd)) return;
-            if (Audio != null) Audio.PlayForCommandLine(cmd);
-
-            string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
-            if (Hud != null)
-            {
-                Hud.AppendLogLine($"<color=#66CCFF>> {safeCmd}</color>");
-                if (Hud.IsModalOpen)
-                    Hud.AppendModalResponseLine($"<color=#66CCFF>> {safeCmd}</color>", resetPreviousResponses: true);
-            }
-
-            OnCommandDispatched?.Invoke(cmd);
-
-            if (_ws != null && _ws.IsConnected)
-            {
-                FlushPendingRoomMovesBeforeAction();
-                _navWalker.Cancel();
-                var inferredEmote = CharacterVisualSpawner.InferEmoteFromCommand(cmd);
-                if (inferredEmote != CharacterEmoteKind.None)
-                    Player?.TriggerEmote(inferredEmote, inferredEmote == CharacterEmoteKind.Interact ? 1.5f : 2.1f);
-                _ws.SendLine(cmd);
-            }
-            else
-            {
-                _navWalker.Cancel();
-                LogDisconnectedCommandNotice();
-            }
-        }
+            if (Audio != null) Audio.PlayUiClick();
+            if (Hud == null) return;
+            Hud.ShowTradeNote(says);
+            Hud.FloatingCallouts?.ShowCallout(says, new Color(1f, 0.80f, 0.40f, 1f), TacSimSecondPress.WindowSeconds);
+        });
 
         private void LogDisconnectedCommandNotice()
         {
@@ -5096,6 +5077,7 @@ namespace TacSim.Core
                     return;
                 }
                 string contestCmd = TacSimSpaceCombatTactics.BuildMineContestCommand(contestRock);
+                if (!GoesOut(contestCmd)) return;
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(contestCmd);
                 else
@@ -5195,6 +5177,7 @@ namespace TacSim.Core
                 return;
             }
 
+            if (!GoesOut(cmd)) return;
             if (Audio != null)
             {
                 Audio.PlayForCommandLine(cmd);

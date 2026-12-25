@@ -90,7 +90,7 @@ namespace TacSim.UI
         public bool IsSurfaceDumpVisible => _surfDumpBtn != null && _surfDumpBtn.gameObject.activeSelf;
         public bool IsSurfaceDumpInteractable => _surfDumpBtn != null && _surfDumpBtn.gameObject.activeSelf && _surfDumpBtn.interactable;
         public string SurfaceDumpLabelSnapshot => _surfDumpBtnLbl != null ? _surfDumpBtnLbl.text : string.Empty;
-        public bool IsSurfaceDumpArmed => _surface != null && _twice.IsArmed("surface:dump", SurfaceDumpNames);
+        public bool IsSurfaceDumpArmed => _surface != null && _twice.IsArmed(SurfaceLine("surface:dump"), SurfaceDumpNames);
         private string SurfaceDumpNames => $"rig {_surface.AddressedRigSlot}, {_surface.HopperLoadedTonnes}t";
         public bool TriggerSurfaceLaunchForTests()
         {
@@ -3791,7 +3791,9 @@ namespace TacSim.UI
             _spaceStakeClaimBtn = CreateBtn(rowMine.transform, "STAKE CLAIM", new Color(0.24f, 0.42f, 0.26f), () => OnCommandRequested?.Invoke("space:mine_stake"));
             _spaceContestClaimBtn = CreateBtn(rowMine.transform, "CONTEST", new Color(0.46f, 0.26f, 0.16f), () =>
             {
-                if (!_twice.Press("space:mine_contest", _space != null ? _space.AuthoritativeMatchedRockId : string.Empty, _spaceContestClaimBtn, "CONTEST", "CONFIRM CONTEST"))
+                string rock = _space != null ? _space.SelectedRockId : null;
+                string contest = string.IsNullOrEmpty(rock) ? "space:mine_contest" : TacSimSpaceCombatTactics.BuildMineContestCommand(rock);
+                if (!_twice.Press(contest, _space != null ? _space.AuthoritativeMatchedRockId : string.Empty, _spaceContestClaimBtn, "CONTEST", "CONFIRM CONTEST"))
                     return;
                 OnCommandRequested?.Invoke("space:mine_contest");
             });
@@ -5889,7 +5891,7 @@ namespace TacSim.UI
             _surfScrapBtn = CreateBtn(fieldDepthRow.transform, "SCRAP", new Color(0.50f, 0.22f, 0.16f), () =>
             {
                 string rig = _surface != null ? $"rig {_surface.AddressedRigSlot}" : string.Empty;
-                if (!_twice.Press("surface:scrap", rig, _surfScrapBtn, "SCRAP", "CONFIRM")) return;
+                if (!_twice.Press(SurfaceLine("surface:scrap"), rig, _surfScrapBtn, "SCRAP", "CONFIRM")) return;
                 OnCommandRequested?.Invoke("surface:scrap");
             });
             _surfScrapBtnLbl = _surfScrapBtn.GetComponentInChildren<Text>();
@@ -5930,11 +5932,15 @@ namespace TacSim.UI
             _surfaceHudRoot.SetActive(false);
         }
 
+        /// <summary>What a button of the rig sends to the server.</summary>
+        private string SurfaceLine(string word) =>
+            TacSim.Core.TacSimGameCoordinator.ResolveSurfaceCommand(word, _surface != null ? _surface.AddressedRigSlot : 1);
+
         private void HandleSurfaceDumpClick()
         {
             if (_surface == null || !_surface.RigOnGround || _surface.HopperLoadedTonnes <= 0)
                 return;
-            if (_twice.Press("surface:dump", SurfaceDumpNames, _ => RefreshSurfaceDumpButton()))
+            if (_twice.Press(SurfaceLine("surface:dump"), SurfaceDumpNames, _ => RefreshSurfaceDumpButton()))
                 OnCommandRequested?.Invoke("surface:dump");
         }
 

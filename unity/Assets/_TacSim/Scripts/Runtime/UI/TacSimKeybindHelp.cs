@@ -24,6 +24,9 @@ namespace TacSim.UI
         private static readonly string[] ArenaPresetCommands = { "scan", "emcon", "order all engage", "speed 0" };
 
         public event Action<string, string> OnMacroTriggered; // (slotLabel, command)
+        /// <summary>The four cards. A test reads the code that takes the keys and fails for one that its card does not have.</summary>
+        public string WindowKeybindCardSnapshot { get; private set; } = string.Empty;
+        public string WalkKeybindCardSnapshot { get; private set; } = string.Empty;
         public string SpaceKeybindCardSnapshot { get; private set; } = string.Empty;
         public string ArenaKeybindCardSnapshot { get; private set; } = string.Empty;
 
@@ -84,28 +87,34 @@ namespace TacSim.UI
 
             // Top: 2x2 Keybind Reference Grid
             var grid = CreatePanel(_modalRoot.transform, "KeybindColumns", new Vector2(0f, 0.44f), new Vector2(1f, 1f), new Vector2(16f, 6f), new Vector2(-16f, -48f), Color.clear);
+            WindowKeybindCardSnapshot =
+                "<b>[Ctrl+K]</b> Quick Command & Fast-Travel Palette\n" +
+                "<b>[C]</b> Pilot/Ship Sheet   <b>[I]</b> Inventory   <b>[M]</b> Solar Orrery   <b>[G]</b> Ground Survey\n" +
+                "<b>[N]</b> 3D Wayfinder Directory & Room Roster   <b>[T]</b> Contacts\n" +
+                "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
+                "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
+                "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)   <b>[? / F1]</b> Keys\n" +
+                "<b>[Shift+F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen\n" +
+                "<b>[Esc]</b> Close Window   <b>[Tab]</b> Next Field at Login   <b>[Ctrl+M]</b> Mute";
             BuildKeybindCard(
                 grid.transform,
                 "MMORPG INTERFACE & WINDOWS",
                 new Vector2(0f, 0.51f), new Vector2(0.495f, 1f),
-                "<b>[Ctrl+K]</b> Quick Command & Fast-Travel Palette\n" +
-                "<b>[C]</b> Pilot/Ship Sheet   <b>[M]</b> Solar Orrery   <b>[G]</b> Ground Survey\n" +
-                "<b>[N]</b> 3D Wayfinder Directory & Room Roster\n" +
-                "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
-                "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
-                "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)   <b>[?]</b> Keys\n" +
-                "<b>[Shift+F8]</b> Content Studio   <b>[F9]</b> Cinematic HUD   <b>[F10]</b> Minds   <b>[F11]</b> Fullscreen");
+                WindowKeybindCardSnapshot);
 
-            BuildKeybindCard(
-                grid.transform,
-                "STATION & SHIP WALKING",
-                new Vector2(0.505f, 0.51f), new Vector2(1f, 1f),
-                "<b>[W A S D]</b> Walk   <b>[Shift]</b> Sprint\n" +
+            WalkKeybindCardSnapshot =
+                "<b>[W A S D / Arrows]</b> Walk   <b>[Shift]</b> Sprint\n" +
                 "<b>[RMB Drag]</b> Orbit Camera   <b>[Scroll]</b> Zoom\n" +
                 "<b>[E]</b> Interact (NPC / Airlock / Helm / Desk)\n" +
                 "<b>[1–9]</b> Trigger Numbered Action Hotbar\n" +
                 "<b>[Minimap Click]</b> Plot 3D Holo Wayfinder Trail\n" +
-                "<b>[Enter / Up / Down]</b> Chat & Command History");
+                "<b>[Enter / Up / Down]</b> Chat & Command History\n" +
+                "An act that spends or ends something asks for a second press.";
+            BuildKeybindCard(
+                grid.transform,
+                "STATION & SHIP WALKING",
+                new Vector2(0.505f, 0.51f), new Vector2(1f, 1f),
+                WalkKeybindCardSnapshot);
 
             string spaceCardBody =
                 "<b>[V]</b> Next View   <b>[Z / = / -]</b> Holo Zoom   <b>[, / .]</b> or <b>[A / D]</b> Turn Holo\n" +
@@ -123,12 +132,13 @@ namespace TacSim.UI
                 spaceCardBody);
 
             string arenaCardBody =
-                "<b>[W A S D]</b> Drive / Helm   <b>[1–4 / 0 / X]</b> Throttle / Stop\n" +
+                "<b>[W A S D / Arrows]</b> Drive / Helm   <b>[1–4 / 0 / X]</b> Throttle / Stop\n" +
                 "<b>[LMB Unit]</b> Lock   <b>[Shift+LMB / Minimap]</b> Drive Cell\n" +
                 "<b>[Space]</b> Fire   <b>[G]</b> Volley   <b>[F/Shift+F]</b> Hold/Auto   <b>[Tab]</b> Cycle\n" +
                 "<b>[N]</b> Scan   <b>[M]</b> EMCON   <b>[L]</b> Auto-Lock   <b>[V/Q]</b> Cam/Optics\n" +
                 "<b>[Y/Shift+N]</b> Wilco/Neg   <b>[Z]</b> Startup   <b>[F5–F8]</b> Macros\n" +
-                "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Hit  [W/Shift+W] Wreck  [R] 0:00  [1–6/Tab] Unit";
+                "<b>Replay:</b> [Space] Play  [←/→] KF  [[/]] Hit  [W/Shift+W] Wreck  [R] 0:00  [1–6/Tab] Unit\n" +
+                "[- / +] Speed  [G] Most Hits  [0] Start  [Shift+R] End  [V/Q] Cam/Optics";
             ArenaKeybindCardSnapshot = arenaCardBody;
             BuildKeybindCard(
                 grid.transform,

@@ -5311,6 +5311,8 @@ namespace TacSim.UI
             RecordCommandHistory(line);
             _chatInput.text = string.Empty;
             SetComposingState(false);
+            // What the player typed is no press of a button.
+            TacSimSecondPress.LetGo(line);
             OnCommandSubmitted?.Invoke(line);
         }
 

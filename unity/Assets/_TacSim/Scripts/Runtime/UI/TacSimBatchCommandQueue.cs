@@ -103,6 +103,8 @@ namespace TacSim.UI
             public string[] Words;
             public Kind Kind;
             public Action<string> Send;
+            /// <summary>The press that began the run has asked for it, or it needs none.</summary>
+            public bool MayGo;
         }
 
         private readonly List<Act> _acts = new List<Act>();
@@ -138,7 +140,7 @@ namespace TacSim.UI
                 var words = command.Trim().Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Select(word => word.Split('=')[0]).ToArray();
                 if (!Kinds.TryGetValue(words[0], out var kind)) throw new ArgumentException($"no section shows that {words[0]} is done");
                 if (Feeds != null && !_acts.Exists(act => act.Kind == kind)) _shown.Add(Feeds.Show(kind.Feed, new[] { kind.Section }, kind.Params));
-                _acts.Add(new Act { Command = command.Trim(), Words = words, Kind = kind, Send = send });
+                _acts.Add(new Act { Command = command.Trim(), Words = words, Kind = kind, Send = send, MayGo = TacSimSecondPress.MayGo(command) });
             }
             if (!IsInFlight) return;
             if (onEnd != null) _onEnd.Add(onEnd);
@@ -198,6 +200,7 @@ namespace TacSim.UI
             _before = act.Kind.Reads(section, act.Words);
             _waitsSince = null;
             _sent++;
+            if (act.MayGo) TacSimSecondPress.LetGo(act.Command);
             act.Send?.Invoke(act.Command);
             Feeds.Refresh(act.Kind.Feed, act.Kind.Section);
         }

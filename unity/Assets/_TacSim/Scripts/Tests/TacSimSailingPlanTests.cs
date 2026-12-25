@@ -197,6 +197,8 @@ namespace TacSim.Tests
             PressPlan("Refresh");
             _server.Pass(AnsweredMs);
             Press("+ Bunker Fuel (fill)");
+            CollectionAssert.IsEmpty(_sent, "a docked ship buys at once, so it takes a second press");
+            Press("+ Bunker Fuel (fill)");
             CollectionAssert.AreEqual(new[] { "+ship/order buy propellant fill" }, _sent);
         }
 

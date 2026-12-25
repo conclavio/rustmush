@@ -218,6 +218,9 @@ namespace TacSim.Tests
             Assert.AreEqual(lots.Count(row => !row.Bool("is_listed")) + 1, Desk.PostTarget.Buttons.Count);
             Desk.PostTarget.Buttons[0].onClick.Invoke();
             Assert.AreEqual($"{What(free)}, in {free.Str("vault_name")}", Desk.PostTarget.Shown);
+            // The helper presses past the button that asks with its own words, and the way out asks then.
+            Desk.TriggerPersonalPostSubmitForTests();
+            CollectionAssert.IsEmpty(_sent);
             Desk.TriggerPersonalPostSubmitForTests();
             CollectionAssert.AreEqual(new[] { $"+market/post {free.Str("lot")} price=25000 days=7" }, _sent);
             Desk.PostTarget.Buttons[Desk.PostTarget.Buttons.Count - 1].onClick.Invoke();
