@@ -2567,7 +2567,13 @@ namespace TacSim.World
             }
 
             // Sync visible NPCs & remote players in the room `rv` actually describes (filtering out disabled/dormant placeholders)
-            SyncRoomOccupants(rv, selfActorId, matched ? resolvedEntry : ActiveRoomEntryId);
+            SyncPeople(rv, selfActorId, matched ? resolvedEntry : ActiveRoomEntryId);
+        }
+
+        /// <summary>The figures of the people in the room `entry`, and nothing else of the view.</summary>
+        public void SyncPeople(MushRoomView rv, string selfActorId, string entry)
+        {
+            SyncRoomOccupants(rv, selfActorId, entry);
             // The people are new; the marks over them come in a frame of their own.
             ApplyQuestMarkers(_lastQuestMarkers, _step6RigRecoveryBlocked);
         }

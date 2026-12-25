@@ -576,6 +576,8 @@ namespace TacSim.UI
         }
 
         public bool IsRoomNpcAddressBarVisible => _roomNpcAddressRow != null && _roomNpcAddressRow.activeSelf;
+        /// <summary>Everybody whom the TALK chips are for.</summary>
+        internal IReadOnlyList<string> RoomNpcNames => _roomNpcNames;
         public IReadOnlyList<string> VisibleRoomNpcChipLabelsForTests
         {
             get
@@ -10534,6 +10536,9 @@ namespace TacSim.UI
         internal string DetailModalWords => _modalBaseIntro;
 
         internal void SendCommand(string command) => OnCommandSubmitted?.Invoke(command);
+
+        /// <summary>The person of the open talk window, or null.</summary>
+        internal string OpenTalkName => IsDetailModalOpen ? _activeNpcTargetName : null;
 
         internal bool IsDetailModalOpen => _modalPanel != null && _modalPanel.activeSelf;
 

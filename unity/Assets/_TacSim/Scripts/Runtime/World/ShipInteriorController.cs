@@ -1614,8 +1614,12 @@ namespace TacSim.World
             if (rv.TacSim != null && !string.IsNullOrEmpty(rv.TacSim.Port))
                 ApplyVistaPortTheme(rv.TacSim.Port);
 
-            SyncCompartmentOccupants(rv, selfActorId, resolvedComp);
+            SyncPeople(rv, selfActorId);
         }
+
+        /// <summary>The figures of the people in the compartment where the player stands, and nothing else of the view.</summary>
+        public void SyncPeople(MushRoomView rv, string selfActorId) =>
+            SyncCompartmentOccupants(rv, selfActorId, ActiveCompartmentId);
 
         public void SetAlertLevel(ShipAlertLevel level)
         {
