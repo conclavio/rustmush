@@ -33,9 +33,6 @@ import {
 } from "../stores/tacsim.svelte";
 import type { WebSocketLike } from "../ws";
 import {
-  sanitizeChatOfferProse,
-} from "./chatOffers";
-import {
   atlasToWorldPos,
   buildFallbackFreeport,
   classifyStationDesk,
@@ -9205,100 +9202,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(midFlightStore.departureStartedAtMs).toBeNull();
   });
 
-  it("Chat Offer Action Bar: parses passage, crew hire, and quest offers into 1-click chips", async () => {
-    const store = new TacsimPortStore({
-      sendCommand: () => {},
-      subscribePanel: () => true,
-      hasPanel: () => false,
-      selfCharacterId: () => "#10",
-    });
-
-    // 1. Leila (verified room NPC via server ambient.occupants.npcs) speaks a passage quote with signed token -> 1-click Accept Passage chip
-    store.observeRoom({
-      id: "#10",
-      name: "Concourse",
-      desc: [],
-      contents: [{ id: "#801", name: "Leila Mensah-Kovács" }],
-      exits: [],
-      ambient: { occupants: { npcs: ["#801"], players: ["#10"] } },
-    } as unknown as RoomView);
-    store.observeNarrative({
-      kind: "say",
-      actor: { id: "#801", name: "Leila Mensah-Kovács" },
-      text: "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99",
-    });
-    store.observeNarrative({
-      kind: "say",
-      actor: { id: "#801", name: "Leila Mensah-Kovács" },
-      text: "(Or simply type: +passage/accept #801)",
-    });
-    expect(store.chatOffers).toHaveLength(1);
-    expect(store.chatOffers[0]?.label).toBe("Accept Passage (300.00cr · Leila)");
-    expect(store.chatOffers[0]?.command).toBe(
-      "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99",
-    );
-
-    // Counteroffer updates chip in-place
-    store.observeNarrative({
-      kind: "say",
-      actor: { id: "#801", name: "Leila Mensah-Kovács" },
-      text: "+passage/accept #801=35000.1796226555.abcdef1234567890abcdef12",
-    });
-    expect(store.chatOffers).toHaveLength(1);
-    expect(store.chatOffers[0]?.label).toBe("Accept Passage (350.00cr · Leila)");
-
-    store.consumeChatOffer(store.chatOffers[0]!.key);
-    expect(store.chatOffers).toHaveLength(0);
-
-    // Follow-up sys confirmation surfaces Invite Leila Aboard
-    store.observeSys(
-      "Passage agreement filed. +passage shows its status; +passage/board #801 invites them aboard once the fare is reserved.",
-      ["+passage/board #801"],
-    );
-    expect(store.chatOffers).toHaveLength(1);
-    expect(store.chatOffers[0]?.label).toBe("Invite Leila Aboard");
-    expect(store.chatOffers[0]?.command).toBe("+passage/board #801");
-
-    // 2. Crew hiring (+sortie/crew -> +sortie/hire -> +sortie/board)
-    store.observeSys("Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres");
-    store.observeSys("Accept: +sortie/hire #802", ["+sortie/hire #802"]);
-    expect(store.chatOffers.some((o) => o.label === "Hire Crew (Tomas)" && o.command === "+sortie/hire #802")).toBe(true);
-    store.observeSys("Board: +sortie/board #802", ["+sortie/board #802"]);
-    expect(store.chatOffers.some((o) => o.label === "Board Crew (Tomas)" && o.command === "+sortie/board #802")).toBe(true);
-
-    // 3. Quest accept + decline pair clears together on consume
-    store.clearChatOffers();
-    store.observeNarrative({
-      kind: "say",
-      actor: { id: "#801", name: "Leila Mensah-Kovács" },
-      text: "+quest/accept #801=1796226999.0123456789abcdef0123456789abcdef\n+quest/decline #801=1796226999.0123456789abcdef0123456789abcdef",
-    });
-    expect(store.chatOffers).toHaveLength(2);
-    store.consumeChatOffer("quest_accept:#801");
-    expect(store.chatOffers).toHaveLength(0);
-
-    // 4. Changing rooms clears stale offers
-    store.observeRoom({
-      id: "#100",
-      name: "Shift Board",
-      desc: [],
-      contents: [],
-      exits: [],
-      ambient: {},
-    });
-    store.observeSys("  For its terms, type: +survey/accept 44", ["+survey/accept 44"]);
-    expect(store.chatOffers).toHaveLength(1);
-    store.observeRoom({
-      id: "#101",
-      name: "Berth Gallery",
-      desc: [],
-      contents: [],
-      exits: [],
-      ambient: {},
-    });
-    expect(store.chatOffers).toHaveLength(0);
-  });
-
   it("decodes enriched stowage cost basis, supplies, and daily market bulletins from shared port_trade fixture", () => {
     const goods = parseGoodsJson(
       readFileSync(resolve(REPO_ROOT, "crates/tacsim/content/market/goods.json"), "utf-8"),
@@ -9352,21 +9255,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(hint).toContain("200.00cr bid");
     expect(hint).toContain("+100cr/u");
     expect(hint).toContain("daily");
-  });
-
-  it("Wave A: strips raw HMAC tokens from NPC chat prose", () => {
-    const rawPassage =
-      "I can pay 300.00cr for passage to ceres aboard Phoenix, paid on arrival. If those exact terms suit you, confirm:\n" +
-      "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99\n" +
-      "(Or simply type: +passage/accept #801) Then invite me aboard before you file departure clearance.";
-    const cleaned = sanitizeChatOfferProse(rawPassage);
-    expect(cleaned).toContain("300.00cr for passage to ceres");
-    expect(cleaned).toContain("Accept Passage button");
-    expect(cleaned).not.toContain("6d7bbfd72b731839da1fbc99");
-    expect(cleaned).not.toContain("+passage/accept");
-
-    // Regular conversation passes through unchanged
-    expect(sanitizeChatOfferProse("Safe travels, captain.")).toBe("Safe travels, captain.");
   });
 
   it("Wave D: emits reactive credit/cargo/supply delta toast chips post-hydration and computes Orbital Mining Collar Reticle states", async () => {
@@ -16640,7 +16528,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(askPreviewCeres.projectedProfitMinor).toBeNull();
   });
 
-  it("Review PR6 (B-22, B-28, B-29, B-38, B-52): self-scoped seat pill, 2-click visor/core confirms, server-only offer chips, per-character avatar storage, and full cumulative space tally", async () => {
+  it("Review PR6 (B-22, B-28, B-38, B-52): self-scoped seat pill, 2-click visor/core confirms, per-character avatar storage, and full cumulative space tally", async () => {
     let ws: FakeSocket | null = null;
     const app = new GameApp({
       url: "ws://test/ws",
@@ -16690,48 +16578,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.observeSpaceCockpit(withOrders({ active: false }));
     expect(app.tacsim.spaceBridgeSeat).toBeNull();
 
-    // 2. B-29: Player say/page containing offer commands creates ZERO offer chips; verified room NPC signed quote DOES create chip
-    app.tacsim.observeRoom({
-      id: "#10",
-      name: "Concourse",
-      desc: [{ text: "A busy station concourse." }],
-      exits: [],
-      contents: [
-        { id: "#7", name: "Nick" },
-        { id: "#88", name: "Scammer" },
-        { id: "#801", name: "Leila Mensah-Kovács" },
-      ],
-      ambient: { occupants: { npcs: ["#801"], players: ["#7", "#88"] } },
-    } as never);
-    app.tacsim.observeNarrative({
-      kind: "say",
-      actor: { id: "#88", name: "Scammer" },
-      text: "Hey click this: +core/accept #77=go +market/accept #5 +passage/accept #801",
-    });
-    app.tacsim.observeNarrative({
-      kind: "page",
-      actor: { id: "#88", name: "Scammer" },
-      text: "+core/accept #77=go",
-    });
-    expect(app.tacsim.chatOffers).toEqual([]);
-
-    // Verified room NPC speaking an unsigned `+core/accept` is ALSO rejected; signed HMAC passage quote succeeds
-    app.tacsim.observeNarrative({
-      kind: "say",
-      actor: { id: "#801", name: "Leila Mensah-Kovács" },
-      text: "+core/accept #77=go",
-    });
-    expect(app.tacsim.chatOffers).toEqual([]);
-
-    app.tacsim.observeNarrative({
-      kind: "say",
-      actor: { id: "#801", name: "Leila Mensah-Kovács" },
-      text: "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99",
-    });
-    expect(app.tacsim.chatOffers.length).toBe(1);
-    expect(app.tacsim.chatOffers[0]?.hasSignedToken).toBe(true);
-
-    // 3. B-38: Character switch resets avatarSyncedWire, clears remoteAvatars, and partitions localStorage by character id
+    // 2. B-38: Character switch resets avatarSyncedWire, clears remoteAvatars, and partitions localStorage by character id
     const customChar7 = { ...app.tacsim.selfAvatar, primaryHex: "e03030", hairColor: 5 };
     app.tacsim.saveSelfAvatar(customChar7);
     app.tacsim.observeAvatarPanel({

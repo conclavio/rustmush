@@ -23,6 +23,8 @@
 
   // The room of a port shows its berths, or the pods of the simulator.
   $effect(() => app.portFeeds.show(PORT_TRADE_FEED, app.tacsim.roomSections));
+  // The rows that the offers point at.
+  $effect(() => app.portFeeds.showAll(app.offers.shown));
 </script>
 
 <div class="scene">
@@ -30,24 +32,26 @@
   <QuestTrackerPanel {app} {onCmd} />
   <TacsimSceneDeck {app} {onCmd} />
   <Scrollback sb={app.scrollback} {onCmd} onLoadOlder={() => app.loadOlderNarrative()} />
-  {#if app.tacsim.chatOffers.length > 0}
+  {#if app.offers.buttons.length > 0}
     <div class="chat-offer-bar" role="region" aria-label="actionable chat offers">
       <span class="chat-offer-tag">Offer</span>
-      {#each app.tacsim.chatOffers as offer (offer.key)}
+      {#each app.offers.buttons as { id, label, names, command, twice, gate } (id)}
         <button
           type="button"
           class="chat-offer-btn"
-          class:secondary={offer.isSecondary}
-          onclick={() => app.fillComposer(offer.command)}
+          disabled={gate.disabled}
+          title={gate.reason ?? `${names} (${command})`}
+          onclick={() => app.press(command, twice ? names : undefined)}
         >
-          {offer.label}
+          {label}
         </button>
+        {#if gate.reason}<span class="chat-offer-reason">{gate.reason}</span>{/if}
       {/each}
       <button
         type="button"
         class="chat-offer-dismiss"
         aria-label="Dismiss chat offers"
-        onclick={() => app.tacsim.clearChatOffers()}
+        onclick={() => app.offers.dismiss()}
       >
         ×
       </button>
@@ -113,9 +117,13 @@
     filter: brightness(1.12);
   }
 
-  .chat-offer-btn.secondary {
-    border-color: var(--border);
-    background: var(--bg-panel);
+  .chat-offer-btn:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .chat-offer-reason {
+    font-size: 0.78rem;
     color: var(--fg-muted, var(--fg));
   }
 

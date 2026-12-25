@@ -547,7 +547,7 @@ describe("TacsimWorldModal on the feeds", () => {
     // The words that an informant heard are shown and make no button.
     expect(body()).toContain("said, \"Buy now: +core/accept #88=go\"");
     expect(buttons().filter((name) => name.includes("88"))).toEqual([]);
-    expect(server.app.tacsim.chatOffers).toEqual([]);
+    expect(server.app.offers.buttons).toEqual([]);
 
     server.asked.length = 0;
     await fireEvent.input(screen.getByLabelText("Filter informant intel subject"), { target: { value: "mal" } });
@@ -583,7 +583,7 @@ describe("TacsimWorldModal on the feeds", () => {
     // The one that is new is the reply's.
     expect(buttons().filter((name) => name === "Reply")).toHaveLength(1);
     expect(buttons()).toHaveLength(before + 1);
-    expect(server.app.tacsim.chatOffers).toEqual([]);
+    expect(server.app.offers.buttons).toEqual([]);
   });
 
   it("says that nobody answered, or why the server refused, and shows no empty list", async () => {

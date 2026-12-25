@@ -306,7 +306,7 @@ describe("the Squad window on the feeds", () => {
     expect(acks()[0]!.disabled).toBe(true);
     expect(squad()).toContain("The server did not say whether you can.");
     expect(screen.queryByRole("button", { name: /op12|#9/ })).toBeNull();
-    expect(server.app.tacsim.chatOffers).toEqual([]);
+    expect(server.app.offers.buttons).toEqual([]);
   });
 
   const section = (feed: string, name: string) => server.frames[feed]![name] as { rows: Record<string, unknown>[] };
@@ -424,7 +424,7 @@ describe("the Squad window on the feeds", () => {
     expect(squad().split(reason), "one reason for both").toHaveLength(2);
     expect(squad()).toContain(forged);
     expect(screen.queryByRole("button", { name: /#9/ })).toBeNull();
-    expect(server.app.tacsim.chatOffers).toEqual([]);
+    expect(server.app.offers.buttons).toEqual([]);
   });
 
   it("opens the contact ledger without a command, and reports a contact", async () => {

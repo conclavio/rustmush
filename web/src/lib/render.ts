@@ -246,6 +246,10 @@ export function narrativeLine(
   }
 }
 
+/** The tag of words that another person wrote (`mush_proto::PLAYER_TEXT_TAG`). They are shown, and nothing is read from
+ * them. */
+export const PLAYER_TEXT_TAG = "player_text";
+
 /** Whether `text` is a one-line roll narration: its first span is tagged
  * `roll` (interface plan I3). */
 export function isRollNarration(text: RichText): boolean {

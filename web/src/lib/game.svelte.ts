@@ -33,6 +33,7 @@ import {
   narrativeClasses,
   narrativeLine,
   plainText,
+  PLAYER_TEXT_TAG,
   renderRich,
   roomLines,
 } from "./render";
@@ -60,11 +61,6 @@ import { OBSERVER_FEED, REPLAY_FEED, decodeReplayGrid } from "./replay";
 import type { PixelModule } from "./pixel/wasm";
 
 import { exitCommand, exitKeys, type NavIntent } from "./keys";
-import {
-  playerTextIn,
-  sanitizeChatOfferProse,
-  serverOffersIn,
-} from "./tacsim/chatOffers";
 import { isFriendlyGroundContact, isNeutralGroundContact } from "./tacsim/groundCombatTactics";
 import {
   paletteEntries,
@@ -142,6 +138,7 @@ import { tacsimAudio } from "./tacsim/audio";
 import { actOf } from "./tacsim/acts";
 import { AVATAR_FEED } from "./tacsim/avatar";
 import { mayGo, SecondPress } from "./tacsim/secondPress.svelte";
+import { OFFERS_FEED, OfferStore } from "./tacsim/offers.svelte";
 import { VoidOffer } from "./tacsim/voidOffer.svelte";
 import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./tacsim/trade";
 import {
@@ -421,6 +418,8 @@ export class GameApp {
   planDraft = new PlanDraftStore((command) => this.submit(command));
   /** The void that the server offers after friendly fire, until the next command. */
   voidOffer = new VoidOffer(this.portFeeds);
+  /** What is offered to the player, for the buttons near the chat (`panel.offers`). */
+  offers = new OfferStore(this.portFeeds);
   /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`, `tacsim.marks`). */
   quests = new QuestsStore();
 
@@ -707,6 +706,7 @@ export class GameApp {
     this.portFeeds.clear();
     this.planDraft.forget();
     this.voidOffer.clear();
+    this.offers.clear();
     this.quests.reset();
     this.paletteEntries = [];
     this.paletteSelected = 0;
@@ -753,24 +753,19 @@ export class GameApp {
       this.tacsim.observeComposing(env.d);
     });
     c.on("narrative", (env) => {
-      // Capture chat offers on the raw payload first, then strip raw HMAC tokens from prose.
       this.tacsim.observeNarrative(env.d);
       const actor = env.d.actor ?? null;
-      const rawPlain = plainText(env.d.text);
-      const cleanPlain = sanitizeChatOfferProse(rawPlain);
-      const displayText: RichText =
-        cleanPlain !== rawPlain ? [{ text: cleanPlain }] : env.d.text;
       // Speech and action group under a speaker header (I5); emits, OOC
       // and the one-line roll narration stand alone.
       const roll = env.d.kind === "emit" && isRollNarration(env.d.text);
       const groupable = actor !== null && groupsBySpeaker(env.d.kind);
       this.scrollback.push(
         narrativeClasses(env.d.kind, roll),
-        [narrativeLine(env.d.kind, actor, displayText)],
+        [narrativeLine(env.d.kind, actor, env.d.text)],
         env.ts,
         {
           speaker: actor ? { id: actor.id, name: actor.name } : null,
-          body: groupable ? [narrativeBody(env.d.kind, displayText)] : null,
+          body: groupable ? [narrativeBody(env.d.kind, env.d.text)] : null,
           groupable,
           seq: env.seq,
         },
@@ -778,13 +773,8 @@ export class GameApp {
     });
     c.on("sys", (env) => {
       const plain = plainText(env.d);
-      this.tacsim.observeSys(plain, serverOffersIn(env.d), playerTextIn(env.d));
-      const cleanPlain = sanitizeChatOfferProse(plain);
-      if (cleanPlain !== plain) {
-        this.scrollback.pushText("ev-sys ev-demoted", cleanPlain, env.ts);
-      } else {
-        this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
-      }
+      this.tacsim.observeSys(plain, env.d.some((span) => span.tag === PLAYER_TEXT_TAG));
+      this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
       // …and, while seated, the cockpit's notices ring too (16b cut B.1): a
       // pilot kept on screen 0 reads `Locking BA.` or a usage line there,
       // where the scrollback is not mounted. Every `Sys` line but one kind —
@@ -848,6 +838,7 @@ export class GameApp {
         this.portFeeds.clear();
         this.planDraft.forget();
         this.voidOffer.clear();
+        this.offers.clear();
       }
       this.session.character = env.d.character;
       this.session.account = env.d.account;
@@ -910,6 +901,7 @@ export class GameApp {
    * actions through its own resync guard. */
   #hydrate(): void {
     this.portFeeds.connected();
+    this.offers.connected();
     // Likewise a backlog page requested on a previous socket never arrives
     // (I12): release the in-flight latch on every hello. Same rule for the
     // unit feed's coalesced resync (I8) — a request armed on a previous
@@ -1456,6 +1448,12 @@ export class GameApp {
       this.presence.applyThinking(d.data, Date.now());
     } else if (d.feed === PANEL_CHANGED_FEED) {
       this.portFeeds.changed(d.data);
+    } else if (d.feed === OFFERS_FEED) {
+      const waits = this.twice.waiting?.sends;
+      const offered = this.offers.has(waits);
+      this.offers.observe(d.data);
+      // What waited for its second press is over.
+      if (offered && !this.offers.has(waits)) this.twice.disarm();
     } else if (d.feed === PLAN_FEED) {
       this.planDraft.observe(d.data);
     } else if (d.feed === PORT_TRADE_FEED) {
@@ -1469,6 +1467,7 @@ export class GameApp {
       }
     } else if (d.feed === QUESTS_FEED) {
       if (d.kind === "keyframe") {
+        this.offers.observeQuests(d.data);
         const milestones = this.quests.applyFrame(d.data, this.#liveQuestStowage());
         this.#emitQuestMilestones(milestones);
       }
@@ -1901,11 +1900,11 @@ export class GameApp {
     queueMicrotask(() => this.composer?.focus(prefill));
   }
 
-  /** Put a chat chip's command in the box and send nothing (Q-53-6). What was typed there goes
+  /** Put the first words of a command in the box and send nothing. What was typed there goes
    * to the history. A hidden prompt keeps its box: its text must not reach the history. */
   fillComposer(command: string): void {
     if (this.session.masked) {
-      this.#localNotice("Answer the prompt first. The offer stays.");
+      this.#localNotice("Answer the prompt first.");
       this.focusComposer();
       return;
     }
@@ -3592,11 +3591,12 @@ export class GameApp {
   /**
    * **Sends the line of a button, a chip, a card or a row of the palette.** One that spends or ends something, by the
    * server's list, goes out on a second press (Q-53-7). A desk that has asked already with its own figures is not asked
-   * again. A line that the player typed goes to `submit`.
+   * again. A line that the player typed goes to `submit`. A button that knows more than the list gives its own
+   * `names`, and then it always asks.
    */
-  press(line: string): void {
-    const act = actOf(line);
-    if (act !== null && !mayGo(line) && !(this.twice.press(line, act.says) && mayGo(line))) return;
+  press(line: string, names = actOf(line)?.says): void {
+    const asked = actOf(line) !== null && mayGo(line);
+    if (names !== undefined && !asked && !(this.twice.press(line, names) && mayGo(line))) return;
     this.submit(line);
   }
 
@@ -3618,7 +3618,6 @@ export class GameApp {
       this.#localNotice("Not connected — command dropped.");
       return;
     }
-    this.tacsim.chatOfferSent(trimmed);
   }
 
   /**
