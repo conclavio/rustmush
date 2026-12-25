@@ -443,16 +443,32 @@ namespace TacSim.UI
         public string ReleaseClaimButtonLabelSnapshot => _releaseClaimBtnLbl != null ? _releaseClaimBtnLbl.text : string.Empty;
         public bool IsReleaseClaimArmed => _twice.IsArmed(_releaseClaimCmd, _releaseClaimKey);
 
+        /// <summary>True, and the player is told so, while a run of commands is on its way. The server refuses another act on a claim until it is over.</summary>
+        private bool WaitsForRun()
+        {
+            if (!BatchQueue.IsInFlight && _tradeState?.IsRunOut != true) return false;
+            ShowNote("Not sent: the commands before this one are still on their way. Try again in a moment.");
+            return true;
+        }
+
+        /// <summary>It stands in the footer until the chart is drawn again.</summary>
+        private void ShowNote(string text)
+        {
+            if (_footerText != null) _footerText.text = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
+        }
+
         private bool DispatchRenewReadyClaims()
         {
             if (_renewableClaimCmds.Count == 0 && string.IsNullOrEmpty(_renewClaimCmd))
                 return false;
+            if (WaitsForRun()) return false;
             // Review B-85: Require 2-click confirmation before paying/renewing claims.
             if (!_twice.Press(RenewCommands, string.Empty, _ => RefreshRenewClaimButtonVisuals())) return false;
             if (_renewableClaimCmds.Count > 0)
             {
                 // Review B-86: Pace multi-claim renewals sequentially on server receipts.
-                BatchQueue.Enqueue(_renewableClaimCmds, cmd => OnCommandRequested?.Invoke(cmd));
+                BatchQueue.Enqueue(_renewableClaimCmds, cmd => OnCommandRequested?.Invoke(cmd),
+                    onAbort: (reason, dropped) => ShowNote($"Stopped: {reason} Not sent: {dropped}."));
                 return true;
             }
             if (!string.IsNullOrEmpty(_renewClaimCmd))
@@ -502,6 +518,7 @@ namespace TacSim.UI
         {
             if (string.IsNullOrEmpty(_releaseClaimKey) || string.IsNullOrEmpty(_releaseClaimCmd))
                 return false;
+            if (WaitsForRun()) return false;
             if (!_twice.Press(_releaseClaimCmd, _releaseClaimKey, _ => RefreshReleaseClaimButtonVisuals())) return false;
             OnCommandRequested?.Invoke(_releaseClaimCmd);
             return true;

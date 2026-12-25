@@ -5474,6 +5474,23 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.GroundChart.NotifyBatchReceiptForTests());
                 CollectionAssert.Contains(emitted, "+claim/renew occator_rim B go");
 
+                // Nothing goes out beside a run, neither its own again nor another, and a run that stops says so.
+                string Footer() => string.Join("\n", rootGo.GetComponentsInChildren<Text>(true).Select(t => t.text));
+                Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
+                Assert.IsFalse(hud.GroundChart.TriggerReleaseClaimForTests() || hud.GroundChart.TriggerReleaseClaimForTests());
+                Assert.AreEqual((2, 0), (emitted.Count, hud.GroundChart.BatchQueue.PendingCount));
+                StringAssert.Contains("Not sent: the commands before this one are still on their way.", Footer());
+                hud.GroundChart.NotifyBatchReceiptForTests();
+                trade.SupplyRun = new TacSimBatchCommandQueue();
+                trade.SupplyRun.Enqueue(new[] { "+market/buy 1=1" }, _ => { });
+                Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
+                Assert.AreEqual(2, emitted.Count);
+                trade.SupplyRun.Clear();
+                Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
+                Assert.AreEqual(3, emitted.Count);
+                hud.GroundChart.BatchQueue.ObserveServerLine("That claim is not yours.", isError: true);
+                StringAssert.Contains("Stopped: That claim is not yours. Not sent: 1.", Footer());
+
                 // 1-click Work Floor navigator targets Kerwan Floor block A (-25t) using canonical venue key (`kerwan`)
                 emitted.Clear();
                 Assert.IsTrue(hud.GroundChart.IsWorkUnworkedClaimButtonVisible);
