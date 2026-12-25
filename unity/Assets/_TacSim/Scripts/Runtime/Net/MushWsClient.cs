@@ -63,6 +63,8 @@ namespace TacSim.Net
 
         /// <summary>The sections of the port feeds that the open windows show (doc 53 unit CL.20b).</summary>
         public PortFeedStore PortFeeds { get; }
+        /// <summary>What is offered to the player now (`panel.offers`).</summary>
+        public PanelOffers Offers { get; }
 
         /// <summary>The store's number of each request of this connection that has no reply yet, by the id it was sent with.</summary>
         private readonly Dictionary<ulong, int> _portFeedAsks = new Dictionary<ulong, int>();
@@ -76,6 +78,7 @@ namespace TacSim.Net
             PortFeeds = new PortFeedStore(
                 (ask, feed, queryParams) => _portFeedAsks[SendPanelSubscribe(feed, queryParams)] = ask,
                 nowMs);
+            Offers = new PanelOffers(PortFeeds);
             LatestInstance = this;
             OnInstanceCreated?.Invoke(this);
         }
@@ -194,7 +197,7 @@ namespace TacSim.Net
         public event Action<MushComposingEvent> OnComposingReceived;
         public event Action<List<MushWhoEntry>> OnWhoReceived;
         public event Action<int> OnMailNoticeReceived;
-        public event Action<string, string, IReadOnlyList<string>, PlayerText, bool> OnSystemLineWithMarkupReceived; // (plainText, richMarkup, commands the server offers, how much another person wrote, it answers no command)
+        public event Action<string, string, bool, bool> OnSystemLineWithMarkupReceived; // (plainText, richMarkup, another person wrote a part of it, it answers no command)
         public event Action<string> OnSystemLineReceived;
         public event Action<string, JsonNode> OnPanelUpdated;
         /// <summary>The answer to `+ship/order check` or `+ship/order file`. It is pushed to the connection that sent the command.</summary>
@@ -367,6 +370,7 @@ namespace TacSim.Net
                     _viewCursors.Clear();
                     _advertisedPanels.Clear();
                     PortFeeds.Clear();
+                    Offers.Clear();
                 }
 
                 await OpenSocketInternalAsync(isReconnect: !resetResume && _lastSeq > 0);
@@ -842,6 +846,7 @@ namespace TacSim.Net
                         }
                     }
                     PortFeeds.Connected();
+                    Offers.Connected();
                     SubscribeStandardPanels();
                     OnHelloReceived?.Invoke();
                     break;
@@ -853,6 +858,7 @@ namespace TacSim.Net
                         _lastSeq = 0;
                         _panelFeeds.Clear();
                         _viewCursors.Clear();
+                        Offers.Connected();
                         if (!_subscribedForCurrentSocket)
                             SubscribeStandardPanels();
                         // The server shows the room by itself at each attach. A command would end an open void offer.
@@ -864,7 +870,9 @@ namespace TacSim.Net
                 case "session_info":
                     string lastCharacter = ActiveCharacter?.Id;
                     ActiveCharacter = MushProtocol.ParseObjRef(d["character"]);
-                    if (ActiveCharacter?.Id != lastCharacter) PortFeeds.Clear();
+                    if (ActiveCharacter?.Id == lastCharacter) break;
+                    PortFeeds.Clear();
+                    Offers.Clear();
                     break;
 
                 case "ping":
@@ -900,7 +908,7 @@ namespace TacSim.Net
                     string sysRich = MushProtocol.RenderRichTextToUnityMarkup(d);
                     if (!string.IsNullOrEmpty(sysPlain))
                     {
-                        OnSystemLineWithMarkupReceived?.Invoke(sysPlain, sysRich, MushProtocol.ServerOffersIn(d), MushProtocol.PlayerTextIn(d), false);
+                        OnSystemLineWithMarkupReceived?.Invoke(sysPlain, sysRich, MushProtocol.HasPlayerText(d), false);
                         OnSystemLineReceived?.Invoke(sysPlain);
                     }
                     break;
@@ -911,7 +919,7 @@ namespace TacSim.Net
                     if (!string.IsNullOrEmpty(noticePlain))
                     {
                         // A notice can quote a page or a ticket. It is only shown, as on the web.
-                        OnSystemLineWithMarkupReceived?.Invoke($"[NOTICE] {noticePlain}", $"<color=#FFCC66>[NOTICE]</color> {noticeRich}", null, PlayerText.Whole, true);
+                        OnSystemLineWithMarkupReceived?.Invoke($"[NOTICE] {noticePlain}", $"<color=#FFCC66>[NOTICE]</color> {noticeRich}", true, true);
                         OnSystemLineReceived?.Invoke($"[NOTICE] {noticePlain}");
                     }
                     break;
@@ -925,7 +933,7 @@ namespace TacSim.Net
                         ? $"[MAIL] {summary}"
                         : (unread > 0 ? $"[MAIL] You have {unread} unread message(s)." : "[MAIL] New mail notification.");
                     string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(msg)}</color>";
-                    OnSystemLineWithMarkupReceived?.Invoke(msg, rich, null, PlayerText.None, false);
+                    OnSystemLineWithMarkupReceived?.Invoke(msg, rich, false, false);
                     OnSystemLineReceived?.Invoke(msg);
                     break;
                 }
@@ -941,7 +949,7 @@ namespace TacSim.Net
                             names.Add(whoList[i].Name);
                         string plain = $"[WHO] {names.Count} online" + (names.Count > 0 ? ": " + string.Join(", ", names) : ".");
                         string rich = $"<color=#99CCEE>{MushProtocol.EscapeUnityRichText(plain)}</color>";
-                        OnSystemLineWithMarkupReceived?.Invoke(plain, rich, null, PlayerText.None, false);
+                        OnSystemLineWithMarkupReceived?.Invoke(plain, rich, false, false);
                         OnSystemLineReceived?.Invoke(plain);
                     }
                     break;
@@ -953,7 +961,7 @@ namespace TacSim.Net
                     string promptRich = MushProtocol.RenderRichTextToUnityMarkup(d["text"].IsNull ? d : d["text"]);
                     if (!string.IsNullOrEmpty(promptPlain))
                     {
-                        OnSystemLineWithMarkupReceived?.Invoke(promptPlain, promptRich, null, PlayerText.None, false);
+                        OnSystemLineWithMarkupReceived?.Invoke(promptPlain, promptRich, false, false);
                         OnSystemLineReceived?.Invoke(promptPlain);
                     }
                     break;
@@ -964,7 +972,7 @@ namespace TacSim.Net
                     string wxRich = MushProtocol.RenderRichTextToUnityMarkup(d["text"]);
                     if (!string.IsNullOrEmpty(wxPlain))
                     {
-                        OnSystemLineWithMarkupReceived?.Invoke(wxPlain, wxRich, null, PlayerText.None, false);
+                        OnSystemLineWithMarkupReceived?.Invoke(wxPlain, wxRich, false, false);
                         OnSystemLineReceived?.Invoke(wxPlain);
                     }
                     break;
@@ -1018,6 +1026,11 @@ namespace TacSim.Net
                 PortFeeds.Changed(payload);
                 return;
             }
+            if (feed == PanelOffers.Feed)
+            {
+                Offers.Observe(payload);
+                return;
+            }
             if (feed == TacSim.UI.TacSimPlanDraft.Feed)
             {
                 OnPlanAnswered?.Invoke(payload);
@@ -1049,6 +1062,7 @@ namespace TacSim.Net
             var copy = payload != null ? payload.Clone() : JsonNode.NewObject();
             _panelFeeds[feed] = copy;
             PortFeeds.Pushed(feed, copy);
+            if (feed == PanelOffers.QuestsFeed) Offers.ObserveQuests(copy);
             OnPanelUpdated?.Invoke(feed, copy);
         }
 

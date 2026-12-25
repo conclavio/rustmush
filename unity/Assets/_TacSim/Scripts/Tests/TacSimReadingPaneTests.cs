@@ -75,9 +75,9 @@ namespace TacSim.Tests
             Server("The next shuttle leaves at noon.");
             StringAssert.Contains("The next shuttle leaves at noon.", Walls());
             // The marks are those of `read_cmd` in `mush-mail`.
-            _coord.SimulateServerSystemLineForTests("From:    Kira", playerText: PlayerText.Part);
-            _coord.SimulateServerSystemLineForTests("To:      Kira, Pat", playerText: PlayerText.Part);
-            _coord.SimulateServerSystemLineForTests("Meet me at the lock.", playerText: PlayerText.Whole);
+            _coord.SimulateServerSystemLineForTests("From:    Kira", playerText: true);
+            _coord.SimulateServerSystemLineForTests("To:      Kira, Pat", playerText: true);
+            _coord.SimulateServerSystemLineForTests("Meet me at the lock.", playerText: true);
             StringAssert.DoesNotContain("Kira", Walls());
             StringAssert.DoesNotContain("Meet me", Walls());
         }
@@ -149,18 +149,18 @@ namespace TacSim.Tests
             var kira = new MushObjRef { Id = "#12", Name = "Kira" };
             foreach (string kind in new[] { "say", "pose", "emit" })
                 _coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = kind, Actor = kira, Text = "The Registry holds your hull." });
-            _coord.SimulateServerSystemLineForTests("[NOTICE] The game restarts in 5 minutes.", playerText: PlayerText.Whole, unasked: true);
+            _coord.SimulateServerSystemLineForTests("[NOTICE] The game restarts in 5 minutes.", playerText: true, unasked: true);
             Assert.AreEqual(record, world.RecordSummarySnapshot);
 
             Server("The Registry holds the core fitted on the Phoenix impounded.");
             StringAssert.Contains("impounded", world.RecordSummarySnapshot, "the pane still shows what the server answers");
-            _coord.SimulateServerSystemLineForTests("  Mara says it is hers.", playerText: PlayerText.Whole);
+            _coord.SimulateServerSystemLineForTests("  Mara says it is hers.", playerText: true);
             StringAssert.Contains("Mara says it is hers.", world.RecordSummarySnapshot, "a recap is another person's words");
 
             // Whoever opens a letter ends the answer, and the letter is in the log whole.
             _coord.DispatchCommandForTests("@mail id:3");
             Server("MAIL: Message 3 in inbox", "----");
-            _coord.SimulateServerSystemLineForTests("You owe a fine.", playerText: PlayerText.Whole);
+            _coord.SimulateServerSystemLineForTests("You owe a fine.", playerText: true);
             Server("----");
             StringAssert.DoesNotContain("You owe a fine.", world.RecordSummarySnapshot);
             StringAssert.Contains("You owe a fine.", _coord.Hud.ChatLogSnapshot);
