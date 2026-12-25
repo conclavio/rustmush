@@ -273,7 +273,7 @@ namespace TacSim.UI
             _currentCmd = next;
             _currentIsAuthoritative = IsAuthoritativeBatchCommand(next);
             _seenQueued = false;
-            _dispatchedAtUnscaled = UnityEngine.Time.unscaledTime;
+            _dispatchedAtUnscaled = TacSim.Time.unscaledTime;
             _send?.Invoke(next);
             return true;
         }

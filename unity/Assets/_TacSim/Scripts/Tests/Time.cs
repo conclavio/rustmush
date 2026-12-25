@@ -22,13 +22,19 @@ namespace TacSim.Tests
             set => Set(nameof(time), value);
         }
 
+        public static int frameCount
+        {
+            get => UnityEngine.Time.frameCount;
+            set => Set(nameof(frameCount), value);
+        }
+
         public static float realtimeSinceStartup => UnityEngine.Time.realtimeSinceStartup;
 
-        private static void Set(string clock, float value)
+        private static void Set(string clock, object value)
         {
             MethodInfo setter = typeof(UnityEngine.Time).GetProperty(clock).SetMethod;
             if (setter == null) Assert.Ignore("Unity's clock cannot be set. The CI project runs this test.");
-            setter.Invoke(null, new object[] { value });
+            setter.Invoke(null, new[] { value });
         }
     }
 }

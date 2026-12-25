@@ -30,6 +30,8 @@ namespace TacSim.Tests
         public string At;
         /// <summary>Words that the last way brings: they are on the screen after it, and were not there before it.</summary>
         public string Words;
+        /// <summary>The frames in which the answers to the last way come in. Fewer for a screen that goes away by itself.</summary>
+        public int Settle = 60;
 
         public override string ToString() => Id;
     }
@@ -53,6 +55,7 @@ namespace TacSim.Tests
 
         public ScreenStage(ScreenPicture picture)
         {
+            TacSim.Time.StartPicture(DateTimeOffset.FromUnixTimeSeconds(Server.StartedUtc).LocalDateTime);
             // The client starts these two by itself, once, and they would go on with the client of the last picture.
             if (TacSimMindTerminal.ActiveInstance != null) Object.DestroyImmediate(TacSimMindTerminal.ActiveInstance.gameObject);
             if (TacSimContentStudioModal.ActiveInstance != null) Object.DestroyImmediate(TacSimContentStudioModal.ActiveInstance.gameObject);
@@ -99,6 +102,7 @@ namespace TacSim.Tests
             Object.DestroyImmediate(Hud.gameObject);
             Object.DestroyImmediate(Game.gameObject);
             Server.Dispose();
+            TacSim.Time.EndPicture();
         }
 
         /// <summary>Signs in to the game, in a room where some things were said.</summary>

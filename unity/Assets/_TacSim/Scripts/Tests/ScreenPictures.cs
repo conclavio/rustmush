@@ -59,7 +59,7 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "main-key-help", At = "keys", Words = "CONTROLS, KEYBINDS & CUSTOM MACROS", Go = Ways(Press("[F1]")) },
             new ScreenPicture
             {
-                Id = "main-toasts", At = "StationWalk", Words = "IC MAIL: 3 UNREAD",
+                Id = "main-toasts", At = "StationWalk", Words = "IC MAIL: 3 UNREAD", Settle = 10,
                 Go = Ways(stage => stage.Tell("mail_notice", JsonNode.Parse(@"{""unread"":3}"))),
             },
             new ScreenPicture { Id = "main-ask-confirm", At = "detail", Words = "Seal the outcome of this scene?", Go = Ways(stage => stage.Ask("confirm", "Seal the outcome of this scene?")) },

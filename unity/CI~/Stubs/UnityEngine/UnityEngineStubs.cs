@@ -449,7 +449,7 @@ namespace UnityEngine
         public static float unscaledDeltaTime { get; set; } = 0.016f;
         public static float fixedDeltaTime { get; set; } = 0.02f;
         public static float captureDeltaTime { get; set; }
-        public static int frameCount => 1;
+        public static int frameCount { get; set; } = 1;
     }
 
     public static class Application

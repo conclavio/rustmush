@@ -122,6 +122,7 @@ and `space-docking`.
    - `Go` has the ways of the player, one after another: `Press` and `Type` go by the words on the screen, and `Use` is the
      key E on a thing or a person of the room.
    - `At` is the window with its tab, as `ScreenStage.Open` says it. `Words` are what the last way brings.
+   - `Settle` is for a screen that goes away by itself, such as a toast: fewer frames before the picture.
    - `Top` are words that go to the top of their pane, when the pane is longer than the window.
 3. Run `dotnet test unity/CI~/TacSim.CI.csproj --filter ScreenTests`. It needs no editor.
 4. Run it with `--client unity --only <id>`, and look at the picture.

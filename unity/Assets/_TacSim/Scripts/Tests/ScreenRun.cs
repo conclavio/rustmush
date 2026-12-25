@@ -22,10 +22,9 @@ namespace TacSim.Tests
     {
         private const string Waits = "TacSim.Screens.Waits";
         private const string Quits = "TacSim.Screens.Quits";
-        private static readonly (int width, int height)[] Sizes = { (1920, 1080), (1280, 720) };
-        /// <summary>The frames in which the answers come in and the windows are drawn, and those after a new size.</summary>
-        private const int SettleFrames = 60;
-        private const int LayoutFrames = 20;
+        internal static readonly (int width, int height)[] Sizes = { (1920, 1080), (1280, 720) };
+        /// <summary>The frames in which the windows are drawn after a new size.</summary>
+        internal const int LayoutFrames = 20;
 
         [MenuItem("TacSim/Take Pictures", priority = 30)]
         private static void TakeFromMenu()
@@ -50,15 +49,25 @@ namespace TacSim.Tests
         }
 
         [InitializeOnLoadMethod]
-        private static void Listen() => EditorApplication.playModeStateChanged += change =>
+        private static void Listen() => EditorApplication.playModeStateChanged += Changed;
+
+        internal static void Changed(PlayModeStateChange change)
         {
+            // Also when the person stops the run: the code stays loaded, and with it all that is set here.
+            if (change == PlayModeStateChange.EnteredEditMode)
+            {
+                PlayerPrefs.InMemory = null;
+                TacSim.Time.EndPicture();
+                AudioListener.volume = 1f;
+                UnityEngine.Time.captureDeltaTime = 0f;
+            }
             if (change != PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Waits, false)) return;
             SessionState.SetBool(Waits, false);
             // A coroutine needs a component, and one of the test assembly cannot be on an object.
             var host = new GameObject("ScreenRun").AddComponent<LayoutElement>();
             Object.DontDestroyOnLoad(host.gameObject);
             host.StartCoroutine(Guarded(TakeAll()));
-        };
+        }
 
         /// <summary>Runs all of it, and leaves the play mode also when something breaks that no picture answers for.</summary>
         private static IEnumerator Guarded(IEnumerator run)
@@ -79,9 +88,6 @@ namespace TacSim.Tests
                 if (!goes) break;
                 yield return run.Current;
             }
-            PlayerPrefs.InMemory = null;
-            AudioListener.volume = 1f;
-            UnityEngine.Time.captureDeltaTime = 0f;
             if (SessionState.GetBool(Quits, false)) EditorApplication.Exit(code);
             else EditorApplication.ExitPlaymode();
         }
@@ -98,7 +104,7 @@ namespace TacSim.Tests
 
             PlayerPrefs.InMemory = new Dictionary<string, object>();
             AudioListener.volume = 0f;
-            UnityEngine.Time.captureDeltaTime = 1f / 60f;
+            UnityEngine.Time.captureDeltaTime = TacSim.Time.PictureFrame;
             PlayModeWindow.SetViewType(PlayModeWindow.PlayModeViewTypes.GameView);
             var catalog = TacSimAssetCatalog.LoadOrDefault();
             bool models = catalog.stationFloorTile != null || catalog.stellarTrooperFemale != null;
@@ -127,9 +133,10 @@ namespace TacSim.Tests
                 {
                     if (why != null) break;
                     if (way != null) why = Try(() => way(stage));
-                    for (int frame = 0; frame < SettleFrames && why == null; frame++)
+                    int frames = picture.Go.Length > 0 && way == picture.Go.Last() ? picture.Settle : 60;
+                    for (int frame = 0; frame < frames && why == null; frame++)
                     {
-                        why = Try(() => stage.Pass(ScreenStage.SettleMs / SettleFrames));
+                        why = Try(() => stage.Pass(ScreenStage.SettleMs / frames));
                         yield return null;
                     }
                 }
