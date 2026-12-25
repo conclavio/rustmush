@@ -211,6 +211,7 @@
     rankProcurementReadyRecipes,
     PASSAGE_NOT_KNOWN,
     planLabel,
+    planTo,
     SIM_UNIT_CHASSIS,
     WORKS_RECIPES,
     YARD_RECIPES,
@@ -2689,9 +2690,10 @@
 {#snippet charterForecast()}
   {@const coopForecast = evaluateCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade, app.tacsim.goodsById)}
   {#if coopForecast}
+    {@const plotCommand = planTo(app.tacsim.trade, coopForecast.holdBestPortId)}
     <div class="coop-forecast-bar" class:closes={coopForecast.holdClosesBuyout} role="status" aria-label="coop charter buyout forecast">
       <span>{coopForecast.summaryText}</span>
-      {#if coopForecast.holdClosesBuyout && coopForecast.holdBestPortId}
+      {#if coopForecast.holdClosesBuyout && plotCommand}
         <button
           type="button"
           class="buybtn sm"
@@ -2700,7 +2702,7 @@
           onclick={() => {
             if (!sailingPlanBlock && coopForecast.holdBestPortId) {
               app.tacsim.selectedDestination = coopForecast.holdBestPortId;
-              onCmd(`+ship/plan ${coopForecast.holdBestPortId}`);
+              onCmd(plotCommand);
             }
           }}
         >
@@ -6590,14 +6592,17 @@
                     {/if}
                     {#if liveMiningYieldAdvisor.claimsUrgency.topClaim}
                       {@const top = liveMiningYieldAdvisor.claimsUrgency.topClaim}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        style="margin-left: 0.4rem;"
-                        onclick={() => runQuery(`+ship/plan ${top.venue}`)}
-                      >
-                        Plot {top.site}
-                      </button>
+                      {@const plotCommand = planTo(app.tacsim.trade, top.venue)}
+                      {#if plotCommand}
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          style="margin-left: 0.4rem;"
+                          onclick={() => runQuery(plotCommand)}
+                        >
+                          Plot {top.site}
+                        </button>
+                      {/if}
                       {#if canRenew(top)}
                         <button
                           type="button"
@@ -11529,20 +11534,15 @@
                 <button type="button" class="ghost sm" onclick={() => onCmd(app.quests.recoverRigCommand)}>
                   Recover Rig ({app.quests.recoverRigCommand})
                 </button>
-                {#if !portSailBlocked}
-                  {#if rigVitals.bestPayout}
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() => onCmd(`+ship/plan ${rigVitals.bestPayout!.portId}`)}
-                    >
-                      Return → {rigVitals.bestPayout.payout.destLabel} (+ship/plan {rigVitals.bestPayout.portId})
-                    </button>
-                  {:else}
-                    <button type="button" class="ghost sm" onclick={() => onCmd("+ship/plan ceres")}>
-                      Return → Ceres Freeport (+ship/plan ceres)
-                    </button>
-                  {/if}
+                {@const returnCommand = planTo(trade, rigVitals.bestPayout?.portId ?? "ceres")}
+                {#if !portSailBlocked && returnCommand}
+                  <button
+                    type="button"
+                    class={rigVitals.bestPayout ? "buybtn sm" : "ghost sm"}
+                    onclick={() => onCmd(returnCommand)}
+                  >
+                    Return → {rigVitals.bestPayout?.payout.destLabel ?? "Ceres Freeport"} ({returnCommand})
+                  </button>
                 {/if}
               {:else if !rigVitals.ready}
                 {#if app.tacsim.isAboardShip && !portAshoreBlocked}
