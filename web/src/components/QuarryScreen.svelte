@@ -2302,6 +2302,11 @@
   .side {
     flex: 0 0 18rem;
   }
+  /* The survey has long lines. They fold, so that no column goes past the edge. */
+  .side:has(> .lines) {
+    flex: 1 1 26rem;
+    min-width: 18rem;
+  }
   h2 {
     font-size: 1rem;
     margin: 0 0 0.5rem;
@@ -2465,7 +2470,7 @@
   .lines {
     font-family: var(--mono, monospace);
     font-size: 0.75rem;
-    white-space: pre;
+    white-space: pre-wrap;
     overflow: auto;
   }
   .legend {
@@ -2478,6 +2483,7 @@
     margin-top: 0.25rem;
   }
   .toggles button.on {
+    border-color: var(--accent);
     font-weight: 600;
   }
   .log {
