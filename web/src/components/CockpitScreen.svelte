@@ -3763,6 +3763,7 @@
 
   .damage-head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: baseline;
     gap: 0.2rem;
@@ -3812,6 +3813,7 @@
 
   .contact {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 0.4rem;
     padding: 0.05rem 0.2rem;
@@ -3837,6 +3839,7 @@
   }
 
   .ct-tag {
+    white-space: nowrap;
     font-size: 0.66rem;
     font-weight: 700;
     padding: 0.01rem 0.24rem;

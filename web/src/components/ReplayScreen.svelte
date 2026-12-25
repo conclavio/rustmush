@@ -1322,7 +1322,7 @@
     margin: 0;
     font-family: var(--font-mono);
     font-size: 0.82rem;
-    white-space: pre;
+    white-space: pre-wrap;
   }
 
   .event-seek-btn {

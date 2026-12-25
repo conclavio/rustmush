@@ -290,6 +290,13 @@
     padding: 0.8rem;
   }
 
+  /* The one pane with more columns than a card has room for. */
+  @media (min-width: 900px) {
+    .pane[aria-label="contacts"]:not(.placeholder) {
+      grid-column: span 2;
+    }
+  }
+
   /* A phone drops what has no producer yet before it drops anything real.
    * The rule is by CLASS, not by position: a placeholder is hidden wherever
    * it sits, and `unitPaneOrder` puts them last so the wide layout reads
