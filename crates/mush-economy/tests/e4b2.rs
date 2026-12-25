@@ -8479,6 +8479,13 @@ fn a_clock_goes_by_the_time_that_is_left(
             "within 2h (IC)",
         ]
     );
+    // One that ended while the clock stood still is not resumed, so its time goes by the clock.
+    c.state = ContractState::Cancelled;
+    let said = |n| mush_economy::condition_text(w, who, &c, n);
+    assert_eq!(
+        [said(0), said(1)].map(Option::unwrap_or_default),
+        ["before a time that has passed", "within 1h"]
+    );
 }
 
 /// A treasury of 1000 whose rule asks two of its officers above 100. Quinn may spend from it, and Ada

@@ -5645,10 +5645,13 @@ pub(crate) fn render_condition_for_contract(
         TypedCondition::Before { deadline } => {
             let deadline = contract.effective_before_deadline(*deadline);
             // The time that is left does not run while the world clock is frozen: what the freeze
-            // recorded is the rest of the contract's last window, which says when it began.
+            // recorded is the rest of the contract's last window, which says when it began. A
+            // contract that ended in the freeze keeps the record, and nothing resumes it.
             let frozen = contract
                 .paused_real_remaining_secs
-                .filter(|_| deadline.clock == EconomicClock::RealUtc)
+                .filter(|_| {
+                    !contract.state.is_terminal() && deadline.clock == EconomicClock::RealUtc
+                })
                 .zip(contract.effective_real_window_end())
                 .map(|(rest, end)| end.saturating_sub(rest));
             match frozen {
