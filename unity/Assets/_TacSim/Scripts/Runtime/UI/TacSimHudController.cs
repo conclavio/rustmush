@@ -1611,7 +1611,8 @@ namespace TacSim.UI
         {
             if (_answerText == null || string.IsNullOrWhiteSpace(richLine)) return;
             if (begins || !Room.Answered) _answerLines.Clear();
-            if (_answerLines.Count < MaxAnswerLines) _answerLines.Add(richLine);
+            _answerLines.Add(richLine);
+            if (_answerLines.Count > MaxAnswerLines) _answerLines.RemoveAt(0);
             _answerText.text = string.Join("\n", _answerLines);
             if (begins) _answerText.rectTransform.anchoredPosition = Vector2.zero;
             Room.Answered = true;
@@ -8293,6 +8294,8 @@ namespace TacSim.UI
             string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
             AppendLogLine(rich);
             AppendModalResponseLine(rich);
+            // No echo comes before a note of the client, and below a long answer nobody would see it.
+            ShowInAnswerStrip(rich, begins: true);
         }
 
         public bool TriggerExchangeRouteTopUpFuel() =>

@@ -128,6 +128,24 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void ANoteOfTheClientStandsFirstInTheStrip_AfterALongAnswer() => With("main-key-help", (stage, room) =>
+        {
+            stage.Press("RUN");
+            for (int line = 0; line < 70; line++) stage.Hud.AppendModalResponseLine($"Line {line} of the answer");
+            room.Arrange(Small, false);
+            var answer = room.Named(TacSimWindowRoom.AnswerStrip).GetComponentInChildren<Text>();
+            StringAssert.Contains("Line 69 of the answer", answer.text, "the newest line is kept");
+            answer.rectTransform.anchoredPosition = new Vector2(0f, 200f);
+
+            stage.Hud.KeybindHelp.SetMacroSlot(0, "Scrap", "+bay/scrap 3", persist: false);
+            Assert.IsTrue(stage.Hud.KeybindHelp.TriggerMacroSlot(0));
+            room.Arrange(Small, false);
+            Assert.IsTrue(Seen(room.Named(TacSimWindowRoom.AnswerStrip)));
+            StringAssert.Contains("Press again to send", answer.text.Split('\n')[0]);
+            Assert.AreEqual(Vector2.zero, answer.rectTransform.anchoredPosition, "scrolled back to the top");
+        });
+
+        [Test]
         public void TheCardOfTheTargetHasRoomAt125Percent() => With("cockpit-seat", (stage, room) =>
         {
             var target = room.Named("ArenaTargetInspectCard");
