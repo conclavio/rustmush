@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { compile } from "svelte/compiler";
 import { expect, it } from "vitest";
 
 const web = process.cwd();
@@ -46,3 +47,19 @@ it("gives the desks in the trade window each class that they take from it", () =
   });
   expect(plain).toEqual([]);
 });
+
+it("keeps what waits, the focus and the help page of the trade window in sight", () => {
+  const file = resolve(COMPONENTS, "TacsimPortModals.svelte");
+  const css = compile(read(file), { filename: file }).css!.code.replace(/\/\*[^]*?\*\//g, "");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }));
+  // The line of a first press is another component's, so the dock's rule must hold for any child.
+  expect(rules.find(({ body }) => body.includes("sticky") && body.includes("bottom: -1rem"))?.selector).toMatch(/^\.reply-dock\.svelte-\w+:has\(\*\)$/);
+  // A cut corner cuts a frame around the box too, so the frame is inside.
+  const classes = (some: typeof rules): Set<string> => names(some.map(({ selector }) => selector).join(" "), /\.((?!svelte-)[a-z][\w-]*)/g);
+  const cut = classes(rules.filter(({ body }) => body.includes("clip-path")));
+  const inside = classes(rules.filter(({ selector, body }) => selector.includes(":focus-visible") && /outline-offset: -/.test(body)));
+  expect(cut.size).toBeGreaterThan(4);
+  expect([...cut].filter((name) => !inside.has(name))).toEqual([]);
+  // The help page is dark in each theme, so no color of its words goes by the theme.
+  expect(rules.filter(({ selector, body }) => selector.includes(".help-text") && /(^|[\s;])color: var\(/.test(body))).toEqual([]);
+}, 60_000);

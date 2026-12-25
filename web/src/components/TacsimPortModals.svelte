@@ -13027,8 +13027,8 @@
   /* What a desk in this window shares with it, such as `TacsimDeskCards`, is in `:global` below. It counts as one class,
      so a rule of a desk's own wins. */
 
-  /* It is a bar at the lower edge: nothing shows through it or under it. */
-  .reply-dock:has(*) {
+  /* It is a bar at the lower edge: nothing shows through it or under it. `:global`, since what waits is a component's. */
+  .reply-dock:has(:global(*)) {
     position: sticky;
     bottom: -1rem;
     z-index: 2;
@@ -13066,10 +13066,13 @@
       inset 0 -1px 0 rgba(15, 32, 52, 0.9);
   }
 
-  /* The corners are cut, and would cut a frame around the window. */
+  /* The corners are cut, and would cut a frame around the window or a button. */
   .tac-modal:focus-visible {
     outline: 1px solid rgba(56, 189, 248, 0.78);
     outline-offset: -1px;
+  }
+  :global(:where(.tac-modal) :is(.tbtn, .buybtn, .sellbtn, .ghost):focus-visible) {
+    outline-offset: -2px;
   }
 
   .tac-modal.wide {
@@ -13591,7 +13594,7 @@
   .help-text :global(:is(h1, h2, h3)) {
     margin: 0.9rem 0 0.3rem;
     font-size: 0.95rem;
-    color: var(--fg);
+    color: #eaf4fc;
   }
   .help-text :global(:is(p, ul, ol, pre)) {
     margin: 0.45rem 0;
