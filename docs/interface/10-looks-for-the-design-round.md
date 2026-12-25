@@ -41,7 +41,8 @@ Seen at 120x36 and at 160x50.
 **Pictures with a panel below**
 
 - `space-tactical`, `space-bridge`: a mount takes two rows at 120, and the log of the fight shows its last lines only
-  when few contacts are near. Point defense is named three times.
+  when few contacts are near. Point defense is named three times. While torpedoes come in, the top line at 120 cuts the
+  command of the quest behind them.
 - The key line of the bridge has sixteen entries. At 120 the last of them give way to `…`: which are needed least?
 - `cockpit-picture`: at 120 a contact is cut after its bearing, so its odds and `LOCK` show only at the top. The last two
   actions are `+2`.
@@ -54,6 +55,8 @@ Seen at 120x36 and at 160x50.
 - `quests-log`: each objective stands there twice when its instructions repeat it. The seven steps of the tour break in
   the middle of a name.
 - `avatar-hair`: the look is a list of words with no picture. The last line but one is the spec that `+avatar/set` takes.
-- `mail-inbox`: no date. `mail-sent`: only the open letter has the names of those it went to.
+- `mail-inbox`: no date.
+- `mail-sent`: the terminal never asks for this folder, so no player sees the screen. Its rows name the sender, who is
+  the player. An entry on the wire does not say to whom it went; only a letter that is asked for by its id does.
 - `quarry-site`, `quarry-ground`: the readings are wrapped into 24 columns beside a map with free room.
 - `chart-sky`: each window repeats the ship, the span and the way of the search. What a buyer asks reads like a log.

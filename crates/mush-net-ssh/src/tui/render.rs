@@ -925,33 +925,11 @@ pub fn render_mail_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
             .get("subject")
             .and_then(Value::as_str)
             .unwrap_or("(no subject)");
-        // Who sent the player's own letters is no news. An entry says to whom one went by its delivery, and the
-        // letter that is open has the names.
-        let (from, subject) = if folder == "sent" {
-            let open = data.get("message").filter(|open| open["id"] == e["id"]);
-            let to = open.and_then(|open| open["to"].as_array());
-            let to: Vec<&str> = to
-                .into_iter()
-                .flatten()
-                .filter_map(|to| to["name"].as_str())
-                .collect();
-            let to = if to.is_empty() {
-                String::new()
-            } else {
-                format!(" to {}", to.join(", "))
-            };
-            (String::new(), format!("{}{to}", cut(subject, 60)))
-        } else {
-            (
-                format!("{} ", column(&clean(from), 12)),
-                cut(&clean(subject), 60),
-            )
-        };
         rows.push(PaneRow::selectable(
             Line::from(vec![
                 Span::raw(format!("{index:>3}{marker} ")),
-                Span::styled(from, player),
-                Span::raw(clean(&subject)),
+                Span::styled(format!("{} ", column(&clean(from), 12)), player),
+                Span::raw(cut(&clean(subject), 60)),
                 Span::styled(
                     e.get("delivery")
                         .and_then(Value::as_str)
