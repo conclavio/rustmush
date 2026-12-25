@@ -175,7 +175,11 @@ namespace TacSim.UI
             var view = _treasuryFeed.View("accounts");
             bool isOut = _advised.IsOut(view);
             Text label = null;
-            void Show(bool armed) => label.text = armed ? $"CONFIRM {act.Label}" : act.Label;
+            void Show(bool armed)
+            {
+                // The cards can be drawn anew without this act while it waits.
+                if (label != null) label.text = armed ? $"CONFIRM {act.Label}" : act.Label;
+            }
             Button btn = null;
             btn = CreateButton(card, isOut ? "SENT" : act.Label, new Color(0.50f, 0.18f, 0.20f), () =>
             {
