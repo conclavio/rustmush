@@ -118,9 +118,6 @@ namespace TacSim.Tests
                     Assert.AreEqual(on, hud.PlanDraft.IsOpen);
                     Assert.IsFalse(emitted.Exists(c => c.StartsWith("+ship/order ") && !c.StartsWith("+ship/order check ")));
 
-                    // The refit is permanent, so it is not advised against freight nobody priced.
-                    Assert.AreEqual("Not Compared", panels.LatestHullVariantRefit.RecommendationLabel);
-
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                     hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
                     Assert.AreEqual(on, hud.IsBulletinRoundTripInteractable);

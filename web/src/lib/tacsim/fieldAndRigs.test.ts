@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { isBackgroundUiQuery } from "./chatOffers";
 import {
   buildFieldFireContactCommand,
   buildFieldMarkContactCommand,
@@ -34,12 +33,5 @@ describe("the commands of a field and of the rigs", () => {
     expect(buildFieldMarkPartyCommand("ahuna_port", 2, "BB", "hostile")).toBeNull();
     expect(buildFieldMarkPartyCommand("ahuna_port", null, "B", "hostile")).toBeNull();
     expect(buildFieldMarkPartyCommand("a b", 2, "B", "hostile")).toBeNull();
-
-    expect(isBackgroundUiQuery("+field")).toBe(false);
-    expect(isBackgroundUiQuery("+field/fire ne")).toBe(false);
-    expect(isBackgroundUiQuery("+field/void")).toBe(false);
-    expect(isBackgroundUiQuery("+tv")).toBe(false);
-    expect(isBackgroundUiQuery("+tv/lease escort")).toBe(false);
-    expect(isBackgroundUiQuery("+tv/1 board")).toBe(false);
   });
 });

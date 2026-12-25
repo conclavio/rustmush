@@ -47,6 +47,7 @@
 #[macro_use]
 mod test_checks;
 
+pub mod acts;
 mod caps;
 mod client;
 mod envelope;

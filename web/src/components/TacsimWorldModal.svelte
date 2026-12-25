@@ -920,6 +920,7 @@
                 groups={[registerDesk(section)]}
                 {twice}
                 view={register}
+                held={app.tacsim.batch.out}
                 send={(cmd) => act(cmd, OPERATIONS_FEED, "end_user")}
               />
             {/snippet}

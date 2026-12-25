@@ -207,7 +207,7 @@ namespace TacSim.Net
         public event Action<MushComposingEvent> OnComposingReceived;
         public event Action<List<MushWhoEntry>> OnWhoReceived;
         public event Action<int> OnMailNoticeReceived;
-        public event Action<string, string, IReadOnlyList<string>, PlayerText, bool> OnSystemLineWithMarkupReceived; // (plainText, richMarkup, commands the server offers, how much another person wrote, the server refuses)
+        public event Action<string, string, IReadOnlyList<string>, PlayerText, bool> OnSystemLineWithMarkupReceived; // (plainText, richMarkup, commands the server offers, how much another person wrote, it answers no command)
         public event Action<string> OnSystemLineReceived;
         public event Action<string, JsonNode> OnPanelUpdated;
         /// <summary>The answer to `+ship/order check` or `+ship/order file`. It is pushed to the connection that sent the command.</summary>
@@ -913,7 +913,7 @@ namespace TacSim.Net
                     string sysRich = MushProtocol.RenderRichTextToUnityMarkup(d);
                     if (!string.IsNullOrEmpty(sysPlain))
                     {
-                        OnSystemLineWithMarkupReceived?.Invoke(sysPlain, sysRich, MushProtocol.ServerOffersIn(d), MushProtocol.PlayerTextIn(d), MushProtocol.IsErrorText(d));
+                        OnSystemLineWithMarkupReceived?.Invoke(sysPlain, sysRich, MushProtocol.ServerOffersIn(d), MushProtocol.PlayerTextIn(d), false);
                         OnSystemLineReceived?.Invoke(sysPlain);
                     }
                     break;
@@ -924,7 +924,7 @@ namespace TacSim.Net
                     if (!string.IsNullOrEmpty(noticePlain))
                     {
                         // A notice can quote a page or a ticket. It is only shown, as on the web.
-                        OnSystemLineWithMarkupReceived?.Invoke($"[NOTICE] {noticePlain}", $"<color=#FFCC66>[NOTICE]</color> {noticeRich}", null, PlayerText.Whole, false);
+                        OnSystemLineWithMarkupReceived?.Invoke($"[NOTICE] {noticePlain}", $"<color=#FFCC66>[NOTICE]</color> {noticeRich}", null, PlayerText.Whole, true);
                         OnSystemLineReceived?.Invoke($"[NOTICE] {noticePlain}");
                     }
                     break;

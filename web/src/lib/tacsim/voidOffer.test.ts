@@ -1,5 +1,4 @@
-// The void after friendly fire (doc 53 unit CL.38a): the server drops it at the next command, so nothing that nobody
-// typed may go out while it is open.
+// The void after friendly fire (doc 53 unit CL.38a): the server drops it at the player's next command.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { LATENCY_MS, RecordedServer, sample } from "../fixtures/recordedServer";
@@ -28,7 +27,7 @@ function offer(): void {
   vi.advanceTimersByTime(ANSWERED_MS);
 }
 
-it("asks for nothing until a hint names it, and holds the client's own questions while it is open", () => {
+it("asks for nothing until a hint names it, and stays open while windows ask for feeds", () => {
   const { app } = server;
   server.change("port.operations/license");
   vi.advanceTimersByTime(ANSWERED_MS);
@@ -36,8 +35,6 @@ it("asks for nothing until a hint names it, and holds the client's own questions
 
   offer();
   expect(app.voidOffer.open).toBe(true);
-  app.submitUiQuery("+ship/captives");
-  expect(server.commands).toEqual([]);
   // To ask for a feed is no command.
   app.portFeeds.show("port.operations", ["rigs"]);
   vi.advanceTimersByTime(ANSWERED_MS);
@@ -49,11 +46,9 @@ it("ends with the command that the player sends, and is asked for again after it
   offer();
   server.asked.length = 0;
   server.frames["port.operations"]!["active_fields"] = none();
-  app.submitUiQuery("+ship/captives");
   app.submit("+who");
   expect(app.voidOffer.open).toBe(false);
-  app.submitUiQuery("+ship/captives");
-  expect(server.commands).toEqual(["+who", "+ship/captives"]);
+  expect(server.commands).toEqual(["+who"]);
   vi.advanceTimersByTime(ANSWERED_MS);
   expect(server.asked).toEqual([{ feed: "port.operations", params: { sections: ["active_fields"] } }]);
 

@@ -23,13 +23,6 @@ namespace TacSim.Tests
             Assert.AreEqual("@tacsim/pack list", TacSimEconomyParsers.FormatRulesPackListCommand());
             Assert.AreEqual("@tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney",
                 TacSimEconomyParsers.FormatRulesPackShowCommand("tacsim.lane.ceres_phobos@1", "ceres_stickney"));
-
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@corridor/show ceres_stickney"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@corridor/rules ceres_stickney"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@corridor/domain ceres_stickney"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@tacsim/time show"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@tacsim/pack list"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@tacsim/pack show tacsim.lane.ceres_phobos@1"));
         }
 
         [Test]

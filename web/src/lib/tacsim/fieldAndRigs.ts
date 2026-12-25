@@ -54,6 +54,11 @@ export function buildTvReturnCommand(slot: number): string | null {
   return Number.isInteger(slot) && slot >= 1 && slot <= 8 ? `+tv/${slot} lease return go` : null;
 }
 
+/** The words with which a lessee signs for the rights that Occator lends with a rig. */
+export function buildTvSignLoansCommand(slot: number): string | null {
+  return Number.isInteger(slot) && slot >= 1 && slot <= 8 ? `+tv/${slot}/permissions go` : null;
+}
+
 export function buildTvBoardCommand(slot: number, board: boolean): string | null {
   if (!Number.isInteger(slot) || slot < 1 || slot > 8) return null;
   return board ? `+tv/${slot} board` : `+tv/${slot} leave`;

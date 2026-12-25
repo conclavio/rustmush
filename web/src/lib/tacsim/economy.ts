@@ -1,7 +1,6 @@
 // Doc 48 (`EX.1`–`EX.8`, `PL.1`–`PL.9`) Economy, 24-Week Price History, Open Jobs,
 // Shipyards, Works, Bay & Parts Market helpers for the Web Corridor Port UI.
 
-import type { QuestRefitHoldReadiness } from "../stores/quests.svelte";
 import { buildStationCommand } from "./quartersAndRelay";
 import {
   bestPostedAsk,
@@ -75,39 +74,14 @@ import { type SailingPlan, whyNotFiled } from "./sailingPlan";
 import type { GateButton } from "../stores/portFeeds.svelte";
 import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tradeFeeds";
 import type { BayAct, BayFacts } from "./bayDesk";
+import { canRenew, type ClaimFacts, type ClaimsFacts, type RigFacts } from "./fieldDesk";
 import type { JobFacts, RosterFacts } from "./jobsDesk";
 import type { DeskAct, DeskCard, TreasuryList, TreasurySums } from "./treasury";
 import type { OrderFacts } from "./worksDesk";
 import { asRow, listOf, numberIn, said, UNKNOWN } from "./worldFeeds";
 import {
-  AUTONOMY_BAY_ACCESS_RE,
-  AUTONOMY_CAPTIVE_ROW_RE,
-  AUTONOMY_NO_CAPTIVES_RE,
-  AUTONOMY_NOTICE_RE,
-  AUTONOMY_RELEASED_RE,
-  AUTONOMY_RIG_CAB_RE,
-  AUTONOMY_RIG_HOLD_RE,
-  AUTONOMY_RIG_JAMMED_RE,
-  AUTONOMY_RIG_LOAN_OFFER_RE,
-  AUTONOMY_RIG_LOAN_RE,
-  AUTONOMY_RIG_RELAYED_RE,
-  AUTONOMY_SHIP_HOLD_RE,
-  AUTONOMY_SHIP_STATUS_LINE_RE,
   cleanSingleLineToken,
-  CREW_EXTRACT_TAKEN_RE,
-  CREW_EXTRACTED_RE,
-  CREW_FIT_AGAIN_RE,
-  CREW_FIT_CLEAR_RE,
-  CREW_INCAP_RE,
-  CREW_STATUS_RE,
-  CREW_STRANDED_RE,
-  CREW_TREAT_BEGUN_RE,
   isValidHullDbref,
-  normalizeTvSlot,
-  type ParsedClaimsPortfolio,
-  type ParsedJourneyDesk,
-  type ParsedMiningClaim,
-  resolveGroundSiteVenueKey,
 } from "./economyLines";
 
 export * from "./economyLines";
@@ -911,288 +885,6 @@ export function buildArbitrageLoopCommands(opts: {
   return out;
 }
 
-// ── Wave J: Visual Ship Bay & Ordnance (`+bay`), Core Shop (`+core`), Credit & License (`+credit`, `+license`) ──
-
-export interface CoopDrydockCheck {
-  label: string;
-  ok: boolean;
-  detail: string;
-}
-
-export interface CoopDrydockReadiness {
-  currentVariant: "prospector" | "standard" | "other" | "unknown";
-  canRefitProspector: boolean;
-  canRefitStandard: boolean;
-  allChecksGreen: boolean;
-  checks: CoopDrydockCheck[];
-}
-export function buildCoopRefitCommand(variant: "prospector" | "standard"): string {
-  return `+coop/refit ${variant}`;
-}
-
-/**
- * Wave NW: Evaluates the server's preflight checklist from `crates/tacsim/src/port/refit.rs`
- * for permanent in-place Dray ↔ Dray-P re-dressing at the Co-op yard.
- */
-export function evaluateCoopDrydockReadiness(params: {
-  hullClass?: string | null;
-  hullUnit?: string | null;
-  hullDocked: boolean;
-  voyageUnderWay: boolean;
-  /** The quest strip's own reading of the hold. */
-  hold: Pick<QuestRefitHoldReadiness, "cargoEmpty" | "cargoKg"> | null;
-  bay: BayFacts | null;
-}): CoopDrydockReadiness {
-  const cls = `${params.hullClass ?? ""} ${params.hullUnit ?? ""}`.trim().toLowerCase();
-  let currentVariant: CoopDrydockReadiness["currentVariant"] = "unknown";
-  if (cls.includes("dray_p") || cls.includes("dray-p") || cls.includes("prospector")) {
-    currentVariant = "prospector";
-  } else if (cls.includes("dray")) {
-    currentVariant = "standard";
-  } else if (cls.length > 0) {
-    currentVariant = "other";
-  }
-
-  const dockedOk = params.hullDocked && !params.voyageUnderWay;
-  const cargoOk = params.hold?.cargoEmpty ?? true;
-  const { bay } = params;
-  const bayOk = bay?.hasOpenOrder === false && bay.needsRepair === false;
-  const checks: CoopDrydockCheck[] = [
-    {
-      label: "Docked at Co-op Port",
-      ok: dockedOk,
-      detail: dockedOk ? "Ship berthed & stationary" : "Must be docked (not under way)",
-    },
-    {
-      label: "Cargo Hold Empty",
-      ok: cargoOk,
-      detail: cargoOk ? "0 t cargo (tank and stores stay aboard)" : `${((params.hold?.cargoKg ?? 0) / 1000).toFixed(1)} t cargo must be cleared`,
-    },
-    {
-      label: "Bay Clear & Sound",
-      ok: bayOk,
-      detail: bayOk
-        ? "No open bay work or damage"
-        : bay?.hasOpenOrder
-          ? "Open bay order in progress"
-          : bay?.needsRepair
-            ? "Repair hull damage before refit"
-            : "Whether she has open bay work or damage is unknown",
-    },
-  ];
-  const allChecksGreen = checks.every((c) => c.ok) && currentVariant !== "other";
-  return {
-    currentVariant,
-    canRefitProspector: allChecksGreen && currentVariant !== "prospector",
-    canRefitStandard: allChecksGreen && currentVariant !== "standard",
-    allChecksGreen,
-    checks,
-  };
-}
-
-// ── Wave K: Pilot Medical & Condition Strip ──
-
-export type PilotMedicalSeverity =
-  | "fit"
-  | "injured"
-  | "incapacitated"
-  | "stranded"
-  | "captured"
-  | "processing";
-
-export interface ParsedPilotCondition {
-  hasStatus: boolean;
-  severity: PilotMedicalSeverity;
-  badgeLabel: string;
-  locationText: string;
-  treatmentPort: string | null;
-  inMedicalRoom: boolean;
-  waitingForBed: boolean;
-  treatmentHoursText: string | null;
-  needsPortForTreatment: boolean;
-  extractionPort: string | null;
-  extractionHoursText: string | null;
-  canRequestExtract: boolean;
-  summaryText: string;
-}
-
-/**
- * Wave K: Parses verbatim `+sortie/condition` & medical/extraction tells from `crates/tacsim/src/field/crew.rs`.
- */
-export function parsePilotConditionLines(lines: readonly string[]): ParsedPilotCondition {
-  const res: ParsedPilotCondition = {
-    hasStatus: false,
-    severity: "fit",
-    badgeLabel: "Fit",
-    locationText: "",
-    treatmentPort: null,
-    inMedicalRoom: false,
-    waitingForBed: false,
-    treatmentHoursText: null,
-    needsPortForTreatment: false,
-    extractionPort: null,
-    extractionHoursText: null,
-    canRequestExtract: false,
-    summaryText: "",
-  };
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      if (CREW_FIT_CLEAR_RE.test(line) || CREW_FIT_AGAIN_RE.test(line)) {
-        res.hasStatus = true;
-        res.severity = "fit";
-        res.badgeLabel = "Fit";
-        res.locationText = "Cleared for duty";
-        res.treatmentPort = null;
-        res.treatmentHoursText = null;
-        res.needsPortForTreatment = false;
-        res.extractionPort = null;
-        res.extractionHoursText = null;
-        res.canRequestExtract = false;
-        res.summaryText = line;
-        continue;
-      }
-
-      const sm = CREW_STATUS_RE.exec(line);
-      if (sm && sm[1] && sm[2]) {
-        res.hasStatus = true;
-        const condWord = sm[1].toLowerCase();
-        const clauses = sm[2].split(";").map((c) => c.trim()).filter(Boolean);
-        const loc = clauses[0] ?? "";
-        res.locationText = loc;
-        res.summaryText = line;
-
-        const isStranded = /^stranded\s+on\b/i.test(loc);
-        const isCaptured = /^held\s+aboard\b/i.test(loc);
-        const isProcessing = /^in\s+processing\b/i.test(loc);
-
-        if (isCaptured) {
-          res.severity = "captured";
-          res.badgeLabel = "Held Captive";
-        } else if (isProcessing) {
-          res.severity = "processing";
-          res.badgeLabel = "In Processing";
-        } else if (condWord === "incapacitated") {
-          res.severity = "incapacitated";
-          res.badgeLabel = "Incapacitated";
-        } else if (isStranded) {
-          res.severity = "stranded";
-          res.badgeLabel = "Stranded";
-        } else if (condWord === "injured") {
-          res.severity = "injured";
-          res.badgeLabel = "Injured";
-        } else {
-          res.severity = "fit";
-          res.badgeLabel = "Fit";
-        }
-
-        res.treatmentPort = null;
-        res.inMedicalRoom = false;
-        res.waitingForBed = false;
-        res.treatmentHoursText = null;
-        res.needsPortForTreatment = false;
-        res.extractionPort = null;
-        res.extractionHoursText = null;
-
-        for (const cl of clauses.slice(1)) {
-          const extM = /(?:extraction\s+to|pickup\s+after\s+your\s+ejection,\s*to)\s+(.+?)\s+in\s+about\s+([^\s]+)\s+IC\s+h/i.exec(
-            cl,
-          );
-          if (extM && extM[1] && extM[2]) {
-            res.extractionPort = extM[1].trim();
-            res.extractionHoursText = `${extM[2].trim()} IC h`;
-            continue;
-          }
-          const trM =
-            /under\s+treatment\s+at\s+([^,]+?)(?:'s\s+medical\s+room)?(?:,\s*waiting\s+for\s+a\s+bed)?,\s*fit\s+again\s+in\s+about\s+([^\s]+)\s+IC\s+h/i.exec(
-              cl,
-            );
-          if (trM && trM[1] && trM[2]) {
-            res.treatmentPort = trM[1].trim();
-            res.inMedicalRoom = /'s\s+medical\s+room/i.test(cl);
-            res.waitingForBed = /waiting\s+for\s+a\s+bed/i.test(cl);
-            res.treatmentHoursText = `${trM[2].trim()} IC h`;
-            continue;
-          }
-          if (/treatment\s+begins\s+at\s+the\s+next\s+port/i.test(cl)) {
-            res.needsPortForTreatment = true;
-          }
-        }
-        res.canRequestExtract =
-          (isStranded || condWord === "incapacitated") && !isCaptured && !res.extractionPort;
-        continue;
-      }
-
-      const tb = CREW_TREAT_BEGUN_RE.exec(line);
-      if (tb && tb[1] && tb[2]) {
-        res.hasStatus = true;
-        res.severity = "injured";
-        res.badgeLabel = "In Treatment";
-        res.inMedicalRoom = /'s\s+medical\s+room/i.test(tb[1]);
-        res.waitingForBed = /every\s+bed\s+in\s+its\s+medical\s+room\s+is\s+taken/i.test(line);
-        res.treatmentPort = tb[1].replace(/'s\s+medical\s+room/i, "").trim();
-        res.treatmentHoursText = `${tb[2].trim()} IC h`;
-        res.locationText = `At ${res.treatmentPort}`;
-        res.needsPortForTreatment = false;
-        res.canRequestExtract = false;
-        res.summaryText = line;
-        continue;
-      }
-
-      const st = CREW_STRANDED_RE.exec(line);
-      if (st && st[1] && st[2]) {
-        res.hasStatus = true;
-        res.severity = "stranded";
-        res.badgeLabel = "Stranded";
-        res.locationText = `Stranded on ${st[2].trim()} in #${st[1]}`;
-        res.canRequestExtract = true;
-        res.summaryText = line;
-        continue;
-      }
-
-      const inc = CREW_INCAP_RE.exec(line);
-      if (inc && inc[1]) {
-        res.hasStatus = true;
-        res.severity = "incapacitated";
-        res.badgeLabel = "Incapacitated";
-        res.locationText = `Control section (${inc[1]}) destroyed`;
-        res.canRequestExtract = true;
-        res.summaryText = line;
-        continue;
-      }
-
-      const ext = CREW_EXTRACT_TAKEN_RE.exec(line);
-      if (ext && ext[1] && ext[2]) {
-        res.hasStatus = true;
-        res.severity = "stranded";
-        res.badgeLabel = "Extracting";
-        res.extractionPort = ext[1].trim();
-        res.extractionHoursText = `${ext[2].trim()} IC h`;
-        res.canRequestExtract = false;
-        res.summaryText = line;
-        continue;
-      }
-
-      const ed = CREW_EXTRACTED_RE.exec(line);
-      if (ed && ed[1]) {
-        res.hasStatus = true;
-        res.severity = "fit";
-        res.badgeLabel = "Extracted";
-        res.locationText = `At ${ed[1].trim()}`;
-        res.extractionPort = null;
-        res.extractionHoursText = null;
-        res.canRequestExtract = false;
-        res.summaryText = line;
-      }
-    }
-  }
-
-  return res;
-}
-
 // ── Wave OA: Salvage Claims Desk, Legal Recovery Actions, Retrieval Posting & Restored Hull Dealership ──
 
 export type SalvageContestGround = "" | "recovery" | "procedure" | "right";
@@ -1524,335 +1216,6 @@ export function formatInvReservationsCommand(endpointId: string | number | null 
 }
 
 // ---------------------------------------------------------------------------
-// Wave OJ: Ship & Rig Autonomy Posture (+ship/posture, +tv/<n> posture),
-// Mind-Guided Rig Launch (+tv/<n>/launch mind=<spec> [org=<org>] [go]),
-// Internal Bay Hatch & Rig Cab Boarding (+tv/bay, +tv/<n> board|leave,
-// +focus, @station/handoff), Occator Operational Loan Permissions
-// (+tv/<n>/permissions [go]), and Ship Captives Desk (+ship/captives,
-// +ship/release <who>).
-// ---------------------------------------------------------------------------
-
-export type AutonomyPostureWord = "return" | "guard" | "hold";
-export type AutonomyPostureLabel = "RETURN" | "GUARD" | "HOLD";
-
-export function normalizeAutonomyPostureWord(raw: string | null | undefined): AutonomyPostureWord | null {
-  const s = (raw ?? "").trim().toLowerCase();
-  if (s === "return" || s === "guard" || s === "hold") return s;
-  return null;
-}
-
-export function formatShipPostureCommand(posture?: AutonomyPostureWord | string | null): string {
-  const word = normalizeAutonomyPostureWord(posture);
-  return word ? `+ship/posture ${word}` : "+ship/posture";
-}
-
-export function formatTvPostureCommand(
-  slot: number,
-  posture?: AutonomyPostureWord | string | null,
-): string | null {
-  const n = normalizeTvSlot(slot);
-  if (n === null) return null;
-  const word = normalizeAutonomyPostureWord(posture);
-  return word ? `+tv/${n} posture ${word}` : `+tv/${n} posture`;
-}
-
-export function formatTvPermissionsCommand(slot: number, commit = false): string | null {
-  const n = normalizeTvSlot(slot);
-  if (n === null) return null;
-  return commit ? `+tv/${n}/permissions go` : `+tv/${n}/permissions`;
-}
-
-export function formatTvBayAccessCommand(direction: "in" | "out"): string {
-  return direction === "out" ? "+tv/bay out" : "+tv/bay in";
-}
-
-export function formatTvBoardCommand(slot: number): string | null {
-  const n = normalizeTvSlot(slot);
-  return n === null ? null : `+tv/${n} board`;
-}
-
-export function formatTvLeaveCommand(slot: number): string | null {
-  const n = normalizeTvSlot(slot);
-  return n === null ? null : `+tv/${n} leave`;
-}
-
-export function formatShipCaptivesCommand(): string {
-  return "+ship/captives";
-}
-
-export function formatShipReleaseCaptiveCommand(target: string): string | null {
-  const clean = (target ?? "").trim();
-  if (!clean || /[\r\n]/.test(clean)) return null;
-  const mId = clean.match(/^#?(\d+)$/);
-  if (mId) return `+ship/release #${mId[1]}`;
-  if (!/^[A-Za-z0-9._ -]{1,48}$/.test(clean)) return null;
-  return `+ship/release ${clean}`;
-}
-
-export const formatStationFocusCommand = (unit: string, station: string): string | null =>
-  buildStationCommand("+focus", unit, station);
-
-export const formatStationHandoffCommand = (unit: string, station: string): string | null =>
-  buildStationCommand("@station/handoff", unit, station);
-
-export interface ParsedShipPostureState {
-  unitName: string | null;
-  posture: AutonomyPostureLabel | null;
-  statusText: string | null;
-}
-
-export interface ParsedRigPostureRow {
-  slot: number;
-  posture: AutonomyPostureLabel;
-  delivery: "direct" | "kept" | "relayed" | "jammed";
-  statusText: string;
-}
-
-export interface ParsedRigLoanRow {
-  slot: number;
-  grantId: string;
-  capability: string;
-  allowed: boolean;
-  delegable: boolean;
-  rawLine: string;
-}
-
-export interface ParsedPendingRigLoanOffer {
-  slot: number;
-  acceptCommand: string;
-  text: string;
-}
-
-export interface ParsedRigCabConsole {
-  slot: number;
-  station: string;
-  unitId: string;
-  focusCommand: string;
-  handoffCommand: string;
-}
-
-export interface ParsedShipCaptiveRow {
-  name: string;
-  id: string;
-  carrier: string;
-  condition: "fit" | "injured" | "incapacitated";
-  hoursHeld: number;
-  releaseCommand: string;
-}
-
-export interface ParsedAutonomyAndCaptivesDesk {
-  shipPosture: ParsedShipPostureState;
-  rigPostures: ParsedRigPostureRow[];
-  rigLoans: ParsedRigLoanRow[];
-  pendingLoanOffer: ParsedPendingRigLoanOffer | null;
-  activeCabConsole: ParsedRigCabConsole | null;
-  bayAccessNotice: string | null;
-  captives: ParsedShipCaptiveRow[];
-  captivesEmpty: boolean;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-export function parseAutonomyAndCaptivesLines(
-  lines: readonly string[],
-): ParsedAutonomyAndCaptivesDesk {
-  let shipPosture: ParsedShipPostureState = {
-    unitName: null,
-    posture: null,
-    statusText: null,
-  };
-  const rigPostureMap = new Map<number, ParsedRigPostureRow>();
-  const rigLoanMap = new Map<string, ParsedRigLoanRow>();
-  let pendingLoanOffer: ParsedPendingRigLoanOffer | null = null;
-  let activeCabConsole: ParsedRigCabConsole | null = null;
-  let bayAccessNotice: string | null = null;
-  const captiveMap = new Map<string, ParsedShipCaptiveRow>();
-  let captivesEmpty = false;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    const mRigHold = s.match(AUTONOMY_RIG_HOLD_RE);
-    if (mRigHold) {
-      const slot = Number.parseInt(mRigHold[1]!, 10);
-      const verb = mRigHold[2]!.toLowerCase();
-      const posture = mRigHold[3]!.toUpperCase() as AutonomyPostureLabel;
-      rigPostureMap.set(slot, {
-        slot,
-        posture,
-        delivery: verb === "already holds" ? "kept" : "direct",
-        statusText: s,
-      });
-      continue;
-    }
-    const mRigRelayed = s.match(AUTONOMY_RIG_RELAYED_RE);
-    if (mRigRelayed) {
-      const slot = Number.parseInt(mRigRelayed[1]!, 10);
-      const posture = mRigRelayed[2]!.toUpperCase() as AutonomyPostureLabel;
-      rigPostureMap.set(slot, {
-        slot,
-        posture,
-        delivery: "relayed",
-        statusText: s,
-      });
-      latestNotice = s;
-      continue;
-    }
-    const mRigJammed = s.match(AUTONOMY_RIG_JAMMED_RE);
-    if (mRigJammed) {
-      const slot = Number.parseInt(mRigJammed[1]!, 10);
-      const posture = mRigJammed[2]!.toUpperCase() as AutonomyPostureLabel;
-      rigPostureMap.set(slot, {
-        slot,
-        posture,
-        delivery: "jammed",
-        statusText: s,
-      });
-      latestNotice = s;
-      continue;
-    }
-    const mShipStatus = s.match(AUTONOMY_SHIP_STATUS_LINE_RE);
-    if (mShipStatus) {
-      const posture = mShipStatus[1]!.toUpperCase() as AutonomyPostureLabel;
-      shipPosture = {
-        unitName: shipPosture.unitName,
-        posture,
-        statusText: s,
-      };
-      continue;
-    }
-    const mShipHold = s.match(AUTONOMY_SHIP_HOLD_RE);
-    if (mShipHold && !/^Rig\s+\d+$/i.test(mShipHold[1]!.trim())) {
-      const posture = mShipHold[3]!.toUpperCase() as AutonomyPostureLabel;
-      shipPosture = {
-        unitName: mShipHold[1]!.trim(),
-        posture,
-        statusText: s,
-      };
-      continue;
-    }
-
-    const mLoan = s.match(AUTONOMY_RIG_LOAN_RE);
-    if (mLoan) {
-      const slot = Number.parseInt(mLoan[1]!, 10);
-      const grantId = mLoan[2]!;
-      rigLoanMap.set(`${slot}:${grantId}`, {
-        slot,
-        grantId,
-        capability: mLoan[3]!,
-        allowed: mLoan[4]!.toLowerCase() === "allowed now",
-        delegable: mLoan[5]!.toLowerCase().startsWith("delegable"),
-        rawLine: s,
-      });
-      if (pendingLoanOffer && pendingLoanOffer.slot === slot) {
-        pendingLoanOffer = null;
-      }
-      continue;
-    }
-    const mLoanOffer = s.match(AUTONOMY_RIG_LOAN_OFFER_RE);
-    if (mLoanOffer) {
-      const slot = Number.parseInt(mLoanOffer[2]!, 10);
-      pendingLoanOffer = {
-        slot,
-        acceptCommand: `+tv/${slot}/permissions go`,
-        text: s,
-      };
-      latestNotice = s;
-      continue;
-    }
-
-    const mCab = s.match(AUTONOMY_RIG_CAB_RE);
-    if (mCab) {
-      const slot = Number.parseInt(mCab[1]!, 10);
-      const unitId = mCab[3]!;
-      const station = mCab[4]!;
-      activeCabConsole = {
-        slot,
-        station,
-        unitId,
-        focusCommand: `+focus #${unitId}/${station}`,
-        handoffCommand: `@station/handoff #${unitId}/${station}`,
-      };
-      bayAccessNotice = s;
-      continue;
-    }
-    if (AUTONOMY_BAY_ACCESS_RE.test(s)) {
-      bayAccessNotice = s;
-      if (/^You step into the vehicle bay and give back your rig billet\.$/i.test(s)) {
-        activeCabConsole = null;
-      }
-      latestNotice = s;
-      continue;
-    }
-
-    const mCaptive = s.match(AUTONOMY_CAPTIVE_ROW_RE);
-    if (mCaptive) {
-      const id = mCaptive[2]!;
-      captivesEmpty = false;
-      captiveMap.set(id, {
-        name: mCaptive[1]!.trim(),
-        id,
-        carrier: mCaptive[3]!.trim(),
-        condition: mCaptive[4]!.toLowerCase() as "fit" | "injured" | "incapacitated",
-        hoursHeld: Number.parseInt(mCaptive[5]!, 10),
-        releaseCommand: `+ship/release #${id}`,
-      });
-      continue;
-    }
-    if (AUTONOMY_NO_CAPTIVES_RE.test(s)) {
-      captiveMap.clear();
-      captivesEmpty = true;
-      continue;
-    }
-    const mReleased = s.match(AUTONOMY_RELEASED_RE);
-    if (mReleased) {
-      const releasedName = mReleased[1]!.trim().toLowerCase();
-      for (const [cid, row] of captiveMap.entries()) {
-        if (row.name.toLowerCase() === releasedName) {
-          captiveMap.delete(cid);
-        }
-      }
-      latestNotice = s;
-      continue;
-    }
-    if (AUTONOMY_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  const rigPostures = [...rigPostureMap.values()].sort((a, b) => a.slot - b.slot);
-  const rigLoans = [...rigLoanMap.values()].sort(
-    (a, b) => a.slot - b.slot || Number(a.grantId) - Number(b.grantId),
-  );
-  const captives = [...captiveMap.values()].sort((a, b) => Number(a.id) - Number(b.id));
-  const hasData =
-    shipPosture.posture !== null ||
-    rigPostures.length > 0 ||
-    rigLoans.length > 0 ||
-    pendingLoanOffer !== null ||
-    activeCabConsole !== null ||
-    bayAccessNotice !== null ||
-    captives.length > 0 ||
-    captivesEmpty ||
-    latestNotice !== null;
-
-  return {
-    shipPosture,
-    rigPostures,
-    rigLoans,
-    pendingLoanOffer,
-    activeCabConsole,
-    bayAccessNotice,
-    captives,
-    captivesEmpty,
-    latestNotice,
-    hasData,
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Reading matter of the corridor (`@corridor/show|rules|domain <route>`, `@tacsim/time show`,
 // `@tacsim/pack list|show`): the dialog shows the reply as it came.
 // ---------------------------------------------------------------------------
@@ -1917,7 +1280,7 @@ export function formatRulesPackShowCommand(
 }
 
 // ---------------------------------------------------------------------------
-// Wave ON: Carrier Journeys (@journey/*) & Mind Workshop / Proving / Doctrine (@mind/*)
+// Wave ON: Mind Proving / Doctrine (@mind/*)
 // ---------------------------------------------------------------------------
 
 export type MindDoctrinePreset =
@@ -1956,29 +1319,6 @@ function quoteMindProveRef(raw: string): string | null {
   if (!clean) return null;
   if (/\s|"|\\/.test(clean)) return JSON.stringify(clean);
   return clean;
-}
-
-export function formatJourneyListCommand(): string {
-  return "@journey";
-}
-
-export function formatJourneyShowCommand(carrier: string): string | null {
-  const clean = cleanSingleLineToken(carrier, 64);
-  if (!clean || /[=]/.test(clean)) return null;
-  return `@journey/show ${clean}`;
-}
-
-/** An authored route goes by its id alone; the server takes a place list only from staff, for a route of their own. */
-export function formatJourneyPlanCommand(
-  carrier: string,
-  routeId: string,
-  legsSpec: string,
-): string | null {
-  const c = cleanSingleLineToken(carrier, 64);
-  const r = cleanSingleLineToken(routeId, 64);
-  const l = cleanSingleLineToken(legsSpec, 160);
-  if (!c || !r || /[=]/.test(c) || /\s/.test(r)) return null;
-  return `@journey/plan ${c}=${r} ${l}`.trimEnd();
 }
 
 export function formatMindDoctrineCommand(preset?: string | null): string {
@@ -3762,11 +3102,8 @@ export interface MiningClaimUrgencySummary {
   totalClaims: number;
   renewalReadyCount: number;
   workFloorRemainingTonnes: number;
-  topClaimSite: string | null;
-  topClaimBlock: string | null;
-  topClaimWorkedPct: number;
-  topClaimPlotCommand: string | null;
-  topClaimRenewCommand: string | null;
+  /** One that can be renewed, or else the one with the least work done. */
+  topClaim: ClaimFacts | null;
 }
 
 export interface MiningYieldAdvisorPlan {
@@ -3776,12 +3113,11 @@ export interface MiningYieldAdvisorPlan {
   bestOreLabel: string | null;
   bestFullHoldRevenueMinor: number;
   totalStowedOreValueMinor: number;
-  refreshClaimsCommand: string;
 }
 
 export function buildMiningYieldAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  miningClaims?: ParsedClaimsPortfolio | null,
+  miningClaims: ClaimsFacts | null,
 ): MiningYieldAdvisorPlan {
   const stowed = collectStowedQuantities(trade);
   const fullMassT = Math.max(1, Math.floor((trade?.stowage?.cargoMaxKg ?? UNITS.dray.cargo_kg) / 1_000));
@@ -3838,36 +3174,22 @@ export function buildMiningYieldAdvisor(
   ores.sort((a, b) => b.fullHoldRawValueMinor - a.fullHoldRawValueMinor);
 
   const claimList = miningClaims?.claims ?? [];
-  let renewalReadyCount = 0;
-  let workFloorRemainingTonnes = 0;
-  let topClaim: ParsedMiningClaim | null = null;
-  for (const cl of claimList) {
-    if (cl.canRenew) renewalReadyCount += 1;
-    const remT = Math.max(0, cl.floorT - cl.workedT);
-    workFloorRemainingTonnes += remT;
-    if (!topClaim) topClaim = cl;
-    else if (cl.canRenew && !topClaim.canRenew) topClaim = cl;
-    else if (cl.canRenew === topClaim.canRenew && cl.workedPct < topClaim.workedPct) topClaim = cl;
-  }
+  const ready = claimList.filter(canRenew);
+  const [topClaim = null] = ready.length > 0 ? ready : [...claimList].sort((a, b) => a.workedPct - b.workedPct);
 
   const bestOre = ores[0] ?? null;
   return {
     ores,
     claimsUrgency: {
       totalClaims: claimList.length,
-      renewalReadyCount,
-      workFloorRemainingTonnes,
-      topClaimSite: topClaim?.site ?? null,
-      topClaimBlock: topClaim?.block ?? null,
-      topClaimWorkedPct: topClaim?.workedPct ?? 0,
-      topClaimPlotCommand: topClaim?.plotCommand ?? null,
-      topClaimRenewCommand: topClaim?.canRenew ? topClaim.renewCommand : null,
+      renewalReadyCount: ready.length,
+      workFloorRemainingTonnes: claimList.reduce((sum, claim) => sum + Math.max(0, claim.floorT - claim.workedT), 0),
+      topClaim,
     },
     bestOreGood: bestOre?.oreGood ?? null,
     bestOreLabel: bestOre?.label ?? null,
     bestFullHoldRevenueMinor: bestOre?.fullHoldRawValueMinor ?? 0,
     totalStowedOreValueMinor,
-    refreshClaimsCommand: "+claim/list",
   };
 }
 
@@ -5613,21 +4935,18 @@ export interface MiningRigOreCycleRow {
 export interface MiningRigCyclePlannerPlan {
   carrierFreeMassTonnes: number;
   carrierFreeVolumeL: number;
-  trackedRigCount: number;
-  jammedRigCount: number;
-  activeRigLoanCount: number;
-  pendingLoanOfferCommand: string | null;
+  /** Null while nothing is known of the player's rigs. */
+  rigs: RigFacts | null;
   bestOreGood: string;
   bestOreLabel: string;
   bestRigTripRevenueMinor: number;
   bayAccessOutCommand: string;
-  refreshClaimsCommand: string;
   ores: MiningRigOreCycleRow[];
 }
 
 export function buildMiningRigCyclePlanner(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  autonomyDesk?: ParsedAutonomyAndCaptivesDesk | null,
+  rigs: RigFacts | null,
 ): MiningRigCyclePlannerPlan {
   const freeKg = Math.max(
     1_000,
@@ -5683,23 +5002,16 @@ export function buildMiningRigCyclePlanner(
     return b.carrierFillRevenueMinor - a.carrierFillRevenueMinor;
   });
 
-  const rigPostures = autonomyDesk?.rigPostures ?? [];
-  const jammedRigCount = rigPostures.filter((r) => r.delivery === "jammed").length;
-  const activeRigLoanCount = (autonomyDesk?.rigLoans ?? []).filter((l) => l.allowed).length;
   const best = ores[0]!;
 
   return {
     carrierFreeMassTonnes: freeMassT,
     carrierFreeVolumeL: freeVolL,
-    trackedRigCount: rigPostures.length,
-    jammedRigCount,
-    activeRigLoanCount,
-    pendingLoanOfferCommand: autonomyDesk?.pendingLoanOffer?.acceptCommand ?? null,
+    rigs,
     bestOreGood: best.oreGood,
     bestOreLabel: best.label,
     bestRigTripRevenueMinor: best.rigTripRevenueMinor,
     bayAccessOutCommand: "+tv/bay out",
-    refreshClaimsCommand: "+claim/list",
     ores,
   };
 }
@@ -5997,157 +5309,6 @@ export function buildTreasuryLiquidityAdvisor(
     statusLabel: "Nothing Waits",
     advisoryNote: `${sums.accountCount} account(s) with ${amount(sums.postedMinor)}, of which ${amount(sums.availableMinor)} is free.`,
     priority: null,
-  };
-}
-
-// ── Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor ──
-
-export interface HullVariantRefitAdvisorPlan {
-  currentVariant: CoopDrydockReadiness["currentVariant"];
-  allDrydockChecksGreen: boolean;
-  passedCheckCount: number;
-  totalCheckCount: number;
-  failedCheckLabels: string[];
-  bestMiningHoldRevenueMinor: number;
-  recommendationLabel: string;
-  advisoryNote: string;
-  canRefitProspector: boolean;
-  canRefitStandard: boolean;
-  refitProspectorCommand: string | null;
-  refitStandardCommand: string | null;
-}
-
-export function buildHullVariantRefitAdvisor(
-  drydock: CoopDrydockReadiness | null | undefined,
-  miningYield?: MiningYieldAdvisorPlan | null,
-): HullVariantRefitAdvisorPlan {
-  const currentVariant = drydock?.currentVariant ?? "unknown";
-  const checks = drydock?.checks ?? [];
-  const failedCheckLabels = checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.detail}`);
-  const passedCheckCount = checks.length - failedCheckLabels.length;
-  const allDrydockChecksGreen = Boolean(drydock?.allChecksGreen);
-
-  const bestMiningHoldRevenueMinor = Math.max(0, Math.trunc(miningYield?.bestFullHoldRevenueMinor ?? 0));
-
-  // The refit is permanent, and freight has no price here (`PASSAGE_NOT_KNOWN`), so the card recommends nothing.
-  const recommendationLabel = currentVariant === "other" ? "Non-Dray Hull" : "Not Compared";
-  const canRefitProspector = Boolean(drydock?.canRefitProspector);
-  const canRefitStandard = Boolean(drydock?.canRefitStandard);
-
-  let advisoryNote =
-    failedCheckLabels.length > 0
-      ? `Drydock blocked (${failedCheckLabels.length} gate(s)): ${failedCheckLabels[0]}.`
-      : `All ${checks.length} drydock gates green — ready for permanent Dray / Dray-P re-dressing.`;
-  if (currentVariant === "other") {
-    advisoryNote = "Co-op drydock re-dressing applies to Dray and Prospector Dray hulls.";
-  }
-
-  return {
-    currentVariant,
-    allDrydockChecksGreen,
-    passedCheckCount,
-    totalCheckCount: checks.length,
-    failedCheckLabels,
-    bestMiningHoldRevenueMinor,
-    recommendationLabel,
-    advisoryNote,
-    canRefitProspector,
-    canRefitStandard,
-    refitProspectorCommand: canRefitProspector ? "+coop/refit prospector" : null,
-    refitStandardCommand: canRefitStandard ? "+coop/refit standard" : null,
-  };
-}
-
-export type CarrierJourneyReadinessStatus =
-  | "anomaly"
-  | "planned_unchecked"
-  | "en_route"
-  | "idle";
-
-export interface CarrierJourneyAdvisorPlan {
-  activeJourneyCount: number;
-  hasPlannedJourney: boolean;
-  hasAnomaly: boolean;
-  anomalyText: string | null;
-  currentCarrier: string | null;
-  routeId: string | null;
-  destination: string | null;
-  cursorLeg: number;
-  totalLegs: number;
-  remainingLegs: number;
-  remainingTransitSeconds: number;
-  status: CarrierJourneyReadinessStatus;
-  statusLabel: string;
-  advisoryNote: string;
-  refreshJourneysCommand: string;
-  showTopJourneyCommand: string | null;
-  commitDepartCommand: string | null;
-}
-
-export function buildCarrierJourneyAdvisor(
-  journeyDesk: ParsedJourneyDesk | null | undefined,
-): CarrierJourneyAdvisorPlan {
-  const journeys = journeyDesk?.journeys ?? [];
-  const detail = journeyDesk?.journeyDetail ?? null;
-
-  const hasPlannedJourney = Boolean(detail?.isPlanned);
-  const anomalyText = detail?.anomaly?.trim() || null;
-  const hasAnomaly = Boolean(anomalyText);
-  const currentCarrier = detail?.carrier || journeys[0]?.carrier || null;
-  const routeId = detail?.routeId || journeys[0]?.routeId || null;
-  const destination = detail?.destination ?? null;
-  const cursorLeg = detail?.cursor ?? journeys[0]?.cursor ?? 0;
-  const totalLegs = detail?.totalLegs ?? journeys[0]?.totalLegs ?? 0;
-  const remainingLegs = Math.max(0, totalLegs - cursorLeg);
-
-  let remainingTransitSeconds = 0;
-  if (detail?.legs?.length) {
-    for (const leg of detail.legs) {
-      if (!leg.completed && leg.secs > 0) remainingTransitSeconds += leg.secs;
-    }
-  }
-
-  const commitDepartCommand = detail?.commitDepartCommand ?? null;
-  const showTopJourneyCommand =
-    journeys[0]?.showCommand || (currentCarrier ? `@journey/show ${currentCarrier}` : null);
-
-  let status: CarrierJourneyReadinessStatus = "idle";
-  let statusLabel = "No Active Journey";
-  let advisoryNote = "Run @journey to check carrier transit schedules or plot a multi-leg departure.";
-
-  if (hasAnomaly) {
-    status = "anomaly";
-    statusLabel = "Journey Anomaly";
-    advisoryNote = `Active journey anomaly reported: ${anomalyText}.`;
-  } else if (hasPlannedJourney && commitDepartCommand) {
-    // Nothing on the client can clear a departure, so a planned journey is never shown as ready.
-    status = "planned_unchecked";
-    statusLabel = "Planned — Check Supplies";
-    advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s), ~${Math.round(remainingTransitSeconds / 60)}m real). Fuel and stores are not checked here: run +ship/plan before you commit.`;
-  } else if (journeys.length > 0 || (detail && !detail.isPlanned)) {
-    status = "en_route";
-    statusLabel = `In Transit (${cursorLeg}/${totalLegs})`;
-    advisoryNote = `${currentCarrier || "Carrier"} on ${routeId || "route"} — ${remainingLegs} leg(s) remaining (~${Math.round(remainingTransitSeconds / 60)}m).`;
-  }
-
-  return {
-    activeJourneyCount: journeys.length,
-    hasPlannedJourney,
-    hasAnomaly,
-    anomalyText,
-    currentCarrier,
-    routeId,
-    destination,
-    cursorLeg,
-    totalLegs,
-    remainingLegs,
-    remainingTransitSeconds,
-    status,
-    statusLabel,
-    advisoryNote,
-    refreshJourneysCommand: "@journey",
-    showTopJourneyCommand,
-    commitDepartCommand,
   };
 }
 
@@ -6617,27 +5778,15 @@ export const CLAIM_STANDARD_FLOOR_T = CONSTANTS.claim_floor_t;
 export const CLAIM_REGISTRAR_PAPER_FLOOR_T = CONSTANTS.claim_paper_floor_t;
 export const PROSPECTOR_STANDARD_TRIP_T = tonnes(PROSPECTOR_HOPPER_MAX_KG);
 
-export type ClaimWorkFloorRowStatus = "ready_to_renew" | "needs_work";
-
-export interface ClaimWorkFloorRow {
-  site: string;
-  block: string;
-  untilText: string;
-  workedT: number;
-  floorT: number;
-  workedPct: number;
+export interface ClaimWorkFloorRow extends ClaimFacts {
   remainingTonnes: number;
   estProspectorTrips: number;
   isPaperedFloor: boolean;
-  canRenew: boolean;
-  renewalFeeMinor: number;
-  status: ClaimWorkFloorRowStatus;
   plotCommand: string;
-  renewPreviewCommand: string;
-  renewCommitCommand: string;
 }
 
 export type ClaimWorkFloorReserveStatus =
+  | "unread"
   | "no_claims"
   | "renew_ready"
   | "reserve_shortfall"
@@ -6646,8 +5795,10 @@ export type ClaimWorkFloorReserveStatus =
 export interface ClaimWorkFloorReservePlan {
   claims: ClaimWorkFloorRow[];
   claimsCount: number;
-  claimsCap: number;
-  openClaimSlots: number;
+  /** Null when it is unknown. */
+  claimsCap: number | null;
+  /** Null when the cap, or how many the player holds, is unknown. */
+  openClaimSlots: number | null;
   readyToRenewCount: number;
   needsWorkCount: number;
   totalRemainingTonnes: number;
@@ -6656,117 +5807,91 @@ export interface ClaimWorkFloorReservePlan {
   readyNowFeeMinor: number;
   cashMinor: number;
   reserveCashGapMinor: number;
-  contestableRegistryCount: number;
-  topContestableCommand: string | null;
   status: ClaimWorkFloorReserveStatus;
   statusLabel: string;
   advisoryNote: string;
-  refreshClaimsCommand: string;
   topActionLabel: string | null;
   topActionCommand: string | null;
-  topRenewCommitCommand: string | null;
+  /** The renewal or the contest to do first. */
+  topAct: BayAct | null;
 }
 
 export function buildClaimWorkFloorReserveAdvisor(
-  claimsPortfolio: ParsedClaimsPortfolio | null | undefined,
+  facts: ClaimsFacts | null,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): ClaimWorkFloorReservePlan {
   const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
-  const claimsCap = claimsPortfolio && claimsPortfolio.claimsCap > 0 ? claimsPortfolio.claimsCap : 2;
-  const rows: ClaimWorkFloorRow[] = [];
-
-  for (const c of claimsPortfolio?.claims ?? []) {
-    const floorT = c.floorT > 0 ? c.floorT : CLAIM_STANDARD_FLOOR_T;
-    const workedT = Math.max(0, c.workedT);
-    const remainingTonnes = Math.max(0, floorT - workedT);
-    const estProspectorTrips = Math.ceil(remainingTonnes / PROSPECTOR_STANDARD_TRIP_T);
-    const canRenew = c.canRenew || workedT >= floorT;
-    const baseRenew = (c.renewCommand || "").trim().replace(/\s+go$/i, "");
-    rows.push({
-      site: c.site,
-      block: c.block,
-      untilText: c.untilText,
-      workedT,
-      floorT,
-      workedPct: Math.min(100, Math.round((workedT * 100) / Math.max(1, floorT))),
+  const claimsCap = facts?.cap ?? null;
+  const feeMinor = facts?.renewFeeMinor ?? CLAIM_TERM_FEE_MINOR;
+  const rows = (facts?.claims ?? []).map((claim): ClaimWorkFloorRow => {
+    const remainingTonnes = Math.max(0, claim.floorT - claim.workedT);
+    return {
+      ...claim,
       remainingTonnes,
-      estProspectorTrips,
-      isPaperedFloor: floorT >= CLAIM_REGISTRAR_PAPER_FLOOR_T,
-      canRenew,
-      renewalFeeMinor: CLAIM_TERM_FEE_MINOR,
-      status: canRenew ? "ready_to_renew" : "needs_work",
-      plotCommand: planTo(trade, resolveGroundSiteVenueKey(c.site)),
-      renewPreviewCommand: baseRenew,
-      renewCommitCommand: baseRenew ? `${baseRenew} go` : "",
-    });
-  }
+      estProspectorTrips: Math.ceil(remainingTonnes / PROSPECTOR_STANDARD_TRIP_T),
+      isPaperedFloor: claim.floorT >= CLAIM_REGISTRAR_PAPER_FLOOR_T,
+      plotCommand: planTo(trade, claim.venue),
+    };
+  });
 
   // Prioritize claims ready to renew first, then claims closest to hitting their work floor
   rows.sort((a, b) => {
-    if (a.canRenew !== b.canRenew) return a.canRenew ? -1 : 1;
+    if (canRenew(a) !== canRenew(b)) return canRenew(a) ? -1 : 1;
     if (a.remainingTonnes !== b.remainingTonnes) return a.remainingTonnes - b.remainingTonnes;
     return `${a.site}:${a.block}`.localeCompare(`${b.site}:${b.block}`);
   });
 
-  const claimsCount = rows.length;
-  const openClaimSlots = Math.max(0, claimsCap - claimsCount);
-  const readyToRenewCount = rows.filter((r) => r.canRenew).length;
-  const needsWorkCount = claimsCount - readyToRenewCount;
+  const claimsCount = rows.length + (facts?.unread ?? 0);
+  const held = facts?.held ?? null;
+  const openClaimSlots = claimsCap === null || held === null ? null : Math.max(0, claimsCap - held);
+  const readyToRenewCount = rows.filter(canRenew).length;
+  const needsWorkCount = rows.length - readyToRenewCount;
   const totalRemainingTonnes = rows.reduce((sum, r) => sum + r.remainingTonnes, 0);
   const totalProspectorTripsRemaining = rows.reduce((sum, r) => sum + r.estProspectorTrips, 0);
-  const totalRenewalReserveMinor = claimsCount * CLAIM_TERM_FEE_MINOR;
-  const readyNowFeeMinor = readyToRenewCount * CLAIM_TERM_FEE_MINOR;
+  const totalRenewalReserveMinor = claimsCount * feeMinor;
+  const readyNowFeeMinor = readyToRenewCount * feeMinor;
   const reserveCashGapMinor = Math.max(0, totalRenewalReserveMinor - cashMinor);
 
-  const contestables = (claimsPortfolio?.registryBlocks ?? []).filter(
-    (b) => b.contestable && Boolean(b.contestCommand),
-  );
-  const contestableRegistryCount = contestables.length;
-  const topContestableCommand = contestables[0]?.contestCommand ?? null;
-
-  let status: ClaimWorkFloorReserveStatus = "no_claims";
-  let statusLabel = "No Active Claims";
-  let advisoryNote = `You hold 0/${claimsCap} claims (${formatMinorCreditsCompact(CLAIM_STAKE_FEE_MINOR)} stake + ${formatMinorCreditsCompact(CLAIM_TERM_FEE_MINOR)} term). Run +claim/list or prospect a ground site.`;
+  let status: ClaimWorkFloorReserveStatus = held === null ? "unread" : "no_claims";
+  let statusLabel = held === null ? "Claims Not Read" : "No Active Claims";
+  let advisoryNote =
+    facts === null
+      ? "Your claims are not read yet."
+      : `${held === null ? "It is unknown how many" : "You hold none"} of at most ${claimsCap ?? UNKNOWN} claims${held === null ? " you hold" : ""} (${formatMinorCreditsCompact(CLAIM_STAKE_FEE_MINOR)} stake + ${formatMinorCreditsCompact(feeMinor)} term). Prospect a ground site first.`;
   let topActionLabel: string | null = null;
   let topActionCommand: string | null = null;
-  let topRenewCommitCommand: string | null = null;
+  let topAct: BayAct | null = null;
+  const plot = (row: ClaimWorkFloorRow | undefined): void => {
+    if (!row?.plotCommand) return;
+    topActionLabel = `Plot ${row.site}`;
+    topActionCommand = row.plotCommand;
+  };
 
   if (claimsCount > 0) {
-    const firstReady = rows.find((r) => r.canRenew) ?? null;
-    const firstWork = rows.find((r) => !r.canRenew) ?? null;
-
-    if (firstReady && cashMinor >= CLAIM_TERM_FEE_MINOR) {
+    const firstReady = rows.find(canRenew);
+    const firstWork = rows.find((r) => !canRenew(r));
+    topAct = firstReady?.renew ?? null;
+    if (firstReady && cashMinor >= feeMinor) {
       status = "renew_ready";
       statusLabel = `${readyToRenewCount} Ready to Renew`;
-      advisoryNote = `${firstReady.site} block ${firstReady.block} met its ${firstReady.floorT}t work floor — renew for ${formatMinorCreditsCompact(CLAIM_TERM_FEE_MINOR)} (reserve ${formatMinorCreditsCompact(totalRenewalReserveMinor)} for ${claimsCount} claim(s)).`;
-      topActionLabel = `Preview Renew ${firstReady.block}`;
-      topActionCommand = firstReady.renewPreviewCommand;
-      topRenewCommitCommand = firstReady.renewCommitCommand;
+      advisoryNote = `${firstReady.site} block ${firstReady.block} met its ${firstReady.floorT}t work floor — renew for ${formatMinorCreditsCompact(feeMinor)} (reserve ${formatMinorCreditsCompact(totalRenewalReserveMinor)} for ${claimsCount} claim(s)).`;
     } else if (reserveCashGapMinor > 0) {
       status = "reserve_shortfall";
       statusLabel = `Short ${formatMinorCreditsCompact(reserveCashGapMinor)}`;
       advisoryNote = `Need ${formatMinorCreditsCompact(totalRenewalReserveMinor)} reserve across ${claimsCount} claim(s) (short ${formatMinorCreditsCompact(reserveCashGapMinor)})${totalRemainingTonnes > 0 ? ` and ${totalRemainingTonnes}t (~${totalProspectorTripsRemaining} rig trips)` : ""}.`;
-      if (firstReady) {
-        topActionLabel = `Preview Renew ${firstReady.block}`;
-        topActionCommand = firstReady.renewPreviewCommand;
-      } else if (firstWork?.plotCommand) {
-        topActionLabel = `Plot ${firstWork.site}`;
-        topActionCommand = firstWork.plotCommand;
-      }
+      if (!firstReady) plot(firstWork);
     } else {
       status = "work_floor_needed";
       statusLabel = `${totalRemainingTonnes}t Left (~${totalProspectorTripsRemaining} trips)`;
       advisoryNote = `${needsWorkCount} claim(s) need ${totalRemainingTonnes}t mined (~${totalProspectorTripsRemaining} Prospector trips at ${PROSPECTOR_STANDARD_TRIP_T}t) to qualify for renewal; cash covers ${formatMinorCreditsCompact(totalRenewalReserveMinor)} reserve.`;
-      if (firstWork?.plotCommand) {
-        topActionLabel = `Plot ${firstWork.site}`;
-        topActionCommand = firstWork.plotCommand;
-      }
+      plot(firstWork);
     }
-  } else if (topContestableCommand) {
-    advisoryNote = `${contestableRegistryCount} contestable block(s) spotted on registry — preview contest priority before staking.`;
-    topActionLabel = "Preview Contest";
-    topActionCommand = topContestableCommand;
+    if (facts?.unread) advisoryNote += ` What was worked on ${facts.unread} more is unknown.`;
+  } else if (facts?.contests[0]) {
+    advisoryNote = `${facts.contests.length} block(s) can be contested by you now. A contest costs the same as a stake.`;
+    topAct = facts.contests[0];
   }
+  if (facts?.dark) advisoryNote += ` ${facts.dark} block(s) cannot be read and may be yours.`;
 
   return {
     claims: rows,
@@ -6781,15 +5906,12 @@ export function buildClaimWorkFloorReserveAdvisor(
     readyNowFeeMinor,
     cashMinor,
     reserveCashGapMinor,
-    contestableRegistryCount,
-    topContestableCommand,
     status,
     statusLabel,
     advisoryNote,
-    refreshClaimsCommand: "+claim/list",
     topActionLabel,
     topActionCommand,
-    topRenewCommitCommand,
+    topAct,
   };
 }
 
@@ -8582,7 +7704,7 @@ const UNREAD_LICENSE: LicenseStanding = { valid: null, label: "Unverified" };
 export function buildPolityCustomsDutyAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   license: LicenseStanding = UNREAD_LICENSE,
-  claims?: ParsedClaimsPortfolio | readonly ParsedMiningClaim[] | null,
+  claims: ClaimsFacts | null = null,
 ): PolityCustomsDutyPlan {
   // Only what the player could sell: the ship's own tank and stores are not cargo (53a B-279).
   const holdMap = new Map<string, number>();
@@ -8669,11 +7791,7 @@ export function buildPolityCustomsDutyAdvisor(
       : 0;
 
   const lic = license;
-  const activeClaimsCount = Array.isArray(claims)
-    ? claims.length
-    : claims && "claims" in claims
-      ? claims.claims.length
-      : 0;
+  const activeClaimsCount = claims?.held ?? 0;
 
   let restrictedStatus: RestrictedComplianceStatus = "clear";
   let restrictedLabel = "No Restricted Cargo";
@@ -8685,7 +7803,7 @@ export function buildPolityCustomsDutyAdvisor(
       // The claim list does not say that a claim is on a strategic rock of an orbital cluster (53a B-241).
       restrictedStatus = "verify_papers";
       restrictedLabel =
-        lic.valid === null ? "Verify License + Claim" : activeClaimsCount > 0 ? "Claim Not Checked" : "Need Strategic Claim";
+        lic.valid === null ? "Verify License + Claim" : claims?.held === 0 ? "Need Strategic Claim" : "Claim Not Checked";
     }
   }
 

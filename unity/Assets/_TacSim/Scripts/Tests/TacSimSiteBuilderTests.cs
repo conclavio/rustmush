@@ -328,12 +328,5 @@ namespace TacSim.Tests
             Assert.AreEqual(7, shown.Split(new[] { MushProtocol.EscapeUnityRichText(words) }, System.StringSplitOptions.None).Length);
             CollectionAssert.IsEmpty(_sent);
         }
-
-        [Test]
-        public void WhoTypesBuildReadsTheAnswerInTheLog()
-        {
-            foreach (string typed in new[] { "+build", "+build/status", "+build/show 14", "+build/go 14" })
-                Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery(typed), typed);
-        }
     }
 }

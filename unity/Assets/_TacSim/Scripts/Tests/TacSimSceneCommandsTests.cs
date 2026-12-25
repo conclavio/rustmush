@@ -15,14 +15,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+npc/relationship Ilse", TacSimSceneCommands.BuildNpcRelationshipCommand("Ilse="));
             Assert.AreEqual("+npc/lore Ilse=ceres charter", TacSimSceneCommands.BuildNpcLoreCommand("Ilse", "ceres\ncharter"));
             Assert.IsNull(TacSimSceneCommands.BuildNpcLoreCommand("Ilse", " "));
-
-            // The window asks a feed for the scene and the intel, so a player who types one gets the whole answer in the log.
-            foreach (string typed in new[] { "+scene", "+timestop/who", "+timestop", "+timestop/next", "+intel", "+intel Dante", "+intel/clear" })
-                Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery(typed), typed);
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+recap"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+recap/archive 0"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+npc/relationship Ilse"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+npc/lore Ilse=charter"));
         }
 
         [Test]

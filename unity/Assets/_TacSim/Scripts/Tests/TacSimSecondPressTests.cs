@@ -28,14 +28,6 @@ namespace TacSim.Tests
             Time.unscaledTime = 0f;
         }
 
-        /// <summary>Answers each order of a run as the server does when it files it.</summary>
-        internal static void FileOrders(TacSimBatchCommandQueue queue)
-        {
-            for (int n = 1; queue.IsInFlight && n <= 16; n++)
-                queue.ObserveServerLine($"Order {n} filed: done. It is due when the orders before it are.");
-            Assert.IsFalse(queue.IsInFlight);
-        }
-
         /// <summary>The server says that no plan is filed, so a run knows where the hull starts.</summary>
         internal static void ReadEmptyPlan(TacSimHudController hud) => hud.ReadHulls(HullsFeed.With());
 
@@ -126,31 +118,6 @@ namespace TacSim.Tests
                 }
             }
             CollectionAssert.IsEmpty(bad);
-        }
-
-        [Test]
-        public void AnOrderIsFiledOnlyWhenTheServerSaysSo_AndItsErrorMarkStopsTheRest()
-        {
-            var sent = new List<string>();
-            string stopped = null;
-            var queue = new TacSimBatchCommandQueue();
-            var orders = new[] { "+ship/order buy metals 5", "+ship/order depart ceres", "+ship/order sell metals all" };
-            queue.Enqueue(orders, sent.Add, onAbort: (reason, dropped) => stopped = $"{reason} ({dropped})");
-            queue.ObserveServerLine("The Lark docks at Ceres.");
-            Assert.AreEqual(1, sent.Count, "another line files no order");
-            queue.ObserveServerLine("Order 4 filed: buy metals, 5 t. It is due next.");
-            Assert.AreEqual(2, sent.Count);
-
-            // No word of this refusal is known to the client. The mark on it is.
-            const string Refusal = "There is a gate across that lane today.";
-            Assert.IsFalse(TacSimBatchCommandQueue.IsServerRefusalLine(Refusal));
-            queue.ObserveServerLine(Refusal, isError: true);
-            Assert.AreEqual(2, sent.Count);
-            StringAssert.StartsWith(Refusal, stopped);
-            Assert.IsFalse(queue.IsInFlight);
-
-            Assert.IsTrue(MushProtocol.IsErrorText(JsonNode.Parse(@"[{ ""text"": ""No."", ""tag"": ""error"" }]")));
-            Assert.IsFalse(MushProtocol.IsErrorText(JsonNode.Parse(@"[{ ""text"": ""Yes."", ""tag"": ""tacsim"" }]")));
         }
 
         private static JsonNode PortFeed(string hull = "Starling") => JsonNode.Parse(@"{

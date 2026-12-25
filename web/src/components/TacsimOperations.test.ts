@@ -58,7 +58,7 @@ const choose = async (label: string, value: unknown) => {
 };
 const open = async () => {
   server.app.tacsim.openModal("trade");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
   await pass();
   // The ports that she can clear for bring the question for the passage to the next one.

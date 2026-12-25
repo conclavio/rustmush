@@ -14,12 +14,16 @@ namespace TacSim.Tests
     /// </summary>
     internal static class BookFeed
     {
-        public static void Give(TacSimEconomyPanels panels, TradeTerminalTab tab, params (string section, JsonNode data)[] sections)
+        public static void Give(TacSimEconomyPanels panels, TradeTerminalTab tab, params (string section, JsonNode data)[] sections) =>
+            Give(store => panels.FollowFeeds(store, tab), () => panels.ReadFeeds(), sections);
+
+        /// <summary>The same for any window, by what it asks with and what it reads with.</summary>
+        public static void Give(Action<PortFeedStore> follow, Action read, params (string section, JsonNode data)[] sections)
         {
             double now = 0;
             var asked = new List<(int id, string feed, JsonNode queryParams)>();
             var store = new PortFeedStore((id, feed, queryParams) => asked.Add((id, feed, queryParams)), () => now);
-            panels.FollowFeeds(store, tab);
+            follow(store);
             now += PortFeedStore.GatherMs;
             store.Tick();
             foreach (var (id, feed, queryParams) in asked)
@@ -33,7 +37,7 @@ namespace TacSim.Tests
                 foreach (var given in sections.Where(given => feed == "mind.bulk")) frame[given.section] = given.data;
                 store.Answer(id, "panel", RecordedPortServer.Object(("feed", JsonNode.FromString(feed)), ("data", frame)));
             }
-            panels.ReadFeeds();
+            read();
         }
 
         private const long Week = 7 * 86_400;

@@ -47,8 +47,6 @@ namespace TacSim.Tests
         [Test]
         public void Formatters_AndSanitizer_SupportAllWaveOASalvageVerbs()
         {
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+salvage"), "no window sends it by itself any more");
-
             Assert.AreEqual("+salvage/contest #801", TacSimEconomyParsers.FormatSalvageContestCommand("801", "", false));
             Assert.AreEqual("+salvage/contest #801=procedure go", TacSimEconomyParsers.FormatSalvageContestCommand("801", "procedure", true));
             Assert.AreEqual("+salvage/contest #801=right", TacSimEconomyParsers.FormatSalvageContestCommand("#801", "right", false));

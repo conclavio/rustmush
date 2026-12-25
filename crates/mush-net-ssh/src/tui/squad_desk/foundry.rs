@@ -3,11 +3,11 @@
 //! count, and no line here says a word about a half that is not theirs. The twins are the web's `foundryFeeds.ts` and
 //! Unity's `TacSimFoundryFeeds.cs`.
 
+use super::super::desk::Clock;
 use super::super::desk::{cut_note, rows_of, span_words};
 use super::super::port_feeds::SectionView;
 use super::parties::number_in;
 use super::seats::text;
-use super::travel::Clock;
 use super::*;
 
 /// What an act here can change.

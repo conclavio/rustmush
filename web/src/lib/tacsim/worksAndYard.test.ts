@@ -157,7 +157,7 @@ describe("a price that only the server has", () => {
   it("is no part of what a hold is worth (B-065)", () => {
     const cargo = buildCargoLiquidationPlan(rich).rows.find((row) => row.goodId === "metal_ore")!;
     expect(cargo).toMatchObject({ bestAction: "sell_local", bestValueMinor: 60_000, refinedValueMinor: 240_000 });
-    const ore = buildMiningYieldAdvisor(rich).ores.find((row) => row.oreGood === "metal_ore")!;
+    const ore = buildMiningYieldAdvisor(rich, null).ores.find((row) => row.oreGood === "metal_ore")!;
     expect(ore.fullHoldRefinedValueMinor).toBeGreaterThan(ore.fullHoldRawValueMinor);
   });
 

@@ -7,7 +7,9 @@ use mush_proto::{PanelFrameKind, SmolStr};
 
 use super::TuiApp;
 use crate::tui::pixel::PictureKind;
+use crate::tui::port_feeds::Params;
 use crate::tui::port_walk::PORT_TRADE_FEED;
+use crate::tui::sailing_plan::{FLEET_FEED, HULLS};
 use crate::tui::screen::CHART_SCREEN;
 use crate::tui::voyage_strip::cockpit_at_berth;
 
@@ -21,6 +23,16 @@ impl TuiApp {
         }
         let walks = self.pixel.is_active() && self.pixel.kind() == PictureKind::StationWalk;
         counts && (walks || self.active == CHART_SCREEN)
+    }
+
+    /// The same for the legs on the Sailing tab, from the ships of the player.
+    pub(super) fn follow_legs(&mut self, utc: i64) -> bool {
+        let view = self.port_feeds.view(FLEET_FEED, "hulls", &Params::new());
+        let (ask, reads_anew) = self.port_walk.legs_tick(view, utc);
+        if ask {
+            self.port_feeds.refresh(FLEET_FEED, HULLS);
+        }
+        reads_anew
     }
 
     /// When she has come to a berth, nothing in the last frame of her bridge flies her any more.

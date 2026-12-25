@@ -51,11 +51,10 @@ namespace TacSim.Tests
                 }
             }"));
 
-            trade.MiningClaimLines.Add("Your claims (2 of 4):");
-            trade.MiningClaimLines.Add("kerwan block A: term to day 90; worked 20 of 20 t.");
-            trade.MiningClaimLines.Add("kerwan block B: term to day 95; worked 5 of 20 t.");
             return trade;
         }
+
+        private static JsonNode[] Claims => new[] { ClaimsFeed.Own("kerwan", "Kerwan Floor", "A", 20, 20), ClaimsFeed.Own("kerwan", "Kerwan Floor", "B", 5, 20) };
 
         private static JsonNode ShortBay => TacSimBayRows.Row(string.Empty,
             TacSimBayRows.Job("rearm:cannon_105", 6, @"""job"":{""kind"":""rearm"",""good"":""ammo_he_105"",""rounds"":25,""units"":25}"),
@@ -80,8 +79,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(found, $"Munition {m.GoodId} WorksRecipeId {m.WorksRecipeId} must exist in WorksCatalog");
             }
 
-            var trade = BuildTradeFixture();
-            var claims = TacSimClaimsParsers.ParseClaimsAndRegistryLines(trade.MiningClaimLines);
+            var trade = BuildTradeFixture().Charted();
+            var claims = ClaimsFeed.Facts(Claims);
             var bay = TacSimBayDesk.FactsOf(ShortBay);
 
             var mining = TacSimEconomyParsers.BuildMiningYieldAdvisor(trade, claims);
@@ -96,7 +95,7 @@ namespace TacSim.Tests
             Assert.AreEqual(2, mining.ClaimsUrgency.TotalClaims);
             Assert.AreEqual(1, mining.ClaimsUrgency.RenewalReadyCount);
             Assert.AreEqual(15, mining.ClaimsUrgency.WorkFloorRemainingTonnes);
-            Assert.AreEqual("+claim/list", mining.RefreshClaimsCommand);
+            Assert.AreEqual(("A", "+ship/plan kerwan"), (mining.ClaimsUrgency.TopClaim.Block, mining.ClaimsUrgency.TopClaimPlotCommand));
 
             var mun = TacSimEconomyParsers.BuildMunitionsRestockPlan(trade, bay);
 
@@ -133,18 +132,24 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(ShortBay)));
+                panels.SetProfitAdvisorOpen(true);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(ShortBay)), ("claims", ClaimsFeed.With(Claims)));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestMiningYieldAdvisor);
                 Assert.IsNotNull(panels.LatestMunitionsRestock);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_claims_refresh", string.Empty));
-                Assert.AreEqual("+claim/list", emitted[emitted.Count - 1]);
+                Assert.AreEqual("+claim", emitted[emitted.Count - 1]);
+                Assert.IsTrue(hud.GroundChart.IsOpen && hud.GroundChart.IsClaimsPaneOpen, "the claims have their desk in the ground chart");
 
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_claim_renew", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_claim_renew", string.Empty));
-                Assert.IsTrue(emitted[emitted.Count - 1].Contains("kerwan"));
+                const string renew = "+claim/renew kerwan_port A go";
+                int before = emitted.Count;
+                panels.BayActForTests(renew).onClick.Invoke();
+                Assert.AreEqual(before, emitted.Count);
+                StringAssert.Contains("Confirm: Renew block A at Kerwan Floor for one more term, for 2000.00cr", panels.BayDeskTextForTests);
+                panels.BayActForTests(renew).onClick.Invoke();
+                Assert.AreEqual(renew, emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_ore_smelt", "metal_ore"));
                 Assert.AreEqual("+works/quote metals 2", emitted[emitted.Count - 1]);

@@ -63,7 +63,7 @@ namespace TacSim.UI
                 CreateCardInput(form.transform, hint, text).onEndEdit.AddListener(typed =>
                 {
                     keep(typed ?? string.Empty);
-                    RebuildIndustryOrderCards(_lastIndustryEchoLines);
+                    RebuildIndustryOrderCards();
                 });
             }
         }
@@ -71,7 +71,7 @@ namespace TacSim.UI
         internal void WriteMindToSealForTests(string license, string organization)
         {
             (_sealLicense, _sealOrganization) = (license, organization);
-            RebuildIndustryOrderCards(_lastIndustryEchoLines);
+            RebuildIndustryOrderCards();
         }
     }
 }

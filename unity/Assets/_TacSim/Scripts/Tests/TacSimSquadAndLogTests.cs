@@ -28,15 +28,6 @@ namespace TacSim.Tests
             Assert.AreEqual(string.Empty, TacSimSquadAndLogCommands.BuildNoteWriteCommand("route", " \n"));
             foreach (string bad in new[] { "bad/cat", "a=b", "two words", "", null, new string('x', 65) })
                 Assert.AreEqual(string.Empty, TacSimSquadAndLogCommands.BuildNoteDeleteCommand(bad));
-
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+party"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+hull/box #91 24"));
-            // Their windows read feeds, so what a player asks for shows in the log.
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+law"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+notes"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+party/create Alpha"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+law/report 104 go"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+note me/route=hi"));
         }
 
         [Test]

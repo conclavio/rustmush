@@ -37,19 +37,19 @@
   </div>
   <PortSection view={register} onRefresh={refresh}>
     {#snippet children(section)}
-      <DeskGroups groups={[registerDesk(section)]} {twice} view={register} {send} />
+      <DeskGroups groups={[registerDesk(section)]} {twice} view={register} {send} held={app.tacsim.batch.out} />
     {/snippet}
   </PortSection>
   <PortSection view={shop} onRefresh={refresh}>
     {#snippet children(section, frame)}
       {@const offer = offerAct(section, object, buyer, String(credits ?? ""))}
-      <DeskGroups groups={coreDesk(section, frame["now_ic"])} {twice} view={shop} {send} />
+      <DeskGroups groups={coreDesk(section, frame["now_ic"])} {twice} view={shop} {send} held={app.tacsim.batch.out} />
       <div class="line" role="group" aria-label="private core offer">
         <input type="text" aria-label="core offer target" placeholder="#core, or #ship with hers" bind:value={object} />
         <input type="text" aria-label="core offer buyer" placeholder="Buyer" bind:value={buyer} />
         <input type="text" inputmode="decimal" aria-label="core offer price credits" placeholder="Price (cr)" bind:value={credits} />
       </div>
-      <DeskGroups groups={[{ title: "Offer a core to one player", lines: [offer] }]} {twice} view={shop} {send} />
+      <DeskGroups groups={[{ title: "Offer a core to one player", lines: [offer] }]} {twice} view={shop} {send} held={app.tacsim.batch.out} />
     {/snippet}
   </PortSection>
 </section>

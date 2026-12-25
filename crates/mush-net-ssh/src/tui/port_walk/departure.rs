@@ -197,7 +197,7 @@ impl PortWalkState {
         let command = format!("+ship/undock {port}");
         let arm_key = format!("sailing:undock:{port}");
         if passage.can_depart != Some(true) {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             out.ask_passages = true;
             self.push_drawer_log(format!(
                 "[Sailing] {} {} The server was asked again.",
@@ -209,7 +209,7 @@ impl PortWalkState {
             self.push_drawer_log(format!("> {command}"));
             out.commands.push(command);
         } else {
-            self.armed_drawer_action = Some((arm_key, now));
+            self.armed_drawer_action.wait(arm_key, now);
             self.push_drawer_log(format!(
                 "[Confirm] Press u again to run {command} (any other key cancels)."
             ));

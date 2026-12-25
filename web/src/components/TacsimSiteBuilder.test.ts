@@ -47,7 +47,7 @@ const refusal = async (text: string) => {
 /** The window on its tab, with the fourth proposal open. */
 const open = async (id: number | null = 4) => {
   server.app.tacsim.openModal("world");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await pass();
   await press(/^Site Builder/);
   await pass();

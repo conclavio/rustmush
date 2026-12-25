@@ -508,6 +508,7 @@ namespace TacSim.Tests
             Say("The link is full.");
             _server.Pass(0);
             StringAssert.Contains("The link is full.", Squad.AnswerSnapshot);
+            TacSimSecondPress.LetGo("+seat/leave");
             _coord.ExecutePlayerCommand("+seat/leave");
             Assert.AreEqual(intro, Squad.AnswerSnapshot);
         }
