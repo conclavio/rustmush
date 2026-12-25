@@ -662,6 +662,11 @@
       ]
     }
   },
+  "chronicle": [
+    "Previously, in the chronicle:",
+    "  The Dock Guild and the Co-op settled the berth fees at Ceres.",
+    "  Stickney Yards reopened its second slip.  (retconned)"
+  ],
   "minds": [ "night watch", "ore runner" ],
   "mind": {
     "status": "read",
@@ -679,6 +684,21 @@
     },
     "rules_text": { "Line": [] },
     "rules_source": { "Line": [] },
+    "diagnostics": []
+  },
+  "check": {
+    "status": "checked",
+    "job": 1,
+    "reports": [
+      {
+        "picture": "contact ahead", "armed": true, "operations": 812, "fees": 40, "fault": null,
+        "intents": [ "hold" ], "station_refusals": [], "class_violations": []
+      },
+      {
+        "picture": "armor thin", "armed": false, "operations": 640, "fees": 12, "fault": null,
+        "intents": [ "retreat" ], "station_refusals": [ "The drive is cold." ], "class_violations": []
+      }
+    ],
     "diagnostics": []
   }
 }

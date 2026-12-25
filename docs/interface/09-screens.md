@@ -92,13 +92,15 @@ holds that nothing in the production build reaches it.
 
 1. Add its row to `screens.json`.
 2. Add a capture with the same id in `crates/mush-net-ssh/src/tui/screens/captures.rs`: the keys that a player presses, and
-   a few words that the picture must show. Without those words on the screen the picture fails. `before` changes what the
+   a few words that the last key brings. The picture fails when they are not on the screen, and also when they were
+   there before the last key: then they do not tell whether that key still works. `before` changes what the
    recorded server answers, `room` says where the player stands, and `at` names the sample whose clock the client goes by.
 3. Run it with `--client terminal --only <id>`, and look at the picture.
 
 **The colors** with a name, such as yellow, are those of Windows Terminal. Another terminal has its own. The font is the
 first of Cascadia Mono, Consolas, Menlo and DejaVu Sans Mono that the machine has.
 
-**Pixel graphics are not in the pictures.** A terminal such as kitty draws the station, the cockpit and space as a picture
-over the cells. There the picture has a dashed frame, with the text of the client around it: `main-3d-station`,
-`cockpit-picture`, `space-bridge` and `space-docking`.
+**Pixel graphics are not in the pictures.** A terminal such as kitty draws the station, the cockpit, the armor, a replay,
+the sky and space as a picture over the cells. There the picture has a dashed frame, with the text of the client around
+it: `main-3d-station`, `cockpit-picture`, `unit-doll`, `replay-picture`, `chart-orbits`, `space-tactical`, `space-bridge`
+and `space-docking`.

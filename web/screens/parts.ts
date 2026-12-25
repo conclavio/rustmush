@@ -39,11 +39,7 @@ export const PRINTED: Record<string, string[]> = {
     "Vale Oru (#892): held aboard the Salt Moth, fit, for 3 IC h.",
     "Wren Tao (#893): held aboard the Salt Moth, injured, for 14 IC h.",
   ],
-  "+chronicle": [
-    "Previously, in the chronicle:",
-    "  The Dock Guild and the Co-op settled the berth fees at Ceres.",
-    "  Stickney Yards reopened its second slip.  (retconned)",
-  ],
+  "+chronicle": parts.chronicle,
 };
 
 export const DRAFT: Frame = {

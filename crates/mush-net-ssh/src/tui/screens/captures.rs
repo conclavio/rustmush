@@ -38,7 +38,7 @@ pub struct Capture {
     pub before: Step,
     /// From the main screen to the one that is wanted.
     pub go: Step,
-    /// What the picture must show, or it is not the one that is wanted.
+    /// What the picture must show, or it is not the one that is wanted. The last step brings it.
     pub says: &'static str,
 }
 
@@ -101,7 +101,7 @@ fn treasury(it: &mut Stage, number: &[u8]) {
 }
 
 fn ask(it: &mut Stage, kind: &str, words: &str) {
-    it.server.deliver(&event(
+    it.send(&event(
         "request",
         &json!({ "epoch": "recorded", "id": 1, "kind": kind, "prompt": [{ "text": words }] }),
     ));
@@ -150,6 +150,14 @@ fn seat(it: &mut Stage) {
     it.push("arena.cockpit", fixture("cockpit/cockpit_frame.json"));
 }
 
+fn replay(it: &mut Stage) {
+    it.push("arena.replay", fixture("replay/replay_window.json"));
+    let mut whole = fixture("replay/replay.json");
+    whole["schema"] = json!({ "id": "arena.replay", "version": 1, "shape": "replay" });
+    it.push("arena.replay", whole);
+    it.push("arena.map", fixture("cockpit/arena_map.json"));
+}
+
 fn helm(it: &mut Stage, names: &[&str]) {
     for name in names {
         let frame = fixture(&format!("space/space_{name}.json"));
@@ -175,7 +183,7 @@ fn around() -> Vec<Capture> {
             .room("underWay")
             .before(|it| ship_is(it, "on the first leg")),
         keys("main-simulator", "Simulator Lobby", &[]).room("simulator"),
-        shot("main-3d-station", "Exchange Hall", |it| {
+        shot("main-3d-station", "Stowage & Wallet", |it| {
             it.can_draw_pictures();
             it.press(CTRL_G);
         }),
@@ -196,7 +204,7 @@ fn around() -> Vec<Capture> {
         shot("main-ask-text", "Name this scene.", |it| {
             ask(it, "text", "Name this scene.")
         }),
-        keys("quests-log", "Stock the Locker", &[F11]),
+        keys("quests-log", "Objectives:", &[F11]),
         keys("quests-offer", "Someone at the next table", &[F11, TAB]),
     ]
 }
@@ -210,13 +218,21 @@ fn screens() -> Vec<Capture> {
             it.press(b"3");
             it.push("mail", fixture("port/mail_letter.json"));
         }),
+        // Quests have the lower part of the list's window while there are any.
+        keys("who-list", "Dee  ", &[]).before(|it| {
+            it.server.frames.remove("tacsim.quests");
+        }),
         keys("channels-list", "Since this morning", &[b"4", b"b"]),
         shot("rolls-recent", "14 against 12", |it| {
             it.push("tacsim.roll", PARTS["roll"].clone());
             it.press(b"5");
         }),
-        keys("actions-list", "Brace", &[b"7"]),
-        keys("actions-form", "Enter", &[b"7", b"a"]),
+        keys(
+            "actions-list",
+            "Adopt a stance until your next turn.",
+            &[b"7"],
+        ),
+        keys("actions-form", "This action takes no inputs", &[b"7", b"a"]),
         keys("intel-records", "Intel", &[b"6"]).at("port_operations.json"),
         shot("unit-damage", "destroyed", |it| {
             let hit = json!({
@@ -230,28 +246,66 @@ fn screens() -> Vec<Capture> {
             });
             it.press(b"8");
             let hit = json!({ "feed": "tactics.unit", "kind": "delta", "data": hit });
-            it.server.deliver(&event("panel", &hit));
+            it.send(&event("panel", &hit));
+        }),
+        shot("unit-doll", "ARMOR  |", |it| {
+            it.can_draw_pictures();
+            seat(it);
+            it.press(b"8");
+            it.press(CTRL_G);
         }),
         keys("unit-sections", "gauss", &[b"9"]),
         keys("chart-sky", "The sky on", &[b"\x1bc"]),
+        keys("chart-under-way", "Under way for", &[b"\x1bc"])
+            .room("underWay")
+            .before(|it| ship_is(it, "on the first leg")),
+        shot("chart-orbits", "SKY CHART", |it| {
+            it.can_draw_pictures();
+            it.press(b"\x1bc");
+            it.press(CTRL_G);
+        }),
         keys("quarry-site", "rigs", &[b"\x1bq"]),
-        keys("quarry-ground", "rigs", &[b"\x1bq", b"z", b"z"]),
+        keys(
+            "quarry-ground",
+            "the Registry's survey",
+            &[b"\x1bq", b"z", b"z"],
+        ),
         keys("mind-market", "holdings", &[b"\x1bm"]),
-        keys("mind-market-closed", "holdings", &[b"\x1bm"]).before(|it| {
+        keys(
+            "mind-market-closed",
+            "The mind market is not open here",
+            &[b"\x1bm"],
+        )
+        .before(|it| {
             for (feed, file) in [("mind.market", "market"), ("mind.holdings", "holdings")] {
                 let frame = fixture(&format!("market/closed_{file}.json"));
                 it.server.frames.insert(feed.to_owned(), frame);
             }
         }),
-        keys("mind-holdings-paid", "paid", &[b"\x1bm", b"h"]).before(|it| {
+        shot("mind-holdings-paid", "paid section", |it| {
+            it.press(b"\x1bm");
             let frame = fixture("market/paid_page.json");
             it.server.frames.insert("mind.holdings".to_owned(), frame);
+            it.press(b"h");
         }),
-        keys("mind-buy", "quote", &[b"\x1bm", b"b"]),
+        keys("mind-buy", "Buy listing", &[b"\x1bm", b"b"]),
         keys("mind-workshop", "night watch", &[F10]),
         keys("mind-workshop-draft", "Line", &[F10, ENTER]),
         keys("mind-workshop-rules", "[Rules]", &[F10, ENTER, TAB]),
         keys("mind-workshop-source", "fn think", &[F10, ENTER, TAB, TAB]),
+        shot("mind-workshop-flight", "Sealed flight mind", |it| {
+            seat(it);
+            it.press(F10);
+            it.press(ENTER);
+            it.press(b"\t\t");
+            it.press(TAB);
+        }),
+        shot("mind-workshop-report", "Check complete", |it| {
+            it.press(F10);
+            it.press(ENTER);
+            it.press(b"c");
+            it.press(ENTER);
+        }),
         shot("mind-trace", "waiting for the gun", |it| {
             seat(it);
             it.press(F10);
@@ -264,13 +318,19 @@ fn screens() -> Vec<Capture> {
             it.can_draw_pictures();
             seat(it);
         }),
-        shot("replay-match", "Keyframe", |it| {
-            it.push("arena.replay", fixture("replay/replay_window.json"));
-            let mut whole = fixture("replay/replay.json");
-            whole["schema"] = json!({ "id": "arena.replay", "version": 1, "shape": "replay" });
-            it.push("arena.replay", whole);
-            it.push("arena.map", fixture("cockpit/arena_map.json"));
+        shot("replay-match", "The Ford", replay),
+        shot("replay-picture", "REPLAY", |it| {
+            it.can_draw_pictures();
+            replay(it);
+            it.press(CTRL_G);
         }),
+        shot("space-tactical", "Holo-Tank", |it| {
+            it.can_draw_pictures();
+            it.press(b"\x1bc");
+            it.press(b"v");
+        })
+        .room("underWay")
+        .before(|it| helm(it, &["cockpit", "holotank"])),
         // The chart, the tactical view, and the view out of the bridge.
         shot("space-bridge", "Bridge Canopy", |it| {
             it.can_draw_pictures();
@@ -312,11 +372,11 @@ fn trade() -> Vec<Capture> {
             }
             trade["ship"] = Value::Null;
         }),
-        shot("trade-bids", "Sell", |it| {
+        shot("trade-bids", "hold:0", |it| {
             drawer(it, 0);
             it.press(b"l");
         }),
-        shot("trade-other-ports", "Arb", |it| {
+        shot("trade-other-ports", "Daily Bulletin Arbitrage", |it| {
             drawer(it, 0);
             it.press(b"a");
         }),
@@ -325,7 +385,8 @@ fn trade() -> Vec<Capture> {
             it.press(b"i");
         }),
         shot("trade-history", "House prices by IC week", |it| {
-            exchange(it, b"1")
+            drawer(it, 0);
+            it.press(b"e");
         }),
         shot("trade-depth", "Public depth at", |it| exchange(it, b"2")),
         shot("trade-listings", "Withdraw", |it| exchange(it, b"3")),
@@ -334,9 +395,11 @@ fn trade() -> Vec<Capture> {
             it.press(ENTER);
         }),
         shot("trade-listings-refused", "Too many requests", |it| {
-            exchange(it, b"3")
-        })
-        .before(|it| it.server.refusal = Some("Too many requests. Wait a moment.")),
+            drawer(it, 0);
+            it.press(b"e");
+            it.server.refusal = Some("Too many requests. Wait a moment.");
+            it.press(b"3");
+        }),
         shot("trade-orders", "Your orders", |it| exchange(it, b"4")),
         shot("trade-debts", "Credit Line", |it| exchange(it, b"5")),
         shot("trade-bay", "Her last order", |it| exchange(it, b"6"))
@@ -349,12 +412,14 @@ fn trade() -> Vec<Capture> {
                 let whole = fixture("port/port_industry_workshop.json");
                 it.server.named.insert("hull_id", whole);
             }),
-        shot("trade-works-menu", "Works", |it| drawer(it, 2)),
+        shot("trade-works-menu", "Port Works & Orders", |it| {
+            drawer(it, 2)
+        }),
         shot("trade-works", "The works and the yard", |it| {
             exchange(it, b"7")
         })
         .at("port_industry.json"),
-        shot("trade-works-quote", "Enter: ", |it| {
+        shot("trade-works-quote", "Write the order", |it| {
             exchange(it, b"7");
             it.go_to("dray ");
             it.press(ENTER);
@@ -371,8 +436,12 @@ fn trade() -> Vec<Capture> {
                 it.take(INDUSTRY, "port_industry_core_shop.json", &["core_shop"]);
                 it.take(OPERATIONS, "port_operations_end_user.json", &["end_user"]);
             }),
-        shot("trade-jobs-menu", "Jobs", |it| drawer(it, 1)),
-        shot("trade-jobs", "Job Board", |it| jobs(it, b"1")).at("port_jobs.json"),
+        shot("trade-jobs-menu", "All Open Port Jobs", |it| drawer(it, 1)),
+        shot("trade-jobs", "Haul 19", |it| {
+            drawer(it, 1);
+            it.press(ENTER);
+        })
+        .at("port_jobs.json"),
         shot("trade-jobs-work", "you took it", |it| jobs(it, b"2")).at("port_jobs.json"),
         shot("trade-jobs-crew", "For hire in this room", |it| {
             jobs(it, b"3")
@@ -422,7 +491,7 @@ fn sailing_and_coop() -> Vec<Capture> {
         shot("sailing-plan-held", "held: ", |it| exchange(it, b"9"))
             .at(held)
             .before(move |it| hulls(it, held)),
-        shot("sailing-under-way", "Salt Moth", |it| it.press(CTRL_T))
+        shot("sailing-under-way", "Under way for", |it| it.press(CTRL_T))
             .room("underWay")
             .at(under_way)
             .before(move |it| {
@@ -441,11 +510,14 @@ fn sailing_and_coop() -> Vec<Capture> {
         .at(stopped)
         .before(move |it| at_sea(it, stopped, "The Salt Moth is not at a berth.")),
         shot("coop-sign-on", "Your charter", |it| drawer(it, 4)),
-        shot("coop-charter", "Your Charter", |it| treasury(it, b"1")),
-        shot("coop-treasury", "Accounts", |it| treasury(it, b"2")),
+        shot("coop-charter", "Your Charter", |it| {
+            drawer(it, 4);
+            it.press(b"s");
+        }),
+        shot("coop-treasury", "to spend", |it| treasury(it, b"2")),
         shot("coop-approvals", "Approve", |it| treasury(it, b"3")),
         shot("coop-holds", "Money Set Aside", |it| treasury(it, b"4")),
-        shot("coop-debts", "5:Debts", |it| treasury(it, b"5")),
+        shot("coop-debts", "You owe it to", |it| treasury(it, b"5")),
         shot("coop-contracts", "Who is in it", |it| treasury(it, b"6")),
         shot("coop-lots", "Lots in Your Vaults", |it| treasury(it, b"7")),
         shot("person-vendor", "Quick address: [Ma]", |it| drawer(it, 6)),
@@ -479,13 +551,25 @@ fn desks() -> Vec<Capture> {
         })
         .at(network),
         keys("world-territory", "Kirkwood approach", &[F12, b"2"]).at(network),
+        shot("world-reading", "Stickney Yards reopened", |it| {
+            it.press(F12);
+            it.press(b"2");
+            it.go_to("Corridor Chronicle");
+            it.press(ENTER);
+            let sent = it.server.commands.last();
+            assert_eq!(sent.map(String::as_str), Some("+chronicle"));
+            let lines = PARTS["chronicle"].as_array().expect("lines");
+            let text = lines.iter().map(|line| json!({ "text": line }));
+            text.for_each(|line| it.send(&event("sys", &json!([line]))));
+        })
+        .at(network),
         keys("world-isidis", "Work for It", &[F12, b"2"])
             .at(isidis)
             .before(move |it| it.take(NETWORK, isidis, &["isidis_operation"])),
         keys("world-compliance", "Support Tickets", &[F12, b"3"])
             .at("port_finance.json")
             .before(|it| it.take(OPERATIONS, "port_operations_end_user.json", &["end_user"])),
-        shot("world-ticket", "The mast lamp is out", |it| {
+        shot("world-ticket", "Swap it at the Ceres yard", |it| {
             it.press(F12);
             it.press(b"3");
             it.go_to("Rig lamp");
@@ -525,10 +609,13 @@ fn desks() -> Vec<Capture> {
             .at("port_network_law.json")
             .before(|it| it.take(NETWORK, "port_network_law.json", &["law_receipts"])),
         keys("squad-relay", "Corridor Relay Status", &[CTRL_B, b"3"]).at(network),
-        shot("squad-quarters", "Your Homes", row(b"3", "Loft")).at("home.json"),
+        shot("squad-quarters", "Tenants: ", row(b"3", "Loft")).at("home.json"),
+        shot("squad-billets", "role: pilot", row(b"3", "OWP-TV-01"))
+            .at("port_operations.json")
+            .before(|it| it.take(OPERATIONS, "port_operations_cab.json", &["stations"])),
         keys("squad-travel", "Checkpoint Watch", &[CTRL_B, b"4"]).at("atlas_travel.json"),
         shot("squad-seats", "Seat 1 of operation", row(b"4", "Tank")).at("campaign.json"),
-        shot("squad-muster", "Operation #1", |it| {
+        shot("squad-muster", "Muster of Operation #1", |it| {
             it.press(CTRL_B);
             it.press(b"5");
             it.go_to("Operation #1");
@@ -551,4 +638,11 @@ fn desks() -> Vec<Capture> {
         .before(move |it| it.take(OPERATIONS, field, &["rigs", "active_fields", "claims"])),
         keys("avatar-hair", "Hair Color", &[CTRL_F]),
     ]
+}
+
+/// The words of a picture show that the last key still works.
+#[test]
+#[should_panic(expected = "was there before the last step")]
+fn words_that_were_there_before_the_last_key_are_no_proof() {
+    let _ = Stage::open(&keys("sheet-pilot", "Exchange Hall", &[b"2"]), 120, 36);
 }

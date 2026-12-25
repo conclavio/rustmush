@@ -40,6 +40,8 @@ pub fn event(t: &str, d: &Value) -> OutputEvent {
 pub struct Stage {
     pub server: RecordedServer,
     size: (u16, u16),
+    /// What stood on the screen before the last step.
+    before: String,
 }
 
 impl Stage {
@@ -71,7 +73,12 @@ impl Stage {
             server.frames.insert(feed.to_owned(), fixture(file));
         }
         let size = (width, height);
-        let mut stage = Stage { server, size };
+        let before = String::new();
+        let mut stage = Stage {
+            server,
+            size,
+            before,
+        };
         (capture.before)(&mut stage);
         stage.enter(capture.room);
         (capture.go)(&mut stage);
@@ -136,6 +143,7 @@ impl Stage {
                 MindRequest::Trace { .. } => {
                     json!({ "status": "trace", "data": super::captures::trace() })
                 }
+                MindRequest::Check { .. } => PARTS["check"].clone(),
                 _ => continue,
             };
             let result = json!({ "id": id, "result": { "service": "mind", "result": result } });
@@ -148,16 +156,23 @@ impl Stage {
 
     /// Presses keys, one after the other, and waits for what they bring.
     pub fn press(&mut self, keys: &[u8]) {
+        self.before = self.text();
+        self.key(keys);
+    }
+
+    fn key(&mut self, keys: &[u8]) {
         self.server.press(keys);
         self.settle(ANSWERED);
     }
 
     pub fn wait(&mut self, seconds: u64) {
+        self.before = self.text();
         self.settle(Duration::from_secs(seconds));
     }
 
     /// Down until the cursor of the desk stands on a row that has `text`.
     pub fn go_to(&mut self, text: &str) {
+        self.before = self.text();
         for _ in 0..80 {
             // Beside the desk stands what lies behind it.
             let row = |line: &str| Some(line.split_once("│> ")?.1.split('│').next()?.to_owned());
@@ -169,20 +184,28 @@ impl Stage {
             {
                 return;
             }
-            self.press(b"j");
+            self.key(b"j");
         }
         panic!("no row has {text:?}");
     }
 
-    /// The picture is worth nothing when what it is of is not on it.
+    /// The picture is worth nothing when what it is of is not on it. Words that were there before the last step
+    /// do not tell whether that step still works.
     fn shows(&mut self, text: &str) {
         let screen = self.text();
         assert!(screen.contains(text), "{text:?} is not on the screen");
+        let before = self.before.contains(text);
+        assert!(!before, "{text:?} was there before the last step");
     }
 
     /// Something that the server sends by itself.
     pub fn push(&mut self, feed: &str, frame: Value) {
-        self.server.deliver(&panel(feed, frame));
+        self.send(&panel(feed, frame));
+    }
+
+    pub fn send(&mut self, event: &OutputEvent) {
+        self.before = self.text();
+        self.server.deliver(event);
         self.settle(ANSWERED);
     }
 
