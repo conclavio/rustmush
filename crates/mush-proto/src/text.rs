@@ -154,8 +154,6 @@ pub struct Span {
     /// to this reader anyway. `None` says no more than that a person wrote them: nobody knows who, or
     /// this reader may not. In an event with an `actor` of its own (`Narrative`, `Channel`), that is
     /// the writer, and it is not said again here.
-    // The web's types learn of it with the first client that reads it (doc 53 unit CL.10).
-    #[cfg_attr(feature = "ts", ts(skip))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<ObjRef>,
 }
