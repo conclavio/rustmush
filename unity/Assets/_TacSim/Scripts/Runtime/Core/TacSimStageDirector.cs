@@ -63,11 +63,15 @@ namespace TacSim.Core
             bool inSurface = !inArena && _surfaceStage != null && _surfaceStage.IsExcursionActive;
             bool seatedAtHelm = !inArena && !inSurface && _player != null && _player.IsSeatedAtHelm;
 
+            bool wasInArena = CurrentStage == TacSimActiveStage.SimulatorArena;
             CurrentStage = inArena ? TacSimActiveStage.SimulatorArena
                          : inSurface ? TacSimActiveStage.PlanetarySurface
                          : seatedAtHelm ? TacSimActiveStage.ShipHelmSeated
                          : isAboardShip ? TacSimActiveStage.ShipInteriorWalk
                          : TacSimActiveStage.StationWalk;
+            if (wasInArena && !inArena) InteriorLighting.ApplyAmbient();
+            else if (inArena && !wasInArena && _arenaStage.TerrainGrid != null)
+                RenderSettings.ambientLight = _arenaStage.ActiveBiomeLighting.AmbientColor;
 
             bool orbitalCamActive = _cameraRig != null &&
                 (_cameraRig.Mode == CameraRigMode.OrbitalExterior ||

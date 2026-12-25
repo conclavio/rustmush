@@ -307,10 +307,7 @@ namespace TacSim.Editor
         /// <summary>The key light, the ambient light and the post-processing of the open scene.</summary>
         public static void AddLights()
         {
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.24f, 0.30f, 0.38f);
-            RenderSettings.ambientEquatorColor = new Color(0.16f, 0.20f, 0.26f);
-            RenderSettings.ambientGroundColor = new Color(0.08f, 0.10f, 0.14f);
+            InteriorLighting.ApplyAmbient();
 
             var keyLightGo = new GameObject("DirectionalKeyLight");
             keyLightGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
