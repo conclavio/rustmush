@@ -1695,6 +1695,34 @@ async fn those_who_signed_and_those_who_sign_hear_of_another_rule() {
     }
 }
 
+/// **Who sold for an organization passes the money on** with one command (doc 48 cut EX.1b, ruled 2026-12-24).
+/// They need no right over its account for that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_player_pays_their_own_money_into_an_organizations_account() {
+    let mut rig = stocked();
+    let officer = with_account(&mut rig, "Officer", 91);
+    mint(&mut rig, officer);
+    let own = tacsim::port::credit::own_account(rig.tw.world(), officer);
+    let own = own.expect("an account").id;
+    let lark = organization(&mut rig, "Lark");
+    let balances = |rig: &Rig| {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let economy = economy.expect("the economy").snapshot();
+        [own, lark].map(|id| {
+            economy
+                .account(id)
+                .expect("an account")
+                .posted_balance
+                .minor()
+        })
+    };
+    let before = balances(&rig);
+    let _ = rig
+        .tw
+        .exec_ok(officer, &format!("@econ/pay {}={} 5000", own.0, lark.0));
+    assert_eq!(balances(&rig), [before[0] - 5_000, before[1] + 5_000]);
+}
+
 /// The row of `vault`.
 fn vault_row(frame: &Value, vault: VaultId) -> &Value {
     let mut rows = rows(frame, "vaults").iter();

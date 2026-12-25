@@ -334,7 +334,7 @@ namespace TacSim.Tests
         }
 
         private static ParsedPersonalMarketDesk Desk(params JsonNode[] listings) =>
-            new ParsedPersonalMarketDesk { Listings = TacSimMarketBooks.ListingsOf(BookFeed.List(listings)) };
+            new ParsedPersonalMarketDesk { Listings = TacSimMarketBooks.ListingsOf(BookFeed.List(listings), JsonNode.Null) };
 
         [Test]
         public void AHistoryIsWeighedAgainstThePricesHereOnlyWhenItIsOfThisPort()

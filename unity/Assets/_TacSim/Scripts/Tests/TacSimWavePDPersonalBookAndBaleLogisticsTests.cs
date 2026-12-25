@@ -48,7 +48,7 @@ namespace TacSim.Tests
         public void BuildPersonalOrderBookAdvisor_DetectsUndercutAsksAndOutbidBids()
         {
             var trade = BuildTradeFixture();
-            var desk = new ParsedPersonalMarketDesk { Listings = TacSimMarketBooks.ListingsOf(PersonalBook) };
+            var desk = new ParsedPersonalMarketDesk { Listings = TacSimMarketBooks.ListingsOf(PersonalBook, JsonNode.Null) };
             var plan = TacSimEconomyParsers.BuildPersonalOrderBookAdvisor(desk, trade);
 
             Assert.AreEqual(2, plan.ListingCount);

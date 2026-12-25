@@ -1515,7 +1515,7 @@ namespace TacSim.UI
                 }
             }
 
-            sb.Append("<color=#88AAC8>Shortcuts: [Ctrl+K] Palette  [F1] Keys/Macros  [J] Quests  [C] Sheet  [M] Chart  [G] Ground  [N] Nav</color>");
+            sb.Append("<color=#88AAC8>Shortcuts: [Ctrl+K] Palette  [?] Keys/Macros  [J] Quests  [C] Sheet  [M] Chart  [G] Ground  [N] Nav</color>");
             _pilotSummaryText.text = sb.ToString();
         }
 

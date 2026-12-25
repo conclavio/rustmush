@@ -34,17 +34,20 @@ namespace TacSim.Net
         /// plain text, so escape it for a rich text label.
         /// </summary>
         public readonly string Trouble;
+        /// <summary>The number of the request that failed with that trouble. Two of them can fail with the same line.</summary>
+        internal readonly int FailedAsk;
 
-        internal PortSectionView(PortSectionState state, JsonNode data = null, JsonNode frame = null, bool old = false, string trouble = null)
+        internal PortSectionView(PortSectionState state, JsonNode data = null, JsonNode frame = null, bool old = false, string trouble = null, int failedAsk = 0)
         {
             State = state;
             Data = data;
             Frame = frame;
             Old = old;
             Trouble = trouble;
+            FailedAsk = failedAsk;
         }
 
-        internal PortSectionView AsOld(string trouble) => new PortSectionView(State, Data, Frame, true, trouble);
+        internal PortSectionView AsOld(int failedAsk, string trouble) => new PortSectionView(State, Data, Frame, true, trouble, failedAsk);
 
         /// <summary>
         /// The line that a window shows in place of the section, or above it, and null when there is nothing
@@ -389,10 +392,10 @@ namespace TacSim.Net
                 if (isNewest) slot.Revision = NumberOf(GoesBy(slot) != null ? ask.Revisions : revisions, slot);
                 if (wait == null) slot.Answered = ask.Id;
                 else if (ToldToWait(slot, ask, wait.Value)) continue;
-                var view = ViewOf(frame, off, slot);
+                var view = ViewOf(frame, off, slot, ask.Id);
                 if (isNewest) SetView(slot, view);
                 // Such an answer is old, and only data can be marked so.
-                else if (view.State == PortSectionState.Data) SetView(slot, view.AsOld(slot.Unserved.Trouble));
+                else if (view.State == PortSectionState.Data) SetView(slot, view.AsOld(slot.Unserved.Id, slot.Unserved.Trouble));
             }
         }
 
@@ -410,7 +413,7 @@ namespace TacSim.Net
                 slot.AsksAgainAt = _nowMs() + waitMs;
             }
             if (slot.View.State != PortSectionState.Data || slot.View.Frame["passage"].IsNull) return false;
-            if (isNewest) SetView(slot, slot.View.AsOld(null));
+            if (isNewest) SetView(slot, slot.View.AsOld(ask.Id, null));
             return true;
         }
 
@@ -521,7 +524,7 @@ namespace TacSim.Net
         private void Outdated(Slot slot)
         {
             if (slot.View.State == PortSectionState.Data && !slot.View.Old)
-                SetView(slot, slot.View.AsOld(slot.View.Trouble));
+                SetView(slot, slot.View.AsOld(slot.View.FailedAsk, slot.View.Trouble));
             Want(slot);
         }
 
@@ -599,18 +602,18 @@ namespace TacSim.Net
                 // A refusal is the answer until the section changes. A lost answer is none.
                 if (state == PortSectionState.Refused) slot.Revision = NumberOf(ask.Revisions, slot);
                 SetView(slot, slot.View.State == PortSectionState.Data
-                    ? slot.View.AsOld(trouble)
-                    : new PortSectionView(state, trouble: trouble));
+                    ? slot.View.AsOld(ask.Id, trouble)
+                    : new PortSectionView(state, trouble: trouble, failedAsk: ask.Id));
             }
         }
 
-        private static PortSectionView ViewOf(JsonNode frame, bool off, Slot slot)
+        private static PortSectionView ViewOf(JsonNode frame, bool off, Slot slot, int askId = 0)
         {
             bool whole = slot.Section == WholeFrame;
             string key = slot.Section == Balance ? "balance_minor" : slot.Section;
             // An answer without a section that was asked for does not say that it is empty.
             if (!off && !whole && !frame.ContainsKey(key))
-                return new PortSectionView(PortSectionState.NoAnswer, trouble: NoAnswerLine);
+                return new PortSectionView(PortSectionState.NoAnswer, trouble: NoAnswerLine, failedAsk: askId);
             var data = whole ? frame : frame[key];
             if (off || data.IsNull) return PortSectionView.NotHere;
             // With a newer request out, this answer may already be old.

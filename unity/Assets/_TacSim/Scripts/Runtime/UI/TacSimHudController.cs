@@ -81,7 +81,7 @@ namespace TacSim.UI
         public event Action OnCycleOrbitalCameraRequested;
         public event Action OnCycleBridgeHoloZoomRequested;
         public event Action OnSpaceQuickFireRequested;
-        public event Action<string, bool> OnSpaceCombatHotkeyRequested;
+        public event Action<string> OnSpaceCombatHotkeyRequested;
         public event Action OnCloseReplayRequested;
         public event Action OnEscapePressedWithNoModal;
         public event Action OnBugReportRequested;
@@ -1686,7 +1686,7 @@ namespace TacSim.UI
             SetRect(bugTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-748f, 6f), new Vector2(-700f, -6f));
             ConfigureTopStripButtonLabel(bugTopBtn);
 
-            var keysTopBtn = CreateButton(topBar.transform, "[F1]", new Color(0.14f, 0.30f, 0.42f), () => KeybindHelp?.ToggleOpen());
+            var keysTopBtn = CreateButton(topBar.transform, "[?]", new Color(0.14f, 0.30f, 0.42f), () => KeybindHelp?.ToggleOpen());
             SetRect(keysTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-694f, 6f), new Vector2(-654f, -6f));
             ConfigureTopStripButtonLabel(keysTopBtn);
 
@@ -4878,11 +4878,10 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Wave IK: Dispatches Space Helm weapon combat hotkeys (`Space` beam, `T`/`F2` torpedo salvo,
-        /// `F`/`F3` spinal railgun, `P` PDC, `R` scan, `G` alpha strike) strictly when seated at the
-        /// Space Helm and not in 6-DOF docking, achieving 1:1 parity with Web and `[F1]` Keybind Help.
+        /// The keys of the bridge, the same on all three clients: the tests press every key of
+        /// `web/src/lib/fixtures/space/bridge_keys.json`. They work at the helm and outside a docking.
         /// </summary>
-        public bool TryDispatchSpaceWeaponHotkey(KeyCode key, bool shiftHeld = false)
+        public bool TryDispatchSpaceWeaponHotkey(KeyCode key)
         {
             if (Overlays == null || !Overlays.IsSpaceHelmCombatActive || IsDockingHudVisible)
                 return false;
@@ -4891,21 +4890,22 @@ namespace TacSim.UI
             switch (key)
             {
                 case KeyCode.Space:
+                case KeyCode.F1:
                     OnSpaceQuickFireRequested?.Invoke();
                     return true;
                 case KeyCode.T:
                 case KeyCode.F2:
-                    OnSpaceCombatHotkeyRequested?.Invoke("torp", shiftHeld);
+                    OnSpaceCombatHotkeyRequested?.Invoke("torp");
                     return true;
                 case KeyCode.F:
                 case KeyCode.F3:
-                    OnSpaceCombatHotkeyRequested?.Invoke("railgun", shiftHeld);
+                    OnSpaceCombatHotkeyRequested?.Invoke("railgun");
                     return true;
                 case KeyCode.P:
-                    OnSpaceCombatHotkeyRequested?.Invoke("pdc", shiftHeld);
+                    OnSpaceCombatHotkeyRequested?.Invoke("pdc");
                     return true;
                 case KeyCode.R:
-                    OnSpaceCombatHotkeyRequested?.Invoke("scan", shiftHeld);
+                    OnSpaceCombatHotkeyRequested?.Invoke("scan");
                     return true;
                 case KeyCode.G:
                     return Overlays.TriggerSpaceAlphaStrike();
@@ -4926,21 +4926,35 @@ namespace TacSim.UI
                 case KeyCode.U:
                     return Overlays.ClickSpaceDecoupleForTests();
                 case KeyCode.B:
-                    return Overlays.ClickSpaceFlipRetroForTests();
+                    return Overlays.ClickFlipRetrogradeForTests();
                 case KeyCode.H:
-                    return Overlays.ClickSpaceMatchLockForTests();
+                    return Overlays.GiveMatchByKey();
                 case KeyCode.J:
                     return Overlays.ClickSpaceAimOrLeadForTests();
                 case KeyCode.O:
-                    return Overlays.ClickSpaceAlignProForTests();
+                    return Overlays.ClickAlignProgradeForTests();
                 case KeyCode.Y:
-                    return Overlays.ClickSpaceApproachLockForTests();
+                    return Overlays.GiveApproachByKey();
                 case KeyCode.K:
                     return Overlays.ClickSpaceEmconToggleForTests();
                 default:
                     return false;
             }
         }
+
+        private static readonly KeyCode[] BridgeKeys =
+        {
+            KeyCode.Space, KeyCode.F1, KeyCode.T, KeyCode.F2, KeyCode.F, KeyCode.F3, KeyCode.G, KeyCode.R, KeyCode.P,
+            KeyCode.K, KeyCode.X, KeyCode.U, KeyCode.O, KeyCode.B, KeyCode.J, KeyCode.H, KeyCode.Y
+        };
+
+        /// <summary>An order key of the bridge. True when the key is taken.</summary>
+        public bool PressBridgeKey(KeyCode key) =>
+            TryDispatchSpaceWeaponHotkey(key) ||
+            (Overlays != null && Overlays.IsSpaceHelmCombatActive && TryDispatchSpaceManeuverHotkey(key));
+
+        /// <summary>At the helm F1 fires, so that the keys are on `?` alone. It still closes them.</summary>
+        public bool F1ShowsTheKeys => Overlays == null || !Overlays.IsSpaceHelmCombatActive || IsDockingHudVisible || IsModalOpen;
 
         private void Update()
         {
@@ -4979,9 +4993,12 @@ namespace TacSim.UI
                     CommandPalette?.SetOpen(true);
             }
 
-            if (Input.GetKeyDown(KeyCode.F1) &&
+            bool asksForKeys = Input.GetKeyDown(KeyCode.Slash) &&
+                (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+            bool togglesKeys = (asksForKeys || (Input.GetKeyDown(KeyCode.F1) && F1ShowsTheKeys)) &&
                 (_loginPanel == null || !_loginPanel.activeSelf) &&
-                (!IsTextInputFocused || (KeybindHelp != null && KeybindHelp.IsOpen && !KeybindHelp.IsAnyInputFocused)))
+                (!IsTextInputFocused || (KeybindHelp != null && KeybindHelp.IsOpen && !KeybindHelp.IsAnyInputFocused));
+            if (togglesKeys)
             {
                 KeybindHelp?.ToggleOpen();
             }
@@ -5143,70 +5160,14 @@ namespace TacSim.UI
                 {
                     OnCycleBridgeHoloZoomRequested?.Invoke();
                 }
+                // An F1 that has just closed the keys does not fire, and a chord is no key of the bridge.
+                else if (!togglesKeys && !ctrlOrAltHeld && Array.Exists(BridgeKeys, key => Input.GetKeyDown(key) && PressBridgeKey(key)))
+                {
+                    // Taken.
+                }
                 else if (Input.GetKeyDown(KeyCode.T))
                 {
-                    if (!TryDispatchSpaceWeaponHotkey(KeyCode.T, shiftHeld))
-                        TacticalOverview?.ToggleVisible();
-                }
-                else if (Input.GetKeyDown(KeyCode.F) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    TryDispatchSpaceWeaponHotkey(KeyCode.F, shiftHeld);
-                }
-                else if (Input.GetKeyDown(KeyCode.Space))
-                {
-                    OnSpaceQuickFireRequested?.Invoke();
-                }
-                else if (Input.GetKeyDown(KeyCode.F2))
-                {
-                    OnSpaceCombatHotkeyRequested?.Invoke("torp", shiftHeld);
-                }
-                else if (Input.GetKeyDown(KeyCode.F3))
-                {
-                    OnSpaceCombatHotkeyRequested?.Invoke("railgun", shiftHeld);
-                }
-                else if (Input.GetKeyDown(KeyCode.P))
-                {
-                    OnSpaceCombatHotkeyRequested?.Invoke("pdc", shiftHeld);
-                }
-                else if (Input.GetKeyDown(KeyCode.R))
-                {
-                    OnSpaceCombatHotkeyRequested?.Invoke("scan", shiftHeld);
-                }
-                else if (Input.GetKeyDown(KeyCode.G) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    Overlays.TriggerSpaceAlphaStrike();
-                }
-                else if (Input.GetKeyDown(KeyCode.X) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    TryDispatchSpaceManeuverHotkey(KeyCode.X);
-                }
-                else if (Input.GetKeyDown(KeyCode.U) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    TryDispatchSpaceManeuverHotkey(KeyCode.U);
-                }
-                else if (Input.GetKeyDown(KeyCode.B) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    TryDispatchSpaceManeuverHotkey(KeyCode.B);
-                }
-                else if (Input.GetKeyDown(KeyCode.H) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    TryDispatchSpaceManeuverHotkey(KeyCode.H);
-                }
-                else if (Input.GetKeyDown(KeyCode.J) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    TryDispatchSpaceManeuverHotkey(KeyCode.J);
-                }
-                else if (Input.GetKeyDown(KeyCode.O) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    TryDispatchSpaceManeuverHotkey(KeyCode.O);
-                }
-                else if (Input.GetKeyDown(KeyCode.Y) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    TryDispatchSpaceManeuverHotkey(KeyCode.Y);
-                }
-                else if (Input.GetKeyDown(KeyCode.K) && Overlays != null && Overlays.IsSpaceHelmCombatActive && !IsDockingHudVisible)
-                {
-                    TryDispatchSpaceManeuverHotkey(KeyCode.K);
+                    TacticalOverview?.ToggleVisible();
                 }
                 else if (Input.GetKeyDown(KeyCode.F5))
                 {
@@ -6880,6 +6841,7 @@ namespace TacSim.UI
             _listingRowQuantities.Clear();
             if (_boundTradeState != null)
             {
+                _boundTradeState.KnowRuns(BatchQueue, EconomyPanels?.BatchQueue, InventoryModal?.BatchQueue, GroundChart?.BatchQueue);
                 _boundTradeState.OnStateChanged += HandleBoundTradeStateChanged;
                 _boundTradeState.OnTradeDeltasDetected += HandleBoundTradeDeltasDetected;
             }
@@ -8272,7 +8234,7 @@ namespace TacSim.UI
         public void TradeOnSecondPress(string sends, string says, Action trade)
         {
             _detailTwice ??= new TacSimSecondPress(() => _modalPanel != null && _modalPanel.activeSelf);
-            if (IsTradeOut(sends)) ShowTradeNote("That is on its way already.");
+            if (IsTradeOut(sends)) ShowTradeNote("A trade is on its way already. Try again in a moment.");
             else if (!_detailTwice.Press(sends, says)) ShowTradeNote(says);
             else
             {
@@ -8372,8 +8334,8 @@ namespace TacSim.UI
                 return false;
             bool blocked = (_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive)) ||
                            (_boundTradeState != null && _boundTradeState.HasActiveVoyage);
-            if (blocked) return false;
             string sends = SellAllCommands();
+            if (blocked || IsTradeOut(sends)) return false;
             bool second = _twice.Press(sends, _exchangeSellAllRestLabel, ShowSellAllWaits);
             if (!second) return !string.IsNullOrEmpty(sends);
             // Review B-154: Pace multi-lot Sell All authoritative commands sequentially on server commits.
@@ -8397,7 +8359,10 @@ namespace TacSim.UI
             {
                 if (offerByCmd.TryGetValue(cmd, out var offer))
                     OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, offer.SellAll);
-            });
+            },
+                onComplete: () => OnRefreshTradeRequested?.Invoke(),
+                onAbort: (_, _) => OnRefreshTradeRequested?.Invoke());
+            RefreshTradeTerminal();
             return true;
         }
 
@@ -9435,7 +9400,8 @@ namespace TacSim.UI
                         bool hullWreckedSell = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
                         bool dockingSell = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
                         bool underWaySell = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-                        bool sellAllBlocked = hullWreckedSell || dockingSell || underWaySell;
+                        bool isRunOut = _boundTradeState != null && _boundTradeState.IsRunOut;
+                        bool sellAllBlocked = hullWreckedSell || dockingSell || underWaySell || isRunOut;
                         _exchangeSellAllBtn.gameObject.SetActive(showSellAllBtn);
                         if (showSellAllBtn)
                         {
@@ -9449,7 +9415,9 @@ namespace TacSim.UI
                                         ? "DOCKING"
                                         : underWaySell
                                             ? "UNDER WAY"
-                                            : _exchangeSellAllRestLabel;
+                                            : isRunOut
+                                                ? SentLabel
+                                                : _exchangeSellAllRestLabel;
                             }
                             if (_exchangeSellAllBtnBg != null)
                             {
@@ -11317,7 +11285,7 @@ namespace TacSim.UI
                 session.DxMm, session.VxMmps, session.DyMm, session.VyMmps);
             sb.AppendFormat("Attitude: P {0:0.0} deg | Y {1:0.0} deg | R {2:0.0} deg\n",
                 session.PitchMdeg / 1000f, session.YawMdeg / 1000f, session.RollMdeg / 1000f);
-            sb.AppendFormat("Dampeners [X]: <b>{0}</b>  |  Guidance Assist [G]: <b>{1}</b>\n",
+            sb.AppendFormat("Dampeners [X]: <b>{0}</b>  |  Guidance Assist: <b>{1}</b>\n",
                 dockHullWrecked ? "OFFLINE" : (session.DampenersOn ? "COUPLED" : "FREE"),
                 dockHullWrecked ? "OFF" : (assistOn ? "ENGAGED" : "MANUAL"));
             sb.Append("<color=#88CCFF>[WASD] Trans  [R/F] Closure  [Arrows] Pitch/Yaw  [Q/E] Roll  [Bksp] Abort</color>");

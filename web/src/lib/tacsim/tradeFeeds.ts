@@ -7,7 +7,7 @@
 import { fmtDuration } from "../render";
 import { gateButton, type FeedParams, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
 import { formatMinorCredits, IC_RATE, type MarketBulletinSnapshot } from "./trade";
-import { asRow, cutLine, emptyLine, isCut, listOf, numberIn, payOf, said, UNKNOWN, type Row } from "./worldFeeds";
+import { asRow, cutLine, emptyLine, isCut, listOf, namedGate, numberIn, payOf, said, UNKNOWN, type Row } from "./worldFeeds";
 
 /** What the desks of the trade window read of `port.trade`. The balance is in the header of every answer. */
 export const TRADE_DESK = ["balance", "listings", "market_bulletins", "ship", "locker"] as const;
@@ -156,7 +156,8 @@ function major(minor: unknown): number | null {
 export interface DepthLevel {
   priceText: string;
   priceMinor: number;
-  quantity: number;
+  /** Null when the server did not say. */
+  quantity: number | null;
   /** What can be had at this price or below, or null for a lot that is sold only whole. */
   cumulativeQty: number | null;
   sharePct: number;
@@ -172,7 +173,7 @@ export interface DepthBook {
   bandHiText: string;
   windowDays: string;
   volumeText: string;
-  /** What can be bought in any amount. */
+  /** What can be bought in any amount, and 0 while some of it is unknown. */
   totalDepthQty: number;
   weightedAvgMinor: number;
   /** The best price first, and then the lots that are sold whole. */
@@ -182,8 +183,8 @@ export interface DepthBook {
 }
 
 function withShares(levels: DepthLevel[]): DepthLevel[] {
-  const most = Math.max(0, ...levels.map((level) => level.quantity));
-  return levels.map((level) => ({ ...level, sharePct: Math.max(8, Math.round((level.quantity * 100) / most)) }));
+  const most = Math.max(1, ...levels.map((level) => level.quantity ?? 0));
+  return levels.map((level) => ({ ...level, sharePct: Math.max(8, Math.round(((level.quantity ?? 0) * 100) / most)) }));
 }
 
 /** The board here of `good` in `order_depth`, or null when the server did not say what is on it. */
@@ -192,7 +193,9 @@ export function depthBook(section: unknown, frame: Row, good: string): DepthBook
   if (rows === null) return null;
   const windowSecs = numberIn(asRow(section)["window_utc_secs"]);
   // A good that nobody offers, and that was not sold within the window, has no row.
-  const row = rows.find((book) => book["good"] === good) ?? {
+  const told = rows.find((book) => book["good"] === good);
+  if (told === undefined && isCut(section)) return null;
+  const row = told ?? {
     last_trade_minor: null,
     traded_minor: 0,
     band_low_minor: null,
@@ -206,12 +209,13 @@ export function depthBook(section: unknown, frame: Row, good: string): DepthBook
   const level = (offer: Row, cumulativeQty: number | null): DepthLevel => ({
     priceText: said(offer["price_text"]),
     priceMinor: numberIn(offer["unit_price_minor"]) ?? 0,
-    quantity: numberIn(offer["qty"]) ?? 0,
+    quantity: numberIn(offer["qty"]),
     cumulativeQty,
     sharePct: 0,
   });
   const open = asks.map((ask) => level(ask, numberIn(ask["cumulative_qty"])));
-  const total = open.reduce((sum, ask) => sum + ask.quantity, 0);
+  const isCounted = open.every((ask) => ask.quantity !== null);
+  const total = isCounted ? open.reduce((sum, ask) => sum + ask.quantity!, 0) : 0;
   return {
     goodCode: good,
     venue: said(frame["venue"], "no market"),
@@ -223,7 +227,7 @@ export function depthBook(section: unknown, frame: Row, good: string): DepthBook
     volumeText: amountText(row["traded_minor"], "—"),
     totalDepthQty: total,
     weightedAvgMinor:
-      total > 0 ? Math.round(open.reduce((sum, ask) => sum + ask.priceMinor * ask.quantity, 0) / total) : 0,
+      total > 0 ? Math.round(open.reduce((sum, ask) => sum + ask.priceMinor * ask.quantity!, 0) / total) : 0,
     levels: withShares([...open, ...lots.map((lot) => level(lot, null))]),
     cut: [cutLine(row["asks"]), cutLine(row["whole_lots"])].filter(Boolean).join(" "),
   };
@@ -321,7 +325,7 @@ export function myListings(section: unknown, frame: Row): MyListing[] | null {
               ? `open for ${until(frame["now_utc"], row["expires_utc"])}`
               : UNKNOWN,
         expiresUtc: open === true ? numberIn(row["expires_utc"]) : null,
-        withdraw: gateButton(row, "can_withdraw"),
+        withdraw: namedGate(row, "can_withdraw"),
         withdrawCommand: `+market/withdraw ${id}`,
       };
     }) ?? null
@@ -337,7 +341,7 @@ export function listingPlaces(section: unknown): string {
 export interface MyOrder {
   quoteId: string;
   summary: string;
-  /** Whether its price can still be taken up. */
+  /** Whether its price can still be taken up. The command names it by its number. */
   isOpen: boolean;
   isSettled: boolean;
   stateText: string;
@@ -359,7 +363,7 @@ export function myOrders(section: unknown, frame: Row): MyOrder[] | null {
         summary:
           `${said(row["quantity"])} × ${said(row["price_text"])} = ${said(row["total_text"])} ` +
           `· ${said(row["good_label"])} @ ${said(row["port_name"], said(row["venue"]))}`,
-        isOpen: state === "open",
+        isOpen: state === "open" && typeof row["id"] === "number",
         isSettled: state === "settled",
         stateText:
           state === "open"

@@ -62,6 +62,13 @@ impl Clock {
         Some(left.div_euclid(IC_RATE).saturating_sub(self.passed))
     }
 
+    /// Whether a moment of the IC clock had passed when the server made the answer.
+    pub(super) fn had_passed_ic(&self, at: &Value) -> bool {
+        at.as_i64()
+            .zip(self.now_ic)
+            .is_some_and(|(at, now)| at <= now)
+    }
+
     fn to_utc(&self, at: &Value) -> Option<i64> {
         let left = at.as_i64()?.saturating_sub(self.now_utc?);
         Some(left.saturating_sub(self.passed))

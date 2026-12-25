@@ -41,17 +41,21 @@ namespace TacSim.UI
                 IsPaidByHand = row.Bool("in_debts"),
                 // Nobody pays what they were not told (Q-53-7).
                 Pay = row["amount_text"].IsNull
-                    ? PortGateButton.From(row, "can_pay").Off("The server did not say how much it is.")
-                    : PortGateButton.From(row, "can_pay"),
+                    ? NamedGate(row, "can_pay").Off("The server did not say how much it is.")
+                    : NamedGate(row, "can_pay"),
                 PayCommand = $"+debts/pay {row.Str("id")}"
             }).ToList();
 
-        public static List<ParsedPersonalListingCard> ListingsOf(JsonNode listings) =>
+        /// <summary>The gate of a row that its command names by number. Without the number nobody can send it, so the gate is unknown.</summary>
+        private static PortGateButton NamedGate(JsonNode row, string gate) => PortGateButton.From(row["id"].IsNumber ? row : JsonNode.Null, gate);
+
+        public static List<ParsedPersonalListingCard> ListingsOf(JsonNode listings, JsonNode frame) =>
             TacSimFeedWords.Rows(listings).Select(row => new ParsedPersonalListingCard
             {
                 ListingId = row.Str("id"),
                 IsBid = row.Str("side") == "bid",
                 IsOpen = row.Bool("is_open", true),
+                Standing = StandingOf(row, frame),
                 GoodCode = row.Str("good"),
                 ItemName = row.Str("object_name", row.Str("good_label", row.Str("good", TacSimFeedWords.Unknown))),
                 Quantity = Minor(row, "quantity"),
@@ -61,10 +65,19 @@ namespace TacSim.UI
                 PortName = row.Str("port_name", row.Str("venue", TacSimFeedWords.Unknown)),
                 IsPrivate = !row["private_to"].IsNull,
                 OrgLabel = row.Str("organization_name"),
-                Withdraw = PortGateButton.From(row, "can_withdraw"),
+                Withdraw = NamedGate(row, "can_withdraw"),
                 WithdrawCommand = $"+market/withdraw {row.Str("id")}",
                 InspectCommand = $"+market/show {row.Str("id")}"
             }).ToList();
+
+        private static string StandingOf(JsonNode row, JsonNode frame)
+        {
+            if (row["is_open"].Kind != JsonKind.Bool) return TacSimFeedWords.Unknown;
+            if (!row.Bool("is_open")) return "run out or sold";
+            return row["expires_utc"].IsNumber && frame["now_utc"].IsNumber
+                ? $"open for {TacSimSquadFeeds.Span(row.Long("expires_utc") - frame.Long("now_utc"))}"
+                : $"open for {TacSimFeedWords.Unknown}";
+        }
 
         /// <summary>What the player buys: open, paid until the goods are in, and settled after that.</summary>
         public static List<ParsedOpenQuoteCard> OrdersOf(JsonNode orders) =>
@@ -74,7 +87,8 @@ namespace TacSim.UI
                 Summary = $"{row.Str("quantity", TacSimFeedWords.Unknown)} × {row.Str("good_label", row.Str("good", TacSimFeedWords.Unknown))} = " +
                     $"{row.Str("total_text", TacSimFeedWords.Unknown)} at {row.Str("port_name", TacSimFeedWords.Unknown)}",
                 StateText = StateOf(row),
-                IsOpen = row.Str("state") == "open",
+                // The command that takes it up names it by its number.
+                IsOpen = row.Str("state") == "open" && row["id"].IsNumber,
                 Quantity = row.Int("quantity"),
                 TotalMinor = Minor(row, "total_minor"),
                 AcceptCommand = $"+market/accept #{row.Str("id")}"
@@ -96,7 +110,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// In how many real seconds a time in this list has passed that no hint tells of, or null: in `my_orders` the price of an
-        /// open order runs out, and the server takes a charge of `obligations` within a minute after it falls due.
+        /// open order runs out, in `my_listings` an open listing does, and the server takes a charge of `obligations` within a minute after it falls due.
         /// </summary>
         /// <param name="frame">The answer that the list came with.</param>
         public static double? NextTimeIn(JsonNode list, JsonNode frame)
@@ -104,7 +118,7 @@ namespace TacSim.UI
             var times = new List<double>();
             foreach (var row in TacSimFeedWords.Rows(list))
             {
-                if (row.Str("state") == "open" && row["expires_utc"].IsNumber) times.Add(row.Long("expires_utc") - frame.Long("now_utc"));
+                if ((row.Str("state") == "open" || row.Bool("is_open")) && row["expires_utc"].IsNumber) times.Add(row.Long("expires_utc") - frame.Long("now_utc"));
                 string clock = row["due"].Str("clock");
                 if (clock == "utc") times.Add(row["due"].Long("at") - frame.Long("now_utc") + 60);
                 else if (clock == "ic") times.Add((row["due"].Long("at") - frame.Long("now_ic")) / IcRate + 60);
@@ -153,12 +167,13 @@ namespace TacSim.UI
             return res;
         }
 
-        /// <summary>The order book of one good at the port here. A good that nobody trades has no row, and so an empty book.</summary>
+        /// <summary>The order book of one good at the port here. A good that nobody trades has no row, and so an empty book. One that a cut list leaves out is unknown.</summary>
         public static ParsedMarketDepthBook DepthOf(JsonNode depth, string good, string venue)
         {
+            var row = RowOf(depth, good);
+            if (!row.IsObject && TacSimFeedWords.CutLine(depth) != null) return new ParsedMarketDepthBook();
             var book = new ParsedMarketDepthBook { HasData = true, GoodCode = good ?? string.Empty, Venue = venue ?? string.Empty };
             if (depth["window_utc_secs"].IsNumber) book.WindowDays = (int)Math.Max(1, depth.Long("window_utc_secs") / DaySecs);
-            var row = RowOf(depth, good);
             if (!row.IsObject) return book;
             book.LastTradeText = Price(row, "last_trade_minor", "—");
             book.BandLoText = Price(row, "band_low_minor", "—");
@@ -172,30 +187,33 @@ namespace TacSim.UI
                 {
                     PriceText = level.Str("price_text", TacSimFeedWords.Unknown),
                     PriceMinor = level.Long("unit_price_minor"),
-                    Quantity = level.Int("qty"),
+                    Quantity = QuantityOf(level, "qty"),
                     CumulativeQty = level.Int("cumulative_qty")
                 });
             }
             foreach (var level in TacSimFeedWords.Rows(row["bids"]))
             {
-                if (level.Int("funded_qty") <= 0) continue;
+                if (QuantityOf(level, "funded_qty") <= 0) continue;
                 book.Bids.Add(new ParsedMarketDepthLevel
                 {
                     PriceText = level.Str("price_text", TacSimFeedWords.Unknown),
                     PriceMinor = level.Long("unit_price_minor"),
-                    Quantity = level.Int("funded_qty"),
+                    Quantity = QuantityOf(level, "funded_qty"),
                     CumulativeQty = level.Int("cumulative_qty")
                 });
             }
             if (book.Levels.Count == 0) return book;
-            long most = book.Levels.Max(level => (long)level.Quantity);
+            long most = book.Levels.Max(level => (long)(level.Quantity ?? 0));
             foreach (var level in book.Levels)
-                level.SharePct = (int)Math.Max(8, most > 0 ? level.Quantity * 100L / most : 100);
-            book.TotalDepthQty = book.Levels.Sum(level => level.Quantity);
+                level.SharePct = (int)Math.Max(8, most > 0 ? (level.Quantity ?? 0) * 100L / most : 100);
+            if (book.Levels.Exists(level => level.Quantity == null)) return book;
+            book.TotalDepthQty = book.Levels.Sum(level => level.Quantity.Value);
             if (book.TotalDepthQty > 0)
-                book.WeightedAvgMinor = book.Levels.Sum(level => level.PriceMinor * level.Quantity) / book.TotalDepthQty;
+                book.WeightedAvgMinor = book.Levels.Sum(level => level.PriceMinor * level.Quantity.Value) / book.TotalDepthQty;
             return book;
         }
+
+        private static int? QuantityOf(JsonNode level, string key) => level[key].IsNumber ? level.Int(key) : (int?)null;
 
         /// <summary>The credit line of the character sheet, for a rich text label.</summary>
         public static string CreditLine(PortSectionView view)

@@ -621,10 +621,14 @@ export function fineCards(obligations: unknown): FineCard[] {
     }));
 }
 
+/** The gate of a row that its command names by number. Without the number nobody can send it, so the gate is unknown. */
+export const namedGate = (row: Row, gate: Parameters<typeof gateButton>[1]): GateButton =>
+  gateButton(typeof row["id"] === "number" ? row : {}, gate);
+
 /** What a debt comes to, and its button. Nobody pays what they were not told (Q-53-7). */
 export function payOf(debt: Row): { amount: string; pay: GateButton } {
   const amount = said(debt["amount_text"]);
-  const pay = gateButton(debt, "can_pay");
+  const pay = namedGate(debt, "can_pay");
   const unsaid = { ...pay, disabled: true, reason: pay.reason ?? "The server did not say how much it is." };
   return { amount, pay: amount === UNKNOWN ? unsaid : pay };
 }

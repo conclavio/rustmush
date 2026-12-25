@@ -61,6 +61,8 @@ export class SentWords {
       const taken = this.rowsWith(this.#words, view.data, view.frame).some((row) => !this.#before.has(row));
       this.#words = null;
       if (taken) untrack(this.#taken);
+    } else if (view.state === "not_here") {
+      this.#words = null; // The list is gone, so nobody can tell any more.
     } else {
       const trouble = troubleOf(view);
       if (trouble !== null && trouble !== this.#trouble) this.#words = null;

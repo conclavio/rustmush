@@ -35,10 +35,12 @@ namespace TacSim.UI
                 ? (row.Long("expires_ic") - frame.Long("now_ic")) / (double)TacSimVoidOffer.IcRate
                 : (double?)null;
 
-        private static string RunsOut(double? left)
+        /// <param name="act">What can be done with the seat. The lock of a roster keeps one whose offer has run out.</param>
+        private static string RunsOut(double? left, TacSimAct act)
         {
             if (left == null) return $"The offer runs out at an {Unknown} time.";
-            return left > 0 ? $"The offer runs out in {TacSimSquadFeeds.Span((long)left.Value)}." : "The offer has run out.";
+            if (left > 0) return $"The offer runs out in {TacSimSquadFeeds.Span((long)left.Value)}.";
+            return act.IsOn ? "The offer has run out, but the locked roster keeps this seat open to you." : "The offer has run out.";
         }
 
         public static List<TacSimActCard> SeatCards(PortSectionView view)
@@ -74,7 +76,7 @@ namespace TacSim.UI
                     + $"Whoever has it directs {Of(row, "npc_name", "an NPC that is gone")}.\nThe task: {(task.Length > 0 ? task : "none")}\n"
                     + $"Seat {Of(row, "seat_id")} of operation #{Of(row, "operation_id")}.";
                 // A driven seat stays when its offer runs out.
-                if (row.Str("state") == "open" || row.Str("state") == "yours") text += $"\n{RunsOut(SecondsLeft(row, view.Frame))}";
+                if (row.Str("state") == "open" || row.Str("state") == "yours") text += $"\n{RunsOut(SecondsLeft(row, view.Frame), act)}";
                 return act == null ? new TacSimActCard(text) : new TacSimActCard(text, act);
             });
         }

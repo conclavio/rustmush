@@ -74,6 +74,19 @@ describe("the order book", () => {
     });
   });
 
+  it("knows nothing of a good that a cut list leaves out", () => {
+    const cut = { ...(finance["order_depth"] as Row), truncated: true };
+    expect(depthBook(cut, finance, "no_such_good")).toBeNull();
+    expect(depthBook(cut, finance, String(rows("order_depth")[0]!["good"]))).not.toBeNull();
+  });
+
+  it("calls a quantity that was not sent unknown, and draws a bar of nothing", () => {
+    const { good, asks } = rows("order_depth")[0]! as { good: string; asks: { rows: Row[] } };
+    const read = (over: Row) => depthBook(list({ good, asks: list({ ...asks.rows[0]!, ...over }), whole_lots: list() }), finance, good)!;
+    expect(read({ qty: undefined })).toMatchObject({ totalDepthQty: 0, weightedAvgMinor: 0, levels: [{ quantity: null, sharePct: 8 }] });
+    expect(read({ qty: 0 }).levels[0]).toMatchObject({ quantity: 0, sharePct: 8 });
+  });
+
   it("has only the bulletin's best ask of another port", () => {
     const quote = { portId: "luna", portName: "Aitken Highport", bestBidMinor: null, bestBidText: null, bidQty: 0, isCurrentPort: false };
     const bulletins = {
@@ -112,6 +125,13 @@ describe("the player's own listings and orders", () => {
     });
     expect(myListings(undefined, finance)).toBeNull();
     expect(myOrders({ total: null }, finance)).toBeNull();
+  });
+
+  it("has no button for a listing, an order or a debt without its number", () => {
+    const unsaid = { disabled: true, reason: "The server did not say whether you can." };
+    expect(myListings(list(ownListing({ id: undefined })), finance)![0]!.withdraw).toMatchObject(unsaid);
+    expect(myOrders(list(ownOrder({ id: undefined })), finance)![0]!.isOpen).toBe(false);
+    expect(debtCards(list(ownDebt({ id: undefined })))![0]!.pay).toMatchObject(unsaid);
   });
 
   it("knows when the next offer runs out, and that a paid order never does", () => {

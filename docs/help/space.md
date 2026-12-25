@@ -158,37 +158,69 @@ Rearm her docked at a port with a workshop. `+bay <ship>` quotes the rounds each
 
 A patrol is resupplied. The customs corvette and the belt raider you meet on a leg sail with full magazines and decoys every time, whatever an earlier fight cost them.
 
-### Keys on the pictures
+### The keys of the bridge
 
-On the full-screen TUI, the canopy and the holotank take these keys. Each one sends the line you could have typed. The web and 3D clients have buttons for the same orders, and their keys differ in places.
+At a bridge station the keys do the same on the web, in the 3D client and in the full-screen TUI. Each order key sends the line you could have typed. A letter does the same with Shift.
 
 ```text
-Tab, Shift-Tab   lock the next or previous contact; among a cluster's rocks,
-                 choose the rock that h and y act on
-z, F1            fire the lasers
-x, t, F2         launch torpedoes
-m                torpedoes in a salvo: one, two or four
-c, f, F3         fire the railguns
-g                fire everything that is ready
+Space or F1      fire the lasers
+T or F2          launch torpedoes
+F or F3          fire the railguns
+G                fire everything that is ready
+R                scan
 P                point defense: auto or manual
-r                scan
-k                the next emissions posture
+K                the next emissions posture
 X                cut the thrust
-u                leave the corridor for free flight
-o, b             point the ship along her course, or against it
-h                match speed with the rock the key line names; in an encounter,
-                 with the contact you have locked
-y                approach that rock, or the derelict you have locked; in an
-                 encounter, intercept the contact you have locked
-v                the next view
-, . = -          turn and zoom the holotank
-PgUp, PgDn       scroll the comms, and back to the newest line
-Esc, q           close the picture
+U                leave the corridor for free flight
+O                point the ship along her course
+B                point the ship against her course
+J                point the ship at your lock, or ahead of a hostile one that moves
+H                match speed with the rock, or with your lock in an encounter
+Y                approach the rock or a locked derelict, or intercept your lock
+Tab              lock the next contact
+Shift+Tab        lock the previous contact
 ```
 
-The key line names the nearest rock until you choose another. The fire keys send nothing while your lock is not a hostile, and tell you what it is.
+When the ship is matched to the rock already, `H` and `Y` say so and send nothing. Nearer than 250 m to
+that rock she cannot launch drones, so there `Y` does send the approach: it takes her back out to 600 m.
 
-In the docking view the keys fly the ship: `w` `s` `a` `d` slide her, the arrows turn her nose, `q` and `e` roll her, `r` and `f` close faster or slower, `x` steadies her, and Backspace breaks off.
+These change only what you see:
+
+```text
+V                the next view
+Z                the next zoom of the holotank
+=                zoom in
+-                zoom out
+, or A           turn the holotank left
+. or D           turn the holotank right
+```
+
+In the docking view the keys fly the ship:
+
+```text
+W                slide the ship up
+S                slide the ship down
+A                slide the ship left
+D                slide the ship right
+Up               turn her nose up
+Down             turn her nose down
+Left             turn her nose left
+Right            turn her nose right
+Q                roll left
+E                roll right
+R                close faster
+F                close slower
+X                the dampeners on or off
+Backspace        break off the docking
+```
+
+`+` opens the command line, as it does everywhere. On the canopy of the web and of the TUI, `,` and `.` turn your look. On the web the order keys work while the Tactical strip is open. A fight opens it.
+
+The rock of `H` and `Y` is the one that the client shows. On the web that is the one you approach, or else the nearest. In the 3D client it is the one you clicked, or else the first. In the TUI the key line names it: it is the nearest, until you choose another with `Tab` or `Shift+Tab`.
+
+A client can have keys of its own beside these. In the TUI `m` sets the torpedoes of a salvo (one, two or four), `L` copies the log of the fight, `PgUp` and `PgDn` scroll the comms, and `Esc` closes the picture or gets you up from the helm. The other two clients have buttons for the salvo and the log. In the 3D client the window keys work on the bridge too, but for `G`, `O` and `J`, and `?` shows the keys, because `F1` fires.
+
+The fire keys send nothing while your lock is not a hostile, and tell you what it is.
 
 ---
 

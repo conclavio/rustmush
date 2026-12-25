@@ -74,13 +74,12 @@ namespace TacSim.Tests
             Assert.AreEqual("OVER-SPEED CLOSURE — BRAKE [F]", TacSimSpaceCombatTactics.FormatDockingClosureAlert(950, 2000));
             Assert.AreEqual("COLLAR SCRAPE RISK — BRAKE [F]", TacSimSpaceCombatTactics.FormatDockingClosureAlert(950, 900));
 
-            Assert.AreEqual("+tac/torp raider_1=4", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("torp", "raider_1", 4, false));
-            Assert.AreEqual("+tac/railgun", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("railgun", "raider_1", 2, false));
-            Assert.AreEqual("+tac/scan", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("scan", null, 1, false));
-            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false));
-            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false, "AUTO"));
-            Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false, "MAN"));
-            Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, true));
+            Assert.AreEqual("+tac/torp raider_1=4", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("torp", "raider_1", 4));
+            Assert.AreEqual("+tac/railgun", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("railgun", "raider_1", 2));
+            Assert.AreEqual("+tac/scan", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("scan", null, 1));
+            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1));
+            Assert.AreEqual("+tac/pdc manual", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, "AUTO"));
+            Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, "MAN"));
             Assert.AreEqual("+helm/thrust 500,starboard", TacSimSpaceCombatTactics.BuildSpaceManeuverCommand("starboard", inFreeFlight: false));
             Assert.AreEqual("+helm/burn 5,starboard 10", TacSimSpaceCombatTactics.BuildSpaceManeuverCommand("starboard", inFreeFlight: true));
             Assert.AreEqual("combat", TacSimSpaceCombatTactics.NextSpaceEmconPosture("STD"));

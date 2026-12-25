@@ -404,7 +404,7 @@ function sectionView(frame: Json, off: boolean, slot: Slot): SectionView {
   const data = slot.section === WHOLE ? frame : frame[isBalance(slot) ? "balance_minor" : slot.section];
   if (off || data === null) return NOT_HERE;
   // An answer without a section that was asked for does not say that it is empty.
-  if (data === undefined) return NO_ANSWER;
+  if (data === undefined) return { ...NO_ANSWER };
   // With a newer request out, this answer may already be old.
   return { state: "data", data, frame, old: slot.due || slot.ask !== null, trouble: null };
 }

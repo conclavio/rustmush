@@ -57,7 +57,7 @@ namespace TacSim.Tests
                 ""listings"": [{listings}], ""ship"": {hull},
                 ""locker"": {{ ""open"": true, ""venue"": ""{venue}"", ""vault_id"": 77, ""mass_kg"": 0, ""mass_limit_kg"": 20000,
                     ""volume_l"": 0, ""volume_limit_l"": 40000, ""arrears_minor"": 0, ""items"": [{locker}] }},
-                ""market_bulletins"": {{ ""published_ic_day"": 0, ""by_good"": {{ {bulletins} }} }}
+                ""market_bulletins"": {(bulletins.Length > 0 ? $@"{{ ""published_ic_day"": 0, ""by_good"": {{ {bulletins} }} }}" : "null")}
             }}"));
             return trade;
         }

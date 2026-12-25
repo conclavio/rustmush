@@ -216,8 +216,10 @@ namespace TacSim.UI
             button = CreateButton(row.transform, rest, act.Twice ? new Color(0.46f, 0.30f, 0.14f) : new Color(0.14f, 0.50f, 0.38f), () =>
             {
                 if (!act.Gate.Interactable || of.Sent.IsOut(of.View())) return;
+                bool isPageTo = TacSimJobsDesk.IsPageTo(act.Command);
+                if (!isPageTo && WaitsForRun()) return;
                 if (act.Twice && !_twice.Press(act.Command, act.Names, Show)) return;
-                if (TacSimJobsDesk.IsPageTo(act.Command))
+                if (isPageTo)
                 {
                     FillInputLine?.Invoke(act.Command);
                     return;

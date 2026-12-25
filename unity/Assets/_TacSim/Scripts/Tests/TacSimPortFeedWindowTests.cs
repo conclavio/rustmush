@@ -572,6 +572,23 @@ namespace TacSim.Tests
             Assert.IsTrue(ReplyButton.interactable);
         }
 
+        // The line goes out with a space for the tab, and so the thread has it.
+        [Test]
+        public void AReplyWithATab_IsKnownInTheThread_AndEmptiesItsBox()
+        {
+            OpenClient();
+            var comments = _server.Frames["port.operations ticket_id"]["tickets"]["rows"][0]["comments"]["rows"];
+            Open(SceneIntelTab.RecordTickets);
+            World.ClickTicketRowForTests(0);
+            _server.Pass(AnsweredMs);
+            World.ReplyToTicketForTests("Thank\tyou");
+            var reply = comments[0].Clone();
+            reply["text"] = JsonNode.FromString("Thank you");
+            comments.Add(reply);
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(string.Empty, Box("Reply to selected ticket...").text);
+        }
+
         private InputField Box(string hint) =>
             _coord.Hud.GetComponentsInChildren<InputField>(true).First(f => (f.placeholder as Text)?.text == hint);
 

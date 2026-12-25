@@ -44,10 +44,14 @@ function secondsLeft(row: Row, frame: Row): number | null {
   return at === null || now === null ? null : (at - now) / IC_RATE;
 }
 
-function runsOut(row: Row, frame: Row): string {
+/** The lock of a roster keeps a seat whose offer has run out. Then `act` is on. */
+function runsOut(row: Row, frame: Row, act: Act | null): string {
   const left = secondsLeft(row, frame);
   if (left === null) return `The offer runs out at an ${UNKNOWN} time.`;
-  return left > 0 ? `The offer runs out in ${fmtDuration(left)}.` : "The offer has run out.";
+  if (left > 0) return `The offer runs out in ${fmtDuration(left)}.`;
+  return act?.command
+    ? "The offer has run out, but the locked roster keeps this seat open to you."
+    : "The offer has run out.";
 }
 
 export function seatCards(seats: unknown, frame: Row): SeatCard[] {
@@ -76,7 +80,7 @@ export function seatCards(seats: unknown, frame: Row): SeatCard[] {
         `The task: ${said(row["mission_order"], "none")}`,
         `Seat ${seat} of operation #${operation}.`,
         // A driven seat stays when its offer runs out.
-        ...(state === "open" || state === "yours" ? [runsOut(row, frame)] : []),
+        ...(state === "open" || state === "yours" ? [runsOut(row, frame, act)] : []),
       ],
       act,
       names,

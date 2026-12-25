@@ -11,6 +11,7 @@
     twice,
     view,
     send,
+    held = false,
   }: {
     groups: BayGroup[];
     twice: SecondPress;
@@ -18,11 +19,13 @@
     view: SectionView;
     /** Sends the command and asks for that section again. */
     send: (command: string) => void;
+    /** No act goes out now, such as while a run of commands does. */
+    held?: boolean;
   } = $props();
 
   const waits = sentWords(() => view, () => []);
   function press(act: BayAct): void {
-    if (act.gate.disabled || waits.out || (act.twice && !twice.press(act.command, act.names))) return;
+    if (act.gate.disabled || held || waits.out || (act.twice && !twice.press(act.command, act.names))) return;
     send(act.command);
     waits.send(act.command, () => {});
   }
@@ -39,7 +42,7 @@
           <button
             type="button"
             class:armed
-            disabled={act.gate.disabled || waits.out}
+            disabled={act.gate.disabled || held || waits.out}
             title={act.gate.reason ?? `${act.names} (${act.command})`}
             onclick={() => press(act)}
           >
