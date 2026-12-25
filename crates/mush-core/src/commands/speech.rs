@@ -112,28 +112,30 @@ pub fn sees_spoof_source(w: &World, listener: ObjId) -> bool {
 /// line keeps its kind (renderers prefix the true sender) only for a
 /// listener who [`sees_spoof_source`]; everyone else gets the bare
 /// [`NarrativeKind::Emit`] and no actor: that a person wrote it is all that
-/// they may know. A wizard's [`NarrativeKind::Emit`] names nobody either, so
-/// it loses its actor in the same way. Any other event passes through
+/// they may know. A wizard's [`NarrativeKind::Emit`] loses its actor in the
+/// same way for everyone below Royalty: `NOSPOOF`, which any player may set,
+/// shows the source of a `Spoof` only. Any other event passes through
 /// untouched, the emit of an NPC too: its words are the game's.
 pub fn spoof_for_listener(w: &World, listener: ObjId, event: &OutputEvent) -> Option<OutputEvent> {
     let a_person_s = |text: &RichText| {
         let mut spans = text.spans().iter();
         spans.all(|span| span.tag.as_deref() == Some(PLAYER_TEXT_TAG))
     };
-    match event {
-        OutputEvent::Narrative { kind, actor, text }
-            if (*kind == NarrativeKind::Spoof
-                || *kind == NarrativeKind::Emit && actor.is_some() && a_person_s(text))
-                && !sees_spoof_source(w, listener) =>
-        {
-            Some(OutputEvent::Narrative {
-                kind: NarrativeKind::Emit,
-                actor: None,
-                text: text.clone(),
-            })
+    let OutputEvent::Narrative { kind, actor, text } = event else {
+        return None;
+    };
+    let hides_source = match kind {
+        NarrativeKind::Spoof => !sees_spoof_source(w, listener),
+        NarrativeKind::Emit => {
+            actor.is_some() && a_person_s(text) && !perm::has_role(w, listener, Role::Royalty)
         }
-        _ => None,
-    }
+        _ => false,
+    };
+    hides_source.then(|| OutputEvent::Narrative {
+        kind: NarrativeKind::Emit,
+        actor: None,
+        text: text.clone(),
+    })
 }
 
 fn emit_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {

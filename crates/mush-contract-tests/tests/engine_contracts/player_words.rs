@@ -370,4 +370,30 @@ fn a_writer_is_named_only_to_who_may_know() {
         let staff = mush_core::spoof_for_listener(world, mush_core::GOD, emitted);
         assert_eq!(staff, None);
     }
+
+    // NOSPOOF, which Ben may set on themselves, shows them who wrote Ann's emit and not that a wizard
+    // wrote the other.
+    stage.world.run(ben, "@set me=NOSPOOF");
+    let said = stage.world.run(ann, "@emit The lamp goes out.");
+    let (_, emitted) = said.first().expect("an emit");
+    assert!(
+        matches!(emitted, OutputEvent::Narrative { kind: NarrativeKind::Spoof, actor: Some(a), .. } if a.name == "Ann"),
+        "{emitted:?}"
+    );
+    let heard = mush_core::spoof_for_listener(stage.world.world(), ben, emitted);
+    assert_eq!(heard, None, "Ben is sent Ann's emit as it is");
+    let said = stage.world.run(mush_core::GOD, "@emit Thunder.");
+    let (_, emitted) = said.first().expect("an emit");
+    let heard = mush_core::spoof_for_listener(stage.world.world(), ben, emitted);
+    assert!(
+        matches!(
+            heard,
+            Some(OutputEvent::Narrative {
+                kind: NarrativeKind::Emit,
+                actor: None,
+                ..
+            })
+        ),
+        "{heard:?}"
+    );
 }
