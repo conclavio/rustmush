@@ -383,11 +383,14 @@ cockpit picture are in `help cockpit`, and those of a ship's bridge in `help spa
 ### The port drawer: Jobs and Works
 
   Enter                  What the row does.
-  o, s                   On Jobs: open a locker, or go to the Sailing tab.
+  o                      On Jobs: open a locker.
+  s                      On Jobs: the survey commissions, once the guided tour
+                         is done.
   m, h                   On Works: your listings, or the price of what your
                          quest needs.
   p                      On Works: order the refit of your quest.
-  f                      Turn in a quest that is ready.
+  f                      Turn in a quest that is ready. On Jobs, when none is
+                         ready: the surveys or the haulage of your quest.
 
 ### The port drawer: Sailing
 
