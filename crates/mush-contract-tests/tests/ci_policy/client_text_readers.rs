@@ -43,16 +43,17 @@ const SOURCES: [(&str, &[&str]); 3] = [
     ("crates/mush-net-ssh/src/tui", &["rs"]),
 ];
 
-/// The lists of hidden commands: the file, where a list starts and where it ends.
+/// The lists of hidden commands: the file, where a list starts and where it ends. An array starts at
+/// its name, so a change of its type or a missing one hides nothing from this gate.
 const HIDDEN: [(&str, &str, &str); 5] = [
     (
         "web/src/lib/tacsim/chatOffers.ts",
-        "const SILENT_EXACT_OR_PREFIX_VERBS: ReadonlySet<string> = new Set([",
+        "const SILENT_EXACT_OR_PREFIX_VERBS",
         "])",
     ),
     (
         "web/src/lib/tacsim/chatOffers.ts",
-        "const SILENT_BARE_ONLY_VERBS = new Set([",
+        "const SILENT_BARE_ONLY_VERBS",
         "])",
     ),
     (
@@ -62,12 +63,12 @@ const HIDDEN: [(&str, &str, &str); 5] = [
     ),
     (
         "crates/mush-net-ssh/src/tui/chat_offers.rs",
-        "const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[",
+        "const SILENT_EXACT_OR_PREFIX_VERBS",
         "];",
     ),
     (
         "crates/mush-net-ssh/src/tui/chat_offers.rs",
-        "const SILENT_BARE_ONLY_VERBS: &[&str] = &[",
+        "const SILENT_BARE_ONLY_VERBS",
         "];",
     ),
 ];
@@ -292,6 +293,16 @@ fn count_tests(function: &Function<'_>) -> usize {
 fn quoted<'a>(source: &'a str, start: &str, end: &str) -> Vec<&'a str> {
     let Some((_, rest)) = source.split_once(start) else {
         return Vec::new();
+    };
+    // The entries of an array come after the first bracket of its value, not of its type.
+    let rest = if start.starts_with("const ") {
+        let value = rest.split_once('=').map_or("", |(_, value)| value);
+        match value.split_once('[') {
+            Some((open, entries)) if !open.contains(';') => entries,
+            _ => return Vec::new(),
+        }
+    } else {
+        rest
     };
     let list = rest.split_once(end).map_or(rest, |(list, _)| list);
     let entry = |line: &&str| {
@@ -675,15 +686,39 @@ fn a_new_reader_fails() {
             "`+tv` is hidden and is not on the list",
         );
     }
-    // The web's list stands on one line.
-    one_problem(
-        &after(
-            "web/src/lib/tacsim/chatOffers.ts",
-            "new Set([\"+debts\"])",
-            "new Set([\"+debts\", \"+tv\"])",
+    // A list may stand on one line, and with a type or without one.
+    let web = "web/src/lib/tacsim/chatOffers.ts";
+    let ssh = "crates/mush-net-ssh/src/tui/chat_offers.rs";
+    for (file, old, new) in [
+        (
+            web,
+            ": ReadonlySet<string> = new Set([\"+debts\"])",
+            ": ReadonlySet<string> = new Set([\"+debts\", \"+tv\"])",
         ),
-        "`+tv` is hidden and is not on the list",
-    );
+        (
+            web,
+            ": ReadonlySet<string> = new Set([\"+debts\"])",
+            " = new Set([\n  \"+debts\",\n  \"+tv\",\n])",
+        ),
+        (
+            web,
+            ": ReadonlySet<string> = new Set([\"+debts\"])",
+            " = new Set<string>([\"+debts\", \"+tv\"])",
+        ),
+        (
+            ssh,
+            ": &[&str] = &[\n    \"+jobs\",\n]",
+            ": [&str; 2] = [\"+jobs\", \"+tv\"]",
+        ),
+    ] {
+        one_problem(
+            &after(file, old, new),
+            "`+tv` is hidden and is not on the list",
+        );
+    }
+    // An empty list does not take the entries of the next array.
+    let empty = "const FIRST = new Set();\nconst NEXT = new Set([\n  \"+tv\",\n]);\n";
+    assert_eq!(quoted(empty, "const FIRST", "])"), Vec::<&str>::new());
 }
 
 #[test]
