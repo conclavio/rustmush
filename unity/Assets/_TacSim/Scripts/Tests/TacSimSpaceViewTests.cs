@@ -3,8 +3,12 @@ using System.Reflection;
 using NUnit.Framework;
 using TacSim.Character;
 using TacSim.Core;
+using TacSim.Net;
 using TacSim.Space;
+using TacSim.UI;
+using TacSim.World;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -73,6 +77,34 @@ namespace TacSim.Tests
             typeof(TacSimGameCoordinator).GetMethod("FollowShip", Hidden).Invoke(game, new object[] { true, true });
             Assert.IsTrue(game.SpaceStage.IsDepartureSequenceActive);
             Assert.AreEqual(0f, typeof(TacSimCameraRig).GetField("_orbitalYawDeg", Hidden).GetValue(game.CameraRig));
+        }
+
+        [Test]
+        public void TheLineAtTheHelmSaysWhenTheShipTurnsToBrake()
+        {
+            var hud = _root.AddComponent<TacSimHudController>();
+            hud.BuildHud();
+            var trade = new TacSimTradeAndShipState();
+            hud.BindTradeState(trade);
+            void At(int permille, int left) => trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": {
+                ""hull_id"": ""#99"", ""hull_name"": ""Salt Moth"", ""docked"": false, ""berth_state"": ""under_way"",
+                ""voyage"": { ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 1,
+                    ""eta_ic_days"": ""5.9"", ""eta_real_seconds"": " + left + @", ""progress_permille"": " + permille + @" },
+                ""stowage"": { ""tank_kg"": 38000, ""tank_limit_kg"": 80000 } } }"));
+            string Line()
+            {
+                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: true, unscaledTimeS: trade.VoyageCapturedAtUnscaledTime);
+                return System.Text.RegularExpressions.Regex.Replace(hud.HelmPrimarySummarySnapshot, "<[^>]*>", string.Empty);
+            }
+
+            hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+            At(100, 19440);
+            Assert.AreEqual("ACCEL BURN (10%)  ·  Stickney Yards in 05:24:00  ·  turns to brake in 02:24:00", Line());
+            var turn = _root.GetComponentsInChildren<Text>(true).Single(one => one.text == "turn and brake");
+            Assert.IsTrue(turn.gameObject.activeSelf);
+            At(720, 2880);
+            Assert.AreEqual("BRAKING BURN (72%)  ·  Stickney Yards in 48:00", Line());
+            Assert.IsFalse(turn.gameObject.activeSelf);
         }
 
         /// <summary>How large a part is to an eye at the ship.</summary>

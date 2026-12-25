@@ -433,6 +433,7 @@ namespace TacSim.UI
         private RectTransform _helmTransitProgressFillRt;
         private Image _helmTransitProgressFillImg;
         private Image _helmTransitFlipMarkerImg;
+        private Text _helmTransitFlipLabel;
         private Button _helmPlanPrimaryBtn;
         private Text _helmPlanPrimaryLbl;
         private Button _helmDepartPrimaryBtn;
@@ -1952,6 +1953,9 @@ namespace TacSim.UI
 
             _helmPrimarySummaryText = CreateText(_helmPrimaryRow.transform, "DOCKED  ·  READY FOR DEPARTURE", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
             _helmPrimarySummaryText.supportRichText = true;
+            _helmPrimarySummaryText.resizeTextForBestFit = true;
+            _helmPrimarySummaryText.resizeTextMinSize = 9;
+            _helmPrimarySummaryText.resizeTextMaxSize = 12;
             SetRect(_helmPrimarySummaryText.rectTransform, new Vector2(0f, 0.34f), new Vector2(0.54f, 1f), new Vector2(2f, 0f), new Vector2(-6f, 0f));
 
             _helmTransitProgressRoot = CreatePanel(_helmPrimaryRow.transform, "TransitProgressBar", new Vector2(0f, 0.06f), new Vector2(0.53f, 0.28f), new Vector2(2f, 0f), new Vector2(-6f, 0f), new Color(0.07f, 0.14f, 0.22f, 0.95f));
@@ -1960,6 +1964,9 @@ namespace TacSim.UI
             _helmTransitProgressFillImg = progFill.GetComponent<Image>();
             var flipTick = CreatePanel(_helmTransitProgressRoot.transform, "FlipMidpointTick", new Vector2(0.495f, 0f), new Vector2(0.505f, 1f), Vector2.zero, Vector2.zero, new Color(1f, 0.84f, 0.22f, 0.92f));
             _helmTransitFlipMarkerImg = flipTick.GetComponent<Image>();
+            _helmTransitFlipLabel = CreateText(_helmTransitProgressRoot.transform, "turn and brake", 8, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 0.84f, 0.22f));
+            _helmTransitFlipLabel.verticalOverflow = VerticalWrapMode.Overflow;
+            SetRect(_helmTransitFlipLabel.rectTransform, new Vector2(0.505f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), Vector2.zero);
             _helmTransitProgressRoot.SetActive(false);
 
             var primaryBtnStrip = CreatePanel(_helmPrimaryRow.transform, "PrimaryFlightBtns", new Vector2(0.55f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), Vector2.zero, Color.clear);
@@ -2247,7 +2254,6 @@ namespace TacSim.UI
             if (underWay)
             {
                 IsHelmPreflightLowFuelWarning = false;
-                string dest = string.IsNullOrEmpty(trade.VoyageDestination) ? "Corridor" : trade.VoyageDestination;
                 float prog01 = trade.GetVoyageProgress01(unscaledTimeS);
                 int pct = Mathf.RoundToInt(prog01 * 100f);
                 SpaceFlightController.ComputeFlipBurnTelemetry(false, prog01, out var burnPhase, out _, out _);
@@ -2261,21 +2267,12 @@ namespace TacSim.UI
                                 : "#66DDFF";
                 if (_helmPrimarySummaryText != null)
                 {
-                    string cargoNote = trade.HasPassage && trade.TryEstimateDestinationCargoPayout(dest, out var transitPayout)
-                        ? $"  ·  <color=#88FFBB>Hauling {MushProtocol.EscapeUnityRichText(transitPayout.ItemSummary)} (~{transitPayout.EstimatedGrossMinor / 100}cr)</color>"
-                        : string.Empty;
-                    string fuelNote = trade.TankTonnes > 0
-                        ? $"  ·  <color=#99CBE8>Fuel {trade.TankTonnes}t</color>"
-                        : string.Empty;
                     string flipCountdown = onPassage && burnPhase == OrbitalBurnPhase.AccelBurn
                         ? trade.FormatFlipBurnCountdown(unscaledTimeS)
                         : string.Empty;
                     string flipNote = !string.IsNullOrEmpty(flipCountdown)
                         ? $"  ·  <color=#FFCC55>{flipCountdown}</color>"
                         : string.Empty;
-                    string lagText = TacSimTradeAndShipState.FormatLightLagText(
-                        TacSimTradeAndShipState.ComputeCorridorLightLagSeconds(trade.VoyageOrigin, dest, prog01));
-                    string lagNote = onPassage ? $"  ·  <color=#C4B5FD>Relay {lagText}</color>" : string.Empty;
                     string combatAlertNote = spaceWrecked
                         ? "  ·  <color=#FF5544><b>HULL WRECKED</b></color>"
                         : (hasTorpThreat
@@ -2288,8 +2285,9 @@ namespace TacSim.UI
                                         : $"  ·  <color=#FFAA44><b>LOCK: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"))
                                 : string.Empty));
                     string phaseNote = onPassage ? $"<color={phaseHex}>{phaseTag}</color> <color=#A8C8DE>({pct}%)</color>  ·  " : string.Empty;
-                    string where = MushProtocol.EscapeUnityRichText(TacSimVoyageStrip.Line(trade, unscaledTimeS));
-                    _helmPrimarySummaryText.text = $"{phaseNote}<b>{where}</b>{combatAlertNote}{flipNote}{lagNote}{cargoNote}{fuelNote}";
+                    // The card of the ship says the leg and the fuel, and the sheet of the ship the cargo and the delay of the relay.
+                    string where = onPassage ? TacSimVoyageStrip.ShortLine(trade, unscaledTimeS) : TacSimVoyageStrip.Line(trade, unscaledTimeS);
+                    _helmPrimarySummaryText.text = $"{phaseNote}<b>{MushProtocol.EscapeUnityRichText(where)}</b>{combatAlertNote}{flipNote}";
                 }
                 if (_helmTransitProgressFillRt != null)
                 {
@@ -2311,6 +2309,8 @@ namespace TacSim.UI
                     _helmTransitFlipMarkerImg.color = prog01 >= 0.5f
                         ? new Color(1f, 1f, 1f, 0.92f)
                         : new Color(1f, 0.84f, 0.22f, 0.92f);
+                    // Ahead of the ship only: behind her the bar is filled under the words.
+                    _helmTransitFlipLabel.gameObject.SetActive(prog01 < 0.5f);
                 }
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(false);
                 if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(false);

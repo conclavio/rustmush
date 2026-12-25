@@ -58,6 +58,14 @@ namespace TacSim.World
             return arrival.Length > 0 ? $"{place} · {arrival}" : place;
         }
 
+        /// <summary>Where a ship on her passage goes, and when she arrives, for a line with little room.</summary>
+        public static string ShortLine(TacSimTradeAndShipState ship, float unscaledTimeS)
+        {
+            string arrival = Words(ship, unscaledTimeS).Arrival;
+            string dest = string.IsNullOrEmpty(ship.VoyageDestination) ? "Corridor" : ship.VoyageDestination;
+            return arrival.StartsWith("arrives in ", StringComparison.Ordinal) ? $"{dest} {arrival.Substring("arrives ".Length)}" : $"{dest} · {arrival}";
+        }
+
         private static string Arrives(TacSimTradeAndShipState ship, float unscaledTimeS)
         {
             long left = ship.GetRemainingRealSeconds(unscaledTimeS);

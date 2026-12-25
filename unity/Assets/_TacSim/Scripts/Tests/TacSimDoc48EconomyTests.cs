@@ -1380,8 +1380,11 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.IsHelmTransitActivityVisible);
                 StringAssert.Contains("Stickney Yards", hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Relay +", hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("~3500cr", hud.HelmPrimarySummarySnapshot);
+                hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
+                hud.CharacterSheet.SetOpen(true);
+                StringAssert.Contains("Relay +", hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("~3500cr", hud.CharacterSheet.ShipOrdersSnapshot);
+                hud.CharacterSheet.SetOpen(false);
 
                 hud.TriggerHelmTransitSimForTests();
                 hud.TriggerHelmTransitMarketPrepForTests();

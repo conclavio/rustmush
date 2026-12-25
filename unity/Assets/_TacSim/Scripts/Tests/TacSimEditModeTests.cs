@@ -24766,8 +24766,9 @@ namespace TacSim.Tests
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 5f);
 
                 StringAssert.Contains("FLIP TURNOVER", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Fuel 38t", coord.Hud.HelmPrimarySummarySnapshot);
+                coord.Hud.CharacterSheet.SelectTab(TacSim.UI.CharacterSheetTab.ShipCargo);
+                coord.Hud.CharacterSheet.SetOpen(true);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
             }
             finally
             {
@@ -27223,7 +27224,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 // At 25% progress with 5400s remaining -> (0.25/0.75)*5400 = 1800s = 30:00
-                Assert.AreEqual("Flip in 30:00", trade.FormatFlipBurnCountdown(-1f));
+                Assert.AreEqual("turns to brake in 30:00", trade.FormatFlipBurnCountdown(-1f));
 
                 // 2. CameraRig [Z] quick-zoom presets cycle 1.6x -> 2.8x -> 4.8x -> wrap back to 1.6x
                 var camGo = new UnityEngine.GameObject("CamWave210");
@@ -27238,7 +27239,7 @@ namespace TacSim.Tests
                 Assert.Greater(z2, z1);
                 Assert.AreEqual(z0, z3, 0.05f);
 
-                // 3. Bridge Holo-Tank controls strip displays [Z] tag + Flip @ 50% + live Flip in 30:00 countdown
+                // 3. Bridge Holo-Tank controls strip displays [Z] tag + Flip @ 50% + live countdown to the turn
                 var hudGo = new UnityEngine.GameObject("HudWave210");
                 hudGo.transform.SetParent(rootGo.transform, false);
                 var hud = hudGo.AddComponent<TacSim.UI.TacSimHudController>();
@@ -27246,7 +27247,7 @@ namespace TacSim.Tests
                 hud.UpdateBridgeHoloControlsStrip(true, z1, "Holo: Auto", trade);
                 StringAssert.Contains("[Z]", hud.BridgeHoloReadoutSnapshot);
                 StringAssert.Contains("Flip @ 50%", hud.BridgeHoloReadoutSnapshot);
-                StringAssert.Contains("Flip in 30:00", hud.BridgeHoloReadoutSnapshot);
+                StringAssert.Contains("turns to brake in 30:00", hud.BridgeHoloReadoutSnapshot);
             }
             finally
             {

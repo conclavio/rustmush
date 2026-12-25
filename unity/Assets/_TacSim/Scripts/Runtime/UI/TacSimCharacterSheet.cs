@@ -1709,7 +1709,10 @@ namespace TacSim.UI
                         string haulPart = _trade.HasPassage && _trade.TryEstimateDestinationCargoPayout(_trade.VoyageDestination, out var haulPayout)
                             ? $" · <color=#FFEE88>Hauling {MushProtocol.EscapeUnityRichText(haulPayout.ItemSummary)} (~{haulPayout.EstimatedGrossMinor / 100}cr)</color>"
                             : string.Empty;
-                        sb.AppendFormat("<color=#66EEFF><b>{0}</b></color>{1}\n\n", MushProtocol.EscapeUnityRichText(_trade.VoyageLine), haulPart);
+                        string lagPart = _trade.IsOnPassage
+                            ? $" · <color=#C4B5FD>Relay {TacSimTradeAndShipState.FormatLightLagText(TacSimTradeAndShipState.ComputeCorridorLightLagSeconds(_trade.VoyageOrigin, _trade.VoyageDestination, _trade.GetVoyageProgress01()))}</color>"
+                            : string.Empty;
+                        sb.AppendFormat("<color=#66EEFF><b>{0}</b></color>{1}{2}\n\n", MushProtocol.EscapeUnityRichText(_trade.VoyageLine), haulPart, lagPart);
                     }
                     else
                     {
