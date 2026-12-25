@@ -97,6 +97,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AGoodIsListedOnTheSecondPress_WhichSaysSo()
+        {
+            OpenTrade(TradeTerminalTab.Industry);
+            Assert.AreEqual("LIST IT", BayLabel(PayBill));
+            PressBay(PayBill);
+            CollectionAssert.IsEmpty(_sent);
+            Assert.AreEqual("CONFIRM", BayLabel(PayBill));
+            StringAssert.Contains("Confirm: Have Stickney Yards list 1 of carbon ore, run-of-mine for you at 60.00cr each", Desk.BayDeskTextForTests);
+            PressBay(PayBill);
+            CollectionAssert.AreEqual(new[] { PayBill }, _sent);
+            Assert.AreEqual("SENT", BayLabel(PayBill));
+        }
+
+        [Test]
         public void ABillWhosePriceHasChangedUnderTheFirstPress_AsksAnew()
         {
             NextPurchase["offer"] = JsonNode.FromString("open");

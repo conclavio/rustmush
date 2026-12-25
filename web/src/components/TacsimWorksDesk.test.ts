@@ -116,6 +116,17 @@ describe("the works and the yard", () => {
     expect(button(desk, "Pay Bill").disabled).toBe(false);
   });
 
+  it("have a good listed on the second press, which says so", async () => {
+    const desk = await openTab();
+    const list = button(desk, "List It");
+    await fireEvent.click(list);
+    expect(server.commands).toEqual([]);
+    expect(list.textContent?.trim()).toBe("Confirm: Have Stickney Yards list 1 of carbon ore, run-of-mine for you at 60.00cr each");
+    await fireEvent.click(list);
+    expect(server.commands).toEqual(["+works/buy 170=carbon_ore"]);
+    expect(list.textContent?.trim()).toBe("Sent — waiting for the game");
+  });
+
   it("ask anew when the price has changed under the first press", async () => {
     const line = industry()["orders"].rows[0].bill[1] as Frame;
     line["next_purchase"].offer = "open";

@@ -170,9 +170,9 @@ namespace TacSim.UI
             if (!gate.Interactable) return Line(text, true, Act("Pay Bill", $"Buy {label}", command, gate));
             if (next.Str("offer") == "unlisted")
             {
-                // The port lists it for the player alone, and nobody pays before the next press.
+                // The port lists it for the player alone. It still asks twice: the same line pays once the good is listed.
                 string names = $"Have {seller} list {units} of {label} for you at {Said(next, "unit_text")} each";
-                return Line($"{text}. {seller} can list {units} for you, for {cost}", true, Act("List It", names, command, gate, false));
+                return Line($"{text}. {seller} can list {units} for you, for {cost}", true, Act("List It", names, command, gate));
             }
             return Line($"{text}. Next: {units} from {seller} for {cost}", true, Act("Pay Bill", $"Buy {units} of {label} from {seller} for {cost}", command, gate));
         }
