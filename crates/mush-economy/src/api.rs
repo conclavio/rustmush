@@ -4128,6 +4128,26 @@ pub fn is_engine_owned_reservation(purpose: &crate::record::HoldPurpose) -> bool
     }
 }
 
+/// **What a reservation of `kind` is**, for people: `booking fee of works order 170`, or
+/// `booking fee of a works order` without the number of its subject. A kind with no words here goes
+/// by its own.
+#[must_use]
+pub fn reservation_words(kind: &str, id: Option<u64>) -> String {
+    let (what, one, subject) = match kind {
+        "campaign.operation" => ("bond", "an", "operation"),
+        "industry.workorder" => ("budget", "a", "work order"),
+        "industry.booking" => ("booking fee", "a", "works order"),
+        "tacsim.tv.deposit" => ("deposit", "a", "rig lease"),
+        "relay.message" => ("fee", "a", "relay purchase"),
+        "market.bid" => ("money", "a", "bid"),
+        _ => return id.map_or_else(|| kind.to_owned(), |id| format!("{kind} #{id}")),
+    };
+    match id {
+        Some(id) => format!("{what} of {subject} {id}"),
+        None => format!("{what} of {one} {subject}"),
+    }
+}
+
 /// The injected authority one engine-owned reservation is settled under. It is
 /// deliberately built **per settlement, around one hold**, exactly as
 /// [`crate::ContractAuth`] is built around one contract's own escrow: it authorizes a
@@ -4703,7 +4723,13 @@ mod engine_reservation_tests {
                     id: 3,
                 }
             ));
+            // A refusal names it to a player, so each has its words.
+            assert!(!reservation_words(kind, Some(3)).contains('.'), "{kind}");
         }
+        assert_eq!(
+            reservation_words("industry.booking", Some(3)),
+            "booking fee of works order 3"
+        );
         let owned = crate::record::HoldPurpose::Reservation {
             kind: SmolStr::new_static("campaign.operation"),
             id: 7,

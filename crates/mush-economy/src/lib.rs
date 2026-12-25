@@ -333,10 +333,10 @@ pub use api::{
     instrument_key, is_engine_owned_reservation, issue_title, mark_canon_published, may_place_hold,
     obligation_key as obligation_doc_key, open_account, open_escalation, pay_debt,
     pay_sanction_debt, post, post_capability, register_instrument, rehome_vault, reinstate_debt,
-    reinstate_obligation, reinstate_sanction_debt, resolve_idempotency, resume_obligation, reverse,
-    set_account_approval, set_account_status, set_asset_frozen, set_economy_frozen,
-    set_system_obligation, set_vault_status, settle_engine_reservation, suspend_obligation,
-    vault_key,
+    reinstate_obligation, reinstate_sanction_debt, reservation_words, resolve_idempotency,
+    resume_obligation, reverse, set_account_approval, set_account_status, set_asset_frozen,
+    set_economy_frozen, set_system_obligation, set_vault_status, settle_engine_reservation,
+    suspend_obligation, vault_key,
 };
 pub use commands::{
     ASSET_PAGE_VISIT, may_view_account, may_view_account_by_right, may_view_asset, may_view_claims,

@@ -5643,8 +5643,7 @@ pub(crate) fn render_condition_for_contract(
 ) -> String {
     match c {
         TypedCondition::Before { deadline } => {
-            let eff = contract.effective_before_deadline(*deadline);
-            format!("before {} on {:?}", eff.at, eff.clock)
+            before_words(ctx, contract.effective_before_deadline(*deadline))
         }
         other => render_condition(ctx, other),
     }
@@ -5664,16 +5663,50 @@ fn render_condition(ctx: &impl Asks, c: &TypedCondition) -> String {
         TypedCondition::Fact { fact } => {
             format!("the fact {}/{}/{}", fact.provider, fact.kind, fact.id)
         }
-        TypedCondition::Before { deadline } => {
-            format!("before {} on {:?}", deadline.at, deadline.clock)
-        }
+        TypedCondition::Before { deadline } => before_words(ctx, *deadline),
         TypedCondition::After {
             condition,
             delay,
             clock,
-        } => {
-            format!("{delay} after condition {condition} on {clock:?}")
+        } => match clock {
+            EconomicClock::RealUtc => format!("{} after condition {condition}", span(*delay)),
+            EconomicClock::WorldIc => {
+                format!("{} (IC) after condition {condition}", span(*delay))
+            }
+            EconomicClock::Manual => {
+                format!("{delay} steps, counted by hand, after condition {condition}")
+            }
+            EconomicClock::Cadence(id) => {
+                format!("{delay} periods of cadence #{id} after condition {condition}")
+            }
+        },
+    }
+}
+
+/// A condition that holds until `deadline`, by the time that is left, as the desks say when a
+/// contract runs out.
+fn before_words(ctx: &impl Asks, deadline: EconomicDeadline) -> String {
+    let (now, ic) = match deadline.clock {
+        EconomicClock::RealUtc => (ctx.world().now(), ""),
+        EconomicClock::WorldIc => (ctx.world().game_now_unix(), " (IC)"),
+        EconomicClock::Manual => return format!("before step {}, counted by hand", deadline.at),
+        EconomicClock::Cadence(id) => {
+            return format!("before period {} of cadence #{id}", deadline.at);
         }
+    };
+    if deadline.at <= now {
+        return "before a time that has passed".to_owned();
+    }
+    format!("within {}{ic}", span(deadline.at.saturating_sub(now)))
+}
+
+/// A length of time in the largest unit that fits, as the desks print one.
+fn span(secs: i64) -> String {
+    match secs {
+        s @ ..60 => format!("{s}s"),
+        s @ 60..3_600 => format!("{}m", s / 60),
+        s @ 3_600..86_400 => format!("{}h", s / 3_600),
+        s => format!("{}d", s / 86_400),
     }
 }
 
