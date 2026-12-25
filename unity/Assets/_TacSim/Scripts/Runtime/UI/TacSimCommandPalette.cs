@@ -1562,7 +1562,11 @@ namespace TacSim.UI
             string typed = (query ?? string.Empty).Trim();
             if (typed.Length > 0 && !MushProtocol.ContainsControlChars(typed))
             {
-                _typedEntry = new PaletteEntry("SEND", $"Send as typed: {typed}", "Send this line to the server", () => OnCommandRequested?.Invoke(typed));
+                _typedEntry = new PaletteEntry("SEND", $"Send as typed: {typed}", "Send this line to the server", () =>
+                {
+                    TacSimSecondPress.LetGo(typed);
+                    OnCommandRequested?.Invoke(typed);
+                });
                 bool held = scored.Count > 0 && !scored[0].loose;
                 _filteredIndices.Insert(held ? Mathf.Min(scored.Count, MaxVisibleRows - 1) : 0, SendAsTyped);
             }

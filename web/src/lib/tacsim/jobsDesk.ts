@@ -29,19 +29,19 @@ const capital = (words: string): string => words.charAt(0).toUpperCase() + words
 const wordsIn = (list: unknown): string[] | null => (Array.isArray(list) ? list.map((word) => said(word)) : null);
 
 /** A time of the IC clock in whole days, or in hours when it is less than one. */
-function icSpan(secs: number | null): string {
+export function icSpan(secs: number | null): string {
   if (secs !== null && secs < DAY) return icTime(Math.max(0, Math.floor(secs / 3_600)), "hour");
   return icTime(secs === null ? null : Math.floor(secs / DAY), "day");
 }
 
 /** How long it is from `now` to `at`, both on one clock. */
-function until(at: unknown, now: unknown): number | null {
+export function until(at: unknown, now: unknown): number | null {
   const [end, from] = [numberIn(at), numberIn(now)];
   return end === null || from === null ? null : end - from;
 }
 
 /** What a list says beside its rows: that it is empty, was not read whole, or was cut. */
-function notesOf(list: unknown, empty: string): BayLine[] {
+export function notesOf(list: unknown, empty: string): BayLine[] {
   const rows = listOf(list);
   if (rows === null) return [line("What is in this list is unknown.")];
   const unread = asRow(list)["record_unreadable"] === true;

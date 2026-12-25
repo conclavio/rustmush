@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use super::super::super::recorded_server::{ANSWERED, RecordedServer};
+use super::super::super::second_press::SECOND_PRESS;
 use super::*;
 
 /// The drawer on its Trade tab, with every answer there. The first ask is #72, at 800 cr.
@@ -89,8 +90,7 @@ fn a_first_press_runs_out_after_eight_seconds() {
         answered(&mut server);
         answered(&mut server);
         let waits = |server: &mut RecordedServer, time: Duration| {
-            let (_, at) = server.app.port_walk.armed_drawer_action.as_mut().unwrap();
-            *at = at.checked_sub(time).unwrap();
+            server.app.port_walk.armed_drawer_action.waited(time);
         };
         server.press(&[key]);
         waits(&mut server, SECOND_PRESS);

@@ -221,16 +221,6 @@ namespace TacSim.Tests
             Assert.AreEqual("375.00cr", state.CreditsText);
             Assert.AreEqual("+market/buy #4=15 go max=150000", state.FormatOneClickAtomicBuyCommand(4UL, 15, 10000));
 
-            // A line that looks like any of it changes nothing.
-            foreach (string line in new[]
-            {
-                "#5 water ice — 120 × 1.00cr [ceres] at Occator Water", "Nothing is for sale.",
-                "Hold: cargo 29/100 t · 11.6/120 m³ · tank 42/80 t · locker 20/120 crew-days.",
-                "Credit: 500.00cr posted, 125.00cr held, 9999.00cr available.", "Agreed. Contract #12 carries it; your payment is escrowed and the goods arrive in a moment."
-            })
-                Assert.IsFalse(state.IngestServerLine(line), line);
-            Assert.AreEqual((3, "375.00cr", 0), (state.Listings.Count, state.CreditsText, state.TankTonnes));
-
             // Standing-bid sell MUST omit '#' prefix per lot_sell_args()
             Assert.AreEqual("+market/sell 9=25", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: false));
             Assert.AreEqual("+market/sell 9=all", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: true));
@@ -792,21 +782,6 @@ namespace TacSim.Tests
         [Test]
         public void P0_SurfaceSiteMap512_RigHopperTelemetry_AndDockingTapeBudgetHold()
         {
-            // 1. Parse canonical `tv::hopper_text` ("3 of 6 t", "12 of 12 t", "empty", and "3/6 t")
-            Assert.IsTrue(TacSim.Surface.SurfaceMiningController.TryParseHopperTonnes("3 of 6 t", out int loadedOf, out int capOf, out bool hasCapOf));
-            Assert.AreEqual(3, loadedOf);
-            Assert.AreEqual(6, capOf);
-            Assert.IsTrue(hasCapOf);
-
-            Assert.IsTrue(TacSim.Surface.SurfaceMiningController.TryParseHopperTonnes("12 of 12 t", out int loaded12, out int cap12, out bool hasCap12));
-            Assert.AreEqual(12, loaded12);
-            Assert.AreEqual(12, cap12);
-            Assert.IsTrue(hasCap12);
-
-            Assert.IsTrue(TacSim.Surface.SurfaceMiningController.TryParseHopperTonnes("empty", out int emptyT, out _, out bool hasCapEmpty));
-            Assert.AreEqual(0, emptyT);
-            Assert.IsFalse(hasCapEmpty, "'empty' carries no capacity figure so prior unit capacity is preserved");
-
             // 2. Verify 28x28 drive window (`origin [114, 114]`, rig `[128, 128]`) maps to +145m (never double-subtracting to -995m!)
             var driveWindowFrame = JsonNode.Parse(@"{
                 ""width"": 28,
@@ -825,7 +800,7 @@ namespace TacSim.Tests
                             ""slot"": 1,
                             ""cell"": [128, 128],
                             ""charge_pct"": 82,
-                            ""hopper"": ""3 of 6 t"",
+                            ""hopper_kg"": 3000, ""hopper_capacity_kg"": 6000,
                             ""leg"": {
                                 ""started_ic"": 1000,
                                 ""waypoints"": [
@@ -3108,7 +3083,7 @@ namespace TacSim.Tests
                 var siteFrame1 = JsonNode.Parse(@"{
                     ""width"": 4, ""height"": 4, ""cell_cm"": 1000, ""origin_cell"": [10, 10], ""you"": [2, 2],
                     ""rows"": [[["","", 2], [""="", 2]], [["","", 4]], [["","", 4]], [["","", 4]]],
-                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":80,""hopper"":""2 of 6 t""}] }
+                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":80,""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000}] }
                 }");
                 surf.ApplySiteMapFrame(siteFrame1);
                 Assert.AreEqual(TerrainCellClass.Ice, surf.TerrainGrid.GetCellClass(2, 0), "site.map '=' must decode as Ice");
@@ -3118,7 +3093,7 @@ namespace TacSim.Tests
                 var siteFrame2 = JsonNode.Parse(@"{
                     ""width"": 4, ""height"": 4, ""cell_cm"": 1000, ""origin_cell"": [10, 10], ""you"": [1, 1],
                     ""rows"": [[["","", 2], [""="", 2]], [["","", 4]], [["","", 4]], [["","", 4]]],
-                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": null }, ""rigs"": [{""slot"":1,""cell"":[11,11],""charge_pct"":78,""hopper"":""2 of 6 t""}] }
+                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": null }, ""rigs"": [{""slot"":1,""cell"":[11,11],""charge_pct"":78,""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000}] }
                 }");
                 surf.ApplySiteMapFrame(siteFrame2);
                 Assert.IsTrue(surf.IsPadVisible, "Landed carrier pad must remain visible when rover covers 'H' cell");
@@ -5541,19 +5516,18 @@ namespace TacSim.Tests
                     Text = "Clear approach to Stickney."
                 });
 
-                // 5. [J] Quest Journal capture, tab queries & Pinned Objective Tracker card
+                // 5. The journal asks for its feed when it opens, and sends no command. The Pinned Objective Tracker card
                 var journalCmds = new List<string>();
+                int journalAsks = 0;
                 hud.QuestJournal.OnCommandRequested += journalCmds.Add;
+                hud.QuestJournal.OnRefreshRequested += () => journalAsks++;
                 hud.QuestJournal.SetOpen(true);
                 Assert.IsTrue(hud.QuestJournal.IsOpen);
                 Assert.IsTrue(hud.IsModalOpen);
-                Assert.Contains("+quest", journalCmds);
+                CollectionAssert.IsEmpty(journalCmds);
+                Assert.AreEqual(1, journalAsks);
 
-                Assert.IsTrue(hud.QuestJournal.IngestServerOutput("Deliver 10t volatiles to Stickney Yards", null));
-                Assert.IsTrue(hud.QuestJournal.IngestServerOutput("Reward: 4,200 cr", null));
-                Assert.AreEqual(2, hud.QuestJournal.QuestLineCount);
-
-                hud.QuestJournal.PinActiveQuestSummary();
+                hud.QuestJournal.PinObjective("Quests", "Deliver 10t volatiles to Stickney Yards", "Reward: 4,200 cr");
                 Assert.IsTrue(hud.QuestJournal.HasPinnedObjective);
                 StringAssert.Contains("Stickney", hud.QuestJournal.PinnedTitle);
 
@@ -5713,8 +5687,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 },
                         ""rigs"": [{ ""slot"": 1, ""cell"": [1, 1] }],
                         ""readings"": [
-                            { ""cell"": [6, 6], ""text"": ""Trace silicates"" },
-                            { ""cell"": [2, 2], ""text"": ""Rich volatiles vein"" }
+                            { ""cell"": [6, 6], ""family"": null, ""grade"": null, ""grade_low"": null, ""text"": ""Trace silicates"" },
+                            { ""cell"": [2, 2], ""family"": ""volatiles"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""text"": ""Rich volatiles vein"" }
                         ]
                     },
                     ""rows"": [""........"",""........"",""........"",""........"",""........"",""........"",""........"",""........""],
@@ -6571,8 +6545,8 @@ namespace TacSim.Tests
                             { ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 12000, ""lon_mdeg"": 90000, ""drawn"": true }
                         ],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""lat_mdeg"": 19800, ""lon_mdeg"": 239300, ""survey"": ""rich volatiles"", ""tenure"": ""open"", ""passage"": ""1h 20m / 0.8 t"", ""here"": true, ""best"": ""rich"", ""dark"": false, ""best_line"": ""Best: rich brines at rim"" },
-                            { ""letter"": ""B"", ""site"": ""Juling Shadow"", ""venue"": ""juling"", ""lat_mdeg"": -35900, ""lon_mdeg"": 168200, ""survey"": ""fair ice"", ""tenure"": ""claimed"", ""passage"": ""2h 10m / 1.3 t"", ""here"": false, ""best"": ""fair"", ""dark"": true, ""best_line"": ""Best: dark permanent ice"" }
+                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""lat_mdeg"": 19800, ""lon_mdeg"": 239300, ""survey"": ""rich volatiles"", ""tenure"": ""open"", ""passage"": ""1h 20m / 0.8 t"", ""here"": true, ""dark"": false, ""best_line"": ""Best: rich brines at rim"", ""best_family"": ""volatiles"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 1, ""passage_ic_secs"": 4800 },
+                            { ""letter"": ""B"", ""site"": ""Juling Shadow"", ""venue"": ""juling"", ""lat_mdeg"": -35900, ""lon_mdeg"": 168200, ""survey"": ""fair ice"", ""tenure"": ""claimed"", ""passage"": ""2h 10m / 1.3 t"", ""here"": false, ""dark"": true, ""best_line"": ""Best: dark permanent ice"", ""best_family"": ""volatiles"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 0, ""commons_block_count"": 0, ""passage_burn_t"": 2, ""passage_ic_secs"": 7800 }
                         ],
                         ""lines"": [ ""A Occator Rim — rich volatiles"" ]
                     }
@@ -6627,14 +6601,14 @@ namespace TacSim.Tests
                         ""presence_line"": ""Presence: 1 other flight in basin."",
                         ""rigs"": [
                             {
-                                ""slot"": 1, ""mark"": ""@"", ""cell"": [121, 121], ""charge_pct"": 82, ""hopper"": ""3 of 6 t"",
+                                ""slot"": 1, ""mark"": ""@"", ""cell"": [121, 121], ""charge_pct"": 82, ""hopper_kg"": 3000, ""hopper_capacity_kg"": 6000,
                                 ""line"": ""Rig 1 (82%, 3/6 t)"",
                                 ""run"": { ""text"": ""Drilling pocket A (2/4 cycles)"" },
                                 ""plan"": { ""text"": ""Plan #3 live: step 2/5"" },
                                 ""queued"": ""Unload queued at pad""
                             },
                             {
-                                ""slot"": 2, ""mark"": ""2"", ""cell"": [122, 122], ""charge_pct"": 95, ""hopper"": ""0 of 6 t"",
+                                ""slot"": 2, ""mark"": ""2"", ""cell"": [122, 122], ""charge_pct"": 95, ""hopper_kg"": 0, ""hopper_capacity_kg"": 6000,
                                 ""line"": ""Rig 2 (95%, 0/6 t)""
                             }
                         ]
@@ -11145,8 +11119,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 },
                         ""rigs"": [{ ""slot"": 1, ""cell"": [1, 1] }],
                         ""readings"": [
-                            { ""cell"": [3, 3], ""text"": ""B1: rich carbon_ore pocket"" },
-                            { ""cell"": [5, 5], ""text"": ""C2: trace silicates"" }
+                            { ""cell"": [3, 3], ""family"": ""carbon"", ""grade"": ""rich"", ""grade_low"": ""rich"", ""text"": ""B1: rich carbon_ore pocket"" },
+                            { ""cell"": [5, 5], ""family"": null, ""grade"": null, ""grade_low"": null, ""text"": ""C2: trace silicates"" }
                         ]
                     },
                     ""rows"": [""........"",""........"",""........"",""........"",""........"",""........"",""........"",""........""],
@@ -11727,7 +11701,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Cargo: 2t [CLEAR]", blockedMarkup);
                 StringAssert.Contains("Stores: 4d OK", blockedMarkup);
 
-                // 2. Empty cargo & stores with propellant still in tank -> READY TO REFIT
+                // 2. Empty cargo & stores with propellant still in tank -> HOLD CLEAR
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -11749,8 +11723,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetRefitHoldReadiness(tradeState, out var ready));
                 Assert.IsTrue(ready.Ready);
                 string readyMarkup = TacSimGameCoordinator.FormatRefitHoldCheckMarkup(ready);
-                StringAssert.Contains("[READY TO REFIT]", readyMarkup);
-                StringAssert.Contains("Tank: 12t OK", readyMarkup);
+                StringAssert.Contains("[HOLD CLEAR]", readyMarkup);
+                StringAssert.Contains("Tank: 12t", readyMarkup);
 
                 // 3. Step 6 surface prospecting prep hints (pre-scan) & post-mine rig recovery command
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -12511,8 +12485,8 @@ namespace TacSim.Tests
                         ""families"": [ ""volatiles"", ""metals"", ""strategic"", ""carbon"" ],
                         ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""lat_mdeg"": 19800, ""lon_mdeg"": 239300, ""tenure"": ""open"", ""here"": false, ""best"": ""water_ice"", ""best_line"": ""water_ice fair"" },
-                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 12000, ""tenure"": ""open"", ""here"": false, ""best"": ""carbon_ore"", ""best_line"": ""carbon_ore rich"" }
+                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""lat_mdeg"": 19800, ""lon_mdeg"": 239300, ""tenure"": ""open"", ""here"": false, ""best_line"": ""water_ice fair"", ""best_family"": ""volatiles"", ""best_grade"": ""fair"", ""best_grade_low"": ""fair"", ""open_block_count"": 16, ""commons_block_count"": 0 },
+                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 12000, ""tenure"": ""open"", ""here"": false, ""best_line"": ""carbon_ore rich"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0 }
                         ],
                         ""lines"": [ ""A Occator Rim"", ""C Freeport Commons"" ]
                     }
@@ -13833,7 +13807,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("carbon_ore", hud.EconomyPanels.SelectedHistoryGood);
                 CollectionAssert.IsEmpty(emitted);
 
-                // 3. Step 5 Dray-P Refit -> Industry (Works & Yard) shows refit banner + live hold check + 1-click refit
+                // 3. Step 5 Dray-P Refit -> Industry (Works & Yard) shows refit banner + live hold check + the way to the yard
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -13879,7 +13853,8 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
-                CollectionAssert.Contains(emitted, "+coop/refit prospector");
+                CollectionAssert.IsEmpty(emitted, "a refit is confirmed at the desk of the Co-op's yard");
+                Assert.AreEqual(UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, hud.EconomyPanels.SelectedIndustryCategory);
             }
             finally
             {
@@ -14698,8 +14673,8 @@ namespace TacSim.Tests
                         ""grid"": { ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 },
                         ""rigs"": [{ ""slot"": 1, ""cell"": [1, 1] }],
                         ""readings"": [
-                            { ""cell"": [2, 2], ""text"": ""A1: trace silicates"" },
-                            { ""cell"": [6, 6], ""text"": ""B2: carbon_ore vein"" }
+                            { ""cell"": [2, 2], ""family"": null, ""grade"": null, ""grade_low"": null, ""text"": ""A1: trace silicates"" },
+                            { ""cell"": [6, 6], ""family"": ""carbon"", ""grade"": null, ""grade_low"": null, ""text"": ""B2: carbon_ore vein"" }
                         ]
                     },
                     ""rows"": [""........"",""........"",""........"",""........"",""........"",""........"",""........"",""........""],
@@ -15021,8 +14996,8 @@ namespace TacSim.Tests
                         ""family_word"": ""volatiles"",
                         ""families"": [""volatiles"", ""carbon"", ""metals""],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""tenure"": ""open"", ""here"": false, ""best"": ""water_ice"", ""best_line"": ""lean water_ice"" },
-                            { ""letter"": ""B"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""tenure"": ""open"", ""here"": false, ""best"": ""carbon_ore"", ""best_line"": ""rich carbon_ore"" }
+                            { ""letter"": ""A"", ""site"": ""Occator Rim"", ""venue"": ""occator"", ""tenure"": ""open"", ""here"": false, ""best_line"": ""lean water_ice"", ""best_family"": ""volatiles"", ""best_grade"": ""lean"", ""best_grade_low"": ""lean"", ""open_block_count"": 16, ""commons_block_count"": 0 },
+                            { ""letter"": ""B"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""tenure"": ""open"", ""here"": false, ""best_line"": ""rich carbon_ore"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0 }
                         ],
                         ""lines"": [""A Occator Rim"", ""B Freeport Commons""]
                     }
@@ -15717,7 +15692,7 @@ namespace TacSim.Tests
                 bool foundRefitQ = false;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
-                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Refit Dray-P")
+                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Co-op Yard")
                         foundRefitQ = true;
                 }
                 Assert.IsTrue(foundRefitQ, "Registry quick actions must badge [Q] Refit Dray-P on Step 5");
@@ -16599,7 +16574,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(903UL, hud.FirstExchangeListingIdSnapshot, "Matching cargo refit-clear bid must sort ahead of unrelated bids");
                 Assert.IsFalse(hud.IsExchangeSailJumpVisible);
 
-                // 2. Cargo cleared (provisions & propellant stay) -> [REFIT HOLD CLEAR] + WORKS & REFIT handoff button
+                // 2. Cargo cleared (provisions & propellant stay) -> [REFIT HOLD CLEAR], and a button that shows the Co-op's yard
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -16624,9 +16599,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
                 StringAssert.Contains("[REFIT HOLD CLEAR]", hud.ExchangeQuestBannerText);
                 Assert.IsTrue(hud.IsExchangeSailJumpVisible);
-                Assert.AreEqual("WORKS & REFIT", hud.ExchangeSailJumpLabelSnapshot);
+                StringAssert.Contains("Cargo empty. The Co-op's yard says whether it refits her now.", hud.ExchangeQuestBannerText);
+                StringAssert.DoesNotContain("Ready for", hud.ExchangeQuestBannerText);
+                Assert.AreEqual("SHOW THE CO-OP YARD", hud.ExchangeSailJumpLabelSnapshot);
                 hud.JumpFromExchangeToRefitYard();
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Industry, hud.ActiveTradeTab);
+                Assert.AreEqual(TacSim.UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, hud.EconomyPanels.SelectedIndustryCategory);
             }
             finally
             {
@@ -17571,7 +17549,7 @@ namespace TacSim.Tests
                         ""height"": 12,
                         ""family"": ""carbon"",
                         ""grid"": [],
-                        ""rigs"": [{ ""slot"": 1, ""x"": 4, ""y"": 4, ""load_t"": 1, ""cap_t"": 4, ""battery_pct"": 88, ""on_ground"": true }],
+                        ""rigs"": [{ ""slot"": 1, ""x"": 4, ""y"": 4, ""hopper_kg"": 1000, ""hopper_capacity_kg"": 4000, ""battery_pct"": 88, ""on_ground"": true }],
                         ""hold"": { ""unreserved_t"": 90 }
                     }
                 }"));
@@ -17610,7 +17588,7 @@ namespace TacSim.Tests
                         ""height"": 12,
                         ""family"": ""carbon"",
                         ""grid"": [],
-                        ""rigs"": [{ ""slot"": 1, ""x"": 4, ""y"": 4, ""load_t"": 0, ""cap_t"": 4, ""battery_pct"": 88, ""on_ground"": true }],
+                        ""rigs"": [{ ""slot"": 1, ""x"": 4, ""y"": 4, ""hopper_kg"": 0, ""hopper_capacity_kg"": 4000, ""battery_pct"": 88, ""on_ground"": true }],
                         ""hold"": { ""unreserved_t"": 89 }
                     }
                 }"));
@@ -19123,12 +19101,12 @@ namespace TacSim.Tests
                 {
                     string lbl = hud.GetQuickActionLabelForTests(i);
                     if (lbl == "[Q] Clear Hold (Exchange)") hasClearQ = true;
-                    if (lbl == "[Q] Refit Dray-P") hasRefitQ = true;
+                    if (lbl == "[Q] Co-op Yard") hasRefitQ = true;
                 }
                 Assert.IsTrue(hasClearQ, "Registry quick actions should badge [Q] Clear Hold (Exchange) while hold is non-empty");
                 Assert.IsFalse(hasRefitQ, "Registry quick actions should not badge [Q] Refit Dray-P while hold is non-empty");
 
-                // 2. Empty hold & stores (12t propellant OK) -> [READY TO REFIT] + Run +coop/refit prospector & [Q] Refit Dray-P
+                // 2. Empty hold & stores (12t propellant OK) -> [HOLD CLEAR] + the way to the yard & [Q] Refit Dray-P
                 emitted.Clear();
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -19144,16 +19122,16 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("[READY TO REFIT]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                Assert.AreEqual("Run +coop/refit prospector", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
+                StringAssert.Contains("[HOLD CLEAR]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                Assert.AreEqual("SHOW THE CO-OP YARD", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
                 Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
-                Assert.IsTrue(emitted.Contains("+coop/refit prospector"));
+                Assert.IsFalse(emitted.Contains("+coop/refit prospector"));
 
                 hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
                 bool readyRefitQ = false;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
-                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Refit Dray-P")
+                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Co-op Yard")
                         readyRefitQ = true;
                 }
                 Assert.IsTrue(readyRefitQ, "Registry quick actions should badge [Q] Refit Dray-P once hold is clear");
@@ -20258,7 +20236,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                Assert.AreEqual("[Q] Refit Dray-P", hud.GetQuickActionLabelForTests(2));
+                Assert.AreEqual("[Q] Co-op Yard", hud.GetQuickActionLabelForTests(2));
                 var refitReadyCol = hud.GetQuickActionColorForTests(2);
                 Assert.Greater(refitReadyCol.g, 0.30f);
                 Assert.Less(refitReadyCol.r, 0.15f);
@@ -22203,7 +22181,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Clear Hold at Exchange"));
                 coord.Hud.CloseDetailModal(cancelServerRequest: false);
 
-                // 2. Empty cargo (provisions 10d & tank 12t OK) -> Target Frame flips to [Q] + REFIT, NPC Modal offers Refit Dray-P
+                // 2. Empty cargo (provisions 10d & tank 12t OK) -> Target Frame flips to [Q] + YARD, and both lead to the desk of the Co-op's yard
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
                     ""ship"": {
@@ -22219,18 +22197,24 @@ namespace TacSim.Tests
                 coord.Player.SelectTarget(ilseWi);
                 Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
                 Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
-                Assert.AreEqual("REFIT", coord.Hud.UnitFrames.TargetAction2Label);
+                Assert.AreEqual("YARD", coord.Hud.UnitFrames.TargetAction2Label);
 
+                void ShowsTheYard()
+                {
+                    CollectionAssert.DoesNotContain(sent, "+coop/refit prospector");
+                    Assert.AreEqual(UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, coord.Hud.EconomyPanels.SelectedIndustryCategory);
+                    coord.Hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(UI.TacSimEconomyParsers.IndustryCatalogCategory.Refining);
+                }
                 coord.Hud.UnitFrames.TriggerTargetAction(1);
-                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+coop/refit prospector");
+                ShowsTheYard();
 
                 sent.Clear();
                 coord.Hud.UnitFrames.TriggerTargetAction(0);
                 StringAssert.Contains("[READY]", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Cargo empty", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Stores 10d OK", coord.Hud.DetailModalBodySnapshot);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Refit Dray-P"));
-                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+coop/refit prospector");
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Show the Co-op Yard"));
+                ShowsTheYard();
             }
             finally
             {
@@ -24293,16 +24277,9 @@ namespace TacSim.Tests
                 CollectionAssert.IsEmpty(emitted);
                 Assert.AreEqual("CONFIRM (1630.00cr)", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
-                // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
-                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                Assert.AreEqual(1, emitted.Count);
-                coord.SimulateServerSystemLineForTests("Done.");
-                CollectionAssert.AreEqual(
-                    new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
-                    emitted);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                coord.SimulateServerSystemLineForTests("Done.");
+                var run = coord.Hud.BatchQueue;
+                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" }, run.CommandsForTests);
+                run.Stop(null);
 
                 // 3. When liquid credits cannot cover both supplies combined (1610cr < 1630cr), Top Up All hides
                 //    while individual Fuel/Stores top-up buttons remain usable.
@@ -24861,13 +24838,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
                 CollectionAssert.IsEmpty(emitted);
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
-                // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
-                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                coord.SimulateServerSystemLineForTests("Done.");
-                CollectionAssert.AreEqual(
-                    new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
-                    emitted);
+                var run = coord.Hud.BatchQueue;
+                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" }, run.CommandsForTests);
+                run.Stop(null);
 
                 // 2. Aboard docked with low fuel -> switches quick button to Step Ashore (Refuel) emitting +ship/leave
                 emitted.Clear();
@@ -25031,9 +25004,9 @@ namespace TacSim.Tests
                         ""families"": [""metals"", ""volatiles"", ""carbon"", ""strategic""],
                         ""ports"": [],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10500, ""lon_mdeg"": 316200, ""tenure"": ""16 open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""best_line"": ""Your readings: none."" },
-                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 20300, ""lon_mdeg"": 240400, ""tenure"": ""16 commons"", ""passage"": """", ""here"": true, ""best_line"": ""Your readings: none."" },
-                            { ""letter"": ""D"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""lat_mdeg"": 1000, ""lon_mdeg"": 120000, ""tenure"": ""16 open"", ""passage"": ""no passage from Ceres Freeport"", ""here"": false, ""best_line"": ""Your readings: none."" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10500, ""lon_mdeg"": 316200, ""tenure"": ""16 open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""best_line"": ""Your readings: none."", ""best_family"": null, ""best_grade"": null, ""best_grade_low"": null, ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 12, ""passage_ic_secs"": 21600 },
+                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 20300, ""lon_mdeg"": 240400, ""tenure"": ""16 commons"", ""passage"": """", ""here"": true, ""best_line"": ""Your readings: none."", ""best_family"": null, ""best_grade"": null, ""best_grade_low"": null, ""open_block_count"": 0, ""commons_block_count"": 16 },
+                            { ""letter"": ""D"", ""site"": ""Kerwan Floor"", ""venue"": ""kerwan"", ""lat_mdeg"": 1000, ""lon_mdeg"": 120000, ""tenure"": ""16 open"", ""passage"": ""no passage from Ceres Freeport"", ""here"": false, ""best_line"": ""Your readings: none."", ""best_family"": null, ""best_grade"": null, ""best_grade_low"": null, ""open_block_count"": 16, ""commons_block_count"": 0 }
                         ]
                     }
                 }"));
@@ -25693,7 +25666,7 @@ namespace TacSim.Tests
 
                 // 2. Sandbox prospector with 0t fuel & 2t ore still in rig hopper -> Rig Hopper guard (Return button hidden)
                 surface.EnterSurfaceMode();
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 2, ""cap_t"": 4, ""charge_pct"": 82 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 2000, ""hopper_capacity_kg"": 4000, ""charge_pct"": 82 }"));
                 hud.Overlays.RefreshSurfaceHud();
                 Assert.IsFalse(hud.Overlays.HasSurfaceQuestChecklist);
                 StringAssert.Contains("Fuel 0/80t | Stores 10d | Hold 6/100t", hud.Overlays.SurfaceReadingsTextForTests);
@@ -25702,7 +25675,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSurfaceReturnPortButtonVisible, "Return button must stay hidden while rig hopper still holds unrecovered ore");
 
                 // 3. After recovering rig (hopper=0t) & fueled ship -> Return button emits +ship/plan ceres
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 0, ""cap_t"": 4, ""charge_pct"": 100 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 0, ""hopper_capacity_kg"": 4000, ""charge_pct"": 100 }"));
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
                     ""ship"": {
@@ -41403,7 +41376,7 @@ namespace TacSim.Tests
 
                 // 5. Surface Rover HUD return-port button disables on wrecked ship hull and re-enables when healthy
                 surface.EnterSurfaceMode();
-                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 0, ""cap_t"": 4, ""charge_pct"": 100 }"));
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""hopper_kg"": 0, ""hopper_capacity_kg"": 4000, ""charge_pct"": 100 }"));
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
                     ""ship"": {
@@ -43126,7 +43099,7 @@ namespace TacSim.Tests
                         ""footer"": ""Registry R0 survey — Ceres"",
                         ""ports"": [{ ""glyph"": ""P"", ""port"": ""Ceres Freeport"", ""lat_mdeg"": 12000, ""lon_mdeg"": 90000, ""drawn"": true }],
                         ""sites"": [
-                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 120000, ""survey"": ""rich carbon"", ""tenure"": ""open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""best"": ""rich carbon_ore"", ""dark"": false, ""best_line"": ""Best: rich carbon_ore seam"" }
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 120000, ""survey"": ""rich carbon"", ""tenure"": ""open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""dark"": false, ""best_line"": ""Best: rich carbon_ore seam"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"", ""open_block_count"": 16, ""commons_block_count"": 0, ""passage_burn_t"": 12, ""passage_ic_secs"": 21600 }
                         ],
                         ""lines"": [ ""A Ahuna Flank — rich carbon"" ]
                     }
@@ -45929,8 +45902,8 @@ namespace TacSim.Tests
                         AssertNoButton($"{surface} on {tab}");
                     }
 
-                    foreach (string line in new[] { "MAIL: Message 1 in inbox (id 101)", "From:    Griefer" })
-                        coord.SimulateServerSystemLineForTests(line);
+                    coord.SimulateServerSystemLineForTests("MAIL: Message 1 in inbox (id 101)");
+                    Wrote("From:    ", "Griefer");
                     Wrote("Subject: ", "Terms");
                     coord.SimulateServerSystemLineForTests("----");
                     Wrote("", "----"); // The body's own "----" does not close the mail.
@@ -46093,17 +46066,6 @@ namespace TacSim.Tests
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
 
-                // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
-                coord.SimulateServerSystemLineForTests("You hold no claims.");
-                StringAssert.DoesNotContain("You hold no claims.", coord.Hud.ChatLogSnapshot, "B-25: The query hides its own answer");
-                coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
-                coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
-                StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
-                    "B-25: Unrelated arrival notice must not be hidden by silent query");
-                StringAssert.Contains("Too many commands — slow down.", coord.Hud.ChatLogSnapshot,
-                    "B-25: Server flood refusal must not be hidden by silent query");
-
                 // 2. B-28 + T-4: Live END SCENE requires 2-click confirm
                 var sceneCmds = new List<string>();
                 coord.Hud.SceneIntelModal.OnCommandRequested += sceneCmds.Add;
@@ -46262,16 +46224,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewPR4_T16_ServerFormatTextParsers_TvVariantsHomeRelayParty()
-        {
-            // B-190: Real server flood & queue refusals must always show in Comms
-            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("You're doing that too fast."));
-            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Too many commands queued."));
-            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Too many actions are committing right now."));
-            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Your earlier action is still committing; try again in a moment."));
-        }
-
-        [Test]
         public void ReviewPR4_T18_SceneIntelAndSocialModals_BayOutAndCooldowns()
         {
             var rootGo = new UnityEngine.GameObject("ReviewPR4_T18_Root");
@@ -46314,7 +46266,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewPR4_T19_CoordinatorHandleServerSystemLine_RoutingFencingSilentAndAvatarReset()
+        public void ReviewPR4_T19_CoordinatorHandleServerSystemLine_RoutingFencingAndAvatarReset()
         {
             var rootGo = new UnityEngine.GameObject("ReviewPR4_T19_Root");
             try
@@ -46325,21 +46277,11 @@ namespace TacSim.Tests
 
                 // B-163: Forged market/claim lines outside pending windows are ignored by TradeState
                 coord.HandleServerSystemLine("#99 metals (ask): 10 t @ 150.00cr at Ceres Freeport", null);
-                coord.HandleServerSystemLine("Your claims (1 of 3):", null);
                 Assert.AreEqual(0, coord.TradeState.Listings.Count, "B-163: Unscoped market listing must be rejected");
-                Assert.AreEqual(0, coord.TradeState.MiningClaimLines.Count, "B-163: Unscoped claim line must be rejected");
 
-                // B-161 & B-163: Pending window admits +claim/list, +market/orders, +ship/plan, and suppresses silent trade lines
-                int commsBeforeSilentClaim = coord.Hud.GetRecentCommsLogLines(50).Count;
-                coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
+                // What is typed about claims shows in Comms, and nothing reads it (CL.38b)
                 coord.HandleServerSystemLine("Your claims (1 of 3):", null);
-                coord.HandleServerSystemLine("  Ceres Basin block B: term to 2142-09-01; worked 10 of 40 t.", null);
-                Assert.AreEqual(2, coord.TradeState.MiningClaimLines.Count);
-                Assert.AreEqual(commsBeforeSilentClaim, coord.Hud.GetRecentCommsLogLines(50).Count, "B-163: Silent claim query must be suppressed from Comms");
-
-                // B-190: Server flood/queue refusal during silent query MUST remain visible in Comms
-                coord.HandleServerSystemLine("You're doing that too fast.", null);
-                StringAssert.Contains("You're doing that too fast.", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)));
+                StringAssert.Contains("Your claims (1 of 3):", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)));
 
                 // B-162: Unsolicited VOID_OFFERED admitted outside any pending window and remains visible in Comms
                 coord.HandleServerSystemLine(
@@ -46358,12 +46300,6 @@ namespace TacSim.Tests
 
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
-
-                // B-189: Per-family silent isolation — a silent query for the claims must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
-                coord.RecordOutboundPendingParsers("+party", isSilent: false);
-                coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by the silent window of the claims");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{

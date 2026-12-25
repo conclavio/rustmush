@@ -75,6 +75,9 @@ namespace TacSim.UI
             return $"+tv/{slot} posture {p}";
         }
 
+        /// <summary>Signs for the rights that Occator lends with a rig.</summary>
+        public static string BuildTvSignLoansCommand(int slot) => slot < 1 || slot > 8 ? null : $"+tv/{slot}/permissions go";
+
         public static string BuildTvPlanClearCommand(int slot)
         {
             if (slot < 1 || slot > 8) return null;

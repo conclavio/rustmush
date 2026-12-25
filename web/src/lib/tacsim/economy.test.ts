@@ -30,7 +30,6 @@ import {
   computeDeclaredHaulBondMinor,
   creditsToMinorInt,
   ESCORT_FIELD_SITES,
-  evaluateCoopDrydockReadiness,
   formatAssetAssignCommand,
   formatAssetUnassignCommand,
   formatUnitGrantCheckCommand,
@@ -43,19 +42,7 @@ import {
   formatInvSalvageRecoverCommand,
   formatInvShowCommand,
   normalizeInventoryLotId,
-  foldAutonomyAndCaptivesLines,
-  formatShipCaptivesCommand,
-  formatShipPostureCommand,
-  formatShipReleaseCaptiveCommand,
-  formatStationFocusCommand,
-  formatStationHandoffCommand,
-  formatTvBayAccessCommand,
-  formatTvBoardCommand,
   formatTvLaunchMindCommand,
-  formatTvLeaveCommand,
-  formatTvPermissionsCommand,
-  formatTvPostureCommand,
-  parseAutonomyAndCaptivesLines,
   formatCorridorDomainCommand,
   formatCorridorRulesCommand,
   formatCorridorShowCommand,
@@ -63,15 +50,10 @@ import {
   formatRulesPackShowCommand,
   formatWorldTimeShowCommand,
   SHIPPED_CORRIDOR_PRESETS,
-  foldJourneyLines,
-  formatJourneyListCommand,
-  formatJourneyPlanCommand,
-  formatJourneyShowCommand,
   formatMindCancelCommand,
   formatMindDoctrineCommand,
   formatMindForgetCommand,
   formatMindProveCommand,
-  parseJourneyLines,
   formatContactInspectCommand,
   formatOrderReportCommand,
   formatOpActivateCommand,
@@ -127,7 +109,6 @@ import {
   buildSpaceOrdnanceWorksEstimator,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildVendorOreIntakeSaturationAdvisor,
-  buildCarrierJourneyAdvisor,
   buildClaimWorkFloorReserveAdvisor,
   buildCommoditySpreadMatrixAdvisor,
   buildCrewPayrollBurnAdvisor,
@@ -135,7 +116,6 @@ import {
   buildFuelBunkeringAdvisor,
   buildHistoryPriceSignalAdvisor,
   buildHullSelfSmeltAdvisor,
-  buildHullVariantRefitAdvisor,
   buildLoopAutopilotSequencer,
   buildMarketDepthSlippageAdvisor,
   buildMiningRigCyclePlanner,
@@ -170,7 +150,6 @@ import {
   formatSalvageRegistryLogCommand,
   formatSalvageReportCommand,
   formatSalvageRetrieveCommand,
-  formatClaimContestCommand,
   formatSurfaceFieldRecoveryCommand,
   formatSurfaceForgetCommand,
   formatSurfaceMindLaunchCommand,
@@ -181,15 +160,10 @@ import {
   formatSurfaceQuietSoundCommand,
   formatSurfaceRoutePlanCommand,
   formatSurfaceTargetedMineCommand,
-  foldMiningClaimsLines,
-  foldPilotConditionLines,
-  SequentialBatchDispatcher,
   HISTORY_GOODS,
   isStandingOrderEligibleGood,
   isValidHullDbref,
   isValidPersonalPostTarget,
-  parseMiningClaimsLines,
-  parsePilotConditionLines,
   SIM_UNIT_CHASSIS,
   WORKS_RECIPES,
   YARD_RECIPES,
@@ -212,6 +186,7 @@ import {
   parseRecipeInputsSummary,
   rankProcurementReadyRecipes,
 } from "./economy";
+import { factsOf, ownClaim } from "../fixtures/claims";
 import { haulRow } from "../fixtures/jobRows";
 import { act } from "./bayDesk";
 import { jobFacts } from "./jobsDesk";
@@ -398,6 +373,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(socket.sent.some((raw) => raw.includes("+market/jobs"))).toBe(false);
 
     await fireEvent.click(screen.getByRole("button", { name: /Post Escort \(Salt Moth/ }));
+    expect(socket.sent.some((raw) => raw.includes("+escort/post"))).toBe(false);
+    await fireEvent.click(screen.getByRole("button", { name: /Confirm Post Escort \(Salt Moth/ }));
     expect(socket.sent.some((raw) => raw.includes("+escort/post #99 to=stickney fee=250 go"))).toBe(true);
 
     // 3. Switch to Works & Yard tab & verify that the works and the bay are read from their feed (CL.35, CL.36)
@@ -451,9 +428,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     });
     app.tacsim.openModal("coop");
     await tick();
-    const refitBtn = screen.getByRole("button", { name: "Refit Dray-P Now" });
-    await fireEvent.click(refitBtn);
-    expect(socket.sent.some((raw) => raw.includes("+coop/refit prospector"))).toBe(true);
+    await fireEvent.click(screen.getAllByRole("button", { name: "Show the Co-op Yard" })[0]!);
+    expect(app.tacsim.activeModal).toBe("trade");
+    expect(socket.sent.some((raw) => raw.includes("+coop/refit prospector"))).toBe(false);
 
     app.tacsim.openModal("trade");
     await tick();
@@ -546,57 +523,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+ship/order depart stickney",
       "+ship/order sell metals all min=270 short=partial",
     ]);
-  });
-
-  it("Wave K: parses verbatim pilot medical condition", () => {
-    // Pilot medical & condition parser
-    const injured = parsePilotConditionLines(
-      foldPilotConditionLines(
-        [],
-        "Crew: injured, at Ceres Freeport; under treatment at Ceres Freeport's medical room, fit again in about 2.5 IC h.",
-      )!,
-    );
-    expect(injured.severity).toBe("injured");
-    expect(injured.treatmentPort).toBe("Ceres Freeport");
-    expect(injured.inMedicalRoom).toBe(true);
-    expect(injured.treatmentHoursText).toBe("2.5 IC h");
-    expect(injured.canRequestExtract).toBe(false);
-
-    const stranded = parsePilotConditionLines(
-      foldPilotConditionLines(
-        [],
-        "Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.",
-      )!,
-    );
-    expect(stranded.severity).toBe("incapacitated");
-    expect(stranded.canRequestExtract).toBe(true);
-    expect(stranded.needsPortForTreatment).toBe(true);
-  });
-
-  it("Wave M: parses verbatim +claim/list and +registry outputs into visual claims portfolio", () => {
-    let lines: string[] = [];
-    for (const raw of [
-      "Your claims (1 of 2):",
-      "  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
-      "The Freeport Registry's claims at Ahuna Flank:",
-      "  Block C: Pilot; term to Day 196; epoch 1; carbon_ore; first reading Day 10; worked 40 of 40 t; uncontested.",
-      "  Block D: the Pallas Syndicate's paper, contested.",
-      "  12 open, 2 commons, unclaimed.",
-    ]) {
-      lines = foldMiningClaimsLines(lines, raw) ?? lines;
-    }
-    const portfolio = parseMiningClaimsLines(lines);
-    expect(portfolio.hasData).toBe(true);
-    expect(portfolio.claimsCount).toBe(1);
-    expect(portfolio.claimsCap).toBe(2);
-    expect(portfolio.claims).toHaveLength(1);
-    expect(portfolio.claims[0]?.workedPct).toBe(100);
-    expect(portfolio.claims[0]?.canRenew).toBe(true);
-    expect(portfolio.claims[0]?.plotCommand).toBe("+ship/plan ahuna");
-    expect(portfolio.claims[0]?.renewCommand).toBe("+claim/renew ahuna_flank C");
-    expect(portfolio.registrySite).toBe("Ahuna Flank");
-    expect(portfolio.registryBlocks).toHaveLength(2);
-    expect(portfolio.registryOpenSummary).toBe("12 open · 2 commons");
   });
 
   it("Review PR 2: a bid that is filled is no unlimited one, and an empty purse buys nothing", () => {
@@ -861,86 +787,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect([planEndsAt(steps, "luna"), planEndsAt(steps.slice(0, 3), "luna"), planEndsAt([], "luna")]).toEqual(["ceres", "stickney", "luna"]);
   });
 
-  it("Review T-14 / B-150 / B-172: SequentialBatchDispatcher ignores pre-Queued lines & Queued., advances on Done., aborts on refusal, chains onComplete, and recovers on watchdog timeout", () => {
-    vi.useFakeTimers();
-    try {
-      const sent: string[] = [];
-      let completedCount = 0;
-      const aborts: Array<{ reason: string; dropped: number }> = [];
-      const disp = new SequentialBatchDispatcher(500);
-
-      // 1. Authoritative commands hold through handler info + "Queued." and advance on "Done."
-      disp.enqueue(
-        ["+market/sell 801=all", "+market/sell 802=all"],
-        (cmd) => sent.push(cmd),
-        () => {
-          completedCount += 1;
-        },
-        (reason, dropped) => aborts.push({ reason, dropped }),
-      );
-      expect(sent).toEqual(["+market/sell 801=all"]);
-      expect(disp.isInFlight).toBe(true);
-
-      // Local echo & room speech & synchronous handler info do NOT advance
-      expect(disp.observeServerLine("> +market/sell 801=all")).toBe("ignored");
-      expect(disp.observeServerLine("Mitya arrives from the concourse.")).toBe("ignored");
-      expect(disp.observeServerLine("Selling 10 metals into listing #801.")).toBe("ignored");
-      expect(disp.observeServerLine("Queued.")).toBe("queued");
-      expect(sent).toEqual(["+market/sell 801=all"]);
-
-      // Re-entrant enqueue preserves both onComplete callbacks
-      disp.enqueue(["+market/sell 803=all"], (cmd) => sent.push(cmd), () => {
-        completedCount += 1;
-      });
-      expect(disp.pendingCount).toBe(2);
-
-      // "Done." commits cmd 0 and dispatches cmd 1
-      expect(disp.observeServerLine("Done.")).toBe("advanced");
-      expect(sent).toEqual(["+market/sell 801=all", "+market/sell 802=all"]);
-
-      // Server refusal aborts remaining cmd 2 instead of firing blindly
-      expect(
-        disp.observeServerLine("Insufficient stock to cover listing #802.", false),
-      ).toBe("aborted");
-      expect(disp.isInFlight).toBe(false);
-      expect(disp.pendingCount).toBe(0);
-      expect(aborts).toEqual([
-        { reason: "Insufficient stock to cover listing #802.", dropped: 1 },
-      ]);
-      expect(completedCount).toBe(0);
-
-      // 2. Clean 2-step completion invokes chained onComplete callbacks
-      sent.length = 0;
-      disp.enqueue(["+market/buy #42=10 go max=1000", "+market/buy #44=3 go max=300"], (c) => sent.push(c), () => {
-        completedCount += 1;
-      });
-      expect(disp.observeServerLine("Queued.")).toBe("queued");
-      expect(disp.observeServerLine("Done.")).toBe("advanced");
-      expect(disp.observeServerLine("Queued.")).toBe("queued");
-      expect(disp.observeServerLine("Done.")).toBe("completed");
-      expect(sent).toEqual(["+market/buy #42=10 go max=1000", "+market/buy #44=3 go max=300"]);
-      expect(completedCount).toBe(1);
-
-      // 3. Watchdog timeout releases wedged #inFlight
-      sent.length = 0;
-      aborts.length = 0;
-      disp.enqueue(
-        ["+claim/renew commons A go", "+claim/renew commons B go"],
-        (c) => sent.push(c),
-        undefined,
-        (reason, dropped) => aborts.push({ reason, dropped }),
-      );
-      expect(disp.isInFlight).toBe(true);
-      vi.advanceTimersByTime(600);
-      expect(disp.isInFlight).toBe(false);
-      expect(disp.pendingCount).toBe(0);
-      expect(aborts).toHaveLength(1);
-      expect(aborts[0]!.dropped).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("Review PR 3 / T-22: Waves NS-NU alignment (B-156..B-159, B-173..B-180)", () => {
     // 3. B-174: decodePortTradeFeed with ship: null yields hasAuthoritativeStowage=false & 0 cargoMaxKg
     const noShipTrade = decodePortTradeFeed(
@@ -1056,30 +902,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatSurfaceFieldRecoveryCommand(1, "load", "", true)).toBe("+tv/1 load go");
     expect(formatSurfaceFieldRecoveryCommand(1, "pickup", "#44", true)).toBe("+tv/1 pickup 44 go");
     expect(formatSurfaceFieldRecoveryCommand(1, "scrap", "44", true)).toBe("+tv/1 scrap 44 go");
-    expect(formatClaimContestCommand("c", false)).toBe("+claim/contest C");
-    expect(formatClaimContestCommand("C", true)).toBe("+claim/contest C go");
-    expect(formatClaimContestCommand("Z", true)).toBe("");
-
-    // Registry block parsing flags contestable player claims and omits org-held or closed claims.
-    let claimLines: string[] = [];
-    for (const raw of [
-      "The Freeport Registry's claims at Occator Rim:",
-      "  Block C: Maren; term to 2027-01-15; epoch 2; metals; first reading 04-10; worked 4 of 10 t; contestable until 2026-12-28.",
-      "  Block D: Vex; term to 2027-01-01; epoch 1; volatiles; first reading 04-01; worked 10 of 10 t; contest window closed.",
-      "  Block E: held by Occator Mining.",
-    ]) {
-      claimLines = foldMiningClaimsLines(claimLines, raw) ?? claimLines;
-    }
-    const parsed = parseMiningClaimsLines(claimLines);
-    expect(parsed.registryBlocks).toHaveLength(3);
-    expect(parsed.registryBlocks[0]).toMatchObject({
-      block: "C",
-      contestable: true,
-      contestCommand: "+claim/contest C",
-      contestGoCommand: "+claim/contest C go",
-    });
-    expect(parsed.registryBlocks[1]?.contestable).toBe(false);
-    expect(parsed.registryBlocks[2]?.contestable).toBeUndefined();
   });
 
   it("Wave OD: formats declared-value org hauls, 3-mode escorts, and scheduled sailing departures", () => {
@@ -1222,13 +1044,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatInvReservationsCommand("#9")).toBe("@inv/reservations 9");
   });
 
-  it("Wave OJ: formats ship/rig posture, mind-guided launch, cab/permissions & captives commands and parses server replies", () => {
-    expect(formatShipPostureCommand()).toBe("+ship/posture");
-    expect(formatShipPostureCommand("guard")).toBe("+ship/posture guard");
-    expect(formatTvPostureCommand(2)).toBe("+tv/2 posture");
-    expect(formatTvPostureCommand(2, "hold")).toBe("+tv/2 posture hold");
-    expect(formatTvPostureCommand(5, "hold")).toBeNull();
-
+  it("Wave OJ: formats the launch of a rig with a mind", () => {
     expect(formatTvLaunchMindCommand(1, "42", "house_kestrel", false)).toBe(
       "+tv/1/launch mind=filed:42 org=house_kestrel",
     );
@@ -1236,62 +1052,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+tv/1/launch mind=draft:Escort_v2 go",
     );
     expect(formatTvLaunchMindCommand(1, "bad mind", null, true)).toBeNull();
-
-    expect(formatTvPermissionsCommand(1, false)).toBe("+tv/1/permissions");
-    expect(formatTvPermissionsCommand(1, true)).toBe("+tv/1/permissions go");
-    expect(formatTvBayAccessCommand("in")).toBe("+tv/bay in");
-    expect(formatTvBayAccessCommand("out")).toBe("+tv/bay out");
-    expect(formatTvBoardCommand(2)).toBe("+tv/2 board");
-    expect(formatTvLeaveCommand(2)).toBe("+tv/2 leave");
-    expect(formatShipCaptivesCommand()).toBe("+ship/captives");
-    expect(formatShipReleaseCaptiveCommand("905")).toBe("+ship/release #905");
-    expect(formatStationFocusCommand("88", "helm")).toBe("+focus #88/helm");
-    expect(formatStationHandoffCommand("88", "helm")).toBe("@station/handoff #88/helm");
-
-    const rawLines = [
-      "M/V Kestrel now holds GUARD.",
-      "Your order reaches Rig 1 over the relay: it now holds HOLD.",
-      "Your order does not reach Rig 2: the relay to it is jammed. It still holds RETURN.",
-      "Occator offers rig 1 operational loans while this exact lease is active: operate/crew and command with onward delegation; deploy and recover/load without it. No title or refit right and no additional charge. To request the agreement, type: +tv/1/permissions go",
-      "Rig 1 loan 701: unit.operate_crew allowed now; delegable within this lease.",
-      "Rig 1 loan 702: unit.deploy inactive; no onward delegation.",
-      "You are at rig 1's helm console. Choose +focus #88/helm then @station/handoff #88/helm to request control.",
-      "Vex Orlov (#905): held aboard the M/V Kestrel, injured, for 14 IC h.",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldAutonomyAndCaptivesLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    const desk = parseAutonomyAndCaptivesLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.shipPosture.unitName).toBe("M/V Kestrel");
-    expect(desk.shipPosture.posture).toBe("GUARD");
-    expect(desk.rigPostures).toHaveLength(2);
-    expect(desk.rigPostures[0]?.delivery).toBe("relayed");
-    expect(desk.rigPostures[0]?.posture).toBe("HOLD");
-    expect(desk.rigPostures[1]?.delivery).toBe("jammed");
-    expect(desk.rigPostures[1]?.posture).toBe("RETURN");
-    expect(desk.rigLoans).toHaveLength(2);
-    expect(desk.rigLoans[0]?.allowed).toBe(true);
-    expect(desk.rigLoans[0]?.delegable).toBe(true);
-    expect(desk.rigLoans[1]?.allowed).toBe(false);
-    expect(desk.pendingLoanOffer).toBeNull(); // Cleared once Rig 1 loans arrived
-    expect(desk.activeCabConsole?.focusCommand).toBe("+focus #88/helm");
-    expect(desk.activeCabConsole?.handoffCommand).toBe("@station/handoff #88/helm");
-    expect(desk.captives).toHaveLength(1);
-    expect(desk.captives[0]?.condition).toBe("injured");
-    expect(desk.captives[0]?.releaseCommand).toBe("+ship/release #905");
-
-    // Stepping into bay clears activeCabConsole and releasing removes captive
-    const afterLeave = foldAutonomyAndCaptivesLines(
-      foldAutonomyAndCaptivesLines(folded, "You step into the vehicle bay and give back your rig billet.")!,
-      "You release Vex Orlov.",
-    )!;
-    const afterDesk = parseAutonomyAndCaptivesLines(afterLeave);
-    expect(afterDesk.activeCabConsole).toBeNull();
-    expect(afterDesk.captives).toHaveLength(0);
   });
 
   it("Wave OK: formats @corridor/* and @tacsim/time|pack commands", () => {
@@ -1308,13 +1068,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     );
   });
 
-  it("Wave ON: formats @journey/* & @mind/* proving/doctrine commands and parses the journeys", () => {
-    expect(formatJourneyListCommand()).toBe("@journey");
-    expect(formatJourneyShowCommand("#77")).toBe("@journey/show #77");
-    // The server refuses a place list on an authored route (53a B-242).
-    expect(formatJourneyPlanCommand("#77", "ceres_stickney", " ")).toBe("@journey/plan #77=ceres_stickney");
-    expect(formatJourneyPlanCommand("#77", "staff_hop", "#91:3600")).toBe("@journey/plan #77=staff_hop #91:3600");
-    expect(formatJourneyPlanCommand("#77", "", "")).toBeNull();
+  it("Wave ON: formats the @mind/* proving and doctrine commands", () => {
     expect(formatMindDoctrineCommand("hunter")).toBe("@mind/doctrine Hunter");
     expect(formatMindDoctrineCommand()).toBe("@mind/doctrine");
     expect(formatMindProveCommand("my scout@2", "Standard/Hunter", 31, "HOLD", 3, "42")).toBe(
@@ -1322,36 +1076,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     );
     expect(formatMindCancelCommand(9)).toBe("@mind/cancel 9");
     expect(formatMindForgetCommand(9)).toBe("@mind/forget 9");
-
-    const rawLines = [
-      "Carrier journeys:",
-      "  #4 Phoenix on `ceres_stickney` — Cruising, leg 1/2",
-      "Planned journey #0 for Phoenix on route `ceres_stickney` — Cruising, leg 0/2.",
-      "  * leg 1 → Kirkwood Relay (1200s, IC 51200)",
-      "    leg 2 → Stickney Dock (2400s, IC 53600)",
-      "  destination: Stickney Dock (#88)",
-      "  ANOMALY: Gravity well shear",
-      "Nothing was written. @journey/depart #77=ceres_stickney stickney:3600 commits it.",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldJourneyLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    expect(foldJourneyLines([], "Random chatter in room.")).toBeNull();
-
-    const desk = parseJourneyLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.journeys).toHaveLength(1);
-    expect(desk.journeys[0]?.routeId).toBe("ceres_stickney");
-    expect(desk.journeyDetail?.isPlanned).toBe(true);
-    expect(desk.journeyDetail?.legs).toHaveLength(2);
-    expect(desk.journeyDetail?.legs[0]?.completed).toBe(true);
-    expect(desk.journeyDetail?.anomaly).toBe("Gravity well shear");
-    expect(desk.journeyDetail?.commitDepartCommand).toBe(
-      "@journey/depart #77=ceres_stickney stickney:3600",
-    );
   });
 
   it("Wave OO: formats the commands on a sensor contact", () => {
@@ -1696,11 +1420,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
     };
 
-    const claims = parseMiningClaimsLines([
-      "Your claims (2 of 4):",
-      "kerwan block A: term to day 90; worked 20 of 20 t.",
-      "kerwan block B: term to day 95; worked 5 of 20 t.",
-    ]);
+    const claims = factsOf(ownClaim("kerwan", "A", 20, 20), ownClaim("kerwan", "B", 5, 20));
 
     const mining = buildMiningYieldAdvisor(trade, claims);
     expect(mining.ores).toHaveLength(4);
@@ -1714,7 +1434,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mining.claimsUrgency.totalClaims).toBe(2);
     expect(mining.claimsUrgency.renewalReadyCount).toBe(1);
     expect(mining.claimsUrgency.workFloorRemainingTonnes).toBe(15);
-    expect(mining.refreshClaimsCommand).toBe("+claim/list");
+    expect(mining.claimsUrgency.topClaim?.block).toBe("A");
+    expect(buildMiningYieldAdvisor(trade, factsOf(ownClaim("kerwan", "A", 9, 20), ownClaim("kerwan", "B", 5, 20))).claimsUrgency.topClaim?.block).toBe("B");
 
     const bay = bayOf(
       {},
@@ -2090,16 +1811,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         cargoMaxL: 120_000, // 120,000 L free hold
       },
     };
-    const autoDesk = parseAutonomyAndCaptivesLines([
-      "Rig 1 now holds GUARD.",
-      "Your order does not reach Rig 2: the relay to it is jammed. It still holds RETURN.",
-      "Occator offers rig 1 operational loans under the recorded agreement. Confirm with +tv/1/permissions go",
-    ]);
-
-    const rigPlan = buildMiningRigCyclePlanner(trade, autoDesk);
-    expect(rigPlan.trackedRigCount).toBe(2);
-    expect(rigPlan.jammedRigCount).toBe(1);
-    expect(rigPlan.pendingLoanOfferCommand).toBe("+tv/1/permissions go");
+    const rigs = { count: 2, loans: 4, toSign: false };
+    const rigPlan = buildMiningRigCyclePlanner(trade, rigs);
+    expect(rigPlan.rigs).toEqual(rigs);
+    expect(buildMiningRigCyclePlanner(trade, null).rigs).toBeNull();
     expect(rigPlan.bestOreGood).toBe("strategic_ore");
     expect(rigPlan.bestRigTripRevenueMinor).toBe(300_000); // 12t * 250cr
 
@@ -2199,69 +1914,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(buildTreasuryLiquidityAdvisor(gone, {}).advisoryNote).toContain("an unknown amount");
   });
 
-  it("lets the yard refit a ship that the bay calls sound, and none of which it does not say so (B-034)", () => {
-    const refit = (bay: BayFacts | null) =>
-      evaluateCoopDrydockReadiness({
-        hullClass: "dray",
-        hullDocked: true,
-        voyageUnderWay: false,
-        hold: { cargoEmpty: true, cargoKg: 0 },
-        bay,
-      });
-    expect(refit(bayOf()).canRefitProspector).toBe(true);
-    const details = [{ needs_repair: true }, { last_order: { status: "open" } }, { needs_repair: null }].map((over) => refit(bayOf(over)));
-    expect([...details, refit(null)].map((plan) => [plan.canRefitProspector, plan.checks[2]?.detail])).toEqual([
-      [false, "Repair hull damage before refit"],
-      [false, "Open bay order in progress"],
-      [false, "Whether she has open bay work or damage is unknown"],
-      [false, "Whether she has open bay work or damage is unknown"],
-    ]);
-  });
-
-  it("Wave PG: evaluates Dray <-> Prospector variant refit gates/ROI and carrier journey departure preflight", () => {
-    const drydock = evaluateCoopDrydockReadiness({
-      hullClass: "dray",
-      hullUnit: "tacsim.unit.dray",
-      hullDocked: true,
-      voyageUnderWay: false,
-      hold: { cargoEmpty: true, cargoKg: 0 },
-      bay: bayOf(),
-    });
-    const mockMining = {
-      bestOreGood: "strategic_ore",
-      bestOreLabel: "Strategic Ore",
-      bestFullHoldRevenueMinor: 3_000_000, // 30,000cr mining hold
-      totalStowedOreValueMinor: 0,
-      claimsUrgency: { totalClaims: 0, renewalReadyCount: 0, workFloorRemainingTonnes: 0, topClaimSite: null, topClaimBlock: null, topClaimWorkedPct: 0, topClaimPlotCommand: null, topClaimRenewCommand: null },
-      ores: [],
-      refreshClaimsCommand: "+claim/list",
-    };
-    const refitPlan = buildHullVariantRefitAdvisor(drydock, mockMining);
-    expect(refitPlan.currentVariant).toBe("standard");
-    expect(refitPlan.allDrydockChecksGreen).toBe(true);
-    expect(refitPlan.canRefitProspector).toBe(true);
-    expect(refitPlan.refitProspectorCommand).toBe("+coop/refit prospector");
-    expect(refitPlan.refitStandardCommand).toBeNull();
-
-    // With freight not priced there is nothing to compare, so the permanent refit is not recommended.
-    expect(refitPlan.recommendationLabel).toBe("Not Compared");
-
-    const journeyDesk = parseJourneyLines([
-      "Planned journey #44 for Phoenix on route `ceres_stickney` — planned, leg 0/2.",
-      "leg 1 -> Kirkwood (1800s, IC 10000)",
-      "leg 2 -> Stickney (2400s, IC 12400)",
-      "Nothing was written. @journey/depart #44=ceres_stickney commits it.",
-    ]);
-    const planned = buildCarrierJourneyAdvisor(journeyDesk);
-    expect(planned.hasPlannedJourney).toBe(true);
-    expect(planned.remainingLegs).toBe(2);
-    expect(planned.remainingTransitSeconds).toBe(4200);
-    expect(planned.commitDepartCommand).toBe("@journey/depart #44=ceres_stickney");
-    // B-027: the client cannot clear a departure, so a planned journey never reads as ready.
-    expect(planned.status).toBe("planned_unchecked");
-    expect(planned.advisoryNote).toContain("+ship/plan");
-  });
-
   it("Wave PH: ranks system-wide commodity spreads with volume caps and audits industrial supply-chain bottlenecks", () => {
     const trade = {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
@@ -2352,11 +2004,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Wave PI: plans mining claim work-floor trips/renewal reserves and compiles multi-leg autopilot sailing order sequences", () => {
-    const claimsPortfolio = parseMiningClaimsLines([
-      "Your claims (2 of 2):",
-      "Ahuna Mons block A: term to IC day 400; worked 52 of 50 t.",
-      "Occator Rim block C: term to IC day 420; worked 40 of 100 t.",
-    ]);
+    const claimsPortfolio = factsOf(ownClaim("ahuna", "A", 52, 50), ownClaim("occator", "C", 40, 100));
     const lowCashPlan = buildClaimWorkFloorReserveAdvisor(claimsPortfolio, { creditsMinor: 250_000 }); // 2,500cr -> can renew 1, short 1,500cr for 2-claim reserve
     expect(lowCashPlan.claimsCount).toBe(2);
     expect(lowCashPlan.readyToRenewCount).toBe(1);
@@ -2367,11 +2015,23 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lowCashPlan.totalProspectorTripsRemaining).toBe(5); // ceil(60 / 12)
     expect(lowCashPlan.status).toBe("renew_ready");
     expect(lowCashPlan.claims[0]?.block).toBe("A");
-    expect(lowCashPlan.claims[0]?.canRenew).toBe(true);
     expect(lowCashPlan.claims[1]?.block).toBe("C");
     expect(lowCashPlan.claims[1]?.isPaperedFloor).toBe(true);
-    expect(lowCashPlan.topActionCommand).toBe("+claim/renew ahuna_mons A");
-    expect(lowCashPlan.topRenewCommitCommand).toBe("+claim/renew ahuna_mons A go");
+    expect(lowCashPlan.topAct?.command).toBe("+claim/renew ahuna_port A go");
+    expect(lowCashPlan.topActionCommand).toBeNull();
+
+    // Nobody says that there are none while they are not read, and a price of the server's goes before ours.
+    expect(buildClaimWorkFloorReserveAdvisor(null, { creditsMinor: 1 })).toMatchObject({ status: "unread", claimsCap: null, openClaimSlots: null });
+    const dear = { ...claimsPortfolio, renewFeeMinor: 300_000, unread: 1 };
+    expect(buildClaimWorkFloorReserveAdvisor(dear, { creditsMinor: 1 })).toMatchObject({ claimsCount: 3, totalRenewalReserveMinor: 900_000 });
+    // A block that nobody can read is no claim of the player's: it wants no reserve, and the offers stay.
+    const dark = buildClaimWorkFloorReserveAdvisor(factsOf({ block: "D", record_unreadable: true, claim: null }), { creditsMinor: 1 });
+    expect(dark).toMatchObject({ status: "unread", claimsCount: 0, totalRenewalReserveMinor: 0, claimsCap: 2, openClaimSlots: null });
+    expect(dark.advisoryNote).toMatch(/^It is unknown how many of at most 2 claims you hold /);
+    expect(buildClaimWorkFloorReserveAdvisor(factsOf(), { creditsMinor: 1 })).toMatchObject({ status: "no_claims", openClaimSlots: 2 });
+    expect(dark.advisoryNote).toContain("Prospect a ground site first. 1 block(s) cannot be read and may be yours.");
+    const contest = { ...ownClaim("ahuna", "B", 0, 50), claim: { is_own: false }, can_renew: null, can_release: null, can_contest: true };
+    expect(buildClaimWorkFloorReserveAdvisor(factsOf(contest), { creditsMinor: 1 }).topAct?.command).toBe("+claim/contest B go");
 
     // Multi-leg autopilot sequencer comparing round-trip circuit vs sailing plan slots
     const trade = {
@@ -2738,7 +2398,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     };
 
     // 1. Customs & restricted papers audit without license
-    const blocked = buildPolityCustomsDutyAdvisor(trade, { valid: false, label: "None" }, []);
+    const blocked = buildPolityCustomsDutyAdvisor(trade, { valid: false, label: "None" }, factsOf());
     // Hold dutiable catalog = 200,000 (metals) + 120,000 (strategic_ore) = 320,000 (propellant & provisions excluded!)
     // Kirkwood 2% = 6,400 (> 5,000 floor)
     expect(blocked.holdDutiableUnits).toBe(12);
@@ -2751,20 +2411,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(blocked.status).toBe("restricted_risk");
 
     // An active license and a claim on the ground: the claim is not one on a strategic rock.
-    const claimed = buildPolityCustomsDutyAdvisor(trade, { valid: true, label: "In force" }, [
-      {
-        site: "ahuna_mons",
-        block: "A",
-        untilText: "140 IC days",
-        workedT: 100,
-        floorT: 100,
-        workedPct: 100,
-        canRenew: true,
-        plotCommand: "+claim/plot ahuna_mons A",
-        renewCommand: "+claim/renew ahuna_mons A",
-        releaseCommand: "+claim/release ahuna_mons A",
-      },
-    ]);
+    const claimed = buildPolityCustomsDutyAdvisor(trade, { valid: true, label: "In force" }, factsOf(ownClaim("ahuna", "A", 100, 100)));
     expect(claimed.restrictedStatus).toBe("verify_papers");
     expect(claimed.status).toBe("restricted_risk");
     expect(claimed.statusLabel).toBe("Claim Not Checked");

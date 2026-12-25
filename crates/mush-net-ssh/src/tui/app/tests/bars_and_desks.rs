@@ -185,28 +185,16 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
     );
     assert!(app.chat_offers().is_empty());
 
-    // Wave A + B-25: silent background UI query suppresses non-urgent Sys scrollback
-    // ONLY while a desk is open to consume it, and still lets refusals/arrivals through.
+    // Each line of the server is in the log, also while a desk is open that shows it.
     let mut r3 = InputResult::default();
     app.handle_key(Key::F(12), &mut r3); // open World Affairs Desk
-    app.submit_ui_command("+claim/list".to_string(), &mut r3);
+    app.submit_ui_command("+avatar".to_string(), &mut r3);
     let before = app.scrollback.len();
     app.apply_event(&OutputEvent::Sys(RichText::plain(
         "Statement: the Salt Moth (DR-01), First Captain program.",
     )));
-    assert_eq!(
-        app.scrollback.len(),
-        before,
-        "silent UI table must not flood scrollback while desk is open"
-    );
+    assert!(app.scrollback.len() > before);
     app.handle_key(Key::Esc, &mut r3);
-    app.apply_event(&OutputEvent::Sys(RichText::plain(
-        "Refused: insufficient funds.",
-    )));
-    assert!(
-        app.scrollback.len() > before,
-        "urgent refusal must appear in scrollback"
-    );
 
     // The voyage of the ship puts the bar of actions under way.
     assert!(!app.port_walk.has_voyage());

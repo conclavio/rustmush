@@ -629,6 +629,34 @@ fn every_command_a_client_emits_is_a_registered_verb() {
     );
 }
 
+/// **Every act of `mush_proto::acts` is a command of the server** (doc 53 unit CL.11), under its own
+/// name and not an alias: the clients compare the names.
+#[test]
+fn every_act_that_asks_twice_is_a_registered_command() {
+    let root = scan::repo_root();
+    let composition = production_composition();
+    let registry = composition.registry();
+    let tv_words = tv_first_words(&root);
+    let mut wrong: Vec<String> = Vec::new();
+    for act in mush_proto::acts::ACTS {
+        let mut parts = act.command.split('/');
+        let head = parts.next().unwrap_or_default();
+        let spec = registry.lookup(head).map(|(spec, _)| spec);
+        let known = spec.is_ok_and(|spec| {
+            spec.name == head && parts.all(|switch| spec.switches.iter().any(|s| s == switch))
+        });
+        let first = act.words.split_whitespace().next();
+        let word = act.command != "+tv" || first.is_some_and(|word| tv_words.contains(word));
+        if !known || !word {
+            wrong.push(format!("{} {}", act.command, act.words));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "no command of the server: {wrong:?} (crates/mush-proto/src/acts.rs)"
+    );
+}
+
 /// **TS.7, the second contract.** A `pub struct *Session*` of a client crate
 /// is constructed somewhere in production source: `Name::` or `Name {` in a
 /// workspace crate's `src/`, with tests, comments and literals blanked, other

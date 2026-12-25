@@ -19,10 +19,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+relayfleet/remove", TacSimRelayFoundryAndMusterState.BuildRelayFleetRemoveCommand());
             Assert.AreEqual("+muster/lock op12", TacSimRelayFoundryAndMusterState.BuildMusterLockCommand("12"));
             Assert.IsNull(TacSimRelayFoundryAndMusterState.BuildRelayFleetRefitCommand("short"));
-
-            // No window reads their answers, so whoever asks sees them in the log.
-            foreach (string typed in new[] { "+relaypair", "+relaypair/stock", "+relayfleet", "+relayfleet/fund", "+muster op12", "+muster/lock op12" })
-                Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery(typed), typed);
         }
     }
 }

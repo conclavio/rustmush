@@ -301,7 +301,6 @@ namespace TacSim.Tests
             Desk.CheckAccessButton.onClick.Invoke();
             string command = $"@unitgrant/check {LoanOffer.Str("unit_id")}=maintain_refit";
             CollectionAssert.AreEqual(new[] { command }, _sent);
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery(command));
             Hears("Unit permission is unavailable.");
             StringAssert.Contains("Unit permission is unavailable.", string.Join("\n", _coord.Hud.GetRecentCommsLogLines(20)));
         }

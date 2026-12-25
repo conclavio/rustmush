@@ -41,7 +41,7 @@ const press = async (name: string | RegExp) => {
 };
 const open = async () => {
   server.app.tacsim.openModal("world");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await pass();
   await press(/^Territory/);
   await pass();

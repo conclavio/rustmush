@@ -33,9 +33,7 @@ import {
 } from "../stores/tacsim.svelte";
 import type { WebSocketLike } from "../ws";
 import {
-  isBackgroundUiQuery,
   sanitizeChatOfferProse,
-  shouldAlwaysShowSysInScrollback,
 } from "./chatOffers";
 import {
   atlasToWorldPos,
@@ -3749,8 +3747,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       refitHoldBlocked: false,
     });
     expect(regReady[0]).toMatchObject({
-      label: "[Q] Refit Dray-P",
-      action: "+coop/refit prospector",
+      label: "[Q] Co-op Yard",
+      action: "ui:open_yard",
       tone: "ready",
     });
 
@@ -6384,19 +6382,16 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const beforeCount = socket.sent.length;
     const buyAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
+    const run = vi.spyOn(app.tacsim.batch, "start").mockImplementation((commands, send) => (send(commands[0]!), true));
     await fireEvent.click(buyAllBtn);
     await fireEvent.click(buyAllBtn);
     await tick();
-    // Review B-154 / B-150: Fuel dispatches first; Stores waits for server "Queued." -> "Done."
-    let afterSent = socket.sent.slice(beforeCount);
+    // The fuel goes first, and the stores wait for it in the same run.
+    const afterSent = socket.sent.slice(beforeCount);
     expect(afterSent.some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
     expect(afterSent.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(false);
-    app.tacsim.observeSys("Queued.");
-    afterSent = socket.sent.slice(beforeCount);
-    expect(afterSent.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(false);
-    app.tacsim.observeSys("Done.");
-    afterSent = socket.sent.slice(beforeCount);
-    expect(afterSent.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(true);
+    expect(run.mock.lastCall![0]).toEqual(["+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000"]);
+    run.mockRestore();
 
     // 3. Step 5 Refit suppresses [ROUTE TOP-UP] cleanly
     app.quests.applyFrame({
@@ -7196,16 +7191,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 2. Inline 1-click Top Up All button sits right inside Sailing Plan preflight strip & paces both atomic buys (B-154)
     const before = socket.sent.length;
     const topUpAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
+    const run = vi.spyOn(app.tacsim.batch, "start").mockImplementation((commands, send) => (send(commands[0]!), true));
     await fireEvent.click(topUpAllBtn);
     await fireEvent.click(topUpAllBtn);
     await tick();
-    let after = socket.sent.slice(before);
+    const after = socket.sent.slice(before);
     expect(after.some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
     expect(after.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(false);
-    app.tacsim.observeSys("Queued.");
-    app.tacsim.observeSys("Done.");
-    after = socket.sent.slice(before);
-    expect(after.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(true);
+    expect(run.mock.lastCall![0]).toEqual(["+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000"]);
+    run.mockRestore();
 
     // 3. Once fueled & stocked, warn-undock clears and label returns to Clear & Undock
     app.tacsim.observePortTrade({
@@ -9259,7 +9253,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Follow-up sys confirmation surfaces Invite Leila Aboard
     store.observeSys(
       "Passage agreement filed. +passage shows its status; +passage/board #801 invites them aboard once the fare is reserved.",
-      false,
       ["+passage/board #801"],
     );
     expect(store.chatOffers).toHaveLength(1);
@@ -9268,9 +9261,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Crew hiring (+sortie/crew -> +sortie/hire -> +sortie/board)
     store.observeSys("Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres");
-    store.observeSys("Accept: +sortie/hire #802", false, ["+sortie/hire #802"]);
+    store.observeSys("Accept: +sortie/hire #802", ["+sortie/hire #802"]);
     expect(store.chatOffers.some((o) => o.label === "Hire Crew (Tomas)" && o.command === "+sortie/hire #802")).toBe(true);
-    store.observeSys("Board: +sortie/board #802", false, ["+sortie/board #802"]);
+    store.observeSys("Board: +sortie/board #802", ["+sortie/board #802"]);
     expect(store.chatOffers.some((o) => o.label === "Board Crew (Tomas)" && o.command === "+sortie/board #802")).toBe(true);
 
     // 3. Quest accept + decline pair clears together on consume
@@ -9293,7 +9286,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       exits: [],
       ambient: {},
     });
-    store.observeSys("  For its terms, type: +survey/accept 44", false, ["+survey/accept 44"]);
+    store.observeSys("  For its terms, type: +survey/accept 44", ["+survey/accept 44"]);
     expect(store.chatOffers).toHaveLength(1);
     store.observeRoom({
       id: "#101",
@@ -9361,24 +9354,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(hint).toContain("daily");
   });
 
-  it("Wave A: classifies silent background UI queries and strips raw HMAC tokens from NPC chat prose", () => {
-    expect(isBackgroundUiQuery("+ship/captives")).toBe(true);
-    // No window sends these by itself any more (CL.31, CL.33, CL.36, CL.37).
-    expect(isBackgroundUiQuery("+ship/orders")).toBe(false);
-    expect(isBackgroundUiQuery("+market/jobs haul")).toBe(false);
-    expect(isBackgroundUiQuery("+salvage")).toBe(false);
-    expect(isBackgroundUiQuery("+works")).toBe(false);
-    expect(isBackgroundUiQuery("+market/history tacsim:metals")).toBe(false);
-    expect(isBackgroundUiQuery("+debts")).toBe(false);
-    expect(isBackgroundUiQuery("+works/buy 1")).toBe(false);
-    expect(isBackgroundUiQuery("+debts/pay 1")).toBe(false);
-    expect(isBackgroundUiQuery("+ship/undock stickney")).toBe(false);
-    expect(isBackgroundUiQuery("say hello")).toBe(false);
-
-    expect(shouldAlwaysShowSysInScrollback("Clearance granted. Salt Moth is under way.")).toBe(true);
-    expect(shouldAlwaysShowSysInScrollback("Refused: insufficient balance.")).toBe(true);
-    expect(shouldAlwaysShowSysInScrollback("Works orders (0 open).")).toBe(false);
-
+  it("Wave A: strips raw HMAC tokens from NPC chat prose", () => {
     const rawPassage =
       "I can pay 300.00cr for passage to ceres aboard Phoenix, paid on arrival. If those exact terms suit you, confirm:\n" +
       "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99\n" +

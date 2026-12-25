@@ -13,14 +13,6 @@ namespace TacSim.Tests
         {
             Assert.AreEqual(0.71f, TacSimSceneAndIntelModal.NormalizeStandingRatio(42), 0.005f);
         }
-
-        [Test]
-        public void WorldAffairs_NoTypedQuestionIsSilent()
-        {
-            // The window asks a feed for these, so a player who types one gets the whole answer in the log.
-            foreach (string typed in new[] { "+factions", "+faction Ceres Freeport", "+standing", "+territory", "+operation", "+clocks", "+chronicle", "+chronicle/archive 1", "+faction/stance freeport=republic/hostile" })
-                Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery(typed), typed);
-        }
     }
 
     /// <summary>

@@ -6,8 +6,8 @@ namespace TacSim.UI
 {
     /// <summary>
     /// The void that the server offers after a field in which the player's party fired on a friend (doc 53 unit CL.38a).
-    /// **The server drops it at the player's next command** (Q-53-9), and a question that a window sends by itself is one.
-    /// So while an offer is open the client sends none. To ask for a feed is no command. The twins are
+    /// **The server drops it at the player's next command** (Q-53-9), and what the client sends at a login is
+    /// one, so that waits (<see cref="MayBeOpen"/>). To ask for a feed is no command. The twins are
     /// `web/src/lib/tacsim/voidOffer.svelte.ts` and the terminal's `void_offer.rs`.
     /// </summary>
     internal sealed class TacSimVoidOffer

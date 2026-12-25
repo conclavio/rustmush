@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest";
 
 import { sample } from "../fixtures/recordedServer";
-import { isBackgroundUiQuery } from "./chatOffers";
 import {
   answerCommand,
   feedbackCommand,
@@ -173,9 +172,5 @@ describe("the site builder", () => {
     expect(repliesWith("1=A pond.", list())).toEqual(["1=A pond."]);
     expect(repliesWith("2=A pond.", list())).toEqual([]);
     expect(repliesWith("=Keep the old oak.", list())).toEqual(["feedback 0"]);
-  });
-
-  it("who types +build reads the answer in the log", () => {
-    for (const typed of ["+build", "+build/status", "+build/show 14", "+build/go 14"]) expect(isBackgroundUiQuery(typed)).toBe(false);
   });
 });

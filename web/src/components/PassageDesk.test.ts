@@ -119,7 +119,7 @@ it("files the departure of the desk whole, after a check that found nothing to p
   if (view.state === "data") server.frames["port.fleet"] = { ...server.frames["port.fleet"], ...view.frame, params: { sections: ["hulls"] } };
   const { app } = server;
   app.tacsim.openModal("sailing");
-  render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.press(cmd) } });
   await pass();
   screen.getByRole("button", { name: "File Sailing Plan" }).click();
   await tick();

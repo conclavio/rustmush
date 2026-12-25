@@ -27,7 +27,7 @@ const button = (name: string | RegExp): HTMLButtonElement => within(screen.getBy
 async function open(row: Frame): Promise<void> {
   Object.assign(ship(), row);
   server.app.tacsim.openModal("trade");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
   await pass();
   server.commands.length = 0;

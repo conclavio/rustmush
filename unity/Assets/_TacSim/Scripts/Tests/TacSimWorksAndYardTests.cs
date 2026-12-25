@@ -48,7 +48,7 @@ namespace TacSim.Tests
         {
             var hud = Hud();
             hud.OnCommandSubmitted += sent.Add;
-            hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+            hud.EconomyPanels.ShowTabLog(TradeTerminalTab.Industry, lines);
             return hud.EconomyPanels.IndustryTabBody;
         }
 

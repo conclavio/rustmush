@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { isBackgroundUiQuery } from "./chatOffers";
 import {
   buildGuestAddCommand,
   buildGuestRemoveCommand,
@@ -26,11 +25,5 @@ describe("the commands of a home and of a station", () => {
     expect(buildStationCommand("@station/handoff", "#88", "drill")).toBe("@station/handoff #88/drill");
     expect(buildStationCommand("+focus", "Rig 1", "drill")).toBeNull();
     expect(buildStationCommand("+focus", "Rig 1 (#88)", "drill/x")).toBeNull();
-  });
-
-  it("hides no command whose desk reads a feed", () => {
-    for (const typed of ["+home", "+guest", "+home/leave #14", "+focus", "+focus/release", "+stations", "@station/show", "+relay", "+relay/receipts", "+relay/buy 9"]) {
-      expect(isBackgroundUiQuery(typed), typed).toBe(false);
-    }
   });
 });

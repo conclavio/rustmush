@@ -5,9 +5,7 @@ using System.Text.RegularExpressions;
 namespace TacSim.UI
 {
     /// <summary>
-    /// Wave A (P1): Classifies read-only UI hydration queries (so background tab fetches
-    /// do not spam raw CLI echo &amp; ASCII dumps into the player's Comms chat log) and
-    /// sanitizes raw HMAC offer tokens out of graphical NPC dialogue &amp; 3D speech bubbles
+    /// Wave A (P1): Sanitizes raw HMAC offer tokens out of graphical NPC dialogue &amp; 3D speech bubbles
     /// after 1-click offer chips have already extracted the wire command.
     /// </summary>
     public static class TacSimUiCommandSanitizer
@@ -31,64 +29,6 @@ namespace TacSim.UI
         private static readonly Regex RxInlineQuestToken = new Regex(
             @"\+quest/(?:accept|decline)\s+#\d+=\d+\.[0-9a-fA-F]{12,64}",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        /// <summary>
-        /// True strictly for read-only UI hydration commands (never for state-mutating commands
-        /// like `+debts/pay`, `+market/buy`, `+ship/undock`, or player chat).
-        /// </summary>
-        public static bool IsBackgroundUiQuery(string command)
-        {
-            if (string.IsNullOrWhiteSpace(command)) return false;
-            string trimmed = command.Trim();
-            int sp = trimmed.IndexOf(' ');
-            string verb = (sp > 0 ? trimmed.Substring(0, sp) : trimmed).ToLowerInvariant();
-            string rest = sp > 0 ? trimmed.Substring(sp + 1).Trim() : string.Empty;
-
-            switch (verb)
-            {
-                case "+ship/captives":
-                case "@journey":
-                case "@journey/show":
-                case "@journey/plan":
-                    return true;
-                case "+ship/posture":
-                case "+tv/permissions":
-                case "+tv/1/permissions":
-                case "+tv/2/permissions":
-                case "+tv/3/permissions":
-                case "+tv/4/permissions":
-                    return string.IsNullOrEmpty(rest);
-                case "+tv/1":
-                case "+tv/2":
-                case "+tv/3":
-                case "+tv/4":
-                    return string.Equals(rest, "posture", StringComparison.OrdinalIgnoreCase);
-                default:
-                    return false;
-            }
-        }
-
-        /// <summary>
-        /// Server system lines that carry urgent errors, warnings, combat/voyage events,
-        /// or transaction confirmations should never be hidden from Comms.
-        /// </summary>
-        public static bool ShouldAlwaysShowInComms(string plainLine)
-        {
-            if (string.IsNullOrWhiteSpace(plainLine)) return false;
-            return plainLine.IndexOf("refused", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("cannot ", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("doing that too fast", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("too many commands queued", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("too many actions are committing", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("still committing", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("clearance granted", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("berth clamps", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("docked at", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("settled on the pad", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("fired", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   plainLine.IndexOf("launched torpedo", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
 
         /// <summary>
         /// Replaces raw signed HMAC offer command lines in NPC dialogue or system notices with

@@ -79,6 +79,8 @@ namespace TacSim.Space
         public readonly string TenureKind;
         public readonly string TenureHolder;
         public readonly bool Contestable;
+        /// <summary>The `reserves_t` of a rock: tonnes by good. Null for one that the player has not pinged.</summary>
+        public readonly JsonNode Reserves;
 
         public OrbitalRadarBlip(
             string id,
@@ -111,8 +113,10 @@ namespace TacSim.Space
             bool pinged = false,
             string tenureKind = "",
             string tenureHolder = "",
-            bool contestable = false)
+            bool contestable = false,
+            JsonNode reserves = null)
         {
+            Reserves = reserves != null && reserves.IsObject ? reserves : null;
             Id = id;
             Label = label;
             OffsetXKm = offsetXKm;
@@ -2789,7 +2793,7 @@ namespace TacSim.Space
                     string rkTenureKind = rk.Str("tenure_kind", string.Empty).Trim().ToLowerInvariant();
                     string rkTenureHolder = rk.Str("tenure_holder", string.Empty).Trim();
                     bool rkContestable = rk.Bool("contestable", false);
-                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy + rdz * rdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase), relVelXKmS: rdvx, relVelYKmS: rdvy, offsetZKm: rdz, spectralClass: spectralTok, relVelZKmS: rdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable));
+                    _radarBlips.Add(new OrbitalRadarBlip(rId, $"ROCK {rId}", rdx, rdy, Math.Sqrt(rdx * rdx + rdy * rdy + rdz * rdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: string.Equals(SelectedRockId, rId, StringComparison.OrdinalIgnoreCase), relVelXKmS: rdvx, relVelYKmS: rdvy, offsetZKm: rdz, spectralClass: spectralTok, relVelZKmS: rdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable, reserves: rk["reserves_t"]));
                     seenTargets.Add(rId);
                     rocksSpawned++;
                 }
@@ -2845,7 +2849,7 @@ namespace TacSim.Space
                         string rkTenureKind = c.Str("tenure_kind", string.Empty).Trim().ToLowerInvariant();
                         string rkTenureHolder = c.Str("tenure_holder", string.Empty).Trim();
                         bool rkContestable = c.Bool("contestable", false);
-                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked, relVelXKmS: cdvx, relVelYKmS: cdvy, offsetZKm: cdz, spectralClass: spectralTok, relVelZKmS: cdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable));
+                        _radarBlips.Add(new OrbitalRadarBlip(rKey, lbl, cdx, cdy, Math.Sqrt(cdx * cdx + cdy * cdy + cdz * cdz), isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: rkLocked, relVelXKmS: cdvx, relVelYKmS: cdvy, offsetZKm: cdz, spectralClass: spectralTok, relVelZKmS: cdvz, hasPinged: rkHasPinged, pinged: rkPinged, tenureKind: rkTenureKind, tenureHolder: rkTenureHolder, contestable: rkContestable, reserves: c["reserves_t"]));
                         seenTargets.Add(rKey);
                         contactsSpawned++;
                         if (rkLocked)

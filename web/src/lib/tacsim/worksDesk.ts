@@ -140,9 +140,9 @@ function billLine(good: Row, verb: string, id: string, here: boolean): BayLine {
   if (gate.disabled) return line(text, true, act("Pay Bill", `Buy ${label}`, command, gate));
   const from = `${units} from ${seller} for ${cost}`;
   if (next["offer"] === "unlisted") {
-    // The port lists it for the player alone, and nobody pays before the next press.
+    // The port lists it for the player alone. It still asks twice: the same line pays once the good is listed.
     const names = `Have ${seller} list ${units} of ${label} for you at ${said(next["unit_text"])} each`;
-    return line(`${text}. ${seller} can list ${units} for you, for ${cost}`, true, act("List It", names, command, gate, false));
+    return line(`${text}. ${seller} can list ${units} for you, for ${cost}`, true, act("List It", names, command, gate));
   }
   return line(`${text}. Next: ${from}`, true, act("Pay Bill", `Buy ${units} of ${label} from ${seller} for ${cost}`, command, gate));
 }

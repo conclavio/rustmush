@@ -58,7 +58,7 @@ namespace TacSim.Tests
             _hud.BindTradeState(trade);
             _hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
             _hud.SwitchTradeTerminalTab(tab, autoQuery: false);
-            _hud.EconomyPanels.IngestTabEchoLines(tab, lines);
+            _hud.EconomyPanels.ShowTabLog(tab, lines);
             _sent.Clear();
             return _hud.EconomyPanels;
         }
@@ -89,16 +89,6 @@ namespace TacSim.Tests
             ""ship"": {{ ""hull_id"": ""#77"", ""hull_name"": ""Lark"", ""docked"": true, ""port"": ""{ShippedLane.Ports[venue].Entry}"",
                 ""stowage"": {{ ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""items"": [{items}] }} }}
         }}");
-
-        [Test]
-        public void ARunOfCollects_GoesOnAfterAnEmptyEscrow()
-        {
-            string empty = One("tacsim/src/port/works.rs", @"""(Order \{\} is closed; its escrow was empty\.)""").Replace("{}", "5");
-            var queue = new TacSimBatchCommandQueue();
-            queue.Enqueue(new[] { "+works/collect 5", "+works/collect 6" }, _sent.Add);
-            queue.ObserveServerLine(empty);
-            CollectionAssert.AreEqual(new[] { "+works/collect 5", "+works/collect 6" }, _sent, "B-260");
-        }
 
         [Test]
         public void TheQuestFilter_AsksTheChosenBoard()
@@ -139,7 +129,7 @@ namespace TacSim.Tests
         /// <summary>B-267: the buttons on the cards that spend or end something (Q-53-7), as the source writes their labels.</summary>
         private static readonly string[] AskAgain =
         {
-            @"""WITHDRAW""", @"""PROSPECTOR""", @"""STANDARD""", @"""DEPART""", @"""COMMIT GO""", @"""FORGET"""
+            @"""WITHDRAW""", @"""CANCEL""", @"""FORGET"""
         };
 
         [Test]
@@ -183,20 +173,6 @@ namespace TacSim.Tests
             string runtime = Path.Combine(Path.GetDirectoryName(TacSimDeadControlTests.RepoPath("unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUnitDesignerView.cs")), "..");
             foreach (string file in Directory.GetFiles(runtime, "*.cs", SearchOption.AllDirectories))
                 Assert.IsFalse(Regex.IsMatch(File.ReadAllText(file), @":[#0,]*\.[#0]*[1-9]\d*\}"), $"B-269: {Path.GetFileName(file)}");
-        }
-
-        [Test]
-        public void ADryRunOfALaneRoute_OffersNoDeparture()
-        {
-            string end = One("mush-sim/src/commands.rs", @"""(Nothing was written\. \{end\})""");
-            string why = One("tacsim/src/port/voyage.rs", @"LANE_UNPLANNED: &str =\s*""([^""]+)""").Replace("{route}", "ceres_stickney");
-            const string Planned = "Planned journey #0 for Lark on route `staff_hop` — Cruising, leg 0/2.";
-            var panels = Open(TradeTerminalTab.Industry, Trade(), Planned, end.Replace("{end}", "@journey/depart #77=staff_hop commits it."));
-            Assert.IsNotNull(Find("COMMIT GO"));
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { Planned.Replace("staff_hop", "ceres_stickney"), end.Replace("{end}", why) });
-            Assert.IsTrue(Shows("[PLANNED DRY-RUN] Lark on `ceres_stickney`"));
-            Assert.IsNull(Find("COMMIT GO"), "B-242");
-            Assert.IsTrue(Shows(why), "the tab says why");
         }
 
         [Test]

@@ -26,12 +26,5 @@ namespace TacSim.Tests
             Assert.AreEqual("@station/release #88/helm", TacSimEconomyParsers.FormatStationReleaseCommand("88", "helm"));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatStationFocusCommand("Rig 1", "drill"), "B-080: a name alone finds nothing from inside the unit");
         }
-
-        [Test]
-        public void NoCommandIsHiddenWhoseDeskReadsAFeed()
-        {
-            foreach (string typed in new[] { "+home", "+guest", "+home/leave #14", "+guest add Ilse", "+focus", "+focus Phoenix/helm", "+stations", "@station/show", "+sortie/plans", "+relay", "+relay/receipts", "+relay/buy 9" })
-                Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery(typed), typed);
-        }
     }
 }

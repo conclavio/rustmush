@@ -30,7 +30,7 @@ namespace TacSim.UI
             frame == null ? 0 : Math.Max(0, now - CameAt.GetValue(frame, _ => new StrongBox<double>(now)).Value);
 
         /// <summary>The real seconds until a moment, both by one clock of the server.</summary>
-        private static double? SecondsTo(JsonNode at, JsonNode now, double rate, double passed) =>
+        internal static double? SecondsTo(JsonNode at, JsonNode now, double rate, double passed) =>
             at.IsNumber && now.IsNumber ? (at.AsLong() - now.AsLong()) / rate - passed : (double?)null;
 
         private static string InTime(double? left)

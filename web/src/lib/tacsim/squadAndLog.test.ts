@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { isBackgroundUiQuery } from "./chatOffers";
 import {
   buildBlackBoxCommand,
   buildLawReportCommand,
@@ -44,18 +43,5 @@ describe("the commands of the parties, the receipts and the notes", () => {
     // Without a text it would delete the note.
     expect(buildNoteWriteCommand("route", " \n")).toBeNull();
     for (const bad of ["bad/cat", "a=b", "two words", "", "x".repeat(65)]) expect(buildNoteDeleteCommand(bad), bad).toBeNull();
-  });
-
-  it("show in the log, since the windows read feeds", () => {
-    expect(isBackgroundUiQuery("+party")).toBe(false);
-    expect(isBackgroundUiQuery("+hull/box #91 24")).toBe(false);
-    expect(isBackgroundUiQuery("+law")).toBe(false);
-    expect(isBackgroundUiQuery("+notes")).toBe(false);
-
-    expect(isBackgroundUiQuery("+party/create Alpha")).toBe(false);
-    expect(isBackgroundUiQuery("+party/invite Mitya")).toBe(false);
-    expect(isBackgroundUiQuery("+party/accept 4")).toBe(false);
-    expect(isBackgroundUiQuery("+law/report 104 go")).toBe(false);
-    expect(isBackgroundUiQuery("+note me/route=hi")).toBe(false);
   });
 });
