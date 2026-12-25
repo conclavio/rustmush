@@ -232,6 +232,7 @@ namespace TacSim.UI
             }
             img.raycastTarget = true;
             btn.targetGraphic = img;
+            if (btn.GetComponent<TacSimButtonWords>() == null) btn.gameObject.AddComponent<TacSimButtonWords>();
 
             if (tintViaColorBlock)
             {

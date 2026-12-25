@@ -44,8 +44,7 @@ namespace TacSim.UI
         public void SetVaultsOpen(bool open)
         {
             if (_vaultsPanel == null) return;
-            _vaultsPanel.SetActive(open);
-            UpdateHistoryVerticalLayout();
+            OpenDesk(_vaultsPanel, open);
         }
 
         /// <summary>A button in this row that opens a list over the tab.</summary>

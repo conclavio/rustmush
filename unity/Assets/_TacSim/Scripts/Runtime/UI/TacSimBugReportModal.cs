@@ -28,6 +28,7 @@ namespace TacSim.UI
         public const int MaxScreenshotWidthPx = 1280;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
+        internal RectTransform Window => _modalRoot != null ? (RectTransform)_modalRoot.transform : null;
         public string SelectedCategory { get; private set; } = "gameplay";
         public bool IncludeScreenshot { get; private set; } = true;
         public byte[] CapturedScreenshotBytes => _capturedJpegBytes;

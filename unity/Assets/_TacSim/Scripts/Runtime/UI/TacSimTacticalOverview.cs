@@ -212,14 +212,17 @@ namespace TacSim.UI
             vlg.spacing = 3f;
             vlg.padding = new RectOffset(4, 4, 4, 4);
             vlg.childControlWidth = true;
-            vlg.childControlHeight = false;
+            vlg.childControlHeight = true;
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
             for (int i = 0; i < MaxVisibleRows; i++)
             {
                 var rowGo = CreatePanel(rowsBox.transform, $"OvRow_{i}", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 25f), new Color(0.06f, 0.11f, 0.18f, 0.92f));
-                rowGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 25f);
+                // All rows have room in the list: they are lower when it is full.
+                var rowHeight = rowGo.AddComponent<LayoutElement>();
+                rowHeight.preferredHeight = 25f;
+                rowHeight.minHeight = 19f;
                 var img = rowGo.GetComponent<Image>();
                 img.raycastTarget = true;
                 var rowBtn = rowGo.AddComponent<Button>();
@@ -227,6 +230,9 @@ namespace TacSim.UI
 
                 var lbl = CreateText(rowGo.transform, string.Empty, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 lbl.supportRichText = true;
+                lbl.resizeTextForBestFit = true;
+                lbl.resizeTextMinSize = 7;
+                lbl.resizeTextMaxSize = 10;
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-56f, 0f));
 
                 var row = new PooledRow { Root = rowGo, Bg = img, RowBtn = rowBtn, Label = lbl };

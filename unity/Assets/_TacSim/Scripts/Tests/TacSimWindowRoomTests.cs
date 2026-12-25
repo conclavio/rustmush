@@ -1,0 +1,283 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.UI;
+using TacSim.World;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace TacSim.Tests
+{
+    /// <summary>Where the windows and the parts around them stand, on a screen with the letters at 150 percent and at 100.</summary>
+    [TestFixture]
+    internal sealed class TacSimWindowRoomTests
+    {
+        private static readonly Vector2 Small = new Vector2(1280f, 720f);
+        private static readonly Vector2 Large = new Vector2(1920f, 1080f);
+
+        private static void With(string id, Action<ScreenStage, TacSimWindowRoom> check)
+        {
+            var picture = ScreenPictures.All.First(one => one.Id == id);
+            using var stage = new ScreenStage(picture);
+            stage.Pass(ScreenStage.SettleMs);
+            foreach (var way in picture.Go)
+            {
+                way(stage);
+                stage.Pass(ScreenStage.SettleMs);
+            }
+            check(stage, stage.Hud.Room);
+        }
+
+        private static bool Seen(RectTransform part) =>
+            part != null && part.gameObject.activeInHierarchy && (part.GetComponent<CanvasGroup>() == null || part.GetComponent<CanvasGroup>().alpha > 0f);
+
+        /// <summary>Where a window stands after <see cref="TacSimWindowRoom.Arrange(Vector2, bool, RectTransform[])"/>.</summary>
+        private static Rect Shown(RectTransform window, Vector2 made, Vector2 screen)
+        {
+            var size = made * window.localScale.x;
+            return new Rect(screen * 0.5f + window.anchoredPosition - size * 0.5f, size);
+        }
+
+        [TestCase("trade-exchange")]
+        [TestCase("cargo-hold")]
+        [TestCase("simulator-lobby")]
+        [TestCase("directory-decks")]
+        [TestCase("quests-offer")]
+        [TestCase("mail-inbox")]
+        [TestCase("main-ask-confirm")]
+        public void AWindowIsWholeOnTheScreen_AndCoversNoPartInHalf(string id) => With(id, (stage, room) =>
+        {
+            foreach (var screen in new[] { Large, Small })
+            {
+                var window = room.Windows.Single(one => one.gameObject.activeSelf);
+                room.Arrange(screen, false);
+                var made = stage.Hud.Room.MadeSize(window);
+                var place = Shown(window, made, screen);
+                Assert.GreaterOrEqual(place.yMin, 0f, id);
+                Assert.LessOrEqual(place.yMax, screen.y - TacSimWindowRoom.BelowTopStrip + 0.01f, "the strip at the top stays whole");
+                foreach (string name in TacSimWindowRoom.PartNames.Where(name => Seen(room.Named(name))))
+                    Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), screen)), $"{id} covers a piece of {name} at {screen.x}");
+            }
+        });
+
+        [Test]
+        public void TheWindowsStandAboveTheScene_TheQuestAndTheChat() => With("main-log", (_, room) =>
+        {
+            int highest = TacSimWindowRoom.PartNames.Select(room.Named).Where(part => part.parent == room.Windows.First().parent).Max(part => part.GetSiblingIndex());
+            foreach (var window in room.Windows) Assert.Greater(window.GetSiblingIndex(), highest, window.name);
+        });
+
+        [Test]
+        public void TheChatStepsBackUnderAWindow_ButNotFromOneWhoWrites() => With("trade-exchange", (_, room) =>
+        {
+            var chat = room.Named("CommsDrawer");
+            room.Arrange(Small, false);
+            Assert.IsFalse(Seen(chat));
+            room.Arrange(Small, true);
+            Assert.IsTrue(Seen(chat));
+        });
+
+        [Test]
+        public void TheSceneStandsBelowTheQuestOffer_AndStepsBackAtTheHelm()
+        {
+            With("main-log", (_, room) =>
+            {
+                room.Arrange(Small, false);
+                var scene = room.Named("ActiveRpSceneBanner");
+                Assert.IsTrue(Seen(scene));
+                Assert.IsTrue(Seen(room.Named("RoomQuestActionBanner")));
+                Assert.IsFalse(room.Place(scene, Small).Overlaps(room.Place(room.Named("RoomQuestActionBanner"), Small)));
+            });
+            foreach (string id in new[] { "space-bridge", "cockpit-seat" })
+                With(id, (_, room) => Assert.IsFalse(room.Named("ActiveRpSceneBanner").gameObject.activeSelf, id));
+        }
+
+        [TestCase("cockpit-seat")]
+        [TestCase("replay-match")]
+        [TestCase("space-bridge")]
+        [TestCase("space-docking")]
+        [TestCase("quarry-site")]
+        public void InAFightNoCardLiesOverAnother(string id) => With(id, (stage, room) =>
+        {
+            foreach (var screen in new[] { Large, Small })
+            {
+                room.Arrange(screen, false);
+                if (room.Named("CommsDrawer") is { } chat) chat.offsetMax = new Vector2(436f, room.ChatTop(screen.y));
+                string[] names = TacSimWindowRoom.MiddleNames.Concat(TacSimWindowRoom.RightCards).Concat(new[]
+                {
+                    "PlayerUnitFrame", "TargetUnitFrame", "TopRightClockPill", "RoomQuestActionBanner", "ActiveRpSceneBanner", "CommsDrawer",
+                    "ArenaCombatFeedPanel", "OwnPlatformCard", "ArenaTargetInspectCard", "ArenaArmorSchematic", "ArenaSquadOrderBar",
+                }).Distinct().Where(name => Seen(room.Named(name))).ToArray();
+                Assert.Greater(names.Length, 2);
+                for (int a = 0; a < names.Length; a++)
+                    for (int b = 0; b < a; b++)
+                        // A line of news passes over the tape of the compass and is gone again.
+                        if (names[a] != "ArenaBannerLine" && names[b] != "ArenaBannerLine")
+                            Assert.IsFalse(room.Place(room.Named(names[a]), screen).Overlaps(room.Place(room.Named(names[b]), screen)), $"{names[a]} and {names[b]} at {screen.x}");
+            }
+        });
+
+        [Test]
+        public void ThePortWindowKeepsItsHeightWithAPaneOpen()
+        {
+            foreach (string id in new[] { "coop-treasury", "coop-vaults", "coop-assets", "trade-listings", "trade-atlas", "trade-posture", "trade-operations", "trade-bench" })
+                With(id, (stage, _) =>
+                {
+                    var body = new[] { stage.Hud.EconomyPanels.HistoryTabBody, stage.Hud.EconomyPanels.IndustryTabBody }.Single(tab => tab.activeSelf);
+                    var panes = body.transform.Cast<Transform>().Select(pane => (RectTransform)pane).Where(Seen).ToList();
+                    foreach (var pane in panes.Where(pane => pane.anchorMin.y == 1f))
+                        Assert.GreaterOrEqual(pane.offsetMin.y, -TacSimEconomyPanels.BodyHeight - 0.01f, $"{id}: {pane.name}");
+                });
+        }
+
+        [Test]
+        public void TheButtonOfADeskBringsItToTheFront_AndClosesItThere() => With("coop-vaults", (stage, _) =>
+        {
+            var panels = stage.Hud.EconomyPanels;
+            stage.Press("Assets");
+            Assert.IsTrue(panels.IsAssetsOpen, "it was behind the vaults");
+            stage.Press("Assets");
+            Assert.IsFalse(panels.IsAssetsOpen);
+        });
+
+        // ---- Words ------------------------------------------------------------------------------------------
+
+        [Test]
+        public void ALabelShrinksUntilEachWordFits()
+        {
+            // Every letter is as wide as half its height, and a line is as high as its letters.
+            Vector2 Measure(string words, int size, float width)
+            {
+                if (width <= 0f) return new Vector2(words.Length * size * 0.5f, size);
+                int lines = 1;
+                float at = 0f;
+                foreach (string word in words.Split(' '))
+                {
+                    float wide = (word.Length + 1) * size * 0.5f;
+                    if (at > 0f && at + wide > width) { lines++; at = 0f; }
+                    at += wide;
+                }
+                return new Vector2(width, lines * size);
+            }
+            Assert.AreEqual(12, TacSimButtonWords.SizeFor("Metals", 12, new Vector2(40f, 20f), Measure));
+            Assert.AreEqual(8, TacSimButtonWords.SizeFor("Volatiles", 12, new Vector2(40f, 20f), Measure), "the word would break");
+            Assert.AreEqual(10, TacSimButtonWords.SizeFor("RECOVER RAMP", 12, new Vector2(40f, 20f), Measure), "two lines of 10");
+            Assert.AreEqual(TacSimButtonWords.Smallest, TacSimButtonWords.SizeFor("Withdrawal", 12, new Vector2(10f, 20f), Measure));
+            Assert.AreEqual(7, TacSimButtonWords.SizeFor("GO", 7, new Vector2(40f, 20f), Measure), "no larger than it was made");
+        }
+
+        [Test]
+        public void EveryButtonOfTheClientKeepsItsWordsWhole() => With("cockpit-seat", (stage, _) =>
+        {
+            // A row of a list and a bracket around a unit are buttons too, but none with a word in its middle.
+            var made = stage.Hud.GetComponentsInChildren<Button>(true).Where(button => button.name.StartsWith("Btn_", StringComparison.Ordinal)).ToList();
+            Assert.Greater(made.Count, 300);
+            CollectionAssert.IsEmpty(made.Where(button => button.GetComponent<TacSimButtonWords>() == null).Select(button => button.name));
+        });
+
+        [Test]
+        public void ButtonsGoOnSeveralLinesWhenTheirLabelsAreLong()
+        {
+            Assert.AreEqual(4, TacSimActRows.OnOneLine(new[] { "BOARD CAB", "POST: RETURN", "HAND BACK" }, 70));
+            Assert.AreEqual(1, TacSimActRows.OnOneLine(new[] { new string('A', 90) }, 70));
+        }
+
+        [TestCase("say", "<b>Carol</b> says, \"hello\"")]
+        [TestCase("pose", "<b>Carol</b> hello")]
+        [TestCase("semi_pose", "<b>Carol</b>hello")]
+        [TestCase("page", "<b>Carol</b> pages: hello")]
+        [TestCase("whisper", "<b>Carol</b> whispers, \"hello\"")]
+        [TestCase("emit", "hello")]
+        public void TheLogNamesTheSpeakerAsTheWebDoes(string kind, string line) => Assert.AreEqual(line, MushProtocol.NarrativeLine(kind, "Carol", "hello"));
+
+        [Test]
+        public void TheLogSaysAPoseOnce() => With("main-log", (stage, _) =>
+        {
+            StringAssert.Contains("Carol slides a chit across", stage.Words);
+            StringAssert.DoesNotContain("Carol Carol", stage.Words);
+        });
+
+        [Test]
+        public void AHelpPageHasNoMarks_AndItsParagraphsAreWhole()
+        {
+            string page = "First line\nof two (`help ports`).\n\n**Now** <port>\n\n- one\n  and more\n- two\n\n## Next\n\n| Key | Act |\n|--|--|\n| `w` | walk |\n\n```\n+ship 3 * 4 * 5\n```";
+            var sections = TacSimHelpText.Sections(page).ToList();
+            Assert.AreEqual("First line of two (<color=#A5E3FF>help ports</color>).\n\n<b>Now</b> ‹port›\n\n• one and more\n• two", sections[0]);
+            Assert.AreEqual("<color=#6BE8FF><b>Next</b></color>\n\n• Key — Act\n• <color=#A5E3FF>w</color> — walk\n\n<color=#A5E3FF>    +ship 3 * 4 * 5</color>", sections[1]);
+        }
+
+        [Test]
+        public void ALetterThatWasSentShowsWhereItWent() => With("mail-sent", (stage, _) =>
+        {
+            StringAssert.Contains("Re: Lunch — #3: delivered; #4: delivered", stage.Words);
+            StringAssert.DoesNotContain("Alice:", stage.Words, "the sender is the player");
+        });
+
+        [Test]
+        public void WhatIsUnknownIsLeftOut() => With("main-bridge", (stage, _) =>
+        {
+            StringAssert.DoesNotContain("()", stage.Words);
+            StringAssert.DoesNotContain("08:15", stage.Words, "no room told the time");
+        });
+
+        [Test]
+        public void AShipOfThePlayerHasItsNameOnTheStation() => With("sheet-ship", (stage, _) =>
+        {
+            StringAssert.DoesNotContain("NO CHARTER", stage.Words);
+            StringAssert.Contains("ACTIVE HULL: Salt Moth", stage.Words);
+            StringAssert.Contains("BERTH / PORT: Ceres Freeport", stage.Words);
+        });
+
+        [Test]
+        public void TheWorksNameTheGoods() => With("trade-works", (stage, _) =>
+        {
+            StringAssert.Contains("5 carbon ore, run-of-mine -> 4 carbon billet, pressed", stage.Words);
+            StringAssert.DoesNotContain("5 carbon_ore", stage.Words);
+        });
+
+        [TestCase("quests-offer")]
+        [TestCase("directory-operations")]
+        [TestCase("unit-sections")]
+        public void NoWindowShowsAnEntityOfHtml(string id) => With(id, (stage, _) => StringAssert.DoesNotContain("&amp;", stage.Words));
+
+        [Test]
+        public void TheSignInFormStartsEmpty() => With("login", (stage, _) =>
+            Assert.AreEqual(string.Empty, stage.Hud.GetComponentsInChildren<InputField>().Single(field => ((Text)field.placeholder).text == "Account Name").text));
+
+        // ---- The world --------------------------------------------------------------------------------------
+
+        [Test]
+        public void TheModelTakesThePlaceOfTheFigureOfSimpleShapes()
+        {
+            var root = new GameObject("Turntable");
+            var model = new GameObject("TheModel");
+            try
+            {
+                var spawner = root.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                var profile = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarTrooperFemale);
+                // The sheet draws the figure once before it has the catalog.
+                spawner.BuildAvatarVisual(null, profile);
+                var catalog = ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+                catalog.stellarTrooperFemaleModular = model;
+                spawner.BuildAvatarVisual(catalog, profile);
+                Assert.IsFalse(root.GetComponentsInChildren<Transform>(true).Any(part => part.name == "FallbackSuitRig"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(model);
+            }
+        }
+
+        [Test]
+        public void OneWhoComesToTheBridgeStandsBesideTheTank() => With("main-bridge", (stage, _) =>
+        {
+            var tank = stage.Game.ShipInterior.GetComponentsInChildren<Transform>(true).First(one => one.name == "HoloTankPedestal");
+            var stands = stage.Game.ShipInterior.GetCompartmentSpawnWorldPos("bridge") - tank.parent.position;
+            Assert.Greater(Mathf.Max(Mathf.Abs(stands.x - tank.localPosition.x), Mathf.Abs(stands.z - tank.localPosition.z)), 1.3f);
+        });
+    }
+}

@@ -1,0 +1,232 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace TacSim.UI
+{
+    /// <summary>
+    /// Keeps the windows and the parts around them out of each other's way, at every size of the screen. A window stands
+    /// above all other parts, below the strip at the top, and is made smaller when the screen is too low for it. A part that
+    /// a window would cover steps back whole, and so does one that lies behind a card of a fight. What stands in the middle
+    /// at the top of a fight keeps to the room between the cards.
+    /// </summary>
+    internal sealed class TacSimWindowRoom
+    {
+        /// <summary>How far down the strip at the top reaches, with a gap.</summary>
+        internal const float BelowTopStrip = 66f;
+        private const float Edge = 8f;
+        private const string Chat = "CommsDrawer";
+        /// <summary>The right end of the frame of the target, with a gap.</summary>
+        private const float BesideFrames = 572f;
+        /// <summary>How far down the lines in the middle at the top of a fight reach, and half a line more.</summary>
+        private const float BelowMiddle = 226f;
+        /// <summary>How high the chat reaches when the player has not made it higher.</summary>
+        internal const float ChatHeight = 282f;
+
+        private static readonly string[] WindowNames =
+        {
+            "SolarSystemMapOverlay", "PlanetaryGroundChartModal", "OocArenaLobbyModal", "CharacterShipSheetModal", "InventoryManifestModal",
+            "OpsDirectoryModal", "QuestAndOpsJournalModal", "NpcQuestDialogModal", "SceneAndSignalIntelModal", "SocialMailCommsModal",
+            "KeybindsAndMacrosModal", "CommandPaletteModal", "ModalInspector", "TradeAndSailingTerminal",
+        };
+
+        /// <summary>The card of a window that dims the whole screen behind it.</summary>
+        private const string ChartCard = "SolarSystemMapCard";
+
+        /// <summary>What steps back when a window would cover a piece of it.</summary>
+        internal static readonly string[] PartNames =
+        {
+            "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", "InteractBanner", "ArrivalWelcomeCard", "TopRightClockPill",
+            "ActiveRpSceneBanner", "RoomQuestActionBanner", "PinnedObjectiveTracker", "TacticalMinimap", "PlayerUnitFrame", "TargetUnitFrame",
+            "TacticalOverviewDrawer", "TopStrip", Chat,
+        };
+
+        /// <summary>What lies behind the cards of a fight, of a dig and of a docking. The cards say the same or more.</summary>
+        private static readonly string[] BehindCards =
+        {
+            "TopRightClockPill", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
+            "ArenaCombatFeedPanel", "ArenaCompassTape", "DockStatusLine", "DockDampButton", "DockAssistButton", "DockAbortButton", "DockBrakeButton",
+        };
+
+        private static readonly string[] CardNames =
+        {
+            "OwnPlatformCard", "ArenaSquadOrderBar", "ArenaContactsPanel", "ReplayTopBanner", "ReplayRosterAndFeed", "SpaceFireControlCard",
+            "QuarryCard", "DockingHud", "OrbitalMiningAndTacBar", "HelmFlightDeckBar", Chat, "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner",
+        };
+
+        /// <summary>The cards at the right that leave the room for what stands in the middle at the top.</summary>
+        internal static readonly string[] RightCards = { "ArenaContactsPanel", "ReplayRosterAndFeed", "SpaceFireControlCard", "QuarryCard", "DockingHud" };
+
+        internal static readonly string[] MiddleNames =
+        {
+            "RedVsBlueScoreboard", "ArenaCompassTape", "ArenaCriticalAlertBar", "OnboardShipSimDrillBanner", "ArenaCriticalStatusBanner",
+            "ArenaBannerLine", "ReplayTopBanner",
+        };
+
+        private readonly RectTransform _hud;
+        private readonly TacSimFloatingCallouts _callouts;
+        private readonly Dictionary<string, RectTransform> _named = new Dictionary<string, RectTransform>();
+        private readonly Dictionary<RectTransform, Rect> _made = new Dictionary<RectTransform, Rect>();
+
+        public TacSimWindowRoom(Transform hud, TacSimFloatingCallouts callouts)
+        {
+            _hud = (RectTransform)hud;
+            _callouts = callouts;
+            var wanted = new HashSet<string>(WindowNames.Concat(PartNames).Concat(BehindCards).Concat(CardNames).Concat(MiddleNames).Append(ChartCard));
+            foreach (var one in hud.GetComponentsInChildren<RectTransform>(true))
+                if (wanted.Contains(one.name) && !_named.ContainsKey(one.name)) _named.Add(one.name, one);
+            foreach (string name in WindowNames) Named(name)?.SetAsLastSibling();
+        }
+
+        internal IEnumerable<RectTransform> Windows => WindowNames.Select(Named).Where(one => one != null);
+
+        internal RectTransform Named(string name) => _named.TryGetValue(name, out var found) && found != null ? found : null;
+
+        private bool Shown(string name) => Named(name) is { } one && one.gameObject.activeInHierarchy;
+
+        /// <summary>
+        /// Puts all of it in its place, in each frame. <paramref name="writes"/> is whether the player writes in the chat, and
+        /// <paramref name="others"/> are the windows that have a canvas of their own.
+        /// </summary>
+        public void Arrange(bool writes, params RectTransform[] others) => Arrange(_hud.rect.size, writes, others);
+
+        internal void Arrange(Vector2 screen, bool writes, params RectTransform[] others)
+        {
+            if (screen.x < 1f || screen.y < 1f) return;
+            var open = new List<Rect>();
+            foreach (var window in Windows.Concat(others))
+            {
+                if (window == null || !window.gameObject.activeInHierarchy) continue;
+                if (window.anchorMin == window.anchorMax) open.Add(FitIn(window, screen));
+                // A chart covers the whole screen, and dims what is behind it. The studio has no such dimming.
+                else if (window.parent != _hud) open.Add(new Rect(Vector2.zero, screen));
+            }
+            if (Named("ActiveRpSceneBanner") is { } scene)
+            {
+                float top = Shown("RoomQuestActionBanner") ? -110f : -70f;
+                scene.offsetMin = new Vector2(scene.offsetMin.x, top - 34f);
+                scene.offsetMax = new Vector2(scene.offsetMax.x, top);
+            }
+
+            if (Shown(ChartCard)) FitCard(Named(ChartCard), screen);
+            FitMiddle(screen);
+            if (Shown("OwnPlatformCard") && Named("ArenaContactsPanel") is { } contacts)
+                contacts.offsetMin = new Vector2(contacts.offsetMin.x, Mathf.Max(Made(contacts).yMin, 360f - screen.y));
+
+            var cards = CardNames.Where(Shown).Select(name => (name, place: Place(Named(name), screen))).ToList();
+            foreach (string name in PartNames.Union(BehindCards))
+            {
+                if (!Shown(name)) continue;
+                var place = Place(Named(name), screen);
+                // The player can write a line with a window open, and sees it then.
+                bool covered = PartNames.Contains(name) && !(name == Chat && writes) && open.Any(window => window.Overlaps(place)) ||
+                               BehindCards.Contains(name) && cards.Any(card => card.name != name && card.place.Overlaps(place));
+                StepBack(Named(name).gameObject, covered);
+            }
+        }
+
+        /// <summary>How high the chat may reach, so that the log of the fight has its place above it.</summary>
+        public float ChatTop(float screenHeight)
+        {
+            if (screenHeight < 1f || !Shown("ArenaCombatFeedPanel")) return ChatHeight;
+            return Mathf.Min(ChatHeight, screenHeight + Made(Named("ArenaCombatFeedPanel")).yMin - 4f);
+        }
+
+        /// <summary>Takes a part off the screen, or puts it back, without a change to whether it is on.</summary>
+        internal static void StepBack(GameObject part, bool away)
+        {
+            var group = part.GetComponent<CanvasGroup>();
+            if (group == null)
+            {
+                if (!away) return;
+                group = part.AddComponent<CanvasGroup>();
+            }
+            if (group.alpha == (away ? 0f : 1f)) return;
+            group.alpha = away ? 0f : 1f;
+            group.blocksRaycasts = !away;
+        }
+
+        /// <summary>The offsets that a part was made with.</summary>
+        private Rect Made(RectTransform one)
+        {
+            if (_made.TryGetValue(one, out var made)) return made;
+            made = Rect.MinMaxRect(one.offsetMin.x, one.offsetMin.y, one.offsetMax.x, one.offsetMax.y);
+            _made.Add(one, made);
+            return made;
+        }
+
+        internal Vector2 MadeSize(RectTransform window) => Made(window).size;
+
+        private Rect FitIn(RectTransform window, Vector2 screen)
+        {
+            var place = Fit(Made(window), screen, BelowTopStrip, out float scale);
+            window.localScale = new Vector3(scale, scale, 1f);
+            window.anchoredPosition = place.center - screen * 0.5f;
+            return place;
+        }
+
+        /// <summary>Makes a window fit whose card stands in the middle of a dimmed screen.</summary>
+        internal void FitCard(RectTransform card) => FitCard(card, _hud.rect.size);
+
+        private void FitCard(RectTransform card, Vector2 screen)
+        {
+            if (card == null || screen.x < 1f || screen.y < 1f) return;
+            Fit(Made(card), screen, Edge, out float scale);
+            card.localScale = new Vector3(scale, scale, 1f);
+        }
+
+        /// <summary>
+        /// Where a window stands whose offsets are from the middle of the screen: where it was made to, but whole on the screen
+        /// and <paramref name="above"/> below its upper edge.
+        /// </summary>
+        internal static Rect Fit(Rect made, Vector2 screen, float above, out float scale)
+        {
+            scale = Mathf.Min(1f, Mathf.Min((screen.x - 2f * Edge) / made.width, (screen.y - above - Edge) / made.height));
+            var size = made.size * scale;
+            var middle = screen * 0.5f + made.center;
+            middle.x = Mathf.Clamp(middle.x, Edge + size.x * 0.5f, screen.x - Edge - size.x * 0.5f);
+            middle.y = Mathf.Clamp(middle.y, Edge + size.y * 0.5f, screen.y - above - size.y * 0.5f);
+            return new Rect(middle - size * 0.5f, size);
+        }
+
+        /// <summary>The part of a row of this width that has room between the two ends, as near to the middle as it can be.</summary>
+        internal static (float left, float right) Between(float width, float left, float right, float screenWidth)
+        {
+            width = Mathf.Min(width, right - left);
+            float middle = Mathf.Clamp(screenWidth * 0.5f, left + width * 0.5f, right - width * 0.5f);
+            return (middle - width * 0.5f, middle + width * 0.5f);
+        }
+
+        private void FitMiddle(Vector2 screen)
+        {
+            string card = RightCards.FirstOrDefault(Shown);
+            if (card == null)
+            {
+                _callouts?.KeepTo(0f, float.MaxValue, float.MaxValue);
+                return;
+            }
+            float right = Place(Named(card), screen).xMin - 10f;
+            float left = Mathf.Min(BesideFrames, right - 200f);
+            foreach (string name in MiddleNames)
+            {
+                if (Named(name) is not { } one) continue;
+                var made = Made(one);
+                var (from, to) = Between(made.width, left, right, screen.x);
+                one.offsetMin = new Vector2(from - screen.x * 0.5f, made.yMin);
+                one.offsetMax = new Vector2(to - screen.x * 0.5f, made.yMax);
+            }
+            var (first, last) = Between(TacSimFloatingCallouts.Width, left, right, screen.x);
+            _callouts?.KeepTo((first + last - screen.x) * 0.5f, last - first, screen.y * 0.5f - BelowMiddle);
+        }
+
+        /// <summary>Where a part of the HUD stands on the screen, from its anchors and those of what it is in.</summary>
+        internal Rect Place(RectTransform one, Vector2 screen)
+        {
+            var above = one.parent == null || one == _hud || one.parent == _hud ? new Rect(Vector2.zero, screen) : Place((RectTransform)one.parent, screen);
+            return Rect.MinMaxRect(
+                above.xMin + above.width * one.anchorMin.x + one.offsetMin.x, above.yMin + above.height * one.anchorMin.y + one.offsetMin.y,
+                above.xMin + above.width * one.anchorMax.x + one.offsetMax.x, above.yMin + above.height * one.anchorMax.y + one.offsetMax.y);
+        }
+    }
+}

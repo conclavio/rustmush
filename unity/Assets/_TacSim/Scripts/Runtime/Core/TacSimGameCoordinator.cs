@@ -65,8 +65,15 @@ namespace TacSim.Core
         private readonly RoomBoundNavWalker _navWalker = new RoomBoundNavWalker();
         private float _nextMoveStepAllowedAt;
         private bool _simulateConnectedForTests;
-        private string _currentClockStr = "08:15 UTC";
-        private string _currentHullBadge = "NO CHARTER";
+        /// <summary>Empty until a room tells the time.</summary>
+        private string _currentClockStr = string.Empty;
+        /// <summary>What the last room said of the ship. Empty when it said nothing.</summary>
+        private string _currentHullBadge = string.Empty;
+        private string HullBadge => _currentHullBadge.Length > 0 ? _currentHullBadge
+            : TradeState != null && TradeState.ShipHullName.Length > 0 ? TradeState.ShipHullName
+            : TradeState != null && TradeState.HasNoShip ? "NO CHARTER" : string.Empty;
+        private string ClockAndHull => string.Join(" | ", new[] { _currentClockStr, HullBadge }.Where(known => known.Length > 0));
+        private static string Marked(string name, string mark) => string.IsNullOrEmpty(mark) ? name : $"{name} ({mark})";
         private MushWsConnectionState _lastBadgeState = MushWsConnectionState.Disconnected;
         private float _lastAutoTradeRefreshAt = -10f;
 
@@ -2227,7 +2234,9 @@ namespace TacSim.Core
                 Hud.TacticalOverview?.SetAvoidMidLeftMinimap(rightCornerBusy && !Hud.Minimap.IsCollapsed);
                 Hud.QuestJournal?.SyncTrackerVisibility(stage, rightCornerBusy || compactHud);
                 Hud.SceneIntelModal?.SetActiveStage(stage);
-                Hud.SceneIntelModal?.SetBannerSuppressed(cinematicHud || stage == TacSimActiveStage.SimulatorArena || Hud.IsLoginOverlayVisible);
+                // At the helm, on a site and in a fight the cards need its place. The key L opens the scene there too.
+                bool walks = stage == TacSimActiveStage.StationWalk || stage == TacSimActiveStage.ShipInteriorWalk;
+                Hud.SceneIntelModal?.SetBannerSuppressed(cinematicHud || !walks || Hud.IsLoginOverlayVisible);
             }
 
             // Update 3D Holographic Wayfinder ribbon & compass banner every frame
@@ -2281,7 +2290,7 @@ namespace TacSim.Core
                 string locName = _lastRoomView != null && !string.IsNullOrEmpty(_lastRoomView.Name)
                     ? _lastRoomView.Name
                     : (StationWorld?.Pack?.Name ?? "Ceres Freeport");
-                Hud.CharacterSheet.SetPilotContext(pilotName, locName, _currentHullBadge, stage, _activeAvatarPreset);
+                Hud.CharacterSheet.SetPilotContext(pilotName, locName, HullBadge, stage, _activeAvatarPreset);
             }
 
             if (stage != TacSimActiveStage.StationWalk && stage != TacSimActiveStage.ShipInteriorWalk)
@@ -2302,8 +2311,8 @@ namespace TacSim.Core
                     int tank = TradeState != null ? TradeState.TankTonnes : 0;
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
                     bool showVoyage = aboard && TradeState != null && TradeState.HasPassage;
-                    string baseTitle = !string.IsNullOrEmpty(_currentHullBadge)
-                        ? _currentHullBadge
+                    string baseTitle = !string.IsNullOrEmpty(HullBadge)
+                        ? HullBadge
                         : (aboard ? "ABOARD HULL" : "PILOT");
                     string title = shipWrecked ? $"{baseTitle} [WRECK]" : baseTitle;
                     if (aboard)
@@ -2389,8 +2398,8 @@ namespace TacSim.Core
                     // A ship that stopped, or left the lane, burns for no port any more. A departure is played to its end.
                     else if (SpaceStage != null && SpaceStage.IsInOrbitalCruiseMode && !SpaceStage.IsDepartureSequenceActive)
                         SpaceStage.SetOrbitalTransitCruise(false, string.Empty, 0f);
-                    string orbBaseTitle = !string.IsNullOrEmpty(_currentHullBadge)
-                        ? _currentHullBadge
+                    string orbBaseTitle = !string.IsNullOrEmpty(HullBadge)
+                        ? HullBadge
                         : "HELM ACTIVE";
                     float displayDriveFrac = throttleFrac;
                     string displayDriveLabel = $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%";
@@ -3083,7 +3092,7 @@ namespace TacSim.Core
                         string surface = _lastRoomView.Atlas != null && !string.IsNullOrEmpty(_lastRoomView.Atlas.Surface)
                             ? _lastRoomView.Atlas.Surface.ToUpperInvariant()
                             : "STATION";
-                        Hud?.UpdateTopBar($"{_lastRoomView.Name.ToUpperInvariant()} [{surface}]", $"{_currentClockStr} | {_currentHullBadge}");
+                        Hud?.UpdateTopBar($"{_lastRoomView.Name.ToUpperInvariant()} [{surface}]", ClockAndHull);
                         Hud?.RefreshContextualQuickActions(activeUiRoom, false);
                     }
                 }
@@ -3139,7 +3148,8 @@ namespace TacSim.Core
             _serverShipCompartment = null;
             _navWalker.Cancel();
             _nextMoveStepAllowedAt = 0f;
-            _currentHullBadge = "NO CHARTER";
+            _currentHullBadge = string.Empty;
+            _currentClockStr = string.Empty;
             _lastAutoTradeRefreshAt = -10f;
             StopBatchQueues(null);
             Hud?.PlanDraft.Forget();
@@ -3267,7 +3277,7 @@ namespace TacSim.Core
                     _activeAvatarProfile.SwitchArchetype(avatar);
                 Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
                 Hud.CharacterSheet?.AdoptServerAvatar(_activeAvatarProfile, pickedNow ? string.Empty : _activeAvatarProfile.ToWireSpec());
-                Hud.CharacterSheet?.SetPilotContext(chosen.Name, "Ceres Freeport", _currentHullBadge, ActiveStage, avatar);
+                Hud.CharacterSheet?.SetPilotContext(chosen.Name, "Ceres Freeport", HullBadge, ActiveStage, avatar);
                 await _ws.ConnectAsync(session, chosen.Key, resetResume: true);
                 Hud.SetConnectionBadge(_ws.State);
                 Hud.ShowLoginOverlay(false);
@@ -4446,7 +4456,7 @@ namespace TacSim.Core
                 : "Active Vessel";
             string safeHull = MushProtocol.EscapeUnityRichText(hullName);
             var sb = new System.Text.StringBuilder(380);
-            sb.Append($"<color=#77EECC><b>{safeHull.ToUpperInvariant()} — CREW QUARTERS LOG &amp; TOURNAMENT JOURNAL</b></color>\n");
+            sb.Append($"<color=#77EECC><b>{safeHull.ToUpperInvariant()} — CREW QUARTERS LOG & TOURNAMENT JOURNAL</b></color>\n");
             if (TradeState != null)
                 sb.Append($"<b>{MushProtocol.EscapeUnityRichText(TradeState.VoyageLine)}</b>\n");
             if (ArenaStage != null && ArenaStage.TournamentDrills != null && ArenaStage.TournamentDrills.Count > 0)
@@ -5509,7 +5519,7 @@ namespace TacSim.Core
             SyncRoomNpcAddressChips(rv);
 
             if (rv.IcTime != null)
-                _currentClockStr = $"{rv.IcTime.Hour:D2}:{rv.IcTime.Minute:D2} IC ({rv.IcTime.TimeOfDay})";
+                _currentClockStr = Marked($"{rv.IcTime.Hour:D2}:{rv.IcTime.Minute:D2} IC", rv.IcTime.TimeOfDay);
 
             if (Hud?.SceneIntelModal != null)
             {
@@ -5596,9 +5606,12 @@ namespace TacSim.Core
                 {
                     SpaceStage?.StopDockingSession();
                     Player.IsSeatedAtHelm = false;
-                    Player.TeleportTo(ShipInterior.GetCompartmentSpawnWorldPos(resolvedComp), 180f);
+                    var enters = ShipInterior.GetCompartmentSpawnWorldPos(resolvedComp);
+                    // On the bridge the glass is ahead. The other decks are entered from there.
+                    float faces = CameraRig.YawWithRoom(enters, resolvedComp == "bridge" ? 0f : 180f);
+                    Player.TeleportTo(enters, faces);
                     CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);
-                    CameraRig.SnapBehindTarget(180f);
+                    CameraRig.SnapBehindTarget(faces);
                 }
 
                 if (SurfaceStage == null || !SurfaceStage.IsExcursionActive)
@@ -5608,7 +5621,7 @@ namespace TacSim.Core
                         bool prevDocked = _hullIsDocked;
                         bool stays = TradeState != null && TradeState.StandAboard(rv.TacSim.HullId, rv.TacSim.Docked, rv.TacSim.SettledPad, rv.TacSim.Port);
                         _hullIsDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
-                        _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark})";
+                        _currentHullBadge = Marked(rv.TacSim.HullName, rv.TacSim.Mark);
                         if (ArenaStage != null && rv.TacSim.HasShipSim)
                         {
                             ArenaStage.IsShipSimBay = true;
@@ -5626,12 +5639,12 @@ namespace TacSim.Core
                         if (firstSync || !wasAboard) RequestPortTradeRefresh();
                         Hud.UpdateTopBar(
                             $"{rv.TacSim.HullName.ToUpperInvariant()} [{rv.TacSim.ClassWord}] — {rv.Name.ToUpperInvariant()}",
-                            $"{_currentClockStr} | {_currentHullBadge}");
+                            ClockAndHull);
                         FollowShip(stays ? prevDocked : _hullIsDocked, allowCinematic: !firstSync && wasAboard);
                     }
                     else
                     {
-                        Hud.UpdateTopBar($"SHIP INTERIOR — {rv.Name.ToUpperInvariant()}", $"{_currentClockStr} | {_currentHullBadge}");
+                        Hud.UpdateTopBar($"SHIP INTERIOR — {rv.Name.ToUpperInvariant()}", ClockAndHull);
                     }
                     string activeUiComp = correlatedShipWalkAhead && !string.IsNullOrEmpty(physComp) ? physComp : resolvedComp;
                     Hud.RefreshContextualQuickActions($"interior:{activeUiComp}", Player.IsSeatedAtHelm);
@@ -5746,7 +5759,7 @@ namespace TacSim.Core
                 if (!playerAheadOfRoomView && (ArenaStage == null || !ArenaStage.IsArenaActive))
                 {
                     string surface = rv.Atlas != null && !string.IsNullOrEmpty(rv.Atlas.Surface) ? rv.Atlas.Surface.ToUpperInvariant() : "STATION";
-                    Hud.UpdateTopBar($"{rv.Name.ToUpperInvariant()} [{surface}]", $"{_currentClockStr} | {_currentHullBadge}");
+                    Hud.UpdateTopBar($"{rv.Name.ToUpperInvariant()} [{surface}]", ClockAndHull);
                     Hud.RefreshContextualQuickActions(matchedStationEntry, false);
                     if (!alreadyInRoom && !firstSync && Hud.QuestJournal != null)
                     {
@@ -5836,7 +5849,7 @@ namespace TacSim.Core
 
                 // While the step waits, the next view of limbo is still the first.
                 _awaitingInitialRoomSync = _limboStepWaits;
-                Hud.UpdateTopBar($"{rv.Name.ToUpperInvariant()} [OUTSIDE PORT]", $"{_currentClockStr} | {_currentHullBadge}");
+                Hud.UpdateTopBar($"{rv.Name.ToUpperInvariant()} [OUTSIDE PORT]", ClockAndHull);
                 Hud.RefreshContextualQuickActions(string.Empty, false);
             }
 
@@ -6134,9 +6147,7 @@ namespace TacSim.Core
             string body = wasSanitized
                 ? MushProtocol.EscapeUnityRichText(cleanPlain)
                 : (!string.IsNullOrEmpty(nar.RichMarkup) ? nar.RichMarkup : MushProtocol.EscapeUnityRichText(nar.Text));
-            string formatted = nar.Kind == "say" && !string.IsNullOrEmpty(speaker)
-                ? $"<b>{speaker}</b> says, \"{body}\""
-                : (!string.IsNullOrEmpty(speaker) ? $"<b>{speaker}</b> {body}" : body);
+            string formatted = MushProtocol.NarrativeLine(nar.Kind, speaker, body);
 
             Hud.AppendLogLine(formatted);
             if (Hud.IsModalOpen)
@@ -6730,7 +6741,7 @@ namespace TacSim.Core
             if (Hud != null)
             {
                 Hud.Overlays?.SetHelmSeatedVisible(seatedAtHelm);
-                Hud.UpdateTopBar("RETURNED FROM SURFACE EXCURSION", $"{_currentClockStr} | {_currentHullBadge}");
+                Hud.UpdateTopBar("RETURNED FROM SURFACE EXCURSION", ClockAndHull);
                 if (_isAboardShip && !string.IsNullOrEmpty(_serverShipCompartment))
                     Hud.RefreshContextualQuickActions($"interior:{_serverShipCompartment}", seatedAtHelm);
                 else if (!string.IsNullOrEmpty(_serverStationRoomEntry))
@@ -6819,7 +6830,7 @@ namespace TacSim.Core
                 CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);
                 if (Player != null) CameraRig.SnapBehindTarget(Player.transform.eulerAngles.y);
                 Audio?.SetSoundscape(AmbientSoundscape.StationRing);
-                Hud.UpdateTopBar("OOC SIMULATOR POD BAY", $"{_currentClockStr} | {_currentHullBadge}");
+                Hud.UpdateTopBar("OOC SIMULATOR POD BAY", ClockAndHull);
             }
         }
 
@@ -6930,9 +6941,9 @@ namespace TacSim.Core
             }
             Audio?.SetSoundscape(_isAboardShip ? AmbientSoundscape.ShipInterior : AmbientSoundscape.StationRing);
             if (_lastRoomView != null && !string.IsNullOrEmpty(_lastRoomView.Name))
-                Hud?.UpdateTopBar(_lastRoomView.Name.ToUpperInvariant(), $"{_currentClockStr} | {_currentHullBadge}");
+                Hud?.UpdateTopBar(_lastRoomView.Name.ToUpperInvariant(), ClockAndHull);
             else
-                Hud?.UpdateTopBar("OOC SIMULATOR CENTRE", $"{_currentClockStr} | {_currentHullBadge}");
+                Hud?.UpdateTopBar("OOC SIMULATOR CENTRE", ClockAndHull);
         }
 
         private void BindCameraToArenaRig()

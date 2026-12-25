@@ -571,15 +571,18 @@ namespace TacSim.UI
             _sceneBannerRoot = CreatePanel(
                 gameplayHudRoot,
                 "ActiveRpSceneBanner",
-                new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f),
-                new Vector2(-310f, -104f),
-                new Vector2(310f, -70f),
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(572f, -104f),
+                new Vector2(-244f, -70f),
                 new Color(0.05f, 0.11f, 0.18f, 0.93f));
             _sceneBannerBg = _sceneBannerRoot.GetComponent<Image>();
 
             _sceneBannerText = CreateText(_sceneBannerRoot.transform, "RP SCENE ACTIVE", 12, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
             _sceneBannerText.supportRichText = true;
+            _sceneBannerText.resizeTextForBestFit = true;
+            _sceneBannerText.resizeTextMinSize = 9;
+            _sceneBannerText.resizeTextMaxSize = 12;
             SetRect(_sceneBannerText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 2f), new Vector2(-102f, -2f));
 
             var openBtn = CreateButton(_sceneBannerRoot.transform, "SCENE [L]", new Color(0.16f, 0.42f, 0.56f), () =>

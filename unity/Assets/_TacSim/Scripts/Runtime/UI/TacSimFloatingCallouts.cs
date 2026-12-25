@@ -15,6 +15,7 @@ namespace TacSim.UI
         private const int PoolSize = 10;
         private const float DefaultDurationSec = 2.15f;
         private const float DriftSpeedPxPerSec = 42f;
+        internal const float Width = 760f;
 
         private sealed class PooledPopup
         {
@@ -32,6 +33,8 @@ namespace TacSim.UI
         private Transform _container;
         private readonly List<PooledPopup> _pool = new List<PooledPopup>(PoolSize);
         private int _nextSlot;
+        private float _middle;
+        private float _highest = float.MaxValue;
 
         // Priority upper-center Milestone / Kill-Streak Banner
         private GameObject _milestoneRoot;
@@ -137,6 +140,7 @@ namespace TacSim.UI
             _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             _pool.Clear();
             _nextSlot = 0;
+            _middle = 0f;
 
             var layerGo = new GameObject("FloatingCombatCallouts", typeof(RectTransform));
             layerGo.transform.SetParent(hudRoot, false);
@@ -155,7 +159,7 @@ namespace TacSim.UI
                 prt.anchorMin = new Vector2(0.5f, 0.5f);
                 prt.anchorMax = new Vector2(0.5f, 0.5f);
                 prt.pivot = new Vector2(0.5f, 0.5f);
-                prt.sizeDelta = new Vector2(760f, 36f);
+                prt.sizeDelta = new Vector2(Width, 36f);
 
                 var txt = pGo.GetComponent<Text>();
                 txt.font = _font;
@@ -217,9 +221,30 @@ namespace TacSim.UI
             _milestoneText.alignment = TextAnchor.MiddleCenter;
             _milestoneText.color = Color.white;
             _milestoneText.supportRichText = false;
+            _milestoneText.resizeTextForBestFit = true;
+            _milestoneText.resizeTextMinSize = 10;
+            _milestoneText.resizeTextMaxSize = 16;
             _milestoneText.raycastTarget = false;
 
             _milestoneRoot.SetActive(false);
+        }
+
+        /// <summary>Keeps the lines to the room between the cards of a fight: how far from the middle of the screen, how wide, and how high they rise.</summary>
+        internal void KeepTo(float middle, float width, float highest)
+        {
+            _highest = highest;
+            width = Mathf.Min(width, Width);
+            if (_pool.Count == 0 || middle == _middle && width == _pool[0].Rect.sizeDelta.x) return;
+            foreach (var line in _pool)
+            {
+                line.Position.x += middle - _middle;
+                line.Rect.anchoredPosition = line.Position;
+                line.Rect.sizeDelta = new Vector2(width, line.Rect.sizeDelta.y);
+            }
+            _middle = middle;
+            var milestone = (RectTransform)_milestoneRoot.transform;
+            milestone.anchoredPosition = new Vector2(middle, milestone.anchoredPosition.y);
+            milestone.sizeDelta = new Vector2(Mathf.Min(460f, width), milestone.sizeDelta.y);
         }
 
         public void ShowMilestoneBanner(string title, Color accentColor, float durationSec = 2.8f)
@@ -261,7 +286,7 @@ namespace TacSim.UI
             slot.TotalDurationSec = Mathf.Max(0.4f, durationSec);
             slot.RemainingSec = slot.TotalDurationSec;
             slot.BaseColor = color;
-            slot.Position = new Vector2(xOffsetPx, yStartPx + stackOffset);
+            slot.Position = new Vector2(_middle + xOffsetPx, yStartPx + stackOffset);
             slot.Label.text = trimmed;
             slot.Label.color = color;
             slot.Rect.anchoredPosition = slot.Position;
@@ -320,7 +345,7 @@ namespace TacSim.UI
                     continue;
                 }
 
-                p.Position = new Vector2(p.Position.x, p.Position.y + DriftSpeedPxPerSec * safeDt);
+                p.Position = new Vector2(p.Position.x, Mathf.Max(p.Position.y, Mathf.Min(_highest, p.Position.y + DriftSpeedPxPerSec * safeDt)));
                 p.Rect.anchoredPosition = p.Position;
 
                 float lifeFrac = Mathf.Clamp01(p.RemainingSec / p.TotalDurationSec);

@@ -156,6 +156,7 @@ namespace TacSim.UI
         }
 
         public bool IsTerminalOpen => _windowRoot != null && _windowRoot.activeSelf;
+        internal RectTransform Window => _windowRoot != null ? (RectTransform)_windowRoot.transform : null;
 
         public MindTerminalTab ActiveTab { get; private set; } = MindTerminalTab.Market;
 

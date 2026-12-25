@@ -123,7 +123,7 @@ namespace TacSim.Tests
                         Assert.Less(text.text.Length, 16000, "Unity cuts a longer text");
                         shown.Add(text.text);
                     }
-                    Assert.AreEqual(NoBlankLines(body), NoBlankLines(string.Join("\n", shown)), $"{tab}");
+                    Assert.AreEqual(Letters(System.Text.RegularExpressions.Regex.Replace(body, "```\\w*", string.Empty)), Letters(System.Text.RegularExpressions.Regex.Replace(string.Join("\n", shown), "<[^<>]*>", string.Empty)), $"{tab}");
 
                     if (tab == TradeTerminalTab.Jobs)
                     {
@@ -145,8 +145,8 @@ namespace TacSim.Tests
             }
         }
 
-        private static string NoBlankLines(string text) =>
-            string.Join("\n", text.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
+        /// <summary>The page without its marks and its line ends, which the window has in its own way.</summary>
+        private static string Letters(string text) => new string(Array.FindAll(text.ToCharArray(), char.IsLetterOrDigit));
 
         private static GameObject FindPart(GameObject root, string name)
         {
