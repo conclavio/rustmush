@@ -364,8 +364,8 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
-                FindButton(rootGo.transform, "Refit Dray-P").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+coop/refit prospector" }, emitted);
+                FindButton(rootGo.transform, "Co-op Yard").onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "ui:open_yard" }, emitted);
 
                 // 5. `U-M12`: Listing cards reuse pooled GameObjects across refreshes & disable BUY on full hold (`HOLD FULL`).
                 var trade = new TacSimTradeAndShipState();

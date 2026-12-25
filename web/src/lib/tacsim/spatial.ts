@@ -3094,14 +3094,14 @@ export function contextualQuickActions(
       if (questCtx?.wantsRefit && questCtx.refitHoldBlocked) {
         return [
           { label: "[!] Clear Hold (Exchange)", action: "ui:open_trade", accent: true, tone: "warn" },
-          { label: "Refit Dray-P", action: "+coop/refit prospector" },
+          { label: "Co-op Yard", action: "ui:open_yard" },
           { label: "Co-op Terms", action: "+coop" },
           { label: "Credits", action: "+credit" },
         ];
       }
       if (questCtx?.wantsRefit) {
         return [
-          { label: "[Q] Refit Dray-P", action: "+coop/refit prospector", accent: true, tone: "ready" },
+          { label: "[Q] Co-op Yard", action: "ui:open_yard", accent: true, tone: "ready" },
           { label: "Co-op Terms", action: "+coop" },
           { label: "Credits", action: "+credit" },
         ];

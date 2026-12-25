@@ -427,9 +427,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     });
     app.tacsim.openModal("coop");
     await tick();
-    const refitBtn = screen.getByRole("button", { name: "Refit Dray-P Now" });
-    await fireEvent.click(refitBtn);
-    expect(socket.sent.some((raw) => raw.includes("+coop/refit prospector"))).toBe(true);
+    await fireEvent.click(screen.getAllByRole("button", { name: "Show the Co-op Yard" })[0]!);
+    expect(app.tacsim.activeModal).toBe("trade");
+    expect(socket.sent.some((raw) => raw.includes("+coop/refit prospector"))).toBe(false);
 
     app.tacsim.openModal("trade");
     await tick();

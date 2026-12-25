@@ -284,7 +284,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       props: { app: makeApp(quests, "coop"), onCmd: vi.fn() },
     });
     const readyStrip = screen.getByLabelText("refit hold readiness");
-    expect(readyStrip.textContent).toContain("[READY TO REFIT]");
+    expect(readyStrip.textContent).toContain("[HOLD CLEAR]");
     expect(readyStrip.textContent).toContain("✓ Cargo empty");
     expect(readyStrip.textContent).toContain("Stores 0 d OK");
   });
@@ -1927,20 +1927,26 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r1 = render(TacsimPortModals, { props: { app: coopBlockedApp, onCmd: onCmdCoopBlocked } });
     const coopBannerBlocked = screen.getByRole("status", { name: "active quest coop guidance" });
     expect(coopBannerBlocked.textContent).toContain("[CLEAR HOLD FIRST] Step 5/7");
-    expect(screen.queryByRole("button", { name: "Refit Dray-P Now" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Open Exchange to Clear Hold" }));
     expect(coopBlockedApp.tacsim.activeModal).toBe("trade");
     expect(onCmdCoopBlocked).not.toHaveBeenCalled();
     r1.unmount();
 
-    // 2. Co-op Desk with empty hold & stores (propellant OK) -> [READY TO REFIT] Step 5/7 + Refit Dray-P Now
+    // 2. Co-op Desk with empty hold & stores (propellant OK) -> [HOLD CLEAR] Step 5/7, and every button of the window shows the yard
     const onCmdCoopReady = vi.fn();
     const coopReadyApp = makeApp(quests, "coop");
     const r2 = render(TacsimPortModals, { props: { app: coopReadyApp, onCmd: onCmdCoopReady } });
     const coopBannerReady = screen.getByRole("status", { name: "active quest coop guidance" });
-    expect(coopBannerReady.textContent).toContain("[READY TO REFIT] Step 5/7");
-    await fireEvent.click(screen.getByRole("button", { name: "Refit Dray-P Now" }));
-    expect(onCmdCoopReady).toHaveBeenCalledWith("+coop/refit prospector");
+    expect(coopBannerReady.textContent).toContain("[HOLD CLEAR] Step 5/7");
+    for (const at of [0, 1]) {
+      coopReadyApp.tacsim.activeModal = "coop";
+      await tick();
+      await fireEvent.click(screen.getAllByRole("button", { name: "Show the Co-op Yard" })[at]!);
+      await tick();
+      expect(coopReadyApp.tacsim.activeModal).toBe("trade");
+      expect(screen.getByLabelText("coop yard")).toBeTruthy();
+    }
+    expect(onCmdCoopReady).not.toHaveBeenCalled();
     r2.unmount();
 
     // 3. Industry tab with cargo & stores aboard -> [CLEAR HOLD FIRST] Step 5/7 + Clear Hold at Exchange switches to Book

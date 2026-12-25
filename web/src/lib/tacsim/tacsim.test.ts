@@ -3748,8 +3748,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       refitHoldBlocked: false,
     });
     expect(regReady[0]).toMatchObject({
-      label: "[Q] Refit Dray-P",
-      action: "+coop/refit prospector",
+      label: "[Q] Co-op Yard",
+      action: "ui:open_yard",
       tone: "ready",
     });
 

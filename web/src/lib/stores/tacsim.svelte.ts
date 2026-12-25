@@ -173,6 +173,8 @@ export class TacsimPortStore {
   focusedNpc = $state<{ id: string; name: string; bio: string; isNpc: boolean } | null>(null);
   detailModal = $state<{ title: string; body: string } | null>(null);
   modalLog = $state<string[]>([]);
+  /** The trade dialog opens on the Co-op's yard, where a refit is confirmed. */
+  wantsYard = false;
   /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
@@ -1373,6 +1375,11 @@ export class TacsimPortStore {
       return;
     }
     if (action === "ui:open_trade") {
+      this.openModal("trade");
+      return;
+    }
+    if (action === "ui:open_yard") {
+      this.wantsYard = true;
       this.openModal("trade");
       return;
     }

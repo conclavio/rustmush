@@ -4386,7 +4386,7 @@ namespace TacSim.Core
 
             actions.Add(("Read Terms (+coop)", () => ExecutePlayerCommand("+coop")));
             actions.Add((TacSimCoopOffer.SignOn, () => Hud.CoopOffer.Press()));
-            actions.Add(("Refit Dray-P (+coop/refit prospector)", () => ExecutePlayerCommand("+coop/refit prospector")));
+            actions.Add(("Show the Co-op Yard", () => ExecutePlayerCommand("ui:open_yard")));
             Hud.ShowDetailModal(
                 "CO-OP FIRST CAPTAIN DESK",
                 $"{questBanner}{charterBlock}",

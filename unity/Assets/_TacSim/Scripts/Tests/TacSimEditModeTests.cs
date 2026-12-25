@@ -15693,7 +15693,7 @@ namespace TacSim.Tests
                 bool foundRefitQ = false;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
-                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Refit Dray-P")
+                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Co-op Yard")
                         foundRefitQ = true;
                 }
                 Assert.IsTrue(foundRefitQ, "Registry quick actions must badge [Q] Refit Dray-P on Step 5");
@@ -19102,7 +19102,7 @@ namespace TacSim.Tests
                 {
                     string lbl = hud.GetQuickActionLabelForTests(i);
                     if (lbl == "[Q] Clear Hold (Exchange)") hasClearQ = true;
-                    if (lbl == "[Q] Refit Dray-P") hasRefitQ = true;
+                    if (lbl == "[Q] Co-op Yard") hasRefitQ = true;
                 }
                 Assert.IsTrue(hasClearQ, "Registry quick actions should badge [Q] Clear Hold (Exchange) while hold is non-empty");
                 Assert.IsFalse(hasRefitQ, "Registry quick actions should not badge [Q] Refit Dray-P while hold is non-empty");
@@ -19132,7 +19132,7 @@ namespace TacSim.Tests
                 bool readyRefitQ = false;
                 for (int i = 0; i < hud.QuickActionSlotCount; i++)
                 {
-                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Refit Dray-P")
+                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Co-op Yard")
                         readyRefitQ = true;
                 }
                 Assert.IsTrue(readyRefitQ, "Registry quick actions should badge [Q] Refit Dray-P once hold is clear");
@@ -20237,7 +20237,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                Assert.AreEqual("[Q] Refit Dray-P", hud.GetQuickActionLabelForTests(2));
+                Assert.AreEqual("[Q] Co-op Yard", hud.GetQuickActionLabelForTests(2));
                 var refitReadyCol = hud.GetQuickActionColorForTests(2);
                 Assert.Greater(refitReadyCol.g, 0.30f);
                 Assert.Less(refitReadyCol.r, 0.15f);

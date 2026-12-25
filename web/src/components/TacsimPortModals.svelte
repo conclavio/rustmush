@@ -747,6 +747,8 @@
         exchangeQuickFilter = "all";
         exchangeShowSpreads = false;
         exchangeSpreadsFromHere = false;
+        if (app.tacsim.wantsYard) void showYard();
+        app.tacsim.wantsYard = false;
       } else if (opened === "inventory") {
         selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
         invCategory = "all";
@@ -10112,7 +10114,7 @@
                 {#if questCoopAction.kind === "refit" && refitHoldReadiness && !refitHoldReadiness.ready}
                   [CLEAR HOLD FIRST]
                 {:else if questCoopAction.kind === "refit" && refitHoldReadiness?.ready}
-                  [READY TO REFIT]
+                  [HOLD CLEAR]
                 {:else}
                   [QUEST]
                 {/if}{questStepTag}
@@ -10135,9 +10137,9 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => onCmd(questCoopAction.command)}
+                  onclick={showYard}
                 >
-                  Refit Dray-P Now
+                  Show the Co-op Yard
                 </button>
               {/if}
             {:else}
@@ -10146,7 +10148,7 @@
           </div>
           {#if refitHoldReadiness}
             <div class="refit-check-strip" class:ready={refitHoldReadiness.ready} aria-label="refit hold readiness">
-              <span class="qtag">{refitHoldReadiness.ready ? "[READY TO REFIT]" : "[CLEAR HOLD FIRST]"}</span>
+              <span class="qtag">{refitHoldReadiness.ready ? "[HOLD CLEAR]" : "[CLEAR HOLD FIRST]"}</span>
               <span class:ok={refitHoldReadiness.cargoEmpty}>
                 {refitHoldReadiness.cargoEmpty
                   ? "✓ Cargo empty"
@@ -10295,13 +10297,7 @@
         </section>
         <div class="act-row">
           <button type="button" class="ghost" onclick={() => onCmd("+coop")}>Read Terms (+coop)</button>
-          <button
-            type="button"
-            class={questCoopAction?.kind === "refit" && (!refitHoldReadiness || refitHoldReadiness.ready) ? "qbtn-gold" : "ghost"}
-            onclick={() => onCmd("+coop/refit prospector")}
-          >
-            Refit Dray-P (+coop/refit prospector)
-          </button>
+          <button type="button" class="ghost" onclick={showYard}>Show the Co-op Yard</button>
         </div>
 
       {:else if modal === "npc" && app.tacsim.focusedNpc}

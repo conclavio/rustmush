@@ -1979,8 +1979,9 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   again after each act and each walk.
 - **The quest guide sends no refit from these windows.** It still says whether the hold is clear of cargo, because it leads the
   player to a buyer. It no longer says "ready to refit", and its button shows the desk. So do the buttons of the
-  conversation with a steward, and in Unity those of the target frame and the yard's service desk. Left as they are: the window of
-  the Co-op, which CL.39 changes, and the quick actions and the quest tracker, which send the quest's command as if it was typed.
+  conversation with a steward, those of the window of the Co-op, the quick actions of the Registry and the quest tracker of the
+  web, and in Unity those of the target frame and the yard's service desk. The quest journal and the search box only put the
+  command in the box, where the player sends it.
 - **The terminal has no such desk and gets none.** Its quest line tells of the hold and offers the command.
 - **The decoy canister** (CL.13b) is a job of the bay like any other. All three clients show it by the server's
   words; a magazine without a good says no more what is in it. The munitions planner of the web and of Unity has it,

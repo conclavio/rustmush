@@ -90,6 +90,19 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheWindowOfTheCoop_LeadsToTheYard_AndSendsNothing()
+        {
+            OpenClient();
+            _coord.DispatchCommandForTests("ui:open_coop_enrol");
+            Press("Show the Co-op Yard");
+            Follow();
+            Follow();
+            StringAssert.Contains("[CO-OP YARD]", Desk.YardTextForTests);
+            StringAssert.Contains(FleetShip["refit"][0].Str("refit_blocked_text"), Desk.YardTextForTests);
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
         public void TheYard_AsksForHerAgain_WhenHerHoldTheBayOrHerRigsHaveChanged()
         {
             OpenYard();

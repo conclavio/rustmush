@@ -6448,13 +6448,13 @@ namespace TacSim.UI
                     if (refitHoldBlocked)
                     {
                         AddQuickBtn("[Q] Clear Hold (Exchange)", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                        AddQuickBtn("Refit Dray-P", () => OnCommandSubmitted?.Invoke("+coop/refit prospector"));
+                        AddQuickBtn("Co-op Yard", () => OnCommandSubmitted?.Invoke("ui:open_yard"));
                     }
                     else
                     {
                         AddQuickBtn(
-                            questWantsRefit ? "[Q] Refit Dray-P" : "Refit Dray-P",
-                            () => OnCommandSubmitted?.Invoke("+coop/refit prospector"),
+                            questWantsRefit ? "[Q] Co-op Yard" : "Co-op Yard",
+                            () => OnCommandSubmitted?.Invoke("ui:open_yard"),
                             questWantsRefit,
                             questWantsRefit ? QuickActionTone.Ready : QuickActionTone.Default);
                     }

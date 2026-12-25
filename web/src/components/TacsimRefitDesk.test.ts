@@ -66,6 +66,19 @@ it("refits on the second press, which says what it does, and goes out once", asy
   expect(asked()).toEqual([HULLS]);
 });
 
+it("is where a quick action of the Registry leads, and a plain opening still starts on the board", async () => {
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  server.app.tacsim.executeUiOrMushAction("ui:open_yard");
+  await pass();
+  expect(yard()).toBeTruthy();
+  server.app.tacsim.closeModal();
+  await pass();
+  server.app.tacsim.openModal("trade");
+  await pass();
+  expect(screen.queryByLabelText("coop yard")).toBeNull();
+  expect(server.commands).toEqual([]);
+});
+
 it("asks for her again when her hold, the bay or her rigs have changed, for no hint of hers tells of those", async () => {
   await open();
   for (const section of ["port.trade/ship", "port.industry/bay", "port.operations/rigs"]) {
