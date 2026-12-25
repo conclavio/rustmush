@@ -73,7 +73,7 @@ fn to_actor(ctx: &mut Ctx<'_>, text: impl Into<String>) {
 fn event_to_actor(ctx: &mut Ctx<'_>, before: &str, event: &str) {
     let actor = ctx.actor;
     ctx.out
-        .player_text_to_actor(actor, "scene", before, event, "");
+        .player_text_to_actor(actor, "scene", before, event, "", None);
 }
 
 /// The actor's current room, or a user error.

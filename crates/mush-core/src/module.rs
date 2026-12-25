@@ -2498,6 +2498,8 @@ pub struct ModuleTables {
     ticks: Vec<TickReg>,
     panel_feeds: Vec<(SmolStr, SmolStr)>,
     panel_sections: Vec<(SmolStr, SmolStr)>,
+    /// Module owner -> a source of the offers that stand for a player.
+    offer_sources: Vec<(SmolStr, crate::panel_offers::OfferSource)>,
     query_handlers: HashMap<SmolStr, (SmolStr, Arc<dyn QueryHandler>)>,
     invoke_handlers: HashMap<SmolStr, (SmolStr, Arc<dyn InvokeHandler>)>,
     /// Canonical module owner -> its read-only recovery diagnostics.
@@ -3016,6 +3018,12 @@ impl Registry {
     #[must_use]
     pub fn panel_sections(&self) -> &[(SmolStr, SmolStr)] {
         &self.mods.panel_sections
+    }
+
+    /// Every source of offers, with its owning module.
+    #[must_use]
+    pub(crate) fn offer_sources(&self) -> &[(SmolStr, crate::panel_offers::OfferSource)] {
+        &self.mods.offer_sources
     }
 
     /// Resolve the module owner of a closed request family.
@@ -5210,6 +5218,22 @@ impl<'a> Registrar<'a> {
         Ok(crate::panel_changes::PanelSectionHandle::new(section))
     }
 
+    /// Register a source of `panel.offers`: which offers of one kind stand for a player now
+    /// ([`panel_offers`](crate::panel_offers)).
+    pub fn panel_offers(
+        &mut self,
+        source: impl Fn(&HookReadContext<'_>, ObjId) -> Vec<crate::panel_offers::PanelOffer>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        let module = self.module.clone();
+        self.reg
+            .tables_mut()
+            .offer_sources
+            .push((module, Arc::new(source)));
+    }
+
     /// Register a handler for the finite typed request family: one of the
     /// module-owned services of `mush_proto::InvokeRequest` — `mind`, and
     /// since doc 31 cut UD.2 `unit_design` (`legal_action` is the gateway's,
@@ -6840,7 +6864,7 @@ impl Ctx<'_> {
         actor: ObjId,
         severity: mush_proto::NoticeSeverity,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         let now_ms = self.w.now().saturating_mul(1000);
@@ -6853,7 +6877,7 @@ impl Ctx<'_> {
         &mut self,
         actor: ObjId,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice(
@@ -6870,7 +6894,7 @@ impl Ctx<'_> {
         &mut self,
         actor: ObjId,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice(
@@ -6887,7 +6911,7 @@ impl Ctx<'_> {
         &mut self,
         actor: ObjId,
         category: &'static str,
-        text: impl Into<String>,
+        text: impl Into<mush_proto::RichText>,
         action: Option<(&str, &str)>,
     ) {
         self.notice(

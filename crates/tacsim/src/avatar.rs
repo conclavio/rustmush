@@ -929,8 +929,15 @@ fn avatar_command(feed: &PanelFeedHandle, ctx: &mut Ctx<'_>) -> Result<(), CmdEr
     }
     match own_description(ctx.w, ctx.actor) {
         Some(own) => {
-            ctx.out
-                .player_text_to_actor(ctx.actor, "system", "Your own description: ", own, "");
+            let author = Some(mush_core::obj_ref(ctx.w, ctx.actor));
+            ctx.out.player_text_to_actor(
+                ctx.actor,
+                "system",
+                "Your own description: ",
+                own,
+                "",
+                author,
+            );
         }
         None => {
             ctx.out.info(

@@ -8,7 +8,7 @@ use super::onboarding_quests::{giver, pump, visit};
 use super::port_feed_samples::port_sample::hold_sample;
 use super::*;
 use serde_json::{Value, json};
-use support::{NO_ERRAND, mark_over, pull_feed, said_of_work};
+use support::{NO_ERRAND, mark_over, pull_feed, row_of_offer, said_of_work};
 
 /// The room ids and the marks of the frames that `events` push to `reader`.
 pub(super) fn pushed(events: &[(Audience, OutputEvent)], reader: ObjId) -> Vec<Value> {
@@ -341,4 +341,180 @@ fn a_person_with_a_quest_under_way_names_it() {
     assert_eq!(mark_over(&mut rig.tw, reader, ilse), None);
     let (answer, _) = command(&mut rig, reader, &format!("+quest/offer #{}", ilse.0));
     assert!(answer.contains(NO_ERRAND), "{answer}");
+}
+
+/// **What a port offers in words stands in `panel.offers` as data** (doc 53 unit CL.10a): a price, a
+/// fare, a hire, a survey and a quest, to the one who was told and to nobody else. One that a feed has
+/// a row for points at that row alone. Each is taken by its own command, and then it is gone. The
+/// frame with all five is the clients' sample.
+#[test]
+#[allow(clippy::too_many_lines)] // one story, in order
+fn what_is_offered_in_words_stands_as_data_until_it_is_taken() {
+    let mut rig = stocked();
+    let (reader, _) = passengers::charter(&mut rig, "Reader", 941, "Bar Moth");
+    let other = pilot(&mut rig, "Other", 942);
+    let _ = run(
+        &mut rig.tw,
+        GOD,
+        &format!("@account/open #{}=tacsim.credit", reader.0),
+    );
+    assert_eq!(rig.tw.panel_offers(reader), Vec::<Value>::new());
+
+    // The words: at the exchange, and then in the bar.
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    teleport(&mut rig.tw, reader, exchange);
+    let asked = json!({ "sections": ["listings"] });
+    let trade = pull_feed(&mut rig.tw, reader, "port.trade", asked);
+    let listings = trade["listings"].as_array().unwrap();
+    let ask = listings
+        .iter()
+        .find(|row| row["side"] == "ask" && row["good"] == "metals")
+        .unwrap();
+    let quote = format!("+market/quote {}=1", ask["id"]);
+    let (said, _) = command(&mut rig, reader, &quote);
+    assert!(said.contains("+market/accept #"), "{said}");
+    let _ = run(&mut rig.tw, reader, "+survey ahuna-a");
+    let ma = giver(&rig.tw, "quest.ma_connections");
+    visit(&mut rig, reader, ma);
+    let bar = rig.tw.world().get(reader).unwrap().location.unwrap();
+    let frame = pull_feed(&mut rig.tw, reader, "tacsim.marks", json!({}));
+    let marks = frame["marks"].as_array().unwrap();
+    for kind in ["available", "passenger", "crew_hire"] {
+        let mark = marks.iter().find(|mark| mark["marker"] == kind).unwrap();
+        let _ = command(&mut rig, reader, mark["command"].as_str().unwrap());
+    }
+
+    let told = rig.tw.panel_offers(reader);
+    assert_eq!(rig.tw.panel_offers(other), Vec::<Value>::new());
+    let of = |told: &[Value], verb: &str| -> Option<Value> {
+        told.iter().find(|offer| offer["verb"] == verb).cloned()
+    };
+    for (verb, act) in [
+        ("accept_quote", "spending"),
+        ("hire_crew", "spending"),
+        ("accept_survey", "plain"),
+        ("accept_quest", "plain"),
+    ] {
+        let offer = of(&told, verb).unwrap_or_else(|| panic!("no {verb}: {told:?}"));
+        assert_eq!(offer["act"], act);
+        for own in ["from", "terms", "can_accept", "accept_blocked_text"] {
+            assert_eq!(offer[own], Value::Null, "{verb} has no copy of {own}");
+        }
+        let row = row_of_offer(&mut rig.tw, reader, &offer);
+        let words = offer["command"].as_str().unwrap();
+        let named = match verb {
+            "accept_quote" => row["state"] == "open" && offer["ends"]["at"] == row["expires_utc"],
+            "hire_crew" => words.ends_with(row["terms_hash"].as_str().unwrap()),
+            "accept_survey" => row["can_take"] == true && words == "+survey/accept ahuna-a go",
+            _ => row["accept_cmd"].is_string(),
+        };
+        assert!(named, "{offer} and {row}");
+    }
+    let fare = of(&told, "accept_fare").unwrap();
+    assert_eq!(
+        (&fare["row"], &fare["act"]),
+        (&Value::Null, &json!("plain"))
+    );
+    assert_eq!(fare["can_accept"], true, "{fare}");
+    assert!(fare["terms"]["fare_minor"].as_i64() > Some(0), "{fare}");
+    assert_eq!(fare["terms"]["hull_name"], "Bar Moth");
+    assert_eq!(fare["terms"]["to"]["port"], "stickney_port");
+    let sample = json!({
+        "schema": { "id": "panel.offers", "version": 1, "retain": "latest" },
+        "offers": { "rows": told, "total": told.len(), "truncated": false },
+    });
+    hold_sample("panel_offers.json", &sample, &["/offers/rows"]).unwrap();
+
+    // Out of the bar the fare stands and says why it cannot be taken. Those who are left behind offer
+    // nothing: their rows are gone too. The survey and the price know no room.
+    teleport(&mut rig.tw, reader, exchange);
+    let away = rig.tw.panel_offers(reader);
+    let fare_away = of(&away, "accept_fare").unwrap();
+    assert_eq!(fare_away["can_accept"], false, "{fare_away}");
+    let (said, _) = command(&mut rig, reader, fare["command"].as_str().unwrap());
+    let why = fare_away["accept_blocked_text"].as_str().unwrap();
+    assert_eq!(said.trim(), why, "the command says the same");
+    assert_eq!((&fare_away["id"], away.len()), (&fare["id"], 3), "{away:?}");
+    teleport(&mut rig.tw, reader, bar);
+
+    // Each command takes its offer up. The hire has its story in `ex7_wages`.
+    for verb in ["accept_quest", "accept_fare", "accept_survey"] {
+        let before = rig.tw.panel_offers(reader);
+        let offer = of(&before, verb).unwrap_or_else(|| panic!("no {verb}: {before:?}"));
+        let line = offer["command"].as_str().unwrap();
+        let (said, queued) = command(&mut rig, reader, line);
+        assert!(!queued.is_empty(), "{line}: {said}");
+        land_all(&mut rig, &queued);
+        // What it leaves to the tick, as the escrow of a survey is.
+        let (_, queued) = fire(&mut rig);
+        land_all(&mut rig, &queued);
+        let after = rig.tw.panel_offers(reader);
+        let left = after.iter().any(|now| now["id"] == offer["id"]);
+        assert!(!left, "{verb} was taken: {after:?}");
+    }
+
+    // Time ends the price.
+    let price = of(&rig.tw.panel_offers(reader), "accept_quote").unwrap();
+    let over = price["ends"]["at"].as_i64().unwrap();
+    rig.tw.set_now(over);
+    assert_eq!(of(&rig.tw.panel_offers(reader), "accept_quote"), None);
+}
+
+/// **An offer of somebody in the room is there while both are** (doc 53 unit CL.10a), on one connection:
+/// it goes when the player or the person leaves, and it is back with them. No other offer stands that
+/// would have the list read each second. A survey stands ten minutes after it was read, and then the
+/// sources are left alone.
+#[test]
+fn an_offer_of_the_room_goes_and_comes_with_its_people() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 943);
+    let _ = rig.tw.connect(reader);
+    let ma = giver(&rig.tw, "quest.ma_connections");
+    visit(&mut rig, reader, ma);
+    let bar = rig.tw.world().get(reader).unwrap().location.unwrap();
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    assert_eq!(rig.tw.told_offers(reader), Some(Vec::new()), "the greeting");
+    let verbs = |told: Option<Vec<Value>>| -> Vec<String> {
+        let told = told.expect("a frame");
+        let mut verbs: Vec<_> = told
+            .iter()
+            .map(|offer| offer["verb"].as_str().unwrap().to_owned())
+            .collect();
+        verbs.sort();
+        verbs.dedup();
+        verbs
+    };
+
+    let _ = command(&mut rig, reader, &format!("+quest/offer #{}", ma.0));
+    assert_eq!(verbs(rig.tw.told_offers(reader)), ["accept_quest"]);
+    for (who, home) in [(reader, bar), (ma, bar)] {
+        teleport(&mut rig.tw, who, exchange);
+        assert_eq!(rig.tw.told_offers(reader), Some(Vec::new()), "#{}", who.0);
+        assert_eq!(rig.tw.told_offers(reader), None);
+        teleport(&mut rig.tw, who, home);
+        assert_eq!(verbs(rig.tw.told_offers(reader)), ["accept_quest"]);
+    }
+
+    let _ = command(&mut rig, reader, "+sortie/crew");
+    assert_eq!(
+        verbs(rig.tw.told_offers(reader)),
+        ["accept_quest", "hire_crew"]
+    );
+    teleport(&mut rig.tw, reader, exchange);
+    assert_eq!(rig.tw.told_offers(reader), Some(Vec::new()));
+    teleport(&mut rig.tw, reader, bar);
+    assert_eq!(
+        verbs(rig.tw.told_offers(reader)),
+        ["accept_quest", "hire_crew"]
+    );
+
+    teleport(&mut rig.tw, reader, exchange);
+    let _ = run(&mut rig.tw, reader, "+survey ahuna-a");
+    let told = rig.tw.told_offers(reader);
+    let over = told.as_ref().unwrap()[0]["ends"]["at"].as_i64().unwrap();
+    assert_eq!(verbs(told), ["accept_survey"]);
+    rig.tw.set_now(over);
+    assert_eq!(rig.tw.told_offers(reader), Some(Vec::new()));
+    let due = mush_core::panel_offers::next_due_unix_ms(rig.tw.world());
+    assert_eq!(due, None);
 }

@@ -12637,8 +12637,10 @@ async fn a_frozen_world_clock_does_not_hold_back_panel_changed() {
     for outage in [true, false] {
         let mut registry = base_registry();
         mush_core::panel_changes::register(&mut registry).expect("a free feed name");
+        mush_core::panel_offers::register(&mut registry).expect("a free feed name");
         let mut toy = mush_core::Registrar::new(&mut registry, "toy");
         let rows = toy.panel_section("toy/rows").expect("a free section");
+        toy.panel_offers(|_, _| Vec::new());
         toy.command(
             CommandSpec {
                 name: "+put".into(),
@@ -12714,6 +12716,17 @@ async fn a_frozen_world_clock_does_not_hold_back_panel_changed() {
         assert!(world.reattach(vec![held]).await);
         tokio::time::sleep(A_SECOND).await;
         assert_eq!(told(), [json!({})], "outage {outage}");
+        // And so do the frames of `panel.offers` (unit CL.10a): the greeting came once.
+        let greeted = {
+            let sends = recorder.sends.lock().expect("recording gateway poisoned");
+            let events = sends.iter().map(|(_, event)| event.as_ref());
+            events
+                .filter(|event| {
+                    matches!(event, OutputEvent::Panel { feed, .. } if feed == "panel.offers")
+                })
+                .count()
+        };
+        assert_eq!(greeted, 1, "outage {outage}");
 
         // The countdown after an outage refuses what a player does. A freeze by staff does not.
         if !outage {

@@ -178,6 +178,20 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
     );
     assert!(made["can_withdraw"].is_null(), "{made}");
     assert_eq!(shop_agrees(&mut world, third)["offers"]["total"], 0);
+    // The same offer stands for the buyer in `panel.offers`, and points at the row (unit CL.10a).
+    let offered = world.rig.tw.panel_offers(buyer);
+    let [offer] = offered.as_slice() else {
+        panic!("one offer: {offered:?}");
+    };
+    assert_eq!(offer["verb"], "buy_core");
+    assert_eq!(offer["command"], format!("+core/accept #{}=go", core.0));
+    assert_eq!(offer["ends"]["at"], made["lapses_ic"]);
+    let row = crate::support::row_of_offer(&mut world.rig.tw, buyer, offer);
+    assert_eq!(row["price_minor"], price);
+    for nobody in [pilot, third] {
+        let theirs = world.rig.tw.panel_offers(nobody);
+        assert!(theirs.is_empty(), "{theirs:?}");
+    }
 
     // 2. A third party: the verb answers there is no offer for them, and the action itself,
     // typed straight to the provider, is refused. Nothing paid or moved.

@@ -3723,9 +3723,11 @@ async fn run(
             };
         let next_due = if clock_frozen {
             // No tick runs now, and players still act: the loop sends their
-            // `panel.changed` frames itself (doc 53 unit CL.19a).
+            // `panel.changed` and `panel.offers` frames itself (doc 53 units CL.19a and CL.10a).
             let panel_changes_due = mush_core::panel_changes::next_due_unix_ms(&engine.world);
-            outage_wake_due.into_iter().chain(panel_changes_due).min()
+            let panel_offers_due = mush_core::panel_offers::next_due_unix_ms(&engine.world);
+            let dues = [outage_wake_due, panel_changes_due, panel_offers_due];
+            dues.into_iter().flatten().min()
         } else {
             engine.sched.next_due()
         };
@@ -4797,6 +4799,7 @@ async fn run(
                                 &mut out,
                             )
                         );
+                        guarded!("panel_offers", engine.send_panel_offers(&mut out));
                     } else {
                         guarded!(
                             "fire_due",

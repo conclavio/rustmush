@@ -21,7 +21,10 @@ use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
 use mush_core::panel_wire::{FeedFrame, Sections, capped, decode_closed_params, panel_reply};
-use mush_core::{CmdError, ObjId, PanelSectionHandle, QueryHandler, World};
+use mush_core::{
+    CmdError, HookReadContext, ObjId, OfferBody, OfferEnd, OfferVerb, PanelOffer,
+    PanelSectionHandle, QueryHandler, World,
+};
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -65,6 +68,7 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     // Never pushed, so the handle is dropped.
     drop(reg.panel_feed(PARTY_FEED)?);
     reg.query_handler(PARTY_FEED, Arc::new(PartyQuery))?;
+    reg.panel_offers(invitations_held);
     reg.state(counts);
     Ok(())
 }
@@ -116,6 +120,27 @@ fn parties(w: &World, store: &PartyStore, who: ObjId) -> Value {
 fn invitations(w: &World, store: &PartyStore, who: ObjId) -> Value {
     let inviting = store.live_parties().filter(|p| is_inviting(p, who));
     capped(inviting.collect(), LIST_CAP, |p| invitation_row(w, p, who))
+}
+
+/// The invitations of `who`, for `panel.offers`: each points at its row here.
+fn invitations_held(hook: &HookReadContext<'_>, who: ObjId) -> Vec<PanelOffer> {
+    let store = hook.world().module_state::<PartyStore>();
+    let inviting = store.into_iter().flat_map(PartyStore::live_parties);
+    let held = inviting.filter_map(|p| Some((p, p.invitation_of(who)?)));
+    held.map(|(p, invitation)| PanelOffer {
+        verb: OfferVerb::JoinParty,
+        key: format!("{}.{}", p.id, invitation.expires_at),
+        command: format!("+party/accept {}", p.id),
+        ends: Some(OfferEnd::Utc(invitation.expires_at)),
+        body: OfferBody::Row {
+            feed: PARTY_FEED,
+            section: Some(INVITATIONS),
+            params: json!({}),
+            list: INVITATIONS,
+            row: json!({ "party.id": p.id }),
+        },
+    })
+    .collect()
 }
 
 /// One party, to its member `who`.
