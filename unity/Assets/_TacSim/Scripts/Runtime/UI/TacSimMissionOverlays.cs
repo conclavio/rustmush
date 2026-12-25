@@ -8073,7 +8073,8 @@ namespace TacSim.UI
             _arenaBannerText.supportRichText = false;
             SetRect(_arenaBannerText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-420f, -206f), new Vector2(420f, -166f));
 
-            var tacCard = CreatePanel(_arenaBattleHudRoot.transform, "ArenaContactsPanel", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-390f, -422f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.12f, 0.90f));
+            var tacCard = CreatePanel(_arenaBattleHudRoot.transform, "ArenaContactsPanel", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-390f, -422f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.12f, 0.45f));
+            CreatePanel(tacCard.transform, "ContactsHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -32f), Vector2.zero, new Color(0.06f, 0.13f, 0.21f, 0.96f));
             var cHdr = CreateTxt(tacCard.transform, "CONTACTS", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.90f, 1f));
             SetRect(cHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.32f, 1f), new Vector2(10f, -28f), new Vector2(-2f, -4f));
 
@@ -10772,6 +10773,8 @@ namespace TacSim.UI
             return true;
         }
 
+        internal int ShownContactRows { get; private set; }
+
         private void UpdatePooledContactRows(ArenaCockpitState s)
         {
             if (_contactRowPool.Count == 0) return;
@@ -10907,6 +10910,7 @@ namespace TacSim.UI
                 if (slot.Root != null && !slot.Root.activeSelf) slot.Root.SetActive(true);
             }
 
+            ShownContactRows = shown;
             for (int r = shown; r < _contactRowPool.Count; r++)
             {
                 if (_contactRowPool[r].Root != null && _contactRowPool[r].Root.activeSelf)

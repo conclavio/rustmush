@@ -3994,6 +3994,7 @@ namespace TacSim.UI
             if (_hudRoot != null && Room != null)
             {
                 LayOutChat();
+                Room.NoContacts = Overlays.ShownContactRows == 0;
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 Room.FitCard(DisplayOptions?.Card);
                 SyncBugReportChip();

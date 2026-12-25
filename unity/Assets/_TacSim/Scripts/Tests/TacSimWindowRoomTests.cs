@@ -184,12 +184,19 @@ namespace TacSim.Tests
             typeof(TacSimHudController).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stage.Hud, null);
 
         [Test]
-        public void EachFrameSetsTheSecondBugButton()
+        public void EachFrameSetsTheSecondBugButton_AndTheHeightOfTheContacts()
         {
             With("options-display", (stage, _) =>
             {
                 LateUpdate(stage);
                 Assert.IsTrue(stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip").gameObject.activeSelf);
+            });
+            With("cockpit-seat", (stage, room) =>
+            {
+                Assert.Greater(stage.Hud.Overlays.ShownContactRows, 0);
+                room.NoContacts = true;
+                LateUpdate(stage);
+                Assert.IsFalse(room.NoContacts);
             });
         }
 
@@ -199,6 +206,29 @@ namespace TacSim.Tests
             room.Arrange(Small, false);
             stage.Hud.SyncBugReportChip();
             Assert.IsFalse(stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip").gameObject.activeSelf);
+        });
+
+        [Test]
+        public void ContactsWithoutARowAreOnlyAHeader_AndTheGroundShowsThrough() => With("cockpit-seat", (stage, room) =>
+        {
+            var contacts = room.Named("ArenaContactsPanel");
+            room.NoContacts = true;
+            room.Arrange(Large, false);
+            Assert.AreEqual(TacSimWindowRoom.NoContactsHeight, room.Place(contacts, Large).height, 0.01f);
+            room.NoContacts = false;
+            room.Arrange(Large, false);
+            Assert.Greater(room.Place(contacts, Large).height, 300f);
+            foreach (string name in new[] { "ArenaContactsPanel", "TacticalOverviewDrawer" })
+                Assert.Less(room.Named(name).GetComponent<Image>().color.a, 0.5f, name);
+
+            var overview = stage.Hud.TacticalOverview;
+            var drawer = room.Named("TacticalOverviewDrawer");
+            float Height() => drawer.offsetMax.y - drawer.offsetMin.y;
+            overview.BindControllers(null, null, null);
+            overview.SyncOverview(TacSimActiveStage.SimulatorArena, forceImmediate: true);
+            Assert.AreEqual(24f, Height(), 0.01f, "nothing in range");
+            overview.SetFilter(TacticalOverviewFilter.Primary);
+            Assert.Greater(Height(), 200f, "the player can take the filter off again");
         });
 
         [Test]
