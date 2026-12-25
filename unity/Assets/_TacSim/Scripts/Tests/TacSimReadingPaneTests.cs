@@ -81,7 +81,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheAnswerToAWindowsOwnQueryStaysOutOfThePane()
+        public void APaneShowsTheAnswerToItsOwnPress()
         {
             var squad = _coord.Hud.SocialModal;
             squad.SetActiveHullId("#91");
@@ -90,9 +90,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+hull/box #91 24", _sent.Last());
             Server("06-01 08:00 out · surface from the bay of Phoenix", "  Valkyrie · Class I · governed · license active · seal 1a2b3c4d");
             StringAssert.Contains("seal 1a2b3c4d", squad.BlackBoxSnapshot);
-
-            _coord.Hud.AppendModalResponseLine("Parties you are in:", unasked: true);
-            StringAssert.DoesNotContain("Parties you are in:", squad.BlackBoxSnapshot);
 
             squad.SetOpen(false);
             squad.SetOpen(true, SocialModalTab.QuartersRelay);
@@ -116,12 +113,21 @@ namespace TacSim.Tests
             var kira = new MushObjRef { Id = "#12", Name = "Kira" };
             foreach (string kind in new[] { "say", "pose", "emit" })
                 _coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = kind, Actor = kira, Text = "The Registry holds your hull." });
-            _coord.SimulateServerSystemLineForTests("[NOTICE] The game restarts in 5 minutes.", playerText: PlayerText.Whole);
-            Server("MAIL: Message 3 in inbox", "From: Kira", "----", "You owe a fine.", "----");
+            _coord.SimulateServerSystemLineForTests("[NOTICE] The game restarts in 5 minutes.", playerText: PlayerText.Whole, unasked: true);
             Assert.AreEqual(record, world.RecordSummarySnapshot);
 
             Server("The Registry holds the core fitted on the Phoenix impounded.");
             StringAssert.Contains("impounded", world.RecordSummarySnapshot, "the pane still shows what the server answers");
+            _coord.SimulateServerSystemLineForTests("  Mara says it is hers.", playerText: PlayerText.Whole);
+            StringAssert.Contains("Mara says it is hers.", world.RecordSummarySnapshot, "a recap is another person's words");
+
+            // Whoever opens a letter ends the answer, and the letter is in the log whole.
+            _coord.DispatchCommandForTests("@mail id:3");
+            Server("MAIL: Message 3 in inbox", "----");
+            _coord.SimulateServerSystemLineForTests("You owe a fine.", playerText: PlayerText.Whole);
+            Server("----");
+            StringAssert.DoesNotContain("You owe a fine.", world.RecordSummarySnapshot);
+            StringAssert.Contains("You owe a fine.", _coord.Hud.ChatLogSnapshot);
         }
 
         [Test]

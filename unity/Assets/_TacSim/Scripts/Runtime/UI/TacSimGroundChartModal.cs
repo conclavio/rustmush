@@ -315,9 +315,8 @@ namespace TacSim.UI
         private Text _bestSitePlanBtnLbl;
         private string _bestSitePlanVenue = string.Empty;
         private string _bestSitePlanLetter = string.Empty;
-        // Review B-86: Receipt-paced sequential batch queue for multi-claim renewals.
+        /// <summary>The run that renews several claims.</summary>
         public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
-        public bool NotifyBatchReceiptForTests() => BatchQueue.NotifyReceipt();
 
         private Button _renewClaimBtn;
         private Text _renewClaimBtnLbl;
@@ -994,7 +993,7 @@ namespace TacSim.UI
             _questReturnPortId = string.Empty;
             _questReturnBlocked = false;
             _questRestockCmd = string.Empty;
-            BatchQueue.Clear();
+            BatchQueue.Stop(null);
             _renewable.Clear();
             _workClaimCmd = string.Empty;
             _claimRows?.Forget();
@@ -1102,8 +1101,7 @@ namespace TacSim.UI
             _overlay.SetActive(open);
             if (!open)
             {
-                // Review B-152 / B-172: Clear pending claim renewal batch when modal closes.
-                BatchQueue.Clear();
+                BatchQueue.Stop("The window closed.");
                 _twice.Disarm();
                 return;
             }

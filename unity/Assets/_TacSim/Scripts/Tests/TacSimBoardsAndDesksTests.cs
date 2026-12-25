@@ -139,21 +139,6 @@ namespace TacSim.Tests
             ""port_name"": ""{ShippedLane.Ports[venue].Name}"", ""best_{side}_minor"": {price}, ""best_{side}_qty"": {qty}, ""is_current_port"": false }}";
 
         [Test]
-        public void APageOnAJobBoard_IsNoOfferThatTheServerForgotToMark()
-        {
-            string[] Listing(string name) => new[]
-            {
-                $"Crew: {Hire}. Pays 10.00cr to open.",
-                Take.Replace("{term}", "a daily wage").Replace("{poster}", name)
-                    .Replace("{take}", One(Wages, @"BOARD_TAKE: &str = ""([^""]+)""").Replace("{name}", name))
-            };
-            var lines = Listing("Mara Vale").Concat(Listing("Mara Quint")).ToList();
-            // The server marks no page as its offer. A command that it did not mark still draws no card.
-            Assert.IsFalse(TacSimEconomyParsers.IsUnofferedJobLine(lines[1], null), "B-060");
-            Assert.IsTrue(TacSimEconomyParsers.IsUnofferedJobLine("  due today; posted by Mara. Take it: +haul/accept 1", null));
-        }
-
-        [Test]
         public void APortIsKnownByItsWholeName()
         {
             CollectionAssert.AreEquivalent(ShippedLane.Ports.Keys, TacSimTradeAndShipState.Venues.Select(v => v.Id), "B-082");

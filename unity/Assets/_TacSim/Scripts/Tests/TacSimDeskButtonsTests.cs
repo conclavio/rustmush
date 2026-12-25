@@ -58,7 +58,7 @@ namespace TacSim.Tests
             _hud.BindTradeState(trade);
             _hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
             _hud.SwitchTradeTerminalTab(tab, autoQuery: false);
-            _hud.EconomyPanels.IngestTabEchoLines(tab, lines);
+            _hud.EconomyPanels.ShowTabLog(tab, lines);
             _sent.Clear();
             return _hud.EconomyPanels;
         }
@@ -89,16 +89,6 @@ namespace TacSim.Tests
             ""ship"": {{ ""hull_id"": ""#77"", ""hull_name"": ""Lark"", ""docked"": true, ""port"": ""{ShippedLane.Ports[venue].Entry}"",
                 ""stowage"": {{ ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""items"": [{items}] }} }}
         }}");
-
-        [Test]
-        public void ARunOfCollects_GoesOnAfterAnEmptyEscrow()
-        {
-            string empty = One("tacsim/src/port/works.rs", @"""(Order \{\} is closed; its escrow was empty\.)""").Replace("{}", "5");
-            var queue = new TacSimBatchCommandQueue();
-            queue.Enqueue(new[] { "+works/collect 5", "+works/collect 6" }, _sent.Add);
-            queue.ObserveServerLine(empty);
-            CollectionAssert.AreEqual(new[] { "+works/collect 5", "+works/collect 6" }, _sent, "B-260");
-        }
 
         [Test]
         public void TheQuestFilter_AsksTheChosenBoard()

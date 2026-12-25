@@ -20,9 +20,6 @@ namespace TacSim.Tests
                 TacSimEconomyParsers.FormatMindProveCommand("my scout@2", "Standard/Hunter", 31, "HOLD", 3, "42"));
             Assert.AreEqual("@mind/cancel 9", TacSimEconomyParsers.FormatMindCancelCommand("9"));
             Assert.AreEqual("@mind/forget 9", TacSimEconomyParsers.FormatMindForgetCommand("9"));
-
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/doctrine Hunter"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("@mind/file scout@4=Belt Scout"));
         }
 
         [Test]

@@ -762,61 +762,27 @@ namespace TacSim.Tests
             }
         }
 
-        /// <summary>The treasury reads a feed, so a line of its commands is no answer that a window waits for (CL.39).</summary>
+        /// <summary>No window waits for a line, so each line of the server is in the log, whatever window is open.</summary>
         [Test]
-        public void WhatTheTreasuryPrintsIsShown_AlsoWhileTheTradeWindowWaitsForAnotherAnswer()
+        public void EveryLineOfTheServerIsInTheLog_AlsoWhileTheTradeWindowIsOpen()
         {
-            var rootGo = new UnityEngine.GameObject("SilentTreasury_Root");
+            var rootGo = new UnityEngine.GameObject("EveryLine_Root");
             try
             {
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
-                coord.RecordOutboundPendingParsers("+works", isSilent: true);
-                coord.SimulateServerSystemLineForTests("No works orders.");
-                StringAssert.DoesNotContain("No works orders.", coord.Hud.ChatLogSnapshot);
-                // Nor is what another command prints whose desk reads a feed.
+                coord.DispatchCommandForTests("+works");
                 foreach (string line in new[]
                 {
-                    "Order 5: smelt_metals x2, open.", "Quote #88: 5 x metals.", "Bay order 5 is open.", "Listing #301 is withdrawn.", "You hold no charter.",
-                    "Obligation #9 is delinquent.", "Approval required: request #3.", "Account #5 unfrozen.",
-                    "Request filed as job 4 in queue REQ.", "Hold #2 released.", "(store [ECONOMY FROZEN])",
-                    "Contract #5: accepted; escrow #9 placed.",
-                    "Contract #12 is disputed: its escrow is frozen until it is resolved."
+                    "No works orders.", "Nothing is ready.", "#12 is open.", "  held: 200.00cr", "Order 5: smelt_metals x2, open.",
+                    "You arrive at Stickney Yards.", "You're doing that too fast.", "  due today; posted by Mara. Take it: +haul/accept 1"
                 })
                 {
                     coord.SimulateServerSystemLineForTests(line);
                     StringAssert.Contains(line, coord.Hud.ChatLogSnapshot);
                 }
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        /// <summary>Who sends such a command reads its whole answer in the log, also the rows that the guess at silent answers takes.</summary>
-        [TestCase("@account/show #5", "  held: 200.00cr")]
-        [TestCase("@econ/history #5", "  #12 -200.00cr")]
-        [TestCase("@hold/list", "No holds.")]
-        [TestCase("@obligation/list", "No obligations.")]
-        [TestCase("@contract/show #12", "  deliverable 0: 200.00cr")]
-        [TestCase("+coop", "  owed: 200.00cr")]
-        [TestCase("+license", "  fee: 200.00cr")]
-        public void AnAnswerToATreasuryCommandIsShown_AlsoWhileTheTradeWindowWaitsForAnotherAnswer(string command, string line)
-        {
-            var rootGo = new UnityEngine.GameObject("AskedTreasury_Root");
-            try
-            {
-                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
-                coord.RecordOutboundPendingParsers("+works", isSilent: true);
-                coord.SimulateServerSystemLineForTests(line);
-                StringAssert.DoesNotContain(line, coord.Hud.ChatLogSnapshot);
-                coord.RecordOutboundPendingParsers(command, isSilent: false);
-                coord.SimulateServerSystemLineForTests(line);
-                StringAssert.Contains(line, coord.Hud.ChatLogSnapshot);
+                StringAssert.Contains("> +works", coord.Hud.ChatLogSnapshot);
             }
             finally
             {
@@ -825,27 +791,8 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveA_Sanitizer_ClassifiesSilentUiQueries_AndStripsRawOfferTokensFromChatProse()
+        public void WaveA_Sanitizer_StripsRawOfferTokensFromChatProse()
         {
-            // Read-only UI hydration queries are silent; state mutations and chat are never silent.
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works"), "no window sends it by itself any more");
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/jobs haul"), "no window sends it by itself any more");
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/history tacsim:metals"), "no window sends it by itself any more");
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/orders"), "no window sends it by itself any more");
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+sortie/crew"), "no window sends it by itself any more");
-
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works/buy 1"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts/pay 1"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/buy #63=1 go max=20000"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/undock stickney"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("say hello"));
-
-            // Urgent refusals / voyage departures always remain visible in Comms.
-            Assert.IsTrue(TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Clearance granted. Salt Moth is under way."));
-            Assert.IsTrue(TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Refused: insufficient balance."));
-            Assert.IsFalse(TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Works orders (0 open)."));
-
             // Raw HMAC passage quote tokens are stripped cleanly from graphical chat prose.
             const string rawPassage =
                 "I can pay 300.00cr for passage to ceres aboard Phoenix, paid on arrival. If those exact terms suit you, confirm:\n" +
@@ -2355,7 +2302,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("CONFIRM RENEW BLK C: 2,000cr", hud.GroundChart.RenewClaimButtonLabelSnapshot);
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
-                CollectionAssert.Contains(emitted, "+claim/renew ahuna_port C go");
+                CollectionAssert.Contains(hud.GroundChart.BatchQueue.CommandsForTests, "+claim/renew ahuna_port C go");
             }
             finally
             {
@@ -3248,21 +3195,13 @@ namespace TacSim.Tests
 
                 Assert.IsTrue(hud.TriggerExchangeSellAllForTests());
                 Assert.IsFalse(hud.IsExchangeSellAllArmed);
-                // Review B-154 / B-150: Lot 0 dispatches immediately; lot 1 waits for server "Queued." -> "Done."
-                Assert.AreEqual(1, soldCmds.Count);
-                CollectionAssert.Contains(soldCmds, "+market/sell 801=all");
-                Assert.AreEqual(BatchObserveOutcome.Queued, hud.BatchQueue.ObserveServerLine("Queued."));
-                Assert.AreEqual(1, soldCmds.Count);
+                CollectionAssert.AreEqual(new[] { "+market/sell 801=all", "+market/sell 802=all" }, hud.BatchQueue.CommandsForTests);
                 Assert.AreEqual(("SENT", false), (hud.ExchangeSellAllButtonLabelSnapshot, hud.IsExchangeSellAllInteractable));
                 Assert.IsFalse(hud.TriggerExchangeSellAll() || hud.TriggerExchangeSellAll());
-                Assert.AreEqual(BatchObserveOutcome.Advanced, hud.BatchQueue.ObserveServerLine("Done."));
-                Assert.AreEqual(2, soldCmds.Count);
-                CollectionAssert.Contains(soldCmds, "+market/sell 802=all");
                 int asked = 0;
                 hud.OnRefreshTradeRequested += () => asked++;
-                hud.BatchQueue.ObserveServerLine("Queued.");
-                Assert.AreEqual(BatchObserveOutcome.Completed, hud.BatchQueue.ObserveServerLine("Done."));
-                Assert.AreEqual((2, 1), (soldCmds.Count, asked), "the board is read again when the run is over");
+                hud.BatchQueue.Stop(null);
+                Assert.AreEqual(1, asked, "the board is read again when the run is over");
 
                 // 3. Wrecked hull disables Sell All button
                 var spaceGo = new GameObject("WaveMOSpaceStage");
@@ -4735,31 +4674,24 @@ namespace TacSim.Tests
                 Assert.AreEqual("7d Rent: ~56.00cr", hud.InventoryModal.LockerWeeklyRentSummarySnapshot);
                 StringAssert.Contains("7d Rent ~56.00cr", hud.InventoryModal.LockerSummarySnapshot);
 
-                // 2. Locker has 12t remaining -> fits 10t Metal Ore + 2t Carbon Ore; Review B-86 paces batch transfers on server receipts
+                // 2. Locker has 12t remaining -> fits 10t Metal Ore + 2t Carbon Ore
                 Assert.IsTrue(hud.InventoryModal.IsLockerStowAllVisible);
                 Assert.IsTrue(hud.InventoryModal.IsLockerStowAllInteractable);
                 Assert.AreEqual("STOW ALL (2 · 12t) ->", hud.InventoryModal.LockerStowAllLabelSnapshot);
                 Assert.IsTrue(hud.InventoryModal.TriggerLockerStowAllForTests());
-                Assert.AreEqual(1, transfers.Count);
-                Assert.AreEqual("@inv/move 401/metal_ore:10=502", transfers[0]);
+                CollectionAssert.AreEqual(new[] { "@inv/move 401/metal_ore:10=502", "@inv/move 401/carbon_ore:2=502" }, hud.InventoryModal.BatchQueue.CommandsForTests);
                 Assert.IsFalse(hud.InventoryModal.IsLockerStowAllInteractable || hud.InventoryModal.IsLockerLoadAllInteractable);
                 Assert.IsFalse(hud.InventoryModal.TriggerLockerLoadAllForTests());
-                Assert.AreEqual(1, transfers.Count);
-                Assert.IsTrue(hud.InventoryModal.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(transfers, "@inv/move 401/carbon_ore:2=502");
-                hud.InventoryModal.NotifyBatchReceiptForTests();
+                hud.InventoryModal.BatchQueue.Stop(null);
 
-                // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold's 84t remaining mass (receipt-paced)
-                transfers.Clear();
+                // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold's 84t remaining mass
                 Assert.IsTrue(hud.InventoryModal.IsLockerLoadAllVisible);
                 Assert.IsTrue(hud.InventoryModal.IsLockerLoadAllInteractable);
                 Assert.AreEqual("<- LOAD ALL (2 · 8t)", hud.InventoryModal.LockerLoadAllLabelSnapshot);
                 Assert.IsTrue(hud.InventoryModal.TriggerLockerLoadAllForTests());
-                Assert.AreEqual(1, transfers.Count);
-                Assert.AreEqual("@inv/move 502/metals:5=401", transfers[0]);
-                Assert.IsTrue(hud.InventoryModal.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(transfers, "@inv/move 502/volatiles:3=401");
-                hud.InventoryModal.NotifyBatchReceiptForTests();
+                CollectionAssert.AreEqual(new[] { "@inv/move 502/metals:5=401", "@inv/move 502/volatiles:3=401" }, hud.InventoryModal.BatchQueue.CommandsForTests);
+                hud.InventoryModal.BatchQueue.Stop(null);
+                CollectionAssert.IsEmpty(transfers);
 
                 // 4. Charter-locked hold disables Stow All with CHARTER LOCKED label
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -5054,17 +4986,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(108, hud.EconomyPanels.FirstRepriceSuggestedCrSnapshot);
                 Assert.AreEqual(0, emitted.Count);
 
-                // 3. Batch Withdraw All Stale (2) requires 2-click confirm, then receipt-paces #42 and #44 while sparing Top-of-Book #43 (Review B-86)
+                // 3. Batch Withdraw All Stale (2) requires 2-click confirm, then runs #42 and #44 and spares Top-of-Book #43
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerWithdrawAllStaleListingsForTests());
                 Assert.IsTrue(hud.EconomyPanels.IsWithdrawAllStaleArmedSnapshot);
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.EconomyPanels.TriggerWithdrawAllStaleListingsForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+market/withdraw 42", emitted[0]);
-                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(emitted, "+market/withdraw 44");
-                CollectionAssert.DoesNotContain(emitted, "+market/withdraw 43");
+                CollectionAssert.AreEqual(new[] { "+market/withdraw 42", "+market/withdraw 44" }, hud.EconomyPanels.BatchQueue.CommandsForTests);
             }
             finally
             {
@@ -5347,7 +5275,7 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                // Batch RENEW ALL (2): Review B-85 2-click confirm + Review B-86 receipt-paced dispatch
+                // Batch RENEW ALL (2): 2-click confirm, then a run of both
                 Assert.IsTrue(hud.GroundChart.IsRenewClaimButtonVisible);
                 Assert.AreEqual(2, hud.GroundChart.RenewableClaimCountSnapshot);
                 Assert.AreEqual("RENEW ALL (2)", hud.GroundChart.RenewClaimButtonLabelSnapshot);
@@ -5356,10 +5284,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("CONFIRM RENEW ALL (2): 4,000cr", hud.GroundChart.RenewClaimButtonLabelSnapshot);
                 Assert.AreEqual(0, emitted.Count);
                 Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+claim/renew ahuna_port C go", emitted[0]);
-                Assert.IsTrue(hud.GroundChart.NotifyBatchReceiptForTests());
-                CollectionAssert.Contains(emitted, "+claim/renew occator_port B go");
+                CollectionAssert.AreEqual(new[] { "+claim/renew ahuna_port C go", "+claim/renew occator_port B go" }, hud.GroundChart.BatchQueue.CommandsForTests);
 
                 // Nothing goes out beside a run, neither its own again nor another, and a run that stops says so.
                 string Footer() => string.Join("\n", rootGo.GetComponentsInChildren<Text>(true).Select(t => t.text));
@@ -5370,18 +5295,17 @@ namespace TacSim.Tests
                 held.onClick.Invoke();
                 Assert.IsFalse(hud.GroundChart.ClaimRowsForTests.Shown.Contains("SENT"), "an act that stays here does not say that it went out");
                 hud.GroundChart.SetClaimsPaneOpen(false);
-                Assert.AreEqual((2, 0), (emitted.Count, hud.GroundChart.BatchQueue.PendingCount));
+                CollectionAssert.IsEmpty(emitted);
                 StringAssert.Contains("Not sent: the commands before this one are still on their way.", Footer());
-                hud.GroundChart.NotifyBatchReceiptForTests();
+                hud.GroundChart.BatchQueue.Stop(null);
                 trade.SupplyRun = new TacSimBatchCommandQueue();
                 trade.SupplyRun.Enqueue(new[] { "+market/buy 1=1" }, _ => { });
                 Assert.IsFalse(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
-                Assert.AreEqual(2, emitted.Count);
-                trade.SupplyRun.Clear();
+                Assert.IsFalse(hud.GroundChart.BatchQueue.IsInFlight);
+                trade.SupplyRun.Stop(null);
                 Assert.IsTrue(hud.GroundChart.TriggerRenewClaimForTests() || hud.GroundChart.TriggerRenewClaimForTests());
-                Assert.AreEqual(3, emitted.Count);
-                hud.GroundChart.BatchQueue.ObserveServerLine("That claim is not yours.", isError: true);
-                StringAssert.Contains("Stopped: That claim is not yours. Not sent: 1.", Footer());
+                hud.GroundChart.BatchQueue.Stop("The connection was lost.");
+                StringAssert.Contains("The connection was lost. 0 of 2 went out. Not sent: +claim/renew ahuna_port C go, +claim/renew occator_port B go.", Footer());
 
                 // 1-click Work Floor navigator targets Kerwan Floor block A (-25t) using canonical venue key (`kerwan`)
                 emitted.Clear();
@@ -5691,14 +5615,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.IsAcceptAllQuotesArmed);
                 Assert.AreEqual("CONFIRM ACCEPT (2)", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
 
-                // Review B-86: Click 2 dispatches quote #701 immediately and holds #702 until server receipt arrives
                 Assert.IsTrue(hud.EconomyPanels.TriggerAcceptAllOpenQuotesForTests());
-                Assert.AreEqual(1, emitted.Count);
-                Assert.AreEqual("+market/accept #701", emitted[0]);
+                CollectionAssert.AreEqual(new[] { "+market/accept #701", "+market/accept #702" }, hud.EconomyPanels.BatchQueue.CommandsForTests);
                 Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesArmed);
-                Assert.IsTrue(hud.EconomyPanels.NotifyBatchReceiptForTests());
-                Assert.AreEqual(2, emitted.Count);
-                Assert.AreEqual("+market/accept #702", emitted[1]);
             }
             finally
             {
@@ -6377,95 +6296,8 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewPR2_BatchQueues_CommitProtocol_CoordinatorRouting_AndTradeParity()
+        public void ReviewPR2_TradeParity()
         {
-            // 1. B-150 & B-172: TacSimBatchCommandQueue commit protocol, refusal abort, chained onComplete, watchdog
-            var q = new TacSimBatchCommandQueue { StepTimeoutSeconds = 5f };
-            var sent = new List<string>();
-            int completed = 0;
-            string abortedReason = string.Empty;
-            int abortedDropped = -1;
-
-            q.Enqueue(
-                new[] { "+market/sell 801=all", "+market/sell 802=all" },
-                c => sent.Add(c),
-                onComplete: () => completed++,
-                onAbort: (r, d) => { abortedReason = r; abortedDropped = d; });
-            Assert.AreEqual(1, sent.Count);
-            Assert.AreEqual(BatchObserveOutcome.Ignored, q.ObserveServerLine("> +market/sell 801=all"));
-            Assert.AreEqual(BatchObserveOutcome.Ignored, q.ObserveServerLine("Selling 10 metals into listing #801."));
-            Assert.AreEqual(BatchObserveOutcome.Queued, q.ObserveServerLine("Queued."));
-            Assert.AreEqual(1, sent.Count, "Queued. must NOT advance authoritative batch");
-            q.Enqueue(new[] { "+market/sell 803=all" }, c => sent.Add(c), onComplete: () => completed++);
-            Assert.AreEqual(BatchObserveOutcome.Advanced, q.ObserveServerLine("Done."));
-            Assert.AreEqual(2, sent.Count);
-            Assert.AreEqual(BatchObserveOutcome.Aborted, q.ObserveServerLine("Insufficient credits to complete trade."));
-            Assert.IsFalse(q.IsInFlight);
-            Assert.AreEqual(0, q.PendingCount);
-            Assert.AreEqual(1, abortedDropped);
-            StringAssert.Contains("Insufficient", abortedReason);
-
-            // Watchdog timeout recovers wedged queue
-            sent.Clear();
-            abortedDropped = -1;
-            q.Enqueue(new[] { "+claim/renew commons A go", "+claim/renew commons B go" }, c => sent.Add(c), onAbort: (_, d) => abortedDropped = d);
-            Assert.IsTrue(q.TickWatchdog(UnityEngine.Time.unscaledTime + 6f));
-            Assert.IsFalse(q.IsInFlight);
-            Assert.AreEqual(1, abortedDropped);
-
-            // 2. B-151, B-152, B-155: Live coordinator wiring (no LIFO local-echo burst; live GroundChart receipts; Inventory close/reset clear)
-            var rootGo = new GameObject("PR2CoordTest");
-            try
-            {
-                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                var dispatched = new List<string>();
-                coord.OnCommandDispatched += cmd => dispatched.Add(cmd);
-
-                // B-151: EconomyPanels batch dispatched through live ExecutePlayerCommand does NOT burst synchronously on local `> ` echo
-                coord.Hud.OpenTradeAndSailingModal("Ceres", openSailingTab: false);
-                coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-                dispatched.Clear();
-                coord.Hud.EconomyPanels.BatchQueue.Enqueue(
-                    new[] { "+works/collect 11", "+works/collect 12" },
-                    cmd => coord.DispatchCommandForTests(cmd));
-                Assert.AreEqual(1, dispatched.Count, "Local echo must never synchronously trigger cmd 2 in LIFO burst");
-                Assert.AreEqual("+works/collect 11", dispatched[0]);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                Assert.AreEqual(1, dispatched.Count);
-                coord.SimulateServerSystemLineForTests("Done.");
-                Assert.AreEqual(2, dispatched.Count);
-                Assert.AreEqual("+works/collect 12", dispatched[1]);
-
-                // B-152: GroundChart.BatchQueue receives live commit lines from TacSimGameCoordinator
-                dispatched.Clear();
-                coord.Hud.GroundChart.BatchQueue.Enqueue(
-                    new[] { "+claim/renew commons A go", "+claim/renew commons B go" },
-                    cmd => coord.DispatchCommandForTests(cmd));
-                Assert.AreEqual(1, dispatched.Count);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                Assert.AreEqual(1, dispatched.Count);
-                coord.SimulateServerSystemLineForTests("Done.");
-                Assert.AreEqual(2, dispatched.Count);
-                Assert.AreEqual("+claim/renew commons B go", dispatched[1]);
-
-                // B-155: InventoryModal.BatchQueue clears on ResetSessionState & SetOpen(false) and ignores RefreshContents
-                coord.Hud.InventoryModal.SetOpen(true);
-                dispatched.Clear();
-                coord.Hud.InventoryModal.BatchQueue.Enqueue(
-                    new[] { "@inv/move 101/metals:5=202", "@inv/move 101/volatiles:5=202" },
-                    cmd => dispatched.Add(cmd));
-                coord.Hud.InventoryModal.RefreshContents();
-                Assert.AreEqual(1, dispatched.Count, "RefreshContents must not advance Inventory BatchQueue prematurely");
-                coord.Hud.InventoryModal.SetOpen(false);
-                Assert.IsFalse(coord.Hud.InventoryModal.BatchQueue.IsInFlight);
-                Assert.AreEqual(0, coord.Hud.InventoryModal.BatchQueue.PendingCount);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-
             // 3. B-199 (0 cr CanBuyAll), B-201 (full hold 0t), B-202 (barren 0.0x), B-203 (bid_qty 12 cap)
             var st = new TacSimTradeAndShipState();
             st.ApplyPortTradeFeed(JsonNode.Parse(@"{

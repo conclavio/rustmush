@@ -58,6 +58,11 @@ right, but they are not the whole set. None of the six desks that Q-53-2 puts in
 
 ## 1. How it is today
 
+**Since CL.41 (2026-12-24) no desk on any client reads printed text.** What §1.1 describes is how it was before. Every
+line of the server is in the log, no window sends a command when it opens, and a batch goes by the sections of its acts.
+What still reads a line are the offer chips, until typed offers take their place (CL.10), and a test keeps it so
+(`client-text-readers.toml`).
+
 ### 1.1 What each client does with text
 
 | | Web | Unity | Terminal |
@@ -255,10 +260,10 @@ client reads its text any more.
 
 | # | What | Web | Unity | Terminal | Replaced by | When |
 |---|---|---|---|---|---|---|
-| 67 | Pacing of a batch: "Queued.", "Done.", refusals | `E:6815` | `U:330` | — | the answer to the next request | CL.41 |
+| 67 | Pacing of a batch: "Queued.", "Done.", refusals | — | — | — | the section of the act, and its gate | CL.41, built |
 | 68 | Chips for fares, hires, surveys, cores and quotes | `chatOffers.ts:110` | `TacSimHudController.cs:430-465` | `chat_offers.rs:304-543` | typed offers | CL.10 |
 | 69 | The space log, the seat, helm guidance, orbital mining | `space-fire.ts:2541-2619`, `:5505` | `TacSimSpaceCombatTactics.cs` | `space_tactics.rs:1219` | rows in `space.cockpit` | CL.8, and CL.38b for the assay in Unity, built |
-| 70 | Urgent-line tests that decide what the log shows | `chatOffers.ts:520` | `TacSimUiCommandSanitizer.cs:214` | `chat_offers.rs:828` | nothing: once no reply is hidden, none is needed | CL.41 |
+| 70 | Urgent-line tests that decide what the log shows | — | — | — | nothing: no reply is hidden, so none is needed | CL.41, built |
 | 91 | The ways in to the World and the Squad window, and the terminal's panes of raw text | — | — | — | a strip that shows replies and takes nothing from them | CL.62, built |
 | 92 | The log of the terminal's drawer | — | — | — | the same: it stays a log, and nothing reads it | CL.52, built |
 
@@ -2767,6 +2772,40 @@ When every row but those of CL.10 is gone:
 The small desks use all of these too, so this unit comes after CL.52 to CL.62. With it no desk on any client reads
 printed text.
 
+**Built, with these differences:**
+- **A batch** is `batchRun.svelte.ts` on the web and `TacSimBatchCommandQueue.cs` in Unity. The terminal has none. One
+  table there says for each command which section shows that it is done, and by what:
+
+  | Act | Section | Done when |
+  |---|---|---|
+  | `+market/withdraw` | `port.finance/my_listings` | its row is gone, or cannot be withdrawn any more |
+  | `+market/accept` | `port.finance/my_orders` | its order is not open any more |
+  | `+market/buy` | the same | a further order is paid. One whose price has moved leaves an open order, and that is no purchase |
+  | `+market/sell`, `@inv/move` | `port.trade/ship` | the hold holds something else |
+  | `+works/collect`, `+yard/collect` | `port.industry/orders` | there is nothing to collect, and nothing is `settling` |
+  | `+claim/renew`, in Unity | `port.operations/claims` | the term ends later |
+
+- **A run stops** when the gate of the next act is closed, with the server's reason, or when an act does not show within 8
+  seconds **(provisional)**. The act that was refused has its own line in the log at once, but nothing tells the run
+  sooner: a section that has not changed yet can still change with a later tick. The player reads "2 of 3 went out. Not
+  sent: ..." in the window and in the log, also when the window closes or the connection is lost.
+- An act can show in its section a moment before the server is free for the next one: a listing is gone before its goods are
+  back. The next act goes out a quarter of a second later at the earliest. If that is ever too early, the server refuses it
+  and the run stops. This was not tried against a live server.
+- **The first act of a run waits for its section** when no window shows it. That is a quarter of a second.
+- **Unity's quest journal** sent `+quest` each time it opened, and showed the reply for a server without the quest feed.
+  It asks for the feed `tacsim.quests` now, and REFRESH does too. It was the last command that a window sent when it opened.
+- **The bounds of a mail and of a recap** went on the web and in Unity. The server marks what another person wrote
+  (`player_text`), and no chip comes from that. In Unity such words no longer go on the walls of the station, or a letter
+  would stand there.
+- **One guard stays, in Unity.** At a login it sends two commands that nobody typed: `+avatar/set`, for a look that was
+  picked at the login, and the step out of limbo. Each would end an open void offer, so they wait until the server has said
+  that there is none (`MayHoldVoidOffer`). It can go when the server takes the look with the login and lets a new
+  character begin at the port. The guard on a window's own questions is gone on all three clients.
+- The logs at the foot of Unity's trade tabs stay. They only show, so their way in is `ShowTabLog` now.
+- The list of readers keeps the rows of CL.10 alone. The part that listed hidden commands is gone, and its test now refuses
+  any of the names that hid a reply.
+
 ### 5.26 What stays text, and why
 
 | What | Why |
@@ -3045,7 +3084,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.60** | The Isidis operation (§5.22): **built** | the World files | CL.40, CL.47b |
 | **CL.61** | The site builder (§5.23): **built** | the World files | CL.40, CL.46 |
 | **CL.62** | The ways in, and the letter (§5.24): **built** | the World and Squad files | CL.38a, CL.40, CL.51, CL.56 to CL.61 |
-| **CL.41** | Last (§5.25) | the stores and coordinators of all three clients | every other unit of this list |
+| **CL.41** | Last (§5.25): **built** | the stores and coordinators of all three clients | every other unit of this list |
 
 **The trade files** are `economy.ts` with `economyLines.ts`, `trade.ts` with `tradePlans.ts`,
 `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs`, `TacSimTradeAndShipState.cs`,

@@ -141,21 +141,24 @@ namespace TacSim.Tests
             Press("SENT");
             Assert.IsFalse(Desk.BayActForTests("+works/collect 171").interactable);
             Assert.AreEqual(1, _sent.Count);
-            Desk.NotifyBatchReceiptForTests();
+            // Its goods are on the way, and then they are in.
+            Order["can_collect"] = JsonNode.FromBool(false);
+            Order["settling"] = JsonNode.FromBool(true);
+            _server.Change("port.industry/orders");
+            Follow();
+            Assert.AreEqual(1, _sent.Count);
+            Order["settling"] = JsonNode.FromBool(false);
+            _server.Change("port.industry/orders");
+            Follow();
             CollectionAssert.AreEqual(new[] { "+works/collect 170", "+works/collect 171" }, _sent);
+            Assert.IsTrue(Desk.BatchQueue.IsInFlight);
+            Desk.BatchQueue.Stop(null);
             Follow();
-            Assert.IsFalse(Desk.BayActForTests("+works/collect 171").interactable);
-            Desk.NotifyBatchReceiptForTests();
-            Follow();
-            Assert.IsTrue(Desk.BayActForTests("+works/collect 171").interactable);
-            Press("COLLECT ALL (2)");
-            Assert.AreEqual(3, _sent.Count);
-            Desk.BatchQueue.ObserveServerLine("That order is not ready.", isError: true);
             Follow();
             Assert.IsTrue(Desk.BayActForTests("+works/collect 171").interactable, "a run that stopped is over too");
         }
 
-        // The server refuses it, and the run would take that refusal for its own and stop.
+        // The server takes one act of a player at a time.
         [Test]
         public void NoActOfADeskGoesOutBesideARunOfAnotherWindow()
         {
@@ -166,7 +169,7 @@ namespace TacSim.Tests
             PressBay("+works/collect 170");
             CollectionAssert.IsEmpty(_sent);
             StringAssert.Contains("Not sent: the commands before this one are still on their way.", Words("IndustryViewport"));
-            Hears("Queued.", "Done.", "Queued.", "Done.");
+            _coord.CoordinatorBatchQueueForTests.Stop(null);
             PressBay("+works/collect 170");
             CollectionAssert.AreEqual(new[] { "+works/collect 170" }, _sent);
         }

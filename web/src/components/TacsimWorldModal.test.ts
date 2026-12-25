@@ -112,7 +112,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     sendSys("Restrictions in force:");
     // A fine in the words of a record, the server's or a copy of it, makes no button: the debts do.
     sendSys("  Martian Republic: its boards refuse your trade in restricted goods. It lifts on paying fine #44.");
-    // B-25: An unrelated arrival notice stays in the scrollback while the answer to a silent query does not
+    // B-25: An arrival notice stays in the scrollback.
     sendSys("You arrive at Ceres Freeport.");
     await tick();
     expect(screen.queryByRole("button", { name: /#44/ })).toBeNull();

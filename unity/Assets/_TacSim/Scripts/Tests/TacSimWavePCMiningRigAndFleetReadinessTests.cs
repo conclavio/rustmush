@@ -90,7 +90,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, IndustryEchoLines);
+                panels.ShowTabLog(TradeTerminalTab.Industry, IndustryEchoLines);
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestMiningRigCyclePlanner);

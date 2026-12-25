@@ -5516,19 +5516,18 @@ namespace TacSim.Tests
                     Text = "Clear approach to Stickney."
                 });
 
-                // 5. [J] Quest Journal capture, tab queries & Pinned Objective Tracker card
+                // 5. The journal asks for its feed when it opens, and sends no command. The Pinned Objective Tracker card
                 var journalCmds = new List<string>();
+                int journalAsks = 0;
                 hud.QuestJournal.OnCommandRequested += journalCmds.Add;
+                hud.QuestJournal.OnRefreshRequested += () => journalAsks++;
                 hud.QuestJournal.SetOpen(true);
                 Assert.IsTrue(hud.QuestJournal.IsOpen);
                 Assert.IsTrue(hud.IsModalOpen);
-                Assert.Contains("+quest", journalCmds);
+                CollectionAssert.IsEmpty(journalCmds);
+                Assert.AreEqual(1, journalAsks);
 
-                Assert.IsTrue(hud.QuestJournal.IngestServerOutput("Deliver 10t volatiles to Stickney Yards", null));
-                Assert.IsTrue(hud.QuestJournal.IngestServerOutput("Reward: 4,200 cr", null));
-                Assert.AreEqual(2, hud.QuestJournal.QuestLineCount);
-
-                hud.QuestJournal.PinActiveQuestSummary();
+                hud.QuestJournal.PinObjective("Quests", "Deliver 10t volatiles to Stickney Yards", "Reward: 4,200 cr");
                 Assert.IsTrue(hud.QuestJournal.HasPinnedObjective);
                 StringAssert.Contains("Stickney", hud.QuestJournal.PinnedTitle);
 
@@ -24278,16 +24277,9 @@ namespace TacSim.Tests
                 CollectionAssert.IsEmpty(emitted);
                 Assert.AreEqual("CONFIRM (1630.00cr)", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
-                // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
-                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                Assert.AreEqual(1, emitted.Count);
-                coord.SimulateServerSystemLineForTests("Done.");
-                CollectionAssert.AreEqual(
-                    new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
-                    emitted);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                coord.SimulateServerSystemLineForTests("Done.");
+                var run = coord.Hud.BatchQueue;
+                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" }, run.CommandsForTests);
+                run.Stop(null);
 
                 // 3. When liquid credits cannot cover both supplies combined (1610cr < 1630cr), Top Up All hides
                 //    while individual Fuel/Stores top-up buttons remain usable.
@@ -24846,13 +24838,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
                 CollectionAssert.IsEmpty(emitted);
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
-                // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
-                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
-                coord.SimulateServerSystemLineForTests("Queued.");
-                coord.SimulateServerSystemLineForTests("Done.");
-                CollectionAssert.AreEqual(
-                    new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
-                    emitted);
+                var run = coord.Hud.BatchQueue;
+                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" }, run.CommandsForTests);
+                run.Stop(null);
 
                 // 2. Aboard docked with low fuel -> switches quick button to Step Ashore (Refuel) emitting +ship/leave
                 emitted.Clear();
@@ -46078,18 +46066,6 @@ namespace TacSim.Tests
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
 
-                // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
-                coord.RecordOutboundPendingParsers("+works", isSilent: true);
-                coord.SimulateServerSystemLineForTests("No works orders.");
-                StringAssert.DoesNotContain("No works orders.", coord.Hud.ChatLogSnapshot, "B-25: The query hides its own answer");
-                coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
-                coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
-                StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
-                    "B-25: Unrelated arrival notice must not be hidden by silent query");
-                StringAssert.Contains("Too many commands — slow down.", coord.Hud.ChatLogSnapshot,
-                    "B-25: Server flood refusal must not be hidden by silent query");
-
                 // 2. B-28 + T-4: Live END SCENE requires 2-click confirm
                 var sceneCmds = new List<string>();
                 coord.Hud.SceneIntelModal.OnCommandRequested += sceneCmds.Add;
@@ -46248,16 +46224,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewPR4_T16_ServerFormatTextParsers_TvVariantsHomeRelayParty()
-        {
-            // B-190: Real server flood & queue refusals must always show in Comms
-            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("You're doing that too fast."));
-            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Too many commands queued."));
-            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Too many actions are committing right now."));
-            Assert.IsTrue(TacSim.UI.TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Your earlier action is still committing; try again in a moment."));
-        }
-
-        [Test]
         public void ReviewPR4_T18_SceneIntelAndSocialModals_BayOutAndCooldowns()
         {
             var rootGo = new UnityEngine.GameObject("ReviewPR4_T18_Root");
@@ -46300,7 +46266,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewPR4_T19_CoordinatorHandleServerSystemLine_RoutingFencingSilentAndAvatarReset()
+        public void ReviewPR4_T19_CoordinatorHandleServerSystemLine_RoutingFencingAndAvatarReset()
         {
             var rootGo = new UnityEngine.GameObject("ReviewPR4_T19_Root");
             try
@@ -46314,13 +46280,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, coord.TradeState.Listings.Count, "B-163: Unscoped market listing must be rejected");
 
                 // What is typed about claims shows in Comms, and nothing reads it (CL.38b)
-                coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
                 coord.HandleServerSystemLine("Your claims (1 of 3):", null);
                 StringAssert.Contains("Your claims (1 of 3):", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)));
-
-                // B-190: Server flood/queue refusal during silent query MUST remain visible in Comms
-                coord.HandleServerSystemLine("You're doing that too fast.", null);
-                StringAssert.Contains("You're doing that too fast.", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)));
 
                 // B-162: Unsolicited VOID_OFFERED admitted outside any pending window and remains visible in Comms
                 coord.HandleServerSystemLine(
@@ -46339,12 +46300,6 @@ namespace TacSim.Tests
 
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
-
-                // B-189: Per-family silent isolation — a silent query for the claims must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+claim/list", isSilent: true);
-                coord.RecordOutboundPendingParsers("+party", isSilent: false);
-                coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by the silent window of the claims");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{

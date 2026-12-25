@@ -127,10 +127,9 @@ namespace TacSim.UI
         private bool DispatchRenewReadyClaims()
         {
             if (_renewable.Count == 0 || WaitsForRun() || !_twice.Press(RenewCommands, RenewNames, _ => ShowRenewButton())) return false;
-            // Review B-86: Pace multi-claim renewals sequentially on server receipts.
-            BatchQueue.Enqueue(_renewable.ConvertAll(claim => claim.Renew.Command), cmd => OnCommandRequested?.Invoke(cmd), _claimsFeed.Refresh, (reason, dropped) =>
+            BatchQueue.Enqueue(_renewable.ConvertAll(claim => claim.Renew.Command), cmd => OnCommandRequested?.Invoke(cmd), stopped =>
             {
-                ShowNote($"Stopped: {reason} Not sent: {dropped}.");
+                if (stopped != null) ShowNote(stopped);
                 _claimsFeed.Refresh();
             });
             return true;

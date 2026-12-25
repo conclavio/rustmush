@@ -66,7 +66,6 @@ namespace TacSim.UI
 
         public event Action<string, string, string, string, bool, PlayerAvatarPreset> OnAuthSubmitted;
         public event Action<MushAuthSession, MushCharacterSlot, PlayerAvatarPreset> OnCharacterSelected;
-        public bool IsSubmittingTypedChat { get; private set; }
         public event Action<string> OnCommandSubmitted;
         public event Action<bool> OnComposingChanged;
         public event Action OnRefreshTradeRequested;
@@ -335,7 +334,7 @@ namespace TacSim.UI
         private const string PrefShowCommsTimestamps = "TacSim.ShowCommsTimestamps";
 
         public bool ShowCommsTimestamps { get; private set; }
-        // Review B-154: Commit-paced sequential batch queue for Exchange Sell All & Fuel+Stores Top Up All.
+        /// <summary>The run that sells all of the hold, or buys fuel and stores at the Exchange.</summary>
         public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
         public bool IsCommsSearchOpen => _commsSearchRow != null && _commsSearchRow.activeSelf;
         public string CommsSearchQuery => _commsSearchQuery ?? string.Empty;
@@ -2479,8 +2478,8 @@ namespace TacSim.UI
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
                 _twice.Disarm();
-                EconomyPanels?.BatchQueue.Clear();
-                BatchQueue.Clear();
+                EconomyPanels?.BatchQueue.Stop("The window closed.");
+                BatchQueue.Stop("The window closed.");
             });
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-118f, -42f), new Vector2(-16f, -10f));
 
@@ -3255,8 +3254,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// Shows a help page if this line is one and the trade terminal is open. `help` sends a page as one line
-        /// with headings in it, right after a line with its title. The page never goes into the tab's log: that
-        /// log is short, and the tab draws its cards from it.
+        /// with headings in it, right after a line with its title. The page never goes into the tab's log, which is
+        /// short.
         /// </summary>
         public bool TryShowTradeHelp(string plainLine)
         {
@@ -4813,8 +4812,8 @@ namespace TacSim.UI
                 _tradePanel.SetActive(false);
                 EconomyPanels?.DisarmConfirm();
                 _twice.Disarm();
-                EconomyPanels?.BatchQueue.Clear();
-                BatchQueue.Clear();
+                EconomyPanels?.BatchQueue.Stop("The window closed.");
+                BatchQueue.Stop("The window closed.");
                 return true;
             }
             if (Overlays != null && Overlays.IsLobbyModalOpen)
@@ -5312,15 +5311,7 @@ namespace TacSim.UI
             RecordCommandHistory(line);
             _chatInput.text = string.Empty;
             SetComposingState(false);
-            IsSubmittingTypedChat = true;
-            try
-            {
-                OnCommandSubmitted?.Invoke(line);
-            }
-            finally
-            {
-                IsSubmittingTypedChat = false;
-            }
+            OnCommandSubmitted?.Invoke(line);
         }
 
         public List<string> GetRecentCommsLogLines(int maxCount = 25)
@@ -7124,7 +7115,7 @@ namespace TacSim.UI
 
             if (tab == TradeTerminalTab.History || tab == TradeTerminalTab.Jobs || tab == TradeTerminalTab.Industry)
             {
-                EconomyPanels?.IngestTabEchoLines(tab, _tabEchoLines[tab]);
+                EconomyPanels?.ShowTabLog(tab, _tabEchoLines[tab]);
                 if (tab == TradeTerminalTab.History)
                     EconomyPanels?.RefreshHistoryLiveStrip(_boundTradeState);
                 else if (tab == TradeTerminalTab.Jobs)
@@ -8142,8 +8133,7 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Buys on the second press. The first one shows the total (Q-53-7). Several purchases go out in turn, and a refusal
-        /// stops the rest.
+        /// Buys on the second press. The first one shows the total (Q-53-7). Several purchases go out in turn.
         /// </summary>
         private bool Spend(Text label, List<string> buys, long totalMinor)
         {
@@ -8152,9 +8142,7 @@ namespace TacSim.UI
             if (buys.Count == 0 || IsTradeOut(sends)) return false;
             if (!_twice.PressToPay(sends, FormatTotal(totalMinor), label)) return true;
             if (buys.Count == 1) OnCommandSubmitted?.Invoke(buys[0]);
-            else BatchQueue.Enqueue(buys, cmd => OnCommandSubmitted?.Invoke(cmd),
-                onComplete: () => OnRefreshTradeRequested?.Invoke(),
-                onAbort: (_, _) => OnRefreshTradeRequested?.Invoke());
+            else BatchQueue.Enqueue(buys, cmd => OnCommandSubmitted?.Invoke(cmd), _ => OnRefreshTradeRequested?.Invoke());
             OnRefreshTradeRequested?.Invoke();
             NoteTradeSent(sends);
             RefreshTradeTerminal();
@@ -8382,9 +8370,7 @@ namespace TacSim.UI
             {
                 if (offerByCmd.TryGetValue(cmd, out var offer))
                     OnMarketSellRequested?.Invoke(offer.Bid, offer.SellQuantity, offer.SellAll);
-            },
-                onComplete: () => OnRefreshTradeRequested?.Invoke(),
-                onAbort: (_, _) => OnRefreshTradeRequested?.Invoke());
+            }, _ => OnRefreshTradeRequested?.Invoke());
             RefreshTradeTerminal();
             return true;
         }
@@ -11050,17 +11036,14 @@ namespace TacSim.UI
 
         /// <summary>
         /// Adds a line to the open modal's reply log. `playerText` marks words another player may have written
-        /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
-        /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
-        /// marked as its own offers in this line. `unasked` marks what is no answer to the player's last
-        /// command (speech, a mail, a notice, the answer to a query that a window sent by itself): the panes that show
-        /// what a player asked to read leave it out.
+        /// (speech, a mail, a recap, a note): they are shown, but not in the short logs of the trade terminal's tabs.
+        /// `unasked` marks speech and notices, which are no answer to the player's last command: the panes that show what a player
+        /// asked to read leave it out.
         /// </summary>
         public void AppendModalResponseLine(
             string richLine,
             bool resetPreviousResponses = false,
             bool playerText = false,
-            IReadOnlyList<string> serverOffers = null,
             bool unasked = false)
         {
             if (!unasked)
@@ -11083,7 +11066,6 @@ namespace TacSim.UI
                         {
                             if (string.IsNullOrWhiteSpace(sub)) continue;
                             string clean = sub.TrimEnd('\r');
-                            if (TacSimEconomyParsers.IsUnofferedJobLine(clean, serverOffers)) continue;
                             tabLines.Add(clean);
                         }
                         // The card of a first press stays: its line is not dropped while the press waits.
@@ -11127,7 +11109,7 @@ namespace TacSim.UI
             else if (ActiveTradeTab == TradeTerminalTab.History ||
                      ActiveTradeTab == TradeTerminalTab.Jobs ||
                      ActiveTradeTab == TradeTerminalTab.Industry)
-                EconomyPanels?.IngestTabEchoLines(ActiveTradeTab, tabLines);
+                EconomyPanels?.ShowTabLog(ActiveTradeTab, tabLines);
         }
 
         public void ShowServerRequestModal(MushServerRequest req)

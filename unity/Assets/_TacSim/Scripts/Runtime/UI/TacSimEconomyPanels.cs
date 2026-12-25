@@ -184,10 +184,8 @@ namespace TacSim.UI
 
         private int _selectedHaulGoodIndex;
 
-        // Review B-86: Receipt-paced sequential batch queue so multi-command buttons never
-        // collide with the server's 1-pending-authoritative-action-per-actor limit.
+        /// <summary>The run of a button that sends several commands. The server takes one act of a player at a time.</summary>
         public TacSimBatchCommandQueue BatchQueue { get; } = new TacSimBatchCommandQueue();
-        public bool NotifyBatchReceiptForTests() => BatchQueue.NotifyReceipt();
 
         // Review B-84: Shipped commercial market venues (`crates/tacsim/content/lane/ceres_phobos.json`).
         private static readonly (string code, string label)[] DepthVenues =
@@ -1013,8 +1011,7 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Sends the commands of one press. Each waits for the server's answer to the one before it, and a
-        /// refusal stops the rest.
+        /// Sends the commands of one press. Each waits until the one before it is done.
         /// </summary>
         private void SendInTurn(string batch)
         {
@@ -1026,11 +1023,7 @@ namespace TacSim.UI
                 return;
             }
             // The board was asked for with the first command, and the others changed it after that.
-            BatchQueue.Enqueue(commands, cmd => _emitCommand?.Invoke(cmd), () => OnBoardRefreshRequested?.Invoke(), (reason, dropped) =>
-            {
-                ShowConfirmText($"Stopped: {reason} Not sent: {dropped}.");
-                OnBoardRefreshRequested?.Invoke();
-            });
+            BatchQueue.Enqueue(commands, cmd => _emitCommand?.Invoke(cmd), _ => OnBoardRefreshRequested?.Invoke());
         }
 
         /// <summary>Writes to the output box of the tab the player looks at.</summary>
@@ -2504,7 +2497,7 @@ namespace TacSim.UI
             if (_historyDepthText != null) _historyDepthText.text = string.Empty;
             if (_historyLiveStrip != null) _historyLiveStrip.SetActive(false);
             if (_historyLiveLabel != null) _historyLiveLabel.text = string.Empty;
-            BatchQueue.Clear();
+            BatchQueue.Stop(null);
             _hasLatestHaulReadiness = false;
             _latestHaulReadiness = default;
             _haulReadinessQuickFixCmd = string.Empty;
@@ -3139,18 +3132,10 @@ namespace TacSim.UI
             return sb.ToString();
         }
 
-        public void IngestEchoLines(IReadOnlyList<string> echoLines)
+        /// <summary>Shows the lines of the tab's log at the foot of the tab. Nothing is read from them.</summary>
+        public void ShowTabLog(TradeTerminalTab tab, IReadOnlyList<string> log)
         {
-            IngestTabEchoLines(TradeTerminalTab.History, echoLines);
-        }
-
-        public void IngestTabEchoLines(TradeTerminalTab tab, IReadOnlyList<string> echoLines)
-        {
-            if (echoLines == null) return;
-            // Review B-151: Do NOT advance BatchQueue here! Local `> cmd` echoes and tab-switch
-            // replays pass through IngestTabEchoLines; authoritative batch pacing is driven
-            // exclusively by server lines in TacSimGameCoordinator.NotifyBatchQueues().
-            string joined = echoLines.Count > 0 ? string.Join("\n", echoLines) : "Ready.";
+            string joined = log.Count > 0 ? string.Join("\n", log) : "Ready.";
 
             if (tab == TradeTerminalTab.History)
             {

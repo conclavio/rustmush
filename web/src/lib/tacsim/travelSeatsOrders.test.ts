@@ -13,7 +13,7 @@ import {
 } from "./travelSeatsOrders";
 
 describe("travelSeatsOrders (Wave S)", () => {
-  it("builds safe commands and respects read-only silent query classification", () => {
+  it("builds safe commands", () => {
     expect(buildTravelCancelCommand()).toBe("+travel/cancel");
     expect(buildStakeoutStartCommand("Gate\nSeven")).toBe("+stakeout Gate Seven");
     // The whole name, however long it is.

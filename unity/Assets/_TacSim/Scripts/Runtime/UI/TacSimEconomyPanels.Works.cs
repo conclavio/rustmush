@@ -156,17 +156,13 @@ namespace TacSim.UI
             if (ready.Count > 1)
             {
                 var all = BayRow($"{ready.Count} orders are ready to collect.", new Color(0.10f, 0.30f, 0.22f, 0.96f), 130f);
-                // Each goes out when the server has answered the one before it.
+                // Each goes out when the one before it is done.
                 bool isOut = _sentOrder.IsOut(orders);
                 var collect = CreateButton(all.transform, isOut ? "SENT" : $"COLLECT ALL ({ready.Count})", new Color(0.56f, 0.38f, 0.12f), () =>
                 {
                     if (_sentOrder.IsOut(_ordersFeed.View("orders")) || WaitsForRun()) return;
                     _collects = true;
-                    BatchQueue.Enqueue(ready, command => _emitCommand?.Invoke(command), RefreshWorks, (reason, dropped) =>
-                    {
-                        ShowConfirmText($"Stopped: {reason} Not sent: {dropped}.");
-                        RefreshWorks();
-                    });
+                    BatchQueue.Enqueue(ready, command => _emitCommand?.Invoke(command), _ => RefreshWorks());
                     RefreshWorks();
                     _sentOrder.Send(OneBatch(ready), _ordersFeed.View("orders"), () => { });
                     RebuildIndustryOrderCards();

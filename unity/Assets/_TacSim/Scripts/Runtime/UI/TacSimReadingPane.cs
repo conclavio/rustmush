@@ -109,12 +109,11 @@ namespace TacSim.UI
 
         /// <summary>
         /// The same for the strip that all desks of a window share. A command that was asked somewhere else empties it, so
-        /// that an old answer does not stand there as the answer to the last press. A query that a window sends by itself
-        /// has an echo without words, and it empties nothing.
+        /// that an old answer does not stand there as the answer to the last press.
         /// </summary>
         public void ShowLast(string richLine, bool begins)
         {
-            if (begins && !_asking && !string.IsNullOrEmpty(richLine)) Clear();
+            if (begins && !_asking) Clear();
             else Show(richLine, begins);
         }
 

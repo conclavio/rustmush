@@ -5721,8 +5721,8 @@ namespace TacSim.World
         internal void KnowRuns(params TacSim.UI.TacSimBatchCommandQueue[] queues) => _runs.UnionWith(queues);
 
         /// <summary>
-        /// Whether a run of commands is on its way. The server refuses another trade until it is over, and the run would take
-        /// that refusal for its own and stop.
+        /// Whether a run of commands is on its way. The server takes one act of a player at a time, so no other trade goes out
+        /// beside it.
         /// </summary>
         internal bool IsRunOut => IsWindowRunOut || (SupplyRun != null && SupplyRun.IsInFlight);
 

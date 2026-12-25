@@ -79,6 +79,19 @@ it("does not send an act whose gate has closed, and gives the server's reason", 
   expect(said()).toContain("It is held. 1 of 3 went out. Not sent: +market/withdraw 2, +market/withdraw 3.");
 });
 
+it("waits for the answer when its section has changed, and does not go by the old one", () => {
+  listings(1, 2);
+  server.app.portFeeds.show("port.finance", ["my_listings"]);
+  pass();
+  listings();
+  server.change("port.finance/my_listings");
+  server.app.tacsim.startBatch(["+market/withdraw 1", "+market/withdraw 2"], (cmd) => server.app.submit(cmd));
+  expect(server.commands).toEqual([]);
+  pass();
+  expect(server.commands).toEqual([]);
+  expect(said()).toContain("It is no longer on the list. 0 of 2 went out.");
+});
+
 it("waits for an order whose goods are on their way", () => {
   const [row] = list("port.industry", "orders").rows;
   const orders = (...rows: Row[]) => (list("port.industry", "orders").rows = rows.map((over) => ({ ...row, ...over })));

@@ -167,7 +167,7 @@ namespace TacSim.Tests
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
                 var lines = new List<string> { OperationReport };
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                panels.ShowTabLog(TradeTerminalTab.Industry, lines);
                 GiveBay(panels);
                 panels.SetProfitAdvisorOpen(true);
                 panels.BayPickForTests("armor:hull").onClick.Invoke();
@@ -176,9 +176,9 @@ namespace TacSim.Tests
 
                 // A pose and an equal feed: the picks and the very buttons stay.
                 lines.Add("Mara leans on the rail and watches the cradle turn.");
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                panels.ShowTabLog(TradeTerminalTab.Industry, lines);
                 trade.ApplyPortTradeFeed(Feed(500000));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                panels.ShowTabLog(TradeTerminalTab.Industry, lines);
                 Assert.AreEqual(drawn, panels.IndustryDrawCount);
                 Assert.AreSame(pick, panels.BayPickForTests("armor:hull"));
                 OrderPicked(panels);
@@ -187,7 +187,7 @@ namespace TacSim.Tests
 
                 // A feed with other figures draws them again.
                 trade.ApplyPortTradeFeed(Feed(900));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                panels.ShowTabLog(TradeTerminalTab.Industry, lines);
                 Assert.AreEqual(drawn + 1, panels.IndustryDrawCount);
 
                 Assert.IsNotNull(FindPart(root, "BayRow"));

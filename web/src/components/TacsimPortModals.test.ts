@@ -4125,7 +4125,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const detailPane = screen.getByLabelText("selected item details and port offers");
     expect(detailPane.textContent).toContain("Carbon Ore");
 
-    // 2. 1-Click Docked Turnaround Bar fires commit-paced Fuel + Stores buys via Turnaround All (B-154)
+    // 2. 1-Click Docked Turnaround Bar buys fuel and stores in one run via Turnaround All (B-154)
     const turnBar = screen.getByLabelText("docked turnaround bar");
     expect(turnBar.textContent).toContain("Top Up Fuel (+60t");
     expect(turnBar.textContent).toContain("Top Up Stores (+28d");

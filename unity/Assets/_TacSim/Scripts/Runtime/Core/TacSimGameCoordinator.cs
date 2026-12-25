@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using TacSim.Arena;
 using TacSim.Character;
@@ -1057,6 +1058,7 @@ namespace TacSim.Core
             if (Hud.QuestJournal != null)
             {
                 Hud.QuestJournal.OnCommandRequested += cmd => GivePanelCommand(cmd);
+                Hud.QuestJournal.OnRefreshRequested += AskQuests;
                 Hud.QuestJournal.OnPrefillCommandRequested += cmd => Hud?.PrefillChatInput(cmd);
                 Hud.QuestJournal.OnWayfinderRoomRequested += targetRoom =>
                 {
@@ -1122,8 +1124,7 @@ namespace TacSim.Core
                     _ws.SendMailListQuery(Hud?.SocialModal?.ActiveMailFolder);
                 if (_ws.HasAdvertisedPanel("comsys") || _ws.HasAdvertisedPanel("comsys.state"))
                     _ws.SendPanelSubscribe("comsys");
-                if (_ws.HasAdvertisedPanel("tacsim.quests"))
-                    _ws.SendPanelSubscribe("tacsim.quests");
+                AskQuests();
                 if (_ws.HasAdvertisedPanel("tacsim.marks"))
                     _ws.SendPanelSubscribe("tacsim.marks");
                 if (_ws.HasAdvertisedPanel("tacsim.avatar"))
@@ -1132,9 +1133,6 @@ namespace TacSim.Core
                 // Review B-38: Clear stale remote avatars and reset local avatar state on character switch/hello.
                 StationWorld?.ClearRemoteAvatars();
                 ShipInterior?.ClearRemoteAvatars();
-                _pendingSysQueries.Clear();
-                _mailReadState = MailReadFenceState.Idle;
-                _inRecapStream = false;
                 RequestLiveSheetHydration();
                 RequestLiveVitalsAndUnitHydration();
             };
@@ -1167,8 +1165,7 @@ namespace TacSim.Core
             };
             _ws.OnCommandRejected += reason =>
             {
-                // Review B-150: Transport/command rejection aborts any in-flight batch queue.
-                NotifyBatchQueues(reason ?? "Command rejected.", isError: true);
+                StopBatchQueues(reason ?? "Command rejected.");
                 if (Hud != null && !string.IsNullOrEmpty(reason))
                     Hud.AppendLogLine($"<color=#FF8866>[INPUT]</color> {MushProtocol.EscapeUnityRichText(reason)}");
             };
@@ -1226,81 +1223,9 @@ namespace TacSim.Core
             if (_ws != null && _ws.IsConnected) _ws.SendLine(line);
         }
 
-        private static bool IsLikelySilentTradeModalReplyLine(string trimmed)
-        {
-            if (string.IsNullOrEmpty(trimmed)) return false;
-            // No hidden query is left that arms this family. CL.41 takes the guess away.
-            return trimmed.StartsWith("No ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Nothing ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("#", StringComparison.Ordinal);
-        }
-
-        private enum MailReadFenceState { Idle = 0, Header = 1, Body = 2 }
-
-        private struct PendingSysQueryWindow
-        {
-            public float ExpiresAtUnscaled;
-            public bool Silent;
-        }
-
-        internal const float PendingSysQueryWindowSeconds = 6.0f;
-        // Review B-150 / B-154: Coordinator-level commit-paced batch queue for turnaround buys.
+        /// <summary>The run that buys fuel and stores.</summary>
         private readonly TacSimBatchCommandQueue _coordinatorBatchQueue = new TacSimBatchCommandQueue();
         public TacSimBatchCommandQueue CoordinatorBatchQueueForTests => _coordinatorBatchQueue;
-        // The highest listing id that a further market page was asked after; 0 when none was. Every such page
-        // lies below it, one that is answered twice included.
-        private float _lastVisibleCommandUnscaled = -100f;
-        private readonly Dictionary<string, PendingSysQueryWindow> _pendingSysQueries =
-            new Dictionary<string, PendingSysQueryWindow>(StringComparer.Ordinal);
-        private MailReadFenceState _mailReadState = MailReadFenceState.Idle;
-        private bool _inRecapStream;
-
-        private static readonly System.Text.RegularExpressions.Regex RxMailHeaderStart =
-            new System.Text.RegularExpressions.Regex(@"^MAIL:\s+Message\s+\d+\s+in\s+", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        private static readonly System.Text.RegularExpressions.Regex RxMailHeaderField =
-            new System.Text.RegularExpressions.Regex(@"^(?:From|To|Date|Subject|In-Reply-To|Transit):", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        private static readonly System.Text.RegularExpressions.Regex RxRecapHeader =
-            new System.Text.RegularExpressions.Regex(@"^Recap of .+ \(scene #\d+\)", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-
-        internal void RecordOutboundPendingParsers(string cmd, bool isSilent)
-        {
-            if (string.IsNullOrWhiteSpace(cmd)) return;
-            string trimmed = cmd.Trim();
-            int sp = trimmed.IndexOf(' ');
-            string head = (sp > 0 ? trimmed.Substring(0, sp) : trimmed).ToLowerInvariant();
-            float expires = Time.unscaledTime + PendingSysQueryWindowSeconds;
-
-            void Arm(string fam)
-            {
-                bool keepSilent = isSilent;
-                if (_pendingSysQueries.TryGetValue(fam, out var prev) && Time.unscaledTime <= prev.ExpiresAtUnscaled && !prev.Silent)
-                    keepSilent = false;
-                _pendingSysQueries[fam] = new PendingSysQueryWindow { ExpiresAtUnscaled = expires, Silent = keepSilent };
-            }
-
-            // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+quest" || head.StartsWith("+quest/"))
-                Arm("quests");
-            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@mind" || head.StartsWith("@mind/") || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "+coop" || head.StartsWith("+coop/") || head == "+license" || head.StartsWith("+license/"))
-                // None of these fills a desk. They stand here so that the guess at the trade window's own answers never hides theirs.
-                Arm("tradeMarket");
-            else if (head == "+helm" || head.StartsWith("+helm/") || head == "+tac" || head.StartsWith("+tac/") || head == "+salvage" || head.StartsWith("+salvage/"))
-                Arm("spaceHelm");
-        }
-
-        private bool TryGetPendingParser(string fam, out bool isSilent)
-        {
-            isSilent = false;
-            if (!_pendingSysQueries.TryGetValue(fam, out var w))
-                return false;
-            if (Time.unscaledTime > w.ExpiresAtUnscaled)
-            {
-                _pendingSysQueries.Remove(fam);
-                return false;
-            }
-            isSilent = w.Silent;
-            return true;
-        }
 
         private void Update()
         {
@@ -1313,10 +1238,10 @@ namespace TacSim.Core
                     _lastBadgeState = _ws.State;
                     Hud.SetConnectionBadge(_ws.State);
                     if (!_ws.IsConnected)
-                        ClearAllBatchQueues();
+                        StopBatchQueues("The connection was lost.");
                 }
             }
-            TickBatchQueueWatchdogs(Time.unscaledTime);
+            TickBatchQueues(Time.unscaledTime);
             TacSimSecondPress.Tick();
 
             bool textFocused = Hud != null && Hud.IsTextInputFocused;
@@ -1899,7 +1824,7 @@ namespace TacSim.Core
         public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
         public void TriggerSpaceCombatHotkeyForTests(string actionKey) => HandleSpaceCombatHotkey(actionKey);
         public void DispatchCommandForTests(string cmd) => ExecutePlayerCommand(cmd);
-        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None, bool isError = false) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText, isError);
+        public void SimulateServerSystemLineForTests(string plainLine, string richMarkup = null, IReadOnlyList<string> serverOffers = null, PlayerText playerText = PlayerText.None, bool unasked = false) => HandleServerSystemLine(plainLine, richMarkup ?? plainLine, serverOffers, playerText, unasked);
         public void SimulateServerNarrativeForTests(MushNarrativeEvent nar) => HandleServerNarrative(nar);
         public void SimulateServerRoomViewForTests(MushRoomView rv) => HandleServerRoomView(rv);
 
@@ -3216,7 +3141,7 @@ namespace TacSim.Core
             _nextMoveStepAllowedAt = 0f;
             _currentHullBadge = "NO CHARTER";
             _lastAutoTradeRefreshAt = -10f;
-            ClearAllBatchQueues();
+            StopBatchQueues(null);
             Hud?.PlanDraft.Forget();
 
             TacSimContentLoader.ClearDynamicPacks();
@@ -4569,10 +4494,12 @@ namespace TacSim.Core
             Hud?.Overlays?.ShowArenaLobbyModal(true);
         }
 
-        /// <summary>While a void offer is open, the client sends no command that no person gave: it would drop the offer (Q-53-9).</summary>
-        private bool HoldsVoidOffer => Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer;
-
-        /// <summary>The same for what the client sends at a login, when the server may not have said yet whether there is one.</summary>
+        /// <summary>
+        /// At a login the client can send two commands that no person gave: the look that was picked there, and the step out of
+        /// limbo. Each would drop an open void offer (Q-53-9), so they wait while there is one, or while the server has not
+        /// said yet. No feed can take their place: the server would have to save the look at the login and let the player start
+        /// at the port.
+        /// </summary>
         private bool MayHoldVoidOffer => Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.MayHoldVoidOffer;
 
         /// <summary>The picked look and the step out of limbo, when they had to wait for a void offer.</summary>
@@ -4658,15 +4585,8 @@ namespace TacSim.Core
             Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: true);
         }
 
-        /// <summary>Buys fuel and stores, each when the server has finished the one before it (B-154). A refusal stops the rest.</summary>
-        private void BuySupplies(IReadOnlyList<string> buys)
-        {
-            _coordinatorBatchQueue.Enqueue(buys, ExecutePlayerCommand, RequestPortTradeRefresh, (reason, dropped) =>
-            {
-                if (dropped > 0) Hud.ShowTradeNote($"Stopped: {reason} Not sent: {dropped}.");
-                RequestPortTradeRefresh();
-            });
-        }
+        /// <summary>Buys fuel and stores, each when the one before it is done (B-154).</summary>
+        private void BuySupplies(IReadOnlyList<string> buys) => _coordinatorBatchQueue.Enqueue(buys, ExecutePlayerCommand, _ => RequestPortTradeRefresh());
 
         /// <summary>A trade is on its way until its batch is over and the board has been read after it.</summary>
         private void SettleTrades()
@@ -5080,7 +5000,6 @@ namespace TacSim.Core
                 if (SpaceStage == null || !SpaceStage.MayOrder("+mine/ping")) return;
                 if (Audio != null) Audio.PlayRadarScanPing();
                 SetCameraMode(CameraRigMode.OrbitalExterior);
-                RecordOutboundPendingParsers("+mine/ping", isSilent: false);
                 if (_ws != null && _ws.IsConnected) _ws.SendLine("+mine/ping");
                 else LogDisconnectedCommandNotice();
                 return;
@@ -5088,7 +5007,6 @@ namespace TacSim.Core
             if (cmd == "space:mine_status")
             {
                 if (Audio != null) Audio.PlayUiClick();
-                RecordOutboundPendingParsers("+mine/status", isSilent: false);
                 if (_ws != null && _ws.IsConnected) _ws.SendLine("+mine/status");
                 else LogDisconnectedCommandNotice();
                 return;
@@ -5105,8 +5023,7 @@ namespace TacSim.Core
                     SpaceStage.NotifyApproachOrdered(rId);
                     RefreshOrbitalReadout();
                     string approachCmd = $"+helm/approach {rId}";
-                    RecordOutboundPendingParsers(approachCmd, isSilent: false);
-                    if (_ws != null && _ws.IsConnected)
+                        if (_ws != null && _ws.IsConnected)
                         _ws.SendLine(approachCmd);
                     else
                         LogDisconnectedCommandNotice();
@@ -5141,7 +5058,6 @@ namespace TacSim.Core
                     else Audio.PlayUiClick();
                 }
                 SetCameraMode(CameraRigMode.OrbitalExterior);
-                RecordOutboundPendingParsers(wireCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(wireCmd);
                 else
@@ -5164,7 +5080,6 @@ namespace TacSim.Core
                     if (MushProtocol.TryValidateSafeCommandToken(rawFam, out string safeFam))
                         stakeCmd = $"+mine/stake {stakeRock.ToUpperInvariant()} {safeFam}";
                 }
-                RecordOutboundPendingParsers(stakeCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(stakeCmd);
                 else
@@ -5181,7 +5096,6 @@ namespace TacSim.Core
                     return;
                 }
                 string contestCmd = TacSimSpaceCombatTactics.BuildMineContestCommand(contestRock);
-                RecordOutboundPendingParsers(contestCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(contestCmd);
                 else
@@ -5196,8 +5110,7 @@ namespace TacSim.Core
                 {
                     if (Audio != null) Audio.PlayRadarScanPing();
                     string lockCmd = $"+tac/lock {tgt}";
-                    RecordOutboundPendingParsers(lockCmd, isSilent: false);
-                    if (_ws != null && _ws.IsConnected)
+                        if (_ws != null && _ws.IsConnected)
                         _ws.SendLine(lockCmd);
                     else
                         LogDisconnectedCommandNotice();
@@ -5216,7 +5129,6 @@ namespace TacSim.Core
                     else Audio.PlayLaserPulse();
                 }
                 SetCameraMode(CameraRigMode.OrbitalExterior);
-                RecordOutboundPendingParsers(tacCmd, isSilent: false);
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendLine(tacCmd);
                 else
@@ -5325,20 +5237,10 @@ namespace TacSim.Core
                 _pendingLeaveShipAtAirlock = false;
             }
 
-            bool isTypedChat = Hud != null && Hud.IsSubmittingTypedChat;
-            bool isSilentQuery = !isTypedChat && Hud != null && Hud.IsModalOpen && TacSimUiCommandSanitizer.IsBackgroundUiQuery(cmd);
-            if (isSilentQuery && HoldsVoidOffer) return;
             if (Hud != null) Hud.SceneIntelModal?.CloseVoidOffer();
-            bool effectiveSilent = isSilentQuery && (Time.unscaledTime - _lastVisibleCommandUnscaled >= 2.0f);
-            RecordOutboundPendingParsers(cmd, effectiveSilent);
-            string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
-            if (!isSilentQuery)
-            {
-                _lastVisibleCommandUnscaled = Time.unscaledTime;
-                Hud.AppendLogLine($"<color=#66CCFF>> {safeCmd}</color>");
-            }
-            if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(isSilentQuery ? string.Empty : $"<color=#66CCFF>> {safeCmd}</color>", resetPreviousResponses: true);
+            string echo = $"<color=#66CCFF>> {MushProtocol.EscapeUnityRichText(cmd)}</color>";
+            Hud.AppendLogLine(echo);
+            if (Hud.IsModalOpen) Hud.AppendModalResponseLine(echo, resetPreviousResponses: true);
 
             OnCommandDispatched?.Invoke(cmd);
 
@@ -5958,8 +5860,7 @@ namespace TacSim.Core
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
             Hud?.OpsDirectory?.UpdateLiveRoom(rv, ActiveStage);
 
-            if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("tacsim.quests"))
-                _ws.SendPanelSubscribe("tacsim.quests");
+            AskQuests();
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("tacsim.avatar"))
                 _ws.SendPanelSubscribe("tacsim.avatar");
 
@@ -6295,33 +6196,25 @@ namespace TacSim.Core
                 StationWorld?.SetActorComposing(comp.Actor.Id, comp.Actor.Name, comp.Active);
         }
 
-        private void ClearAllBatchQueues()
+        private IEnumerable<TacSimBatchCommandQueue> BatchQueues =>
+            new[] { _coordinatorBatchQueue, Hud?.BatchQueue, Hud?.EconomyPanels?.BatchQueue, Hud?.GroundChart?.BatchQueue, Hud?.InventoryModal?.BatchQueue }
+                .Where(queue => queue != null);
+
+        /// <summary>Ends every run. The player reads in the log what was not sent, when there is a reason.</summary>
+        private void StopBatchQueues(string reason)
         {
-            _coordinatorBatchQueue.Clear();
-            Hud?.BatchQueue.Clear();
+            foreach (var queue in BatchQueues) queue.Stop(reason);
             Hud?.PlanDraft.Close();
-            Hud?.EconomyPanels?.BatchQueue.Clear();
-            Hud?.GroundChart?.BatchQueue.Clear();
-            Hud?.InventoryModal?.BatchQueue.Clear();
         }
 
-        private void TickBatchQueueWatchdogs(float unscaledNow)
+        private void TickBatchQueues(float unscaledNow)
         {
-            _coordinatorBatchQueue.TickWatchdog(unscaledNow);
-            Hud?.BatchQueue.TickWatchdog(unscaledNow);
-            Hud?.EconomyPanels?.BatchQueue.TickWatchdog(unscaledNow);
-            Hud?.GroundChart?.BatchQueue.TickWatchdog(unscaledNow);
-            Hud?.InventoryModal?.BatchQueue.TickWatchdog(unscaledNow);
-        }
-
-        private void NotifyBatchQueues(string plainLine, bool isError)
-        {
-            if (string.IsNullOrWhiteSpace(plainLine)) return;
-            _coordinatorBatchQueue.ObserveServerLine(plainLine, isError);
-            Hud?.BatchQueue.ObserveServerLine(plainLine, isError);
-            Hud?.EconomyPanels?.BatchQueue.ObserveServerLine(plainLine, isError);
-            Hud?.GroundChart?.BatchQueue.ObserveServerLine(plainLine, isError);
-            Hud?.InventoryModal?.BatchQueue.ObserveServerLine(plainLine, isError);
+            foreach (var queue in BatchQueues)
+            {
+                queue.Feeds = _ws?.PortFeeds;
+                queue.OnStopped = text => Hud?.ShowTradeNote(text);
+                queue.Tick(unscaledNow);
+            }
         }
 
         internal void HandleServerSystemLine(
@@ -6329,77 +6222,9 @@ namespace TacSim.Core
             string richMarkup,
             IReadOnlyList<string> serverOffers = null,
             PlayerText playerText = PlayerText.None,
-            bool isError = false)
+            bool unasked = false)
         {
-            string trimmedLine = (plainLine ?? string.Empty).Trim();
             bool serverLine = playerText == PlayerText.None;
-
-            // Review B-01: Fence `@mail/read` headers & body (`MAIL: Message ...` .. `----` .. `----`)
-            // so arbitrary player-mailed prose can never mutate panel state or synthesize offer chips.
-            if (serverLine && RxMailHeaderStart.IsMatch(trimmedLine))
-            {
-                _mailReadState = MailReadFenceState.Header;
-                _inRecapStream = false;
-                string mailDisp = !string.IsNullOrEmpty(richMarkup)
-                    ? $"<color=#BBD8EE>{richMarkup}</color>"
-                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-                Hud.AppendLogLine(mailDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true, unasked: true);
-                return;
-            }
-            if (_mailReadState == MailReadFenceState.Header)
-            {
-                if (trimmedLine == "----")
-                {
-                    _mailReadState = MailReadFenceState.Body;
-                    Hud.AppendLogLine($"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
-                    return;
-                }
-                if (RxMailHeaderField.IsMatch(trimmedLine) || string.IsNullOrEmpty(trimmedLine))
-                {
-                    Hud.AppendLogLine($"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
-                    return;
-                }
-                _mailReadState = MailReadFenceState.Idle;
-            }
-            else if (_mailReadState == MailReadFenceState.Body)
-            {
-                // The body can hold its own "----"; only the server's closes it.
-                if (serverLine && trimmedLine == "----")
-                    _mailReadState = MailReadFenceState.Idle;
-                string bodyDisp = !string.IsNullOrEmpty(richMarkup)
-                    ? $"<color=#BBD8EE>{richMarkup}</color>"
-                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-                Hud.AppendLogLine(bodyDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true, unasked: true);
-                return;
-            }
-
-            // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines) so
-            // replayed player emits are shown and no panel reads them.
-            if (serverLine && RxRecapHeader.IsMatch(trimmedLine))
-            {
-                _inRecapStream = true;
-                string recapDisp = !string.IsNullOrEmpty(richMarkup)
-                    ? $"<color=#BBD8EE>{richMarkup}</color>"
-                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-                Hud.AppendLogLine(recapDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
-                return;
-            }
-            if (_inRecapStream)
-            {
-                if ((plainLine != null && plainLine.StartsWith("  ", StringComparison.Ordinal)) || string.IsNullOrEmpty(trimmedLine))
-                {
-                    string recapDisp = !string.IsNullOrEmpty(richMarkup)
-                        ? $"<color=#BBD8EE>{richMarkup}</color>"
-                        : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-                    Hud.AppendLogLine(recapDisp);
-                    if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
-                    return;
-                }
-                _inRecapStream = false;
-            }
 
             // Another person's words are shown and nothing is read from them.
             if (playerText == PlayerText.Whole)
@@ -6408,9 +6233,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(theirDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true, unasked: true);
-                if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
-                else StationWorld?.AppendBoardLine(plainLine);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true, unasked: unasked);
                 return;
             }
 
@@ -6423,48 +6246,11 @@ namespace TacSim.Core
                 return;
             }
 
-            bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
-            // The desks of the Trade window that still read text take their lines from the window's own log.
-            bool allowTradeMarket = TryGetPendingParser("tradeMarket", out bool silentTradeMarket);
-
-            // A line the server opens and a person's words close still fills the panels that list such words
-            // (ship orders); their rows are told by those opening words.
-            if (!serverLine)
-                allowQuests = false;
-
-            // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
-            bool consumedBySilentQuery = false;
-            if (allowQuests && Hud.QuestJournal != null)
-            {
-                bool qConsumed = Hud.QuestJournal.IngestServerOutput(plainLine, richMarkup);
-                if (qConsumed && silentQuests) consumedBySilentQuery = true;
-            }
-
-            // Review B-165: Player-authored Sys lines, and those consumed by `+party`,
-            // must never feed batch queues, or space/trade regexes.
-            if (serverLine && !string.IsNullOrEmpty(plainLine))
-            {
-                // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
-                // from authoritative server sys/error lines (never from local echoes or UI refreshes).
-                NotifyBatchQueues(trimmedLine, isError);
-            }
-
-            // The guess below hides more than a window's own answers, so a reading pane does not go by it.
-            bool answersWindow = consumedBySilentQuery;
-            // Review B-163: Also suppress silent Trade Terminal modal query echoes (e.g. `+market/jobs`) while a silent
-            // `tradeMarket` query is pending and the modal is open, without hiding unrelated room notices.
-            if (!consumedBySilentQuery && allowTradeMarket && silentTradeMarket && Hud.IsModalOpen &&
-                (IsLikelySilentTradeModalReplyLine(trimmedLine) ||
-                 (plainLine != null && plainLine.StartsWith("  ", StringComparison.Ordinal))))
-            {
-                consumedBySilentQuery = true;
-            }
-
             // A listing puts its commands on its own cards. Rows of them would push the offer the player was
             // just made out of the chip bar.
             if (serverLine && !string.IsNullOrEmpty(plainLine))
             {
-                bool listed = consumedBySilentQuery || TacSimEconomyParsers.IsJobListingLine(plainLine);
+                bool listed = TacSimEconomyParsers.IsJobListingLine(plainLine);
                 Hud.ObserveChatOfferLine(plainLine, null, signedOnly: false, serverOffers: listed ? null : serverOffers);
             }
 
@@ -6475,19 +6261,11 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
 
-            // Review B-25 & B-190: Hide ONLY lines actively consumed by a pending silent query; never swallow
-            // unrelated arrivals, combat events, or server flood/queue refusals.
-            bool suppressCommsSpam = consumedBySilentQuery &&
-                !TacSimUiCommandSanitizer.ShouldAlwaysShowInComms(plainLine);
-            if (!suppressCommsSpam)
-                Hud.AppendLogLine(display);
-            if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(
-                    display,
-                    playerText: !serverLine,
-                    serverOffers: serverOffers,
-                    unasked: answersWindow && suppressCommsSpam);
+            Hud.AppendLogLine(display);
+            if (Hud.IsModalOpen) Hud.AppendModalResponseLine(display, playerText: !serverLine);
 
+            // What another person wrote stays off the walls: it can be a letter.
+            if (!serverLine) return;
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
         }
@@ -6565,12 +6343,18 @@ namespace TacSim.Core
             }
         }
 
+        private void AskQuests()
+        {
+            if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("tacsim.quests")) _ws.SendPanelSubscribe("tacsim.quests");
+        }
+
         /// <summary>The port feeds have brought something new for what is on the screen.</summary>
         private void HandlePortFeedViews()
         {
             if (TradeState == null) return;
             bool wasDocked = _hullIsDocked;
             bool read = TradeState.ReadFeed();
+            TickBatchQueues(Time.unscaledTime);
             if (Hud != null) SettleTrades();
             ReadSimulatorFeed();
             Hud?.ReadPortFeeds(read);
