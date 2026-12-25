@@ -393,7 +393,7 @@
   );
   const buying = sentWords(() => app.portFeeds?.view(PORT_TRADE_FEED, "listings") ?? { state: "not_here" }, () => []);
   /** Nothing more is bought while a purchase is on its way, or a run of commands that go out one by one. */
-  const buyOut = $derived(buying.out || app.tacsim?.batchOut);
+  const buyOut = $derived(buying.out || app.tacsim?.batch?.out);
   /** Buys on the second press (Q-53-7), and asks again for the board, which nothing tells of. */
   function buyFromChart(cmd: string, cost: string): void {
     if (buyOut || !twice.press(cmd, `spends ${cost}`)) return;
@@ -404,8 +404,8 @@
 
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
-    if (typeof app.submit === "function") {
-      app.submit(cmd);
+    if (typeof app.press === "function") {
+      app.press(cmd);
       return;
     }
     app.focusComposer?.(cmd);

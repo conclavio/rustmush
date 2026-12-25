@@ -963,6 +963,7 @@ fn reference() -> Value {
         "raiders": raiders(&lane),
         "pickets": pickets(),
         "relays": relays(),
+        "acts": mush_proto::acts::ACTS,
         "transit_duty": transit["terms"]["republic"],
         "import_duty": import["terms"]["republic"],
         "hauler": {

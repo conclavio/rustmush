@@ -537,6 +537,11 @@ fn open_on_board_in_snapshot(
     })
 }
 
+/// Whether `offer` is on Occator's board now.
+fn is_posted(w: &World, offer: &SurveyOffer, occator: &PrincipalId) -> bool {
+    site_available(w, offer) && open_on_board(w, offer, occator)
+}
+
 /// **Occator's open commissions on `venue`'s board** (doc 48 cut EX.5, Q-48-12): each offer still
 /// open, on the board of the programme port where Occator commissions. The term runs from
 /// acceptance (Q-48-58): the contract is written when the pilot takes it.
@@ -555,7 +560,7 @@ pub fn services(w: &World, venue: &mush_market::MarketId) -> Vec<mush_market::Se
     let poster_name = crate::surface::retrieval::principal_name(w, &occator);
     offers()
         .iter()
-        .filter(|offer| site_available(w, offer) && open_on_board(w, offer, &occator))
+        .filter(|offer| is_posted(w, offer, &occator))
         .map(|offer| mush_market::Service {
             kind: mush_market::ServiceKind::Survey,
             side: mush_market::ServiceSide::Wanted,
@@ -580,6 +585,14 @@ pub fn services(w: &World, venue: &mush_market::MarketId) -> Vec<mush_market::Se
             take: format!("{TAKE}{}", offer.id).into(),
         })
         .collect()
+}
+
+/// The market whose board has the commission `id`, or `None` while it is on none.
+pub(crate) fn board_of(w: &World, id: &str) -> Option<String> {
+    let port = crate::port::coop::programme_port(w)?;
+    let (occator, _) = sponsor(w)?;
+    let posted = is_posted(w, offer(id)?, &occator);
+    posted.then(|| port.def.venue.as_str().to_owned())
 }
 
 /// The command that takes an offer, before its name.
@@ -754,6 +767,9 @@ fn show(ctx: &mut Ctx<'_>, id: Option<&str>) -> Result<(), CmdError> {
             // the player's live offers out of the bar.
             let offered: &[String] = if id.is_some() { &[terms] } else { &[] };
             ctx.out.offer_to_actor(ctx.actor, "tacsim", &line, offered);
+            if id.is_some() {
+                crate::panel_offers::survey_read(ctx, offer.id);
+            }
         }
         if id.is_some() {
             say(

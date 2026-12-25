@@ -83,7 +83,7 @@ impl PortWalkState {
         let offer = self.coop.offer.as_ref();
         let now = offer.and_then(|offer| sign_on(offer, &self.custom_hull_input).ok());
         if now.is_none_or(|(_, now)| now != terms) {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(
                 "[Co-op] The offer has changed. Press Enter to read it.".to_owned(),
             );
@@ -92,7 +92,7 @@ impl PortWalkState {
 
     /// The terms that the first press on Sign On has shown, until the second one or another key.
     pub(super) fn armed_sign_on(&self) -> Option<&str> {
-        let (armed, _) = self.armed_drawer_action.as_ref()?;
+        let armed = self.armed_drawer_action.waiting()?;
         let (command, terms) = armed.split_once('\n')?;
         command.starts_with("+coop/enroll ").then_some(terms)
     }
@@ -100,12 +100,12 @@ impl PortWalkState {
     /// Takes the terms off the screen when the time for the second press is over. True when the drawer has to be painted
     /// again.
     pub fn disarm_sign_on(&mut self, now: Instant) -> bool {
-        let Some((armed, _)) = &self.armed_drawer_action else {
+        let Some(armed) = self.armed_drawer_action.waiting() else {
             return false;
         };
         let over = self.armed_sign_on().is_some() && !self.is_armed(armed, now);
         if over {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
         }
         over
     }
@@ -187,19 +187,19 @@ impl PortWalkState {
         }
         let Some(offer) = &self.coop.offer else {
             // The log has no rows while a press waits.
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!("[Co-op] Sign On: {}", self.coop.trouble));
             return;
         };
         match sign_on(offer, &self.custom_hull_input) {
             Err(why) => {
-                self.armed_drawer_action = None;
+                self.armed_drawer_action.disarm();
                 self.push_drawer_log(format!("[Co-op] Sign On: {why}"));
             }
             Ok((command, terms)) => {
                 let second = self.is_armed(&format!("{command}\n{terms}"), now);
                 if !self.coop.terms_shown.replace(false) && second {
-                    self.armed_drawer_action = None;
+                    self.armed_drawer_action.disarm();
                     self.push_drawer_log(format!("[Co-op] {NO_ROOM}"));
                     return;
                 }

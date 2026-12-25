@@ -15,7 +15,7 @@ use crate::matchit::{MatchErr, match_object, match_object_visible};
 use crate::obj::ObjKind;
 use crate::output::{display_name, name_span};
 
-use super::{attr_text, narrative_emit};
+use super::{attr_text, narrative_emit, told_or};
 
 fn get_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let q = ctx.args.raw().to_string();
@@ -73,15 +73,14 @@ fn get_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     match attr_text(ctx.w, target, "succ") {
         Some(theirs) => ctx
             .out
-            .player_text_to_actor(ctx.actor, "system", "", &theirs, ""),
+            .player_text_to_actor(ctx.actor, "system", "", &theirs, "", None),
         None => ctx.out.info(ctx.actor, format!("You take {name}.")),
     }
     if let Some(loc) = my_loc {
-        let osucc = attr_text(ctx.w, target, "osucc")
-            .map_or_else(|| format!(" takes {name}."), |m| format!(" {m}"));
+        let osucc = attr_text(ctx.w, target, "osucc");
         let text = RichText::new()
             .span(name_span(ctx.w, ctx.actor))
-            .text(osucc);
+            .span(told_or(osucc, || format!(" takes {name}.")));
         ctx.out
             .to_room_from(loc, vec![ctx.actor], ctx.actor, narrative_emit(text));
     }
@@ -126,14 +125,13 @@ fn drop_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     match attr_text(ctx.w, target, "drop") {
         Some(theirs) => ctx
             .out
-            .player_text_to_actor(ctx.actor, "system", "", &theirs, ""),
+            .player_text_to_actor(ctx.actor, "system", "", &theirs, "", None),
         None => ctx.out.info(ctx.actor, format!("You drop {name}.")),
     }
-    let odrop = attr_text(ctx.w, target, "odrop")
-        .map_or_else(|| format!(" drops {name}."), |m| format!(" {m}"));
+    let odrop = attr_text(ctx.w, target, "odrop");
     let text = RichText::new()
         .span(name_span(ctx.w, ctx.actor))
-        .text(odrop);
+        .span(told_or(odrop, || format!(" drops {name}.")));
     ctx.out
         .to_room_from(loc, vec![ctx.actor], ctx.actor, narrative_emit(text));
     Ok(())

@@ -24,7 +24,7 @@ const button = (box: HTMLElement, name: string | RegExp): HTMLButtonElement => w
 
 async function openTab(): Promise<HTMLElement> {
   server.app.tacsim.openModal("trade");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
   await pass();
   return screen.getByLabelText("works and yard");
@@ -68,7 +68,7 @@ describe("the works and the yard", () => {
     expect(all().disabled).toBe(true);
     expect(singles().map(({ disabled }) => disabled)).toEqual([true, true]);
     expect(server.commands).toEqual(["+works/collect 1"]);
-    expect(server.app.tacsim.batchDispatcher.clear()).toBe(1);
+    server.app.tacsim.batch.stop(null);
     await tick();
     expect(all().disabled).toBe(false);
     expect(singles().map(({ disabled }) => disabled)).toEqual([false, false]);
@@ -114,6 +114,17 @@ describe("the works and the yard", () => {
     expect(pay.disabled).toBe(true);
     await pass();
     expect(button(desk, "Pay Bill").disabled).toBe(false);
+  });
+
+  it("have a good listed on the second press, which says so", async () => {
+    const desk = await openTab();
+    const list = button(desk, "List It");
+    await fireEvent.click(list);
+    expect(server.commands).toEqual([]);
+    expect(list.textContent?.trim()).toBe("Confirm: Have Stickney Yards list 1 of carbon ore, run-of-mine for you at 60.00cr each");
+    await fireEvent.click(list);
+    expect(server.commands).toEqual(["+works/buy 170=carbon_ore"]);
+    expect(list.textContent?.trim()).toBe("Sent — waiting for the game");
   });
 
   it("ask anew when the price has changed under the first press", async () => {
@@ -197,7 +208,7 @@ describe("the fitting shop and the register", () => {
 
   it("show the same register in the World window, which sends nothing when it opens", async () => {
     server.app.tacsim.openModal("world");
-    render(TacsimWorldModal, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd), onClose: () => {} } });
+    render(TacsimWorldModal, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd), onClose: () => {} } });
     await fireEvent.click(screen.getByRole("button", { name: /^Record/ }));
     await pass();
     expect(server.commands).toEqual([]);

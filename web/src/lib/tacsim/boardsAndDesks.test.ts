@@ -31,9 +31,7 @@ import {
   buildShipyardHullCommissionScheduler,
   buildSpaceInterdictionThreatAdvisor,
   buildSurfaceRaiderThreatAdvisor,
-  parseJourneyLines,
   planLabel,
-  SequentialBatchDispatcher,
 } from "./economy";
 import { haulRow } from "../fixtures/jobRows";
 import { jobFacts } from "./jobsDesk";
@@ -88,11 +86,6 @@ function store() {
     notice,
   } as unknown as ConstructorParameters<typeof TacsimPortStore>[0]);
   return { port, asked, notice };
-}
-/** The store after the player sent `command` and the server answered with `lines`. */
-function answer(port: TacsimPortStore, command: string, ...lines: string[]) {
-  port.recordOutboundCommand(command);
-  for (const line of lines) port.observeSys(line);
 }
 
 describe("the job board", () => {
@@ -193,75 +186,6 @@ describe("a plan button", () => {
     port.observeRoom({ id: "#901", name: "Exchange", contents: [], exits: [] } as never);
     docked("luna");
     expect(asked).toHaveLength(3);
-  });
-});
-
-describe("the desks", () => {
-  it("drop a list's old rows when the new answer starts (B-081)", () => {
-    const { port } = store();
-    const held = (id: number) => `Vale Oru (#${id}): held aboard the Moth, fit, for 3 IC h.`;
-    answer(port, "+ship/captives", held(1), held(2));
-    expect(port.autonomyAndCaptivesLines).toEqual([held(1), held(2)]);
-    answer(port, "+ship/captives", held(3));
-    expect(port.autonomyAndCaptivesLines).toEqual([held(3)]);
-    answer(port, "+ship/captives", "You hold nobody aboard.");
-    expect(port.autonomyAndCaptivesLines).toEqual(["You hold nobody aboard."]);
-  });
-});
-
-describe("a paced run of commands", () => {
-  const WITHDRAWN = one(rust("mush-market/src/seller.rs"), /BID_WITHDRAWN: &str = "([^"]+)"/);
-  const LISTING = one(rust("mush-market/src/seller.rs"), /pub const WITHDRAWN: &str = "([^"]+)"/);
-
-  it("goes on after a withdrawn bid, which the server only tells (B-089)", () => {
-    const sent: string[] = [];
-    const done = vi.fn();
-    const run = new SequentialBatchDispatcher(0);
-    run.enqueue(["+market/withdraw 1", "+market/withdraw 2", "+market/withdraw 3"], (c) => sent.push(c), done);
-    run.observeServerLine(say(WITHDRAWN, { listing: "1" }));
-    expect(sent).toEqual(["+market/withdraw 1", "+market/withdraw 2"]);
-    // An ask gives its goods back through the queue, so its own line is not the end of it.
-    run.observeServerLine(say(LISTING, { listing: "2" }));
-    expect(sent).toHaveLength(2);
-    run.observeServerLine("Queued.");
-    run.observeServerLine("Done.");
-    expect(sent).toHaveLength(3);
-    run.observeServerLine(say(WITHDRAWN, { listing: "3" }));
-    expect(done).toHaveBeenCalledTimes(1);
-  });
-
-  it("says how many commands were not sent (B-089)", () => {
-    const { port, notice } = store();
-    port.activeModal = "trade";
-    port.logStoppedBatch("That is not yours to sell.", 2);
-    port.logStoppedBatch("Nothing was left.", 0);
-    expect(port.modalLog).toEqual(["That is not yours to sell. 2 more commands were not sent."]);
-    // The run ends with its dialog too, so the scrollback has the line as well (B-229).
-    expect(notice.mock.calls).toEqual([["That is not yours to sell. 2 more commands were not sent."]]);
-    const run = new SequentialBatchDispatcher(0);
-    run.enqueue(["+market/withdraw 1", "+market/withdraw 2", "+market/withdraw 3"], () => {});
-    expect([run.clear(), run.clear()]).toEqual([2, 0]);
-  });
-});
-
-describe("lists and buttons of the desks (unit T-2)", () => {
-  it("offers no departure after a dry run of a lane route, and says why (B-242)", () => {
-    const end = one(rust("mush-sim/src/commands.rs"), /"(Nothing was written\. \{end\})"/);
-    const why = one(rust("tacsim/src/port/voyage.rs"), /LANE_UNPLANNED: &str =\s*"([^"]+)"/);
-    const refused = say(end, { end: say(why, { route: "ceres_stickney" }) });
-    const { port } = store();
-    answer(port, "@journey/plan #77=ceres_stickney", "Planned journey #0 for Lark on route `ceres_stickney` — Cruising, leg 0/2.", refused);
-    const desk = parseJourneyLines(port.journeyWorkshopLines);
-    expect([desk.journeyDetail?.isPlanned, desk.journeyDetail?.commitDepartCommand, desk.latestNotice]).toEqual([true, null, refused]);
-  });
-
-  it("goes on collecting after an order whose escrow is empty (B-260)", () => {
-    const empty = one(rust("tacsim/src/port/works.rs"), /"(Order \{\} is closed; its escrow was empty\.)"/).replace("{}", "5");
-    const sent: string[] = [];
-    const run = new SequentialBatchDispatcher(0);
-    run.enqueue(["+works/collect 5", "+works/collect 6"], (c) => sent.push(c));
-    run.observeServerLine(empty);
-    expect(sent).toEqual(["+works/collect 5", "+works/collect 6"]);
   });
 });
 

@@ -2893,3 +2893,36 @@ pub fn lane_trial(
         }
     }
 }
+
+/// The one row that `offer` points at, asked for as the page for client authors says.
+pub fn row_of_offer(
+    tw: &mut TestWorld,
+    who: mush_core::ObjId,
+    offer: &serde_json::Value,
+) -> serde_json::Value {
+    let row = &offer["row"];
+    let feed = match row["feed"].as_str().expect("a feed") {
+        "port.finance" => "port.finance",
+        "port.jobs" => "port.jobs",
+        "port.industry" => "port.industry",
+        "tacsim.quests" => "tacsim.quests",
+        other => panic!("a feed of another module: {other}"),
+    };
+    let mut asked = row["params"].clone();
+    if let Some(section) = row["section"].as_str() {
+        asked["sections"] = serde_json::json!([section]);
+    }
+    let frame = pull_feed(tw, who, feed, asked);
+    let list = row["list"].as_str().expect("a list");
+    let list = list.split('.').fold(&frame, |at, key| &at[key]);
+    let rows = list["rows"].as_array().or(list.as_array()).expect("rows");
+    let fits = |found: &&serde_json::Value| {
+        let wanted = row["match"].as_object().expect("a match");
+        wanted
+            .iter()
+            .all(|(path, value)| path.split('.').fold(*found, |at, key| &at[key]) == value)
+    };
+    let found: Vec<_> = rows.iter().filter(fits).collect();
+    assert_eq!(found.len(), 1, "{offer} fits one row of {rows:?}");
+    found[0].clone()
+}

@@ -25,7 +25,7 @@ async function opened(...of: Parameters<typeof sampledHulls>) {
   };
   holds(...of);
   server.app.tacsim.openModal("sailing");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   const pass = async (ms = GATHER_MS + LATENCY_MS + 10): Promise<void> => {
     await tick();
     await vi.advanceTimersByTimeAsync(ms);

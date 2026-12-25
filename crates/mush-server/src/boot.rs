@@ -711,6 +711,8 @@ async fn build_engine_inner(
         .map_err(|e| format!("server command registration: {e}"))?;
     mush_core::panel_changes::register(&mut registry)
         .map_err(|e| format!("panel.changed registration: {e}"))?;
+    mush_core::panel_offers::register(&mut registry)
+        .map_err(|e| format!("panel.offers registration: {e}"))?;
     match crate::help::load_help_topics(&mut registry, &config.server.help_dir) {
         Ok(n) => tracing::info!(topics = n, "help topics loaded"),
         Err(e) => tracing::warn!(error = %e, dir = %config.server.help_dir.display(),

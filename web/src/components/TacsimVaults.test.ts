@@ -45,7 +45,7 @@ const press = async (of: HTMLElement, name: string) => {
 };
 const open = async (kind: "coop" | "trade" = "coop") => {
   server.app.tacsim.openModal(kind);
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await pass();
   server.asked.length = 0;
 };

@@ -190,8 +190,7 @@ namespace TacSim.Tests
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) World.SelectTab(tab);
             World.SelectTab(SceneIntelTab.FieldRigs);
             _server.Pass(AnsweredMs);
-            _coord.DispatchCommandForTests("+ship/captives");
-            CollectionAssert.IsEmpty(_sent, "the list of captives is still text, and its query waits");
+            CollectionAssert.IsEmpty(_sent, "no tab sends a command by itself");
             Assert.IsTrue(World.HoldsVoidOffer);
             StringAssert.Contains("A void cancels 1 change of standing. Yours:</color>\nField #1 on Occator Rim, party B: Skulk Syndicate -4\nYour next command ends this offer, whatever it is.", Fields);
 

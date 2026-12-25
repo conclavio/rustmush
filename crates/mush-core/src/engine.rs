@@ -4134,6 +4134,13 @@ impl Engine {
         outcome
     }
 
+    /// Send the `panel.offers` frames that are due ([`crate::panel_offers`]). The tick does it, and
+    /// the world loop while the world's clock is frozen.
+    pub fn send_panel_offers(&mut self, out: &mut Outbox) {
+        let lens = crate::action_state::TypedStateLens::Live(&self.action_state);
+        crate::panel_offers::send_due(&mut self.world, &self.registry, lens, out);
+    }
+
     /// Fire one bounded slice of scheduled entries due at `now_ms` (unix
     /// milliseconds):
     /// `WaitCmd` dispatches its line as its actor; module ticks run their
@@ -4414,6 +4421,7 @@ impl Engine {
         // `panel.changed` stand, and a frame sent while a gateway was away is lost.
         let now = self.world.now();
         self.world.panel_changes.arrive(actor, now);
+        self.world.panel_offers.arrive(actor);
         let prev = self.conns.insert(
             conn,
             ConnInfo {

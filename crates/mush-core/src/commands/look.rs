@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use mush_proto::{OutputEvent, RichText};
+use mush_proto::{OutputEvent, RichText, Span};
 
 use crate::attr::{AttrFlags, AttrValue};
 use crate::cmd::{CmdError, CommandSpec, Ctx, Registry, RegistryError};
@@ -11,7 +11,7 @@ use crate::flags::{Flags, Powers, Role};
 use crate::matchit::{MatchErr, is_nearby, match_object, match_object_visible};
 use crate::module::{HookPoint, appearance_line, perceives_via};
 use crate::obj::{ObjId, ObjKind};
-use crate::output::{Outbox, name_span};
+use crate::output::{Outbox, name_span, obj_ref};
 use crate::perm;
 use crate::world::World;
 
@@ -133,7 +133,7 @@ fn look_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 Some(text) => {
                     // A player can write a detail on their own room or object.
                     ctx.out
-                        .player_text_to_actor(ctx.actor, "system", "", &text, "");
+                        .player_text_to_actor(ctx.actor, "system", "", &text, "", None);
                     Ok(())
                 }
                 None => Err(MatchErr::NoMatch.into()),
@@ -213,17 +213,19 @@ fn look_at(
         return;
     }
     let head = RichText::new().span(name_span(w, target)).text(" -- ");
+    // Whoever is looked at wrote it. Of a thing nobody is named.
+    let author = (o.kind == ObjKind::Player).then(|| obj_ref(w, target));
     let desc = attr_text(w, target, "desc");
     if let Some(line) = appearance_line(reg, w, target, lens) {
         out.to_actor(looker, OutputEvent::Sys(head.text(line)));
         if let Some(desc) = desc {
-            out.player_text_to_actor(looker, "system", "In their own words: ", &desc, "");
+            out.player_text_to_actor(looker, "system", "In their own words: ", &desc, "", author);
         }
     } else {
         let desc = desc.unwrap_or_else(|| "You see nothing special.".to_string());
         out.to_actor(
             looker,
-            OutputEvent::Sys(head.tagged(mush_proto::PLAYER_TEXT_TAG, desc)),
+            OutputEvent::Sys(head.span(Span::player_text(desc, author))),
         );
     }
     let contents = contents_in_view(reg, w, looker, target, lens);

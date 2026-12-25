@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 mod coop;
 mod departure;
 mod feeds;
+mod goods_meta;
 mod matches;
 mod plan;
 mod spending;
@@ -37,6 +38,7 @@ use self::feeds::{HAULAGE, JOB_ROWS, RowDoes, SURVEYS, WORKS_ROWS, is_market_roo
 use super::backend::sanitize_control_sequences as sanitize;
 use super::desk::{DeskTab, word};
 use super::exchange_desk::{ExchangeTab, JobsTab};
+use super::fit::{cut as truncate_str, cut_line, window_width};
 use super::keys::{Arrow, Key};
 use super::passage::{Destination, Passages, departure_style};
 use super::port_feeds::PortSections;
@@ -45,6 +47,7 @@ use super::quests::{
     QuestTradeNeed, infer_station_port_from_room_entry, port_label, recover_rig_command,
 };
 use super::render::wrap_spans;
+use super::second_press::SecondPress;
 
 /// Panel/query name for port trade & stowage telemetry.
 pub const PORT_TRADE_FEED: &str = "port.trade";
@@ -1128,8 +1131,10 @@ pub struct PortWalkState {
 
     // Interactive Ratatui Drawer
     drawer: Option<PortDrawerKind>,
-    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85), and since when.
-    armed_drawer_action: Option<(String, Instant)>,
+    /// The act of the drawer that waits for its second press (B-64, B-85).
+    armed_drawer_action: SecondPress<String, Instant>,
+    /// The player has pressed twice for what the last key sends.
+    asked: bool,
     trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids, 2 = Hold/Locker, 3 = Arbitrage
     trade_filter: super::trade_desk::TradeFilterKind,
     inv_category: super::trade_desk::InventoryCategoryFilter,
@@ -1279,7 +1284,8 @@ impl PortWalkState {
             self_avatar_tint: None,
             room_avatar_tints: HashMap::new(),
             drawer: None,
-            armed_drawer_action: None,
+            armed_drawer_action: SecondPress::default(),
+            asked: false,
             trade_subtab: 0,
             trade_filter: super::trade_desk::TradeFilterKind::All,
             inv_category: super::trade_desk::InventoryCategoryFilter::All,
@@ -1439,6 +1445,11 @@ impl PortWalkState {
         self.held_fwd = 0;
         self.held_strafe = 0;
         self.held_turn = 0;
+    }
+
+    /// Whether the player has pressed twice for what the last key sends.
+    pub(super) fn take_asked(&mut self) -> bool {
+        std::mem::take(&mut self.asked)
     }
 
     /// Drain queued commands emitted by 20 Hz continuous walking or 1-click Quote verification.
@@ -1648,7 +1659,7 @@ impl PortWalkState {
     ) {
         self.stop_motion();
         self.drawer = Some(kind);
-        self.armed_drawer_action = None;
+        self.armed_drawer_action.disarm();
         self.cursor_row = 0;
         self.drawer_log_scroll = 0;
         self.editing_hull_name = false;
@@ -1663,7 +1674,7 @@ impl PortWalkState {
 
     pub fn close_drawer(&mut self) {
         self.drawer = None;
-        self.armed_drawer_action = None;
+        self.armed_drawer_action.disarm();
         self.editing_hull_name = false;
         self.matches.open = false;
         self.drawer_log_scroll = 0;
@@ -4786,7 +4797,10 @@ impl PortWalkState {
         {
             let all_names: Vec<String> = self.actors.iter().map(|a| a.name.clone()).collect();
             let short = resolve_unambiguous_npc_address_name(thinking_npc, &all_names);
-            return format!("Awaiting: {}…", truncate_str(&short, 20));
+            return format!(
+                "Awaiting: {}…",
+                truncate_str(&short, 20).trim_end_matches('…')
+            );
         }
         if let Some(target) = self.interactables.get(self.focus_idx)
             && !target.label.is_empty()
@@ -5866,7 +5880,7 @@ impl PortWalkState {
         let bottom = if self.drawer.is_some() {
             "Tab: tab  Up/Dn: row  [/]: qty  PgUp/PgDn: log  Enter: run  Esc: close".to_string()
         } else {
-            let base = "WASD/Arr: walk  v: 2.5D/1P  Tab/e: [E]  m:trade j:jobs i:works k:sail o:coop  Enter:chat  Esc:close";
+            let base = "WASD/Arr: walk  Tab/e: [E]  m:trade j:jobs i:works k:sail o:coop  v: 2.5D/1P  Enter:chat  Esc:close";
             if let Some(quick) = self.walk_quest_quick_action_label() {
                 format!("{quick}  |  {base}")
             } else {
@@ -5984,7 +5998,7 @@ impl PortWalkState {
         if self.drawer.is_none() || body.width < 30 || body.height < 8 {
             return;
         }
-        let w = body.width.saturating_sub(4).min(108);
+        let w = window_width(body.width, 120);
         let h = body.height.saturating_sub(2).min(26);
         let x = body.x + (body.width.saturating_sub(w)) / 2;
         let y = body.y + (body.height.saturating_sub(h)) / 2;
@@ -6052,7 +6066,7 @@ impl PortWalkState {
                 )
         );
         if !keep_arm {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.spending.let_go();
         }
 
@@ -6306,7 +6320,6 @@ impl PortWalkState {
                             );
                         } else {
                             out.commands.push(act.command.clone());
-                            self.push_drawer_log(format!("> {}", act.command));
                         }
                     }
                 }
@@ -6383,7 +6396,7 @@ impl PortWalkState {
                     if self.is_second(ARM_KEY, now) {
                         self.act_on_plan("Clear", &mut out);
                     } else {
-                        self.armed_drawer_action = Some((ARM_KEY.to_string(), now));
+                        self.armed_drawer_action.wait(ARM_KEY.to_string(), now);
                         self.push_drawer_log(
                             "[Confirm] Press x again to run +ship/order clear (any other key cancels)."
                                 .to_string(),
@@ -6454,7 +6467,6 @@ impl PortWalkState {
                         );
                     } else {
                         out.commands.push("+coop/refit prospector".to_string());
-                        self.push_drawer_log("> +coop/refit prospector".to_string());
                     }
                 }
                 Key::Char('f' | 'F') => {
@@ -6974,7 +6986,7 @@ impl PortWalkState {
         };
         // B-64: refuse non-orderable goods (Parts/Kits) and remote buy ports.
         if !super::trade_desk::is_standing_orderable_good(&opp.good) {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!(
                 "[Arbitrage] {} cannot be filed as a standing order.",
                 opp.good
@@ -6986,7 +6998,7 @@ impl PortWalkState {
             .as_deref()
             .is_some_and(|cv| cv.eq_ignore_ascii_case(&opp.buy_port_id))
         {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!(
                 "[Arbitrage] Dock at {} before filing this buy order.",
                 opp.buy_port_name
@@ -8109,7 +8121,7 @@ impl PortWalkState {
         Some(by_avail.min(by_cash).min(by_mass).min(by_vol).max(0))
     }
 
-    fn push_drawer_log(&mut self, line: String) {
+    pub(super) fn push_drawer_log(&mut self, line: String) {
         let clean = sanitize(&line);
         if clean.is_empty() {
             return;
@@ -8431,11 +8443,19 @@ impl PortWalkState {
                         format!("{}/{}", self.cursor_row.saturating_add(1).min(n), n)
                     }
                 };
+                // On these two tabs their letters buy and sell, and an arrow leads to the other one.
+                let (buy, sell) = match self.trade_subtab {
+                    0 => ("Buy(b)", "Sell(l)"),
+                    1 => ("Buy(h)", "Sell(s)"),
+                    _ => ("Buy(b)", "Sell(s)"),
+                };
+                // The names get the room that a row does not need for its numbers.
+                let name_room = inner_w.saturating_sub(69).min(20);
                 lines.push(Line::from(vec![
                     Span::styled("<", Style::default().fg(Color::DarkGray)),
-                    Span::styled("Buy(b)", buy_style),
+                    Span::styled(buy, buy_style),
                     Span::raw("|"),
-                    Span::styled("Sell(s)", sell_style),
+                    Span::styled(sell, sell_style),
                     Span::raw("|"),
                     Span::styled("Hold(i)", hold_style),
                     Span::raw("|"),
@@ -8692,10 +8712,11 @@ impl PortWalkState {
                                     Style::default().fg(Color::Gray)
                                 };
                                 let whole_tag = if ask.sold_whole { "sold whole " } else { "" };
+                                let name_w = (16 + name_room).saturating_sub(qtag.len()).max(16);
                                 let row = format!(
-                                    "{mark}{qtag}#{:<4} {:<16} {:>5} {:>10} {whole_tag}{fit_text}{owned_tag}",
+                                    "{mark}{qtag}#{:<4} {:<name_w$} {:>5} {:>10} {whole_tag}{fit_text}{owned_tag}",
                                     ask.listing_id,
-                                    truncate_str(&ask.good_name, 16),
+                                    truncate_str(&ask.good_name, name_w),
                                     or_dashes(ask.quantity, |n| n.to_string()),
                                     or_dashes(ask.unit_price_minor, format_credits)
                                 );
@@ -8797,10 +8818,11 @@ impl PortWalkState {
                                 } else {
                                     Style::default().fg(Color::Gray)
                                 };
+                                let name_w = (14 + name_room).saturating_sub(qtag.len()).max(14);
                                 let row = format!(
-                                    "{mark}{qtag}#{:<4} {:<14} {:>5} {:>9} hold:{hold_text}{pl_suffix}",
+                                    "{mark}{qtag}#{:<4} {:<name_w$} {:>5} {:>9} hold:{hold_text}{pl_suffix}",
                                     bid.listing_id,
-                                    truncate_str(&bid.good_name, 14),
+                                    truncate_str(&bid.good_name, name_w),
                                     or_dashes(bid.quantity_wanted, |n| n.to_string()),
                                     or_dashes(bid.unit_price_minor, format_credits)
                                 );
@@ -8859,6 +8881,8 @@ impl PortWalkState {
                             .add_modifier(Modifier::BOLD),
                     )));
                     let inv_rows = main_budget.saturating_sub(lines.len()).max(1);
+                    let hold_w = 18 + name_room;
+                    let locker_w = 16 + name_room;
                     if !self.locker_pane_right {
                         let items = self.filtered_hold_items();
                         if items.is_empty() {
@@ -8891,8 +8915,8 @@ impl PortWalkState {
                                         Style::default().fg(Color::Gray)
                                     };
                                     let row = format!(
-                                        "{mark}{tag}{:<18} {:>4}{} ({}t){cost}",
-                                        truncate_str(&item.label, 18),
+                                        "{mark}{tag}{:<hold_w$} {:>4}{} ({}t){cost}",
+                                        truncate_str(&item.label, hold_w),
                                         item.qty,
                                         item.unit,
                                         tonnes(item.total_mass_kg)
@@ -8920,8 +8944,8 @@ impl PortWalkState {
                                     Style::default().fg(Color::Gray)
                                 };
                                 let row = format!(
-                                    "{mark}[Locker] {:<16} {:>4}{} ({}t) <- Enter:load",
-                                    truncate_str(&item.label, 16),
+                                    "{mark}[Locker] {:<locker_w$} {:>4}{} ({}t) <- Enter:load",
+                                    truncate_str(&item.label, locker_w),
                                     item.qty,
                                     item.unit,
                                     tonnes(item.total_mass_kg)
@@ -8981,10 +9005,12 @@ impl PortWalkState {
                                 } else {
                                     Style::default().fg(Color::Gray)
                                 };
+                                let (good, _, _) = self.lookup_goods_meta(&opp.good);
+                                let (good_w, port_w) = (14 + name_room / 2, 14 + name_room / 2);
                                 let row = format!(
-                                    "{mark}{:<14} -> {:<14} +{} (+{}%) est:{}",
-                                    truncate_str(&opp.good, 14),
-                                    truncate_str(&opp.sell_port_name, 14),
+                                    "{mark}{:<good_w$} -> {:<port_w$} +{} (+{}%) est:{}",
+                                    truncate_str(&good, good_w),
+                                    truncate_str(&opp.sell_port_name, port_w),
                                     super::trade_desk::format_minor_credits(opp.spread_minor),
                                     opp.spread_pct,
                                     super::trade_desk::format_minor_credits(opp.est_profit_minor),
@@ -9067,6 +9093,7 @@ impl PortWalkState {
                 )));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let cur = self.cursor_row.min(JOB_ROWS.len() - 1);
+                let label_w = label_width(&JOB_ROWS);
                 for idx in visible_window(JOB_ROWS.len(), cur, list_rows) {
                     if let Some(&(label, does)) = JOB_ROWS.get(idx) {
                         let sel = idx == cur;
@@ -9085,7 +9112,7 @@ impl PortWalkState {
                             Style::default().fg(Color::Gray)
                         };
                         let disp = format!("{tag}{label}");
-                        let row = format!("{mark}{disp:<26} ({})", does.text());
+                        let row = format!("{mark}{disp:<label_w$} ({})", does.text());
                         lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
                     }
                 }
@@ -9174,6 +9201,7 @@ impl PortWalkState {
                 )));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let cur = self.cursor_row.min(WORKS_ROWS.len() - 1);
+                let label_w = label_width(&WORKS_ROWS);
                 for idx in visible_window(WORKS_ROWS.len(), cur, list_rows) {
                     if let Some(&(label, does)) = WORKS_ROWS.get(idx) {
                         let sel = idx == cur;
@@ -9197,7 +9225,7 @@ impl PortWalkState {
                         } else {
                             label.to_string()
                         };
-                        let row = format!("{mark}{disp:<26} ({})", does.text());
+                        let row = format!("{mark}{disp:<label_w$} ({})", does.text());
                         lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
                     }
                 }
@@ -9228,6 +9256,8 @@ impl PortWalkState {
                             .add_modifier(Modifier::BOLD),
                     )));
                 }
+                lines.extend(self.filed.notes.iter().cloned());
+                let legs_at = lines.len();
                 lines.extend(self.filed.lines(inner_w));
                 let ore_stowed = self.quest_mining_ore_stowed();
                 let push_preflight = |lines: &mut Vec<Line<'static>>| {
@@ -9398,6 +9428,18 @@ impl PortWalkState {
                     push_preflight(&mut lines);
                 }
                 lines.extend(self.departure_lines(inner_w));
+                // The port that the keys act on keeps its row.
+                let free = main_budget.saturating_sub(lines.len() + 1);
+                let mut legs = self.filed.leg_lines(inner_w);
+                if legs.len() > free {
+                    // On the edge of the drawer, where it takes no row.
+                    let more = legs.len() - free;
+                    let more = format!(" Lines about passages with no room here: {more} ");
+                    let edge = Rect::new(inner.x, inner.bottom(), inner.width, 1);
+                    frame.render_widget(Line::raw(more), edge);
+                    legs.truncate(free);
+                }
+                lines.splice(legs_at..legs_at, legs);
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let ordered = self.sailing_ports();
                 let current = self.sail_to();
@@ -10781,17 +10823,6 @@ fn or_dashes(number: Option<i64>, text: impl Fn(i64) -> String) -> String {
     number.map_or_else(|| "--".to_owned(), text)
 }
 
-fn truncate_str(s: &str, max_chars: usize) -> String {
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i >= max_chars {
-            break;
-        }
-        out.push(ch);
-    }
-    out
-}
-
 fn gauge_row(label: &str, used: f64, cap: f64, right: String, utf8: bool) -> Line<'static> {
     let ratio = if cap > 0.0 {
         (used / cap).clamp(0.0, 1.0)
@@ -10823,6 +10854,12 @@ fn gauge_row(label: &str, used: f64, cap: f64, right: String, utf8: bool) -> Lin
     ])
 }
 
+/// How wide the longest of these labels is, with the mark of a quest before it.
+fn label_width(rows: &[(&str, RowDoes)]) -> usize {
+    let long = rows.iter().map(|(label, _)| label.chars().count());
+    "[Q] ".len() + long.max().unwrap_or(0)
+}
+
 fn draw_titled_col(frame: &mut Frame<'_>, area: Rect, title: &str, lines: Vec<Line<'static>>) {
     let block = Block::default()
         .borders(Borders::TOP)
@@ -10835,11 +10872,10 @@ fn draw_titled_col(frame: &mut Frame<'_>, area: Rect, title: &str, lines: Vec<Li
         ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let max_h = usize::from(inner.height);
-    frame.render_widget(
-        Paragraph::new(lines.into_iter().take(max_h).collect::<Vec<_>>()),
-        inner,
-    );
+    let (width, height) = (usize::from(inner.width), usize::from(inner.height));
+    let lines = lines.into_iter().take(height);
+    let lines: Vec<_> = lines.map(|line| cut_line(line, width)).collect();
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn draw_comms_col(frame: &mut Frame<'_>, area: Rect, comms: &dyn Fn(Rect)) {
@@ -10877,6 +10913,10 @@ fn default_goods_meta() -> HashMap<String, (String, i64, i64)> {
         ("ammo_ball_762", "7.62 mm ball, boxed", 3, 3),
         ("ammo_he_105", "105 mm HE rounds", 21, 30),
         ("ammo_missile", "anti-armor missiles, canistered", 50, 100),
+        ("pd_box", "point-defense rounds, boxed", 80, 120),
+        ("spinal_round", "spinal gun rounds", 120, 150),
+        ("torpedo", "space torpedoes, canistered", 400, 600),
+        ("decoy_canister", "decoy canister, crated", 350, 500),
     ] {
         m.insert(id.to_string(), (label.to_string(), mass_kg, vol_l));
     }
@@ -18321,7 +18361,7 @@ mod tests {
         );
         assert_eq!(
             st.avatar_posture_badge(t0 + Duration::from_secs(6)),
-            "Listening: Margit Søndergaard-Acheb"
+            "Listening: Margit Søndergaard-Ache…"
         );
     }
 

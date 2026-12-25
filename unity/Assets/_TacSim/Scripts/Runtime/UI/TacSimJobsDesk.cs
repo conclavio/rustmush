@@ -77,14 +77,14 @@ namespace TacSim.UI
         private static List<string> WordsIn(JsonNode list) => list.AsArray()?.ConvertAll(word => word.AsString(Unknown));
 
         /// <summary>A time of the IC clock in whole days, or in hours when it is less than one.</summary>
-        private static string IcSpan(long? secs) =>
+        internal static string IcSpan(long? secs) =>
             secs < Day ? IcTime(Math.Max(0, secs.Value / 3_600), "hour") : IcTime(secs / Day, "day");
 
         /// <summary>How long it is from <paramref name="now"/> to a moment of the row, both on one clock.</summary>
-        private static long? Until(JsonNode row, string key, long? now) => Number(row, key) - now;
+        internal static long? Until(JsonNode row, string key, long? now) => Number(row, key) - now;
 
         /// <summary>What a list says beside its rows: that it is empty, was not read whole, or was cut.</summary>
-        private static List<TacSimBayLine> NotesOf(JsonNode list, string empty, bool tellsOfCut = true)
+        internal static List<TacSimBayLine> NotesOf(JsonNode list, string empty, bool tellsOfCut = true)
         {
             var notes = new List<TacSimBayLine>();
             var rows = ListOf(list);

@@ -3047,7 +3047,7 @@ impl PixelView {
                         "Bridge Canopy{reticle_suffix}  |  {probe}, drawing {drawing}  {w}x{h} {clock}{slow}"
                     ),
                     format!(
-                        "Tab:{tab}  h/y:match/{approach}{rock}  Space:beam  t:torp(x{salvo})  f:rail  g:alpha  j:aim  r:scan  p:PDC  k:EMCON  x:cut  o/b:pro/retro  m:salvo  L:copy  v:view"
+                        "Tab:{tab}  h/y:match/{approach}{rock}  Space:beam  t:torp(x{salvo})  f:rail  g:alpha  r:scan  p:PDC  k:EMCON  v:view  x:cut  j:aim  o/b:pro/retro  m:salvo  L:copy  Esc:close"
                     ),
                 )),
                 PictureKind::Holotank => Some((
@@ -3056,7 +3056,7 @@ impl PixelView {
                         self.look_mdeg() / 1_000
                     ),
                     format!(
-                        ",/.:rot  z:zoom  Tab:{tab}  h/y:match/{approach}{rock}  Space/t/f:fire(x{salvo})  g:alpha  r:scan  p:PDC  k:EMCON  x:cut  L:copy  v:view"
+                        ",/.:rot  z:zoom  Tab:{tab}  h/y:match/{approach}{rock}  Space/t/f:fire(x{salvo})  g:alpha  r:scan  p:PDC  k:EMCON  v:view  x:cut  L:copy  Esc:close"
                     ),
                 )),
                 PictureKind::Docking => {
@@ -3077,7 +3077,7 @@ impl PixelView {
                             ""
                         };
                         format!(
-                            "6-DOF Docking  Gates {}/5  dz {:.2}m  vz {:.2}m/s  T-{:.0}s{danger}  {}  |  {drawing}",
+                            "6-DOF Docking  Gates {}/5  dz {:.2}m  vz {:.2}m/s  T-{:.0}s{danger}  {}  |  drawing {drawing}",
                             tel.gates_green,
                             s.pose.dz_mm as f64 / 1000.0,
                             s.pose.vz_mmps as f64 / 1000.0,
@@ -3190,8 +3190,11 @@ impl PixelView {
             .as_deref()
             .map(|s| format!("  |  {s}"))
             .unwrap_or_default();
+        // With the diagnostics on, the size and the clock answer `r` and `u`, so they are no part of what a narrow
+        // terminal loses first.
+        let gap = if self.cfg.diagnostics { "  |  " } else { "  " };
         let mut top = format!(
-            "{}  camera {camera:03}° (tank {:03}°{ordered}, look {:+}°)  {turning}  {speed}  {weapons}{range}{ecm_tag}{alert_tag}{sim_tag}  |  {probe}, drawing {drawing}  {size} {clock}{slow}",
+            "{}  camera {camera:03}° (tank {:03}°{ordered}, look {:+}°)  {turning}  {speed}  {weapons}{range}{ecm_tag}{alert_tag}{sim_tag}  |  {probe}, drawing {drawing}{gap}{size} {clock}{slow}",
             match self.camera {
                 CockpitCamera::FirstPerson => "PIXEL VIEW",
                 CockpitCamera::Overhead => "PIXEL OVERHEAD",
@@ -3248,7 +3251,7 @@ impl PixelView {
             }
         };
         let top = format!("REPLAY  {state}  |  {probe}, drawing {drawing}");
-        let bottom = ",/.:kf  [/]:±10s  n/N:hit  w/W:wreck  g:top gun  space: play  f/<>:spd  Home/End  v:view  u/Tab:focus  C:copy AAR  x:close  Esc:back".to_string();
+        let bottom = ",/.:kf  [/]:±10s  n/N:hit  w/W:wreck  g:top gun  space: play  f/<>:spd  Home/End  v:view  u/Tab:focus  x:close  C:copy AAR  Esc:back".to_string();
         (top, bottom)
     }
 

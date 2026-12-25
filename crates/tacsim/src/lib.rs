@@ -189,6 +189,7 @@ pub mod op_page;
 pub mod operations;
 pub mod pack;
 pub mod panel_marks;
+mod panel_offers;
 pub mod polity;
 pub mod port;
 pub mod port_tick;
@@ -1027,6 +1028,8 @@ impl GameModule for TacsimRuleset {
         client_sync::register(reg)?;
         // Doc 53 unit CL.19b: who is told that a section of a port feed changed.
         panel_marks::register(reg)?;
+        // Doc 53 unit CL.10a: the offers that stand for a player, for `panel.offers`.
+        panel_offers::register(reg);
         // 16b cut T.2: the arena's world side — the `arena.cockpit` and
         // `arena.map` feeds (16b cut Q.3 named the first for doc 16 and added the
         // second), the

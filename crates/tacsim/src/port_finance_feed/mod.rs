@@ -53,6 +53,7 @@ use self::lots::build_lots_json;
 use self::market_history::build_market_history_json;
 use self::my_listings::build_my_listings_json;
 use self::my_orders::build_my_orders_json;
+pub(crate) use self::my_orders::open_quotes;
 use self::obligations::build_obligations_json;
 use self::order_depth::build_order_depth_json;
 use self::vaults::build_vaults_json;

@@ -215,6 +215,15 @@ impl Stage {
         self.press(b"\x1b_Gi=31;OK\x1b\\");
     }
 
+    /// The server shows the staff its numbers.
+    pub fn diagnostics(&mut self) {
+        let config = crate::tui::pixel::PixelConfig {
+            diagnostics: true,
+            ..Default::default()
+        };
+        self.server.app.pixel_set_config(config);
+    }
+
     /// Where a picture lies over the cells: its column, its row and its size. The cells do not hold it.
     pub fn picture(&self) -> Option<[u16; 4]> {
         let (x, y, width, height) = picture_area(self.size.0, self.size.1);
@@ -233,7 +242,7 @@ impl Stage {
         }
     }
 
-    fn text(&mut self) -> String {
+    pub fn text(&mut self) -> String {
         let (width, height) = self.size;
         super::super::frame_text(&mut self.server.app, width, height)
     }

@@ -42,6 +42,7 @@ import {
   buildWorkshopLaborTariffSchedule,
   SHIPPED_MUNITIONS,
 } from "./economy";
+import { factsOf, ownClaim } from "../fixtures/claims";
 import { haulRow } from "../fixtures/jobRows";
 import { jobFacts } from "./jobsDesk";
 import { bayJob, bayOf } from "../fixtures/heldFeeds";
@@ -215,18 +216,14 @@ describe("the mining site card", () => {
 });
 
 describe("the customs card", () => {
-  const claim = {
-    site: "kerwan_floor", block: "A", untilText: "140 IC days", workedT: 0, floorT: 50, workedPct: 0,
-    canRenew: false, plotCommand: "", renewCommand: "", releaseCommand: "",
-  };
-
   const active = licenseStands({ authorized: true, status: "in_force" });
 
   it("keeps its warning on strategic ore whatever claims the player holds (B-241)", () => {
     const trade = { stowage: { cargoLines: [{ good: "strategic_ore", qty: 2 }] } };
-    const card = buildPolityCustomsDutyAdvisor(trade, active, [claim] as Parameters<typeof buildPolityCustomsDutyAdvisor>[2]);
+    const card = buildPolityCustomsDutyAdvisor(trade, active, factsOf(ownClaim("kerwan", "A", 0, 50)));
     expect(card).toMatchObject({ status: "restricted_risk", restrictedStatus: "verify_papers", statusLabel: "Claim Not Checked" });
-    expect(buildPolityCustomsDutyAdvisor(trade, active, []).statusLabel).toBe("Need Strategic Claim");
+    expect(buildPolityCustomsDutyAdvisor(trade, active, factsOf()).statusLabel).toBe("Need Strategic Claim");
+    expect(buildPolityCustomsDutyAdvisor(trade, active, null).statusLabel).toBe("Claim Not Checked");
   });
 
   it("counts cargo and the locker, and not the ship's own tank and stores (B-279)", () => {

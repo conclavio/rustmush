@@ -40,6 +40,9 @@ namespace TacSim.UI
             : new TacSimAct { Label = label, Command = command };
 
         public static TacSimAct Off(string label, string reason) => new TacSimAct { Label = label, Reason = reason };
+
+        /// <summary>An act of a desk.</summary>
+        public static TacSimAct Of(TacSimBayAct act) => From(act.Label.ToUpperInvariant(), act.Gate, act.Command, act.Twice ? act.Names : null);
     }
 
     /// <summary>A row of a list: its words, which are rich text, and its buttons.</summary>
@@ -541,6 +544,8 @@ namespace TacSim.UI
             if (gate.Interactable && names == null) gate = gate.Off("The server did not say what the return costs.");
             if (gate.Interactable && termEnded) gate = gate.Off(TermEnded);
             if (gate.Interactable && first == null) gate = gate.Off(Unsettled);
+            acts.Add(TacSimAct.From("SIGN LOANS", PortGateButton.From(row, "can_sign_loans"), TacSimFieldAndRigsCommands.BuildTvSignLoansCommand(slot),
+                $"signs for the equipment loans of {RigName(row)}"));
             acts.Add(TacSimAct.From("HAND BACK", gate, TacSimFieldAndRigsCommands.BuildTvReturnCommand(slot), names == null ? string.Empty : names + first));
 
             var detail = new List<string>();
@@ -551,9 +556,28 @@ namespace TacSim.UI
                     : $"hopper {TacSimFeedWords.Unknown}");
             if (row.Bool("queued_unload")) detail.Add("it empties into the hold as soon as there is room");
             if (Tells("posture")) detail.Add($"posture: {Of(row, "posture")}");
+            string loans = LoansLine(row);
+            if (loans.Length > 0) detail.Add(Esc(loans));
             string charge = Tells("charge_pct") ? $" <color=#66EEAA>[{Of(row, "charge_pct")}% charge]</color>" : string.Empty;
             string title = slot > 0 ? $"Rig {slot}: {Esc(mark)}" : $"Rig: {Esc(mark)}";
             return new TacSimActCard($"<b>{title}</b>, of the {Of(row, "hull_name")}{charge} · {LeaseWords(row)}\n{string.Join(" · ", detail)}", acts.ToArray());
+        }
+
+        /// <summary>The rights that Occator lends with a rig, empty when there are none. The other clients say it in the same words.</summary>
+        public static string LoansLine(JsonNode row)
+        {
+            if (TacSimBayDesk.IsNullIn(row, "loans")) return string.Empty;
+            var loans = TacSimBayDesk.ListOf(row["loans"]);
+            if (loans == null) return $"loans: {TacSimFeedWords.Unknown}";
+            var each = loans.ConvertAll(loan =>
+            {
+                string right = TacSimBayDesk.Said(loan, "capability");
+                right = (right.StartsWith("unit.", StringComparison.Ordinal) ? right.Substring(5) : right).Replace('_', ' ');
+                if (TacSimBayDesk.Is(loan, "is_allowed", false)) return $"{right} (not in force)";
+                if (!TacSimBayDesk.Is(loan, "is_allowed", true)) return $"{right} (in force: {TacSimFeedWords.Unknown})";
+                return TacSimBayDesk.Is(loan, "is_delegable", true) ? $"{right} (you can lend it on)" : right;
+            });
+            return each.Count > 0 ? $"loans: {string.Join(", ", each)}" : string.Empty;
         }
 
         /// <summary>The slots of the bay that `+tv` reads, or why it reads none, with the button for the soundings.</summary>

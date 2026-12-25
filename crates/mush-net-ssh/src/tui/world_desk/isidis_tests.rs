@@ -48,11 +48,10 @@ fn again(server: &mut RecordedServer, change: impl Fn(&mut Value)) {
 
 fn shows(server: &mut RecordedServer, texts: &[&str]) {
     let screen = server.screen();
-    // A line that is wider than the desk goes on in the next row. The desk stands in the middle of the screen.
-    let rows = screen.lines().map(|row| {
-        let inner: String = row.chars().skip(3).take(114).collect();
-        inner.trim().to_owned()
-    });
+    // A line that is wider than the desk goes on in the next row.
+    let rows = screen
+        .lines()
+        .map(|row| row.trim_matches('│').trim().to_owned());
     let flat = rows.collect::<Vec<_>>().join(" ");
     for text in texts {
         assert!(flat.contains(text), "{text:?} is not on\n{screen}");

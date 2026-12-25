@@ -4,7 +4,7 @@
   // Preserves `Game.test.ts`'s single `"command input"` invariant by naming every
   // modal field distinctly.
 
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
 
   import type { GameApp } from "$lib/game.svelte";
   import { PASSAGE_FEED, WHOLE, type SectionView, type Shown } from "$lib/stores/portFeeds.svelte";
@@ -16,6 +16,7 @@
   import PassageCheck from "./PassageCheck.svelte";
   import PlanDraftDesk from "./PlanDraftDesk.svelte";
   import SailingPlanDesk from "./SailingPlanDesk.svelte";
+  import VoyageLegs from "./VoyageLegs.svelte";
   import { destinationsOf, leavesFrom, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
   import { renderMarkdown } from "$lib/markdown";
   import SecondPressLine from "./SecondPressLine.svelte";
@@ -72,7 +73,6 @@
   import {
     shipDockedHere,
     buildArbitrageLoopCommands,
-    buildCoopRefitCommand,
     buildPriceChartGeometry,
     BID_COMMODITY_GOODS,
     computeDeclaredHaulBondMinor,
@@ -80,7 +80,6 @@
     DEPART_THROTTLE_PRESETS,
     DEPART_UNTIL_PRESETS,
     ESCORT_FIELD_SITES,
-    evaluateCoopDrydockReadiness,
     formatEscortPostByModeCommand,
     formatHaulPostCommand,
     formatInvCrystallizeCommand,
@@ -107,17 +106,7 @@
     JOB_BOARD_FILTERS,
     MAX_AWAIT_RIG_IC_HOURS,
     MAX_BAY_RIG_SLOTS,
-    formatShipCaptivesCommand,
-    formatShipPostureCommand,
-    formatShipReleaseCaptiveCommand,
-    formatTvBayAccessCommand,
-    formatTvBoardCommand,
     formatTvLaunchMindCommand,
-    formatTvLeaveCommand,
-    formatTvPermissionsCommand,
-    formatTvPostureCommand,
-    parseAutonomyAndCaptivesLines,
-    type AutonomyPostureWord,
     formatCorridorDomainCommand,
     formatCorridorRulesCommand,
     formatCorridorShowCommand,
@@ -127,16 +116,12 @@
     SHIPPED_CORRIDOR_PRESETS,
     MIND_DOCTRINE_PRESETS,
     MIND_PROVING_SCENARIOS,
-    formatJourneyListCommand,
-    formatJourneyPlanCommand,
-    formatJourneyShowCommand,
     formatMindCancelCommand,
     formatMindDoctrineCommand,
     formatMindForgetCommand,
     type DebtPaydownItem,
     type SupplyChainMaterialRow,
     formatMindProveCommand,
-    parseJourneyLines,
     type MindProvingScenario,
     formatContactInspectCommand,
     formatOrderReportCommand,
@@ -146,7 +131,6 @@
     buildBidVsAskNetProceedsAdvisor,
     buildCargoDensityCubeOutOptimizer,
     buildCargoLiquidationPlan,
-    buildCarrierJourneyAdvisor,
     buildClaimWorkFloorReserveAdvisor,
     buildCommoditySpreadMatrixAdvisor,
     buildCoopBuyoutForecast,
@@ -168,7 +152,6 @@
     buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHullSelfSmeltAdvisor,
-    buildHullVariantRefitAdvisor,
     buildInterplanetaryCorridorMatrixPlanner,
     buildJobAndTradeStackPlan,
     buildLandingTwrAndThrottleOptimizer,
@@ -225,10 +208,8 @@
     buildVendorOreIntakeSaturationAdvisor,
     buildWorkshopThroughputOptimizer,
     formatMinorCreditsCompact,
-    parseMiningClaimsLines,
     rankCorridorTradeOpportunities,
     rankProcurementReadyRecipes,
-    parsePilotConditionLines,
     PASSAGE_NOT_KNOWN,
     planLabel,
     SIM_UNIT_CHASSIS,
@@ -359,6 +340,7 @@
     NETWORK_FEED,
     OPERATIONS_FEED,
     said,
+    UNKNOWN,
   } from "$lib/tacsim/worldFeeds";
   import {
     type BayAct,
@@ -373,24 +355,26 @@
     repairBudget,
   } from "$lib/tacsim/bayDesk";
   import { EVERY_ORDER, ofRecipe, orderFacts, quotedIn, quoteFacts } from "$lib/tacsim/worksDesk";
+  import { canRenew, claimFacts, rigFacts } from "$lib/tacsim/fieldDesk";
   import CoreDesk from "./CoreDesk.svelte";
   import JobsDesk from "./JobsDesk.svelte";
   import MindBerth from "./MindBerth.svelte";
+  import PilotCondition from "./PilotCondition.svelte";
+  import PostureDesk from "./PostureDesk.svelte";
+  import RefitDesk from "./RefitDesk.svelte";
   import SalvageDesk from "./SalvageDesk.svelte";
   import WorksDesk from "./WorksDesk.svelte";
 
   let {
     app,
     onCmd: sendCmd,
-    onSilentCmd,
   }: {
     app: GameApp;
     onCmd: (cmd: string) => void;
-    onSilentCmd?: (cmd: string) => void;
   } = $props();
 
   /**
-   * Sends a read. The scrollback leaves such a reply out, and its card can be in another tab, so the dialog's own log
+   * Sends a read. Its card can be in another tab, so the dialog's own log
    * shows the line and what the server answers (53a B-088).
    */
   function runQuery(cmd: string): void {
@@ -401,7 +385,7 @@
     if (opensJobs(cmd)) return openTrade("jobs");
     if (deskOf[cmd]) return deskOf[cmd]();
     app.tacsim.logAsk(cmd);
-    (onSilentCmd ?? sendCmd)(cmd);
+    sendCmd(cmd);
   }
   /** The tab that another window opens on, when a card here points to it. */
   let wantedTab = $state<"field" | "law" | "territory" | null>(null);
@@ -409,12 +393,20 @@
     wantedTab = tab;
     app.tacsim.activeModal = modal;
   }
+  /** The claims have their desk on the Quarry screen, which a server without the mining sites does not offer. */
+  function showQuarry(): void {
+    if (app.switchScreen("quarry")) app.tacsim.closeModal();
+  }
   /** The desks that show from a feed what these commands of the cards only print. The press opens the desk and sends nothing. */
   const deskOf: Readonly<Record<string, () => void>> = {
     "+market": () => openTrade(),
     "+tv": () => openWindow("squad", "field"),
     "+law": () => openWindow("squad", "law"),
     "+territory": () => openWindow("world", "territory"),
+    "+ship/posture": showPosture,
+    "+ship/captives": showPosture,
+    "+sortie/condition": () => app.tacsim.openModal("coop"),
+    "+claim": showQuarry,
   };
 
   /** Keeps the newest line of a log in view. An answer that is only read stays where the reader put it. */
@@ -427,10 +419,8 @@
     return { update: follow };
   }
 
-  // Q-53-7: an act that spends or ends something asks again through this one. Unit CL.11 gives the
-  // act list and brings in those that still go on one press: single sales at the Exchange,
-  // bookings, bills and orders of the Works, the Yard and the bay, job posts and takes, the crew's
-  // discharge, canceled passages and jobs, and the rest of the quick actions.
+  // Q-53-7: an act that spends or ends something asks again through this one, with its own figures. One that does not
+  // is held by `GameApp.press`, by the server's list.
   const twice = secondPress(() => app);
   /** Sends a line. Whatever else waited for its second press is dropped. */
   function onCmd(cmd: string): void {
@@ -442,18 +432,19 @@
     if (twice.press(cmd, names)) onCmd(cmd!);
     else if (cmd && termsCmd) sendCmd(termsCmd);
   }
-  /** Sells on the second press. The server refuses it while a run goes out, and the run would take that refusal for its own. */
+  /** Sells on the second press. The server takes one act of a player at a time, so it waits for a run. */
   function sellTwice(cmd: string | null): void {
-    if (!app.tacsim.batchOut) sendTwice(cmd);
+    if (!app.tacsim.batch.out) sendTwice(cmd);
   }
   /** Loads goods from the locker for a sale from the hold, and waits for a run in the same way. */
   function loadToSell(cmd: string): void {
-    if (app.tacsim.batchOut) return;
+    if (app.tacsim.batch.out) return;
     onCmd(cmd);
     app.tacsim.requestPortTrade();
   }
-  /** Posts a job. The board has no hint, so it is asked for again. */
-  function postJob(cmd: string): void {
+  /** Posts a job on the second press. The board has no hint, so it is asked for again. */
+  function postJob(cmd: string | null, names = ""): void {
+    if (cmd === null || !twice.press(cmd, names)) return;
     onCmd(cmd);
     app.portFeeds.refresh(JOBS_FEED, ["board", "work"]);
   }
@@ -489,7 +480,7 @@
   /** The lines of a purchase of several that goes out one by one. */
   let buyingRun = $state<string | null>(null);
   /** Nothing more is bought while a purchase is on its way, or a run of commands that go out one by one. */
-  const buyOut = $derived(buying.out || app.tacsim.batchOut);
+  const buyOut = $derived(buying.out || app.tacsim.batch.out);
   function openLocker(): void {
     onCmd("+locker/open");
     app.tacsim.requestPortTrade();
@@ -528,13 +519,13 @@
   let escortAsOrgDraft = $state<string>("");
   // Wave OI: Ship-Mind Berth Sealing
   let shipMindOpen = $state<boolean>(false);
-  /** A desk's lines when the player hid it. The next answer makes new lines, which show the desk again. */
-  let hiddenLines = $state.raw<ReadonlySet<readonly string[]>>(new Set());
-  function hideLines(lines: readonly string[]): void {
-    hiddenLines = new Set([...hiddenLines, lines]);
-  }
   // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab & Permissions, and Ship Captives
-  let autonomyCaptivesOpen = $state<boolean>(false);
+  let postureOpen = $state<boolean>(false);
+  let postureDesk = $state<PostureDesk | undefined>();
+  function showPosture(): void {
+    openTrade("industry");
+    postureOpen = true;
+  }
   let autonomyRigSlotDraft = $state<number>(1);
   let autonomyLaunchMindDraft = $state<string>("");
   let autonomyLaunchOrgDraft = $state<string>("");
@@ -542,11 +533,8 @@
   let corridorAtlasOpen = $state<boolean>(false);
   let corridorRouteDraft = $state<string>("ceres_stickney");
   let rulesPackRefDraft = $state<string>("");
-  // Wave ON: Carrier Journeys & the Proving Bench
-  let journeyWorkshopOpen = $state<boolean>(false);
-  let journeyCarrierDraft = $state<string>("");
-  let journeyRouteDraft = $state<string>("ceres_stickney");
-  let journeyLegsDraft = $state<string>("");
+  // The proving bench
+  let benchOpen = $state<boolean>(false);
   /** The mind that the proving bench flies. */
   let mindDraftName = $state<string>("");
   let mindProveOpponentDraft = $state<string>("Standard/Line");
@@ -621,7 +609,7 @@
   let yardCategoryFilter = $state<"all" | "light_yard" | "heavy_yard">("all");
   let worksBatchQtyDraft = $state<number>(1);
   let industryOrgDraft = $state<string>("");
-  // Wave NW: Bay Workbench multi-hull target, selective jobs, part fitting & permanent Co-op drydock
+  // Wave NW: Bay Workbench multi-hull target, selective jobs, part fitting
   /** The hull that the bay desk is on, "" for the ship that the player acts from. */
   let bayHullDraft = $state<string>("");
   let bayPicked = $state<string[]>([]);
@@ -757,6 +745,8 @@
         exchangeQuickFilter = "all";
         exchangeShowSpreads = false;
         exchangeSpreadsFromHere = false;
+        if (app.tacsim.wantsYard) void showYard();
+        app.tacsim.wantsYard = false;
       } else if (opened === "inventory") {
         selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
         invCategory = "all";
@@ -1003,7 +993,7 @@
     ),
   );
   function clearBatches(): void {
-    app.tacsim.logStoppedBatch("The window closed.", app.tacsim.batchDispatcher.clear());
+    untrack(() => app.tacsim.batch.stop("The window closed."));
   }
   // Review B-172: a paced batch ends when the dialog closes and when this component goes. It lives
   // through a change of dialog: a run queued at the Exchange shows the sailing desk while it files.
@@ -1012,25 +1002,17 @@
   });
   $effect(() => clearBatches);
   /** Sends several commands one by one. A run that is out must end first: a second one would send its commands again. */
-  function dispatchPacedBatch(commands: readonly string[], onComplete?: () => void): void {
-    if (app.tacsim.batchOut) return;
-    const clean = commands.map((c) => c.trim()).filter((c) => c.length > 0);
-    if (clean.length === 0) return;
-    if (clean.length === 1) {
-      onCmd(clean[0]!);
-      onComplete?.();
-      return;
-    }
-    app.tacsim.batchDispatcher.enqueue(clean, sendCmd, onComplete, (reason, dropped) => {
-      app.tacsim.logStoppedBatch(reason, dropped);
-      onComplete?.();
-    });
+  function dispatchPacedBatch(commands: readonly string[]): void {
+    if (app.tacsim.batch.out) return;
+    if (commands.length !== 1) return app.tacsim.startBatch(commands, sendCmd);
+    onCmd(commands[0]!);
+    app.tacsim.requestPortTrade();
   }
   const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
   const withdrawing = sentWords(() => listingsView, () => []);
   /** Sends a command about my listings on the second press. It goes out once, and waits for the listings. */
   function sendListing(sent: typeof withdrawing, cmd: string | null, names: string): void {
-    if (cmd === null || sent.out || app.tacsim.batchOut || !twice.press(cmd, names)) return;
+    if (cmd === null || sent.out || app.tacsim.batch.out || !twice.press(cmd, names)) return;
     onCmd(cmd);
     app.tacsim.requestPortTrade();
     sent.send(cmd, () => {});
@@ -1040,8 +1022,7 @@
   function handleWithdrawAllStaleListings(): void {
     if (stalePersonalListings.length < 2) return;
     if (!twice.press(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)) return;
-    // Review B-86: Pace multi-command withdrawals one per server receipt (server holds 1 pending action per actor).
-    dispatchPacedBatch(withdrawAllStaleCmds, () => app.tacsim.requestPortTrade());
+    dispatchPacedBatch(withdrawAllStaleCmds);
   }
   const openQuotesAudit = $derived.by(() => {
     // A price that the server did not tell cannot be taken up.
@@ -1069,15 +1050,12 @@
   function handleAcceptAllOpenQuotes(): void {
     if (openQuotesAudit.count < 2 || !openQuotesAudit.allAffordable) return;
     if (!twice.press(acceptAllQuotesCmds, acceptAllQuotesNames)) return;
-    dispatchPacedBatch(
-      acceptAllQuotesCmds,
-      () => app.tacsim.requestPortTrade(),
-    );
+    dispatchPacedBatch(acceptAllQuotesCmds);
   }
   const accepting = sentWords(() => ordersView, () => []);
   /** Takes up a price on the second press. The order stays on the desk until its goods are in. */
   function acceptOrder(order: MyOrder): void {
-    if (accepting.out || app.tacsim.batchOut || !twice.press(order.acceptCommand, orderNames(order))) return;
+    if (accepting.out || app.tacsim.batch.out || !twice.press(order.acceptCommand, orderNames(order))) return;
     onCmd(order.acceptCommand);
     app.tacsim.requestPortTrade();
     accepting.send(order.acceptCommand, () => {});
@@ -1133,6 +1111,13 @@
     quoted = { recipe, quantity };
     worksDeskCard?.scrollIntoView?.({ block: "start" });
   }
+  let yardCard = $state<HTMLElement | null>(null);
+  /** Shows what the Co-op's yard would do with her, where a refit is confirmed. */
+  async function showYard(): Promise<void> {
+    openTrade("industry");
+    await tick();
+    yardCard?.scrollIntoView?.({ block: "start" });
+  }
   function showCoreShop(): void {
     coreShopOpen = true;
     worksDeskCard?.scrollIntoView?.({ block: "end" });
@@ -1150,16 +1135,6 @@
     app.tacsim.closeModal();
     void app.minds.show();
   }
-  const coopDrydockReadiness = $derived(
-    evaluateCoopDrydockReadiness({
-      hullClass: app.tacsim.trade.hullClass,
-      hullUnit: app.tacsim.trade.hullUnit,
-      hullDocked: Boolean(app.tacsim.trade.hullDocked || app.tacsim.ambient?.docked),
-      voyageUnderWay: Boolean(app.tacsim.trade.voyage?.status === "under_way"),
-      hold: evaluateRefitHoldReadiness(app.tacsim.trade.stowage),
-      bay: shipBay,
-    }),
-  );
   const oreRefiningChains = $derived(
     evaluateOreRefiningChains(app.tacsim.trade, app.tacsim.trade.stowage),
   );
@@ -1167,6 +1142,7 @@
     Math.max(1, Math.min(99, Math.trunc(Number(worksBatchQtyDraft) || 1))),
   );
   const trimmedIndustryOrg = $derived(industryOrgDraft.trim());
+  const worksCount = (category: string): number => WORKS_RECIPES.filter((r) => r.category === category).length;
   const filteredWorksRecipes = $derived.by(() => {
     if (worksCategoryFilter === "all") return WORKS_RECIPES;
     if (worksCategoryFilter === "ready") {
@@ -1181,9 +1157,6 @@
     if (yardCategoryFilter === "all") return YARD_RECIPES;
     return YARD_RECIPES.filter((y) => y.category === yardCategoryFilter);
   });
-  const parsedAutonomyDesk = $derived(
-    parseAutonomyAndCaptivesLines(app.tacsim.autonomyAndCaptivesLines ?? []),
-  );
   const autonomyLaunchPreviewCmd = $derived(
     formatTvLaunchMindCommand(autonomyRigSlotDraft, autonomyLaunchMindDraft, autonomyLaunchOrgDraft, false),
   );
@@ -1195,17 +1168,6 @@
     const [ref = "", from] = rulesPackRefDraft.trim().split(/\s+/, 2);
     return formatRulesPackShowCommand(ref, from);
   });
-  const parsedJourneyWorkshop = $derived(
-    parseJourneyLines(app.tacsim.journeyWorkshopLines ?? []),
-  );
-  const effectiveJourneyCarrier = $derived(
-    journeyCarrierDraft.trim() ||
-      parsedJourneyWorkshop.journeyDetail?.carrier ||
-      parsedJourneyWorkshop.journeys[0]?.carrier ||
-      app.tacsim.ambient?.ownHullName ||
-      app.tacsim.trade.hullName ||
-      "",
-  );
   const effectiveMindDraft = $derived(mindDraftName.trim() || app.minds.name || app.minds.names[0] || "");
   const contactLedger = $derived(app.portFeeds.view(CONTACTS_FEED, WHOLE));
   const effectiveContactId = $derived(
@@ -1243,11 +1205,20 @@
     buildBayRefitPartsPlan(app.tacsim.trade, deskBay, 8),
   );
   const bayPartsUnnamed = $derived(bayPartsNeeded(deskBay).unnamed);
-  const parsedMiningClaims = $derived(
-    parseMiningClaimsLines(app.tacsim.miningClaimLines ?? []),
-  );
+  // The cards of the profit advisor count with the claims and the rigs. The desk of the claims is on the Quarry screen, and
+  // that of the rigs in the Squad window.
+  $effect(() => (onAdvisor ? app.portFeeds.show(OPERATIONS_FEED, ["claims", "rigs"]) : undefined));
+  const claimsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "claims"));
+  const claimsNow = $derived(claimsView.state === "data" ? claimFacts(claimsView.data) : null);
+  const rigsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "rigs"));
+  const refreshClaims = (): void => app.portFeeds.refresh(OPERATIONS_FEED, ["claims"]);
+  function sendClaim({ command, names }: BayAct): void {
+    if (!twice.press(command, names)) return;
+    onCmd(command);
+    refreshClaims();
+  }
   const liveMiningYieldAdvisor = $derived(
-    buildMiningYieldAdvisor(app.tacsim.trade, parsedMiningClaims),
+    buildMiningYieldAdvisor(app.tacsim.trade, claimsNow),
   );
   const liveMunitionsRestock = $derived(
     buildMunitionsRestockPlan(app.tacsim.trade, deskBay),
@@ -1297,7 +1268,7 @@
     ),
   );
   const liveMiningRigCycles = $derived(
-    buildMiningRigCyclePlanner(app.tacsim.trade, parsedAutonomyDesk),
+    buildMiningRigCyclePlanner(app.tacsim.trade, rigsView.state === "data" ? rigFacts(rigsView.data) : null),
   );
   const livePersonalOrderBook = $derived(
     buildPersonalOrderBookAdvisor(ownListings, ownOrders, app.tacsim.trade),
@@ -1322,22 +1293,12 @@
     askFinance(...TREASURY, "coop", "credit");
     advised.send(act.command, () => {});
   }
-  const liveHullVariantRefit = $derived(
-    buildHullVariantRefitAdvisor(
-      coopDrydockReadiness,
-      liveMiningYieldAdvisor,
-    ),
-  );
-  const liveCarrierJourneyAdvisor = $derived(
-    buildCarrierJourneyAdvisor(parsedJourneyWorkshop),
-  );
   const liveCommoditySpreadMatrix = $derived(
     buildCommoditySpreadMatrixAdvisor(app.tacsim.trade),
   );
   const liveSupplyChainBottleneck = $derived(
     buildSupplyChainBottleneckAdvisor(app.tacsim.trade, openOrders, quoteTakes, deskBay),
   );
-  const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
   // What can be listed: a list to choose from (doc 53 unit CL.54a). What went out of it is not listed any more.
   $effect(() => (onBook && postListingOpen ? app.portFeeds.show(FINANCE_FEED, ["assets"]) : undefined));
@@ -1417,6 +1378,8 @@
   const escortWordProblem = $derived(
     optionWordProblem(["Escort as org", escortAsOrgDraft, ORG_WORD_HINT]),
   );
+  /** The fee of a job goes from the account when it is posted. */
+  const jobFeeNames = $derived(`sets the fee of ${formatMinorCredits(Math.max(1, Math.trunc(haulFeeDraft)) * 100)} aside`);
   const haulPostPreviewLine = $derived(
     formatHaulPostCommand(
       haulQtyDraft,
@@ -1978,9 +1941,7 @@
   function handleSellAllHoldClick(): void {
     if (!holdLiquidation || holdLiquidation.totalLotCount < 2 || portAshoreBlocked) return;
     if (!twice.press(sellAllHoldCmds, sellAllHoldNames)) return;
-    // Review B-154: Pace multi-lot Sell All commands via the commit-paced batch queue
-    // so back-to-back authoritative `+market/sell` submissions never hit engine.rs:5342.
-    dispatchPacedBatch(sellAllHoldCmds, () => app.tacsim.requestPortTrade?.());
+    dispatchPacedBatch(sellAllHoldCmds);
   }
   const sellableBidIds = $derived(new Set(sellableCargoOffers.map((o) => o.bid.listingId)));
 
@@ -2151,7 +2112,7 @@
   });
   const profitableCorridorLoad = $derived(bulletinArbitrageOpportunities[0] ?? null);
   const liveClaimWorkFloorReserve = $derived(
-    buildClaimWorkFloorReserveAdvisor(parsedMiningClaims, app.tacsim.trade),
+    buildClaimWorkFloorReserveAdvisor(claimsNow, app.tacsim.trade),
   );
   const liveLoopAutopilotSequence = $derived(
     buildLoopAutopilotSequencer(
@@ -2211,7 +2172,7 @@
     buildPolityCustomsDutyAdvisor(
       app.tacsim.trade,
       licenseStanding,
-      parsedMiningClaims,
+      claimsNow,
     ),
   );
   const liveEmergencyReachPremium = $derived(
@@ -3108,7 +3069,7 @@
                 {#if refitHoldReadiness.ready}
                   <strong>[REFIT HOLD CLEAR]</strong>
                   <span class="muted">
-                    — Cargo empty (tank &amp; stores OK) · Ready for +coop/refit prospector at Registry &amp; Co-op Desk
+                    — Cargo empty. The Co-op's yard says whether it refits her now.
                   </span>
                 {:else}
                   <strong>[REFIT PREP] EMPTY HOLD BEFORE REFIT</strong>
@@ -3121,11 +3082,9 @@
                 <button
                   type="button"
                   class="buybtn"
-                  onclick={() => {
-                    app.tacsim.activeModal = "coop";
-                  }}
+                  onclick={showYard}
                 >
-                  Co-op Desk (+coop/refit)
+                  Show the Co-op Yard
                 </button>
               {:else if refitClearActions.length > 0}
                 <div class="qb-text">
@@ -3133,7 +3092,7 @@
                     <button
                       type="button"
                       class="sellbtn"
-                      disabled={app.tacsim.batchOut}
+                      disabled={app.tacsim.batch.out}
                       onclick={() => app.tacsim.sellListing(entry.bid, entry.qty, false)}
                     >
                       Sell Leftover {entry.qty} {entry.bid.itemName} ({entry.revText})
@@ -3328,7 +3287,7 @@
                     type="button"
                     class="sell-all-lots-btn"
                     class:armed={twice.armed(sellAllHoldCmds, sellAllHoldNames)}
-                    disabled={portAshoreBlocked || app.tacsim.batchOut}
+                    disabled={portAshoreBlocked || app.tacsim.batch.out}
                     title={portHullWrecked
                       ? "Hull wrecked — cargo liquidation unavailable"
                       : portDockingActive
@@ -3357,7 +3316,7 @@
                   <button
                     type="button"
                     class="qbtn-gold"
-                    disabled={app.tacsim.batchOut}
+                    disabled={app.tacsim.batch.out}
                     onclick={() =>
                       onCmd(
                         formatOneClickSellCommand(
@@ -3519,7 +3478,7 @@
                       type="button"
                       class="sellbtn sm"
                       class:armed={twice.armed(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)}
-                      disabled={withdrawing.out || app.tacsim.batchOut}
+                      disabled={withdrawing.out || app.tacsim.batch.out}
                       onclick={handleWithdrawAllStaleListings}
                     >
                       {twice.armed(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)
@@ -3570,7 +3529,7 @@
                     type="button"
                     class="buybtn sm"
                     class:armed={twice.armed(personalPostPreviewCmd, personalPostNames)}
-                    disabled={personalPostPreviewCmd === null || posting.out || app.tacsim.batchOut}
+                    disabled={personalPostPreviewCmd === null || posting.out || app.tacsim.batch.out}
                     title={personalPostPreviewCmd ?? personalPostWordProblem ?? undefined}
                     onclick={() => sendListing(posting, personalPostPreviewCmd, personalPostNames)}
                   >
@@ -3778,7 +3737,7 @@
                       type="button"
                       class="buybtn sm"
                       class:armed={twice.armed(personalBidPreviewCmd, personalBidNames)}
-                      disabled={personalBidPreviewCmd === null || !personalBidAffordable || bidding.out || app.tacsim.batchOut}
+                      disabled={personalBidPreviewCmd === null || !personalBidAffordable || bidding.out || app.tacsim.batch.out}
                       title={personalBidPreviewCmd ?? personalBidWordProblem ?? "Requires valid commodity, qty, price, and an open port locker"}
                       onclick={postBid}
                     >
@@ -3915,7 +3874,7 @@
                       type="button"
                       class="buybtn sm"
                       class:armed={twice.armed(acceptAllQuotesCmds, acceptAllQuotesNames)}
-                      disabled={!openQuotesAudit.allAffordable || accepting.out || app.tacsim.batchOut}
+                      disabled={!openQuotesAudit.allAffordable || accepting.out || app.tacsim.batch.out}
                       onclick={handleAcceptAllOpenQuotes}
                     >
                       {#if !openQuotesAudit.allAffordable}
@@ -3976,7 +3935,7 @@
                                 class="sellbtn sm"
                                 class:armed={twice.armed(item.withdrawCommand, FORFEITS_LISTING_FEE)}
                                 title="Withdrawing cancels the listing and forfeits the listing fee — click twice to confirm"
-                                disabled={item.withdraw.disabled || withdrawing.out || app.tacsim.batchOut}
+                                disabled={item.withdraw.disabled || withdrawing.out || app.tacsim.batch.out}
                                 onclick={() => handleWithdrawSingleListing(item.withdrawCommand)}
                               >
                                 {withdrawing.words === item.withdrawCommand
@@ -4019,7 +3978,7 @@
                               <button
                                 type="button"
                                 class="buybtn sm"
-                                disabled={shortMinor > 0 || q.totalMinor === null || accepting.out || app.tacsim.batchOut}
+                                disabled={shortMinor > 0 || q.totalMinor === null || accepting.out || app.tacsim.batch.out}
                                 title={shortMinor > 0 ? "Insufficient credits for this quote" : q.acceptCommand}
                                 onclick={() => acceptOrder(q)}
                               >
@@ -4599,7 +4558,7 @@
                           <button
                             type="button"
                             class="sellbtn"
-                            disabled={sellBlock !== null || app.tacsim.batchOut}
+                            disabled={sellBlock !== null || app.tacsim.batch.out}
                             title={sellBlock ?? (bidPreview.grossMinor > 0 ? `Sell ${qty} ${row.unit} for +${formatMinorCredits(bidPreview.grossMinor)}${activeSellFromVaultId ? ` from locker #${activeSellFromVaultId}` : ""}` : undefined)}
                             onclick={() => app.tacsim.sellListing(row, qty, false, activeSellFromVaultId)}
                           >
@@ -4608,7 +4567,7 @@
                           <button
                             type="button"
                             class="ghost sm"
-                            disabled={sellBlock !== null || app.tacsim.batchOut}
+                            disabled={sellBlock !== null || app.tacsim.batch.out}
                             title={sellBlock ?? (activeSellFromVaultId ? `Sell all matching stock from locker #${activeSellFromVaultId}` : undefined)}
                             onclick={() => app.tacsim.sellListing(row, qty, true, activeSellFromVaultId)}
                           >
@@ -4704,7 +4663,7 @@
                           <button
                             type="button"
                             class="sellbtn sm"
-                            disabled={app.tacsim.batchOut}
+                            disabled={app.tacsim.batch.out}
                             onclick={() => app.tacsim.sellListing(localBid, 1, false)}
                             title={`Sell 1 ${item.label} to ${localBid.vendorName} (${localBid.unitPriceText})`}
                           >
@@ -4713,7 +4672,7 @@
                           <button
                             type="button"
                             class="ghost sm"
-                            disabled={app.tacsim.batchOut}
+                            disabled={app.tacsim.batch.out}
                             onclick={() => app.tacsim.sellListing(localBid, localSellQty, true)}
                             title={`Sell all ${item.label} to ${localBid.vendorName}`}
                           >
@@ -5289,7 +5248,7 @@
                       class="buybtn sm"
                       disabled={!salvageRetrieveHullDraft.trim()}
                       onclick={() => {
-                        if (twice.press(salvageRetrieveCmd)) postJob(salvageRetrieveCmd!);
+                        postJob(salvageRetrieveCmd);
                       }}
                     >
                       {twice.armed(salvageRetrieveCmd)
@@ -5476,11 +5435,10 @@
                         "Enter a positive haul quantity and fee to post")
                       : haulPostCommitLine}
                     onclick={() => {
-                      if (!haulPostCanSubmit || haulPostCommitLine === null) return;
-                      postJob(haulPostCommitLine);
+                      if (haulPostCanSubmit) postJob(haulPostCommitLine, jobFeeNames);
                     }}
                   >
-                    Post Haul ({historyGood} → {app.tacsim.selectedDestination})
+                    {twice.armed(haulPostCommitLine, jobFeeNames) ? "Confirm Post" : "Post"} Haul ({historyGood} → {app.tacsim.selectedDestination})
                   </button>
                 </div>
                 {#if haulPostWordProblem ?? escortWordProblem}
@@ -5548,10 +5506,10 @@
                           : "No active ship docked here — board or refresh vessel status first.")
                       : escortPostLine}
                     onclick={() => {
-                      if (escortPostLine !== null) postJob(escortPostLine);
+                      postJob(escortPostLine, jobFeeNames);
                     }}
                   >
-                    Post Escort ({escortModeDraft === "haul"
+                    {twice.armed(escortPostLine, jobFeeNames) ? "Confirm Post" : "Post"} Escort ({escortModeDraft === "haul"
                       ? `haul #${escortHaulJobDraft.replace(/^#/, "") || "?"}`
                       : escortModeDraft === "field"
                         ? `${activeCharterHullName || escortHullRef || "no ship"} @ ${escortFieldSiteDraft}`
@@ -5622,7 +5580,7 @@
                     {#if refitHoldReadiness && !refitHoldReadiness.ready}
                       [CLEAR HOLD FIRST]
                     {:else if refitHoldReadiness?.ready}
-                      [READY TO REFIT]
+                      [HOLD CLEAR]
                     {:else}
                       [QUEST]
                     {/if}{questStepTag}
@@ -5636,7 +5594,7 @@
                       <button
                         type="button"
                         class="sellbtn"
-                        disabled={app.tacsim.batchOut}
+                        disabled={app.tacsim.batch.out}
                         onclick={() => app.tacsim.sellListing(entry.bid, entry.qty, false)}
                       >
                         Sell Leftover {entry.qty} {entry.bid.itemName} ({entry.revText})
@@ -5656,22 +5614,22 @@
                   <button
                     type="button"
                     class="qbtn-gold"
-                    onclick={() => onCmd(questCoopAction.command)}
+                    onclick={showYard}
                   >
-                    Run {questCoopAction.command}
+                    Show the Co-op Yard
                   </button>
                 {/if}
               </div>
               {#if refitHoldReadiness}
                 <div class="refit-check-strip" class:ready={refitHoldReadiness.ready} aria-label="refit hold readiness">
-                  <span class="qtag">{refitHoldReadiness.ready ? "[READY TO REFIT]" : "[CLEAR HOLD FIRST]"}</span>
+                  <span class="qtag">{refitHoldReadiness.ready ? "[HOLD CLEAR]" : "[CLEAR HOLD FIRST]"}</span>
                   <span class:ok={refitHoldReadiness.cargoEmpty}>
                     {refitHoldReadiness.cargoEmpty
                       ? "✓ Cargo empty"
                       : `✗ Cargo ${(refitHoldReadiness.cargoKg / 1000).toFixed(1)} t`}
                   </span>
-                  <span class="muted">Stores {refitHoldReadiness.provisionsCrewDays} d OK</span>
-                  <span class="muted">Propellant {refitHoldReadiness.propellantTonnes} t OK</span>
+                  <span class="muted">Stores {refitHoldReadiness.provisionsCrewDays} d</span>
+                  <span class="muted">Propellant {refitHoldReadiness.propellantTonnes} t</span>
                 </div>
               {/if}
             {:else if questMiningHoldState === "recover" && questMining}
@@ -5752,12 +5710,9 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  autonomyCaptivesOpen = true;
-                  runQuery(formatShipPostureCommand());
-                }}
+                onclick={showPosture}
               >
-                Autonomy &amp; Captives
+                Posture &amp; Captives
               </button>
               <button
                 type="button"
@@ -5777,12 +5732,11 @@
                 type="button"
                 class="ghost sm"
                 onclick={() => {
-                  journeyWorkshopOpen = true;
-                  runQuery(formatJourneyListCommand());
+                  benchOpen = true;
                   readRuns();
                 }}
               >
-                Journeys &amp; Mind Bench
+                Mind Bench
               </button>
               <button
                 type="button"
@@ -5813,123 +5767,24 @@
               <section class="card-section" aria-label="mind aboard"><MindBerth {app} {onCmd} {twice} /></section>
             {/if}
 
-            {#if autonomyCaptivesOpen || parsedAutonomyDesk.hasData}
-              <section class="card-section bay-panel" aria-label="ship and rig autonomy posture cab boarding permissions and captives">
+            {#if postureOpen}
+              <section class="card-section bay-panel" aria-label="ship posture, captives and rig launch">
                 <div class="card-section-head">
-                  <h3>Autonomy Posture, Rig Cab, Permissions &amp; Captives (+ship/posture · +tv · +ship/captives)</h3>
+                  <h3>Posture, Captives &amp; Rig Launch</h3>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatShipPostureCommand())}>
-                      Ship Posture
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        const c = formatTvPostureCommand(autonomyRigSlotDraft);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      Rig {autonomyRigSlotDraft} Posture
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        const c = formatTvPermissionsCommand(autonomyRigSlotDraft, false);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      Rig {autonomyRigSlotDraft} Perms
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatShipCaptivesCommand())}>
-                      Captives
-                    </button>
+                    <button type="button" class="ghost sm" onclick={() => postureDesk?.refresh()}>Refresh Posture</button>
+                    <button type="button" class="ghost sm" onclick={() => openWindow("squad", "field")}>Rigs, Cabs &amp; Loans</button>
                   </div>
                 </div>
+                <PostureDesk bind:this={postureDesk} {app} {onCmd} {twice} />
 
-                {#if parsedAutonomyDesk.latestNotice}
-                  <div class="bay-alert muted">{parsedAutonomyDesk.latestNotice}</div>
-                {/if}
-
-                <div class="act-row" aria-label="ship offline posture controls">
-                  <span>
-                    <strong>Ship Offline Posture:</strong>
-                    {parsedAutonomyDesk.shipPosture.posture
-                      ? ` ${parsedAutonomyDesk.shipPosture.posture}${parsedAutonomyDesk.shipPosture.unitName ? ` (${parsedAutonomyDesk.shipPosture.unitName})` : ""}`
-                      : " unread"}
-                  </span>
-                  {#each ["return", "guard", "hold"] as AutonomyPostureWord[] as word (word)}
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      class:active={parsedAutonomyDesk.shipPosture.posture === word.toUpperCase()}
-                      onclick={() => onCmd(formatShipPostureCommand(word))}
-                    >
-                      {word.toUpperCase()}
-                    </button>
-                  {/each}
-                </div>
-
-                <div class="act-row" aria-label="rig slot posture bay hatch and cab boarding controls">
+                <div class="act-row" aria-label="mind guided rig launch controls">
                   <select class="mini-input" aria-label="rig slot" bind:value={autonomyRigSlotDraft}>
                     <option value={1}>Rig 1</option>
                     <option value={2}>Rig 2</option>
                     <option value={3}>Rig 3</option>
                     <option value={4}>Rig 4</option>
                   </select>
-                  {#each ["return", "guard", "hold"] as AutonomyPostureWord[] as word (word)}
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        const c = formatTvPostureCommand(autonomyRigSlotDraft, word);
-                        if (c) onCmd(c);
-                      }}
-                    >
-                      Rig {word.toUpperCase()}
-                    </button>
-                  {/each}
-                  <button type="button" class="ghost sm" onclick={() => onCmd(formatTvBayAccessCommand("in"))}>
-                    Enter Bay
-                  </button>
-                  <button type="button" class="ghost sm" onclick={() => onCmd(formatTvBayAccessCommand("out"))}>
-                    To Hold
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => {
-                      const c = formatTvBoardCommand(autonomyRigSlotDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Board Rig {autonomyRigSlotDraft}
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => {
-                      const c = formatTvLeaveCommand(autonomyRigSlotDraft);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Leave Rig {autonomyRigSlotDraft}
-                  </button>
-                </div>
-
-                {#if parsedAutonomyDesk.rigPostures.length > 0}
-                  <div class="treasury-sublist" aria-label="rig autonomy postures">
-                    {#each parsedAutonomyDesk.rigPostures as rp (rp.slot)}
-                      <div class="act-row">
-                        <span>
-                          <strong>Rig {rp.slot}:</strong> {rp.posture} · [{rp.delivery}]
-                        </span>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <div class="act-row" aria-label="mind guided rig launch controls">
                   <input
                     type="text"
                     class="mini-input"
@@ -5964,79 +5819,6 @@
                   </button>
                 </div>
 
-                {#if parsedAutonomyDesk.activeCabConsole}
-                  <div class="bay-alert" aria-label="active rig cab console handoff">
-                    <strong>Rig {parsedAutonomyDesk.activeCabConsole.slot} {parsedAutonomyDesk.activeCabConsole.station} Console (#{parsedAutonomyDesk.activeCabConsole.unitId}):</strong>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => onCmd(parsedAutonomyDesk.activeCabConsole!.focusCommand)}
-                    >
-                      Focus Console
-                    </button>
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() => onCmd(parsedAutonomyDesk.activeCabConsole!.handoffCommand)}
-                    >
-                      Request Control
-                    </button>
-                  </div>
-                {/if}
-
-                {#if parsedAutonomyDesk.pendingLoanOffer}
-                  <div class="bay-alert" aria-label="occator operational loan offer">
-                    <span>{parsedAutonomyDesk.pendingLoanOffer.text}</span>
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      onclick={() =>
-                        sendTwice(parsedAutonomyDesk.pendingLoanOffer!.acceptCommand)}
-                    >
-                      {twice.armed(parsedAutonomyDesk.pendingLoanOffer.acceptCommand)
-                        ? `Confirm Rig ${parsedAutonomyDesk.pendingLoanOffer.slot} Loans`
-                        : `Accept Rig ${parsedAutonomyDesk.pendingLoanOffer.slot} Loans`}
-                    </button>
-                  </div>
-                {/if}
-
-                {#if parsedAutonomyDesk.rigLoans.length > 0}
-                  <div class="treasury-sublist" aria-label="occator rig operational loans">
-                    {#each parsedAutonomyDesk.rigLoans as loan (`${loan.slot}:${loan.grantId}`)}
-                      <div class="act-row">
-                        <span>
-                          <strong>Rig {loan.slot} Loan #{loan.grantId}:</strong> {loan.capability} ·
-                          {loan.allowed ? "allowed now" : "inactive"} ·
-                          {loan.delegable ? "delegable" : "no onward delegation"}
-                        </span>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedAutonomyDesk.captives.length > 0}
-                  <div class="treasury-sublist" aria-label="ship captives roster">
-                    {#each parsedAutonomyDesk.captives as cap (cap.id)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{cap.name} (#{cap.id})</strong> · aboard {cap.carrier} · {cap.condition} · {cap.hoursHeld} IC h
-                        </span>
-                        <button
-                          type="button"
-                          class="sellbtn sm"
-                          onclick={() =>
-                            sendTwice(formatShipReleaseCaptiveCommand(cap.id))}
-                        >
-                          {twice.armed(formatShipReleaseCaptiveCommand(cap.id))
-                            ? `Confirm Release ${cap.name}`
-                            : "Release"}
-                        </button>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedAutonomyDesk.captivesEmpty}
-                  <div class="muted">You hold nobody aboard.</div>
-                {/if}
               </section>
             {/if}
 
@@ -6119,14 +5901,11 @@
               </section>
             {/if}
 
-            {#if journeyWorkshopOpen || (parsedJourneyWorkshop.hasData && !hiddenLines.has(app.tacsim.journeyWorkshopLines))}
-              <section class="card-section bay-panel" aria-label="carrier journeys and mind workshop desk">
+            {#if benchOpen}
+              <section class="card-section bay-panel" aria-label="proving bench">
                 <div class="card-section-head">
-                  <h3>Carrier Journeys &amp; Proving Bench (@journey · @mind/prove)</h3>
+                  <h3>Private Proving Bench (@mind/prove · /proves · /report)</h3>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatJourneyListCommand())}>
-                      List Journeys
-                    </button>
                     <button type="button" class="ghost sm" onclick={openMindWorkshop}>
                       Mind Workshop
                     </button>
@@ -6136,130 +5915,10 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatMindDoctrineCommand())}>
                       Doctrine Library
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => { journeyWorkshopOpen = false; hideLines(app.tacsim.journeyWorkshopLines); }}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => (benchOpen = false)}>Hide</button>
                   </div>
                 </div>
 
-                {#if parsedJourneyWorkshop.latestNotice}
-                  <div class="bay-alert muted">{parsedJourneyWorkshop.latestNotice}</div>
-                {/if}
-
-                <div class="act-row" aria-label="carrier journey planner controls">
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Carrier (#id or name)"
-                    bind:value={journeyCarrierDraft}
-                  />
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Route id (e.g. ceres_stickney)"
-                    bind:value={journeyRouteDraft}
-                  />
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Staff only: place[:secs] ..."
-                    bind:value={journeyLegsDraft}
-                  />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatJourneyShowCommand(effectiveJourneyCarrier)}
-                    onclick={() => {
-                      const c = formatJourneyShowCommand(effectiveJourneyCarrier);
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Inspect Journey
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatJourneyPlanCommand(effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft)}
-                    onclick={() => {
-                      const c = formatJourneyPlanCommand(
-                        effectiveJourneyCarrier,
-                        journeyRouteDraft,
-                        journeyLegsDraft,
-                      );
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Dry-Run Plan
-                  </button>
-                </div>
-
-                {#if parsedJourneyWorkshop.journeys.length > 0}
-                  <div class="order-cards" aria-label="active carrier journeys">
-                    {#each parsedJourneyWorkshop.journeys as j (`j-${j.id}`)}
-                      <div class="order-card">
-                        <div class="order-card-head">
-                          <strong>#{j.id} {j.carrier}</strong>
-                          <span class="badge">{j.state}</span>
-                          <span class="muted">route `{j.routeId}` · leg {j.cursor}/{j.totalLegs}</span>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              journeyCarrierDraft = j.carrier;
-                              runQuery(j.showCommand);
-                            }}
-                          >
-                            Show Legs
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedJourneyWorkshop.journeysEmpty}
-                  <p class="muted">No carrier journeys currently visible.</p>
-                {/if}
-
-                {#if parsedJourneyWorkshop.journeyDetail}
-                  {@const jd = parsedJourneyWorkshop.journeyDetail}
-                  <div class="order-card" aria-label="carrier journey detail">
-                    <div class="order-card-head">
-                      <strong>
-                        {jd.isPlanned ? "Planned Dry-Run" : `Carrier Journey #${jd.id}`}: {jd.carrier}
-                      </strong>
-                      <span class="badge">{jd.state}</span>
-                      <span class="muted">route `{jd.routeId}` · leg {jd.cursor}/{jd.totalLegs}</span>
-                      {#if jd.commitDepartCommand}
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() =>
-                            sendTwice(jd.commitDepartCommand)}
-                        >
-                          {twice.armed(jd.commitDepartCommand)
-                            ? "Confirm Planned Departure"
-                            : "Commit Planned Departure"}
-                        </button>
-                      {/if}
-                    </div>
-                    {#if jd.destination}
-                      <div class="muted">Destination: {jd.destination}</div>
-                    {/if}
-                    {#if jd.anomaly}
-                      <div class="bay-alert warn"><strong>ANOMALY:</strong> {jd.anomaly}</div>
-                    {/if}
-                    {#if jd.legs.length > 0}
-                      <div class="act-row">
-                        {#each jd.legs as leg (`leg-${leg.index}`)}
-                          <span class="badge" data-tone={leg.completed ? "ok" : "neutral"}>
-                            {leg.completed ? "✓" : "•"} Leg {leg.index} → {leg.place} ({leg.secs}s, IC {leg.dueIc})
-                          </span>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                {/if}
-
-                <div class="card-section-head" style="margin-top: 0.6rem;">
-                  <h4>Private Proving Bench (@mind/prove · /proves · /report)</h4>
-                </div>
                 <div class="act-row" aria-label="proving run builder">
                   <input type="text" class="mini-input" placeholder="Your mind" aria-label="mind to prove" bind:value={mindDraftName} />
                   <input
@@ -6926,7 +6585,7 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Mining Haul &amp; Deposit Yield Advisor</h4>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningYieldAdvisor.refreshClaimsCommand)}>
+                  <button type="button" class="ghost sm" onclick={refreshClaims}>
                     Refresh Claims
                   </button>
                 </div>
@@ -6937,25 +6596,26 @@
                     {#if liveMiningYieldAdvisor.claimsUrgency.renewalReadyCount > 0}
                       {" "}· <strong>{liveMiningYieldAdvisor.claimsUrgency.renewalReadyCount} ready to renew</strong>
                     {/if}
-                    {#if liveMiningYieldAdvisor.claimsUrgency.topClaimPlotCommand}
+                    {#if liveMiningYieldAdvisor.claimsUrgency.topClaim}
+                      {@const top = liveMiningYieldAdvisor.claimsUrgency.topClaim}
                       <button
                         type="button"
                         class="ghost sm"
                         style="margin-left: 0.4rem;"
-                        onclick={() => runQuery(liveMiningYieldAdvisor.claimsUrgency.topClaimPlotCommand!)}
+                        onclick={() => runQuery(`+ship/plan ${top.venue}`)}
                       >
-                        Plot {liveMiningYieldAdvisor.claimsUrgency.topClaimSite}
+                        Plot {top.site}
                       </button>
-                    {/if}
-                    {#if liveMiningYieldAdvisor.claimsUrgency.topClaimRenewCommand}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        style="margin-left: 0.3rem;"
-                        onclick={() => onCmd(liveMiningYieldAdvisor.claimsUrgency.topClaimRenewCommand!)}
-                      >
-                        Renew {liveMiningYieldAdvisor.claimsUrgency.topClaimBlock}
-                      </button>
+                      {#if canRenew(top)}
+                        <button
+                          type="button"
+                          class={twice.armed(top.renew.command, top.renew.names) ? "sellbtn sm" : "buybtn sm"}
+                          style="margin-left: 0.3rem;"
+                          onclick={() => sendClaim(top.renew)}
+                        >
+                          {twice.armed(top.renew.command, top.renew.names) ? `Confirm: ${top.renew.names}` : `Renew ${top.block}`}
+                        </button>
+                      {/if}
                     {/if}
                   </div>
                 {/if}
@@ -7065,7 +6725,7 @@
                             <button
                               type="button"
                               class={twice.armed(cr.sellLocalCommand) ? "sellbtn sm" : "ghost sm"}
-                              disabled={app.tacsim.batchOut}
+                              disabled={app.tacsim.batch.out}
                               onclick={() => sellTwice(cr.sellLocalCommand)}
                             >
                               {twice.armed(cr.sellLocalCommand) ? `Confirm Sell ×${cr.localSellQty}` : `Sell Local ×${cr.localSellQty}`}
@@ -7075,7 +6735,7 @@
                             <button
                               type="button"
                               class={twice.armed(cr.sellLockerCommand) ? "sellbtn sm" : "ghost sm"}
-                              disabled={app.tacsim.batchOut}
+                              disabled={app.tacsim.batch.out}
                               onclick={() => sellTwice(cr.sellLockerCommand)}
                             >
                               {twice.armed(cr.sellLockerCommand) ? `Confirm Sell Locker ×${cr.lockerSellQty}` : `Sell Locker ×${cr.lockerSellQty}`}
@@ -7086,7 +6746,7 @@
                               type="button"
                               class="ghost sm"
                               title={HOUSE_NEEDS_HOLD_HINT}
-                              disabled={app.tacsim.batchOut}
+                              disabled={app.tacsim.batch.out}
                               onclick={() => loadToSell(cr.loadLockerCommand!)}
                             >
                               Load ×{cr.loadLockerQty} to Sell
@@ -7445,7 +7105,7 @@
                       <button
                         type="button"
                         class={twice.armed(liveHistoryPriceSignal.sellPeakCommand) ? "sellbtn sm" : "buybtn sm"}
-                        disabled={app.tacsim.batchOut}
+                        disabled={app.tacsim.batch.out}
                         onclick={() => sellTwice(liveHistoryPriceSignal.sellPeakCommand)}
                       >
                         {twice.armed(liveHistoryPriceSignal.sellPeakCommand)
@@ -7457,7 +7117,7 @@
                       <button
                         type="button"
                         class={twice.armed(liveHistoryPriceSignal.sellLockerCommand) ? "sellbtn sm" : "buybtn sm"}
-                        disabled={app.tacsim.batchOut}
+                        disabled={app.tacsim.batch.out}
                         onclick={() => sellTwice(liveHistoryPriceSignal.sellLockerCommand)}
                       >
                         {twice.armed(liveHistoryPriceSignal.sellLockerCommand)
@@ -7470,7 +7130,7 @@
                         type="button"
                         class="buybtn sm"
                         title={HOUSE_NEEDS_HOLD_HINT}
-                        disabled={app.tacsim.batchOut}
+                        disabled={app.tacsim.batch.out}
                         onclick={() => loadToSell(liveHistoryPriceSignal.loadLockerCommand!)}
                       >
                         Load x{liveHistoryPriceSignal.loadLockerQty} to Sell
@@ -7533,21 +7193,13 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Prospector Rig Hopper &amp; Carrier Fill Cycle Planner</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningRigCycles.refreshClaimsCommand)}>
-                      Claims
-                    </button>
+                    <button type="button" class="ghost sm" onclick={refreshClaims}>Refresh Claims</button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveMiningRigCycles.bayAccessOutCommand)}>
                       Deploy Bay
                     </button>
-                    {#if liveMiningRigCycles.pendingLoanOfferCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveMiningRigCycles.pendingLoanOfferCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveMiningRigCycles.pendingLoanOfferCommand)}
-                      >
-                        {twice.armed(liveMiningRigCycles.pendingLoanOfferCommand) ? "Confirm Rig Loans" : "Accept Rig Loans"}
-                      </button>
-                    {/if}
+                    <button type="button" class={liveMiningRigCycles.rigs?.toSign ? "buybtn sm" : "ghost sm"} onclick={() => openWindow("squad", "field")}>
+                      {liveMiningRigCycles.rigs?.toSign ? "Sign Rig Loans" : "Rigs"}
+                    </button>
                   </div>
                 </div>
                 <div class="order-card" aria-label="mining rig hopper cycle planner">
@@ -7557,12 +7209,9 @@
                       {formatMinorCreditsCompact(liveMiningRigCycles.bestRigTripRevenueMinor)}/trip
                     </span>
                     <span class="muted">
-                      Free Hold {liveMiningRigCycles.carrierFreeMassTonnes}t / {(liveMiningRigCycles.carrierFreeVolumeL / 1000).toFixed(1)} m3 · Rigs {liveMiningRigCycles.trackedRigCount}
-                      {#if liveMiningRigCycles.jammedRigCount > 0}
-                        {" "}({liveMiningRigCycles.jammedRigCount} jammed)
-                      {/if}
-                      {#if liveMiningRigCycles.activeRigLoanCount > 0}
-                        {" "}· {liveMiningRigCycles.activeRigLoanCount} loan(s)
+                      Free Hold {liveMiningRigCycles.carrierFreeMassTonnes}t / {(liveMiningRigCycles.carrierFreeVolumeL / 1000).toFixed(1)} m3 · Rigs {liveMiningRigCycles.rigs?.count ?? UNKNOWN}
+                      {#if liveMiningRigCycles.rigs?.loans}
+                        {" "}· {liveMiningRigCycles.rigs.loans} loan(s)
                       {/if}
                     </span>
                   </div>
@@ -7627,7 +7276,7 @@
                               type="button"
                               class={twice.armed(pl.withdrawCommand, FORFEITS_LISTING_FEE) ? "sellbtn sm" : "ghost sm"}
                               title={pl.withdraw.reason ?? undefined}
-                              disabled={pl.withdraw.disabled || withdrawing.out || app.tacsim.batchOut}
+                              disabled={pl.withdraw.disabled || withdrawing.out || app.tacsim.batch.out}
                               onclick={() => handleWithdrawSingleListing(pl.withdrawCommand)}
                             >
                               {twice.armed(pl.withdrawCommand, FORFEITS_LISTING_FEE) ? `Confirm Withdraw #${pl.listingId}` : "Withdraw"}
@@ -7710,90 +7359,6 @@
                     {/if}
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTreasuryLiquidity.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Dray ↔ Prospector Variant Refit Economics</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={showShipBay}>
-                      Inspect Bay
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="hull variant refit drydock economics">
-                  <div class="order-card-head">
-                    <strong>Hull Variant: {liveHullVariantRefit.currentVariant.toUpperCase()}</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveHullVariantRefit.allDrydockChecksGreen ? "ok" : "warn"}
-                    >
-                      {liveHullVariantRefit.recommendationLabel} ({liveHullVariantRefit.passedCheckCount}/{liveHullVariantRefit.totalCheckCount} gates)
-                    </span>
-                    <span class="muted">
-                      Mine Hold {formatMinorCreditsCompact(liveHullVariantRefit.bestMiningHoldRevenueMinor)}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullVariantRefit.advisoryNote}</p>
-                  <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveHullVariantRefit.refitProspectorCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveHullVariantRefit.refitProspectorCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveHullVariantRefit.refitProspectorCommand)}
-                      >
-                        {twice.armed(liveHullVariantRefit.refitProspectorCommand) ? "Confirm Refit Prospector" : "Refit to Prospector"}
-                      </button>
-                    {/if}
-                    {#if liveHullVariantRefit.refitStandardCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveHullVariantRefit.refitStandardCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveHullVariantRefit.refitStandardCommand)}
-                      >
-                        {twice.armed(liveHullVariantRefit.refitStandardCommand) ? "Confirm Refit Standard" : "Refit to Standard"}
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Carrier Journey &amp; Departure Readiness</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCarrierJourneyAdvisor.refreshJourneysCommand)}>
-                      Journeys ({liveCarrierJourneyAdvisor.activeJourneyCount})
-                    </button>
-                    {#if liveCarrierJourneyAdvisor.showTopJourneyCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCarrierJourneyAdvisor.showTopJourneyCommand!)}>
-                        Show Active
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                <div class="order-card" aria-label="carrier journey departure readiness advisor">
-                  <div class="order-card-head">
-                    <strong>{liveCarrierJourneyAdvisor.currentCarrier || "Carrier Journey"}</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveCarrierJourneyAdvisor.status === "en_route" ? "ok" : liveCarrierJourneyAdvisor.status === "idle" ? "neutral" : "warn"}
-                    >
-                      {liveCarrierJourneyAdvisor.statusLabel}
-                    </span>
-                    {#if liveCarrierJourneyAdvisor.totalLegs > 0}
-                      <span class="muted">
-                        Leg {liveCarrierJourneyAdvisor.cursorLeg}/{liveCarrierJourneyAdvisor.totalLegs} · Remaining ~{Math.round(liveCarrierJourneyAdvisor.remainingTransitSeconds / 60)}m
-                      </span>
-                    {/if}
-                    {#if liveCarrierJourneyAdvisor.commitDepartCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveCarrierJourneyAdvisor.commitDepartCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveCarrierJourneyAdvisor.commitDepartCommand)}
-                      >
-                        {twice.armed(liveCarrierJourneyAdvisor.commitDepartCommand) ? "Confirm Depart" : "Commit Depart"}
-                      </button>
-                    {/if}
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCarrierJourneyAdvisor.advisoryNote}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -7914,21 +7479,18 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Mining Claim Work-Floor &amp; Renewal Reserve</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveClaimWorkFloorReserve.refreshClaimsCommand)}>
-                      Claims ({liveClaimWorkFloorReserve.claimsCount}/{liveClaimWorkFloorReserve.claimsCap})
+                    <button type="button" class="ghost sm" onclick={refreshClaims}>
+                      Refresh Claims ({liveClaimWorkFloorReserve.claimsCount}/{liveClaimWorkFloorReserve.claimsCap ?? UNKNOWN})
                     </button>
                     {#if liveClaimWorkFloorReserve.topActionCommand && liveClaimWorkFloorReserve.topActionLabel}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveClaimWorkFloorReserve.topActionCommand!)}>
                         {liveClaimWorkFloorReserve.topActionLabel}
                       </button>
                     {/if}
-                    {#if liveClaimWorkFloorReserve.topRenewCommitCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveClaimWorkFloorReserve.topRenewCommitCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveClaimWorkFloorReserve.topRenewCommitCommand)}
-                      >
-                        {twice.armed(liveClaimWorkFloorReserve.topRenewCommitCommand) ? "Confirm Renew" : "Renew Now"}
+                    {#if liveClaimWorkFloorReserve.topAct}
+                      {@const top = liveClaimWorkFloorReserve.topAct}
+                      <button type="button" class={twice.armed(top.command, top.names) ? "sellbtn sm" : "buybtn sm"} title={top.names} onclick={() => sendClaim(top)}>
+                        {twice.armed(top.command, top.names) ? `Confirm: ${top.names}` : `${top.label} Now`}
                       </button>
                     {/if}
                   </div>
@@ -7943,7 +7505,7 @@
                       {liveClaimWorkFloorReserve.statusLabel}
                     </span>
                     <span class="muted">
-                      Open Slots {liveClaimWorkFloorReserve.openClaimSlots} · Remaining {liveClaimWorkFloorReserve.totalRemainingTonnes}t (~{liveClaimWorkFloorReserve.totalProspectorTripsRemaining} rig trips)
+                      Open Slots {liveClaimWorkFloorReserve.openClaimSlots ?? UNKNOWN} · Remaining {liveClaimWorkFloorReserve.totalRemainingTonnes}t (~{liveClaimWorkFloorReserve.totalProspectorTripsRemaining} rig trips)
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveClaimWorkFloorReserve.advisoryNote}</p>
@@ -7953,8 +7515,8 @@
                         <div class="order-card-head">
                           <span>
                             <strong>{cl.site} {cl.block}</strong> ({cl.workedT}/{cl.floorT}t, {cl.workedPct}%{#if cl.isPaperedFloor} · Papered 100t{/if}) ·
-                            {#if cl.canRenew}
-                              Ready to renew ({formatMinorCreditsCompact(cl.renewalFeeMinor)})
+                            {#if canRenew(cl)}
+                              Ready to renew
                             {:else}
                               {cl.remainingTonnes}t left (~{cl.estProspectorTrips} trips)
                             {/if}
@@ -7965,14 +7527,16 @@
                                 Plot
                               </button>
                             {/if}
-                            {#if cl.canRenew}
+                            {#if canRenew(cl)}
                               <button
                                 type="button"
-                                class={twice.armed(cl.renewCommitCommand, `pays ${formatMinorCredits(cl.renewalFeeMinor)}`) ? "sellbtn sm" : "buybtn sm"}
-                                onclick={() => sendTwice(cl.renewCommitCommand, `pays ${formatMinorCredits(cl.renewalFeeMinor)}`)}
+                                class={twice.armed(cl.renew.command, cl.renew.names) ? "sellbtn sm" : "buybtn sm"}
+                                onclick={() => sendClaim(cl.renew)}
                               >
-                                {twice.armed(cl.renewCommitCommand, `pays ${formatMinorCredits(cl.renewalFeeMinor)}`) ? "Confirm Renew" : "Renew"}
+                                {twice.armed(cl.renew.command, cl.renew.names) ? `Confirm: ${cl.renew.names}` : "Renew"}
                               </button>
+                            {:else if cl.renew.gate.reason}
+                              <span class="muted">{cl.renew.gate.reason}</span>
                             {/if}
                           </div>
                         </div>
@@ -9513,59 +9077,7 @@
               {/if}
             </section>
 
-            <section class="card-section coop-drydock-card" aria-label="coop drydock refit">
-              <div class="card-section-head">
-                <h3>
-                  Co-op Drydock — Dray ↔ Dray-P Re-Dress
-                  {#if coopDrydockReadiness.currentVariant === "prospector"}
-                    <span class="works-pill batch">Current: Dray-P Prospector</span>
-                  {:else if coopDrydockReadiness.currentVariant === "standard"}
-                    <span class="works-pill batch">Current: Standard Dray</span>
-                  {/if}
-                </h3>
-                <div class="act-row">
-                  <button
-                    type="button"
-                    class={twice.armed(buildCoopRefitCommand("prospector")) ? "sellbtn sm" : "buybtn sm"}
-                    disabled={!coopDrydockReadiness.canRefitProspector}
-                    title={coopDrydockReadiness.canRefitProspector
-                      ? "+coop/refit prospector (86 t hold + 2-rig vehicle bay)"
-                      : coopDrydockReadiness.currentVariant === "prospector"
-                        ? "Ship is already configured as a Dray-P Prospector"
-                        : "Clear cargo and bay damage at Co-op desk first"}
-                    onclick={() => {
-                      if (!coopDrydockReadiness.canRefitProspector) return;
-                      sendTwice(buildCoopRefitCommand("prospector"));
-                    }}
-                  >
-                    {twice.armed(buildCoopRefitCommand("prospector")) ? "Confirm Dray-P Refit?" : "Refit to Prospector (Dray-P)"}
-                  </button>
-                  <button
-                    type="button"
-                    class={twice.armed(buildCoopRefitCommand("standard")) ? "sellbtn sm" : "ghost sm"}
-                    disabled={!coopDrydockReadiness.canRefitStandard}
-                    title={coopDrydockReadiness.canRefitStandard
-                      ? "+coop/refit standard (100 t / 120 m³ bulk hold, sealed bay)"
-                      : coopDrydockReadiness.currentVariant === "standard"
-                        ? "Ship is already configured as a Standard Dray"
-                        : "Clear cargo, bay rigs, and damage at Co-op desk first"}
-                    onclick={() => {
-                      if (!coopDrydockReadiness.canRefitStandard) return;
-                      sendTwice(buildCoopRefitCommand("standard"));
-                    }}
-                  >
-                    {twice.armed(buildCoopRefitCommand("standard")) ? "Confirm Standard Refit?" : "Refit to Standard Dray"}
-                  </button>
-                </div>
-              </div>
-              <div class="drydock-checks">
-                {#each coopDrydockReadiness.checks as chk (chk.label)}
-                  <span class="works-pill {chk.ok ? 'ready' : 'neg'}" title={chk.detail}>
-                    {chk.ok ? "✓" : "✕"} {chk.label}: {chk.detail}
-                  </span>
-                {/each}
-              </div>
-            </section>
+            <section class="card-section" aria-label="coop yard" bind:this={yardCard}><RefitDesk {app} {onCmd} {twice} /></section>
 
             {#if coreShopOpen}
               <section class="card-section"><CoreDesk {app} {onCmd} {twice} /></section>
@@ -9664,10 +9176,10 @@
                   <h3>Port Works — Milling, Munitions &amp; Parts ({filteredWorksRecipes.length}/{WORKS_RECIPES.length})</h3>
                   <div class="chip-bar" role="group" aria-label="works category filters">
                     <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "all"} onclick={() => (worksCategoryFilter = "all")}>All ({WORKS_RECIPES.length})</button>
-                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "refining"} onclick={() => (worksCategoryFilter = "refining")}>Refining (5)</button>
-                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "munitions"} onclick={() => (worksCategoryFilter = "munitions")}>Munitions (7)</button>
-                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "parts"} onclick={() => (worksCategoryFilter = "parts")}>Parts (13)</button>
-                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "modules"} onclick={() => (worksCategoryFilter = "modules")}>Modules (3)</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "refining"} onclick={() => (worksCategoryFilter = "refining")}>Refining ({worksCount("refining")})</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "munitions"} onclick={() => (worksCategoryFilter = "munitions")}>Munitions ({worksCount("munitions")})</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "parts"} onclick={() => (worksCategoryFilter = "parts")}>Parts ({worksCount("parts")})</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "modules"} onclick={() => (worksCategoryFilter = "modules")}>Modules ({worksCount("modules")})</button>
                     <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "ready"} onclick={() => (worksCategoryFilter = "ready")}>Ready in Hold</button>
                   </div>
                 </div>
@@ -10315,6 +9827,7 @@
             </div>
             <section class="sailing-itinerary" aria-label="filed sailing plan orders">
               <PlanDraftDesk {app} />
+              <VoyageLegs {app} view={planView} />
               <SailingPlanDesk {app} view={planView} {plan} {twice} onAct={actOnPlan} />
               <div class="leg-builder" aria-label="sailing order leg builder">
                 <div class="leg-builder-top">
@@ -10594,7 +10107,7 @@
                 {#if questCoopAction.kind === "refit" && refitHoldReadiness && !refitHoldReadiness.ready}
                   [CLEAR HOLD FIRST]
                 {:else if questCoopAction.kind === "refit" && refitHoldReadiness?.ready}
-                  [READY TO REFIT]
+                  [HOLD CLEAR]
                 {:else}
                   [QUEST]
                 {/if}{questStepTag}
@@ -10617,9 +10130,9 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => onCmd(questCoopAction.command)}
+                  onclick={showYard}
                 >
-                  Refit Dray-P Now
+                  Show the Co-op Yard
                 </button>
               {/if}
             {:else}
@@ -10628,7 +10141,7 @@
           </div>
           {#if refitHoldReadiness}
             <div class="refit-check-strip" class:ready={refitHoldReadiness.ready} aria-label="refit hold readiness">
-              <span class="qtag">{refitHoldReadiness.ready ? "[READY TO REFIT]" : "[CLEAR HOLD FIRST]"}</span>
+              <span class="qtag">{refitHoldReadiness.ready ? "[HOLD CLEAR]" : "[CLEAR HOLD FIRST]"}</span>
               <span class:ok={refitHoldReadiness.cargoEmpty}>
                 {refitHoldReadiness.cargoEmpty
                   ? "✓ Cargo empty"
@@ -10772,58 +10285,12 @@
         <TacsimVaults {app} {twice} {onCmd} onRead={runQuery} />
         <TacsimAssets {app} {twice} {onCmd} onRead={runQuery} />
         <section class="standing-card medical-strip" aria-label="pilot medical and condition status">
-          <div class="standing-head">
-            <strong>Pilot Medical &amp; Field Condition</strong>
-            <div class="act-row">
-              {#if parsedPilotCondition.hasStatus}
-                <span
-                  class="lic-pill"
-                  class:active={parsedPilotCondition.severity === "fit"}
-                  class:warn={parsedPilotCondition.severity === "injured" || parsedPilotCondition.severity === "processing"}
-                  class:bad={parsedPilotCondition.severity === "incapacitated" || parsedPilotCondition.severity === "stranded" || parsedPilotCondition.severity === "captured"}
-                >
-                  {parsedPilotCondition.badgeLabel}
-                </span>
-              {:else}
-                <span class="lic-pill">Unchecked</span>
-              {/if}
-              <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/condition")}>
-                Check Condition
-              </button>
-              {#if parsedPilotCondition.canRequestExtract}
-                <button type="button" class="sellbtn sm" onclick={() => onCmd("+sortie/extract")}>
-                  Request Extraction
-                </button>
-              {/if}
-            </div>
-          </div>
-          <div class="standing-body">
-            {#if parsedPilotCondition.hasStatus}
-              <span class="muted">
-                {parsedPilotCondition.locationText}
-                {#if parsedPilotCondition.treatmentPort}
-                  {" "}· Under treatment at {parsedPilotCondition.treatmentPort}{#if parsedPilotCondition.inMedicalRoom}'s medical room{/if}{#if parsedPilotCondition.waitingForBed} (waiting for bed){/if} — fit in {parsedPilotCondition.treatmentHoursText ?? "—"}
-                {:else if parsedPilotCondition.needsPortForTreatment}
-                  {" "}· Stand in any IC port room (Ceres or Stickney Medical Room for faster care) to begin treatment.
-                {/if}
-                {#if parsedPilotCondition.extractionPort}
-                  {" "}· Extraction inbound to {parsedPilotCondition.extractionPort} ({parsedPilotCondition.extractionHoursText ?? "—"})
-                {/if}
-              </span>
-            {:else}
-              <span class="muted">Check injury, recovery timer, medical room bed status, or stranded extraction state.</span>
-            {/if}
-          </div>
+          <strong>Pilot Medical &amp; Field Condition</strong>
+          <PilotCondition {app} {onCmd} {twice} />
         </section>
         <div class="act-row">
           <button type="button" class="ghost" onclick={() => onCmd("+coop")}>Read Terms (+coop)</button>
-          <button
-            type="button"
-            class={questCoopAction?.kind === "refit" && (!refitHoldReadiness || refitHoldReadiness.ready) ? "qbtn-gold" : "ghost"}
-            onclick={() => onCmd("+coop/refit prospector")}
-          >
-            Refit Dray-P (+coop/refit prospector)
-          </button>
+          <button type="button" class="ghost" onclick={showYard}>Show the Co-op Yard</button>
         </div>
 
       {:else if modal === "npc" && app.tacsim.focusedNpc}
@@ -10982,7 +10449,7 @@
               <button
                 type="button"
                 class="sellbtn"
-                disabled={app.tacsim.batchOut}
+                disabled={app.tacsim.batch.out}
                 onclick={() => app.tacsim.sellListing(vendorQuickBid.bid, vendorQuickBid.qty)}
               >
                 {vendorQuickBid.isQuest ? "[Q] " : ""}Sell {vendorQuickBid.qty} {vendorQuickBid.bid.itemName} (+{((vendorQuickBid.bid.unitPriceMinor * vendorQuickBid.qty) / 100).toFixed(2)}cr)
@@ -11143,12 +10610,9 @@
                 <button
                   type="button"
                   class="buybtn"
-                  onclick={() => {
-                    onCmd("+coop/refit prospector");
-                    app.tacsim.closeModal();
-                  }}
+                  onclick={showYard}
                 >
-                  Refit Dray-P (+coop/refit prospector)
+                  Show the Co-op Yard
                 </button>
               {/if}
             {:else if npcNeedsCoopEnroll}
@@ -12479,7 +11943,7 @@
                       <button
                         type="button"
                         class="buybtn sm locker-bulk-btn"
-                        disabled={Boolean(st.charterLocked) || sailingPlanBlock !== null || lkBulk.stowCommands.length === 0 || app.tacsim.batchOut}
+                        disabled={Boolean(st.charterLocked) || sailingPlanBlock !== null || lkBulk.stowCommands.length === 0 || app.tacsim.batch.out}
                         title={st.charterLocked
                           ? "Chartered hold cargo cannot be moved to locker"
                           : sailingPlanBlock
@@ -12489,7 +11953,7 @@
                               : `Stow ${lkBulk.stowLotCount} fitting lot(s) (${lkBulk.stowTonnes}t) into port locker`}
                         onclick={() => {
                           if (st.charterLocked || sailingPlanBlock || lkBulk.stowCommands.length === 0) return;
-                          dispatchPacedBatch(lkBulk.stowCommands, () => app.tacsim.requestPortTrade());
+                          dispatchPacedBatch(lkBulk.stowCommands);
                         }}
                       >
                         {st.charterLocked
@@ -12515,7 +11979,7 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          disabled={Boolean(st.charterLocked) || moveCmd === null || app.tacsim.batchOut}
+                          disabled={Boolean(st.charterLocked) || moveCmd === null || app.tacsim.batch.out}
                           title={st.charterLocked
                             ? "Chartered hold cargo cannot be moved to locker"
                             : movableQty <= 0
@@ -12541,7 +12005,7 @@
                       <button
                         type="button"
                         class="buybtn sm locker-bulk-btn load"
-                        disabled={sailingPlanBlock !== null || lkBulk.loadCommands.length === 0 || app.tacsim.batchOut}
+                        disabled={sailingPlanBlock !== null || lkBulk.loadCommands.length === 0 || app.tacsim.batch.out}
                         title={sailingPlanBlock
                           ? sailingPlanBlock.reason
                           : lkBulk.loadCommands.length === 0
@@ -12549,7 +12013,7 @@
                             : `Load ${lkBulk.loadLotCount} fitting lot(s) (${lkBulk.loadTonnes}t) into ship hold`}
                         onclick={() => {
                           if (sailingPlanBlock || lkBulk.loadCommands.length === 0) return;
-                          dispatchPacedBatch(lkBulk.loadCommands, () => app.tacsim.requestPortTrade());
+                          dispatchPacedBatch(lkBulk.loadCommands);
                         }}
                       >
                         {lkBulk.loadCommands.length > 0
@@ -12580,7 +12044,7 @@
                               type="button"
                               class="sellbtn sm"
                               title={`Sell directly from port locker #${lk.vaultId} into #${lockerBid.listingId} (${lockerBid.unitPriceText})`}
-                              disabled={app.tacsim.batchOut}
+                              disabled={app.tacsim.batch.out}
                               onclick={() => app.tacsim.sellListing(lockerBid, Math.min(sellableUnits(item), lockerBid.quantity), true, lk.vaultId)}
                             >
                               Sell Locker
@@ -12589,7 +12053,7 @@
                           <button
                             type="button"
                             class="buybtn sm"
-                            disabled={moveCmd === null || app.tacsim.batchOut}
+                            disabled={moveCmd === null || app.tacsim.batch.out}
                             title={movableQty <= 0
                               ? CANNOT_MOVE_HINT
                               : moveCmd === null
@@ -15520,20 +14984,6 @@
 
   .bay-job-row.selected {
     background: rgba(14, 74, 110, 0.45);
-  }
-
-  .drydock-checks {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    margin-top: 0.38rem;
-    font-size: 0.76rem;
-  }
-
-  .coop-drydock-card {
-    margin-bottom: 0.55rem;
   }
 
   .deliver-hold-btn {

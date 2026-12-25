@@ -41,7 +41,7 @@
   </div>
   <PortSection view={salvage} onRefresh={refresh}>
     {#snippet children(section, frame)}
-      <DeskGroups groups={salvageDesk(section, frame["now_utc"])} {twice} view={salvage} {send} />
+      <DeskGroups groups={salvageDesk(section, frame["now_utc"])} {twice} view={salvage} {send} held={app.tacsim.batch.out} />
       {#if hull}
         <div class="row" role="group" aria-label="salvage evidence and contest">
           <select aria-label="salvage claim" bind:value={() => hull, (id) => (chosen = id)}>
@@ -64,7 +64,7 @@
   </PortSection>
   <PortSection view={hulls} onRefresh={refresh}>
     {#snippet children(section)}
-      <DeskGroups groups={[usedHullsDesk(section)]} {twice} view={hulls} {send} />
+      <DeskGroups groups={[usedHullsDesk(section)]} {twice} view={hulls} {send} held={app.tacsim.batch.out} />
     {/snippet}
   </PortSection>
 </section>

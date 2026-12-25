@@ -95,19 +95,17 @@ function makeConnectedApp(): { app: GameApp; socket: FakeSocket } {
 }
 
 describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
-  it("B-01: a recap shows as it came, and nothing is read from it", () => {
+  it("B-01: a recap shows as it came", () => {
     const { app, socket } = makeConnectedApp();
     let seq = 1;
     const sendSys = (text: string) => socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     app.tacsim.openModal("squad");
-    app.submit("+sortie/condition");
     app.submit("+recap");
     const recap = [
       "Recap of Dockside Meeting (scene #42) — as you witnessed it:",
       "  Crew: fit; the field has nothing on you.",
     ];
     recap.forEach(sendSys);
-    expect(app.tacsim.pilotConditionLines).toEqual([]);
     expect(app.tacsim.modalLog.slice(-3)).toEqual(recap);
   });
 
@@ -120,7 +118,7 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal("squad");
     app.tacsim.trade = { ...app.tacsim.trade, hullId: "#91", hullName: "Phoenix" };
-    render(TacsimSquadModal, { props: { app, onCmd: (cmd: string) => app.submit(cmd), onClose: vi.fn() } });
+    render(TacsimSquadModal, { props: { app, onCmd: (cmd: string) => app.press(cmd), onClose: vi.fn() } });
     let seq = 50;
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: "Hull Black Box" }));
@@ -140,25 +138,22 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
 
   it("B-161/B-185/B-190/B-191 & T-18: covers Relay, Travel, Command, Notes & Avatars", async () => {
     const { app, socket } = makeConnectedApp();
-    const onCmd = vi.fn((cmd: string) => app.submit(cmd));
+    const onCmd = vi.fn((cmd: string) => app.press(cmd));
     let seq = 100;
     const sendSys = (text: string) =>
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     const view = render(TacsimSquadModal, { props: { app, onCmd, onClose: vi.fn() } });
 
-    // B-190: Server flood/queue refusals remain visible in scrollback during silent refresh
+    // B-190: Server flood/queue refusals are visible in scrollback
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
     await tick();
-    app.submitUiQuery("+ship/captives");
-    sendSys("Vale Oru (#7): held aboard the Moth, fit, for 3 IC h.");
     sendSys("You're doing that too fast.");
     sendSys("Too many commands queued.");
     sendSys("Too many actions are committing right now.");
     const scrollAfter = app.scrollback.entries
       .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
       .join("\n");
-    expect(scrollAfter).not.toContain("held aboard");
     expect(scrollAfter).toContain("You're doing that too fast.");
     expect(scrollAfter).toContain("Too many commands queued.");
     expect(scrollAfter).toContain("Too many actions are committing right now.");
@@ -176,12 +171,6 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await tick();
     await fireEvent.click(screen.getByRole("button", { name: /Notes/i }));
     await tick();
-
-    // B-161: Newly mapped reply-window heads populate miningClaimLines
-    app.submit("+claim/list");
-    sendSys("Your claims (1 of 3):");
-    sendSys("  Ceres Basin block B: term to 2142-09-01; worked 10 of 40 t.");
-    expect(app.tacsim.miningClaimLines.length).toBeGreaterThan(0);
 
     // B-166 & B-191: Avatar null reset & spaceClampedDerelict clear on disconnect/reset
     app.tacsim.observeAvatarPanel({
@@ -227,9 +216,8 @@ describe("the Squad window on the feeds", () => {
   };
   const open = async (kind: "squad" | "trade", ...buttons: (string | RegExp)[]) => {
     server.app.tacsim.openModal(kind);
-    const onCmd = (cmd: string) => server.app.submit(cmd);
-    const onSilentCmd = (cmd: string) => server.app.submitUiQuery(cmd);
-    render(TacsimPortModals, { props: { app: server.app, onCmd, onSilentCmd } });
+    const onCmd = (cmd: string) => server.app.press(cmd);
+    render(TacsimPortModals, { props: { app: server.app, onCmd } });
     await pass();
     for (const button of buttons) await press(button);
     server.commands.length = 0;

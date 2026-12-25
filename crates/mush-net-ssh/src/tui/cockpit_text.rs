@@ -31,6 +31,7 @@ use serde_json::Value;
 
 use mush_pixel::look;
 
+use super::fit::{cut, cut_line};
 use super::pixel::picture_area;
 use super::render::{
     NOT_IN_A_COCKPIT, PaneRows, readiness_word, rule_summary_lines, score_words, section_words,
@@ -38,6 +39,10 @@ use super::render::{
 
 /// The armour column's width: the doll and a section a row.
 const ARMOUR_W: u16 = 26;
+/// A mount's row whole, with its odds.
+const MOUNT_ROW_W: u16 = 33;
+/// A contact's row to its bearing.
+const CONTACT_ROW_W: u16 = 27;
 /// The arena notices shown over the comms, at most.
 const NOTICE_ROWS: u16 = 3;
 /// What the chat line starts with.
@@ -151,11 +156,13 @@ pub fn draw_panel(
         column(frame, roster, "DETACHMENT", lines, false);
         (armour, weapons, contacts, talk)
     } else {
+        let rest = area.width.saturating_sub(ARMOUR_W + 3);
+        let column = |widest: u16| Constraint::Length((rest * 3 / 10).max(widest));
         let [armour, weapons, contacts, talk] = Layout::horizontal([
             Constraint::Length(ARMOUR_W),
-            Constraint::Fill(3),
-            Constraint::Fill(3),
-            Constraint::Fill(4),
+            column(MOUNT_ROW_W),
+            column(CONTACT_ROW_W),
+            Constraint::Min(0),
         ])
         .spacing(1)
         .areas(area);
@@ -584,13 +591,16 @@ pub fn draw_space_panel_full(
     }
 
     if has_contacts_or_log && area.width >= 100 {
-        let [left, mid, right] = Layout::horizontal([
-            Constraint::Fill(3),
-            Constraint::Fill(3),
-            Constraint::Fill(2),
-        ])
-        .spacing(1)
-        .areas(area);
+        // Where there is room, a mount has one row.
+        let mounts = if area.width >= 144 {
+            Constraint::Length(67)
+        } else {
+            Constraint::Fill(3)
+        };
+        let [left, mid, right] =
+            Layout::horizontal([mounts, Constraint::Fill(3), Constraint::Fill(2)])
+                .spacing(1)
+                .areas(area);
         column(frame, left, "MOUNTS", space_fire_lines(space), true);
         let mut mid_lines: Vec<Line<'static>> = Vec::new();
         // B-145: torpedoes are summarized in the dedicated torpedo threat strip and should
@@ -631,7 +641,7 @@ pub fn draw_space_panel_full(
             mid_lines.push(Line::from(Span::styled(
                 format!(
                     "{:<12} {:>6.1}km {:>+5.0}m/s{burn}{dz}{tag}",
-                    c.label.chars().take(12).collect::<String>(),
+                    cut(&c.label, 12),
                     c.range_km,
                     c.closing_mps,
                 ),
@@ -666,7 +676,7 @@ pub fn draw_space_panel_full(
             mid,
             &format!("Orbital Contacts ({})", listed.len()),
             mid_lines,
-            false,
+            true,
         );
         let block = header("COMMS");
         let inner = block.inner(right);
@@ -892,10 +902,13 @@ fn column(frame: &mut Frame<'_>, area: Rect, title: &str, lines: Vec<Line<'stati
     let block = header(title);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let mut para = Paragraph::new(lines);
-    if wrap {
-        para = para.wrap(Wrap { trim: false });
-    }
+    let para = if wrap {
+        Paragraph::new(lines).wrap(Wrap { trim: false })
+    } else {
+        let width = usize::from(inner.width);
+        let cut = lines.into_iter().map(|line| cut_line(line, width));
+        Paragraph::new(cut.collect::<Vec<_>>())
+    };
     frame.render_widget(para, inner);
 }
 

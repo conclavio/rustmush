@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -52,7 +55,11 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(sends)) return false;
             bool second = IsArmed(sends, names);
             DropWaiting();
-            if (second) return true;
+            if (second)
+            {
+                LetGo(sends);
+                return true;
+            }
             _sends = sends;
             _names = names ?? string.Empty;
             _until = Time.unscaledTime + WindowSeconds;
@@ -71,6 +78,45 @@ namespace TacSim.UI
             {
                 if (label != null) label.text = waits ? waitsLabel : restLabel;
             });
+        }
+
+        // ── The way out of the client ──
+
+        /// <summary>The lines that go out with this press, and in which frame.</summary>
+        private static readonly List<string> Going = new List<string>();
+        private static float _goingAt;
+        /// <summary>The wait of an act whose button has no words of its own.</summary>
+        private static readonly TacSimSecondPress Plain = new TacSimSecondPress();
+
+        /// <summary>
+        /// Lets these lines out, once each and in this frame only: the player has pressed twice for them, or typed them.
+        /// </summary>
+        public static void LetGo(string lines)
+        {
+            Going.Clear();
+            Going.AddRange((lines ?? string.Empty).Split('\n').Select(line => line.Trim()));
+            _goingAt = Time.unscaledTime;
+        }
+
+        /// <summary>
+        /// Whether `line` was let out, or needs no second press by the server's list. A run of acts that goes out one by one
+        /// asks at its start.
+        /// </summary>
+        public static bool MayGo(string line) =>
+            TacSimServerAct.Of(line) == null || (Time.unscaledTime == _goingAt && Going.Remove(line.Trim()));
+
+        /// <summary>
+        /// Whether `line` goes out now. One that spends or ends something and that no window has asked for waits here for its
+        /// second press, and <paramref name="tell"/> hears what it does (Q-53-7).
+        /// </summary>
+        public static bool GoesOut(string line, Action<string> tell)
+        {
+            if (MayGo(line)) return true;
+            string sends = line.Trim();
+            string does = TacSimServerAct.Of(line).Says;
+            if (Plain.Press(sends, does)) return MayGo(line);
+            tell($"Press again to send: {does} ({sends})");
+            return false;
         }
 
         /// <summary>For an act that spends. The first press puts the total on the button.</summary>

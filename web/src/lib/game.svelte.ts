@@ -61,11 +61,9 @@ import type { PixelModule } from "./pixel/wasm";
 
 import { exitCommand, exitKeys, type NavIntent } from "./keys";
 import {
-  isBackgroundUiQuery,
   playerTextIn,
   sanitizeChatOfferProse,
   serverOffersIn,
-  shouldAlwaysShowSysInScrollback,
 } from "./tacsim/chatOffers";
 import { isFriendlyGroundContact, isNeutralGroundContact } from "./tacsim/groundCombatTactics";
 import {
@@ -141,7 +139,9 @@ import { WsClient, type EnvelopeOf, type WebSocketLike } from "./ws";
 import { parseResolutionOutcome } from "./view";
 import { TacsimPortStore } from "./stores/tacsim.svelte";
 import { tacsimAudio } from "./tacsim/audio";
+import { actOf } from "./tacsim/acts";
 import { AVATAR_FEED } from "./tacsim/avatar";
+import { mayGo, SecondPress } from "./tacsim/secondPress.svelte";
 import { VoidOffer } from "./tacsim/voidOffer.svelte";
 import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./tacsim/trade";
 import {
@@ -408,7 +408,8 @@ export class GameApp {
         },
       ),
     refreshFeed: (feed, sections) => this.portFeeds.refresh(feed, sections),
-    sendCommand: (line) => this.submit(line),
+    portFeeds: () => this.portFeeds,
+    sendCommand: (line) => this.press(line),
     selfCharacterId: () => this.session.character?.id ?? null,
     notice: (text) => this.#localNotice(text),
   });
@@ -481,7 +482,7 @@ export class GameApp {
         // connection carried go with it.
         if (s !== "connected") {
           this.picture.clear();
-          this.tacsim.logStoppedBatch("The connection was lost.", this.tacsim.batchDispatcher.clear());
+          this.tacsim.batch.stop("The connection was lost.");
         }
         if (s === "closed") {
           // A clean close never reconnects on its own: nothing will answer
@@ -541,7 +542,7 @@ export class GameApp {
         // may be reminted for something else — drop it so a stale answer is
         // never sent.
         this.requests.clear();
-        this.tacsim.logStoppedBatch("The session started again.", this.tacsim.batchDispatcher.clear());
+        this.tacsim.batch.stop("The session started again.");
         // Channel tabs have the same seam: their cached backlog may now be
         // missing the same messages, but `backlogFetched` would otherwise
         // block ever re-requesting it. Clear it (applyBacklog dedups by seq,
@@ -777,24 +778,12 @@ export class GameApp {
     });
     c.on("sys", (env) => {
       const plain = plainText(env.d);
-      const isErrorSys = env.d.some((span) => span.tag?.toLowerCase() === "error");
-      const obs = this.tacsim.observeSys(
-        plain,
-        isErrorSys,
-        serverOffersIn(env.d),
-        playerTextIn(env.d),
-      );
-      // Review B-25: Hide ONLY lines actively consumed by a pending silent UI query (never
-      // suppressing unrelated arrival notices or flood refusals via a blind time window).
-      const suppressScrollback =
-        obs.consumedBySilentQuery && !shouldAlwaysShowSysInScrollback(plain);
-      if (!suppressScrollback) {
-        const cleanPlain = sanitizeChatOfferProse(plain);
-        if (cleanPlain !== plain) {
-          this.scrollback.pushText("ev-sys ev-demoted", cleanPlain, env.ts);
-        } else {
-          this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
-        }
+      this.tacsim.observeSys(plain, serverOffersIn(env.d), playerTextIn(env.d));
+      const cleanPlain = sanitizeChatOfferProse(plain);
+      if (cleanPlain !== plain) {
+        this.scrollback.pushText("ev-sys ev-demoted", cleanPlain, env.ts);
+      } else {
+        this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
       }
       // …and, while seated, the cockpit's notices ring too (16b cut B.1): a
       // pilot kept on screen 0 reads `Locking BA.` or a usage line there,
@@ -1142,7 +1131,10 @@ export class GameApp {
     }
     if (pending?.kind === "port.feed") {
       const taken = this.portFeeds.answer(pending.ask, event);
-      if (taken) this.voidOffer.read();
+      if (taken) {
+        this.voidOffer.read();
+        this.tacsim.batch.read();
+      }
       // Many screens read the ship, the board and the balance from one snapshot, which each answer renews in part.
       if (taken && event.t === "panel" && event.d.feed === PORT_TRADE_FEED) this.#routePanel(event.d, null);
       return;
@@ -3500,7 +3492,7 @@ export class GameApp {
         }
         if (run) {
           this.composer?.setText("");
-          this.submit(cmd);
+          this.press(cmd);
           return;
         }
         this.composer?.focus(cmd);
@@ -3537,11 +3529,11 @@ export class GameApp {
       }
       if (entry.combatCommands && entry.combatCommands.length > 0) {
         for (const cmd of entry.combatCommands) {
-          this.submit(cmd);
+          this.press(cmd);
         }
         return;
       }
-      this.submit(entry.insert);
+      this.press(entry.insert);
       return;
     }
     this.composer?.focus(entry.insert);
@@ -3594,19 +3586,18 @@ export class GameApp {
     return !gate.disabled;
   }
 
-  /** Submit a read-only background UI hydration query without echoing CLI spam to scrollback. */
-  submitUiQuery(line: string): void {
-    const trimmed = line.trim();
-    // Q-53-9: a query closes an open void offer like any other command, so none is sent until then.
-    if (trimmed.length === 0 || this.voidOffer.open) return;
-    if (!isBackgroundUiQuery(trimmed)) {
-      this.submit(trimmed);
-      return;
-    }
-    this.tacsim.recordOutboundCommand(trimmed, true);
-    if (!this.#sendLine(trimmed)) {
-      this.#localNotice("Not connected — command dropped.");
-    }
+  /** What waits for its second press and has no words of its own: `Game.svelte` shows it over every window. */
+  readonly twice = new SecondPress();
+
+  /**
+   * **Sends the line of a button, a chip, a card or a row of the palette.** One that spends or ends something, by the
+   * server's list, goes out on a second press (Q-53-7). A desk that has asked already with its own figures is not asked
+   * again. A line that the player typed goes to `submit`.
+   */
+  press(line: string): void {
+    const act = actOf(line);
+    if (act !== null && !mayGo(line) && !(this.twice.press(line, act.says) && mayGo(line))) return;
+    this.submit(line);
   }
 
   /** Submit a line from the main input. Handles client-local /commands. */
@@ -3619,7 +3610,7 @@ export class GameApp {
       this.#localCommand(trimmed);
       return;
     }
-    this.tacsim.recordOutboundCommand(trimmed, false);
+    this.tacsim.recordOutboundCommand(trimmed);
     if (!this.session.masked) {
       this.scrollback.pushText("ev-echo", `> ${line}`);
     }

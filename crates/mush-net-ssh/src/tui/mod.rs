@@ -27,8 +27,10 @@ mod cockpit_text;
 pub mod desk;
 mod detachment;
 pub mod exchange_desk;
+mod fit;
 pub mod ground_tactics;
 pub mod helm;
+mod key_help;
 pub mod keys;
 // 17g cut C3b: the market screen's request state and the legal-actions
 // panel's typed submit (`TuiApp`'s `market` desk).
@@ -49,6 +51,7 @@ mod sailing_plan;
 pub mod screen;
 #[cfg(test)]
 mod screens;
+mod second_press;
 pub mod sheet;
 pub mod sound;
 pub mod space_orders;
@@ -57,6 +60,7 @@ pub mod squad_desk;
 pub mod trade_desk;
 pub mod treasury_desk;
 pub mod void_offer;
+mod voyage_legs;
 pub mod voyage_strip;
 pub mod world_desk;
 

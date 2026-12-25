@@ -36,10 +36,15 @@ export const isOnPassage = (ship: VoyageShip): boolean =>
 export const isAwayOrCleared = (ship: VoyageShip & Pick<PortTradeSnapshot, "hullDocked">): boolean =>
   passageOf(ship) !== null || (Boolean(ship.berthState) && !ship.hullDocked);
 
+/** `left` real seconds in words, or that nobody knows. A time that has passed is never one that is ahead. */
+export function arrivesIn(left: number | null): string {
+  if (left === null) return "arrival time unknown";
+  return Math.floor(left) > 0 ? `arrives in ${formatVoyageRealCountdown(left)}` : "due now";
+}
+
 function arrives(voyage: PortVoyageSnapshot, nowMs: number): string {
   const left = secondsToArrival(voyage, nowMs);
-  if (left !== null) return left > 0 ? `arrives in ${formatVoyageRealCountdown(left)}` : "due now";
-  return voyage.etaIcDays ? `arrives in ${voyage.etaIcDays} IC days` : "arrival time unknown";
+  return left === null && voyage.etaIcDays ? `arrives in ${voyage.etaIcDays} IC days` : arrivesIn(left);
 }
 
 /** The strip. It never takes a ship that has stopped for one that arrived, and says so when the place is unknown. */

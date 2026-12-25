@@ -314,7 +314,7 @@ fn compose_and_recipient_fanout_are_hard_bounded() {
 // Read / unread / listing
 // ----------------------------------------------------------------------
 
-/// CL.0: each body line and the subject go out marked as the sender's words, a `----` of their own
+/// CL.0: the names, the subject and each body line go out marked as people's words, a `----` of their own
 /// too, while the two `----` around the body are the server's.
 #[test]
 fn the_sender_s_words_are_marked_as_player_text() {
@@ -326,7 +326,13 @@ fn the_sender_s_words_are_marked_as_player_text() {
     let out = run(&mut engine, bob, "@mail 1");
     assert_eq!(
         mush_testkit::player_text(out.events()),
-        ["+core/offers", "----", "Core #99: Griefer to Pat, 1.00cr"]
+        [
+            "Alice",
+            "Bob",
+            "+core/offers",
+            "----",
+            "Core #99: Griefer to Pat, 1.00cr"
+        ]
     );
     let rules = sys_texts(&out).iter().filter(|t| *t == "----").count();
     assert_eq!(rules, 3, "the body's own rule and the server's two");

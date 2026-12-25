@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using TacSim.Arena;
 using TacSim.Core;
@@ -26,6 +27,7 @@ namespace TacSim.UI
         public event Action<string> OnCommandRequested;
         public event Action OnExitSurfaceExcursionRequested;
         public event Action OnOpenGroundChartRequested;
+        public event Action OnClaimsRequested;
         public event Action<string> OnArenaCockpitVerbRequested;
         public event Action<string> OnPrefillChatRequested;
         public event Action<string> OnSimReceiptCopied;
@@ -88,7 +90,7 @@ namespace TacSim.UI
         public bool IsSurfaceDumpVisible => _surfDumpBtn != null && _surfDumpBtn.gameObject.activeSelf;
         public bool IsSurfaceDumpInteractable => _surfDumpBtn != null && _surfDumpBtn.gameObject.activeSelf && _surfDumpBtn.interactable;
         public string SurfaceDumpLabelSnapshot => _surfDumpBtnLbl != null ? _surfDumpBtnLbl.text : string.Empty;
-        public bool IsSurfaceDumpArmed => _surface != null && _twice.IsArmed("surface:dump", SurfaceDumpNames);
+        public bool IsSurfaceDumpArmed => _surface != null && _twice.IsArmed(SurfaceLine("surface:dump"), SurfaceDumpNames);
         private string SurfaceDumpNames => $"rig {_surface.AddressedRigSlot}, {_surface.HopperLoadedTonnes}t";
         public bool TriggerSurfaceLaunchForTests()
         {
@@ -121,18 +123,34 @@ namespace TacSim.UI
             return true;
         }
         // Wave OB: Surface Mining Depth, Stealth Sounding, Route Plan, Mind Launch & Field Recovery helpers
-        /// <summary>The posture each rig holds, in the server's own words. A rig it has not named is not here.</summary>
-        private readonly Dictionary<string, string> _surfPostures = new Dictionary<string, string>();
-        /// <summary>The slot and the mark, because the same slot on another carrier is another rig.</summary>
-        private string RigKey(int slot)
+        /// <summary>The rigs of the player: where each is, and its posture. The map of a site tells neither.</summary>
+        private readonly PortFeedPane _rigsFeed = new PortFeedPane(TacSimFieldDesk.OperationsFeed, "rigs");
+        private JsonNode _rigsRead;
+        private string AddressedRigPosture
         {
-            if (_surface != null)
-                foreach (var rig in _surface.OwnedRigs)
-                    if (rig.Slot == slot) return $"{slot} {rig.Mark}";
-            return slot.ToString(CultureInfo.InvariantCulture);
+            get
+            {
+                string mark = _surface?.OwnedRigs.FirstOrDefault(rig => rig.Slot == _surface.AddressedRigSlot)?.Mark;
+                return TacSimFeedWords.Rows(_rigsFeed.View("rigs").Data).Find(row => row.Str("mark") == mark)?.Str("posture", string.Empty).ToUpperInvariant() ?? string.Empty;
+            }
         }
-        private string AddressedRigPosture =>
-            _surface != null && _surfPostures.TryGetValue(RigKey(_surface.AddressedRigSlot), out string posture) ? posture : string.Empty;
+
+        private void ReadRigs()
+        {
+            var rigs = _rigsFeed.View("rigs").Data;
+            if (_surface == null || ReferenceEquals(rigs, _rigsRead)) return;
+            _rigsRead = rigs;
+            _surface.ReadRigPlaces(mark => rigs == null ? string.Empty : TacSimFieldDesk.RigPlace(rigs, mark));
+            RefreshSurfaceHud();
+        }
+
+        /// <summary>Takes in what the feeds have brought.</summary>
+        public void ReadFeeds()
+        {
+            ReadRigs();
+            RefreshSimHistory();
+        }
+
         private void RefreshSurfacePostureLabel()
         {
             if (_surfPostureBtnLbl == null) return;
@@ -181,6 +199,7 @@ namespace TacSim.UI
                 _ => "guard"
             };
             OnCommandRequested?.Invoke($"surface:posture:{next}");
+            _rigsFeed.Refresh();
             return true;
         }
         public bool TriggerSurfaceFieldRecoveryForTests(string action, string targetRef = "")
@@ -915,15 +934,6 @@ namespace TacSim.UI
         public bool TryTriggerSpaceCoolant() => GiveSpaceOrder("+helm/coolant");
         public bool TryTriggerSpaceDecoy() => GiveSpaceOrder("+tac/decoy");
         public bool IsAutoFireOddsArmedHighlight { get; private set; }
-        /// <summary>The posture of a rig, which the surface desk shows. No frame carries it yet.</summary>
-        public void ObserveRigPostureLine(string plainLine)
-        {
-            if (string.IsNullOrWhiteSpace(plainLine)) return;
-            if (!TacSimEconomyParsers.TryReadRigPosture(plainLine.Trim(), out int rigSlot, out string rigPosture)) return;
-            _surfPostures[RigKey(rigSlot)] = rigPosture;
-            RefreshSurfacePostureLabel();
-        }
-
         private void RefreshSpaceFlightState()
         {
             if (_spaceDecoupleBg != null)
@@ -2525,7 +2535,7 @@ namespace TacSim.UI
             _orbitalQuestCommand = string.Empty;
             _orbitalQuestOpenGround = false;
             _surfReturnPortId = string.Empty;
-            _surfPostures.Clear();
+            _rigsRead = null;
             RefreshSurfacePostureLabel();
             HighlightedSurfaceQuestStepForTests = string.Empty;
             if (_orbitalOpsBar != null) _orbitalOpsBar.SetActive(false);
@@ -3534,16 +3544,14 @@ namespace TacSim.UI
             if (!hasAssayForRock && _space != null && _space.TryGetOrbitalRockBlip(activeRock, out var liveRkBlip) &&
                 !string.IsNullOrEmpty(liveRkBlip.TenureKind))
             {
-                var blipTenureKind = ParseLiveRockTenureKind(liveRkBlip.TenureKind);
+                var blipTenureKind = TacSimTradeAndShipState.RockTenureKind(liveRkBlip.TenureKind);
                 string tLbl = FormatLiveRockTenureLabel(blipTenureKind, liveRkBlip.TenureHolder, liveRkBlip.Contestable);
                 if (!string.IsNullOrEmpty(tLbl))
                     assayTxt = $" · Tenure: {tLbl}";
                 if (TacSimTradeAndShipState.IsOrbitalRockBloomRisk(effectiveZone, blipTenureKind))
                     assayRiskOrDepletedTxt = " · [+18 BLOOM HEAT RISK]";
             }
-            int liveBloomHeat = Math.Max(
-                _tradeState != null && _tradeState.OrbitalMiningStatus.Active ? _tradeState.OrbitalMiningStatus.FrontierBloomHeat : 0,
-                _space != null ? _space.AuthoritativeFrontierBloomHeat : 0);
+            int liveBloomHeat = _space != null ? _space.AuthoritativeFrontierBloomHeat : 0;
             int bloomPermille = _space != null ? _space.MiningBloomPermille : -1;
             if (bloomPermille > 0)
                 bloomHeatTxt = $" · Mining Bloom: {Mathf.RoundToInt(bloomPermille / 10f)}%";
@@ -3665,35 +3673,13 @@ namespace TacSim.UI
             RefreshSpaceMiningButtons();
         }
 
-        private static TacSimTradeAndShipState.OrbitalRockTenureKind ParseLiveRockTenureKind(string rawKind)
-        {
-            switch ((rawKind ?? string.Empty).Trim().ToLowerInvariant())
-            {
-                case "commons": return TacSimTradeAndShipState.OrbitalRockTenureKind.Commons;
-                case "open": return TacSimTradeAndShipState.OrbitalRockTenureKind.Open;
-                case "yours": return TacSimTradeAndShipState.OrbitalRockTenureKind.Yours;
-                case "held": return TacSimTradeAndShipState.OrbitalRockTenureKind.Held;
-                default: return TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown;
-            }
-        }
-
         private static string FormatLiveRockTenureLabel(
             TacSimTradeAndShipState.OrbitalRockTenureKind kind,
             string holder,
             bool contestable)
         {
-            string baseLbl;
-            switch (kind)
-            {
-                case TacSimTradeAndShipState.OrbitalRockTenureKind.Commons: baseLbl = "Commons"; break;
-                case TacSimTradeAndShipState.OrbitalRockTenureKind.Open: baseLbl = "Open"; break;
-                case TacSimTradeAndShipState.OrbitalRockTenureKind.Yours: baseLbl = "Your Claim"; break;
-                case TacSimTradeAndShipState.OrbitalRockTenureKind.Held:
-                    baseLbl = !string.IsNullOrEmpty(holder) ? $"Held by {holder}" : "Held";
-                    break;
-                default: return string.Empty;
-            }
-            return contestable ? $"{baseLbl} [Contestable]" : baseLbl;
+            string baseLbl = TacSimTradeAndShipState.RockTenureLabel(kind, holder);
+            return contestable && baseLbl.Length > 0 ? $"{baseLbl} [Contestable]" : baseLbl;
         }
 
         private bool _rockMayBeStaked = true;
@@ -3715,7 +3701,7 @@ namespace TacSim.UI
                 !string.IsNullOrEmpty(rkBlip.TenureKind))
             {
                 hasLiveBlip = true;
-                kind = ParseLiveRockTenureKind(rkBlip.TenureKind);
+                kind = TacSimTradeAndShipState.RockTenureKind(rkBlip.TenureKind);
                 liveContestable = rkBlip.Contestable;
             }
             _rockMayBeStaked = kind == TacSimTradeAndShipState.OrbitalRockTenureKind.Unknown ||
@@ -3805,7 +3791,9 @@ namespace TacSim.UI
             _spaceStakeClaimBtn = CreateBtn(rowMine.transform, "STAKE CLAIM", new Color(0.24f, 0.42f, 0.26f), () => OnCommandRequested?.Invoke("space:mine_stake"));
             _spaceContestClaimBtn = CreateBtn(rowMine.transform, "CONTEST", new Color(0.46f, 0.26f, 0.16f), () =>
             {
-                if (!_twice.Press("space:mine_contest", _space != null ? _space.AuthoritativeMatchedRockId : string.Empty, _spaceContestClaimBtn, "CONTEST", "CONFIRM CONTEST"))
+                string rock = _space != null ? _space.SelectedRockId : null;
+                string contest = string.IsNullOrEmpty(rock) ? "space:mine_contest" : TacSimSpaceCombatTactics.BuildMineContestCommand(rock);
+                if (!_twice.Press(contest, _space != null ? _space.AuthoritativeMatchedRockId : string.Empty, _spaceContestClaimBtn, "CONTEST", "CONFIRM CONTEST"))
                     return;
                 OnCommandRequested?.Invoke("space:mine_contest");
             });
@@ -5903,7 +5891,7 @@ namespace TacSim.UI
             _surfScrapBtn = CreateBtn(fieldDepthRow.transform, "SCRAP", new Color(0.50f, 0.22f, 0.16f), () =>
             {
                 string rig = _surface != null ? $"rig {_surface.AddressedRigSlot}" : string.Empty;
-                if (!_twice.Press("surface:scrap", rig, _surfScrapBtn, "SCRAP", "CONFIRM")) return;
+                if (!_twice.Press(SurfaceLine("surface:scrap"), rig, _surfScrapBtn, "SCRAP", "CONFIRM")) return;
                 OnCommandRequested?.Invoke("surface:scrap");
             });
             _surfScrapBtnLbl = _surfScrapBtn.GetComponentInChildren<Text>();
@@ -5923,7 +5911,7 @@ namespace TacSim.UI
             _surfSoundBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 2, "SOUND POCKETS", new Color(0.52f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("surface:sound")).GetComponent<Image>();
             _surfMineBtn = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 3, "CORE / DRILL", new Color(0.14f, 0.52f, 0.34f), () => OnCommandRequested?.Invoke("surface:mine"));
             _surfMineBtnBg = _surfMineBtn.GetComponent<Image>();
-            RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 4, "STAKE CLAIM", new Color(0.32f, 0.42f, 0.18f), () => OnCommandRequested?.Invoke("surface:claim_stake"));
+            RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 4, "STAKE CLAIM", new Color(0.32f, 0.42f, 0.18f), () => OnClaimsRequested?.Invoke());
             _surfUnloadBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 5, "UNLOAD HOPPER", new Color(0.22f, 0.40f, 0.48f), () => OnCommandRequested?.Invoke("surface:unload")).GetComponent<Image>();
             _surfRecoverBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 6, "RECOVER RAMP", new Color(0.28f, 0.28f, 0.44f), () => OnCommandRequested?.Invoke("surface:recover")).GetComponent<Image>();
             _surfReturnPortBtn = CreateBtn(actionBar.transform, "RETURN: CERES", new Color(0.18f, 0.54f, 0.32f), () =>
@@ -5944,11 +5932,15 @@ namespace TacSim.UI
             _surfaceHudRoot.SetActive(false);
         }
 
+        /// <summary>What a button of the rig sends to the server.</summary>
+        private string SurfaceLine(string word) =>
+            TacSim.Core.TacSimGameCoordinator.ResolveSurfaceCommand(word, _surface != null ? _surface.AddressedRigSlot : 1);
+
         private void HandleSurfaceDumpClick()
         {
             if (_surface == null || !_surface.RigOnGround || _surface.HopperLoadedTonnes <= 0)
                 return;
-            if (_twice.Press("surface:dump", SurfaceDumpNames, _ => RefreshSurfaceDumpButton()))
+            if (_twice.Press(SurfaceLine("surface:dump"), SurfaceDumpNames, _ => RefreshSurfaceDumpButton()))
                 OnCommandRequested?.Invoke("surface:dump");
         }
 
@@ -6001,11 +5993,13 @@ namespace TacSim.UI
             }
             // Wave MU + MW: Automated Fill-Plan Builder, Active Drill Run Stop, Bay Launch & Guarded Spoil Dump Controls
             bool isRigAway = _surface.AddressedRigIsAway;
-            bool isRigInBay = !isRigAway && _surface.OwnedRigs != null && _surface.OwnedRigs.Count > 0 && !_surface.RigOnGround;
+            bool isRigInBay = _surface.AddressedRigIsInBay;
+            bool isRigElsewhere = !_surface.RigOnGround && _surface.OwnedRigs != null && _surface.OwnedRigs.Count > 0;
             bool isBatteryDead = _surface.BatteryPct <= 0;
             SurfaceBayStatusSnapshot = isRigAway
                 ? $"AWAY — RIG {_surface.AddressedRigSlot} ON ANOTHER SITE"
-                : (isRigInBay ? $"IN BAY — LAUNCH RIG {_surface.AddressedRigSlot}" : "ON GROUND");
+                : isRigInBay ? $"IN BAY — LAUNCH RIG {_surface.AddressedRigSlot}"
+                : isRigElsewhere ? $"WHERE RIG {_surface.AddressedRigSlot} IS: UNKNOWN" : "ON GROUND";
             if (_surfLaunchBtn != null)
             {
                 _surfLaunchBtn.gameObject.SetActive(isRigInBay);
@@ -6013,7 +6007,7 @@ namespace TacSim.UI
                 if (_surfLaunchBtnLbl != null && isRigInBay)
                     _surfLaunchBtnLbl.text = $"LAUNCH RIG {_surface.AddressedRigSlot}";
             }
-            bool showDump = !isRigInBay && !isRigAway && _surface.HopperLoadedTonnes > 0;
+            bool showDump = !isRigElsewhere && _surface.HopperLoadedTonnes > 0;
             if (_surfDumpBtn != null)
             {
                 _surfDumpBtn.gameObject.SetActive(showDump);
@@ -6041,7 +6035,7 @@ namespace TacSim.UI
                 if (_surfAutoPlanBtnImg != null)
                     _surfAutoPlanBtnImg.color = new Color(0.58f, 0.30f, 0.14f);
             }
-            else if (!isRigInBay && !isRigAway && _surface.SoundedPocketTargets != null && _surface.SoundedPocketTargets.Count > 0)
+            else if (!isRigElsewhere && _surface.SoundedPocketTargets != null && _surface.SoundedPocketTargets.Count > 0)
             {
                 showAutoPlan = true;
                 // Review B-144: Server has no 25% charge floor for fill plans; only disable at 0% dead battery.
@@ -6110,7 +6104,7 @@ namespace TacSim.UI
                     var fr = fleet[fi];
                     if (fr == null) continue;
                     if (fr.OnGround) onGroundCnt++;
-                    else if (!fr.IsAway) inBayCnt++;
+                    else if (fr.IsInBay) inBayCnt++;
                     bool isLivePlan = fr.HasActivePlan && string.Equals(fr.PlanState, "live", StringComparison.OrdinalIgnoreCase);
                     bool isBusy = fr.HasActiveRun || isLivePlan || !string.IsNullOrEmpty(fr.QueuedText);
                     if (fr.HasActiveRun || isLivePlan)
@@ -6127,7 +6121,7 @@ namespace TacSim.UI
                         if (!isBusy && (lowBatPick == null || fr.ChargePct < lowBatPick.ChargePct))
                             lowBatPick = fr;
                     }
-                    if (!fr.OnGround && !fr.IsAway && !isBusy)
+                    if (fr.IsInBay && !isBusy)
                     {
                         if (fr.HopperLoadedTonnes > 0 && bayUnloadPick == null)
                             bayUnloadPick = fr;
@@ -6291,7 +6285,7 @@ namespace TacSim.UI
                             string alertTag = r.IsHopperFull && r.IsLowBattery
                                 ? " FULL/LOW"
                                 : (r.IsHopperFull ? " FULL" : (r.IsLowBattery ? " LOW" : string.Empty));
-                            string bayTag = r.OnGround ? string.Empty : (r.IsAway ? " AWAY" : " BAY");
+                            string bayTag = r.IsAway ? " AWAY" : r.IsInBay ? " BAY" : string.Empty;
                             string btnTxt = $"RIG {r.Slot} ({r.ChargePct}%{hopSuffix}{alertTag}{bayTag})";
                             if (_surfaceRigBtnLabels[i] != null)
                                 _surfaceRigBtnLabels[i].text = btnTxt;
@@ -6325,8 +6319,8 @@ namespace TacSim.UI
             if (_surfScanBtnBg != null) _surfScanBtnBg.color = new Color(0.14f, 0.44f, 0.54f);
             if (_surfSoundBtnBg != null) _surfSoundBtnBg.color = new Color(0.52f, 0.36f, 0.12f);
             // Review B-144: Server has no 25% charge floor for core/drill; only disable when in bay, away, hopper full, or 0% dead battery.
-            if (_surfMineBtn != null) _surfMineBtn.interactable = !isRigInBay && !isRigAway && !isHopperFull && !isBatteryDead;
-            if (_surfMineBtnBg != null) _surfMineBtnBg.color = (isRigInBay || isRigAway || isHopperFull || isBatteryDead) ? new Color(0.24f, 0.24f, 0.28f) : (isLowBattery ? new Color(0.52f, 0.34f, 0.12f) : new Color(0.14f, 0.52f, 0.34f));
+            if (_surfMineBtn != null) _surfMineBtn.interactable = !isRigElsewhere && !isHopperFull && !isBatteryDead;
+            if (_surfMineBtnBg != null) _surfMineBtnBg.color = (isRigElsewhere || isHopperFull || isBatteryDead) ? new Color(0.24f, 0.24f, 0.28f) : (isLowBattery ? new Color(0.52f, 0.34f, 0.12f) : new Color(0.14f, 0.52f, 0.34f));
             if (_surfUnloadBtnBg != null) _surfUnloadBtnBg.color = isHopperFull ? new Color(0.76f, 0.44f, 0.12f) : new Color(0.22f, 0.40f, 0.48f);
             if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = isLowBattery ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.28f, 0.28f, 0.44f);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
@@ -6655,22 +6649,8 @@ namespace TacSim.UI
             }
             else
             {
-                bool hasReadings = _surface.RecentSiteLines != null && _surface.RecentSiteLines.Count > 0;
-                bool hasSounded = false;
-                if (_surface.RecentSiteLines != null)
-                {
-                    for (int i = 0; i < _surface.RecentSiteLines.Count; i++)
-                    {
-                        string l = _surface.RecentSiteLines[i] ?? string.Empty;
-                        if (l.IndexOf("pocket", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            l.IndexOf("sound", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            l.IndexOf("vein", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            hasSounded = true;
-                            break;
-                        }
-                    }
-                }
+                bool hasReadings = _surface.ReadingPortfolio.TotalCount > 0;
+                bool hasSounded = _surface.HasSoundedPocket;
                 bool hopperHasOre = _surface.HopperLoadedTonnes > 0;
                 scanDone = hasReadings || hopperHasOre;
                 soundDone = hasSounded || hopperHasOre;
@@ -7780,8 +7760,11 @@ namespace TacSim.UI
         }
 
         /// <summary>Asks for the list while it is on the screen. It runs in every frame.</summary>
-        public void FollowFeeds(PortFeedStore feeds) =>
+        public void FollowFeeds(PortFeedStore feeds)
+        {
             _simHistoryFeed.Follow(IsLobbyModalOpen && _simHistoryPanel.activeSelf, feeds);
+            _rigsFeed.Follow(_surface != null && _surface.IsExcursionActive, feeds);
+        }
 
         /// <summary>For the Refresh button, and for a player who has walked. No hint tells of a new match.</summary>
         public void AskSimHistoryAgain() => _simHistoryFeed.Refresh();

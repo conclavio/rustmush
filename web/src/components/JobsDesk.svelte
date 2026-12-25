@@ -88,6 +88,7 @@
             {twice}
             view={board}
             {send}
+            held={app.tacsim.batch.out}
           />
         {/if}
       {/snippet}
@@ -97,7 +98,7 @@
     <h3>Your Work</h3>
     <PortSection view={work} onRefresh={refresh}>
       {#snippet children(section, frame)}
-        <DeskGroups groups={workDesk(section, frame["now_ic"])} {twice} view={work} {send} />
+        <DeskGroups groups={workDesk(section, frame["now_ic"])} {twice} view={work} {send} held={app.tacsim.batch.out} />
         <div class="row">
           {#each voyagesOf(section) as voyage (voyage.venue)}
             <button type="button" onclick={() => onPlan(voyage.venue)}>Plan the Voyage to {voyage.name}</button>
@@ -109,7 +110,7 @@
   <div role="group" aria-label="crew for hire">
     <PortSection view={hands} onRefresh={refresh}>
       {#snippet children(section)}
-        <DeskGroups groups={[forHireDesk(section)]} {twice} view={hands} {send} />
+        <DeskGroups groups={[forHireDesk(section)]} {twice} view={hands} {send} held={app.tacsim.batch.out} />
       {/snippet}
     </PortSection>
   </div>
@@ -117,7 +118,7 @@
     <h3>Your Crew</h3>
     <PortSection view={crew} onRefresh={refresh}>
       {#snippet children(section)}
-        <DeskGroups groups={crewDesk(section)} {twice} view={crew} {send} />
+        <DeskGroups groups={crewDesk(section)} {twice} view={crew} {send} held={app.tacsim.batch.out} />
       {/snippet}
     </PortSection>
   </div>
@@ -125,7 +126,7 @@
     <h3>Your Passengers</h3>
     <PortSection view={passengers} onRefresh={refresh}>
       {#snippet children(section)}
-        <DeskGroups groups={passengersDesk(section)} {twice} view={passengers} {send} />
+        <DeskGroups groups={passengersDesk(section)} {twice} view={passengers} {send} held={app.tacsim.batch.out} />
       {/snippet}
     </PortSection>
   </div>

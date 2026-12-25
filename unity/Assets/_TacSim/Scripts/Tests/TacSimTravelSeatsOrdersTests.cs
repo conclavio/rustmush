@@ -18,19 +18,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+orders/ack #11", TacSimTravelSeatsOrdersState.BuildOrderAckCommand("11"));
             Assert.AreEqual("+order Phoenix=Hold orbit", TacSimTravelSeatsOrdersState.BuildOrderIssueCommand("Phoenix=", "Hold\norbit"));
             Assert.IsNull(TacSimTravelSeatsOrdersState.BuildSeatAcceptCommand("0", "seat4"));
-
-            // Their desk reads a feed or has no window, so who types one reads the answer in the log.
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+travel"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+travel/status"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+travel Stickney"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+travel/cancel"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+stakeout"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+stakeout Gate Seven"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+seat/list"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+seat/accept op12/seat4"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+orders"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+orders/ack #11"));
-            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+order Phoenix=Go"));
         }
     }
 }

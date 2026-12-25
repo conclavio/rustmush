@@ -45,7 +45,7 @@ const HALVES = (sample("port_network_foundry.json")["relay_foundry"] as { pairs:
 );
 const open = async () => {
   server.app.tacsim.openModal("squad");
-  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: /^Relay Net/ }));
   await pass();
   expect(server.commands).toEqual([]);

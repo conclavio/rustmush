@@ -95,7 +95,7 @@ function makeConnectedApp(): { app: GameApp; socket: FakeSocket } {
 describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
   it("asks for nothing in text, and leaves the record to its button", async () => {
     const { app, socket } = makeConnectedApp();
-    const onCmd = vi.fn((cmd: string) => app.submit(cmd));
+    const onCmd = vi.fn((cmd: string) => app.press(cmd));
     app.tacsim.openModal("world");
     render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
     await tick();
@@ -112,7 +112,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     sendSys("Restrictions in force:");
     // A fine in the words of a record, the server's or a copy of it, makes no button: the debts do.
     sendSys("  Martian Republic: its boards refuse your trade in restricted goods. It lifts on paying fine #44.");
-    // B-25: An unrelated arrival notice stays in the scrollback while the answer to a silent query does not
+    // B-25: An arrival notice stays in the scrollback.
     sendSys("You arrive at Ceres Freeport.");
     await tick();
     expect(screen.queryByRole("button", { name: /#44/ })).toBeNull();
@@ -127,7 +127,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
   it("Q-53-30: what is only read is asked for by a press, and shows as the server wrote it", async () => {
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal("world");
-    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
+    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.press(cmd) } });
     let seq = 50;
     const press = async (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
     const asks = async (name: string, line: string) => {
@@ -172,7 +172,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(4_000);
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal("world");
-    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
+    render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.press(cmd) } });
     let seq = 50;
     const say = async (text: string) => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
@@ -208,7 +208,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     expect(screen.getByLabelText("terminal output").textContent).toContain("Only the party's leader may do that.");
   });
 
-  it("B-131: the answers to the desk's own queries stay out of the strip, and it shows its last line", async () => {
+  it("B-131: the strip shows its last line", async () => {
     const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(640);
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal("world");
@@ -217,9 +217,6 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, seq);
       await tick();
     };
-    app.submitUiQuery("+ship/captives");
-    await say("Vale Oru (#7): held aboard the Moth, fit, for 3 IC h.", 91);
-    expect(app.tacsim.modalLog).toEqual([]);
     await say("Only the party's leader may do that.", 94);
     const strip = screen.getByLabelText("terminal output");
     expect(strip.textContent).toBe("Only the party's leader may do that.");
@@ -227,42 +224,6 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await say("Operation 7 is closed.", 95);
     expect(strip.scrollTop).toBe(640);
     height.mockRestore();
-  });
-
-  it("B-131: the refresh that follows a refused command does not push the refusal out of the strip", async () => {
-    vi.useFakeTimers();
-    try {
-      const { app, socket } = makeConnectedApp();
-      const captives = ["Vale Oru (#7): held aboard the Moth, fit, for 3 IC h."];
-      let seq = 90;
-      const say = async (lines: string[]) => {
-        for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
-        await tick();
-      };
-      const strip = () => screen.getByLabelText("terminal output").textContent;
-      app.tacsim.openModal("world");
-      render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
-
-      socket.sent.length = 0;
-      app.submit("+party/kick Kira");
-      await say(["Only the party's leader may do that."]);
-      app.submitUiQuery("+ship/captives");
-      expect(sentLineCommands(socket)).toEqual(["+party/kick Kira", "+ship/captives"]);
-      await say(captives);
-      expect(strip()).toBe("Only the party's leader may do that.");
-
-      app.submit("+order Kira=Hold here");
-      await say(["Kira is out of reach."]);
-      app.submitUiQuery("+ship/captives");
-      await say(captives);
-      expect(strip()).toBe("Only the party's leader may do that.Kira is out of reach.");
-      // An answer that the player asked for still shows.
-      app.submit("+orders");
-      await say(["No traffic."]);
-      expect(strip()).toContain("No traffic.");
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 
@@ -289,7 +250,7 @@ describe("TacsimWorldModal on the feeds", () => {
   /** The window as the player has it, with the server's lines under it, on the tab of that name. */
   const open = async (tab?: RegExp) => {
     server.app.tacsim.openModal("world");
-    render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+    render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
     await pass();
     if (tab) await press(tab);
     server.commands.length = 0;

@@ -3009,29 +3009,18 @@ export interface SurfaceReadingOreMarketQuote extends WashFamilyOreMarketQuote {
 }
 
 /**
- * Wave MI: Resolves the live market ore bid for an on-site mineral reading line (detecting
- * explicit `strategic`, `metal`, `carbon`, or `ice`/`volatile` ore mentions before falling back
- * to the site's wash family), plus estimated rig hopper and free hold payouts.
+ * Wave MI: Resolves the live market ore bid for a reading's ore, or for the family of the site's wash
+ * when it has none, plus estimated rig hopper and free hold payouts.
  */
 export function resolveSurfaceReadingOreMarket(
-  readingLine: string | null | undefined,
+  family: string | null,
   fallbackFamily: string | null | undefined,
   trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
   stowage?: StowageSnapshot | null,
   hopperLoadedTonnes = 0,
   hopperCapacityTonnes = 0,
 ): SurfaceReadingOreMarketQuote | null {
-  const low = (readingLine ?? "").toLowerCase();
-  const familyKey = low.includes("strategic")
-    ? "strategic"
-    : low.includes("metal")
-      ? "metals"
-      : low.includes("carbon")
-        ? "carbon"
-        : low.includes("ice") || low.includes("volatile")
-          ? "volatiles"
-          : (fallbackFamily ?? "");
-  const base = resolveWashFamilyOreMarket(familyKey, trade ?? null, stowage ?? null);
+  const base = resolveWashFamilyOreMarket(family ?? fallbackFamily ?? "", trade ?? null, stowage ?? null);
   if (!base) return null;
 
   const safeLoaded = Math.max(0, Math.floor(hopperLoadedTonnes || 0));
@@ -3107,10 +3096,10 @@ export interface GroundChartSiteInput {
   letter: string;
   site: string;
   venue: string;
-  passage?: string | null;
+  passage_burn_t: number | null;
   here?: boolean;
-  best?: string | null;
-  best_line?: string | null;
+  best_family: string | null;
+  best_grade: string | null;
 }
 
 export interface GroundSiteYieldEvaluation<T extends GroundChartSiteInput = GroundChartSiteInput> {
@@ -3118,7 +3107,8 @@ export interface GroundSiteYieldEvaluation<T extends GroundChartSiteInput = Grou
   oreLabel: string;
   bestBidMinor: number;
   bestPortLabel: string;
-  yieldGrade: "rich" | "fair" | "lean" | "trace" | "barren";
+  /** Null for a site of which the player has no reading. */
+  yieldGrade: string | null;
   yieldScore: number;
   estHoldTonnes: number;
   estHoldGrossMinor: number;
@@ -3127,39 +3117,9 @@ export interface GroundSiteYieldEvaluation<T extends GroundChartSiteInput = Grou
   creditsPerFuelTonne: number;
 }
 
-function resolveGroundSiteOreFamily(
-  site: GroundChartSiteInput,
-  fallbackFamily: string | null | undefined,
-): string {
-  const hint = (site.best_line || site.best || "").toLowerCase();
-  if (hint.includes("strategic")) return "strategic";
-  if (hint.includes("metal")) return "metals";
-  if (hint.includes("carbon")) return "carbon";
-  if (hint.includes("ice") || hint.includes("volatile")) return "volatiles";
-  return fallbackFamily ?? "";
-}
-
-function classifyGroundYieldGrade(
-  text: string | null | undefined,
-): "rich" | "fair" | "lean" | "trace" | "barren" {
-  const s = (text ?? "").trim().toLowerCase();
-  // Review B-139: Barren / depleted / empty readings must not rank as trace.
-  if (s === "" || s === "0" || s === "none" || /\b(barren|empty|exhausted|depleted|worked\s*out|nothing)\b/.test(s)) {
-    return "barren";
-  }
-  if (s === "*" || /\b(rich|high|dense|bonanza|grade\s*3)\b/.test(s)) return "rich";
-  if (s === "+" || /\b(fair|medium|moderate|good|pocket|vein|grade\s*2)\b/.test(s)) return "fair";
-  if (s === "-" || /\b(lean|low|weak|grade\s*1)\b/.test(s)) return "lean";
-  return "trace";
-}
-
-function parseGroundPassageBurnTonnes(passage: string | null | undefined): number {
-  if (!passage) return 0;
-  const m = /\bburn\s+(\d+(?:\.\d+)?)\s*t\b/i.exec(passage);
-  if (!m) return 0;
-  const val = Number.parseFloat(m[1]!);
-  return Number.isFinite(val) && val > 0 ? Math.ceil(val) : 0;
-}
+/** How much of a full hold each grade is worth in the ranking. A site without a reading comes after a lean one. */
+const GRADE_WORTH: Readonly<Record<string, number>> = { rich: 1.5, fair: 1, lean: 0.6, barren: 0 };
+const UNREAD_WORTH = 0.5;
 
 /**
  * Wave MN: Scores planetary ground chart landing sites by live wash-ore market valuation,
@@ -3180,17 +3140,14 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
   const byLetter = new Map<string, GroundSiteYieldEvaluation<T>>();
   const ranked: GroundSiteYieldEvaluation<T>[] = [];
   for (const s of sites) {
-    const fam = resolveGroundSiteOreFamily(s, activeFamily);
-    const mkt = resolveWashFamilyOreMarket(fam, trade, stowage);
+    const mkt = resolveWashFamilyOreMarket(s.best_family ?? activeFamily ?? "", trade, stowage);
     if (!mkt || mkt.bestBidMinor <= 0) continue;
-    const grade = classifyGroundYieldGrade(s.best || s.best_line);
-    const mult =
-      grade === "rich" ? 1.5 : grade === "fair" ? 1.0 : grade === "lean" ? 0.6 : grade === "trace" ? 0.5 : 0;
+    const worth = GRADE_WORTH[s.best_grade ?? ""] ?? UNREAD_WORTH;
     const hasHoldCap = Boolean(stowage && stowage.cargoMaxKg > 0);
     // Review B-139: A full hold (`cargoMaxKg > 0 && freeHoldTonnes === 0`) shows 0 t free, never 100 t.
     const estHoldTonnes = hasHoldCap ? mkt.freeHoldTonnes : 100;
     const estHoldGrossMinor = oreSaleMinor(mkt, estHoldTonnes);
-    const burnTonnes = parseGroundPassageBurnTonnes(s.passage);
+    const burnTonnes = s.passage_burn_t ?? 0;
     const roundTripFuelTonnes = burnTonnes > 0 ? burnTonnes * 2 : 0;
     const creditsPerFuelTonne =
       roundTripFuelTonnes > 0
@@ -3201,8 +3158,8 @@ export function evaluateGroundChartSites<T extends GroundChartSiteInput>(
       oreLabel: mkt.oreLabel,
       bestBidMinor: mkt.bestBidMinor,
       bestPortLabel: mkt.bestPortLabel,
-      yieldGrade: grade,
-      yieldScore: mkt.bestBidMinor * mult,
+      yieldGrade: s.best_grade,
+      yieldScore: mkt.bestBidMinor * worth,
       estHoldTonnes,
       estHoldGrossMinor,
       burnTonnes,

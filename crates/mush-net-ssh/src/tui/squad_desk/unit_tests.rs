@@ -398,7 +398,7 @@ fn a_rig_is_handed_back_when_the_server_said_what_that_costs() {
     let text = list(&server, SquadDeskTab::FieldRigs);
     for line in [
         "The bay of the Salt Moth: 1 OWP-TV-01, yours; 2 empty.",
-        "Rig 1: OWP-TV-01, of the Salt Moth 100% charge leased for 167d more (IC)",
+        "Rig 1: OWP-TV-01, of the Salt Moth, 100% charge, leased for 167d more (IC)",
     ] {
         assert!(text.contains(line), "{line:?} is not in\n{text}");
     }
@@ -481,6 +481,52 @@ fn a_rig_is_handed_back_when_the_server_said_what_that_costs() {
 
 fn return_words(terms: &Value) -> Option<String> {
     super::rigs::return_terms(terms)
+}
+
+/// The loans of a rig read as on the other clients (CL.38b).
+#[test]
+fn the_loans_of_a_rig_say_the_same_as_on_the_other_clients() {
+    let words = sample("../field_desk_words.json");
+    let cases = words["cases"].as_array().unwrap().iter();
+    let cases: Vec<_> = cases.filter(|case| case["desk"] == "loans").collect();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let mut frame = sample("port_operations.json");
+        let row = &mut frame["rigs"]["rows"][0];
+        without(row, "loans");
+        if let Some(loans) = case["set"].get("/rigs/rows/0/loans") {
+            row["loans"] = loans.clone();
+        }
+        let said = super::rigs::loans(row).unwrap_or_default();
+        assert_eq!(json!([said]), case["words"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn the_loans_of_a_rig_are_signed_for_on_the_second_press() {
+    let mut server = RecordedServer::new();
+    rig(&mut server)["can_sign_loans"] = json!(true);
+    desk(&mut server, b"6");
+    go_to(&mut server, "Sign for the equipment loans of rig 1");
+    server.press(b"\r");
+    server.press(b"\r");
+    assert_eq!(
+        server.commands,
+        ["+tv/1/permissions", "+tv/1/permissions go"]
+    );
+    // They land a moment after the command, and no hint tells of it.
+    server.pass(ANSWERED);
+    server.asked.clear();
+    server.app.set_clock(|| 1_002);
+    server.pass(ANSWERED);
+    server.pass(ANSWERED);
+    let rigs = asked(&mut server).into_iter();
+    assert_eq!(rigs.filter(|(feed, _)| *feed == OPERATIONS).count(), 1);
+
+    let mut server = RecordedServer::new();
+    rig(&mut server)["can_sign_loans"] = Value::Null;
+    desk(&mut server, b"6");
+    hides(&mut server, &["Sign for the equipment loans"]);
 }
 
 #[test]

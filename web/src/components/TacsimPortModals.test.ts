@@ -12,7 +12,6 @@ import finance from "$lib/fixtures/port/port_finance.json";
 import { render } from "$lib/fixtures/passages";
 import { bayRow, heldFeeds, hold, list, ownDebt, ownListing, ownOrder, series } from "$lib/fixtures/heldFeeds";
 import { buy, depart, planOf, sell, shipWith, step, STOP } from "$lib/fixtures/hulls";
-import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
 import {
   buildFallbackGoodsTable,
   computeBulletinArbitrageOpportunities,
@@ -58,7 +57,6 @@ function makeApp(
       pilotConditionLines: [],
       modalLog: [],
       logAsk: vi.fn(),
-      logStoppedBatch: vi.fn(),
       focusedNpc: null,
       detailModal: null,
       ambient: { ownHullName: "Starling", hullName: "Starling", simSlots: [] },
@@ -75,10 +73,8 @@ function makeApp(
       },
       closeModal: vi.fn(),
       requestPortTrade: vi.fn(),
-      batchDispatcher: new SequentialBatchDispatcher(),
-      notifyBatchReceipt(): boolean {
-        return (this as { batchDispatcher: SequentialBatchDispatcher }).batchDispatcher.onReceipt();
-      },
+      batch: { out: false, stop: vi.fn() },
+      startBatch: vi.fn(),
     },
   } as unknown as GameApp;
 }
@@ -104,19 +100,18 @@ describe("TacsimPortModals desk buttons and lists", () => {
   const press = (name: string | RegExp, box: ReturnType<typeof within> | typeof screen = screen) =>
     fireEvent.click(box.getByRole("button", { name }));
 
-  it("says how many commands were left when the dialog closes in a run (B-229)", async () => {
+  it("stops a run when the dialog closes (B-229)", async () => {
     const { app } = await trade("");
-    app.tacsim.batchDispatcher.enqueue(["+market/withdraw 1", "+market/withdraw 2", "+market/withdraw 3"], () => {});
     app.tacsim.activeModal = null;
     await tick();
-    expect(app.tacsim.logStoppedBatch).toHaveBeenCalledWith("The window closed.", 2);
+    expect(app.tacsim.batch.stop).toHaveBeenCalledWith("The window closed.");
   });
 
   it("starts no second run while one goes out", async () => {
     const onCmd = vi.fn();
     const app = makeApp(new QuestsStore(), "inventory");
     const t = app.tacsim;
-    t.batchOut = true;
+    t.batch.out = true;
     t.trade.stowage.vaultId = 401;
     t.trade.locker = {
       open: true, venue: "ceres", vaultId: 502, massKg: 8_000, massLimitKg: 20_000, volumeL: 4_000, volumeLimitL: 40_000,
@@ -133,16 +128,6 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(onCmd).not.toHaveBeenCalled();
   });
 
-  it("dry-runs an authored route by its id, and departs only from a dry run (B-242)", async () => {
-    const { onCmd } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
-    const desk = within(screen.getByLabelText("carrier journey planner controls"));
-    await fireEvent.input(desk.getByPlaceholderText("Carrier (#id or name)"), { target: { value: "#77" } });
-    await fireEvent.input(desk.getByPlaceholderText(/^Route id/), { target: { value: "ceres_stickney" } });
-    await press("Dry-Run Plan", desk);
-    expect(onCmd.mock.calls).toEqual([["@journey/plan #77=ceres_stickney"]]);
-    expect(desk.queryByRole("button", { name: /Depart/ })).toBeNull();
-  });
-
   it("asks for the corridor, the clock, the packs and the library by a press, and has no desk without a use (Q-53-30, Q-53-31, Q-53-35)", async () => {
     const { app, onCmd } = await trade("Works & Yard");
     await press("Corridor Atlas");
@@ -150,7 +135,7 @@ describe("TacsimPortModals desk buttons and lists", () => {
     const desk = within(screen.getByLabelText("corridor atlas, world clock and rules packs"));
     await fireEvent.input(desk.getByLabelText("rules pack id"), { target: { value: "tacsim.lane@1 ceres_stickney" } });
     for (const name of ["Show Route", "Hazard & Interdiction", "Domain Hosts", "World Clock", "Rules Packs", "Inspect Pack"]) await press(name, desk);
-    await press("Journeys & Mind Bench");
+    await press("Mind Bench");
     onCmd.mockClear();
     vi.mocked(app.tacsim.logAsk).mockClear();
     await press("Doctrine Library");
@@ -167,19 +152,13 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(screen.queryByRole("button", { name: /formation/i })).toBeNull();
   });
 
-  it("hides a desk with data until the next answer (B-263)", async () => {
-    const { app } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
-    const desk = () => screen.queryByLabelText("carrier journeys and mind workshop desk");
-    await press("Hide", within(desk()!));
-    expect(desk()).toBeNull();
-    // The desk's own data stays for the cards that read it.
-    expect(app.tacsim.journeyWorkshopLines).toHaveLength(1);
-  });
-
   it("draws the proving bench from `mind.bulk`, and cancels only a run that can be canceled (CL.31, B-249)", async () => {
     const run = { games: 30, scenario: "muster", perSide: 1, charged: 90_000 };
-    const { app, onCmd } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
+    const { app, onCmd } = await trade("Works & Yard");
     const readProving = app.minds.readProving as ReturnType<typeof vi.fn>;
+    await press("Mind Bench");
+    readProving.mockClear();
+    expect(onCmd).not.toHaveBeenCalled();
     expect(screen.getByText("Your proving runs have not been read yet.")).toBeTruthy();
     await press("Proving Runs");
     expect(readProving).toHaveBeenLastCalledWith(null, null);
@@ -196,6 +175,7 @@ describe("TacsimPortModals desk buttons and lists", () => {
     };
     render(TacsimPortModals, { props: { app, onCmd } });
     await press("Works & Yard");
+    await press("Mind Bench");
     onCmd.mockClear();
     const cards = [...screen.getByLabelText("retained proving runs").querySelectorAll<HTMLElement>(".order-card")];
     const buttons = (card: HTMLElement) => within(card).getAllByRole("button").map((b) => b.textContent!.trim());
@@ -299,7 +279,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       props: { app: makeApp(quests, "coop"), onCmd: vi.fn() },
     });
     const readyStrip = screen.getByLabelText("refit hold readiness");
-    expect(readyStrip.textContent).toContain("[READY TO REFIT]");
+    expect(readyStrip.textContent).toContain("[HOLD CLEAR]");
     expect(readyStrip.textContent).toContain("✓ Cargo empty");
     expect(readyStrip.textContent).toContain("Stores 0 d OK");
   });
@@ -1336,7 +1316,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: /Co-op Desk \(\+coop\/refit\)/i })).toBeNull();
     rBlocked.unmount();
 
-    // 2. Cargo cleared (provisions & propellant stay aboard) -> [REFIT HOLD CLEAR] + 1-click Co-op Desk handoff
+    // 2. Cargo cleared (provisions & propellant stay aboard) -> [REFIT HOLD CLEAR] + the way to the Co-op's yard
     const clearApp = makeApp(quests, "trade", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -1351,9 +1331,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     render(TacsimPortModals, { props: { app: clearApp, onCmd: vi.fn() } });
     const clearBanner = screen.getByRole("status", { name: "active quest refit hold clearing" });
     expect(clearBanner.textContent).toContain("[REFIT HOLD CLEAR]");
-    const coopBtn = screen.getByRole("button", { name: /Co-op Desk \(\+coop\/refit\)/i });
-    await fireEvent.click(coopBtn);
-    expect(clearApp.tacsim.activeModal).toBe("coop");
+    await fireEvent.click(screen.getByRole("button", { name: "Show the Co-op Yard" }));
+    expect(screen.getByRole("button", { name: "Refresh Yard" })).toBeTruthy();
   });
 
   it("shows [QUEST READY] turn-in handoff inside Port Exchange when trade checkpoints finish (Steps 2, 3, 4, 7)", async () => {
@@ -1943,20 +1922,26 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r1 = render(TacsimPortModals, { props: { app: coopBlockedApp, onCmd: onCmdCoopBlocked } });
     const coopBannerBlocked = screen.getByRole("status", { name: "active quest coop guidance" });
     expect(coopBannerBlocked.textContent).toContain("[CLEAR HOLD FIRST] Step 5/7");
-    expect(screen.queryByRole("button", { name: "Refit Dray-P Now" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Open Exchange to Clear Hold" }));
     expect(coopBlockedApp.tacsim.activeModal).toBe("trade");
     expect(onCmdCoopBlocked).not.toHaveBeenCalled();
     r1.unmount();
 
-    // 2. Co-op Desk with empty hold & stores (propellant OK) -> [READY TO REFIT] Step 5/7 + Refit Dray-P Now
+    // 2. Co-op Desk with empty hold & stores (propellant OK) -> [HOLD CLEAR] Step 5/7, and every button of the window shows the yard
     const onCmdCoopReady = vi.fn();
     const coopReadyApp = makeApp(quests, "coop");
     const r2 = render(TacsimPortModals, { props: { app: coopReadyApp, onCmd: onCmdCoopReady } });
     const coopBannerReady = screen.getByRole("status", { name: "active quest coop guidance" });
-    expect(coopBannerReady.textContent).toContain("[READY TO REFIT] Step 5/7");
-    await fireEvent.click(screen.getByRole("button", { name: "Refit Dray-P Now" }));
-    expect(onCmdCoopReady).toHaveBeenCalledWith("+coop/refit prospector");
+    expect(coopBannerReady.textContent).toContain("[HOLD CLEAR] Step 5/7");
+    for (const at of [0, 1]) {
+      coopReadyApp.tacsim.activeModal = "coop";
+      await tick();
+      await fireEvent.click(screen.getAllByRole("button", { name: "Show the Co-op Yard" })[at]!);
+      await tick();
+      expect(coopReadyApp.tacsim.activeModal).toBe("trade");
+      expect(screen.getByLabelText("coop yard")).toBeTruthy();
+    }
+    expect(onCmdCoopReady).not.toHaveBeenCalled();
     r2.unmount();
 
     // 3. Industry tab with cargo & stores aboard -> [CLEAR HOLD FIRST] Step 5/7 + Clear Hold at Exchange switches to Book
@@ -1971,16 +1956,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.getByLabelText("filter exchange listings")).toBeTruthy();
     r3.unmount();
 
-    // 4. Industry tab with empty hold & stores -> emerald [READY TO REFIT] Step 5/7 + Run +coop/refit prospector
+    // 4. Industry tab with empty hold & stores -> emerald [HOLD CLEAR] Step 5/7 + the way to the Co-op's yard, which says whether it takes her
     const onCmdIndReady = vi.fn();
     const indReadyApp = makeApp(quests, "trade");
     render(TacsimPortModals, { props: { app: indReadyApp, onCmd: onCmdIndReady } });
     await fireEvent.click(screen.getByRole("button", { name: /^Works & Yard$/i }));
     const indBannerReady = screen.getByRole("status", { name: "active quest refit guidance" });
-    expect(indBannerReady.textContent).toContain("[READY TO REFIT] Step 5/7");
+    expect(indBannerReady.textContent).toContain("[HOLD CLEAR] Step 5/7");
     expect(indBannerReady.classList.contains("ready")).toBe(true);
-    await fireEvent.click(screen.getByRole("button", { name: "Run +coop/refit prospector" }));
-    expect(onCmdIndReady).toHaveBeenCalledWith("+coop/refit prospector");
+    await fireEvent.click(screen.getByRole("button", { name: "Show the Co-op Yard" }));
+    expect(onCmdIndReady).not.toHaveBeenCalled();
   });
 
   it("suppresses premature [QUEST READY] and shows crimson [RECOVER RIG FIRST] across Exchange, Jobs, Works, and Co-op modals until mined ore is stowed", async () => {
@@ -2941,7 +2926,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(blockedApp.tacsim.activeModal).toBe("trade");
     r1.unmount();
 
-    // 2. Once cargo is empty (provisions & tank stay aboard) -> [READY] + Refit Dray-P (+coop/refit prospector) submits command
+    // 2. Once cargo is empty (provisions & tank stay aboard) -> [READY] + the way to the Co-op's yard, where a refit is confirmed
     const readyApp = makeApp(quests, "rig", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -2965,10 +2950,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const status2 = screen.getByRole("status", { name: "npc quest status" });
     expect(status2.textContent).toContain("[READY]");
     expect(status2.textContent).toContain("Stores 10d OK");
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Refit Dray-P (+coop/refit prospector)" }),
-    );
-    expect(onCmd).toHaveBeenCalledWith("+coop/refit prospector");
+    await fireEvent.click(screen.getByRole("button", { name: "Show the Co-op Yard" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Refresh Yard" })).toBeTruthy());
     r2.unmount();
   });
 
@@ -4087,7 +4071,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   it("Wave C: renders Visual Hold Bay Crate Bar, 1-Click Docked Turnaround Bar, and Ship Systems links in Inventory modal", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
-    const onSilentCmd = vi.fn();
     const app = makeApp(quests, "inventory", {
       cargoKg: 15_000,
       cargoMaxKg: 100_000,
@@ -4132,7 +4115,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
     ];
 
-    const r = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
 
     // 1. Visual Hold Bay Crate Bar renders 2 clickable crates; clicking Carbon Ore selects it in inspector
     const crateBar = screen.getByLabelText("visual hold bay crates");
@@ -4142,7 +4125,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const detailPane = screen.getByLabelText("selected item details and port offers");
     expect(detailPane.textContent).toContain("Carbon Ore");
 
-    // 2. 1-Click Docked Turnaround Bar fires commit-paced Fuel + Stores buys via Turnaround All (B-154)
+    // 2. 1-Click Docked Turnaround Bar buys fuel and stores in one run via Turnaround All (B-154)
     const turnBar = screen.getByLabelText("docked turnaround bar");
     expect(turnBar.textContent).toContain("Top Up Fuel (+60t");
     expect(turnBar.textContent).toContain("Top Up Stores (+28d");
@@ -4163,14 +4146,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Works & Shipyard" }));
     expect(app.tacsim.activeModal).toBe("trade");
     expect(app.portFeeds.show).toHaveBeenCalledWith("port.industry", ["facilities"]);
-    expect(onSilentCmd).not.toHaveBeenCalledWith("+works");
+    expect(onCmd).not.toHaveBeenCalledWith("+works");
     r.unmount();
   });
 
   it("Wave E: renders Daily Bulletin Arbitrage Trade Runs with 1-click Buy & Plot and Interactive Sailing Plan Order Cards", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
-    const onSilentCmd = vi.fn();
     const buyListingAtomic = vi.fn();
     const app = makeApp(quests, "trade", {
       cargoKg: 0,
@@ -4254,7 +4236,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const filed = [step(1, "buy volatiles, 20 t", buy("volatiles", 20), "ceres"), step(2, "depart for luna now", depart("luna"), "ceres")];
     hold(app, { "port.fleet/hulls": shipWith(planOf(filed, { total_step_count: 3 })) });
 
-    const r = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
 
     // 1. Top Bulletin Trade Run banner ranks Volatiles -> Aitken Highport (#1) and Metals -> Stickney Yards (#2)
     const banner = screen.getByRole("status", { name: "profitable corridor cargo loader" });
@@ -4279,7 +4261,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     // 2. Sailing Plan modal renders interactive Filed Sailing Plan Itinerary order cards
     onCmd.mockClear();
-    const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     const itinerary = screen.getByLabelText("filed sailing plan orders");
     expect(itinerary.textContent).toContain("Sailing plan of the Starling, revision 3: running. 2 of 16 steps, 1 finished.");
     expect(itinerary.textContent).toContain("1. buy volatiles, 20 t");
@@ -4308,14 +4290,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   it("Wave G: renders My Active Contracts Portfolio and Personal Market Desk with 1-click Deliver, Withdraw, Accept, and Post", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
-    const onSilentCmd = vi.fn();
     const app = makeApp(quests, "trade");
     hold(app, {
       "port.finance/my_listings": { ...list(ownListing({ id: 301, price_text: "240.00cr" })), open_listing_count: 1, max_listings: 12 },
       "port.finance/my_orders": list(ownOrder({ id: 88 }), ownOrder({ id: 89, state: "paid", contract_id: 7, expires_utc: null })),
       "port.finance/assets": list({ object_id: "#99", object_name: "Salt Moth", kind: "ship", lifecycle: "active", is_personal: true }),
     });
-    const r = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
 
     // 1. Personal Market Desk inside Exchange Book tab
     const desk = screen.getByLabelText("my listings and open quotes");
@@ -4414,7 +4395,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   it("Wave I: queues full multi-leg arbitrage loop from Exchange and custom +ship/order legs from Sailing Plan builder", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
-    const onSilentCmd = vi.fn();
     const app = makeApp(quests, "trade", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -4468,7 +4448,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     };
 
     // 1. Click Queue Full Run on Daily Bulletin Arbitrage banner -> queues buy, depart, sell all & switches to Sailing Plan
-    const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Queue Full Run" }));
     expect(checked(onCmd)).toEqual(["buy volatiles 20 short=hold max=95", "depart luna", "sell volatiles all short=partial min=162"]);
     expect(onCmd).toHaveBeenCalledTimes(1);
@@ -4477,7 +4457,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     // 2. Sailing Plan Leg Builder queues custom Buy / Sell / Auto-Refuel / Depart legs
     onCmd.mockClear();
-    const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     const builder = screen.getByLabelText("sailing order leg builder");
     await fireEvent.click(within(builder).getByRole("button", { name: "+ Auto-Refuel & Stores" }));
     expect(checked(onCmd)).toEqual(["buy propellant fill short=partial", "buy provisions fill short=partial"]);
@@ -4496,38 +4476,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   it("Wave J: renders the Credit/License standing badges", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
-    const onSilentCmd = vi.fn();
     const app = makeApp(quests, "trade");
     onCmd.mockClear();
-    onSilentCmd.mockClear();
     app.tacsim.activeModal = "coop";
     hold(app, { "port.finance/credit": { posted_text: "3200.00cr", held_text: "400.00cr", available_text: "2800.00cr" } });
-    const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     const standing = screen.getByLabelText("credit line");
     expect(standing.textContent).toContain("2800.00cr available");
     expect(standing.textContent).toContain("Held 400.00cr");
-    r2.unmount();
-  });
-
-  it("Wave K: renders the Pilot Medical & Extraction strip", async () => {
-    const quests = new QuestsStore();
-    const onCmd = vi.fn();
-    const onSilentCmd = vi.fn();
-    const app = makeApp(quests, "trade");
-    app.tacsim.pilotConditionLines = [
-      "Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.",
-    ];
-
-    // Co-op Desk renders Pilot Medical & Field Condition strip with 1-click Request Extraction when stranded/incapacitated
-    app.tacsim.activeModal = "coop";
-    const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
-    const med = screen.getByLabelText("pilot medical and condition status");
-    expect(med.textContent).toContain("Incapacitated");
-    expect(med.textContent).toContain("stranded on Ahuna Flank");
-    await fireEvent.click(within(med).getByRole("button", { name: "Check Condition" }));
-    expect(onSilentCmd).toHaveBeenCalledWith("+sortie/condition");
-    await fireEvent.click(within(med).getByRole("button", { name: "Request Extraction" }));
-    expect(onCmd).toHaveBeenCalledWith("+sortie/extract");
     r2.unmount();
   });
 
@@ -6204,7 +6160,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(sellBanner.textContent).toContain("All 2 lots: +12000cr");
     expect(sellBanner.textContent).toContain("Hold Back: Strategic Ore pays +2500cr more at Stickney Yards");
 
-    // 2. 2-click armed Sell All: 1st click arms without sending commands, 2nd click sends both +market/sell commands
+    // 2. 2-click armed Sell All: the first click arms, and the second starts the run of both sales
     const sellAllBtn = sellBanner.querySelector("button.sell-all-lots-btn") as HTMLButtonElement;
     expect(sellAllBtn).toBeTruthy();
     expect(sellAllBtn.disabled).toBe(false);
@@ -6215,10 +6171,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(sellAllBtn.textContent).toContain("Confirm Sell All (2)");
 
     await fireEvent.click(sellAllBtn);
-    expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("+market/sell 801=all");
-    app.tacsim.notifyBatchReceipt();
-    expect(onCmd).toHaveBeenCalledWith("+market/sell 802=all");
+    expect(app.tacsim.startBatch).toHaveBeenCalledExactlyOnceWith(["+market/sell 801=all", "+market/sell 802=all"], onCmd);
     r1.unmount();
 
     // 3. Wrecked hull disables Sell All button
@@ -6528,26 +6481,17 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const valBar = screen.getByRole("status", { name: "port locker valuation and arrears" });
     expect(valBar.textContent).toContain("7d Rent: ~56.00 Cr");
 
-    // 2. Stow All fits 10t Metal Ore + 2t Carbon Ore into 12t remaining locker mass (Review B-86 receipt-paced)
+    // 2. Stow All fits 10t Metal Ore + 2t Carbon Ore into 12t remaining locker mass
     const stowAllBtn = screen.getByRole("button", { name: "Stow All (2 · 12t) →" }) as HTMLButtonElement;
     expect(stowAllBtn.disabled).toBe(false);
     await fireEvent.click(stowAllBtn);
-    expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("@inv/move 401/metal_ore:10=502");
-    app.tacsim.notifyBatchReceipt();
-    expect(onCmd).toHaveBeenCalledWith("@inv/move 401/carbon_ore:2=502");
-    app.tacsim.notifyBatchReceipt();
+    expect(app.tacsim.startBatch).toHaveBeenLastCalledWith(["@inv/move 401/metal_ore:10=502", "@inv/move 401/carbon_ore:2=502"], onCmd);
 
-    // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold (receipt-paced)
-    onCmd.mockClear();
+    // 3. Load All fits both locker lots (5t Metals + 3t Volatiles = 8t) into hold
     const loadAllBtn = screen.getByRole("button", { name: "← Load All (2 · 8t)" }) as HTMLButtonElement;
     expect(loadAllBtn.disabled).toBe(false);
     await fireEvent.click(loadAllBtn);
-    expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("@inv/move 502/metals:5=401");
-    app.tacsim.notifyBatchReceipt();
-    expect(onCmd).toHaveBeenCalledWith("@inv/move 502/volatiles:3=401");
-    app.tacsim.notifyBatchReceipt();
+    expect(app.tacsim.startBatch).toHaveBeenLastCalledWith(["@inv/move 502/metals:5=401", "@inv/move 502/volatiles:3=401"], onCmd);
     r1.unmount();
 
     // 4. Charter-locked hold disables Stow All with Charter Locked label
@@ -6792,18 +6736,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(within(desk).queryByRole("button", { name: /Withdraw & Reprice/i })).toBeNull();
     expect(desk.textContent).toContain("Target ~108cr");
 
-    // 3. Two-click confirm on Withdraw All Undercut (2) paces #42 then #44 on server receipt while sparing Top-of-Book #43 (Review B-86)
+    // 3. Two-click confirm on Withdraw All Undercut (2) starts a run of #42 and #44 and spares Top-of-Book #43
     onCmd.mockClear();
     const withdrawAllBtn = within(desk).getByRole("button", { name: "Withdraw All Undercut (2)" });
     await fireEvent.click(withdrawAllBtn);
     expect(onCmd).not.toHaveBeenCalled();
     const confirmWithdrawAllBtn = within(desk).getByRole("button", { name: "Confirm Withdraw All (2)" });
     await fireEvent.click(confirmWithdrawAllBtn);
-    expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("+market/withdraw 42");
-    app.tacsim.notifyBatchReceipt();
-    expect(onCmd).toHaveBeenCalledWith("+market/withdraw 44");
-    expect(onCmd).not.toHaveBeenCalledWith("+market/withdraw 43");
+    expect(app.tacsim.startBatch).toHaveBeenCalledExactlyOnceWith(["+market/withdraw 42", "+market/withdraw 44"], onCmd);
     r.unmount();
   });
 
@@ -6979,6 +6919,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const postBtn3 = screen.getByRole("button", { name: /Post Haul \(volatiles → luna\)/i }) as HTMLButtonElement;
     expect(postBtn3.disabled).toBe(false);
     await fireEvent.click(postBtn3);
+    expect(onCmd).not.toHaveBeenCalledWith("+haul/post 10 volatiles to=luna fee=250 go");
+    await fireEvent.click(postBtn3);
     expect(onCmd).toHaveBeenCalledWith("+haul/post 10 volatiles to=luna fee=250 go");
     r3.unmount();
   });
@@ -7125,7 +7067,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(okBtn.disabled).toBe(false);
     r2.unmount();
 
-    // 3. Balance 2,500.00 Cr -> All Affordable; 2-click armed Accept All Open arms on click 1 and sends both +market/accept commands on click 2
+    // 3. Balance 2,500.00 Cr -> All Affordable; 2-click armed Accept All Open arms on click 1 and starts the run of both on click 2
     onCmd.mockClear();
     app.tacsim.trade.creditsMinor = 250_000;
     const r3 = render(TacsimPortModals, { props: { app, onCmd } });
@@ -7139,10 +7081,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(batchBtn.textContent?.trim()).toBe("Confirm Accept All (2)");
 
     await fireEvent.click(batchBtn);
-    expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("+market/accept #701");
-    app.tacsim.notifyBatchReceipt();
-    expect(onCmd).toHaveBeenCalledWith("+market/accept #702");
+    expect(app.tacsim.startBatch).toHaveBeenCalledExactlyOnceWith(["+market/accept #701", "+market/accept #702"], onCmd);
     r3.unmount();
   });
 
@@ -7362,60 +7301,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(document.body.textContent).not.toContain("Tycho lifter hull");
 
     r.unmount();
-  });
-
-  it("Wave NW: the permanent Co-op Dray <-> Dray-P Drydock", async () => {
-    const quests = new QuestsStore();
-    const onCmd = vi.fn();
-    const app = makeApp(quests, "trade", {
-      cargoKg: 0,
-      cargoMaxKg: 86_000,
-      cargoL: 0,
-      cargoMaxL: 98_000,
-      propellantKg: 40_000,
-      propellantMaxKg: 80_000,
-      provisionsCrewDays: 0,
-      provisionsMaxCrewDays: 120,
-      cargoLines: [
-        { good: "tacsim.part.weapon.laser_mk1", label: "Laser Mount", qty: 1, unit: "u", massKg: 1000 },
-      ],
-    });
-    app.tacsim.trade.hullId = "#10";
-    app.tacsim.trade.hullClass = "dray_p";
-    app.tacsim.trade.hullDocked = true;
-    hold(app, { "port.industry/bay": list(bayRow({ hull_id: "#10", needs_repair: true })) });
-
-    const r = render(TacsimPortModals, { props: { app, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-
-    // The Co-op Drydock blocks a refit while she needs repair, and unlocks when she does not -> emits +coop/refit standard
-    const coopDrydock = screen.getByLabelText("coop drydock refit");
-    expect(coopDrydock.textContent).toContain("Current: Dray-P Prospector");
-    expect(
-      (within(coopDrydock).getByRole("button", { name: "Refit to Standard Dray" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-
-    r.unmount();
-
-    // A sound hull with stores aboard -> the drydock unlocks Refit to Standard Dray (B-033, B-034)
-    app.tacsim.trade.stowage!.provisionsCrewDays = 30;
-    app.tacsim.trade.stowage!.cargoLines = [];
-    hold(app, { "port.industry/bay": list(bayRow({ hull_id: "#10" })) });
-    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-    const coopDrydock2 = screen.getByLabelText("coop drydock refit");
-    const stdBtn = within(coopDrydock2).getByRole("button", { name: "Refit to Standard Dray" }) as HTMLButtonElement;
-    expect(stdBtn.disabled).toBe(false);
-    expect(
-      (within(coopDrydock2).getByRole("button", { name: "Refit to Prospector (Dray-P)" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    onCmd.mockClear();
-    await fireEvent.click(stdBtn);
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(within(coopDrydock2).getByRole("button", { name: "Confirm Standard Refit?" }));
-    expect(onCmd).toHaveBeenCalledWith("+coop/refit standard");
-
-    r2.unmount();
   });
 
   it("Wave NX: Post Buy Bid composer, Lot Inspector & operations, Listing Show, OTC/Org Post Ask, and Direct Locker Selling", async () => {

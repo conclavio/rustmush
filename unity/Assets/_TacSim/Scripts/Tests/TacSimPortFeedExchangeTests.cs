@@ -76,6 +76,17 @@ namespace TacSim.Tests
 
         private JsonNode Section(string feed, string section) => _server.Frames[feed][section];
 
+        /// <summary>An order of the player's is paid and its goods are in, and the hint of the orders says so.</summary>
+        private void Settles(long id)
+        {
+            var orders = Section("port.finance", "my_orders")["rows"];
+            var order = orders.AsArray().Find(row => row.Long("id") == id);
+            if (order == null) orders.Add(order = BookFeed.Order(id, "open", 1, "propellant", 100));
+            order["state"] = JsonNode.FromString("settled");
+            _server.Change("port.finance/my_orders");
+            Follow();
+        }
+
         private void Rows(string section, params JsonNode[] rows) => _server.Frames["port.finance"][section] = BookFeed.List(rows);
 
         // ---- Asking -----------------------------------------------------------------------------------------
@@ -406,27 +417,29 @@ namespace TacSim.Tests
             stores.onClick.Invoke();
             stores.onClick.Invoke();
             Assert.AreEqual(("SENT", false), (Label(stores), stores.interactable));
-            Assert.AreEqual(1, _sent.Count, "the second one waits for the first");
-            Hears("Queued.", "Done.");
             Follow();
+            Assert.AreEqual(1, _sent.Count, "the second one waits for the first");
+            Settles(101);
             Assert.AreEqual((2, "SENT"), (_sent.Count, Label(fuel)));
             StringAssert.StartsWith("+market/buy #65=", _sent[0]);
             StringAssert.StartsWith("+market/buy #66=", _sent[1]);
-            Hears("Queued.", "Done.");
+            Settles(102);
             foreach (var button in new[] { fuel, stores, all })
                 Assert.AreEqual(("SENT", false), (Label(button), button.interactable), "the board was not read again yet");
             Follow();
             CollectionAssert.AreEqual(rest, new[] { fuel, stores, all }.Select(Label));
             Assert.IsTrue(fuel.interactable && stores.interactable && all.interactable);
 
-            // A refusal stops what waits behind it, and the log says so.
+            // A run that stops sends nothing more, and the log says what.
             all.onClick.Invoke();
             all.onClick.Invoke();
-            Hears("You have not enough credits.");
+            Follow();
             Assert.AreEqual(("SENT", false), (Label(all), all.interactable));
+            _coord.CoordinatorBatchQueueForTests.Stop("You have not enough credits.");
+            Follow();
             Follow();
             Assert.AreEqual((3, rest[2]), (_sent.Count, Label(all)));
-            StringAssert.Contains("Not sent: 1.", string.Join("\n", _coord.Hud.GetRecentCommsLogLines()));
+            StringAssert.Contains("You have not enough credits. 1 of 2 went out. Not sent: +market/buy #66=", string.Join("\n", _coord.Hud.GetRecentCommsLogLines()));
 
             // A press does not outlive the window.
             fuel.onClick.Invoke();
@@ -437,9 +450,8 @@ namespace TacSim.Tests
             Assert.AreEqual(3, _sent.Count);
         }
 
-        [TestCase("Queued.", "Done.")]
-        [TestCase("You have not enough credits.")]
-        public void TwoPurchasesOfTheExchangeAreOnTheirWay_UntilTheBoardWasReadAfterThem(params string[] lastWords)
+        [Test]
+        public void TwoPurchasesOfTheExchangeAreOnTheirWay_UntilTheBoardWasReadAfterThem()
         {
             HasEmptyTanks();
             OpenTrade(TradeTerminalTab.Exchange);
@@ -450,16 +462,16 @@ namespace TacSim.Tests
             StringAssert.StartsWith("Top Up All", rest);
             _coord.Hud.TriggerExchangeRouteTopUpAll();
             _coord.Hud.TriggerExchangeRouteTopUpAll();
-            // The answer to the request that went out with the first purchase is here before the second is over.
-            Hears("Queued.", "Done.");
             Follow();
+            // The answer to the request that went out with the first purchase is here before the second is over.
+            Settles(101);
             Assert.AreEqual((2, "SENT"), (_sent.Count, Shown()));
             _server.Asked.Clear();
-            Hears(lastWords);
+            Settles(102);
             Assert.AreEqual("SENT", Shown());
             Assert.IsFalse(_coord.Hud.TriggerExchangeRouteTopUpAll());
             Follow();
-            Assert.AreEqual((2, 1, rest), (_sent.Count, _server.Asked.Count, Shown()));
+            Assert.AreEqual((2, 1, rest), (_sent.Count, _server.Asked.Count(ask => ask.StartsWith("port.trade")), Shown()));
         }
 
         [Test]
@@ -486,14 +498,13 @@ namespace TacSim.Tests
             map.TriggerInlineTurnaroundFix();
             Assert.AreEqual("SENT", map.InlineFixButtonLabelSnapshot);
             Assert.IsFalse(map.TriggerInlineTurnaroundFix());
-            Assert.AreEqual(1, _sent.Count);
+            Follow();
             foreach (int landed in new[] { 1, 2 })
             {
                 Assert.AreEqual((landed, "SENT"), (_sent.Count, map.InlineFixButtonLabelSnapshot));
-                Say("Queued.");
-                Say("Done.");
-                Follow();
+                Settles(100 + landed);
             }
+            Follow();
             Assert.AreEqual((2, rest), (_sent.Count, map.InlineFixButtonLabelSnapshot));
         }
 
@@ -947,25 +958,23 @@ namespace TacSim.Tests
             Assert.AreEqual(19, Trade.Listings.Count);
         }
 
-        [TestCase("Queued.", "Done.")]
-        [TestCase("No such listing.")]
-        public void ManyQuotesAcceptedAtOnce_AskForTheBoardAgainWhenTheLastIsOver(params string[] lastWords)
+        [Test]
+        public void ManyQuotesAcceptedAtOnce_AskForTheBoardAgainWhenTheLastIsOver()
         {
             var orders = Section("port.finance", "my_orders")["rows"];
             orders.Add(BookFeed.Order(7, "open", 1, "metal concentrate", 100));
             OpenTrade(TradeTerminalTab.History);
             Assert.IsTrue(Desk.TriggerAcceptAllOpenQuotesForTests() || Desk.TriggerAcceptAllOpenQuotesForTests());
-            Hears("Queued.", "Done.");
-            Follow();
+            Settles(6);
             Assert.AreEqual(2, _sent.Count);
             _server.Asked.Clear();
             _server.Frames["port.trade"]["listings"].AsArray().RemoveAt(0);
-            Hears(lastWords);
+            Settles(7);
             Follow();
             Assert.AreEqual((1, 19), (_server.Asked.Count(ask => ask.StartsWith("port.trade")), Trade.Listings.Count));
         }
 
-        // The server refuses it, and the run would take that refusal for its own and stop.
+        // The server takes one act of a player at a time.
         [Test]
         public void NoOtherTradeGoesOutBesideARun_OfWhicheverWindow()
         {
@@ -982,15 +991,20 @@ namespace TacSim.Tests
             StringAssert.Contains("Not sent: the commands before this one are still on their way.", Words("HistoryViewport"));
             Assert.IsTrue(Trade.IsTradeOut("+market/buy 73=1"));
             Assert.IsFalse(Desk.TriggerAcceptAllOpenQuotesForTests() || Desk.TriggerAcceptAllOpenQuotesForTests());
+            // What the game says does not end it. What the section shows does.
             Hears("Queued.", "Done.", "Queued.", "Done.");
             Follow();
+            Assert.AreEqual(1, _sent.Count);
+            Settles(6);
             Assert.AreEqual(2, _sent.Count);
+            Settles(7);
+            Follow();
             Assert.IsFalse(Trade.IsTradeOut("+market/buy 73=1"));
 
             _coord.CoordinatorBatchQueueForTests.Enqueue(new[] { "+market/buy 1=1", "+market/buy 2=1" }, _ => { });
             Withdraw();
             Assert.AreEqual(2, _sent.Count);
-            Hears("Queued.", "Done.", "Queued.", "Done.");
+            _coord.CoordinatorBatchQueueForTests.Stop(null);
             Withdraw();
             Assert.AreEqual("+market/withdraw 88", _sent.Last());
         }
@@ -1106,7 +1120,7 @@ namespace TacSim.Tests
                 {""run"":9,""state"":""complete"",""games"":30,""can_cancel"":false,""can_forget"":true}]}");
             _server.Frames["mind.bulk run"] = JsonNode.Parse(@"{""schema"":{""id"":""mind.bulk"",""version"":1},""runs"":[],""report"":{""run"":9,""page"":1,""pages"":2,""lines"":[""Win rate: 63.3% (19-11)"",""Seeds: 15""]}}");
             OpenTrade(TradeTerminalTab.Industry);
-            Desk.SetJourneyWorkshopOpen(true);
+            Desk.SetBenchOpen(true);
             _sent.Clear();
             Follow();
             CollectionAssert.Contains(_server.Asked, "mind.bulk {}");

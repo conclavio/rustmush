@@ -15,9 +15,9 @@ use std::sync::Arc;
 use mush_core::output::display_name;
 use mush_core::{
     ArgShape, CmdError, CommandSpec, Ctx, ModError, ModuleOp, ModuleWrite, ObjId, ObjKind,
-    Registrar, Registry, Role, World, match_object, perm,
+    Registrar, Registry, Role, World, match_object, obj_ref, perm,
 };
-use mush_proto::{OutputEvent, PLAYER_TEXT_TAG, RichText};
+use mush_proto::{ObjRef, OutputEvent, PLAYER_TEXT_TAG, RichText, Span};
 use smol_str::SmolStr;
 
 use crate::api::{JobsApi, OpenJob, add_comment, job_doc, note_doc, open_job, queue_spec};
@@ -227,7 +227,15 @@ fn notify_opener(ctx: &mut Ctx<'_>, opener: ObjId, id: u64, msg: RichText) {
 /// `msg` marks the title and any comment as their writers' words.
 fn notify(ctx: &mut Ctx<'_>, who: ObjId, id: u64, msg: RichText) {
     if who != ctx.actor && ctx.w.is_connected(who) {
-        let plain = msg.to_plain_text();
+        // On that surface only the marks of a person's words are kept.
+        let plain: RichText = msg
+            .spans()
+            .iter()
+            .map(|span| match span.tag.as_deref() {
+                Some(PLAYER_TEXT_TAG) => span.clone(),
+                _ => Span::plain(&span.text),
+            })
+            .collect();
         ctx.out.to_actor(who, OutputEvent::Sys(msg));
         ctx.notice_info(who, "jobs", plain, Some(("Open", &format!("+job {id}"))));
     }
@@ -289,7 +297,8 @@ fn cmd_request(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             id: 0,
             severity: mush_proto::NoticeSeverity::Info,
             category: mush_proto::SmolStr::new("request"),
-            text: mush_proto::RichText::plain(format!("+request #{id} from {opener}: {title}")),
+            text: RichText::plain(format!("+request #{id} from {opener}: "))
+                .span(Span::player_text(&title, Some(obj_ref(ctx.w, ctx.actor)))),
             action: Some(mush_proto::NoticeAction {
                 label: "Open".into(),
                 prefill: format!("+job {id}"),
@@ -374,7 +383,7 @@ fn cmd_jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
     let start = page.saturating_sub(1).saturating_mul(JOBS_LIST_PAGE_SIZE);
     // Each row in three parts: the title is the opener's words, marked as such.
-    let rows: Vec<(String, String, String)> = visible
+    let rows: Vec<(String, String, String, ObjRef)> = visible
         .into_iter()
         .skip(start)
         .take(JOBS_LIST_PAGE_SIZE)
@@ -386,6 +395,7 @@ fn cmd_jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 format!("{:>4}  {:<8} {:<12} ", j.id, j.queue, j.status),
                 format!("{:<30}", j.title),
                 format!(" {} / {}", display_name(ctx.w, j.opener), assignee),
+                obj_ref(ctx.w, j.opener),
             )
         })
         .collect();
@@ -397,9 +407,9 @@ fn cmd_jobs(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "Job", "Queue", "Status", "Title", "Opener / Assignee"
         ),
     );
-    for (before, title, after) in rows {
+    for (before, title, after, opener) in rows {
         ctx.out
-            .player_text_to_actor(ctx.actor, "system", &before, &title, &after);
+            .player_text_to_actor(ctx.actor, "system", &before, &title, &after, Some(opener));
     }
     if total > JOBS_LIST_PAGE_SIZE || page > 1 {
         let end = start.saturating_add(shown);
@@ -449,6 +459,7 @@ fn job_detail(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         &format!("Job {} [{}] -- ", job.id, job.queue),
         &job.title,
         "",
+        Some(obj_ref(ctx.w, job.opener)),
     );
     ctx.out.info(
         ctx.actor,
@@ -489,8 +500,9 @@ fn job_detail(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 display_name(ctx.w, c.who),
                 fmt_ago(now, c.ts)
             );
+            let author = Some(obj_ref(ctx.w, c.who));
             ctx.out
-                .player_text_to_actor(ctx.actor, "system", &before, &c.text, "");
+                .player_text_to_actor(ctx.actor, "system", &before, &c.text, "", author);
         }
     }
     Ok(())
@@ -517,8 +529,8 @@ fn job_comment(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .info(ctx.actor, format!("Comment added to job {id}."));
     let who = display_name(ctx.w, ctx.actor);
     let before = format!("{who} commented on job {id} (");
-    let msg = RichText::with_player_text("jobs", &before, &job.title, "): ")
-        .tagged(PLAYER_TEXT_TAG, text);
+    let msg = RichText::with_player_text("jobs", &before, &job.title, "): ", None)
+        .span(Span::player_text(text, Some(obj_ref(ctx.w, ctx.actor))));
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
 }
@@ -560,10 +572,11 @@ fn job_assign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         &format!("Job {id} ("),
         &job.title,
         &format!(") has been assigned to {staffer_name}."),
+        None,
     );
     notify_opener(ctx, job.opener, id, msg);
     let before = format!("You have been assigned job {id} (");
-    let msg = RichText::with_player_text("jobs", &before, &job.title, ").");
+    let msg = RichText::with_player_text("jobs", &before, &job.title, ").", None);
     notify(ctx, staffer, id, msg);
     Ok(())
 }
@@ -640,9 +653,11 @@ fn job_approve(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         &format!("Your job {id} ("),
         &job.title,
         &format!(") has been approved by {who}."),
+        None,
     );
     if let Some(text) = comment {
-        msg = msg.tagged(PLAYER_TEXT_TAG, format!(" {text}"));
+        let author = Some(obj_ref(ctx.w, ctx.actor));
+        msg = msg.span(Span::player_text(format!(" {text}"), author));
     }
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
@@ -689,8 +704,9 @@ fn job_deny(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         &format!("Your job {id} ("),
         &job.title,
         &format!(") has been denied by {who}: "),
+        None,
     )
-    .tagged(PLAYER_TEXT_TAG, reason);
+    .span(Span::player_text(reason, Some(obj_ref(ctx.w, ctx.actor))));
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
 }
@@ -751,6 +767,7 @@ fn job_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         &format!("Job {id} ("),
         &job.title,
         &format!(") status changed to {status} by {who}."),
+        None,
     );
     notify_opener(ctx, job.opener, id, msg);
     Ok(())
@@ -1065,6 +1082,7 @@ fn note_read(ctx: &mut Ctx<'_>, who: ObjId, cat: &SmolStr) -> Result<(), CmdErro
         return Err(CmdError::msg("No such note."));
     }
     for note in visible {
+        let author = Some(obj_ref(ctx.w, note.author));
         ctx.out.info(
             ctx.actor,
             format!(
@@ -1078,7 +1096,7 @@ fn note_read(ctx: &mut Ctx<'_>, who: ObjId, cat: &SmolStr) -> Result<(), CmdErro
             ),
         );
         ctx.out
-            .player_text_to_actor(ctx.actor, "system", "", &note.text, "");
+            .player_text_to_actor(ctx.actor, "system", "", &note.text, "", author);
     }
     Ok(())
 }
@@ -1099,7 +1117,7 @@ fn note_list(ctx: &mut Ctx<'_>, who: ObjId) -> Result<(), CmdError> {
         .info(ctx.actor, format!("Notes on {}:", display_name(ctx.w, who)));
     for (before, text) in rows {
         ctx.out
-            .player_text_to_actor(ctx.actor, "system", &before, &text, "");
+            .player_text_to_actor(ctx.actor, "system", &before, &text, "", None);
     }
     Ok(())
 }
@@ -1113,7 +1131,7 @@ fn cmd_notes(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     ctx.out.info(ctx.actor, "Your notes:");
     for (before, text) in rows {
         ctx.out
-            .player_text_to_actor(ctx.actor, "system", &before, &text, "");
+            .player_text_to_actor(ctx.actor, "system", &before, &text, "", None);
     }
     Ok(())
 }

@@ -26,9 +26,6 @@ namespace TacSim.Tests
             Assert.AreEqual("@op/resolve op4=abort", TacSimEconomyParsers.FormatOpDropCommand("op4"));
             // The server takes an objective of 240 bytes.
             Assert.AreEqual("@op/declare " + new string('x', 240), TacSimEconomyParsers.FormatOpDeclareCommand(new string('x', 240)));
-
-            foreach (string command in new[] { "@op/list", "@op/show op4", "@op/brief op4", "@op/full op4" })
-                Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery(command), command);
         }
 
         /// <summary>No vendor buys one object, and nobody can make a formation (Q-53-35). Their commands still answer.</summary>

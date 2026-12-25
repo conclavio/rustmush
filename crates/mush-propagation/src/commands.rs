@@ -23,7 +23,7 @@ use mush_core::{
     ContactLedgerState, Ctx, IdempotencyKeyText, ModError, ModuleOp, ModuleWrite, ObjId, Powers,
     PrincipalId, Registrar, Role, World, match_object, output::display_name, perm,
 };
-use mush_proto::{OutputEvent, RichText};
+use mush_proto::{ObjRef, OutputEvent, RichText};
 use smol_str::SmolStr;
 
 use crate::NS;
@@ -301,12 +301,12 @@ fn render_party_envelope(
 
 /// `line`, a rendered view of `envelope`, with its closing payload marked as the
 /// issuer's own words: an order can copy any line the game prints.
-fn envelope_line(envelope: &Envelope, line: &str) -> RichText {
+fn envelope_line(envelope: &Envelope, line: &str, issuer: Option<ObjRef>) -> RichText {
     line.strip_suffix('"')
         .and_then(|rest| rest.strip_suffix(envelope.payload()))
         .map_or_else(
             || RichText::tag(NS, line),
-            |before| RichText::with_player_text(NS, before, envelope.payload(), "\""),
+            |before| RichText::with_player_text(NS, before, envelope.payload(), "\"", issuer),
         )
 }
 
@@ -765,7 +765,11 @@ fn cmd_orders(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "<-"
         };
         let view = render_party_envelope(store, envelope, actor, &at, source.as_deref());
-        lines.push(envelope_line(envelope, &format!("{direction} {view}")));
+        lines.push(envelope_line(
+            envelope,
+            &format!("{direction} {view}"),
+            source.map(|name| ObjRef::new(envelope.issuer().to_string(), name)),
+        ));
     }
     if total > MAX_ORDERS_LISTED {
         lines.push(RichText::tag(
@@ -780,12 +784,16 @@ fn cmd_orders(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // supersession is per issuer and cut 7 ranks no issuer above another.
     for (revision, payload, issuer) in standing {
         let source = attribution(ctx.w, actor, issuer);
+        let author = source
+            .as_ref()
+            .map(|name| ObjRef::new(issuer.to_string(), name));
         let source = source.as_deref().unwrap_or(UNIDENTIFIED_SENDER);
         lines.push(RichText::with_player_text(
             NS,
             &format!("Standing order: revision {revision} — \""),
             &payload,
             &format!("\"  (from {source})"),
+            author,
         ));
     }
     if lines.is_empty() {
@@ -1035,7 +1043,8 @@ fn prop_envelopes(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             } else {
                 render_party_envelope(store, envelope, actor, &at, source.as_deref())
             };
-            envelope_line(envelope, &line)
+            let issuer = source.map(|name| ObjRef::new(envelope.issuer().to_string(), name));
+            envelope_line(envelope, &line, issuer)
         })
         .collect();
     if lines.is_empty() {
