@@ -1165,12 +1165,12 @@ pub fn evaluate_space_reticle_line(
         );
     }
     let hdg = snap.yaw_deg.unwrap_or(0.0);
-    let spd = snap.speed_mps.unwrap_or(0.0);
+    let spd = mush_pixel::space_cockpit::ship_speed_text(snap.speed_mps.unwrap_or(0.0));
     let foes = contacts.iter().filter(|c| c.is_hostile_ship()).count();
     if foes > 0 {
-        format!("Hdg {hdg:03.0}° · {spd:.0} m/s · {foes} hostile(s) [Tab: Lock]")
+        format!("Hdg {hdg:03.0}° · {spd} · {foes} hostile(s) [Tab: Lock]")
     } else {
-        format!("Hdg {hdg:03.0}° · {spd:.0} m/s · Clear")
+        format!("Hdg {hdg:03.0}° · {spd} · Clear")
     }
 }
 
@@ -1457,6 +1457,16 @@ impl SpaceEngagementLog {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_reticle_clocks_a_ship_under_way_in_kilometers_a_second() {
+        let line = |speed: f64| {
+            let snap = SpaceFireSnapshot::decode(&json!({ "yaw_deg": 45, "speed_mps": speed }));
+            evaluate_space_reticle_line(&snap, &[], &TorpedoThreatSummary::default(), false)
+        };
+        assert_eq!(line(240.0), "Hdg 045° · 240 m/s · Clear");
+        assert_eq!(line(62_412.0), "Hdg 045° · 62.4 km/s · Clear");
+    }
 
     #[test]
     fn space_wrecked_returns_sole_wreck_alert() {

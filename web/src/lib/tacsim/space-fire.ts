@@ -985,6 +985,11 @@ export function classifyProgradeAlignment(
   return { kind: "off_axis", angleDeg, label: `Off-Axis ${angleDeg}°` };
 }
 
+/** A ship's own speed: in km/s from 10,000 m/s up, as on any passage. */
+export function formatShipSpeed(mps: number): string {
+  return mps >= 10_000 ? `${(mps / 1000).toFixed(1)} km/s` : `${mps} m/s`;
+}
+
 export function formatSpaceAttitudeBadge(snap: SpaceFireSnapshot): string | null {
   if (
     snap.yawDeg === null &&
@@ -1000,7 +1005,7 @@ export function formatSpaceAttitudeBadge(snap: SpaceFireSnapshot): string | null
     parts.push(`Pit ${snap.pitchDeg >= 0 ? `+${snap.pitchDeg}` : snap.pitchDeg}°`);
   }
   if (snap.rollDeg !== null) parts.push(`Rol ${snap.rollDeg}°`);
-  if (snap.speedMps !== null) parts.push(`${snap.speedMps} m/s`);
+  if (snap.speedMps !== null) parts.push(formatShipSpeed(snap.speedMps));
   return parts.join(" · ");
 }
 
@@ -4319,7 +4324,7 @@ export function evaluateSpaceCenterReticle(
   }
   if (snap.yawDeg !== null || snap.speedMps !== null) {
     const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";
-    const spd = snap.speedMps !== null ? `${snap.speedMps} m/s` : "0 m/s";
+    const spd = formatShipSpeed(snap.speedMps ?? 0);
     const burnStr =
       typeof ownBurnG === "number" && Number.isFinite(ownBurnG) && ownBurnG >= 0.1
         ? ` · ${ownBurnG.toFixed(1)}G`

@@ -385,6 +385,10 @@ describe("space-fire combat tactics", () => {
       speed_mps: 240,
     });
     expect(formatSpaceAttitudeBadge(attSnap)).toBe("Hdg 045° · Pit +12° · Rol -90° · 240 m/s");
+    // On a passage she is far faster, and the number stays short.
+    const fast = (speedMps: number) => formatSpaceAttitudeBadge({ ...attSnap, speedMps });
+    expect(fast(9_999)).toContain(" · 9999 m/s");
+    expect(fast(62_412)).toContain(" · 62.4 km/s");
     expect(formatSpaceAttitudeBadge(decodeSpaceFireFeed({ emcon: "standard" }))).toBeNull();
 
     expect(computeClosingSpeedMps(10, 0, 0, -0.25, 0, 0)).toBe(250);
