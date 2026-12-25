@@ -66,7 +66,7 @@ namespace TacSim.Character
         public CameraRigMode Mode { get; private set; } = CameraRigMode.ThirdPersonWalk;
         public bool OrbitInputEnabled { get; set; } = true;
         public bool AmbientOrbitalDriftEnabled { get; set; }
-        public bool AllowOrbitalAutoPan { get; private set; } = true;
+        public bool AllowOrbitalAutoPan { get; private set; }
         public float AmbientOrbitalDriftDegPerSec { get; set; } = 2.4f;
         public Vector3 CurrentShakeOffset { get; private set; }
         public bool IsCameraShakeActive => _shakeRemainingSec > 0f && _shakeIntensity > 0.0001f;
@@ -137,7 +137,7 @@ namespace TacSim.Character
         private float _pitchDeg = 16f;
         private float _bridgeHoloYawDeg = -34f;
         private float _bridgeHoloPitchDeg = 28f;
-        private float _orbitalYawDeg = 25f;
+        private float _orbitalYawDeg; // 0 is behind the ship, and looks forward
         private float _orbitalPitchDeg = 20f;
         private float _tacticalYawDeg = 32f;
         private float _tacticalPitchDeg = 52f;
@@ -242,7 +242,7 @@ namespace TacSim.Character
             bool invY = Application.isPlaying && PlayerPrefs.GetInt(PrefCamInvertY, 0) == 1;
             int fov = Application.isPlaying ? PlayerPrefs.GetInt(PrefCamFovDeg, 62) : 62;
             int shake = Application.isPlaying ? PlayerPrefs.GetInt(PrefCamShakePct, 100) : 100;
-            bool allowAutoPan = !Application.isPlaying || PlayerPrefs.GetInt(PrefOrbitalAutoPan, 1) != 0;
+            bool allowAutoPan = Application.isPlaying && PlayerPrefs.GetInt(PrefOrbitalAutoPan, 0) != 0;
             ApplyCameraPreferences(sens, zoom, invY, fov, savePrefs: false);
             SetCameraShakeScalePct(shake, savePrefs: false);
             SetAllowOrbitalAutoPan(allowAutoPan, savePrefs: false);

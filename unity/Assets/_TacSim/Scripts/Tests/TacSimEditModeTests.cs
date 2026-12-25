@@ -22962,7 +22962,7 @@ namespace TacSim.Tests
 
                 coord.SpaceStage.StepDepartureAndCruise(6.0f);
                 Assert.IsFalse(coord.SpaceStage.IsDepartureSequenceActive, "Departure phase must finish once station clears line of sight");
-                Assert.IsFalse(coord.SpaceStage.DepartureStationVisible, "Station must hide once out of line of sight");
+                Assert.IsTrue(coord.SpaceStage.DepartureStationVisible, "The station shrinks away, and does not vanish");
                 Assert.IsTrue(coord.SpaceStage.IsInOrbitalCruiseMode, "Ship must remain in living orbital cruise mode after clearing station");
                 Assert.AreEqual("Stickney Yards", clearedDest);
 
@@ -46134,15 +46134,16 @@ namespace TacSim.Tests
                 space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.75f);
                 Assert.Less(space.DestinationBodyStageOffset.z, zEarly, "Destination body must approach as transit progresses");
                 space.StepDepartureAndCruise(0.1f);
-                Assert.Greater(space.ActiveTransitDustStreakCount, 0, "Transit dust streaks must stream past ship during cruise");
+                Assert.AreEqual(0, space.ActiveTransitDustStreakCount, "No streaks pass the ship in cruise");
 
                 // 3. Bug #8: Orbital auto-pan comfort toggle
                 var camGo = new UnityEngine.GameObject("CamRig");
                 camGo.transform.SetParent(rootGo.transform, false);
                 var camRig = camGo.AddComponent<TacSim.Character.TacSimCameraRig>();
+                camRig.LoadCameraPreferences();
+                Assert.IsFalse(camRig.AllowOrbitalAutoPan, "The camera circles the ship only for one who asked for it");
+                camRig.SetAllowOrbitalAutoPan(true, savePrefs: false);
                 Assert.IsTrue(camRig.AllowOrbitalAutoPan);
-                camRig.SetAllowOrbitalAutoPan(false, savePrefs: false);
-                Assert.IsFalse(camRig.AllowOrbitalAutoPan);
 
                 // 4. Bug #9: Target ring respects custom floor anchor in front of service desks
                 var deskGo = new UnityEngine.GameObject("Desk");

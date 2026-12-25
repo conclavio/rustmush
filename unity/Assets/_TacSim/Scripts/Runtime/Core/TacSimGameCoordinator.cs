@@ -2394,7 +2394,7 @@ namespace TacSim.Core
                         TradeState?.VoyageDestination,
                         hasVoyage ? TradeState.GetVoyageProgress01() : 0f);
                     if (hasVoyage && TradeState.IsOnPassage && SpaceStage != null)
-                        SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
+                        SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01(), TradeState.VoyageOrigin);
                     // A ship that stopped, or left the lane, burns for no port any more. A departure is played to its end.
                     else if (SpaceStage != null && SpaceStage.IsInOrbitalCruiseMode && !SpaceStage.IsDepartureSequenceActive)
                         SpaceStage.SetOrbitalTransitCruise(false, string.Empty, 0f);
@@ -5271,7 +5271,7 @@ namespace TacSim.Core
                 : CameraRigMode.ShipBridgeHolo;
             if (TradeState != null && TradeState.IsOnPassage && SpaceStage != null && !SpaceStage.IsInOrbitalCruiseMode)
             {
-                SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
+                SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01(), TradeState.VoyageOrigin);
             }
             if (CameraRig != null)
             {
@@ -5398,7 +5398,7 @@ namespace TacSim.Core
                     _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
                     if (CameraRig != null)
                     {
-                        CameraRig.SetOrbitalChasePose(44f, 16f, 34f);
+                        CameraRig.SetOrbitalChasePose(0f, 16f, 34f);
                         CameraRig.AmbientOrbitalDriftEnabled = true;
                         CameraRig.SetMode(CameraRigMode.OrbitalExterior);
                     }

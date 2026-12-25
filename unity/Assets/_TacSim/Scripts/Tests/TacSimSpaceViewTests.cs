@@ -1,0 +1,137 @@
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using TacSim.Character;
+using TacSim.Core;
+using TacSim.Space;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    /// <summary>What the player sees outside the ship on a passage (the playtest of 2026-12-25).</summary>
+    [TestFixture]
+    public sealed class TacSimSpaceViewTests
+    {
+        private GameObject _root;
+
+        [SetUp]
+        public void SetUp() => _root = new GameObject("SpaceViewTests");
+
+        [TearDown]
+        public void TearDown() => Object.DestroyImmediate(_root);
+
+        private SpaceFlightController Stage()
+        {
+            var space = _root.AddComponent<SpaceFlightController>();
+            space.BuildSpaceStage(null);
+            return space;
+        }
+
+        private Transform Part(string name) => _root.GetComponentsInChildren<Transform>(true).Single(one => one.name == name);
+
+        [Test]
+        public void TheGlowOfTheSunFadesToNothingAtItsRim()
+        {
+            Stage();
+            var glow = (Texture2D)Part("SolarCoronaHalo").GetComponent<MeshRenderer>().sharedMaterial.mainTexture;
+            var px = glow.GetPixels32();
+            int size = glow.width, middle = size / 2;
+            byte At(int x) => px[middle * size + x].r;
+            Assert.Greater(At(middle), 240);
+            for (int x = middle; x < size - 1; x++) Assert.GreaterOrEqual(At(x), At(x + 1), "no edge inside the glow");
+            Assert.LessOrEqual(At(size - 1), 1);
+            Assert.AreEqual(0, px[0].r, "the corners of the square are not seen");
+        }
+
+        [Test]
+        public void TheCameraStandsBehindTheShip_AndLooksForward()
+        {
+            var ship = new GameObject("Ship").transform;
+            ship.SetParent(_root.transform, false);
+            var rigGo = new GameObject("Rig", typeof(Camera));
+            rigGo.transform.SetParent(_root.transform, false);
+            var rig = rigGo.AddComponent<TacSimCameraRig>();
+            rig.ControlledCamera = rigGo.GetComponent<Camera>();
+            rig.LoadCameraPreferences();
+            rig.OrbitalShipTarget = ship;
+            rig.AmbientOrbitalDriftEnabled = true;
+            const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            var update = typeof(TacSimCameraRig).GetMethod("UpdateOrbitalChase", Hidden);
+            for (int s = 0; s < 60; s++) update.Invoke(rig, new object[] { 1f });
+            Assert.AreEqual(0f, typeof(TacSimCameraRig).GetField("_orbitalYawDeg", Hidden).GetValue(rig), "straight behind, a minute later too");
+        }
+
+        [Test]
+        public void TheLaunchPutsTheCameraBehindTheShip()
+        {
+            var game = _root.AddComponent<TacSimGameCoordinator>();
+            game.EnsureSubsystems();
+            const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(TacSimGameCoordinator).GetField("_isAboardShip", Hidden).SetValue(game, true);
+            typeof(TacSimGameCoordinator).GetField("_hullIsDocked", Hidden).SetValue(game, false);
+            game.CameraRig.SetOrbitalChasePose(90f, 16f, 34f);
+            typeof(TacSimGameCoordinator).GetMethod("FollowShip", Hidden).Invoke(game, new object[] { true, true });
+            Assert.IsTrue(game.SpaceStage.IsDepartureSequenceActive);
+            Assert.AreEqual(0f, typeof(TacSimCameraRig).GetField("_orbitalYawDeg", Hidden).GetValue(game.CameraRig));
+        }
+
+        /// <summary>How large a part is to an eye at the ship.</summary>
+        private static float SizeToTheEye(Transform part) => part.localScale.x / (part.position - SpaceFlightController.OrbitalStageOrigin).magnitude;
+
+        [Test]
+        public void TheStationShrinksAway_AndItsLightStaysUntilTheBodyIsGone()
+        {
+            var space = Stage();
+            space.BeginStationDepartureSequence("Ceres Freeport", "Stickney Yards");
+            space.StepDepartureAndCruise(11f);
+            var station = Part("DepartureStationComplex");
+            var body = Part("CeresGlobe");
+            float last = SizeToTheEye(station);
+            for (int s = 0; s < 140; s += 10)
+            {
+                space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.001f);
+                space.StepDepartureAndCruise(10f);
+                Assert.IsTrue(space.DepartureStationVisible, $"{s} s");
+                Assert.IsFalse(space.OriginStationLightVisible);
+                Assert.Less(SizeToTheEye(station), last, $"{s} s");
+                last = SizeToTheEye(station);
+                Assert.Greater((station.position - body.position).magnitude, body.localScale.x * 0.5f + 30f * station.localScale.x, "it does not pass through the body");
+            }
+            space.StepDepartureAndCruise(20f);
+            Assert.IsFalse(space.DepartureStationVisible);
+            Assert.IsTrue(space.OriginStationLightVisible);
+            Assert.AreEqual("CERES FREEPORT", Part("OriginStationLight").GetComponentInChildren<TMPro.TextMeshPro>(true).text);
+
+            space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.67f);
+            Assert.IsTrue(space.OriginStationLightVisible);
+            space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.69f);
+            Assert.IsFalse(space.OriginStationLightVisible, "the body is gone, and the light with it");
+        }
+
+        [Test]
+        public void TheDustPassesOnlyDuringTheDeparture()
+        {
+            var space = Stage();
+            space.BeginStationDepartureSequence("Ceres Freeport", "Stickney Yards");
+            space.StepDepartureAndCruise(5f);
+            Assert.Greater(space.ActiveTransitDustStreakCount, 0);
+            Assert.IsTrue(Part("TransitDust_0").gameObject.activeSelf);
+            space.StepDepartureAndCruise(6f);
+            Assert.AreEqual(0, space.ActiveTransitDustStreakCount);
+            Assert.IsFalse(Part("TransitDust_0").gameObject.activeSelf);
+        }
+
+        [Test]
+        public void OneWhoComesDuringThePassageSeesTheLight_AndNoneAfterTheArrival()
+        {
+            var space = Stage();
+            space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.3f, "Ceres Freeport");
+            Assert.IsFalse(space.DepartureStationVisible);
+            Assert.IsTrue(space.OriginStationLightVisible);
+            space.SetOrbitalTransitCruise(false, string.Empty, 0f);
+            Assert.IsFalse(space.OriginStationLightVisible);
+            space.SetOrbitalTransitCruise(true, "Ceres Freeport", 0.3f);
+            Assert.IsFalse(space.OriginStationLightVisible, "no name of the passage before");
+        }
+    }
+}
