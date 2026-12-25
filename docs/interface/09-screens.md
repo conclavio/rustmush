@@ -15,7 +15,7 @@ machine give the same pictures.
 |---|---|
 | Web | built |
 | Terminal | built |
-| Unity | not built yet, and the script says so |
+| Unity | built |
 
 **No picture goes into git or into CI.** They are large and are taken anew often. Git ignores `screens/` at the root.
 
@@ -45,6 +45,14 @@ code is 0 when all went well, 1 when a picture failed or a client that you named
 cells, and the browser makes pictures of them. The first run builds that crate, which takes some minutes. After that all
 its screens take about half a minute.
 
+**Unity needs** the editor of the version in `unity/ProjectSettings/ProjectVersion.txt`, with a license, where the Unity Hub
+puts it. The variable `UNITY_EDITOR` can name another place. The project must not be open. The editor opens with a window,
+since without one it draws no Game view, plays the client by itself and closes. Leave the window alone meanwhile. The
+first run in a folder imports the whole project first. With the editor open already, press `TacSim -> Take Pictures`: it
+takes all of them to `screens/unity/`, and the next run of the script for another client puts them on the page.
+
+It shows the bought models when they are imported in that folder, and gray boxes when they are not. The script says which.
+
 **The web needs** `npm ci` in `web/`, the generated files (`npm run wasm`) and Playwright's Chromium
 (`npx playwright install chromium`). The script says which of them is missing. All 128 screens take about four minutes.
 
@@ -54,9 +62,9 @@ draw each edge alike when it draws a very long pane, so now and then a `-full` p
 ## What is in the folder
 
 - `<client>/<id>@<size>.png` is the window as the player sees it. The web has 1600x1000 and 1280x800. The terminal
-  has 120x36, the smallest that it supports, and 160x50, in columns and rows.
+  has 120x36, the smallest that it supports, and 160x50, in columns and rows. Unity has 1920x1080 and 1280x720.
 - `<client>/<id>-full@<size>.png` is the largest pane that scrolls, or that is cut off, at its whole length. One that is
-  longer than 10,000 pixels goes on in `-full-2`.
+  longer than 10,000 pixels goes on in `-full-2`. Unity has none.
 - `<client>/index.json` says what was taken, and what failed and why.
 - `index.html` is the page.
 
@@ -68,7 +76,8 @@ after it when it is not the usual one: `trade-exchange`, `trade-exchange-empty`.
 elsewhere keeps the id. When it is only a part of another screen, the reason is `part of <id> here`.
 
 A test on each client holds its pictures to the list. The web's is `web/screens/captures.test.ts`, and the terminal's is in
-`crates/mush-net-ssh/src/tui/screens.rs`.
+`crates/mush-net-ssh/src/tui/screens.rs`. Unity's is `unity/Assets/_TacSim/Scripts/Tests/ScreenTests.cs`: CI opens each of
+its screens there and checks that the window, its tab and its words are on the screen. CI has no editor and takes no picture.
 
 ## Adding a screen of the web
 
@@ -104,3 +113,19 @@ first of Cascadia Mono, Consolas, Menlo and DejaVu Sans Mono that the machine ha
 the sky and space as a picture over the cells. There the picture has a dashed frame, with the text of the client around
 it: `main-3d-station`, `cockpit-picture`, `unit-doll`, `replay-picture`, `chart-orbits`, `space-tactical`, `space-bridge`
 and `space-docking`.
+
+## Adding a screen of Unity
+
+1. Add its row to `screens.json`.
+2. Add a picture with the same id in `unity/Assets/_TacSim/Scripts/Tests/ScreenPictures.cs`:
+   - `Room` and `Before` are as on the web.
+   - `Go` has the ways of the player, one after another: `Press` and `Type` go by the words on the screen, and `Use` is the
+     key E on a thing or a person of the room.
+   - `At` is the window with its tab, as `ScreenStage.Open` says it. `Words` are what the last way brings.
+   - `Top` are words that go to the top of their pane, when the pane is longer than the window.
+3. Run `dotnet test unity/CI~/TacSim.CI.csproj --filter ScreenTests`. It needs no editor.
+4. Run it with `--client unity --only <id>`, and look at the picture.
+
+The editor puts a new client into an empty scene for each picture, with the lights and the camera of the standalone build.
+Its settings are the defaults: the run neither reads nor changes those of the person at the computer. Nothing goes over the
+network, not even the look for a new version.

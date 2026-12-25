@@ -33,12 +33,7 @@ export const MIND: Frame = parts.mind;
 export const PRINTED: Record<string, string[]> = {
   // As `help` answers: the title is one line, and the rest of the file is one more.
   "help trade": [tradeHelp.slice(2, tradeHelp.indexOf("\n")), tradeHelp.slice(tradeHelp.indexOf("\n")).trim()],
-  "+ship/posture": ["The Salt Moth holds GUARD."],
-  "+tv/1 posture": ["Rig 1 holds RETURN."],
-  "+ship/captives": [
-    "Vale Oru (#892): held aboard the Salt Moth, fit, for 3 IC h.",
-    "Wren Tao (#893): held aboard the Salt Moth, injured, for 14 IC h.",
-  ],
+  ...parts.printed,
   "+chronicle": parts.chronicle,
 };
 

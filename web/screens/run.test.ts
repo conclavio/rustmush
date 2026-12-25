@@ -10,6 +10,8 @@ import { afterAll, expect, it } from "vitest";
 import { changedFiles, choose, mergeRows, options, page } from "../../scripts/screens/parts.mjs";
 // @ts-expect-error: a script without types.
 import { decode, samePicture } from "../../scripts/screens/png.mjs";
+// @ts-expect-error: a script without types.
+import { editorPath } from "../../scripts/screens/unity.mjs";
 
 const CLIENTS = ["web", "terminal"];
 const list = [
@@ -27,6 +29,12 @@ it("reads the command line, and refuses what it does not know", () => {
   expect(options(["--client", "discord"], CLIENTS).problem).toContain("discord");
   expect(options(["--onyl", "trade"], CLIENTS).problem).toContain("--onyl");
   expect(options(["--only", "--out"], CLIENTS).problem).toContain("needs a value");
+});
+
+it("finds the Unity editor of the project's version, or the one that is named", () => {
+  expect(editorPath("6000.6.7f1", "win32", {}, "")).toBe("C:\\Program Files\\Unity\\Hub\\Editor\\6000.6.7f1\\Editor\\Unity.exe");
+  expect(editorPath("6000.6.7f1", "linux", {}, "/home/me")).toBe("/home/me/Unity/Hub/Editor/6000.6.7f1/Editor/Unity");
+  expect(editorPath("6000.6.7f1", "darwin", { UNITY_EDITOR: "/opt/Unity" }, "")).toBe("/opt/Unity");
 });
 
 it("chooses a screen by its id, or a whole group", () => {

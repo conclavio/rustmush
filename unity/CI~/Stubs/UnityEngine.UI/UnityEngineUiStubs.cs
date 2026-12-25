@@ -141,6 +141,7 @@ namespace UnityEngine
             public LineType lineType { get; set; }
             public int characterLimit { get; set; }
             public bool readOnly { get; set; }
+            public float caretBlinkRate { get; set; } = 0.85f;
             public Color caretColor { get; set; }
             public Color selectionColor { get; set; }
             public bool customCaretColor { get; set; }

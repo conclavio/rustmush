@@ -662,6 +662,14 @@
       ]
     }
   },
+  "printed": {
+    "+ship/posture": [ "The Salt Moth holds GUARD." ],
+    "+tv/1 posture": [ "Rig 1 holds RETURN." ],
+    "+ship/captives": [
+      "Vale Oru (#892): held aboard the Salt Moth, fit, for 3 IC h.",
+      "Wren Tao (#893): held aboard the Salt Moth, injured, for 14 IC h."
+    ]
+  },
   "chronicle": [
     "Previously, in the chronicle:",
     "  The Dock Guild and the Co-op settled the berth fees at Ceres.",

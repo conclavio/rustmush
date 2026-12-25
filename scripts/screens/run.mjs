@@ -8,12 +8,12 @@ import { fileURLToPath } from "node:url";
 
 import { choose, changedFiles, mergeRows, options, page } from "./parts.mjs";
 import * as terminal from "./terminal.mjs";
+import * as unity from "./unity.mjs";
 import * as web from "./web.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const notYet = { missing: () => "its pictures are not built yet" };
 /** Each has `missing()`, which says why the client cannot run here or gives null, and `takeAll(ids, dir)`. */
-const CLIENTS = { web, terminal, unity: notYet };
+const CLIENTS = { web, terminal, unity };
 
 async function main() {
   const wants = options(process.argv.slice(2), Object.keys(CLIENTS));

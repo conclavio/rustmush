@@ -448,6 +448,7 @@ namespace UnityEngine
         public static float deltaTime { get; set; } = 0.016f;
         public static float unscaledDeltaTime { get; set; } = 0.016f;
         public static float fixedDeltaTime { get; set; } = 0.02f;
+        public static float captureDeltaTime { get; set; }
         public static int frameCount => 1;
     }
 
@@ -460,11 +461,19 @@ namespace UnityEngine
         public static string persistentDataPath => string.Empty;
         public static string version => "0.1.0";
         public static int targetFrameRate { get; set; }
+        public static event Action<string, string, LogType> logMessageReceived { add { } remove { } }
         public static void OpenURL(string url) { }
         public static void Quit() { }
     }
 
     public class WaitForEndOfFrame { }
+
+    public enum LogType { Error, Assert, Warning, Log, Exception }
+
+    public static class Random
+    {
+        public static void InitState(int seed) { }
+    }
 
     public static class Debug
     {
@@ -650,6 +659,7 @@ namespace UnityEngine
     public static class Resources
     {
         public static T Load<T>(string path) where T : Object => null;
+        public static AsyncOperation UnloadUnusedAssets() => new AsyncOperation();
         public static ResourceRequest LoadAsync<T>(string path) where T : Object => new ResourceRequest();
         public static T GetBuiltinResource<T>(string path) where T : Object
         {
@@ -657,6 +667,8 @@ namespace UnityEngine
             return null;
         }
     }
+
+    public class AsyncOperation { }
 
     public class ResourceRequest
     {
@@ -1269,7 +1281,7 @@ namespace UnityEngine
         public bool SetData(float[] data, int offsetSamples) => true;
     }
 
-    public class AudioListener : Behaviour { }
+    public class AudioListener : Behaviour { public static float volume { get; set; } = 1f; }
 
     public class AudioSource : Behaviour
     {
@@ -1294,6 +1306,7 @@ namespace UnityEngine
         public RenderMode renderMode { get; set; }
         public int sortingOrder { get; set; }
         public Camera worldCamera { get; set; }
+        public static void ForceUpdateCanvases() { }
     }
     public class CanvasGroup : Behaviour
     {
@@ -1400,6 +1413,13 @@ namespace UnityEngine
 namespace UnityEngine.SceneManagement
 {
     public struct Scene { }
+    public static class SceneManager
+    {
+        public static Scene CreateScene(string sceneName) => default;
+        public static Scene GetActiveScene() => default;
+        public static bool SetActiveScene(Scene scene) => true;
+        public static AsyncOperation UnloadSceneAsync(Scene scene) => new AsyncOperation();
+    }
 }
 
 namespace UnityEngine.Rendering
