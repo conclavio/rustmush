@@ -682,13 +682,7 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
 }
 
 /// Read-only hydration verbs allowed with or without arguments during silent UI queries.
-const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
-    "+license",
-    "+sortie/condition",
-    "+coop/statement",
-    "+claim/list",
-    "+registry",
-];
+const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &["+license", "+coop/statement"];
 
 /// Verbs that are read-only ONLY when invoked bare (with no arguments).
 const SILENT_BARE_ONLY_VERBS: &[&str] = &["+avatar"];
@@ -858,7 +852,7 @@ mod tests {
 
     #[test]
     fn background_ui_query_classifier_and_urgent_sys_filter() {
-        assert!(is_background_ui_query("+sortie/condition"));
+        assert!(is_background_ui_query("+license"));
         assert!(!is_background_ui_query("+market/history tacsim:metals"));
         // Their desks read feeds, so who types one reads the answer in the log.
         for typed in [
@@ -870,6 +864,9 @@ mod tests {
             "+party",
             "+field",
             "+tv",
+            "+sortie/condition",
+            "+claim/list",
+            "+registry ahuna",
             "+stations",
             "+focus",
             "+operation",

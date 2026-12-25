@@ -19313,9 +19313,10 @@ mod tests {
                 "width": 10,
                 "height": 10,
                 "site": {
-                    "family": "carbon",
+                    "family": "carbon feedstock",
+                    "family_word": "carbon",
                     "readings": [
-                        { "target": "B", "line": "B · 140 m N — rich carbon_ore pocket" }
+                        { "target": "B", "family": "carbon", "line": "B · 140 m N — rich carbon_ore pocket" }
                     ]
                 }
             }),
@@ -19328,7 +19329,7 @@ mod tests {
                 "height": 28,
                 "ground": {
                     "sites": [
-                        { "venue": "commons", "site": "Freeport Commons", "here": false, "best": null, "best_line": "", "tenure": "open" }
+                        { "venue": "commons", "site": "Freeport Commons", "here": false, "best_family": null, "open_block_count": 16 }
                     ]
                 }
             }),
@@ -21132,9 +21133,9 @@ mod tests {
                         "letter": "A",
                         "site": "Freeport Commons",
                         "venue": "commons",
-                        "tenure": "open",
+                        "open_block_count": 16,
                         "here": false,
-                        "best": "carbon"
+                        "best_family": "carbon"
                     }]
                 }
             }),

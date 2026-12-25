@@ -266,18 +266,10 @@ impl QuestSurfaceMiningStatus {
         }
     }
 
-    /// True when a reading/site text mentions the quest's target ore or recommended wash family.
+    /// True for the ore that this quest wants: the `family` of a reading, the `best_family` of a site.
     #[must_use]
-    pub fn matches_ore_text(&self, text: &str) -> bool {
-        if text.is_empty() {
-            return false;
-        }
-        let low = text.to_ascii_lowercase();
-        let slug = self.target_ore_slug.to_ascii_lowercase();
-        let spaced = slug.replace('_', " ");
-        let fam = self.recommended_family.to_ascii_lowercase();
-        (!slug.is_empty() && (low.contains(&slug) || low.contains(&spaced)))
-            || (!fam.is_empty() && low.contains(&fam))
+    pub fn wants(&self, family: &Value) -> bool {
+        family.as_str() == Some(self.recommended_family.as_str())
     }
 
     /// Pick the best non-`here` landing site from a live `body.ground` frame:
@@ -289,24 +281,21 @@ impl QuestSurfaceMiningStatus {
         ground_frame: &Value,
     ) -> Option<QuestGroundSiteRecommendation> {
         let sites = ground_frame.pointer("/ground/sites")?.as_array()?;
-        let parse_site = |item: &Value| -> Option<(String, String, bool, String, String, String)> {
+        let parse_site = |item: &Value| -> Option<(String, String, bool, bool, bool)> {
             let venue = str_field(item, "venue");
             if venue.is_empty() {
                 return None;
             }
             let site_name = str_field(item, "site");
             let here = bool_field(item, "here");
-            let best = str_field(item, "best");
-            let best_line = str_field(item, "best_line");
-            let tenure = str_field(item, "tenure");
-            Some((venue, site_name, here, best, best_line, tenure))
+            let wanted = self.wants(&item["best_family"]);
+            Some((venue, site_name, here, wanted, has_free_block(item)))
         };
         let parsed: Vec<_> = sites.iter().filter_map(parse_site).collect();
 
-        if let Some((venue, site_name, here, _, _, _)) =
-            parsed.iter().find(|(_, _, here, best, best_line, _)| {
-                !*here && (self.matches_ore_text(best_line) || self.matches_ore_text(best))
-            })
+        if let Some((venue, site_name, here, _, _)) = parsed
+            .iter()
+            .find(|(_, _, here, wanted, _)| !*here && *wanted)
         {
             return Some(QuestGroundSiteRecommendation {
                 venue: venue.clone(),
@@ -320,9 +309,9 @@ impl QuestSurfaceMiningStatus {
         }
 
         for preferred in ["commons", "ahuna"] {
-            if let Some((venue, site_name, here, _, _, _)) = parsed
+            if let Some((venue, site_name, here, _, _)) = parsed
                 .iter()
-                .find(|(v, _, here, _, _, _)| !*here && v.eq_ignore_ascii_case(preferred))
+                .find(|(v, _, here, _, _)| !*here && v.eq_ignore_ascii_case(preferred))
             {
                 return Some(QuestGroundSiteRecommendation {
                     venue: venue.clone(),
@@ -338,11 +327,9 @@ impl QuestSurfaceMiningStatus {
 
         parsed
             .into_iter()
-            .find(|(_, _, here, _, _, tenure)| {
-                !*here && tenure.to_ascii_lowercase().contains("open")
-            })
+            .find(|(_, _, here, _, free)| !*here && *free)
             .map(
-                |(venue, site_name, here, _, _, _)| QuestGroundSiteRecommendation {
+                |(venue, site_name, here, _, _)| QuestGroundSiteRecommendation {
                     site_name: if site_name.is_empty() {
                         venue.clone()
                     } else {
@@ -374,28 +361,29 @@ impl QuestSurfaceMiningStatus {
     }
 
     /// Return the first matching reading target (`"A"`, `"B"`, etc.) from a live `site.map`
-    /// frame whose ore family or reading text matches this quest's target ore.
+    /// frame of the ore that this quest wants.
     #[must_use]
     pub fn first_matching_site_reading(&self, site_frame: &Value) -> Option<String> {
-        let family = site_frame
-            .pointer("/site/family")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let family_matches = !self.recommended_family.is_empty()
-            && family.eq_ignore_ascii_case(&self.recommended_family);
+        let family_matches = self.wants(&site_frame["site"]["family_word"]);
         let readings = site_frame.pointer("/site/readings")?.as_array()?;
         for item in readings {
             let target = str_field(item, "target");
             if target.is_empty() {
                 continue;
             }
-            let line = str_field(item, "line");
-            if family_matches || self.matches_ore_text(&line) {
+            if family_matches || self.wants(&item["family"]) {
                 return Some(target);
             }
         }
         None
     }
+}
+
+/// Whether a site of the ground chart has a block that nobody claims.
+#[must_use]
+pub fn has_free_block(site: &Value) -> bool {
+    let count = |key: &str| site[key].as_u64().unwrap_or(0);
+    count("open_block_count") > 0 || count("commons_block_count") > 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -5808,8 +5796,8 @@ mod tests {
         let scanned_ground = json!({
             "ground": {
                 "sites": [
-                    { "venue": "commons", "site": "Freeport Commons", "here": false, "tenure": "open", "best": "", "best_line": "Your readings: none." },
-                    { "venue": "ahuna", "site": "Ahuna Flank", "here": false, "tenure": "open", "best": "carbon_ore", "best_line": "Your readings: carbon_ore rich." }
+                    { "venue": "commons", "site": "Freeport Commons", "here": false, "open_block_count": 16, "best_family": null },
+                    { "venue": "ahuna", "site": "Ahuna Flank", "here": false, "open_block_count": 16, "best_family": "carbon" }
                 ]
             }
         });
@@ -5824,8 +5812,8 @@ mod tests {
         let unscanned_ground = json!({
             "ground": {
                 "sites": [
-                    { "venue": "occator", "site": "Occator Rim", "here": false, "tenure": "open", "best": "", "best_line": "Your readings: none." },
-                    { "venue": "commons", "site": "Freeport Commons", "here": false, "tenure": "open", "best": "", "best_line": "Your readings: none." }
+                    { "venue": "occator", "site": "Occator Rim", "here": false, "open_block_count": 16, "best_family": null },
+                    { "venue": "commons", "site": "Freeport Commons", "here": false, "open_block_count": 16, "best_family": null }
                 ]
             }
         });

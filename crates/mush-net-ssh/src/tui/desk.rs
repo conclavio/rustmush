@@ -249,6 +249,8 @@ pub struct DeskState<T> {
     missing: Option<String>,
     /// The last [`DeskTab::ran_out`] that the desk has asked about.
     ran_out: Option<i64>,
+    /// When to read the lists again after an act that lands a moment after its command.
+    lands: Option<i64>,
     /// What a second Enter sends, and the second from which it is a first one again.
     armed: Option<(Press, i64)>,
     /// The lists of the tabs from which an act of a row went out, until they have been read again.
@@ -331,10 +333,11 @@ impl<T: DeskTab> DeskState<T> {
     /// also where this clock and the server's differ.
     pub fn run_out(&mut self, feeds: DeskFeeds<'_>) -> Vec<PortSections> {
         let ran_out = self.open.then(|| self.tab.ran_out(feeds)).flatten();
-        if ran_out <= self.ran_out {
+        let landed = self.lands.take_if(|at| *at <= feeds.now).is_some();
+        if ran_out <= self.ran_out && !landed {
             return Vec::new();
         }
-        self.ran_out = ran_out;
+        self.ran_out = self.ran_out.max(ran_out);
         self.shown()
     }
 
@@ -570,6 +573,10 @@ impl<T: DeskTab> DeskState<T> {
             return out;
         };
         if armed.as_ref() == Some(&press) {
+            // No hint tells that the loans of a rig are there.
+            if press.command.ends_with("/permissions go") {
+                self.lands = Some(feeds.now.saturating_add(2));
+            }
             out.commands.push(press.command);
             out.refresh = self.shown();
             if matches!(line, DeskLine::Row(_)) {
