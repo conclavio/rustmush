@@ -46,6 +46,40 @@ namespace TacSim.Tests
             foreach (string line in lines) _coord.SimulateServerSystemLineForTests(line);
         }
 
+        /// <summary>A command that nobody gave would fill the log and end an open void offer (doc 53 unit CL.41).</summary>
+        [Test]
+        public void NoWindowSendsACommandWhenItOpens()
+        {
+            var hud = _coord.Hud;
+            hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+            foreach (TradeTerminalTab tab in Enum.GetValues(typeof(TradeTerminalTab))) hud.SwitchTradeTerminalTab(tab);
+            foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab)))
+            {
+                hud.SceneIntelModal.SetOpen(true);
+                hud.SceneIntelModal.SelectTab(tab);
+            }
+            foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) hud.SocialModal.SetOpen(true, tab);
+            hud.QuestJournal.SetOpen(true);
+            hud.InventoryModal.SetOpen(true);
+            hud.GroundChart.SetOpen(true);
+            hud.SolarMap.SetOpen(true);
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void ALetterDoesNotStandOnTheWallOfTheStation()
+        {
+            _coord.StationWorld.BuildStation(null, "neighborhood.ceres_freeport");
+            _coord.StationWorld.HighlightActiveRoom("room.c04_concourse");
+            string Walls() => string.Join("\n", _coord.StationWorld.GetComponentsInChildren<TMPro.TextMeshPro>(true).Select(wall => wall.text));
+            Server("The next shuttle leaves at noon.");
+            StringAssert.Contains("The next shuttle leaves at noon.", Walls());
+            _coord.SimulateServerSystemLineForTests("From: Kira", playerText: PlayerText.Part);
+            _coord.SimulateServerSystemLineForTests("Meet me at the lock.", playerText: PlayerText.Whole);
+            StringAssert.DoesNotContain("Kira", Walls());
+            StringAssert.DoesNotContain("Meet me", Walls());
+        }
+
         [Test]
         public void NoTabAsksByItselfForWhatIsOnlyRead()
         {
