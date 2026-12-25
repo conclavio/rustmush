@@ -2871,7 +2871,7 @@
       {#if modal === "trade" || modal === "sailing"}
         <header class="mhead">
           <div>
-            <h2>{sailsWithoutPort ? "SAILING PLAN & ROUTE" : trade.venueLabel.toUpperCase()}</h2>
+            <h2>{(sailsWithoutPort ? "Sailing Plan & Route" : trade.venueLabel).toUpperCase()}</h2>
             <span class="sub">Liquid Balance: <strong class="cr">{trade.creditsText}</strong></span>
           </div>
           <div class="tab-switch">
