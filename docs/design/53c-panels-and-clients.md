@@ -2892,6 +2892,19 @@ by one act (Q-53-8).
 - **Expensive to reverse:** no.
 - **Ruled 2026-12-23: at the default.**
 
+**Seven more rules came with a review of the panels from outside.** All were ruled on 2026-12-24, at the default, and none
+is expensive to reverse. The number of the finding stands behind each:
+- **Q-53-39 — What does `+bay` tell somebody who only stands by a hull, or is held aboard her?** What the panel tells
+  them: condition, sections and parts. No quote, and nothing of her hold (R1-02-01).
+- **Q-53-40 — May a seat of a locked roster be taken up again after its offer lapsed?** Yes, as long as the operation
+  runs (R1-04-02).
+- **Q-53-41 — May a locked roster be locked a second time?** No (R1-04-04).
+- **Q-53-42 — When does a defender read the notice of an operation?** From its activation on, and not while it is only
+  declared. Whoever is offered a seat sees that seat before (R1-04-06).
+- **Q-53-43 — Is the Concord Fleet's own relay pair a private pair?** No. Nobody is offered to discover it (R1-03-03).
+- **Q-53-44 — Do the keys of the bridge do the same on all three clients?** Yes (R1-08-08). `help space` has the table.
+- **Q-53-45 — Who closes a vault that staff have frozen?** Staff alone (R1-03-04).
+
 **Decided here, and cheap to change:**
 - Somebody who is offered a seat reads the unit, the NPC and the task, because they are asked to consent.
 - A seat offer stands 28 IC days. The owner's rule for a wait on a player
