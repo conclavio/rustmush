@@ -4098,7 +4098,7 @@ namespace TacSim.UI
         // ---- The books: what the feeds brought for the History tab, and for the advisor on the Industry tab
 
         private readonly PortFeedPane _booksFeed = new PortFeedPane(TacSimMarketBooks.Feed, BookSections);
-        private static readonly string[] BookSections = { "obligations", "my_listings", "my_orders" };
+        private static readonly string[] BookSections = { "obligations", "my_listings", "my_orders", "my_sales" };
         private readonly PortFeedPane _pricesFeed = new PortFeedPane(TacSimMarketBooks.Feed, "market_history", "order_depth");
         private readonly PortFeedPane _provingFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
         private readonly PortFeedPane _reportFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
@@ -4158,7 +4158,7 @@ namespace TacSim.UI
                 return true;
             }
             bool prices = Fresh(_pricesFeed, "market_history", "market_history") | Fresh(_pricesFeed, "order_depth", "order_depth");
-            bool books = Fresh(_booksFeed, "obligations", "obligations") | Fresh(_booksFeed, "my_listings", "my_listings") | Fresh(_booksFeed, "my_orders", "my_orders");
+            bool books = Fresh(_booksFeed, "obligations", "obligations") | Fresh(_booksFeed, "my_listings", "my_listings") | Fresh(_booksFeed, "my_orders", "my_orders") | Fresh(_booksFeed, "my_sales", "my_sales");
             bool treasury = false;
             foreach (string list in TacSimTreasury.Lists) treasury |= Fresh(_treasuryFeed, list, "treasury/" + list);
             if (treasury)
@@ -4205,7 +4205,8 @@ namespace TacSim.UI
                         ? $"{listings.Long("open_listing_count")}/{TacSimFeedWords.Of(listings, "max_listings")} listings"
                         : string.Empty,
                     Listings = TacSimMarketBooks.ListingsOf(listings, listingsView.Frame),
-                    Quotes = TacSimMarketBooks.OrdersOf(orders.Data)
+                    Quotes = TacSimMarketBooks.OrdersOf(orders.Data),
+                    Sales = TacSimMarketBooks.SalesOf(_booksFeed.View("my_sales").Data)
                 };
                 // A frame tells the time at which it was made, so its times are reckoned once, when it comes. A hint can bring
                 // one of the lists alone.
@@ -4629,6 +4630,21 @@ namespace TacSim.UI
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-8f, -4f));
             }
             Line("OrdersLine", "my_orders", "You have no orders.");
+
+            foreach (var sale in personalDesk.Sales)
+            {
+                var card = CreateCardRow(_bookCardsRoot, $"SaleCard_{sale.SaleId}", new Color(0.09f, 0.19f, 0.30f, 0.95f), 40f);
+                var lbl = CreateText(card.transform, $"[SALE #{sale.SaleId}] {sale.Summary} · waits for its goods{Because(sale.AskAgain)}",
+                    11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
+                FitWords(lbl);
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(sale.AskAgain.Offered ? -136f : -10f, -2f));
+                if (!sale.AskAgain.Offered) continue;
+                var btn = CreateBookButton(card.transform, "my_sales", "ASK AGAIN", "CONFIRM ASK", new Color(0.18f, 0.36f, 0.48f),
+                    $"Press again to ask again for the hand-over of sale #{sale.SaleId}. It pays nothing.", sale.AskAgainCommand);
+                if (!sale.AskAgain.Interactable) btn.interactable = false;
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-8f, -4f));
+            }
+            Line("SalesLine", "my_sales", "No sale of yours waits for its goods.");
         }
 
         /// <summary>The digest of what the cards of the Industry tab show now. Null when they show nothing.</summary>

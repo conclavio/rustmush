@@ -178,6 +178,6 @@ it("makes no button and no command of what somebody wrote", async () => {
   await open();
   expect(squad().split(forged)).toHaveLength(3);
   expect(screen.queryByRole("button", { name: /#42|seat9/ })).toBeNull();
-  expect(server.app.tacsim.chatOffers).toEqual([]);
+  expect(server.app.offers.buttons).toEqual([]);
   expect(server.commands).toEqual([]);
 });

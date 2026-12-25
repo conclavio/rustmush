@@ -69,6 +69,7 @@
   import type { StagedWorkspaceFile } from "$lib/content/workspace-pr";
   import HealButton from "./HealButton.svelte";
   import RegionBiomePanel from "./RegionBiomePanel.svelte";
+  import { labelLines } from "$lib/labels";
   import OuterBodiesStudio from "./OuterBodiesStudio.svelte";
   import StorefrontEconomicsPanel from "./StorefrontEconomicsPanel.svelte";
   import CorridorVoyageSimPanel from "./CorridorVoyageSimPanel.svelte";
@@ -115,6 +116,9 @@
   );
   const corridorMap = $derived(
     hasCorridorNetwork ? buildCorridorMapLayout(documentJson, 620, 260) : null,
+  );
+  const nodeLines = $derived(
+    labelLines((corridorMap?.nodes ?? []).map((node) => ({ x: node.x + 8, y: node.y + 3, text: node.label, size: 9.5 }))),
   );
   const arbitrageRows = $derived(
     hasCorridorNetwork
@@ -427,7 +431,7 @@
             </g>
           {/each}
 
-          {#each corridorMap.nodes as node (node.id)}
+          {#each corridorMap.nodes as node, at (node.id)}
             {@const targetId = node.portId ?? node.id}
             {@const isSel = selectedId === targetId}
             <g
@@ -457,7 +461,7 @@
               />
               <text
                 x={node.x + 8}
-                y={node.y + 3}
+                y={nodeLines[at]}
                 fill={isSel ? "#ffffff" : "#c9d1d9"}
                 font-size="9.5"
                 font-weight={node.isHub ? "600" : "400"}
@@ -2127,8 +2131,6 @@
     display: flex;
     flex-direction: column;
     border-bottom: 1px solid var(--border, #2a2f3a);
-    max-height: 70%;
-    min-height: 320px;
   }
 
   .corridor-filter-bar {
@@ -2157,13 +2159,12 @@
 
   .corridor-columns {
     display: grid;
-    grid-template-columns: 270px 1fr;
-    flex: 1;
-    min-height: 0;
+    grid-template-columns: 270px minmax(0, 1fr);
   }
 
   .entry-list {
     border-right: 1px solid var(--border, #2a2f3a);
+    max-height: 520px;
     overflow-y: auto;
     padding: 0.45rem;
     display: flex;
@@ -2211,6 +2212,7 @@
   }
 
   .entry-inspector {
+    max-height: 520px;
     padding: 0.65rem;
     overflow-y: auto;
     display: flex;

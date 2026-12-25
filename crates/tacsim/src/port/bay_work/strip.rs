@@ -21,7 +21,7 @@
 //!   when it is ordered, but written to it only when its mint has landed (`land_mint`, from
 //!   the port tick's settle), so a mint given up destroys nothing. The command writes the owed
 //!   act and nothing else; the tick submits it (doc 36a §5.4).
-//! - **Room** (doc 36a P2-4): the bulk a strip or a scrap lays in the hold (`structural_alloys`;
+//! - **Room** (doc 36a P2-4): the bulk a strip lays in the hold (`structural_alloys`;
 //!   a part is a lot of its own kind and takes no governed room) must fit the hold as it stands
 //!   by [`crate::port::market::PortCapacity`]'s rule, read before any plan is owed
 //!   (`hold_takes`) and again in the mint's prepare from the plan the offer carries.
@@ -42,7 +42,7 @@ use mush_inventory::record::EndpointRef;
 use mush_market::{CapacityProvider, CapacityReadError, CapacityRefusal};
 use mush_tactics::field_ops::{
     ComponentCondition, CustodyTitleStatus, ProvenanceLegalityStatus, StripAuthorization,
-    WorkshopBook, assess_tactical_unit,
+    WorkshopBook, WorkshopError, assess_tactical_unit,
 };
 use smol_str::SmolStr;
 
@@ -351,7 +351,12 @@ pub(crate) fn plan_strip(
             None,
             at_ic,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match e {
+            WorkshopError::CannotStripDestroyedComponent { component, .. } => {
+                format!("The {component} is destroyed: there is nothing left to take off.")
+            }
+            e => e.to_string(),
+        })?;
     // The change is checked here and written when the mint lands (`land_mint`).
     mush_tactics::field_ops::ic_condition_plan(
         before,
@@ -743,8 +748,7 @@ pub(crate) fn plan_scrap(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Result<
         Some(SmolStr::new_static("tacsim.bay.scrap")),
     )
     .map_err(|e| e.to_string())?;
-    // The operator's storefront takes what the holder sells it (the scrap vault is uncapped).
-    hold_takes(ctx, stores, &lots, &[])?;
+    // No room is asked for: neither the scrap vault nor the operator's stores have a limit.
     // Doc 41 cut RS.9a: what the scrap mints is a source in the matter census, counted when its
     // lots land (`scrap::land`).
     let part_kg = lots
@@ -837,7 +841,6 @@ pub(crate) fn plan_return(
     }
     let act_no = super::next_act(ctx, &record);
     let lots = bulk_lots(hull, act_no, &terms)?;
-    hold_takes(ctx, stores, &lots, &[])?;
     let settle = super::scrap::Settlement {
         credit_minor: credit,
         operator: operator.0,

@@ -11,7 +11,9 @@
 //!   the price and pinning the state it was made on (the core's title revision; for a hull, hers
 //!   and the digest of her parts). Nothing moves and nothing is held. It stands 28 IC days (the
 //!   owner's floor for any wait on a player), until withdrawn, replaced or taken.
-//! * **the acceptance** (`+core/accept <core or hull>=go`, the buyer's act) binds three closed
+//! * **the acceptance** (`+core/accept <core or hull>=<price>.<made> go`, the buyer's act) names the
+//!   terms that the buyer was shown (`accept_command`), so another offer made since is never paid
+//!   for unseen. It binds three closed
 //!   legs in one coordinator union, and removes the offer in the same transaction:
 //!   - the economy's closed resale plan (`EconomyRequest::CoreResale`): the buyer's own credit
 //!     account pays the price, **at acceptance**, split to the seller, the venue's cut and the
@@ -86,14 +88,14 @@ pub const RESALE_HELP: &str = concat!(
     "for 28 days. Name your ship instead to offer her with the core fitted in her: both titles\n",
     "and her hold pass together. price is in centicredits; the venue takes 3% and the Registry 1%.\n",
     "+core/offer <core>=withdraw  withdraws it.  +core/offers  lists offers to and from you.\n",
-    "+core/accept <core>  shows an offer made to you. To buy it, paying from your own credit\n",
-    "account as the core and its title pass to you, type: +core/accept <core>=go"
+    "+core/accept <core>  shows an offer made to you, and the command that buys it on those terms.\n",
+    "You pay from your own credit account as the core and its title pass to you."
 );
 /// The offer's grammar.
 pub const RESALE_OFFER_USAGE: &str =
     "Usage: +core/offer <core or ship>=<player> price=<n>, or +core/offer <core or ship>=withdraw";
 /// The acceptance's grammar.
-pub const RESALE_ACCEPT_USAGE: &str = "Usage: +core/accept <core or ship>[=go]";
+pub const RESALE_ACCEPT_USAGE: &str = "Usage: +core/accept <core or ship>";
 /// No resale on this world.
 pub const RESALE_OFF: &str = "Governed cores do not change hands between players on this world.";
 /// Neither a governed core nor a cored ship of the seller's.
@@ -140,8 +142,11 @@ pub const RESALE_QUOTE: &str =
 /// The quote of a cored hull (`{seller}`, `{name}`, `{core}`, `{price}`).
 pub const RESALE_QUOTE_HULL: &str =
     "{seller} offers you the {name}, her hold and her core #{core}, for {price}, cuts included.";
-/// How to buy (`{core}`).
-pub const RESALE_HOW: &str = "Your money leaves your account only as it passes to you. To buy it, type: +core/accept #{core}=go";
+/// How to buy (`{command}`, from `accept_command`).
+pub const RESALE_HOW: &str =
+    "Your money leaves your account only as it passes to you. To buy it, type: {command}";
+/// The command named the terms of an offer that is not the standing one (`{price}`, `{object}`).
+pub const RESALE_OTHER_TERMS: &str = "Nothing is paid: that offer has other terms now, and the price is {price}. For them, type: +core/accept #{object}";
 /// The buyer cannot pay (`{price}`).
 pub const RESALE_SHORT: &str = "Your credit account cannot cover {price}.";
 /// No account to pay from.
@@ -516,6 +521,9 @@ struct OfferParameters {
 #[serde(deny_unknown_fields)]
 struct AcceptParameters {
     core: u32,
+    /// The terms that the buyer accepts: the offer's price, and when it was made.
+    price_minor: i64,
+    made_ic: i64,
 }
 
 /// **The offer a character is projected** for either act: to any player, about themselves; the
@@ -575,6 +583,12 @@ fn draft(
 const OBJECT: mush_core::ProjectedParameterKind = mush_core::ProjectedParameterKind::Integer {
     minimum: 1,
     maximum: 4_294_967_295,
+};
+
+/// A price or a moment, as a projected parameter.
+const POSITIVE: mush_core::ProjectedParameterKind = mush_core::ProjectedParameterKind::Integer {
+    minimum: 1,
+    maximum: i64::MAX,
 };
 
 fn self_actor(inv: &ActionInvocation) -> bool {
@@ -713,14 +727,7 @@ impl ActionProvider for OfferProvider {
             &[
                 ("object", true, OBJECT),
                 ("buyer", false, OBJECT),
-                (
-                    "price_minor",
-                    false,
-                    mush_core::ProjectedParameterKind::Integer {
-                        minimum: 1,
-                        maximum: i64::MAX,
-                    },
-                ),
+                ("price_minor", false, POSITIVE),
                 (
                     "withdraw",
                     false,
@@ -837,6 +844,7 @@ impl ActionProvider for AcceptProvider {
             if offer.check().is_err()
                 || offer.core != core
                 || offer.buyer != buyer
+                || (offer.price_minor, offer.made_ic) != (p.price_minor, p.made_ic)
                 || world.world_ic_now().at > offer.lapses_ic
             {
                 return Err(fail());
@@ -950,7 +958,11 @@ impl ActionProvider for AcceptProvider {
             (&self.action, &self.outcome),
             query,
             engine,
-            &[("core", true, OBJECT)],
+            &[
+                ("core", true, OBJECT),
+                ("price_minor", true, POSITIVE),
+                ("made_ic", true, POSITIVE),
+            ],
             (
                 "tacsim-core-accept",
                 "Accept a core offer",
@@ -1289,6 +1301,18 @@ pub(crate) fn check_accept(
     Ok(())
 }
 
+/// **The command that takes up `offer` on its terms.** It names the price and when the offer was made,
+/// as the seller can make another at any moment.
+pub(crate) fn accept_command(offer: &ResaleOffer) -> String {
+    let object = offer.hull.as_ref().map_or(offer.core, |hull| hull.hull);
+    format!("+core/accept {object}={} go", terms_of(offer))
+}
+
+/// What tells one offer of a core from the next.
+fn terms_of(offer: &ResaleOffer) -> String {
+    format!("{}.{}", offer.price_minor, offer.made_ic)
+}
+
 /// The core an acceptance names: the core itself, or the ship an offer sells it with.
 fn offered_core(ctx: &Ctx<'_>, host: &ResaleHost, object: ObjId) -> Option<ObjId> {
     if offer_of(ctx, host, object).is_some() {
@@ -1403,10 +1427,13 @@ fn offer(ctx: &mut Ctx<'_>, host: &ResaleHost) -> Result<(), CmdError> {
 
 fn accept(ctx: &mut Ctx<'_>, host: &ResaleHost) -> Result<(), CmdError> {
     let raw = ctx.args.raw().trim().to_owned();
-    let (target, go) = match raw.split_once('=') {
-        Some((target, word)) if word.trim().eq_ignore_ascii_case("go") => (target.trim(), true),
-        Some(_) => return Err(CmdError::msg(RESALE_ACCEPT_USAGE)),
-        None => (raw.as_str(), false),
+    let (target, rest) = raw.split_once('=').unwrap_or((&raw, "go"));
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    // Without the terms that the buyer was shown, or without `go`, it only shows those that stand.
+    let accepted = match words.as_slice() {
+        [_] => None,
+        [terms, go] if go.eq_ignore_ascii_case("go") => Some(*terms),
+        _ => return Err(CmdError::msg(RESALE_ACCEPT_USAGE)),
     };
     let object = object_of(target).ok_or_else(|| CmdError::msg(RESALE_ACCEPT_USAGE))?;
     let buyer = ctx.actor;
@@ -1415,16 +1442,22 @@ fn accept(ctx: &mut Ctx<'_>, host: &ResaleHost) -> Result<(), CmdError> {
     let offer = offer_of(ctx, host, core)
         .filter(|o| o.buyer == buyer)
         .ok_or_else(|| CmdError::msg(RESALE_NO_OFFER))?;
-    check_accept(ctx, host, buyer, &offer).map_err(CmdError::msg)?;
     let price = crate::port::coop::money_minor(ctx, offer.price_minor);
-    if go {
+    if accepted.is_some_and(|terms| terms != terms_of(&offer)) {
+        let line = RESALE_OTHER_TERMS.replace("{price}", &price);
+        return Err(CmdError::msg(
+            line.replace("{object}", &object.0.to_string()),
+        ));
+    }
+    check_accept(ctx, host, buyer, &offer).map_err(CmdError::msg)?;
+    if accepted.is_some() {
         submit(
             ctx,
             host,
             host.accept.clone(),
             "core_resale_accept",
             core,
-            json!({"core": core.0}),
+            json!({"core": core.0, "price_minor": offer.price_minor, "made_ic": offer.made_ic}),
         )?;
         crate::port::coop::say(ctx, RESALE_ACCEPTING.replace("{core}", &core.0.to_string()));
         return Ok(());
@@ -1456,7 +1489,10 @@ fn accept(ctx: &mut Ctx<'_>, host: &ResaleHost) -> Result<(), CmdError> {
     crate::port::coop::say(ctx, line);
     // Not marked as an offer: this line answers the command a button sends, so a
     // button made from it would only ask the same question again.
-    crate::port::coop::say(ctx, RESALE_HOW.replace("{core}", &core.0.to_string()));
+    crate::port::coop::say(
+        ctx,
+        RESALE_HOW.replace("{command}", &accept_command(&offer)),
+    );
     Ok(())
 }
 
@@ -1532,6 +1568,7 @@ mod tests {
             RESALE_QUOTE,
             RESALE_QUOTE_HULL,
             RESALE_HOW,
+            RESALE_OTHER_TERMS,
             RESALE_SHORT,
             RESALE_NO_ACCOUNT,
             RESALE_NO_PAYEE,

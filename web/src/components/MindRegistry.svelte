@@ -53,5 +53,5 @@
 <style>
   details { margin: .8rem 0; }
   label { display: grid; gap: .25rem; margin: .4rem 0; }
-  input { max-width: 100%; min-width: 0; font: inherit; }
+  input { max-width: 100%; min-width: 0; }
 </style>

@@ -18,7 +18,7 @@
 {#if waiting}
   <div class="ask">
     <SecondPressLine twice={app.twice} />
-    <button type="button" onclick={() => app.press(waiting.sends)}>Confirm</button>
+    <button type="button" onclick={() => app.press(waiting.sends, waiting.names)}>Confirm</button>
     <button type="button" onclick={() => app.twice.disarm()}>Cancel</button>
   </div>
 {/if}

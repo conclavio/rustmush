@@ -560,6 +560,15 @@ impl LineBuffer {
         self.hist_pos.is_some().then(|| self.saved.collect_string())
     }
 
+    /// Forget the line set aside when it is `text`. Whether it was.
+    pub(crate) fn drop_set_aside(&mut self, text: &str) -> bool {
+        let is_it = self.set_aside().is_some_and(|line| line == text);
+        if is_it {
+            self.saved.clear();
+        }
+        is_it
+    }
+
     /// Insert `c` at the cursor. Refused (`false`) for a control character
     /// or forbidden BiDi/line-separator control — the terminal/BiDi injection
     /// vector — or when the line is at [`MAX_LINE_CHARS`] or

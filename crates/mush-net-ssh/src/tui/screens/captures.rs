@@ -422,7 +422,7 @@ fn trade() -> Vec<Capture> {
         .at("port_industry.json"),
         shot("trade-works-quote", "Write the order", |it| {
             exchange(it, b"7");
-            it.go_to("dray ");
+            it.go_to("Dray hull kit ");
             it.press(ENTER);
             it.press(b"jjj");
         })

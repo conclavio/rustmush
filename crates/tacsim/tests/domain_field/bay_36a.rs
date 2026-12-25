@@ -14,7 +14,7 @@ use mush_core::{GOD, ObjId};
 use mush_inventory::LotId;
 use mush_org::PrincipalId;
 use mush_tactics::UnitMutationOp;
-use mush_tactics::field_ops::ComponentCondition;
+use mush_tactics::field_ops::{ComponentCondition, ProvenanceLegalityStatus};
 use serde_json::json;
 use tacsim::port::HullRow;
 use tacsim::port::bay_work::{BayHull, BayHullState, OrderStatus, Right};
@@ -27,8 +27,8 @@ use crate::bay_gc8::{
 };
 use crate::driving_rig::{
     Rig, at_counter, cid, command, drain, fire, handles, hold_pool, hold_vault_of, land,
-    land_quietly, pilot, prospector, reseed_typed, rigs_of, run, seed_hold, seed_lot, station_room,
-    stocked, store, to_ic,
+    land_quietly, pilot, prospector, reseed_typed, rigs_of, run, said, seed_hold, seed_lot,
+    seed_part, station_room, stocked, store, to_ic,
 };
 use crate::field_host_rig::site_record_at;
 
@@ -284,7 +284,7 @@ fn jam_cannon(rig: &mut Rig, hull: ObjId) -> mush_tactics::ComponentId {
 /// destroyed, and its parts with it; berthed at C14, the lessee orders the parts replaced
 /// without the turret's rebuild. The workshop engine would refuse that work at completion (the
 /// host section does not stand) — after the parts were drawn from the hold — so the order is
-/// refused now, with the engine's reason, and no fee is held. Ordered with the rebuild, it is
+/// refused now, with the reason, and no fee is held. Ordered with the rebuild, it is
 /// taken.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn b36a_2_a_doomed_order_is_refused_at_the_counter() {
@@ -320,13 +320,38 @@ async fn b36a_2_a_doomed_order_is_refused_at_the_counter() {
         &format!("+bay/order #{}=replace", escort.0),
     );
     assert!(
-        refused.contains("cannot be done as ordered") && refused.contains("reconstruct"),
+        refused.contains(
+            "That work cannot be done as ordered: the turret is destroyed: order its rebuild with \
+             this work."
+        ),
         "{refused}"
     );
     assert!(
         bay_record(&rig, escort).open().is_none(),
         "nothing was taken: {:?}",
         bay_record(&rig, escort)
+    );
+    // A part from the hold goes in alone, so no rebuild can be ordered with it.
+    let (spare, vault) = (LotId(9_702), hold_vault_of(&rig.tw, &row));
+    seed_part(
+        &mut rig,
+        vault,
+        "tacsim.part.weapon.cannon_105",
+        spare,
+        ComponentCondition::Intact,
+        ProvenanceLegalityStatus::CleanTitle,
+    );
+    let refused = run(
+        &mut rig.tw,
+        pilot,
+        &format!("+bay/fit #{}=cannon {spare}", escort.0),
+    );
+    assert!(
+        refused.contains(
+            "That work cannot be done as ordered: the turret is destroyed: have a workshop \
+             rebuild it first."
+        ),
+        "{refused}"
     );
     // Doc 39 cut IN.6: one part from the workshop's stores an order, so the cannon alone.
     let taken = run(
@@ -652,6 +677,42 @@ async fn b36a_5_b_a_lost_mint_destroys_nothing() {
         hold_pool(&mut rig.tw, vault, "structural_alloys"),
         HOLD_FULL_T
     );
+}
+
+/// 53a B-289: a scrap whose mint is refused every try names the captain's scrap, where the lots were
+/// to go, and never the carrier's hold. A lot already stands under an owed lot's number, so no try
+/// lands.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn b289_a_lost_scrap_names_the_scrap_and_not_the_hold() {
+    let mut rig = stocked();
+    let (pilot, row, spare) = berthed_spare(&mut rig);
+    let vault = hold_vault_of(&rig.tw, &row);
+    let out = run(&mut rig.tw, pilot, &format!("+bay/scrap #{}", spare.0));
+    assert!(out.contains("is broken up"), "{out}");
+    let lot = match bay_record(&rig, spare).owed.map(|owed| owed.kind) {
+        Some(tacsim::port::bay_work::act::OwedKind::Mint { lots, .. }) => lots[0].lot,
+        other => panic!("the scrap's mint is owed: {other:?}"),
+    };
+    seed_lot(&mut rig, vault, "structural_alloys", 1, lot);
+    let mut told = String::new();
+    for _ in 0..10 {
+        if bay_record(&rig, spare).owed.is_none() {
+            break;
+        }
+        let (events, queued) = fire(&mut rig);
+        told.push_str(&said(&rig.tw, &events, pilot));
+        land_quietly(&mut rig, &queued);
+    }
+    let record = bay_record(&rig, spare);
+    assert!(
+        record.owed.is_none() && record.scrapped_ic.is_none(),
+        "{record:?}"
+    );
+    assert!(
+        told.contains("could not be laid into your scrap at ceres; nothing came off her"),
+        "{told}"
+    );
+    assert!(!told.contains("hold"), "{told}");
 }
 
 /// **36a P2-4 (c) — `@inv/dissolve` consults the hold's room.** A tonne of alloy stands as a

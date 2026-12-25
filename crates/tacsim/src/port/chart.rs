@@ -28,6 +28,7 @@ use crate::ephemeris::AU_KM;
 use crate::kepler::ElementRow;
 use crate::pack::{PackEntry, RulesPack};
 use crate::port::burn::{HullSpec, hull_spec_of};
+use crate::port::commission::design_label;
 use crate::port::coop::{helm_of, port_name};
 use crate::port::def::PortDef;
 use crate::port::passage::{
@@ -44,6 +45,7 @@ use crate::port::voyage::{
     Basis, Destination, PassageOptions, basis_with, destinations, match_destination, occupants,
     real_span,
 };
+use crate::services::haul;
 use crate::sky::{Sky, epoch_date};
 use crate::store::TacsimStore;
 
@@ -476,7 +478,7 @@ pub(crate) fn vantage_for_world(w: &World, actor: mush_core::ObjId) -> Result<Va
     Ok(Vantage {
         def,
         body,
-        hull: format!("an empty {unit}"),
+        hull: format!("an empty {}", design_label(w, &unit)),
         spec,
         payload_kg,
         occupants: 1,
@@ -643,10 +645,10 @@ pub(crate) fn sky_lines(
         let mut line = format!("  {}: ", dest.port);
         match loaded {
             Ok(plan) => line.push_str(&format!(
-                "{} at this load ({} t aboard the {}: burn {} t, {} crew-days)",
+                "{} at this load ({} t aboard {}: burn {} t, {} crew-days)",
                 hours_text(w, plan.total_s),
                 v.payload_kg / 1_000,
-                v.hull,
+                hull_words(v),
                 plan.burn_t,
                 plan.crew_days
             )),
@@ -718,6 +720,15 @@ fn chart_window(ctx: &mut Ctx<'_>, word: &str) -> Result<Vec<String>, CmdError> 
     window_lines_for(w, &v, dest, now).map_err(CmdError::msg)
 }
 
+/// The hull planned, in a sentence: `the Salt Moth`, or `an empty Dray-class bulk hauler`.
+fn hull_words(v: &Vantage<'_>) -> String {
+    if v.loaded {
+        format!("the {}", v.hull)
+    } else {
+        v.hull.clone()
+    }
+}
+
 /// **One destination's window** (`+chart <port>`'s lines; doc 19 cut A.3b
 /// factored them out for the `sky.chart` panel): now, then the fastest, the
 /// cheapest and the worst day of the next [`WINDOW_DAYS`] against now, or
@@ -750,10 +761,10 @@ pub(crate) fn format_window_lines_with(
     summary: Option<WindowSummary>,
 ) -> Vec<String> {
     let mut lines = vec![format!(
-        "The window for {} from {}, the {} at {} t, scanned a day at a time over the next {} IC days:",
+        "The window for {} from {}, {} at {} t, scanned a day at a time over the next {} IC days:",
         dest.port,
         port_name(v.def),
-        v.hull,
+        hull_words(v),
         v.payload_kg / 1_000,
         WINDOW_DAYS
     )];
@@ -846,7 +857,7 @@ pub(crate) fn demand_lines_with_sky(
                         "  {} bids {}: list {}, posts {} (+{p} permille; reach {} now against a \
                          median of {}).",
                         org_name(&vendor.org),
-                        bid.good,
+                        haul::label(w, &bid.good),
                         bid.price_major,
                         priced(bid.price_major, p),
                         hours_text(w, reach.now_s),
@@ -856,7 +867,7 @@ pub(crate) fn demand_lines_with_sky(
                 None => format!(
                     "  {} bids {}: list {}, posts {} (no port supplies it).",
                     org_name(&vendor.org),
-                    bid.good,
+                    haul::label(w, &bid.good),
                     bid.price_major,
                     bid.price_major
                 ),

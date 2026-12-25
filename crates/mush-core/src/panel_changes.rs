@@ -67,6 +67,8 @@ impl PanelSectionHandle {
         if let Some(counts) = counts.filter(|counts| !counts.left) {
             *counts.revisions.entry(self.section.clone()).or_default() += 1;
             changes.due.insert(reader);
+            // What changed can be an offer of theirs.
+            w.panel_offers.look(reader);
         }
     }
 

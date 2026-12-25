@@ -89,6 +89,7 @@ use crate::detachment::planning::PlanningHandles;
 use crate::port::def::PortDef;
 use crate::port::map::PortMap;
 use crate::port_tick::Reads;
+use crate::services::haul;
 use crate::store::{TacsimStore, put_bay_hull, put_moved_hull};
 
 /// **What a right may do** (Q-36-33).
@@ -242,6 +243,41 @@ fn stores_of<'w>(w: &'w World, facility: &Facility) -> Option<&'w crate::port::m
         .into_iter()
         .find(|(id, _, _)| id == port)?;
     map?.vendors.get(&def.workshop.as_ref()?.operator)
+}
+
+/// **One job in words**: `unjam turret.cannon`, `rearm hull.cannon (10 rounds, 10 of 105 mm HE
+/// rounds)`. The section or part is the word that `+bay/order` takes; a part whose lot is known
+/// goes by its name, since no command takes that lot any more. The lot may be the hold's or the
+/// workshop's, so the words do not say whose.
+pub(crate) fn job_words(w: &World, hull: ObjId, job: &BayJob) -> String {
+    let on = job.target();
+    match job {
+        BayJob::Rearm {
+            rounds,
+            good: Some(good),
+            units,
+            ..
+        }
+        | BayJob::Magazine {
+            rounds,
+            good,
+            units,
+            ..
+        } => format!(
+            "rearm {on} ({rounds} rounds, {})",
+            haul::units_of(w, *units, good)
+        ),
+        BayJob::Rearm { rounds, .. } => format!("recharge {on} ({rounds} rounds)"),
+        BayJob::Replace {
+            component,
+            lot: Some(_),
+        } => {
+            let part = part_price(w, hull, component)
+                .map_or_else(|| "a part".to_owned(), |(_, label, _)| label);
+            format!("fit {on} with {part}")
+        }
+        _ => format!("{} {on}", job.kind_word()),
+    }
 }
 
 /// **The part a slot stocks as and its catalogue price** (doc 39 cut IN.1, IN.6): the good, its
@@ -466,7 +502,7 @@ fn workshop_refusal(w: &World, hull: ObjId, facility: &Facility, job: &BayJob) -
         BayJob::Rebuild { .. } => {
             format!("{name}'s {short} is wrecked: a workshop must rebuild it")
         }
-        _ => format!("{name}'s {} needs a workshop", job.describe()),
+        _ => format!("{name}'s {} needs a workshop", job_words(w, hull, job)),
     };
     let names = workshop_names(w, facility.site.as_ref());
     match names.split_last() {
@@ -762,7 +798,7 @@ fn right_by(
 }
 
 /// The right that lets `right` do every job in `jobs` (repair and rearm separately).
-fn allowed(right: Right, jobs: &[QuotedJob]) -> Result<(), String> {
+fn allowed(w: &World, hull: ObjId, right: Right, jobs: &[QuotedJob]) -> Result<(), String> {
     for job in jobs {
         let act = if job.job.is_repair() {
             Act::Repair
@@ -772,7 +808,7 @@ fn allowed(right: Right, jobs: &[QuotedJob]) -> Result<(), String> {
         if !permits(right, act) {
             return Err(format!(
                 "Your right over that hull does not reach `{}`.",
-                job.job.describe()
+                job_words(w, hull, &job.job)
             ));
         }
     }
@@ -1155,8 +1191,8 @@ fn hold_carries(ctx: &impl Reads, vault: VaultId, goods: &[GoodUnits]) -> Result
             .map_err(|_| "The carrier's hold cannot be read.".to_owned())?;
         if have < row.units {
             return Err(format!(
-                "The work draws {} {} from the carrier's hold, which carries {have}.",
-                row.units, row.good
+                "The work draws {} from the carrier's hold, which carries {have}.",
+                haul::units_of(ctx.world(), row.units, &row.good)
             ));
         }
     }
@@ -1697,7 +1733,7 @@ fn plan_order(
     if picked.len() > MAX_ORDER_JOBS {
         return Err("Too many jobs for one order; order them in parts.".to_owned());
     }
-    allowed(*right, &picked)?;
+    allowed(ctx.world(), hull, *right, &picked)?;
     // Doc 36a P0-6: the work is run through the workshop engine on a throwaway book now, as
     // `complete` will run it, so an order the engine would refuse then (a part in a section
     // that does not stand, ordered without its rebuild) is refused before the escrow.
@@ -2504,7 +2540,11 @@ fn complete(ctx: &mut Ctx<'_>, hull: ObjId) {
         record.bale = Some(after);
     }
     put_bay_hull(ctx, &record);
-    let words: Vec<String> = order.jobs.iter().map(|j| j.job.describe()).collect();
+    let words: Vec<String> = order
+        .jobs
+        .iter()
+        .map(|j| job_words(ctx.w, hull, &j.job))
+        .collect();
     ctx.out.sys_to_actor(
         order.requester,
         "tacsim",
@@ -2683,15 +2723,19 @@ fn settle(ctx: &mut Ctx<'_>, hull: ObjId) {
                     hull = hull.0,
                     act = owed.act,
                     op = why,
-                    "tacsim: a bay mint was refused every try; no lot was laid in the hold and \
-                     nothing came off the hull"
+                    "tacsim: a bay mint was refused every try; no lot was laid and nothing came \
+                     off the hull"
+                );
+                // What is scrapped or returned goes to the holder's scrap, never into a hold.
+                let into = settle.as_ref().map_or_else(
+                    || "the carrier's hold".to_owned(),
+                    |settle| format!("your scrap at {}", settle.venue),
                 );
                 ctx.out.sys_to_actor(
                     owed.by,
                     "tacsim",
                     format!(
-                        "The {why} of #{} could not be laid into the carrier's hold; nothing \
-                         came off her.",
+                        "The {why} of #{} could not be laid into {into}; nothing came off her.",
                         hull.0
                     ),
                 );

@@ -530,6 +530,10 @@ async fn port_feed_gates_match_the_commands() {
         "{sortie}"
     );
     assert_eq!(sortie["escort"]["hull_name"], "Poster Moth");
+    assert_eq!(
+        sortie["subject"],
+        "escort Poster Moth on a sortie in Ahuna Flank"
+    );
     crate::port_sample::hold_sample("port_jobs.json", &seen, &[]).expect("the sample");
     let _ = drain(&mut rig.tw);
     let (out, _) = command(&mut rig, guard, &offered(&seen, "+survey/cancel"));

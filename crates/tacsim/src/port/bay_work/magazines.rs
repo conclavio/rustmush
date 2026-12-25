@@ -36,6 +36,7 @@ use super::jobs::{BayJob, QuotedJob};
 use crate::definitions::GoodsTable;
 use crate::definitions::space_mount::DECOY_RACK;
 use crate::port_tick::Reads;
+use crate::services::haul;
 use crate::space::custody;
 
 /// The twin tubes' ammunition: PL.3's `torpedo` good loads it.
@@ -50,7 +51,7 @@ pub const DECOY_AMMUNITION: &str = "tacsim.ammunition.decoy";
 /// **The rearm needs more than her hold and the stores carry**: the good, what the rearm needs,
 /// what her hold carries and what the workshop's stores hold.
 pub const SHORT_OF_ROUNDS: &str =
-    "The rearm needs {need} {good}: her hold carries {hold} and the workshop's stores {store}.";
+    "The rearm needs {need} of {good}: her hold carries {hold} and the workshop's stores {store}.";
 
 /// What to do about it, after a refused order: one short good need not hold up the other work.
 pub const LOAD_OR_ORDER_ALONE: &str = "Buy the rest at a port's market into her hold, or order the other work by name, as `rearm:pdc_dorsal`.";
@@ -224,7 +225,7 @@ pub fn split(
             if in_store < to_buy {
                 return Err(SHORT_OF_ROUNDS
                     .replace("{need}", &need.units.to_string())
-                    .replace("{good}", need.good.as_str())
+                    .replace("{good}", &haul::label(ctx.world(), &need.good))
                     .replace("{hold}", &in_hold.to_string())
                     .replace("{store}", &in_store.to_string()));
             }

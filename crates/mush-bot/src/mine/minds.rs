@@ -1049,6 +1049,8 @@ pub mod core_resale {
     pub const RESALE_QUOTE_HULL: &str = ", cuts included.";
     /// `tacsim::hardware::sale::resale::RESALE_HOW`'s head.
     pub const RESALE_HOW: &str = "Your money leaves your account only as it passes to you";
+    /// `tacsim::hardware::sale::resale::RESALE_OTHER_TERMS`'s head.
+    pub const RESALE_OTHER_TERMS: &str = "that offer has other terms now, and the price is ";
     /// `tacsim::hardware::sale::resale::RESALE_SHORT`'s head.
     pub const RESALE_SHORT: &str = "Your credit account cannot cover ";
     /// `tacsim::hardware::sale::resale::RESALE_NO_ACCOUNT`.
@@ -1590,6 +1592,7 @@ mod tests {
             RESALE_QUOTE,
             RESALE_QUOTE_HULL,
             RESALE_HOW,
+            RESALE_OTHER_TERMS,
             RESALE_SHORT,
             RESALE_NO_ACCOUNT,
             RESALE_NO_PAYEE,

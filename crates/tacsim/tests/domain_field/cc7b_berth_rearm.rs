@@ -195,7 +195,7 @@ async fn cc7b_a_dray_rearms_her_point_defence_from_her_hold_and_the_stores() {
     // The quote: one rearm, three boxes; the short rotary has none.
     let quote = run(&mut rig.tw, pilot, &format!("+bay #{}", hull.0));
     assert!(
-        quote.contains("rearm pdc_dorsal (1500 rounds, 3 pd_box)"),
+        quote.contains("rearm pdc_dorsal (1500 rounds, 3 of point-defense rounds, boxed)"),
         "{quote}"
     );
     assert!(!quote.contains("rearm pdc_ventral"), "{quote}");
@@ -297,7 +297,7 @@ async fn cl13b_a_rearm_draws_her_canisters_from_her_hold_and_the_stores() {
     let bought = 2 * price(&rig, "decoy_canister");
     let quote = run(&mut rig.tw, pilot, &format!("+bay #{}", hull.0));
     assert!(
-        quote.contains("rearm decoys (3 rounds, 3 decoy_canister)"),
+        quote.contains("rearm decoys (3 rounds, 3 of decoy canister, crated)"),
         "{quote}"
     );
     assert!(
@@ -364,7 +364,7 @@ async fn cl13b_a_pilot_with_no_money_is_told_what_her_canisters_cost() {
     let refused = run(&mut rig.tw, pilot, &order);
     let want = SHORT_OF_ROUNDS
         .replace("{need}", &stow.to_string())
-        .replace("{good}", "decoy_canister")
+        .replace("{good}", "decoy canister, crated")
         .replace("{hold}", "0")
         .replace("{store}", "0");
     assert!(refused.contains(&want), "{refused}");
@@ -409,7 +409,7 @@ async fn cl13b_ceres_has_no_canisters_and_stickney_sells_the_yards() {
     let refused = run(&mut rig.tw, pilot, &order("rearm"));
     let want = SHORT_OF_ROUNDS
         .replace("{need}", "2")
-        .replace("{good}", "decoy_canister")
+        .replace("{good}", "decoy canister, crated")
         .replace("{hold}", "0")
         .replace("{store}", "0");
     assert!(
@@ -616,7 +616,7 @@ async fn cc7b_a_rearm_her_hold_and_the_stores_cannot_cover_is_refused() {
     assert!(in_store < 2, "the rig's stores hold fewer than two boxes");
     let want = SHORT_OF_ROUNDS
         .replace("{need}", "3")
-        .replace("{good}", "pd_box")
+        .replace("{good}", "point-defense rounds, boxed")
         .replace("{hold}", "1")
         .replace("{store}", &in_store.to_string());
     assert!(refused.contains(&want), "{refused}");

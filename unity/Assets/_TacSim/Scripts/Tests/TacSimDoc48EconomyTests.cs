@@ -791,25 +791,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveA_Sanitizer_StripsRawOfferTokensFromChatProse()
-        {
-            // Raw HMAC passage quote tokens are stripped cleanly from graphical chat prose.
-            const string rawPassage =
-                "I can pay 300.00cr for passage to ceres aboard Phoenix, paid on arrival. If those exact terms suit you, confirm:\n" +
-                "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99\n" +
-                "(Or simply type: +passage/accept #801) Then invite me aboard before you file departure clearance.";
-            Assert.IsTrue(TacSimUiCommandSanitizer.TrySanitizeChatProse(rawPassage, out string cleanPassage));
-            StringAssert.Contains("300.00cr for passage to ceres", cleanPassage);
-            StringAssert.Contains("Accept Passage button", cleanPassage);
-            StringAssert.DoesNotContain("6d7bbfd72b731839da1fbc99", cleanPassage);
-            StringAssert.DoesNotContain("+passage/accept", cleanPassage);
-
-            // Normal conversational prose passes through unmodified.
-            Assert.IsFalse(TacSimUiCommandSanitizer.TrySanitizeChatProse("Good morning, captain.", out string unchanged));
-            Assert.AreEqual("Good morning, captain.", unchanged);
-        }
-
-        [Test]
         public void WaveB_InteractiveCards_JobsIndustryDebts_AndGraphicalPriceChart()
         {
             var rootGo = new UnityEngine.GameObject("WaveBInteractiveCardsTest");

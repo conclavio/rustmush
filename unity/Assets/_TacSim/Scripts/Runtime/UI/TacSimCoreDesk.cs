@@ -123,8 +123,10 @@ namespace TacSim.UI
                 var withdraw = Act("Withdraw", $"Withdraw your offer of {what} to {other}", $"+core/offer {id}=withdraw", PortGateButton.From(offer, "can_withdraw"));
                 return Line($"You offer {what} to {other} for {cost}. {cuts} {stands}", false, withdraw);
             }
-            var gate = Priced(PortGateButton.From(offer, "can_accept"), cost);
-            var accept = Act("Accept", Deed($"Buy {what} from {other}", $" for {cost}", gate), $"+core/accept {id}=go", gate);
+            // It names the terms that are shown here, so an offer with others is never paid for.
+            string command = offer.Str("accept_command");
+            var gate = Priced(PortGateButton.From(command != null ? offer : JsonNode.Null, "can_accept"), cost);
+            var accept = Act("Accept", Deed($"Buy {what} from {other}", $" for {cost}", gate), command, gate);
             return Line($"{other} offers you {what} for {cost}. {stands}", false, accept);
         }
 

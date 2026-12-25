@@ -449,7 +449,8 @@ fn notify(ctx: &mut Ctx<'_>, who: ObjId, msg: impl Into<String>) {
 /// Tell `who` a line that holds words a player chose, marked as theirs: a
 /// party's name or a role label may copy any line the game prints.
 fn notify_words(ctx: &mut Ctx<'_>, who: ObjId, before: &str, words: &str, after: &str) {
-    ctx.out.player_text_to_actor(who, NS, before, words, after);
+    ctx.out
+        .player_text_to_actor(who, NS, before, words, after, None);
 }
 
 /// Tell every member except `except` a line that holds the party's name —

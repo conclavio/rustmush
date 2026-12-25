@@ -506,6 +506,7 @@ mod tests {
         use crate::surface::excursion::ClaimCursor;
 
         let mut tw = wired_world();
+        test_rig::mint_credit(&mut tw);
         port_map_at_ceres(&mut tw)?;
         let alice = tw.spawn_player("Alice");
         let hull = yard_ship(&mut tw, 1, "Salt Moth", PrincipalId::Object(alice))?;

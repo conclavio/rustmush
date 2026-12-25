@@ -236,7 +236,7 @@ describe("the Squad window on the feeds", () => {
       "Retail tariff: Standard 1.00cr / Priority 5.00cr per 128-byte unit per recipient copy. New traffic defaults to free Deferred.",
     );
     expect(squad()).toContain(
-      "luna_ceres: schedule v0; Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400, now closed; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units. deferred Throttled Link state: Live operator.berth Throttled: an unpaid berth (IC 292523).",
+      "luna_ceres: schedule v0; Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400, now closed; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units. deferred Throttled Link state: Live Throttled since January 4, 0, 09:15: an unpaid berth.",
     );
     expect(squad().split("You cannot send over this link.")).toHaveLength(2);
     const relays = server.frames["port.network"]!["relays"] as { tariff: object | null };
@@ -306,7 +306,7 @@ describe("the Squad window on the feeds", () => {
     expect(acks()[0]!.disabled).toBe(true);
     expect(squad()).toContain("The server did not say whether you can.");
     expect(screen.queryByRole("button", { name: /op12|#9/ })).toBeNull();
-    expect(server.app.tacsim.chatOffers).toEqual([]);
+    expect(server.app.offers.buttons).toEqual([]);
   });
 
   const section = (feed: string, name: string) => server.frames[feed]![name] as { rows: Record<string, unknown>[] };
@@ -424,7 +424,7 @@ describe("the Squad window on the feeds", () => {
     expect(squad().split(reason), "one reason for both").toHaveLength(2);
     expect(squad()).toContain(forged);
     expect(screen.queryByRole("button", { name: /#9/ })).toBeNull();
-    expect(server.app.tacsim.chatOffers).toEqual([]);
+    expect(server.app.offers.buttons).toEqual([]);
   });
 
   it("opens the contact ledger without a command, and reports a contact", async () => {

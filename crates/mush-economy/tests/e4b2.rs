@@ -8383,6 +8383,7 @@ fn cl28c_what_can_be_done_with_a_contract_is_what_the_command_does() {
     let words = |n| mush_economy::condition_text(tw.world(), r.a, &c, n);
     let johnson = format!("attested by Johnson (#{})", r.johnson.0);
     assert_eq!((words(0), words(1)), (Some(johnson.clone()), None));
+    a_clock_goes_by_the_time_that_is_left(tw.world(), r.a, &c);
     let shown = ok(&mut tw, r.a, &format!("@contract/show {id}"));
     assert!(
         shown.contains(&format!("condition 0: {johnson}")),
@@ -8410,6 +8411,81 @@ fn cl28c_what_can_be_done_with_a_contract_is_what_the_command_does() {
     assert_eq!(state(&tw, id), ContractState::Cancelled);
     let may = contract_gates(&mut tw, &players, id);
     assert_eq!(may, [""; 5]);
+}
+
+/// A condition on a clock is worded for people: no number of the server's, and no name of its clock.
+fn a_clock_goes_by_the_time_that_is_left(
+    w: &mush_core::World,
+    who: ObjId,
+    c: &mush_economy::EconomicContract,
+) {
+    use mush_economy::{CadenceId, EconomicClock, EconomicDeadline, TypedCondition};
+    let (utc, ic) = (w.now(), w.game_now_unix());
+    let before = |clock, at| TypedCondition::Before {
+        deadline: EconomicDeadline { clock, at },
+    };
+    let after = |clock| TypedCondition::After {
+        condition: 0,
+        delay: 7_200,
+        clock,
+    };
+    let cadence = EconomicClock::Cadence(CadenceId(3));
+    for (condition, words) in [
+        (
+            before(EconomicClock::RealUtc, utc + 3 * 86_400),
+            "within 3d",
+        ),
+        (before(EconomicClock::RealUtc, utc + 59), "within 59s"),
+        (
+            before(EconomicClock::RealUtc, utc),
+            "before a time that has passed",
+        ),
+        (before(EconomicClock::WorldIc, ic + 7_200), "within 2h (IC)"),
+        (
+            before(EconomicClock::Manual, 5),
+            "before step 5, counted by hand",
+        ),
+        (before(cadence, 5), "before period 5 of cadence #3"),
+        (after(EconomicClock::RealUtc), "2h after condition 0"),
+        (after(EconomicClock::WorldIc), "2h (IC) after condition 0"),
+        (
+            after(cadence),
+            "7200 periods of cadence #3 after condition 0",
+        ),
+    ] {
+        let mut c = c.clone();
+        c.consent.conditions = vec![condition];
+        let said = mush_economy::condition_text(w, who, &c, 0);
+        assert_eq!(said.as_deref(), Some(words));
+    }
+    // The world clock stopped an hour ago: 2 h were left of the last window, and 1 h of the first.
+    let mut c = c.clone();
+    c.consent.deadline = None;
+    c.real_deadline_extension_secs = 0;
+    c.consent.conditions = vec![
+        before(EconomicClock::RealUtc, utc),
+        before(EconomicClock::RealUtc, utc + 3_600),
+        before(EconomicClock::RealUtc, utc - 3_600),
+        before(EconomicClock::WorldIc, ic + 7_200),
+    ];
+    c.paused_real_remaining_secs = Some(7_200);
+    let said = |n| mush_economy::condition_text(w, who, &c, n);
+    assert_eq!(
+        [said(0), said(1), said(2), said(3)].map(Option::unwrap_or_default),
+        [
+            "within 1h once the world clock runs again",
+            "within 2h once the world clock runs again",
+            "before a time that has passed",
+            "within 2h (IC)",
+        ]
+    );
+    // One that ended while the clock stood still is not resumed, so its time goes by the clock.
+    c.state = ContractState::Cancelled;
+    let said = |n| mush_economy::condition_text(w, who, &c, n);
+    assert_eq!(
+        [said(0), said(1)].map(Option::unwrap_or_default),
+        ["before a time that has passed", "within 1h"]
+    );
 }
 
 /// A treasury of 1000 whose rule asks two of its officers above 100. Quinn may spend from it, and Ada

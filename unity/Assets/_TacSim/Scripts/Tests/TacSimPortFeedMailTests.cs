@@ -75,7 +75,7 @@ namespace TacSim.Tests
                 "<color=#BBD8EE>Ann</color>"
             };
             CollectionAssert.AreEqual(headings.Concat(theirs).Concat(forged), letter.Split('\n'));
-            Assert.AreEqual(0, _coord.Hud.ActiveChatOfferCount);
+            Assert.IsEmpty(_coord.Hud.ChatOffersForTests);
         }
 
         [Test]

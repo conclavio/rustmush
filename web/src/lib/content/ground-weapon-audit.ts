@@ -106,14 +106,14 @@ export function auditGroundWeaponDef(
     findings.push({
       severity: "error",
       code: "CYCLE_BELOW_CC2_FLOOR",
-      message: `cycle_ms (${cycleMs} ms) must be within ${WEAPON_CYCLE_FLOOR_MS}..${WEAPON_MAX_CYCLE_MS} ms (Doc 49 CC.2 floor).`,
+      message: `cycle_ms (${cycleMs} ms) must be within ${WEAPON_CYCLE_FLOOR_MS}..${WEAPON_MAX_CYCLE_MS} ms.`,
     });
   }
   if (automaticDefence) {
     findings.push({
       severity: "error",
       code: "AUTOMATIC_DEFENCE_REFUSED",
-      message: "automatic_defence is refused on ground mounts (Doc 48e kernel G13).",
+      message: "automatic_defence is refused on ground mounts.",
     });
   }
   if (delivery === "beam" && muzzleSpeedCms !== 0) {

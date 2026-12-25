@@ -1559,7 +1559,7 @@ mod tests {
         shows(&mut server, &["Digger (30s ago): +debts/pay 7"]);
         server.press(b"\r\r\r");
         assert_eq!(server.commands, [""; 0]);
-        assert_eq!(server.app.chat_offers().len(), 0);
+        assert_eq!(server.app.offer_buttons().len(), 0);
         hides(&mut server, &["\x1b", "Press Enter again"]);
     }
 

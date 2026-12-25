@@ -254,7 +254,7 @@ pub fn status_lines(w: &World, operator: u64, principals: &[Principal]) -> Vec<S
     }
     current(w).into_iter().flat_map(|b|b.subscriptions.values())
         .filter(|s|s.obligation.is_some() && principals.contains(&s.principal))
-        .take(32).map(|s|{let v=view(w,s);format!("billing.subscription.{} {:?}: {} unpaid installment(s); +relay/cure {}. Other sanctions are independent.",s.id,v.state(),v.missed.saturating_sub(v.cured),s.id)}).collect()
+        .take(32).map(|s|{let v=view(w,s);format!("Subscription {} is {}: {} unpaid installment(s); +relay/cure {}. Other sanctions are independent.",s.id,format!("{:?}",v.state()).to_lowercase(),v.missed.saturating_sub(v.cured),s.id)}).collect()
 }
 pub fn board(w: &World) -> Option<String> {
     let t = &current(w)?.tariff;

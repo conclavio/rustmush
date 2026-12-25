@@ -219,6 +219,14 @@ async fn port_feed_gates_match_the_commands() {
     ];
     crate::port_sample::hold_sample("port_industry_workshop.json", &frame, &shown)
         .expect("the sample");
+    let parts = frame["bay"]["rows"][0]["components"].as_array();
+    assert!(
+        parts.expect("her parts").iter().any(|part| {
+            part["strip_blocked_text"]
+                == "The machine_gun is destroyed: there is nothing left to take off."
+        }),
+        "{frame}"
+    );
 
     // ---- (4) Two jobs on one mount, ordered apart ----
     let on_the_cannon: Vec<&str> = quote["jobs"]

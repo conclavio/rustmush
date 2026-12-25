@@ -671,7 +671,11 @@ fn reasons_of(
             .restrictions
             .iter()
             .filter(|r| r.operator == operator && principals.contains(&r.principal))
-            .map(|r| format!("{} {:?}: {} (IC {}).", r.source, r.state, r.reason, r.at)),
+            .map(|r| {
+                let since = mush_core::CivilDate::from_ic_seconds(r.at);
+                let reason = r.reason.trim_end_matches('.');
+                format!("{:?} since {since}: {reason}.", r.state)
+            }),
     );
     lines
 }

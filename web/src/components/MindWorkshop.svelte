@@ -183,11 +183,11 @@
   .layout { display: grid; grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr); gap: 1rem; }
   aside, main { min-width: 0; }
   aside > button { display: block; width: 100%; text-align: left; overflow-wrap: anywhere; margin: .3rem 0; }
-  button.selected { outline: 2px solid currentColor; }
+  button.selected { border-color: var(--accent); font-weight: 600; }
   form, section, details { margin: .8rem 0; }
   label { display: grid; gap: .25rem; margin: .4rem 0; }
-  input, select, textarea { max-width: 100%; min-width: 0; font: inherit; }
-  textarea { width: 100%; box-sizing: border-box; font-family: monospace; }
+  input, select, textarea { max-width: 100%; min-width: 0; }
+  textarea { width: 100%; box-sizing: border-box; font-family: var(--font-mono); }
   .hint { opacity: .8; }
   .reports { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; }

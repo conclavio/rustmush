@@ -1893,3 +1893,48 @@ fn a_frame_that_is_too_large_loses_the_end_of_its_longest_list() {
     assert_eq!(frame["invitations"]["total"], inviting);
     assert_eq!(frame["invitations"]["truncated"], true);
 }
+
+/// CL.10a: an invitation stands in `panel.offers` for the one who holds it, with the clock that ends
+/// it, and points at its row. The write tells it by itself, and so does the answer.
+#[test]
+fn an_invitation_is_an_offer_to_whoever_holds_it() {
+    let mut tw = boot();
+    tw.set_now(1_000);
+    let [ann, bob] = ["Ann", "Bob"].map(|name| tw.spawn_player(name));
+    let second = |tw: &mut TestWorld| -> Vec<(Audience, Value)> {
+        let now = tw.world().now() + 1;
+        tw.set_now(now);
+        let mut out = mush_core::Outbox::new();
+        tw.engine_mut().send_panel_offers(&mut out);
+        let frames = out
+            .take()
+            .into_iter()
+            .filter_map(|(to, event)| match event {
+                OutputEvent::Panel { feed, data, .. } if feed == "panel.offers" => {
+                    Some((to, data["offers"]["rows"].clone()))
+                }
+                _ => None,
+            });
+        frames.collect()
+    };
+    let _ = second(&mut tw);
+    tw.run(ann, "+party/create Crew");
+    assert!(second(&mut tw).is_empty(), "nobody is offered anything");
+    tw.run(ann, "+party/invite Bob");
+    let told = second(&mut tw);
+    let [(to, offers)] = told.as_slice() else {
+        panic!("Bob alone is told: {told:?}");
+    };
+    assert_eq!(*to, Audience::Actor(bob));
+    let row = rows(&feed(&mut tw, bob), "invitations")[0].clone();
+    assert_eq!(offers.as_array().map(Vec::len), Some(1));
+    let offer = &offers[0];
+    assert_eq!(offer["verb"], "join_party");
+    assert_eq!(offer["row"]["match"]["party.id"], row["party"]["id"]);
+    let ends = json!({ "clock": "utc", "at": row["expires_utc"] });
+    assert_eq!(offer["ends"], ends);
+    let line = offer["command"].as_str().expect("a command").to_owned();
+    let events = tw.run(bob, &line);
+    assert!(!has_error(&events), "{line}: {}", texts(&events));
+    assert_eq!(second(&mut tw), [(Audience::Actor(bob), json!([]))]);
+}

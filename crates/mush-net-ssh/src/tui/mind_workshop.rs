@@ -1167,7 +1167,7 @@ impl MindWorkshop {
             .as_ref()
             .map(|l| {
                 format!(
-                    "{} | Class {} | {} | edit {} / revision {:?}\nProfiles: {} ({} of {}; Left/Right changes)",
+                    "{} | Class {} | {} | edit {} / {}\nProfiles: {} ({} of {}; Left/Right changes)",
                     clean(&l.name),
                     clean(&l.draft.declared_class),
                     l.revision
@@ -1177,7 +1177,9 @@ impl MindWorkshop {
                             clean(r)
                         )),
                     l.base.edit,
-                    l.base.revision,
+                    l.base
+                        .revision
+                        .map_or("no revision".into(), |r| format!("revision {r}")),
                     self.profile_name()
                         .as_deref()
                         .map(clean)
@@ -1781,14 +1783,14 @@ fn flight_rows(flight: Option<&Value>, utf8: bool) -> Vec<String> {
     if let Some(profiles) = mind["profiles"].as_array() {
         for (i, p) in profiles.iter().take(4).enumerate() {
             rows.push(format!(
-                "{}Profile {}: {}",
-                if mind["active"].as_u64() == Some(i as u64) {
-                    "> "
-                } else {
-                    "  "
-                },
+                "Profile {}: {}{}",
                 i + 1,
-                p.as_str().unwrap_or("?")
+                p.as_str().unwrap_or("?"),
+                if mind["active"].as_u64() == Some(i as u64) {
+                    " (active)"
+                } else {
+                    ""
+                }
             ));
         }
     }

@@ -454,13 +454,14 @@ fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
         (m.clone(), e.folder.clone(), e.status == MailStatus::Urgent)
     };
     let from_name = display_name(ctx.w, msg.from);
+    let author = Some(mush_core::obj_ref(ctx.w, msg.from));
     let to_names = name_list(ctx.w, &msg.to);
     ctx.out
         .info(me, format!("MAIL: Message {n} in {folder} (id {})", msg.id));
     // Marked like the subject, so that no client puts who wrote to whom on a wall.
     for (field, names) in [("From:    ", from_name), ("To:      ", to_names)] {
         ctx.out
-            .player_text_to_actor(me, "system", field, &names, "");
+            .player_text_to_actor(me, "system", field, &names, "", None);
     }
     ctx.out
         .info(me, format!("Date:    {}", format_datetime(msg.sent_at)));
@@ -470,6 +471,7 @@ fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
         "Subject: ",
         &msg.subject,
         if was_urgent { " (urgent)" } else { "" },
+        author.clone(),
     );
     if let Some(r) = msg.reply_to {
         ctx.out.info(me, format!("In-Reply-To: message id {r}"));
@@ -481,7 +483,8 @@ fn read_cmd(ctx: &mut Ctx<'_>, arg: &str) -> Result<(), CmdError> {
     // Marked as the sender's words: a body can hold its own `----` and copies of
     // any line the game prints.
     for line in msg.body.lines() {
-        ctx.out.player_text_to_actor(me, "system", "", line, "");
+        ctx.out
+            .player_text_to_actor(me, "system", "", line, "", author.clone());
     }
     ctx.out.info(me, "----");
     // Mark read (write-through only when the status actually changed).
@@ -567,13 +570,15 @@ fn list_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let shown = rows.len();
     ctx.out.info(me, format!("--- MAIL: {folder} ---"));
     for (n, flag, from, subject, date) in rows {
-        let from = display_name(ctx.w, from);
+        let author = mush_core::obj_ref(ctx.w, from);
+        let from = &author.name;
         ctx.out.player_text_to_actor(
             me,
             "system",
             &format!("{n:>3} {flag} {from:<14.14} "),
             &subject,
             &format!(" {date}"),
+            Some(author.clone()),
         );
     }
     if total <= MAIL_LIST_PAGE_SIZE && page == 1 {

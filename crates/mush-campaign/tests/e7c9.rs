@@ -667,7 +667,7 @@ fn e7c9_a7_funds_exhausted_mid_run_pauses_only_the_subject_and_never_goes_negati
     let doomed = bond_hold(&tw, a).expect("a's hold").id;
     for who in [attacker, GOD] {
         let refusal = err(&mut tw, who, &format!("@hold/release {}", doomed.0));
-        assert!(refusal.contains("campaign.operation"), "{refusal}");
+        assert!(refusal.contains("bond of an operation"), "{refusal}");
     }
     assert_eq!(held(&tw, acct), 300, "an @hold verb reached the bond");
 
@@ -2372,7 +2372,10 @@ fn vf_c2a_neither_the_placer_nor_the_beneficiary_may_reach_a_campaign_bond_throu
         (GOD, format!("@hold/capture {}={theirs} 400", hold.0)),
     ] {
         let refusal = err(&mut tw, who, &line);
-        assert!(refusal.contains("campaign.operation"), "{line}: {refusal}");
+        assert!(
+            refusal.contains("bond of an operation"),
+            "{line}: {refusal}"
+        );
     }
     // The observables: nobody was paid and the money is still spoken for, across a
     // reboot and a full drain of the tick.

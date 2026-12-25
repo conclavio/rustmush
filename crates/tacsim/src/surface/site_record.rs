@@ -1931,6 +1931,7 @@ fn cell_word(word: Option<&str>, side: u16) -> Option<(i64, i64)> {
 /// A casualty `yielded` names is marked *yielded* (doc 42b cut SU.3, Q-42b-13).
 #[must_use]
 pub fn record_lines(
+    w: &World,
     name: &str,
     site: &CanonicalId,
     record: Option<&SiteRecord>,
@@ -1978,7 +1979,7 @@ pub fn record_lines(
         lines.push(format!(
             "Object {}: {} at ({x}, {y}), {} cells a side, left at IC {}.",
             object.id,
-            object_words(&object.kind),
+            object_words(w, &object.kind),
             object.footprint,
             object.left_ic
         ));
@@ -1986,9 +1987,9 @@ pub fn record_lines(
     lines
 }
 
-/// What an object is, in words: `remains, 40 t` or `a crate of 2 metal_ore`.
+/// What an object is, in words: `remains, 40 t` or `a crate with 2 of metal ore, run-of-mine`.
 #[must_use]
-pub fn object_words(kind: &GroundKind) -> String {
+pub fn object_words(w: &World, kind: &GroundKind) -> String {
     match kind {
         GroundKind::Remains {
             mass_kg, merged, ..
@@ -2002,12 +2003,12 @@ pub fn object_words(kind: &GroundKind) -> String {
             }
         ),
         GroundKind::Cargo { manifest, .. } => format!(
-            "a crate of {}",
+            "a crate with {}",
             manifest
                 .iter()
-                .map(|(good, qty)| format!("{qty} {good}"))
+                .map(|(good, qty)| crate::services::haul::units_of(w, *qty, good))
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join("; ")
         ),
     }
 }
@@ -2050,7 +2051,7 @@ pub(crate) fn command(ctx: &mut mush_core::Ctx<'_>) -> Result<(), mush_core::Cmd
     let name = crate::surface::act::site_name(ctx.w, &site);
     let Some(op) = words.next() else {
         let yielded = |unit: ObjId| crate::field::raiders::yielded(ctx.w, unit);
-        for line in record_lines(&name, &site, record.as_ref(), &yielded) {
+        for line in record_lines(ctx.w, &name, &site, record.as_ref(), &yielded) {
             ctx.out.sys_to_actor(ctx.actor, "tacsim", line);
         }
         return Ok(());

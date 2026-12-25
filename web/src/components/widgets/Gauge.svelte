@@ -52,6 +52,10 @@
   }
 
   .detail {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--fg-faint);
     font-size: 0.8rem;
   }

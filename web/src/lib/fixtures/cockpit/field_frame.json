@@ -851,7 +851,7 @@
           4
         ],
         "seen": "now",
-        "words": "a crate of 2 metal_ore",
+        "words": "a crate with 2 of metal ore, run-of-mine",
         "m": 30,
         "dir": "E"
       },
@@ -878,7 +878,7 @@
         4
       ],
       "glyph": "&",
-      "words": "a crate of 2 metal_ore",
+      "words": "a crate with 2 of metal ore, run-of-mine",
       "m": 30,
       "dir": "E"
     }

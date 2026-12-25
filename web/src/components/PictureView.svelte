@@ -2619,11 +2619,15 @@
     left: 0.45rem;
     top: 0.45rem;
     display: inline-flex;
+    flex-wrap: wrap;
+    max-width: calc(100% - 0.9rem);
     align-items: center;
-    gap: 0.45rem;
+    gap: 0 0.45rem;
     padding: 0.16rem 0.5rem;
     border-radius: 4px;
-    background: rgba(6, 13, 24, 0.78);
+    white-space: nowrap;
+    /* The compass that the picture draws is under it, and at the top of the screen too. */
+    background: rgb(6, 13, 24);
     border: 1px solid rgba(100, 148, 210, 0.42);
     font-family: var(--font-mono);
     font-size: 0.68rem;

@@ -10,7 +10,7 @@ use mush_core::{CanonicalId, ObjId};
 use mush_tactics::TacticalUnit;
 use mush_tactics::field_ops::{
     ComponentCondition, CustodyTitleStatus, ReplacementPartSpec, SectionCondition,
-    UnitAnatomyProfile, WorkshopBook, WorkshopFacilityTariff, assess_tactical_unit,
+    UnitAnatomyProfile, WorkshopBook, WorkshopError, WorkshopFacilityTariff, assess_tactical_unit,
 };
 use mush_tactics::unit::{CellAddr, CellId, ComponentId, SectionId};
 use serde::{Deserialize, Serialize};
@@ -196,30 +196,6 @@ impl BayJob {
                 mount: component, ..
             } => component.as_str(),
             Self::Crit { crit } => crit.slug(),
-        }
-    }
-
-    /// One line for the quote: `unjam turret.cannon`, `rearm hull.cannon (10 rounds, 10 ammo_he_105)`.
-    #[must_use]
-    pub fn describe(&self) -> String {
-        match self {
-            Self::Rearm {
-                rounds,
-                good: Some(good),
-                units,
-                ..
-            } => format!("rearm {} ({rounds} rounds, {units} {good})", self.target()),
-            Self::Rearm { rounds, .. } => {
-                format!("recharge {} ({rounds} rounds)", self.target())
-            }
-            Self::Magazine {
-                rounds,
-                good,
-                units,
-                ..
-            } => format!("rearm {} ({rounds} rounds, {units} {good})", self.target()),
-            Self::Replace { lot: Some(lot), .. } => format!("fit {} from {lot}", self.target()),
-            _ => format!("{} {}", self.kind_word(), self.target()),
         }
     }
 }
@@ -635,7 +611,17 @@ pub fn work(
     let mut ordered: Vec<&QuotedJob> = jobs.iter().collect();
     ordered.sort_by_key(|job| rank(&job.job));
     let mut now = unit.clone();
-    let say = |e: mush_tactics::field_ops::WorkshopError| e.to_string();
+    // The one of the engine's refusals that a quoted job meets, in the bay's own words. No rebuild
+    // goes with a part from a lot: `+bay/fit` takes that part alone.
+    let say = |e: WorkshopError| match e {
+        WorkshopError::HostSectionNotFunctional { section, .. } if !fitted.is_empty() => {
+            format!("the {section} is destroyed: have a workshop rebuild it first")
+        }
+        WorkshopError::HostSectionNotFunctional { section, .. } => {
+            format!("the {section} is destroyed: order its rebuild with this work")
+        }
+        e => e.to_string(),
+    };
     for quoted in ordered {
         let cost = quoted.cost_minor;
         let secs = quoted.secs.max(1);

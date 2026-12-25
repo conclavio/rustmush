@@ -26,8 +26,12 @@
 //!   "match": 12, "now_ms": 90000, "clock": "1:30", "tempo": "engaged",
 //!   "floor_ms": null, "cell_cm": 1000, "width": 256, "height": 256,
 //!   "in_flight": 2,
+//!   "objective": { "cell": [128, 96], "letter": "B", "radius_cells": 6 },
 //!   "units": [["RA", "R", 120, 97, 90, 301, "pm"], ["BA", "B", null, null, 270, 302, "w"]] }
 //! ```
+//!
+//! `objective` is the zone of a hold match in the shape of the cockpit frame's, `null` in any other.
+//! Who holds it is not told.
 //!
 //! One positional row per unit, in unit-id order: `[callsign, team letter, x
 //! cell or null, y cell or null, heading in whole degrees, object number,
@@ -122,6 +126,7 @@ pub fn observer_frame(
         "width": ground.width(),
         "height": ground.height(),
         "in_flight": observer.in_flight,
+        "objective": super::cockpit::objective_json(observer.objective),
         "units": units,
     })
 }
@@ -202,6 +207,7 @@ mod tests {
             now_ms: 90_000,
             tempo: Tempo::Engaged,
             in_flight: 2,
+            objective: None,
             units: vec![red, blue],
         };
         let data = observer_frame(MatchId(12), &picture, None, &ground());
@@ -218,6 +224,7 @@ mod tests {
                 "width": 256,
                 "height": 256,
                 "in_flight": 2,
+                "objective": null,
                 "units": [
                     ["RA", "R", 120, 97, 90, 301, "pm"],
                     ["BA", "B", null, null, 270, 302, "w"],
@@ -226,6 +233,19 @@ mod tests {
         );
         let floored = observer_frame(MatchId(12), &picture, Some(5_000), &ground());
         assert_eq!(floored["floor_ms"], serde_json::json!(5_000));
+        // 53a B-468: a hold match names its zone, as the cockpit frame does.
+        let held = Observer {
+            objective: Some(crate::arena::state::HoldObjective {
+                spot: (128, 96),
+                letter: Some('B'),
+                radius_cells: 6,
+            }),
+            ..picture
+        };
+        assert_eq!(
+            observer_frame(MatchId(12), &held, None, &ground())["objective"],
+            serde_json::json!({ "cell": [128, 96], "letter": "B", "radius_cells": 6 })
+        );
         assert!(data.get("shape").is_none() && data["schema"].get("shape").is_none());
     }
 
@@ -292,6 +312,11 @@ mod tests {
             now_ms: 3_599_999,
             tempo: Tempo::Engaged,
             in_flight: 9_999,
+            objective: Some(crate::arena::state::HoldObjective {
+                spot: (255, 255),
+                letter: Some('B'),
+                radius_cells: 32,
+            }),
             units,
         };
         let bytes = serde_json::to_vec(&observer_frame(

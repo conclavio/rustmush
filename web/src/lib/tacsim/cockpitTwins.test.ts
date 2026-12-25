@@ -152,8 +152,8 @@ describe("CL.8c: the combat rows", () => {
     ]);
     expect(tacsim.lastSpaceCombatPulse).toMatchObject({ kind: "impact", isKill: true, beam: false });
     // Point defense modes and the server's own lines of the rows count for nothing (B-117).
-    tacsim.observeSys("PDC auto-intercept enabled.");
-    tacsim.observeSys(`[COMBAT] ${rows[2]!.text}`);
+    tacsim.showLine("PDC auto-intercept enabled.");
+    tacsim.showLine(`[COMBAT] ${rows[2]!.text}`);
     expect(tacsim.spaceCombatTally?.summary).toBe(SUMMARY);
     // Another ship numbers her rows for herself.
     tacsim.observeSpaceCockpit(withOrders(frame([combatRow(5)], "Lark")));
@@ -409,7 +409,7 @@ describe("B-116: the customs banner", () => {
     app.tacsim.observeSpaceCockpit(withOrders(frame({ hailed: false, pending: null })));
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     app.tacsim.observeNarrative({ kind: "emit", actor: null, text: hail });
-    app.tacsim.observeSys(hail);
+    app.tacsim.showLine(hail);
     await tick();
     expect(banner()).toBeNull();
     expect(app.tacsim.spaceCombatEvents).toEqual([]);

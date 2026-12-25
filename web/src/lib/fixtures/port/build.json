@@ -20,7 +20,7 @@
         "id": "neighborhood.block",
         "is_here": true,
         "name": "The Block",
-        "place_blocked_text": "Your standing allows 3 outstanding requests; you have 3 (hyd:5:neighborhood.block:site.house:f5880bc7587a, hyd:5:neighborhood.block:site.park:07b1092c04a8, hyd:5:neighborhood.block:site.shop:7c6c9d84a144). See +build/status.",
+        "place_blocked_text": "Your standing allows 3 outstanding requests; you have 3. See +build/status.",
         "used": 3
       }
     ],

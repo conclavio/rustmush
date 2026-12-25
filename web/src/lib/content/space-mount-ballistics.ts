@@ -954,13 +954,13 @@ export function analyzeSpaceMountPackReadiness(
   } else if (unknownFamilyMountIds.length > 0) {
     nextPriorityAction = `Repair ${unknownFamilyMountIds.length} space mount(s) with unrecognized family blocks.`;
   } else if (totalErrors > 0) {
-    nextPriorityAction = `Normalize ${totalErrors} Doc 49 space mount loader-bound violation(s).`;
+    nextPriorityAction = `Normalize ${totalErrors} space mount loader-bound violation(s).`;
   } else if (overheatingLaserIds.length > 0) {
     nextPriorityAction = `Review thermal load on ${overheatingLaserIds.length} laser mount(s) over 2,400 permille/min.`;
   } else if (totalWarnings > 0) {
     nextPriorityAction = `Resolve ${totalWarnings} remaining space mount warning(s) (torpedo delta-v, spinal velocity or defense reach).`;
   } else {
-    nextPriorityAction = `All ${mountCount} space mount(s) pass Doc 49 ballistics, thermal, and loader checks.`;
+    nextPriorityAction = `All ${mountCount} space mount(s) pass the ballistics, thermal, and loader checks.`;
   }
 
   return {

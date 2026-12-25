@@ -1445,7 +1445,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 55] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 56] = [
     ("port.finance/credit/may_spend", TREASURY, SPENDS),
     ("port.finance/accounts/may_spend", TREASURY, SPENDS),
     ("port.finance/coop/can_buy_out", COOP, DESK),
@@ -1593,7 +1593,10 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 55] = [
     ("build/proposals/can_withdraw", BUILDER, BUILD_GATES),
     ("build/proposals/questions/can_answer", BUILDER, BUILD_GATES),
     ("build/places/can_place", BUILDER, BUILD_GATES),
+    ("panel.offers/offers/can_accept", MARKS, OFFERS),
 ];
+const MARKS: &str = "tacsim/tests/domain_world/marks.rs";
+const OFFERS: &str = "what_is_offered_in_words_stands_as_data_until_it_is_taken";
 const COOP: &str = "tacsim/tests/domain_economy/coop.rs";
 const DESK: &str = "the_coops_desk_answers_as_its_gates_say";
 const TREASURY: &str = "mush-economy/tests/e4b2.rs";

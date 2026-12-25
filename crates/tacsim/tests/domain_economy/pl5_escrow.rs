@@ -193,7 +193,7 @@ async fn pl5_a_player_buys_a_works_bill_into_its_escrow_with_no_hold() {
     assert!(kasei_alloys(&rig).is_none(), "{out}");
     let out = run(&mut rig.tw, first, &format!("+works/buy {order}"));
     assert!(
-        out.contains(&BUY_POOL.replace("{good}", ALLOYS)),
+        out.contains(&BUY_POOL.replace("{good}", "structural alloy stock")),
         "the buyer waits for the standing ask: {out}"
     );
     let seen = order_agrees(&mut rig, first, order);
@@ -282,7 +282,7 @@ async fn pl5_a_player_buys_a_works_bill_into_its_escrow_with_no_hold() {
         &format!("+works/buy {theirs}={CARBON}"),
     );
     assert!(
-        out.contains(&BUY_HELD.replace("{good}", CARBON)),
+        out.contains(&BUY_HELD.replace("{good}", "carbon ore, run-of-mine")),
         "another buyer's private ask holds the pool: {out}"
     );
     let seen = order_agrees(&mut rig, second, theirs);
@@ -651,7 +651,7 @@ async fn pl5_a_player_buys_a_stores_part_by_a_private_lot_ask() {
     assert!(next(&mut rig, second, theirs).is_null());
     let out = run(&mut rig.tw, second, &format!("+yard/buy {theirs}={PLANT}"));
     assert!(
-        out.contains(&BUY_HELD.replace("{good}", PLANT)),
+        out.contains(&BUY_HELD.replace("{good}", "hauler power plant")),
         "the only lot is held for the first buyer: {out}"
     );
     let out = run(&mut rig.tw, first, &format!("+yard/buy {order}={PLANT}"));
@@ -700,7 +700,10 @@ async fn g14_an_abandoned_private_part_ask_is_released_for_the_next_buyer() {
     assert!(out.contains(&format!("lists you 1 {PLANT} at ")), "{out}");
     settle(&mut rig, 2);
     let out = run(&mut rig.tw, second, &format!("+yard/buy {theirs}={PLANT}"));
-    assert!(out.contains(&BUY_HELD.replace("{good}", PLANT)), "{out}");
+    assert!(
+        out.contains(&BUY_HELD.replace("{good}", "hauler power plant")),
+        "{out}"
+    );
     // The first buyer walks away: past the ask's 600 s, the clerk releases it.
     let released = fires_until(&mut rig, 400, |rig| {
         let out = run(&mut rig.tw, second, &format!("+yard/buy {theirs}={PLANT}"));

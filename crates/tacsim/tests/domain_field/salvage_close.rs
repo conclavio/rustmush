@@ -371,6 +371,24 @@ fn story(venue: &str, entry: &str, side: u16) {
         &format!("+salvage/authorize #{}=Second", c.0),
     );
     assert!(preview.contains("You would authorize Second"), "{preview}");
+    // 53a B-094: an authorization that would end before it begins is refused with the time, on the
+    // preview and on go, and nothing is asked of Org.
+    let now = rig.tw.world().now();
+    for form in ["", " go"] {
+        let line = format!("+salvage/authorize #{}=Second until={now}{form}", c.0);
+        let (refused, queued) = command(&mut rig, t, &line);
+        assert!(
+            refused.contains(&format!("it is {now} (UTC) now")),
+            "{refused}"
+        );
+        assert!(queued.is_empty(), "{line}");
+    }
+    let later = run(
+        &mut rig.tw,
+        t,
+        &format!("+salvage/authorize #{}=Second until={}", c.0, now + 60),
+    );
+    assert!(later.contains("You would authorize Second"), "{later}");
     for who in ["Second", "Lander"] {
         let out = issue(
             &mut rig,
@@ -386,6 +404,16 @@ fn story(venue: &str, entry: &str, side: u16) {
         &format!("+salvage/authorize {block}=Lander"),
     );
     assert!(refused.contains("no live claim"), "{refused}");
+    let now_ic = rig.tw.world().world_ic_now().at;
+    for form in ["", " go"] {
+        let line = format!("+salvage/authorize {block}=Second until={now_ic}{form}");
+        let (refused, queued) = command(&mut rig, l, &line);
+        assert!(
+            refused.contains(&format!("it is IC {now_ic} now")),
+            "{refused}"
+        );
+        assert!(queued.is_empty(), "{line}");
+    }
     let out = go(
         &mut rig,
         l,

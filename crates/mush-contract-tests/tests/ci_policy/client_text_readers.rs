@@ -1,10 +1,10 @@
 //! **The clients' readers of printed text** (doc 53 unit CL.20a, ruling Q-53-2).
 //!
-//! The three clients work out a player's business from the sentences that the server prints, and
-//! doc 53c moves them onto feeds one desk at a time. `client-text-readers.toml` lists what still
-//! reads text, each with its file and the unit that deletes it. This gate holds the list to the
-//! source both ways: a reader that is not on the list fails, and so does a row that no code
-//! matches. So the list only gets shorter.
+//! The three clients worked out a player's business from the sentences that the server prints, and
+//! doc 53c moved them onto feeds one desk at a time. `client-text-readers.toml` listed what still
+//! read text. Unit CL.10b deleted the last of it, so the list is empty, and this gate keeps it so: a
+//! reader in the source fails, and so does a row in the list. The rules that a row had to meet are
+//! still here, for the sample below shows by them that a reader is found.
 //!
 //! ## What is found in the source
 //!
@@ -379,6 +379,16 @@ fn read_list() -> List {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(LIST);
     let text = fs::read_to_string(&path).unwrap_or_else(|err| panic!("{LIST}: {err}"));
     toml::from_str(&text).unwrap_or_else(|err| panic!("{LIST}: {err}"))
+}
+
+/// CL.10b deleted the last one. A client that wants a value reads a feed.
+#[test]
+fn no_client_reads_a_printed_line_any_more() {
+    let readers = read_list().readers;
+    assert!(
+        readers.is_empty(),
+        "{LIST} may have no row again: {readers:?}. Read a feed (docs/interface/08-panel-feeds.md)"
+    );
 }
 
 #[test]

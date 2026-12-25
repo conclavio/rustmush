@@ -46,6 +46,7 @@ import {
   type UnitId,
   UNITS,
   WEAPONS,
+  withGoodNames,
 } from "./reference";
 import {
   BEFORE_WORKS_FEE,
@@ -1916,7 +1917,7 @@ export interface CorridorTradeOpportunity {
  * `+ship/plan` to the first of `wanted` that the port here clears a ship for, or "" when it clears for none of them.
  * The server plans no other passage (53a B-063).
  */
-function planTo(
+export function planTo(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   ...wanted: readonly (string | null | undefined)[]
 ): string {
@@ -6680,11 +6681,11 @@ export function buildWorkshopThroughputOptimizer(
 
   if (topCraftableNow) {
     status = "inputs_ready";
-    statusLabel = `${topCraftableNow.recipeId} (${formatMinorCreditsCompact(topCraftableNow.netMinorPerWorkUnit)}/WU ${BEFORE_WORKS_FEE})`;
+    statusLabel = `${topCraftableNow.label} (${formatMinorCreditsCompact(topCraftableNow.netMinorPerWorkUnit)}/WU ${BEFORE_WORKS_FEE})`;
     advisoryNote = `Highest on-hand slot yield: ${topCraftableNow.label} (${topCraftableNow.stowedCraftableBatches} batch(es) ready): ${formatMinorCreditsCompact(topCraftableNow.netMarginMinor)}/batch, ${formatMinorCreditsCompact(topCraftableNow.netMinorPerWorkUnit)}/WU ${BEFORE_WORKS_FEE}. The quote has the fee.`;
   } else if (topRecipe) {
     status = "buy_inputs";
-    statusLabel = `Top ${topRecipe.recipeId} (${formatMinorCreditsCompact(topRecipe.netMinorPerWorkUnit)}/WU ${BEFORE_WORKS_FEE})`;
+    statusLabel = `Top ${topRecipe.label} (${formatMinorCreditsCompact(topRecipe.netMinorPerWorkUnit)}/WU ${BEFORE_WORKS_FEE})`;
     advisoryNote = `Best workshop cr/WU: ${topRecipe.label} (${formatMinorCreditsCompact(topRecipe.netMarginMinor)}/batch across ${topRecipe.workUnits} WU = ${formatMinorCreditsCompact(topRecipe.netMinorPerWorkUnit)}/WU ${BEFORE_WORKS_FEE}; output @ ${topRecipe.bestOutputPortName}). The quote has the fee.`;
   }
 
@@ -6858,11 +6859,11 @@ export function buildModuleCraftVsBuyAdvisor(
 
   if (topCraftableNow) {
     status = "inputs_ready";
-    statusLabel = `${topCraftableNow.recipeId} (${formatMinorCreditsCompact(topCraftableNow.marginPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`;
+    statusLabel = `${topCraftableNow.label} (${formatMinorCreditsCompact(topCraftableNow.marginPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`;
     advisoryNote = `The inputs of ${topCraftableNow.label} are here: ${formatMinorCreditsCompact(topCraftableNow.inputCostMinor)} -> Dockmaster floor ${formatMinorCreditsCompact(topCraftableNow.batchBuybackMarginMinor + topCraftableNow.inputCostMinor)}, a difference of ${formatMinorCreditsCompact(topCraftableNow.batchBuybackMarginMinor)} ${BEFORE_WORKS_FEE}. ${sells(topCraftableNow)} The quote has the fee.`;
   } else if (topBuybackModule) {
     status = "buy_inputs";
-    statusLabel = `Top ${topBuybackModule.recipeId} (${formatMinorCreditsCompact(topBuybackModule.marginPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`;
+    statusLabel = `Top ${topBuybackModule.label} (${formatMinorCreditsCompact(topBuybackModule.marginPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`;
     advisoryNote = `Highest-yield refit part: ${topBuybackModule.label} (${formatMinorCreditsCompact(topBuybackModule.unitCraftCostMinor)}/ea of inputs vs ${formatMinorCreditsCompact(topBuybackModule.retailPartValueMinor)} retail, ${formatMinorCreditsCompact(topBuybackModule.marginPerWuMinor)}/WU at Dockmaster floor ${BEFORE_WORKS_FEE}). ${sells(topBuybackModule)} The quote has the fee.`;
   }
 
@@ -7815,7 +7816,7 @@ export function buildPolityCustomsDutyAdvisor(
   if (restrictedStatus !== "clear") {
     status = "restricted_risk";
     statusLabel = restrictedLabel;
-    advisoryNote = `${strategicOreQty}t strategic_ore on board/locker requires Freeport prospecting license + live strategic-rock claim for public Ceres trade (private sales emit 24h reportable +law receipts). Only under Republic hold: Kirkwood transit duty ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)}, Isidis import duty ${formatMinorCreditsCompact(isidisImportDutyMinor)}.`;
+    advisoryNote = `${strategicOreQty}t of ${GOODS.strategic_ore.label} on board/locker requires Freeport prospecting license + live strategic-rock claim for public Ceres trade (private sales emit 24h reportable +law receipts). Only under Republic hold: Kirkwood transit duty ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)}, Isidis import duty ${formatMinorCreditsCompact(isidisImportDutyMinor)}.`;
   } else if (kirkwoodTransitDutyMinor > 0 || isidisImportDutyMinor > 0) {
     status = "duty_exposure";
     statusLabel = `If the Republic Holds: Kirkwood ${formatMinorCreditsCompact(kirkwoodTransitDutyMinor)} · Isidis ${formatMinorCreditsCompact(isidisImportDutyMinor)}`;
@@ -8327,7 +8328,7 @@ export function buildVendorOreIntakeSaturationAdvisor(
     const refineHint = topAttention.worksRecipeId
       ? ` — refine excess via ${topAttention.worksQuoteCommand} instead of waiting ${topAttention.daysWaitForOverflow} IC day(s).`
       : ` — wait ${topAttention.daysWaitForOverflow} IC day(s) for +${topAttention.refreshPerIcDay}t/d refresh or post a personal ask.`;
-    advisoryNote = `Holding ${topAttention.playerHeldQty}t ${topAttention.oreSlug} vs ${topAttention.liveBidQty}/${topAttention.capTonnes}t live bid intake (+${topAttention.overflowQty}t excess)${refineHint}`;
+    advisoryNote = `Holding ${topAttention.playerHeldQty}t ${topAttention.label} vs ${topAttention.liveBidQty}/${topAttention.capTonnes}t live bid intake (+${topAttention.overflowQty}t excess)${refineHint}`;
   } else if (saturatedCount > 0 && topAttention) {
     status = "intake_tight";
     statusLabel = `${saturatedCount} Ore Quota Tight`;
@@ -8337,7 +8338,7 @@ export function buildVendorOreIntakeSaturationAdvisor(
     advisoryNote = `${topAttention.label} bid intake is down to ${topAttention.liveBidQty}/${topAttention.capTonnes}t (${topAttention.intakeRemainingPct}%, +${topAttention.refreshPerIcDay}t/IC day) — check depth${refineHint}.`;
   } else if (topAttention && topAttention.verdict === "refine_beats_bid") {
     statusLabel = `Works ${formatMinorCreditsCompact(topAttention.refinePremiumPerOreMinor)}/t ${BEFORE_WORKS_FEE}`;
-    advisoryNote = `All ore bids are open, and Works refining ${topAttention.oreSlug} -> ${topAttention.worksRecipeId} yields ${formatMinorCreditsCompact(topAttention.refinePremiumPerOreMinor)}/t over raw Exchange bids ${BEFORE_WORKS_FEE}.`;
+    advisoryNote = `All ore bids are open, and Works refining ${topAttention.label} -> ${withGoodNames(topAttention.worksRecipeId)} yields ${formatMinorCreditsCompact(topAttention.refinePremiumPerOreMinor)}/t over raw Exchange bids ${BEFORE_WORKS_FEE}.`;
   }
 
   return {
@@ -8528,7 +8529,7 @@ export function buildSpaceOrdnanceReadinessAdvisor(
   if (missingReloadBuyCostMinor > 0 && topMissing) {
     status = "restock_needed";
     statusLabel = `Restock ${formatMinorCreditsCompact(missingReloadBuyCostMinor)} (${reloadCoveragePct}%)`;
-    advisoryNote = `${fit.label} missing ${topMissing.missingUnits} ${topMissing.goodSlug} (${formatMinorCreditsCompact(missingReloadBuyCostMinor)} to buy full reload; Works batch of ${topMissing.worksBatchUnits} inputs ${formatMinorCreditsCompact(topMissing.worksBatchInputMinor)}, ${BEFORE_WORKS_FEE}). ${screenAdvisory}`;
+    advisoryNote = `${fit.label} missing ${topMissing.missingUnits} ${withGoodNames(topMissing.goodSlug)} (${formatMinorCreditsCompact(missingReloadBuyCostMinor)} to buy full reload; Works batch of ${topMissing.worksBatchUnits} inputs ${formatMinorCreditsCompact(topMissing.worksBatchInputMinor)}, ${BEFORE_WORKS_FEE}). ${screenAdvisory}`;
   } else if (!fit.screenStopsLoneSalvoDefault) {
     status = "hauler_screen_warn";
     statusLabel = `Screen Alert (${reloadCoveragePct}% Reload)`;
@@ -9265,7 +9266,6 @@ interface SurfaceSiteSpec {
   bondMinor: number;
   workFloorTonnes: number;
   preWorkedPct: number;
-  paperContract: string;
   note: string;
 }
 
@@ -9295,7 +9295,6 @@ const WAVE_PT_SURFACE_SITES: readonly SurfaceSiteSpec[] = PORT_IDS.flatMap((port
       bondMinor: site.paper_bond_minor,
       workFloorTonnes,
       preWorkedPct,
-      paperContract: site.paper ?? "",
       note,
     },
   ];
@@ -9314,7 +9313,6 @@ export interface SurfaceMiningSiteRow {
   totalWithLicenseMinor: number;
   workFloorTonnes: number;
   preWorkedPct: number;
-  paperContract: string;
   affordableNow: boolean;
   isCurrentSite: boolean;
   planCommand: string;
@@ -9370,7 +9368,6 @@ export function buildSurfaceMiningSiteDirectoryAdvisor(
       totalWithLicenseMinor,
       workFloorTonnes: spec.workFloorTonnes,
       preWorkedPct: spec.preWorkedPct,
-      paperContract: spec.paperContract,
       affordableNow,
       isCurrentSite,
       planCommand: planTo(trade, spec.portWord),
@@ -9392,7 +9389,7 @@ export function buildSurfaceMiningSiteDirectoryAdvisor(
     recommendedSite = occatorRow;
     status = "bonded_tier_ready";
     statusLabel = `Bonded Occator Ready (${rows.length}/${rows.length} Sites)`;
-    advisoryNote = `Bankroll (${formatMinorCreditsCompact(cashMinor)}) covers Occator Rim bonded papered blocks (${formatWholeCredits(occatorRow.bondMinor)} ${occatorRow.paperContract} bond + ${formatWholeCredits(occatorRow.stakeMinor)} stake, ${occatorRow.workFloorTonnes}t work floor, higher prospectivity) plus all ${rows.filter((r) => r.tenureTier === "open_claim").length} open ${CLAIM_STANDARD_FLOOR_T}t sites and ${rows.filter((r) => r.tenureTier === "commons").length} free commons.`;
+    advisoryNote = `Bankroll (${formatMinorCreditsCompact(cashMinor)}) covers Occator Rim bonded papered blocks (${formatWholeCredits(occatorRow.bondMinor)} bond + ${formatWholeCredits(occatorRow.stakeMinor)} stake, ${occatorRow.workFloorTonnes}t work floor, higher prospectivity) plus all ${rows.filter((r) => r.tenureTier === "open_claim").length} open ${CLAIM_STANDARD_FLOOR_T}t sites and ${rows.filter((r) => r.tenureTier === "commons").length} free commons.`;
   } else if (lic.valid !== false && ahunaRow && cashMinor >= ahunaRow.totalWithLicenseMinor) {
     recommendedSite = ahunaRow;
     status = "open_claim_ready";
@@ -10788,7 +10785,7 @@ export function buildProcessMillFeedstockAdvisor(
   // The two posted bids are compared only while no live one is read.
   const strategicNote = trade?.marketBulletins
     ? ""
-    : ` Stickney also pays ${formatWholeCredits(strategicAt("stickney"))}/t for strategic_ore (+${formatWholeCredits(strategicAt("stickney") - strategicAt("ceres"))} vs Ceres).`;
+    : ` Stickney also pays ${formatWholeCredits(strategicAt("stickney"))}/t for ${GOODS.strategic_ore.label} (+${formatWholeCredits(strategicAt("stickney") - strategicAt("ceres"))} vs Ceres).`;
   const status: ProcessMillFeedstockPlan["status"] = matchedStowedRow ? "stowed_mill_match" : "mill_arbitrage_open";
   const statusLabel = matchedStowedRow
     ? `Stowed Mill Match (${formatMinorCreditsCompact(matchedStowedRow.stowedRevenueMinor)})`
@@ -11140,17 +11137,17 @@ export function buildCargoDensityCubeOutOptimizer(
 
   let status: CargoDensityCubeOutPlan["status"] = "empty_pairing_ready";
   let statusLabel = `Hold ${holdNeutralLPerT} L/t · Pair ${retSplit.denseTonnes}t/${retSplit.bulkyTonnes}t`;
-  let advisoryNote = `${holdCapTonnes}t/${Math.round(capL / 1000)}m³ hold (${holdNeutralLPerT} L/t neutral): solo industrial_parts cubes out at ${retSplit.soloBulkyMaxTonnes}t & boards at ${pairSplits[2]!.soloBulkyMaxTonnes}t. Pair ${retSplit.denseTonnes}t alloys + ${retSplit.bulkyTonnes}t parts (Stickney->Ceres) or ${outSplit.denseTonnes}t metals + ${outSplit.bulkyTonnes}t volatiles (Ceres->Stickney) for 100% mass & volume!`;
+  let advisoryNote = `${holdCapTonnes}t/${Math.round(capL / 1000)}m³ hold (${holdNeutralLPerT} L/t neutral): solo cube-out at ${retSplit.soloBulkyMaxTonnes}t of ${GOODS.industrial_parts.label} or ${pairSplits[2]!.soloBulkyMaxTonnes}t of ${GOODS.instrument_boards.label}. Pair ${retSplit.denseTonnes}t alloys + ${retSplit.bulkyTonnes}t fittings (Stickney->Ceres) or ${outSplit.denseTonnes}t metals + ${outSplit.bulkyTonnes}t volatiles (Ceres->Stickney) for 100% mass & volume!`;
 
   if (liveDensityLPerT !== null) {
     if (liveDensityLPerT > holdNeutralLPerT + 200) {
       status = "hold_cubing_out";
       statusLabel = `Cubing Out (${liveDensityLPerT} L/t)`;
-      advisoryNote = `Current cargo averages ${liveDensityLPerT} L/t vs ${holdNeutralLPerT} L/t hold ratio — volume will cap before mass. Top off remaining capacity with dense alloys (${perTonne("structural_alloys")}), metals (${perTonne("metals")}), or carbon_feedstock (${perTonne("carbon_feedstock")}).`;
+      advisoryNote = `Current cargo averages ${liveDensityLPerT} L/t vs ${holdNeutralLPerT} L/t hold ratio — volume will cap before mass. Top off remaining capacity with dense alloys (${perTonne("structural_alloys")}), metals (${perTonne("metals")}), or ${GOODS.carbon_feedstock.label} (${perTonne("carbon_feedstock")}).`;
     } else if (liveDensityLPerT < holdNeutralLPerT - 200) {
       status = "hold_weighing_out";
       statusLabel = `Weighing Out (${liveDensityLPerT} L/t)`;
-      advisoryNote = `Current cargo averages ${liveDensityLPerT} L/t vs ${holdNeutralLPerT} L/t hold ratio — mass will cap with spare cubic volume. Pair with bulky industrial_parts (${perTonne("industrial_parts")}), boards (${perTonne("instrument_boards")}), or volatiles (${perTonne("volatiles")}).`;
+      advisoryNote = `Current cargo averages ${liveDensityLPerT} L/t vs ${holdNeutralLPerT} L/t hold ratio — mass will cap with spare cubic volume. Pair with bulky ${GOODS.industrial_parts.label} (${perTonne("industrial_parts")}), boards (${perTonne("instrument_boards")}), or volatiles (${perTonne("volatiles")}).`;
     } else {
       status = "hold_balanced";
       statusLabel = `Balanced Hold (${liveDensityLPerT} L/t)`;
@@ -11713,7 +11710,7 @@ export function buildCoreDrillAndMastEnergyPlanner(
     richnessRows,
     status: "rich_self_sustaining",
     statusLabel: `Rich ${(richRow.hoursPerFullHopperTenths / 10).toFixed(1)}h / ${richRow.cuPerFullHopper / 1000}k cu (Self-Sustaining)`,
-    advisoryNote: `Rich pockets (${richRow.tonnesPerCycle}t/${RIG_DRILL_CYCLE_IC_MINS}m) fill a ${PROSPECTOR_STANDARD_TRIP_T}t hopper in ${richRow.cyclesPerFullHopper} cycles (${richRow.cuPerFullHopper} cu) — 100% recharged during a single ${CONSTANTS.unload_ic_secs / 60}m unload (+${RIG_UMBILICAL_UNLOAD_REGAIN_CU} cu) vs Lean (${leanRow.cyclesPerFullHopper} cycles, ${leanRow.cuPerFullHopper} cu, ${richRow.tonnesPerCycle / leanRow.tonnesPerCycle}x slower). Mast: Scan ${TOOLS.mast.scan_cu / 1000}k cu/${TOOLS.mast.scan_radius_cells} cells, Sound ${RIG_SOUND_CU / 1000}k cu/${TOOLS.mast.sound_radius_cells} cells (${TOOLS.mast.quiet_radius_cells} quiet). Best ${PROSPECTOR_STANDARD_TRIP_T}t hopper (${bestOre.slug}): ${formatMinorCreditsCompact(bestOreRichHopperMinor)}.`,
+    advisoryNote: `Rich pockets (${richRow.tonnesPerCycle}t/${RIG_DRILL_CYCLE_IC_MINS}m) fill a ${PROSPECTOR_STANDARD_TRIP_T}t hopper in ${richRow.cyclesPerFullHopper} cycles (${richRow.cuPerFullHopper} cu) — 100% recharged during a single ${CONSTANTS.unload_ic_secs / 60}m unload (+${RIG_UMBILICAL_UNLOAD_REGAIN_CU} cu) vs Lean (${leanRow.cyclesPerFullHopper} cycles, ${leanRow.cuPerFullHopper} cu, ${richRow.tonnesPerCycle / leanRow.tonnesPerCycle}x slower). Mast: Scan ${TOOLS.mast.scan_cu / 1000}k cu/${TOOLS.mast.scan_radius_cells} cells, Sound ${RIG_SOUND_CU / 1000}k cu/${TOOLS.mast.sound_radius_cells} cells (${TOOLS.mast.quiet_radius_cells} quiet). Best ${PROSPECTOR_STANDARD_TRIP_T}t hopper (${withGoodNames(bestOre.slug)}): ${formatMinorCreditsCompact(bestOreRichHopperMinor)}.`,
     checkTvCommand: "+tv",
     checkSurveyCommand: "+survey",
     checkGroundChartCommand: "+chart/ground",
@@ -12157,7 +12154,7 @@ export function buildGroundWeaponMountCraftAdvisor(
     topBatchRecipeId: bestNet.recipeId,
     topBatchMinor: bestNet.batchOverInputsMinor,
     rows,
-    statusLabel: `Top Works Yield: ${bestWu.recipeId} (${formatMinorCreditsCompact(bestWu.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`,
+    statusLabel: `Top Works Yield: ${bestWu.label} (${formatMinorCreditsCompact(bestWu.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`,
     advisoryNote: `Best Works yield: ${bestWu.label} (${formatMinorCreditsCompact(bestWu.bomCostMinor)} BOM -> ${formatMinorCreditsCompact(bestWu.batchBuybackMinor)} buyback: ${formatMinorCreditsCompact(bestWu.batchOverInputsMinor)} / ${formatMinorCreditsCompact(bestWu.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE}; a port buys up to ${PART_BUYBACK_CAP}, refills 1 per IC day). Highest batch: ${bestNet.label} (${formatMinorCreditsCompact(bestNet.batchOverInputsMinor)} ${BEFORE_WORKS_FEE}). Beam refit rule: Mk1 laser deals ${CONSTANTS.beam_armor_permille / 10}% dmg to armor (${(WEAPONS.laser_mk1.round_damage * CONSTANTS.beam_armor_permille) / 1000}) vs 100% (${WEAPONS.laser_mk1.round_damage}) to internals (${WEAPONS.laser_mk1.heat_per_shot} heat/60 cap) — pair with 105 mm cannon for armor.`,
     quoteTopMarginCommand: `+works/quote ${bestWu.recipeId}`,
     quoteLaserMountCommand: "+works/quote mount_laser",
@@ -12321,7 +12318,7 @@ export function buildTwoStageRelayChainPlanner(
     statusLabel: atLunaFoundry
       ? `Luna Foundry On-Site · ${formatMinorCreditsCompact(totalChainBomMinor)} ${BEFORE_WORKS_FEE} / ${totalChainDays}d`
       : `Luna Only · ${formatMinorCreditsCompact(totalChainBomMinor)} ${BEFORE_WORKS_FEE}`,
-    advisoryNote: `Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 relay_blank (${BLANK_ALLOYS} alloys + ${BLANK_BOARDS} board, ${RECIPES.relay_blank.work_units} WU, stow.kit — non-haulable in ship holds!) + Stage 2 private_pair (+${PAIR_BOARDS} boards, ${RECIPES.private_pair.work_units} WU) = ${formatMinorCreditsCompact(totalChainBomMinor)} ${BEFORE_WORKS_FEE} over ${totalChainWorkUnits} WU (${totalChainDays}d IC). ${FOUNDRY_IS_FOR_OFFICIALS} Public service costs ${formatWholeCredits(retailPriorityDayMinor)}/d (Priority) or ${formatWholeCredits(retailSovereignDayMinor)}/d (Sovereign). Malapert Exchange runs ${TRUNK_COUNT} trunks (${(TRUNK_UNITS_PER_SEC * RELAYS.bytes_per_unit).toLocaleString("en-US")} B/s) across ${nodes.length} nodes; Titan has NO public relay.`,
+    advisoryNote: `Full 2-stage private relay pair at Luna Foundry (relay.entanglement): Stage 1 ${GOODS.relay_blank.label} (${BLANK_ALLOYS} alloys + ${BLANK_BOARDS} board, ${RECIPES.relay_blank.work_units} WU, stow.kit — non-haulable in ship holds!) + Stage 2 ${RECIPES.private_pair.label} (+${PAIR_BOARDS} boards, ${RECIPES.private_pair.work_units} WU) = ${formatMinorCreditsCompact(totalChainBomMinor)} ${BEFORE_WORKS_FEE} over ${totalChainWorkUnits} WU (${totalChainDays}d IC). ${FOUNDRY_IS_FOR_OFFICIALS} Public service costs ${formatWholeCredits(retailPriorityDayMinor)}/d (Priority) or ${formatWholeCredits(retailSovereignDayMinor)}/d (Sovereign). Malapert Exchange runs ${TRUNK_COUNT} trunks (${(TRUNK_UNITS_PER_SEC * RELAYS.bytes_per_unit).toLocaleString("en-US")} B/s) across ${nodes.length} nodes; Titan has NO public relay.`,
   };
 }
 
@@ -12435,7 +12432,7 @@ export function buildPowerPlantWorksAdvisor(
     topPerWuRecipeId: bestWu.recipeId,
     topPerWuMinor: bestWu.overInputsPerWuMinor,
     rows,
-    statusLabel: `Top Plant: ${bestWu.recipeId} (${formatMinorCreditsCompact(bestWu.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`,
+    statusLabel: `Top Plant: ${bestWu.label} (${formatMinorCreditsCompact(bestWu.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE})`,
     advisoryNote: `Top Works plant: ${bestWu.label} (${formatMinorCreditsCompact(bestWu.bomCostMinor)} BOM -> ${formatMinorCreditsCompact(bestWu.batchBuybackMinor)} buyback = ${formatMinorCreditsCompact(bestWu.batchOverInputsMinor)} / ${formatMinorCreditsCompact(bestWu.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE}; a port buys up to ${PART_BUYBACK_CAP}, refills 1 per IC day). Hauler plant (${haulerRow.massKg / 1_000}t, ${haulerRow.workUnits / FACILITY_WORK_UNITS_PER_DAY}d) comes to only ${formatMinorCreditsCompact(haulerRow.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE} — build for refit only. Capital (60t) & Station (8t) plants are non-buildable.`,
     quoteTopPlantCommand: `+works/quote ${bestWu.recipeId}`,
     quoteVehiclePlantCommand: "+works/quote plant_vehicle",
@@ -12581,7 +12578,7 @@ export function buildSpaceOrdnanceWorksEstimator(
     rows,
     status: "works_ordnance_ready",
     statusLabel: `Batch Inputs ${formatMinorCreditsCompact(sharedBatchBomMinor)}, ${BEFORE_WORKS_FEE}`,
-    advisoryNote: `All 4 space ordnance batches share a ${formatMinorCreditsCompact(sharedBatchBomMinor)} BOM (1 alloy + 1 carbon_ore + 1 volatile) ${BEFORE_WORKS_FEE}: pd_box makes ${pdRow.outputQty} boxes (${formatMinorCreditsCompact(pdRow.batchRefValueMinor)} ref, ${Math.floor(pdRow.outputQty / pdRow.drayReloadUnits)} full Dray reloads), spinal_round makes ${spinalRow.outputQty} (${formatMinorCreditsCompact(spinalRow.batchRefValueMinor)} ref), torpedo makes ${torpRow.outputQty} (${formatMinorCreditsCompact(torpRow.batchRefValueMinor)} ref), decoy_canister makes ${decoyRow.outputQty} (${formatMinorCreditsCompact(decoyRow.batchRefValueMinor)} ref). Dray full PD rearm: ${formatMinorCreditsCompact(drayFullPdVendorMinor)} vendor vs ${formatMinorCreditsCompact(drayFullPdCraftedMinor)} of inputs. The quote has the fee.`,
+    advisoryNote: `All 4 space ordnance batches share a ${formatMinorCreditsCompact(sharedBatchBomMinor)} BOM (1 alloy + 1 ${GOODS.carbon_ore.label} + 1 volatile) ${BEFORE_WORKS_FEE}: ${GOODS.pd_box.label} makes ${pdRow.outputQty} boxes (${formatMinorCreditsCompact(pdRow.batchRefValueMinor)} ref, ${Math.floor(pdRow.outputQty / pdRow.drayReloadUnits)} full Dray reloads), ${GOODS.spinal_round.label} makes ${spinalRow.outputQty} (${formatMinorCreditsCompact(spinalRow.batchRefValueMinor)} ref), ${GOODS.torpedo.label} makes ${torpRow.outputQty} (${formatMinorCreditsCompact(torpRow.batchRefValueMinor)} ref), ${GOODS.decoy_canister.label} makes ${decoyRow.outputQty} (${formatMinorCreditsCompact(decoyRow.batchRefValueMinor)} ref). Dray full PD rearm: ${formatMinorCreditsCompact(drayFullPdVendorMinor)} vendor vs ${formatMinorCreditsCompact(drayFullPdCraftedMinor)} of inputs. The quote has the fee.`,
     quotePdBoxCommand: "+works/quote pd_box",
     quoteTorpedoCommand: "+works/quote torpedo",
   };
@@ -13241,7 +13238,7 @@ export function buildPortOrgLiquidityAtlas(
   const capital = (portId: PortId, org: string): string =>
     `${(PORTS[portId].orgs.find((row) => row.id === org)?.capital_major ?? 0) / 1000}k`;
   const warnings: Partial<Record<PortId, string>> = {
-    luna: `Crisium Instruments holds ${capital("luna", "crisium_instruments")} cash — check funding before selling bulk strategic_ore.`,
+    luna: `Crisium Instruments holds ${capital("luna", "crisium_instruments")} cash — check funding before selling bulk ${GOODS.strategic_ore.label}.`,
     stickney: `Stickney Yards starts at ${capital("stickney", "stickney_yards")} and Republic Customs at ${capital("stickney", "republic_customs")} — split large hardware/propellant sales.`,
     isidis: `Isidis Tank Farm holds ${capital("isidis", "isidis_tank_farm")} for propellant bids only (no retail market).`,
   };
@@ -13283,7 +13280,7 @@ export function buildPortOrgLiquidityAtlas(
       : `${totalOrgCount} Orgs · ${millions(totalSystemCapitalMajor)} System Liquidity (${first.label} ${sharePct(first)}% / ${second.label} ${sharePct(second)}%)`,
     advisoryNote: isShallow
       ? `Liquidity caution at Stickney/Isidis: Kasei holds ${capital("stickney", "kasei")} for metals/volatiles. ${warnings.stickney} Split large buyback sales or sell heavy parts at Ceres.`
-      : `${totalOrgCount} chartered orgs hold ${millions(totalSystemCapitalMajor)} cr starting market liquidity: ${ports.map((p) => `${p.label} ${millions(p.totalCapitalMajor)} (${p.leadBuyerOrgId} ${millions(p.leadBuyerCapitalMajor)})`).join(", ")}.`,
+      : `${totalOrgCount} chartered orgs hold ${millions(totalSystemCapitalMajor)} cr starting market liquidity: ${ports.map((p) => `${p.label} ${millions(p.totalCapitalMajor)} (${portRef(p.portId)?.orgs.find((org) => org.id === p.leadBuyerOrgId)?.name ?? p.leadBuyerOrgId} ${millions(p.leadBuyerCapitalMajor)})`).join(", ")}.`,
     checkMarketCommand: "+market",
     checkVendorsCommand: "+market/vendors",
     checkChartCommand: "+chart",
@@ -13469,7 +13466,7 @@ export function buildOuterSystemBodiesAtlas(
       orbitAu: Math.round(body.orbit_au * 10_000) / 10_000,
       periodDays: body.period_days,
       zone: body.zone ?? "outer",
-      oreFamilies: body.ore_goods?.join(", ") ?? "none",
+      oreFamilies: body.ore_goods?.map((good) => withGoodNames(good)).join("; ") ?? "none",
       drayLandable: lands("dray"),
       corvetteLandable: lands("corvette"),
     };

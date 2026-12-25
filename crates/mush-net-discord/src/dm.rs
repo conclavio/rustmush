@@ -1126,10 +1126,13 @@ mod tests {
         // CL.0: the marks on a mail's body, a note or an offered command do not
         // hide the line, and do not let a dropped kind through.
         for (text, shown) in [
-            (RichText::with_player_text("system", "", "body", ""), true),
+            (
+                RichText::with_player_text("system", "", "body", "", None),
+                true,
+            ),
             (RichText::with_offers("system", "+core", &["+core"]), true),
             (
-                RichText::with_player_text("weather", "", "body", "."),
+                RichText::with_player_text("weather", "", "body", ".", None),
                 false,
             ),
         ] {

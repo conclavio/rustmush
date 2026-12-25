@@ -100,8 +100,10 @@ function offerLine(offer: Row, nowIc: unknown): BayLine {
     const withdraw = act("Withdraw", `Withdraw your offer of ${what} to ${other}`, `+core/offer ${id}=withdraw`, gateButton(offer, "can_withdraw"));
     return line(`You offer ${what} to ${other} for ${cost}. ${cuts} ${stands}`, false, withdraw);
   }
-  const gate = priced(gateButton(offer, "can_accept"), cost);
-  const accept = act("Accept", deed(`Buy ${what} from ${other}`, ` for ${cost}`, gate), `+core/accept ${id}=go`, gate);
+  // It names the terms that are shown here, so an offer with others is never paid for.
+  const command = said(offer["accept_command"]);
+  const gate = priced(gateButton(command === UNKNOWN ? {} : offer, "can_accept"), cost);
+  const accept = act("Accept", deed(`Buy ${what} from ${other}`, ` for ${cost}`, gate), command, gate);
   return line(`${other} offers you ${what} for ${cost}. ${stands}`, false, accept);
 }
 
