@@ -6156,7 +6156,7 @@ namespace TacSim.UI
                     else if (dockedStationBeforeSurfaceNow)
                     {
                         if (!sailBlockedNow)
-                            AddQuickBtn("[Q] Plan: Freeport Commons", () => OnCommandSubmitted?.Invoke("+ship/plan commons"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                            AddQuickBtn("[Q] Plan: Freeport Commons", () => OnCommandSubmitted?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", "commons")), isQuestHighlight: true, tone: QuickActionTone.Ready);
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
                         AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"));

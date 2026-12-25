@@ -3645,7 +3645,7 @@ namespace TacSim.Core
                                     if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
                                     {
                                         string capPortId = retPortId;
-                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand($"+ship/plan {capPortId}")));
+                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand(TacSimPassages.Command(TradeState, "+ship/plan", capPortId))));
                                     }
                                     bool bayAshoreBlocked = bayPlanBlocked || (TradeState != null && TradeState.HasActiveVoyage);
                                     if (!bayAshoreBlocked && trackedBay != null && (trackedBay.CanFinishNow || trackedBay.ReadyToFinish))
@@ -3666,7 +3666,7 @@ namespace TacSim.Core
                                     if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
                                     {
                                         string capPortId = retPortId;
-                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand($"+ship/plan {capPortId}")));
+                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand(TacSimPassages.Command(TradeState, "+ship/plan", capPortId))));
                                     }
                                 }
                             }

@@ -21469,6 +21469,11 @@ namespace TacSim.Tests
                 }"));
                 hud.RefreshTradeTerminal();
                 Assert.AreEqual("[Q] Plan: Freeport Commons", hud.GetQuickActionLabelForTests(0));
+                tradeState.SelectedDestinationPort = "commons";
+                tradeState.Passages.Throttle = 750;
+                Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+                Assert.AreEqual("+ship/plan commons throttle=750", emitted[emitted.Count - 1]);
+                tradeState.Passages.Throttle = 1000;
                 hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
                 Assert.AreEqual("[Q] Sailing Plan", hud.GetQuickActionLabelForTests(0));
 

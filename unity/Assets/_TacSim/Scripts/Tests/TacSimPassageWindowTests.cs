@@ -60,6 +60,29 @@ namespace TacSim.Tests
             Assert.AreEqual("+ship/plan ceres throttle=750", prefilled);
         }
 
+        /// <summary>The rig dialog has the button in two places: with the rig aboard, and with the rig still out.</summary>
+        [TestCase("bay")]
+        [TestCase("out")]
+        public void TheRigDialogPlansTheReturnThatIsPickedOnTheSailingDesk(string rig)
+        {
+            OpenTrade(TradeTerminalTab.Sailing);
+            Follow();
+            _coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{ ""active"": [{
+                ""key"": ""mine"", ""title"": ""Mine"",
+                ""checkpoints"": [
+                    { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true },
+                    { ""id"": ""return_to_ceres"", ""title"": ""Return to Ceres Freeport (+ship/plan ceres)"", ""checked"": false }] }] }")));
+            _coord.Hud.QuestJournal.ObserveRigStatus(JsonNode.Parse($@"{{""rig"":{{""slot"":1,""state"":""{rig}""}}}}"));
+            OpenVehicleBay();
+            Assert.AreEqual(rig == "out", _coord.Hud.DetailModalButton($"Recover Rig First ({TacSimRecoverRig.Command})") != null);
+            // The pick on the desk comes after the dialog opened.
+            Trade.SelectedDestinationPort = "ceres";
+            Trade.Passages.Throttle = 750;
+            _sent.Clear();
+            Assert.IsTrue(_coord.Hud.TriggerDetailModalButtonContaining("Return to Ceres Freeport"));
+            Assert.AreEqual("+ship/plan ceres throttle=750", _sent.Single());
+        }
+
         /// <summary>The answer for a throttle that was looked at before is held, so none comes that would have the windows draw again.</summary>
         [Test]
         public void TheQuestSaysWhatTheDeskSays_WhenAThrottleIsPickedWhoseAnswerIsHeld()
