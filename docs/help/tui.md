@@ -111,6 +111,7 @@ Input mode (the box is open):
 
 From either mode:
 
+  F1–F9        Switch to that screen.
   Ctrl-K       Open or close the command palette.
   Ctrl-P       Cycle the sticky mode: none → say → pose → emit → ooc. With a
                sticky mode set (shown in the input frame as `‹say›`), a line
@@ -151,12 +152,11 @@ looks, switches, scrolls, or opens the box with a line ready for you to
 confirm with Enter. The exceptions:
 
 - walking an exit on the scene screen;
-- Ctrl-Y, which takes an offer;
 - the slot of the action bar that leaves the helm;
 - the port drawer (Ctrl-T). Its keys act as soon as you press them: they sell,
   move goods to and from a locker, enroll you in the co-op, order a refit, leave the
   ship, file, pause or resume a sailing plan, and start a simulator drill or match.
-  Every key that spends asks for a second press. A buy from the board first shows
+  Every key that spends asks for a second press, and so does the refit. A buy from the board first shows
   how much of what it buys and the total, and the client accepts the quote for you if
   the price has not gone up. A buy from the arbitrage list shows the most that it may
   cost. `u` on the Trade tab and `w` on the Sailing tab fill the tank and the stores
@@ -347,6 +347,194 @@ second of the first is taken for the same key, still held down. It goes out once
 the row waits until the game has told the list again. Where you cannot do it, the reason stands in its place. What
 other people wrote in an order, a ticket or a note is only shown, whatever it
 looks like. "unknown" means that the game did not say, not that there is none.
+
+## The keys of every window
+
+A letter does the same with Shift, unless a row says otherwise. The keys of the
+cockpit picture are in `help cockpit`, and those of a ship's bridge in `help space`.
+
+### The port drawer
+
+  Ctrl-T, Esc            Close the drawer.
+  Tab, Shift-Tab         The next tab, or the one before.
+  Up, Down, k, j         Another row.
+  PgUp, PgDn             Scroll the answers.
+
+### The port drawer: Trade
+
+  Left, Right, h, l      The asks or the bids. With goods of your own, the
+                         hold or the locker.
+  i, a                   Your own goods, or the arbitrage list; again to go
+                         back.
+  v, c                   Another kind of goods on the board, or among your
+                         own. When the hold is ready for the refit of your
+                         quest, c on the board opens the Co-op tab.
+  [ ]                    Less or more.
+  m                      As much as fits.
+  b, s, Enter            Buy, sell, or what the row does.
+  u                      Fill the tank and the stores.
+  o                      Open a locker, on your own goods.
+  p, >                   The next page of the board.
+  e                      The Exchange desk.
+  r                      Ask again.
+  g, d, f                Go to what your quest needs, to the port where it
+                         goes on, or turn in a quest that is ready.
+
+### The port drawer: Jobs and Works
+
+  Enter                  What the row does.
+  o, s                   On Jobs: open a locker, or go to the Sailing tab.
+  m, h                   On Works: your listings, or the price of what your
+                         quest needs.
+  p                      On Works: order the refit of your quest.
+  f                      Turn in a quest that is ready.
+
+### The port drawer: Sailing
+
+  Enter                  Plot the way to the port, or put it on the plan.
+  r                      Whether Enter plots or puts it on the plan.
+  u                      Undock for the port.
+  p, P                   Pause and resume the plan.
+  x                      Clear the plan.
+  w                      Fill the tank and the stores.
+  o                      The steps of the plan.
+  d                      Dock.
+  b, l, c                The Trade tab, leave the ship, or the ground chart.
+  g, v, f                For your quest: its port, bring the rig back in, or
+                         turn it in.
+
+### The port drawer: Co-op
+
+  Enter                  Sign on with the name in the box.
+  r, n, e                Another name, or one of your own.
+  Backspace, Esc         While you write the name: take a letter back, or stop.
+  t, s                   The terms, or the Treasury desk.
+  p, f                   Order the refit, or turn a quest in.
+
+### The port drawer: Sim
+
+  Enter                  What the row does.
+  Up, Down, k, j         Another row.
+  Left, Right, [ ] h l f   Another board of leaders.
+  v                      Other runs on it.
+  r, n, c                Fly the last drill again, the next one, or the one
+                         that suits you.
+  s                      Put the last result in the box.
+  u, m, a, d, p          The unit, the mode, how many the game flies, their
+                         core class, and their mind.
+  H, e                   The last matches. There, Enter or e opens the replay
+                         of one, r asks again, and H or Esc closes them.
+
+### The port drawer: a person
+
+  Enter, t               Ask about the row, or put a line to them in the box.
+  n                      The next person here.
+  p, q                   What they offer, or their quest.
+  a, f, c                Accept their quest, or do its step.
+
+### The station picture
+
+  w, a, s, d, arrows     Walk and turn.
+  q, x                   Step to the left and to the right.
+  Tab, e                 The next thing in front of you, and use it.
+  v                      The view.
+  , . + = - _            Turn the view, and its zoom.
+  m, j, i, k, o          The drawer on Trade, Jobs, Works, Sailing or Co-op.
+  f                      What your quest asks for here.
+  Enter                  The chat line.
+  Esc                    Close the picture.
+
+### The picture of a replay
+
+  Space                  Play and pause.
+  f, >, <                Faster and slower.
+  Left, Right, [, ]      Back and forward by five seconds, and by ten.
+  , .                    The keyframe before, and the next one.
+  Home, 0, r             Back to the start; r plays from there.
+  End                    To the end.
+  n, N, w, W             The next hit or wreck, the last one, and wrecks alone.
+  u, x, Tab, g           Another tank, or the one with the best score.
+  a, d, c                Look to the side, and ahead again.
+  v                      The view.
+  +, =, -, _             The zoom.
+  C                      Copy the report.
+  Esc, q                 Close the picture.
+
+### Your quests
+
+  Tab, Shift-Tab, Left, Right   Another tab.
+  Up, Down, k, j         Another quest.
+  a, Enter               Accept an offer.
+  c, f, Enter            Check or turn in the quest you have.
+  t                      Follow it.
+  p                      Put its next step in the box.
+  x, d                   Abandon a quest, or decline an offer. Both ask for a
+                         second press.
+  Esc, q                 Close.
+
+### The desks
+
+  1–9, Tab, Shift-Tab, Left, Right, h, l   Another tab.
+  Up, Down, k, j         Another row.
+  Enter                  What the row does.
+  r                      Ask again.
+  PgUp, PgDn             Scroll.
+  Esc, q                 Close.
+
+### Your avatar's look
+
+  Up, Down, k, j         Another part.
+  Left, Right, h, l, Space   Another choice for it.
+  r, x                   A random look, or none of your own.
+  d                      Put your description in the box.
+  Enter, s               Save.
+  Esc, q                 Close.
+
+### The mind workshop
+
+A capital letter is another key here. What changes a mind opens a line that
+Enter sends and Esc drops.
+
+  F10, Esc               Close.
+  Tab, Shift-Tab         Another page.
+  Up, Down, PgUp, PgDn, Home   Move and scroll.
+  Left, Right            Another profile.
+  Enter                  Open the row.
+  r, Ctrl-R              Ask again.
+  c, s, o                Check the working copy, save it, or read a saved one.
+  n, +, -                A new mind. On a card: name, copy or delete a profile.
+  p, P, D                Apply, save or delete a preset.
+  N, X, v, V, g          Rename or remove the mind, rename or forget a version,
+                         or clear out revisions that nothing uses.
+  x                      Cancel a job that waits.
+  R, F, U, C             The Registry: rate, file, file a newer one, claim.
+  t, f                   Trace a hull, or follow it.
+  Home, End, Ctrl-A, Ctrl-E, Ctrl-U, Ctrl-W, Backspace, Delete   Edit the line.
+
+### The mind market
+
+  Up, Down, Tab, Shift-Tab   In a form, another line.
+  Left, Right, Space     Another choice.
+  Enter, Esc             Send the form, or drop it.
+  Home, End, Ctrl-A, Ctrl-E, Ctrl-U, Ctrl-W, Backspace, Delete   Edit the line.
+
+### The letters of the screens
+
+These stand on the bottom line of each screen too.
+
+  scene                  l i p r a A
+  sheet, intel           r
+  mail                   r s d
+  chan                   r b
+  rolls                  r
+  actions                r a A
+  damage                 r d u
+  unit                   r c d
+  cockpit                k f h m p s v c t w r b n
+  replay                 , . u x p
+  chart                  r w m v
+  quarry                 s d x m t z l r
+  market                 b k t a l x f o h r ] [
 
 ## The palette
 

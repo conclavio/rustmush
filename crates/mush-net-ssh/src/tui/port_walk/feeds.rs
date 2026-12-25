@@ -235,7 +235,7 @@ impl PortWalkState {
         self.pending_quote = None;
         self.spending = super::spending::Spending::default();
         self.coop = super::coop::CoopTab::default();
-        self.armed_drawer_action = None;
+        self.armed_drawer_action.disarm();
         self.bulletins = None;
         self.filed = super::plan::FiledPlan::default();
         self.forget_port();

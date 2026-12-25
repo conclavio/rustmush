@@ -46,6 +46,7 @@ use super::quests::{
     QuestTradeNeed, infer_station_port_from_room_entry, port_label, recover_rig_command,
 };
 use super::render::wrap_spans;
+use super::second_press::SecondPress;
 
 /// Panel/query name for port trade & stowage telemetry.
 pub const PORT_TRADE_FEED: &str = "port.trade";
@@ -1129,8 +1130,10 @@ pub struct PortWalkState {
 
     // Interactive Ratatui Drawer
     drawer: Option<PortDrawerKind>,
-    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85), and since when.
-    armed_drawer_action: Option<(String, Instant)>,
+    /// The act of the drawer that waits for its second press (B-64, B-85).
+    armed_drawer_action: SecondPress<String, Instant>,
+    /// The player has pressed twice for what the last key sends.
+    asked: bool,
     trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids, 2 = Hold/Locker, 3 = Arbitrage
     trade_filter: super::trade_desk::TradeFilterKind,
     inv_category: super::trade_desk::InventoryCategoryFilter,
@@ -1280,7 +1283,8 @@ impl PortWalkState {
             self_avatar_tint: None,
             room_avatar_tints: HashMap::new(),
             drawer: None,
-            armed_drawer_action: None,
+            armed_drawer_action: SecondPress::default(),
+            asked: false,
             trade_subtab: 0,
             trade_filter: super::trade_desk::TradeFilterKind::All,
             inv_category: super::trade_desk::InventoryCategoryFilter::All,
@@ -1440,6 +1444,11 @@ impl PortWalkState {
         self.held_fwd = 0;
         self.held_strafe = 0;
         self.held_turn = 0;
+    }
+
+    /// Whether the player has pressed twice for what the last key sends.
+    pub(super) fn take_asked(&mut self) -> bool {
+        std::mem::take(&mut self.asked)
     }
 
     /// Drain queued commands emitted by 20 Hz continuous walking or 1-click Quote verification.
@@ -1649,7 +1658,7 @@ impl PortWalkState {
     ) {
         self.stop_motion();
         self.drawer = Some(kind);
-        self.armed_drawer_action = None;
+        self.armed_drawer_action.disarm();
         self.cursor_row = 0;
         self.drawer_log_scroll = 0;
         self.editing_hull_name = false;
@@ -1664,7 +1673,7 @@ impl PortWalkState {
 
     pub fn close_drawer(&mut self) {
         self.drawer = None;
-        self.armed_drawer_action = None;
+        self.armed_drawer_action.disarm();
         self.editing_hull_name = false;
         self.matches.open = false;
         self.drawer_log_scroll = 0;
@@ -6053,7 +6062,7 @@ impl PortWalkState {
                 )
         );
         if !keep_arm {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.spending.let_go();
         }
 
@@ -6307,7 +6316,6 @@ impl PortWalkState {
                             );
                         } else {
                             out.commands.push(act.command.clone());
-                            self.push_drawer_log(format!("> {}", act.command));
                         }
                     }
                 }
@@ -6384,7 +6392,7 @@ impl PortWalkState {
                     if self.is_second(ARM_KEY, now) {
                         self.act_on_plan("Clear", &mut out);
                     } else {
-                        self.armed_drawer_action = Some((ARM_KEY.to_string(), now));
+                        self.armed_drawer_action.wait(ARM_KEY.to_string(), now);
                         self.push_drawer_log(
                             "[Confirm] Press x again to run +ship/order clear (any other key cancels)."
                                 .to_string(),
@@ -6455,7 +6463,6 @@ impl PortWalkState {
                         );
                     } else {
                         out.commands.push("+coop/refit prospector".to_string());
-                        self.push_drawer_log("> +coop/refit prospector".to_string());
                     }
                 }
                 Key::Char('f' | 'F') => {
@@ -6975,7 +6982,7 @@ impl PortWalkState {
         };
         // B-64: refuse non-orderable goods (Parts/Kits) and remote buy ports.
         if !super::trade_desk::is_standing_orderable_good(&opp.good) {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!(
                 "[Arbitrage] {} cannot be filed as a standing order.",
                 opp.good
@@ -6987,7 +6994,7 @@ impl PortWalkState {
             .as_deref()
             .is_some_and(|cv| cv.eq_ignore_ascii_case(&opp.buy_port_id))
         {
-            self.armed_drawer_action = None;
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!(
                 "[Arbitrage] Dock at {} before filing this buy order.",
                 opp.buy_port_name
@@ -8110,7 +8117,7 @@ impl PortWalkState {
         Some(by_avail.min(by_cash).min(by_mass).min(by_vol).max(0))
     }
 
-    fn push_drawer_log(&mut self, line: String) {
+    pub(super) fn push_drawer_log(&mut self, line: String) {
         let clean = sanitize(&line);
         if clean.is_empty() {
             return;

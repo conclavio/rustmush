@@ -29,6 +29,7 @@ mod detachment;
 pub mod exchange_desk;
 pub mod ground_tactics;
 pub mod helm;
+mod key_help;
 pub mod keys;
 // 17g cut C3b: the market screen's request state and the legal-actions
 // panel's typed submit (`TuiApp`'s `market` desk).
@@ -47,6 +48,7 @@ pub mod render;
 pub mod replay;
 mod sailing_plan;
 pub mod screen;
+mod second_press;
 pub mod sheet;
 pub mod sound;
 pub mod space_orders;

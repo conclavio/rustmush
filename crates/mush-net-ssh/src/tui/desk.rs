@@ -23,6 +23,7 @@ use super::keys::Key;
 use super::panels::PanelStore;
 use super::port_feeds::{Gate, PortFeedStore, PortSections, Section, SectionView, section_lines};
 use super::render::{clean, dim_span_owned, wrap_spans};
+use super::second_press::SecondPress;
 use super::void_offer::IC_RATE;
 
 /// More rows than a page of an archive takes (four chunks of 16 KiB, some 500 events), so an answer
@@ -43,8 +44,6 @@ const SENT: &str = "Sent, waiting for the game.";
 pub(super) const FIRST_REPEAT: Duration = Duration::from_secs(1);
 /// From then on it comes some 30 times a second, and sooner than this.
 const NEXT_REPEAT: Duration = Duration::from_millis(500);
-/// How many seconds a first press waits for the second one, as on the web.
-pub(super) const SECOND_PRESS_SECS: i64 = 8;
 /// How far Page Up and Page Down go.
 const PAGE: usize = 5;
 /// In the title of the pane that they scroll.
@@ -234,6 +233,8 @@ pub struct DeskOutcome {
     pub commands: Vec<String>,
     /// Sections to ask for again.
     pub refresh: Vec<PortSections>,
+    /// The player has pressed twice for the commands.
+    pub asked: bool,
     /// Feeds beside the port feeds to ask for.
     pub panels: &'static [&'static str],
     pub prefill_input: Option<String>,
@@ -253,8 +254,8 @@ pub struct DeskState<T> {
     ran_out: Option<i64>,
     /// When to read the lists again after an act that lands a moment after its command.
     lands: Option<i64>,
-    /// What a second Enter sends, and the second from which it is a first one again.
-    armed: Option<(Press, i64)>,
+    /// What a second Enter sends.
+    armed: SecondPress<Press, i64>,
     /// The lists of the tabs from which an act of a row went out, until they have been read again.
     sent: Vec<PortSections>,
     /// The Enter that asked a row of a feed for a second one, or sent its act.
@@ -289,7 +290,7 @@ impl<T: DeskTab> DeskState<T> {
 
     pub fn close(&mut self) {
         self.open = false;
-        self.armed = None;
+        self.armed.disarm();
     }
 
     /// The port sections on the screen now, none while the desk is closed.
@@ -317,16 +318,16 @@ impl<T: DeskTab> DeskState<T> {
     /// Drops a first press whose time is over, or whose row now says something else. True when the desk has to be
     /// painted again.
     pub fn disarm(&mut self, feeds: DeskFeeds<'_>) -> bool {
-        let Some((press, until)) = &self.armed else {
+        let Some(press) = self.armed.waiting() else {
             return false;
         };
         let lines = self.lines(feeds);
         let stops: Vec<&DeskLine<'_>> = lines.iter().filter(|line| line.key().is_some()).collect();
         let row = stops.get(self.cursor_in(&stops));
-        let holds =
-            feeds.now < *until && row.and_then(|row| row.asks_twice()).as_ref() == Some(press);
+        let holds = self.armed.is_armed(press, feeds.now)
+            && row.and_then(|row| row.asks_twice()).as_ref() == Some(press);
         if !holds {
-            self.armed = None;
+            self.armed.disarm();
         }
         !holds
     }
@@ -371,7 +372,7 @@ impl<T: DeskTab> DeskState<T> {
         self.missing = None;
         // Of the rows of the tab that was here before.
         self.ran_out = None;
-        self.armed = None;
+        self.armed.disarm();
         self.opened = None;
         self.detail_scroll = 0;
         self.log_scroll = 0;
@@ -428,12 +429,11 @@ impl<T: DeskTab> DeskState<T> {
 
     pub fn handle_key(&mut self, key: Key, feeds: DeskFeeds<'_>) -> DeskOutcome {
         // Every key but a second Enter disarms.
-        let armed = self.armed.take();
+        let mut armed = std::mem::take(&mut self.armed);
         if self.is_held(&key, Instant::now()) {
             self.armed = armed;
             return DeskOutcome::default();
         }
-        let armed = armed.and_then(|(press, until)| (feeds.now < until).then_some(press));
         self.sent.retain(|of| {
             let mut sections = of.sections.iter();
             sections.any(|section| feeds.port.is_asking(of.feed, section, &of.params))
@@ -462,7 +462,7 @@ impl<T: DeskTab> DeskState<T> {
                 }
             }
             Key::Enter | Key::Up | Key::Down | Key::Char('j' | 'k') | Key::PgUp | Key::PgDn => {
-                self.row_key(key, armed, feeds)
+                self.row_key(key, &mut armed, feeds)
             }
             _ => DeskOutcome::default(),
         }
@@ -484,7 +484,12 @@ impl<T: DeskTab> DeskState<T> {
     }
 
     /// A key that needs the list.
-    fn row_key(&mut self, key: Key, armed: Option<Press>, feeds: DeskFeeds<'_>) -> DeskOutcome {
+    fn row_key(
+        &mut self,
+        key: Key,
+        armed: &mut SecondPress<Press, i64>,
+        feeds: DeskFeeds<'_>,
+    ) -> DeskOutcome {
         let lines = self.lines(feeds);
         let stops: Vec<&DeskLine<'_>> = lines.iter().filter(|line| line.key().is_some()).collect();
         let last = stops.len().saturating_sub(1);
@@ -546,7 +551,7 @@ impl<T: DeskTab> DeskState<T> {
     fn press(
         &mut self,
         line: &DeskLine<'_>,
-        armed: Option<Press>,
+        armed: &mut SecondPress<Press, i64>,
         feeds: DeskFeeds<'_>,
     ) -> DeskOutcome {
         let mut out = DeskOutcome::default();
@@ -576,7 +581,8 @@ impl<T: DeskTab> DeskState<T> {
         let Some(press) = line.asks_twice() else {
             return out;
         };
-        if armed.as_ref() == Some(&press) {
+        if armed.is_second(&press, feeds.now) {
+            out.asked = true;
             // No hint tells that the loans of a rig are there.
             if press.command.ends_with("/permissions go") {
                 self.lands = Some(feeds.now.saturating_add(2));
@@ -593,7 +599,7 @@ impl<T: DeskTab> DeskState<T> {
             let told = matches!(line, DeskLine::Row(row) if matches!(row.act, RowAct::Told { .. }));
             let asks = press.command.strip_suffix(" go").filter(|_| !told);
             out.commands.extend(asks.map(str::to_owned));
-            self.armed = Some((press, feeds.now.saturating_add(SECOND_PRESS_SECS)));
+            self.armed.wait(press, feeds.now);
         }
         if matches!(line, DeskLine::Row(_)) {
             self.enter.press(Instant::now());
@@ -734,8 +740,8 @@ impl<T: DeskTab> DeskState<T> {
             _ => self.draw_answers(frame, below, Some(self.log_scroll)),
         }
 
-        let (footer, color) = match &self.armed {
-            Some((Press { command, does, .. }, _)) => {
+        let (footer, color) = match self.armed.waiting() {
+            Some(Press { command, does, .. }) => {
                 let run = if does.is_empty() {
                     format!("run {command}")
                 } else {
@@ -785,7 +791,7 @@ impl<T: DeskTab> DeskState<T> {
                 at = rows.len();
             }
             stop += 1;
-            let style = match (selected, &self.armed) {
+            let style = match (selected, self.armed.waiting()) {
                 (true, Some(_)) => Style::default()
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD),
@@ -804,8 +810,8 @@ impl<T: DeskTab> DeskState<T> {
         let command = action.command;
         let armed = self
             .armed
-            .as_ref()
-            .is_some_and(|(armed, _)| armed.command == command);
+            .waiting()
+            .is_some_and(|armed| armed.command == command);
         let suffix = if armed {
             format!("[Confirm: press Enter again for {command}]")
         } else if action.prefill_only {
