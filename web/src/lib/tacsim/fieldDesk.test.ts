@@ -91,7 +91,7 @@ describe("what the cards and the maps read of the claims and the rigs", () => {
 
   it("does not read a claim without its tonnes as one with no work, and knows nothing without a list", () => {
     const row = { block: "C", site: "ahuna_port", claim: { is_own: true, player_held: true, worked_t: null, floor_t: null } };
-    expect(claimFacts({ rows: [row, { block: "D", record_unreadable: true, claim: null }] })).toMatchObject({ claims: [], unread: 2, cap: null });
+    expect(claimFacts({ rows: [row, { block: "D", record_unreadable: true, claim: null }] })).toMatchObject({ claims: [], unread: 1, dark: 1, cap: null });
     expect(claimFacts(null)).toBeNull();
     expect(rigFacts(undefined)).toBeNull();
   });

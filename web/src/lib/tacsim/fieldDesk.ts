@@ -277,6 +277,8 @@ export interface ClaimsFacts {
   claims: ClaimFacts[];
   /** How many more the player holds. */
   unread: number;
+  /** The blocks whose record cannot be read. Nobody knows whose they are. */
+  dark: number;
   /** The most that the player may hold, or null when it is unknown. */
   cap: number | null;
   held: number | null;
@@ -292,7 +294,8 @@ export function claimFacts(claims: unknown): ClaimsFacts | null {
   const list = asRow(claims);
   const rows = listOf(claims);
   if (rows === null) return null;
-  const own = rows.filter((row) => row["record_unreadable"] === true || (isOwn(row) && asRow(row["claim"])["player_held"] !== false));
+  const dark = rows.filter((row) => row["record_unreadable"] === true);
+  const own = rows.filter((row) => !dark.includes(row) && isOwn(row) && asRow(row["claim"])["player_held"] !== false);
   const facts = own.flatMap((row): ClaimFacts[] => {
     const [workedT, floorT] = [numberIn(asRow(row["claim"])["worked_t"]), numberIn(asRow(row["claim"])["floor_t"])];
     if (workedT === null || floorT === null) return [];
@@ -302,6 +305,7 @@ export function claimFacts(claims: unknown): ClaimsFacts | null {
   return {
     claims: facts,
     unread: own.length - facts.length,
+    dark: dark.length,
     cap: numberIn(list["max_claims"]),
     held: numberIn(list["claims_held"]),
     renewFeeMinor: numberIn(list["renew_fee_minor"]),

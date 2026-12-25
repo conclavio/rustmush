@@ -843,9 +843,9 @@
     app.focusComposer(line);
   }
 
-  /** Like every act of this screen it goes into the input line, and the player sends it. A hint tells what became of it. */
+  /** Sends an act on a claim. The press before it named the block and the fee, so it does not wait in the input line. */
   function sendClaim(command: string): void {
-    prefill(command);
+    app.submit(command);
     refreshClaims();
   }
 
@@ -2067,11 +2067,11 @@
             <button
               type="button"
               class="mini-pin-btn mine"
-              title={`Prefill ${activeRenewClaim.renew.command}`}
+              title={`${activeRenewClaim.renew.names} (${activeRenewClaim.renew.command})`}
               onclick={() => {
                 const { command, names } = activeRenewClaim.renew;
                 if (!twice.press(command, names)) return;
-                prefill(command);
+                sendClaim(command);
                 if (renewableClaims.length >= 2) {
                   renewCycleIndex = (renewCycleIndex + 1) % renewableClaims.length;
                 }

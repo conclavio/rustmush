@@ -161,17 +161,20 @@ describe("the claims at the quarry", () => {
     expect(within(claims()).getAllByRole("button", { name: "Renew" }).every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
   });
 
-  it("puts an act into the input line on the second press, like every act of the screen, and sends nothing", async () => {
-    const focus = vi.spyOn(server.app, "focusComposer").mockImplementation(() => {});
+  it("sends an act on the second press, and once", async () => {
     Object.assign(row(operations()["claims"]), { can_renew: true, renew_blocked_text: null });
     await quarry();
     const renew = within(claims()).getByRole("button", { name: "Renew" });
     await fireEvent.click(renew);
-    expect(focus).not.toHaveBeenCalled();
+    expect(server.commands).toEqual([]);
     await fireEvent.click(renew);
     const { site: at, block } = row(operations()["claims"]);
-    expect(focus).toHaveBeenCalledWith(`+claim/renew ${String(at)} ${String(block)} go`);
-    expect(server.commands).toEqual([]);
+    const sent = [`+claim/renew ${String(at)} ${String(block)} go`];
+    expect(server.commands).toEqual(sent);
+    expect((renew as HTMLButtonElement).disabled).toBe(true);
+    await pass();
+    expect(asks("claims")).toBeGreaterThan(0);
+    expect(server.commands).toEqual(sent);
   });
 
   it("reads the claims again when the map shows another reading, for a stake goes by those", async () => {

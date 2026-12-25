@@ -7514,6 +7514,7 @@ export function buildClaimWorkFloorReserveAdvisor(
     advisoryNote = `${facts.contests.length} block(s) can be contested by you now. A contest costs the same as a stake.`;
     topAct = facts.contests[0];
   }
+  if (facts?.dark) advisoryNote += ` ${facts.dark} block(s) cannot be read and may be yours.`;
 
   return {
     claims: rows,

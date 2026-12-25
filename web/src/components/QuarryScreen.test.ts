@@ -783,10 +783,11 @@ describe("QuarryScreen's side pane", () => {
     ];
     const quarry = new QuarryStore();
     quarry.applySite(raw, Date.now());
-    const focusComposer = vi.fn();
+    const [focusComposer, submit] = [vi.fn(), vi.fn()];
     const app = {
       quarry,
       portFeeds: held(claimsWith([ownClaim("ahuna", "C", 40, 40)], { sites: [{ site: "ahuna_port", port_name: "Ahuna Flank", open_block_count: 12, commons_block_count: 2 }] })),
+      submit,
       focusComposer,
       refreshQuarry: vi.fn(),
     } as unknown as GameApp;
@@ -809,10 +810,10 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ahuna");
     const renew = within(portfolio).getByRole("button", { name: "Renew" });
     await fireEvent.click(renew);
-    expect(focusComposer).toHaveBeenLastCalledWith("+ship/plan ahuna");
+    expect(submit).not.toHaveBeenCalled();
     expect(renew.textContent).toContain("Confirm: Renew block C at Ahuna Flank for one more term, for 2000.00cr");
     await fireEvent.click(renew);
-    expect(focusComposer).toHaveBeenLastCalledWith("+claim/renew ahuna_port C go");
+    expect(submit).toHaveBeenCalledWith("+claim/renew ahuna_port C go");
     within(portfolio).getByRole("button", { name: "Stake Block" }).click();
     expect(focusComposer).toHaveBeenCalledWith("+claim/stake");
   });
@@ -1348,11 +1349,12 @@ describe("QuarryScreen's side pane", () => {
     quarry.rig = 1;
     quarry.applySite(rawSite, Date.now());
 
-    const focusComposer = vi.fn();
+    const [focusComposer, submit] = [vi.fn(), vi.fn()];
     const refreshQuarry = vi.fn();
     const app = {
       quarry,
       portFeeds: held(claimsWith([ownClaim("kerwan", "A", 15, 40), ownClaim("ahuna", "C", 40, 40)]), { "#3": "bay" }),
+      submit,
       focusComposer,
       refreshQuarry,
     } as unknown as GameApp;
@@ -1383,7 +1385,7 @@ describe("QuarryScreen's side pane", () => {
     const ready = within(claims).getByRole("button", { name: "Renew Ready (Blk C)" });
     await fireEvent.click(ready);
     await fireEvent.click(ready);
-    expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_port C go");
+    expect(submit).toHaveBeenCalledWith("+claim/renew ahuna_port C go");
     r.unmount();
   });
 
@@ -2119,10 +2121,11 @@ describe("QuarryScreen's side pane", () => {
       rawSite.site.readings = [];
       const quarry = new QuarryStore();
       quarry.applySite(rawSite, Date.now());
-      const focusComposer = vi.fn();
+      const [focusComposer, submit] = [vi.fn(), vi.fn()];
       const app = {
         quarry,
         portFeeds: held(claimsWith([ownClaim("kerwan", "A", 15, 40), ownClaim("ahuna", "C", 40, 40), ownClaim("occator", "B", 45, 40)])),
+        submit,
         focusComposer,
         refreshQuarry: vi.fn(),
         quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
@@ -2139,7 +2142,7 @@ describe("QuarryScreen's side pane", () => {
           },
         },
       } as unknown as GameApp;
-      return { app, focusComposer };
+      return { app, focusComposer, submit };
     };
 
     // 1. Multi-claim Renew Ready steps through both renewable claims (1/2 -> 2/2)
@@ -2149,14 +2152,14 @@ describe("QuarryScreen's side pane", () => {
 
     const renewBtn1 = within(claims).getByRole("button", { name: "Renew Ready (1/2: Blk C)" });
     await fireEvent.click(renewBtn1);
-    expect(s1.focusComposer).not.toHaveBeenCalled();
+    expect(s1.submit).not.toHaveBeenCalled();
     await fireEvent.click(renewBtn1);
-    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_port C go");
+    expect(s1.submit).toHaveBeenCalledWith("+claim/renew ahuna_port C go");
 
     const renewBtn2 = within(claims).getByRole("button", { name: "Renew Ready (2/2: Blk B)" });
     await fireEvent.click(renewBtn2);
     await fireEvent.click(renewBtn2);
-    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/renew occator_port B go");
+    expect(s1.submit).toHaveBeenCalledWith("+claim/renew occator_port B go");
 
     // 2. Work Floor navigator targets Kerwan Floor block A (-25t) and prefills canonical venue `+ship/plan kerwan` (B-96)
     s1.focusComposer.mockClear();
@@ -2165,15 +2168,15 @@ describe("QuarryScreen's side pane", () => {
     await fireEvent.click(workBtn);
     expect(s1.focusComposer).toHaveBeenCalledWith("+ship/plan kerwan");
 
-    // 3. 2-click Release confirmation guard on Kerwan Floor block A: click 1 arms Confirm Release without prefilling; click 2 prefills +claim/release
-    s1.focusComposer.mockClear();
+    // 3. 2-click Release confirmation guard on Kerwan Floor block A: click 1 arms Confirm Release and sends nothing; click 2 sends +claim/release
+    s1.submit.mockClear();
     const kerwan = within(claims).getByRole("group", { name: "Block A at Kerwan Floor" });
     const relBtn = within(kerwan).getByRole("button", { name: "Release" });
     await fireEvent.click(relBtn);
-    expect(s1.focusComposer).not.toHaveBeenCalled();
+    expect(s1.submit).not.toHaveBeenCalled();
     expect(relBtn.textContent).toContain("Confirm: Release block A at Kerwan Floor: the claim ends now");
     await fireEvent.click(relBtn);
-    expect(s1.focusComposer).toHaveBeenCalledWith("+claim/release kerwan_port A go");
+    expect(s1.submit).toHaveBeenCalledWith("+claim/release kerwan_port A go");
     r1.unmount();
 
     // 4. Under way voyage disables Work Floor navigator cleanly

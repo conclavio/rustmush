@@ -2414,6 +2414,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(buildClaimWorkFloorReserveAdvisor(null, { creditsMinor: 1 })).toMatchObject({ status: "unread", claimsCap: null, openClaimSlots: null });
     const dear = { ...claimsPortfolio, renewFeeMinor: 300_000, unread: 1 };
     expect(buildClaimWorkFloorReserveAdvisor(dear, { creditsMinor: 1 })).toMatchObject({ claimsCount: 3, totalRenewalReserveMinor: 900_000 });
+    // A block that nobody can read is no claim of the player's: it wants no reserve, and the offers stay.
+    const dark = buildClaimWorkFloorReserveAdvisor(factsOf({ block: "D", record_unreadable: true, claim: null }), { creditsMinor: 1 });
+    expect(dark).toMatchObject({ status: "no_claims", claimsCount: 0, totalRenewalReserveMinor: 0 });
+    expect(dark.advisoryNote).toContain("Prospect a ground site first. 1 block(s) cannot be read and may be yours.");
     const contest = { ...ownClaim("ahuna", "B", 0, 50), claim: { is_own: false }, can_renew: null, can_release: null, can_contest: true };
     expect(buildClaimWorkFloorReserveAdvisor(factsOf(contest), { creditsMinor: 1 }).topAct?.command).toBe("+claim/contest B go");
 
