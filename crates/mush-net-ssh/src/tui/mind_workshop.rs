@@ -1811,7 +1811,7 @@ fn flight_rows(flight: Option<&Value>, utf8: bool) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use serde_json::json;
 
@@ -2146,7 +2146,7 @@ mod tests {
         assert!(state.take_invokes().is_empty());
     }
 
-    fn trace_data(unit: u64, seq: u64) -> Value {
+    pub fn trace_data(unit: u64, seq: u64) -> Value {
         json!({"available":true,"unit":unit,"omitted_thinks":1,
             "source":"PRIVATE_SOURCE","memory":{"private":"PRIVATE_MEMORY"},
             "traces":[{"think_seq":seq,"t_ms":1000,"landed_ms":1020,"rom":false,

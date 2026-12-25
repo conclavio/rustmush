@@ -47,6 +47,8 @@ pub mod render;
 pub mod replay;
 mod sailing_plan;
 pub mod screen;
+#[cfg(test)]
+mod screens;
 pub mod sheet;
 pub mod sound;
 pub mod space_orders;
