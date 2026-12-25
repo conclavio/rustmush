@@ -155,6 +155,22 @@ namespace TacSim.Tests
             Assert.IsTrue(Desk.BayActForTests("+works/collect 171").interactable, "a run that stopped is over too");
         }
 
+        // The server refuses it, and the run would take that refusal for its own and stop.
+        [Test]
+        public void NoActOfADeskGoesOutBesideARunOfAnotherWindow()
+        {
+            Order["phase"] = JsonNode.FromString("delivered");
+            Order["can_collect"] = JsonNode.FromBool(true);
+            OpenTrade(TradeTerminalTab.Industry);
+            _coord.CoordinatorBatchQueueForTests.Enqueue(new[] { "+market/buy 1=1", "+market/buy 2=1" }, _ => { });
+            PressBay("+works/collect 170");
+            CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains("Not sent: the commands before this one are still on their way.", Words("IndustryViewport"));
+            Hears("Queued.", "Done.", "Queued.", "Done.");
+            PressBay("+works/collect 170");
+            CollectionAssert.AreEqual(new[] { "+works/collect 170" }, _sent);
+        }
+
         [Test]
         public void TheShopAndTheRegister_AreReadWhenTheShopIsOpened_AndACoreNamesItsPrice()
         {
