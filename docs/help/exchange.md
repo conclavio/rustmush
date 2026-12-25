@@ -95,6 +95,12 @@ List an organization's with `+market/post <lot> price=<n> as=<org>`. The hold of
 an organization's ship is the exception: its officer sells from it into a bid,
 and is paid.
 
+If you sold for the organization, pass the money on in a second step:
+`@econ/pay <your account>=<its account> <amount>`. Both accounts go by number;
+`@account/list` shows yours, and the organization's if you may look into it. The
+amount is in hundredths of a credit, so `500000` pays 5,000 cr. On the web and
+in Unity the treasury has a form for it, which takes credits.
+
 Bulk goods are poured into a ship's hold only from its port's own counters, so
 a bid for bulk goods receives into a vault, not a hold.
 
