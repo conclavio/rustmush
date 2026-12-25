@@ -35,13 +35,14 @@
   {#if app.offers.buttons.length > 0}
     <div class="chat-offer-bar" role="region" aria-label="actionable chat offers">
       <span class="chat-offer-tag">Offer</span>
-      {#each app.offers.buttons as { id, label, names, command, twice, gate } (id)}
+      {#each app.offers.buttons as offer (offer.id)}
+        {@const { label, names, command, gate } = offer}
         <button
           type="button"
           class="chat-offer-btn"
           disabled={gate.disabled}
           title={gate.reason ?? `${names} (${command})`}
-          onclick={() => app.press(command, twice ? names : undefined)}
+          onclick={() => app.takeOffer(offer)}
         >
           {label}
         </button>

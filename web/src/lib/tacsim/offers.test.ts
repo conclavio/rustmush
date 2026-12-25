@@ -114,7 +114,7 @@ describe("the offers of a player", () => {
     offers(row("hire_crew:#803"), row("accept_fare"));
     answered();
     const [hire, fare] = server.app.offers.buttons;
-    const press = ({ command, names, twice }: typeof hire & object): void => server.app.press(command, twice ? names : undefined);
+    const press = (offer: typeof hire & object): void => server.app.takeOffer(offer);
     press(hire!);
     expect(server.commands).toEqual([]);
     press(hire!);

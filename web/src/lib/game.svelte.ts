@@ -138,7 +138,7 @@ import { tacsimAudio } from "./tacsim/audio";
 import { actOf } from "./tacsim/acts";
 import { AVATAR_FEED } from "./tacsim/avatar";
 import { mayGo, SecondPress } from "./tacsim/secondPress.svelte";
-import { OFFERS_FEED, OfferStore } from "./tacsim/offers.svelte";
+import { OFFERS_FEED, type OfferButton, OfferStore } from "./tacsim/offers.svelte";
 import { VoidOffer } from "./tacsim/voidOffer.svelte";
 import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./tacsim/trade";
 import {
@@ -3598,6 +3598,13 @@ export class GameApp {
     const asked = actOf(line) !== null && mayGo(line);
     if (names !== undefined && !asked && !(this.twice.press(line, names) && mayGo(line))) return;
     this.submit(line);
+  }
+
+  /** Takes up an offer near the chat. One that costs money names it and asks again. */
+  takeOffer({ command, names, twice }: OfferButton): void {
+    // The line would be the answer to a hidden prompt.
+    if (this.session.masked) this.#localNotice("Answer the prompt first. The offer stays.");
+    else this.press(command, twice ? names : undefined);
   }
 
   /** Submit a line from the main input. Handles client-local /commands. */
