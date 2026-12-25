@@ -247,7 +247,7 @@
     },
     {
       "command": "+market/buy",
-      "ends": "",
+      "ends": "go",
       "kind": "spending",
       "says": "pays for the goods",
       "words": ""

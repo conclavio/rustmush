@@ -74,10 +74,10 @@ namespace TacSim.Tests
         [Test]
         public void AnotherLineAsksAnewAndAPlainOneGoesOut()
         {
-            _coord.ExecutePlayerCommand("+market/buy 12=3");
-            _coord.ExecutePlayerCommand("+market/buy 12=4");
-            _coord.ExecutePlayerCommand("+credit");
-            CollectionAssert.AreEqual(new[] { "+credit" }, _out);
+            _coord.ExecutePlayerCommand("+market/buy #12=3 go max=5");
+            _coord.ExecutePlayerCommand("+market/buy #12=4 go max=5");
+            _coord.ExecutePlayerCommand("+market/buy propellant 20");
+            CollectionAssert.AreEqual(new[] { "+market/buy propellant 20" }, _out);
         }
 
         [Test]

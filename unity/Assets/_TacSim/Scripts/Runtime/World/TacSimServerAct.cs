@@ -23,7 +23,8 @@ namespace TacSim.World
             }).ToList());
 
         private static readonly Regex Slot = new Regex(@"/\d+(?=/|$)", RegexOptions.CultureInvariant);
-        private static readonly Regex Go = new Regex(@"[\s=]go$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        /// <summary>A purchase can still say `max=` and `to=` after the `go`.</summary>
+        private static readonly Regex Go = new Regex(@"[\s=]go(?:[\s=]+(?:max|to)[\s=]+[^\s=]+)*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         public string Command { get; private set; }
         /// <summary>The words that come first after the command, or empty when any will do.</summary>

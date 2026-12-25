@@ -52,10 +52,20 @@ describe("the acts that spend or end something (Q-53-7)", () => {
 
   it("asks anew when the line changed, and sends any other at once", () => {
     const { app, out } = shell();
-    app.press("+market/buy 12=3");
-    app.press("+market/buy 12=4");
-    app.press("+ship");
-    expect(out).toEqual(["+ship"]);
+    app.press("+market/buy #12=3 go max=5");
+    app.press("+market/buy #12=4 go max=5");
+    app.press("+market/buy propellant 20");
+    expect(out).toEqual(["+market/buy propellant 20"]);
+  });
+
+  // A desk that sends such an act at once would show it as sent while it still waits here. Unity reads the same files.
+  it("are none of the plain acts of a desk", () => {
+    const root = resolve(process.cwd(), "src/lib/fixtures");
+    const plain = readdirSync(root)
+      .filter((file) => file.endsWith("_desk_words.json"))
+      .flatMap((file) => [...readFileSync(join(root, file), "utf8").matchAll(/ -> ([^"]*?) \(one press\)/g)].map(([, line = ""]) => line));
+    expect(plain.length).toBeGreaterThan(20);
+    expect(plain.filter((line) => actOf(line))).toEqual([]);
   });
 
   it("does not ask again after the desk that has asked with its own figures, and only for that press", async () => {

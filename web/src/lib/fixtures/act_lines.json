@@ -1,6 +1,13 @@
 [
   { "line": "+market/accept 41", "says": "pays the price of the quote" },
-  { "line": "  +MARKET/Buy 12=3 ", "says": "pays for the goods" },
+  { "line": "  +MARKET/Buy #12=3 GO ", "says": "pays for the goods" },
+  { "line": "+market/buy #7=1 go max=5", "says": "pays for the goods" },
+  { "line": "+market/buy reaction mass 12 go max 500 to=#9", "says": "pays for the goods" },
+  { "line": "+market/buy go", "says": "pays for the goods" },
+  { "line": "+market/buy go to=9", "says": "pays for the goods" },
+  { "line": "+market/buy propellant 20", "says": null },
+  { "line": "+market/buy 12=3", "says": null },
+  { "line": "+market/buy cargo max=5", "says": null },
   { "line": "+market/sell 12=all", "says": null },
   { "line": "+claim/stake 1 go", "says": "pays the fee and stakes the block" },
   { "line": "+claim/stake 1", "says": null },
@@ -22,7 +29,7 @@
   { "line": "SIM CONCEDE", "says": "gives the match to the other side" },
   { "line": "sim status", "says": null },
   { "line": "+tac/torp raider", "says": null },
-  { "line": "say +market/buy 12=3", "says": null },
+  { "line": "say +market/buy 12=3 go", "says": null },
   { "line": "+marketing/buy 12", "says": null },
   { "line": "", "says": null }
 ]

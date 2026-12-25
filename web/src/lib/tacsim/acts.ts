@@ -30,5 +30,6 @@ const startsWith = (rest: readonly string[], words: string): boolean =>
 
 function endsWith(line: string, ends: string): boolean {
   if (ends !== "go") return line.trimEnd().endsWith(ends);
-  return /[\s=]go$/i.test(line.trimEnd());
+  // A purchase can still say `max=<minor>` and `to=<vault>` after it.
+  return /[\s=]go(?:[\s=]+(?:max|to)[\s=]+[^\s=]+)*$/i.test(line.trimEnd());
 }

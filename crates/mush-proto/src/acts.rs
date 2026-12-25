@@ -30,7 +30,7 @@ pub struct Act {
     /// The words that come first after it, or nothing when any will do.
     pub words: &'static str,
     /// What the line ends with when it does the act. Without that it only states the terms. Nothing
-    /// when the line always does it.
+    /// when the line always does it. After `go` a purchase can still say `max=<minor>` and `to=<vault>`.
     pub ends: &'static str,
     pub kind: ActKind,
     /// What the act does, for a first press that knows no more of it.
@@ -97,9 +97,21 @@ impl Act {
         if self.ends != "go" {
             return line.ends_with(self.ends);
         }
-        line.rsplit([' ', '\t', '='])
-            .next()
-            .is_some_and(|last| last.eq_ignore_ascii_case("go"))
+        let mut words: Vec<&str> = line.split([' ', '\t', '=']).collect();
+        words.retain(|word| !word.is_empty());
+        loop {
+            match words.as_slice() {
+                [.., last] if last.eq_ignore_ascii_case("go") => return true,
+                [.., flag, _]
+                    if ["max", "to"]
+                        .iter()
+                        .any(|name| flag.eq_ignore_ascii_case(name)) =>
+                {
+                    words.truncate(words.len() - 2);
+                }
+                _ => return false,
+            }
+        }
     }
 }
 
@@ -152,7 +164,7 @@ pub const ACTS: &[Act] = &[
         "+market/bid",
         "holds the money for the bid and pays the listing fee",
     ),
-    spends("+market/buy", "pays for the goods"),
+    spends("+market/buy", "pays for the goods").go(),
     spends(
         "+market/post",
         "puts it up for sale and pays the listing fee",
