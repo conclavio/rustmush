@@ -51,6 +51,27 @@ function build(): MarkdownIt {
     return defaultLinkOpen(tokens, idx, options, env, self);
   };
 
+  // Rows that the source sets in by two spaces or more (command lists, tables in columns) stay rows, as in a terminal.
+  // Markdown would join them. A list item's own lines are measured from the item, so they are not such rows.
+  md.block.ruler.before("lheading", "indented_rows", (state, startLine, endLine, silent) => {
+    const indent = (line: number): number => (state.sCount[line] ?? 0) - state.blkIndent;
+    if (silent || indent(startLine) < 2) return false;
+    let next = startLine + 1;
+    while (next < endLine && !state.isEmpty(next) && indent(next) >= 2) next += 1;
+    state.line = next;
+    state.push("rows_open", "pre", 1).map = [startLine, next];
+    const inline = state.push("inline", "", 0);
+    // The inline rules drop the spaces at the start of a line, so those that set a row further in are hard ones.
+    inline.content = state
+      .getLines(startLine, next, indent(startLine) + state.blkIndent, false)
+      .replace(/ +$/gm, "")
+      .replace(/^ +/gm, (spaces) => "\u00a0".repeat(spaces.length));
+    inline.map = [startLine, next];
+    inline.children = [];
+    state.push("rows_close", "pre", -1);
+    return true;
+  });
+
   // Tables scroll sideways inside a wrapper on a narrow screen.
   md.renderer.rules.table_open = () => '<div class="table-wrap"><table>\n';
   md.renderer.rules.table_close = () => "</table></div>\n";
