@@ -1,6 +1,5 @@
 //! **The void that the server offers after friendly fire** (doc 53 unit CL.38a). The server drops it at the
-//! player's next command (Q-53-9), and a question that a desk sends by itself is one, so while an offer is
-//! open the client sends none. To ask for a feed is no command. The twins are `voidOffer.svelte.ts` and
+//! player's next command (Q-53-9). To ask for a feed is no command. The twins are `voidOffer.svelte.ts` and
 //! Unity's `TacSimVoidOffer.cs`.
 
 use std::sync::Arc;
@@ -82,7 +81,6 @@ fn has_run_out(section: &Section, now: i64) -> bool {
 mod tests {
     use serde_json::json;
 
-    use super::super::app::InputResult;
     use super::super::recorded_server::{ANSWERED, RecordedServer, sample};
     use super::*;
 
@@ -124,20 +122,11 @@ mod tests {
             server.pass(ANSWERED);
         }
         assert_eq!(server.commands, [""; 0]);
-        let query = |server: &mut RecordedServer| {
-            let mut result = InputResult::default();
-            server
-                .app
-                .submit_ui_command("+avatar".to_owned(), &mut result);
-            result.submit
-        };
-        assert_eq!(query(&mut server), [""; 0], "a query waits");
         assert!(server.screen().contains("Void the friendly fire"));
 
         server.press(b"\r\r");
         assert_eq!(server.commands, ["+field/void"]);
         assert!(!server.screen().contains("Void the friendly fire"));
-        assert_eq!(query(&mut server), ["+avatar"], "nothing waits now");
     }
 
     /// The clocks count whole seconds. The last one of an offer is the player's.

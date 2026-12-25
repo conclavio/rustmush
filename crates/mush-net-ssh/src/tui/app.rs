@@ -48,8 +48,7 @@ use super::action_bar::{
 use super::backend::{DISABLE_MOUSE_REPORTING, ENABLE_MOUSE_REPORTING};
 use super::chat_offers::{
     CHAT_OFFER_LIFE_S, ChatOfferAction, OfferSource, consume_chat_offer_key,
-    fold_chat_offers_from_source, is_background_ui_query, osc52_copy_bytes,
-    sanitize_chat_offer_prose, server_offers, should_always_show_sys_in_scrollback,
+    fold_chat_offers_from_source, osc52_copy_bytes, sanitize_chat_offer_prose, server_offers,
 };
 use super::cockpit_text;
 use super::desk::{DESK_MIN_ROWS, DeskFeeds, DeskOutcome, DeskTab};
@@ -820,9 +819,6 @@ pub struct TuiApp {
     /// (Quests, Palette, Help, Workshop, Market, Requests, etc.) is on screen,
     /// restored seamlessly once the modal closes.
     pixel_suspended_kind: Option<PictureKind>,
-    /// Wave A: suppress non-urgent `Sys` scrollback echoes while a read-only
-    /// background UI hydration query is in flight.
-    silent_ui_query_until: Option<Instant>,
     /// PR #1347: up to 3 live chat offer chips extracted from NPC speech / Sys.
     chat_offers: Vec<ChatOfferAction>,
     /// Actor `#id -> full name` cache used to label short chat offer chips.
@@ -1239,7 +1235,6 @@ impl TuiApp {
             last_action_bar_slot: None,
             last_stance_notice: None,
             pixel_suspended_kind: None,
-            silent_ui_query_until: None,
             chat_offers: Vec::new(),
             known_offer_actors: HashMap::new(),
             mouse_enabled: false,
@@ -3466,20 +3461,6 @@ impl TuiApp {
                     self.exchange_desk.append_lines(&plain);
                     self.treasury_desk.append_lines(&plain);
                     self.jobs_desk.append_lines(&plain);
-                    // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
-                    // scrollback ONLY while a desk/drawer that consumes them is open
-                    // and a background UI hydration query is active.
-                    let desk_consuming = self.world_desk.open
-                        || self.squad_desk.open
-                        || self.port_walk.drawer_open();
-                    if desk_consuming
-                        && self
-                            .silent_ui_query_until
-                            .is_some_and(|until| Instant::now() < until)
-                        && !should_always_show_sys_in_scrollback(&safe_plain)
-                    {
-                        return queries;
-                    }
                 }
             }
             OutputEvent::MailNotice { unread, .. } => {
@@ -6217,7 +6198,6 @@ impl TuiApp {
         } else {
             format!("{prefix}{line}")
         };
-        self.silent_ui_query_until = None;
         self.port_walk.observe_player_command(&out, Instant::now());
         r.push_submit(out);
     }
@@ -9848,10 +9828,7 @@ impl TuiApp {
         }
     }
 
-    /// Wave A: arm the 2.2s silent-query suppression window when `cmd` is a
-    /// read-only background UI hydration command, then push it onto `r`. Any other command
-    /// ends the window, or its own reply would be hidden. While a void is on offer no such query goes
-    /// out, because the server drops the offer at the next command.
+    /// Sends the command of a desk's button or key.
     ///
     /// An order of the bridge goes out only when its row is on, and otherwise says why (Q-53-1). Taking
     /// the helm asks for the command, which a person who may not assign the stations goes without.
@@ -9867,12 +9844,6 @@ impl TuiApp {
                 return;
             }
         }
-        let is_query = is_background_ui_query(&cmd);
-        if is_query && self.void_offer.open(&self.port_feeds, self.now()).is_some() {
-            return;
-        }
-        self.silent_ui_query_until =
-            is_query.then(|| Instant::now() + std::time::Duration::from_millis(2_200));
         r.push_submit(cmd);
     }
 
@@ -22264,32 +22235,6 @@ mod tests {
         app.set_clock(|| 52_201 + CHAT_OFFER_LIFE_S);
         let _ = super::super::frame_text(&mut app, 120, 34);
         assert!(app.chat_offers().is_empty(), "the other is an hour old");
-    }
-
-    /// B-360: an open desk hides the answers to its own queries, but not the answer to what the
-    /// player then does there.
-    #[test]
-    fn a_desk_command_ends_the_silence_of_its_queries() {
-        let mut app = app();
-        assert_eq!(app.feed_input(b"\x1b[24~").submit, [""; 0]);
-        let mut r = InputResult::default();
-        app.submit_ui_command("+avatar".to_owned(), &mut r);
-        assert_eq!(r.submit, ["+avatar"]);
-        let before = app.scrollback.len();
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "You wear the look of a trooper.",
-        )));
-        assert_eq!(
-            app.scrollback.len(),
-            before,
-            "a query's answer is the desk's"
-        );
-        let r = app.feed_input(b"3\r");
-        assert_eq!(r.submit, ["+record"]);
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "The Registry has nothing against you.",
-        )));
-        assert_eq!(app.scrollback.len(), before + 1, "the player's own answer");
     }
 
     /// B-361: while a desk is open no key acts behind it, and the key that opened it closes it.

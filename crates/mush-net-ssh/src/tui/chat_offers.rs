@@ -1,6 +1,5 @@
 //! Wave A & PR #1347 parity: chat offer extraction,
-//! HMAC token prose sanitization, silent background UI hydration query
-//! classification, and OSC 52 terminal clipboard encoding.
+//! HMAC token prose sanitization, and OSC 52 terminal clipboard encoding.
 
 use std::collections::HashMap;
 
@@ -681,72 +680,6 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
     kept.join(" ")
 }
 
-/// Verbs that are read-only ONLY when invoked bare (with no arguments).
-const SILENT_BARE_ONLY_VERBS: &[&str] = &["+avatar"];
-
-/// Wave A: classifies read-only UI hydration queries so modal tab switches do not
-/// flood the player's RP scrollback with raw command echoes and ASCII tables.
-#[must_use]
-pub fn is_background_ui_query(cmd: &str) -> bool {
-    let trimmed = cmd.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    let (verb_raw, rest) = trimmed
-        .split_once(char::is_whitespace)
-        .unwrap_or((trimmed, ""));
-    let verb = verb_raw.to_ascii_lowercase();
-    SILENT_BARE_ONLY_VERBS.contains(&verb.as_str()) && rest.trim().is_empty()
-}
-
-/// Urgent errors, refusals, departures, arrivals, or combat events that should always
-/// appear in the main scrollback even during a silent UI query window.
-#[must_use]
-pub fn should_always_show_sys_in_scrollback(plain_line: &str) -> bool {
-    let trimmed = plain_line.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    const KEYWORDS: &[&str] = &[
-        "refused",
-        "cannot",
-        "error",
-        "too fast",
-        "flood",
-        "throttled",
-        "slow down",
-        "you arrive",
-        "arrived",
-        "departed",
-        "clearance granted",
-        "berth clamps",
-        "docked at",
-        "undocked",
-        "settled on the pad",
-        "fired",
-        "launched torpedo",
-        "impact",
-        "destroyed",
-        "paid",
-        "credits",
-    ];
-    KEYWORDS.iter().any(|kw| {
-        let mut start = 0;
-        while let Some(rel) = lower[start..].find(kw) {
-            let idx = start + rel;
-            let end = idx + kw.len();
-            let left_ok = idx == 0 || !lower.as_bytes()[idx - 1].is_ascii_alphanumeric();
-            let right_ok = end == lower.len() || !lower.as_bytes()[end].is_ascii_alphanumeric();
-            if left_ok && right_ok {
-                return true;
-            }
-            start = idx + 1;
-        }
-        false
-    })
-}
-
 /// Encode `text` as an OSC 52 terminal clipboard copy escape sequence
 /// (`ESC ] 52 ; c ; <base64> BEL`) supported by Kitty, WezTerm, Ghostty,
 /// Alacritty, Foot, iTerm2, and Windows Terminal.
@@ -841,59 +774,6 @@ mod tests {
     }
 
     #[test]
-    fn background_ui_query_classifier_and_urgent_sys_filter() {
-        assert!(is_background_ui_query("+avatar"));
-        assert!(!is_background_ui_query("+avatar/set v1"));
-        assert!(!is_background_ui_query("+market/history tacsim:metals"));
-        // Their desks read feeds, so who types one reads the answer in the log.
-        for typed in [
-            "+travel",
-            "+travel/status",
-            "+stakeout",
-            "+home",
-            "+guest",
-            "+party",
-            "+field",
-            "+tv",
-            "+sortie/condition",
-            "+license",
-            "+coop/statement",
-            "+claim/list",
-            "+registry ahuna",
-            "+stations",
-            "+focus",
-            "+operation",
-            "+build",
-            "+build/status",
-            "+build/show 14",
-            "+works",
-            "+yard",
-            "+core",
-            "+enduser",
-            "+market/jobs haul",
-            "+haul",
-            "+sortie/contract",
-            "+salvage/jobs",
-            "+ship/orders",
-        ] {
-            assert!(!is_background_ui_query(typed), "{typed}");
-        }
-        assert!(!is_background_ui_query("+haul/deliver 1 go"));
-        assert!(!is_background_ui_query("+market/buy #5=1 go"));
-        // Spaces of more than one byte.
-        assert!(!is_background_ui_query("+avatar\u{a0}\u{3000}1"));
-        assert!(!is_background_ui_query("+works\u{3000}x"));
-
-        assert!(should_always_show_sys_in_scrollback(
-            "Refused: insufficient funds."
-        ));
-        assert!(should_always_show_sys_in_scrollback(
-            "Berth clamps engaged at Stickney Yards."
-        ));
-        assert!(!should_always_show_sys_in_scrollback("Your work orders:"));
-    }
-
-    #[test]
     fn osc52_encodes_clipboard_payload() {
         let bytes = osc52_copy_bytes("AAR summary");
         assert!(bytes.starts_with(b"\x1b]52;c;"));
@@ -905,7 +785,7 @@ mod tests {
     }
 
     #[test]
-    fn b60_b25_untrusted_sources_sanitization_confirm_and_urgent_sys() {
+    fn b60_untrusted_sources_sanitization_and_confirm() {
         let mut offers = Vec::new();
         let mut actors = HashMap::new();
 
@@ -944,11 +824,5 @@ mod tests {
         assert_eq!(offers.len(), 1);
         assert!(!offers[0].label.contains('\x1b'));
         assert!(offers[0].label.contains("Ilse"));
-
-        // B-25: arrival and flood notices are always urgent
-        assert!(should_always_show_sys_in_scrollback(
-            "You arrive at Stickney."
-        ));
-        assert!(should_always_show_sys_in_scrollback("Too fast! Slow down."));
     }
 }
