@@ -17,8 +17,20 @@ Authoritative pure-online Unity 6 Universal Render Pipeline (URP) 3D client for 
 2. *(Optional — Local Commercial 3D Packs)* Click **`TacSim -> 1. Import Vertical Slice Assets (Ida Faber + Station + Ships)`** from the top menu bar:
    - Prompts for your local commercial `.unitypackage` vault directory (or reads the `TACSIM_3D_ASSETS` environment variable), upgrades materials to `Universal Render Pipeline/Lit`, refreshes `TacSimHumanoid.controller`, and populates `Resources/TacSimAssetCatalog.asset`.
    - **Git Hygiene:** `.gitignore` excludes `unity/Assets/*` outside `unity/Assets/_TacSim/`, blocks `.unitypackage`/`.fbx` binaries everywhere under `unity/`, and ignores locally generated `Resources/` and `Scenes/` bindings so commercial assets never enter git. Without commercial packs installed, all stations, ships, vehicles, and avatars automatically use built-in procedural URP meshes.
-3. Click **`TacSim -> 2. Build Vertical Slice Scene`** to generate and open `Assets/_TacSim/Scenes/VerticalSlice1.unity`.
-4. Press **Play**, enter your `mushd` server URL (e.g. `https://dev1.conclav.io` or `http://127.0.0.1:8080`), choose an avatar rig, and click **Login to mushd** or **Register Account**.
+3. Click **`Window -> TextMeshPro -> Import TMP Essential Resources`** once in each fresh checkout. All 3D text needs these files: name plates, quest marks, wall signs and door labels. They go to `Assets/TextMesh Pro`, which git ignores.
+4. Click **`TacSim -> 2. Build Vertical Slice Scene`** to generate and open `Assets/_TacSim/Scenes/VerticalSlice1.unity`.
+5. Press **Play**, enter your `mushd` server URL (e.g. `https://dev1.conclav.io` or `http://127.0.0.1:8080`), choose an avatar rig, and click **Login to mushd** or **Register Account**.
+
+## Building a player
+
+`TacSim -> 3. Build Standalone Player` builds from the editor. `scripts/release-unity-client.ps1` builds, packs and can upload; close the editor first. When the checkout has no TextMeshPro resources, the script first imports them, in an editor run of its own. A build stops with a message in the cases below.
+
+| The message says | What to do |
+|---|---|
+| The asset packs are not imported | Do step 2 above, or pass `-AllowGraybox` for a client with built-in shapes only. |
+| `TMP Settings` or its default font is missing | Do step 3 above, or delete `Assets/TextMesh Pro` and run the script. |
+| The shader of some materials is missing, with a list of them | Our importer does not unpack shaders, so a fresh checkout lacks those that the packs bring. Add them, or pass `-AllowMissingShaders` (`TACSIM_ALLOW_MISSING_SHADERS=1`). The player then draws these materials plain, without their textures. |
+| The build would lack a shader variant | Delete `Assets/_TacSim/Scenes/ShaderKeepAlive` and build again. |
 
 ## Controls
 
