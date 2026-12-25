@@ -7,7 +7,13 @@
 
   let { app }: { app: GameApp } = $props();
   const waiting = $derived(app.twice.waiting);
+  /** A key that is held down on a button presses it again and again: that is no second press. */
+  function holdBack(ev: KeyboardEvent): void {
+    if (waiting && ev.repeat && (ev.key === "Enter" || ev.key === " ") && ev.target instanceof HTMLButtonElement) ev.preventDefault();
+  }
 </script>
+
+<svelte:window onkeydowncapture={holdBack} />
 
 {#if waiting}
   <div class="ask">

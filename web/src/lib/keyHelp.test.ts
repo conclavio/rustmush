@@ -22,6 +22,7 @@ const TAKES: Readonly<Record<string, readonly KeyGroupId[]>> = {
   "components/QuarryScreen.svelte": ["window"],
   "components/QuestDialogModal.svelte": ["window"],
   "components/ReplayScreen.svelte": ["replay"],
+  "components/SecondPressAsk.svelte": ["window"],
   "components/RequestModal.svelte": ["window"],
   "components/TacsimMinimap.svelte": ["window"],
   "components/TacsimPortModals.svelte": ["window"],

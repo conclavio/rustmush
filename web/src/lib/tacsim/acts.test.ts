@@ -84,10 +84,22 @@ describe("the acts that spend or end something (Q-53-7)", () => {
     render(SecondPressAsk, { props: { app } });
     app.press("+quest/abandon #42=k1");
     expect((await screen.findByRole("status")).textContent).toContain("gives the quest up for good");
+    // A key held down on a button is no second press.
+    expect(await fireEvent.keyDown(screen.getByRole("button", { name: "Confirm" }), { key: "Enter", repeat: true })).toBe(false);
+    expect(await fireEvent.keyDown(screen.getByRole("button", { name: "Confirm" }), { key: "Enter" })).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     expect(out).toEqual(["+quest/abandon #42=k1"]);
     expect(screen.queryByRole("status")).toBeNull();
   });
+});
+
+it("no act of a desk goes out while a run of commands does", () => {
+  const root = resolve(process.cwd(), "src/components");
+  const free = readdirSync(root).filter((file) => {
+    const desks = file.endsWith(".svelte") ? (readFileSync(join(root, file), "utf8").match(/<DeskGroups\b[^]*?\/>/g) ?? []) : [];
+    return desks.some((desk) => !desk.includes("held="));
+  });
+  expect(free).toEqual([]);
 });
 
 it("no component sends a line past the second press", () => {
