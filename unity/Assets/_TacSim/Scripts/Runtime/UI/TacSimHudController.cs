@@ -3828,8 +3828,17 @@ namespace TacSim.UI
         {
             if (at < 0 || at >= _activeChatOffers.Count) return;
             var offer = _activeChatOffers[at];
-            if (!offer.Gate.Interactable) return;
-            if (offer.Twice && !_offerPress.Press(offer.Command, offer.Names, _ => RefreshChatOfferBarVisuals())) return;
+            // The bar has room for one short line on each button, so the log has the reason and the figures whole.
+            if (!offer.Gate.Interactable)
+            {
+                ShowTradeNote($"{offer.Label}: {offer.Gate.Reason}");
+                return;
+            }
+            if (offer.Twice && !_offerPress.Press(offer.Command, offer.Names, _ => RefreshChatOfferBarVisuals()))
+            {
+                ShowTradeNote($"Press again to send: {offer.Names} ({offer.Command})");
+                return;
+            }
             OnCommandSubmitted?.Invoke(offer.Command);
         }
 
@@ -3869,8 +3878,9 @@ namespace TacSim.UI
                 if (!active) continue;
                 var offer = offers[i];
                 bool open = offer.Gate.Interactable;
-                buttons[i].interactable = open;
+                // A closed one takes a click too, and says its reason in the log.
                 var label = buttons[i].GetComponentInChildren<Text>();
+                label.color = open ? Color.white : new Color(0.62f, 0.66f, 0.70f);
                 label.supportRichText = false;
                 label.text = !open && offer.Gate.Reason != null ? $"{offer.Label}: {offer.Gate.Reason}"
                     : _offerPress.IsArmed(offer.Command, offer.Names) ? $"CONFIRM: {offer.Names}" : offer.Label;

@@ -870,9 +870,8 @@ namespace TacSim.Net
                 case "session_info":
                     string lastCharacter = ActiveCharacter?.Id;
                     ActiveCharacter = MushProtocol.ParseObjRef(d["character"]);
-                    if (ActiveCharacter?.Id == lastCharacter) break;
-                    PortFeeds.Clear();
-                    Offers.Clear();
+                    if (ActiveCharacter?.Id != lastCharacter) PortFeeds.Clear();
+                    Offers.Plays(ActiveCharacter?.Id);
                     break;
 
                 case "ping":

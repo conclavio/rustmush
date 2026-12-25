@@ -123,6 +123,8 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { Fare }, _sent);
             Assert.IsTrue(_coord.Hud.ClickChatOfferForTests(1));
             Assert.AreEqual(1, _sent.Count);
+            // The button has no room for all of it.
+            StringAssert.Contains($"Press again to send: Hire Rook Adeyemi for 10.00cr an IC day ({HireRook})", _coord.Hud.ChatLogSnapshot);
             CollectionAssert.AreEqual(new[] { FareLabel, "CONFIRM: Hire Rook Adeyemi for 10.00cr an IC day" }, OfferTexts);
             Assert.IsTrue(_coord.Hud.ClickChatOfferForTests(1));
             CollectionAssert.AreEqual(new[] { Fare, HireRook }, _sent);
@@ -146,7 +148,52 @@ namespace TacSim.Tests
             Offer("accept_survey");
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { "Take Survey ahuna-a (500.00cr): You have a survey already." }, OfferTexts);
+            Assert.IsFalse(_coord.Hud.ChatLogSnapshot.Contains("You have a survey already."));
             _coord.Hud.ClickChatOfferForTests(0);
+            _coord.Hud.ClickChatOfferForTests(0);
+            CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains("Take Survey ahuna-a (500.00cr): You have a survey already.", _coord.Hud.ChatLogSnapshot);
+        }
+
+        [Test]
+        public void TheFirstListOfALogin_CanComeBeforeTheServerSaysWhoPlays()
+        {
+            OpenWithCrew();
+            _server.Deliver("hello", @"{""proto"":1,""server"":""test"",""features"":[],""panels"":[]}");
+            Offer("accept_fare", "hire_crew:#803");
+            _server.Take("#8");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { FareLabel, RookLabel }, OfferTexts);
+        }
+
+        /// <summary>The first press is over with its offer, and the row of the old price gives the new one no button.</summary>
+        [Test]
+        public void AnotherPriceBehindTheSameCommand_IsAnotherOffer()
+        {
+            OpenWithCrew();
+            var one = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(TacSimReference.RepoPath()), "..", "fixtures", "offer_buttons.json")))
+                ["cases"].AsArray().Find(it => it["offer"].Str("verb") == "buy_core");
+            void OfferCore(long minor, string text)
+            {
+                var row = one["answer"]["core_shop"]["offers"]["rows"][0];
+                row["price_minor"] = JsonNode.FromLong(minor);
+                row["price_text"] = JsonNode.FromString(text);
+                _server.Frames["port.industry"]["core_shop"] = one["answer"]["core_shop"].Clone();
+                var offer = one["offer"].Clone();
+                offer["id"] = JsonNode.FromString($"buy_core:#902.991.{minor}");
+                var frame = Sample("panel_offers.json");
+                frame["offers"]["rows"] = JsonNode.NewArray();
+                frame["offers"]["rows"].Add(offer);
+                Push(frame);
+            }
+            OfferCore(9_000, "90.00cr");
+            _server.Pass(AnsweredMs);
+            _coord.Hud.ClickChatOfferForTests(0);
+            CollectionAssert.AreEqual(new[] { "CONFIRM: Buy core #902 from Ann for 90.00cr" }, OfferTexts);
+            OfferCore(900_000, "9,000.00cr");
+            CollectionAssert.IsEmpty(OfferTexts);
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { "Buy Core #902 (9,000.00cr)" }, OfferTexts);
             _coord.Hud.ClickChatOfferForTests(0);
             CollectionAssert.IsEmpty(_sent);
         }

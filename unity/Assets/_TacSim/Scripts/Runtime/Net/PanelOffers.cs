@@ -22,6 +22,11 @@ namespace TacSim.Net
         private JsonNode _quests;
         /// <summary>What the player dismissed. It stays in the list while it stands, and can come back.</summary>
         private readonly HashSet<string> _dismissed = new HashSet<string>(StringComparer.Ordinal);
+        /// <summary>What was held of its row when an offer came, by its id. It can have the terms of the offer before.</summary>
+        private Dictionary<string, JsonNode> _before = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+        /// <summary>Who plays, and whether the server has said so on this connection.</summary>
+        private string _player;
+        private bool _isTold;
         private Action _close;
 
         /// <summary>There may be other buttons to draw.</summary>
@@ -50,15 +55,19 @@ namespace TacSim.Net
         }
 
         /// <summary>The offers that stand and that nobody dismissed, the newest first.</summary>
-        public IEnumerable<JsonNode> Standing => _offers.Where(offer => !_dismissed.Contains(offer.Str("id", string.Empty)));
+        public IEnumerable<JsonNode> Standing => _offers.Where(offer => !_dismissed.Contains(IdOf(offer)));
 
         /// <summary>The frame that the row of an offer is in, or null while there is none.</summary>
         public JsonNode AnswerFor(JsonNode offer)
         {
             var row = offer["row"];
             if (!row.IsObject) return null;
-            return row.Str("feed") == QuestsFeed ? _quests : _feeds.View(row.Str("feed"), SectionOf(row), row["params"]).Frame;
+            if (row.Str("feed") == QuestsFeed) return _quests;
+            var frame = Held(row);
+            return _before.TryGetValue(IdOf(offer), out var before) && ReferenceEquals(before, frame) ? null : frame;
         }
+
+        private JsonNode Held(JsonNode row) => _feeds.View(row.Str("feed"), SectionOf(row), row["params"]).Frame;
 
         /// <summary>Takes these offers away, each until it has another id.</summary>
         public void Dismiss(IEnumerable<string> ids)
@@ -71,10 +80,27 @@ namespace TacSim.Net
         public void Connected()
         {
             _quests = null;
+            _isTold = false;
             Hold(new List<JsonNode>());
         }
 
-        /// <summary>Another character plays.</summary>
+        /// <summary>
+        /// The server says who plays. The first list of a connection can come before that, and it stays. Without a new login,
+        /// the list of another character goes.
+        /// </summary>
+        public void Plays(string player)
+        {
+            if (player != _player)
+            {
+                _dismissed.Clear();
+                if (_isTold) Connected();
+                else OnChanged?.Invoke();
+            }
+            _player = player;
+            _isTold = true;
+        }
+
+        /// <summary>The player leaves the character.</summary>
         public void Clear()
         {
             _dismissed.Clear();
@@ -83,6 +109,15 @@ namespace TacSim.Net
 
         private void Hold(List<JsonNode> offers)
         {
+            var before = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+            foreach (var offer in offers.Where(offer => SectionOf(offer["row"]).Length > 0))
+            {
+                string id = IdOf(offer);
+                bool wasHere = _offers.Exists(old => IdOf(old) == id);
+                var held = !wasHere ? Held(offer["row"]) : _before.TryGetValue(id, out var was) ? was : null;
+                if (held != null) before[id] = held;
+            }
+            _before = before;
             _offers = offers;
             var were = _close;
             _close = null;
@@ -91,6 +126,8 @@ namespace TacSim.Net
             were?.Invoke();
             OnChanged?.Invoke();
         }
+
+        private static string IdOf(JsonNode offer) => offer.Str("id", string.Empty);
 
         private static string SectionOf(JsonNode row) => row.Str("section") ?? string.Empty;
     }
