@@ -1381,6 +1381,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       0,
     );
     app.tacsim.toggle3dView(true);
+    app.tacsim.viewportHeightPx = 380;
 
     const resizeSpy = vi.spyOn(TacsimStage3D.prototype, "resize");
     const disposeSpy = vi.spyOn(TacsimStage3D.prototype, "dispose");
@@ -2523,7 +2524,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.selectedDestination = "luna";
     app.tacsim.activeModal = "sailing";
     await tick();
-    const selPortBtn = screen.getByRole("button", { name: /Select Quest Port \(stickney\)/i });
+    const selPortBtn = screen.getByRole("button", { name: /Select Quest Port \(Stickney Yards\)/i });
     await fireEvent.click(selPortBtn);
     await tick();
     expect(app.tacsim.selectedDestination).toBe("stickney");

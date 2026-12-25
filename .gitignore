@@ -21,6 +21,9 @@ web/src/lib/designer/content/
 web/test-results/
 web/playwright-report/
 
+# The pictures of the clients' windows, from scripts/screens/run.mjs
+/screens/
+
 # Secrets & local config
 .env
 .env.*

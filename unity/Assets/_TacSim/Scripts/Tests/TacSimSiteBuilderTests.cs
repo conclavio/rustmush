@@ -25,7 +25,7 @@ namespace TacSim.Tests
             _coord.Hud.GetComponentsInChildren<UnityEngine.UI.Button>(true).First(b => b.gameObject.activeInHierarchy && Label(b) == label);
 
         /// <summary>The sample has one proposal whole. In a list the server leaves these out.</summary>
-        private static JsonNode ListOfProposals()
+        internal static JsonNode ListOfProposals()
         {
             var frame = Sample("build.json");
             foreach (string key in new[] { "pack", "changes", "findings", "questions", "feedback" })

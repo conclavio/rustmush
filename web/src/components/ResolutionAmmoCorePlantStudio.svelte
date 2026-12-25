@@ -432,7 +432,7 @@
     </div>
 
     <div class="bp-subbox" data-testid="resolution-reference-table">
-      <strong>Canonical Engagement Table (Doc 16 §3.5)</strong>
+      <strong>Canonical Engagement Table</strong>
       <div class="breach-list">
         {#each referenceRows as row (row.label)}
           <div class="breach-row">

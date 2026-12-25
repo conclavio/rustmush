@@ -6,6 +6,7 @@ using System.Collections.Generic;
 
 namespace UnityEngine
 {
+    public class MissingReferenceException : SystemException { public MissingReferenceException(string message) : base(message) { } }
     public sealed class SerializeField : Attribute { }
     public sealed class HeaderAttribute : Attribute { public HeaderAttribute(string _) { } }
     public sealed class TooltipAttribute : Attribute { public TooltipAttribute(string _) { } }
@@ -448,7 +449,8 @@ namespace UnityEngine
         public static float deltaTime { get; set; } = 0.016f;
         public static float unscaledDeltaTime { get; set; } = 0.016f;
         public static float fixedDeltaTime { get; set; } = 0.02f;
-        public static int frameCount => 1;
+        public static float captureDeltaTime { get; set; }
+        public static int frameCount { get; set; } = 1;
     }
 
     public static class Application
@@ -460,11 +462,19 @@ namespace UnityEngine
         public static string persistentDataPath => string.Empty;
         public static string version => "0.1.0";
         public static int targetFrameRate { get; set; }
+        public static event Action<string, string, LogType> logMessageReceived { add { } remove { } }
         public static void OpenURL(string url) { }
         public static void Quit() { }
     }
 
     public class WaitForEndOfFrame { }
+
+    public enum LogType { Error, Assert, Warning, Log, Exception }
+
+    public static class Random
+    {
+        public static void InitState(int seed) { }
+    }
 
     public static class Debug
     {
@@ -502,6 +512,17 @@ namespace UnityEngine
     {
         public virtual string name { get; set; } = string.Empty;
         public HideFlags hideFlags { get; set; }
+        /// <summary>
+        /// Whether what was destroyed equals null and takes no words, as in the engine. The screens of the pictures go by it. Many
+        /// older tests build a window twice and hold on to the first, so it is off for them.
+        /// </summary>
+        public static bool GoneIsNull;
+        private bool _isGone;
+        protected internal bool IsGone { get => GoneIsNull && _isGone; internal set => _isGone = value; }
+        public static bool operator ==(Object one, Object other) => ReferenceEquals(one, other) || (one is null || one.IsGone) && (other is null || other.IsGone);
+        public static bool operator !=(Object one, Object other) => !(one == other);
+        public override bool Equals(object other) => ReferenceEquals(this, other);
+        public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
         public static void Destroy(Object obj, float t = 0f)
         {
             if (!Application.isPlaying && obj != null)
@@ -514,10 +535,13 @@ namespace UnityEngine
                 var cams = go.GetComponentsInChildren<Camera>(includeInactive: true);
                 for (int i = 0; i < cams.Length; i++)
                     Camera.Unregister(cams[i]);
-                foreach (var part in go.GetComponentsInChildren<Component>(includeInactive: true))
+                var parts = go.GetComponentsInChildren<Component>(includeInactive: true);
+                foreach (var part in parts)
                     part.OnGone();
                 if (go.transform != null)
                     go.transform.SetParent(null);
+                foreach (var part in parts)
+                    part.IsGone = part.gameObject.IsGone = true;
             }
             else if (obj is Component comp && comp.gameObject != null)
             {
@@ -650,6 +674,7 @@ namespace UnityEngine
     public static class Resources
     {
         public static T Load<T>(string path) where T : Object => null;
+        public static AsyncOperation UnloadUnusedAssets() => new AsyncOperation();
         public static ResourceRequest LoadAsync<T>(string path) where T : Object => new ResourceRequest();
         public static T GetBuiltinResource<T>(string path) where T : Object
         {
@@ -657,6 +682,8 @@ namespace UnityEngine
             return null;
         }
     }
+
+    public class AsyncOperation { }
 
     public class ResourceRequest
     {
@@ -669,7 +696,7 @@ namespace UnityEngine
         public GameObject gameObject { get; internal set; }
         public Transform transform => gameObject?.transform;
 
-        /// <summary>Its object was destroyed. In the engine it then equals null; here it only forgets its state.</summary>
+        /// <summary>Its object is being destroyed.</summary>
         protected internal virtual void OnGone() { }
         public override string name
         {
@@ -1269,7 +1296,7 @@ namespace UnityEngine
         public bool SetData(float[] data, int offsetSamples) => true;
     }
 
-    public class AudioListener : Behaviour { }
+    public class AudioListener : Behaviour { public static float volume { get; set; } = 1f; }
 
     public class AudioSource : Behaviour
     {
@@ -1294,6 +1321,7 @@ namespace UnityEngine
         public RenderMode renderMode { get; set; }
         public int sortingOrder { get; set; }
         public Camera worldCamera { get; set; }
+        public static void ForceUpdateCanvases() { }
     }
     public class CanvasGroup : Behaviour
     {
@@ -1400,6 +1428,13 @@ namespace UnityEngine
 namespace UnityEngine.SceneManagement
 {
     public struct Scene { }
+    public static class SceneManager
+    {
+        public static Scene CreateScene(string sceneName) => default;
+        public static Scene GetActiveScene() => default;
+        public static bool SetActiveScene(Scene scene) => true;
+        public static AsyncOperation UnloadSceneAsync(Scene scene) => new AsyncOperation();
+    }
 }
 
 namespace UnityEngine.Rendering

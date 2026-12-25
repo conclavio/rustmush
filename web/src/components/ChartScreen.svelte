@@ -30,6 +30,7 @@
     type ChartPoint,
     type ChartRoute,
   } from "$lib/chart";
+  import { labelLines } from "$lib/labels";
   import { expandRows } from "$lib/stores/map.svelte";
   import LicenseStrip from "./LicenseStrip.svelte";
   import { portRef } from "$lib/tacsim/reference";
@@ -219,8 +220,23 @@
   const LAG = "#46788f";
   /** Doc 21 cut G.5c: the light-lag rings about the viewer's body. */
   const rings = $derived(
-    chart ? LAG_RING_MINUTES.map((minutes) => ({ minutes, points: lagRing(chart, minutes, SIZE) })) : [],
+    (chart ? LAG_RING_MINUTES : []).map((minutes) => {
+      const points = lagRing(chart!, minutes, SIZE);
+      const top = points.length > 1 ? points[Math.floor(points.length / 4)] : undefined;
+      return { minutes, points, name: top && { x: top.x, y: top.y - 3, text: `${minutes} min` } };
+    }),
   );
+  /** The names of the bodies, and the line that each stands on. The names of the rings stay where they are. */
+  const bodyNames = $derived.by(() => {
+    const names = (chart?.bodies ?? []).flatMap((b) => {
+      const p = pointOf.get(b.id);
+      if (!p) return [];
+      const text = questBodyIds.has(b.id.toLowerCase()) ? `[!] ${b.label}` : b.label;
+      return [b.parent === null ? { id: b.id, text, x: p.x + 8, y: p.y - 6, size: 13 } : { id: b.id, text, x: p.x + 8, y: p.y + 12, size: 10 }];
+    });
+    const lines = labelLines(names, rings.flatMap(({ name }) => (name ? [{ ...name, x: name.x - 15, size: 10 }] : [])));
+    return new Map(names.map((name, at) => [name.id, { ...name, y: lines[at]! }]));
+  });
 
   function isQuestRoute(r: ChartRoute | undefined): boolean {
     if (!r || !questDest) return false;
@@ -659,9 +675,8 @@
                   stroke-width="1"
                   stroke-dasharray="2 4"
                 />
-                {@const top = ring.points[Math.floor(ring.points.length / 4)]}
-                {#if top}
-                  <text x={top.x} y={top.y - 3} fill={LAG} font-size="10" text-anchor="middle">{ring.minutes} min</text>
+                {#if ring.name}
+                  <text x={ring.name.x} y={ring.name.y} fill={LAG} font-size="10" text-anchor="middle">{ring.name.text}</text>
                 {/if}
               {/if}
             {/each}
@@ -683,6 +698,7 @@
             {#each chart.bodies as b (b.id)}
               {@const p = pointOf.get(b.id)}
               {@const qBody = questBodyIds.has(b.id.toLowerCase())}
+              {@const name = bodyNames.get(b.id)}
               {#if p && b.parent === null}
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -696,17 +712,13 @@
                     <circle cx={p.x} cy={p.y} r="13.5" fill="none" stroke={QUEST_GOLD} stroke-width="2" data-quest-body={b.id} />
                     <circle cx={p.x} cy={p.y} r="16.5" fill="none" stroke="#fef08a" stroke-width="1" opacity="0.7" />
                   {/if}
-                  <text x={p.x + 8} y={p.y - 6} fill={qBody ? QUEST_GOLD : b.here ? HERE : BODY} font-size="13">
-                    {qBody ? `[!] ${b.label}` : b.label}
-                  </text>
+                  <text x={name?.x} y={name?.y} fill={qBody ? QUEST_GOLD : b.here ? HERE : BODY} font-size="13">{name?.text}</text>
                 </g>
               {:else if p}
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <g class="map-body-hit" data-map-body={b.id} onclick={() => selectMapBody(b.id)}>
-                  <text x={p.x + 8} y={p.y + 12} fill={qBody ? QUEST_GOLD : MOON} font-size="10">
-                    {qBody ? `[!] ${b.label}` : b.label}
-                  </text>
+                  <text x={name?.x} y={name?.y} fill={qBody ? QUEST_GOLD : MOON} font-size="10">{name?.text}</text>
                 </g>
               {/if}
             {/each}
@@ -804,7 +816,9 @@
           </section>
         {/if}
         <h3>the sky</h3>
-        <pre>{bodies.join("\n")}</pre>
+        <div class="bodies">
+          {#each bodies as line (line)}<div>{line}</div>{/each}
+        </div>
         {#if orderedRouteItems.length > 0}
           <h3>passages now</h3>
           <ul class="passage-list">
@@ -1116,6 +1130,7 @@
     font-size: 0.8rem;
   }
   .toggles button {
+    flex: none;
     background: transparent;
     border: 1px solid #555;
     color: inherit;
@@ -1131,11 +1146,13 @@
     flex: 1 1 320px;
     min-width: 280px;
   }
-  .tables pre {
-    font-size: 0.78rem;
-    margin: 0;
-    white-space: pre;
-    overflow: auto;
+  /* What is too long for the pane goes on below, set in past the name. */
+  .bodies {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    white-space: pre-wrap;
+    padding-left: 10ch;
+    text-indent: -10ch;
   }
   .tables ul {
     margin: 0;

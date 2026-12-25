@@ -70,6 +70,6 @@ export default defineConfig({
     // file that mounts a component opts in with `// @vitest-environment jsdom`
     // on its first line (`src/components/CockpitScreen.test.ts`).
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "screens/**/*.test.ts"],
   },
 });

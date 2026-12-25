@@ -738,20 +738,22 @@ export interface UnitPlaceholder {
 }
 
 export const UNIT_PLACEHOLDERS: readonly UnitPlaceholder[] = [
-  { id: "grid", title: "grid", body: "awaiting a geometry projection (plan §9)" },
-  { id: "weapons", title: "weapons", body: "awaiting a weapons-cycle projection (plan §9)" },
-  { id: "comms", title: "comms", body: "awaiting a station comms projection (plan §9)" },
+  { id: "grid", title: "grid", body: "(not published by this server)" },
+  { id: "weapons", title: "weapons", body: "(not published by this server)" },
+  { id: "comms", title: "comms", body: "(not published by this server)" },
 ];
 
-/** The contacts pane while its feed has not answered. It is not one of the
+/** The contacts pane on a server without its feed. It is not one of the
  * declared placeholders above: that list is the panes with no producer
- * anywhere, and this one's producer exists — the server either has not
- * answered yet or does not publish the feed. */
+ * anywhere, and this one's producer exists. */
 export const CONTACTS_PLACEHOLDER: UnitPlaceholder = {
   id: "contacts",
   title: "contacts",
-  body: "awaiting tactics.contacts (plan §9)",
+  body: "(not published by this server)",
 };
+
+/** The contacts pane while a server that has the feed has not answered. */
+export const CONTACTS_LOADING: UnitPlaceholder = { ...CONTACTS_PLACEHOLDER, body: "(loading...)" };
 
 /** The headings of the panes that have a producer. */
 export const UNIT_PANE_TITLES: Readonly<Record<string, string>> = {

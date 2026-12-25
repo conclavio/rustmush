@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use mush_proto::{
-    ClientCaps, ClientKind, ColorDepth, ObjRef, OutputEvent, PanelFrameKind, RichText,
+    ClientCaps, ClientKind, ColorDepth, InvokeRequest, ObjRef, OutputEvent, PanelFrameKind,
+    RichText,
 };
 use serde_json::{Map, Value, json};
 
@@ -43,6 +44,8 @@ pub struct RecordedServer {
     pub asked: Vec<PortRequest>,
     /// The name of every query that a key sent, which is how a feed beside the port feeds is asked for.
     pub queries: Vec<String>,
+    /// Every typed request that a key sent. Nothing here answers them.
+    pub invokes: Vec<(u64, InvokeRequest)>,
     /// What each feed answers with: a frame with every section that a request may name. `scenes` and
     /// `intel` are no port feeds, and answer whole.
     pub frames: BTreeMap<String, Value>,
@@ -109,6 +112,7 @@ impl RecordedServer {
             commands: Vec::new(),
             asked: Vec::new(),
             queries: Vec::new(),
+            invokes: Vec::new(),
             frames,
             named: BTreeMap::from([
                 ("faction", sample("port_network_faction.json")),
@@ -138,6 +142,7 @@ impl RecordedServer {
     pub fn hold(&mut self, keys: &[u8]) {
         let result = self.app.feed_input(keys);
         self.commands.extend(result.submit);
+        self.invokes.extend(result.invokes);
         let names = result.queries.into_iter().map(|(name, _)| name);
         for name in names {
             let feed = if name == "intel.list" { "intel" } else { &name };

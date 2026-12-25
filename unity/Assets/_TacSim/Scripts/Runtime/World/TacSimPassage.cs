@@ -165,7 +165,7 @@ namespace TacSim.World
         public void Follow(PortFeedStore store)
         {
             _store = store;
-            float now = UnityEngine.Time.unscaledTime;
+            float now = TacSim.Time.unscaledTime;
             foreach (var asked in _asked)
             {
                 bool wanted = !_trade.HasActiveVoyage && !string.IsNullOrEmpty(_trade.ShipHullId) && now - asked.ReadAt < ForgetAfterSecs;
@@ -239,7 +239,7 @@ namespace TacSim.World
                 if (throttle < 1000) query["throttle"] = JsonNode.FromLong(throttle);
                 _asked.Add(asked = new Asked { Key = key, Params = query });
             }
-            asked.ReadAt = UnityEngine.Time.unscaledTime;
+            asked.ReadAt = TacSim.Time.unscaledTime;
             Read(asked);
             return asked;
         }

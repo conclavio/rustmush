@@ -9,6 +9,8 @@
   --bg: #101418;
   --bg-panel: #171d24;
   --bg-input: #1c242d;
+  /* A sheet or a chosen row that lies over a panel. */
+  --bg-raised: #212b35;
   --border: #2a333d;
   --fg: #d7dee5;
   --fg-muted: #8b98a5;
@@ -71,6 +73,7 @@
     --bg: #f5f4f0;
     --bg-panel: #ffffff;
     --bg-input: #eceae4;
+    --bg-raised: #ffffff;
     --border: #d5d2c9;
     --fg: #2b2f36;
     --fg-muted: #6b7280;
@@ -119,6 +122,7 @@
   --bg: #f5f4f0;
   --bg-panel: #ffffff;
   --bg-input: #eceae4;
+  --bg-raised: #ffffff;
   --border: #d5d2c9;
   --fg: #2b2f36;
   --fg-muted: #6b7280;
@@ -178,6 +182,41 @@ body {
 
 #app {
   height: 100%;
+}
+
+/* What a control looks like that its window gives no style. `:where` counts for nothing, so any rule of a window wins. */
+:where(button, select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])) {
+  font-family: inherit;
+  font-size: 0.82rem;
+  color: var(--fg);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.2rem 0.5rem;
+}
+
+/* A browser makes a field for a number as wide as one for words. */
+:where(input[type="number"]) {
+  width: 7rem;
+}
+
+:where(button) {
+  cursor: pointer;
+}
+
+:where(button:hover:not(:disabled)) {
+  border-color: var(--accent);
+}
+
+:where(button, input, select, textarea):where(:disabled) {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* The mark of the focus, in place of the browser's thick white frame. */
+:where(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* ---- semantic span tags (Span.tag → tag-<name>) -------------------------

@@ -117,6 +117,13 @@ export function sailingPlan(view: SectionView): SailingPlan {
   };
 }
 
+/** Why the passage of the commanded ship stopped, or null for a ship that was not stopped. */
+export function stoppedText(view: SectionView): string | null {
+  if (view.state !== "data") return null;
+  const text = asRow(listOf(view.data)?.find((row) => row["is_commanded"] === true)?.["voyage"])["stopped_text"];
+  return typeof text === "string" && text ? text : null;
+}
+
 /**
  * The ports that a departure can be filed for: those that she can clear for now, and every port once she leaves from
  * another one first. The server checks the route from there.

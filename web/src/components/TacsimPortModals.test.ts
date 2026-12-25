@@ -213,7 +213,7 @@ describe("TacsimPortModals desk buttons and lists", () => {
     await press("24-Week History");
     await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "stickney" } });
     const depth = () => screen.getByRole("region", { name: "public market depth ladder" }).textContent!;
-    expect(depth()).toContain("volatiles @ stickney");
+    expect(depth()).toContain("water ice @ Stickney Yards");
     expect(depth()).toContain("5h IC ago");
     expect(depth()).toMatch(/80\.00cr\s*×12/);
     // No record of sales is told of another port.
@@ -305,7 +305,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const banner = screen.getByLabelText("active quest rig bay guidance");
     expect(banner.textContent).toContain("Scan, Sound, and Mine a Landing Site");
-    expect(banner.textContent).toContain("carbon_ore");
+    expect(banner.textContent).toContain("carbon ore");
 
     await fireEvent.click(screen.getByRole("button", { name: /Scan Site \(\+tv\/1 scan go\)/i }));
     expect(onCmd).toHaveBeenCalledWith("+tv/1 scan go");
@@ -1879,7 +1879,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(destBanner.classList.contains("ready")).toBe(true);
     expect(destBanner.classList.contains("recover")).toBe(false);
     expect(destBanner.textContent).toContain("RETURN TO: CERES FREEPORT");
-    await fireEvent.click(screen.getByRole("button", { name: /Select Quest Port \(ceres\)/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /Select Quest Port \(Ceres Freeport\)/i }));
     expect(stowedApp.tacsim.selectedDestination).toBe("ceres");
   });
 
@@ -5535,12 +5535,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const searchInput = screen.getByLabelText("filter exchange listings") as HTMLInputElement;
     expect(searchInput.value).toBe("Metals");
 
-    // 4. Reopen Spreads (All Corridors) and click Plot Sell (ceres) on remote corridor -> emits +ship/plan ceres
+    // 4. Reopen Spreads (All Corridors) and click Plot Sell (Ceres Freeport) on remote corridor -> emits +ship/plan ceres
     await fireEvent.input(searchInput, { target: { value: "" } });
     await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
     const matrix2 = screen.getByLabelText("multi-port bulletin spread matrix");
     await fireEvent.click(within(matrix2).getByRole("button", { name: "All Corridors" }));
-    await fireEvent.click(within(matrix2).getByRole("button", { name: "Plot Sell (ceres)" }));
+    await fireEvent.click(within(matrix2).getByRole("button", { name: "Plot Sell (Ceres Freeport)" }));
     expect(app.tacsim.selectedDestination).toBe("ceres");
     expect(app.tacsim.activeModal).toBe("sailing");
     r.unmount();
@@ -5551,8 +5551,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const rW = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Spreads (2)" }));
     const matrixW = screen.getByLabelText("multi-port bulletin spread matrix");
-    expect((within(matrixW).getByRole("button", { name: "Plot Buy (stickney)" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(matrixW).getByRole("button", { name: "Plot Sell (stickney)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(matrixW).getByRole("button", { name: "Plot Buy (Stickney Yards)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(matrixW).getByRole("button", { name: "Plot Sell (Stickney Yards)" }) as HTMLButtonElement).disabled).toBe(true);
     rW.unmount();
   });
 
@@ -6769,7 +6769,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     // 1. Visual Public Market Depth order-book ladder renders 7d tape, VWAP (96.50 Cr), and cumulative levels
     const ladder = screen.getByRole("region", { name: "public market depth ladder" });
-    expect(ladder.textContent).toContain("Public Depth — metals @ ceres");
+    expect(ladder.textContent).toContain("Public Depth — metal concentrate @ Ceres Freeport");
     expect(ladder.textContent).toContain("Last: 95.00 Cr");
     expect(ladder.textContent).toContain("7d Band: 88.00 Cr–112.00 Cr");
     expect(ladder.textContent).toContain("7d Vol: 14,200.00 Cr");

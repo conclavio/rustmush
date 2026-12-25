@@ -17,7 +17,7 @@ const keyframe = {
       from: { id: "#5", name: "Wizard" },
       subject: "hi",
       status: "unread",
-      sent_at: 1756300000000,
+      sent_at: 1756300000,
       reply_to: null,
     },
     {
@@ -26,7 +26,7 @@ const keyframe = {
       from: { id: "#9", name: "Guest1" },
       subject: "urgent!",
       status: "urgent",
-      sent_at: 1756300001000,
+      sent_at: 1756300001,
       reply_to: 41,
     },
     {
@@ -35,7 +35,7 @@ const keyframe = {
       from: { id: "#5", name: "Wizard" },
       subject: "old",
       status: "read",
-      sent_at: 1756300002000,
+      sent_at: 1756300002,
       reply_to: null,
     },
   ],
@@ -66,6 +66,7 @@ describe("MailStore", () => {
       status: "urgent",
       replyTo: 41,
       from: { name: "Guest1" },
+      sentAt: 1756300001000, // the server sends seconds
     });
     expect(mail.quota).toEqual({ used: 3, max: 100 });
     expect(mail.unread).toBe(2); // inbox unread
