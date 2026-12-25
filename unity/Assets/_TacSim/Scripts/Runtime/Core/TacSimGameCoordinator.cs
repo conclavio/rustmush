@@ -635,6 +635,7 @@ namespace TacSim.Core
                 Hud.Overlays.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.Overlays.OnExitSurfaceExcursionRequested += ExitPlanetarySurfaceStage;
                 Hud.Overlays.OnOpenGroundChartRequested += () => Hud.GroundChart?.SetOpen(true);
+                Hud.Overlays.OnClaimsRequested += Hud.OpenClaims;
                 Hud.Overlays.OnArenaCockpitVerbRequested += HandleArenaCockpitVerb;
                 Hud.Overlays.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.Overlays.OnSimReceiptCopied += _ => Hud?.FloatingCallouts?.ShowCallout("SIM RECEIPT COPIED TO CLIPBOARD", new Color(0.45f, 0.94f, 1f, 1f), 1.6f);
@@ -2985,7 +2986,6 @@ namespace TacSim.Core
             if (cmd == "surface:recover") return $"+tv/{safeSlot} recover go";
             if (cmd == "surface:release") return TacSimEconomyParsers.FormatSurfaceFieldRecoveryCommand(safeSlot, "release", string.Empty, confirm: true);
             if (cmd == "surface:load") return TacSimEconomyParsers.FormatSurfaceFieldRecoveryCommand(safeSlot, "load", string.Empty, confirm: true);
-            if (cmd == "surface:claim_stake") return $"+claim/stake {safeSlot} go";
             if (cmd.StartsWith("surface:posture:", StringComparison.OrdinalIgnoreCase))
             {
                 string mode = cmd.Substring("surface:posture:".Length).Trim();

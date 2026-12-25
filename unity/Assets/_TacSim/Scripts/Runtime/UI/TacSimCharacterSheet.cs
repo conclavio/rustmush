@@ -1272,6 +1272,7 @@ namespace TacSim.UI
                 }
                 return;
             }
+            _modalRoot.transform.SetAsLastSibling();
             if (ActiveTab == CharacterSheetTab.Pilot &&
                 (_activeStage == TacSimActiveStage.SimulatorArena || _activeStage == TacSimActiveStage.PlanetarySurface))
             {

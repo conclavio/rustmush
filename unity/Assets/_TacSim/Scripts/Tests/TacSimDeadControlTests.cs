@@ -51,7 +51,7 @@ namespace TacSim.Tests
             StringAssert.Contains("\"tow\"", acts);
 
             // These act on the client alone. The four families ask the server for a panel, not with a line.
-            var quiet = new Regex("^(?:VOLATILES|METALS|STRATEGIC|CARBON|POCKETS: .*|DRIVE .*|AT .*|PLANET CHART \\[G\\]|CAB / CHASE CAM|RIG \\d.*)$");
+            var quiet = new Regex("^(?:VOLATILES|METALS|STRATEGIC|CARBON|POCKETS: .*|DRIVE .*|AT .*|PLANET CHART \\[G\\]|STAKE CLAIM|CAB / CHASE CAM|RIG \\d.*)$");
             var sentBy = new Dictionary<string, string>();
             foreach (string frame in new[]
             {

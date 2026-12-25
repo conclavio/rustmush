@@ -3182,11 +3182,7 @@ namespace TacSim.UI
                 SceneIntelModal.SetOpen(true);
                 SceneIntelModal.SelectTab(tab);
             };
-            EconomyPanels.OnClaimsRequested += () =>
-            {
-                GroundChart.SetOpen(true);
-                GroundChart.SetClaimsPaneOpen(true);
-            };
+            EconomyPanels.OnClaimsRequested += OpenClaims;
             EconomyPanels.OnConditionRequested += () =>
             {
                 CharacterSheet.SetOpen(true);
@@ -3197,6 +3193,13 @@ namespace TacSim.UI
             _sailingTabBody.SetActive(false);
             BuildTradeHelpView();
             _tradePanel.SetActive(false);
+        }
+
+        /// <summary>Opens the claims of the player, where a block is staked, renewed and given up.</summary>
+        internal void OpenClaims()
+        {
+            GroundChart.SetOpen(true);
+            GroundChart.SetClaimsPaneOpen(true);
         }
 
         /// <summary>The help page of the trade terminal. It lies over the open tab until it is closed.</summary>

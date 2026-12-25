@@ -125,6 +125,32 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheMedicalButton_ShowsTheSheetOverTheTradeWindow_AndSendsNothing()
+        {
+            OpenTrade(TradeTerminalTab.Jobs);
+            var sheet = _coord.Hud.CharacterSheet;
+            Transform sheetRoot = Extract.transform, trade = Desk.JobsTabBody.transform;
+            while (!trade.IsChildOf(sheetRoot.parent)) sheetRoot = sheetRoot.parent;
+            while (trade.parent != sheetRoot.parent) trade = trade.parent;
+            Assert.Greater(trade.GetSiblingIndex(), sheetRoot.GetSiblingIndex(), "the trade window opened last");
+            Desk.JobsTabBody.GetComponentsInChildren<Button>(true).Single(button => Label(button) == "Medical").onClick.Invoke();
+            Assert.IsTrue(sheet.IsOpen && sheet.ActiveTab == CharacterSheetTab.Pilot);
+            Assert.Greater(sheetRoot.GetSiblingIndex(), trade.GetSiblingIndex());
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void TheStakeButtonOfTheRig_OpensTheClaims_AndSendsNothing()
+        {
+            OpenClient();
+            _coord.SurfaceStage.EnterSurfaceMode();
+            _sent.Clear();
+            Assert.IsTrue(_coord.Hud.Overlays.TriggerSurfaceActionSlot(3));
+            CollectionAssert.IsEmpty(_sent);
+            Assert.IsTrue(_coord.Hud.GroundChart.IsOpen && _coord.Hud.GroundChart.IsClaimsPaneOpen);
+        }
+
+        [Test]
         public void TheGroundChart_ShowsTheClaims_AndTheRegistryOfTheSiteThatIsPicked()
         {
             OpenClient();

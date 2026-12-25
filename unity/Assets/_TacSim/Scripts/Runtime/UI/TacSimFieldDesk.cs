@@ -27,6 +27,8 @@ namespace TacSim.UI
         public List<TacSimClaimFacts> Claims = new List<TacSimClaimFacts>();
         /// <summary>How many more the player holds.</summary>
         public int Unread;
+        /// <summary>The blocks whose record cannot be read. Nobody knows whose they are.</summary>
+        public int Dark;
         /// <summary>The most that the player may hold, or null when it is unknown.</summary>
         public int? Cap;
         public int? Held;
@@ -358,7 +360,12 @@ namespace TacSim.UI
             {
                 var claim = row["claim"];
                 if (TacSimBayDesk.Is(row, "can_contest", true) && ContestOf(list, row) is TacSimBayAct contest && contest.Gate.Interactable) facts.Contests.Add(contest);
-                if (!IsDark(row) && (!IsOwn(row) || TacSimBayDesk.Is(claim, "player_held", false))) continue;
+                if (IsDark(row))
+                {
+                    facts.Dark++;
+                    continue;
+                }
+                if (!IsOwn(row) || TacSimBayDesk.Is(claim, "player_held", false)) continue;
                 if (!claim["worked_t"].IsNumber || !claim["floor_t"].IsNumber)
                 {
                     facts.Unread++;

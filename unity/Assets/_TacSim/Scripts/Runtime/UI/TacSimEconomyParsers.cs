@@ -7318,6 +7318,7 @@ namespace TacSim.UI
                 return plan;
             }
 
+            string dark = facts.Dark > 0 ? $" {facts.Dark} block(s) cannot be read and may be yours." : string.Empty;
             void Plot(ClaimWorkFloorRow row)
             {
                 if (string.IsNullOrEmpty(row?.PlotCommand)) return;
@@ -7332,6 +7333,7 @@ namespace TacSim.UI
                     ? $"{facts.Contests.Count} block(s) can be contested by you now. A contest costs the same as a stake."
                     : $"You hold none of at most {(facts.Cap.HasValue ? facts.Cap.Value.ToString() : TacSimFeedWords.Unknown)} claims ({Money(ClaimStakeFeeMinor)} stake + {Money(feeMinor)} term). Prospect a ground site first.";
                 plan.TopAct = facts.Contests.Count > 0 ? facts.Contests[0] : null;
+                plan.AdvisoryNote += dark;
                 return plan;
             }
             plan.TopAct = firstReady?.Claim.Renew;
@@ -7356,6 +7358,7 @@ namespace TacSim.UI
                 Plot(firstWork);
             }
             if (unread > 0) plan.AdvisoryNote += $" What was worked on {unread} more is unknown.";
+            plan.AdvisoryNote += dark;
             return plan;
         }
 
