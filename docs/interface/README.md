@@ -17,6 +17,7 @@ the plans that act on it, and a page on the Unity client. Programme letter: **I*
 | [06-ui-discord-review-fixes.md](06-ui-discord-review-fixes.md) | The seven findings of the 2026-09-07 UI and Discord review: the plan for each, what was built and how it was checked. |
 | [07-unity-client.md](07-unity-client.md) | The Unity 3D client as it stands (2026-12-21): how it connects, its windows and desks, its Content Studio, how it is built and tested, and what is not checked. |
 | [08-panel-feeds.md](08-panel-feeds.md) | The rules for a client author that the six port feeds of the panels share (`port.industry`, `port.finance`, `port.fleet`, `port.operations`, `port.network`, `port.jobs`), and `party` and `campaign` with them: the sample frame of each, how a row, a list, a time and an amount are written, and how a frame says that a record could not be read or that rows were cut. |
+| [09-screens.md](09-screens.md) | Pictures of every screen of the clients, side by side, from their recorded servers: how to take them, how to compare two runs, and how to add a screen. [screens.json](screens.json) is the list. |
 
 The design docs these build on live in [`../design/`](../design/): 02
 (connectivity: SSH, session, web, protocol), 10 and 10b (TacSim foundations

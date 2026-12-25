@@ -125,6 +125,9 @@ needs no DOM either: `game.test.ts` assigns a recording fake and drives
 `vi.useFakeTimers()` does NOT fake — one `await Promise.resolve()` is enough
 to flush it.
 
+**Pictures of every window** are taken by `node ../scripts/screens/run.mjs`, from the page in `screens/`.
+[09-screens.md](../docs/interface/09-screens.md) says how, and how to add one.
+
 ## Generated protocol types — `src/lib/proto/`
 
 Every file in `src/lib/proto/` is generated from the `mush-proto` crate via
