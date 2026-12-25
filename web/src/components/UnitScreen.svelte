@@ -31,6 +31,7 @@
     capabilityRows,
     componentGroups,
     CONTACTS_FEED,
+    CONTACTS_LOADING,
     CONTACTS_PLACEHOLDER,
     journalTableRows,
     mobilityLine,
@@ -76,7 +77,8 @@
    * pane with real data. */
   function placeholder(pane: string): UnitPlaceholder | null {
     if (pane === CONTACTS_PLACEHOLDER.id) {
-      return contacts !== null ? null : CONTACTS_PLACEHOLDER;
+      if (contacts !== null) return null;
+      return app.session.hasPanel(CONTACTS_FEED) ? CONTACTS_LOADING : CONTACTS_PLACEHOLDER;
     }
     return UNIT_PLACEHOLDERS.find((p) => p.id === pane) ?? null;
   }

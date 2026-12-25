@@ -743,15 +743,17 @@ export const UNIT_PLACEHOLDERS: readonly UnitPlaceholder[] = [
   { id: "comms", title: "comms", body: "(not published by this server)" },
 ];
 
-/** The contacts pane while its feed has not answered. It is not one of the
+/** The contacts pane on a server without its feed. It is not one of the
  * declared placeholders above: that list is the panes with no producer
- * anywhere, and this one's producer exists — the server either has not
- * answered yet or does not publish the feed. */
+ * anywhere, and this one's producer exists. */
 export const CONTACTS_PLACEHOLDER: UnitPlaceholder = {
   id: "contacts",
   title: "contacts",
   body: "(not published by this server)",
 };
+
+/** The contacts pane while a server that has the feed has not answered. */
+export const CONTACTS_LOADING: UnitPlaceholder = { ...CONTACTS_PLACEHOLDER, body: "(loading...)" };
 
 /** The headings of the panes that have a producer. */
 export const UNIT_PANE_TITLES: Readonly<Record<string, string>> = {
