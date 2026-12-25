@@ -112,6 +112,7 @@ const MISS: Rgb = [150, 150, 150];
 const TRACK: Rgb = [48, 52, 62];
 const PLAYED: Rgb = [92, 98, 112];
 const FIELD_EDGE: Rgb = [96, 104, 120];
+const ZONE: Rgb = [242, 201, 76];
 
 /// Retained Kitty image ID (`170`) for the bottom replay/observer banner and
 /// timeline bar overlaid on `Iso25d` and `FirstPerson` follow-cams (`z = -1`).
@@ -608,6 +609,8 @@ pub struct Replay {
     pub end_ms: i64,
     /// The outcome word (`red`, `blue`, `draw`, `timeout`, `abort`, `void`).
     pub outcome: String,
+    /// The zone of a hold match, its cell and the cells round it. Only a live picture names it.
+    pub zone: Option<((f64, f64), f64)>,
 }
 
 impl Replay {
@@ -718,6 +721,7 @@ impl Replay {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
+            zone: None,
         })
     }
 
@@ -779,6 +783,10 @@ impl Replay {
             destroyed,
             end_ms: now_ms,
             outcome: String::new(),
+            zone: value.get("objective").and_then(|zone| {
+                let at = |i: usize| zone.get("cell")?.get(i)?.as_f64();
+                Some(((at(0)?, at(1)?), zone.get("radius_cells")?.as_f64()?))
+            }),
         })
     }
 
@@ -1214,6 +1222,23 @@ fn replay_scene(
                 scale: s as usize,
             });
         }
+    }
+
+    // The zone of a hold match: a square, for the arena counts whole cells on both axes.
+    if let Some(((x, y), r)) = doc.zone {
+        let (west, south) = ((x - r).max(0.0), (y - r).max(0.0));
+        let (east, north) = ((x + r + 1.0).min(cw), (y + r + 1.0).min(ch));
+        scene.push(Item::Polyline {
+            points: vec![
+                (west, south),
+                (east, south),
+                (east, north),
+                (west, north),
+                (west, south),
+            ],
+            colour: ZONE,
+            dash: None,
+        });
     }
 
     let place = |slot: Slot| (slot.0 + 0.5, slot.1 + 0.5);
@@ -1752,6 +1777,32 @@ mod tests {
         );
         let live_frame = draw(&live_feeds, 320, 220);
         assert!(live_frame.count_colours(256) > 8);
+    }
+
+    /// 53a B-468: a running hold match shows its zone to the staff who watch it, and a match
+    /// without one shows none.
+    #[test]
+    fn b468_a_live_hold_match_shows_its_zone() {
+        let zone_pixels = |objective: Value| {
+            let mut feeds: HashMap<String, Value> = HashMap::new();
+            feeds.insert(
+                OBSERVER_FEED.into(),
+                serde_json::json!({
+                    "match": 7, "now_ms": 90_000, "width": 96, "height": 64,
+                    "objective": objective,
+                    "units": [["RA", "R", 6, 4, 90, 301, "pm"]],
+                }),
+            );
+            feeds.insert(ARENA_MAP_FEED.into(), fixture("map"));
+            let frame = draw(&feeds, 640, 400);
+            (0..400)
+                .flat_map(|y| (0..640).map(move |x| (x, y)))
+                .filter(|&(x, y)| frame.get(x, y) == ZONE)
+                .count()
+        };
+        assert_eq!(zone_pixels(Value::Null), 0);
+        let zone = serde_json::json!({ "cell": [40, 30], "letter": "B", "radius_cells": 6 });
+        assert!(zone_pixels(zone) > 200, "the four sides of the square");
     }
 
     #[cfg(feature = "encode")]

@@ -699,18 +699,7 @@ pub fn status_frame_held(
         // **Doc 45 unit AP.3 (frame 10)**: the posture the hull's player left on it,
         // `return`, `guard` or `hold` — what its mind reads as `View.posture`.
         object.insert("posture".into(), frame.posture.as_str().into());
-        object.insert(
-            "objective".into(),
-            frame
-                .objective
-                .map_or(serde_json::Value::Null, |objective| {
-                    serde_json::json!({
-                        "cell": objective.spot,
-                        "letter": objective.letter.map(|letter| letter.to_string()),
-                        "radius_cells": objective.radius_cells,
-                    })
-                }),
-        );
+        object.insert("objective".into(), objective_json(frame.objective));
         object.insert(
             "motor".into(),
             frame.motor.map_or(serde_json::Value::Null, |motor| {
@@ -768,6 +757,19 @@ pub fn mind_json(mind: &FrameMind, armed: bool) -> serde_json::Value {
         "channels": channels,
         "next_switch_ms": mind.switch_at_ms,
         "off": mind.off,
+    })
+}
+
+/// The zone of a hold match as a frame carries it, `null` where there is none.
+pub(crate) fn objective_json(
+    objective: Option<crate::arena::state::HoldObjective>,
+) -> serde_json::Value {
+    objective.map_or(serde_json::Value::Null, |objective| {
+        serde_json::json!({
+            "cell": objective.spot,
+            "letter": objective.letter.map(|letter| letter.to_string()),
+            "radius_cells": objective.radius_cells,
+        })
     })
 }
 

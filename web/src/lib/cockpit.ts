@@ -1205,7 +1205,7 @@ function decodeMotor(raw: unknown): CockpitMotor | null {
   };
 }
 
-function decodeObjective(raw: unknown): CockpitObjective | null {
+export function decodeObjective(raw: unknown): CockpitObjective | null {
   if (!isObj(raw)) return null;
   const cell = cellPair(raw.cell);
   if (cell === null) return null;
