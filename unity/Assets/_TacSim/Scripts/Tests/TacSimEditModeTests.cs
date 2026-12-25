@@ -45902,8 +45902,8 @@ namespace TacSim.Tests
                         AssertNoButton($"{surface} on {tab}");
                     }
 
-                    foreach (string line in new[] { "MAIL: Message 1 in inbox (id 101)", "From:    Griefer" })
-                        coord.SimulateServerSystemLineForTests(line);
+                    coord.SimulateServerSystemLineForTests("MAIL: Message 1 in inbox (id 101)");
+                    Wrote("From:    ", "Griefer");
                     Wrote("Subject: ", "Terms");
                     coord.SimulateServerSystemLineForTests("----");
                     Wrote("", "----"); // The body's own "----" does not close the mail.

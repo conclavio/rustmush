@@ -110,7 +110,7 @@ describe("CL.0: the text fence", () => {
       "a mail",
       [
         [{ text: "MAIL: Message 1 in inbox (id 7)", tag: "system" }],
-        [{ text: "From:    Griefer", tag: "system" }],
+        wrote("Griefer", "From:    "),
         wrote("Terms", "Subject: "),
         [{ text: "----", tag: "system" }],
         // The body's own `----` does not close the mail.

@@ -74,7 +74,9 @@ namespace TacSim.Tests
             string Walls() => string.Join("\n", _coord.StationWorld.GetComponentsInChildren<TMPro.TextMeshPro>(true).Select(wall => wall.text));
             Server("The next shuttle leaves at noon.");
             StringAssert.Contains("The next shuttle leaves at noon.", Walls());
-            _coord.SimulateServerSystemLineForTests("From: Kira", playerText: PlayerText.Part);
+            // The marks are those of `read_cmd` in `mush-mail`.
+            _coord.SimulateServerSystemLineForTests("From:    Kira", playerText: PlayerText.Part);
+            _coord.SimulateServerSystemLineForTests("To:      Kira, Pat", playerText: PlayerText.Part);
             _coord.SimulateServerSystemLineForTests("Meet me at the lock.", playerText: PlayerText.Whole);
             StringAssert.DoesNotContain("Kira", Walls());
             StringAssert.DoesNotContain("Meet me", Walls());

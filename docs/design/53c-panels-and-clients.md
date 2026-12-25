@@ -2780,7 +2780,7 @@ printed text.
   |---|---|---|
   | `+market/withdraw` | `port.finance/my_listings` | its row is gone, or cannot be withdrawn any more |
   | `+market/accept` | `port.finance/my_orders` | its order is not open any more |
-  | `+market/buy` | the same | a further order is paid. One whose price has moved leaves an open order, and that is no purchase |
+  | `+market/buy` | the same | an order with a higher number than any before is paid. A refused one can leave an open order, and that is no purchase. An old order that leaves the list is none either |
   | `+market/sell`, `@inv/move` | `port.trade/ship` | the hold holds something else |
   | `+works/collect`, `+yard/collect` | `port.industry/orders` | there is nothing to collect, and nothing is `settling` |
   | `+claim/renew`, in Unity | `port.operations/claims` | the term ends later |
@@ -2796,8 +2796,8 @@ printed text.
 - **Unity's quest journal** sent `+quest` each time it opened, and showed the reply for a server without the quest feed.
   It asks for the feed `tacsim.quests` now, and REFRESH does too. It was the last command that a window sent when it opened.
 - **The bounds of a mail and of a recap** went on the web and in Unity. The server marks what another person wrote
-  (`player_text`), and no chip comes from that. In Unity such words no longer go on the walls of the station, or a letter
-  would stand there.
+  (`player_text`), and no chip comes from that. In Unity a line with such words no longer goes on the walls of the
+  station, or a letter would stand there. `@mail/read` marks the names in `From:` and `To:` too, for the same reason.
 - **One guard stays, in Unity.** At a login it sends two commands that nobody typed: `+avatar/set`, for a look that was
   picked at the login, and the step out of limbo. Each would end an open void offer, so they wait until the server has said
   that there is none (`MayHoldVoidOffer`). It can go when the server takes the look with the login and lets a new
