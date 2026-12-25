@@ -68,13 +68,14 @@ function settling(page) {
   };
 }
 
-/** Marks the largest pane that scrolls on top of the page, and says how much of it is out of sight. */
+/** Marks the largest pane on top of the page that scrolls or is cut off, and says how much of it is out of sight. */
 function markPane() {
   document.querySelector("[data-pane]")?.removeAttribute("data-pane");
   const hidden = (node) => {
     const { overflowY } = getComputedStyle(node);
-    // The screen itself does not scroll, but cuts off what does not fit.
-    return overflowY === "auto" || overflowY === "scroll" || node.matches(".screen") ? node.scrollHeight - node.clientHeight : 0;
+    // The screens themselves do not scroll, but cut off what does not fit. So does many a line of text, which is no pane.
+    const isPane = overflowY === "auto" || overflowY === "scroll" || (overflowY !== "visible" && node.clientHeight > 200);
+    return isPane ? node.scrollHeight - node.clientHeight : 0;
   };
   const onTop = (node) => {
     const box = node.getBoundingClientRect();
