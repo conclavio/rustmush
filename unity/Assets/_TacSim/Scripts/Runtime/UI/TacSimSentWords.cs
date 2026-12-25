@@ -36,6 +36,8 @@ namespace TacSim.UI
         /// </summary>
         public void Send(string words, PortSectionView view, Action taken)
         {
+            // The list has them as they went out.
+            words = MushWsClient.WithoutTabs(words);
             _words = words;
             _before = view.Data != null && !_nameTheirRow ? _rowsWith(words, view.Data) : new List<string>();
             _failedAtSend = view.FailedAsk;

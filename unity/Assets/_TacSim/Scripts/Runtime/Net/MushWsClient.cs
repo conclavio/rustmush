@@ -500,12 +500,16 @@ namespace TacSim.Net
                 LatestInstance = null;
         }
 
+        /// <summary>
+        /// A pasted text can have a tab in it, and that is no reason to refuse the line. It goes out as a space.
+        /// </summary>
+        internal static string WithoutTabs(string text) => text.Replace('\t', ' ');
+
         public void SendLine(string commandLine)
         {
             if (string.IsNullOrWhiteSpace(commandLine))
                 return;
-            // A pasted text can have a tab in it, and that is no reason to refuse the line.
-            commandLine = commandLine.Replace('\t', ' ');
+            commandLine = WithoutTabs(commandLine);
             if (MushProtocol.ContainsControlChars(commandLine))
             {
                 OnCommandRejected?.Invoke("Command rejected: control characters are not allowed.");
