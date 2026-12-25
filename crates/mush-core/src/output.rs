@@ -748,20 +748,62 @@ pub fn name_span(w: &World, id: ObjId) -> Span {
     }
 }
 
+/// What `looker` sees in `room`, in the order of its contents: the one rule for who and what a room
+/// shows. The render ([`room_view`]) and every feed of a room's people ask it. `perceives` is
+/// [`can_perceive`](crate::module::can_perceive) for this looker, as the caller reaches it.
+///
+/// - a `DARK` room hides its contents entirely;
+/// - an `OPAQUE` room hides contents from lookers **outside** it;
+/// - `DARK` objects are omitted individually;
+/// - `GOING` husks never appear;
+/// - all of the above but the last are waived when the looker controls the room/object
+///   or holds the `SEE_HIDDEN` power;
+/// - a player who is not connected is omitted, for staff too;
+/// - an occupant the looker cannot perceive (the M11 per-observer projection gate) is
+///   omitted — a free pass with no `Perceive` hook registered.
+#[must_use]
+pub fn contents_shown(
+    w: &World,
+    looker: ObjId,
+    room: ObjId,
+    perceives: impl Fn(ObjId) -> bool,
+) -> Vec<ObjId> {
+    let Some(r) = w.get(room) else {
+        return Vec::new();
+    };
+    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
+    let inside = w.get(looker).and_then(|o| o.location) == Some(room);
+    let hidden = r.flags.contains(Flags::DARK) || (r.flags.contains(Flags::OPAQUE) && !inside);
+    if hidden && !see_hidden && !perm::controls(w, looker, room) {
+        return Vec::new();
+    }
+    let shown = |c: ObjId| {
+        let Some(o) = w.get(c) else { return false };
+        if c == looker || o.flags.contains(Flags::GOING) {
+            return false;
+        }
+        // Disconnected players stay in the room (they don't leave on
+        // logout) but are hidden from the `look` listing — nobody wants a
+        // room that reads as crowded with logged-off people, and this
+        // drops system objects like God from every room. NPCs are always
+        // present. Not waived for staff: a staffer wanting to see who's
+        // offline here uses `examine`, which lists raw contents.
+        if o.kind == ObjKind::Player && !w.is_connected(c) {
+            return false;
+        }
+        if o.flags.contains(Flags::DARK) && !see_hidden && !perm::controls(w, looker, c) {
+            return false;
+        }
+        perceives(c)
+    };
+    r.contents.iter().copied().filter(|&c| shown(c)).collect()
+}
+
 /// Build the structured room render for `looker` looking at `room`
 /// (`None` if the room does not exist).
 ///
-/// Visibility rules honored:
-/// - a `DARK` room hides its contents entirely;
-/// - an `OPAQUE` room hides contents from lookers **outside** it;
-/// - `DARK` objects and exits are omitted individually;
-/// - `GOING` husks never appear;
-/// - all of the above are waived when the looker controls the room/object
-///   or holds the `SEE_HIDDEN` power;
-/// - an occupant the looker cannot [perceive](crate::module::can_perceive) (the M11
-///   per-observer projection gate) is omitted — a free pass with no
-///   `Perceive` hook registered, so the listing is unchanged for a game
-///   without a concealment ruleset.
+/// Its contents are [`contents_shown`]. `DARK` exits are omitted unless the
+/// looker controls them or holds the `SEE_HIDDEN` power, and `GOING` ones always.
 ///
 /// `lens` is the caller's typed-state reach: the one room-render path hands
 /// over the dispatching command's live store, so a `Perceive` hook that reads
@@ -777,8 +819,6 @@ pub fn room_view(
 ) -> Option<RoomView> {
     let r = w.get(room)?;
     let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
-    let inside = w.get(looker).and_then(|o| o.location) == Some(room);
-    let room_privileged = see_hidden || perm::controls(w, looker, room);
 
     // What the packs write is God's. Any other description is a person's, who can be a tenant.
     let desc = w
@@ -790,51 +830,13 @@ pub fn room_view(
         Some((_, text)) => Span::player_text(text, None).into(),
     };
 
-    let hide_contents = !room_privileged
-        && (r.flags.contains(Flags::DARK) || (r.flags.contains(Flags::OPAQUE) && !inside));
-
-    let mut contents = Vec::new();
-    if !hide_contents {
-        for &c in &r.contents {
-            if c == looker {
-                continue;
-            }
-            let Some(o) = w.get(c) else { continue };
-            if o.flags.contains(Flags::GOING) {
-                continue;
-            }
-            // Disconnected players stay in the room (they don't leave on
-            // logout) but are hidden from the `look` listing — nobody wants a
-            // room that reads as crowded with logged-off people, and this
-            // drops system objects like God from every room. NPCs are always
-            // present. Not waived for staff: a staffer wanting to see who's
-            // offline here uses `examine`, which lists raw contents.
-            if o.kind == ObjKind::Player && !w.is_connected(c) {
-                continue;
-            }
-            if o.flags.contains(Flags::DARK) && !see_hidden && !perm::controls(w, looker, c) {
-                continue;
-            }
-            // M11 per-observer projection: hide an occupant this looker
-            // cannot perceive (Obfuscate vs Auspex, …). Free pass with no
-            // Perceive hook registered.
-            if !perceives_via(
-                reg.hooks(crate::module::HookPoint::Perceive),
-                w,
-                looker,
-                c,
-                lens,
-            ) {
-                continue;
-            }
-            // Primary segment only: "lever;switch" renders as "lever",
-            // consistent with every other name path.
-            contents.push(ObjRef::new(
-                c.to_string(),
-                primary_name(&o.name).to_string(),
-            ));
-        }
-    }
+    let hooks = reg.hooks(crate::module::HookPoint::Perceive);
+    let contents = contents_shown(w, looker, room, |c| {
+        perceives_via(hooks, w, looker, c, lens)
+    })
+    .into_iter()
+    .map(|c| obj_ref(w, c))
+    .collect();
 
     let mut exits = Vec::new();
     for &e in &r.exits {

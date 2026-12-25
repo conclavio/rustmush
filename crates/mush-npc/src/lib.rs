@@ -165,6 +165,7 @@ pub use memory::{
     MemoryRecord, MemoryRecordError, MemoryUpdate, record_key,
 };
 pub use module::ability_submit_key;
+pub use module::occupants;
 pub use module::present_for_ambient;
 pub use module::{
     MAX_TURN_DESCRIPTION_BYTES, MAX_TURN_EXITS, MAX_TURN_NAME_BYTES, MAX_TURN_PERSONA_BYTES,

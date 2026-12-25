@@ -16,7 +16,7 @@ use mush_core::{
     ArgShape, Attr, AttrFlags, CmdError, CommandSpec, Ctx, Deferred, Effect, EventHook, Flags,
     GameModule, HookPoint, HookReadContext, ModError, ModuleBootData, ModuleCtx, ModuleOp,
     ModuleWrite, ObjId, ObjKind, Powers, Registrar, Role, TickCadence, World, WorldEventKind,
-    WorldObserver, obj_ref, perm,
+    WorldObserver, contents_shown, obj_ref, perm,
 };
 use mush_proto::{NarrativeKind, OutputEvent, RichText};
 use smol_str::SmolStr;
@@ -5323,7 +5323,7 @@ const MAX_AMBIENT_THINGS: usize = 32;
 
 /// Publishes `RoomView.ambient["occupants"]` (`{ "npcs": [...], "dormant": [...],
 /// "players": [...], "things": [...] }`) for perceivable occupants in `room`
-/// (enforcing both `Flags::DARK` and registered `HookPoint::Perceive` concealers)
+/// ([`contents_shown`], as the room view itself)
 /// using a single ambient key so 3D and spatial clients can distinguish NPC cast
 /// characters, connected player avatars, and inanimate props/hulls without
 /// exhausting `MAX_AMBIENT_KEYS`.
@@ -5337,82 +5337,48 @@ impl EventHook for NpcAmbient {
         room: ObjId,
     ) -> Vec<(SmolStr, serde_json::Value)> {
         let w = ctx.world();
-        let Some(r) = w.get(room) else {
-            return Vec::new();
-        };
-        let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
-        let inside = w.get(looker).and_then(|o| o.location) == Some(room);
-        let room_privileged = see_hidden || perm::controls(w, looker, room);
-        let hide_contents = !room_privileged
-            && (r.flags.contains(Flags::DARK) || (r.flags.contains(Flags::OPAQUE) && !inside));
-        if hide_contents {
-            return Vec::new();
-        }
-        let mut npcs = Vec::new();
-        let mut dormant_npcs = Vec::new();
-        let mut players = Vec::new();
-        let mut things = Vec::new();
-        for &c in &r.contents {
-            if c == looker {
-                continue;
-            }
-            let Some(o) = w.get(c) else {
-                continue;
-            };
-            if o.flags.contains(Flags::GOING) {
-                continue;
-            }
-            if o.flags.contains(Flags::DARK) && !see_hidden && !perm::controls(w, looker, c) {
-                continue;
-            }
-            if !ctx.can_perceive(looker, c) {
-                continue;
-            }
-            match o.kind {
-                ObjKind::Npc => {
-                    if enabled_npc(w, c) {
-                        if npcs.len() < MAX_AMBIENT_NPCS {
-                            npcs.push(serde_json::Value::String(c.to_string()));
-                        }
-                    } else if dormant_npcs.len() < MAX_AMBIENT_NPCS {
-                        dormant_npcs.push(serde_json::Value::String(c.to_string()));
-                    }
-                }
-                ObjKind::Player => {
-                    if w.is_connected(c) && players.len() < MAX_AMBIENT_NPCS {
-                        players.push(serde_json::Value::String(c.to_string()));
-                    }
-                }
-                ObjKind::Thing => {
-                    if things.len() < MAX_AMBIENT_THINGS {
-                        things.push(serde_json::Value::String(c.to_string()));
-                    }
-                }
-                ObjKind::Room | ObjKind::Exit => {}
-            }
-        }
-        let mut obj = serde_json::Map::new();
-        if !npcs.is_empty() {
-            obj.insert("npcs".to_owned(), serde_json::Value::Array(npcs));
-        }
-        if !dormant_npcs.is_empty() {
-            obj.insert("dormant".to_owned(), serde_json::Value::Array(dormant_npcs));
-        }
-        if !players.is_empty() {
-            obj.insert("players".to_owned(), serde_json::Value::Array(players));
-        }
-        if !things.is_empty() {
-            obj.insert("things".to_owned(), serde_json::Value::Array(things));
-        }
-        if obj.is_empty() {
+        let shown = contents_shown(w, looker, room, |c| ctx.can_perceive(looker, c));
+        let occupants = occupants(w, &shown);
+        if occupants.is_empty() {
             Vec::new()
         } else {
             vec![(
                 SmolStr::new_static("occupants"),
-                serde_json::Value::Object(obj),
+                serde_json::Value::Object(occupants),
             )]
         }
     }
+}
+
+/// What each of `shown` is, by the ids under `npcs`, `dormant`, `players` and `things`: the
+/// `occupants` of a room view. An empty list is left out. `shown` is what the reader sees there
+/// ([`contents_shown`]).
+#[must_use]
+pub fn occupants(w: &World, shown: &[ObjId]) -> serde_json::Map<String, serde_json::Value> {
+    let mut lists: [(&str, usize, Vec<serde_json::Value>); 4] = [
+        ("npcs", MAX_AMBIENT_NPCS, Vec::new()),
+        ("dormant", MAX_AMBIENT_NPCS, Vec::new()),
+        ("players", MAX_AMBIENT_NPCS, Vec::new()),
+        ("things", MAX_AMBIENT_THINGS, Vec::new()),
+    ];
+    for &c in shown {
+        let list = match w.get(c).map(|o| o.kind) {
+            Some(ObjKind::Npc) if enabled_npc(w, c) => 0,
+            Some(ObjKind::Npc) => 1,
+            Some(ObjKind::Player) => 2,
+            Some(ObjKind::Thing) => 3,
+            Some(ObjKind::Room | ObjKind::Exit) | None => continue,
+        };
+        let (_, most, ids) = &mut lists[list];
+        if ids.len() < *most {
+            ids.push(serde_json::Value::String(c.to_string()));
+        }
+    }
+    lists
+        .into_iter()
+        .filter(|(_, _, ids)| !ids.is_empty())
+        .map(|(key, _, ids)| (key.to_owned(), serde_json::Value::Array(ids)))
+        .collect()
 }
 
 /// A script-formatted transcript line (matches the plain-text render shapes).
