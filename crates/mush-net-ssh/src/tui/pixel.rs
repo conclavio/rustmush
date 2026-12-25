@@ -929,12 +929,18 @@ impl PixelView {
     }
 
     /// Give `verb` for the cluster rock, if there is one. She pays for a burn to the rock she is
-    /// matched to already, and an approach drops the match (B-321), so then it only says so.
+    /// matched to already, and an approach drops the match (B-321), so then it only says so. Too near
+    /// that rock for a drone launch, the approach is what the server asks for, so it goes out.
     fn order_rock(&mut self, verb: &str, rock: Option<String>) {
         let Some(rock) = rock else { return };
         let mining = self.space_snap.mining.as_ref();
         let matched = mining.and_then(|m| m.matched_rock.as_deref());
-        if matched.is_some_and(|id| id.eq_ignore_ascii_case(&rock)) {
+        let stands_off = verb == "approach"
+            && self.space_contacts.iter().any(|c| {
+                c.id.eq_ignore_ascii_case(&rock)
+                    && c.range_km < super::space_tactics::DRONE_LAUNCH_STANDOFF_KM
+            });
+        if matched.is_some_and(|id| id.eq_ignore_ascii_case(&rock)) && !stands_off {
             self.notices
                 .push(format!("Already matched to rock {rock}."));
         } else {

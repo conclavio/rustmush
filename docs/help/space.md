@@ -181,7 +181,8 @@ Tab              lock the next contact
 Shift+Tab        lock the previous contact
 ```
 
-When the ship is matched to the rock already, `H` and `Y` say so and send nothing.
+When the ship is matched to the rock already, `H` and `Y` say so and send nothing. Nearer than 250 m to
+that rock she cannot launch drones, so there `Y` does send the approach: it takes her back out to 600 m.
 
 These change only what you see:
 

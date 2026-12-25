@@ -2244,6 +2244,7 @@
         salvoCount: torpedoSalvoCount,
         slew: aimCmd,
         rock,
+        standoffReset: orbitalDroneBayGuard.resetStandoffCommand,
         inEncounter: app.tacsim.spaceFlightMode === "bubble",
         lockIsDerelict: lockedOrbitalRole === "derelict",
       });

@@ -568,6 +568,9 @@ pub fn aim_order(snap: &SpaceFireSnapshot, contacts: &[OrbitalContact]) -> Optio
     Some(heading_order(target.bearing_deg, target.pitch_deg))
 }
 
+/// Nearer to a rock than this she launches no collector drones (`tacsim::space::sortie`).
+pub const DRONE_LAUNCH_STANDOFF_KM: f64 = 0.25;
+
 /// Extract merged orbital contacts from `space.holotank` (3D coordinates/velocities)
 /// and `space.cockpit` (bearings/pitches/locks).
 #[must_use]

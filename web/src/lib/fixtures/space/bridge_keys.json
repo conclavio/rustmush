@@ -73,6 +73,21 @@
           { "id": "B", "kind": "rock", "label": "ROCK B (M-TYPE)", "relation": "neutral", "locked": false, "x_km": 4, "y_km": 0, "z_km": 0 }
         ]
       }
+    },
+    "too_near": {
+      "cockpit": {
+        "seated": true, "mode": "cluster", "bubble_active": false, "hull_pct": 100, "delta_v_mps": 500, "emcon": "STD", "pdc_mode": "AUTO", "contacts": [],
+        "bridge": { "seat": "command", "assigned": false, "guidance": null, "autopilot": null, "can_intercept": false, "can_match": false },
+        "mining": { "cluster": "belt", "cluster_label": "Belt", "zone": "frontier", "is_prospector": true, "matched_rock": "A", "approaching_rock": null, "laser": null, "active_drones": 0, "max_drones": 4, "drones": [] }
+      },
+      "holotank": {
+        "range_km": 8,
+        "contacts": [
+          { "id": "self", "you": true, "kind": "ship", "relation": "own", "x_km": 0, "y_km": 0, "z_km": 0 },
+          { "id": "A", "kind": "rock", "label": "ROCK A (S-TYPE)", "relation": "neutral", "locked": false, "x_km": 0.2, "y_km": 0, "z_km": 0 },
+          { "id": "B", "kind": "rock", "label": "ROCK B (M-TYPE)", "relation": "neutral", "locked": false, "x_km": 4, "y_km": 0, "z_km": 0 }
+        ]
+      }
     }
   },
   "orders": [
@@ -88,8 +103,8 @@
     { "keys": ["O"], "does": "point the ship along her course", "cases": [{ "frame": "fight", "gives": ["+helm/heading 45,10"] }, { "frame": "salvage", "gives": [] }] },
     { "keys": ["B"], "does": "point the ship against her course", "cases": [{ "frame": "fight", "gives": ["+helm/heading 225,-10"] }, { "frame": "salvage", "gives": [] }] },
     { "keys": ["J"], "does": "point the ship at your lock, or ahead of a hostile one that moves", "cases": [{ "frame": "fight", "gives": ["+helm/heading 6,0"] }, { "frame": "salvage", "gives": ["+helm/heading 90,0"] }, { "frame": "manual", "gives": [] }] },
-    { "keys": ["H"], "does": "match speed with the rock, or with your lock in an encounter", "cases": [{ "frame": "fight", "gives": ["+helm/guidance match"] }, { "frame": "cluster", "gives": ["+helm/match A"] }, { "frame": "matched", "gives": [], "says": "Already matched to rock A." }] },
-    { "keys": ["Y"], "does": "approach the rock or a locked derelict, or intercept your lock", "cases": [{ "frame": "fight", "gives": ["+helm/guidance intercept"] }, { "frame": "salvage", "gives": ["+helm/approach hulk"] }, { "frame": "cluster", "gives": ["+helm/approach A"] }, { "frame": "matched", "gives": [], "says": "Already matched to rock A." }] },
+    { "keys": ["H"], "does": "match speed with the rock, or with your lock in an encounter", "cases": [{ "frame": "fight", "gives": ["+helm/guidance match"] }, { "frame": "cluster", "gives": ["+helm/match A"] }, { "frame": "matched", "gives": [], "says": "Already matched to rock A." }, { "frame": "too_near", "gives": [], "says": "Already matched to rock A." }] },
+    { "keys": ["Y"], "does": "approach the rock or a locked derelict, or intercept your lock", "cases": [{ "frame": "fight", "gives": ["+helm/guidance intercept"] }, { "frame": "salvage", "gives": ["+helm/approach hulk"] }, { "frame": "cluster", "gives": ["+helm/approach A"] }, { "frame": "matched", "gives": [], "says": "Already matched to rock A." }, { "frame": "too_near", "gives": ["+helm/approach A"] }] },
     { "keys": ["Tab"], "does": "lock the next contact", "cases": [{ "frame": "fight", "gives": ["+tac/lock trader"] }, { "frame": "cluster", "gives": [] }] },
     { "keys": ["Shift+Tab"], "does": "lock the previous contact", "cases": [{ "frame": "fight", "gives": ["+tac/lock hulk"] }] }
   ],

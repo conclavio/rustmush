@@ -3153,6 +3153,8 @@ export interface SpaceHotkeyAim {
   slew?: string | null;
   /** The rock of `H` and `Y` in a cluster (`bridgeKeyRock`). */
   rock?: string | null;
+  /** The approach of `Y` when she is matched too near the rock for a drone launch (`evaluateOrbitalDroneBayGuard`). */
+  standoffReset?: string | null;
   /** Whether `H` and `Y` steer against the lock (Q-53-15). */
   inEncounter?: boolean;
   lockIsDerelict?: boolean;
@@ -3180,11 +3182,10 @@ export function rockIsMatched(snap: SpaceFireSnapshot, rock: string): boolean {
 export function resolveSpaceBridgeHotkey(
   key: string,
   snap: SpaceFireSnapshot,
-  { salvoCount = 1, slew = null, rock = null, inEncounter = false, lockIsDerelict = false }: SpaceHotkeyAim = {},
+  { salvoCount = 1, slew = null, rock = null, standoffReset = null, inEncounter = false, lockIsDerelict = false }: SpaceHotkeyAim = {},
 ): string[] {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
   const only = (line: string | null) => (line ? [line] : []);
-  const toRock = (verb: "match" | "approach", id: string) => (rockIsMatched(snap, id) ? [] : [`+helm/${verb} ${id}`]);
   switch (key.toLowerCase()) {
     case " ":
     case "f1":
@@ -3216,10 +3217,10 @@ export function resolveSpaceBridgeHotkey(
       return only(slew);
     case "h":
       if (inEncounter) return ["+helm/guidance match"];
-      return rock ? toRock("match", rock) : [];
+      return rock && !rockIsMatched(snap, rock) ? [`+helm/match ${rock}`] : [];
     case "y":
       if (lockId && lockIsDerelict) return [`+helm/approach ${lockId}`];
-      if (rock) return toRock("approach", rock);
+      if (rock) return only(rockIsMatched(snap, rock) ? standoffReset : `+helm/approach ${rock}`);
       return inEncounter ? ["+helm/guidance intercept"] : [];
     default:
       return [];

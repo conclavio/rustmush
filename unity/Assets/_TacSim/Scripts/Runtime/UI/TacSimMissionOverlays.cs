@@ -1256,13 +1256,16 @@ namespace TacSim.UI
             return GiveRockOrder("match");
         }
         /// <summary>An order for the selected rock. She pays for a burn to the rock she is matched to already,
-        /// and an approach drops the match (B-321), so then it only says so.</summary>
+        /// and an approach drops the match (B-321), so then it only says so. Too near that rock for a drone
+        /// launch, the approach is what the server asks for, so it goes out.</summary>
         private bool GiveRockOrder(string verb)
         {
             string rockId = (_space.SelectedRockId ?? string.Empty).Trim().ToUpperInvariant();
             if (!IsClusterAsteroidPocketId(rockId))
                 return false;
-            if (!_space.IsVelocityMatchedToRock(rockId))
+            double rangeM = RockRangeMeters(rockId);
+            bool standsOff = verb == "approach" && rangeM >= 0.0 && rangeM < DroneLaunchStandoffMeters;
+            if (!_space.IsVelocityMatchedToRock(rockId) || standsOff)
                 return GiveSpaceOrder($"+helm/{verb} {rockId}");
             _space.TellRefusal($"Already matched to rock {rockId}.");
             return false;
@@ -3125,6 +3128,16 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>How far the rock is on the radar, or -1 when it is not there.</summary>
+        private double RockRangeMeters(string rockId)
+        {
+            if (_space == null || _space.RadarBlips == null) return -1.0;
+            foreach (var b in _space.RadarBlips)
+                if (b.IsRock && string.Equals(b.Id, rockId, StringComparison.OrdinalIgnoreCase))
+                    return Math.Max(0.0, b.RangeKm * 1000.0);
+            return -1.0;
+        }
+
         private void RefreshOrbitalCollarHud(
             string rockId,
             string matchedRockId,
@@ -3161,19 +3174,7 @@ namespace TacSim.UI
             _lastCollarExplicitRangeM = explicitRangeMeters;
             _lastCollarRelSpeedMps = relSpeedMps;
 
-            double rangeM = explicitRangeMeters;
-            if (rangeM < 0.0 && _space != null && _space.RadarBlips != null)
-            {
-                for (int i = 0; i < _space.RadarBlips.Count; i++)
-                {
-                    var b = _space.RadarBlips[i];
-                    if (b.IsRock && string.Equals(b.Id, activeRock, StringComparison.OrdinalIgnoreCase))
-                    {
-                        rangeM = Math.Max(0.0, b.RangeKm * 1000.0);
-                        break;
-                    }
-                }
-            }
+            double rangeM = explicitRangeMeters < 0.0 ? RockRangeMeters(activeRock) : explicitRangeMeters;
             // Review B-196 / B-21 / B-91: Fall back to live rock relative speed from SpaceFlightController when unset.
             if (relSpeedMps < 0.0 && _space != null && _space.TryGetRockRelSpeedMps(activeRock, out double liveRockSpeed))
                 relSpeedMps = liveRockSpeed;
