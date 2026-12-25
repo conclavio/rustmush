@@ -181,7 +181,7 @@ fn words_make_no_act_and_what_is_not_there_is_unknown() {
     go_to(&mut server, "+core/accept #99=go");
     server.press(b"\r\r");
     assert_eq!(server.commands, [""; 0]);
-    assert_eq!(server.app.chat_offers().len(), 0);
+    assert_eq!(server.app.offer_buttons().len(), 0);
     hides(&mut server, &["\x1b", "Press Enter again"]);
 
     let mut server = RecordedServer::new();

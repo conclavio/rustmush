@@ -60,7 +60,7 @@ right, but they are not the whole set. None of the six desks that Q-53-2 puts in
 
 **Since CL.41 (2026-12-24) no desk on any client reads printed text.** What §1.1 describes is how it was before. Every
 line of the server is in the log, no window sends a command when it opens, and a batch goes by the sections of its acts.
-What still reads a line are the offer chips, until typed offers take their place (CL.10), and a test keeps it so
+No client reads a line for a value or for a button since CL.10b, and a test keeps it so
 (`client-text-readers.toml`).
 
 ### 1.1 What each client does with text
@@ -261,7 +261,7 @@ client reads its text any more.
 | # | What | Web | Unity | Terminal | Replaced by | When |
 |---|---|---|---|---|---|---|
 | 67 | Pacing of a batch: "Queued.", "Done.", refusals | — | — | — | the section of the act, and its gate | CL.41, built |
-| 68 | Chips for fares, hires, surveys, cores and quotes | `chatOffers.ts:110` | `TacSimHudController.cs:430-465` | `chat_offers.rs:304-543` | typed offers | CL.10 |
+| 68 | Chips for fares, hires, surveys, cores and quotes | — | — | — | `panel.offers`, and the rows that it points at | CL.10, built |
 | 69 | The space log, the seat, helm guidance, orbital mining | `space-fire.ts:2541-2619`, `:5505` | `TacSimSpaceCombatTactics.cs` | `space_tactics.rs:1219` | rows in `space.cockpit` | CL.8, and CL.38b for the assay in Unity, built |
 | 70 | Urgent-line tests that decide what the log shows | — | — | — | nothing: no reply is hidden, so none is needed | CL.41, built |
 | 91 | The ways in to the World and the Squad window, and the terminal's panes of raw text | — | — | — | a strip that shows replies and takes nothing from them | CL.62, built |
@@ -2816,10 +2816,18 @@ printed text.
 | The reading matter | nobody acts on a value in it. Notes and law receipts are not in it (§5.3) |
 | Lines on each waypoint, wall gauges, notice boards | scenery. Nothing is decided from them |
 | What people say, and the gestures it causes | it is speech |
-| Offer chips | until the clients read `panel.offers` (CL.10b). The server sends it since CL.10a |
 | The history of one account, one lot's lineage | typed commands. No button needs a value from them |
 | The pool ledger and the reservations of a vault | only read, on a press. How much is free is `movable_qty` of `port.trade` |
 | The answer of Check Access | one sentence, on a press, about a unit and a use that the player picks (§3.19) |
+
+**Built 2026-12-24 (CL.10b):** the offer chips were on this list until the clients read `panel.offers`. Their buttons
+come from it now, and no line of the game makes one. `+passage/board`, `+sortie/board` and the jobs of a board have their
+buttons in the Jobs desk of each client, from the gates of `port.jobs` and `port.fleet`. The goods of the player's
+own sale are asked for again from their row of `my_sales` in `port.finance`, below the orders of each exchange desk.
+
+The words of a traveler or of a person with a quest still have their command whole in the log and over their heads. A
+client cannot leave it out yet: the server tags a command as an offer in the reply to a command and not in what a person
+says aloud, and the list of the offers comes up to a second after the words.
 
 ### 5.27 CL.6 — the server's figures in one file
 

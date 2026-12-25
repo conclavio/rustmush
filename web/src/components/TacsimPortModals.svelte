@@ -320,6 +320,7 @@
     listingPlaces,
     myListings,
     myOrders,
+    mySales,
     nextCharge,
     nextExpiry,
     ofGood,
@@ -358,6 +359,7 @@
   import { EVERY_ORDER, ofRecipe, orderFacts, quotedIn, quoteFacts } from "$lib/tacsim/worksDesk";
   import { canRenew, claimFacts, rigFacts } from "$lib/tacsim/fieldDesk";
   import CoreDesk from "./CoreDesk.svelte";
+  import DeskGroups from "./DeskGroups.svelte";
   import JobsDesk from "./JobsDesk.svelte";
   import MindBerth from "./MindBerth.svelte";
   import PilotCondition from "./PilotCondition.svelte";
@@ -821,7 +823,7 @@
   $effect(() => (app.tacsim.activeModal === "coop" ? app.portFeeds.show(FINANCE_FEED, ["credit"]) : undefined));
   $effect(() => (onAdvisor ? app.portFeeds.show(JOBS_FEED, ["board", "crew"]) : undefined));
   $effect(() => (onAdvisor ? app.portFeeds.show(FLEET_FEED, ["passengers"]) : undefined));
-  $effect(() => (showsMine ? app.portFeeds.show(FINANCE_FEED, ["my_listings", "my_orders"]) : undefined));
+  $effect(() => (showsMine ? app.portFeeds.show(FINANCE_FEED, ["my_listings", "my_orders", "my_sales"]) : undefined));
   $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["obligations"]) : undefined));
   $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["market_history"], ofGood(historyGood)) : undefined));
   $effect(() => (showsDepth ? app.portFeeds.show(FINANCE_FEED, ["order_depth"], ofGood(historyGood)) : undefined));
@@ -953,13 +955,16 @@
   const treasuryViews = $derived(TREASURY.map((list) => [list, app.portFeeds.view(FINANCE_FEED, list)] as const));
   const listingsView = $derived(app.portFeeds.view(FINANCE_FEED, "my_listings"));
   const ordersView = $derived(app.portFeeds.view(FINANCE_FEED, "my_orders"));
+  const salesView = $derived(app.portFeeds.view(FINANCE_FEED, "my_sales"));
   const ownListings = $derived(readSection(listingsView, myListings));
   const ownOrders = $derived(readSection(ordersView, myOrders));
+  const ownSales = $derived(readSection(salesView, mySales));
   const showsDesk = $derived(
     deskOpen ||
       (ownListings ?? []).length > 0 ||
       (ownOrders ?? []).some((order) => !order.isSettled) ||
-      [listingsView, ordersView].some((view) => view.state === "no_answer" || view.state === "refused"),
+      (ownSales?.lines.length ?? 0) > 0 ||
+      [listingsView, ordersView, salesView].some((view) => view.state === "no_answer" || view.state === "refused"),
   );
   // An offer that runs out while it is on the screen is asked for again, once.
   askWhenPast(
@@ -1060,6 +1065,11 @@
     onCmd(order.acceptCommand);
     app.tacsim.requestPortTrade();
     accepting.send(order.acceptCommand, () => {});
+  }
+  /** The goods can come later, so nothing but the next answer says that the command is done. */
+  function sendAskAgain(command: string): void {
+    onCmd(command);
+    askFinance("my_sales");
   }
   const orderNames = (order: MyOrder): string => `pays ${formatMinorCredits(order.totalMinor ?? 0)} for ${order.summary}`;
   // ---- The bay desk (doc 53 unit CL.35) ----
@@ -3999,6 +4009,16 @@
                         <p class="muted sailing-empty-hint">{emptyLine(section, "You have no orders.")}</p>
                       {/each}
                     </div>
+                    {#if cutLine(section)}<p class="muted">{cutLine(section)}</p>{/if}
+                  {/snippet}
+                </PortSection>
+                <PortSection view={salesView} onRefresh={() => askFinance("my_sales")}>
+                  {#snippet children(section)}
+                    {#if ownSales?.lines.length}
+                      <DeskGroups groups={[ownSales]} {twice} view={salesView} send={sendAskAgain} held={app.tacsim.batch.out} />
+                    {:else}
+                      <p class="muted sailing-empty-hint">{emptyLine(section, "No sale of yours waits for its goods.")}</p>
+                    {/if}
                     {#if cutLine(section)}<p class="muted">{cutLine(section)}</p>{/if}
                   {/snippet}
                 </PortSection>

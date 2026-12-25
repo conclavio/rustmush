@@ -87,6 +87,7 @@ use crate::hooks::{
     Admission, AuthResult, BlockReason, CharSummary, NewConn, PixelEvent, SshHooks,
 };
 use crate::kill::{KillSwitch, Killable};
+use crate::tui::OFFERS_FEED;
 use crate::tui::port_feeds::{PANEL_CHANGED_FEED, PortRequest, is_port_ask};
 use crate::tui::{MAX_TUI_BURST_OPS, MAX_TUI_BURST_SUBMIT_BYTES, TuiManifest, TuiSession};
 use crate::welcome::{WelcomeCmd, parse_welcome};
@@ -597,6 +598,7 @@ impl Ingress {
                 tui: None,
                 manifest: TuiManifest::default(),
                 panel_changed: None,
+                panel_offers: None,
                 repaint: Arc::new(Notify::new()),
                 output_fence: None,
                 history_rendered: Arc::new(Notify::new()),
@@ -783,6 +785,9 @@ struct Shared {
     /// The last `panel.changed` frame. The server sends the first one of a
     /// connection at once, and a TUI can open much later (doc 53 unit CL.20c).
     panel_changed: Option<serde_json::Value>,
+    /// The last `panel.offers` frame, for the same reason (unit CL.10b). It can come before the
+    /// `SessionInfo`, which says who plays. A connection plays one character.
+    panel_offers: Option<serde_json::Value>,
     /// Signals the output pump to repaint the TUI without a world event
     /// (resize, input edit). Only pulsed while `Mode::Tui`, so line mode is
     /// never woken by it (invariant T1).
@@ -834,10 +839,15 @@ impl Shared {
     /// Keep what a TUI that opens later must know.
     fn remember(&mut self, ev: &OutputEvent) {
         remember_the_room(&mut self.manifest, ev);
-        if let OutputEvent::Panel { feed, data, .. } = ev
-            && feed == PANEL_CHANGED_FEED
-        {
-            self.panel_changed = Some(data.clone());
+        match ev {
+            OutputEvent::Panel { feed, data, .. } if feed == PANEL_CHANGED_FEED => {
+                self.panel_changed = Some(data.clone());
+            }
+            OutputEvent::Panel { feed, data, .. } if feed == OFFERS_FEED => {
+                self.panel_offers = Some(data.clone());
+            }
+            OutputEvent::Hello { .. } => self.panel_offers = None,
+            _ => {}
         }
     }
 
@@ -845,6 +855,9 @@ impl Shared {
         let mut tui = Box::new(TuiSession::new(self.caps, self.manifest.clone()));
         if let Some(frame) = &self.panel_changed {
             tui.panel_changed(frame);
+        }
+        if let Some(frame) = &self.panel_offers {
+            tui.panel_offers(frame);
         }
         tui
     }
@@ -4221,6 +4234,7 @@ mod tests {
             tui: None,
             manifest: TuiManifest::default(),
             panel_changed: None,
+            panel_offers: None,
             repaint: Arc::new(Notify::new()),
             output_fence: None,
             history_rendered: Arc::new(Notify::new()),
@@ -4606,6 +4620,35 @@ mod tests {
         assert!(matches!(hulls(&mut tui), SectionView::Data(_)));
         tui.apply_event(&changed(200));
         assert_eq!(hulls(&mut tui), SectionView::Loading);
+    }
+
+    /// The same for `panel.offers`. It can come before the server says who plays, and one from before a
+    /// restart is not kept.
+    #[test]
+    fn a_tui_that_opens_late_shows_what_stands_on_offer() {
+        let data = include_str!("../../../web/src/lib/fixtures/port/panel_offers.json");
+        let mut sh = line_mode_shared();
+        let offers = OutputEvent::Panel {
+            feed: OFFERS_FEED.into(),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::from_str(data).unwrap(),
+        };
+        sh.remember(&offers);
+        assert_eq!(sh.new_tui().offer_count(), 1);
+        sh.remember(&OutputEvent::SessionInfo {
+            character: mush_proto::ObjRef::new("#8", "Ben"),
+            account: "ann".to_owned(),
+            connections: 1,
+        });
+        assert_eq!(sh.new_tui().offer_count(), 1);
+        sh.remember(&OutputEvent::Hello {
+            proto: 1,
+            server: "test".into(),
+            features: Vec::new(),
+            panels: Vec::new(),
+            asset_pack: None,
+        });
+        assert_eq!(sh.new_tui().offer_count(), 0);
     }
 
     #[tokio::test]

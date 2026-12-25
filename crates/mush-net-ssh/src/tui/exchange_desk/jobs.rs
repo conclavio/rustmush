@@ -615,7 +615,7 @@ fn withdrawal(row: &Value) -> Option<BayAct> {
 const FOR_HIRE: &str = "For hire in this room";
 
 /// What somebody earns, or none when the port has nobody to pay it to.
-fn wage_of(row: &Value) -> Option<String> {
+pub(super) fn wage_of(row: &Value) -> Option<String> {
     let none = is_null(row, "payee") || is_null(row, "daily_wage_minor");
     (!none).then(|| format!("{} an IC day", price(row, "daily_wage", false)))
 }

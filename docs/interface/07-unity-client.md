@@ -91,10 +91,10 @@ space](../help/space.md), under "The keys of the bridge". The file
 nothing else. What a player only reads there, such as the clocks or the chronicle, is shown in the server's
 words, and nothing is taken from it.
 
-No desk reads the text of a reply, and no reply is kept out of the log. Only the offer chips still take a command
-out of a line, and only where the server marked it. A wording can change without a change to this client.
-[The list of what still reads text](../../crates/mush-contract-tests/client-text-readers.toml) names each reader
-and the unit that ends it.
+Nothing here takes a value or a command from the text of a line, and no reply is kept out of the log. The offers near the chat come from
+[`panel.offers`](08-panel-feeds.md#what-is-offered-to-the-player-paneloffers). A wording can change without a
+change to this client, and [a gate](../../crates/mush-contract-tests/tests/ci_policy/client_text_readers.rs) keeps it
+so.
 
 **Docking is a second copy.** The TUI and the web use the Rust docking code. Unity runs its own C# copy
 and sends the keys it pressed. The server replays them with the Rust code, so a difference between the

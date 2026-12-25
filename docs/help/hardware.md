@@ -58,7 +58,7 @@ why.
 +core/offer #<core or ship>=<player> price=<n>
 +core/offer #<core or ship>=withdraw
 +core/offers
-+core/accept #<core or ship>[=go]
++core/accept #<core or ship>
 ```
 
 The counter does the shop's half of every step below for you, and submits your own steps
@@ -89,8 +89,9 @@ her with the core fitted in her: both titles and her hold pass together. This is
 only way a cored hull is sold; `+market/post` will not list her. The price is in
 centicredits; the venue takes 3% and the Registry 1%. `+core/offer #<core>=withdraw`
 withdraws your offer, and `+core/offers` lists the offers to and from you. The buyer
-reads an offer made to them with `+core/accept #<core>`, and `+core/accept #<core>=go`
-buys it, paying from their own credit account as the core and its title pass to them.
+reads an offer made to them with `+core/accept #<core>`. That prints the command which buys
+it on those terms, paying from their own credit account as the core and its title pass to
+them. If you offer it again on other terms before they send that command, nothing is paid.
 A core in your hands passes only where you and the buyer stand together, in one room or
 in rooms of one venue; a cored ship's titles pass where she lies.
 

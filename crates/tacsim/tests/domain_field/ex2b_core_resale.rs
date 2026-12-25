@@ -184,7 +184,16 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
         panic!("one offer: {offered:?}");
     };
     assert_eq!(offer["verb"], "buy_core");
-    assert_eq!(offer["command"], format!("+core/accept #{}=go", core.0));
+    // Both have the command that names these terms.
+    let bound = |made: &serde_json::Value| {
+        let command = made["accept_command"].as_str().expect("the command");
+        command.to_owned()
+    };
+    let line = bound(&made);
+    let terms = format!("{price}.{}", made["made_ic"]);
+    assert_eq!(line, format!("+core/accept #{}={terms} go", core.0));
+    assert_eq!(offer["command"], line);
+    assert!(theirs["accept_command"].is_null(), "{theirs}");
     assert_eq!(offer["ends"]["at"], made["lapses_ic"]);
     let row = crate::support::row_of_offer(&mut world.rig.tw, buyer, offer);
     assert_eq!(row["price_minor"], price);
@@ -198,12 +207,14 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
     for verb in [
         format!("+core/accept #{}", core.0),
         format!("+core/accept #{}=go", core.0),
+        line.clone(),
     ] {
         let (out, landed) = says(&mut world, third, &verb);
         assert!(out.contains(r::RESALE_NO_OFFER), "{verb}: {out}");
         assert!(landed.is_empty(), "{verb}: nothing submitted");
     }
-    let refused = world.try_perform("tacsim", r::RESALE_ACTION, third, json!({"core": core.0}));
+    let accepts = |made: &serde_json::Value| json!({"core": core.0, "price_minor": made["price_minor"], "made_ic": made["made_ic"]});
+    let refused = world.try_perform("tacsim", r::RESALE_ACTION, third, accepts(&made));
     assert!(
         refused.is_err(),
         "the provider refuses a third party: {refused:?}"
@@ -215,7 +226,7 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
     // Doc 48e (48d H-07): a stored core changes hands where buyer and seller both stand.
     let away = crate::driving_rig::station_room(&world.rig.tw, "ceres_port", "room.c07_exchange");
     crate::driving_rig::teleport(&mut world.rig.tw, buyer, away);
-    let (out, landed) = says(&mut world, buyer, &format!("+core/accept #{}=go", core.0));
+    let (out, landed) = says(&mut world, buyer, &line);
     assert!(
         out.contains(r::RESALE_APART),
         "apart, nothing changes hands: {out}"
@@ -226,12 +237,42 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
     let room = place_of(&world, pilot).expect("the seller's room");
     crate::driving_rig::teleport(&mut world.rig.tw, buyer, room);
 
+    // Unit OE: a second later the seller asks another price, and then the first one again. The buyer
+    // accepted neither: they read the price that stands, and nothing is paid.
+    let before = accounts(&world);
+    for asked in [price + 1_000, price] {
+        let now = world.rig.tw.world().now().saturating_add(2);
+        world.rig.tw.set_now(now);
+        let again = format!("+core/offer #{}=#{} price={asked}", core.0, buyer.0);
+        let (_, landed) = says(&mut world, pilot, &again);
+        let _ = landed_one(&again, &landed);
+        let (out, landed) = says(&mut world, buyer, &line);
+        let now = shop_agrees(&mut world, buyer)["offers"]["rows"][0].clone();
+        let told = r::RESALE_OTHER_TERMS
+            .replace("{price}", now["price_text"].as_str().expect("a price"))
+            .replace("{object}", &core.0.to_string());
+        assert_eq!(out.trim(), told);
+        assert!(landed.is_empty(), "nothing submitted");
+        // And a change after the command was taken is caught by the act itself.
+        let refused = world.try_perform("tacsim", r::RESALE_ACTION, buyer, accepts(&made));
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(accounts(&world), before);
+        assert_eq!(place_of(&world, core), Some(pilot));
+        // Without the terms, the command shows them.
+        let (out, landed) = says(&mut world, buyer, &format!("+core/accept #{}=go", core.0));
+        assert!(out.contains(&bound(&now)), "{out}");
+        assert!(landed.is_empty(), "the terms submit nothing");
+    }
+    let _ = told(&mut world);
+
     // 3. The buyer reads the offer, then accepts: one union.
     let (quote, landed) = says(&mut world, buyer, &format!("+core/accept #{}", core.0));
     assert!(landed.is_empty(), "a quote submits nothing");
     assert!(quote.contains(&format!("core #{}", core.0)), "{quote}");
     assert!(quote.contains(head(r::RESALE_HOW)), "{quote}");
     let made = shop_agrees(&mut world, buyer)["offers"]["rows"][0].clone();
+    let line = bound(&made);
+    assert!(quote.contains(&line), "{quote}");
     assert_eq!(made["can_accept"], true, "{made}");
     for money in [
         "price_text",
@@ -269,7 +310,6 @@ fn ex2b_a_stored_core_is_resold_to_the_player_its_seller_names() {
         mush_economy::set_account_status(ctx, payer, Active)
     });
     let _ = told(&mut world);
-    let line = format!("+core/accept #{}=go", core.0);
     let events = world
         .rig
         .tw
@@ -446,12 +486,15 @@ fn ex2b_a_cored_ship_sells_with_her_core_both_or_neither() {
         &format!("@asset/lien #{}=#{} 100 tacsim.credit", hull.0, captain.0),
     );
     let wallets = (credit(&world, captain).1, credit(&world, buyer).1);
-    let (out, landed) = says(&mut world, buyer, &format!("+core/accept #{}=go", hull.0));
+    let made = shop_agrees(&mut world, buyer)["offers"]["rows"][0].clone();
+    let line = made["accept_command"].as_str().expect("the command");
+    let (out, landed) = says(&mut world, buyer, line);
     assert!(out.contains(r::RESALE_CHANGED), "{out}");
     assert!(landed.is_empty());
-    let made = shop_agrees(&mut world, buyer)["offers"]["rows"][0].clone();
     assert_eq!(made["accept_blocked_text"], r::RESALE_CHANGED, "{made}");
-    let refused = world.try_perform("tacsim", r::RESALE_ACTION, buyer, json!({"core": core.0}));
+    let terms =
+        json!({"core": core.0, "price_minor": made["price_minor"], "made_ic": made["made_ic"]});
+    let refused = world.try_perform("tacsim", r::RESALE_ACTION, buyer, terms);
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(
         title_of(&world, hull).title_owner,
@@ -484,14 +527,17 @@ fn ex2b_a_cored_ship_sells_with_her_core_both_or_neither() {
     let (quote, landed) = says(&mut world, buyer, &format!("+core/accept #{}", hull.0));
     assert!(landed.is_empty());
     assert!(quote.contains("Salt Moth"), "{quote}");
-    let line = format!("+core/accept #{}=go", hull.0);
+    let made = shop_agrees(&mut world, buyer)["offers"]["rows"][0].clone();
+    let line = made["accept_command"].as_str().expect("the command");
+    assert!(line.starts_with(&format!("+core/accept #{}=", hull.0)));
+    assert!(quote.contains(line), "{quote}");
     let number = |world: &M8World, who| {
         ["port.finance/vaults", "port.finance/assets"]
             .map(|s| mush_core::panel_changes::revision(world.rig.tw.world(), who, s))
     };
     let numbers = [captain, buyer].map(|who| number(&world, who));
-    let (out, landed) = says(&mut world, buyer, &line);
-    let receipt = landed_one(&line, &landed);
+    let (out, landed) = says(&mut world, buyer, line);
+    let receipt = landed_one(line, &landed);
     assert!(receipt.contains("both titles"), "{out} / {receipt}");
     let told = [captain, buyer].map(|who| number(&world, who));
     let mut news = told.iter().flatten().zip(numbers.iter().flatten());

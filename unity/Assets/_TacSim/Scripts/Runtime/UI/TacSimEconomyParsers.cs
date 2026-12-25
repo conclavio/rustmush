@@ -81,11 +81,21 @@ namespace TacSim.UI
         public string AcceptCommand = string.Empty;
     }
 
+    /// <summary>A sale of the player's into a bid, whose goods are still to be handed over.</summary>
+    public sealed class ParsedSaleCard
+    {
+        public string SaleId = string.Empty;
+        public string Summary = string.Empty;
+        public PortGateButton AskAgain;
+        public string AskAgainCommand = string.Empty;
+    }
+
     public sealed class ParsedPersonalMarketDesk
     {
         public string SlotSummary = string.Empty;
         public List<ParsedPersonalListingCard> Listings = new List<ParsedPersonalListingCard>();
         public List<ParsedOpenQuoteCard> Quotes = new List<ParsedOpenQuoteCard>();
+        public List<ParsedSaleCard> Sales = new List<ParsedSaleCard>();
     }
     /// <summary>
     /// Wave B (P0): Deterministic parsers turning `+market/jobs`, `+sortie/crew`, `+works` and `+yard`
@@ -93,12 +103,6 @@ namespace TacSim.UI
     /// </summary>
     public static partial class TacSimEconomyParsers
     {
-
-        // A person who lists themselves for hire is taken on by a page to them: `Take it: page <name>` (`BOARD_TAKE`).
-        private static readonly Regex RxJobTake = new Regex(
-            @"^\s*(.+?);\s*posted by\s+(.+?)\.\s*Take it:\s*(\+\S+(?:\s+.*)?|page\s+\S.*)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         private static readonly Regex RxValidPersonalPostTarget = new Regex(
             @"^(?:(?:lot#)?[0-9a-f]{16}|#\d+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -109,9 +113,6 @@ namespace TacSim.UI
         /// <summary>The port here, for a card to show, or `unknown` where no port is known (53a B-277).</summary>
         private static string HereName(TacSimTradeAndShipState trade, string unknown = "Local") =>
             string.IsNullOrEmpty(trade?.PortHereName) ? unknown : trade.PortHereName;
-
-        /// <summary>The last line of a job on a board. Its command belongs on the job's card, not in the chip bar.</summary>
-        public static bool IsJobListingLine(string plainLine) => plainLine != null && RxJobTake.IsMatch(plainLine);
 
         /// <summary>A good's size in the server's goods table, or in the figures of the build. Zero when neither has the good.</summary>
         private static (double massKg, double volumeL) GoodSize(TacSimTradeAndShipState trade, string goodSlug)

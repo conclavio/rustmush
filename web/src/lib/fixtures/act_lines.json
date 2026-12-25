@@ -13,6 +13,8 @@
   { "line": "+claim/stake 1", "says": null },
   { "line": "+core/sell #9=go", "says": "sells the core to the shop" },
   { "line": "+core/sell #9", "says": null },
+  { "line": "+core/accept #9=9000.173226 go", "says": "pays for the core" },
+  { "line": "+core/accept #9", "says": null },
   { "line": "+salvage/claim #9 GO", "says": "files the salvage claim" },
   { "line": "+salvage/claim #9 cargo", "says": null },
   { "line": "+tv/2 scrap go", "says": "breaks the rig up for good" },

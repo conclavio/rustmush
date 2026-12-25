@@ -199,6 +199,7 @@ fn offer_json(
         "lapses_ic": offer.lapses_ic,
         "can_accept": accept.as_ref().map(Result::is_ok),
         "accept_blocked_text": accept.and_then(Result::err),
+        "accept_command": (!is_seller).then(|| resale::accept_command(offer)),
         "can_withdraw": withdraw.as_ref().map(Result::is_ok),
         "withdraw_blocked_text": withdraw.and_then(Result::err),
     });

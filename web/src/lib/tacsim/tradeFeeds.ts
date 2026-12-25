@@ -6,6 +6,7 @@
 
 import { fmtDuration } from "../render";
 import { gateButton, type FeedParams, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
+import { act, line, type BayGroup } from "./bayDesk";
 import { formatMinorCredits, IC_RATE, type MarketBulletinSnapshot } from "./trade";
 import { asRow, cutLine, emptyLine, isCut, listOf, namedGate, numberIn, payOf, said, UNKNOWN, type Row } from "./worldFeeds";
 
@@ -378,6 +379,22 @@ export function myOrders(section: unknown, frame: Row): MyOrder[] | null {
       };
     }) ?? null
   );
+}
+
+/**
+ * What the reader sold into a bid and whose goods are still to be handed over. Who buys is not in the feed. The twins are
+ * `exchange_desk.rs` of the terminal and Unity's `TacSimMarketBooks`. Null when the server did not say.
+ */
+export function mySales(section: unknown): BayGroup | null {
+  const lines = listOf(section)?.map((row) => {
+    const id = said(row["id"]);
+    const text = `#${id}: ${said(row["quantity"])} × ${said(row["good_label"])} for ${said(row["total_text"])} at ${said(row["port_name"], said(row["venue"]))}`;
+    const command = said(row["ask_again_command"]);
+    // The command is on the list of the acts, since it pays for a quote. So this one asks again too.
+    const names = `Ask again for the hand-over of sale #${id}. It pays nothing`;
+    return line(text, false, act("Ask Again", names, command, gateButton(command === UNKNOWN ? {} : row, "can_ask_again")));
+  });
+  return lines ? { title: "Sales that wait for their goods", lines } : null;
 }
 
 /** The seconds until the next of these runs out, or null when none will. */

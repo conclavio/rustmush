@@ -611,7 +611,7 @@ fn port_feed_samples_match_the_live_frames() {
     let withdraw = posted_lot(&mut rig, captain, hold);
     treasury(&mut rig, captain, mate);
     // Two lots of metals beside the posted one, which can be made one.
-    seed_pool(&mut rig, hold, "metals", 8, LotId(90_012));
+    seed_pool(&mut rig, hold, "metals", 9, LotId(90_012));
     for _ in 0..2 {
         let line = format!("@inv/crystallize #{}/metals=4/4", hold.0);
         let _ = say(&mut rig, captain, &line);
@@ -626,15 +626,30 @@ fn port_feed_samples_match_the_live_frames() {
     let line = format!("@asset/title {}={captain}", lamp.expect("a lamp"));
     let out = say(&mut rig, GOD, &line);
     assert!(out.contains("Title recorded"), "{out}");
+    // One tonne sold, which has not left the hold yet.
+    let kasei = mush_core::CanonicalId::new("kasei").expect("an id");
+    let metals = mush_core::CanonicalId::new("metals").expect("an id");
+    let vendors = &port_map(&rig.tw, "stickney_port").vendors;
+    let sell = format!(
+        "+market/sell {}=1 from={}",
+        vendors[&kasei].bids[&metals].listing, hold.0
+    );
+    let out = run(&mut rig.tw, captain, &sell);
+    assert!(out.contains("Sold "), "{out}");
     let finance = support::pull_feed(
         &mut rig.tw,
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         json!({ "sections": [
             "credit", "accounts", "approvals", "holds", "assets", "vaults", "lots", "coop", "coop_offer",
-            "obligations", "contracts", "my_listings", "my_orders", "market_history", "order_depth",
+            "obligations", "contracts", "my_listings", "my_orders", "my_sales", "market_history", "order_depth",
         ] }),
     );
+    // The tonne lands, and the inventory's sweep sees it, so that the sale does not hold her at the berth.
+    settle(&mut rig);
+    let swept = rig.tw.world().now().saturating_add(62);
+    rig.tw.set_now(swept);
+    let _ = rig.tw.fire_due(swept.saturating_mul(1_000));
     let _ = say(&mut rig, captain, &withdraw);
 
     let bill = &first(&industry, "/orders")["bill"];
@@ -655,6 +670,7 @@ fn port_feed_samples_match_the_live_frames() {
         "contracts",
         "my_listings",
         "my_orders",
+        "my_sales",
         "market_history",
     ] {
         let _ = first(&finance, &format!("/{list}"));

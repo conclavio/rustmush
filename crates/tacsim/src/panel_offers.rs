@@ -151,7 +151,7 @@ fn cores(hook: &HookReadContext<'_>, reader: ObjId) -> Vec<PanelOffer> {
                 verb: OfferVerb::BuyCore,
                 // The owner can offer it again at another price.
                 key: format!("{object}.{}.{}", offer.made_ic, offer.price_minor),
-                command: format!("+core/accept {object}=go"),
+                command: resale::accept_command(&offer),
                 ends: Some(OfferEnd::Ic(offer.lapses_ic)),
                 body: OfferBody::Row {
                     feed: "port.industry",
