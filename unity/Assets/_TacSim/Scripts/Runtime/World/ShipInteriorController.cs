@@ -174,7 +174,9 @@ namespace TacSim.World
         {
             if (TryGetCompartmentDef(compartmentId, out var comp))
             {
-                return ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x, comp.LocalCenter.y - comp.LocalSize.y * 0.5f + 0.2f, comp.LocalCenter.z);
+                // The tank stands in the middle of the bridge, and the way down is to port of here.
+                var clear = comp.Id == "bridge" ? new Vector2(0.9f, -1.9f) : Vector2.zero;
+                return ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x + clear.x, comp.LocalCenter.y - comp.LocalSize.y * 0.5f + 0.2f, comp.LocalCenter.z + clear.y);
             }
             return ShipInteriorWorldOrigin + new Vector3(0f, -1.4f, 13f);
         }

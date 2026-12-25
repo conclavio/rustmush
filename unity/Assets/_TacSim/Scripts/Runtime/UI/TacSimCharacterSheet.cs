@@ -145,7 +145,7 @@ namespace TacSim.UI
         private TacSimQuestJournal _questJournal;
         private string _pilotName = "Unattached Pilot";
         private string _locationName = "Ceres Freeport";
-        private string _hullBadge = "NO CHARTER";
+        private string _hullBadge = TacSimFeedWords.Unknown;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
         private float _nextAutoRefreshAt;
 
@@ -298,10 +298,13 @@ namespace TacSim.UI
             var previewGo = new GameObject("AvatarPreviewRawImage");
             previewGo.transform.SetParent(previewFrame.transform, false);
             var previewRt = previewGo.AddComponent<RectTransform>();
-            previewRt.anchorMin = new Vector2(0f, 0f);
-            previewRt.anchorMax = new Vector2(1f, 1f);
-            previewRt.offsetMin = new Vector2(4f, 36f);
-            previewRt.offsetMax = new Vector2(-4f, -4f);
+            previewRt.anchorMin = new Vector2(0.5f, 0f);
+            previewRt.anchorMax = new Vector2(0.5f, 1f);
+            previewRt.offsetMin = new Vector2(-60f, 36f);
+            previewRt.offsetMax = new Vector2(60f, -4f);
+            var keepShape = previewGo.AddComponent<AspectRatioFitter>();
+            keepShape.aspectMode = AspectRatioFitter.AspectMode.HeightControlsWidth;
+            keepShape.aspectRatio = TacSimAvatarPreviewStudio.TextureWidth / (float)TacSimAvatarPreviewStudio.TextureHeight;
             _previewRawImage = previewGo.AddComponent<RawImage>();
             _previewRawImage.color = Color.white;
 
@@ -452,9 +455,9 @@ namespace TacSim.UI
             _eyesValueText = BuildCycleRow(pane.transform, "EYE STYLE", 3, () => CycleEyes(-1), () => CycleEyes(1));
 
             var hcLbl = CreateText(pane.transform, "HAIR COLOR", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
-            SetRect(hcLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -158f), new Vector2(-4f, -138f));
+            SetRect(hcLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -136f), new Vector2(-4f, -119f));
 
-            var hcRow = CreatePanel(pane.transform, "HairColorSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -188f), new Vector2(-4f, -160f), Color.clear);
+            var hcRow = CreatePanel(pane.transform, "HairColorSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -163f), new Vector2(-4f, -138f), Color.clear);
             var hcHlg = hcRow.AddComponent<HorizontalLayoutGroup>();
             hcHlg.spacing = 4f; hcHlg.childControlWidth = true; hcHlg.childControlHeight = true; hcHlg.childForceExpandWidth = true;
             for (int i = 0; i < TacSimAvatarProfile.HairSwatches.Length; i++)
@@ -465,14 +468,15 @@ namespace TacSim.UI
             }
 
             var htLbl = CreateText(pane.transform, "HAIR TIP / OMBRE TINT (MATCH ROOT OR PICK ACCENT)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
-            SetRect(htLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -214f), new Vector2(-4f, -194f));
+            SetRect(htLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -183f), new Vector2(-4f, -166f));
             _hairTipLabel = htLbl.gameObject;
 
-            var htRow = CreatePanel(pane.transform, "HairTipSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -244f), new Vector2(-4f, -216f), Color.clear);
+            var htRow = CreatePanel(pane.transform, "HairTipSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -210f), new Vector2(-4f, -185f), Color.clear);
             _hairTipRow = htRow;
             var htHlg = htRow.AddComponent<HorizontalLayoutGroup>();
             htHlg.spacing = 4f; htHlg.childControlWidth = true; htHlg.childControlHeight = true; htHlg.childForceExpandWidth = true;
             var matchBtn = CreateButton(htRow.transform, "MATCH", new Color(0.18f, 0.28f, 0.38f), () => SetHairTipColor(0));
+            matchBtn.gameObject.AddComponent<LayoutElement>().minWidth = 54f;
             _hairTipSwatches.Add(matchBtn.GetComponent<Image>());
             for (int i = 0; i < TacSimAvatarProfile.HairSwatches.Length; i++)
             {
@@ -594,8 +598,8 @@ namespace TacSim.UI
 
         private Text BuildCycleRow(Transform parent, string label, int rowIndex, Action onPrev, Action onNext)
         {
-            float top = -4f - rowIndex * 33f;
-            var row = CreatePanel(parent, $"CycleRow_{label}", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, top - 29f), new Vector2(-4f, top), new Color(0.07f, 0.13f, 0.21f, 0.90f));
+            float top = -2f - rowIndex * 29f;
+            var row = CreatePanel(parent, $"CycleRow_{label}", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, top - 26f), new Vector2(-4f, top), new Color(0.07f, 0.13f, 0.21f, 0.90f));
             var lbl = CreateText(row.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.86f, 0.98f));
             SetRect(lbl.rectTransform, new Vector2(0f, 0f), new Vector2(0.36f, 1f), new Vector2(8f, 0f), Vector2.zero);
 
@@ -1242,7 +1246,7 @@ namespace TacSim.UI
         {
             _pilotName = "Unattached Pilot";
             _locationName = "Ceres Freeport";
-            _hullBadge = "NO CHARTER";
+            _hullBadge = TacSimFeedWords.Unknown;
             _activeStage = TacSimActiveStage.StationWalk;
             LiveSheet = null;
             LiveUnitChassis = null;
@@ -1574,7 +1578,7 @@ namespace TacSim.UI
                 else
                 {
                     sb.AppendLine("<color=#FFCC66><b>TACTICAL UNIT CHASSIS</b></color>");
-                    sb.AppendLine("No tactical unit active: take a station or click <b>REFRESH UNIT &amp; VITALS</b>.");
+                    sb.AppendLine("No tactical unit active: take a station or click <b>REFRESH UNIT & VITALS</b>.");
                 }
 
                 string vitalsFull = LiveVitals.FormatRichSummary(compact: false);
@@ -1613,7 +1617,7 @@ namespace TacSim.UI
         {
             if (_shipIdentityText == null) return;
             string hullRef = _trade != null && !string.IsNullOrEmpty(_trade.ShipHullId) ? _trade.ShipHullId : "None";
-            string portHint = _trade != null && !string.IsNullOrEmpty(_trade.AboardDockedPortHint) ? _trade.AboardDockedPortHint : "Undocked / Unknown";
+            string portHint = _trade == null || _trade.ShipDockedPort.Length == 0 ? "Undocked / Unknown" : TacSimTradeAndShipState.FormatArrivalPortDisplayName(_trade.ShipDockedPort);
             bool shipWrecked = _space != null && _space.IsHullWrecked;
             bool shipDocking = _space != null && _space.IsDockingActive;
             string shipStatusTag =

@@ -120,6 +120,8 @@ namespace UnityEngine
         public static Vector2 operator *(Vector2 a, float d) => new Vector2(a.x * d, a.y * d);
         public static Vector2 operator *(float d, Vector2 a) => new Vector2(a.x * d, a.y * d);
         public static Vector2 operator /(Vector2 a, float d) => new Vector2(a.x / d, a.y / d);
+        public static bool operator ==(Vector2 a, Vector2 b) => (a - b).sqrMagnitude < 9.99999944e-11f;
+        public static bool operator !=(Vector2 a, Vector2 b) => !(a == b);
         public bool Equals(Vector2 other) => x == other.x && y == other.y;
         public override bool Equals(object obj) => obj is Vector2 o && Equals(o);
         public override int GetHashCode() => HashCode.Combine(x, y);
@@ -277,6 +279,10 @@ namespace UnityEngine
         public Vector2 min => new Vector2(xMin, yMin);
         public Vector2 max => new Vector2(xMax, yMax);
         public Vector2 center => new Vector2(x + width * 0.5f, y + height * 0.5f);
+        public Vector2 size => new Vector2(width, height);
+        public Rect(Vector2 position, Vector2 size) : this(position.x, position.y, size.x, size.y) { }
+        public static Rect MinMaxRect(float xmin, float ymin, float xmax, float ymax) => new Rect(xmin, ymin, xmax - xmin, ymax - ymin);
+        public bool Overlaps(Rect other) => other.xMax > xMin && other.xMin < xMax && other.yMax > yMin && other.yMin < yMax;
         public bool Contains(Vector2 point) => point.x >= xMin && point.x < xMax && point.y >= yMin && point.y < yMax;
     }
 
@@ -330,6 +336,7 @@ namespace UnityEngine
             hitInfo = default;
             return false;
         }
+        public static void SyncTransforms() { }
         public static bool SphereCast(Vector3 origin, float radius, Vector3 direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity, int layerMask = -1, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
         {
             hitInfo = default;
