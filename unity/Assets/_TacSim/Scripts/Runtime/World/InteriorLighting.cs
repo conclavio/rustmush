@@ -6,9 +6,9 @@ namespace TacSim.World
     /// <summary>How bright the stations and the ship are. Every number to tune by eye is here.</summary>
     public static class InteriorLighting
     {
-        public static readonly Color AmbientSky = new Color(0.46f, 0.52f, 0.60f);
-        public static readonly Color AmbientEquator = new Color(0.33f, 0.37f, 0.43f);
-        public static readonly Color AmbientGround = new Color(0.20f, 0.22f, 0.25f);
+        public static readonly Color AmbientSky = new Color(1.15f, 1.20f, 1.28f);
+        public static readonly Color AmbientEquator = new Color(0.92f, 0.96f, 1.02f);
+        public static readonly Color AmbientGround = new Color(0.60f, 0.62f, 0.66f);
 
         /// <summary>The ambient light outside: in space and on the ground. An arena has the sky of its biome.</summary>
         public static readonly Color OutsideSky = new Color(0.24f, 0.30f, 0.38f);
@@ -16,8 +16,8 @@ namespace TacSim.World
         public static readonly Color OutsideGround = new Color(0.08f, 0.10f, 0.14f);
 
         /// <summary>Each lamp of the room where the player stands, and of the other rooms.</summary>
-        public const float ActiveRoomLamp = 6.5f;
-        public const float OtherRoomLamp = 3.2f;
+        public const float ActiveRoomLamp = 28f;
+        public const float OtherRoomLamp = 12f;
 
         /// <summary>A room gets about one lamp for each square of this side, and four at most.</summary>
         public const float LampSpacingM = 12f;
@@ -26,7 +26,7 @@ namespace TacSim.World
         public const float LampReach = 1.5f;
 
         /// <summary>The one lamp of a compartment of the ship. The alert light of the bridge is a share of it.</summary>
-        public const float ShipLamp = 4.6f;
+        public const float ShipLamp = 12f;
 
         /// <summary>The light line of a door is a hint, not a lamp.</summary>
         public static readonly Color DoorLine = new Color(0.04f, 0.19f, 0.25f);
