@@ -116,6 +116,11 @@ namespace TacSim.Tests
         private TacSimGameCoordinator Launched()
         {
             var game = _root.AddComponent<TacSimGameCoordinator>();
+            // A rig of its own: the one of the main camera would stay outside for the tests that follow.
+            var rigGo = new GameObject("Rig", typeof(Camera));
+            rigGo.transform.SetParent(_root.transform, false);
+            game.CameraRig = rigGo.AddComponent<TacSimCameraRig>();
+            game.CameraRig.ControlledCamera = rigGo.GetComponent<Camera>();
             game.EnsureSubsystems();
             const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(TacSimGameCoordinator).GetField("_isAboardShip", Hidden).SetValue(game, true);
