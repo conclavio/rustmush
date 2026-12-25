@@ -99,7 +99,7 @@ namespace TacSim.Tests
         {
             Sheet("sheet-pilot", null, "Pilot", "PILOT: Ann"),
             Sheet("sheet-ship", "SHIP & CARGO", "ShipCargo", "ACTIVE SAILING PLAN & BERTH REGISTRY"),
-            Sheet("sheet-space-fit", "SPACE TACTICAL FIT", "SpaceFit", "SHIP WEAPON MOUNTS"),
+            Sheet("sheet-space-fit", "SPACE TACTICAL FIT", "SpaceFit", "HELD LOCK / TARGET"),
             Sheet("sheet-ground", "GROUND & ARENA RIGS", "GroundArena", "OOC SIMULATOR COMBAT RIG"),
             Sheet("unit-sections", "SHEET & CHASSIS", "RulesetAndUnit", "SECTIONS & FACETS"),
             new ScreenPicture { Id = "avatar-hair", At = "sheet Pilot", Words = "HAIRSTYLE", Go = Ways(Press("[C] SHEET")) },
