@@ -97,7 +97,7 @@ export class MailStore {
             status: (status === "urgent" || status === "unread"
               ? status
               : "read") as MailEntryStatus,
-            sentAt: num(e.sent_at),
+            sentAt: num(e.sent_at) * 1_000,
             replyTo: typeof e.reply_to === "number" ? e.reply_to : null,
             delivery: str(e.delivery),
           },

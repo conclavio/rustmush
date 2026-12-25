@@ -5,7 +5,7 @@
   // one-shot `@mail/quick` modal — the full multi-line compose remains a
   // terminal flow.
   import type { GameApp } from "$lib/game.svelte";
-  import { fmtClock } from "$lib/render";
+  import { fmtSent } from "$lib/render";
 
   import ComposeModal from "./ComposeModal.svelte";
 
@@ -50,7 +50,7 @@
             {e.from.name}
           </span>
           <span class="subject">{e.subject}{#if e.delivery}<br /><small>{e.delivery}</small>{/if}</span>
-          <span class="when">{fmtClock(e.sentAt)}</span>
+          <span class="when">{fmtSent(e.sentAt, Date.now())}</span>
         </button>
       {/each}
     {/if}
