@@ -233,7 +233,7 @@ describe("TacsimPortModals desk buttons and lists", () => {
     await press("24-Week History");
     await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "stickney" } });
     const depth = () => screen.getByRole("region", { name: "public market depth ladder" }).textContent!;
-    expect(depth()).toContain("volatiles @ stickney");
+    expect(depth()).toContain("water ice @ Stickney Yards");
     expect(depth()).toContain("5h IC ago");
     expect(depth()).toMatch(/80\.00cr\s*×12/);
     // No record of sales is told of another port.
@@ -6829,7 +6829,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     // 1. Visual Public Market Depth order-book ladder renders 7d tape, VWAP (96.50 Cr), and cumulative levels
     const ladder = screen.getByRole("region", { name: "public market depth ladder" });
-    expect(ladder.textContent).toContain("Public Depth — metals @ ceres");
+    expect(ladder.textContent).toContain("Public Depth — metal concentrate @ Ceres Freeport");
     expect(ladder.textContent).toContain("Last: 95.00 Cr");
     expect(ladder.textContent).toContain("7d Band: 88.00 Cr–112.00 Cr");
     expect(ladder.textContent).toContain("7d Vol: 14,200.00 Cr");

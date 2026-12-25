@@ -63,3 +63,41 @@ it("keeps what waits, the focus and the help page of the trade window in sight",
   // The help page is dark in each theme, so no color of its words goes by the theme.
   expect(rules.filter(({ selector, body }) => selector.includes(".help-text") && /(^|[\s;])color: var\(/.test(body))).toEqual([]);
 }, 60_000);
+
+const components = (): { file: string; body: string; style: string }[] =>
+  readdirSync(COMPONENTS, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".svelte"))
+    .map((file) => {
+      const [body, style = ""] = read(resolve(COMPONENTS, file)).split("<style>") as [string, string?];
+      return { file, body, style: style.replace(/\/\*[^]*?\*\//g, "") };
+    });
+
+it("asks for an ellipsis only where a browser draws one", () => {
+  // The words of a flex box are cut at its edge without a mark.
+  const cut = components().flatMap(({ file, style }) =>
+    [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , rule]) => rule!.includes("text-overflow: ellipsis") && /display: (inline-)?flex/.test(rule!))
+      .map(([, selector]) => `${file} ${selector!.trim()}`),
+  );
+  expect(cut).toEqual([]);
+});
+
+it("names no decision and no paragraph of the development plan on the screen", () => {
+  const named = components().flatMap(({ file, body }) =>
+    body
+      .replace(/<!--[^]*?-->|\/\*[^]*?\*\/|(^|[^:"'`])\/\/.*$/gm, "")
+      .split("\n")
+      .filter((line) => /\b[DQB]-\d+|§\s?\d|\bDoc \d+/.test(line))
+      .map((line) => `${file} ${line.trim()}`),
+  );
+  expect(named).toEqual([]);
+});
+
+it("lets the column of the scene and the pane of the studio scroll, and presses nothing in them flat", () => {
+  const styles = new Map(components().map(({ file, style }) => [file, style]));
+  for (const [file, pane] of [["SceneScreen.svelte", ".column"], ["ContentStudio.svelte", ".editor-pane"]] as const) {
+    const rule = (selector: string): string => styles.get(file)!.split(`  ${selector} {`)[1]?.split("}")[0] ?? "";
+    expect(rule(pane), file).toContain("overflow-y: auto");
+    expect(rule(`${pane} > :global(*)`), file).toContain("flex-shrink: 0");
+  }
+});

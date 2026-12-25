@@ -67,7 +67,7 @@
   } from "$lib/stores/quests.svelte";
   import { departPorts, FLEET_FEED, planEndsAt, sailingPlan, stoppedText, whyNotFiled } from "$lib/tacsim/sailingPlan";
   import { jobFacts, JOBS_FEED, opensJobs, rosterFacts } from "$lib/tacsim/jobsDesk";
-  import { CONSTANTS, PORT_IDS, portRef, PORTS } from "$lib/tacsim/reference";
+  import { CONSTANTS, PORT_IDS, portRef, PORTS, withGoodNames } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
     shipDockedHere,
@@ -4650,7 +4650,9 @@
               <div class="hold-pane-bulletin">{bulletinAgeText}</div>
               {#if allStowedItems.length === 0}
                 <p class="muted hold-empty-msg">
-                  Hold &amp; lockers are empty. Buy items on the left and watch your inventory increment live here.
+                  {noHold === "unknown"
+                    ? "What lies in the hold is unknown."
+                    : "Hold & lockers are empty. Buy items on the left and watch your inventory increment live here."}
                 </p>
               {:else}
                 <div class="hold-rows">
@@ -4813,7 +4815,7 @@
               <div class="depth-ladder-card" role="region" aria-label="public market depth ladder">
                 <div class="depth-head">
                   <strong>
-                    Public Depth — {historyGood} @ {book?.venue ?? historyDepthVenue}
+                    Public Depth — {withGoodNames(historyGood)} @ {portRef(book?.venue ?? historyDepthVenue)?.name ?? book?.venue ?? historyDepthVenue}
                   </strong>
                   {#if book && !book.fromBulletin}
                     <div class="depth-tape">
@@ -6559,7 +6561,7 @@
                               : "No Quote"}
                         </span>
                         <span class="muted">
-                          {rm.inputsSummary} → {rm.outputSummary} ({rm.workUnits} WU)
+                          {withGoodNames(`${rm.inputsSummary} → ${rm.outputSummary}`)} ({rm.workUnits} WU)
                           {#if rm.stowedBatches > 0} · <strong>{rm.stowedBatches} batch(es) stowed</strong>{/if}
                         </span>
                         <button type="button" class="ghost sm" onclick={() => runQuery(rm.quoteCommand)}>
@@ -6645,7 +6647,7 @@
                         </span>
                         <span class="muted">
                           {#if pipe.isPreview}
-                            Preview {pipe.evaluatedQty} t {pipe.sourceGood} (0 batches stowed)
+                            Preview {pipe.evaluatedQty} t {withGoodNames(pipe.sourceGood)} (0 batches stowed)
                           {:else}
                             <strong>{pipe.stowedQty} t stowed</strong> ({pipe.stage1Batches} Stage-1 batch(es))
                           {/if}
@@ -6660,7 +6662,7 @@
                         {/if}
                       </div>
                       <div class="muted">
-                        Stage 1 ({pipe.stage1OutputQty} t {pipe.stage1OutputGood}, {pipe.stage1WorkUnits} WU):
+                        Stage 1 ({pipe.stage1OutputQty} t {withGoodNames(pipe.stage1OutputGood)}, {pipe.stage1WorkUnits} WU):
                         <strong>{pipe.stage1MassSavedTonnes >= 0 ? `-${pipe.stage1MassSavedTonnes} t mass` : `+${Math.abs(pipe.stage1MassSavedTonnes)} t mass`}</strong>,
                         {pipe.stage1VolumeSavedLiters >= 0
                           ? `-${pipe.stage1VolumeSavedLiters.toLocaleString("en-US")} L volume`
@@ -6669,7 +6671,7 @@
                           {" "}· vs Raw: <strong>{pipe.stage1DeltaVsRawMinor >= 0 ? "+" : ""}{formatMinorCreditsCompact(pipe.stage1DeltaVsRawMinor)}</strong> {BEFORE_WORKS_FEE}
                         {/if}
                         {#if pipe.stage2RecipeId && pipe.stage2Batches > 0}
-                          {" "}· Stage 2 ({pipe.stage2OutputQty} t {pipe.stage2OutputGood}, {pipe.stage2TotalWorkUnits} WU total{#if pipe.stage2AuxInputNote} {pipe.stage2AuxInputNote}{/if}):
+                          {" "}· Stage 2 ({pipe.stage2OutputQty} t {withGoodNames(pipe.stage2OutputGood ?? "")}, {pipe.stage2TotalWorkUnits} WU total{#if pipe.stage2AuxInputNote}{" "}{withGoodNames(pipe.stage2AuxInputNote)}{/if}):
                           <strong>{pipe.stage2MassSavedTonnes >= 0 ? `-${pipe.stage2MassSavedTonnes} t` : `+${Math.abs(pipe.stage2MassSavedTonnes)} t`}</strong> /
                           {pipe.stage2VolumeSavedLiters >= 0
                             ? `-${pipe.stage2VolumeSavedLiters.toLocaleString("en-US")} L`
@@ -6735,7 +6737,7 @@
                         {liveBomProcurementPlan.readinessPct}% {liveBomProcurementPlan.isYard ? "of Bulk Materials" : ""} Stowed
                       </span>
                       <span class="muted">
-                        {liveBomProcurementPlan.totalWorkUnits} WU · {liveBomProcurementPlan.outputSummary}
+                        {liveBomProcurementPlan.totalWorkUnits} WU · {withGoodNames(liveBomProcurementPlan.outputSummary)}
                         {#if liveBomProcurementPlan.allStowed}
                           {" "}· {liveBomProcurementPlan.isYard ? "Bulk materials" : "All materials"} stowed
                         {:else if liveBomProcurementPlan.estimatedShortfallCostMinor !== null}
@@ -9678,7 +9680,7 @@
                     <div class="lrow">
                       <div class="lmeta">
                         <strong>{r.label} <span class="muted">({r.workUnits} WU)</span></strong>
-                        <span class="muted">{r.inputsSummary} → {r.outputSummary}</span>
+                        <span class="muted">{withGoodNames(`${r.inputsSummary} → ${r.outputSummary}`)}</span>
                         {#if margin && (margin.hasOutputValuation || margin.inputsReadyInHold || margin.holdProgressText || margin.inputValueMinor > 0)}
                           <div class="works-margin-row" aria-label={`refining margin for ${r.id}`}>
                             {#if margin.inputsReadyInHold}
@@ -9745,7 +9747,7 @@
                             <span class="works-pill partial">Heavy Yard</span>
                           {/if}
                         </strong>
-                        <span class="muted">{y.inputsSummary} · {y.outputSummary}</span>
+                        <span class="muted">{withGoodNames(`${y.inputsSummary} · ${y.outputSummary}`)}</span>
                         {#if yMargin && (yMargin.inputsReadyInHold || yMargin.holdProgressText || yMargin.inputValueMinor > 0)}
                           <div class="works-margin-row">
                             {#if yMargin.inputsReadyInHold}
@@ -10577,7 +10579,7 @@
 
       {:else if modal === "coop"}
         <header class="mhead">
-          <h2>CO-OP FIRST CAPTAIN PROGRAMME DESK</h2>
+          <h2>CO-OP FIRST CAPTAIN PROGRAM DESK</h2>
           <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
         </header>
         {#if questCoopAction}
@@ -13240,6 +13242,7 @@
   }
 
   .lmeta {
+    flex: 1 1 13rem;
     display: flex;
     flex-direction: column;
     font-size: 0.82rem;
@@ -15644,7 +15647,6 @@
     font-weight: 700;
     cursor: pointer;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
