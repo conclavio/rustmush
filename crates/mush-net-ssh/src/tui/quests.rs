@@ -13,6 +13,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use serde_json::Value;
 
+use super::fit;
 use super::keys::Key;
 use super::passage::{Passage, Passages, departure_line, departure_style};
 use super::port_walk::QuestExitBreadcrumb;
@@ -4832,6 +4833,7 @@ pub fn render_quest_overlay_full(
     } else {
         Style::default().add_modifier(Modifier::DIM)
     };
+    let footer = fit::keys(footer, usize::from(chunks[2].width));
     f.render_widget(
         Paragraph::new(Span::styled(footer, footer_style)),
         chunks[2],

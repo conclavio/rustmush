@@ -233,7 +233,7 @@ impl Stage {
         }
     }
 
-    fn text(&mut self) -> String {
+    pub fn text(&mut self) -> String {
         let (width, height) = self.size;
         super::super::frame_text(&mut self.server.app, width, height)
     }

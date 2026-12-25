@@ -19,6 +19,8 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::Value;
 
 use super::backend::sanitize_control_sequences as sanitize;
+pub(super) use super::fit::column;
+use super::fit::{cut, window_width};
 use super::keys::Key;
 use super::panels::PanelStore;
 use super::port_feeds::{Gate, PortFeedStore, PortSections, Section, SectionView, section_lines};
@@ -27,8 +29,9 @@ use super::render::{clean, dim_span_owned, wrap_spans};
 /// More rows than a page of an archive takes (four chunks of 16 KiB, some 500 events), so an answer
 /// that was asked for stays whole.
 const LOG_CAP: usize = 2_000;
-/// The width of a desk, with the border. A terminal has 120 columns at least.
-const DESK_WIDTH: u16 = 116;
+/// The width of a desk, with the border. A terminal has 120 columns at least, and one that is little wider gives
+/// it all of them.
+const DESK_WIDTH: u16 = 120;
 /// On fewer rows a desk is not open: its keys would act on rows that nobody sees.
 pub(super) const DESK_MIN_ROWS: u16 = 16;
 /// The most rows of a desk.
@@ -644,7 +647,7 @@ impl<T: DeskTab> DeskState<T> {
         }
         let border = Style::default().fg(T::COLOR);
         let window = Block::default().borders(Borders::ALL).border_style(border);
-        let w = area.width.min(DESK_WIDTH);
+        let w = window_width(area.width, DESK_WIDTH);
         let h = area.height.min(DESK_HEIGHT);
         let popup = Rect {
             x: area.x + (area.width.saturating_sub(w)) / 2,
@@ -764,9 +767,10 @@ impl<T: DeskTab> DeskState<T> {
                     continue;
                 }
                 DeskLine::Note(note) => {
-                    let mut note = note.clone();
-                    note.spans.insert(0, Span::raw("  "));
-                    rows.extend(wrapped(&note, text_width()));
+                    rows.extend(wrapped(note, text_width() - 2).into_iter().map(|mut row| {
+                        row.spans.insert(0, Span::raw("  "));
+                        row
+                    }));
                     continue;
                 }
                 DeskLine::Row(row) => row.label.clone(),
@@ -787,7 +791,9 @@ impl<T: DeskTab> DeskState<T> {
                 (false, _) => Style::default().fg(Color::White),
             };
             let mark = if selected { "> " } else { "  " };
-            rows.push(Line::from(Span::styled(format!("{mark}{text}"), style)));
+            // The details below the list have the whole of it.
+            let text = cut(&format!("{mark}{text}"), text_width());
+            rows.push(Line::from(Span::styled(text, style)));
         }
         (rows, at)
     }
@@ -885,17 +891,6 @@ pub fn word(row: &Value, key: &str) -> String {
 /// The lines of a longer text, each a line of its own.
 pub fn prose(text: &str) -> impl Iterator<Item = Line<'static>> {
     text.lines().map(|line| Line::raw(clean(line)))
-}
-
-/// The first `width` characters of `text`, with "…" when there are more, filled up with spaces.
-pub fn column(text: &str, width: usize) -> String {
-    let long = text.chars().count() > width;
-    let kept: String = text
-        .chars()
-        .take(if long { width.saturating_sub(1) } else { width })
-        .collect();
-    let kept = if long { format!("{kept}…") } else { kept };
-    format!("{kept:<width$}")
 }
 
 /// A length of time in the largest unit that fits, as `+jobs` and `+intel` print an age.

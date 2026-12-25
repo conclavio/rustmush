@@ -31,6 +31,7 @@ use serde_json::Value;
 
 use mush_pixel::look;
 
+use super::fit::{cut, cut_line};
 use super::pixel::picture_area;
 use super::render::{
     NOT_IN_A_COCKPIT, PaneRows, readiness_word, rule_summary_lines, score_words, section_words,
@@ -631,7 +632,7 @@ pub fn draw_space_panel_full(
             mid_lines.push(Line::from(Span::styled(
                 format!(
                     "{:<12} {:>6.1}km {:>+5.0}m/s{burn}{dz}{tag}",
-                    c.label.chars().take(12).collect::<String>(),
+                    cut(&c.label, 12),
                     c.range_km,
                     c.closing_mps,
                 ),
@@ -666,7 +667,7 @@ pub fn draw_space_panel_full(
             mid,
             &format!("Orbital Contacts ({})", listed.len()),
             mid_lines,
-            false,
+            true,
         );
         let block = header("COMMS");
         let inner = block.inner(right);
@@ -892,10 +893,13 @@ fn column(frame: &mut Frame<'_>, area: Rect, title: &str, lines: Vec<Line<'stati
     let block = header(title);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let mut para = Paragraph::new(lines);
-    if wrap {
-        para = para.wrap(Wrap { trim: false });
-    }
+    let para = if wrap {
+        Paragraph::new(lines).wrap(Wrap { trim: false })
+    } else {
+        let width = usize::from(inner.width);
+        let cut = lines.into_iter().map(|line| cut_line(line, width));
+        Paragraph::new(cut.collect::<Vec<_>>())
+    };
     frame.render_widget(para, inner);
 }
 

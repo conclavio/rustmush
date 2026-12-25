@@ -723,7 +723,8 @@ impl AvatarModalState {
             );
             return;
         }
-        let w = area.width.min(72);
+        // The spec is up to 80 characters long.
+        let w = area.width.min(84);
         let h = area.height.min(30);
         let popup = Rect {
             x: area.x + (area.width.saturating_sub(w)) / 2,

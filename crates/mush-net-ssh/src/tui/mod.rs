@@ -27,6 +27,7 @@ mod cockpit_text;
 pub mod desk;
 mod detachment;
 pub mod exchange_desk;
+mod fit;
 pub mod ground_tactics;
 pub mod helm;
 pub mod keys;

@@ -7,6 +7,7 @@
 
 mod captures;
 mod stage;
+mod whole;
 
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
