@@ -18,6 +18,7 @@
 // a newer one may make this client throw.
 
 import { parseMapFrame } from "./stores/map.svelte";
+import { type UnitRef, UNITS } from "./tacsim/reference";
 import type { AtlasMapFrame } from "./proto";
 
 /** The sky chart's feed (`tacsim::port::chart_panel::SKY_CHART_FEED`). */
@@ -236,7 +237,7 @@ export function parseChartFrame(raw: unknown): ChartFrame | null {
     ? {
         port: str(c.vantage.port),
         body: str(c.vantage.body),
-        hull: str(c.vantage.hull),
+        hull: str(c.vantage.hull).replace(/tacsim\.unit\.(\w+)/g, (id, unit: string) => (UNITS as Readonly<Record<string, UnitRef | undefined>>)[unit]?.label ?? id),
         payload_kg: num(c.vantage.payload_kg),
         occupants: num(c.vantage.occupants, 1),
       }
