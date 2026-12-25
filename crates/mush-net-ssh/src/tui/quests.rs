@@ -4161,7 +4161,8 @@ pub fn render_quest_overlay_full(
     stowage: Option<&QuestStowageTelemetry>,
     current_port: Option<&str>,
 ) {
-    let w = area.width.saturating_sub(6).min(96);
+    // The longest line of keys has 102 columns.
+    let w = area.width.saturating_sub(6).min(104);
     let h = area.height.saturating_sub(4).min(28);
     if w < 30 || h < 10 {
         return;

@@ -188,3 +188,17 @@ impl TuiApp {
         frame.render_widget(Paragraph::new(Text::from(lines)).block(block), rect);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_that_is_too_long_says_how_many_rows_are_missing() {
+        let rows = |count: usize| vec![Line::from("one"); count];
+        assert_eq!(shorten(rows(3), 3, "more"), rows(3));
+        let short = shorten(rows(5), 3, "more");
+        assert_eq!(short.len(), 3);
+        assert_eq!(short[2].to_string(), "+3 more");
+    }
+}

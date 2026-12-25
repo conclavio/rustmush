@@ -5988,7 +5988,7 @@ impl PortWalkState {
         if self.drawer.is_none() || body.width < 30 || body.height < 8 {
             return;
         }
-        let w = window_width(body.width, 108);
+        let w = window_width(body.width, 120);
         let h = body.height.saturating_sub(2).min(26);
         let x = body.x + (body.width.saturating_sub(w)) / 2;
         let y = body.y + (body.height.saturating_sub(h)) / 2;

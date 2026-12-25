@@ -591,13 +591,16 @@ pub fn draw_space_panel_full(
     }
 
     if has_contacts_or_log && area.width >= 100 {
-        let [left, mid, right] = Layout::horizontal([
-            Constraint::Fill(3),
-            Constraint::Fill(3),
-            Constraint::Fill(2),
-        ])
-        .spacing(1)
-        .areas(area);
+        // Where there is room, a mount has one row.
+        let mounts = if area.width >= 144 {
+            Constraint::Length(67)
+        } else {
+            Constraint::Fill(3)
+        };
+        let [left, mid, right] =
+            Layout::horizontal([mounts, Constraint::Fill(3), Constraint::Fill(2)])
+                .spacing(1)
+                .areas(area);
         column(frame, left, "MOUNTS", space_fire_lines(space), true);
         let mut mid_lines: Vec<Line<'static>> = Vec::new();
         // B-145: torpedoes are summarized in the dedicated torpedo threat strip and should
