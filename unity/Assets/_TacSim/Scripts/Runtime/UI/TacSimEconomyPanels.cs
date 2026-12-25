@@ -2564,15 +2564,20 @@ namespace TacSim.UI
 
         /// <summary>How high the body of a tab is. The port window keeps its size, and what is longer scrolls in its pane.</summary>
         internal const float BodyHeight = 452f;
+        /// <summary>The strip for the server's words at the foot of a tab whose pane takes the rest.</summary>
+        private const float ReplyHeight = 72f;
+        /// <summary>The same below lists that have little room themselves.</summary>
+        private const float ShortReplyHeight = 40f;
 
         private void UpdateHistoryVerticalLayout()
         {
             var front = FrontDesk;
             bool writes = _postAskPanel != null && _postAskPanel.activeSelf || _postBidPanel != null && _postBidPanel.activeSelf;
-            // A form needs the prices of now, but not the series. A desk needs neither, and has all the height below the buttons.
-            foreach (var prices in new[] { _historyLiveStrip, _historyDepthCard, _historyQuestBanner, _bookCardsPanel })
+            // A form needs the prices of now, but not the series or the quest. A desk needs neither, and has the height between the buttons and the server's words.
+            foreach (var prices in new[] { _historyLiveStrip, _historyDepthCard, _bookCardsPanel })
                 if (prices != null) TacSimWindowRoom.StepBack(prices, front != null);
-            if (_historySparkCard != null) TacSimWindowRoom.StepBack(_historySparkCard, front != null || writes);
+            foreach (var card in new[] { _historySparkCard, _historyQuestBanner })
+                if (card != null) TacSimWindowRoom.StepBack(card, front != null || writes);
             float y = front != null || writes ? -88f : -162f;
             if (front == null && _historyLiveStrip != null && _historyLiveStrip.activeSelf)
             {
@@ -2602,10 +2607,10 @@ namespace TacSim.UI
                 if (desk != null) TacSimWindowRoom.StepBack(desk, desk != front);
             if (front != null)
             {
-                SetRect(front.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -BodyHeight), new Vector2(0f, y));
-                y = -BodyHeight;
+                SetRect(front.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, ReplyHeight + 4f - BodyHeight), new Vector2(0f, y));
+                y = ReplyHeight + 2f - BodyHeight;
             }
-            if (front == null && _historyQuestBanner != null && _historyQuestBanner.activeSelf)
+            if (front == null && !writes && _historyQuestBanner != null && _historyQuestBanner.activeSelf)
             {
                 var rt = _historyQuestBanner.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
@@ -2613,7 +2618,7 @@ namespace TacSim.UI
             }
             if (front == null && _bookCardsPanel != null && _bookCardsPanel.activeSelf)
             {
-                float height = Mathf.Min(132f, BodyHeight + y);
+                float height = Mathf.Clamp(BodyHeight + y - ShortReplyHeight - 6f, 0f, 132f);
                 SetRect(_bookCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - height), new Vector2(0f, y));
                 y -= height + 4f;
             }
@@ -2639,8 +2644,8 @@ namespace TacSim.UI
             if (_jobCardsPanel != null && _jobCardsPanel.activeSelf)
             {
                 var rt = _jobCardsPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, Vector2.zero, Vector2.one, new Vector2(0f, AdvisorReplyHeight + 4f), new Vector2(0f, y));
-                if (_jobsViewportRect != null) SetRect(_jobsViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, AdvisorReplyHeight));
+                if (rt != null) SetRect(rt, Vector2.zero, Vector2.one, new Vector2(0f, ReplyHeight + 4f), new Vector2(0f, y));
+                if (_jobsViewportRect != null) SetRect(_jobsViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, ReplyHeight));
                 return;
             }
             if (_jobsViewportRect != null) SetRect(_jobsViewportRect, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, y - 2f));
@@ -2917,8 +2922,6 @@ namespace TacSim.UI
                 _postMatchBidBtnLbl.text = _cachedPostMatchBidCr > 0 ? $"MATCH BID ({_cachedPostMatchBidCr}cr)" : "MATCH BID";
         }
 
-        private const float AdvisorReplyHeight = 72f;
-
         private void UpdateIndustryVerticalLayout()
         {
             float y = -132f;
@@ -2952,19 +2955,19 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
                 y -= 42f;
             }
-            // The operations take all the height that is left, and the lists of the works wait behind them.
+            // The operations take the height down to the server's words, and the lists of the works wait behind them.
             foreach (var list in new[] { _industryOrderCardsPanel, _industryCatalogPanel })
                 if (list != null) TacSimWindowRoom.StepBack(list, IsOperationsOpen);
             if (IsOperationsOpen)
             {
-                SetRect(_operationsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -BodyHeight), new Vector2(0f, y));
-                y = -BodyHeight;
+                SetRect(_operationsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, ReplyHeight + 4f - BodyHeight), new Vector2(0f, y));
+                y = ReplyHeight + 2f - BodyHeight;
             }
             // The advisor has hundreds of cards, so it takes all the height that is left, over a strip for the server's words.
             bool advisorFills = !IsOperationsOpen && _profitAdvisorOpen && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
             bool orders = !IsOperationsOpen && !advisorFills && _industryOrderCardsPanel != null && _industryOrderCardsPanel.activeSelf;
             bool catalog = !IsOperationsOpen && _industryCatalogPanel != null && _industryCatalogPanel.activeSelf;
-            float half = orders && catalog ? Mathf.Min(158f, (BodyHeight + y) * 0.5f) : 158f;
+            float half = orders && catalog ? Mathf.Min(158f, (BodyHeight + y - ShortReplyHeight - 2f) * 0.5f) : 158f;
             if (orders)
             {
                 SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - half + 6f), new Vector2(0f, y - 2f));
@@ -2976,10 +2979,10 @@ namespace TacSim.UI
                 y -= half;
             }
             if (advisorFills)
-                SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(0f, AdvisorReplyHeight + 4f), new Vector2(0f, y - 2f));
+                SetRect(_industryOrderCardsPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(0f, ReplyHeight + 4f), new Vector2(0f, y - 2f));
             if (_industryViewportRect != null)
             {
-                if (advisorFills) SetRect(_industryViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, AdvisorReplyHeight));
+                if (advisorFills) SetRect(_industryViewportRect, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, ReplyHeight));
                 else SetRect(_industryViewportRect, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, y - 2f));
             }
         }

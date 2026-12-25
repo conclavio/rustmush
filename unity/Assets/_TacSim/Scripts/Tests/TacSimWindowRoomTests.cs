@@ -74,10 +74,69 @@ namespace TacSim.Tests
         public void TheChatStepsBackUnderAWindow_ButNotFromOneWhoWrites() => With("trade-exchange", (_, room) =>
         {
             var chat = room.Named("CommsDrawer");
+            bool Below() => room.Windows.All(window => window.GetSiblingIndex() > chat.GetSiblingIndex());
             room.Arrange(Small, false);
             Assert.IsFalse(Seen(chat));
+            Assert.IsTrue(Below());
             room.Arrange(Small, true);
             Assert.IsTrue(Seen(chat));
+            Assert.AreEqual(chat.parent.childCount - 1, chat.GetSiblingIndex(), "the player sees the whole line, and SEND");
+            room.Arrange(Small, false);
+            Assert.IsTrue(Below());
+        });
+
+        [Test]
+        public void APressOnSendTakesTheFocus_ButTheChatStaysUntilTheMouseIsLetGo() => With("trade-exchange", (_, room) =>
+        {
+            var chat = room.Named("CommsDrawer");
+            room.Arrange(Small, room.Writes(focused: false, pressed: true));
+            Assert.IsFalse(Seen(chat), "a press in the window is no writing");
+            room.Arrange(Small, room.Writes(focused: true, pressed: false));
+            room.Arrange(Small, room.Writes(focused: false, pressed: true));
+            Assert.IsTrue(Seen(chat));
+            Assert.IsTrue(chat.GetComponent<CanvasGroup>().blocksRaycasts, "the button gets the press");
+            room.Arrange(Small, room.Writes(focused: false, pressed: false));
+            Assert.IsFalse(Seen(chat));
+        });
+
+        [TestCase("sheet-ship", "SHIP STATUS (+ship)", "> +ship")]
+        [TestCase("directory-operations", "JOBS (+jobs)", "> +jobs")]
+        [TestCase("main-key-help", "RUN", "> +ship")]
+        [TestCase("simulator-lobby", null, "The server's answer")]
+        [TestCase("chart-sky", null, "The server's answer")]
+        public void AWindowThatCoversTheChatHasAStripWithTheAnswer(string id, string button, string says) => With(id, (stage, room) =>
+        {
+            stage.Hud.Room.Answered = false;
+            room.Arrange(Small, false);
+            var strip = room.Named(TacSimWindowRoom.AnswerStrip);
+            Assert.IsFalse(Seen(strip), "nothing was asked");
+            if (button != null) stage.Press(button);
+            stage.Hud.AppendModalResponseLine("The server's answer");
+            room.Arrange(Small, false);
+            Assert.IsTrue(Seen(strip), id);
+            Assert.AreEqual(strip.parent.childCount - 1, strip.GetSiblingIndex(), "no chart dims it");
+            StringAssert.Contains(says, stage.Words);
+            StringAssert.Contains("The server's answer", strip.GetComponentInChildren<Text>().text);
+            var place = room.Place(strip, Small);
+            foreach (var window in room.Windows.Where(one => one.gameObject.activeSelf && one.anchorMin == one.anchorMax))
+                Assert.IsFalse(Shown(window, room.MadeSize(window), Small).Overlaps(place), "the strip covers no button");
+            foreach (string name in TacSimWindowRoom.PartNames.Where(name => Seen(room.Named(name))))
+                Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), Small)), name);
+            if (button == null) return;
+            room.Arrange(Large, false);
+            Assert.AreEqual(!Seen(room.Named("CommsDrawer")), Seen(strip), "the chat says it where it can be seen");
+        });
+
+        [Test]
+        public void TheCardOfTheTargetHasRoomAt125Percent() => With("cockpit-seat", (stage, room) =>
+        {
+            var target = room.Named("ArenaTargetInspectCard");
+            target.gameObject.SetActive(true);
+            var screen = new Vector2(1536f, 864f);
+            room.Arrange(screen, false);
+            Assert.IsTrue(Seen(target));
+            foreach (string name in new[] { "OwnPlatformCard", "ArenaContactsPanel" })
+                Assert.IsFalse(room.Place(target, screen).Overlaps(room.Place(room.Named(name), screen)), name);
         });
 
         [Test]
@@ -163,6 +222,10 @@ namespace TacSim.Tests
                     var panes = body.transform.Cast<Transform>().Select(pane => (RectTransform)pane).Where(Seen).ToList();
                     foreach (var pane in panes.Where(pane => pane.anchorMin.y == 1f))
                         Assert.GreaterOrEqual(pane.offsetMin.y, -TacSimEconomyPanels.BodyHeight - 0.01f, $"{id}: {pane.name}");
+                    // What the server answers to a button of the pane stands below it.
+                    var log = panes.Single(pane => pane.name == "HistoryViewport" || pane.name == "IndustryViewport");
+                    float height = (log.anchorMax.y - log.anchorMin.y) * TacSimEconomyPanels.BodyHeight + log.offsetMax.y - log.offsetMin.y;
+                    Assert.GreaterOrEqual(height, 40f, id);
                 });
         }
 

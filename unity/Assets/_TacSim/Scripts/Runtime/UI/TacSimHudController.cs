@@ -1589,6 +1589,10 @@ namespace TacSim.UI
             _cinematicRestoreChip = restoreBtn.gameObject;
             _cinematicRestoreChip.SetActive(false);
 
+            var answer = CreatePanel(_hudRoot.transform, TacSimWindowRoom.AnswerStrip, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 6f), new Vector2(-16f, TacSimWindowRoom.AnswerTop), new Color(0.03f, 0.06f, 0.10f, 0.98f));
+            _answerText = CreateText(answer.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            TacSimEconomyPanels.MakeScrolling(answer, _answerText);
+            answer.SetActive(false);
             Room = new TacSimWindowRoom(_hudRoot.transform, FloatingCallouts);
             ApplyHudDensityPreset(TacSimDisplayOptions.CurrentHudDensity);
 
@@ -1598,6 +1602,20 @@ namespace TacSim.UI
 
         public bool IsCinematicHudActive => _isCinematicHudActive;
         internal TacSimWindowRoom Room { get; private set; }
+        /// <summary>What the game answers to a press in a window that has no place for it and that covers the chat.</summary>
+        private Text _answerText;
+        private readonly List<string> _answerLines = new List<string>();
+        private const int MaxAnswerLines = 60;
+
+        private void ShowInAnswerStrip(string richLine, bool begins)
+        {
+            if (_answerText == null || string.IsNullOrWhiteSpace(richLine)) return;
+            if (begins || !Room.Answered) _answerLines.Clear();
+            if (_answerLines.Count < MaxAnswerLines) _answerLines.Add(richLine);
+            _answerText.text = string.Join("\n", _answerLines);
+            if (begins) _answerText.rectTransform.anchoredPosition = Vector2.zero;
+            Room.Answered = true;
+        }
 
         public void ApplyHudDensityPreset(TacSimHudDensityPreset preset)
         {
@@ -4420,7 +4438,7 @@ namespace TacSim.UI
             if (_hudRoot != null && Room != null)
             {
                 LayOutChat();
-                Room.Arrange(_chatInput.isFocused, ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
+                Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 Room.FitCard(DisplayOptions?.Card);
             }
             if (_pendingChatCaretToEndFrames > 0)
@@ -11070,6 +11088,7 @@ namespace TacSim.UI
             {
                 SceneIntelModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
                 SocialModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
+                ShowInAnswerStrip(richLine, resetPreviousResponses);
             }
             // The echo of the help button clears nothing: the tab's cards are drawn from its lines.
             bool helpEcho = resetPreviousResponses && _askingForTradeHelp;

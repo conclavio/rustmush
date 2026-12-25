@@ -11,7 +11,9 @@ percent on the one that took them). At 100 percent there is more room around the
 
 **The whole client**
 - A window hides what it would cover in half: the chat, the quest card, the small map, the bar at the bottom. The chat
-  comes back while the player writes in it. Shall a window leave room for the chat instead? (`trade-exchange`, `mail-inbox`)
+  comes back above the window while the player writes in it. What the game answers to a button stands in a strip of four
+  lines below a window that has no log of its own. Shall a window leave room for the chat instead? (`trade-exchange`,
+  `mail-inbox`, `sheet-ship`, `directory-operations`, `main-key-help`)
 - Titles name all that a window has ("SOCIAL, MAIL, CHANNELS, SQUAD & CAPTAIN'S LOG [O]"), and not where the player is in
   it. (`squad-party`, `world-factions`, `mind-market`, `directory-decks`)
 - Buttons are capitals in one place and not in the next. Colors have no fixed meaning: green is "buy", "open" and "refresh".
@@ -37,8 +39,12 @@ percent on the one that took them). At 100 percent there is more room around the
 - A refusal stands five times on one tab. (`trade-listings-refused`)
 - The sailing tab has 17 buttons before the plan. (`sailing-plan`, `sailing-draft`, `sailing-stopped`)
 - The gauges show the ship of the player, and the plan can be that of another ship. (`sailing-plan`, `coop-charter`)
+- The words of the server have two lines at the foot of the history and the works, and the lists above gave up that room.
+  (`trade-listings`, `trade-works`, `trade-atlas`)
 
 **Fights, space and digs**
+- At 150 percent there is no room for the card of the target: its cover, the scan of its sections, the best gun and the
+  warning of an old plot are on no other card. At 125 percent it takes its room from the contacts. (`cockpit-seat`)
 - At 150 percent the cards leave a gap of 300 in the middle, and the line of the match has three rows of small letters
   there. (`cockpit-seat`, `replay-match`)
 - 20 orders to drive, 5 for the helm and 6 for the squad are on the screen all the time. (`cockpit-seat`)

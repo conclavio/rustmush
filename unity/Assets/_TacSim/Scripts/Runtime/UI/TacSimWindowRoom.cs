@@ -8,8 +8,9 @@ namespace TacSim.UI
     /// <summary>
     /// Keeps the windows and the parts around them out of each other's way, at every size of the screen. A window stands
     /// above all other parts, below the strip at the top, and is made smaller when the screen is too low for it. A part that
-    /// a window would cover steps back whole, and so does one that lies behind a card of a fight. What stands in the middle
-    /// at the top of a fight keeps to the room between the cards.
+    /// a window would cover steps back whole, and so does one that lies behind a card of a fight. The answers of the game then
+    /// have a strip at the bottom, below a window that has no place of its own for them. What stands in the middle at the top
+    /// of a fight keeps to the room between the cards.
     /// </summary>
     internal sealed class TacSimWindowRoom
     {
@@ -33,6 +34,13 @@ namespace TacSim.UI
             "KeybindsAndMacrosModal", "CommandPaletteModal", "ModalInspector", "TradeAndSailingTerminal",
         };
 
+        /// <summary>The windows that show what the game answers by themselves.</summary>
+        private static readonly string[] AnswerThemselves = { "SceneAndSignalIntelModal", "SocialMailCommsModal", "ModalInspector", "TradeAndSailingTerminal" };
+
+        internal const string AnswerStrip = "WindowAnswer";
+        /// <summary>How far up the strip with the answer reaches.</summary>
+        internal const float AnswerTop = 64f;
+
         /// <summary>The card of a window that dims the whole screen behind it.</summary>
         private const string ChartCard = "SolarSystemMapCard";
 
@@ -44,7 +52,10 @@ namespace TacSim.UI
             "TacticalOverviewDrawer", "TopStrip", Chat,
         };
 
-        /// <summary>What lies behind the cards of a fight, of a dig and of a docking. The cards say the same or more.</summary>
+        /// <summary>
+        /// What lies behind the cards of a fight, of a dig and of a docking. The cards say the same or more, but for the card of the
+        /// target, which steps back only on a screen that has no room for it (<see cref="FitTarget"/>).
+        /// </summary>
         private static readonly string[] BehindCards =
         {
             "TopRightClockPill", "ActiveRpSceneBanner", "RoomQuestActionBanner", "ArenaArmorSchematic", "ArenaTargetInspectCard",
@@ -66,19 +77,28 @@ namespace TacSim.UI
             "ArenaBannerLine", "ReplayTopBanner",
         };
 
+        /// <summary>The height of the contacts with a few of their rows.</summary>
+        private const float FewestContacts = 200f;
+
         private readonly RectTransform _hud;
         private readonly TacSimFloatingCallouts _callouts;
         private readonly Dictionary<string, RectTransform> _named = new Dictionary<string, RectTransform>();
         private readonly Dictionary<RectTransform, Rect> _made = new Dictionary<RectTransform, Rect>();
+        private readonly int _chatPlace;
+        private bool _writes;
+
+        /// <summary>Whether the game answered while the window is open that is open now.</summary>
+        public bool Answered { get; set; }
 
         public TacSimWindowRoom(Transform hud, TacSimFloatingCallouts callouts)
         {
             _hud = (RectTransform)hud;
             _callouts = callouts;
-            var wanted = new HashSet<string>(WindowNames.Concat(PartNames).Concat(BehindCards).Concat(CardNames).Concat(MiddleNames).Append(ChartCard));
+            var wanted = new HashSet<string>(WindowNames.Concat(PartNames).Concat(BehindCards).Concat(CardNames).Concat(MiddleNames).Append(ChartCard).Append(AnswerStrip));
             foreach (var one in hud.GetComponentsInChildren<RectTransform>(true))
                 if (wanted.Contains(one.name) && !_named.ContainsKey(one.name)) _named.Add(one.name, one);
             foreach (string name in WindowNames) Named(name)?.SetAsLastSibling();
+            _chatPlace = Named(Chat)?.GetSiblingIndex() ?? 0;
         }
 
         internal IEnumerable<RectTransform> Windows => WindowNames.Select(Named).Where(one => one != null);
@@ -86,6 +106,12 @@ namespace TacSim.UI
         internal RectTransform Named(string name) => _named.TryGetValue(name, out var found) && found != null ? found : null;
 
         private bool Shown(string name) => Named(name) is { } one && one.gameObject.activeInHierarchy;
+
+        /// <summary>
+        /// Whether the player writes in the chat. A press on SEND takes the focus from the line, and the button must stay there
+        /// until the mouse is let go.
+        /// </summary>
+        public bool Writes(bool focused, bool pressed) => _writes = focused || _writes && pressed;
 
         /// <summary>
         /// Puts all of it in its place, in each frame. <paramref name="writes"/> is whether the player writes in the chat, and
@@ -97,12 +123,15 @@ namespace TacSim.UI
         {
             if (screen.x < 1f || screen.y < 1f) return;
             var open = new List<Rect>();
+            bool dimmed = false;
             foreach (var window in Windows.Concat(others))
             {
                 if (window == null || !window.gameObject.activeInHierarchy) continue;
-                if (window.anchorMin == window.anchorMax) open.Add(FitIn(window, screen));
+                bool leavesFoot = !AnswerThemselves.Contains(window.name);
+                if (window.anchorMin == window.anchorMax) open.Add(Stand(window, screen, BelowTopStrip, leavesFoot ? AnswerTop + Edge : Edge));
                 // A chart covers the whole screen, and dims what is behind it. The studio has no such dimming.
                 else if (window.parent != _hud) open.Add(new Rect(Vector2.zero, screen));
+                else dimmed = true;
             }
             if (Named("ActiveRpSceneBanner") is { } scene)
             {
@@ -111,22 +140,64 @@ namespace TacSim.UI
                 scene.offsetMax = new Vector2(scene.offsetMax.x, top);
             }
 
-            if (Shown(ChartCard)) FitCard(Named(ChartCard), screen);
+            if (Shown(ChartCard)) Stand(Named(ChartCard), screen, Edge, AnswerTop + Edge);
             FitMiddle(screen);
             _callouts?.StepBack(open.Count > 0);
-            if (Shown("OwnPlatformCard") && Named("ArenaContactsPanel") is { } contacts)
-                contacts.offsetMin = new Vector2(contacts.offsetMin.x, Mathf.Max(Made(contacts).yMin, 360f - screen.y));
+            FitTarget(screen);
+
+            bool chatCovered = Shown(Chat) && (dimmed || open.Any(window => window.Overlaps(Place(Named(Chat), screen))));
+            // The player can write a line with a window open, and sees all of the chat then.
+            SetChatPlace(above: chatCovered && writes);
+            if (open.Count == 0 && !dimmed) Answered = false;
+            if (Named(AnswerStrip) is { } answer)
+            {
+                bool shown = Answered && chatCovered && !writes && !AnswerThemselves.Any(Shown);
+                if (answer.gameObject.activeSelf != shown) answer.gameObject.SetActive(shown);
+                if (shown)
+                {
+                    // A chart puts itself above all others when it opens, and would dim it.
+                    if (answer.GetSiblingIndex() != answer.parent.childCount - 1) answer.SetAsLastSibling();
+                    open.Add(Place(answer, screen));
+                }
+            }
 
             var cards = CardNames.Where(Shown).Select(name => (name, place: Place(Named(name), screen))).ToList();
             foreach (string name in PartNames.Union(BehindCards))
             {
                 if (!Shown(name)) continue;
                 var place = Place(Named(name), screen);
-                // The player can write a line with a window open, and sees it then.
                 bool covered = PartNames.Contains(name) && !(name == Chat && writes) && open.Any(window => window.Overlaps(place)) ||
                                BehindCards.Contains(name) && cards.Any(card => card.name != name && card.place.Overlaps(place));
                 StepBack(Named(name).gameObject, covered);
             }
+        }
+
+        private void SetChatPlace(bool above)
+        {
+            if (Named(Chat) is not { } chat || chat.parent == null) return;
+            int place = above ? chat.parent.childCount - 1 : _chatPlace;
+            if (chat.GetSiblingIndex() != place) chat.SetSiblingIndex(place);
+        }
+
+        /// <summary>
+        /// On a low screen the contacts of a fight leave the room for the card of the target, down to a few rows of their own.
+        /// Below that the card of the target steps back.
+        /// </summary>
+        private void FitTarget(Vector2 screen)
+        {
+            if (!Shown("OwnPlatformCard") || Named("ArenaContactsPanel") is not { } contacts) return;
+            float low = 360f - screen.y;
+            if (Named("ArenaTargetInspectCard") is { } target)
+            {
+                var made = Made(target);
+                float foot = Mathf.Max(made.yMin, low);
+                bool fits = Made(contacts).yMax - (foot + made.height + 8f) >= FewestContacts;
+                if (!fits) foot = made.yMin;
+                target.offsetMin = new Vector2(target.offsetMin.x, foot);
+                target.offsetMax = new Vector2(target.offsetMax.x, foot + made.height);
+                if (fits && Shown(target.name)) low = foot + made.height + 8f;
+            }
+            contacts.offsetMin = new Vector2(contacts.offsetMin.x, Mathf.Max(Made(contacts).yMin, low));
         }
 
         /// <summary>How high the chat may reach, so that the log of the fight has its place above it.</summary>
@@ -161,35 +232,32 @@ namespace TacSim.UI
 
         internal Vector2 MadeSize(RectTransform window) => Made(window).size;
 
-        private Rect FitIn(RectTransform window, Vector2 screen)
+        private Rect Stand(RectTransform window, Vector2 screen, float above, float below)
         {
-            var place = Fit(Made(window), screen, BelowTopStrip, out float scale);
+            var place = Fit(Made(window), screen, above, below, out float scale);
             window.localScale = new Vector3(scale, scale, 1f);
             window.anchoredPosition = place.center - screen * 0.5f;
             return place;
         }
 
         /// <summary>Makes a window fit whose card stands in the middle of a dimmed screen.</summary>
-        internal void FitCard(RectTransform card) => FitCard(card, _hud.rect.size);
-
-        private void FitCard(RectTransform card, Vector2 screen)
+        internal void FitCard(RectTransform card)
         {
-            if (card == null || screen.x < 1f || screen.y < 1f) return;
-            Fit(Made(card), screen, Edge, out float scale);
-            card.localScale = new Vector3(scale, scale, 1f);
+            var screen = _hud.rect.size;
+            if (card != null && screen.x >= 1f && screen.y >= 1f) Stand(card, screen, Edge, Edge);
         }
 
         /// <summary>
         /// Where a window stands whose offsets are from the middle of the screen: where it was made to, but whole on the screen
-        /// and <paramref name="above"/> below its upper edge.
+        /// and this far from its upper and its lower edge.
         /// </summary>
-        internal static Rect Fit(Rect made, Vector2 screen, float above, out float scale)
+        internal static Rect Fit(Rect made, Vector2 screen, float above, float below, out float scale)
         {
-            scale = Mathf.Min(1f, Mathf.Min((screen.x - 2f * Edge) / made.width, (screen.y - above - Edge) / made.height));
+            scale = Mathf.Min(1f, Mathf.Min((screen.x - 2f * Edge) / made.width, (screen.y - above - below) / made.height));
             var size = made.size * scale;
             var middle = screen * 0.5f + made.center;
             middle.x = Mathf.Clamp(middle.x, Edge + size.x * 0.5f, screen.x - Edge - size.x * 0.5f);
-            middle.y = Mathf.Clamp(middle.y, Edge + size.y * 0.5f, screen.y - above - size.y * 0.5f);
+            middle.y = Mathf.Clamp(middle.y, below + size.y * 0.5f, screen.y - above - size.y * 0.5f);
             return new Rect(middle - size * 0.5f, size);
         }
 

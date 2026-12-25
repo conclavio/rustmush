@@ -752,6 +752,12 @@ namespace UnityEngine
         public void SetAsFirstSibling() => MoveAmongSiblings(first: true);
         public void SetAsLastSibling() => MoveAmongSiblings(first: false);
         public int GetSiblingIndex() => parent == null ? 0 : parent._children.IndexOf(this);
+        public void SetSiblingIndex(int index)
+        {
+            if (parent == null) return;
+            parent._children.Remove(this);
+            parent._children.Insert(Math.Min(index, parent._children.Count), this);
+        }
         private void MoveAmongSiblings(bool first)
         {
             if (parent == null) return;
