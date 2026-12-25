@@ -403,6 +403,19 @@ describe("the lots in the vaults", () => {
     expect(server.commands.at(-1)).toBe(`@inv/dissolve ${one!["lot"]}`);
   });
 
+  it("makes one lot on a double press, and the next one when the list has been read again", async () => {
+    await lots();
+    await press(document.body, "Crystallize Lot");
+    const sent = within(screen.getByLabelText("crystallize pooled cargo into lot")).getByRole<HTMLButtonElement>("button", { name: /^Sent/ });
+    expect(sent.disabled).toBe(true);
+    await fireEvent.click(sent);
+    expect(server.commands).toHaveLength(1);
+    expect(server.commands[0]).toMatch(/^@inv\/crystallize /);
+    await pass();
+    await press(document.body, "Crystallize Lot");
+    expect(server.commands).toHaveLength(2);
+  });
+
   it("gives the reason beside a lot that a listing holds", async () => {
     const held = row("lots", (lot) => lot["is_listed"] === true);
     // The same names, so that only one card has them.

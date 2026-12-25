@@ -1476,6 +1476,12 @@
     onCmd(command);
     askFinance("lots");
   }
+  /** One press is one lot: the next waits until the list has been read again. */
+  function crystallize(): void {
+    if (crystallizePreviewCmd === null || lotsSent.out) return;
+    sendLot(crystallizePreviewCmd);
+    lotsSent.send(crystallizePreviewCmd, () => {});
+  }
   /** The bid that the player looks at. */
   let inspectedBid = $state<number | null>(null);
   const bidDetail = $derived(app.tacsim.trade.bids.find((row) => row.listingId === inspectedBid) ?? null);
@@ -3856,14 +3862,10 @@
                       <button
                         type="button"
                         class="buybtn sm"
-                        disabled={crystallizePreviewCmd === null}
-                        onclick={() => {
-                          if (crystallizePreviewCmd) {
-                            sendLot(crystallizePreviewCmd);
-                          }
-                        }}
+                        disabled={crystallizePreviewCmd === null || lotsSent.out}
+                        onclick={crystallize}
                       >
-                        Crystallize Lot
+                        {lotsSent.out && lotsSent.words === crystallizePreviewCmd ? SENT : "Crystallize Lot"}
                       </button>
                     </div>
                   {/if}
