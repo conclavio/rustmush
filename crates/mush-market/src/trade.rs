@@ -2095,6 +2095,10 @@ pub const NAME_SOURCE: &str =
 /// A port house buys only out of a governed (berthed) hold (cut IC10).
 pub const HOLD_ONLY_SOURCE: &str =
     "That house buys only out of a hold berthed at its counter, so nothing was sold.";
+/// The goods lie in a vault that is not the seller's, who would be paid for them. Said only to an
+/// actor who may take from the vault.
+pub const NOT_SELLERS_GOODS: &str = "You sell only your own goods into a bid: sell an \
+     organization's with +market/post <lot> price=<n> as=<org>.";
 /// The sale's settlement cannot be built or answered here (cut IC10).
 pub const UNSETTLEABLE: &str = "That sale cannot be settled here right now, so nothing was sold.";
 /// The house cannot fund the whole sale (cut IC10).
@@ -2643,6 +2647,49 @@ fn sale_lots(
         .collect())
 }
 
+/// **Steps 7 and 8 of [`sell_into_bid`]**: the endpoint the goods leave from, named or else the
+/// gate's placement. The seller may take from it, it is not the bid's own vault, and the port's rules
+/// admit it.
+///
+/// The actor is the one who is paid, so the goods must be theirs ([`crate::seller::owns_goods_at`]).
+/// A hull's hold is left out: the gate has said who trades it, and a hauling house's helm sells
+/// its house's cargo through a purse of its own.
+fn sale_source(
+    ctx: &impl Reads,
+    actor: ObjId,
+    gate: Option<&std::sync::Arc<dyn crate::module::VenueGate>>,
+    listing: &Listing,
+    named: Option<mush_inventory::EndpointRef>,
+    presence: crate::module::Presence,
+) -> Result<mush_inventory::EndpointRef, MarketError> {
+    let w = ctx.world();
+    let placed = || gate.and_then(|g| g.endpoint_for(w, actor, &listing.market, presence));
+    let Some(source) = named.or_else(placed) else {
+        return Err(MarketError::bad(NAME_SOURCE));
+    };
+    let bids_own =
+        matches!(&listing.source, Supply::Wanted { vault, .. } if *vault == source.vault());
+    if !mush_inventory::may_take(w, actor, source) || bids_own {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    }
+    // 8. The presence gate in its own words (NOT_IN_PORT, HOLD_UNDER_WAY,
+    // HOLD_ELSEWHERE — the cross-port sale — and NOT_YOUR_CHARTER), then the port's
+    // hold-only rule.
+    let mut hold = false;
+    if let Some(gate) = gate {
+        gate.admit(w, actor, &listing.market, Some(source), presence)
+            .map_err(|r| MarketError::bad(r.line))?;
+        hold = gate.governed(w, source);
+        if !hold && gate.port_seller(w, &listing.market, &listing.seller) {
+            return Err(MarketError::bad(HOLD_ONLY_SOURCE));
+        }
+    }
+    if !hold && !crate::seller::owns_goods_at(w, &PrincipalId::Object(actor), source) {
+        return Err(MarketError::bad(NOT_SELLERS_GOODS));
+    }
+    Ok(source)
+}
+
 /// What a sale into a standing bid could take now (doc 20 cut SM.5, §7.2): read-only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BidTake {
@@ -2726,27 +2773,9 @@ pub fn bid_take(
     if min_grade > 0 {
         return Err(MarketError::bad(GRADED_BID));
     }
-    // 7.
+    // 7 and 8.
     let gate = crate::module::venue_gate(ctx.world());
-    let Some(source) = source.or_else(|| {
-        gate.as_ref()
-            .and_then(|g| g.endpoint_for(ctx.world(), actor, &listing.market, presence))
-    }) else {
-        return Err(MarketError::bad(NAME_SOURCE));
-    };
-    if !mush_inventory::may_take(ctx.world(), actor, source) || source.vault() == vault {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    }
-    // 8.
-    if let Some(gate) = &gate {
-        gate.admit(ctx.world(), actor, &listing.market, Some(source), presence)
-            .map_err(|r| MarketError::bad(r.line))?;
-        if gate.port_seller(ctx.world(), &listing.market, &listing.seller)
-            && !gate.governed(ctx.world(), source)
-        {
-            return Err(MarketError::bad(HOLD_ONLY_SOURCE));
-        }
-    }
+    let source = sale_source(ctx, actor, gate.as_ref(), &listing, source, presence)?;
     // 11. Doc 48 unit PL.8: the lots a port house's bid takes.
     let rule = house_rule(ctx, gate.as_ref(), &listing);
     let takes = |grade: u8| rule.is_none_or(|g| g.house_takes(&commodity, grade));
@@ -2884,36 +2913,9 @@ fn agreed_sale(
         bidder,
     } = bid;
     let (vault, quantity) = (*vault, req.quantity);
-    // 7. The source: named, else the gate's placement; held by the seller; not the
-    // house's own vault.
+    // 7 and 8. Where the goods leave from.
     let gate = crate::module::venue_gate(ctx.world());
-    let Some(source) = req.source.or_else(|| {
-        gate.as_ref()
-            .and_then(|g| g.endpoint_for(ctx.world(), actor, &listing.market, req.presence))
-    }) else {
-        return Err(MarketError::bad(NAME_SOURCE));
-    };
-    if !mush_inventory::may_take(ctx.world(), actor, source) || source.vault() == vault {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    }
-    // 8. The presence gate in its own words (NOT_IN_PORT, HOLD_UNDER_WAY,
-    // HOLD_ELSEWHERE — the cross-port sale — and NOT_YOUR_CHARTER), then the port's
-    // hold-only rule.
-    if let Some(gate) = &gate {
-        gate.admit(
-            ctx.world(),
-            actor,
-            &listing.market,
-            Some(source),
-            req.presence,
-        )
-        .map_err(|r| MarketError::bad(r.line))?;
-        if gate.port_seller(ctx.world(), &listing.market, &listing.seller)
-            && !gate.governed(ctx.world(), source)
-        {
-            return Err(MarketError::bad(HOLD_ONLY_SOURCE));
-        }
-    }
+    let source = sale_source(ctx, actor, gate.as_ref(), listing, req.source, req.presence)?;
     // 8b. Doc 50 unit LW.1 (Q-50-34): the law of the venue for the good, asked of the seller
     // into a public bid.
     crate::module::law_of_trade(

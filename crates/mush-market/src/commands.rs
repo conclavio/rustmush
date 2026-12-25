@@ -116,11 +116,13 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    your title record survives the sale.\n\
                    +market/orders                     your own open quotes and deals.\n\
                    +market/vendors                    who is trading.\n\
-                   +market/post <lot> price=<n> [to=<player>] [market=<venue>] [days=<n>]\n\
+                   +market/post <lot> price=<n> [to=<player>] [market=<venue>] [days=<n>] \
+                   [as=<org>]\n\
                    \x20                                 list one exact lot you hold for sale, at \
                    a price per unit (split it to size first with @inv/split). The lot is held \
                    for the listing, and a buyer's purchase settles while you are away. With \
-                   to=, it is a private offer: only that player sees it or may buy it.\n\
+                   to=, it is a private offer: only that player sees it or may buy it. A lot in an \
+                   organization's vault is sold for the organization, with as=.\n\
                    +market/post #<hull> price=<n> [to=<player>] [market=<venue>] [days=<n>]\n\
                    \x20                                 list a hull whose title you hold, at one \
                    price. Her hold must be empty and her core ungoverned; the bay will not \

@@ -1711,19 +1711,14 @@ fn ic9_goods_not_yet_aboard_hold_the_hull() {
     let mut rig = stocked();
     let (pilot, row) = chartered(&mut rig, "Pilot", 1);
     let vault = hold_vault(&rig.tw, &row);
-    seed_pool(&mut rig, vault, "metals", 10, LotId(908));
     seed_pool(&mut rig, vault, "propellant", 53, LotId(903));
     seed_pool(&mut rig, vault, "provisions", 19, LotId(904));
-    let vendor = port_map(&rig.tw, "ceres_port").vendors[&cid("freeport_exchange")]
-        .vendor
-        .expect("a vendor");
+    let lot = LotId(909);
+    seed_lot(&mut rig, vault, "metals", 5, lot);
     let out = run(
         &mut rig.tw,
-        GOD,
-        &format!(
-            "@market/vendor stock #{vendor}=tacsim:metals price=1 qty=5 days=1 endpoint={}",
-            vault.0
-        ),
+        pilot,
+        &format!("+market/post {lot} price=100 days=1"),
     );
     let queued = drain(&mut rig.tw);
     land_all(&mut rig, &queued);
@@ -1825,19 +1820,14 @@ fn ic12_t8_goods_pending_aboard_releases_a_terminal_contract_and_holds_for_a_lap
     let mut rig = stocked();
     let (pilot, row) = chartered(&mut rig, "Pilot", 1);
     let vault = hold_vault(&rig.tw, &row);
-    seed_pool(&mut rig, vault, "metals", 10, LotId(908));
     seed_pool(&mut rig, vault, "propellant", 53, LotId(903));
     seed_pool(&mut rig, vault, "provisions", 19, LotId(904));
-    let vendor = port_map(&rig.tw, "ceres_port").vendors[&cid("freeport_exchange")]
-        .vendor
-        .expect("a vendor");
+    let lot = LotId(909);
+    seed_lot(&mut rig, vault, "metals", 5, lot);
     let out = run(
         &mut rig.tw,
-        GOD,
-        &format!(
-            "@market/vendor stock #{vendor}=tacsim:metals price=1 qty=5 days=1 endpoint={}",
-            vault.0
-        ),
+        pilot,
+        &format!("+market/post {lot} price=100 days=1"),
     );
     let queued = drain(&mut rig.tw);
     land_all(&mut rig, &queued);

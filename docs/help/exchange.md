@@ -19,13 +19,17 @@ you want to sell first:
 
 `@inv/split <lot>=<n>` leaves a lot of n units beside the rest.
 
-`+market/post <lot> price=<n> [to=<player>] [market=<venue>] [days=<n>]`
+`+market/post <lot> price=<n> [to=<player>] [market=<venue>] [days=<n>] [as=<org>]`
 
 lists the lot at a price per unit, in minor units of the venue's currency (a
 price of 700 is 7.00cr). From that moment the lot is held for the listing, so
 you cannot also use it or list it twice. A listing stands for 14 days unless
 you name `days=`, and up to 90. These are real days, for bids too: 14 of them
 are 336 IC days at the live clock.
+
+A listed lot is sold for the owner of the vault it lies in, who is paid. For one in an
+organization's vault, when you act for it, add `as=<org>`; for one in your own,
+leave that out.
 
 A buyer quotes it with `+market/quote`, and takes it up with `+market/accept`
 into a vault of their own. A lot is sold whole: a quote names all of it, and
@@ -85,6 +89,11 @@ every seller can see the bid is good. Sellers fill it with `+market/sell
 <listing>=<qty>`; each sale draws its share of the hold and the goods land in
 the vault you named. A sale that the vault has no room for is refused, and
 `=all` sells what fits. You hold one bid for a good at a time.
+
+Whoever types the sale is paid, so out of a vault you sell only your own goods.
+List an organization's with `+market/post <lot> price=<n> as=<org>`. The hold of
+an organization's ship is the exception: its officer sells from it into a bid,
+and is paid.
 
 Bulk goods are poured into a ship's hold only from its port's own counters, so
 a bid for bulk goods receives into a vault, not a hold.

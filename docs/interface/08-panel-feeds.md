@@ -1839,6 +1839,9 @@ One who may look into a vault and take nothing out of it reads `There is no such
 the command answers them. A command can still be refused when it is carried out: when the vault can take no more
 lots, or when a hold is over its limit already and a lot is to be dissolved in it.
 
+`+market/post <lot>` sells a lot for the owner of its vault, and for nobody else. When `is_personal` is false,
+add `as=#<organization_id>`. When it is true, leave `as=` out.
+
 ## The player's own listings and orders
 
 `my_listings` in `port.finance` has every listing and bid of the player's own and of the organizations they

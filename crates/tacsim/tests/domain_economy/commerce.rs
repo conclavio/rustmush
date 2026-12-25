@@ -1579,52 +1579,7 @@ fn ic8_a_lapsed_player_listing_is_released_by_the_tick() {
         .world_mut()
         .create(ObjKind::Player, "Seller", GOD, Some(LIMBO))
         .expect("an offline player");
-    let crate_ = rig
-        .tw
-        .world_mut()
-        .create(ObjKind::Thing, "Seller's crate", pilot, Some(pilot))
-        .expect("a crate");
-    let out = run(
-        &mut rig.tw,
-        GOD,
-        &format!(
-            "@vault/create Test Vault=container:#{} owner=#{}",
-            crate_.0, pilot.0
-        ),
-    );
-    let vault = economy(&rig.tw)
-        .snapshot()
-        .vaults()
-        .find(|v| v.owner == PrincipalId::Object(pilot))
-        .map(|v| v.id)
-        .unwrap_or_else(|| panic!("the test vault: {out}"));
-    let exchange = storefront(&rig.tw, "ceres_port", "freeport_exchange");
-    let out = run(
-        &mut rig.tw,
-        GOD,
-        &format!("@inv/move {}/metals:10={}", exchange.0, vault.0),
-    );
-    let queued = drain(&mut rig.tw);
-    assert_eq!(queued.len(), 1, "{out}");
-    land_all(&mut rig, &queued);
-    assert_eq!(pool(&mut rig.tw, vault, "metals"), 10);
-    let vendor = port_map(&rig.tw, "ceres_port").vendors[&cid("freeport_exchange")]
-        .vendor
-        .expect("a vendor");
-    let out = run(
-        &mut rig.tw,
-        GOD,
-        &format!(
-            "@market/vendor stock #{vendor}=tacsim:metals price=1 qty=10 days=1 endpoint={}",
-            vault.0
-        ),
-    );
-    let queued = drain(&mut rig.tw);
-    assert_eq!(queued.len(), 1, "{out}");
-    land_all(&mut rig, &queued);
-    let listing = market(&rig.tw)
-        .lot_listing_of(EndpointRef(vault), &cid("metals"))
-        .expect("the hold-backed listing");
+    let (_, listing) = held_listing(&mut rig, Some(pilot), 10);
     let expires = market(&rig.tw).listing(listing).expect("listed").expires.at;
     // Real time past the listing's deadline: the sweep keeps it; the tick releases it
     // as the holder.
@@ -1693,8 +1648,9 @@ fn ic8_a_lapsed_player_listing_is_released_by_the_tick() {
 }
 
 /// A hold-backed listing of `qty` concentrate drawn from the Exchange storefront into
-/// a fresh container vault — owned by `owner` (`None`: staff's own, so GOD) — stocked
-/// by staff through the Exchange's vendor for one day, its hold landed.
+/// a fresh container vault of the Exchange's, stocked by staff through its vendor for one day,
+/// its hold landed. The vault then passes to `owner` (`None`: staff's own, so GOD), as a sold
+/// hull's hold does.
 fn held_listing(rig: &mut Rig, owner: Option<ObjId>, qty: u64) -> (VaultId, ListingId) {
     let holder = owner.unwrap_or(GOD);
     let crate_ = rig
@@ -1702,24 +1658,20 @@ fn held_listing(rig: &mut Rig, owner: Option<ObjId>, qty: u64) -> (VaultId, List
         .world_mut()
         .create(ObjKind::Thing, "A crate", holder, owner)
         .expect("a crate");
-    let owner_word = owner.map_or_else(String::new, |o| format!(" owner=#{}", o.0));
+    let house = port_map(&rig.tw, "ceres_port").orgs[&cid("freeport_exchange")].org;
     let out = run(
         &mut rig.tw,
         GOD,
-        &format!("@vault/create Crate=container:#{}{owner_word}", crate_.0),
+        &format!(
+            "@vault/create Crate=container:#{} owner=org:#{house}",
+            crate_.0
+        ),
     );
     let vault = economy(&rig.tw)
         .snapshot()
         .vault_by_backing(&mush_economy::CustodyRef::Container(crate_))
         .map(|v| v.id)
         .unwrap_or_else(|| panic!("the crate vault: {out}"));
-    assert_eq!(
-        economy(&rig.tw)
-            .snapshot()
-            .vault(vault)
-            .map(|v| v.owner.clone()),
-        Some(PrincipalId::Object(holder))
-    );
     let exchange = storefront(&rig.tw, "ceres_port", "freeport_exchange");
     let out = run(
         &mut rig.tw,
@@ -1746,6 +1698,25 @@ fn held_listing(rig: &mut Rig, owner: Option<ObjId>, qty: u64) -> (VaultId, List
     let listing = market(&rig.tw)
         .lot_listing_of(EndpointRef(vault), &cid("metals"))
         .expect("the hold-backed listing");
+    let engine = rig.tw.engine_mut();
+    let mut out = mush_core::Outbox::new();
+    let mut ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: GOD,
+        switches: mush_core::SwitchSet::default(),
+        args: mush_core::ParsedArgs::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: Some(tacsim::NS.into()),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    assert!(mush_economy::rehome_vault(
+        &mut ctx,
+        vault,
+        PrincipalId::Object(holder),
+        None,
+        "Crate".into(),
+    ));
     (vault, listing)
 }
 

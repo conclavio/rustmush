@@ -78,6 +78,10 @@ pub const NO_SUCH_LOT: &str = "No such lot.";
 pub const NO_SUCH_VAULT: &str = "No such vault.";
 /// The lot is held for something else (another listing, an order).
 pub const LOT_HELD: &str = "That lot is held for something else, so nothing was listed.";
+/// The lot lies in a vault that is not the seller's: an organization's lot posted without
+/// `as=<org>`, or one's own with it. Said only to an actor who may take the lot.
+pub const NOT_SELLERS_LOT: &str = "Only its owner sells that lot: add as=<org> for an \
+     organization's goods, and leave it out for your own.";
 /// The lot's good is not one the market lists as lots.
 pub const NOT_A_LOT_GOOD: &str = "This market does not list that good, so nothing was listed.";
 /// A lot larger than a listing sells.
@@ -208,6 +212,20 @@ fn may_sell_as(w: &World, actor: ObjId, seller: &PrincipalId) -> bool {
     }
 }
 
+/// **Whether what lies at `endpoint` is `seller`'s own to sell**: goods belong to the owner of
+/// the vault they lie in, and the proceeds are theirs. That somebody may take from a vault
+/// (`mush_inventory::may_take`) does not make its goods theirs. A sale into a bid out of a hull's
+/// hold does not ask this: whoever may trade the hold is paid.
+pub(crate) fn owns_goods_at(
+    w: &World,
+    seller: &PrincipalId,
+    endpoint: mush_inventory::EndpointRef,
+) -> bool {
+    w.module_state::<EconomyStore>()
+        .and_then(|s| s.snapshot().vault(endpoint.vault()))
+        .is_some_and(|vault| vault.owner == *seller)
+}
+
 /// The lot-represented catalogue entry for a commodity: the first, by slug, whose code is
 /// the commodity id.
 fn lot_entry(store: &MarketStore, commodity: &mush_core::CanonicalId) -> Option<CatalogEntry> {
@@ -298,8 +316,9 @@ pub struct PersonalAsk {
 /// endpoint the actor may take from, held for the listing by the market's lot action.
 ///
 /// Refused before any write: a seller the actor may not sell as; a lot that does not
-/// exist or sits where the actor may not take from (one answer, [`NO_SUCH_LOT`]); a lot
-/// already held; a good the catalogue does not list as lots; a lot over
+/// exist or sits where the actor may not take from (one answer, [`NO_SUCH_LOT`]); a source
+/// the proceeds policy refuses; a lot in a vault that is not the seller's
+/// ([`NOT_SELLERS_LOT`]); a lot already held; a good the catalogue does not list as lots; a lot over
 /// [`MAX_QUANTITY`]; a second live listing on the lot; a non-positive price or one whose
 /// total overflows; a private offer naming nobody else; no account in the venue's
 /// currency; the venue gate; the seller's and the store's caps. The listing's window is
@@ -327,6 +346,16 @@ pub fn post_ask(ctx: &mut Ctx<'_>, spec: PersonalAsk) -> Result<ListingId, Marke
     let endpoint = lot.endpoint();
     if !mush_inventory::may_take(ctx.w, actor, endpoint) {
         return Err(MarketError::NoStanding(NO_SUCH_LOT));
+    }
+    // Doc 48 cut EX.1b (Q-48-56): the proceeds policy may refuse an ask from its source, in
+    // words of its own.
+    if let Some(policy) = crate::module::proceeds_policy(ctx.w) {
+        policy
+            .may_list(ctx.w, &spec.seller, endpoint)
+            .map_err(|r| MarketError::bad(r.line))?;
+    }
+    if !owns_goods_at(ctx.w, &spec.seller, endpoint) {
+        return Err(MarketError::bad(NOT_SELLERS_LOT));
     }
     if !matches!(ctx.action_state(&families.lot_holds, &spec.lot), Ok(None)) {
         return Err(MarketError::bad(LOT_HELD));
@@ -372,12 +401,6 @@ pub fn post_ask(ctx: &mut Ctx<'_>, spec: PersonalAsk) -> Result<ListingId, Marke
             crate::module::Presence::Here,
         )
         .map_err(|r| MarketError::bad(r.line))?;
-    }
-    // Doc 48 cut EX.1b (Q-48-56): the proceeds policy may refuse an ask from its source.
-    if let Some(policy) = crate::module::proceeds_policy(ctx.w) {
-        policy
-            .may_list(ctx.w, &spec.seller, endpoint)
-            .map_err(|r| MarketError::bad(r.line))?;
     }
     // Doc 50 unit LW.1 (Q-50-33): a public ask of a restricted good is refused when posted.
     crate::module::law_of_trade(
