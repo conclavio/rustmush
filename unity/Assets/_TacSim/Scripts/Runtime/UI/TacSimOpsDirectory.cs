@@ -202,10 +202,10 @@ namespace TacSim.UI
 
         private void BuildWayfinderBanner(Transform parent)
         {
-            // Sits cleanly top-center below TopStrip (-64..-10) and between UnitFrames (left) and Minimap (right)
+            // TacSimWindowRoom puts it in a row of its own, between the frames at the left and the clock at the right.
             _bannerRoot = CreatePanel(
                 parent,
-                "WayfinderCompassBanner",
+                TacSimWindowRoom.Wayfinder,
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f),
                 new Vector2(-276f, -104f),
@@ -216,6 +216,9 @@ namespace TacSim.UI
 
             _bannerText = CreateText(_bannerRoot.transform, "WAYFINDER ACTIVE", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.96f, 1f));
             SetRect(_bannerText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 0f), new Vector2(-132f, 0f));
+            _bannerText.resizeTextForBestFit = true;
+            _bannerText.resizeTextMinSize = 9;
+            _bannerText.resizeTextMaxSize = 12;
 
             var walkBtn = CreateButton(_bannerRoot.transform, "WALK", new Color(0.14f, 0.46f, 0.42f), () => OnStepWayfinderWalkRequested?.Invoke());
             SetRect(walkBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 4f), new Vector2(-46f, -4f));

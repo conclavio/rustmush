@@ -172,6 +172,26 @@ namespace TacSim.Tests
                 With(id, (_, room) => Assert.IsFalse(room.Named("ActiveRpSceneBanner").gameObject.activeSelf, id));
         }
 
+        [Test]
+        public void TheWayfinderHasARowOfItsOwn_BesideTheCardOfTheTarget() => With("main-log", (stage, room) =>
+        {
+            var way = room.Named(TacSimWindowRoom.Wayfinder);
+            way.gameObject.SetActive(true);
+            room.Named("TargetUnitFrame").gameObject.SetActive(true);
+            foreach (var screen in new[] { Large, Small })
+            {
+                foreach (bool offer in new[] { true, false })
+                {
+                    room.Named("RoomQuestActionBanner").gameObject.SetActive(offer);
+                    room.Arrange(screen, false);
+                    var place = room.Place(way, screen);
+                    Assert.AreEqual(offer ? 110f : 70f, screen.y - place.yMax, 0.01f);
+                    foreach (string name in new[] { "RoomQuestActionBanner", "ActiveRpSceneBanner", "TargetUnitFrame", "PlayerUnitFrame", "TopRightClockPill", "TopStrip" })
+                        if (Seen(room.Named(name))) Assert.IsFalse(place.Overlaps(room.Place(room.Named(name), screen)), $"{name} at {screen.x}");
+                }
+            }
+        });
+
         [TestCase("cockpit-seat")]
         [TestCase("replay-match")]
         [TestCase("space-bridge")]
