@@ -345,22 +345,29 @@ fn a_writer_is_named_only_to_who_may_know() {
         Some((ann.to_string(), "Ann"))
     );
 
-    let said = stage.world.run(ann, "@emit The lamp goes out.");
-    let (_, emitted) = said.first().expect("an emit");
-    let world = stage.world.world();
-    let heard = mush_core::spoof_for_listener(world, ben, emitted).expect("another event for Ben");
-    let OutputEvent::Narrative { kind, actor, text } = &heard else {
-        panic!("{heard:?}");
-    };
-    assert_eq!((*kind, actor), (NarrativeKind::Emit, &None));
-    let [span] = text.spans() else {
-        panic!("{text:?}");
-    };
-    assert_eq!(span.tag.as_deref(), Some(PLAYER_TEXT_TAG));
-    assert_eq!(span.author, None);
-    let wire = serde_json::to_string(&heard).expect("an event serializes");
-    assert!(
-        !wire.contains("Ann") && !wire.contains(&ann.to_string()),
-        "{wire}"
-    );
+    // A wizard's emit is of another kind than Ann's, and says as little.
+    for (writer, name) in [(ann, "Ann"), (mush_core::GOD, "God")] {
+        let said = stage.world.run(writer, "@emit The lamp goes out.");
+        let (_, emitted) = said.first().expect("an emit");
+        let world = stage.world.world();
+        let heard = mush_core::spoof_for_listener(world, ben, emitted);
+        let heard = heard.expect("another event for Ben");
+        let OutputEvent::Narrative { kind, actor, text } = &heard else {
+            panic!("{heard:?}");
+        };
+        assert_eq!((*kind, actor), (NarrativeKind::Emit, &None), "{name}");
+        let [span] = text.spans() else {
+            panic!("{text:?}");
+        };
+        assert_eq!(span.tag.as_deref(), Some(PLAYER_TEXT_TAG));
+        assert_eq!(span.author, None);
+        let wire = serde_json::to_string(&heard).expect("an event serializes");
+        assert!(
+            !wire.contains(name) && !wire.contains(&writer.to_string()),
+            "{wire}"
+        );
+        // Staff may know, and are sent the event as it is.
+        let staff = mush_core::spoof_for_listener(world, mush_core::GOD, emitted);
+        assert_eq!(staff, None);
+    }
 }

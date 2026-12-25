@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use mush_proto::{NarrativeKind, OutputEvent, RichText, Span};
+use mush_proto::{NarrativeKind, OutputEvent, PLAYER_TEXT_TAG, RichText, Span};
 
 use crate::cmd::{ArgShape, CmdError, CommandSpec, Ctx, Registry, RegistryError};
 use crate::flags::{Flags, Role};
@@ -112,18 +112,26 @@ pub fn sees_spoof_source(w: &World, listener: ObjId) -> bool {
 /// line keeps its kind (renderers prefix the true sender) only for a
 /// listener who [`sees_spoof_source`]; everyone else gets the bare
 /// [`NarrativeKind::Emit`] and no actor: that a person wrote it is all that
-/// they may know. Any other event passes through untouched.
+/// they may know. A wizard's [`NarrativeKind::Emit`] names nobody either, so
+/// it loses its actor in the same way. Any other event passes through
+/// untouched, the emit of an NPC too: its words are the game's.
 pub fn spoof_for_listener(w: &World, listener: ObjId, event: &OutputEvent) -> Option<OutputEvent> {
+    let a_person_s = |text: &RichText| {
+        let mut spans = text.spans().iter();
+        spans.all(|span| span.tag.as_deref() == Some(PLAYER_TEXT_TAG))
+    };
     match event {
-        OutputEvent::Narrative {
-            kind: NarrativeKind::Spoof,
-            text,
-            ..
-        } if !sees_spoof_source(w, listener) => Some(OutputEvent::Narrative {
-            kind: NarrativeKind::Emit,
-            actor: None,
-            text: text.clone(),
-        }),
+        OutputEvent::Narrative { kind, actor, text }
+            if (*kind == NarrativeKind::Spoof
+                || *kind == NarrativeKind::Emit && actor.is_some() && a_person_s(text))
+                && !sees_spoof_source(w, listener) =>
+        {
+            Some(OutputEvent::Narrative {
+                kind: NarrativeKind::Emit,
+                actor: None,
+                text: text.clone(),
+            })
+        }
         _ => None,
     }
 }
