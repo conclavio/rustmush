@@ -133,9 +133,12 @@ namespace TacSim.Tests
                 space.StepDepartureAndCruise(11f);
                 Frame();
                 Assert.AreEqual((true, true, OrbitalBurnPhase.FinalApproach), Passage());
+                Material Near() => space.GetComponentsInChildren<Transform>(true).Single(one => one.name == "CeresGlobe").GetComponent<MeshRenderer>().sharedMaterial;
+                var ceres = Near();
                 Turns("stopped on the way");
                 Frame();
                 Assert.AreEqual((false, false, OrbitalBurnPhase.Idle), Passage());
+                Assert.AreSame(ceres, Near(), "she did not come to the body ahead");
                 Assert.IsTrue(Outside());
                 typeof(TacSimGameCoordinator).GetMethod("SitAtBridgeHelm", Private).Invoke(coord, null);
                 Assert.IsFalse(space.IsInOrbitalCruiseMode, "to take the helm of a ship that stopped starts no burn");
@@ -150,6 +153,7 @@ namespace TacSim.Tests
                 Assert.IsNotEmpty(overlays.SpaceCombatTallySnapshot);
                 Turns("docked");
                 Assert.IsFalse(Outside());
+                Assert.AreNotSame(ceres, Near(), "she is at Stickney Yards, over Mars");
                 Assert.AreEqual(("docked", "", "", "", ""),
                     (space.FlightMode, space.GuidanceMode, space.AutopilotDestination, space.ClampedContactId, overlays.SpaceCombatTallySnapshot));
             }
