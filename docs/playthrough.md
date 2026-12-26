@@ -23,6 +23,9 @@ abbreviated with `…`. Ship and rig names will differ for you.
 - **An SSH client.** Any terminal works (Windows Terminal, macOS Terminal, PuTTY). A window at
   least 120 columns wide makes the maps readable.
 - **A fresh account of your own.** Each account can join the Co-op only once, ever.
+- **The guided quests take the same order.** Maren Halvorsen in Port Watch Arrivals starts them
+  (`+quest/offer Maren`): mining at Ceres first, and then a long haul to Stickney that you can
+  file and leave.
 - **Every action previews first.** Commands for rigs, licenses and leases show what they would do
   and end with "… `go` starts it." Repeat the command with `go` on the end to do it.
 - **Lost?** `help`, `help mining`, `help ports` and `help orders` explain everything here in more

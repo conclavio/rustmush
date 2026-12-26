@@ -3,7 +3,7 @@
     "id": "tacsim.quests.guided_onboarding",
     "version": 6,
     "kind": "campaign_seed",
-    "digest": "5ac930448f7d546be13781ac32c0ec9e49e785e8f2577af3145d2e98a3e73688",
+    "digest": "c77f000779d77a0fd81f88f0514ced8e584fb3af7f97b56f01ceb6f8e1be7d06",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 5 }

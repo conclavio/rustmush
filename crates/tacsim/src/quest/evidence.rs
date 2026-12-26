@@ -2186,16 +2186,22 @@ fn hulls_of(w: &World, actor: ObjId) -> Vec<ObjId> {
     hulls
 }
 
+/// The goods that a ship uses herself: what she burns, and what her crew eats.
+fn stores(w: &World) -> impl Iterator<Item = &CanonicalId> {
+    let goods = w
+        .module_state::<crate::store::TacsimStore>()
+        .and_then(crate::store::TacsimStore::goods);
+    goods
+        .into_iter()
+        .flat_map(|table| &table.goods)
+        .filter(|good| good.consumable.is_some())
+        .map(|good| &good.id)
+}
+
 /// **What `actor`'s ships hold of the goods that they use themselves**: each ship in a dock, its
 /// port's market, the good and how much of it is hers to burn or eat.
 pub(crate) fn stores_aboard(ctx: &impl Reads, actor: ObjId) -> Vec<ObjectiveProof> {
     let w = ctx.world();
-    let Some(goods) = w
-        .module_state::<crate::store::TacsimStore>()
-        .and_then(crate::store::TacsimStore::goods)
-    else {
-        return Vec::new();
-    };
     let mut found = Vec::new();
     for hull in hulls_of(w, actor) {
         let Berth::Docked { def, .. } = berth_of(w, hull) else {
@@ -2204,16 +2210,16 @@ pub(crate) fn stores_aboard(ctx: &impl Reads, actor: ObjId) -> Vec<ObjectiveProo
         let Some(hold) = hull_view(w, hull).and_then(|view| hold_vault(w, &view)) else {
             continue;
         };
-        for good in goods.goods.iter().filter(|good| good.consumable.is_some()) {
-            let Ok(units) = read_held(ctx, EndpointRef(hold), &good.id) else {
+        for good in stores(w) {
+            let Ok(units) = read_held(ctx, EndpointRef(hold), good) else {
                 continue;
             };
             found.push(ObjectiveProof::Stocked {
                 actor,
                 hull,
                 market: def.venue.as_str().into(),
-                commodity: good.id.as_str().into(),
-                quantity: units.saturating_sub(held_for_hauls(w, hull, &good.id)),
+                commodity: good.as_str().into(),
+                quantity: units.saturating_sub(held_for_hauls(w, hull, good)),
             });
         }
     }
@@ -2374,8 +2380,13 @@ pub(crate) fn capture(
                 .or_else(|| stocked_proof(&aboard, &checkpoint.objective));
             Some(proof.ok_or_else(|| {
                 let lot = trade_from(row, market, commodity).map_or("", |_| " in one purchase");
+                let aboard = if stores(w).any(|good| good.as_str() == commodity) {
+                    " What your ship already holds in a dock there counts."
+                } else {
+                    ""
+                };
                 format!(
-                    "Buy at least {quantity} {commodity} at {market}{lot} after accepting this quest and wait for payment to settle."
+                    "Buy at least {quantity} {commodity} at {market}{lot} after accepting this quest and wait for payment to settle.{aboard}"
                 )
             })?)
         }

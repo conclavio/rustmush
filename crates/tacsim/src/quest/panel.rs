@@ -960,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn new_player_focus_hides_distracting_ceres_side_quests_until_step3_completed() {
+    fn side_quests_wait_for_the_guided_step_that_teaches_them() {
         let make_def = |key: &str, category: Option<&str>| QuestDef {
             schema: 1,
             key: key.to_owned(),
