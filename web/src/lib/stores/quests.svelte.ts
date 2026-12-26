@@ -4,7 +4,10 @@
 // collapsible HUD tracker state, and NPC quest dialog state.
 
 import type { RoomView } from "../proto";
+import type { SiteBlock } from "../quarry";
+import { padStep, type PadStep, type QuestShip, type RigWork, type ShipRig } from "../tacsim/pad";
 import type { Passage } from "../tacsim/passage";
+import { portRef } from "../tacsim/reference";
 
 export const QUESTS_FEED = "tacsim.quests";
 /** Who has something for the player where they stand. The server pushes it when it changes. */
@@ -30,6 +33,14 @@ export interface NpcQuestMarker {
   command: string;
 }
 
+/** What the server says that a step proves. The kinds are those of the quest packs. */
+export interface QuestObjective {
+  kind: string;
+  mode: string;
+  commodity: string;
+  quantity: number;
+}
+
 export interface QuestCheckpointView {
   id: string;
   title: string;
@@ -39,6 +50,8 @@ export interface QuestCheckpointView {
   checked: boolean;
   liveReady: boolean;
   detailText: string | null;
+  /** Null or absent from a server that does not send it: then the words of the step decide. */
+  objective?: QuestObjective | null;
 }
 
 export interface ActiveQuestView {
@@ -63,6 +76,8 @@ export interface ActiveQuestView {
   canFinishNow: boolean;
   /** The rig that the last `tv.status` of each puts outside the bay, the lowest number of several. Null for none known. */
   rigOut?: number | null;
+  /** What is known of the player's ship. Not in the quest frame: the store fills it. */
+  ship?: QuestShip | null;
   checkCmd: string;
   finishCmd: string;
   abandonCmd: string;
@@ -154,11 +169,23 @@ export function evaluateRefitHoldReadiness(
 /** The command that brings a rig home (53a B-469). The quest itself speaks of rig 1. */
 export const recoverRigCommand = (slot: number | null | undefined): string => `+tv/${slot ?? 1} recover go`;
 
+/**
+ * Where the mined ore is, with `held` tonnes of it in the hold: true in the hold, false in a rig to recover first, null
+ * before the mining and once the ore is gone. The terminal's twin is `ore_stowed`.
+ */
+export function oreStowed(mining: QuestSurfaceMiningStatus | null, held: number): boolean | null {
+  if (!mining?.mineDone) return null;
+  // From a pad she does not lift with a rig out, whatever lies in the hold.
+  if (held >= 1 && !(mining.onPad && mining.recoverRig)) return true;
+  return mining.recoverRig ? false : null;
+}
+
 export function extractSurfaceMiningPrepActions(
   mining: QuestSurfaceMiningStatus | null,
   rigSlot?: number,
 ): QuestSuggestedAction[] {
-  if (!mining) return [];
+  // On a pad the rule of the pad says what to do.
+  if (!mining || mining.onPad) return [];
   const recoverCmd = rigSlot ? recoverRigCommand(rigSlot) : mining.recoverCommand;
   if (!mining.scanDone) {
     return [
@@ -249,6 +276,44 @@ export interface QuestCheckpointLiveBadge {
   label: string;
 }
 
+type StepKind = "enroll" | "refit" | "license" | "rig" | "scan" | "sound" | "mine" | "trade" | "other";
+
+const OBJECTIVE_KINDS: Readonly<Record<string, StepKind>> = {
+  coop_enrolment: "enroll",
+  ship_refit: "refit",
+  prospecting_license: "license",
+  rig_aboard: "rig",
+  surface_mine: "mine",
+  market_purchase: "trade",
+  market_sale: "trade",
+  trade: "trade",
+};
+
+/** What a step asks for. The server's objective says so. Without one, the words of the step do. */
+function stepKind(
+  cp: Pick<QuestCheckpointView, "id" | "title" | "instructions" | "objective"> | null,
+  nextStep = "",
+): StepKind {
+  const objective = cp?.objective;
+  if (objective) {
+    if (objective.kind === "survey") return objective.mode === "sound" ? "sound" : "scan";
+    return OBJECTIVE_KINDS[objective.kind] ?? "other";
+  }
+  const id = (cp?.id ?? "").toLowerCase();
+  const text = `${id} ${cp?.title ?? ""} ${cp?.instructions ?? ""} ${nextStep}`.toLowerCase();
+  const says = (...words: string[]): boolean => words.some((word) => text.includes(word));
+  if (says("+coop/refit", "refit_dray")) return "refit";
+  if (says("+coop/enroll", "enroll_coop")) return "enroll";
+  if (id.includes("scan") || says("surface scan", "scan go")) return "scan";
+  if (id.includes("sound") || says("sound a detected", "sound go")) return "sound";
+  if (id.startsWith("mine_") || (cp?.title ?? "").toLowerCase().startsWith("mine ") || says("mine at least", "mine go")) return "mine";
+  return "other";
+}
+
+/** The first step that is neither recorded nor met. */
+const nextUnmet = (quest: ActiveQuestView): QuestCheckpointView | null =>
+  quest.checkpoints.find((cp) => !cp.checked && !cp.liveReady) ?? null;
+
 /**
  * Evaluate a live per-checkpoint stowage/refit badge for an unchecked checkpoint row in
  * Quest Dialog, Quest Log, and HUD Quest Tracker (Steps 2, 3, 4, 5, 6, 7) before the
@@ -267,12 +332,10 @@ export function evaluateCheckpointLiveBadge(
     | undefined,
 ): QuestCheckpointLiveBadge | null {
   if (!stowage || cp.checked || cp.liveReady) return null;
-  const idLow = cp.id.toLowerCase();
-  const titleLow = cp.title.toLowerCase();
-  const instrLow = cp.instructions.toLowerCase();
-  const textLow = `${idLow} ${titleLow} ${instrLow}`;
+  const textLow = `${cp.id} ${cp.title} ${cp.instructions}`.toLowerCase();
+  const kind = stepKind(cp);
 
-  if (idLow.includes("refit_dray") || textLow.includes("+coop/refit")) {
+  if (kind === "refit") {
     const refit = evaluateRefitHoldReadiness(stowage);
     if (!refit) return null;
     return refit.ready
@@ -280,9 +343,10 @@ export function evaluateCheckpointLiveBadge(
       : { kind: "blocked", label: "[CLEAR HOLD]" };
   }
 
-  if (idLow.startsWith("mine_") || titleLow.startsWith("mine ")) {
+  if (kind === "mine") {
     let oreSlug = "carbon_ore";
-    if (textLow.includes("rare_earths") || textLow.includes("rare earths")) oreSlug = "rare_earths";
+    if (cp.objective) oreSlug = normalizeGoodSlug(cp.objective.commodity);
+    else if (textLow.includes("rare_earths") || textLow.includes("rare earths")) oreSlug = "rare_earths";
     else if (textLow.includes("metals")) oreSlug = "metals";
     else if (textLow.includes("volatiles") || textLow.includes("water_ice")) oreSlug = "volatiles";
     let have = 0;
@@ -293,7 +357,8 @@ export function evaluateCheckpointLiveBadge(
     }
     const target = Math.max(
       1,
-      extractLeadingPositiveInt(cp.title) || extractLeadingPositiveInt(cp.instructions) || 1,
+      cp.objective?.quantity ||
+        extractLeadingPositiveInt(cp.title) || extractLeadingPositiveInt(cp.instructions) || 1,
     );
     return have >= target ? { kind: "ready", label: "[STOWED]" } : null;
   }
@@ -387,8 +452,8 @@ export function formatQuestHoldReadinessSummary(
       }
     }
     const targetQty = 1;
-    const ready = currentQty >= targetQty;
-    const recover = mining.recoverRig;
+    const recover = oreStowed(mining, currentQty) === false;
+    const ready = currentQty >= targetQty && !recover;
     const label = mining.targetOreSlug.replaceAll("_", " ").toUpperCase();
     const primary: QuestStowageReadiness = {
       commoditySlug: mining.targetOreSlug,
@@ -504,7 +569,11 @@ export interface DepartureCheck {
   cargoOk: boolean;
   /** Nothing is known to be missing. Whether she can leave is `passage.canDepart`. */
   stocked: boolean;
+  /** Says that she has no rig to work with where she goes, or is empty. It does not hold her. */
+  noRig: string;
 }
+
+const NO_RIG = "No rig in your bay. There is nothing to do at a landing site without one.";
 
 export function departureCheck(
   dest: QuestDestinationHint | null,
@@ -518,6 +587,8 @@ export function departureCheck(
     | null
     | undefined,
   passage: Passage,
+  /** Her rigs, or null while nobody has said. */
+  rigs: readonly ShipRig[] | null = null,
 ): DepartureCheck | null {
   if (!dest || !stowage) return null;
   const propellantTonnes = passage.tankT ?? Math.floor(Math.max(0, stowage.propellantKg) / 1000);
@@ -562,14 +633,15 @@ export function departureCheck(
     cargoTarget,
     cargoOk,
     stocked: propellantOk && provisionsOk && cargoOk,
+    noRig: rigs?.length === 0 && isMiningSite(dest.portId) ? NO_RIG : "",
   };
 }
 
 /**
  * Resolve the effective departure destination for pre-flight readiness pills across
  * Quest Tracker, Quest Dialog / Log, Character Sheet, and Command Palette:
- * - Returns the active cross-port destination (Steps 6 & 7 or post-mine Step 3 return).
- * - For pre-mine Step 3 (`!mineDone`) when at a station port (`ceres`/`stickney`, never
+ * - Returns the active cross-port destination (Steps 7 & 8 or post-mine Step 4 return).
+ * - For pre-mine Step 4 (`!mineDone`) when at a station port (`ceres`/`stickney`, never
  *   while settled on a surface pad), returns a Ceres landing site destination so pilots
  *   coming straight out of Step 2's empty-stores refit see live `[CHECK BEFORE UNDOCK]`
  *   fuel/provisions status and restock desk guidance everywhere.
@@ -580,6 +652,9 @@ export function resolveQuestPreflightDestination(
   settledPad = false,
 ): QuestDestinationHint | null {
   if (!quest) return null;
+  const work = extractActiveSurfaceMiningStatus([quest], quest.key);
+  // Until a room has said where she is, only a port says that she lies at a station.
+  if (work && !groundWorkDone(work) && (settledPad || (!quest.ship && !currentPort))) return null;
   const dest = extractActiveDestinationPort([quest], quest.key);
   if (dest) {
     const portNorm = normalizeOriginRestockPort(currentPort);
@@ -596,20 +671,12 @@ export function resolveQuestPreflightDestination(
     }
     return dest;
   }
-  if (settledPad || quest.readyToFinish || quest.canFinishNow) return null;
-  const mining = extractActiveSurfaceMiningStatus([quest], quest.key);
-  if (!mining || mining.mineDone) return null;
-  if (!normalizeOriginRestockPort(currentPort)) return null;
-  return {
-    questTitle: quest.title,
-    portId: "commons",
-    portLabel: "Ceres Landing Site",
-  };
+  return null;
 }
 
 /**
- * True when the tracked quest is a cross-port trade run (e.g. Step 6 metals
- * or Step 7 industrial_parts) whose required cargo is not yet loaded in the ship's hold,
+ * True when the tracked quest is a cross-port trade run (e.g. Step 7 metals
+ * or Step 8 industrial_parts) whose required cargo is not yet loaded in the ship's hold,
  * so station wayfinding should direct the player to the local Exchange before Berth Gallery.
  */
 export function needsOriginPortProcurement(
@@ -705,7 +772,7 @@ function normalizeOriginRestockPort(raw: string | null | undefined): string | nu
 
 /**
  * When the tracked quest requires an interplanetary crossing away from the pilot's current origin
- * port (Steps 6/7 once delivery cargo is stowed), returns the missing consumable restock need (`provisions` first,
+ * port (Steps 7/8 once delivery cargo is stowed), returns the missing consumable restock need (`provisions` first,
  * then `propellant`) with the canonical local station desk. Returns `null` once docked at the
  * destination port so selling cargo is never interrupted on arrival.
  */
@@ -840,10 +907,10 @@ export function resolveOriginPortRestockNeed(
  * Live-stowage-aware station room resolver for multi-desk quests:
  * - Step 2 (`+coop/refit`): routes through Exchange Hall (cargo) and Co-op Chandlery (provisions)
  *   before returning to Co-op Registry once empty.
- * - Step 5 / multi-item buy quests: advances past buy-only checkpoints already satisfied in live
+ * - Step 6 / multi-item buy quests: advances past buy-only checkpoints already satisfied in live
  *   ship stowage (e.g. Chandlery -> Exchange Hall once 10d provisions are stocked, then -> Co-op
  *   Registry once both provisions and 5t propellant are stowed).
- * - Cross-port departures (Steps 6 & 7): when docked at the origin port with cargo loaded but
+ * - Cross-port departures (Steps 7 & 8): when docked at the origin port with cargo loaded but
  *   empty provisions or propellant, routes to the local restock desk before Berth Gallery.
  */
 export function resolveStowageObjectiveRoom(
@@ -872,7 +939,10 @@ export function resolveStowageObjectiveRoom(
   if (!tracked || tracked.readyToFinish || tracked.canFinishNow) return null;
 
   const needs = extractActiveTradeNeeds([tracked], null);
-  if (needs.length > 0 && needs.every((n) => n.wantsBuy && !n.wantsSell)) {
+  // A license or a lease in front of the purchases comes first, and the server says where that is.
+  const first = nextUnmet(tracked);
+  const buysNext = !first || extractActiveTradeNeeds([{ ...tracked, checkpoints: [first] }], null).length > 0;
+  if (buysNext && needs.length > 0 && needs.every((n) => n.wantsBuy && !n.wantsSell)) {
     const normalizedStowage = {
       propellantKg: stowage.propellantKg,
       provisionsCrewDays: stowage.provisionsCrewDays,
@@ -923,6 +993,8 @@ export interface QuestSurfaceMiningStatus {
   /** Brings that rig home. */
   recoverCommand: string;
   nextStepText: string;
+  /** The ship stands on the pad of a landing site. */
+  onPad: boolean;
 }
 
 export interface QuestMilestone {
@@ -965,6 +1037,10 @@ export interface QuestSuggestedAction {
   command: string;
 }
 
+/** The window that buys the license or leases the rig with two presses, so that nobody has to type it. */
+export const windowOf = (act: QuestSuggestedAction | null): string | null =>
+  act?.command === "+license/buy" || act?.command === "+tv/lease" ? "ui:open_rig" : null;
+
 export const GUIDED_TOUR_ROADMAP_META: ReadonlyArray<{
   readonly key: string;
   readonly shortLabel: string;
@@ -988,6 +1064,14 @@ export const GUIDED_TOUR_ROADMAP_META: ReadonlyArray<{
     giverRoomEntry: "room.c05_registry",
     giverRoomName: "Registry & Co-op Desk",
     locationLabel: "Ceres Registry -> Exchange",
+  },
+  {
+    key: "tacsim.quests.guided_onboarding/quest.guide_08_preflight",
+    shortLabel: "Pre-flight",
+    giverLabel: "Rosalind Qureshi-Mbeki",
+    giverRoomEntry: "room.c07_exchange",
+    giverRoomName: "Exchange Hall",
+    locationLabel: "Ceres Exchange & Chandlery",
   },
   {
     key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
@@ -1031,10 +1115,27 @@ export const GUIDED_TOUR_ROADMAP_META: ReadonlyArray<{
   },
 ];
 
+/** How the tour names a step: `3/8`. */
+export const tourStep = (step: number): string => `${step}/${GUIDED_TOUR_ROADMAP_META.length}`;
+
 /** The step that stocks the locker and the tank. */
 const STORES_STEP_KEY = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
 
 export const GUIDED_TOUR_KEYS: readonly string[] = GUIDED_TOUR_ROADMAP_META.map((m) => m.key);
+
+/** The step that came into the tour after others had passed its place. The server does not offer it to them. */
+const FIT_OUT_STEP_KEY = "tacsim.quests.guided_onboarding/quest.guide_08_preflight";
+
+/** The steps of the tour that are done. The fit-out counts as done for a player who is past it. */
+function completedTourKeys(
+  active: readonly { key: string }[],
+  completed: readonly { key: string }[],
+): Set<string> {
+  const done = new Set(completed.map((c) => c.key).filter((key) => GUIDED_TOUR_KEYS.includes(key)));
+  const past = GUIDED_TOUR_KEYS.slice(GUIDED_TOUR_KEYS.indexOf(FIT_OUT_STEP_KEY) + 1);
+  if (past.some((key) => done.has(key) || active.some((q) => q.key === key))) done.add(FIT_OUT_STEP_KEY);
+  return done;
+}
 
 export function buildGuidedTourRoadmap(
   active: readonly ActiveQuestView[],
@@ -1047,7 +1148,7 @@ export function buildGuidedTourRoadmap(
     cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
   } | null,
 ): GuidedTourRoadmapStep[] {
-  const doneSet = new Set(completed.map((c) => c.key));
+  const doneSet = completedTourKeys(active, completed);
   const activeByKey = new Map(active.map((a) => [a.key, a]));
   const availSet = new Set(available.map((av) => av.key));
 
@@ -1090,7 +1191,7 @@ export function buildGuidedTourRoadmap(
 
 /**
  * Between-steps guided tour locator: when the player has completed at least one guided step
- * (and has not yet completed all 7) but currently has no active quest and no offer in the
+ * (and has not yet completed all of them) but currently has no active quest and no offer in the
  * current room, returns the next upcoming guided step so tracker, Quest Log, and station/ship
  * wayfinding guide them straight to the next NPC giver.
  */
@@ -1129,7 +1230,7 @@ export function resolveNextGuidedOfferDestination(
     return null;
   }
   return {
-    questTitle: `Next Guided (${nextOffer.step}/7): ${nextOffer.shortLabel} — ${nextOffer.giverLabel}`,
+    questTitle: `Next Guided (${tourStep(nextOffer.step)}): ${nextOffer.shortLabel} — ${nextOffer.giverLabel}`,
     portId: found[0],
     portLabel: found[1],
   };
@@ -1141,7 +1242,7 @@ export function guidedStepNumber(key: string): number | null {
 }
 
 /**
- * Returns true when any active quest currently requires Step 3 surface rig recovery
+ * Returns true when any active quest currently requires Step 4 surface rig recovery
  * (`mine_done` with `0t` target ore stowed in live ship stowage).
  */
 export function hasStep6RigRecovery(
@@ -1173,7 +1274,7 @@ export function computeGuidedTourProgress(
   available: readonly AvailableQuestView[],
   completed: readonly CompletedQuestView[],
 ): GuidedTourProgress | null {
-  const doneSet = new Set(completed.map((c) => c.key).filter((k) => GUIDED_TOUR_KEYS.includes(k)));
+  const doneSet = completedTourKeys(active, completed);
   const activeGuided = active.find((q) => guidedStepNumber(q.key) !== null) ?? null;
   const availGuided = available.find((q) => guidedStepNumber(q.key) !== null) ?? null;
   if (doneSet.size === 0 && !activeGuided && !availGuided) {
@@ -1203,6 +1304,8 @@ export function extractQuestSuggestedAction(
   if (!quest) {
     return null;
   }
+  const pad = questPadStep(quest);
+  if (pad) return pad.command ? { label: pad.label, command: pad.command } : null;
   if (stowage) {
     const miningGuard = extractActiveSurfaceMiningStatus([quest], quest.key);
     if (miningGuard?.recoverRig) {
@@ -1222,11 +1325,10 @@ export function extractQuestSuggestedAction(
   if (quest.canFinishNow || quest.canCheckNow || quest.readyToFinish) {
     return null;
   }
-  const pending = quest.checkpoints.find((cp) => !cp.checked && !cp.liveReady) ?? null;
-  const idLow = (pending?.id ?? "").toLowerCase();
-  const textLow = `${idLow} ${pending?.title ?? ""} ${pending?.instructions ?? ""} ${quest.nextStep}`.toLowerCase();
+  const pending = nextUnmet(quest);
+  const kind = stepKind(pending, quest.nextStep);
 
-  if (textLow.includes("+coop/refit") || idLow.includes("refit_dray")) {
+  if (kind === "refit") {
     if (stowage) {
       const refit = evaluateRefitHoldReadiness(stowage);
       if (refit && !refit.ready) {
@@ -1235,9 +1337,11 @@ export function extractQuestSuggestedAction(
     }
     return { label: "Refit Dray-P", command: "+coop/refit prospector" };
   }
-  if (textLow.includes("+coop/enroll") || idLow.includes("enroll_coop")) {
+  if (kind === "enroll") {
     return { label: "Enroll Co-op", command: "+coop/enroll " };
   }
+  if (kind === "license") return { label: "Buy License", command: "+license/buy" };
+  if (kind === "rig") return { label: "Lease Rig", command: "+tv/lease" };
   const preMining = extractActiveSurfaceMiningStatus([quest], quest.key);
   if (preMining && !preMining.mineDone && stowage && currentPort) {
     const restock = resolveOriginPortRestockNeed([quest], quest.key, stowage, currentPort);
@@ -1251,13 +1355,13 @@ export function extractQuestSuggestedAction(
       };
     }
   }
-  if (idLow.includes("scan") || textLow.includes("scan go")) {
-    return { label: "Scan Site", command: "+tv/1 scan go" };
-  }
-  if (idLow.includes("sound") || textLow.includes("sound go")) {
-    return { label: "Sound Pocket", command: "+tv/1 sound go" };
-  }
-  if (idLow.startsWith("mine_") || textLow.includes("mine go")) {
+  if (kind === "scan" || kind === "sound" || kind === "mine") {
+    if (quest.ship && quest.ship.at !== "pad") {
+      const to = extractActiveDestinationPort([quest], quest.key);
+      return to && { label: `Plan ${to.portLabel}`, command: `+ship/plan ${to.portId}` };
+    }
+    if (kind === "scan") return { label: "Scan Site", command: "+tv/1 scan go" };
+    if (kind === "sound") return { label: "Sound Pocket", command: "+tv/1 sound go" };
     return { label: "Mine Ore", command: "+tv/1 mine go" };
   }
   const mining = extractActiveSurfaceMiningStatus([quest], quest.key);
@@ -1336,7 +1440,7 @@ export function extractQuestSuggestedAction(
     }
     return { label: `Plan ${dest.portLabel}`, command: `+ship/plan ${dest.portId}` };
   }
-  if (textLow.includes("+market/")) {
+  if (kind === "trade" || [pending?.title, pending?.instructions, quest.nextStep].some((words) => words?.includes("+market/"))) {
     return { label: "Market Board", command: "+market/list" };
   }
   return null;
@@ -1370,6 +1474,19 @@ const KNOWN_DESTINATIONS: ReadonlyArray<readonly [string, string, readonly strin
   ["urvara", "Urvara Reach", ["+ship/plan urvara", "urvara reach"]],
   ["rheasilvia", "Rheasilvia Commons", ["+ship/plan rheasilvia", "rheasilvia commons"]],
 ];
+
+/** Whether a port is a landing site with ore. */
+export const isMiningSite = (portId: string): boolean => portRef(portId)?.site != null;
+
+/** Where a mining quest sends the ship: the first site that a step of it names, done or not. */
+function miningSiteOf(quest: ActiveQuestView): string {
+  for (const cp of quest.checkpoints) {
+    for (const [, word] of cp.instructions.toLowerCase().matchAll(/\+ship\/plan\s+([a-z0-9_]+)/g)) {
+      if (isMiningSite(word!)) return word!;
+    }
+  }
+  return "commons";
+}
 
 export function normalizeGoodSlug(raw: string): string {
   let s = raw.trim().toLowerCase();
@@ -1421,17 +1538,11 @@ export function extractActiveTradeNeeds(
       const idLow = cp.id.toLowerCase();
       const titleLow = cp.title.toLowerCase();
       const instrLow = cp.instructions.toLowerCase();
-      if (
-        idLow.startsWith("mine_") ||
-        idLow.startsWith("scan_") ||
-        idLow.startsWith("sound_") ||
-        titleLow.startsWith("mine ")
-      ) {
-        continue;
-      }
+      if (!["trade", "other"].includes(stepKind(cp))) continue;
       const primaryText = `${idLow} ${titleLow}`;
-      let slug: string | null = null;
-      for (const [candidate, pats] of KNOWN_TRADE_COMMODITIES) {
+      let slug: string | null = cp.objective ? normalizeGoodSlug(cp.objective.commodity) : null;
+      if (slug === "") continue;
+      for (const [candidate, pats] of slug ? [] : KNOWN_TRADE_COMMODITIES) {
         if (pats.some((p) => primaryText.includes(p))) {
           slug = candidate;
           break;
@@ -1447,15 +1558,17 @@ export function extractActiveTradeNeeds(
       }
       if (!slug) continue;
 
-      const wantsBuy =
-        idLow.startsWith("buy_") ||
+      const wantsBuy = cp.objective
+        ? cp.objective.kind !== "market_sale"
+        : idLow.startsWith("buy_") ||
         idLow.startsWith("deliver_") ||
         idLow.startsWith("return_") ||
         titleLow.includes("buy ") ||
         titleLow.includes("haul ") ||
         instrLow.includes("buy ");
-      const wantsSell =
-        idLow.startsWith("sell_") ||
+      const wantsSell = cp.objective
+        ? cp.objective.kind !== "market_purchase"
+        : idLow.startsWith("sell_") ||
         idLow.startsWith("deliver_") ||
         idLow.startsWith("return_") ||
         titleLow.includes("sell ") ||
@@ -1469,7 +1582,7 @@ export function extractActiveTradeNeeds(
       seen.add(dedupKey);
 
       const qty =
-        extractLeadingPositiveInt(cp.title) || extractLeadingPositiveInt(cp.instructions) || 1;
+        cp.objective?.quantity || extractLeadingPositiveInt(cp.title) || extractLeadingPositiveInt(cp.instructions) || 1;
       out.push({
         questTitle: q.title,
         checkpointTitle: cp.title,
@@ -1506,7 +1619,7 @@ const CANONICAL_TRADE_ROOM_LABELS: Record<string, string> = {
 
 /**
  * Resolve a human-readable station desk label for a trade need when no matching listing
- * appears on the currently opened Port Exchange board (e.g. Step 5 at Chandlery needing
+ * appears on the currently opened Port Exchange board (e.g. Step 6 at Chandlery needing
  * Propellant from Exchange Hall, or vice versa).
  */
 export function formatTradeNeedVenueHint(
@@ -1527,9 +1640,9 @@ export function formatTradeNeedVenueHint(
 
 /**
  * Resolves the most relevant Exchange trade need for the pilot's current stowage and venue book:
- * - For multi-item buy quests (e.g. Step 5: 10 provisions + 5 propellant), advances past items
+ * - For multi-item buy quests (e.g. Step 6: 10 provisions + 5 propellant), advances past items
  *   already satisfied in live stowage and prefers an unsatisfied item present on the current book.
- * - For dual buy+sell delivery runs (Steps 6 & 7), narrows to SELL-only once the required cargo
+ * - For dual buy+sell delivery runs (Steps 7 & 8), narrows to SELL-only once the required cargo
  *   quantity is already loaded in the ship's hold so only Standing Bids are highlighted.
  */
 export function resolveContextualTradeNeed(
@@ -1576,11 +1689,17 @@ export function extractActiveDestinationPort(
   trackedKey: string | null,
 ): QuestDestinationHint | null {
   for (const q of orderedActiveQuests(active, trackedKey)) {
+    const mining = extractActiveSurfaceMiningStatus([q], q.key);
+    if (mining && !groundWorkDone(mining)) {
+      if (q.ship && q.ship.at !== "station") return null;
+      const portId = miningSiteOf(q);
+      return { questTitle: q.title, portId, portLabel: portRef(portId)?.name ?? portId };
+    }
     let hasPendingCheckpoint = false;
     for (const cp of q.checkpoints) {
       if (cp.checked || cp.liveReady) continue;
       hasPendingCheckpoint = true;
-      const text = `${cp.instructions} ${cp.title} ${q.nextInstructions} ${q.introduction}`.toLowerCase();
+      const text = `${cp.instructions} ${cp.title} ${q.nextInstructions}`.toLowerCase();
       // Prioritize explicit `+ship/plan <port>` or `+ship/order depart <port>` commands first
       const cmdMatch = /\+ship\/(?:plan|order\s+depart|undock)\s+([a-z0-9_]+)/i.exec(text);
       if (cmdMatch) {
@@ -1695,6 +1814,8 @@ export function resolveQuestShipTargetCompartment(
 ): "airlock" | "bay" | "bridge" | null {
   const tracked = orderedActiveQuests(active, trackedKey)[0] ?? null;
   const trackedOnly = tracked ? [tracked] : [];
+  const pad = tracked && questPadStep(tracked);
+  if (pad) return pad.home ? "bridge" : "bay";
   const mining = tracked ? extractActiveSurfaceMiningStatus(trackedOnly, tracked.key) : null;
   const dockedNorm = dockedPortId?.trim().toLowerCase() ?? "";
   if (dockedNorm && !settledPad && tracked) {
@@ -1789,28 +1910,22 @@ export function extractActiveSurfaceMiningStatus(
     let oreSlug = "";
 
     for (const cp of q.checkpoints) {
-      const idLow = cp.id.toLowerCase();
-      const textLow = `${idLow} ${cp.title.toLowerCase()} ${cp.instructions.toLowerCase()}`;
+      const textLow = `${cp.id} ${cp.title} ${cp.instructions}`.toLowerCase();
       const done = cp.checked || cp.liveReady;
+      const kind = stepKind(cp);
 
-      if (idLow.includes("scan") || textLow.includes("surface scan") || textLow.includes("scan go")) {
+      if (kind === "scan") {
         hasScan = true;
         scanDone = done;
-      } else if (
-        idLow.includes("sound") ||
-        textLow.includes("sound a detected") ||
-        textLow.includes("sound go")
-      ) {
+      } else if (kind === "sound") {
         hasSound = true;
         soundDone = done;
-      } else if (
-        idLow.startsWith("mine_") ||
-        textLow.includes("mine at least") ||
-        textLow.includes("mine go")
-      ) {
+      } else if (kind === "mine") {
         hasMine = true;
         mineDone = done;
-        if (textLow.includes("carbon_ore") || textLow.includes("carbon ore")) {
+        if (cp.objective) {
+          oreSlug = normalizeGoodSlug(cp.objective.commodity);
+        } else if (textLow.includes("carbon_ore") || textLow.includes("carbon ore")) {
           oreSlug = "carbon_ore";
         } else if (textLow.includes("rare_earths") || textLow.includes("rare earths")) {
           oreSlug = "rare_earths";
@@ -1845,10 +1960,24 @@ export function extractActiveSurfaceMiningStatus(
         recoverRig: mineDone && !q.canFinishNow && !(q.canCheckNow && q.turnInHere) && Boolean(q.rigOut),
         recoverCommand: recoverRigCommand(q.rigOut),
         nextStepText: q.nextStep,
+        onPad: q.ship?.at === "pad",
       };
     }
   }
   return null;
+}
+
+/** Whether nothing is left to do on the ground. A survey asks for no ore. */
+const groundWorkDone = (it: QuestSurfaceMiningStatus): boolean =>
+  it.hasMineStep ? it.mineDone : (it.scanDone || !it.hasScanStep) && (it.soundDone || !it.hasSoundStep);
+
+/** The next act of a mining quest while the ship stands on a pad, or null anywhere else. */
+export function questPadStep(quest: ActiveQuestView | null): PadStep | null {
+  if (!quest?.ship || quest.ship.at !== "pad") return null;
+  const mining = extractActiveSurfaceMiningStatus([quest], quest.key);
+  if (!mining?.hasMineStep) return null;
+  const { recommendedFamily: family, scanDone: scanned, soundDone: sounded, mineDone: mined } = mining;
+  return padStep({ family, scanned, sounded, mined }, quest.ship);
 }
 
 function asObj(v: unknown): Record<string, unknown> | null {
@@ -1980,6 +2109,12 @@ export function sortRoomQuestMarkers(
     .sort(compareQuestMarkers);
 }
 
+function parseObjective(raw: unknown): QuestObjective | null {
+  const o = asObj(raw);
+  const kind = asStr(o?.["kind"]);
+  return o && kind ? { kind, mode: asStr(o["mode"]), commodity: asStr(o["commodity"]), quantity: asNum(o["quantity"]) } : null;
+}
+
 function parseCheckpoints(raw: unknown): QuestCheckpointView[] {
   if (!Array.isArray(raw)) return [];
   const out: QuestCheckpointView[] = [];
@@ -1995,6 +2130,7 @@ function parseCheckpoints(raw: unknown): QuestCheckpointView[] {
       checked: asBool(o["checked"]),
       liveReady: asBool(o["live_ready"]),
       detailText: typeof o["detail_text"] === "string" ? o["detail_text"] : null,
+      objective: parseObjective(o["objective"]),
     });
   }
   return out;
@@ -2199,9 +2335,102 @@ export class QuestsStore {
     return extractQuestSuggestedAction(this.trackedQuest);
   }
 
-  /** Each rig outside the bay, with its state. */
-  #rigsOut = new Map<number, string>();
+  /** Each rig that is known, with its state. */
+  #rigs = new Map<number, string>();
+  /** The room has named every rig of the ship, so one that is not known is not aboard. */
+  #rigsNamed = false;
   #rigOut = $state<number | null>(null);
+  #at: QuestShip["at"] | null = null;
+  #work = new Map<number, RigWork>();
+  #readings: SiteBlock["readings"] | null = null;
+  #ship = $state.raw<QuestShip | null>(null);
+
+  /** The rigs of the ship by slot, or null while nobody has said. */
+  get rigs(): readonly ShipRig[] | null {
+    return this.#ship?.rigs ?? null;
+  }
+
+  /** The landing site of the mining quest, or null without one. */
+  get miningSite(): string | null {
+    return this.trackedQuest && extractActiveSurfaceMiningStatus([this.trackedQuest], null) ? miningSiteOf(this.trackedQuest) : null;
+  }
+
+  /** The next act of the tracked quest on the pad where the ship stands. */
+  get padStep(): PadStep | null {
+    return questPadStep(this.trackedQuest);
+  }
+
+  /** The next act of a rig for the tracked quest: that of the pad, or the step of a survey, which has no such rule. */
+  get rigStep(): Pick<PadStep, "label" | "command" | "line"> | null {
+    const act = this.suggestedAction;
+    return this.padStep ?? (act && /^\+tv\/\d/.test(act.command) ? { ...act, line: "" } : null);
+  }
+
+  /** The family of ore whose readings the next act on a pad needs, or null where nobody needs them. */
+  get padFamily(): string | null {
+    return this.padStep ? extractActiveSurfaceMiningStatus([this.trackedQuest!], null)!.recommendedFamily : null;
+  }
+
+  /** The next act on a pad needs a map of the ground, and none has come yet. */
+  get needsPadMap(): boolean {
+    return this.#ship?.readings === null && this.padFamily !== null;
+  }
+
+  #tellShip(): void {
+    const rigs = [...this.#rigs].map(([slot, state]) => ({ slot, state })).sort((a, b) => a.slot - b.slot);
+    const away = rigs.filter((r) => r.state !== "bay");
+    this.#rigOut = (away.find((r) => r.state === "out") ?? away[0])?.slot ?? null;
+    this.#ship =
+      this.#at === null
+        ? null
+        : { at: this.#at, rigs: this.#rigsNamed || rigs.length > 0 ? rigs : null, work: new Map(this.#work), readings: this.#readings };
+    for (const a of this.active) {
+      a.rigOut = this.#rigOut;
+      a.ship = this.#ship;
+    }
+  }
+
+  #moveShip(at: QuestShip["at"]): void {
+    if (at !== this.#at) {
+      this.#readings = null;
+      this.#work.clear();
+    }
+    this.#at = at;
+  }
+
+  /** Reads where the ship is that the player is aboard, from words that do not name her rigs: those that are known stay. */
+  observeBerth(ship: { docked: boolean; settledPad: boolean }): void {
+    this.#moveShip(ship.settledPad ? "pad" : ship.docked ? "station" : "way");
+    this.#tellShip();
+  }
+
+  /** Reads from a room frame where the player's ship is and which rigs she has. */
+  observeShip(aboard: boolean, room: { docked: boolean; settledPad: boolean; rigs: readonly ShipRig[] | null }): void {
+    this.#moveShip(!aboard ? "station" : room.settledPad ? "pad" : room.docked ? "station" : "way");
+    this.#rigsNamed = room.rigs !== null;
+    // Ashore nobody says where the rigs are, and one that was out still is.
+    if (aboard) this.#rigs = new Map(room.rigs?.map((r) => [r.slot, r.state]));
+    this.#tellShip();
+  }
+
+  #observeWork(slot: number, act: string | null, line: string): void {
+    const was = this.#work.get(slot);
+    this.#work.set(slot, { act, last: act ?? was?.last ?? null, line: line || (act === was?.act ? was!.line : "") });
+  }
+
+  /** Reads the ground around the rigs from a `site.map` frame. One of another ore says only what the rigs do. */
+  observeSite(site: SiteBlock | null): void {
+    if (!site) return;
+    for (const rig of site.rigs) this.#observeWork(rig.slot, rig.act?.kind ?? (rig.run ? "mine" : null), rig.line);
+    if (site.family_word === this.padFamily) {
+      // The map of the whole site counts from the pad. What counts here is how far the rig is.
+      const rig = site.rigs.find((r) => this.#rigs.get(r.slot) === "out")?.cell;
+      this.#readings = site.readings.map((r) =>
+        rig ? { ...r, m: 10 * Math.max(Math.abs(r.cell[0] - rig[0]), Math.abs(r.cell[1] - rig[1])) } : r,
+      );
+    }
+    this.#tellShip();
+  }
 
   /** The command that brings home a rig that is out. One that is parked cannot drive home, so it comes
    * after each that is out. */
@@ -2215,12 +2444,9 @@ export class QuestsStore {
     const rig = asObj(asObj(data)?.["rig"]);
     const slot = rig?.["slot"];
     if (typeof slot !== "number") return;
-    const state = rig?.["state"];
-    if (typeof state === "string" && state !== "bay") this.#rigsOut.set(slot, state);
-    else this.#rigsOut.delete(slot);
-    const all = [...this.#rigsOut.keys()].sort((a, b) => a - b);
-    this.#rigOut = all.find((n) => this.#rigsOut.get(n) === "out") ?? all[0] ?? null;
-    for (const a of this.active) a.rigOut = this.#rigOut;
+    this.#rigs.set(slot, asStr(rig?.["state"], "bay"));
+    this.#observeWork(slot, asStr(asObj(rig?.["act"])?.["kind"]) || (asObj(rig?.["run"]) ? "mine" : null), "");
+    this.#tellShip();
   }
 
   applyFrame(
@@ -2235,13 +2461,17 @@ export class QuestsStore {
     const o = asObj(data);
     if (!o) return [];
     const nextActive = parseActive(o["active"]);
-    for (const a of nextActive) a.rigOut = this.#rigOut;
+    for (const a of nextActive) {
+      a.rigOut = this.#rigOut;
+      a.ship = this.#ship;
+    }
     const nextAvailable = parseAvailable(o["available"]);
     const nextCompleted = parseCompleted(o["completed"]);
 
     const nextActiveKeys = new Set(nextActive.map((a) => a.key).filter(Boolean));
     const nextCompletedKeys = new Set(nextCompleted.map((c) => c.key).filter(Boolean));
-    const nextTourAllDone = GUIDED_TOUR_KEYS.every((k) => nextCompletedKeys.has(k));
+    const nextTourDone = completedTourKeys(nextActive, nextCompleted);
+    const nextTourAllDone = nextTourDone.size === GUIDED_TOUR_KEYS.length;
     const normalizedStowage = stowage
       ? { ...stowage, cargoLines: stowage.cargoLines ?? [] }
       : null;
@@ -2265,7 +2495,7 @@ export class QuestsStore {
             completedIdx + 1 < GUIDED_TOUR_ROADMAP_META.length
           ) {
             const nextMeta = GUIDED_TOUR_ROADMAP_META[completedIdx + 1]!;
-            if (!nextCompletedKeys.has(nextMeta.key) && !nextActiveKeys.has(nextMeta.key)) {
+            if (!nextTourDone.has(nextMeta.key) && !nextActiveKeys.has(nextMeta.key)) {
               const offeredHere = nextAvailable.some((av) => av.key === nextMeta.key);
               const nextStepNo = completedIdx + 2;
               nextStepHint = offeredHere
@@ -2453,7 +2683,7 @@ export class QuestsStore {
   }
 
   /**
-   * Re-evaluates Step 3 rig-recovery readiness when live ship stowage updates (e.g. after
+   * Re-evaluates Step 4 rig-recovery readiness when live ship stowage updates (e.g. after
    * `+tv/<n> recover go` moves `carbon_ore` into the ship's hold), firing the deferred
    * `"ready"` milestone once mined ore is stowed.
    */
@@ -2599,8 +2829,12 @@ export class QuestsStore {
     this.#shownRoomId = null;
     this.#marks = { roomId: "", marks: [] };
     this.active = [];
-    this.#rigsOut.clear();
-    this.#rigOut = null;
+    this.#rigs.clear();
+    this.#rigsNamed = false;
+    this.#at = null;
+    this.#work.clear();
+    this.#readings = null;
+    this.#tellShip();
     this.available = [];
     this.completed = [];
     this.trackedKey = null;

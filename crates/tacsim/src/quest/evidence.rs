@@ -2283,12 +2283,15 @@ fn ship_refit_proof(w: &World, actor: ObjId, expected_unit: &str) -> Option<Obje
 ///
 /// The line that says why it is not in force.
 fn license_proof(w: &World, actor: ObjId) -> Result<ObjectiveProof, String> {
-    use crate::port::licence::{licence_gate, standing_line};
+    use crate::port::licence::{LICENCE_BOOKS_DARK, LicenceStanding, licence_gate, standing_line};
     licence_gate(w, actor, w.world_ic_now().at)
         .map(|()| ObjectiveProof::ProspectingLicense { actor })
-        .map_err(|standing| {
-            standing_line(w, actor, &standing)
-                .unwrap_or_else(|| "Get a prospecting license first: +license/buy go.".to_owned())
+        .map_err(|standing| match standing {
+            // Without `standing_line`, which logs an error: every feed and mark asks here, on every
+            // port tick.
+            LicenceStanding::Unreadable => LICENCE_BOOKS_DARK.to_owned(),
+            standing => standing_line(w, actor, &standing)
+                .unwrap_or_else(|| "Get a prospecting license first: +license/buy go.".to_owned()),
         })
 }
 

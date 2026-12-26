@@ -27,6 +27,7 @@ interface RawCheckpoint {
   title: string;
   room_entry?: string;
   instructions?: string;
+  objective?: Record<string, unknown>;
 }
 
 interface RawQuestDef {
@@ -77,6 +78,7 @@ function makeActivePayload(
     room_name: cp.room_entry ?? "",
     checked: checked.has(cp.id),
     live_ready: checked.has(cp.id),
+    objective: cp.objective,
   }));
   const firstPending = checkpoints.find((cp) => !cp.checked);
   return {
@@ -104,8 +106,8 @@ function makeActivePayload(
 
 const UNKNOWN_PASSAGE = passageOfView({ state: "loading" });
 
-describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json)", () => {
-  it("matches all 7 canonical pack quests 1-for-1 and walks spawn through Corridor Captain (7/7)", () => {
+describe("Canonical 8-step Guided Onboarding Walkthrough (guided_onboarding.json)", () => {
+  it("matches all 8 canonical pack quests 1-for-1 and walks spawn through Corridor Captain (8/8)", () => {
     const pack = loadCanonicalPack();
     const packId = pack.manifest.id;
     expect(packId).toBe("tacsim.quests.guided_onboarding");
@@ -118,6 +120,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     const questEntryNames = [
       "quest.guide_01_coop_enroll",
       "quest.guide_05_refit_prospector",
+      "quest.guide_08_preflight",
       "quest.guide_06_surface_mining",
       "quest.guide_07_sell_mined_ore",
       "quest.guide_02_provisions_fuel",
@@ -173,7 +176,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     });
     expect(initMilestones).toEqual([]);
     expect(store.hasAvailableHere).toBe(true);
-    expect(store.guidedTourProgress).toMatchObject({ completed: 0, total: 7, currentStep: 1, allDone: false });
+    expect(store.guidedTourProgress).toMatchObject({ completed: 0, total: 8, currentStep: 1, allDone: false });
 
     // 1. Step 1 — Accept, test abandon + restartable recovery, re-accept, enroll, and turn in to Ilse
     const s1Active = makeActivePayload(packId, questEntryNames[0], defs[0]!, {
@@ -198,7 +201,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     ]);
     expect(store.nextGuidedOffer).toBeNull();
 
-    // Re-accept & complete Step 1 -> emits completed milestone with Next (2/7) pointer
+    // Re-accept & complete Step 1 -> emits completed milestone with Next (2/8) pointer
     store.applyFrame({ schema: 1, active: [s1Active], available: [], completed });
     completed.push({ key: GUIDED_TOUR_KEYS[0]!, title: defs[0]!.title });
     expect(store.applyFrame({ schema: 1, active: [], available: [], completed })).toEqual([
@@ -207,7 +210,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         key: GUIDED_TOUR_KEYS[0],
         title: defs[0]!.title,
         step: 1,
-        nextStepHint: "Next (2/7): Ilse Oduya-Brandt in Registry & Co-op Desk",
+        nextStepHint: "Next (2/8): Ilse Oduya-Brandt in Registry & Co-op Desk",
       },
     ]);
     expect(store.nextGuidedOffer).toMatchObject({ step: 2, giverRoomEntry: "room.c05_registry" });
@@ -243,8 +246,19 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
       giverRoomEntry: "room.c07_exchange",
     });
 
-    // 3. Step 3 — Surface Mining (Prep -> Scan -> Sound -> Mine 1t carbon_ore -> Post-mine Ceres Return)
-    const s6Pre = makeActivePayload(packId, questEntryNames[2], defs[2]!, {
+    // 3. Step 3 — the fit-out before the first flight
+    const s8Active = makeActivePayload(packId, questEntryNames[2], defs[2]!, {
+      giverName: "Rosalind Qureshi-Mbeki",
+      turnInName: "Rosalind Qureshi-Mbeki",
+    });
+    store.applyFrame({ schema: 1, active: [s8Active], available: [], completed });
+    expect(extractQuestSuggestedAction(store.trackedQuest)).toEqual({ label: "Buy License", command: "+license/buy" });
+    completed.push({ key: GUIDED_TOUR_KEYS[2]!, title: defs[2]!.title });
+    store.applyFrame({ schema: 1, active: [], available: [], completed });
+    expect(store.nextGuidedOffer).toMatchObject({ step: 4, giverRoomEntry: "room.c07_exchange" });
+
+    // 4. Step 4 — Surface Mining (Prep -> Scan -> Sound -> Mine 1t carbon_ore -> Post-mine Ceres Return)
+    const s6Pre = makeActivePayload(packId, questEntryNames[3], defs[3]!, {
       giverName: "Rosalind Qureshi-Mbeki",
       turnInName: "Rosalind Qureshi-Mbeki",
     });
@@ -266,7 +280,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false)).toBe("bridge");
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, null, true)).toBe("bay");
 
-    const s6PostMine = makeActivePayload(packId, questEntryNames[2], defs[2]!, {
+    const s6PostMine = makeActivePayload(packId, questEntryNames[3], defs[3]!, {
       giverName: "Rosalind Qureshi-Mbeki",
       turnInName: "Rosalind Qureshi-Mbeki",
       checkedIds: ["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"],
@@ -303,12 +317,12 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
       }),
     ).toMatchObject({ tag: "[ORE HOLD READY]", ready: true });
-    completed.push({ key: GUIDED_TOUR_KEYS[2]!, title: defs[2]!.title });
+    completed.push({ key: GUIDED_TOUR_KEYS[3]!, title: defs[3]!.title });
     store.applyFrame({ schema: 1, active: [], available: [], completed });
-    expect(store.nextGuidedOffer).toMatchObject({ step: 4, giverRoomEntry: "room.c07_exchange" });
+    expect(store.nextGuidedOffer).toMatchObject({ step: 5, giverRoomEntry: "room.c07_exchange" });
 
-    // 4. Step 4 — Sell Mined Ore at Ceres, where the ship already is
-    const s7Active = makeActivePayload(packId, questEntryNames[3], defs[3]!, {
+    // 5. Step 5 — Sell Mined Ore at Ceres, where the ship already is
+    const s7Active = makeActivePayload(packId, questEntryNames[4], defs[4]!, {
       giverName: "Rosalind Qureshi-Mbeki",
       turnInName: "Ilse Oduya-Brandt",
     });
@@ -327,12 +341,12 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     };
     expect(extractQuestSuggestedAction(store.trackedQuest, oreHold, "ceres")?.label).toBe("Sell Cargo (+market/list)");
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, oreHold)).toBe("airlock");
-    completed.push({ key: GUIDED_TOUR_KEYS[3]!, title: defs[3]!.title });
+    completed.push({ key: GUIDED_TOUR_KEYS[4]!, title: defs[4]!.title });
     store.applyFrame({ schema: 1, active: [], available: [], completed });
-    expect(store.nextGuidedOffer).toMatchObject({ step: 5, giverRoomEntry: "room.c05_registry" });
+    expect(store.nextGuidedOffer).toMatchObject({ step: 6, giverRoomEntry: "room.c05_registry" });
 
-    // 5. Step 5 — Accept, abandon mid-tour (points back to Step 5 Ilse), re-accept, and verify hold readiness
-    const s2Active = makeActivePayload(packId, questEntryNames[4], defs[4]!, {
+    // 6. Step 6 — Accept, abandon mid-tour (points back to Step 6 Ilse), re-accept, and verify hold readiness
+    const s2Active = makeActivePayload(packId, questEntryNames[5], defs[5]!, {
       giverName: "Ilse Oduya-Brandt",
       turnInName: "Ilse Oduya-Brandt",
     });
@@ -340,15 +354,15 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     expect(store.applyFrame({ schema: 1, active: [], available: [], completed })).toEqual([
       {
         kind: "abandoned",
-        key: GUIDED_TOUR_KEYS[4],
-        title: defs[4]!.title,
-        step: 5,
+        key: GUIDED_TOUR_KEYS[5],
+        title: defs[5]!.title,
+        step: 6,
         restartable: true,
         restartHint: "Ilse Oduya-Brandt in Registry & Co-op Desk",
       },
     ]);
     expect(store.nextGuidedOffer).toMatchObject({
-      step: 5,
+      step: 6,
       giverLabel: "Ilse Oduya-Brandt",
       giverRoomEntry: "room.c05_registry",
     });
@@ -372,11 +386,11 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
       cargoLines: [],
     });
     expect(s2Ready?.ready).toBe(true);
-    completed.push({ key: GUIDED_TOUR_KEYS[4]!, title: defs[4]!.title });
+    completed.push({ key: GUIDED_TOUR_KEYS[5]!, title: defs[5]!.title });
     store.applyFrame({ schema: 1, active: [], available: [], completed });
 
-    // 6. Step 6 — Metals Down the Corridor (Ceres -> Stickney)
-    const s3Active = makeActivePayload(packId, questEntryNames[5], defs[5]!, {
+    // 7. Step 7 — Metals Down the Corridor (Ceres -> Stickney)
+    const s3Active = makeActivePayload(packId, questEntryNames[6], defs[6]!, {
       giverName: "Ilse Oduya-Brandt",
       turnInName: "Jonas Achterberg-Nkemelu",
     });
@@ -390,7 +404,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     expect(formatQuestHoldReadinessSummary(store.trackedQuest!, emptyHold)?.text).toBe("○ METALS: 0/60 u");
 
     // The purchase is an objective of its own; then the delivery is left.
-    const s3Bought = makeActivePayload(packId, questEntryNames[5], defs[5]!, {
+    const s3Bought = makeActivePayload(packId, questEntryNames[6], defs[6]!, {
       giverName: "Ilse Oduya-Brandt",
       turnInName: "Jonas Achterberg-Nkemelu",
       checkedIds: ["buy_metals"],
@@ -456,29 +470,29 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
       }),
     ).toBe("bridge");
 
-    completed.push({ key: GUIDED_TOUR_KEYS[5]!, title: defs[5]!.title });
+    completed.push({ key: GUIDED_TOUR_KEYS[6]!, title: defs[6]!.title });
     store.applyFrame({ schema: 1, active: [], available: [], completed });
     expect(store.nextGuidedOffer).toMatchObject({
-      step: 7,
+      step: 8,
       giverLabel: "Jonas Achterberg-Nkemelu",
       giverRoomEntry: "room.p07_receiving",
     });
 
-    // 7. Step 7 — Return Load for Ceres (Stickney -> Ceres, 20t industrial_parts)
-    const s4Active = makeActivePayload(packId, questEntryNames[6], defs[6]!, {
+    // 8. Step 8 — Return Load for Ceres (Stickney -> Ceres, 20t industrial_parts)
+    const s4Active = makeActivePayload(packId, questEntryNames[7], defs[7]!, {
       giverName: "Jonas Achterberg-Nkemelu",
       turnInName: "Ilse Oduya-Brandt",
     });
     store.applyFrame({ schema: 1, active: [s4Active], available: [], completed });
     expect(extractActiveDestinationPort(store.active, store.trackedKey)?.portId).toBe("ceres");
     expect(extractActiveTradeNeed(store.active, store.trackedKey)?.commoditySlug).toBe("industrial_parts");
-    // Complete Step 7 -> 7/7 Corridor Captain graduation milestone!
-    completed.push({ key: GUIDED_TOUR_KEYS[6]!, title: defs[6]!.title });
+    // Complete Step 8 -> 8/8 Corridor Captain graduation milestone!
+    completed.push({ key: GUIDED_TOUR_KEYS[7]!, title: defs[7]!.title });
     const finalMilestones = store.applyFrame({ schema: 1, active: [], available: [], completed });
     expect(finalMilestones).toEqual([
-      { kind: "completed", key: GUIDED_TOUR_KEYS[6], title: defs[6]!.title, step: 7, tourAllDone: true },
+      { kind: "completed", key: GUIDED_TOUR_KEYS[7], title: defs[7]!.title, step: 8, tourAllDone: true },
     ]);
-    expect(store.guidedTourProgress).toMatchObject({ completed: 7, total: 7, allDone: true });
+    expect(store.guidedTourProgress).toMatchObject({ completed: 8, total: 8, allDone: true });
     expect(store.nextGuidedOffer).toBeNull();
   });
 });

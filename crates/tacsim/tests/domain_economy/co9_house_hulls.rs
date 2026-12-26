@@ -26,10 +26,11 @@ use mush_core::{Audience, GOD, ObjId};
 use mush_org::PrincipalId;
 use mush_proto::OutputEvent;
 use tacsim::port::commission::{Step, YardCommission};
+use tacsim::port::voyage::SETTLES_NO_RIG;
 
 use crate::driving_rig::{
-    Rig, cid, drain, file_and_launch, fire, land_quietly, pilot, run, seed_pool, station_room,
-    stocked, teleport, to_ic,
+    Rig, board, cid, drain, file_and_launch, fire, land_quietly, open_site, pilot, run, said,
+    seed_pool, station_room, stocked, teleport, to_ic,
 };
 
 pub(crate) const MARK: &str = "MER-01";
@@ -380,6 +381,44 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         ),
         "the captain's charter ends only by its own clock: {ended:?}"
     );
+}
+
+/// **The pilot who lands a House's Dray-P at a site is told what is in her bay**, though nobody holds
+/// the helm of a House's docked ship. Another member aboard is not told.
+#[test]
+fn the_pilot_of_a_house_is_told_of_the_bay_at_a_landing() {
+    let mut rig = stocked();
+    let _ = run(&mut rig.tw, GOD, "@org/create Meridiani");
+    let seed = format!("@tacsim/port seed ceres_port dray_p {MARK}=org:Meridiani");
+    let out = run(&mut rig.tw, GOD, &seed);
+    assert!(out.contains("Seeded order "), "{out}");
+    let record = laid_up(&mut rig);
+    let hull = record.object().expect("the Dray-P");
+    let hold = mush_economy::VaultId(record.hold.expect("her hold"));
+    for (good, tonnes, lot) in [("propellant", 5, 9_900), ("provisions", 10, 9_901)] {
+        seed_pool(&mut rig, hold, good, tonnes, mush_inventory::LotId(lot));
+    }
+    let [flyer, member] = [("Housepilot", 2), ("Housemate", 3)].map(|(name, seed)| {
+        let who = pilot(&mut rig, name, seed);
+        let grant = format!("@org/grant #{}=Meridiani unit.deploy", who.0);
+        let out = run(&mut rig.tw, GOD, &grant);
+        assert!(out.contains("Granted "), "{out}");
+        board(&mut rig, who);
+        who
+    });
+    open_site(&mut rig, "ahuna_port");
+    let ticket = file_and_launch(&mut rig, flyer, hull, "+ship/undock ahuna");
+    let events = to_ic(&mut rig, ticket.plan.depart_ic + ticket.plan.total_s);
+    assert_eq!(tacsim::port::coop::helm_holder(rig.tw.world(), hull), None);
+    assert_eq!(helm(&rig, flyer), Some(hull));
+    for (who, told) in [(flyer, true), (member, false)] {
+        let heard = said(&rig.tw, &events, who);
+        assert!(
+            heard.contains("settles onto the pad at Ahuna Flank."),
+            "{heard}"
+        );
+        assert_eq!(heard.contains(SETTLES_NO_RIG), told, "{heard}");
+    }
 }
 
 fn title_of(rig: &Rig, obj: ObjId) -> Option<PrincipalId> {

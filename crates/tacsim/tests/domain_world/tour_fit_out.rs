@@ -232,7 +232,7 @@ fn a_rig_that_cannot_work_and_a_license_that_lapsed_meet_nothing() {
     };
 
     let key = tacsim::port::licence::licence_key(rig.oracle.0.lock().unwrap()[&actor]);
-    let mut expire = |rig: Rig, grace: i64| {
+    let expire = |rig: Rig, grace: i64| {
         let now = ic_now(&rig.tw);
         reboot_editing(rig, key.as_str(), &[actor], |doc| {
             doc["expires_ic"] = json!(now - 1);
@@ -310,6 +310,36 @@ fn a_rig_that_cannot_work_and_a_license_that_lapsed_meet_nothing() {
     to_cell(&mut rig, tv, RAMP_CELL);
     assert!(!has_rig(&mut rig), "on the ground");
     no_refused_writes(&rig.tw);
+}
+
+/// **A license that cannot be read is refused by the step, and the log is not filled with it**: the
+/// feed asks on every port tick, and the mark over the contact each time it is drawn.
+#[test]
+fn a_license_that_cannot_be_read_fills_no_log() {
+    let mut rig = stocked();
+    let (actor, _) = prospector(&mut rig, "DarkBook", 868, "Dark Book");
+    let npc = rosalind(&mut rig);
+    accept(&mut rig, actor, npc, PREFLIGHT);
+    visit(&mut rig, actor, npc);
+    let key = tacsim::port::licence::licence_key(rig.oracle.0.lock().unwrap()[&actor]);
+    rig = reboot_editing(rig, key.as_str(), &[actor], |doc| {
+        *doc = json!("unreadable")
+    });
+
+    let log = crate::error_log::Capture::default();
+    let dispatch = crate::error_log::capture_dispatch(log.clone());
+    let _guard = tracing::dispatcher::set_default(&dispatch);
+    pump(&mut rig);
+    assert!(!met(&shown(&mut rig, actor)["active"][0])[0]);
+    let _ = support::mark_over(&mut rig.tw, actor, npc);
+    let check = format!("+quest/check #{}={PREFLIGHT}", npc.0);
+    let (out, queued) = command(&mut rig, actor, &check);
+    assert!(
+        queued.is_empty() && out.contains(tacsim::port::licence::LICENCE_BOOKS_DARK),
+        "{out}"
+    );
+    let log = log.text();
+    assert!(!log.contains("unreadable license"), "{log}");
 }
 
 /// **A pilot past the fit-out is not sent back to it**: the lists do not offer it while they hold the
@@ -390,10 +420,19 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
     assert_eq!(ambient(&rig, actor)["rigs"], in_bay);
     open_ahuna(&mut rig);
     let hull = ObjId(hull.hull);
+    let guest = rig.tw.spawn_player("Guest");
+    let room = rig.tw.world().get(actor).unwrap().location.unwrap();
+    teleport(&mut rig.tw, guest, room);
     let ticket = file_and_launch(&mut rig, actor, hull, "+ship/undock ahuna");
     let events = to_ic(&mut rig, ticket.plan.depart_ic + ticket.plan.total_s);
     let heard = said(&rig.tw, &events, actor);
-    assert!(heard.contains(&SETTLES_RIG.replace("{n}", "1")), "{heard}");
+    let rig_line = SETTLES_RIG.replace("{n}", "1");
+    assert!(heard.contains(&rig_line), "{heard}");
+    let heard = said(&rig.tw, &events, guest);
+    assert!(
+        heard.contains("settles onto the pad at Ahuna Flank.") && !heard.contains(&rig_line),
+        "{heard}"
+    );
     warm(&mut rig);
     let pad = ambient(&rig, actor);
     assert_eq!((&pad["settled_pad"], &pad["rigs"]), (&json!(true), &in_bay));
@@ -417,9 +456,6 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
     let out_there = json!([{"slot": 1, "state": "out"}]);
     assert_eq!(ambient(&rig, actor)["rigs"], out_there);
     // A guest aboard is told nothing of rigs.
-    let guest = rig.tw.spawn_player("Guest");
-    let room = rig.tw.world().get(actor).unwrap().location.unwrap();
-    teleport(&mut rig.tw, guest, room);
     assert_eq!(ambient(&rig, guest)["settled_pad"], true);
     assert_eq!(ambient(&rig, guest).get("rigs"), None);
 

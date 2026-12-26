@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use super::super::app::system_clock;
 use super::super::passage::{Destination, Passage, Passages, departure_line, departure_style};
 use super::super::port_feeds::{PortFeedStore, PortSections};
-use super::super::quests::KNOWN_DESTINATIONS;
+use super::super::quests::{KNOWN_DESTINATIONS, MINING_SITES, NO_RIG};
 use super::super::render::wrap_spans;
 use super::*;
 
@@ -127,6 +127,17 @@ impl PortWalkState {
             cargo_ok,
             stocked: propellant_ok && provisions_ok && cargo_ok,
         })
+    }
+
+    /// The words of the Sailing tab for the port that it is on.
+    #[cfg(test)]
+    pub(in crate::tui) fn sailing_check(&self, width: usize) -> String {
+        let lines = self.departure_lines(width);
+        lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// Whether she can clear for this port from where she lies.
@@ -311,9 +322,12 @@ impl PortWalkState {
         };
         let head = departure_line(&head, self.aboard(), &gap, &port.name, "");
         let style = departure_style(&head);
+        let to_site = MINING_SITES.contains(&port.venue.as_str());
+        let no_rig = if self.no_rig && to_site { NO_RIG } else { "" };
         let lines = [
             Span::styled(head, style),
             Span::styled(why, Style::default().fg(Color::Gray)),
+            Span::styled(no_rig, Style::default().fg(Color::Yellow)),
         ];
         let lines = lines.into_iter().filter(|line| !line.content.is_empty());
         lines
