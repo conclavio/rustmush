@@ -149,6 +149,20 @@ namespace TacSim.World
             return pts;
         }
 
+        /// <summary>The trail goes through the doors, as the walk does.</summary>
+        private void SetWay(List<FootLeg> legs, Vector3 goal)
+        {
+            _remainingPath.Clear();
+            _waypointNodes.Clear();
+            foreach (var leg in legs)
+            {
+                _remainingPath.Add((leg.Command, leg.To));
+                _waypointNodes.Add(leg.Near);
+                _waypointNodes.Add(leg.Far);
+            }
+            _waypointNodes.Add(goal);
+        }
+
         public bool PlotStationRoute(StationWorldController station, string fromRoomEntry, string toRoomEntry, Vector3 playerWorldPos, bool isQuestObjective = false)
         {
             EnsureVisuals();
@@ -164,8 +178,8 @@ namespace TacSim.World
                 return false;
             }
 
-            var path = station.FindExitPath(startRoom, toRoomEntry);
-            if (path == null || path.Count == 0)
+            var legs = station.FootRoute(startRoom, toRoomEntry);
+            if (legs.Count == 0)
                 return false;
 
             Scope = WayfinderScope.Station;
@@ -175,13 +189,7 @@ namespace TacSim.World
             IsQuestTrail = isQuestObjective;
             ApplyTrailPalette(isQuestObjective);
 
-            _remainingPath.Clear();
-            _waypointNodes.Clear();
-            for (int i = 0; i < path.Count; i++)
-            {
-                _remainingPath.Add(path[i]);
-                _waypointNodes.Add(station.GetRoomSpawnPosition(path[i].targetRoom));
-            }
+            SetWay(legs, station.GetRoomSpawnPosition(toRoomEntry));
             DestinationWorldPos = _waypointNodes[_waypointNodes.Count - 1];
             RebuildRibbonGeometry(playerWorldPos);
             OnRouteChanged?.Invoke();
@@ -201,8 +209,8 @@ namespace TacSim.World
                 return false;
             }
 
-            var path = ship.FindExitPath(startComp, toCompId);
-            if (path == null || path.Count == 0)
+            var legs = ship.FootRoute(startComp, toCompId);
+            if (legs.Count == 0)
                 return false;
 
             Scope = WayfinderScope.Ship;
@@ -214,13 +222,7 @@ namespace TacSim.World
             IsQuestTrail = isQuestObjective;
             ApplyTrailPalette(isQuestObjective);
 
-            _remainingPath.Clear();
-            _waypointNodes.Clear();
-            for (int i = 0; i < path.Count; i++)
-            {
-                _remainingPath.Add(path[i]);
-                _waypointNodes.Add(ship.GetCompartmentSpawnWorldPos(path[i].targetCompartment));
-            }
+            SetWay(legs, ship.GetCompartmentSpawnWorldPos(toCompId));
             DestinationWorldPos = _waypointNodes[_waypointNodes.Count - 1];
             RebuildRibbonGeometry(playerWorldPos);
             OnRouteChanged?.Invoke();
@@ -265,37 +267,28 @@ namespace TacSim.World
                 {
                     if (Scope == WayfinderScope.Station && station != null)
                     {
-                        var nextPath = station.FindExitPath(currentId, TargetId);
-                        if (nextPath != null && nextPath.Count > 0)
+                        var nextLegs = station.FootRoute(currentId, TargetId);
+                        if (nextLegs.Count > 0)
                         {
-                            _remainingPath.Clear();
-                            _waypointNodes.Clear();
-                            for (int i = 0; i < nextPath.Count; i++)
-                            {
-                                _remainingPath.Add(nextPath[i]);
-                                _waypointNodes.Add(station.GetRoomSpawnPosition(nextPath[i].targetRoom));
-                            }
+                            SetWay(nextLegs, station.GetRoomSpawnPosition(TargetId));
                             OnRouteChanged?.Invoke();
                         }
                     }
                     else if (Scope == WayfinderScope.Ship && ship != null)
                     {
-                        var nextPath = ship.FindExitPath(currentId, TargetId);
-                        if (nextPath != null && nextPath.Count > 0)
+                        var nextLegs = ship.FootRoute(currentId, TargetId);
+                        if (nextLegs.Count > 0)
                         {
-                            _remainingPath.Clear();
-                            _waypointNodes.Clear();
-                            for (int i = 0; i < nextPath.Count; i++)
-                            {
-                                _remainingPath.Add(nextPath[i]);
-                                _waypointNodes.Add(ship.GetCompartmentSpawnWorldPos(nextPath[i].targetCompartment));
-                            }
+                            SetWay(nextLegs, ship.GetCompartmentSpawnWorldPos(TargetId));
                             OnRouteChanged?.Invoke();
                         }
                     }
                 }
             }
 
+            // On a stair the trail must not lead back to the foot of it.
+            if (_waypointNodes.Count > 1 && Vector3.Distance(playerWorldPos, _waypointNodes[0]) < 1f)
+                _waypointNodes.RemoveAt(0);
             RebuildRibbonGeometry(playerWorldPos);
 
             _pulsePhase += Mathf.Max(0.001f, dt) * 3.4f;
