@@ -232,7 +232,7 @@ fn a_rig_that_cannot_work_and_a_license_that_lapsed_meet_nothing() {
     };
 
     let key = tacsim::port::licence::licence_key(rig.oracle.0.lock().unwrap()[&actor]);
-    let mut expire = |rig: Rig, grace: i64| {
+    let expire = |rig: Rig, grace: i64| {
         let now = ic_now(&rig.tw);
         reboot_editing(rig, key.as_str(), &[actor], |doc| {
             doc["expires_ic"] = json!(now - 1);
