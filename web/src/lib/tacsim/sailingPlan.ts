@@ -29,6 +29,8 @@ export interface SailingStep {
   /** Up, Down, Skip and Strike. */
   acts: Act[];
   strikeNames: string;
+  /** What a move does that puts a departure first, by its label. Every other move goes out on one press. */
+  moveNames: Record<string, string>;
   what: Row;
   /** The market where it runs, or null while nobody can say. */
   venue: string | null;
@@ -161,12 +163,19 @@ function stepsOf(plan: Row, now: number | null): SailingStep[] {
         act("Strike", gateButton(row, "can_strike"), `+ship/order del ${id}`),
       ],
       strikeNames: `strikes "${summary}"`,
+      moveNames: { ...(index === 1 && leavesFirst(row, "Up")), ...(index === 0 && leavesFirst(rows[1], "Down")) },
       what: asRow(row["what"]),
       venue: typeof row["venue"] === "string" ? row["venue"] : null,
       trade: units === null || row["forecast"] === null ? null : { units, unitMinor: unitMinor ?? 0 },
     };
   });
 }
+
+/** What the move `label` does when it puts `row` first and that is a departure. */
+const leavesFirst = (row: Row | undefined, label: string): Record<string, string> =>
+  asRow(row?.["what"])["kind"] === "depart"
+    ? { [label]: `puts "${said(row?.["summary"], UNKNOWN)}" first, and she leaves when it is due` }
+    : {};
 
 /** Null is a port that nobody knows before she docks. */
 const whereOf = (port: unknown): string =>

@@ -71,7 +71,7 @@
           {#if step.forecast}<div class="sub">{step.forecast}</div>{/if}
         </div>
         <div class="acts">
-          {#each step.acts as it (it.label)}{@render button(it, it.label === "Strike" ? step.strikeNames : "")}{/each}
+          {#each step.acts as it (it.label)}{@render button(it, it.label === "Strike" ? step.strikeNames : step.moveNames[it.label])}{/each}
         </div>
       </div>
     {/each}

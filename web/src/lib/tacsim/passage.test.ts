@@ -7,10 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LATENCY_MS, RecordedServer, sample } from "../fixtures/recordedServer";
 import { GATHER_MS, PASSAGE_FEED, WHOLE, type SectionView } from "../stores/portFeeds.svelte";
+import { leavingWords, voyageOf } from "./departure";
 import { destinationsIn, destinationsOf, leavesFrom, nextPort, passageFor, passageOfView, passageShown, showPassages } from "./passage";
 
 type Row = Record<string, unknown>;
-interface Case { name: string; sample: string; set?: Row; drop?: string[]; says: Row }
+interface Case { name: string; sample: string; set?: Row; drop?: string[]; says: Row; now_utc?: number; has_hour?: boolean; leaves?: string }
 const { cases } = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/passage.json"), "utf8")) as { cases: Case[] };
 
 function sampled(file: string, set: Row = {}, drop: readonly string[] = []): SectionView {
@@ -30,6 +31,18 @@ describe("the words of a passage", () => {
     const it = passageOfView(sampled(file, set, drop));
     const { tag, supplies, time, reason, advice } = it;
     expect({ tag, supplies, time, reason, advice, short: [it.tankShortT, it.storesShortDays] }).toEqual(says);
+  });
+
+  it.each(cases.filter((it) => it.leaves !== undefined))("before she leaves: $name", ({ sample: file, set, drop, now_utc, has_hour, leaves }) => {
+    expect(leavingWords(passageOfView(sampled(file, set, drop)), now_utc!, has_hour!)).toBe(leaves);
+  });
+
+  it("knows the voyage that a line begins", () => {
+    const way = { to: "ceres", via: null, throttle: null, hasHour: false, filed: false };
+    expect(voyageOf("+ship/undock ceres")).toEqual(way);
+    expect(voyageOf(" +SHIP/LIFT Ceres via=kirkwood throttle=750")).toEqual({ ...way, via: "kirkwood", throttle: 750 });
+    expect(voyageOf("+ship/order depart ceres at=daily 20:00")).toEqual({ ...way, filed: true, hasHour: true });
+    for (const line of ["+ship/undock", "+ship/plan ceres", "+ship/order skip 2", "+ship/order depart", "+helm/autopilot ceres", ""]) expect(voyageOf(line)).toBeNull();
   });
 
   it("holds back the leg home from a mining site, as the server counts it", () => {

@@ -73,10 +73,20 @@ describe("filing it", () => {
     expect([draft.state, draft.words, draft.canFile]).toEqual(["filed", "Filed on the sailing plan.", false]);
   });
 
-  it("files a plan that buys nothing as soon as the check is good", () => {
-    draft.start("Leave", ["+ship/order depart ceres"]);
+  it("files a plan that neither buys nor departs as soon as the check is good", () => {
+    draft.start("Stop", ["+ship/order stop"]);
     answer({ act_kind: "plain", most_minor: null, from: { venue: null } });
-    expect(sent).toEqual(["+ship/order check depart ceres", "+ship/order file rev=4 depart ceres"]);
+    expect(sent).toEqual(["+ship/order check stop", "+ship/order file rev=4 stop"]);
+  });
+
+  it("holds a departure that costs nothing until the second press, and files it once", () => {
+    draft.start("Leave", ["+ship/order depart ceres"]);
+    answer({ act_kind: "ending", most_minor: null });
+    expect(sent).toHaveLength(1);
+    expect([draft.canFile, draft.words]).toEqual([true, "She leaves by herself when it is due, also while you are logged off."]);
+    draft.file();
+    draft.file();
+    expect(sent.slice(1)).toEqual(["+ship/order file rev=4 from=stickney depart ceres"]);
   });
 
   it("leaves nothing behind when the tenth order is refused, and says which it is", () => {
@@ -107,7 +117,7 @@ describe("filing it", () => {
 
   it("does not file a plan again by itself when the answer to it was lost", () => {
     const plain = { act_kind: "plain", most_minor: null };
-    draft.start("Loop", ["+ship/order depart ceres"]);
+    draft.start("Loop", ["+ship/order stop"]);
     answer(plain);
     vi.advanceTimersByTime(PLAN_ANSWER_MS);
     draft.check();
@@ -120,7 +130,7 @@ describe("filing it", () => {
     expect([draft.canFile, draft.words.startsWith(words.may_be_filed)]).toEqual([true, true]);
     draft.file();
     answer({ rev: 6 });
-    expect([sent.at(-1), draft.words]).toEqual(["+ship/order file rev=5 from=stickney depart ceres", "Filed on the sailing plan."]);
+    expect([sent.at(-1), draft.words]).toEqual(["+ship/order file rev=5 from=stickney stop", "Filed on the sailing plan."]);
   });
 
   it.each(["the answer was lost", "no answer came yet", "the run was dropped"])("warns when a run is put there again after %s", (when) => {
@@ -154,12 +164,12 @@ describe("filing it", () => {
   });
 
   it("files it after all when the plan is still the one that it was made for", () => {
-    draft.start("Loop", ["+ship/order depart ceres"]);
+    draft.start("Loop", ["+ship/order stop"]);
     answer({ act_kind: "plain" });
     vi.advanceTimersByTime(PLAN_ANSWER_MS);
     draft.check();
     answer({ act_kind: "plain" });
-    expect(sent.at(-1)).toBe("+ship/order file rev=4 from=stickney depart ceres");
+    expect(sent.at(-1)).toBe("+ship/order file rev=4 from=stickney stop");
     expect(draft.state).toBe("filing");
   });
 
