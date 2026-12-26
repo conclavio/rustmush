@@ -6,6 +6,7 @@ using TacSim.Surface;
 using TacSim.UI;
 using TacSim.World;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -124,6 +125,7 @@ namespace TacSim.Editor
                 : (Texture)keepAliveTex;
 
             var list = new System.Collections.Generic.List<Material>();
+            Material glass = null;
 
             if (lit != null)
             {
@@ -162,19 +164,12 @@ namespace TacSim.Editor
                     mat.EnableKeyword("_EMISSION");
                 }));
 
-                list.Add(SaveKeepAliveMaterial($"{dir}/KeepAlive_Lit_Transparent.mat", lit, mat =>
+                glass = SaveKeepAliveMaterial($"{dir}/KeepAlive_Lit_Transparent.mat", lit, mat =>
                 {
-                    if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-                    if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
-                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                    mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                    mat.SetOverrideTag("RenderType", "Transparent");
-                    mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                    mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-                    mat.SetInt("_ZWrite", 0);
-                    mat.renderQueue = (int)RenderQueue.Transparent;
+                    UrpMaterialFactory.MakeGlass(mat);
                     if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(0.32f, 0.68f, 0.90f, 0.15f));
-                }));
+                });
+                list.Add(glass);
             }
 
             if (unlit != null)
@@ -198,7 +193,26 @@ namespace TacSim.Editor
             }
 
             AssetDatabase.SaveAssets();
+            if (glass != null)
+                RequireSameVariant(glass, UrpMaterialFactory.GetArmourglass("KeepAliveCheck", Color.white));
             return list.ToArray();
+        }
+
+        /// <summary>A player lacks the variant of a run-time material whose keep-alive twin asks for another, so the build stops.</summary>
+        public static void RequireSameVariant(Material saved, Material runtime)
+        {
+            string wanted = VariantOf(runtime), found = VariantOf(saved);
+            if (found != wanted)
+                throw new BuildFailedException(
+                    $"[TacSim Builder] The build would lack the shader variant of '{runtime.name}'. It needs {wanted}, but '{saved.name}' keeps {found}. " +
+                    "Delete Assets/_TacSim/Scenes/ShaderKeepAlive and build again.");
+        }
+
+        private static string VariantOf(Material mat)
+        {
+            string[] keywords = (string[])mat.shaderKeywords.Clone();
+            System.Array.Sort(keywords, System.StringComparer.Ordinal);
+            return $"{(mat.shader != null ? mat.shader.name : "no shader")} [{string.Join(" ", keywords)}]";
         }
 
         private static Material SaveKeepAliveMaterial(string assetPath, Shader shader, System.Action<Material> configure)
@@ -210,12 +224,10 @@ namespace TacSim.Editor
                 configure?.Invoke(mat);
                 AssetDatabase.CreateAsset(mat, assetPath);
             }
-            else
-            {
-                mat.shader = shader;
-                configure?.Invoke(mat);
-                EditorUtility.SetDirty(mat);
-            }
+            mat.shader = shader;
+            // Again for a new file: URP sets up a material of its own accord when the file is first made.
+            configure?.Invoke(mat);
+            EditorUtility.SetDirty(mat);
             return mat;
         }
 

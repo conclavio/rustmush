@@ -19,6 +19,8 @@ namespace UnityEditor
     {
         public delegate void CallbackFunction();
         public static CallbackFunction delayCall;
+        public static CallbackFunction update;
+        public static double timeSinceStartup => 0d;
         public static bool isPlayingOrWillChangePlaymode => false;
         public static event Action<PlayModeStateChange> playModeStateChanged { add { } remove { } }
         public static void EnterPlaymode() { }
@@ -53,6 +55,7 @@ namespace UnityEditor
         public static void CopySerialized(UnityEngine.Object source, UnityEngine.Object dest) { }
         public static string OpenFolderPanel(string title, string folder, string defaultName) => string.Empty;
         public static string SaveFilePanel(string title, string directory, string defaultName, string extension) => string.Empty;
+        public static UnityEngine.Object[] CollectDependencies(UnityEngine.Object[] roots) => roots;
         public static void RevealInFinder(string path) { }
         public static bool DisplayDialog(string title, string message, string ok, string cancel = "") => true;
     }
@@ -136,6 +139,11 @@ namespace UnityEditor
 
     public static class AssetDatabase
     {
+        public delegate void ImportPackageCallback(string packageName);
+        public delegate void ImportPackageFailedCallback(string packageName, string errorMessage);
+        public static event ImportPackageCallback importPackageCompleted { add { } remove { } }
+        public static event ImportPackageCallback importPackageCancelled { add { } remove { } }
+        public static event ImportPackageFailedCallback importPackageFailed { add { } remove { } }
         public static T LoadAssetAtPath<T>(string assetPath) where T : UnityEngine.Object => null;
         public static UnityEngine.Object[] LoadAllAssetsAtPath(string assetPath) => Array.Empty<UnityEngine.Object>();
         public static string[] FindAssets(string filter) => Array.Empty<string>();

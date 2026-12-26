@@ -6,6 +6,11 @@ namespace TMPro
     public enum FontStyles { Normal = 0, Bold = 1, Italic = 2 }
     public enum TextWrappingModes { NoWrap = 0, Normal = 1, PreserveWhitespace = 2, PreserveWhitespaceNoWrap = 3 }
     public enum TextOverflowModes { Overflow = 0, Ellipsis = 1, Masking = 2, Truncate = 3 }
+    public class TMP_FontAsset : UnityEngine.ScriptableObject { }
+    public class TMP_Settings : UnityEngine.ScriptableObject
+    {
+        public static TMP_FontAsset defaultFontAsset { get; set; }
+    }
     public class TMP_Text : UnityEngine.UI.MaskableGraphic
     {
         public string text { get; set; } = string.Empty;

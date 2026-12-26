@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using TacSim.Core;
 using TacSim.World;
+using TMPro;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -29,6 +32,7 @@ namespace TacSim.Editor
             if (_stagedDuringExecuteBuild)
                 return;
             RequireStaged(AssetDatabase.LoadAssetAtPath<TextAsset>($"{FallbackResourcesDir}/{TacSimReference.FileName}"));
+            RequireCompleteClient(AssetDatabase.LoadAssetAtPath<TacSimAssetCatalog>(AssetPackImporter.CatalogAssetPath));
             // Never invoke AssetDatabase.Refresh(ForceSynchronousImport) inside IPreprocessBuildWithReport.OnPreprocessBuild.
             int count = StageEmbeddedFallbackPacks(explicitOutputDir: null, refreshAssetDatabase: false);
             Debug.Log($"[TacSim Build Preprocess] Staged {count} sanitized fallback content packs into {FallbackResourcesDir}.");
@@ -40,6 +44,101 @@ namespace TacSim.Editor
             if (reference == null)
                 throw new BuildFailedException(
                     "The fallback packs are not staged. Run TacSim > Utilities > Stage Embedded Fallback Packs first, or build with TacSim > 3. Build Standalone Player.");
+        }
+
+        /// <summary>Stops a build whose 3D text or bought materials could not draw.</summary>
+        private static void RequireCompleteClient(TacSimAssetCatalog catalog)
+        {
+            var roots = new List<UnityEngine.Object> { LoadTextMeshPro() };
+            if (catalog != null)
+                roots.Add(catalog);
+            RequireShaders(
+                EditorUtility.CollectDependencies(roots.ToArray()).OfType<Material>(),
+                IsSwitchedOn("TACSIM_ALLOW_MISSING_SHADERS"));
+        }
+
+        private static TMP_Settings LoadTextMeshPro()
+        {
+            // The load that the player itself does for its first 3D text.
+            var settings = Resources.Load<TMP_Settings>("TMP Settings");
+            RequireTextMeshPro(settings, settings != null ? TMP_Settings.defaultFontAsset : null);
+            return settings;
+        }
+
+        /// <summary>Without its settings and default font, every sign, name plate and mark in the world stays blank.</summary>
+        public static void RequireTextMeshPro(TMP_Settings settings, TMP_FontAsset defaultFont)
+        {
+            if (settings == null || defaultFont == null)
+                throw new BuildFailedException(
+                    $"[TacSim Builder] The {(settings == null ? "TMP Settings" : "default font of TMP Settings")} of TextMeshPro is missing, so the player would show no 3D text. " +
+                    "Run 'Window > TextMeshPro > Import TMP Essential Resources' in the editor, or delete unity/Assets/TextMesh Pro and run scripts/release-unity-client.ps1, which imports it.");
+        }
+
+        /// <summary>
+        /// Stops when a material has no shader, and names each one. The player would draw it plain, without its
+        /// textures. With <paramref name="allowMissing"/> the list is only a warning.
+        /// </summary>
+        public static void RequireShaders(IEnumerable<Material> materials, bool allowMissing)
+        {
+            string[] broken = materials
+                .Where(m => m != null && (m.shader == null || m.shader.name == "Hidden/InternalErrorShader"))
+                .Select(m => $"  {m.name} ({AssetDatabase.GetAssetPath(m)})")
+                .Distinct()
+                .OrderBy(line => line, StringComparer.Ordinal)
+                .ToArray();
+            if (broken.Length == 0)
+                return;
+
+            string message = $"[TacSim Builder] The shader of {broken.Length} material(s) is missing from this checkout, so the player would draw them without textures:\n" +
+                string.Join("\n", broken);
+            if (!allowMissing)
+                throw new BuildFailedException(
+                    message + "\nPut the shaders of these packs into unity/Assets, or pass -AllowMissingShaders / TACSIM_ALLOW_MISSING_SHADERS=1 to build without them.");
+            Debug.LogWarning(message);
+        }
+
+        private static bool IsSwitchedOn(string variable) =>
+            string.Equals(Environment.GetEnvironmentVariable(variable), "1", StringComparison.Ordinal);
+
+        /// <summary>
+        /// Imports TextMeshPro's essential resources, in an editor run of its own before the build. Unity's own importer
+        /// does it, because the package holds shaders, which ours refuses. That importer works on after this method
+        /// returns, so start the editor WITHOUT <c>-quit</c>: this ends it.
+        /// </summary>
+        public static void ImportTextMeshProBatch()
+        {
+            string package = Path.GetFullPath("Packages/com.unity.ugui/Package Resources/TMP Essential Resources.unitypackage");
+            if (!File.Exists(package))
+                throw new BuildFailedException($"[TacSim Builder] Unity's TextMeshPro resources were not found at '{package}'.");
+
+            double deadline = EditorApplication.timeSinceStartup + 900;
+            EditorApplication.update += () =>
+            {
+                if (EditorApplication.timeSinceStartup > deadline)
+                    EndTextMeshProImport("the import did not end in 15 minutes");
+            };
+            AssetDatabase.importPackageCompleted += name => EndTextMeshProImport(null);
+            AssetDatabase.importPackageCancelled += name => EndTextMeshProImport("the import was canceled");
+            AssetDatabase.importPackageFailed += (name, error) => EndTextMeshProImport(error);
+            UnityEditor.AssetPackage.Package.Import(package, false);
+        }
+
+        private static void EndTextMeshProImport(string error)
+        {
+            try
+            {
+                if (error != null)
+                    throw new BuildFailedException($"[TacSim Builder] TextMeshPro's resources were not imported: {error}.");
+                AssetDatabase.SaveAssets();
+                LoadTextMeshPro();
+                Debug.Log("[TacSim Builder] Imported TextMeshPro's essential resources.");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+                EditorApplication.Exit(1);
+            }
         }
 
         [MenuItem("TacSim/3. Build Standalone Player (Windows x64)", priority = 30)]
@@ -247,10 +346,7 @@ namespace TacSim.Editor
             AssetPackImporter.ConfigureSciFiUiSprites();
             var catalog = AssetPackImporter.PopulateOrRefreshCatalog();
 
-            bool allowGraybox = string.Equals(
-                Environment.GetEnvironmentVariable("TACSIM_ALLOW_GRAYBOX"),
-                "1",
-                StringComparison.Ordinal);
+            bool allowGraybox = IsSwitchedOn("TACSIM_ALLOW_GRAYBOX");
             if (!allowGraybox && (catalog == null || catalog.stellarTrooperFemale == null || catalog.stationConsoleProp == null))
             {
                 throw new BuildFailedException(
@@ -259,6 +355,7 @@ namespace TacSim.Editor
                     "Run 'TacSim -> 1. Import Vertical Slice Assets' (or build from the worktree with 3d_assets imported), " +
                     "or pass -AllowGraybox / TACSIM_ALLOW_GRAYBOX=1 to intentionally build a graybox test client.");
             }
+            RequireCompleteClient(catalog);
 
             StageEmbeddedFallbackPacks();
             VerticalSliceSceneBuilder.BuildStandaloneBootstrapScene();

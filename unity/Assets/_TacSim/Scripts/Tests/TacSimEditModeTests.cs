@@ -4237,6 +4237,78 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ABuildWithoutTheResourcesOf3DTextStops()
+        {
+            var settings = UnityEngine.ScriptableObject.CreateInstance<TMPro.TMP_Settings>();
+            var font = UnityEngine.ScriptableObject.CreateInstance<TMPro.TMP_FontAsset>();
+            StringAssert.Contains("The TMP Settings of TextMeshPro is missing", Assert.Throws<UnityEditor.Build.BuildFailedException>(
+                () => TacSim.Editor.TacSimStandaloneBuilder.RequireTextMeshPro(null, null)).Message);
+            StringAssert.Contains("The default font of TMP Settings", Assert.Throws<UnityEditor.Build.BuildFailedException>(
+                () => TacSim.Editor.TacSimStandaloneBuilder.RequireTextMeshPro(settings, null)).Message);
+            Assert.DoesNotThrow(() => TacSim.Editor.TacSimStandaloneBuilder.RequireTextMeshPro(settings, font));
+        }
+
+#if !UNITY_5_3_OR_NEWER // In the real editor this would start a build.
+        [Test]
+        public void TheBuildItselfChecksFor3DText()
+        {
+            string before = System.Environment.GetEnvironmentVariable("TACSIM_ALLOW_GRAYBOX");
+            System.Environment.SetEnvironmentVariable("TACSIM_ALLOW_GRAYBOX", "1");
+            try
+            {
+                var stop = Assert.Throws<UnityEditor.Build.BuildFailedException>(() => TacSim.Editor.TacSimStandaloneBuilder.ExecuteStandaloneBuild(
+                    UnityEditor.BuildTarget.StandaloneWindows64, System.IO.Path.Combine(System.IO.Path.GetTempPath(), "never-built", "client.exe")));
+                StringAssert.Contains("TMP Settings", stop.Message);
+            }
+            finally
+            {
+                System.Environment.SetEnvironmentVariable("TACSIM_ALLOW_GRAYBOX", before);
+            }
+        }
+#endif
+
+        [Test]
+        public void ABuildStopsAndNamesEveryMaterialWithoutItsShader()
+        {
+            UnityEngine.Material Named(string shader, string name) =>
+                new UnityEngine.Material(UnityEngine.Shader.Find(shader)) { name = name };
+            var good = Named("Universal Render Pipeline/Lit", "GoodSuit");
+            var materials = new[] { good, Named("Hidden/InternalErrorShader", "BadSkin"), null, Named("Hidden/InternalErrorShader", "BadHair") };
+
+            string stop = Assert.Throws<UnityEditor.Build.BuildFailedException>(
+                () => TacSim.Editor.TacSimStandaloneBuilder.RequireShaders(materials, allowMissing: false)).Message;
+            StringAssert.Contains("2 material(s)", stop);
+            StringAssert.Contains("BadHair", stop);
+            StringAssert.Contains("BadSkin", stop);
+            StringAssert.DoesNotContain("GoodSuit", stop);
+            StringAssert.Contains("-AllowMissingShaders", stop);
+
+            Assert.DoesNotThrow(() => TacSim.Editor.TacSimStandaloneBuilder.RequireShaders(materials, allowMissing: true));
+            Assert.DoesNotThrow(() => TacSim.Editor.TacSimStandaloneBuilder.RequireShaders(new[] { good }, allowMissing: false));
+        }
+
+        [Test]
+        public void TheGlassOfAFreshCheckoutAsksForTheVariantThatTheBuildKeeps()
+        {
+            UnityEngine.Material runtime = UrpMaterialFactory.GetArmourglass("VariantTest", UnityEngine.Color.white);
+            // The editor turns premultiplied alpha on for a new material that still has this property on.
+            var saved = new UnityEngine.Material(UrpMaterialFactory.FindSafeLitShader()) { name = "KeepAlive" };
+            saved.SetFloat("_BlendModePreserveSpecular", 1f);
+            saved.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+            Assert.Throws<UnityEditor.Build.BuildFailedException>(
+                () => TacSim.Editor.VerticalSliceSceneBuilder.RequireSameVariant(saved, runtime));
+
+            UrpMaterialFactory.MakeGlass(saved);
+            Assert.AreEqual(0f, saved.GetFloat("_BlendModePreserveSpecular"));
+            CollectionAssert.AreEqual(new[] { "_SURFACE_TYPE_TRANSPARENT" }, saved.shaderKeywords);
+            Assert.DoesNotThrow(() => TacSim.Editor.VerticalSliceSceneBuilder.RequireSameVariant(saved, runtime));
+
+            saved.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+            Assert.Throws<UnityEditor.Build.BuildFailedException>(
+                () => TacSim.Editor.VerticalSliceSceneBuilder.RequireSameVariant(saved, runtime));
+        }
+
+        [Test]
         public void Security_P2_CLIENT_9_NonExitCommandInterpolation_ControlChars_AndStrictTokenAllowlists()
         {
             // 1. MushWsClient.SendLine rejects C0/DEL/C1 control characters centrally; BuildLineCommand strips them.
