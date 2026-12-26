@@ -3,20 +3,21 @@
   // palette. It says what the act does, over whatever window is open. The window of the button can be closed by now, so
   // it has a button too.
   import type { GameApp } from "$lib/game.svelte";
-  import { leavesNext, leavingWords, utcNow, voyageOf } from "$lib/tacsim/departure";
+  import { leavesAtOnce, leavingWords, utcNow, voyageOf } from "$lib/tacsim/departure";
   import { passageFor, passageShown } from "$lib/tacsim/passage";
-  import { FLEET_FEED, sailingPlan } from "$lib/tacsim/sailingPlan";
+  import { FLEET_FEED } from "$lib/tacsim/sailingPlan";
   import SecondPressLine from "./SecondPressLine.svelte";
 
   let { app }: { app: GameApp } = $props();
   const waiting = $derived(app.twice.waiting);
+  const asked = $derived(voyageOf(waiting?.sends ?? ""));
+  // No other window may show the plan that a departure goes on.
+  $effect(() => (asked?.filed ? app.portFeeds.show(FLEET_FEED, ["hulls"]) : undefined));
+  const atOnce = $derived(asked?.filed ? leavesAtOnce(app.portFeeds.view(FLEET_FEED, "hulls")) : true);
   /** The voyage of a departure that waits, when it begins at this berth: only then are the figures of its own leg. */
-  const voyage = $derived.by(() => {
-    const it = voyageOf(waiting?.sends ?? "");
-    return it?.filed && !leavesNext(sailingPlan(app.portFeeds.view(FLEET_FEED, "hulls"))) ? null : it;
-  });
+  const voyage = $derived(atOnce === null ? null : asked);
   $effect(() => (voyage ? app.portFeeds.show(...passageShown(voyage)) : undefined));
-  const figures = $derived(voyage ? leavingWords(passageFor(app.portFeeds, voyage), utcNow(), voyage.hasHour) : "");
+  const figures = $derived(voyage ? leavingWords(passageFor(app.portFeeds, voyage), utcNow(), voyage.hasHour, atOnce ?? false) : "");
   /** A key that is held down on a button presses it again and again: that is no second press. */
   function holdBack(ev: KeyboardEvent): void {
     if (waiting && ev.repeat && (ev.key === "Enter" || ev.key === " ") && ev.target instanceof HTMLButtonElement) ev.preventDefault();

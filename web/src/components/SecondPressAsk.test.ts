@@ -4,7 +4,7 @@ import { cleanup, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { sampledHulls, shipWith } from "$lib/fixtures/hulls";
+import { buy, planOf, sampledHulls, shipWith, step } from "$lib/fixtures/hulls";
 import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { GATHER_MS, PASSAGE_FEED } from "$lib/stores/portFeeds.svelte";
 import SecondPressAsk from "./SecondPressAsk.svelte";
@@ -69,17 +69,39 @@ it("sends a line that the player typed at once", () => {
 
 it("gives a filed departure the figures of this berth only when no other departure comes first", async () => {
   const planned = sampledHulls("port_fleet_plan") as { data: unknown };
-  for (const [hulls, figures] of [[shipWith(), true], [planned.data, false]] as const) {
+  // While she does not leave at once, nobody can say when she arrives.
+  const later = `At her load now: ${FIGURES.replace(", there about 14:30 UTC today", "")}`;
+  const buys = step(1, "buy 2 metals", buy("metals", 2));
+  for (const [hulls, figures] of [
+    [shipWith(), FIGURES], [shipWith(planOf([])), FIGURES], [planned.data, null],
+    [shipWith(planOf([buys])), later], [shipWith(planOf([], { state: "paused" })), later],
+  ] as const) {
     const server = atBerth(hulls);
-    server.app.portFeeds.show("port.fleet", ["hulls"]);
-    await pass();
     server.app.press("+ship/order depart ceres");
+    // One answer has the plan, and the next one the passage.
+    await pass();
     await pass();
     expect(screen.getByRole("status").textContent).toContain("she leaves by herself when it is due");
-    expect(screen.queryByText(FIGURES) !== null).toBe(figures);
-    expect(server.asked.some((ask) => ask.feed === PASSAGE_FEED)).toBe(figures);
+    expect(screen.queryByText(/of 108 t of fuel/)?.textContent ?? null).toBe(figures);
+    expect(server.asked.some((ask) => ask.feed === PASSAGE_FEED)).toBe(figures !== null);
     server.app.press("+ship/order depart ceres");
     expect(server.commands).toEqual(["+ship/order depart ceres"]);
     cleanup();
   }
+});
+
+it("shows no figures by a plan that changed while no window showed it", async () => {
+  const server = atBerth(shipWith());
+  const { portFeeds } = server.app;
+  const close = portFeeds.show("port.fleet", ["hulls"]);
+  await pass();
+  close();
+  const planned = sampledHulls("port_fleet_plan") as { data: unknown };
+  server.frames["port.fleet"] = { ...server.frames["port.fleet"], hulls: planned.data };
+  server.change("port.fleet/hulls");
+  server.app.press("+ship/order depart ceres");
+  await pass();
+  await pass();
+  expect(screen.getByRole("status").textContent).toContain("she leaves by herself when it is due");
+  expect(server.asked.map((ask) => ask.feed)).toEqual(["port.fleet", "port.fleet"]);
 });

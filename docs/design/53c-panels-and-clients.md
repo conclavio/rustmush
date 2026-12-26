@@ -1912,7 +1912,9 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - **Before a departure each client shows one line of figures** from `port.passage`, in the words of
   `fixtures/passage.json`: the port, how long it takes, when she is there, and what it takes of her fuel and
   provisions. The second press matches the command and not the figures, and the question does not wait for them. They are
-  left out when another departure on the plan comes first, since they would be those of another leg.
+  left out when another departure on the plan comes first, since they would be those of another leg, and while the plan
+  has not been read again after a change. When the plan stands still or has any other order first, the line has no time of
+  arrival and starts with "At her load now".
 - **The loops are back,** and with them each button that queues a run, on one desk where it is checked. The switch that hid
   them (B-002) is gone. A loop shows only when she can clear for its first port. What the ports after it clear for, the
   check of the whole plan says.

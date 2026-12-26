@@ -11,7 +11,7 @@ import { leavingWords, voyageOf } from "./departure";
 import { destinationsIn, destinationsOf, leavesFrom, nextPort, passageFor, passageOfView, passageShown, showPassages } from "./passage";
 
 type Row = Record<string, unknown>;
-interface Case { name: string; sample: string; set?: Row; drop?: string[]; says: Row; now_utc?: number; has_hour?: boolean; leaves?: string }
+interface Case { name: string; sample: string; set?: Row; drop?: string[]; says: Row; now_utc?: number; has_hour?: boolean; at_once?: boolean; leaves?: string }
 const { cases } = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/passage.json"), "utf8")) as { cases: Case[] };
 
 function sampled(file: string, set: Row = {}, drop: readonly string[] = []): SectionView {
@@ -33,8 +33,8 @@ describe("the words of a passage", () => {
     expect({ tag, supplies, time, reason, advice, short: [it.tankShortT, it.storesShortDays] }).toEqual(says);
   });
 
-  it.each(cases.filter((it) => it.leaves !== undefined))("before she leaves: $name", ({ sample: file, set, drop, now_utc, has_hour, leaves }) => {
-    expect(leavingWords(passageOfView(sampled(file, set, drop)), now_utc!, has_hour!)).toBe(leaves);
+  it.each(cases.filter((it) => it.leaves !== undefined))("before she leaves: $name", ({ sample: file, set, drop, now_utc, has_hour, at_once, leaves }) => {
+    expect(leavingWords(passageOfView(sampled(file, set, drop)), now_utc!, has_hour!, at_once)).toBe(leaves);
   });
 
   it("knows the voyage that a line begins", () => {

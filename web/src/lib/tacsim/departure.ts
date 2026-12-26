@@ -4,8 +4,9 @@
 // twins are Unity's `TacSimPassage.LeavingWords` and the terminal's `Passage::leaving_words`, and `fixtures/passage.json`
 // has the same words for all three.
 
+import type { SectionView } from "../stores/portFeeds.svelte";
 import type { Passage, Voyage } from "./passage";
-import type { SailingPlan } from "./sailingPlan";
+import { sailingPlan } from "./sailingPlan";
 import { IC_RATE } from "./trade";
 
 const DAY_SECS = 86_400;
@@ -28,12 +29,23 @@ export function voyageOf(line: string): Departing | null {
   return { to, via: after("via="), throttle: Number(after("throttle=")) || null, hasHour: after("at=") !== null, filed };
 }
 
-/** Whether a new departure would begin at this berth: the plan was read, and none is on it yet. */
-export const leavesNext = (plan: SailingPlan): boolean =>
-  plan.free !== null && !plan.steps.some((step) => step.what["kind"] === "depart");
+/**
+ * Whether a new departure on the plan of `hulls` would leave this berth at once. False when the plan stands still or has
+ * another order first. Null when it would begin at another berth, or when nobody can say: a view that is old may lack a
+ * departure that was filed since.
+ */
+export function leavesAtOnce(hulls: SectionView): boolean | null {
+  const plan = sailingPlan(hulls);
+  const old = hulls.state === "data" && hulls.old;
+  if (old || plan.free === null || plan.steps.some((step) => step.what["kind"] === "depart")) return null;
+  return plan.steps.length === 0 && ["", "running"].includes(plan.state);
+}
 
-/** One line of figures, or "" while the port or the time is unknown. */
-export function leavingWords(it: Passage, nowUtc: number, hasHour: boolean): string {
+/**
+ * One line of figures, or "" while the port or the time is unknown. When she does not leave `atOnce`, nobody can say when
+ * she arrives, and the orders before it can change her load.
+ */
+export function leavingWords(it: Passage, nowUtc: number, hasHour: boolean, atOnce = true): string {
   if (!it.toName || it.icSecs === null || !it.time) return "";
   const there = Math.floor(nowUtc + it.icSecs / IC_RATE);
   const days = Math.floor(there / DAY_SECS) - Math.floor(nowUtc / DAY_SECS);
@@ -44,7 +56,7 @@ export function leavingWords(it: Passage, nowUtc: number, hasHour: boolean): str
     ...(it.crewDays === null || it.storesDays === null ? [] : [`${it.crewDays} of ${it.storesDays} d of provisions`]),
   ];
   return [
-    `${it.toName}: ${it.time}${hasHour ? "" : `, there about ${hour} UTC ${day}`}.`,
+    `${atOnce ? "" : "At her load now: "}${it.toName}: ${it.time}${hasHour || !atOnce ? "" : `, there about ${hour} UTC ${day}`}.`,
     ...(takes.length > 0 ? [`Takes ${takes.join(" and ")}.`] : []),
     ...(it.dutyText ? [`Duty about ${it.dutyText}.`] : []),
   ].join(" ");

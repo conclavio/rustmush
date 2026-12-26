@@ -135,6 +135,25 @@ it("files the departure of the desk whole on a second press, and says first what
   expect(server.commands).toEqual(["+ship/order check depart ceres", "+ship/order file rev=3 from=ceres depart ceres"]);
 });
 
+it("gives a departure behind another order of the run no time of arrival", async () => {
+  const server = loadedDray({ burn_t: 50, tank_t: 108, total_ic_secs: 347_044 });
+  server.frames["port.fleet"] = { ...server.frames["port.fleet"], hulls: shipWith(), params: { sections: ["hulls"] } };
+  const { app } = server;
+  app.tacsim.openModal("sailing");
+  render(TacsimPortModals, { props: { app, onCmd: () => {} } });
+  await pass();
+  app.planDraft.start("Run", ["+ship/order stop", "+ship/order depart ceres"]);
+  const row = { refused_text: null, forecast: null };
+  const orders = [
+    { ...row, number: 1, typed_text: "stop", summary: "stop", what: { kind: "stop" } },
+    { ...row, number: 2, typed_text: "depart ceres", summary: "depart for Ceres Freeport", what: { ...depart("ceres"), when: "now" } },
+  ];
+  const answer = { schema: { id: "port.plan", version: 1 }, act: "check", act_kind: "ending", filed: false, refused_text: null, refused_count: 0, rev: 3, from: { venue: "ceres" }, orders };
+  server.deliver("panel", { feed: "port.plan", kind: "keyframe", data: answer });
+  await pass();
+  expect(screen.getByLabelText("departure to file").textContent).toMatch(/^At her load now: Ceres Freeport: 4\.0 IC days, ~4h 01m real\. Takes 50 of 108 t/);
+});
+
 it("asks again when the captain has come aboard, and lets them leave", async () => {
   const server = loadedDray({ tank_short_t: 0, tank_t: 80, throttle_that_fits: null, depart_blocked_text: "You undock from aboard the Lark." });
   const { app } = server;
