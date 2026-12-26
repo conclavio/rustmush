@@ -16969,6 +16969,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(2, s2Needs.Count);
                 Assert.AreEqual("provisions", s2Needs[0].CommoditySlug);
                 Assert.AreEqual("propellant", s2Needs[1].CommoditySlug);
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":0,""cargo_limit_kg"":100000,""tank_kg"":74000,""tank_limit_kg"":80000,""stores_days"":36,""stores_limit_days"":120,""items"":[]}}}"));
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageObjectiveRoom(hud.QuestJournal.LatestPanel.Active[0], out string reportRoom));
+                Assert.AreEqual("room.c05_registry", reportRoom);
                 var c2 = JsonNode.NewObject();
                 c2["key"] = JsonNode.FromString($"{packId}/{entryNames[4]}");
                 c2["title"] = JsonNode.FromString(entries[entryNames[4]]["def"]["title"].AsString());

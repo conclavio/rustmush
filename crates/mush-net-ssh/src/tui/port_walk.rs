@@ -14259,7 +14259,7 @@ mod tests {
                 "stowage": {
                     "cargo_kg": 0,
                     "max_cargo_kg": 100000,
-                    "reaction_kg": 0,
+                    "reaction_kg": 2000,
                     "max_reaction_kg": 80000,
                     "stores_days": 10,
                     "stores_limit_days": 120
@@ -14305,7 +14305,8 @@ mod tests {
         assert!(jump.consumed);
         assert_eq!(st.trade_subtab, 0);
         assert_eq!(st.asks[st.cursor_row].listing_id, 12);
-        assert_eq!(st.active_trade_qty_setting(), 5);
+        // Two tonnes are in the tank.
+        assert_eq!(st.active_trade_qty_setting(), 3);
 
         // Step 6 metals loaded in hold -> narrows to SELL and auto-opens Sell Bids tab (#22)
         st.observe_port_trade(
