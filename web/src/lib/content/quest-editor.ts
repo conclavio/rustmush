@@ -39,6 +39,8 @@ export const OBJECTIVE_KINDS = [
   "contact",
   "paid_passage",
   "survey",
+  "prospecting_license",
+  "rig_aboard",
 ] as const;
 
 export type ObjectiveKind = (typeof OBJECTIVE_KINDS)[number];
@@ -139,7 +141,9 @@ function serializeObjective(
     case "coop_enrolment":
       return { kind: "coop_enrolment" };
     case "survey_commission":
-      return { kind: "survey_commission" };
+    case "prospecting_license":
+    case "rig_aboard":
+      return { kind: obj.kind };
     case "trade":
       return {
         commodity: obj.commodity,
