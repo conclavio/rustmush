@@ -148,11 +148,24 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "[Q] Buy License", "[Q] Lease Rig" }, Hall(0));
             CollectionAssert.AreEqual(new[] { "[Q] Lease Rig" }, Hall(1));
             CollectionAssert.IsEmpty(Hall(2));
-            // A ship that can carry a rig and has none is offered one without a quest too.
+            // A ship that can carry a rig and has none is offered one without a quest too. Ashore no room says which rigs she
+            // has, so what was heard aboard holds.
+            void AshoreAfter(params (int, string)[] rigs)
+            {
+                Journal.ObserveRoomRigs(rigs);
+                _trade.StandAboard("#411", docked: true, settledPad: false, port: "ceres_port");
+                Journal.ObserveRoomRigs(null);
+                _trade.StandAshore();
+            }
             Ship("docked", "ceres_port");
+            CollectionAssert.IsEmpty(Hall(2), "nobody has said");
+            AshoreAfter();
             CollectionAssert.AreEqual(new[] { "License & Rig" }, Hall(2));
-            Journal.ObserveRoomRigs(new[] { (1, "bay") });
+            AshoreAfter((1, "bay"));
             CollectionAssert.IsEmpty(Hall(2));
+            AshoreAfter();
+            _trade.NoteLease();
+            CollectionAssert.IsEmpty(Hall(2), "she has one since then");
         }
 
         [Test]
@@ -552,6 +565,9 @@ namespace TacSim.Tests
             _sent.Clear();
             _coord.ExecutePlayerCommand(TacSimQuestJournal.OpenFitOut);
             Assert.IsNotNull(_coord.Hud.DetailModalButton(TacSimDetailLicense.Buy));
+            Assert.IsNull(_coord.Hud.DetailModalButton("Lease Surface Rig"), "nobody has said that she has none");
+            _coord.Hud.QuestJournal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.FitOut, 1));
+            _coord.ExecutePlayerCommand(TacSimQuestJournal.OpenFitOut);
             Assert.IsTrue(_coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
             CollectionAssert.AreEqual(new[] { "+tv/lease" }, _sent);
             Assert.IsTrue(_coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
@@ -653,6 +669,23 @@ namespace TacSim.Tests
             _server.Client.PumpMainThread();
             Assert.IsNotNull(_coord.SurfaceStage.TerrainGrid);
             StringAssert.StartsWith("Rig 1 is sounding", Next());
+        }
+
+        /// <summary>A lease that is signed ends what was heard of an empty bay, so nobody is offered a second one.</summary>
+        [Test]
+        public void ASignedLeaseEndsTheOfferOfTheHall()
+        {
+            OpenClient();
+            ShipSays("docked");
+            _server.Change("port.trade/ship");
+            Follow();
+            Aboard("airlock", "dock", rigs: "[]");
+            Trade.StandAshore();
+            Assert.IsTrue(Trade.IsBayEmpty);
+            _server.Client.SendLine("+tv/lease");
+            Assert.IsTrue(Trade.IsBayEmpty, "that reads the terms");
+            _server.Client.SendLine("+tv/lease go");
+            Assert.IsFalse(Trade.IsBayEmpty);
         }
 
         /// <summary>The server says that she has settled a moment after the crew hears it, and from then on nothing says that she is due.</summary>

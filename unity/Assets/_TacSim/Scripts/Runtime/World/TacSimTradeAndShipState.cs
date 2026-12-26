@@ -565,6 +565,19 @@ namespace TacSim.World
         public bool IsOnPad => IsAboard && BerthState == "settled";
         /// <summary>The rigs of the ship where the player is.</summary>
         public TacSimRigBoard Rigs { get; } = new TacSimRigBoard();
+        /// <summary>The ship whose bay was empty when a room aboard last said it.</summary>
+        private string _emptyBayOf = string.Empty;
+        /// <summary>No rig is in the bay of the ship that the player commands. Ashore no room says it, and what was heard aboard holds.</summary>
+        public bool IsBayEmpty => Rigs.IsKnown ? Rigs.NoneAboard : ShipHullId.Length > 0 && _emptyBayOf == ShipHullId;
+
+        /// <summary>A lease was signed or handed back, so what was heard of the bay is old.</summary>
+        public void NoteLease()
+        {
+            if (_emptyBayOf.Length == 0) return;
+            _emptyBayOf = string.Empty;
+            OnStateChanged?.Invoke();
+        }
+
         /// <summary>What to know before a flight to this port when no rig is aboard, or nothing.</summary>
         internal string RigWarning(string port) => Rigs.NoneAboard && TacSimReference.SiteIds.Contains(port) ? TacSim.UI.TacSimPadRule.NoRigForSite : string.Empty;
 
@@ -5523,6 +5536,7 @@ namespace TacSim.World
             bool wasAboard = IsAboard && hull == _aboardHullId;
             IsAboard = true;
             _aboardHullId = hull;
+            if (Rigs.IsKnown) _emptyBayOf = Rigs.NoneAboard ? hull : string.Empty;
             _roomPlace = (docked, settledPad, (port ?? string.Empty).Trim());
             if (_roomPlace.Port.Length > 0) AboardDockedPortHint = _roomPlace.Port;
             bool atBerth = docked || settledPad;
@@ -5664,6 +5678,7 @@ namespace TacSim.World
             AtBerth = true;
             IsAboard = false;
             _aboardHullId = string.Empty;
+            _emptyBayOf = string.Empty;
             ClearVoyageState();
             _hasHydratedPortTradeBaseline = false;
             _hasShipBaseline = false;

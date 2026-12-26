@@ -1193,6 +1193,8 @@ namespace TacSim.Core
             {
                 Hud?.BookedPassenger.LineSent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
+                if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    line.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) TradeState?.NoteLease();
             };
             _ws.OnCommandRejected += reason =>
             {
@@ -4272,7 +4274,7 @@ namespace TacSim.Core
         private void ShowFitOut()
         {
             var actions = new List<(string, Action)> { (TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()) };
-            if (TradeState == null || !TradeState.Rigs.IsKnown || TradeState.Rigs.NoneAboard)
+            if (TradeState?.IsBayEmpty == true || Hud.QuestJournal?.Wants(TacSimQuestJournal.RigStep) == true)
                 actions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
             Hud.ShowDetailModal(
                 "PROSPECTING LICENSE & RIG LEASE",

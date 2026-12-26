@@ -5658,10 +5658,10 @@ namespace TacSim.UI
         /// <summary>Whether the ship where the player is has a vehicle bay. The scene of the ship knows it.</summary>
         internal Func<bool> ShipHasBay = () => true;
 
-        /// <summary>She can carry a rig to a landing site, and none is known to be in her bay.</summary>
+        /// <summary>She can carry a rig to a landing site, and she is known to have none.</summary>
         private bool HasProspectorWithoutRig =>
             _boundTradeState != null && _boundTradeState.ShipUnitId.IndexOf("dray_p", StringComparison.OrdinalIgnoreCase) >= 0 &&
-            (!_boundTradeState.Rigs.IsKnown || _boundTradeState.Rigs.NoneAboard);
+            _boundTradeState.IsBayEmpty;
 
         /// <summary>What the mining quest asks for on the pad, or nothing while a rig is at work.</summary>
         private void AddPadActButton(bool onBridge)
