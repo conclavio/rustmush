@@ -459,10 +459,10 @@ pub const NOTHING_BURNED: &str = " Nothing was burned.";
 pub const NOTHING_WRITTEN: &str = "Nothing was written.";
 /// **Doc 20 cut SM.2**: the arrival at a site, aboard (§1 beat 3): `{name}`, `{port}`.
 pub const SETTLES: &str = "{name} settles onto the pad at {port}.";
-/// After it aboard, with a rig in the bay that can scan: `{n}`, its slot.
-pub const SETTLES_RIG: &str = " Rig {n} is in the bay: +tv/{n} scan go sends it to work.";
-/// After it aboard a ship whose bay is empty.
-pub const SETTLES_NO_RIG: &str = " No rig is in the bay, so there is nothing to work here.";
+/// After it, to the one who commands her, with a rig in the bay that can scan: `{n}`, its slot.
+pub const SETTLES_RIG: &str = "Rig {n} is in the bay: +tv/{n} scan go sends it to work.";
+/// After it, to the one who commands her, with none of their rigs in the bay.
+pub const SETTLES_NO_RIG: &str = "No rig of yours is in the bay, so there is nothing to work here.";
 /// The arrival at a site for an absent tenant: `{hhmm}`, `{name}`, `{port}`. With the
 /// stores line it is the once-per-stay short-rations notice (decision 8).
 pub const SETTLED_NOTICE: &str = "{hhmm} UTC {name} settled on the pad at {port}.";
@@ -1037,25 +1037,34 @@ pub(crate) fn boundary_line(
     )
 }
 
-/// What a ship that lands at a site has to work with: her first rig, or an empty bay. Nothing for a
-/// ship without a bay, and for one whose vehicles carry no scanner.
-fn rig_tail(w: &World, hull: ObjId) -> String {
-    let Some(view) = hull_view(w, hull).filter(|view| view.bay().is_some()) else {
-        return String::new();
+/// Tell the one who commands `hull`, when they are aboard, what they have to work with at the site
+/// where she landed: their first rig, or an empty bay. Nobody else hears of their rigs. Nothing for a
+/// ship without a bay, and for vehicles without a scanner.
+pub(crate) fn tell_landed_rig(ctx: &mut Ctx<'_>, hull: ObjId) {
+    let w = &*ctx.w;
+    // `+tv/<n>` acts on the ship of the reader's own helm.
+    let Some(pilot) = crate::port::coop::helm_holder(w, hull).filter(|pilot| {
+        aboard(w, hull, *pilot)
+            && crate::port::coop::helm_of(w, *pilot).is_some_and(|helm| helm.hull == hull)
+    }) else {
+        return;
     };
-    let mut aboard = crate::port::tv::live_on_hull(w, hull);
-    aboard.retain(|rig| crate::port::tv::in_bay_of(w, &view, rig.tv));
-    if aboard.is_empty() {
-        return SETTLES_NO_RIG.to_owned();
-    }
-    aboard
+    let Some(view) = hull_view(w, hull).filter(|view| view.bay().is_some()) else {
+        return;
+    };
+    let mut rigs = crate::surface::act::operator_rigs(w, pilot);
+    rigs.retain(|rig| crate::port::tv::in_bay_of(w, &view, rig.tv));
+    let line = if rigs.is_empty() {
+        SETTLES_NO_RIG.to_owned()
+    } else if let Some(rig) = rigs
         .iter()
-        .filter(|rig| crate::surface::act::rig_scanner_id(w, rig.tv).is_some())
-        .map(|rig| rig.slot)
-        .min()
-        .map_or_else(String::new, |slot| {
-            SETTLES_RIG.replace("{n}", &slot.to_string())
-        })
+        .find(|rig| crate::surface::act::rig_scanner_id(w, rig.tv).is_some())
+    {
+        SETTLES_RIG.replace("{n}", &rig.slot.to_string())
+    } else {
+        return;
+    };
+    ctx.out.sys_to_actor(pilot, "tacsim", line);
 }
 
 /// [`DOCKS`] and [`ARRIVAL_NOTICE`] (without its time) for a hull's arrival: the
@@ -1095,9 +1104,8 @@ pub(crate) fn arrival_lines(w: &World, journey: &mush_sim::CarrierJourney) -> (S
         };
         let tail = stores.map_or_else(String::new, |line| format!(" {line}"));
         let settles = format!(
-            "{}{tail}{}",
-            SETTLES.replace("{name}", &name).replace("{port}", &port),
-            rig_tail(w, hull)
+            "{}{tail}",
+            SETTLES.replace("{name}", &name).replace("{port}", &port)
         );
         let notice = format!(
             "{}{tail}",

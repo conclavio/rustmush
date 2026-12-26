@@ -420,10 +420,19 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
     assert_eq!(ambient(&rig, actor)["rigs"], in_bay);
     open_ahuna(&mut rig);
     let hull = ObjId(hull.hull);
+    let guest = rig.tw.spawn_player("Guest");
+    let room = rig.tw.world().get(actor).unwrap().location.unwrap();
+    teleport(&mut rig.tw, guest, room);
     let ticket = file_and_launch(&mut rig, actor, hull, "+ship/undock ahuna");
     let events = to_ic(&mut rig, ticket.plan.depart_ic + ticket.plan.total_s);
     let heard = said(&rig.tw, &events, actor);
-    assert!(heard.contains(&SETTLES_RIG.replace("{n}", "1")), "{heard}");
+    let rig_line = SETTLES_RIG.replace("{n}", "1");
+    assert!(heard.contains(&rig_line), "{heard}");
+    let heard = said(&rig.tw, &events, guest);
+    assert!(
+        heard.contains("settles onto the pad at Ahuna Flank.") && !heard.contains(&rig_line),
+        "{heard}"
+    );
     warm(&mut rig);
     let pad = ambient(&rig, actor);
     assert_eq!((&pad["settled_pad"], &pad["rigs"]), (&json!(true), &in_bay));
@@ -447,9 +456,6 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
     let out_there = json!([{"slot": 1, "state": "out"}]);
     assert_eq!(ambient(&rig, actor)["rigs"], out_there);
     // A guest aboard is told nothing of rigs.
-    let guest = rig.tw.spawn_player("Guest");
-    let room = rig.tw.world().get(actor).unwrap().location.unwrap();
-    teleport(&mut rig.tw, guest, room);
     assert_eq!(ambient(&rig, guest)["settled_pad"], true);
     assert_eq!(ambient(&rig, guest).get("rigs"), None);
 
