@@ -39,15 +39,15 @@ namespace TacSim.Tests
         }
 
         /// <summary>The server's frame at an instant of a tank that drives north at a steady speed.</summary>
-        private static JsonNode Frame(int tMs, float speedKph = SpeedKph, float? northM = null, int match = 7, int? timeLeftMs = null)
+        private static JsonNode Frame(int tMs, float speedKph = SpeedKph, float? northM = null, int match = 7, int? timeLeftMs = null, string tempo = "alert")
         {
             float north = northM ?? 300f + speedKph / 3.6f * tMs / 1000f;
             return JsonNode.Parse(string.Format(CultureInfo.InvariantCulture,
                 "{{\"seated\":true,\"match\":{3},\"unit\":42,\"callsign\":\"RA\",\"party\":\"R\",\"unit_type\":\"tacsim.unit.line_tank\"," +
-                "\"power\":\"online\",\"tempo\":\"alert\",\"turn_rate_mdeg_s\":30000,\"max_speed_kph\":54,\"reverse_kph\":20," +
+                "\"power\":\"online\",\"tempo\":\"{5}\",\"turn_rate_mdeg_s\":30000,\"max_speed_kph\":54,\"reverse_kph\":20," +
                 "\"heading_mdeg\":0,\"speed_kph\":{0},\"x_cm\":60000,\"y_cm\":{1},\"t_ms\":{2},{4}\"contacts\":[],\"weapons\":[],\"sections\":[]}}",
                 Mathf.RoundToInt(speedKph), Mathf.RoundToInt(north * 100f), tMs, match,
-                timeLeftMs.HasValue ? $"\"time_left_ms\":{timeLeftMs}," : string.Empty));
+                timeLeftMs.HasValue ? $"\"time_left_ms\":{timeLeftMs}," : string.Empty, tempo));
         }
 
         private float DrawnNorth => _arena.PlayerRig.Root.transform.position.z;
@@ -82,6 +82,23 @@ namespace TacSim.Tests
             Assert.LessOrEqual(back, 0.001f, "the drawn tank went back while it drove forward");
             Assert.AreEqual(300f + SpeedKph / 3.6f * 6f, DrawnNorth, 3f, "it must still follow the server");
             Assert.LessOrEqual(_largestStepOfAFrame, 0.001f, "a frame by itself must not move the drawn tank");
+        }
+
+        [Test]
+        public void AFastTankIsNotDrawnBackwardByAFrameThatIsSecondsLate()
+        {
+            const float fast = 108f;
+            float back = LargestStepBack(new[]
+            {
+                (0, Frame(0, fast, tempo: "quiet")), (1000, Frame(1000, fast, tempo: "quiet")),
+                // Two seconds late, and the next frame is still late when it follows at once.
+                (4000, Frame(2000, fast, tempo: "quiet")), (4100, Frame(3000, fast, tempo: "quiet")),
+                (5000, Frame(5000, fast, tempo: "quiet")),
+                // Late again, and now the pulse is short and the tank is slower.
+                (7500, Frame(6000, 54f, 480f, tempo: "engaged")), (8000, Frame(8000, 54f, 510f, tempo: "engaged")),
+            }, 9000);
+            Assert.LessOrEqual(back, 0.001f, "the drawn tank went back while it drove forward");
+            Assert.AreEqual(525f, DrawnNorth, 3f, "it must still follow the server");
         }
 
         [Test]
