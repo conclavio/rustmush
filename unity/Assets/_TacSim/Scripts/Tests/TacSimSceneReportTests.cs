@@ -154,6 +154,32 @@ namespace TacSim.Tests
             }
         }
 
+        // Playtest 32: the server tells the real throttle, and a frame comes every five seconds of a passage.
+        [Test]
+        public void AFrameOnAPassageLeavesTheFlameAndTheShipToThePhaseOfTheBurn()
+        {
+            var space = _root.AddComponent<SpaceFlightController>();
+            space.BuildSpaceStage(null);
+            Transform plume = Part("FusionDrivePlume");
+            float LengthAfterAFrame(float progress)
+            {
+                space.SetOrbitalTransitCruise(true, "Stickney Yards", progress);
+                space.StepDepartureAndCruise(0.05f);
+                Vector3 size = plume.localScale;
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""ship"": { ""yaw_deg"": 65 }, ""yaw_deg"": 65, ""speed_mps"": 4000000, ""thrust_permille"": 1000 }"));
+                Assert.AreEqual(1000f, space.ThrottlePermille);
+                Assert.AreEqual(size, plume.localScale, "the frame does not set the full size again");
+                Assert.AreEqual(0f, Quaternion.Angle(space.PlayerShipTransform.rotation, Quaternion.Euler(0f, space.CurrentOrbitalShipYawDeg, 0f)), 0.1f);
+                space.StepDepartureAndCruise(0.05f);
+                Assert.IsTrue(plume.gameObject.activeSelf);
+                return plume.localScale.y;
+            }
+
+            float accel = LengthAfterAFrame(0.25f), turn = LengthAfterAFrame(0.5f), brake = LengthAfterAFrame(0.75f);
+            Assert.Less(turn, accel * 0.8f, "she turns end for end on a small flame");
+            Assert.Less(turn, brake * 0.8f);
+        }
+
         // B-567
         [Test]
         public void TheDriveFlameIsAConeThatFadesToBlackAtItsTip()
