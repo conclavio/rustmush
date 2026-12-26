@@ -1692,6 +1692,66 @@ fn sm11_a_plan_works_its_list_to_the_end() {
     no_refused_writes(&rig.tw);
 }
 
+/// **Each step of a plan is told when it begins**: after every fire, what the last `tv.status` said
+/// that the rig does is what its record holds, from the first mine to the unload and the end.
+#[test]
+fn each_step_of_a_plan_is_told() {
+    let mut rig = stocked();
+    let (pilot, _, tv, a, b) = read_two(&mut rig);
+    let line = format!("+tv/1 plan {},{}", a.addr, b.addr);
+    let _ = file_plan(&mut rig, pilot, tv, &line);
+    let mut shown = Value::Null;
+    let mut kinds: Vec<String> = Vec::new();
+    let mut steps = 0;
+    while busy(&mut rig.tw, tv) || !shown.is_null() {
+        steps += 1;
+        assert!(steps < 400, "the plan ends: {kinds:?}");
+        let at = next_instant(&mut rig, &[tv]);
+        // The act is due, its end is told, and what the plan starts next is told.
+        for target in [Some(at), None, None] {
+            let record = record_of(&mut rig.tw, tv).expect("the record");
+            let (events, queued) = match target {
+                Some(at) => advance_to(&mut rig, at),
+                None => fire(&mut rig),
+            };
+            for (to, event) in &events {
+                let OutputEvent::Panel { feed, data, .. } = event else {
+                    continue;
+                };
+                if feed.as_str() != tacsim::port::site_map::TV_STATUS_FEED
+                    || *to != Audience::Actor(pilot)
+                {
+                    continue;
+                }
+                let doing = data["rig"]["doing"].clone();
+                if doing != shown {
+                    kinds.push(doing["kind"].as_str().unwrap_or("-").to_owned());
+                }
+                shown = doing;
+            }
+            let holds = match (&record.act, &record.run) {
+                (Some(act), _) => Some((act.kind, act.started_ic, act.due_ic)),
+                (None, Some(run)) => {
+                    Some((ActKind::Mine, run.due_ic - i64::from(run.secs), run.due_ic))
+                }
+                (None, None) => None,
+            };
+            let told = holds.map_or(Value::Null, |(kind, from, due)| {
+                json!({ "kind": kind.word(), "started_ic": from, "due_ic": due })
+            });
+            for key in ["kind", "started_ic", "due_ic"] {
+                assert_eq!(shown[key], told[key], "{key} after {kinds:?}");
+            }
+            land_all(&mut rig, &queued);
+        }
+    }
+    for kind in ["mine", "drive", "recover", "unload"] {
+        assert!(kinds.iter().any(|told| told == kind), "{kind}: {kinds:?}");
+    }
+    assert_eq!(kinds.last().map(String::as_str), Some("-"), "{kinds:?}");
+    no_refused_writes(&rig.tw);
+}
+
 // ---------------------------------------------------------------------------
 // More helpers: the chart, the projection, the queue, the hold
 // ---------------------------------------------------------------------------

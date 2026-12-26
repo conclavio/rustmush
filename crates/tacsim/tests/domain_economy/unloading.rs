@@ -43,6 +43,7 @@ use tacsim::definitions::content::{DRAY_P, LANE_JSON, LANE_PACK};
 use tacsim::definitions::tools::{BatteryDef, ToolDef, tools_table};
 use tacsim::pack::{PackEntry, RulesPack, load_pack};
 use tacsim::port::licence::licence_key;
+use tacsim::port::site_map::TV_STATUS_FEED;
 use tacsim::port::tv::{
     ACT_FAILED, DUMP_EMPTY, MINE_CLAIMED, MINE_FORFEIT, QUEUED_LINE, RECOVER_THEN,
     RECOVER_THEN_PART, RECOVERED, RECOVERED_UNLOADING, TV_NOT_ABOARD, UNLOAD_NO_FIT,
@@ -3393,6 +3394,179 @@ fn sm8_the_unload_finish_counts_its_writes() {
     );
     assert_eq!(pool(&mut rig.tw, hop2, "metal_ore"), 0);
     assert_eq!(pool(&mut rig.tw, hop2, "ice_ore"), 0);
+    no_refused_writes(&rig.tw);
+}
+
+/// One fire, at `target` or at the next one, with what it queued landed: what each `tv.status` of it
+/// says that the rig does. Nobody but `who` hears one, save the house of its own drones.
+fn told(rig: &mut Rig, target: Option<i64>, who: ObjId) -> Vec<Value> {
+    let house = tacsim::port::yard::dispatchers(rig.tw.world());
+    let (events, queued) = match target {
+        Some(at) => advance_to(rig, at),
+        None => fire(rig),
+    };
+    land_all(rig, &queued);
+    events
+        .iter()
+        .filter_map(|(to, event)| match event {
+            OutputEvent::Panel { feed, data, .. } if feed.as_str() == TV_STATUS_FEED => {
+                Some((to, data))
+            }
+            _ => None,
+        })
+        .filter(|(to, _)| !matches!(to, Audience::Actor(dispatcher) if house.contains(dispatcher)))
+        .map(|(to, data)| {
+            assert_eq!(*to, Audience::Actor(who), "only the operator is told");
+            data["rig"]["doing"].clone()
+        })
+        .collect()
+}
+
+/// **A rig's operator is told when each act begins, with its start and its end, and when it ends**: a
+/// launch, a sounding, a run of two cycles, a scan from the drilling rig, a stop, a recover with the
+/// unload that follows it, and a launch that staff close. One frame each, and none while nothing
+/// changes. The due step of an act moves its rig, so it pushes a frame too, which says the same act.
+#[test]
+#[allow(clippy::too_many_lines)] // one rig's whole trip
+fn each_act_is_told_when_it_begins_and_when_it_ends() {
+    let mut rig = stocked();
+    let (pilot, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let staff = recovery_staff(&mut rig.tw);
+    let all = picks(&mut rig.tw);
+    let fair = fair7(&all);
+    let act = |kind: &str, from: i64, secs: i64| json!({ "kind": kind, "started_ic": from, "due_ic": from + secs });
+    // An act ordered now: told once, silent under way, then its due step and its end.
+    let through = |rig: &mut Rig, line: &str, kind: &str, secs: i64| {
+        let from = ic_now(&rig.tw);
+        let _ = act_go(rig, pilot, line);
+        let doing = act(kind, from, secs);
+        assert_eq!(told(rig, None, pilot), vec![doing.clone()], "{kind} begins");
+        assert!(told(rig, None, pilot).is_empty(), "{kind} goes on");
+        assert_eq!(
+            told(rig, Some(from + secs), pilot),
+            vec![doing],
+            "{kind} is due"
+        );
+        assert_eq!(told(rig, None, pilot), vec![Value::Null], "{kind} ended");
+        assert!(told(rig, None, pilot).is_empty(), "nothing after {kind}");
+    };
+    through(&mut rig, "+tv/1 launch go", "launch", 300);
+    to_cell(&mut rig, tv, fair.stand);
+    through(&mut rig, "+tv/1 sound quiet go", "sound", 1_200);
+
+    // A run: each cycle has its own times, and the second starts where the first ended.
+    let cycle_of = |from: i64, k: u8| json!({ "kind": "mine", "started_ic": from, "due_ic": from + 1_800, "k": k, "cycles": 2, "ore": "metal ore" });
+    let from = ic_now(&rig.tw);
+    let _ = act_go(&mut rig, pilot, "+tv/1 mine 2 go");
+    assert_eq!(told(&mut rig, None, pilot), vec![cycle_of(from, 1)]);
+    assert!(told(&mut rig, None, pilot).is_empty());
+    assert!(told(&mut rig, Some(from + 1_800), pilot).is_empty());
+    let second = cycle_of(from + 1_800, 2);
+    assert_eq!(told(&mut rig, None, pilot), vec![second.clone()]);
+    // A scan from the drilling rig is what it does now, and then the run is told again.
+    let at = ic_now(&rig.tw);
+    let _ = act_go(&mut rig, pilot, "+tv/1 scan go");
+    let scan = act("scan", at, 600);
+    assert_eq!(told(&mut rig, None, pilot), vec![scan.clone()]);
+    assert_eq!(told(&mut rig, Some(at + 600), pilot), vec![scan]);
+    assert_eq!(told(&mut rig, None, pilot), vec![second]);
+    assert!(told(&mut rig, Some(from + 3_600), pilot).is_empty());
+    assert_eq!(
+        told(&mut rig, None, pilot),
+        vec![Value::Null],
+        "the run ended"
+    );
+
+    // A stop is told at once, and lets the cycle in flight finish.
+    let from = ic_now(&rig.tw);
+    let _ = act_go(&mut rig, pilot, "+tv/1 mine 2 go");
+    assert_eq!(told(&mut rig, None, pilot), vec![cycle_of(from, 1)]);
+    let (_, queued) = command(&mut rig, pilot, "+tv/1 mine stop");
+    land_all(&mut rig, &queued);
+    assert_eq!(told(&mut rig, None, pilot), vec![cycle_of(from, 1)]);
+    assert!(told(&mut rig, None, pilot).is_empty());
+    assert!(told(&mut rig, Some(from + 1_800), pilot).is_empty());
+    assert_eq!(told(&mut rig, None, pilot), vec![Value::Null], "it stopped");
+
+    // The unload that follows a recover is told as soon as it has its own times.
+    let from = ic_now(&rig.tw);
+    let _ = act_go(&mut rig, pilot, "+tv/1 recover go");
+    let due = record_of(&mut rig.tw, tv)
+        .and_then(|record| record.act)
+        .expect("the recover")
+        .due_ic;
+    let recover = act("recover", from, due - from);
+    assert_eq!(told(&mut rig, None, pilot), vec![recover.clone()]);
+    assert_eq!(told(&mut rig, Some(due), pilot), vec![recover]);
+    let from = ic_now(&rig.tw) + 6;
+    assert_eq!(told(&mut rig, None, pilot), vec![Value::Null], "it is home");
+    let unload = act("unload", from, 600);
+    assert_eq!(told(&mut rig, None, pilot), vec![unload.clone()]);
+    assert_eq!(told(&mut rig, Some(from + 600), pilot), vec![unload]);
+    assert_eq!(
+        told(&mut rig, None, pilot),
+        vec![Value::Null],
+        "it is empty"
+    );
+
+    // Staff stop its work: the operator is told at once, and staff get no frame.
+    let from = ic_now(&rig.tw);
+    let _ = act_go(&mut rig, pilot, "+tv/1 launch go");
+    assert_eq!(told(&mut rig, None, pilot), vec![act("launch", from, 300)]);
+    let (_, queued) = command(&mut rig, staff, &format!("@tacsim/tv close #{}", tv.0));
+    land_all(&mut rig, &queued);
+    assert_eq!(
+        told(&mut rig, None, pilot),
+        vec![Value::Null],
+        "staff closed it"
+    );
+    no_refused_writes(&rig.tw);
+}
+
+/// **A crew member whose act staff cancel is told that it ended.** The act is the crew member's and the
+/// lease is the lessee's, so the rig is the lessee's again when staff close it: each of the two gets
+/// one frame that says that the rig does nothing, and the crew member's has no line of the lessee's.
+#[test]
+fn a_crew_members_act_that_staff_close_is_told_to_both() {
+    let mut rig = stocked();
+    let (lessee, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let staff = recovery_staff(&mut rig.tw);
+    let mate = rig.tw.spawn_player("Mate");
+    let _ = act_go(&mut rig, lessee, "+tv/1 launch go");
+    let mut record = record_of(&mut rig.tw, tv).expect("the launch");
+    let act = record.act.as_mut().expect("the launch");
+    act.operator = mate;
+    let launch = json!({ "kind": "launch", "started_ic": act.started_ic, "due_ic": act.due_ic });
+    put_record(&mut rig, record);
+    assert_eq!(told(&mut rig, None, mate), vec![launch]);
+    let (_, queued) = command(&mut rig, staff, &format!("@tacsim/tv close #{}", tv.0));
+    land_all(&mut rig, &queued);
+    let (events, queued) = fire(&mut rig);
+    land_all(&mut rig, &queued);
+    let ended: Vec<(Audience, Value)> = events
+        .into_iter()
+        .filter_map(|(to, event)| match event {
+            OutputEvent::Panel { feed, data, .. } if feed.as_str() == TV_STATUS_FEED => {
+                Some((to, data["rig"].clone()))
+            }
+            _ => None,
+        })
+        .filter(|(to, _)| [mate, lessee].map(Audience::Actor).contains(to))
+        .collect();
+    let to: Vec<&Audience> = ended.iter().map(|(to, _)| to).collect();
+    assert_eq!(
+        to,
+        vec![&Audience::Actor(mate), &Audience::Actor(lessee)],
+        "one frame each"
+    );
+    for (_, data) in &ended {
+        assert_eq!(data["doing"], Value::Null);
+        assert_eq!(data["act"], Value::Null);
+    }
+    assert_eq!(ended[0].1["log"], json!([]), "nothing of the lessee's log");
+    assert_ne!(ended[1].1["log"], json!([]), "the lessee reads the close");
     no_refused_writes(&rig.tw);
 }
 

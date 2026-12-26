@@ -4513,6 +4513,14 @@ impl Engine {
             }
         } else if announce {
             announce_room(&self.world, actor, " has reconnected.", out);
+            module::fire_conn_hook(
+                &self.registry,
+                &mut self.world,
+                out,
+                actor,
+                module::ConnTransition::Joined,
+                crate::action_state::TypedStateLens::Live(&self.action_state),
+            );
             if let Some(notice) = self.world.world_clock_freeze_notice(self.world.now()) {
                 out.to_actor(actor, OutputEvent::Sys(RichText::tag("system", notice)));
             }
