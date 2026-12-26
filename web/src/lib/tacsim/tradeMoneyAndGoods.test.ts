@@ -56,7 +56,7 @@ import {
 } from "./tradePlans";
 import { debtsOf, historyOf } from "../fixtures/heldFeeds";
 import { buy, depart, filedPlan, sell, step } from "../fixtures/hulls";
-import { planProfit } from "./sailingPlan";
+import { planProfit } from "./planProfit";
 
 type Json = Record<string, unknown>;
 

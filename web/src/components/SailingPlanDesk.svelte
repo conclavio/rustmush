@@ -2,7 +2,8 @@
   // The filed sailing plan in the trade window (doc 53 unit CL.33). `$lib/tacsim/sailingPlan` has its words.
   import type { GameApp } from "$lib/game.svelte";
   import type { SectionView } from "$lib/stores/portFeeds.svelte";
-  import { FLEET_FEED, planProfit, type SailingPlan } from "$lib/tacsim/sailingPlan";
+  import { planProfit } from "$lib/tacsim/planProfit";
+  import { FLEET_FEED, type SailingPlan } from "$lib/tacsim/sailingPlan";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
   import { type Act, whyOff } from "$lib/tacsim/squadFeeds";
   import PortSection from "./PortSection.svelte";

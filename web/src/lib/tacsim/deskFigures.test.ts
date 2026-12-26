@@ -49,7 +49,7 @@ import { bayJob, bayOf } from "../fixtures/heldFeeds";
 import { filedPlan, sell, step } from "../fixtures/hulls";
 import { portRef, postedBid } from "./reference";
 import type { OrderFacts } from "./worksDesk";
-import { planProfit } from "./sailingPlan";
+import { planProfit } from "./planProfit";
 import {
   compareGroundWashFamilies,
   decodePortTradeFeed,
