@@ -1174,11 +1174,25 @@ namespace UnityEngine
     {
         public bool enabled { get; set; } = true;
         public bool isTrigger { get; set; }
-        public Bounds bounds { get; set; }
+        public virtual Bounds bounds => default;
+        /// <summary>The box around it in the world. Turns are left out, as is what a parent does to a child.</summary>
+        protected Bounds Around(Vector3 center, Vector3 size) =>
+            new Bounds(transform.position + Vector3.Scale(center, transform.lossyScale), Vector3.Scale(size, transform.lossyScale));
     }
-    public class BoxCollider : Collider { public Vector3 center { get; set; } public Vector3 size { get; set; } = Vector3.one; }
+    public class BoxCollider : Collider
+    {
+        public Vector3 center { get; set; }
+        public Vector3 size { get; set; } = Vector3.one;
+        public override Bounds bounds => Around(center, size);
+    }
     public class SphereCollider : Collider { public Vector3 center { get; set; } public float radius { get; set; } = 0.5f; }
-    public class CapsuleCollider : Collider { public Vector3 center { get; set; } public float radius { get; set; } = 0.5f; public float height { get; set; } = 2f; }
+    public class CapsuleCollider : Collider
+    {
+        public Vector3 center { get; set; }
+        public float radius { get; set; } = 0.5f;
+        public float height { get; set; } = 2f;
+        public override Bounds bounds => Around(center, new Vector3(radius * 2f, height, radius * 2f));
+    }
     public class MeshCollider : Collider { public Mesh sharedMesh { get; set; } public bool convex { get; set; } }
 
     public class CharacterController : Collider

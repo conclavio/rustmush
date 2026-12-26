@@ -133,6 +133,19 @@ namespace TacSim.Character
             _bridgeHoloPitchDeg = 28f;
         }
 
+        private bool _walksByItself;
+        private bool _turnedOnWalk;
+        /// <summary>The character walks by itself, and the view turns behind it until the player turns the view.</summary>
+        public bool WalksByItself
+        {
+            get => _walksByItself;
+            set
+            {
+                if (value && !_walksByItself) _turnedOnWalk = false;
+                _walksByItself = value;
+            }
+        }
+
         private float _yawDeg = 0f;
         private float _pitchDeg = 16f;
         private float _bridgeHoloYawDeg = -34f;
@@ -502,6 +515,7 @@ namespace TacSim.Character
             {
                 if (UpdateRmbOrbitDragState(overUi))
                 {
+                    _turnedOnWalk = true;
                     float ySign = InvertY ? 1f : -1f;
                     _yawDeg += Input.GetAxis("Mouse X") * mouseSensitivity * 1.6f;
                     _pitchDeg = Mathf.Clamp(_pitchDeg + ySign * Input.GetAxis("Mouse Y") * mouseSensitivity * 1.3f, -22f, 68f);
@@ -518,6 +532,9 @@ namespace TacSim.Character
             {
                 _rmbOrbitDragging = false;
             }
+
+            if (WalksByItself && !_turnedOnWalk)
+                _yawDeg = Mathf.LerpAngle(_yawDeg, WalkFollowTarget.eulerAngles.y, 1f - Mathf.Exp(-2.5f * dt));
 
             Quaternion orbitRot = Quaternion.Euler(_pitchDeg, _yawDeg, 0f);
             Vector3 headCenter = WalkFollowTarget.position + Vector3.up * shoulderOffset.y;

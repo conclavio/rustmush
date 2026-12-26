@@ -19,7 +19,7 @@ namespace TacSim.Core
     /// &lt;-&gt; Multi-Hull Ship Interiors (Dray / Dray-P / Corvette) &lt;-&gt; 3D Orbital Flight, Zero-G Mining
     /// &amp; 60 Hz Docking &lt;-&gt; Planetary Surface Rovers &lt;-&gt; Live 6v6 Red vs Blue Arena.
     /// </summary>
-    public sealed class TacSimGameCoordinator : MonoBehaviour
+    public sealed partial class TacSimGameCoordinator : MonoBehaviour
     {
         public TacSimAssetCatalog AssetCatalog;
         public StationWorldController StationWorld;
@@ -354,6 +354,7 @@ namespace TacSim.Core
                     SyncTargetFrameForInteractable(Player.EffectiveTarget);
                 }
             };
+            Player.OnAutoWalkTakenOver += StopFootWalk;
             Player.OnSelectedTargetChanged += wi =>
             {
                 if (wi != null && Audio != null)
@@ -544,7 +545,9 @@ namespace TacSim.Core
             Hud.OnCloseReplayRequested += CloseActiveReplayOrObserver;
             Hud.OnEscapePressedWithNoModal += () =>
             {
-                if (ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk)
+                if (_footWalk.Active)
+                    StopFootWalk();
+                else if (ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk)
                     Player?.ClearSelectedTarget();
             };
             if (Hud.ReplayHud != null)
@@ -949,9 +952,14 @@ namespace TacSim.Core
             {
                 Hud.OpsDirectory.OnPlotStationRoomRequested += (roomId, autoWalk) => PlotStationWayfinderRoute(roomId, autoWalk);
                 Hud.OpsDirectory.OnPlotShipCompartmentRequested += (compId, autoWalk) => PlotShipWayfinderRoute(compId, autoWalk);
-                Hud.OpsDirectory.OnStepWayfinderWalkRequested += StepActiveWayfinderWalk;
+                Hud.OpsDirectory.OnStepWayfinderWalkRequested += () =>
+                {
+                    if (_footWalk.Active) StopFootWalk();
+                    else StartFootWalk();
+                };
                 Hud.OpsDirectory.OnClearWayfinderRequested += () =>
                 {
+                    StopFootWalk();
                     Wayfinder?.ClearRoute();
                     Hud.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
                 };
@@ -1022,6 +1030,7 @@ namespace TacSim.Core
                         case "ui:cycle_holo": CycleBridgeHoloTableMode(); break;
                         case "ui:toggle_overview": Hud.TacticalOverview?.ToggleVisible(); break;
                         case "ui:clear_wayfinder":
+                            StopFootWalk();
                             Wayfinder?.ClearRoute();
                             Hud.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
                             break;
@@ -1266,6 +1275,7 @@ namespace TacSim.Core
                         : "<color=#88CCFF>[AUDIO]</color> Master audio unmuted.");
             }
 
+            StepFootWalk();
             if (_stageDirector != null &&
                 (_stageDirector.CurrentStage == TacSimActiveStage.StationWalk ||
                  _stageDirector.CurrentStage == TacSimActiveStage.ShipInteriorWalk))
@@ -1301,7 +1311,11 @@ namespace TacSim.Core
 
             Vector3 pPos = Player != null ? Player.transform.position : StationWorld.GetRoomSpawnPosition(StationWorld.ActiveRoomEntryId);
             bool plotted = Wayfinder != null && Wayfinder.PlotStationRoute(StationWorld, StationWorld.ActiveRoomEntryId, targetRoomEntry, pPos, isQuestObjective);
-            if (!plotted) return;
+            if (!plotted)
+            {
+                SayNoWayOnFoot(targetRoomEntry);
+                return;
+            }
 
             if (Audio != null) Audio.PlayUiClick();
             Hud?.Minimap?.SnapToActiveStationFloor();
@@ -1312,17 +1326,21 @@ namespace TacSim.Core
             Hud?.AppendLogLine($"{tag} 3D trail active to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).");
 
             if (autoWalk)
-                StepActiveWayfinderWalk();
+                StartFootWalk();
         }
 
-        private void PlotShipWayfinderRoute(string targetComp, bool autoWalk)
+        private void PlotShipWayfinderRoute(string targetComp, bool autoWalk, bool isQuestObjective = false)
         {
             if (ShipInterior == null || string.IsNullOrEmpty(targetComp)) return;
             if (string.Equals(targetComp, ShipInterior.ActiveCompartmentId, StringComparison.OrdinalIgnoreCase)) return;
 
             Vector3 pPos = Player != null ? Player.transform.position : ShipInterior.GetCompartmentSpawnWorldPos(ShipInterior.ActiveCompartmentId);
-            bool plotted = Wayfinder != null && Wayfinder.PlotShipRoute(ShipInterior, ShipInterior.ActiveCompartmentId, targetComp, pPos);
-            if (!plotted) return;
+            bool plotted = Wayfinder != null && Wayfinder.PlotShipRoute(ShipInterior, ShipInterior.ActiveCompartmentId, targetComp, pPos, isQuestObjective);
+            if (!plotted)
+            {
+                SayNoWayOnFoot(targetComp);
+                return;
+            }
 
             if (Audio != null) Audio.PlayUiClick();
             Hud?.Minimap?.SnapToActiveStationFloor();
@@ -1330,33 +1348,7 @@ namespace TacSim.Core
             Hud?.AppendLogLine($"<color=#66EEFF>[WAYFINDER]</color> Ship deck trail active to <b>{MushProtocol.EscapeUnityRichText(Wayfinder.TargetDisplayName)}</b> ({Wayfinder.RemainingHops} hop{(Wayfinder.RemainingHops == 1 ? "" : "s")}).");
 
             if (autoWalk)
-                StepActiveWayfinderWalk();
-        }
-
-        private void StepActiveWayfinderWalk()
-        {
-            if (Wayfinder == null || !Wayfinder.HasActiveRoute) return;
-            if (Wayfinder.Scope == WayfinderScope.Station && StationWorld != null)
-            {
-                Hud?.Minimap?.SnapToActiveStationFloor();
-                var path = StationWorld.FindExitPath(StationWorld.ActiveRoomEntryId, Wayfinder.TargetId);
-                if (path != null && path.Count > 0)
-                {
-                    var first = _navWalker.PlanAndDispatchOne(NavWalkerScope.Station, _serverStationRoomEntry, path, Time.time);
-                    if (first.HasValue)
-                        DispatchNavHop(first.Value, 0.35f);
-                }
-            }
-            else if (Wayfinder.Scope == WayfinderScope.Ship && ShipInterior != null)
-            {
-                var path = ShipInterior.FindExitPath(ShipInterior.ActiveCompartmentId, Wayfinder.TargetId);
-                if (path != null && path.Count > 0)
-                {
-                    var first = _navWalker.PlanAndDispatchOne(NavWalkerScope.Ship, _serverShipCompartment, path, Time.time);
-                    if (first.HasValue)
-                        DispatchNavHop(first.Value, 0.35f);
-                }
-            }
+                StartFootWalk();
         }
 
         private void SyncTargetFrameForInteractable(WorldInteractable wi)
@@ -2121,8 +2113,7 @@ namespace TacSim.Core
                         out string nextShipCmd,
                         out int shipHops))
                 {
-                    Hud.SetQuestExitBreadcrumb(nextCompName, nextShipCmd, shipHops);
-                    Hud.QuestJournal.SetTrackerRouteBreadcrumb(nextCompName, nextShipCmd, shipHops);
+                    ShowQuestRoute(nextCompName, nextShipCmd, shipHops, currentComp, ShipInterior.QuestCompartmentOf(shipTarget));
                 }
                 else
                 {
@@ -2153,8 +2144,8 @@ namespace TacSim.Core
                     needsOriginExchangeFirst: needsOriginExchange,
                     needsShipExpedition: needsShipExpedition))
             {
-                Hud.SetQuestExitBreadcrumb(nextRoomName, nextCmd, hops);
-                Hud.QuestJournal?.SetTrackerRouteBreadcrumb(nextRoomName, nextCmd, hops);
+                StationWorld.TryResolveLocalQuestRoom(targetRoomEntry, needsOriginExchange, needsShipExpedition, out string goalRoom, out _);
+                ShowQuestRoute(nextRoomName, nextCmd, hops, currentRoom, goalRoom);
             }
             else
             {
@@ -3065,6 +3056,7 @@ namespace TacSim.Core
 
                     if (rebuiltGeometry)
                     {
+                        StopFootWalk();
                         _navWalker.Cancel();
                     }
 
@@ -3102,6 +3094,7 @@ namespace TacSim.Core
                     string prevRoom = StationWorld.ActiveRoomEntryId ?? _serverStationRoomEntry;
                     if (StationWorld.RebuildStationIfContentChanged(AssetCatalog, StationWorld.LoadedPackId))
                     {
+                        StopFootWalk();
                         _navWalker.Cancel();
                         if (!string.IsNullOrEmpty(prevRoom))
                             StationWorld.HighlightActiveRoom(prevRoom);
@@ -3110,6 +3103,7 @@ namespace TacSim.Core
             }
             if (dirtyUnit && ShipInterior != null && !string.IsNullOrEmpty(ShipInterior.LoadedUnitId))
             {
+                StopFootWalk();
                 _navWalker.Cancel();
                 ShipInterior.BuildInterior(AssetCatalog, ShipInterior.LoadedUnitId);
                 if (CameraRig != null)
@@ -3139,7 +3133,7 @@ namespace TacSim.Core
             _isAboardShip = false;
             _hullIsDocked = true;
             _playerChoseBridgeInteriorForCurrentVoyage = false;
-            _pendingLeaveShipAtAirlock = false;
+            StopFootWalk();
             _awaitingInitialRoomSync = true;
             _arrivalTimeUntold = false;
             _limboAutoEnterAttempted = false;
@@ -3419,7 +3413,7 @@ namespace TacSim.Core
             if (_isAboardShip)
             {
                 if (string.IsNullOrEmpty(_serverShipCompartment)) return;
-                string physComp = ShipInterior.TryFindContainingCompartment(Player.transform.position, ShipInterior.ActiveCompartmentId, hysteresisM: 0.55f);
+                string physComp = BodyRoom();
                 if (string.IsNullOrEmpty(physComp) || physComp == _serverShipCompartment)
                     return;
 
@@ -3434,7 +3428,7 @@ namespace TacSim.Core
             else
             {
                 if (string.IsNullOrEmpty(_serverStationRoomEntry)) return;
-                string physRoom = StationWorld.TryFindContainingRoomWithHysteresis(Player.transform.position, StationWorld.ActiveRoomEntryId);
+                string physRoom = BodyRoom();
                 if (string.IsNullOrEmpty(physRoom)) return;
 
                 if (physRoom != StationWorld.ActiveRoomEntryId)
@@ -3457,6 +3451,9 @@ namespace TacSim.Core
         {
             bool wsReady = (_ws != null && _ws.IsConnected) || _simulateConnectedForTests;
             if (!wsReady || _awaitingInitialRoomSync || Player == null)
+                return;
+            // On a walk each door has its one command. One that goes out early, when the body is barely through, would bring it back.
+            if (_footWalk.Active)
                 return;
 
             _navWalker.ExpireIfStale(Time.time);
@@ -4818,6 +4815,11 @@ namespace TacSim.Core
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
 
+            if (cmd.StartsWith(WalkToCommand + " ", StringComparison.Ordinal))
+            {
+                WalkTo(cmd.Substring(WalkToCommand.Length + 1).Trim());
+                return;
+            }
             // The simulator takes orders only from its own compartment, so elsewhere every button leads there.
             if (cmd == "ui:goto_engineering")
             {
@@ -5146,19 +5148,7 @@ namespace TacSim.Core
             }
             if (cmd == "action:goto_bridge")
             {
-                string fromComp = ShipInterior != null && !string.IsNullOrEmpty(ShipInterior.ActiveCompartmentId)
-                    ? ShipInterior.ActiveCompartmentId
-                    : "airlock";
-                string hopCmd = "bridge";
-                if (ShipInterior != null)
-                {
-                    var path = ShipInterior.FindExitPath(fromComp, "bridge");
-                    if (path != null && path.Count > 0 && !string.IsNullOrEmpty(path[0].command))
-                        hopCmd = path[0].command;
-                }
-                if (ShipInterior != null && Wayfinder != null)
-                    Wayfinder.PlotShipRoute(ShipInterior, fromComp, "bridge", Player != null ? Player.transform.position : Vector3.zero);
-                ExecutePlayerCommand(hopCmd);
+                PlotShipWayfinderRoute("bridge", autoWalk: true);
                 return;
             }
             if (cmd == "action:undock_selected")
@@ -5203,9 +5193,6 @@ namespace TacSim.Core
                     var pathToAirlock = ShipInterior.FindExitPath(_serverShipCompartment, "airlock");
                     if (pathToAirlock != null && pathToAirlock.Count > 0)
                     {
-                        if (Player != null && Player.IsSeatedAtHelm)
-                            StandFromHelm();
-                        _pendingLeaveShipAtAirlock = true;
                         Hud?.AppendLogLine("<color=#66EEFF>[AIRLOCK]</color> Heading to the Airlock to step ashore...");
                         if (Wayfinder != null)
                         {
@@ -5213,16 +5200,10 @@ namespace TacSim.Core
                             Wayfinder.PlotShipRoute(ShipInterior, _serverShipCompartment, "airlock", pPos);
                             Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
                         }
-                        var firstHop = _navWalker.PlanAndDispatchOne(NavWalkerScope.Ship, _serverShipCompartment, pathToAirlock, Time.time);
-                        if (firstHop.HasValue)
-                            DispatchNavHop(firstHop.Value, 0.35f);
-                        return;
+                        _pendingLeaveShipAtAirlock = StartFootWalk();
+                        if (_pendingLeaveShipAtAirlock) return;
                     }
                 }
-            }
-            else
-            {
-                _pendingLeaveShipAtAirlock = false;
             }
 
             if (Hud != null) Hud.SceneIntelModal?.CloseVoidOffer();
@@ -5237,8 +5218,9 @@ namespace TacSim.Core
                 FlushPendingRoomMovesBeforeAction();
                 // Any explicit typed/UI command may initiate a server-driven room change (e.g. typing `concourse` or `bridge`
                 // while standing still); cancel pending queued navigation so HandleServerRoomView teleports the stationary avatar
-                // and stale queued hops never fire after an unrelated command!
-                _navWalker.Cancel();
+                // and stale queued hops never fire after an unrelated command! On a walk the one hop on its way is the walk's own step:
+                // forgotten here, it would go out twice.
+                if (!_footWalk.Active) _navWalker.Cancel();
                 var inferredEmote = CharacterVisualSpawner.InferEmoteFromCommand(cmd);
                 if (inferredEmote != CharacterEmoteKind.None)
                     Player?.TriggerEmote(inferredEmote, inferredEmote == CharacterEmoteKind.Interact ? 1.5f : 2.1f);
@@ -5246,7 +5228,7 @@ namespace TacSim.Core
             }
             else
             {
-                _navWalker.Cancel();
+                if (!_footWalk.Active) _navWalker.Cancel();
                 LogDisconnectedCommandNotice();
             }
             if (cmd.TrimStart().StartsWith("+locker/open", StringComparison.OrdinalIgnoreCase)) TradeState?.RefreshLocker();
@@ -5588,6 +5570,8 @@ namespace TacSim.Core
                     ? ShipInterior.TryFindContainingCompartment(Player.transform.position, ShipInterior.ActiveCompartmentId, hysteresisM: 0.55f)
                     : null;
 
+                // The body is through a hatch, and this view is still of the compartment behind it: the step itself is on its way.
+                bool aheadOnWalk = wasAboard && !firstSync && !shipUnitChanged && _footWalk.IsAheadOf(resolvedComp, physComp);
                 string acknowledgedWalkTarget = null;
                 QueuedNavHop? nextQueuedHop = null;
                 if (!wasAboard || firstSync || shipUnitChanged)
@@ -5598,9 +5582,9 @@ namespace TacSim.Core
                     if (!firstSync && _ws != null && _ws.HasAdvertisedPanel("space.cockpit"))
                         _ws.SendPanelSubscribe("space.cockpit");
                 }
-                else
+                else if (!aheadOnWalk || _navWalker.InFlight?.FromRoom != resolvedComp)
                 {
-                    bool allowAdvance = (!string.IsNullOrEmpty(physComp) && physComp != resolvedComp) || _pendingLeaveShipAtAirlock;
+                    bool allowAdvance = !string.IsNullOrEmpty(physComp) && physComp != resolvedComp;
                     var navRes = _navWalker.OnAuthoritativeRoomUpdate(NavWalkerScope.Ship, resolvedComp, Time.time, allowAdvance);
                     acknowledgedWalkTarget = navRes.AcknowledgedTarget;
                     nextQueuedHop = navRes.NextHopToSend;
@@ -5608,12 +5592,15 @@ namespace TacSim.Core
 
                 bool alreadyInComp = wasAboard && !firstSync && !shipUnitChanged &&
                                      !string.IsNullOrEmpty(physComp) && physComp == resolvedComp;
-                bool correlatedShipWalkAhead = wasAboard && !firstSync && !shipUnitChanged &&
+                bool correlatedShipWalkAhead = aheadOnWalk ||
+                                               wasAboard && !firstSync && !shipUnitChanged &&
                                                !string.IsNullOrEmpty(acknowledgedWalkTarget) &&
                                                acknowledgedWalkTarget == resolvedComp &&
                                                !string.IsNullOrEmpty(physComp) &&
                                                ShipInterior.FindExitPath(resolvedComp, physComp).Count > 0;
                 bool keepPhysicalShipPose = alreadyInComp || correlatedShipWalkAhead;
+                if (!keepPhysicalShipPose && _footWalk.ActRoom != resolvedComp)
+                    StopFootWalk();
 
                 if (!keepPhysicalShipPose && (SurfaceStage == null || !SurfaceStage.IsExcursionActive))
                 {
@@ -5727,13 +5714,14 @@ namespace TacSim.Core
                     ? StationWorld.TryFindContainingRoomWithHysteresis(Player.transform.position, StationWorld.ActiveRoomEntryId)
                     : null;
 
+                bool aheadOnWalk = !wasAboard && !firstSync && !stationPackSwitched && _footWalk.IsAheadOf(matchedStationEntry, physRoom);
                 string acknowledgedWalkTarget = null;
                 QueuedNavHop? nextQueuedHop = null;
                 if (wasAboard || firstSync || stationPackSwitched)
                 {
                     _navWalker.Cancel();
                 }
-                else
+                else if (!aheadOnWalk || _navWalker.InFlight?.FromRoom != matchedStationEntry)
                 {
                     bool allowAdvance = !string.IsNullOrEmpty(physRoom) && physRoom != matchedStationEntry;
                     var navRes = _navWalker.OnAuthoritativeRoomUpdate(NavWalkerScope.Station, matchedStationEntry, Time.time, allowAdvance);
@@ -5743,13 +5731,16 @@ namespace TacSim.Core
 
                 bool alreadyInRoom = !firstSync && !wasAboard && !stationPackSwitched &&
                                      !string.IsNullOrEmpty(physRoom) && physRoom == matchedStationEntry;
-                bool correlatedStationWalkAhead = !firstSync && !wasAboard && !stationPackSwitched &&
+                bool correlatedStationWalkAhead = aheadOnWalk ||
+                                                  !firstSync && !wasAboard && !stationPackSwitched &&
                                                   !string.IsNullOrEmpty(acknowledgedWalkTarget) &&
                                                   acknowledgedWalkTarget == matchedStationEntry &&
                                                   !string.IsNullOrEmpty(physRoom) &&
                                                   StationWorld.AreRoomsConnectedWithinHops(matchedStationEntry, physRoom, maxHops: 3);
                 bool keepPhysicalStationPose = alreadyInRoom || correlatedStationWalkAhead;
                 bool playerAheadOfRoomView = correlatedStationWalkAhead && physRoom != matchedStationEntry;
+                if (!keepPhysicalStationPose && _footWalk.ActRoom != matchedStationEntry)
+                    StopFootWalk();
 
                 StationWorld.ApplyRoomView(
                     rv,
@@ -5843,6 +5834,7 @@ namespace TacSim.Core
             }
             else
             {
+                StopFootWalk();
                 _navWalker.Cancel();
                 _isAboardShip = false;
                 _serverStationRoomEntry = null;
@@ -5866,6 +5858,7 @@ namespace TacSim.Core
                 Hud.RefreshContextualQuickActions(string.Empty, false);
             }
 
+            _footWalk.PlanAgain();
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
             Hud?.OpsDirectory?.UpdateLiveRoom(rv, ActiveStage);
 

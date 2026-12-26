@@ -107,7 +107,7 @@ namespace TacSim.UI
                 "<b>[RMB Drag]</b> Orbit Camera   <b>[Scroll]</b> Zoom\n" +
                 "<b>[E]</b> Interact (NPC / Airlock / Helm / Desk)\n" +
                 "<b>[1–9]</b> Trigger Numbered Action Hotbar\n" +
-                "<b>[Minimap Click]</b> Plot 3D Holo Wayfinder Trail\n" +
+                "<b>[Minimap Click]</b> Walk There. A movement key or Esc ends WALK.\n" +
                 "<b>[Enter / Up / Down]</b> Chat & Command History\n" +
                 "An act that spends or ends something asks for a second press.";
             BuildKeybindCard(

@@ -11501,7 +11501,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 hud.RefreshContextualQuickActions("room.c01_berth_gallery", false);
                 hud.SetQuestExitBreadcrumb(nextName, nextCmd, hops);
-                Assert.AreEqual($"[Q] -> {nextName} ({hops}h)", hud.QuestExitBreadcrumbLabel);
+                Assert.AreEqual($"[Q] -> {nextName} ({hops} rooms)", hud.QuestExitBreadcrumbLabel);
                 Assert.AreEqual(nextCmd, hud.QuestExitBreadcrumbCommand);
 
                 hud.SetQuestExitBreadcrumb(string.Empty, string.Empty, 0);
@@ -11541,7 +11541,7 @@ namespace TacSim.Tests
                 var submitted = new List<string>();
                 hud.QuestJournal.OnCommandRequested += cmd => submitted.Add(cmd);
 
-                // 1. Active guided quest + station route breadcrumb shows TOUR 1/7, Route line, and WALK (3h) quick action
+                // 1. Active guided quest + station route breadcrumb shows TOUR 1/7, Route line, and WALK (3 rooms) quick action
                 var activeJson = JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""room_id"": ""#10"",
@@ -11565,8 +11565,8 @@ namespace TacSim.Tests
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(activeJson));
                 hud.QuestJournal.SetTrackerRouteBreadcrumb("Pressure Lobby", "goto n", 3);
                 Assert.IsTrue(hud.QuestJournal.PinnedCategory.Contains("TOUR 1/7"), hud.QuestJournal.PinnedCategory);
-                Assert.IsTrue(hud.QuestJournal.TrackerDetailSnapshot.Contains("Pressure Lobby (3h)"), hud.QuestJournal.TrackerDetailSnapshot);
-                Assert.AreEqual("WALK (3h)", hud.QuestJournal.TrackerActionLabelSnapshot);
+                Assert.IsTrue(hud.QuestJournal.TrackerDetailSnapshot.Contains("Pressure Lobby (3 rooms)"), hud.QuestJournal.TrackerDetailSnapshot);
+                Assert.AreEqual("WALK (3 rooms)", hud.QuestJournal.TrackerActionLabelSnapshot);
 
                 hud.QuestJournal.TriggerTrackerQuickAction();
                 Assert.Contains("goto n", submitted);
@@ -12587,7 +12587,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("room.p07_receiving", wayfinderRoom);
 
                 hud.QuestJournal.SetTrackerRouteBreadcrumb("Receiving Counter", "goto receiving", 1);
-                Assert.AreEqual("WALK (1h)", hud.QuestJournal.TrackerActionLabelSnapshot);
+                Assert.AreEqual("WALK (1 room)", hud.QuestJournal.TrackerActionLabelSnapshot);
                 hud.QuestJournal.TriggerTrackerQuickAction();
                 Assert.Contains("goto receiving", submitted);
 
@@ -23756,7 +23756,7 @@ namespace TacSim.Tests
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 21f);
                 Assert.IsFalse(coord.Hud.IsHelmArrivalHandoffVisible);
 
-                // 3. Standing in interior:airlock offers 1-click Go to Bridge -> dispatches exact first BFS hop
+                // 3. Standing in interior:airlock offers 1-click Go to Bridge, which plots the way there
                 sent.Clear();
                 coord.ShipInterior.BuildInterior(null, "tacsim.unit.dray");
                 coord.Hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
@@ -23768,10 +23768,9 @@ namespace TacSim.Tests
                     if (txt.Contains("Go to Bridge")) { goBridgeBtn = btn; break; }
                 }
                 Assert.IsNotNull(goBridgeBtn, "interior:airlock quick bar must include 1-click Go to Bridge");
-                var expectedHops = coord.ShipInterior.FindExitPath("airlock", "bridge");
-                Assert.Greater(expectedHops.Count, 0);
                 coord.ExecutePlayerCommand("action:goto_bridge");
-                CollectionAssert.Contains(sent, expectedHops[0].command);
+                Assert.AreEqual("bridge", coord.Wayfinder.TargetId);
+                Assert.IsEmpty(sent, "TacSimFootWalkTests walks it");
             }
             finally
             {
@@ -28017,14 +28016,24 @@ namespace TacSim.Tests
 #endif
                 coord.ExecutePlayerCommand("+ship/leave");
                 Assert.IsFalse(coord.Player.IsSeatedAtHelm, "+ship/leave from Bridge Helm must stand player up first");
-                Assert.AreEqual(1, dispatched.Count, "First hop toward airlock should dispatch immediately");
+                Assert.IsEmpty(dispatched, "They walk toward the airlock, and each hatch on the way sends its own step");
+                void StandIn(string compartment)
+                {
+                    coord.Player.TeleportTo(coord.ShipInterior.GetCompartmentSpawnWorldPos(compartment), 0f);
+                    typeof(TacSimGameCoordinator).GetField("_nextMoveStepAllowedAt", flags).SetValue(coord, -1f);
+                    typeof(TacSimGameCoordinator).GetMethod("Sync3DPositionWithServer", flags).Invoke(coord, null);
+                }
+                StandIn("passage");
+                Assert.AreEqual(1, dispatched.Count);
                 Assert.AreNotEqual("+ship/leave", dispatched[0], "Must walk toward airlock rather than firing raw +ship/leave from Bridge");
 
 #if !UNITY_5_3_OR_NEWER
                 UnityEngine.Time.time = 307f;
 #endif
                 onRoom.Invoke(coord, new object[] { passageDockedRv });
-                Assert.AreEqual(2, dispatched.Count, "Arriving in passage should advance queued hop to airlock");
+                Assert.AreEqual(1, dispatched.Count);
+                StandIn("airlock");
+                Assert.AreEqual(2, dispatched.Count);
                 Assert.AreNotEqual("+ship/leave", dispatched[1]);
 
 #if !UNITY_5_3_OR_NEWER

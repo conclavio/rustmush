@@ -3554,7 +3554,7 @@ pub fn render_quest_tracker_lines_full(
             } else if hop.next_exit_command == "+tv/bay in" || hop.next_exit_command == "+tv/bay" {
                 format!("{} (Vehicle Bay)", hop.next_exit_command)
             } else {
-                format!("-> {} ({}h)", hop.next_room_name, hop.hops)
+                format!("-> {} ({})", hop.next_room_name, hop.rooms_away())
             };
             let route_col = if needs_rig_recovery {
                 Color::LightRed
@@ -3708,7 +3708,7 @@ pub fn render_quest_tracker_lines_full(
             } else if hop.next_exit_command == "+ship/leave" {
                 "+ship/leave (Cycle Ashore)".to_string()
             } else {
-                format!("-> {} ({}h)", hop.next_room_name, hop.hops)
+                format!("-> {} ({})", hop.next_room_name, hop.rooms_away())
             };
             lines.push(Line::from(vec![
                 Span::styled(
@@ -5411,7 +5411,7 @@ mod tests {
         ));
         assert!(active_text.contains("Tour [#>-----] 1/7"), "{active_text}");
         assert!(
-            active_text.contains("Route: -> Pressure Lobby (3h)"),
+            active_text.contains("Route: -> Pressure Lobby (3 rooms)"),
             "{active_text}"
         );
         assert!(
@@ -5780,7 +5780,7 @@ mod tests {
             "{tracker_txt}"
         );
         assert!(
-            tracker_txt.contains("Route: -> Receiving Counter (1h)"),
+            tracker_txt.contains("Route: -> Receiving Counter (1 room)"),
             "{tracker_txt}"
         );
 

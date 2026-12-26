@@ -26,6 +26,7 @@
     computeNextQuestExitBreadcrumb,
     computeShipQuestBreadcrumb,
     normalizePortVenueTarget,
+    roomsAway,
   } from "$lib/tacsim/spatial";
   import { passageFor, showPassages } from "$lib/tacsim/passage";
   import { estimateDestinationCargoPayout } from "$lib/tacsim/trade";
@@ -390,7 +391,7 @@
           {:else if routeCrumb.nextExitCommand === "+tv/bay in" || routeCrumb.nextExitCommand === "+tv/bay"}
             Enter Vehicle Bay
           {:else}
-            Walk → {routeCrumb.nextRoomName} ({routeCrumb.hops}h)
+            Walk → {routeCrumb.nextRoomName} ({roomsAway(routeCrumb.hops)})
           {/if}
         </button>
       {:else if suggested?.command.startsWith("+coop/refit")}
@@ -557,7 +558,7 @@
           {:else if routeCrumb.nextExitCommand === "+tv/bay in" || routeCrumb.nextExitCommand === "+tv/bay"}
             Enter Vehicle Bay
           {:else}
-            Walk → {routeCrumb.nextRoomName} ({routeCrumb.hops}h)
+            Walk → {routeCrumb.nextRoomName} ({roomsAway(routeCrumb.hops)})
           {/if}
         </button>
       {/if}
