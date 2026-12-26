@@ -72,7 +72,7 @@
 
   function addressNpcInComposer(fullName: string): void {
     const current = app.composer?.text() ?? "";
-    const next = applyNpcAddressPrefill(current, fullName, roomNpcAddress.allActorNames);
+    const next = applyNpcAddressPrefill(current, fullName);
     app.focusComposer(next);
   }
 
@@ -306,8 +306,8 @@
             class="npc-chip"
             class:thinking
             title={thinking
-              ? `${npc.fullName} is thinking… (click to address as "${npc.shortName}, ")`
-              : `Address ${npc.fullName} directly ("say ${npc.shortName}, ")`}
+              ? `${npc.fullName} is thinking… (click to address as "${npc.fullName}, ")`
+              : `Address ${npc.fullName} directly ("say ${npc.fullName}, ")`}
             onclick={() => addressNpcInComposer(npc.fullName)}
           >
             {npc.shortName}{#if thinking}…{/if}

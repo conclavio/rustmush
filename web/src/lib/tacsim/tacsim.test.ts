@@ -8949,13 +8949,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     expect(
       applyNpcAddressPrefill(
-        "say Rosalind, how do I sell ore?",
+        'say Yusra "Ma" Petrossian, how do I sell ore?',
         "Margit Søndergaard-Achebe",
-        cast,
       ),
-    ).toBe("say Margit, how do I sell ore?");
-    expect(applyNpcAddressPrefill("+market/list", "Rosalind Qureshi-Mbeki", cast)).toBe(
-      "say Rosalind, ",
+    ).toBe("say Margit Søndergaard-Achebe, how do I sell ore?");
+    expect(applyNpcAddressPrefill("+market/list", "Rosalind Qureshi-Mbeki")).toBe(
+      "say Rosalind Qureshi-Mbeki, ",
+    );
+    expect(applyNpcAddressPrefill('say "Hi" they said, and left', "Rosalind Qureshi-Mbeki")).toBe(
+      'say Rosalind Qureshi-Mbeki, "Hi" they said, and left',
     );
 
     const extracted = extractActiveRoomNpcChips(
@@ -9024,11 +9026,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       expect(margitBtn.classList.contains("thinking")).toBe(true);
 
       await fireEvent.click(rosalindBtn);
-      expect(focusSpy).toHaveBeenLastCalledWith("say Rosalind, ");
+      expect(focusSpy).toHaveBeenLastCalledWith("say Rosalind Qureshi-Mbeki, ");
 
-      draftText = "say Rosalind, check ore bids?";
+      draftText = "say Rosalind Qureshi-Mbeki, check ore bids?";
       await fireEvent.click(margitBtn);
-      expect(focusSpy).toHaveBeenLastCalledWith("say Margit, check ore bids?");
+      expect(focusSpy).toHaveBeenLastCalledWith("say Margit Søndergaard-Achebe, check ore bids?");
     } finally {
       view.unmount();
     }

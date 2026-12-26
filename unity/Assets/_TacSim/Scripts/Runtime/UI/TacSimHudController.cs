@@ -3716,10 +3716,11 @@ namespace TacSim.UI
 
         /// <summary>
         /// Wave 213: Builds or cleanly swaps a `say &lt;Npc&gt;, ...` chat line without losing already-typed speech.
+        /// It has the full name: only by that does the server tell that the person left while the player typed.
         /// </summary>
-        public static string ApplyNpcAddressPrefill(string currentInput, string targetName, IReadOnlyList<string> roomActorNames)
+        public static string ApplyNpcAddressPrefill(string currentInput, string targetName)
         {
-            string addr = ResolveUnambiguousNpcAddressName(targetName, roomActorNames);
+            string addr = PrimaryObjectName(targetName);
             if (string.IsNullOrEmpty(addr)) return "say ";
             string prefix = $"say {addr}, ";
             string raw = currentInput ?? string.Empty;
@@ -3733,7 +3734,8 @@ namespace TacSim.UI
                 if (string.IsNullOrEmpty(afterSay))
                     return prefix;
                 int sep = afterSay.IndexOfAny(new[] { ',', ':' });
-                if (sep > 0 && sep <= 64 && afterSay.Substring(0, sep).IndexOf('"') < 0)
+                // A name can have a nickname in quotes; a separator inside quoted speech ends no name.
+                if (sep > 0 && sep <= 64 && afterSay[0] != '"' && afterSay.Substring(0, sep).Split('"').Length % 2 == 1)
                 {
                     string remainder = afterSay.Substring(sep + 1).TrimStart();
                     return string.IsNullOrEmpty(remainder) ? prefix : $"{prefix}{remainder}";
@@ -3793,7 +3795,7 @@ namespace TacSim.UI
         public void PrefillAddressToNpc(string npcName)
         {
             string current = _chatInput != null ? _chatInput.text : string.Empty;
-            string next = ApplyNpcAddressPrefill(current, npcName, _roomAllActorNames.Count > 0 ? _roomAllActorNames : _roomNpcNames);
+            string next = ApplyNpcAddressPrefill(current, npcName);
             PrefillChatInput(next);
         }
 
