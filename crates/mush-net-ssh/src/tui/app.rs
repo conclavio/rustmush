@@ -1286,9 +1286,22 @@ impl TuiApp {
             self.exit_keys = exit_keys(&view.exits);
             self.port_walk
                 .observe_room(view, manifest.character.as_deref());
+            self.observe_ship_room(view);
         }
         self.manifest = manifest;
         self.leave_a_screen_this_server_does_not_have();
+    }
+
+    /// Tells the quests where the ship is and which rigs she has, if `view` can say so.
+    fn observe_ship_room(&mut self, view: &RoomView) -> bool {
+        let aboard = self.port_walk.is_aboard_ship();
+        let says = aboard || view.ambient.contains_key("atlas");
+        if says {
+            let ship = view.ambient.get("tacsim");
+            self.quests_snap
+                .observe_ship(|it| it.observe_room(aboard, ship));
+        }
+        says
     }
 
     /// Another character plays here from now on: nothing that this one read or was told stays.
@@ -2953,11 +2966,7 @@ impl TuiApp {
                 self.port_walk
                     .observe_room(view, self.manifest.character.as_deref());
                 self.end_flight_at_berth(was_flying, now);
-                let aboard = self.port_walk.is_aboard_ship();
-                if aboard || view.ambient.contains_key("atlas") {
-                    let ship = view.ambient.get("tacsim");
-                    self.quests_snap
-                        .observe_ship(|it| it.observe_room(aboard, ship));
+                if self.observe_ship_room(view) {
                     self.sync_port_walk_quest_state();
                     queries.extend(self.pad_map_ask(false));
                 }

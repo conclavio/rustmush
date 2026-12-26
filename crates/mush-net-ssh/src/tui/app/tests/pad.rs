@@ -16,8 +16,12 @@ fn hears(app: &mut TuiApp, feed: &str, data: Value) -> Vec<(String, Value)> {
 }
 
 fn enters(app: &mut TuiApp, ambient: Value) -> Vec<(String, Value)> {
+    app.apply_event(&OutputEvent::Room(room(&ambient)))
+}
+
+fn room(ambient: &Value) -> RoomView {
     let ambient = ambient.as_object().expect("an ambient").clone();
-    app.apply_event(&OutputEvent::Room(RoomView {
+    RoomView {
         id: "#41".into(),
         name: "A room".into(),
         desc: RichText::plain(""),
@@ -28,7 +32,7 @@ fn enters(app: &mut TuiApp, ambient: Value) -> Vec<(String, Value)> {
             .into_iter()
             .map(|(key, value)| (SmolStr::new(key), value))
             .collect(),
-    }))
+    }
 }
 
 fn aboard(comp: &str, rigs: Value) -> Value {
@@ -191,6 +195,31 @@ fn the_rule_begins_when_she_lands_although_no_room_is_shown() {
     assert_eq!(says(&app), (None, Some("Launch and Scan".to_owned())));
     let ask = json!({ "view": "drive", "family": "carbon" });
     assert!(asked.contains(&(SITE_MAP_FEED.to_owned(), ask)));
+}
+
+#[test]
+fn a_terminal_that_opens_on_the_pad_knows_the_rigs() {
+    let says = |rigs: Value, done: &[&str]| {
+        let mut app = app();
+        app.set_manifest(TuiManifest {
+            panels: vec![QUESTS_FEED.into(), PORT_TRADE_FEED.into()],
+            room: Some(room(&aboard("bay", rigs))),
+            ..TuiManifest::default()
+        });
+        hears(&mut app, QUESTS_FEED, told(MINING, done));
+        let ship = json!({ "ship": { "docked": true, "berth_state": "settled", "port": "ahuna_port", "port_name": "Ahuna Flank" } });
+        hears(&mut app, PORT_TRADE_FEED, ship);
+        let mining = app.quests_snap.surface_mining_status(None);
+        mining.and_then(|it| it.pad).expect("a step").label
+    };
+    let mined = [
+        "scan_landing_site",
+        "sound_mineral_pocket",
+        "mine_carbon_ore",
+    ];
+    let out = json!([{ "slot": 1, "state": "out" }]);
+    assert_eq!(says(out, &mined), "Recover Rig");
+    assert_eq!(says(json!([]), &[]), "Fly Home for a Rig");
 }
 
 #[test]
