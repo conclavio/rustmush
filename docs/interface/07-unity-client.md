@@ -189,7 +189,8 @@ header. A change to one needs the same change in the other.
 with a manifest. The targets are Windows, Linux and macOS, and Windows is the default. The menu's
 `TacSim -> 3. Build Standalone Player` builds the Windows one only. Both stop if the commercial models
 are missing; `-AllowGraybox` lets the script build without them. The build needs the Unity editor, so it
-is made on a developer's machine and never in CI.
+is made on a developer's machine and never in CI. `scripts/redeploy.sh` builds and uploads it together
+with a deploy of the servers.
 
 **Where players get it.** The server lists the archives in `[web].client_downloads_dir` at
 `GET /api/client-downloads`. The web login page links to them, and the client uses the same list to

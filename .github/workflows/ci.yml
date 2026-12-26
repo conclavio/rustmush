@@ -1353,6 +1353,8 @@ jobs:
           bash -n deploy/vps-runner/dispatch-timers-install.sh
           bash scripts/tests/workflow-dispatch.sh
           for s in deploy/redeploy/*.sh; do bash -n "$s"; done
+          # The one recipe for servers and Unity client, against stubs.
+          bash scripts/tests/redeploy.sh
           # Doc 52: the backup's installer and the copy's forced command.
           for s in deploy/backup/*.sh; do bash -n "$s"; done
       # Doc 52: the backup tool's cycle tests stand a tiny instance up over a

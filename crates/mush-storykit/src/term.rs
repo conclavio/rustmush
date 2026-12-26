@@ -68,6 +68,22 @@ impl russh::client::Handler for AcceptAll {
 /// dropped: what a player reads, not what the terminal was told.
 #[must_use]
 pub fn strip_ansi(s: &str) -> String {
+    without_escapes(s, false)
+}
+
+/// `s` as [`strip_ansi`] reads it, with a space where the terminal's cursor
+/// was moved. A full screen paints only the cells that change, so a clock's
+/// last digit is painted alone each second, and `strip_ansi` sets `7`, `6` and
+/// `5` side by side as one word `765`. A scraper that asks how long a word is
+/// reads this instead. A word painted in one go stays whole, whatever its
+/// colors.
+#[must_use]
+pub fn painted_words(s: &str) -> String {
+    without_escapes(s, true)
+}
+
+/// The one reader behind [`strip_ansi`] and [`painted_words`].
+fn without_escapes(s: &str, space_for_a_move: bool) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
@@ -76,6 +92,12 @@ pub fn strip_ansi(s: &str) -> String {
                 chars.next();
                 for f in chars.by_ref() {
                     if ('\u{40}'..='\u{7e}').contains(&f) {
+                        // The finals that move the cursor: up, down, right,
+                        // left, next and previous line, column, position, row.
+                        let moves = matches!(f, 'A'..='H' | 'd' | 'f');
+                        if space_for_a_move && moves {
+                            out.push(' ');
+                        }
                         break;
                     }
                 }
@@ -406,7 +428,20 @@ impl Session for Term {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_ansi;
+    use super::{painted_words, strip_ansi};
+
+    #[test]
+    fn a_clock_that_ticks_is_not_one_long_word() {
+        let clock: String = "8765432104987654"
+            .chars()
+            .map(|digit| format!("\u{1b}[3;40H\u{1b}[33m{digit}\u{1b}[0m"))
+            .collect();
+        assert_eq!(strip_ansi(&clock), "8765432104987654");
+        assert!(painted_words(&clock).split(' ').all(|word| word.len() <= 1));
+        // An id painted in one go is still whole, a color change inside it or not.
+        let id = "\u{1b}[5;2H87654321\u{1b}[1m04987654\u{1b}[6;2Hnext";
+        assert_eq!(painted_words(id), " 8765432104987654 next");
+    }
 
     #[test]
     fn strip_ansi_drops_csi_sequences_and_lone_escapes() {
