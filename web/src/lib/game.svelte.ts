@@ -54,7 +54,7 @@ import {
   SPACE_DOCKING_FEED,
   SPACE_HOLOTANK_FEED,
 } from "./picture";
-import { BODY_GROUND_FEED, SITE_MAP_FEED, TV_STATUS_FEED, groundParams, rigPrefill, siteParams } from "./quarry";
+import { BODY_GROUND_FEED, SITE_MAP_FEED, TV_STATUS_FEED, groundParams, parseSiteFrame, rigPrefill, siteParams } from "./quarry";
 import { QuarryStore } from "./stores/quarry.svelte";
 import { HOLDINGS_FEED, MARKET_FEED, OFFLINE, PENDING, marketActionError } from "./market";
 import { MarketStore } from "./stores/market.svelte";
@@ -1422,8 +1422,11 @@ export class GameApp {
       // SM.10 (SM.9's lead round, inherited): a reason frame that cleared the pick is re-asked once
       // while the quarry is the screen, so it is not held until the next push or `r`.
       if (d.kind === "keyframe") {
-        const cleared = this.quarry.applySite(d.data, Date.now());
-        this.quests.observeSite(this.quarry.site?.site ?? null);
+        const site = parseSiteFrame(d.data)?.site ?? null;
+        // The quarry keeps the ore that the player picked: a map of the quest's own is then for the quest alone.
+        const forQuest = site !== null && site.family_word === this.quests.padFamily && this.#quarryShowsOther(site.family_word);
+        const cleared = !forQuest && this.quarry.applySite(d.data, Date.now());
+        this.quests.observeSite(site);
         if (cleared && this.screens.active === QUARRY_SCREEN.def.id) {
           this.refreshQuarrySite();
         }
@@ -1437,8 +1440,9 @@ export class GameApp {
       // the screen, pulls the site map again. The quests read whether the rig is home.
       if (d.kind === "keyframe") {
         this.quests.observeRigStatus(d.data);
-        if (this.screens.active === QUARRY_SCREEN.def.id) this.refreshQuarrySite();
-        else this.#askPadMap();
+        const shown = this.screens.active === QUARRY_SCREEN.def.id;
+        if (shown) this.refreshQuarrySite();
+        if (!shown || this.#quarryShowsOther(this.quests.padFamily)) this.#askPadMap();
       }
     } else if (d.feed === REPLAY_FEED) {
       // A finished match (16b cut I.2; 16c N9): the pushed grid opens it, the
@@ -1477,6 +1481,8 @@ export class GameApp {
     } else if (d.feed === PORT_TRADE_FEED) {
       if (d.kind === "keyframe") {
         this.tacsim.observePortTrade(d.data);
+        if (this.tacsim.isAboardShip) this.quests.observeBerth(this.tacsim.ambient);
+        if (this.quests.needsPadMap) this.#askPadMap();
         this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
       }
     } else if (d.feed === TACSIM_CONTENT_FEED) {
@@ -2260,6 +2266,11 @@ export class GameApp {
         { t: "panel_subscribe", d: { feed: BODY_GROUND_FEED, params: groundParams(this.quarry.family) } },
       );
     }
+  }
+
+  /** The player has picked an ore for the quarry, and it is not `family`. */
+  #quarryShowsOther(family: string | null): boolean {
+    return this.quarry.family !== null && this.quarry.family !== family;
   }
 
   /** On a pad the next act of the mining quest goes by the ground, so its map is read also while the quarry is not the

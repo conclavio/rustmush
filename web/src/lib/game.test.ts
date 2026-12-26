@@ -5035,3 +5035,73 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(app.paletteEntries.some((e) => e.insert === "+ship/plan stickney")).toBe(false);
   });
 });
+
+describe("the pad of a landing site", () => {
+  const MINING = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining";
+  const STEPS = ["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"];
+  const quest = (done: number) => ({
+    schema: 1,
+    active: [{ key: MINING, title: "Mine", next_room_entry: "room.c07_exchange", checkpoints: STEPS.map((id, at) => ({ id, title: id, instructions: "+ship/plan ahuna", live_ready: at < done })) }],
+  });
+  const bridge = (tacsim: object): OutputEvent => ({
+    t: "room",
+    d: { id: "#201", name: "Salt Moth - Bridge", desc: [{ text: "The bridge." }], exits: [], contents: [], zone: null, ambient: { tacsim: { mode: "interior", hull_id: "#411", hull_name: "Salt Moth", room: "bridge", ...tacsim } } },
+  } as unknown as OutputEvent);
+  const ship = (berth_state: string, port: string | null, hull_id = "#411") => ({ ship: { hull_id, docked: port !== null, berth_state, port, port_name: port } });
+  /** A map of the ground: each reading is a target and how many meters off it lies. */
+  const ground = (family: string, readings: [string, number][]) => ({
+    schema: { shape: "grid" }, window: 0, title: "Ahuna Flank", width: 1, height: 1, rows: ["@"], legend: [], units: [], you: null,
+    site: {
+      view: "drive", site: "Ahuna Flank", family, family_word: family, families: ["carbon", "metals"],
+      readings: readings.map(([target, m]) => ({ target, m, grade: "fair", family, cell: [100 + m / 10, 100], text: target, dir: "E" })),
+      rigs: [{ slot: 1, mark: "R1", cell: [100, 100], line: "Rig 1: there.", act: null }],
+    },
+  });
+  const asks = (ws: FakeSocket) => ws.reqs().flatMap((r) => (r.q.t === "panel_subscribe" && feedOf(r) === "site.map" ? [(r.q.d as { params: { family?: string } }).params.family] : []));
+  const aboard = (done: number) => {
+    const { app, ws } = boot(["tacsim.quests", "port.trade", "site.map", "tv.status", "tacsim.people"]);
+    ws.deliver(panel(10, "tacsim.quests", "keyframe", quest(done)));
+    ws.deliver(env(11, bridge({ docked: true, settled_pad: false, port: "ceres_port", rigs: [{ slot: 1, state: "bay" }] })));
+    return { app, ws };
+  };
+
+  it("begins when she lands, although no room is shown then", () => {
+    const { app, ws } = aboard(0);
+    expect(app.quests.suggestedAction?.command).toBe("+ship/plan ahuna");
+    ws.deliver(panel(12, "port.trade", "keyframe", ship("under_way", null)));
+    expect([app.quests.suggestedAction, app.quests.activeDestinationPort, app.tacsim.ambient.docked]).toEqual([null, null, false]);
+    // Another ship that lands is not hers, and an answer of the balance moves nobody.
+    ws.deliver(panel(13, "port.trade", "keyframe", ship("settled", "ahuna_port", "#7")));
+    ws.deliver(panel(14, "port.trade", "keyframe", { balance_minor: 5 }));
+    expect([app.quests.padStep, asks(ws)]).toEqual([null, []]);
+    ws.deliver(panel(15, "port.trade", "keyframe", ship("settled", "ahuna_port")));
+    expect(app.quests.padStep).toMatchObject({ label: "Launch and Scan", command: "+tv/1 scan go" });
+    expect(asks(ws)).toEqual(["carbon"]);
+    // Somebody who comes in brings the words of the room back, and they are of Ceres.
+    ws.deliver(panel(16, "tacsim.people", "keyframe", { rooms: [{ room_id: "#201", contents: [], occupants: {} }] }));
+    expect(app.tacsim.ambient).toMatchObject({ docked: true, settledPad: true, port: "ahuna_port" });
+  });
+
+  it("reads the ore of the quest while the quarry shows another one", () => {
+    const { app, ws } = aboard(1);
+    ws.deliver(panel(12, "port.trade", "keyframe", ship("settled", "ahuna_port")));
+    ws.deliver(panel(13, "tv.status", "keyframe", { rig: { slot: 1, state: "out" } }));
+    ws.deliver(panel(14, "site.map", "keyframe", ground("carbon", [["C-NE", 330]])));
+    app.act({ kind: "screenKey", key: "q" });
+    app.quarry.family = "metals";
+    ws.deliver(panel(15, "site.map", "keyframe", ground("metals", [["M-N", 90]])));
+    expect(app.quests.padStep?.label).toBe("Drive to Carbon");
+    const before = asks(ws).length;
+    ws.deliver(panel(16, "tv.status", "keyframe", { rig: { slot: 1, state: "out" } }));
+    expect(asks(ws).slice(before)).toEqual(["metals", "carbon"]);
+    ws.deliver(panel(17, "site.map", "keyframe", ground("carbon", [["C-NE", 0]])));
+    expect(app.quests.padStep?.label).toBe("Sound Pockets");
+    expect(app.quarry.site?.site?.family_word).toBe("metals");
+    // With the ore of the quest on the screen one map serves both.
+    app.quarry.family = "carbon";
+    ws.deliver(panel(18, "tv.status", "keyframe", { rig: { slot: 1, state: "out" } }));
+    expect(asks(ws).slice(before + 2)).toEqual(["carbon"]);
+    ws.deliver(panel(19, "site.map", "keyframe", ground("carbon", [["C-NE", 0]])));
+    expect(app.quarry.site?.site?.family_word).toBe("carbon");
+  });
+});

@@ -2379,14 +2379,23 @@ export class QuestsStore {
     }
   }
 
-  /** Reads from a room frame where the player's ship is and which rigs she has. */
-  observeShip(aboard: boolean, room: { docked: boolean; settledPad: boolean; rigs: readonly ShipRig[] | null }): void {
-    const at = !aboard ? "station" : room.settledPad ? "pad" : room.docked ? "station" : "way";
+  #moveShip(at: QuestShip["at"]): void {
     if (at !== this.#at) {
       this.#readings = null;
       this.#work.clear();
     }
     this.#at = at;
+  }
+
+  /** Reads where the ship is that the player is aboard, from words that do not name her rigs: those that are known stay. */
+  observeBerth(ship: { docked: boolean; settledPad: boolean }): void {
+    this.#moveShip(ship.settledPad ? "pad" : ship.docked ? "station" : "way");
+    this.#tellShip();
+  }
+
+  /** Reads from a room frame where the player's ship is and which rigs she has. */
+  observeShip(aboard: boolean, room: { docked: boolean; settledPad: boolean; rigs: readonly ShipRig[] | null }): void {
+    this.#moveShip(!aboard ? "station" : room.settledPad ? "pad" : room.docked ? "station" : "way");
     this.#rigsNamed = room.rigs !== null;
     // Ashore nobody says where the rigs are, and one that was out still is.
     if (aboard) this.#rigs = new Map(room.rigs?.map((r) => [r.slot, r.state]));

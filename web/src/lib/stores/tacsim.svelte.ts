@@ -601,7 +601,9 @@ export class TacsimPortStore {
     const talk = this.activeModal === "npc" ? this.focusedNpc : null;
     const gone = talk !== null && has(this.roomView, talk.id) && !has(view, talk.id);
     this.roomView = view;
-    this.ambient = decodeTacsimRoomAmbient(view);
+    // The view tells of new people. Where the ship is, it says as it was when the room was shown.
+    const { docked, settledPad, port } = this.ambient;
+    this.ambient = { ...decodeTacsimRoomAmbient(view), docked, settledPad, port };
     if (!gone) return null;
     this.closeModal();
     return talk.name;
@@ -733,6 +735,7 @@ export class TacsimPortStore {
     // The first page begins at the newest listing again, so the further ones go. So do those of another port.
     if ((!append && frame !== null && "listings" in frame) || updated.venueId !== prevTrade.venueId) this.tradePage = null;
     this.trade = updated;
+    if (this.isAboardShip && updated.berthState && asObj(frame?.["ship"])) this.#berthInRoom(updated);
 
     if (this.#hasHydratedTrade && !append) {
       const now = Date.now();
@@ -1133,6 +1136,13 @@ export class TacsimPortStore {
     const own = this.isAboardShip ? this.ambient.hullId : null;
     if (own === null || trade.hullId === null || trade.hullId === own) return trade;
     return { ...trade, ...this.#placeInRoom(), voyage: null };
+  }
+
+  /** The server shows the room no more when she leaves or lands, so what the room said of her place follows `trade`. */
+  #berthInRoom(trade: PortTradeSnapshot): void {
+    const now = { docked: trade.hullDocked, settledPad: trade.berthState === "settled", port: trade.hullPort };
+    const { docked, settledPad, port } = this.ambient;
+    if (now.docked !== docked || now.settledPad !== settledPad || now.port !== port) this.ambient = { ...this.ambient, ...now };
   }
 
   /** Where the room says that its ship is. Of one that is at no berth it says no more. */
