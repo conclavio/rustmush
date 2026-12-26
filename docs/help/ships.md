@@ -173,8 +173,10 @@ when the leg home overruns the tank at the throttle you asked, it names the
 highest that fits. On the pad the stores line counts down: one
 crew-day a soul for each IC day, charged when she lifts, and never below the
 stores for the leg home; once it reaches them the crew are on short rations.
-Nobody steps out onto a pad: the lock stays sealed until she docks, and
-`+ship/lift <port>` takes her home.
+Nobody steps out onto a pad: the lock stays sealed until she docks. The crew
+works the rigs from aboard (`+tv/1 scan go`, `help mining`), and
+`+ship/lift <port>` takes her home. Aboard, the line of her landing says whether a
+rig is in the bay: without one there is nothing to work at a site.
 
 ## The Dray-P and Occator's rigs
 

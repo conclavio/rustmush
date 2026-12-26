@@ -327,6 +327,43 @@ describe("quest-editor (Cut CS.2)", () => {
     expect(saved.manifest.requires.some((r) => r.id === "neighborhood.stickney_yards")).toBe(true);
   });
 
+  it("writes the fit-out objectives with their kind alone", () => {
+    const checkpoint = (id: string, kind: string) => ({
+      id,
+      title: id,
+      room_pack: "neighborhood.ceres_freeport",
+      room_entry: "room.c07_exchange",
+      instructions: "Do it.",
+      objective: { kind },
+    });
+    const checkpoints = [
+      checkpoint("get_license", "prospecting_license"),
+      checkpoint("lease_rig", "rig_aboard"),
+    ];
+    const doc = {
+      manifest: {
+        id: "tacsim.quests.fit_out",
+        version: 1,
+        requires: [{ id: "neighborhood.ceres_freeport", version: 1 }],
+      },
+      entries: {
+        "quest.fit_out": {
+          kind: "quest",
+          def: { npc: "npc.qureshi", npc_pack: "neighborhood.ceres_freeport", prerequisite: "open", checkpoints },
+        },
+      },
+    };
+    const [quest] = extractQuestModels(doc);
+    // A change of a title must not turn the objectives into others.
+    quest!.title = "Fit out";
+    const saved = applyQuestModelToDoc(doc, quest!) as typeof doc;
+    const written = saved.entries["quest.fit_out"].def.checkpoints;
+    expect(written.map((step) => step.objective)).toEqual([
+      { kind: "prospecting_license" },
+      { kind: "rig_aboard" },
+    ]);
+  });
+
   it("clamps non-finite or sub-1 objective quantities to >= 1 on parse and serialize", () => {
     const [q] = extractQuestModels(SAMPLE_QUEST_DOC);
     expect(q).toBeDefined();

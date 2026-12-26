@@ -1912,6 +1912,7 @@ fn sm2_a_hop_settles_on_the_pad_and_lifts_home() {
     let settles = SETTLES_PREFIX.to_owned() + " Stores 119 crew-days: ";
     assert!(heard.contains(&settles), "{heard}");
     assert!(heard.contains("here before short rations."), "{heard}");
+    assert!(!heard.contains("in the bay"), "a Dray has none: {heard}");
     match berth_of(rig.tw.world(), hull) {
         Berth::Docked { def, .. } => assert_eq!(def.venue.as_str(), "ahuna"),
         other => panic!("not on the pad: {other:?}"),

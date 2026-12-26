@@ -826,7 +826,12 @@ function classifyQuestObjectivePillar(kind: string): QuestActivityPillar {
   ) {
     return "trade";
   }
-  if (kind === "surface_mine" || kind === "ship_refit") {
+  if (
+    kind === "surface_mine" ||
+    kind === "ship_refit" ||
+    kind === "prospecting_license" ||
+    kind === "rig_aboard"
+  ) {
     return "field_industry";
   }
   if (kind === "survey_commission" || kind === "survey") {

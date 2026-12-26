@@ -14,7 +14,12 @@ fn key(source: &str, actor: ObjId, booking: Option<u64>) -> Value {
     }
 }
 
-fn progress(rig: &mut Rig, source: &str, actor: ObjId, booking: Option<u64>) -> Option<Value> {
+pub(super) fn progress(
+    rig: &mut Rig,
+    source: &str,
+    actor: ObjId,
+    booking: Option<u64>,
+) -> Option<Value> {
     let family = handles(&rig.tw).families.quests;
     let key = serde_json::from_value(key(source, actor, booking)).unwrap();
     typed(&mut rig.tw, &family, &key).map(|row| serde_json::to_value(row).unwrap())
@@ -45,7 +50,7 @@ fn acceptance(offer: &str) -> String {
     format!("+quest/accept {token}")
 }
 
-fn offer(rig: &mut Rig, actor: ObjId, npc: ObjId, source: &str) -> String {
+pub(super) fn offer(rig: &mut Rig, actor: ObjId, npc: ObjId, source: &str) -> String {
     let (out, queued) = command(rig, actor, &format!("+quest/offer #{}={source}", npc.0));
     assert!(
         queued.is_empty(),
@@ -54,7 +59,7 @@ fn offer(rig: &mut Rig, actor: ObjId, npc: ObjId, source: &str) -> String {
     out
 }
 
-fn accept(rig: &mut Rig, actor: ObjId, npc: ObjId, source: &str) {
+pub(super) fn accept(rig: &mut Rig, actor: ObjId, npc: ObjId, source: &str) {
     visit(rig, actor, npc);
     let offer = offer(rig, actor, npc, source);
     let (out, queued) = command(rig, actor, &acceptance(&offer));
@@ -63,13 +68,13 @@ fn accept(rig: &mut Rig, actor: ObjId, npc: ObjId, source: &str) {
     pump(rig);
 }
 
-fn step(rig: &mut Rig, actor: ObjId, npc: ObjId, source: &str, switch: &str) {
+pub(super) fn step(rig: &mut Rig, actor: ObjId, npc: ObjId, source: &str, switch: &str) {
     let (out, queued) = command(rig, actor, &format!("+quest/{switch} #{}={source}", npc.0));
     assert_eq!(queued.len(), 1, "{switch} {source}: {out}");
     land_all(rig, &queued);
 }
 
-fn refused(rig: &mut Rig, actor: ObjId, line: &str) {
+pub(super) fn refused(rig: &mut Rig, actor: ObjId, line: &str) {
     let (out, queued) = command(rig, actor, line);
     assert!(queued.is_empty(), "{line} must not change progress: {out}");
 }
@@ -507,7 +512,7 @@ fn definition_of(rig: &Rig, npc: ObjId, entry: &str) -> Value {
 }
 
 /// Change the terms that `npc` offers under `source`, as an applied pack does.
-fn amend(rig: &mut Rig, npc: ObjId, source: &str, change: impl FnOnce(&mut Value)) {
+pub(super) fn amend(rig: &mut Rig, npc: ObjId, source: &str, change: impl FnOnce(&mut Value)) {
     let mut attr = rig
         .tw
         .world()

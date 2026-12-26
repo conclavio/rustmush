@@ -52,6 +52,9 @@ mod onboarding_trade;
 #[path = "quest_followups.rs"]
 mod quest_followups;
 
+#[path = "tour_fit_out.rs"]
+mod tour_fit_out;
+
 #[path = "quest_contacts.rs"]
 mod quest_contacts;
 
