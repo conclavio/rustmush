@@ -1042,11 +1042,19 @@ pub(crate) fn boundary_line(
 /// ship without a bay, and for vehicles without a scanner.
 pub(crate) fn tell_landed_rig(ctx: &mut Ctx<'_>, hull: ObjId) {
     let w = &*ctx.w;
+    // A docked ship of an organization has no holder of her helm: the one who flew her here has it.
+    let flown_by = || match w.module_state::<TacsimStore>()?.voyage_state(hull) {
+        VoyageState::Present(voyage) => voyage.departed.as_ref().map(|passage| passage.pilot),
+        VoyageState::Absent | VoyageState::Unreadable => None,
+    };
     // `+tv/<n>` acts on the ship of the reader's own helm.
-    let Some(pilot) = crate::port::coop::helm_holder(w, hull).filter(|pilot| {
-        aboard(w, hull, *pilot)
-            && crate::port::coop::helm_of(w, *pilot).is_some_and(|helm| helm.hull == hull)
-    }) else {
+    let Some(pilot) = crate::port::coop::helm_holder(w, hull)
+        .or_else(flown_by)
+        .filter(|pilot| {
+            aboard(w, hull, *pilot)
+                && crate::port::coop::helm_of(w, *pilot).is_some_and(|helm| helm.hull == hull)
+        })
+    else {
         return;
     };
     let Some(view) = hull_view(w, hull).filter(|view| view.bay().is_some()) else {
