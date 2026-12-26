@@ -646,7 +646,7 @@ fn read_look(w: &World, who: ObjId) -> Option<AvatarSpec> {
 }
 
 /// [`read_look`] in the form the feed sends.
-fn read_avatar_spec(w: &World, who: ObjId) -> Option<String> {
+pub(crate) fn read_avatar_spec(w: &World, who: ObjId) -> Option<String> {
     read_look(w, who).map(|look| look.to_wire())
 }
 

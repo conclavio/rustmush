@@ -2219,6 +2219,18 @@ fn authorize_room_entry(
     room: ObjId,
 ) -> Result<(), String> {
     let exit = crossing_exit(&st.records, ctx.w, origin, room);
+    authorize_through(ctx, st, actor, staff, exit, room)
+}
+
+/// [`authorize_room_entry`] through the `exit` that the caller has.
+fn authorize_through(
+    ctx: &Ctx<'_>,
+    st: &AtlasState,
+    actor: ObjId,
+    staff: bool,
+    exit: Option<ObjId>,
+    room: ObjId,
+) -> Result<(), String> {
     if let Err(refusal) = ctx.authorize_traversal(actor, exit, room) {
         return Err(refusal.reason());
     }
@@ -2233,6 +2245,37 @@ fn authorize_room_entry(
     }
     Ok(())
 }
+
+/// The room beside the one that `exit` leaves, and the entry that made it, when `viewer` could step
+/// there now: through a public door, gate, ramp, hatch or open threshold between two rooms on one
+/// surface. `None` does not say why.
+#[must_use]
+pub fn next_through(ctx: &Ctx<'_>, viewer: ObjId, exit: ObjId) -> Option<(ObjId, RecordKey)> {
+    use crate::record::{Endpoint, PortalMode, TimePolicy, Visibility};
+    let st = state(ctx).ok()?;
+    let way = ctx.w.get(exit)?;
+    let (from, to) = (way.location?, way.destination?);
+    let mut portals = st.records.portals.values();
+    let portal = portals.find(|p| p.exits.contains(&exit))?;
+    let (Endpoint::Room(a), Endpoint::Room(b)) = (portal.from, portal.to) else {
+        return None;
+    };
+    let geo = &st.records.roomgeo;
+    let (here, there) = (geo.get(&from)?, geo.get(&to)?);
+    // The time first: whoever asks the `MoveAttempt` hooks about a timed way sets off on it.
+    if portal.time != TimePolicy::Instant
+        || portal.visibility != Visibility::Public
+        || matches!(portal.mode, PortalMode::Stair | PortalMode::Ladder)
+        || ![(a, b), (b, a)].contains(&(from, to))
+        || here.surface != there.surface
+    {
+        return None;
+    }
+    let staff = crate::module::is_staff(ctx.w, viewer);
+    authorize_through(ctx, st, viewer, staff, Some(exit), to).ok()?;
+    Some((to, there.key.clone()))
+}
+
 #[must_use]
 pub fn portal_between(records: &Records, from: Option<ObjId>, to: ObjId) -> Option<RecordKey> {
     let from = from?;

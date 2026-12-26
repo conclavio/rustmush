@@ -60,6 +60,9 @@ namespace TacSim.Core
         private bool _limboStepWaits;
         private ulong _lastCelebratedSimDebriefMatchId;
         private MushRoomView _lastRoomView;
+        /// <summary>The last `tacsim.people` frame. It can come before the view of its room.</summary>
+        private JsonNode _peopleFrame;
+        private List<MushRoomView> _nextPeople = new List<MushRoomView>();
         private string _serverStationRoomEntry;
         private string _serverShipCompartment;
         private readonly RoomBoundNavWalker _navWalker = new RoomBoundNavWalker();
@@ -1149,6 +1152,8 @@ namespace TacSim.Core
                 // Review B-38: Clear stale remote avatars and reset local avatar state on character switch/hello.
                 StationWorld?.ClearRemoteAvatars();
                 ShipInterior?.ClearRemoteAvatars();
+                _peopleFrame = null;
+                SetNextPeople(new List<MushRoomView>());
                 RequestLiveSheetHydration();
                 RequestLiveVitalsAndUnitHydration();
             };
@@ -3140,6 +3145,8 @@ namespace TacSim.Core
             _limboStepWaits = false;
             _lastCelebratedSimDebriefMatchId = 0UL;
             _lastRoomView = null;
+            _peopleFrame = null;
+            _nextPeople = new List<MushRoomView>();
             _serverStationRoomEntry = null;
             _serverShipCompartment = null;
             _navWalker.Cancel();
@@ -5478,7 +5485,8 @@ namespace TacSim.Core
 
         private void HandleServerRoomView(MushRoomView rv)
         {
-            string prevRoomId = _lastRoomView != null ? _lastRoomView.Id : null;
+            var before = _lastRoomView;
+            string prevRoomId = before != null ? before.Id : null;
             string talksWith = Hud != null ? Hud.OpenTalkName : null;
             bool wasHere = HasPerson(_lastRoomView, talksWith);
             _lastRoomView = rv;
@@ -5489,9 +5497,10 @@ namespace TacSim.Core
                 // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
                 TradeState?.Passages.Refresh();
             }
-            // Review B-38: Prune stale remote avatars for players no longer present in the room.
+            // Review B-38: Prune stale remote avatars for players no longer present in the room or in the next ones.
             if (rv != null)
             {
+                SetNextPeople(NextPeopleFor(rv, before));
                 var presentActorIds = new HashSet<string>(StringComparer.Ordinal);
                 if (rv.Contents != null)
                 {
@@ -5502,6 +5511,7 @@ namespace TacSim.Core
                             presentActorIds.Add(item.Id);
                     }
                 }
+                foreach (var room in _nextPeople) presentActorIds.UnionWith(room.PlayerIds);
                 StationWorld?.ReconcileRemoteAvatars(presentActorIds);
                 ShipInterior?.ReconcileRemoteAvatars(presentActorIds);
             }
@@ -6067,10 +6077,12 @@ namespace TacSim.Core
         /// </summary>
         private void ApplyRoomPeople(JsonNode data)
         {
+            _peopleFrame = data;
             var rv = _lastRoomView;
             string talksWith = Hud != null ? Hud.OpenTalkName : null;
             bool wasHere = HasPerson(rv, talksWith);
             if (!MushProtocol.TryApplyPeople(data, rv)) return;
+            SetNextPeople(MushProtocol.ParseNextRooms(data));
             string selfId = _ws != null && _ws.ActiveCharacter != null ? _ws.ActiveCharacter.Id : null;
             if (_isAboardShip)
             {
@@ -6083,6 +6095,49 @@ namespace TacSim.Core
             SyncRoomNpcAddressChips(rv);
             Hud?.OpsDirectory?.UpdateLiveRoom(rv, ActiveStage);
             if (wasHere) EndTalkWhenGone(talksWith);
+        }
+
+        /// <summary>
+        /// The people of the next rooms, for the figures of both worlds. The chips, the talk, the targets and the list of
+        /// who is here do not get them.
+        /// </summary>
+        private void SetNextPeople(List<MushRoomView> rooms)
+        {
+            _nextPeople = rooms;
+            if (StationWorld != null) StationWorld.NextPeople = rooms;
+            if (ShipInterior != null) ShipInterior.NextPeople = rooms;
+            foreach (var room in rooms)
+            {
+                // The room that the player has just left has no looks of its own: they are held already.
+                if (room.Looks == null) continue;
+                foreach (string id in room.PlayerIds)
+                {
+                    TacSimAvatarProfile look = null;
+                    if (room.Looks.TryGetValue(id, out string spec)) TacSimAvatarProfile.TryParse(spec, out look);
+                    StationWorld?.ApplyRemoteAvatar(id, look);
+                    ShipInterior?.ApplyRemoteAvatar(id, look);
+                }
+            }
+        }
+
+        /// <summary>
+        /// The next rooms that go with a new view. The frame of a step can come before its view or after it. Until it is
+        /// there, the room that the player came from stays in sight, so nobody vanishes at the door.
+        /// </summary>
+        private List<MushRoomView> NextPeopleFor(MushRoomView rv, MushRoomView before)
+        {
+            if (_peopleFrame == null || before == null) return new List<MushRoomView>();
+            if (_peopleFrame["rooms"][0].Str("room_id", string.Empty) == rv.Id) return MushProtocol.ParseNextRooms(_peopleFrame);
+            if (before.Id == rv.Id) return _nextPeople;
+            string hull = rv.TacSim?.HullId;
+            string pack = rv.Atlas?.Pack;
+            bool together = !string.IsNullOrEmpty(hull)
+                ? hull == before.TacSim?.HullId
+                : !string.IsNullOrEmpty(pack) && pack == before.Atlas?.Pack;
+            if (!together) return new List<MushRoomView>();
+            var rooms = _nextPeople.FindAll(room => room.Id != rv.Id);
+            rooms.Add(MushProtocol.AsNextRoom(before));
+            return rooms;
         }
 
         /// <summary>Closes the talk window and says so when the person it is with is not in the room.</summary>
@@ -6301,7 +6356,9 @@ namespace TacSim.Core
                     StationWorld?.ApplyRemoteAvatar(kv.Key, parsed);
                     ShipInterior?.ApplyRemoteAvatar(kv.Key, parsed);
                 }
-                // Review B-38: Remove stale remote avatars absent from the authoritative room keyframe.
+                // Review B-38: Remove stale remote avatars absent from the authoritative room keyframe. It has nobody
+                // of the next rooms, whose looks came with the people there.
+                foreach (var room in _nextPeople) seenRemoteIds.UnionWith(room.PlayerIds);
                 StationWorld?.ReconcileRemoteAvatars(seenRemoteIds);
                 ShipInterior?.ReconcileRemoteAvatars(seenRemoteIds);
             }

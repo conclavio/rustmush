@@ -295,6 +295,9 @@
         </button>
       {/if}
     {/if}
+    {#if app.nextRoomsLine}
+      <span class="muted">{app.nextRoomsLine}</span>
+    {/if}
     <span class="grow"></span>
     {#if roomNpcAddress.chips.length > 0}
       <span class="npc-talk-chips" aria-label="quick address room npcs">

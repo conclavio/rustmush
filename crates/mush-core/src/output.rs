@@ -799,11 +799,26 @@ pub fn contents_shown(
     r.contents.iter().copied().filter(|&c| shown(c)).collect()
 }
 
+/// The exits of `room` that `looker` sees there, in order: the one rule for the ways a room shows.
+/// `GOING` exits never appear. `DARK` ones are omitted unless the looker controls them or holds the
+/// `SEE_HIDDEN` power.
+#[must_use]
+pub fn exits_shown(w: &World, looker: ObjId, room: ObjId) -> Vec<ObjId> {
+    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
+    let shown = |e: ObjId| {
+        w.get(e).is_some_and(|o| {
+            !o.flags.contains(Flags::GOING)
+                && (!o.flags.contains(Flags::DARK) || see_hidden || perm::controls(w, looker, e))
+        })
+    };
+    let exits = w.exits_of(room).iter().copied();
+    exits.filter(|&e| shown(e)).collect()
+}
+
 /// Build the structured room render for `looker` looking at `room`
 /// (`None` if the room does not exist).
 ///
-/// Its contents are [`contents_shown`]. `DARK` exits are omitted unless the
-/// looker controls them or holds the `SEE_HIDDEN` power, and `GOING` ones always.
+/// Its contents are [`contents_shown`], its exits [`exits_shown`].
 ///
 /// `lens` is the caller's typed-state reach: the one room-render path hands
 /// over the dispatching command's live store, so a `Perceive` hook that reads
@@ -818,7 +833,6 @@ pub fn room_view(
     lens: crate::action_state::TypedStateLens<'_>,
 ) -> Option<RoomView> {
     let r = w.get(room)?;
-    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
 
     // What the packs write is God's. Any other description is a person's, who can be a tenant.
     let desc = w
@@ -839,14 +853,8 @@ pub fn room_view(
     .collect();
 
     let mut exits = Vec::new();
-    for &e in &r.exits {
+    for e in exits_shown(w, looker, room) {
         let Some(o) = w.get(e) else { continue };
-        if o.flags.contains(Flags::GOING) {
-            continue;
-        }
-        if o.flags.contains(Flags::DARK) && !see_hidden && !perm::controls(w, looker, e) {
-            continue;
-        }
         let mut segs = o.name.split(';').map(str::trim).filter(|s| !s.is_empty());
         let name = segs.next().unwrap_or("").to_string();
         let mut aliases: Vec<String> = segs.map(str::to_string).collect();
@@ -1158,6 +1166,20 @@ mod tests {
         let rv0 = room_view(&reg, &w, nick, LIMBO, DETACHED).unwrap();
         assert_eq!(rv0.desc.to_plain_text(), "You see nothing special.");
         assert!(room_view(&reg, &w, nick, ObjId(99), DETACHED).is_none());
+    }
+
+    #[test]
+    fn exits_shown_leaves_out_the_going_and_the_dark() {
+        let (mut w, nick, hall) = setup();
+        let [open, dark, going] = ["north", "south", "east"]
+            .map(|name| w.create(ObjKind::Exit, name, GOD, Some(hall)).unwrap());
+        w.set_flag(dark, Flags::DARK, true).unwrap();
+        w.set_flag(going, Flags::GOING, true).unwrap();
+        assert_eq!(exits_shown(&w, nick, hall), [open]);
+        // Whoever controls the dark one sees it, and whoever sees hidden things.
+        assert_eq!(exits_shown(&w, GOD, hall), [open, dark]);
+        w.get_mut(nick).unwrap().powers = Powers::SEE_HIDDEN;
+        assert_eq!(exits_shown(&w, nick, hall), [open, dark]);
     }
 
     #[test]

@@ -45,7 +45,7 @@ import {
   isMindSwitchCoolingDown,
   isNoticeSentence,
 } from "./cockpit";
-import { PEOPLE_FEED, withPeople } from "./people";
+import { PEOPLE_FEED, nextRoomsLine, withPeople } from "./people";
 import { SKY_CHART_FEED } from "./chart";
 import { ChartStore } from "./stores/chart.svelte";
 import { PictureStore } from "./stores/picture.svelte";
@@ -443,6 +443,8 @@ export class GameApp {
   characters = $state<CharSummary[]>([]);
   activeCharKey = $state<number | null>(null);
   roomView = $state<RoomView | null>(null);
+  /** The last `tacsim.people` frame. */
+  #peopleFrame = $state.raw<unknown>(null);
   toasts = $state<Toast[]>([]);
   /** Server-initiated disconnect (boot/QUIT/shutdown) → modal. */
   disconnectReason = $state<string | null>(null);
@@ -605,6 +607,11 @@ export class GameApp {
   }
 
   /** The last character this browser played, when it is still on the list. */
+  /** Who is in the rooms beside this one, or null. */
+  get nextRoomsLine(): string | null {
+    return nextRoomsLine(this.#peopleFrame, this.roomView?.id);
+  }
+
   get lastCharKey(): number | null {
     const raw = storageGet(LAST_CHAR_KEY);
     const key = raw === null ? NaN : Number(raw);
@@ -714,6 +721,7 @@ export class GameApp {
     this.paletteEntries = [];
     this.paletteSelected = 0;
     this.roomView = null;
+    this.#peopleFrame = null;
     this.disconnectReason = null;
     this.#pending.clear();
   }
@@ -1475,6 +1483,8 @@ export class GameApp {
         this.#emitQuestMilestones(milestones);
       }
     } else if (d.feed === PEOPLE_FEED) {
+      // Kept before the view of its room is there: the frame of a step can come first.
+      if (d.kind === "keyframe") this.#peopleFrame = d.data;
       const view = d.kind === "keyframe" ? withPeople(this.roomView, d.data) : null;
       if (view) {
         this.roomView = view;

@@ -2931,3 +2931,146 @@ fn a_client_asks_for_sections_by_name() {
     assert_eq!(has(json!({ "sections": ["routes"] })), None);
     assert_eq!(has(json!({ "who": "#1" })), None);
 }
+
+// ---------------------------------------------------------------------------
+// The next room
+// ---------------------------------------------------------------------------
+
+/// Whom each exit of the room of `viewer` lets them see: the room and the entry behind it.
+fn next_rooms(tw: &mut TestWorld, viewer: ObjId) -> Vec<(ObjId, String)> {
+    let mut out = Outbox::new();
+    let engine = tw.engine_mut();
+    let ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: viewer,
+        switches: mush_core::SwitchSet::default(),
+        args: mush_core::ParsedArgs::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: None,
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    let here = ctx.w.get(viewer).unwrap().location.unwrap();
+    let exits = ctx.w.exits_of(here).iter();
+    exits
+        .filter_map(|&exit| mush_atlas::next_through(&ctx, viewer, exit))
+        .map(|(room, key)| (room, key.entry.to_string()))
+        .collect()
+}
+
+/// The west alone, after `change` to the entries of its pack.
+fn changed_west(change: impl Fn(&mut Value)) -> Vec<String> {
+    let mut pack: Value = serde_json::from_str(&west()).unwrap();
+    change(&mut pack["entries"]);
+    vec![region_pack(), signed(pack), east(), hollow()]
+}
+
+/// **To look along a timed road is not to set off on it.** The hook of the travel system queues a
+/// departure for whoever asks it about one, so the time is looked at first. A door between the same two
+/// rooms still counts.
+#[test]
+fn a_timed_way_shows_nobody_and_starts_no_journey() {
+    let road_and_door = changed_west(|entries| {
+        entries["exit.farm_tunnel"] = json!({ "kind": "exit", "def": {
+            "from": "room.gate", "to": "room.farm",
+            "names": ["Tunnel <TUN>;tunnel", "Tunnel <TUN>;tunnel"],
+            "portal": { "at": [[30, 50, 0], [30, 80, 0]] } } });
+    });
+    let shed = "room.shed".to_string();
+    let farm = "room.farm".to_string();
+    for (packs, expected) in [
+        (changed_west(|_| {}), vec![shed.clone()]),
+        (road_and_door, vec![shed, farm]),
+    ] {
+        let mut tw = TestWorld::with_modules(modules(packs));
+        tw.set_now(T0);
+        let _ = tw.fire_due(T0 * 1000);
+        let gate = room(&tw, "West Gate");
+        let ann = player(&mut tw, "Ann", gate);
+        let next = next_rooms(&mut tw, ann);
+        let entries: std::collections::BTreeSet<_> = next.iter().map(|(_, e)| e.clone()).collect();
+        assert_eq!(entries, expected.into_iter().collect());
+        for t in 1..5 {
+            let _ = tick_at(&mut tw, T0 + t);
+        }
+        assert!(journey_of(&tw, ann).is_none(), "they stay");
+        assert_eq!(loc(&tw, ann), Some(gate));
+    }
+}
+
+/// **A stair, a ladder and a way that is not public show nobody**, on one floor too. A hatch is a door.
+#[test]
+fn a_climb_and_a_hidden_way_show_nobody() {
+    for (portal, expected) in [
+        (json!({ "mode": "hatch" }), vec!["room.shed".to_string()]),
+        (json!({ "mode": "stair" }), vec![]),
+        (json!({ "mode": "ladder" }), vec![]),
+        (json!({ "mode": "door", "visibility": "hidden" }), vec![]),
+    ] {
+        let mut tw = TestWorld::with_modules(modules(changed_west(|entries| {
+            entries["exit.gate_shed"]["def"]["portal"] = portal.clone();
+        })));
+        let gate = room(&tw, "West Gate");
+        let ann = player(&mut tw, "Ann", gate);
+        let next: Vec<_> = next_rooms(&mut tw, ann).into_iter().map(|n| n.1).collect();
+        assert_eq!(next, expected, "{portal}");
+    }
+}
+
+/// **Another floor is no next room**, by a ramp either.
+#[test]
+fn a_ramp_to_another_floor_shows_nobody() {
+    let mut tw = TestWorld::with_modules(modules(changed_west(|entries| {
+        let ground = json!([[10, 10], [70, 10], [70, 50], [10, 50]]);
+        entries["site.mill"] = json!({ "kind": "site", "def": { "name": "Mill", "site_kind": "mill", "footprint": ground } });
+        entries["structure.mill"] = json!({ "kind": "structure", "def": {
+            "site": "site.mill", "footprint": ground,
+            "floors": [{ "index": 0 }, { "index": 1, "z_offset_m": 4 }] } });
+        for (room, floor) in [("room.gate", 0), ("room.shed", 1)] {
+            entries[room]["def"]["surface"] = json!({ "floor": ["structure.mill", floor] });
+        }
+        entries["exit.farm_road"]["def"]["portal"] =
+            json!({ "at": [[30, 50, 0], [30, 80, 0]], "timed": ["foot"] });
+        entries["exit.gate_shed"]["def"]["portal"] =
+            json!({ "mode": "ramp", "at": [[50, 30, 0], [50, 30, 4]], "dz_m": 4 });
+    })));
+    let gate = room(&tw, "West Gate");
+    let ann = player(&mut tw, "Ann", gate);
+    assert_eq!(tw.world().exits_of(gate).len(), 2, "the ramp is there");
+    assert_eq!(next_rooms(&mut tw, ann), []);
+}
+
+/// **Whoever may not go there does not see into it**: a hook of another module (a home, a scene,
+/// custody) and a room that is not open are asked about as for the step.
+#[test]
+fn a_room_that_the_viewer_may_not_enter_is_not_next() {
+    let veto = TravelVetoState::default();
+    let packs = changed_west(|entries| {
+        entries["room.shed"]["def"]["access"] = json!("restricted");
+        entries["room.yard"] = json!({ "kind": "room", "def": { "name": "Yard", "surface": "ground",
+            "footprint": { "rect": [[0, 10], [10, 50]] } } });
+        entries["exit.gate_yard"] = json!({ "kind": "exit", "def": {
+            "from": "room.gate", "to": "room.yard",
+            "names": ["Yard <YARD>;yard", "Gate <GATE>;gate"] } });
+    });
+    let mut mods = modules(packs);
+    mods.insert(0, Box::new(TravelVetoModule(veto.clone())));
+    let mut tw = TestWorld::with_modules(mods);
+    tw.set_now(T0);
+    let _ = tw.fire_due(T0 * 1000);
+    let gate = room(&tw, "West Gate");
+    let [ann, bob] = ["Ann", "Bob"].map(|name| player(&mut tw, name, gate));
+    let staff = tw.world_mut().get_mut(bob).unwrap();
+    staff.powers.insert(mush_core::Powers::SIM_ADMIN);
+    let mut entries = |who: ObjId| -> Vec<String> {
+        let mut all: Vec<_> = next_rooms(&mut tw, who).into_iter().map(|n| n.1).collect();
+        all.sort();
+        all
+    };
+    // The shed is not open: staff see into it.
+    assert_eq!(entries(ann), ["room.yard"]);
+    assert_eq!(entries(bob), ["room.shed", "room.yard"]);
+    *veto.blocked_actor.lock().expect("lock") = Some(ann);
+    assert_eq!(entries(ann), [""; 0]);
+    assert_eq!(entries(bob), ["room.shed", "room.yard"]);
+}
