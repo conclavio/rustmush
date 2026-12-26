@@ -164,7 +164,7 @@ pub struct QuestStowageReadiness {
     pub gauge_kind: &'static str, // "propellant" | "provisions" | "cargo"
 }
 
-/// Live Step 5 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores may remain).
+/// Live Step 2 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores may remain).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestRefitHoldReadiness {
     pub cargo_empty: bool,
@@ -997,7 +997,7 @@ pub fn apply_npc_address_prefill(current_input: &str, target: &str) -> String {
     format!("{prefix}{trimmed}")
 }
 
-/// Ready-to-turn-in quest handoff shown in the Trade drawer once Step 2/3/4/7 trade objectives complete.
+/// Ready-to-turn-in quest handoff shown in the Trade drawer once Step 4/5/6/7 trade objectives complete.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestReadyTurnIn {
     pub quest_title: String,
@@ -1701,7 +1701,7 @@ impl PortWalkState {
         self.sort_trade_listings_for_quest();
     }
 
-    /// Sync all pending trade needs on the tracked quest (e.g. Step 2 provisions + propellant).
+    /// Sync all pending trade needs on the tracked quest (e.g. Step 5 provisions + propellant).
     pub fn observe_quest_trade_needs(&mut self, needs: Vec<QuestTradeNeed>) {
         self.quest_trade_need = needs.first().cloned();
         self.quest_trade_needs = needs;
@@ -1749,12 +1749,12 @@ impl PortWalkState {
         self.refresh_npc_quest_labels();
     }
 
-    /// Sync active tracked guided quest step badge (e.g., `" [Step 3/7]"`).
+    /// Sync active tracked guided quest step badge (e.g., `" [Step 6/7]"`).
     pub fn observe_quest_step_badge(&mut self, badge: String) {
         self.quest_step_badge = badge;
     }
 
-    /// Sync ready-to-turn-in quest handoff for post-trade Exchange guidance (Steps 2, 3, 4, 7).
+    /// Sync ready-to-turn-in quest handoff for post-trade Exchange guidance (Steps 4, 5, 6, 7).
     pub fn observe_quest_ready_turn_in(&mut self, ready: Option<QuestReadyTurnIn>) {
         self.quest_ready_turn_in = ready;
     }
@@ -2097,9 +2097,9 @@ impl PortWalkState {
     }
 
     /// Resolve the most relevant active quest trade need for the pilot's live stowage & venue book:
-    /// - Advances Step 2 past buy-only items already satisfied in live stowage and prefers an
+    /// - Advances Step 5 past buy-only items already satisfied in live stowage and prefers an
     ///   unsatisfied item present on the current venue's book.
-    /// - Narrows dual buy+sell delivery quests (Steps 3 & 4) to SELL-only once the required cargo
+    /// - Narrows dual buy+sell delivery quests (Steps 6 & 7) to SELL-only once the required cargo
     ///   is loaded in the ship's hold.
     #[must_use]
     pub fn effective_quest_trade_need(&self) -> Option<QuestTradeNeed> {
@@ -2192,7 +2192,7 @@ impl PortWalkState {
     }
 
     /// Returns true when the pilot is already docked or ashore at the active quest's corridor
-    /// destination port (excluding Step 6 pre-mine or unrecovered post-mine ore).
+    /// destination port (excluding Step 3 pre-mine or unrecovered post-mine ore).
     #[must_use]
     pub fn quest_arrived_at_destination(&self) -> bool {
         let Some(ref dest) = self.quest_dest_port else {
@@ -2231,7 +2231,7 @@ impl PortWalkState {
         Some(dest)
     }
 
-    /// Live stowage telemetry for F11 Quest Overlay trade & Step 5 refit readiness lines.
+    /// Live stowage telemetry for F11 Quest Overlay trade & Step 2 refit readiness lines.
     #[must_use]
     pub fn quest_stowage_telemetry(&self) -> Option<super::quests::QuestStowageTelemetry> {
         if !self.stowage_loaded {
@@ -2250,7 +2250,7 @@ impl PortWalkState {
         })
     }
 
-    /// Evaluate Step 5 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores stay OK).
+    /// Evaluate Step 2 Dray-P refit empty-hold readiness (cargo must be empty; propellant tank and crew stores stay OK).
     #[must_use]
     pub fn quest_refit_hold_readiness(&self) -> Option<QuestRefitHoldReadiness> {
         if !self.stowage_loaded {
@@ -2276,7 +2276,7 @@ impl PortWalkState {
         })
     }
 
-    /// True when Step 5 Dray-P refit requires clearing cargo and `bid` buys a stowed cargo
+    /// True when Step 2 Dray-P refit requires clearing cargo and `bid` buys a stowed cargo
     /// commodity that must be unloaded before `+coop/refit prospector`.
     #[must_use]
     pub fn is_refit_clear_bid(&self, bid: &BidRow) -> bool {
@@ -2320,7 +2320,7 @@ impl PortWalkState {
     }
 
     /// True when the tracked cross-port quest is ready to sail from the origin port (cargo stowed),
-    /// or a Step 6 surface expedition is docked at a station before launch, fuel/stores telemetry
+    /// or a Step 3 surface expedition is docked at a station before launch, fuel/stores telemetry
     /// is populated, and either provisions or propellant is still empty.
     /// Returns `(commodity_slug, canonical_room_entry, canonical_room_name)`.
     #[must_use]
@@ -2389,7 +2389,7 @@ impl PortWalkState {
     }
 
     /// True when an Ask listing supplies empty pre-flight `provisions` or `propellant` while
-    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`) or Step 6 launch.
+    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`) or Step 3 launch.
     #[must_use]
     pub fn is_restock_ask(&self, ask: &AskRow) -> bool {
         let (provisions_ok, propellant_ok) = if self.quest_trade_ready_to_sail_dest().is_some() {
@@ -2418,7 +2418,7 @@ impl PortWalkState {
         false
     }
 
-    /// True when the tracked quest is a cross-port buy+deliver trade run whose required cargo
+    /// True when the tracked quest is a cross-port trade run whose cargo to buy
     /// is not yet loaded in live ship stowage, so wayfinding should route to the local Exchange
     /// before heading to Berth Gallery.
     #[must_use]
@@ -2429,7 +2429,7 @@ impl PortWalkState {
         let Some(need) = self.quest_trade_need.as_ref() else {
             return false;
         };
-        if !need.wants_buy || !need.wants_sell {
+        if !need.wants_buy {
             return false;
         }
         if need.commodity_slug == "propellant" || need.commodity_slug == "provisions" {
@@ -2580,7 +2580,7 @@ impl PortWalkState {
     /// Compute the immediate next station exit OR ship interior compartment hatch
     /// along the shortest BFS path to the tracked quest's objective room/compartment.
     /// Supports cross-port Berth Gallery boarding (`+ship/board`), docked Airlock
-    /// disembark (`+ship/leave`), and Step 6 surface expedition / settled-pad routing.
+    /// disembark (`+ship/leave`), and Step 3 surface expedition / settled-pad routing.
     #[must_use]
     pub fn next_quest_hop(&self) -> Option<QuestExitBreadcrumb> {
         let mut extra_step_label: Option<&'static str> = None;
@@ -2785,7 +2785,13 @@ impl PortWalkState {
         let Some(need) = self.effective_quest_trade_need() else {
             return false;
         };
-        let target_qty = need.target_quantity.max(1);
+        // What the tank and the locker hold counts, and cargo goes in one purchase.
+        let target_qty = match self.stowage_readiness_for(&need) {
+            Some(has) if has.gauge_kind != "cargo" && !has.ready => {
+                has.target_qty - has.current_qty
+            }
+            _ => need.target_quantity.max(1),
+        };
         if let Some(pidx) = QTY_PRESETS.iter().position(|&p| p == target_qty) {
             self.qty_preset_idx = pidx;
             self.custom_trade_qty = None;
@@ -5587,7 +5593,7 @@ impl PortWalkState {
                 .is_some_and(|pf| !pf.cargo_ok && !pf.cargo_needs_buy)
     }
 
-    /// contextual quick-action buttons for Step 5 refit & Step 6 rig recovery).
+    /// contextual quick-action buttons for Step 2 refit & Step 3 rig recovery).
     #[must_use]
     pub fn walk_quest_quick_action_label(&self) -> Option<Cow<'static, str>> {
         if self.quest_mining_ore_stowed() == Some(false)
@@ -13729,7 +13735,7 @@ mod tests {
             "expected recover cue once mine_done: {bay_done_top}"
         );
 
-        // Works & Yard drawer renders Step 5 refit banner + empty-hold readiness and dispatches on 'p'
+        // Works & Yard drawer renders Step 2 refit banner + empty-hold readiness and dispatches on 'p'
         st.stowage_loaded = true;
         st.stowage.cargo_kg = 0;
         st.stowage.stores_days = 0;
@@ -14301,7 +14307,7 @@ mod tests {
         assert_eq!(st.asks[st.cursor_row].listing_id, 12);
         assert_eq!(st.active_trade_qty_setting(), 5);
 
-        // Step 3 metals loaded in hold -> narrows to SELL and auto-opens Sell Bids tab (#22)
+        // Step 6 metals loaded in hold -> narrows to SELL and auto-opens Sell Bids tab (#22)
         st.observe_port_trade(
             &json!({
                 "enabled": true,
@@ -14484,7 +14490,7 @@ mod tests {
         let list = |good: &str| Some((ExchangeTab::History, Some(good.to_string())));
         assert_eq!((out.commands.len(), out.open_list), (0, list("metals")));
 
-        // Step 7 opens the history of the mined carbon ore
+        // Step 4 opens the history of the mined carbon ore
         st.observe_quest_trade_needs(vec![QuestTradeNeed {
             quest_title: "Deliver Your Mined Ore to Market".into(),
             checkpoint_title: "Sell 1t carbon ore".into(),
@@ -14536,7 +14542,7 @@ mod tests {
             Some((JobsTab::Board, Some("haul".to_owned())))
         );
 
-        // Step 6 surface mining switches cross-link to Survey Commissions
+        // Step 3 surface mining switches cross-link to Survey Commissions
         st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
             target_ore_slug: "carbon_ore".into(),
@@ -14731,7 +14737,7 @@ mod tests {
         assert_eq!(st.asks[0].listing_id, 10);
         assert_eq!(st.bids[0].listing_id, 20);
 
-        // 2. Sync Step 3 metals buy/sell need -> matching metals ask (#11) and bid (#21) sort first
+        // 2. Sync Step 6 metals buy/sell need -> matching metals ask (#11) and bid (#21) sort first
         st.observe_quest_trade_needs(vec![QuestTradeNeed {
             quest_title: "Metals Down the Corridor".into(),
             checkpoint_title: "Deliver 5t metals".into(),
@@ -14806,7 +14812,7 @@ mod tests {
             "expected [HERE] tag on current port:\n{rendered_step3}"
         );
 
-        // 2. Step 6 surface extraction (no port dest) floats Freeport Commons first, shows Step 6 banner, and binds 'c' -> +chart/ground
+        // 2. Step 3 surface extraction (no port dest) floats Freeport Commons first, shows Step 3 banner, and binds 'c' -> +chart/ground
         st.observe_quest_guidance(None, None);
         st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
@@ -14827,7 +14833,7 @@ mod tests {
         let rendered_step6 = render_sailing(&st);
         assert!(
             rendered_step6.contains("[QUEST] Surface Extraction: carbon ore"),
-            "expected Step 6 surface extraction banner:\n{rendered_step6}"
+            "expected Step 3 surface extraction banner:\n{rendered_step6}"
         );
         assert!(
             rendered_step6.contains("[Q] Freeport Commons"),
@@ -14947,7 +14953,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
 
-        // Aboard Dray-P in Cargo Hold with Step 6 mining active -> [Q] Enter Vehicle Bay floats to row 0
+        // Aboard Dray-P in Cargo Hold with Step 3 mining active -> [Q] Enter Vehicle Bay floats to row 0
         let mut hold_amb = std::collections::BTreeMap::new();
         hold_amb.insert(
             "tacsim".into(),
@@ -15137,7 +15143,7 @@ mod tests {
         use ratatui::backend::TestBackend;
 
         let mut st = PortWalkState::new();
-        st.observe_quest_step_badge(" [Step 3/7]".to_string());
+        st.observe_quest_step_badge(" [Step 6/7]".to_string());
         st.observe_quest_guidance(
             Some(QuestTradeNeed {
                 quest_title: "Metals Down the Corridor".into(),
@@ -15189,31 +15195,31 @@ mod tests {
 
         let trade_txt = render_drawer_text(&mut st, PortDrawerKind::Trade);
         assert!(
-            trade_txt.contains("[Step 3/7]"),
+            trade_txt.contains("[Step 6/7]"),
             "trade drawer missing step badge:\n{trade_txt}"
         );
 
         let sail_txt = render_drawer_text(&mut st, PortDrawerKind::Sailing);
         assert!(
-            sail_txt.contains("[Step 3/7]"),
+            sail_txt.contains("[Step 6/7]"),
             "sailing drawer missing step badge:\n{sail_txt}"
         );
 
         let jobs_txt = render_drawer_text(&mut st, PortDrawerKind::Jobs);
         assert!(
-            jobs_txt.contains("[Step 3/7]"),
+            jobs_txt.contains("[Step 6/7]"),
             "jobs drawer missing step badge:\n{jobs_txt}"
         );
 
         let ind_txt = render_drawer_text(&mut st, PortDrawerKind::Industry);
         assert!(
-            ind_txt.contains("[Step 3/7]"),
+            ind_txt.contains("[Step 6/7]"),
             "industry drawer missing step badge:\n{ind_txt}"
         );
 
         let coop_txt = render_drawer_text(&mut st, PortDrawerKind::Coop);
         assert!(
-            coop_txt.contains("[Step 3/7]"),
+            coop_txt.contains("[Step 6/7]"),
             "coop drawer missing step badge:\n{coop_txt}"
         );
 
@@ -15358,7 +15364,7 @@ mod tests {
             label: "Refit Dray-P".into(),
             command: "+coop/refit prospector".into(),
         }));
-        st.observe_quest_step_badge(" [Step 5/7]".into());
+        st.observe_quest_step_badge(" [Step 2/7]".into());
 
         let render_trade = |st: &mut PortWalkState| -> String {
             st.drawer = Some(PortDrawerKind::Trade);
@@ -15380,9 +15386,9 @@ mod tests {
         let blocked_txt = render_trade(&mut st);
         assert!(
             blocked_txt.contains(
-                "[REFIT PREP] Empty hold: Cargo 2.0t (g:Bids | tank & stores OK) [Step 5/7]"
+                "[REFIT PREP] Empty hold: Cargo 2.0t (g:Bids | tank & stores OK) [Step 2/7]"
             ),
-            "expected Step 5 refit prep banner:\n{blocked_txt}"
+            "expected Step 2 refit prep banner:\n{blocked_txt}"
         );
 
         // `g` switches to Bids subtab and jumps cursor onto the first refit-clearing cargo bid (#903 Metals; provisions stay aboard)
@@ -15409,7 +15415,7 @@ mod tests {
         let clear_txt = render_trade(&mut st);
         assert!(
             clear_txt.contains(
-                "[REFIT HOLD CLEAR] Ready -> c:Co-op Desk (+coop/refit prospector) [Step 5/7]"
+                "[REFIT HOLD CLEAR] Ready -> c:Co-op Desk (+coop/refit prospector) [Step 2/7]"
             ),
             "expected clear hold banner:\n{clear_txt}"
         );
@@ -15527,7 +15533,7 @@ mod tests {
         use ratatui::{Terminal, backend::TestBackend};
         let mut st = PortWalkState::new();
         st.drawer = Some(PortDrawerKind::Trade);
-        st.observe_quest_step_badge(" [Step 3/7]".into());
+        st.observe_quest_step_badge(" [Step 6/7]".into());
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Metals to Stickney".into(),
             turn_in_name: "Jonas Achterberg-Nkemelu".into(),
@@ -15563,9 +15569,9 @@ mod tests {
         assert_eq!(out.commands, vec!["+quest/finish #77=tok-step3"]);
         assert_eq!(st.drawer, None);
 
-        // Remote turn-in (Step 2 return to Ilse at Co-op Registry): shows Return banner and `f` does not submit
+        // Remote turn-in (Step 5 return to Ilse at Co-op Registry): shows Return banner and `f` does not submit
         st.drawer = Some(PortDrawerKind::Trade);
-        st.observe_quest_step_badge(" [Step 2/7]".into());
+        st.observe_quest_step_badge(" [Step 5/7]".into());
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Stock the Dray".into(),
             turn_in_name: "Ilse Oduya-Brandt".into(),
@@ -15626,9 +15632,9 @@ mod tests {
         assert_eq!(out.commands, vec!["+quest/finish #55=tok-step1"]);
         assert_eq!(st.drawer, None);
 
-        // 2. Step 5 refitted in Works & Yard -> return to Rosalind in Exchange Hall
+        // 2. Step 2 refitted in Works & Yard -> return to Rosalind in Exchange Hall
         st.drawer = Some(PortDrawerKind::Industry);
-        st.observe_quest_step_badge(" [Step 5/7]".into());
+        st.observe_quest_step_badge(" [Step 2/7]".into());
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Refit the Dray".into(),
             turn_in_name: "Rosalind Qureshi-Mbeki".into(),
@@ -15641,7 +15647,7 @@ mod tests {
             ind_txt.contains(
                 "[QUEST READY] Refit the Dray -> Return to Rosalind Qureshi-Mbeki (Exchange Hall)"
             ),
-            "expected Step 5 Industry ready banner:\n{ind_txt}"
+            "expected Step 2 Industry ready banner:\n{ind_txt}"
         );
         let out2 = st.handle_drawer_key(Key::Char('f'), &[], Instant::now());
         assert!(out2.commands.is_empty());
@@ -15656,7 +15662,7 @@ mod tests {
         st.stowage_loaded = true;
         st.stowage.stores_days = 10;
         st.stowage.reaction_kg = 0;
-        st.observe_quest_step_badge(" [Step 2/7]".into());
+        st.observe_quest_step_badge(" [Step 5/7]".into());
         st.observe_quest_trade_needs(vec![
             QuestTradeNeed {
                 quest_title: "Stock the Locker and Tanks".into(),
@@ -15758,7 +15764,7 @@ mod tests {
         st.docked_port = Some("stickney".into());
         st.stowage_loaded = true;
         st.stowage.reaction_kg = 0; // would normally trigger [PROVISIONS SHORT] Fuel if not arrived
-        st.observe_quest_step_badge(" [Step 3/7]".into());
+        st.observe_quest_step_badge(" [Step 6/7]".into());
         st.observe_quest_guidance(
             Some(QuestTradeNeed {
                 quest_title: "Metals Down the Corridor".into(),
@@ -15915,7 +15921,7 @@ mod tests {
         // 1. Active quest ready to turn in here -> [QUEST READY] + f submits +quest/finish
         let mut st = PortWalkState::new();
         st.drawer = Some(PortDrawerKind::Jobs);
-        st.observe_quest_step_badge(" [Step 2/7]".into());
+        st.observe_quest_step_badge(" [Step 5/7]".into());
         st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
             quest_title: "Stock the Locker and Tanks".into(),
             turn_in_name: "Ilse Oduya-Brandt".into(),
@@ -15926,7 +15932,7 @@ mod tests {
         let ready_txt = render_drawer(&mut st);
         assert!(
             ready_txt.contains(
-                "[QUEST READY] Stock the Locker and Tanks -> f:Turn In to Ilse Oduya-Brandt (+quest/finish) [Step 2/7]"
+                "[QUEST READY] Stock the Locker and Tanks -> f:Turn In to Ilse Oduya-Brandt (+quest/finish) [Step 5/7]"
             ),
             "{ready_txt}"
         );
@@ -15980,7 +15986,7 @@ mod tests {
 
         let mut st = PortWalkState::new();
         st.drawer = Some(PortDrawerKind::Sailing);
-        st.observe_quest_step_badge(" [Step 6/7]".into());
+        st.observe_quest_step_badge(" [Step 3/7]".into());
         st.observe_quest_guidance(
             None,
             Some(QuestDestinationHint {
@@ -16016,7 +16022,7 @@ mod tests {
         let rec_txt = buf_text(&rec_buf);
         assert!(
             rec_txt.contains(
-                "[RECOVER RIG FIRST] Stow mined carbon ore before return! (v:+tv/1 recover go) [Step 6/7]"
+                "[RECOVER RIG FIRST] Stow mined carbon ore before return! (v:+tv/1 recover go) [Step 3/7]"
             ),
             "{rec_txt}"
         );
@@ -16048,7 +16054,7 @@ mod tests {
         let ready_buf = render_drawer_buf(&mut st);
         let ready_txt = buf_text(&ready_buf);
         assert!(
-            ready_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 6/7]"),
+            ready_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 3/7]"),
             "{ready_txt}"
         );
         assert_eq!(
@@ -16063,12 +16069,12 @@ mod tests {
         let out_noop = st.handle_drawer_key(Key::Char('v'), &[], Instant::now());
         assert!(out_noop.commands.is_empty());
 
-        // 3. Fallback Step 6 (quest_dest_port = None) still renders Green [ORE HOLD READY] + pre-flight summary
+        // 3. Fallback Step 3 (quest_dest_port = None) still renders Green [ORE HOLD READY] + pre-flight summary
         st.observe_quest_guidance(None, None);
         let fallback_buf = render_drawer_buf(&mut st);
         let fallback_txt = buf_text(&fallback_buf);
         assert!(
-            fallback_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 6/7]"),
+            fallback_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 3/7]"),
             "{fallback_txt}"
         );
         assert!(
@@ -16251,7 +16257,7 @@ mod tests {
         let mut st = PortWalkState::new();
         st.aboard_ship = true;
         st.active_location_key = "bridge".into();
-        st.observe_quest_step_badge(" [Step 6/7]".to_string());
+        st.observe_quest_step_badge(" [Step 3/7]".to_string());
         st.observe_quest_ship_target(Some("bay"));
         st.quest_dest_port = Some(crate::tui::quests::QuestDestinationHint {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
@@ -16269,7 +16275,7 @@ mod tests {
             rig_out: None,
         }));
 
-        // 1. Post-mine with 0t ore stowed while on bridge -> [RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 6/7]
+        // 1. Post-mine with 0t ore stowed while on bridge -> [RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 3/7]
         let now = std::time::Instant::now();
         let _ = st.observe_port_trade(
             &serde_json::json!({
@@ -16285,15 +16291,15 @@ mod tests {
         let (top_rec, _) = st.hud_lines("kitty");
         assert!(
             top_rec
-                .contains("[RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 6/7]"),
-            "expected rig-recovery deck cue with Step 6/7:\n{top_rec}"
+                .contains("[RECOVER RIG FIRST -> Deck: Vehicle Bay (+tv/1 recover go)] [Step 3/7]"),
+            "expected rig-recovery deck cue with Step 3/7:\n{top_rec}"
         );
         assert!(
             !top_rec.contains("[QUEST] Dest: Ceres Freeport"),
             "must not show premature Dest before rig recovery:\n{top_rec}"
         );
 
-        // 2. After rig recovery (1t carbon_ore stowed) while in airlock targeting bridge -> [QUEST -> Deck: Bridge] [Step 6/7] & [ORE HOLD READY] Dest: Ceres Freeport
+        // 2. After rig recovery (1t carbon_ore stowed) while in airlock targeting bridge -> [QUEST -> Deck: Bridge] [Step 3/7] & [ORE HOLD READY] Dest: Ceres Freeport
         st.active_location_key = "airlock".into();
         st.observe_quest_ship_target(Some("bridge"));
         let _ = st.observe_port_trade(
@@ -16312,12 +16318,12 @@ mod tests {
         );
         let (top_ore, _) = st.hud_lines("kitty");
         assert!(
-            top_ore.contains("[QUEST -> Deck: Bridge] [Step 6/7]"),
-            "expected Bridge deck cue with Step 6/7:\n{top_ore}"
+            top_ore.contains("[QUEST -> Deck: Bridge] [Step 3/7]"),
+            "expected Bridge deck cue with Step 3/7:\n{top_ore}"
         );
         assert!(
-            top_ore.contains("[ORE HOLD READY] Dest: Ceres Freeport [Step 6/7]"),
-            "expected [ORE HOLD READY] Dest cue with Step 6/7:\n{top_ore}"
+            top_ore.contains("[ORE HOLD READY] Dest: Ceres Freeport [Step 3/7]"),
+            "expected [ORE HOLD READY] Dest cue with Step 3/7:\n{top_ore}"
         );
     }
 
@@ -16346,7 +16352,7 @@ mod tests {
 
         let now = Instant::now();
         let mut st = PortWalkState::new();
-        st.observe_quest_step_badge(" [Step 6/7]".into());
+        st.observe_quest_step_badge(" [Step 3/7]".into());
         st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
             quest_title: "Scan, Sound, and Mine a Landing Site".into(),
             target_ore_slug: "carbon_ore".into(),
@@ -16389,7 +16395,7 @@ mod tests {
             let txt = buf_text(&buf);
             assert!(
                 txt.contains(
-                    "[RECOVER RIG FIRST] Stow mined carbon ore before turn-in! (f:+tv/1 recover go) [Step 6/7]"
+                    "[RECOVER RIG FIRST] Stow mined carbon ore before turn-in! (f:+tv/1 recover go) [Step 3/7]"
                 ),
                 "expected [RECOVER RIG FIRST] in drawer {kind:?}:\n{txt}"
             );
@@ -16514,7 +16520,7 @@ mod tests {
         assert!(
             st.interactables
                 .iter()
-                .any(|it| it.label == "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 6/7]"),
+                .any(|it| it.label == "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 3/7]"),
             "expected guarded Rosalind label, got: {:?}",
             st.interactables
                 .iter()
@@ -16631,7 +16637,7 @@ mod tests {
         assert!(
             st.interactables
                 .iter()
-                .any(|it| it.label == "[?] Rosalind Qureshi-Mbeki — Turn In Quest [Step 6/7]"),
+                .any(|it| it.label == "[?] Rosalind Qureshi-Mbeki — Turn In Quest [Step 3/7]"),
             "expected Rosalind to flip live to Turn In Quest, got: {:?}",
             st.interactables
                 .iter()
@@ -16671,7 +16677,7 @@ mod tests {
             rig_out: None,
         }));
 
-        // 1. Step 6 post-mine with 0t ore stowed -> Vehicle Bay HUD suppresses premature Return:,
+        // 1. Step 3 post-mine with 0t ore stowed -> Vehicle Bay HUD suppresses premature Return:,
         //    bottom legend shows [!] f:Recover Rig (+tv/1 recover go), and pressing 'f' runs +tv/1 recover go.
         let (top_rec, bot_rec) = st.hud_lines("kitty");
         assert!(top_rec.contains("[RECOVER RIG FIRST]"), "{top_rec}");
@@ -16708,7 +16714,7 @@ mod tests {
         let out_bay_out = st.handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_bay_out.commands, vec!["+tv/bay out"]);
 
-        // 3. Step 5 refit with non-empty hold -> [!] f:Clear Hold (Exchange) opens Trade drawer;
+        // 3. Step 2 refit with non-empty hold -> [!] f:Clear Hold (Exchange) opens Trade drawer;
         //    once cargo & stores are empty -> [Q] f:Refit Dray-P runs +coop/refit prospector.
         st.observe_quest_mining_status(None);
         st.aboard_ship = false;
@@ -16974,7 +16980,7 @@ mod tests {
             recover_rig: false,
             rig_out: None,
         }));
-        st.observe_quest_step_badge("[Step 6/7]".into());
+        st.observe_quest_step_badge("[Step 3/7]".into());
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true,
@@ -17004,7 +17010,7 @@ mod tests {
             Instant::now(),
         );
 
-        // 1. Just refitted in Step 5 (0d provisions) -> defers boarding, routes to Co-op Chandlery, flags [RESTOCK] ask
+        // 1. Just refitted in Step 2 (0d provisions) -> defers boarding, routes to Co-op Chandlery, flags [RESTOCK] ask
         assert!(!st.needs_surface_expedition_boarding());
         assert_eq!(
             st.origin_port_restock_desk(),
@@ -17047,7 +17053,7 @@ mod tests {
             "expected Cycle Ashore hop when docked with empty stores: {airlock_hop:?}"
         );
 
-        // 2b. Sailing Drawer during Step 6 pre-mine shows [PROVISIONS SHORT] + Step ashore (l:+ship/leave) & 'l' dispatches +ship/leave
+        // 2b. Sailing Drawer during Step 3 pre-mine shows [PROVISIONS SHORT] + Step ashore (l:+ship/leave) & 'l' dispatches +ship/leave
         st.drawer = Some(PortDrawerKind::Sailing);
         let backend = ratatui::backend::TestBackend::new(120, 24);
         let mut term = ratatui::Terminal::new(backend).expect("term");
@@ -17064,12 +17070,12 @@ mod tests {
             .join("\n");
         assert!(
             sail_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)"),
-            "expected Step 6 Sailing Drawer pre-flight check:\n{sail_txt}"
+            "expected Step 3 Sailing Drawer pre-flight check:\n{sail_txt}"
         );
         assert!(
             sail_txt
                 .contains("[RESTOCK] Step ashore (l:+ship/leave) -> provisions at Co-op Chandlery"),
-            "expected Step 6 Sailing Drawer Step Ashore cue:\n{sail_txt}"
+            "expected Step 3 Sailing Drawer Step Ashore cue:\n{sail_txt}"
         );
         let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
         assert_eq!(out.commands, vec!["+ship/leave"]);
@@ -17096,7 +17102,7 @@ mod tests {
             recover_rig: false,
             rig_out: None,
         }));
-        st.observe_quest_step_badge("[Step 6/7]".into());
+        st.observe_quest_step_badge("[Step 3/7]".into());
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true,
@@ -17274,7 +17280,7 @@ mod tests {
             .join("\n");
         assert!(
             sail_txt.contains("[ORE] Stow/mine carbon ore (+tv/1 recover go | +chart/ground)"),
-            "expected Step 7 ore recovery hint in Sailing Drawer:\n{sail_txt}"
+            "expected Step 4 ore recovery hint in Sailing Drawer:\n{sail_txt}"
         );
         assert!(
             !sail_txt.contains("Buy carbon ore"),
@@ -17351,7 +17357,7 @@ mod tests {
         st.current_venue = Some("ceres".into());
         st.active_location_key = "bridge".into();
 
-        // 1. Step 5 refit aboard ship at Ceres with 10d stores -> [!] f:Step Ashore to Clear Hold (+ship/leave)
+        // 1. Step 2 refit aboard ship at Ceres with 10d stores -> [!] f:Step Ashore to Clear Hold (+ship/leave)
         st.observe_quest_coop_action(Some(super::super::quests::QuestSuggestedAction {
             label: "Refit Dray-P".into(),
             command: "+coop/refit prospector".into(),
@@ -17405,7 +17411,7 @@ mod tests {
         let out_refit = st.handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_refit.commands, vec!["+ship/leave"]);
 
-        // 3. Step 3 origin procurement at Ceres with 0t metals -> [!] f:Step Ashore to Buy Cargo (+ship/leave)
+        // 3. Step 6 origin procurement at Ceres with 0t metals -> [!] f:Step Ashore to Buy Cargo (+ship/leave)
         st.observe_quest_coop_action(None);
         st.observe_quest_ship_target(Some("airlock"));
         st.observe_quest_guidance(
@@ -17483,7 +17489,7 @@ mod tests {
                 port_label: "Stickney Yards".into(),
             }),
         );
-        // 1. Step 3 missing metals at Ceres -> HUD shows [CHECK HOLD] Buy metals (+ship/leave)
+        // 1. Step 6 missing metals at Ceres -> HUD shows [CHECK HOLD] Buy metals (+ship/leave)
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true, "venue": "ceres", "listings": [],
@@ -17502,10 +17508,10 @@ mod tests {
         let (top_buy, _) = st.hud_lines("kitty");
         assert!(
             top_buy.contains("[CHECK HOLD] Buy metals (+ship/leave)"),
-            "expected Step 3 Buy metals HUD guard:\n{top_buy}"
+            "expected Step 6 Buy metals HUD guard:\n{top_buy}"
         );
 
-        // 2. Step 3 metals loaded but 0d provisions -> HUD shows Restock provisions (+ship/leave)
+        // 2. Step 6 metals loaded but 0d provisions -> HUD shows Restock provisions (+ship/leave)
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true, "venue": "ceres", "listings": [],
@@ -17524,10 +17530,10 @@ mod tests {
         let (top_restock, _) = st.hud_lines("kitty");
         assert!(
             top_restock.contains("[CHECK HOLD] Restock provisions (+ship/leave)"),
-            "expected Step 3 Restock provisions HUD guard:\n{top_restock}"
+            "expected Step 6 Restock provisions HUD guard:\n{top_restock}"
         );
 
-        // 3. Step 7 missing mined carbon_ore at Ceres -> HUD + quick action bind f:Recover Rig (+tv/1 recover go)
+        // 3. Step 4 missing mined carbon_ore at Ceres -> HUD + quick action bind f:Recover Rig (+tv/1 recover go)
         st.observe_quest_guidance(
             Some(super::super::quests::QuestTradeNeed {
                 quest_title: "Deliver Your Mined Ore to Market".into(),
@@ -17563,7 +17569,7 @@ mod tests {
         let (top_s7, _) = st.hud_lines("kitty");
         assert!(
             top_s7.contains("[CHECK HOLD] Recover Rig (+tv/1 recover go)"),
-            "expected Step 7 missing ore HUD guard:\n{top_s7}"
+            "expected Step 4 missing ore HUD guard:\n{top_s7}"
         );
         assert_eq!(
             st.walk_quest_quick_action_label().as_deref(),

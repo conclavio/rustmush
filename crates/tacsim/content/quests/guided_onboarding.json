@@ -197,7 +197,7 @@
             "title": "Sell at least 1 tonne of carbon ore at the Ceres Exchange",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c07_exchange",
-            "instructions": "Confirm your carbon_ore is in your ship's cargo hold (+ship), with the ship docked at Ceres. In the Exchange Hall (room.c07_exchange), interact with the Exchange vendor or terminal to sell at least 1 tonne of carbon_ore in one click (+market/sell). Verify with +quest/check Rosalind, then turn in to Ilse at the Registry & Co-op Desk with +quest/finish Ilse.",
+            "instructions": "Confirm your carbon_ore is in your ship's cargo hold (+ship), with the ship docked at Ceres Freeport. In the Exchange Hall (room.c07_exchange), interact with the Exchange vendor or terminal to sell at least 1 tonne of carbon_ore in one click (+market/sell). Verify with +quest/check Rosalind, then turn in to Ilse at the Registry & Co-op Desk with +quest/finish Ilse.",
             "objective": {
               "kind": "market_sale",
               "market": "ceres",
