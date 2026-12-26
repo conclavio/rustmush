@@ -344,7 +344,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv drive C");
   });
 
-  it("displays Step 6/7 badge, live hold ore quantity, and post-mine Return fallback to Ceres Freeport", () => {
+  it("displays Step 3/7 badge, live hold ore quantity, and post-mine Return fallback to Ceres Freeport", () => {
     const quarry = new QuarryStore();
     quarry.applySite(fixture("site_map_other.json"), Date.now());
     const quests = new QuestsStore();
@@ -386,7 +386,7 @@ describe("QuarryScreen's side pane", () => {
     });
 
     const checklist = screen.getByRole("status", { name: "quest mining checklist" });
-    expect(checklist.textContent).toContain("Step 6/7");
+    expect(checklist.textContent).toContain("Step 3/7");
     expect(checklist.textContent).toContain("Hold: 2t carbon ore");
     const retBtn = screen.getByRole("button", { name: /Return: Ceres Freeport/i });
     retBtn.click();
@@ -432,7 +432,7 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const c1 = screen.getByRole("status", { name: "quest mining checklist" });
-    expect(c1.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(c1.textContent).toContain("[RECOVER RIG FIRST] Step 3/7");
     expect(c1.classList.contains("recover")).toBe(true);
     expect(screen.queryByLabelText("quarry return preflight")).toBeNull();
     expect(screen.queryByRole("button", { name: /Return: Ceres Freeport/i })).toBeNull();
@@ -463,7 +463,7 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const c2 = screen.getByRole("status", { name: "quest mining checklist" });
-    expect(c2.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(c2.textContent).toContain("[ORE HOLD READY] Step 3/7");
     expect(c2.classList.contains("stowed")).toBe(true);
     const pfOk = screen.getByLabelText("quarry return preflight");
     expect(pfOk.textContent).toContain("[READY TO LEAVE]");
@@ -502,7 +502,7 @@ describe("QuarryScreen's side pane", () => {
     expect(pfWarn.textContent).toContain("Surface pad (no market) — restock at Ceres Freeport");
   });
 
-  it("shows Step 6 pre-expedition restock warning and 1-click Restock / Step Ashore buttons on Ground Chart", () => {
+  it("shows Step 3 pre-expedition restock warning and 1-click Restock / Step Ashore buttons on Ground Chart", () => {
     const quarry = new QuarryStore();
     quarry.mode = "ground";
     const quests = new QuestsStore();

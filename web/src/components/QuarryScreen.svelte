@@ -180,7 +180,7 @@
     const matched = groundBlock.sites.find((s) => !s.here && matchesQuestOre(s.best_family));
     if (matched) return matched;
     // Before the player has surface readings at any site, guide them to the open Ceres
-    // starter sites named in Step 6 (Freeport Commons / Ahuna Flank), or first open site.
+    // starter sites named in Step 3 (Freeport Commons / Ahuna Flank), or first open site.
     return (
       groundBlock.sites.find((s) => !s.here && s.venue.toLowerCase() === "commons") ??
       groundBlock.sites.find((s) => !s.here && s.venue.toLowerCase() === "ahuna") ??

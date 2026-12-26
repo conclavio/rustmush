@@ -420,7 +420,8 @@ export function formatQuestHoldReadinessSummary(
   if (items.length === 0) return null;
 
   const primary = items.find((r) => !r.ready) ?? items[0]!;
-  const secondary = items.filter((r) => r !== primary);
+  // The metals to buy and the metals to deliver are the same load.
+  const secondary = items.filter((r) => r !== primary && r.commoditySlug !== primary.commoditySlug);
   const ready = items.every((r) => r.ready);
   const primaryText = `${primary.ready ? "✓" : "○"} ${primary.label}: ${primary.currentQty}/${primary.targetQty} ${primary.unit}`;
   const secondaryText = secondary
@@ -567,10 +568,10 @@ export function departureCheck(
 /**
  * Resolve the effective departure destination for pre-flight readiness pills across
  * Quest Tracker, Quest Dialog / Log, Character Sheet, and Command Palette:
- * - Returns the active cross-port destination (Steps 3, 4, 7 or post-mine Step 6 return).
- * - For pre-mine Step 6 (`!mineDone`) when at a station port (`ceres`/`stickney`, never
+ * - Returns the active cross-port destination (Steps 6 & 7 or post-mine Step 3 return).
+ * - For pre-mine Step 3 (`!mineDone`) when at a station port (`ceres`/`stickney`, never
  *   while settled on a surface pad), returns a Ceres landing site destination so pilots
- *   coming straight out of Step 5's empty-stores refit see live `[CHECK BEFORE UNDOCK]`
+ *   coming straight out of Step 2's empty-stores refit see live `[CHECK BEFORE UNDOCK]`
  *   fuel/provisions status and restock desk guidance everywhere.
  */
 export function resolveQuestPreflightDestination(
@@ -607,8 +608,8 @@ export function resolveQuestPreflightDestination(
 }
 
 /**
- * True when the tracked quest is a cross-port buy+deliver trade run (e.g. Step 3 metals
- * or Step 4 industrial_parts) whose required cargo is not yet loaded in the ship's hold,
+ * True when the tracked quest is a cross-port trade run (e.g. Step 6 metals
+ * or Step 7 industrial_parts) whose required cargo is not yet loaded in the ship's hold,
  * so station wayfinding should direct the player to the local Exchange before Berth Gallery.
  */
 export function needsOriginPortProcurement(
@@ -627,14 +628,14 @@ export function needsOriginPortProcurement(
   const tracked = orderedActiveQuests(active, trackedKey)[0] ?? null;
   if (!tracked || tracked.readyToFinish || tracked.canFinishNow) return false;
   const need = extractActiveTradeNeed([tracked], tracked.key);
-  if (!need || !need.wantsBuy || !need.wantsSell) return false;
+  if (!need || !need.wantsBuy) return false;
   if (need.commoditySlug === "propellant" || need.commoditySlug === "provisions") return false;
   const readiness = evaluateQuestStowageReadiness(need, stowage);
   return readiness !== null && !readiness.ready;
 }
 
 /**
- * When the tracked active quest is Step 5 (`+coop/refit prospector`) and live stowage still
+ * When the tracked active quest is Step 2 (`+coop/refit prospector`) and live stowage still
  * carries cargo, return `room.c07_exchange` so station wayfinding guides the pilot to sell off
  * cargo before refitting (provisions and propellant may stay aboard).
  */
@@ -704,8 +705,7 @@ function normalizeOriginRestockPort(raw: string | null | undefined): string | nu
 
 /**
  * When the tracked quest requires an interplanetary crossing away from the pilot's current origin
- * port (e.g. Step 7 carbon ore Ceres -> Stickney after emptying stores in Step 5, or Steps 3/4
- * once delivery cargo is stowed), returns the missing consumable restock need (`provisions` first,
+ * port (Steps 6/7 once delivery cargo is stowed), returns the missing consumable restock need (`provisions` first,
  * then `propellant`) with the canonical local station desk. Returns `null` once docked at the
  * destination port so selling cargo is never interrupted on arrival.
  */
@@ -838,12 +838,12 @@ export function resolveOriginPortRestockNeed(
 
 /**
  * Live-stowage-aware station room resolver for multi-desk quests:
- * - Step 5 (`+coop/refit`): routes through Exchange Hall (cargo) and Co-op Chandlery (provisions)
+ * - Step 2 (`+coop/refit`): routes through Exchange Hall (cargo) and Co-op Chandlery (provisions)
  *   before returning to Co-op Registry once empty.
- * - Step 2 / multi-item buy quests: advances past buy-only checkpoints already satisfied in live
+ * - Step 5 / multi-item buy quests: advances past buy-only checkpoints already satisfied in live
  *   ship stowage (e.g. Chandlery -> Exchange Hall once 10d provisions are stocked, then -> Co-op
  *   Registry once both provisions and 5t propellant are stowed).
- * - Cross-port departures (Steps 3, 4 & 7): when docked at the origin port with cargo loaded but
+ * - Cross-port departures (Steps 6 & 7): when docked at the origin port with cargo loaded but
  *   empty provisions or propellant, routes to the local restock desk before Berth Gallery.
  */
 export function resolveStowageObjectiveRoom(
@@ -886,7 +886,7 @@ export function resolveStowageObjectiveRoom(
       if (firstUnsatisfied.commoditySlug === "propellant") return "room.c07_exchange";
       return null;
     }
-    if (tracked.key === GUIDED_TOUR_KEYS[1]) {
+    if (tracked.key === STORES_STEP_KEY) {
       return "room.c05_registry";
     }
     return null;
@@ -982,6 +982,30 @@ export const GUIDED_TOUR_ROADMAP_META: ReadonlyArray<{
     locationLabel: "Ceres Arrivals -> Registry",
   },
   {
+    key: "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+    shortLabel: "Dray-P Refit",
+    giverLabel: "Ilse Oduya-Brandt",
+    giverRoomEntry: "room.c05_registry",
+    giverRoomName: "Registry & Co-op Desk",
+    locationLabel: "Ceres Registry -> Exchange",
+  },
+  {
+    key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+    shortLabel: "Surface Mining",
+    giverLabel: "Rosalind Qureshi-Mbeki",
+    giverRoomEntry: "room.c07_exchange",
+    giverRoomName: "Exchange Hall",
+    locationLabel: "Ceres Surface Landing Site",
+  },
+  {
+    key: "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
+    shortLabel: "Sell Mined Ore",
+    giverLabel: "Rosalind Qureshi-Mbeki",
+    giverRoomEntry: "room.c07_exchange",
+    giverRoomName: "Exchange Hall",
+    locationLabel: "Ceres Exchange -> Registry",
+  },
+  {
     key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
     shortLabel: "Locker & Tanks",
     giverLabel: "Ilse Oduya-Brandt",
@@ -1005,31 +1029,10 @@ export const GUIDED_TOUR_ROADMAP_META: ReadonlyArray<{
     giverRoomName: "Receiving Counter",
     locationLabel: "Stickney -> Ceres Chandlery",
   },
-  {
-    key: "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
-    shortLabel: "Dray-P Refit",
-    giverLabel: "Ilse Oduya-Brandt",
-    giverRoomEntry: "room.c05_registry",
-    giverRoomName: "Registry & Co-op Desk",
-    locationLabel: "Ceres Registry -> Exchange",
-  },
-  {
-    key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-    shortLabel: "Surface Mining",
-    giverLabel: "Rosalind Qureshi-Mbeki",
-    giverRoomEntry: "room.c07_exchange",
-    giverRoomName: "Exchange Hall",
-    locationLabel: "Ceres Surface Landing Site",
-  },
-  {
-    key: "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
-    shortLabel: "Sell Mined Ore",
-    giverLabel: "Rosalind Qureshi-Mbeki",
-    giverRoomEntry: "room.c07_exchange",
-    giverRoomName: "Exchange Hall",
-    locationLabel: "Ceres -> Stickney Service",
-  },
 ];
+
+/** The step that stocks the locker and the tank. */
+const STORES_STEP_KEY = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
 
 export const GUIDED_TOUR_KEYS: readonly string[] = GUIDED_TOUR_ROADMAP_META.map((m) => m.key);
 
@@ -1138,7 +1141,7 @@ export function guidedStepNumber(key: string): number | null {
 }
 
 /**
- * Returns true when any active quest currently requires Step 6 surface rig recovery
+ * Returns true when any active quest currently requires Step 3 surface rig recovery
  * (`mine_done` with `0t` target ore stowed in live ship stowage).
  */
 export function hasStep6RigRecovery(
@@ -1503,7 +1506,7 @@ const CANONICAL_TRADE_ROOM_LABELS: Record<string, string> = {
 
 /**
  * Resolve a human-readable station desk label for a trade need when no matching listing
- * appears on the currently opened Port Exchange board (e.g. Step 2 at Chandlery needing
+ * appears on the currently opened Port Exchange board (e.g. Step 5 at Chandlery needing
  * Propellant from Exchange Hall, or vice versa).
  */
 export function formatTradeNeedVenueHint(
@@ -1524,9 +1527,9 @@ export function formatTradeNeedVenueHint(
 
 /**
  * Resolves the most relevant Exchange trade need for the pilot's current stowage and venue book:
- * - For multi-item buy quests (e.g. Step 2: 10 provisions + 5 propellant), advances past items
+ * - For multi-item buy quests (e.g. Step 5: 10 provisions + 5 propellant), advances past items
  *   already satisfied in live stowage and prefers an unsatisfied item present on the current book.
- * - For dual buy+sell delivery runs (Steps 3 & 4), narrows to SELL-only once the required cargo
+ * - For dual buy+sell delivery runs (Steps 6 & 7), narrows to SELL-only once the required cargo
  *   quantity is already loaded in the ship's hold so only Standing Bids are highlighted.
  */
 export function resolveContextualTradeNeed(
@@ -1717,7 +1720,7 @@ export function resolveQuestShipTargetCompartment(
   }
   if (mining) {
     if (!mining.mineDone) {
-      // Docked at a station with empty provisions or propellant after Step 5 refit ->
+      // Docked at a station with empty provisions or propellant after Step 2 refit ->
       // cycle ashore first to restock before undocking for a Ceres landing site.
       if (
         tracked &&
@@ -2450,7 +2453,7 @@ export class QuestsStore {
   }
 
   /**
-   * Re-evaluates Step 6 rig-recovery readiness when live ship stowage updates (e.g. after
+   * Re-evaluates Step 3 rig-recovery readiness when live ship stowage updates (e.g. after
    * `+tv/<n> recover go` moves `carbon_ore` into the ship's hold), firing the deferred
    * `"ready"` milestone once mined ore is stowed.
    */

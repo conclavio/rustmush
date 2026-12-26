@@ -97,6 +97,9 @@ pub enum Objective {
         commodity: String,
         quantity: u64,
     },
+    /// A paid purchase. Goods that the ship herself uses count also when they are already aboard
+    /// her at that port, and a purchase that a `Trade` of the same quest starts from is one lot
+    /// that the trade takes.
     MarketPurchase {
         market: String,
         commodity: String,

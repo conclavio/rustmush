@@ -346,7 +346,7 @@ pub fn render_event(
     render_event_with_quest_context(event, caps, theme, now, None, &[], false)
 }
 
-/// Render one event to scrollback entries with both quest exit highlighting and Step 6
+/// Render one event to scrollback entries with both quest exit highlighting and Step 3
 /// rig-recovery guarding for the `marks` over people & Vehicle Bay hatch hints.
 #[must_use]
 pub fn render_event_with_quest_context(
@@ -5306,7 +5306,7 @@ pub fn chart_transit_bar(place: &ShipPlace, now: Instant, utf8: bool) -> Option<
 }
 
 /// Quest-aware variant of [`render_chart_table_rows`] that prepends the active
-/// destination (`+ship/plan <port>`) or Step 6 surface-mining banner and highlights
+/// destination (`+ship/plan <port>`) or Step 3 surface-mining banner and highlights
 /// matching passage rows in bold gold.
 pub fn render_chart_table_rows_with_quest(
     data: &Value,
@@ -5326,7 +5326,7 @@ pub fn render_chart_table_rows_with_quest(
 }
 
 /// Full quest-aware variant of [`render_chart_table_rows`] supporting `[QUEST ARRIVED]`,
-/// cargo-aware pre-flight readiness, and Step 6 `[RECOVER RIG FIRST]` / `[ORE HOLD READY]`.
+/// cargo-aware pre-flight readiness, and Step 3 `[RECOVER RIG FIRST]` / `[ORE HOLD READY]`.
 pub fn render_chart_table_rows_with_quest_context(
     data: &Value,
     ctx: &RenderCtx<'_>,
@@ -5977,7 +5977,7 @@ pub struct QuarryQuestContext<'a> {
     pub ore_payout_hint: Option<&'a str>,
 }
 
-/// Quest-aware variant of [`render_quarry_side_rows`] that surfaces matching Step 6 landing sites
+/// Quest-aware variant of [`render_quarry_side_rows`] that surfaces matching Step 3 landing sites
 /// (`+ship/plan <venue>`) and mineral readings first in bold gold `[QUEST]` rows.
 pub fn render_quarry_side_rows_with_quest(
     data: &Value,
@@ -5994,7 +5994,7 @@ pub fn render_quarry_side_rows_with_quest(
     )
 }
 
-/// Full quest-aware variant of [`render_quarry_side_rows`] supporting Step 6 post-mine
+/// Full quest-aware variant of [`render_quarry_side_rows`] supporting Step 3 post-mine
 /// `[RECOVER RIG FIRST]` and `[ORE HOLD READY]` return banners on both Ground and Site views.
 pub fn render_quarry_side_rows_with_quest_context(
     data: &Value,
@@ -9844,7 +9844,7 @@ mod tests {
         assert_eq!(rows[2], "Aitken Highport — 18h, 1.2t");
         assert_eq!(rows[3], "[Q] Stickney Yards — 42h, 3.8t");
 
-        // Step 6 surface mining quest without port dest -> shows surface mining banner
+        // Step 3 surface mining quest without port dest -> shows surface mining banner
         let mine = super::super::quests::QuestSurfaceMiningStatus {
             quest_title: "Scan, Sound, and Mine".into(),
             target_ore_slug: "carbon_ore".into(),
@@ -9908,13 +9908,13 @@ mod tests {
             port_label: "Stickney Yards".into(),
         };
 
-        // 1. Step 3 departure with missing cargo pre-flight line
+        // 1. Step 6 departure with missing cargo pre-flight line
         let pf_rows = row_texts(render_chart_table_rows_with_quest_context(
             &chart_data,
             &ctx,
             &ChartQuestContext {
                 quest_dest: Some(&stickney),
-                step_badge: " [Step 3/7]",
+                step_badge: " [Step 6/7]",
                 preflight_line: Some(
                     "[CARGO MISSING] Fuel 10/5 t · Provisions 10/3 d · ✗ metals 0/5 → Stickney Yards"
                         .into(),
@@ -9924,7 +9924,7 @@ mod tests {
         ));
         assert_eq!(
             pf_rows[0],
-            "[QUEST] Dest: Stickney Yards (+ship/plan stickney) — Metals Down the Corridor [Step 3/7]"
+            "[QUEST] Dest: Stickney Yards (+ship/plan stickney) — Metals Down the Corridor [Step 6/7]"
         );
         assert!(pf_rows[1].contains("[CARGO MISSING]"), "{pf_rows:?}");
         assert!(pf_rows[1].contains("metals 0/5"), "{pf_rows:?}");
@@ -9935,7 +9935,7 @@ mod tests {
             &ctx,
             &ChartQuestContext {
                 quest_dest: Some(&stickney),
-                step_badge: " [Step 3/7]",
+                step_badge: " [Step 6/7]",
                 arrived: true,
                 aboard_ship: true,
                 ..Default::default()
@@ -9943,10 +9943,10 @@ mod tests {
         ));
         assert_eq!(
             arr_rows[0],
-            "[QUEST ARRIVED] At Stickney Yards — Step ashore (+ship/leave) [Step 3/7]"
+            "[QUEST ARRIVED] At Stickney Yards — Step ashore (+ship/leave) [Step 6/7]"
         );
 
-        // 3. Step 6 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] (+tv/1 recover go)
+        // 3. Step 3 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] (+tv/1 recover go)
         let ceres = super::super::quests::QuestDestinationHint {
             quest_title: "Scan, Sound, and Mine".into(),
             port_id: "ceres".into(),
@@ -9968,7 +9968,7 @@ mod tests {
             &ChartQuestContext {
                 quest_dest: Some(&ceres),
                 quest_mining: Some(&mine_done),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 3/7]",
                 ore_stowed: Some(false),
                 ..Default::default()
             },
@@ -9980,17 +9980,17 @@ mod tests {
         let rec_rows = row_texts(rec_pane);
         assert_eq!(
             rec_rows[0],
-            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 6/7]"
+            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 3/7]"
         );
 
-        // 4. Step 6 after rig recovery -> [ORE HOLD READY] Return: Ceres Freeport
+        // 4. Step 3 after rig recovery -> [ORE HOLD READY] Return: Ceres Freeport
         let ready_pane = render_chart_table_rows_with_quest_context(
             &chart_data,
             &ctx,
             &ChartQuestContext {
                 quest_dest: Some(&ceres),
                 quest_mining: Some(&mine_done),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 3/7]",
                 ore_stowed: Some(true),
                 ..Default::default()
             },
@@ -10002,7 +10002,7 @@ mod tests {
         let ready_rows = row_texts(ready_pane);
         assert_eq!(
             ready_rows[0],
-            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) — Scan, Sound, and Mine [Step 6/7]"
+            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) — Scan, Sound, and Mine [Step 3/7]"
         );
     }
 
@@ -10062,7 +10062,7 @@ mod tests {
             &QuarryQuestContext {
                 quest_mining: Some(&mine_done),
                 return_dest: Some(&ceres),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 3/7]",
                 ore_stowed: Some(false),
                 ..Default::default()
             },
@@ -10074,7 +10074,7 @@ mod tests {
         let site_rec = row_texts(site_rec_pane);
         assert_eq!(
             site_rec[0],
-            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 6/7]"
+            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 3/7]"
         );
 
         let site_ready_pane = render_quarry_side_rows_with_quest_context(
@@ -10083,7 +10083,7 @@ mod tests {
             &QuarryQuestContext {
                 quest_mining: Some(&mine_done),
                 return_dest: Some(&ceres),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 3/7]",
                 ore_stowed: Some(true),
                 ..Default::default()
             },
@@ -10095,7 +10095,7 @@ mod tests {
         let site_ready = row_texts(site_ready_pane);
         assert_eq!(
             site_ready[0],
-            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 6/7]"
+            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 3/7]"
         );
 
         // 2. Ground view: post-mine 0t stowed -> [RECOVER RIG FIRST] at top of ground side pane
@@ -10131,14 +10131,14 @@ mod tests {
             &QuarryQuestContext {
                 quest_mining: Some(&mine_done),
                 return_dest: Some(&ceres),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 3/7]",
                 ore_stowed: Some(false),
                 ..Default::default()
             },
         ));
         assert_eq!(
             g_rec[0],
-            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 6/7]"
+            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 3/7]"
         );
     }
 

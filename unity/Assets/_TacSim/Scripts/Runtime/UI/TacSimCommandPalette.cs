@@ -906,7 +906,7 @@ namespace TacSim.UI
                 });
 
                 // 1. Surface immediate 1-click Finish / Verify actions across ALL active quests
-                //    (guarding Step 6 when 0t mined ore is stowed -> surface the recover command instead)
+                //    (guarding Step 3 when 0t mined ore is stowed -> surface the recover command instead)
                 bool pushedRecoverRigCmd = false;
                 for (int i = 0; i < orderedActive.Count; i++)
                 {

@@ -1147,7 +1147,7 @@ pub(crate) fn next_depart_targets(
         .unwrap_or(0);
     let depart_ic = plan_instant(w, due);
     // Doc 50b item 7: reaction mass held for a haul aboard weighs but never burns.
-    let held = held_in_tank(w, orders.hull, &stores.propellant).min(tank);
+    let held = held_for_hauls(w, orders.hull, &stores.propellant).min(tank);
     let fill = |extra_kg: u64| {
         fill_targets_holding(
             planner.goods,
@@ -1235,16 +1235,16 @@ pub(crate) fn next_depart_targets(
     }))
 }
 
-/// **Reaction mass `hull` carries held for hauls** (doc 50b item 7): the quantity of every haul
-/// of `propellant` aboard her. It stows in her tank and weighs, but the burn spends only her free
+/// **What `hull` carries of `good` held for hauls** (doc 50b item 7): the quantity of every haul of
+/// it aboard her. For reaction mass: It stows in her tank and weighs, but the burn spends only her free
 /// units, so a fill counts it as aboard and never as burnable.
-fn held_in_tank(w: &World, hull: ObjId, propellant: &CanonicalId) -> u64 {
+pub(crate) fn held_for_hauls(w: &World, hull: ObjId, good: &CanonicalId) -> u64 {
     crate::services::haul::hauls(w)
         .into_iter()
         .filter(|job| {
             job.hull == Some(hull)
                 && job.stage == crate::services::haul::HaulStage::Aboard
-                && job.good.as_str() == propellant.as_str()
+                && job.good.as_str() == good.as_str()
         })
         .map(|job| job.quantity)
         .sum()

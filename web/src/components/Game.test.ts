@@ -307,7 +307,7 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
     expect(sentLines(ws)).toEqual(["help goto"]);
   });
 
-  it("shell top-bar quests badge shows crimson quest-recover (!) until Step 6 mined ore is stowed, then flips to quest-turnin (?)", async () => {
+  it("shell top-bar quests badge shows crimson quest-recover (!) until Step 3 mined ore is stowed, then flips to quest-turnin (?)", async () => {
     const { app, ws } = await mountGame();
     ws.deliver(
       {

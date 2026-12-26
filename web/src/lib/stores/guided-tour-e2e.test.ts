@@ -117,12 +117,12 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
 
     const questEntryNames = [
       "quest.guide_01_coop_enroll",
-      "quest.guide_02_provisions_fuel",
-      "quest.guide_03_metals_delivery",
-      "quest.guide_04_return_haul",
       "quest.guide_05_refit_prospector",
       "quest.guide_06_surface_mining",
       "quest.guide_07_sell_mined_ore",
+      "quest.guide_02_provisions_fuel",
+      "quest.guide_03_metals_delivery",
+      "quest.guide_04_return_haul",
     ] as const;
 
     const defs = questEntryNames.map((name, idx) => {
@@ -212,102 +212,8 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     ]);
     expect(store.nextGuidedOffer).toMatchObject({ step: 2, giverRoomEntry: "room.c05_registry" });
 
-    // 2. Step 2 — Accept, abandon mid-tour (points back to Step 2 Ilse), re-accept, and verify hold readiness
-    const s2Active = makeActivePayload(packId, questEntryNames[1], defs[1]!, {
-      giverName: "Ilse Oduya-Brandt",
-      turnInName: "Ilse Oduya-Brandt",
-    });
-    store.applyFrame({ schema: 1, active: [s2Active], available: [], completed });
-    expect(store.applyFrame({ schema: 1, active: [], available: [], completed })).toEqual([
-      {
-        kind: "abandoned",
-        key: GUIDED_TOUR_KEYS[1],
-        title: defs[1]!.title,
-        step: 2,
-        restartable: true,
-        restartHint: "Ilse Oduya-Brandt in Registry & Co-op Desk",
-      },
-    ]);
-    expect(store.nextGuidedOffer).toMatchObject({
-      step: 2,
-      giverLabel: "Ilse Oduya-Brandt",
-      giverRoomEntry: "room.c05_registry",
-    });
-    store.applyFrame({ schema: 1, active: [s2Active], available: [], completed });
-    expect(extractActiveTradeNeeds(store.active, store.trackedKey).map((n) => n.commoditySlug)).toEqual([
-      "provisions",
-      "propellant",
-    ]);
-    const s2Partial = formatQuestHoldReadinessSummary(store.trackedQuest!, {
-      cargoKg: 0,
-      propellantKg: 20_000,
-      provisionsCrewDays: 30,
-      cargoLines: [],
-    });
-    expect(s2Partial?.ready).toBe(false);
-    expect(s2Partial?.text).toContain("PROPELLANT: 20/70 t");
-    const s2Ready = formatQuestHoldReadinessSummary(store.trackedQuest!, {
-      cargoKg: 0,
-      propellantKg: 70_000,
-      provisionsCrewDays: 30,
-      cargoLines: [],
-    });
-    expect(s2Ready?.ready).toBe(true);
-    completed.push({ key: GUIDED_TOUR_KEYS[1]!, title: defs[1]!.title });
-    store.applyFrame({ schema: 1, active: [], available: [], completed });
-
-    // 3. Step 3 — Metals Down the Corridor (Ceres -> Stickney)
-    const s3Active = makeActivePayload(packId, questEntryNames[2], defs[2]!, {
-      giverName: "Ilse Oduya-Brandt",
-      turnInName: "Jonas Achterberg-Nkemelu",
-    });
-    store.applyFrame({ schema: 1, active: [s3Active], available: [], completed });
-    const emptyHold = { cargoKg: 0, propellantKg: 70_000, provisionsCrewDays: 30, cargoLines: [] };
-    expect(needsOriginPortProcurement(store.active, store.trackedKey, emptyHold)).toBe(true);
-    expect(extractActiveDestinationPort(store.active, store.trackedKey)?.portId).toBe("stickney");
-
-    const loadedMetalsHold = {
-      cargoKg: 60_000,
-      propellantKg: 70_000,
-      provisionsCrewDays: 30,
-      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 60 }],
-    };
-    expect(needsOriginPortProcurement(store.active, store.trackedKey, loadedMetalsHold)).toBe(false);
-    const s3NeedLoaded = resolveContextualTradeNeed(
-      extractActiveTradeNeeds(store.active, store.trackedKey),
-      loadedMetalsHold,
-    );
-    expect(s3NeedLoaded).toMatchObject({ commoditySlug: "metals", wantsBuy: false, wantsSell: true });
-    expect(
-      departureCheck(
-        extractActiveDestinationPort(store.active, store.trackedKey),
-        extractActiveTradeNeed(store.active, store.trackedKey),
-        loadedMetalsHold,
-        UNKNOWN_PASSAGE,
-      )?.stocked,
-    ).toBe(true);
-    completed.push({ key: GUIDED_TOUR_KEYS[2]!, title: defs[2]!.title });
-    store.applyFrame({ schema: 1, active: [], available: [], completed });
-    expect(store.nextGuidedOffer).toMatchObject({
-      step: 4,
-      giverLabel: "Jonas Achterberg-Nkemelu",
-      giverRoomEntry: "room.p07_receiving",
-    });
-
-    // 4. Step 4 — Return Load for Ceres (Stickney -> Ceres, 2t industrial_parts)
-    const s4Active = makeActivePayload(packId, questEntryNames[3], defs[3]!, {
-      giverName: "Jonas Achterberg-Nkemelu",
-      turnInName: "Ilse Oduya-Brandt",
-    });
-    store.applyFrame({ schema: 1, active: [s4Active], available: [], completed });
-    expect(extractActiveDestinationPort(store.active, store.trackedKey)?.portId).toBe("ceres");
-    expect(extractActiveTradeNeed(store.active, store.trackedKey)?.commoditySlug).toBe("industrial_parts");
-    completed.push({ key: GUIDED_TOUR_KEYS[3]!, title: defs[3]!.title });
-    store.applyFrame({ schema: 1, active: [], available: [], completed });
-    expect(store.nextGuidedOffer).toMatchObject({ step: 5, giverRoomEntry: "room.c05_registry" });
-
-    // 5. Step 5 — Refit Dray to Dray-P Prospector (empty cargo & provisions; propellant stays)
-    const s5Active = makeActivePayload(packId, questEntryNames[4], defs[4]!, {
+    // 2. Step 2 — Refit Dray to Dray-P Prospector (empty cargo & provisions; propellant stays)
+    const s5Active = makeActivePayload(packId, questEntryNames[1], defs[1]!, {
       giverName: "Ilse Oduya-Brandt",
       turnInName: "Rosalind Qureshi-Mbeki",
     });
@@ -329,16 +235,16 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         cargoLines: [],
       })?.ready,
     ).toBe(true);
-    completed.push({ key: GUIDED_TOUR_KEYS[4]!, title: defs[4]!.title });
+    completed.push({ key: GUIDED_TOUR_KEYS[1]!, title: defs[1]!.title });
     store.applyFrame({ schema: 1, active: [], available: [], completed });
     expect(store.nextGuidedOffer).toMatchObject({
-      step: 6,
+      step: 3,
       giverLabel: "Rosalind Qureshi-Mbeki",
       giverRoomEntry: "room.c07_exchange",
     });
 
-    // 6. Step 6 — Surface Mining (Prep -> Scan -> Sound -> Mine 1t carbon_ore -> Post-mine Ceres Return)
-    const s6Pre = makeActivePayload(packId, questEntryNames[5], defs[5]!, {
+    // 3. Step 3 — Surface Mining (Prep -> Scan -> Sound -> Mine 1t carbon_ore -> Post-mine Ceres Return)
+    const s6Pre = makeActivePayload(packId, questEntryNames[2], defs[2]!, {
       giverName: "Rosalind Qureshi-Mbeki",
       turnInName: "Rosalind Qureshi-Mbeki",
     });
@@ -360,7 +266,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false)).toBe("bridge");
     expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, null, true)).toBe("bay");
 
-    const s6PostMine = makeActivePayload(packId, questEntryNames[5], defs[5]!, {
+    const s6PostMine = makeActivePayload(packId, questEntryNames[2], defs[2]!, {
       giverName: "Rosalind Qureshi-Mbeki",
       turnInName: "Rosalind Qureshi-Mbeki",
       checkedIds: ["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"],
@@ -397,62 +303,175 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
       }),
     ).toMatchObject({ tag: "[ORE HOLD READY]", ready: true });
-    completed.push({ key: GUIDED_TOUR_KEYS[5]!, title: defs[5]!.title });
+    completed.push({ key: GUIDED_TOUR_KEYS[2]!, title: defs[2]!.title });
     store.applyFrame({ schema: 1, active: [], available: [], completed });
-    expect(store.nextGuidedOffer).toMatchObject({ step: 7, giverRoomEntry: "room.c07_exchange" });
+    expect(store.nextGuidedOffer).toMatchObject({ step: 4, giverRoomEntry: "room.c07_exchange" });
 
-    // 7. Step 7 — Sell Mined Ore at Stickney Yards -> Corridor Captain (7/7) mastery
-    const s7Active = makeActivePayload(packId, questEntryNames[6], defs[6]!, {
+    // 4. Step 4 — Sell Mined Ore at Ceres, where the ship already is
+    const s7Active = makeActivePayload(packId, questEntryNames[3], defs[3]!, {
       giverName: "Rosalind Qureshi-Mbeki",
-      turnInName: "Wren Castillo-Haugen",
+      turnInName: "Ilse Oduya-Brandt",
     });
     store.applyFrame({ schema: 1, active: [s7Active], available: [], completed });
-    expect(extractActiveDestinationPort(store.active, store.trackedKey)?.portId).toBe("stickney");
+    expect(extractActiveDestinationPort(store.active, store.trackedKey)?.portId).toBe("ceres");
     expect(extractActiveTradeNeed(store.active, store.trackedKey)).toMatchObject({
       commoditySlug: "carbon_ore",
       wantsBuy: false,
       wantsSell: true,
     });
-    const s7DryStores = departureCheck(
+    const oreHold = {
+      cargoKg: 2000,
+      propellantKg: 3_000,
+      provisionsCrewDays: 6,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
+    };
+    expect(extractQuestSuggestedAction(store.trackedQuest, oreHold, "ceres")?.label).toBe("Sell Cargo (+market/list)");
+    expect(resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, oreHold)).toBe("airlock");
+    completed.push({ key: GUIDED_TOUR_KEYS[3]!, title: defs[3]!.title });
+    store.applyFrame({ schema: 1, active: [], available: [], completed });
+    expect(store.nextGuidedOffer).toMatchObject({ step: 5, giverRoomEntry: "room.c05_registry" });
+
+    // 5. Step 5 — Accept, abandon mid-tour (points back to Step 5 Ilse), re-accept, and verify hold readiness
+    const s2Active = makeActivePayload(packId, questEntryNames[4], defs[4]!, {
+      giverName: "Ilse Oduya-Brandt",
+      turnInName: "Ilse Oduya-Brandt",
+    });
+    store.applyFrame({ schema: 1, active: [s2Active], available: [], completed });
+    expect(store.applyFrame({ schema: 1, active: [], available: [], completed })).toEqual([
+      {
+        kind: "abandoned",
+        key: GUIDED_TOUR_KEYS[4],
+        title: defs[4]!.title,
+        step: 5,
+        restartable: true,
+        restartHint: "Ilse Oduya-Brandt in Registry & Co-op Desk",
+      },
+    ]);
+    expect(store.nextGuidedOffer).toMatchObject({
+      step: 5,
+      giverLabel: "Ilse Oduya-Brandt",
+      giverRoomEntry: "room.c05_registry",
+    });
+    store.applyFrame({ schema: 1, active: [s2Active], available: [], completed });
+    expect(extractActiveTradeNeeds(store.active, store.trackedKey).map((n) => n.commoditySlug)).toEqual([
+      "provisions",
+      "propellant",
+    ]);
+    const s2Partial = formatQuestHoldReadinessSummary(store.trackedQuest!, {
+      cargoKg: 0,
+      propellantKg: 20_000,
+      provisionsCrewDays: 30,
+      cargoLines: [],
+    });
+    expect(s2Partial?.ready).toBe(false);
+    expect(s2Partial?.text).toContain("PROPELLANT: 20/74 t");
+    const s2Ready = formatQuestHoldReadinessSummary(store.trackedQuest!, {
+      cargoKg: 0,
+      propellantKg: 74_000,
+      provisionsCrewDays: 30,
+      cargoLines: [],
+    });
+    expect(s2Ready?.ready).toBe(true);
+    completed.push({ key: GUIDED_TOUR_KEYS[4]!, title: defs[4]!.title });
+    store.applyFrame({ schema: 1, active: [], available: [], completed });
+
+    // 6. Step 6 — Metals Down the Corridor (Ceres -> Stickney)
+    const s3Active = makeActivePayload(packId, questEntryNames[5], defs[5]!, {
+      giverName: "Ilse Oduya-Brandt",
+      turnInName: "Jonas Achterberg-Nkemelu",
+    });
+    store.applyFrame({ schema: 1, active: [s3Active], available: [], completed });
+    const emptyHold = { cargoKg: 0, propellantKg: 70_000, provisionsCrewDays: 30, cargoLines: [] };
+    expect(needsOriginPortProcurement(store.active, store.trackedKey, emptyHold)).toBe(true);
+    expect(extractActiveDestinationPort(store.active, store.trackedKey)?.portId).toBe("stickney");
+
+    expect(extractActiveTradeNeed(store.active, store.trackedKey)).toMatchObject({ wantsBuy: true, wantsSell: false, targetQuantity: 60 });
+    expect(extractQuestSuggestedAction(store.trackedQuest, emptyHold, "ceres")?.label).toBe("Buy Cargo (+market/list)");
+    expect(formatQuestHoldReadinessSummary(store.trackedQuest!, emptyHold)?.text).toBe("○ METALS: 0/60 u");
+
+    // The purchase is an objective of its own; then the delivery is left.
+    const s3Bought = makeActivePayload(packId, questEntryNames[5], defs[5]!, {
+      giverName: "Ilse Oduya-Brandt",
+      turnInName: "Jonas Achterberg-Nkemelu",
+      checkedIds: ["buy_metals"],
+    });
+    store.applyFrame({ schema: 1, active: [s3Bought], available: [], completed });
+    const loadedMetalsHold = {
+      cargoKg: 60_000,
+      propellantKg: 70_000,
+      provisionsCrewDays: 30,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 60 }],
+    };
+    expect(needsOriginPortProcurement(store.active, store.trackedKey, loadedMetalsHold)).toBe(false);
+    const s3NeedLoaded = resolveContextualTradeNeed(
+      extractActiveTradeNeeds(store.active, store.trackedKey),
+      loadedMetalsHold,
+    );
+    expect(s3NeedLoaded).toMatchObject({ commoditySlug: "metals", wantsBuy: false, wantsSell: true });
+    expect(
+      departureCheck(
+        extractActiveDestinationPort(store.active, store.trackedKey),
+        extractActiveTradeNeed(store.active, store.trackedKey),
+        loadedMetalsHold,
+        UNKNOWN_PASSAGE,
+      )?.stocked,
+    ).toBe(true);
+    const s3DryStores = departureCheck(
       extractActiveDestinationPort(store.active, store.trackedKey),
       extractActiveTradeNeed(store.active, store.trackedKey),
       {
         propellantKg: 12_000,
         provisionsCrewDays: 0,
-        cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
+        cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 60 }],
       },
       UNKNOWN_PASSAGE,
     );
-    expect(s7DryStores?.stocked).toBe(false);
-    expect(s7DryStores?.provisionsOk).toBe(false);
-    // Aboard ship docked at Ceres with 2t carbon_ore & 0d provisions -> routes to airlock to step ashore & restock
+    expect(s3DryStores?.stocked).toBe(false);
+    expect(s3DryStores?.provisionsOk).toBe(false);
+    // Aboard ship docked at Ceres with 60t metals & 0d provisions -> routes to airlock to step ashore & restock
     expect(
       resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, {
         propellantKg: 12_000,
         provisionsCrewDays: 0,
-        cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
+        cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 60 }],
       }),
     ).toBe("airlock");
 
-    const s7Ready = departureCheck(
+    const s3Ready = departureCheck(
       extractActiveDestinationPort(store.active, store.trackedKey),
       extractActiveTradeNeed(store.active, store.trackedKey),
       {
         propellantKg: 12_000,
         provisionsCrewDays: 15,
-        cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
+        cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 60 }],
       },
       UNKNOWN_PASSAGE,
     );
-    expect(s7Ready?.stocked).toBe(true);
+    expect(s3Ready?.stocked).toBe(true);
     expect(
       resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, {
         propellantKg: 12_000,
         provisionsCrewDays: 15,
-        cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
+        cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 60 }],
       }),
     ).toBe("bridge");
 
+    completed.push({ key: GUIDED_TOUR_KEYS[5]!, title: defs[5]!.title });
+    store.applyFrame({ schema: 1, active: [], available: [], completed });
+    expect(store.nextGuidedOffer).toMatchObject({
+      step: 7,
+      giverLabel: "Jonas Achterberg-Nkemelu",
+      giverRoomEntry: "room.p07_receiving",
+    });
+
+    // 7. Step 7 — Return Load for Ceres (Stickney -> Ceres, 20t industrial_parts)
+    const s4Active = makeActivePayload(packId, questEntryNames[6], defs[6]!, {
+      giverName: "Jonas Achterberg-Nkemelu",
+      turnInName: "Ilse Oduya-Brandt",
+    });
+    store.applyFrame({ schema: 1, active: [s4Active], available: [], completed });
+    expect(extractActiveDestinationPort(store.active, store.trackedKey)?.portId).toBe("ceres");
+    expect(extractActiveTradeNeed(store.active, store.trackedKey)?.commoditySlug).toBe("industrial_parts");
     // Complete Step 7 -> 7/7 Corridor Captain graduation milestone!
     completed.push({ key: GUIDED_TOUR_KEYS[6]!, title: defs[6]!.title });
     const finalMilestones = store.applyFrame({ schema: 1, active: [], available: [], completed });

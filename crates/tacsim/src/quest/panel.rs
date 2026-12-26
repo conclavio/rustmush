@@ -20,7 +20,7 @@ use mush_proto::{OutputEvent, PanelFrameKind, RichText};
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use super::evidence::{SurveyEvidenceBook, checkpoint_live_ready};
+use super::evidence::{ObjectiveProof, SurveyEvidenceBook, checkpoint_live_ready};
 use super::model::{Checkpoint, Objective, QuestDef, QuestIndexKey, QuestRecord};
 use super::{QuestReads, check_place, checked_anywhere, close_world, commands, evidence, store};
 use crate::port::families::PortHandles;
@@ -63,6 +63,20 @@ struct QuestSnapshot {
     survey_book: Option<SurveyEvidenceBook>,
     bookings: Vec<Booking>,
     commissions: Vec<SurveyRecord>,
+    /// What the reader's docked ships hold for their own use, when a quest under way asks to buy.
+    aboard: Vec<ObjectiveProof>,
+}
+
+fn aboard_for(ctx: &impl QuestReads, actor: ObjId, rows: &[QuestRecord]) -> Vec<ObjectiveProof> {
+    let asked = rows.iter().filter(|row| row.is_active()).any(|row| {
+        let mut left = row.definition.checkpoints.iter().skip(row.checks.len());
+        left.any(|cp| matches!(cp.objective, Objective::MarketPurchase { .. }))
+    });
+    if asked {
+        evidence::stores_aboard(ctx, actor)
+    } else {
+        Vec::new()
+    }
 }
 
 fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnapshot {
@@ -118,6 +132,7 @@ fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnap
         }
     }
     QuestSnapshot {
+        aboard: aboard_for(ctx, actor, &own_rows),
         own_rows,
         survey_book,
         bookings,
@@ -127,7 +142,7 @@ fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnap
 
 fn read_snapshot_from_ctx(ctx: &Ctx<'_>, actor: ObjId) -> QuestSnapshot {
     let w: &World = ctx.w;
-    let own_rows = store::list_for(ctx, actor)
+    let own_rows: Vec<QuestRecord> = store::list_for(ctx, actor)
         .unwrap_or_else(|_| store::list_world(w))
         .into_iter()
         .filter(|row| row.actor == actor)
@@ -142,6 +157,7 @@ fn read_snapshot_from_ctx(ctx: &Ctx<'_>, actor: ObjId) -> QuestSnapshot {
             .unwrap_or_default()
     });
     QuestSnapshot {
+        aboard: aboard_for(ctx, actor, &own_rows),
         own_rows,
         survey_book,
         bookings,
@@ -163,6 +179,7 @@ fn fallback_snapshot(w: &World, actor: ObjId) -> QuestSnapshot {
         survey_book: store::survey_book_world(w, actor),
         bookings,
         commissions,
+        aboard: Vec::new(),
     }
 }
 
@@ -190,6 +207,7 @@ fn objectives_met(w: &World, row: &QuestRecord, snap: &QuestSnapshot) -> Vec<boo
                         snap.survey_book.as_ref(),
                         &snap.bookings,
                         &snap.commissions,
+                        &snap.aboard,
                     )
         })
         .collect()
@@ -230,45 +248,34 @@ pub(super) fn guided_first(a: &QuestDef, b: &QuestDef) -> std::cmp::Ordering {
         .then_with(|| a.key.cmp(&b.key))
 }
 
-/// Guided Step 1 and Step 3 canonical keys used to focus Ceres quest markers
-/// for newcomers so they follow a clean linear path (enroll -> fuel & stores ->
-/// profitable metals haul to Stickney) before optional side quests on Ceres
-/// pull them into Stickney-sourced fittings or surface surveying.
-const GUIDED_STEP1_ENROLL: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
-const GUIDED_STEP3_METALS: &str = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
+/// The guided steps that the side quests of Ceres wait for.
+const GUIDED_ENROLL: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
+const GUIDED_METALS: &str = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
+const GUIDED_ORE_SALE: &str = "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore";
 
 /// Returns `true` when an optional Ceres side quest should stay hidden from
 /// the `!` marks and the graphical `available` offer list until a pilot has
-/// finished their first Ceres -> Stickney freight run (`GUIDED_STEP3_METALS`).
+/// finished the guided step that teaches what it asks for.
 /// Direct CLI `+quest/offer` commands remain available for experienced pilots
 /// and integration suites.
 pub(super) fn suppressed_for_new_player_focus(def: &QuestDef, own: &[QuestRecord]) -> bool {
     if def.is_guided() {
         return false;
     }
-    let completed_step3 = own.iter().any(|r| {
-        r.key.source == GUIDED_STEP3_METALS && r.completed.is_some() && r.closed.is_none()
-    });
-    if completed_step3 {
-        return false;
-    }
-    let completed_step1 = own.iter().any(|r| {
-        r.key.source == GUIDED_STEP1_ENROLL && r.completed.is_some() && r.closed.is_none()
-    });
-    match def.key.as_str() {
-        // Duplicates Guided Step 1 on Ilse at Ceres Registry.
-        "tacsim.quests.first_steps/quest.oduya_first_hull" => true,
-        // Requires buying `industrial_parts` at Stickney and selling at Ceres;
-        // confusing on Ceres before a pilot has ever visited Stickney.
-        "tacsim.quests.first_steps/quest.dov_fittings" => true,
-        // Surface surveying/mining pulls newcomers in a second direction before
-        // their first corridor run (Guided Steps 5-7 introduce mining cleanly).
+    let after = match def.key.as_str() {
+        // The same enrollment as the first guided step.
+        "tacsim.quests.first_steps/quest.oduya_first_hull" => GUIDED_METALS,
+        // Its fittings are bought at Stickney, where the first guided freight run goes.
+        "tacsim.quests.first_steps/quest.dov_fittings" => GUIDED_METALS,
+        // The guided steps teach the rig's instruments until the ore is sold.
         "tacsim.quests.first_steps/quest.qureshi_first_readings"
-        | "tacsim.quests.survey_work/quest.qureshi_signed_work" => true,
-        // Passenger voyage to Stickney requires a ship first; hold until Step 1 done.
-        "tacsim.quests.safe_passage/quest.ma_safe_passage" => !completed_step1,
-        _ => false,
-    }
+        | "tacsim.quests.survey_work/quest.qureshi_signed_work" => GUIDED_ORE_SALE,
+        // The passage needs a ship.
+        "tacsim.quests.safe_passage/quest.ma_safe_passage" => GUIDED_ENROLL,
+        _ => return false,
+    };
+    !own.iter()
+        .any(|r| r.key.source == after && r.completed.is_some() && r.closed.is_none())
 }
 
 /// The quests that the people around `reader` offer them now, each with who offers it.
@@ -676,7 +683,7 @@ impl WorldObserver for QuestPushObserver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::quest::evidence::{MineReceipt, ObjectiveProof, SurveyEvidenceBook, TradeReceipt};
+    use crate::quest::evidence::{MineReceipt, TradeReceipt};
     use crate::quest::model::{
         CheckEvidence, Checkpoint, ClosedQuest, ClosureKind, Objective, Prerequisite, QuestDef,
         QuestKey, QuestRecord, Stamp, detail_hash,
@@ -953,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn new_player_focus_hides_distracting_ceres_side_quests_until_step3_completed() {
+    fn side_quests_wait_for_the_guided_step_that_teaches_them() {
         let make_def = |key: &str, category: Option<&str>| QuestDef {
             schema: 1,
             key: key.to_owned(),
@@ -970,35 +977,15 @@ mod tests {
             allow_restart: false,
             reward_summary: None,
         };
-        let empty = QuestSnapshot {
-            own_rows: Vec::new(),
-            survey_book: None,
-            bookings: Vec::new(),
-            commissions: Vec::new(),
-        };
-        let guided = make_def(GUIDED_STEP1_ENROLL, Some("guided"));
-        let dov = make_def("tacsim.quests.first_steps/quest.dov_fittings", None);
-        let qureshi = make_def(
-            "tacsim.quests.first_steps/quest.qureshi_first_readings",
-            None,
-        );
-        let oduya_dup = make_def("tacsim.quests.first_steps/quest.oduya_first_hull", None);
-        let ma_local = make_def("tacsim.quests.first_steps/quest.ma_connections", None);
-        let ma_pass = make_def("tacsim.quests.safe_passage/quest.ma_safe_passage", None);
-
-        assert!(!suppressed_for_new_player_focus(&guided, &empty.own_rows));
-        assert!(suppressed_for_new_player_focus(&dov, &empty.own_rows));
-        assert!(suppressed_for_new_player_focus(&qureshi, &empty.own_rows));
-        assert!(suppressed_for_new_player_focus(&oduya_dup, &empty.own_rows));
-        assert!(suppressed_for_new_player_focus(&ma_pass, &empty.own_rows));
-        assert!(!suppressed_for_new_player_focus(&ma_local, &empty.own_rows));
-
-        // Once Step 3 (Metals Down the Corridor) is complete, all optional side quests appear.
-        let step3_done = QuestSnapshot {
-            own_rows: vec![QuestRecord {
+        let done = |source: &str| {
+            let at = |at| Stamp {
+                at_ic: at,
+                at_utc: at,
+            };
+            QuestRecord {
                 schema: 1,
                 key: QuestKey {
-                    source: GUIDED_STEP3_METALS.to_owned(),
+                    source: source.to_owned(),
                     booking: None,
                     actor: Some(ObjId(1)),
                 },
@@ -1007,36 +994,35 @@ mod tests {
                 npc: ObjId(2),
                 passage: None,
                 prerequisite_receipt: None,
-                definition: make_def(GUIDED_STEP3_METALS, Some("guided")),
-                accepted: Stamp {
-                    at_ic: 1,
-                    at_utc: 1,
-                },
+                definition: make_def(source, Some("guided")),
+                accepted: at(1),
                 checks: Vec::new(),
-                completed: Some(Stamp {
-                    at_ic: 100,
-                    at_utc: 100,
-                }),
+                completed: Some(at(100)),
                 closed: None,
                 restart_count: 0,
-            }],
-            survey_book: None,
-            bookings: Vec::new(),
-            commissions: Vec::new(),
+            }
         };
-        assert!(!suppressed_for_new_player_focus(&dov, &step3_done.own_rows));
-        assert!(!suppressed_for_new_player_focus(
-            &qureshi,
-            &step3_done.own_rows
-        ));
-        assert!(!suppressed_for_new_player_focus(
-            &oduya_dup,
-            &step3_done.own_rows
-        ));
-        assert!(!suppressed_for_new_player_focus(
-            &ma_pass,
-            &step3_done.own_rows
-        ));
+        // How many of the three guided steps, in the order of the tour, a side quest waits for.
+        let own = [GUIDED_ENROLL, GUIDED_ORE_SALE, GUIDED_METALS].map(done);
+        for (quest, waits_for) in [
+            ("tacsim.quests.first_steps/quest.ma_connections", 0),
+            ("tacsim.quests.safe_passage/quest.ma_safe_passage", 1),
+            ("tacsim.quests.first_steps/quest.qureshi_first_readings", 2),
+            ("tacsim.quests.survey_work/quest.qureshi_signed_work", 2),
+            ("tacsim.quests.first_steps/quest.oduya_first_hull", 3),
+            ("tacsim.quests.first_steps/quest.dov_fittings", 3),
+        ] {
+            let def = make_def(quest, None);
+            for (steps, rows) in (0..=own.len()).map(|n| (n, own.get(..n).unwrap())) {
+                assert_eq!(
+                    suppressed_for_new_player_focus(&def, rows),
+                    steps < waits_for,
+                    "{quest} after {steps}"
+                );
+            }
+        }
+        let guided = make_def(GUIDED_ENROLL, Some("guided"));
+        assert!(!suppressed_for_new_player_focus(&guided, &[]));
     }
 
     #[test]
@@ -1133,6 +1119,7 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
+            aboard: Vec::new(),
         };
         let (payload, _) = build_quests_payload(&w, player, &snap_before, Vec::new());
         let cps = payload["active"][0]["checkpoints"].as_array().unwrap();
@@ -1156,6 +1143,7 @@ mod tests {
             survey_book: None,
             bookings: Vec::new(),
             commissions: Vec::new(),
+            aboard: Vec::new(),
         };
         let (payload, _) = build_quests_payload(&w, player, &snap_after, Vec::new());
         let cps = payload["active"][0]["checkpoints"].as_array().unwrap();

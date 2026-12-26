@@ -3,7 +3,10 @@
 //! trade receipts are copied before the market's bounded history can be pruned.
 use super::QuestReads;
 use super::model::{CheckEvidence, Checkpoint, Objective, QuestKey, QuestRecord, Stamp};
+use crate::port::executor::held_for_hauls;
+use crate::port::ship::{Berth, berth_of, hold_vault, hull_view};
 use crate::port::{coop, families::PortHandles};
+use crate::port_tick::{Reads, read_held};
 use crate::surface::excursion::{Act, ActKind};
 use crate::surface::survey::SurveyRecord;
 use mush_core::{
@@ -11,6 +14,7 @@ use mush_core::{
     ModuleWrite, ObjId, Registrar, StateFamilyHandle, World,
 };
 use mush_economy::{ContractId, ContractState, EconomicEvent, EconomyStore, TransactionId};
+use mush_inventory::record::EndpointRef;
 use mush_market::{MarketStore, PaidKind, Quote};
 use mush_org::PrincipalId;
 use serde::{Deserialize, Serialize};
@@ -178,6 +182,14 @@ pub enum ObjectiveProof {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         extra_purchases: Vec<TradeReceipt>,
     },
+    /// Goods for the ship's own use, aboard her at the port where the lesson says to buy them.
+    Stocked {
+        actor: ObjId,
+        hull: ObjId,
+        market: String,
+        commodity: String,
+        quantity: u64,
+    },
     MarketSale {
         sale: TradeReceipt,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -270,6 +282,26 @@ impl ObjectiveProof {
                 commodity,
                 *quantity,
             )?,
+            (
+                Self::Stocked {
+                    actor,
+                    hull,
+                    market,
+                    commodity,
+                    quantity,
+                },
+                Objective::MarketPurchase {
+                    market: at,
+                    commodity: good,
+                    quantity: least,
+                },
+            ) => {
+                actor.0 != 0
+                    && hull.0 != 0
+                    && market == at
+                    && commodity == good
+                    && quantity >= least
+            }
             (
                 Self::MarketSale { sale, extra_sales },
                 Objective::MarketSale {
@@ -392,6 +424,7 @@ impl ObjectiveProof {
             && match self {
                 Self::CoopEnrolment { actor: who, .. }
                 | Self::ShipRefit { actor: who, .. }
+                | Self::Stocked { actor: who, .. }
                 | Self::Passenger { actor: who, .. }
                 | Self::Contact { actor: who, .. } => *who == actor,
                 Self::Trade { purchase, sale } => {
@@ -1965,19 +1998,27 @@ fn commission_proof(ctx: &impl QuestReads, row: &QuestRecord) -> Result<Objectiv
     Err("Complete a survey commission after accepting this quest and wait for its payment to settle. Older receipts may still be loading; ask again shortly.".into())
 }
 
-fn trade_proof(w: &World, row: &QuestRecord, checkpoint: &Checkpoint) -> Option<ObjectiveProof> {
+fn watch_of<'w>(
+    w: &'w World,
+    row: &QuestRecord,
+    checkpoint: &Checkpoint,
+) -> Option<&'w TradeWatch> {
     let store = w.module_state::<TradeEvidenceStore>()?;
     if store.unreadable.contains(&row.actor) {
         return None;
     }
     let book = store.books.get(&row.actor)?;
     book.check().ok()?;
-    let watch = book.watches.iter().find(|watch| {
+    book.watches.iter().find(|watch| {
         watch.key == row.key
             && watch.checkpoint == checkpoint.id
             && watch.accepted == row.accepted
             && watch.objective == checkpoint.objective
-    })?;
+    })
+}
+
+fn trade_proof(w: &World, row: &QuestRecord, checkpoint: &Checkpoint) -> Option<ObjectiveProof> {
+    let watch = watch_of(w, row, checkpoint)?;
     let purchase = watch.purchase.clone()?;
     let sale = watch.sale.clone()?;
     if !paid_transaction(
@@ -2002,17 +2043,7 @@ fn collect_cumulative_market_lots(
     quantity: u64,
 ) -> Option<(TradeReceipt, Vec<TradeReceipt>)> {
     let mut receipts_by_contract: BTreeMap<u64, TradeReceipt> = BTreeMap::new();
-    if let Some(store) = w.module_state::<TradeEvidenceStore>()
-        && !store.unreadable.contains(&row.actor)
-        && let Some(book) = store.books.get(&row.actor)
-        && book.check().is_ok()
-        && let Some(watch) = book.watches.iter().find(|watch| {
-            watch.key == row.key
-                && watch.checkpoint == checkpoint.id
-                && watch.accepted == row.accepted
-                && watch.objective == checkpoint.objective
-        })
-    {
+    if let Some(watch) = watch_of(w, row, checkpoint) {
         let primary_slot = if expected_purchase {
             &watch.purchase
         } else {
@@ -2083,6 +2114,14 @@ fn collect_cumulative_market_lots(
     None
 }
 
+/// The trade of `row` that starts with buying this good at this market.
+fn trade_from<'r>(row: &'r QuestRecord, at: &str, good: &str) -> Option<&'r Checkpoint> {
+    row.definition.checkpoints.iter().find(|checkpoint| {
+        matches!(&checkpoint.objective, Objective::Trade { origin, commodity, .. }
+            if origin == at && commodity == good)
+    })
+}
+
 fn market_purchase_proof(
     w: &World,
     row: &QuestRecord,
@@ -2096,6 +2135,18 @@ fn market_purchase_proof(
     else {
         return None;
     };
+    if let Some(trade) = trade_from(row, market, commodity) {
+        // Only a lot that the trade itself takes is progress on the way to its sale.
+        let watch = watch_of(w, row, trade)?;
+        let purchase = watch.purchase.iter().chain(&watch.candidates).find(|lot| {
+            lot.quantity >= *quantity
+                && paid_transaction(w, lot.contract, lot.transaction, lot.settled_at)
+        })?;
+        return Some(ObjectiveProof::MarketPurchase {
+            purchase: purchase.clone(),
+            extra_purchases: Vec::new(),
+        });
+    }
     let (purchase, extra_purchases) =
         collect_cumulative_market_lots(w, row, checkpoint, true, market, commodity, *quantity)?;
     Some(ObjectiveProof::MarketPurchase {
@@ -2122,17 +2173,70 @@ fn market_sale_proof(
     Some(ObjectiveProof::MarketSale { sale, extra_sales })
 }
 
-fn ship_refit_proof(w: &World, actor: ObjId, expected_unit: &str) -> Option<ObjectiveProof> {
-    let mut candidates = Vec::new();
+/// The ships that `actor` has, on charter or their own.
+fn hulls_of(w: &World, actor: ObjId) -> Vec<ObjId> {
+    let mut hulls = Vec::new();
     if let Some(charter) = coop::live_charter(w, actor) {
-        candidates.push(charter.hull);
+        hulls.push(charter.hull);
     }
     if let Some(helm) = coop::helm_of(w, actor) {
-        candidates.push(helm.hull);
+        hulls.push(helm.hull);
     }
-    candidates.extend(coop::trade_hulls(w, actor));
-    for hull in candidates {
-        if let Some(view) = crate::port::ship::hull_view(w, hull)
+    hulls.extend(coop::trade_hulls(w, actor));
+    hulls
+}
+
+/// The goods that a ship uses herself: what she burns, and what her crew eats.
+fn stores(w: &World) -> impl Iterator<Item = &CanonicalId> {
+    let goods = w
+        .module_state::<crate::store::TacsimStore>()
+        .and_then(crate::store::TacsimStore::goods);
+    goods
+        .into_iter()
+        .flat_map(|table| &table.goods)
+        .filter(|good| good.consumable.is_some())
+        .map(|good| &good.id)
+}
+
+/// **What `actor`'s ships hold of the goods that they use themselves**: each ship in a dock, its
+/// port's market, the good and how much of it is hers to burn or eat.
+pub(crate) fn stores_aboard(ctx: &impl Reads, actor: ObjId) -> Vec<ObjectiveProof> {
+    let w = ctx.world();
+    let mut found = Vec::new();
+    for hull in hulls_of(w, actor) {
+        let Berth::Docked { def, .. } = berth_of(w, hull) else {
+            continue;
+        };
+        let Some(hold) = hull_view(w, hull).and_then(|view| hold_vault(w, &view)) else {
+            continue;
+        };
+        for good in stores(w) {
+            let Ok(units) = read_held(ctx, EndpointRef(hold), good) else {
+                continue;
+            };
+            found.push(ObjectiveProof::Stocked {
+                actor,
+                hull,
+                market: def.venue.as_str().into(),
+                commodity: good.as_str().into(),
+                quantity: units.saturating_sub(held_for_hauls(w, hull, good)),
+            });
+        }
+    }
+    found
+}
+
+/// The first of `aboard` that meets `objective`.
+fn stocked_proof(aboard: &[ObjectiveProof], objective: &Objective) -> Option<ObjectiveProof> {
+    aboard
+        .iter()
+        .find(|proof| proof.check(objective).is_ok())
+        .cloned()
+}
+
+fn ship_refit_proof(w: &World, actor: ObjId, expected_unit: &str) -> Option<ObjectiveProof> {
+    for hull in hulls_of(w, actor) {
+        if let Some(view) = hull_view(w, hull)
             && view.unit.as_str() == expected_unit
         {
             return Some(ObjectiveProof::ShipRefit {
@@ -2152,6 +2256,7 @@ pub(crate) fn checkpoint_live_ready(
     survey_book: Option<&SurveyEvidenceBook>,
     bookings: &[crate::port::passenger::store::Booking],
     commissions: &[SurveyRecord],
+    aboard: &[ObjectiveProof],
 ) -> bool {
     let now = Stamp::now(w);
     match &checkpoint.objective {
@@ -2166,7 +2271,10 @@ pub(crate) fn checkpoint_live_ready(
         }
         Objective::Contact { npc } => contact_proof(w, row.actor, *npc, checkpoint).is_some(),
         Objective::Trade { .. } => trade_proof(w, row, checkpoint).is_some(),
-        Objective::MarketPurchase { .. } => market_purchase_proof(w, row, checkpoint).is_some(),
+        Objective::MarketPurchase { .. } => {
+            market_purchase_proof(w, row, checkpoint).is_some()
+                || stocked_proof(aboard, &checkpoint.objective).is_some()
+        }
         Objective::MarketSale { .. } => market_sale_proof(w, row, checkpoint).is_some(),
         Objective::ShipRefit { unit } => ship_refit_proof(w, row.actor, unit).is_some(),
         Objective::Survey { mode } => survey_book.is_some_and(|book| {
@@ -2266,11 +2374,22 @@ pub(crate) fn capture(
             market,
             commodity,
             quantity,
-        } => Some(market_purchase_proof(w, row, checkpoint).ok_or_else(|| {
-            format!(
-                "Buy at least {quantity} {commodity} at {market} after accepting this quest and wait for payment to settle."
-            )
-        })?),
+        } => {
+            let aboard = stores_aboard(ctx, row.actor);
+            let proof = market_purchase_proof(w, row, checkpoint)
+                .or_else(|| stocked_proof(&aboard, &checkpoint.objective));
+            Some(proof.ok_or_else(|| {
+                let lot = trade_from(row, market, commodity).map_or("", |_| " in one purchase");
+                let aboard = if stores(w).any(|good| good.as_str() == commodity) {
+                    " What your ship already holds in a dock there counts."
+                } else {
+                    ""
+                };
+                format!(
+                    "Buy at least {quantity} {commodity} at {market}{lot} after accepting this quest and wait for payment to settle.{aboard}"
+                )
+            })?)
+        }
         Objective::MarketSale {
             market,
             commodity,
@@ -2373,6 +2492,12 @@ pub(crate) fn capture(
                 total, purchase.commodity, purchase.market
             )
         }
+        Some(ObjectiveProof::Stocked {
+            market,
+            commodity,
+            quantity,
+            ..
+        }) => format!("Your ship at {market} has {quantity} {commodity} aboard."),
         Some(ObjectiveProof::MarketSale { sale, extra_sales }) => {
             let total = std::iter::once(sale)
                 .chain(extra_sales.iter())
@@ -2468,6 +2593,9 @@ pub(crate) fn guard(w: &World, row: &QuestRecord, evidence: &CheckEvidence) -> b
         ObjectiveProof::MarketSale { .. } => {
             market_sale_proof(w, row, checkpoint).as_ref() == Some(proof)
         }
+        // The command has just read the ship's stores. World cannot, and what she burns after that
+        // does not undo the check.
+        ObjectiveProof::Stocked { hull, .. } => hulls_of(w, row.actor).contains(hull),
         // The provider additionally rereads the exact typed survey/mining slot at all
         // three action boundaries; World alone cannot manufacture that read.
         ObjectiveProof::Survey { .. } | ObjectiveProof::SurfaceMine { .. } => true,

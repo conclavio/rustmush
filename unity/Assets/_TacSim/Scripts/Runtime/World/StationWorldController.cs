@@ -269,7 +269,7 @@ namespace TacSim.World
 
         /// <summary>
         /// Resolves a quest's target room onto the currently loaded station pack:
-        /// Step 6 surface expeditions resolve to the local `berth_gallery` (`isBoardingTarget = true`),
+        /// Step 3 surface expeditions resolve to the local `berth_gallery` (`isBoardingTarget = true`),
         /// same-station targets resolve directly, and cross-port targets resolve to the local Exchange /
         /// Chandlery / Service room while `needsOriginExchangeFirst` is true or to `berth_gallery` once ready to sail.
         /// </summary>
@@ -2604,7 +2604,7 @@ namespace TacSim.World
         /// <summary>
         /// Renders or clears floating WoW-style 3D overhead quest markers above live NPCs:
         /// Gold '!' (available), Gold '?' (ready for turn-in), Silver '?' (in progress),
-        /// or Coral '!' (Step 6 rig recovery required before turn-in).
+        /// or Coral '!' (Step 3 rig recovery required before turn-in).
         /// Prioritizes `turn_in` -> `available` -> `in_progress` (and guided tour steps ahead of optional
         /// quests at equal urgency) when an NPC has multiple quests.
         /// Also updates the NPC's `[E]` interaction banner prompt so players immediately see quest actions.

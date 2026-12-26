@@ -1,7 +1,7 @@
 #![cfg(test)]
 //! What the screens must say whole on the smallest terminal, and what no screen may say.
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::captures::captures;
 use super::stage::{Stage, fixture};
@@ -123,11 +123,11 @@ fn what_a_screen_says_is_whole_or_has_a_mark() {
 #[test]
 fn the_top_line_of_a_bridge_has_the_whole_command_of_the_quest() {
     let captures = captures();
-    let done = |n: &str| json!({ "key": format!("tacsim.quests.guided_onboarding/quest.guide_{n}"), "title": n });
-    let quests = json!({
-        "schema": 1, "active": [], "available": [],
-        "completed": [done("01_coop_enroll"), done("02_provisions_fuel"), done("03_metals_delivery")],
-    });
+    let done = crate::tui::quests::GUIDED_TOUR_KEYS[..6].iter();
+    let done: Vec<Value> = done
+        .map(|key| json!({ "key": key, "title": key }))
+        .collect();
+    let quests = json!({ "schema": 1, "active": [], "available": [], "completed": done });
     for id in ["space-bridge", "space-tactical"] {
         let capture = captures.iter().find(|it| it.id == id).expect(id);
         let mut stage = Stage::open(capture, 120, 36);

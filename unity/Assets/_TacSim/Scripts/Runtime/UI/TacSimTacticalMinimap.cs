@@ -313,7 +313,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// Highlights the active quest objective room (or current-room quest offer) on the Station Minimap
-        /// with a golden beacon (or coral alert when Step 6 rig recovery is pending) and cross-deck elevation tag.
+        /// with a golden beacon (or coral alert when Step 3 rig recovery is pending) and cross-deck elevation tag.
         /// </summary>
         public void SetQuestObjectiveRoom(string roomEntry, bool isTurnIn = false, bool currentRoomHasOffer = false, string stepTag = null, bool recoverRigFirst = false)
         {

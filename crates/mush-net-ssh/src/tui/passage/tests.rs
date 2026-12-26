@@ -120,7 +120,7 @@ fn loaded_ship() -> RecordedServer {
 fn the_quest_rail_and_what_it_buys_first_take_the_servers_figure_and_not_the_tank_alone() {
     let snap = quests::parse_frame(
         &json!({ "schema": 1, "available": [], "completed": [], "active": [{
-        "key": quests::GUIDED_TOUR_KEYS[6],
+        "key": quests::GUIDED_TOUR_KEYS[3],
         "title": "Sell the Ore",
         "checkpoints": [{
             "id": "sell_carbon_ore", "title": "Sell 1t carbon_ore at Stickney Yards",

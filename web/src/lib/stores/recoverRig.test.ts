@@ -16,7 +16,7 @@ import {
 const HOLD = { cargoKg: 0, propellantKg: 10_000, provisionsCrewDays: 10, cargoLines: [] };
 const mined = {
   schema: 1,
-  active: [{ key: GUIDED_TOUR_KEYS[5], title: "Mine", checkpoints: [{ id: "scan_landing_site", title: "Scan", checked: true, live_ready: true }, { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: true, live_ready: true }] }],
+  active: [{ key: GUIDED_TOUR_KEYS[2], title: "Mine", checkpoints: [{ id: "scan_landing_site", title: "Scan", checked: true, live_ready: true }, { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: true, live_ready: true }] }],
 };
 const tell = (store: QuestsStore, slot: number, state: string): void => store.observeRigStatus({ rig: { slot, state } });
 

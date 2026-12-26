@@ -130,8 +130,8 @@ pub struct QuestTradeNeed {
     pub room_name: String,
 }
 
-/// Snapshot of live ship stowage passed into the F11 Quest Overlay so Steps 2, 3, 4, 5, and 7
-/// display live hold quantity and Step 5 empty-hold refit readiness beside the quest objectives.
+/// Snapshot of live ship stowage passed into the F11 Quest Overlay so Steps 2, 4, 5, 6, and 7
+/// display live hold quantity and Step 2 empty-hold refit readiness beside the quest objectives.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QuestStowageTelemetry {
     pub cargo_kg: i64,
@@ -278,7 +278,7 @@ impl QuestSurfaceMiningStatus {
     }
 
     /// Pick the best non-`here` landing site from a live `body.ground` frame:
-    /// prefers a site with matching ore readings, falling back to open Step 6 starter sites
+    /// prefers a site with matching ore readings, falling back to open Step 3 starter sites
     /// (`commons` / `ahuna`) or the first open site before the pilot has scanned any ground.
     #[must_use]
     pub fn recommended_ground_site(
@@ -455,6 +455,30 @@ pub const GUIDED_TOUR_ROADMAP_META: [(&str, &str, &str, &str, &str, &str); 7] = 
         "Ceres Arrivals -> Registry",
     ),
     (
+        "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+        "Dray-P Refit",
+        "Ilse Oduya-Brandt",
+        "room.c05_registry",
+        "Registry & Co-op Desk",
+        "Ceres Registry -> Exchange",
+    ),
+    (
+        "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+        "Surface Mining",
+        "Rosalind Qureshi-Mbeki",
+        "room.c07_exchange",
+        "Exchange Hall",
+        "Ceres Surface Landing Site",
+    ),
+    (
+        "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
+        "Sell Mined Ore",
+        "Rosalind Qureshi-Mbeki",
+        "room.c07_exchange",
+        "Exchange Hall",
+        "Ceres Exchange -> Registry",
+    ),
+    (
         "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
         "Locker & Tanks",
         "Ilse Oduya-Brandt",
@@ -478,31 +502,10 @@ pub const GUIDED_TOUR_ROADMAP_META: [(&str, &str, &str, &str, &str, &str); 7] = 
         "Receiving Counter",
         "Stickney -> Ceres Chandlery",
     ),
-    (
-        "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
-        "Dray-P Refit",
-        "Ilse Oduya-Brandt",
-        "room.c05_registry",
-        "Registry & Co-op Desk",
-        "Ceres Registry -> Exchange",
-    ),
-    (
-        "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-        "Surface Mining",
-        "Rosalind Qureshi-Mbeki",
-        "room.c07_exchange",
-        "Exchange Hall",
-        "Ceres Surface Landing Site",
-    ),
-    (
-        "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
-        "Sell Mined Ore",
-        "Rosalind Qureshi-Mbeki",
-        "room.c07_exchange",
-        "Exchange Hall",
-        "Ceres -> Stickney Service",
-    ),
 ];
+
+/// The step that stocks the locker and the tank. Ilse hears of it at the Registry.
+const STORES_STEP: &str = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
 
 pub const GUIDED_TOUR_KEYS: [&str; 7] = [
     GUIDED_TOUR_ROADMAP_META[0].0,
@@ -818,7 +821,7 @@ impl QuestMilestoneTracker {
         out
     }
 
-    /// Re-evaluates deferred Step 6 readiness when live ship stowage updates (e.g. after
+    /// Re-evaluates deferred Step 3 readiness when live ship stowage updates (e.g. after
     /// the recover command puts `1t carbon_ore` into the hold), firing the deferred `Ready`
     /// milestone immediately without waiting for another quest keyframe.
     pub fn observe_stowage(
@@ -1401,9 +1404,9 @@ impl QuestsSnapshot {
         self.active_objective_room_with_stowage(tracked_key, None)
     }
 
-    /// Stowage-aware variant of [`Self::active_objective_room`]: during Step 5 (`+coop/refit`),
+    /// Stowage-aware variant of [`Self::active_objective_room`]: during Step 2 (`+coop/refit`),
     /// dynamically redirects station wayfinding to `room.c07_exchange` while cargo remains in the
-    /// For Step 5 refit quests (`+coop/refit`), route to `room.c07_exchange` while cargo remains in
+    /// For Step 2 refit quests (`+coop/refit`), route to `room.c07_exchange` while cargo remains in
     /// the hold (provisions and propellant may stay aboard), flipping back to the Co-op
     /// Registry once the cargo hold is clear for refit.
     #[must_use]
@@ -1460,7 +1463,7 @@ impl QuestsSnapshot {
                         if next_need.commodity_slug == "propellant" {
                             return Some(("room.c07_exchange".to_string(), false));
                         }
-                    } else if q.key == GUIDED_TOUR_KEYS[1] {
+                    } else if q.key == STORES_STEP {
                         return Some(("room.c05_registry".to_string(), false));
                     }
                 }
@@ -1512,9 +1515,9 @@ impl QuestsSnapshot {
     }
 
     /// Docked-port and settled-pad aware ship compartment resolver:
-    /// - Docked at station (`!settled_pad`) with incomplete Step 6 mining -> `"bridge"` (fly to surface site).
-    /// - Settled on a surface pad (or station-docked unset) with incomplete Step 6 mining -> `"bay"`.
-    /// - Step 6 mining complete, not yet docked at turn-in station -> `"bridge"` (lift off & return to Ceres).
+    /// - Docked at station (`!settled_pad`) with incomplete Step 3 mining -> `"bridge"` (fly to surface site).
+    /// - Settled on a surface pad (or station-docked unset) with incomplete Step 3 mining -> `"bay"`.
+    /// - Step 3 mining complete, not yet docked at turn-in station -> `"bridge"` (lift off & return to Ceres).
     /// - Docked at turn-in station (`!settled_pad`) with mining done or non-mining quest -> `"airlock"`.
     #[must_use]
     pub fn active_ship_target_compartment_for_location(
@@ -1532,9 +1535,9 @@ impl QuestsSnapshot {
     }
 
     /// Live-stowage-aware ship compartment resolver:
-    /// - Step 6 post-mine (`mine_done`) on a surface pad with live stowage showing `ore_qty < 1`
+    /// - Step 3 post-mine (`mine_done`) on a surface pad with live stowage showing `ore_qty < 1`
     ///   routes to `"bay"` (`[RECOVER RIG FIRST]`), flipping to `"bridge"` once ore is stowed.
-    /// - Cross-port buy+deliver quests (Steps 3 & 4) while docked at the origin port without the
+    /// - Cross-port buy+deliver quests (Steps 6 & 7) while docked at the origin port without the
     ///   required cargo loaded route to `"airlock"` (`+ship/leave` to buy ashore) before `"bridge"`.
     #[must_use]
     pub fn active_ship_target_compartment_for_location_with_stowage(
@@ -1798,7 +1801,7 @@ impl QuestsSnapshot {
     }
 
     /// Live-stowage-aware variant of [`Self::render_guided_tour_roadmap_line`] that guards
-    /// Step 6 (`[RECOVER RIG FIRST]`) with bold `LightRed` `[!]` instead of premature green `[?]`.
+    /// Step 3 (`[RECOVER RIG FIRST]`) with bold `LightRed` `[!]` instead of premature green `[?]`.
     #[must_use]
     pub fn render_guided_tour_roadmap_line_with_stowage(
         &self,
@@ -1864,9 +1867,9 @@ impl QuestsSnapshot {
     }
 
     /// Live-stowage-aware variant of [`Self::suggested_action_for`]:
-    /// - Step 5 refit with cargo/stores aboard -> `Clear Hold (+market/list)` until empty.
-    /// - Step 6 post-mine with mined ore stowed -> `Plan <Return Port>` (`+ship/plan <port>`).
-    /// - Steps 3 & 4 buy+deliver with cargo not yet loaded -> `Buy Cargo (+market/list)` until loaded.
+    /// - Step 2 refit with cargo/stores aboard -> `Clear Hold (+market/list)` until empty.
+    /// - Step 3 post-mine with mined ore stowed -> `Plan <Return Port>` (`+ship/plan <port>`).
+    /// - Steps 6 & 7 buy+deliver with cargo not yet loaded -> `Buy Cargo (+market/list)` until loaded.
     #[must_use]
     pub fn suggested_action_for_with_stowage(
         q: &ActiveQuest,
@@ -1876,8 +1879,7 @@ impl QuestsSnapshot {
     }
 
     /// Canonical origin-port consumable restock need (`provisions` first, then `propellant`) when
-    /// a cross-port quest (e.g. Step 7 `carbon_ore` after Step 5 refit cleared stores, or Steps 3/4
-    /// once cargo is loaded) is ready to depart from an origin port with empty stores or tanks.
+    /// a cross-port quest (Steps 6/7 once cargo is loaded) is ready to depart from an origin port with empty stores or tanks.
     /// Returns `None` once docked at the destination port so cargo sales are never interrupted.
     #[must_use]
     pub(crate) fn normalize_origin_restock_port(current_port: &str) -> Option<&'static str> {
@@ -2179,7 +2181,6 @@ impl QuestsSnapshot {
         if let Some(st) = stowage
             && let Some(need) = single.active_trade_need(Some(&q.key))
             && need.wants_buy
-            && need.wants_sell
             && need.commodity_slug != "propellant"
             && need.commodity_slug != "provisions"
         {
@@ -2278,7 +2279,7 @@ impl QuestsSnapshot {
         None
     }
 
-    /// Format a live hold-progress or Step 5 empty-hold refit readiness line for an active quest
+    /// Format a live hold-progress or Step 2 empty-hold refit readiness line for an active quest
     /// inside the F11 Quest Overlay. Returns `(formatted_text, is_ready)`.
     #[must_use]
     pub fn hold_readiness_line_for(
@@ -2362,7 +2363,8 @@ impl QuestsSnapshot {
             let extras: Vec<String> = evaluated
                 .iter()
                 .enumerate()
-                .filter(|(idx, _)| *idx != primary_idx)
+                // The metals to buy and the metals to deliver are the same load.
+                .filter(|(idx, other)| *idx != primary_idx && other.0 != *label)
                 .map(|(_, (l, c, t, u, r))| {
                     if *r {
                         format!("{l} {c}/{t}{u} OK")
@@ -2380,7 +2382,7 @@ impl QuestsSnapshot {
     }
 
     /// Format a compact cross-port sailing pre-flight fuel & provisions readiness line for
-    /// inter-station quests (Steps 3, 4, and 7) inside the F11 Quest Overlay.
+    /// inter-station quests (Steps 6 and 7) inside the F11 Quest Overlay.
     #[must_use]
     pub fn preflight_readiness_line_for(
         q: &ActiveQuest,
@@ -2434,7 +2436,7 @@ impl QuestsSnapshot {
         }
     }
 
-    /// Port-aware pre-flight readiness line (Steps 3, 4, 7 cross-port hauls plus pre-mine Step 6
+    /// Port-aware pre-flight readiness line (Steps 6 and 7 cross-port hauls plus pre-mine Step 3
     /// when at a station port `ceres`/`stickney`). Appends the local restock desk when blocked.
     #[must_use]
     pub fn preflight_readiness_line_for_port(
@@ -2583,8 +2585,8 @@ impl QuestsSnapshot {
     }
 
     /// Live-stowage-aware variant of [`Self::status_bar_quest_badge`] that suppresses premature
-    /// green `[?] Turn-In` badges for Step 6 (`[RECOVER RIG FIRST]`) until mined ore is stowed,
-    /// rendering a bold `LightRed` `[!] Recover Rig (+tv/1 recover go) [Step 6/7] (F11)` alert instead.
+    /// green `[?] Turn-In` badges for Step 3 (`[RECOVER RIG FIRST]`) until mined ore is stowed,
+    /// rendering a bold `LightRed` `[!] Recover Rig (+tv/1 recover go) [Step 3/7] (F11)` alert instead.
     #[must_use]
     pub fn status_bar_quest_badge_with_stowage(
         &self,
@@ -2800,7 +2802,7 @@ fn marker_priority(marker: &str) -> u8 {
 }
 
 /// A compact colored badge for an NPC (`" [!]"`, `" [?]"`, `" [$]"`, `" [#]"`), from their most
-/// urgent mark, with ` xN` when several quests apply. It holds back a Step 6 `turn_in` while the
+/// urgent mark, with ` xN` when several quests apply. It holds back a Step 3 `turn_in` while the
 /// mined ore is not yet in the ship's hold (`0t` stowed).
 #[must_use]
 pub fn marker_badge_with_count_for_npc_guarded(
@@ -2835,9 +2837,7 @@ pub fn marker_badge_with_count_for_npc_guarded(
     };
     let is_recover_rig = step6_rig_recovery_blocked
         && found.marker == "turn_in"
-        && (found.quest_key.is_empty()
-            || found.quest_key.contains("surface_mining")
-            || guided_step_badge(&found.quest_key).contains("6/7"));
+        && (found.quest_key.is_empty() || found.quest_key.contains("surface_mining"));
     match found.marker.as_str() {
         "turn_in" if is_recover_rig => Some((
             format!(" [! Recover Rig{count_suffix}]"),
@@ -3424,7 +3424,7 @@ pub fn render_quest_tracker_lines_with_route(
 }
 
 /// Build compact tracker lines for the Scene screen right rail, including live
-/// ship hold & Step 5 refit readiness telemetry alongside route breadcrumbs.
+/// ship hold & Step 2 refit readiness telemetry alongside route breadcrumbs.
 #[must_use]
 pub fn render_quest_tracker_lines_with_route_and_stowage(
     snap: &QuestsSnapshot,
@@ -3819,7 +3819,7 @@ fn hold_readiness_style(hold_txt: &str, ready: bool) -> Style {
 }
 
 /// Build golden Guided Quests summary lines for the TUI Character Sheet screen (`2 sheet`),
-/// including live ship hold / Step 5 refit / cross-port pre-flight readiness and the
+/// including live ship hold / Step 2 refit / cross-port pre-flight readiness and the
 /// post-graduation `Corridor Captain (7/7)` Jobs Board pointer.
 #[must_use]
 pub fn render_quest_sheet_lines_with_stowage(
@@ -4900,7 +4900,7 @@ mod tests {
                 "title": "Stock the Locker and Tanks",
                 "category": "guided",
                 "introduction": "Stock up.",
-                "reward_summary": "Step 2/7",
+                "reward_summary": "Step 5/7",
                 "giver_name": "Ilse Oduya-Brandt",
                 "turn_in_name": "Ilse Oduya-Brandt",
                 "allow_restart": true,
@@ -5088,7 +5088,7 @@ mod tests {
         let hydrated = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[1],
+                "key": GUIDED_TOUR_KEYS[4],
                 "title": "Stock the Locker and Fuel the Tank",
                 "allow_restart": true,
                 "ready_to_finish": false,
@@ -5105,7 +5105,7 @@ mod tests {
         let step_one_done = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[1],
+                "key": GUIDED_TOUR_KEYS[4],
                 "title": "Stock the Locker and Fuel the Tank",
                 "allow_restart": true,
                 "ready_to_finish": false,
@@ -5119,17 +5119,17 @@ mod tests {
         let m_cp = tracker.observe(&step_one_done);
         assert_eq!(m_cp.len(), 1);
         assert_eq!(m_cp[0].kind, QuestMilestoneKind::Checkpoint);
-        assert_eq!(m_cp[0].step, Some(2));
+        assert_eq!(m_cp[0].step, Some(5));
         assert_eq!(
             m_cp[0].notice_text(),
-            "[QUEST] [Step 2/7] Objective Complete: Buy 10 provisions"
+            "[QUEST] [Step 5/7] Objective Complete: Buy 10 provisions"
         );
 
         // Final checkpoint turning quest ready emits Ready only (no duplicate Checkpoint)
         let now_ready = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[1],
+                "key": GUIDED_TOUR_KEYS[4],
                 "title": "Stock the Locker and Fuel the Tank",
                 "allow_restart": true,
                 "ready_to_finish": true,
@@ -5143,7 +5143,7 @@ mod tests {
         let m_ready = tracker.observe(&now_ready);
         assert_eq!(m_ready.len(), 1);
         assert_eq!(m_ready[0].kind, QuestMilestoneKind::Ready);
-        assert_eq!(m_ready[0].step, Some(2));
+        assert_eq!(m_ready[0].step, Some(5));
 
         // Abandoning a guided quest names the exact giver & room to re-accept it
         let abandoned = parse_frame(&json!({
@@ -5154,18 +5154,18 @@ mod tests {
         let m_ab = tracker.observe(&abandoned);
         assert_eq!(m_ab.len(), 1);
         assert_eq!(m_ab[0].kind, QuestMilestoneKind::Abandoned);
-        assert_eq!(m_ab[0].step, Some(2));
+        assert_eq!(m_ab[0].step, Some(5));
         assert!(m_ab[0].restartable);
         assert_eq!(
             m_ab[0].notice_text(),
-            "[QUEST] [Step 2/7] Abandoned (restart with Ilse Oduya-Brandt in Registry & Co-op Desk): Stock the Locker and Fuel the Tank"
+            "[QUEST] [Step 5/7] Abandoned (restart with Ilse Oduya-Brandt in Registry & Co-op Desk): Stock the Locker and Fuel the Tank"
         );
 
-        // Re-accepting Step 2 emits [Step 2/7] Accepted notice
+        // Re-accepting Step 5 emits [Step 5/7] Accepted notice
         let reaccepted = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[1],
+                "key": GUIDED_TOUR_KEYS[4],
                 "title": "Stock the Locker and Fuel the Tank",
                 "allow_restart": true,
                 "ready_to_finish": false
@@ -5175,74 +5175,65 @@ mod tests {
         let m_acc = tracker.observe(&reaccepted);
         assert_eq!(m_acc.len(), 1);
         assert_eq!(m_acc[0].kind, QuestMilestoneKind::Accepted);
-        assert_eq!(m_acc[0].step, Some(2));
+        assert_eq!(m_acc[0].step, Some(5));
         assert_eq!(
             m_acc[0].notice_text(),
-            "[QUEST] [Step 2/7] Accepted: Stock the Locker and Fuel the Tank"
+            "[QUEST] [Step 5/7] Accepted: Stock the Locker and Fuel the Tank"
         );
 
-        // Ready with turn-in NPC & room names the destination; Step 5 completion announces Next (6/7)
+        // Ready with turn-in NPC & room names the destination; Step 2 completion announces Next (3/7)
         tracker.reset();
         let s5_start = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[4],
+                "key": GUIDED_TOUR_KEYS[1],
                 "title": "Refit the Dray for Surface Mining",
                 "turn_in_name": "Rosalind Qureshi-Mbeki",
                 "next_room_name": "Exchange Hall",
                 "ready_to_finish": false
             }],
             "completed": [
-                { "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
-                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" }
+                { "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" }
             ]
         }));
         assert!(tracker.observe(&s5_start).is_empty());
         let s5_ready = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[4],
+                "key": GUIDED_TOUR_KEYS[1],
                 "title": "Refit the Dray for Surface Mining",
                 "turn_in_name": "Rosalind Qureshi-Mbeki",
                 "next_room_name": "Exchange Hall",
                 "ready_to_finish": true
             }],
             "completed": [
-                { "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
-                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" }
+                { "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" }
             ]
         }));
         let m_s5_ready = tracker.observe(&s5_ready);
-        assert_eq!(m_s5_ready[0].step, Some(5));
+        assert_eq!(m_s5_ready[0].step, Some(2));
         assert_eq!(
             m_s5_ready[0].notice_text(),
-            "[QUEST] [Step 5/7] Ready to turn in: Refit the Dray for Surface Mining -> Rosalind Qureshi-Mbeki (Exchange Hall)"
+            "[QUEST] [Step 2/7] Ready to turn in: Refit the Dray for Surface Mining -> Rosalind Qureshi-Mbeki (Exchange Hall)"
         );
         let s5_done = parse_frame(&json!({
             "schema": 1,
             "active": [],
             "available": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "giver_name": "Rosalind Qureshi-Mbeki"
             }],
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
-                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" },
-                { "key": GUIDED_TOUR_KEYS[4], "title": "Refit the Dray for Surface Mining" }
+                { "key": GUIDED_TOUR_KEYS[1], "title": "Refit the Dray for Surface Mining" }
             ]
         }));
         let m_s5_done = tracker.observe(&s5_done);
-        assert_eq!(m_s5_done[0].step, Some(5));
+        assert_eq!(m_s5_done[0].step, Some(2));
         assert_eq!(
             m_s5_done[0].notice_text(),
-            "[QUEST] [Step 5/7] Completed: Refit the Dray for Surface Mining · Next (6/7): Speak with Rosalind Qureshi-Mbeki here"
+            "[QUEST] [Step 2/7] Completed: Refit the Dray for Surface Mining · Next (3/7): Speak with Rosalind Qureshi-Mbeki here"
         );
 
         // Completing the 7th guided quest emits Corridor Captain mastery celebration + Jobs Board hint
@@ -5251,7 +5242,7 @@ mod tests {
             "schema": 1,
             "active": [{
                 "key": GUIDED_TOUR_KEYS[6],
-                "title": "Deliver Your Mined Ore to Market",
+                "title": "A Return Load for Ceres",
                 "ready_to_finish": true
             }],
             "completed": [
@@ -5275,7 +5266,7 @@ mod tests {
                 { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" },
                 { "key": GUIDED_TOUR_KEYS[4], "title": "Step 5" },
                 { "key": GUIDED_TOUR_KEYS[5], "title": "Step 6" },
-                { "key": GUIDED_TOUR_KEYS[6], "title": "Deliver Your Mined Ore to Market" }
+                { "key": GUIDED_TOUR_KEYS[6], "title": "A Return Load for Ceres" }
             ]
         }));
         let m_master = tracker.observe(&all_7_done);
@@ -5394,7 +5385,7 @@ mod tests {
             "schema": 1,
             "completed": [{ "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" }],
             "active": [{
-                "key": GUIDED_TOUR_KEYS[4],
+                "key": GUIDED_TOUR_KEYS[1],
                 "title": "Refit the Dray for Surface Mining",
                 "next_step": "Run +coop/refit prospector",
                 "checkpoints": [{
@@ -5418,7 +5409,7 @@ mod tests {
             None,
             Some(&hop),
         ));
-        assert!(active_text.contains("Tour [#--->--] 1/7"), "{active_text}");
+        assert!(active_text.contains("Tour [#>-----] 1/7"), "{active_text}");
         assert!(
             active_text.contains("Route: -> Pressure Lobby (3h)"),
             "{active_text}"
@@ -5477,7 +5468,7 @@ mod tests {
         let before_scan = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "checkpoints": [
                     { "id": "scan_landing_site", "title": "Surface scan", "instructions": "Run +tv/1 scan go.", "checked": false, "live_ready": false },
@@ -5497,7 +5488,7 @@ mod tests {
         let mut after_mine = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "ready_to_finish": false,
                 "can_check_now": false,
@@ -5558,7 +5549,7 @@ mod tests {
         let snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[2],
+                "key": GUIDED_TOUR_KEYS[5],
                 "title": "Metals Down the Corridor",
                 "next_room_entry": "room.p07_receiving",
                 "checkpoints": [{
@@ -5690,16 +5681,18 @@ mod tests {
             "schema": 1,
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "First Papers" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "Stock Locker" }
+                { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
+                { "key": GUIDED_TOUR_KEYS[4], "title": "Stock Locker" }
             ],
             "active": [{
-                "key": GUIDED_TOUR_KEYS[2],
+                "key": GUIDED_TOUR_KEYS[5],
                 "title": "Metals Down the Corridor",
                 "ready_to_finish": true,
                 "checkpoints": []
             }],
             "available": [{
-                "key": GUIDED_TOUR_KEYS[3],
+                "key": GUIDED_TOUR_KEYS[6],
                 "title": "Return Load",
                 "checkpoints": []
             }]
@@ -5708,22 +5701,22 @@ mod tests {
         assert_eq!(roadmap.len(), 7);
         assert_eq!(roadmap[0].status, GuidedTourStepStatus::Completed);
         assert_eq!(roadmap[1].status, GuidedTourStepStatus::Completed);
-        assert_eq!(roadmap[2].status, GuidedTourStepStatus::Active);
-        assert!(roadmap[2].ready_to_turn_in);
-        assert_eq!(roadmap[3].status, GuidedTourStepStatus::Available);
-        assert_eq!(roadmap[4].status, GuidedTourStepStatus::Upcoming);
-        assert_eq!(roadmap[6].short_label, "Sell Mined Ore");
+        assert_eq!(roadmap[3].status, GuidedTourStepStatus::Upcoming);
+        assert_eq!(roadmap[3].short_label, "Sell Mined Ore");
+        assert_eq!(roadmap[5].status, GuidedTourStepStatus::Active);
+        assert!(roadmap[5].ready_to_turn_in);
+        assert_eq!(roadmap[6].status, GuidedTourStepStatus::Available);
 
         let line = snap
             .render_guided_tour_roadmap_line()
             .expect("expected rendered roadmap line");
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(text.contains("[x] 1. Co-op Charter"), "{text}");
-        assert!(text.contains("[x] 2. Locker & Tanks"), "{text}");
-        assert!(text.contains("[?] 3. Metals Haul"), "{text}");
-        assert!(text.contains("[!] 4. Return Load"), "{text}");
-        assert!(text.contains("[ ] 5. Dray-P Refit"), "{text}");
-        assert!(text.contains("[ ] 7. Sell Mined Ore"), "{text}");
+        assert!(text.contains("[x] 2. Dray-P Refit"), "{text}");
+        assert!(text.contains("[ ] 4. Sell Mined Ore"), "{text}");
+        assert!(text.contains("[x] 5. Locker & Tanks"), "{text}");
+        assert!(text.contains("[?] 6. Metals Haul"), "{text}");
+        assert!(text.contains("[!] 7. Return Load"), "{text}");
     }
 
     #[test]
@@ -5733,15 +5726,18 @@ mod tests {
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" },
                 { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" }
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
+                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" },
+                { "key": GUIDED_TOUR_KEYS[4], "title": "Step 5" },
+                { "key": GUIDED_TOUR_KEYS[5], "title": "Step 6" }
             ],
             "active": [],
             "available": []
         }));
         let next = between
             .next_guided_offer()
-            .expect("expected Step 4 next guided offer");
-        assert_eq!(next.step, 4);
+            .expect("expected Step 7 next guided offer");
+        assert_eq!(next.step, 7);
         assert_eq!(next.giver_label, "Jonas Achterberg-Nkemelu");
         assert_eq!(next.giver_room_entry, "room.p07_receiving");
         assert_eq!(
@@ -5776,7 +5772,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            tracker_txt.contains("Next (4/7): Return Load"),
+            tracker_txt.contains("Next (7/7): Return Load"),
             "{tracker_txt}"
         );
         assert!(
@@ -5867,7 +5863,7 @@ mod tests {
         let trade_snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[2],
+                "key": GUIDED_TOUR_KEYS[5],
                 "title": "Metals Down the Corridor",
                 "checkpoints": [{
                     "id": "deliver_metals",
@@ -5906,7 +5902,7 @@ mod tests {
         let refit_snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[4],
+                "key": GUIDED_TOUR_KEYS[1],
                 "title": "Refit the Dray for Surface Mining",
                 "checkpoints": [{
                     "id": "refit_dray_p",
@@ -5944,8 +5940,11 @@ mod tests {
             "schema": 1,
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "S1" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "S2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "S3" }
+                { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
+                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" },
+                { "key": GUIDED_TOUR_KEYS[4], "title": "S2" },
+                { "key": GUIDED_TOUR_KEYS[5], "title": "S3" }
             ],
             "active": [],
             "available": []
@@ -5960,11 +5959,11 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(txt.contains("Tour [###----] 3/7"), "{txt}");
+        assert!(txt.contains("Tour [######-] 6/7"), "{txt}");
         assert!(txt.contains("[x] 1. Co-op Charter"), "{txt}");
-        assert!(txt.contains("[ ] 4. Return Load"), "{txt}");
+        assert!(txt.contains("[ ] 7. Return Load"), "{txt}");
         assert!(
-            txt.contains("Next Guided (4/7): Return Load — speak with Jonas Achterberg-Nkemelu (Receiving Counter)"),
+            txt.contains("Next Guided (7/7): Return Load — speak with Jonas Achterberg-Nkemelu (Receiving Counter)"),
             "{txt}"
         );
     }
@@ -5975,20 +5974,23 @@ mod tests {
             "schema": 1,
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "S1" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "S2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "S3" }
+                { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
+                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" },
+                { "key": GUIDED_TOUR_KEYS[4], "title": "S2" },
+                { "key": GUIDED_TOUR_KEYS[5], "title": "S3" }
             ],
             "active": [],
             "available": []
         }));
-        // Viewing sky chart from Ceres -> Step 4 giver (Jonas) is at Stickney Yards
+        // Viewing sky chart from Ceres -> Step 7 giver (Jonas) is at Stickney Yards
         let dest = snap
             .next_guided_offer_destination(Some("Ceres Freeport"))
             .expect("expected off-station destination hint");
         assert_eq!(dest.port_id, "stickney");
         assert_eq!(dest.port_label, "Stickney Yards");
         assert!(
-            dest.quest_title.contains("Next Guided (4/7)"),
+            dest.quest_title.contains("Next Guided (7/7)"),
             "{}",
             dest.quest_title
         );
@@ -6027,12 +6029,12 @@ mod tests {
                 "next_step": "Enroll with Ilse"
             }],
             "available": [{
-                "key": GUIDED_TOUR_KEYS[1],
+                "key": GUIDED_TOUR_KEYS[4],
                 "title": "Stock the Locker and Tanks",
                 "giver_name": "Ilse Oduya-Brandt",
                 "turn_in_name": "Ilse Oduya-Brandt",
                 "allow_restart": true,
-                "reward_summary": "Guided Tour Step 2/7"
+                "reward_summary": "Guided Tour Step 5/7"
             }],
             "completed": completed_json
         }));
@@ -6073,7 +6075,7 @@ mod tests {
         let snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[1],
+                "key": GUIDED_TOUR_KEYS[4],
                 "title": "Stock the Locker and Tanks",
                 "checkpoints": [
                     {
@@ -6120,7 +6122,7 @@ mod tests {
             "schema": 1,
             "active": [
                 {
-                    "key": GUIDED_TOUR_KEYS[1],
+                    "key": GUIDED_TOUR_KEYS[4],
                     "title": "Stock the Locker and Tanks",
                     "next_step": "Buy 5t propellant at Exchange",
                     "checkpoints": [
@@ -6141,7 +6143,7 @@ mod tests {
                     ]
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[4],
+                    "key": GUIDED_TOUR_KEYS[1],
                     "title": "Refit the Dray for Surface Mining",
                     "next_step": "Run +coop/refit prospector",
                     "checkpoints": [
@@ -6166,7 +6168,7 @@ mod tests {
 
         let step2_lines = render_quest_tracker_lines_with_route_and_stowage(
             &snap,
-            Some(GUIDED_TOUR_KEYS[1]),
+            Some(GUIDED_TOUR_KEYS[4]),
             None,
             Some(&stowage),
         );
@@ -6182,7 +6184,7 @@ mod tests {
 
         let step5_lines = render_quest_tracker_lines_with_route_and_stowage(
             &snap,
-            Some(GUIDED_TOUR_KEYS[4]),
+            Some(GUIDED_TOUR_KEYS[1]),
             None,
             Some(&stowage),
         );
@@ -6204,7 +6206,7 @@ mod tests {
         };
         let step5_blocked_lines = render_quest_tracker_lines_with_route_and_stowage(
             &snap,
-            Some(GUIDED_TOUR_KEYS[4]),
+            Some(GUIDED_TOUR_KEYS[1]),
             None,
             Some(&cargo_stowage),
         );
@@ -6339,7 +6341,7 @@ mod tests {
                     }]
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[5],
+                    "key": GUIDED_TOUR_KEYS[2],
                     "title": "Scan, Sound, and Mine a Landing Site",
                     "category": "guided",
                     "next_room_entry": "room.c07_exchange",
@@ -6353,8 +6355,8 @@ mod tests {
 
         let mut overlay = QuestOverlayState::default();
         overlay.sync_tracked_for(&snap);
-        assert_eq!(overlay.tracked_key.as_deref(), Some(GUIDED_TOUR_KEYS[5]));
-        // Tracking Step 6 on settled pad -> Vehicle Bay
+        assert_eq!(overlay.tracked_key.as_deref(), Some(GUIDED_TOUR_KEYS[2]));
+        // Tracking Step 3 on settled pad -> Vehicle Bay
         assert_eq!(
             snap.active_ship_target_compartment_for_location(
                 overlay.tracked_key.as_deref(),
@@ -6364,7 +6366,7 @@ mod tests {
             Some("bay")
         );
 
-        // Tracking side Deimos delivery -> Bridge (never leaks Step 6 bay routing!), Airlock when docked at Deimos
+        // Tracking side Deimos delivery -> Bridge (never leaks Step 3 bay routing!), Airlock when docked at Deimos
         assert_eq!(
             snap.active_ship_target_compartment_for_location(
                 Some("q.side_deimos"),
@@ -6430,65 +6432,11 @@ mod tests {
         let between12 = parse_frame(&json!({ "schema": 1, "completed": completed }));
         assert_eq!(between12.next_guided_offer().map(|n| n.step), Some(2));
 
-        // Step 2: Buy 10 provisions & 5t propellant
-        let s2 = parse_frame(&json!({
-            "schema": 1,
-            "active": [{
-                "key": GUIDED_TOUR_KEYS[1],
-                "title": "Stock the Locker and Tanks",
-                "checkpoints": [
-                    { "id": "buy_provisions", "title": "Buy 10 provisions", "instructions": "Buy 10 provisions.", "checked": false, "live_ready": false },
-                    { "id": "buy_propellant", "title": "Buy 5t propellant", "instructions": "Buy 5t propellant.", "checked": false, "live_ready": false }
-                ]
-            }],
-            "completed": completed
-        }));
-        assert_eq!(s2.active_trade_needs(None).len(), 2);
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" }));
-
-        // Step 3: Metals to Stickney Yards
-        let s3 = parse_frame(&json!({
-            "schema": 1,
-            "active": [{
-                "key": GUIDED_TOUR_KEYS[2],
-                "title": "Metals Down the Corridor",
-                "next_room_entry": "room.p07_receiving",
-                "checkpoints": [{ "id": "deliver_metals", "title": "Deliver 5t metals to Stickney", "instructions": "Buy 5t metals, +ship/plan stickney, +market/sell.", "room_entry": "room.p07_receiving", "checked": false, "live_ready": false }]
-            }],
-            "completed": completed
-        }));
-        assert_eq!(
-            s3.active_destination_port(None).map(|d| d.port_id),
-            Some("stickney".to_string())
-        );
-        assert_eq!(
-            s3.active_ship_target_compartment_for_location(None, Some("stickney"), false),
-            Some("airlock")
-        );
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" }));
-
-        // Step 4: Return 2t industrial_parts to Ceres
-        let s4 = parse_frame(&json!({
-            "schema": 1,
-            "active": [{
-                "key": GUIDED_TOUR_KEYS[3],
-                "title": "A Return Load for Ceres",
-                "next_room_entry": "room.c08_chandlery",
-                "checkpoints": [{ "id": "return_industrial_parts", "title": "Return 2t industrial parts to Ceres", "instructions": "Buy 2t industrial_parts, +ship/plan ceres, +market/sell.", "room_entry": "room.c08_chandlery", "checked": false, "live_ready": false }]
-            }],
-            "completed": completed
-        }));
-        assert_eq!(
-            s4.active_destination_port(None).map(|d| d.port_id),
-            Some("ceres".to_string())
-        );
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" }));
-
-        // Step 5: Refit Dray to Dray-P prospector
+        // Step 2: Refit Dray to Dray-P prospector
         let s5 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[4],
+                "key": GUIDED_TOUR_KEYS[1],
                 "title": "Refit the Dray for Surface Mining",
                 "checkpoints": [{ "id": "refit_dray_p", "title": "Refit Dray-P", "instructions": "+coop/refit prospector", "checked": false, "live_ready": false }]
             }],
@@ -6500,13 +6448,13 @@ mod tests {
                 .as_deref(),
             Some("+coop/refit prospector")
         );
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[4], "title": "Step 5" }));
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" }));
 
-        // Step 6: Surface scan/sound/mine carbon_ore -> return to Ceres
+        // Step 3: Surface scan/sound/mine carbon_ore -> return to Ceres
         let s6 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "next_room_entry": "room.c07_exchange",
                 "checkpoints": [
@@ -6524,22 +6472,76 @@ mod tests {
             s6.active_ship_target_compartment_for_location(None, None, true),
             Some("bay")
         );
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[5], "title": "Step 6" }));
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" }));
 
-        // Step 7: Sell mined carbon_ore at Stickney -> 7/7 Corridor Captain mastery
+        // Step 4: Sell mined carbon_ore at the Ceres Exchange
         let s7 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[6],
+                "key": GUIDED_TOUR_KEYS[3],
                 "title": "Deliver Your Mined Ore to Market",
-                "next_room_entry": "room.p11_service",
-                "checkpoints": [{ "id": "sell_carbon_ore", "title": "Sell 1t carbon_ore at Stickney", "instructions": "+ship/plan stickney and +market/sell carbon_ore.", "room_entry": "room.p11_service", "checked": false, "live_ready": false }]
+                "next_room_entry": "room.c07_exchange",
+                "checkpoints": [{ "id": "sell_carbon_ore", "title": "Sell 1t carbon_ore at Ceres", "instructions": "At Ceres Freeport, +market/sell carbon_ore.", "room_entry": "room.c07_exchange", "checked": false, "live_ready": false }]
             }],
             "completed": completed
         }));
         assert_eq!(
             s7.active_destination_port(None).map(|d| d.port_id),
+            Some("ceres".to_string())
+        );
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" }));
+
+        // Step 5: Buy 10 provisions & 5t propellant
+        let s2 = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[4],
+                "title": "Stock the Locker and Tanks",
+                "checkpoints": [
+                    { "id": "buy_provisions", "title": "Buy 10 provisions", "instructions": "Buy 10 provisions.", "checked": false, "live_ready": false },
+                    { "id": "buy_propellant", "title": "Buy 5t propellant", "instructions": "Buy 5t propellant.", "checked": false, "live_ready": false }
+                ]
+            }],
+            "completed": completed
+        }));
+        assert_eq!(s2.active_trade_needs(None).len(), 2);
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[4], "title": "Step 5" }));
+
+        // Step 6: Metals to Stickney Yards
+        let s3 = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[5],
+                "title": "Metals Down the Corridor",
+                "next_room_entry": "room.p07_receiving",
+                "checkpoints": [{ "id": "deliver_metals", "title": "Deliver 5t metals to Stickney", "instructions": "Buy 5t metals, +ship/plan stickney, +market/sell.", "room_entry": "room.p07_receiving", "checked": false, "live_ready": false }]
+            }],
+            "completed": completed
+        }));
+        assert_eq!(
+            s3.active_destination_port(None).map(|d| d.port_id),
             Some("stickney".to_string())
+        );
+        assert_eq!(
+            s3.active_ship_target_compartment_for_location(None, Some("stickney"), false),
+            Some("airlock")
+        );
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[5], "title": "Step 6" }));
+
+        // Step 7: Return 2t industrial_parts to Ceres
+        let s4 = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[6],
+                "title": "A Return Load for Ceres",
+                "next_room_entry": "room.c08_chandlery",
+                "checkpoints": [{ "id": "return_industrial_parts", "title": "Return 2t industrial parts to Ceres", "instructions": "Buy 2t industrial_parts, +ship/plan ceres, +market/sell.", "room_entry": "room.c08_chandlery", "checked": false, "live_ready": false }]
+            }],
+            "completed": completed
+        }));
+        assert_eq!(
+            s4.active_destination_port(None).map(|d| d.port_id),
+            Some("ceres".to_string())
         );
         completed.push(json!({ "key": GUIDED_TOUR_KEYS[6], "title": "Step 7" }));
 
@@ -6588,7 +6590,7 @@ mod tests {
             ],
             "available": [
                 {
-                    "key": GUIDED_TOUR_KEYS[1],
+                    "key": GUIDED_TOUR_KEYS[4],
                     "title": "Stock the Locker and Tanks",
                     "giver_name": "Ilse Oduya-Brandt",
                     "turn_in_name": "Ilse Oduya-Brandt",
@@ -6669,13 +6671,13 @@ mod tests {
             "schema": 1,
             "active": [
                 {
-                    "key": GUIDED_TOUR_KEYS[2],
+                    "key": GUIDED_TOUR_KEYS[5],
                     "title": "Metals Down the Corridor",
                     "next_step": "Buy 5t metals",
                     "can_finish_now": false
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[1],
+                    "key": GUIDED_TOUR_KEYS[4],
                     "title": "Stock the Locker and Tanks",
                     "next_step": "Turn in to Ilse",
                     "can_finish_now": true
@@ -6684,7 +6686,7 @@ mod tests {
         }));
         let tracked_txt = join(render_quest_tracker_lines_full(
             &secondary_snap,
-            Some(GUIDED_TOUR_KEYS[2]),
+            Some(GUIDED_TOUR_KEYS[5]),
             None,
             None,
             Some("ceres"),
@@ -6730,13 +6732,16 @@ mod tests {
             "expected guided offer first on sheet, got:\n{sheet_txt}"
         );
 
-        // 3. Between-steps off-port Sail hint at Ceres for Step 4 (Jonas at Stickney Yards)
+        // 3. Between-steps off-port Sail hint at Ceres for Step 7 (Jonas at Stickney Yards)
         let between_snap = parse_frame(&json!({
             "schema": 1,
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" },
                 { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" }
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
+                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" },
+                { "key": GUIDED_TOUR_KEYS[4], "title": "Step 5" },
+                { "key": GUIDED_TOUR_KEYS[5], "title": "Step 6" }
             ]
         }));
         let ceres_txt = join(render_quest_tracker_lines_full(
@@ -6782,7 +6787,7 @@ mod tests {
             out
         };
 
-        // 1. Active tab: ready turn-in Step 2/7 at index 1 auto-focused on open_for
+        // 1. Active tab: ready turn-in Step 5/7 at index 1 auto-focused on open_for
         let active_snap = parse_frame(&json!({
             "schema": 1,
             "active": [
@@ -6792,7 +6797,7 @@ mod tests {
                     "can_finish_now": false
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[1],
+                    "key": GUIDED_TOUR_KEYS[4],
                     "title": "Stock the Locker",
                     "category": "guided",
                     "can_finish_now": true,
@@ -6813,8 +6818,8 @@ mod tests {
         assert_eq!(st.selected, 1);
         let active_txt = render_text(&st, &active_snap);
         assert!(
-            active_txt.contains("Stock the Locker [Step 2/7]"),
-            "expected [Step 2/7] in Active overlay:\n{active_txt}"
+            active_txt.contains("Stock the Locker [Step 5/7]"),
+            "expected [Step 5/7] in Active overlay:\n{active_txt}"
         );
         assert!(
             active_txt.contains("[?] Ready to complete here"),
@@ -6830,7 +6835,7 @@ mod tests {
             "expected [Step 1/7] in Completed list:\n{done_txt}"
         );
 
-        // 2. Available-only snapshot: guided Step 3/7 at index 1 auto-focused on open_for
+        // 2. Available-only snapshot: guided Step 6/7 at index 1 auto-focused on open_for
         let avail_snap = parse_frame(&json!({
             "schema": 1,
             "available": [
@@ -6841,7 +6846,7 @@ mod tests {
                     "giver_name": "Clerk"
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[2],
+                    "key": GUIDED_TOUR_KEYS[5],
                     "title": "Metals Haul",
                     "category": "guided",
                     "giver_name": "Ilse"
@@ -6854,8 +6859,8 @@ mod tests {
         assert_eq!(st_avail.selected, 1);
         let avail_txt = render_text(&st_avail, &avail_snap);
         assert!(
-            avail_txt.contains("[!] Metals Haul [Step 3/7]"),
-            "expected [Step 3/7] in Available overlay:\n{avail_txt}"
+            avail_txt.contains("[!] Metals Haul [Step 6/7]"),
+            "expected [Step 6/7] in Available overlay:\n{avail_txt}"
         );
     }
 
@@ -6879,7 +6884,7 @@ mod tests {
             "completed": [{ "key": GUIDED_TOUR_KEYS[0], "title": "First Papers" }],
             "active": [
                 {
-                    "key": GUIDED_TOUR_KEYS[1],
+                    "key": GUIDED_TOUR_KEYS[4],
                     "title": "Stock the Locker",
                     "next_step": "Buy 10 provisions at Chandlery",
                     "can_finish_now": false,
@@ -6900,17 +6905,17 @@ mod tests {
                     "giver_name": "Dock Clerk"
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[2],
+                    "key": GUIDED_TOUR_KEYS[5],
                     "title": "Metals Haul",
                     "category": "guided",
                     "giver_name": "Ilse"
                 }
             ]
         }));
-        let active_txt = join(render_quest_sheet_lines(&snap, Some(GUIDED_TOUR_KEYS[1])));
+        let active_txt = join(render_quest_sheet_lines(&snap, Some(GUIDED_TOUR_KEYS[4])));
         assert!(
-            active_txt.contains("Stock the Locker [Step 2/7] (0/1)"),
-            "expected [Step 2/7] on active sheet row:\n{active_txt}"
+            active_txt.contains("Stock the Locker [Step 5/7] (0/1)"),
+            "expected [Step 5/7] on active sheet row:\n{active_txt}"
         );
         assert!(
             active_txt.contains("[?] Ready here: Dockside Ledger Check (F11)"),
@@ -6931,7 +6936,7 @@ mod tests {
                     "giver_name": "Dock Clerk"
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[2],
+                    "key": GUIDED_TOUR_KEYS[5],
                     "title": "Metals Haul",
                     "category": "guided",
                     "giver_name": "Ilse"
@@ -6940,8 +6945,8 @@ mod tests {
         }));
         let idle_txt = join(render_quest_sheet_lines(&idle_snap, None));
         assert!(
-            idle_txt.contains("Metals Haul (Ilse) (+1 more) [Step 3/7]"),
-            "expected prioritized guided offer with [Step 3/7] on idle sheet:\n{idle_txt}"
+            idle_txt.contains("Metals Haul (Ilse) (+1 more) [Step 6/7]"),
+            "expected prioritized guided offer with [Step 6/7] on idle sheet:\n{idle_txt}"
         );
 
         // Tracker also renders [Step n/7] on active & idle guided offers plus +tv/bay route label
@@ -6954,14 +6959,14 @@ mod tests {
         };
         let tracker_active = join(render_quest_tracker_lines_full(
             &snap,
-            Some(GUIDED_TOUR_KEYS[1]),
+            Some(GUIDED_TOUR_KEYS[4]),
             Some(&bay_hop),
             None,
             Some("ceres"),
         ));
         assert!(
-            tracker_active.contains("Stock the Locker (0/1) [Step 2/7]"),
-            "expected [Step 2/7] on tracker active header:\n{tracker_active}"
+            tracker_active.contains("Stock the Locker (0/1) [Step 5/7]"),
+            "expected [Step 5/7] on tracker active header:\n{tracker_active}"
         );
         assert!(
             tracker_active.contains("Route: +tv/bay (Vehicle Bay)"),
@@ -6975,8 +6980,8 @@ mod tests {
             Some("ceres"),
         ));
         assert!(
-            tracker_idle.contains("Metals Haul (+1 more) [Step 3/7]"),
-            "expected [Step 3/7] on idle tracker offer:\n{tracker_idle}"
+            tracker_idle.contains("Metals Haul (+1 more) [Step 6/7]"),
+            "expected [Step 6/7] on idle tracker offer:\n{tracker_idle}"
         );
     }
 
@@ -7003,8 +7008,11 @@ mod tests {
             "schema": 1,
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "S1" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "S2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "S3" }
+                { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
+                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" },
+                { "key": GUIDED_TOUR_KEYS[4], "title": "S2" },
+                { "key": GUIDED_TOUR_KEYS[5], "title": "S3" }
             ],
             "active": [],
             "available": []
@@ -7078,7 +7086,7 @@ mod tests {
         let step6 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "checkpoints": [
                     { "id": "scan_landing_site", "title": "Scan site", "instructions": "+tv/1 scan go", "checked": true, "live_ready": true },
@@ -7097,14 +7105,14 @@ mod tests {
         };
         let (ore_txt, ore_ready) =
             QuestsSnapshot::hold_readiness_line_for(&step6.active[0], &stow_missing_stores)
-                .expect("expected Step 6 ore hold readiness");
+                .expect("expected Step 3 ore hold readiness");
         assert!(ore_ready);
         assert_eq!(ore_txt, "[ORE HOLD READY] CARBON ORE: 2/1 t");
 
         let step7 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[6],
+                "key": GUIDED_TOUR_KEYS[3],
                 "title": "Deliver Your Mined Ore to Market",
                 "checkpoints": [{
                     "id": "sell_carbon_ore",
@@ -7141,7 +7149,7 @@ mod tests {
         let txt_missing = render_with(&step7, &stow_missing_stores);
         assert!(
             txt_missing.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d"),
-            "expected Step 7 missing provisions warning in overlay:\n{txt_missing}"
+            "expected Step 4 missing provisions warning in overlay:\n{txt_missing}"
         );
         assert!(
             txt_missing.contains("Stickney Yards"),
@@ -7156,7 +7164,7 @@ mod tests {
         let txt_ok = render_with(&step7, &stow_ready);
         assert!(
             txt_ok.contains("[READY TO LEAVE] Fuel 12/1 t · Provisions 15/1 d"),
-            "expected Step 7 pre-flight line in overlay:\n{txt_ok}"
+            "expected Step 4 pre-flight line in overlay:\n{txt_ok}"
         );
 
         // The overlay, the rail and the sheet show the badge, and none of them in green.
@@ -7173,7 +7181,7 @@ mod tests {
         let step7 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[6],
+                "key": GUIDED_TOUR_KEYS[3],
                 "title": "Deliver Your Mined Ore to Market",
                 "checkpoints": [{
                     "id": "sell_carbon_ore",
@@ -7240,7 +7248,7 @@ mod tests {
         let step7 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[6],
+                "key": GUIDED_TOUR_KEYS[3],
                 "title": "Deliver Your Mined Ore to Market",
                 "next_step": "Restock fuel and provisions, then sail to Stickney Yards.",
                 "checkpoints": [{
@@ -7314,7 +7322,7 @@ mod tests {
         let pre_scan = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "checkpoints": [
                     { "id": "scan_landing_site", "title": "Complete a surface scan", "checked": false, "live_ready": false },
@@ -7331,13 +7339,13 @@ mod tests {
             .join("\n");
         assert!(
             pre_txt.contains("Prep: +license | +tv/lease | +chart/ground"),
-            "expected Step 6 pre-scan prep hint in tracker:\n{pre_txt}"
+            "expected Step 3 pre-scan prep hint in tracker:\n{pre_txt}"
         );
 
         let mid_mine = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "checkpoints": [
                     { "id": "scan_landing_site", "title": "Complete a surface scan", "checked": true, "live_ready": true },
@@ -7354,13 +7362,13 @@ mod tests {
             .join("\n");
         assert!(
             mid_txt.contains("Prep: +chart/ground | Recover: +tv/1 recover go"),
-            "expected Step 6 mid-mining recover hint in tracker:\n{mid_txt}"
+            "expected Step 3 mid-mining recover hint in tracker:\n{mid_txt}"
         );
 
         let ready = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "ready_to_finish": true,
                 "can_finish_now": true,
@@ -7398,12 +7406,12 @@ mod tests {
 
         let entry_names = [
             "quest.guide_01_coop_enroll",
-            "quest.guide_02_provisions_fuel",
-            "quest.guide_03_metals_delivery",
-            "quest.guide_04_return_haul",
             "quest.guide_05_refit_prospector",
             "quest.guide_06_surface_mining",
             "quest.guide_07_sell_mined_ore",
+            "quest.guide_02_provisions_fuel",
+            "quest.guide_03_metals_delivery",
+            "quest.guide_04_return_haul",
         ];
 
         for (idx, name) in entry_names.iter().enumerate() {
@@ -7526,62 +7534,10 @@ mod tests {
         assert!(!m_s1_done[0].tour_all_done);
         assert_eq!(after_s1.next_guided_offer().map(|o| o.step), Some(2));
 
-        // 2. Step 2: provisions (10) & propellant (5t) hold readiness
-        let s2 = parse_frame(&json!({
-            "schema": 1,
-            "active": [make_active(entry_names[1], "Ilse Oduya-Brandt", "Ilse Oduya-Brandt", &[], false, false)],
-            "available": [],
-            "completed": completed
-        }));
-        milestones.observe(&s2);
-        let s2_slugs: Vec<String> = s2
-            .active_trade_needs(None)
-            .into_iter()
-            .map(|n| n.commodity_slug)
-            .collect();
-        assert_eq!(s2_slugs, vec!["provisions", "propellant"]);
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[1], "title": s2.active[0].title }));
-
-        // 3. Step 3: deliver_metals MUST extract "metals" (NOT shadowed by "provisions" in instructions!)
-        let s3 = parse_frame(&json!({
-            "schema": 1,
-            "active": [make_active(entry_names[2], "Ilse Oduya-Brandt", "Jonas Achterberg-Nkemelu", &[], false, false)],
-            "available": [],
-            "completed": completed
-        }));
-        milestones.observe(&s3);
-        let s3_need = s3.active_trade_need(None).expect("step 3 trade need");
-        assert_eq!(s3_need.commodity_slug, "metals");
-        assert_eq!(s3_need.target_quantity, 60);
-        assert!(s3_need.wants_buy && s3_need.wants_sell);
-        assert_eq!(
-            s3.active_destination_port(None).map(|d| d.port_id),
-            Some("stickney".to_string())
-        );
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[2], "title": s3.active[0].title }));
-
-        // 4. Step 4: industrial_parts Stickney -> Ceres
-        let s4 = parse_frame(&json!({
-            "schema": 1,
-            "active": [make_active(entry_names[3], "Jonas Achterberg-Nkemelu", "Ilse Oduya-Brandt", &[], false, false)],
-            "available": [],
-            "completed": completed
-        }));
-        milestones.observe(&s4);
-        assert_eq!(
-            s4.active_trade_need(None).map(|n| n.commodity_slug),
-            Some("industrial_parts".to_string())
-        );
-        assert_eq!(
-            s4.active_destination_port(None).map(|d| d.port_id),
-            Some("ceres".to_string())
-        );
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[3], "title": s4.active[0].title }));
-
-        // 5. Step 5: Dray-P refit empty-hold check (propellant OK)
+        // 2. Step 2: Dray-P refit empty-hold check (propellant OK)
         let s5 = parse_frame(&json!({
             "schema": 1,
-            "active": [make_active(entry_names[4], "Ilse Oduya-Brandt", "Rosalind Qureshi-Mbeki", &[], false, false)],
+            "active": [make_active(entry_names[1], "Ilse Oduya-Brandt", "Rosalind Qureshi-Mbeki", &[], false, false)],
             "available": [],
             "completed": completed
         }));
@@ -7612,12 +7568,12 @@ mod tests {
             QuestsSnapshot::hold_readiness_line_for(&s5.active[0], &s5_clear).map(|(_, ok)| ok),
             Some(true)
         );
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[4], "title": s5.active[0].title }));
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[1], "title": s5.active[0].title }));
 
-        // 6. Step 6: Surface mining prep -> bay/bridge routing -> [ORE HOLD READY] -> Ceres return
+        // 3. Step 3: Surface mining prep -> bay/bridge routing -> [ORE HOLD READY] -> Ceres return
         let s6_pre = parse_frame(&json!({
             "schema": 1,
-            "active": [make_active(entry_names[5], "Rosalind Qureshi-Mbeki", "Rosalind Qureshi-Mbeki", &[], false, false)],
+            "active": [make_active(entry_names[2], "Rosalind Qureshi-Mbeki", "Rosalind Qureshi-Mbeki", &[], false, false)],
             "available": [],
             "completed": completed
         }));
@@ -7641,7 +7597,7 @@ mod tests {
         let s6_post = parse_frame(&json!({
             "schema": 1,
             "active": [make_active(
-                entry_names[5],
+                entry_names[2],
                 "Rosalind Qureshi-Mbeki",
                 "Rosalind Qureshi-Mbeki",
                 &["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"],
@@ -7670,12 +7626,12 @@ mod tests {
             QuestsSnapshot::hold_readiness_line_for(&s6_post.active[0], &ore_stow)
                 .expect("step 6 ore hold");
         assert!(ore_ok && ore_line.contains("[ORE HOLD READY]"));
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[5], "title": s6_pre.active[0].title }));
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[2], "title": s6_pre.active[0].title }));
 
-        // 7. Step 7: Sell carbon_ore at Stickney Yards -> pre-flight check -> Corridor Captain (7/7)
+        // 4. Step 4: Sell carbon_ore at Ceres, where the ship already is
         let s7 = parse_frame(&json!({
             "schema": 1,
-            "active": [make_active(entry_names[6], "Rosalind Qureshi-Mbeki", "Wren Castillo-Haugen", &[], false, false)],
+            "active": [make_active(entry_names[3], "Rosalind Qureshi-Mbeki", "Ilse Oduya-Brandt", &[], false, false)],
             "available": [],
             "completed": completed
         }));
@@ -7685,31 +7641,130 @@ mod tests {
         assert!(!s7_need.wants_buy && s7_need.wants_sell);
         assert_eq!(
             s7.active_destination_port(None).map(|d| d.port_id),
+            Some("ceres".to_string())
+        );
+        assert_eq!(
+            QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+                &s7.active[0],
+                Some(&ore_stow),
+                Some("ceres")
+            )
+            .map(|a| a.label),
+            Some("Sell Cargo (+market/list)".to_string())
+        );
+        assert!(
+            QuestsSnapshot::preflight_readiness_line_for_port(
+                &s7.active[0],
+                &ore_stow,
+                Some("ceres")
+            )
+            .is_none()
+        );
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[3], "title": s7.active[0].title }));
+
+        // 5. Step 5: provisions (10) & propellant (5t) hold readiness
+        let s2 = parse_frame(&json!({
+            "schema": 1,
+            "active": [make_active(entry_names[4], "Ilse Oduya-Brandt", "Ilse Oduya-Brandt", &[], false, false)],
+            "available": [],
+            "completed": completed
+        }));
+        milestones.observe(&s2);
+        let s2_slugs: Vec<String> = s2
+            .active_trade_needs(None)
+            .into_iter()
+            .map(|n| n.commodity_slug)
+            .collect();
+        assert_eq!(s2_slugs, vec!["provisions", "propellant"]);
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[4], "title": s2.active[0].title }));
+
+        // 6. Step 6: the metals are bought first, and then delivered
+        let s3 = parse_frame(&json!({
+            "schema": 1,
+            "active": [make_active(entry_names[5], "Ilse Oduya-Brandt", "Jonas Achterberg-Nkemelu", &[], false, false)],
+            "available": [],
+            "completed": completed
+        }));
+        milestones.observe(&s3);
+        let s3_need = s3.active_trade_need(None).expect("step 3 trade need");
+        assert_eq!(s3_need.commodity_slug, "metals");
+        assert_eq!(s3_need.target_quantity, 60);
+        assert!(s3_need.wants_buy && !s3_need.wants_sell);
+        let s3_empty = QuestStowageTelemetry {
+            cargo_kg: 0,
+            cargo_lots: vec![],
+            ..ore_stow.clone()
+        };
+        assert_eq!(
+            QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+                &s3.active[0],
+                Some(&s3_empty),
+                Some("ceres")
+            )
+            .map(|a| a.label),
+            Some("Buy Cargo (+market/list)".to_string())
+        );
+        assert_eq!(
+            QuestsSnapshot::hold_readiness_line_for(&s3.active[0], &s3_empty),
+            Some(("[HOLD] METALS: 0/60 u".to_string(), false))
+        );
+        let s3_bought = parse_frame(&json!({
+            "schema": 1,
+            "active": [make_active(entry_names[5], "Ilse Oduya-Brandt", "Jonas Achterberg-Nkemelu", &["buy_metals"], false, false)],
+            "available": [],
+            "completed": completed
+        }));
+        let s3_sale = s3_bought.active_trade_need(None).expect("metals to sell");
+        assert_eq!(s3_sale.commodity_slug, "metals");
+        assert_eq!(s3_sale.target_quantity, 60);
+        assert!(s3_sale.wants_sell);
+        assert_eq!(
+            s3.active_destination_port(None).map(|d| d.port_id),
             Some("stickney".to_string())
         );
-        let s7_dry = QuestStowageTelemetry {
-            cargo_kg: 2000,
+        let s3_dry = QuestStowageTelemetry {
+            cargo_kg: 60_000,
             propellant_kg: 12_000,
             provisions_days: 0,
             passages: Passages::hops(12_000, 0),
-            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 2)],
+            cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 60)],
         };
         assert_eq!(
-            QuestsSnapshot::preflight_readiness_line_for(&s7.active[0], &s7_dry).map(|(_, ok)| ok),
+            QuestsSnapshot::preflight_readiness_line_for(&s3_bought.active[0], &s3_dry)
+                .map(|(_, ok)| ok),
             Some(false)
         );
-        let s7_ok = QuestStowageTelemetry {
+        let s3_ok = QuestStowageTelemetry {
             provisions_days: 15,
             passages: Passages::hops(12_000, 15),
-            ..s7_dry
+            ..s3_dry
         };
         assert_eq!(
-            QuestsSnapshot::preflight_readiness_line_for(&s7.active[0], &s7_ok).map(|(_, ok)| ok),
+            QuestsSnapshot::preflight_readiness_line_for(&s3_bought.active[0], &s3_ok)
+                .map(|(_, ok)| ok),
             Some(true)
         );
 
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[5], "title": s3.active[0].title }));
+
+        // 7. Step 7: industrial_parts Stickney -> Ceres
+        let s4 = parse_frame(&json!({
+            "schema": 1,
+            "active": [make_active(entry_names[6], "Jonas Achterberg-Nkemelu", "Ilse Oduya-Brandt", &[], false, false)],
+            "available": [],
+            "completed": completed
+        }));
+        milestones.observe(&s4);
+        assert_eq!(
+            s4.active_trade_need(None).map(|n| n.commodity_slug),
+            Some("industrial_parts".to_string())
+        );
+        assert_eq!(
+            s4.active_destination_port(None).map(|d| d.port_id),
+            Some("ceres".to_string())
+        );
         // Complete Step 7 -> 7/7 Corridor Captain graduation milestone + Jobs Board pointer
-        completed.push(json!({ "key": GUIDED_TOUR_KEYS[6], "title": s7.active[0].title }));
+        completed.push(json!({ "key": GUIDED_TOUR_KEYS[6], "title": s4.active[0].title }));
         let done_all = parse_frame(&json!({
             "schema": 1,
             "active": [],
@@ -7795,7 +7850,7 @@ mod tests {
         let snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[1],
+                "key": GUIDED_TOUR_KEYS[4],
                 "title": "Stock the Locker and Tanks",
                 "category": "guided",
                 "next_room_entry": "room.c08_chandlery",
@@ -7874,23 +7929,26 @@ mod tests {
                     .join("\n")
             };
 
-        // 1. Mid-tour (Steps 1-3 completed, 0 active, at Ceres -> Next Guided Step 4/7 at Stickney)
+        // 1. Mid-tour (Steps 1-6 completed, 0 active, at Ceres -> Next Guided Step 7/7 at Stickney)
         let mid_snap = parse_frame(&json!({
             "schema": 1,
             "active": [],
             "available": [],
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "First Papers", "turn_in_name": "Ilse", "completion": "Done 1" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "Locker & Tanks", "turn_in_name": "Ilse", "completion": "Done 2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "Metals Run", "turn_in_name": "Jonas", "completion": "Done 3" }
+                { "key": GUIDED_TOUR_KEYS[1], "title": "Refit" },
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Mine" },
+                { "key": GUIDED_TOUR_KEYS[3], "title": "Sell Ore" },
+                { "key": GUIDED_TOUR_KEYS[4], "title": "Locker & Tanks", "turn_in_name": "Ilse", "completion": "Done 2" },
+                { "key": GUIDED_TOUR_KEYS[5], "title": "Metals Run", "turn_in_name": "Jonas", "completion": "Done 3" }
             ]
         }));
         let mut st = QuestOverlayState::default();
         st.open_tab_index(QuestTab::Completed, 0);
         let mid_txt = render_completed(&st, &mid_snap, Some("ceres"));
         assert!(
-            mid_txt.contains("Next Guided (4/7)") && mid_txt.contains("Sail -> Stickney Yards"),
-            "expected Step 4/7 continuation on Completed tab:\n{mid_txt}"
+            mid_txt.contains("Next Guided (7/7)") && mid_txt.contains("Sail -> Stickney Yards"),
+            "expected Step 7/7 continuation on Completed tab:\n{mid_txt}"
         );
         let act_sail = st.handle_key_with_port(Key::Char('p'), &mid_snap, Some("ceres"));
         assert_eq!(
@@ -7950,7 +8008,7 @@ mod tests {
             "schema": 1,
             "active": [
                 {
-                    "key": GUIDED_TOUR_KEYS[1],
+                    "key": GUIDED_TOUR_KEYS[4],
                     "title": "Stock the Locker and Tanks",
                     "checkpoints": [
                         {
@@ -7972,7 +8030,7 @@ mod tests {
                     ]
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[4],
+                    "key": GUIDED_TOUR_KEYS[1],
                     "title": "Refit the Dray for Surface Mining",
                     "checkpoints": [
                         {
@@ -7988,7 +8046,7 @@ mod tests {
             ]
         }));
 
-        // 1. 10d provisions stowed + 2t propellant partial + 2t cargo -> Step 2 shows [STOWED] and [2/5t]; Step 5 shows [CLEAR HOLD]
+        // 1. 10d provisions stowed + 2t propellant partial + 2t cargo -> Step 5 shows [STOWED] and [2/5t]; Step 2 shows [CLEAR HOLD]
         let stow_partial = QuestStowageTelemetry {
             cargo_kg: 2_000,
             propellant_kg: 2_000,
@@ -7998,7 +8056,7 @@ mod tests {
         };
         let tracker_lines = render_quest_tracker_lines_with_route_and_stowage(
             &snap,
-            Some(GUIDED_TOUR_KEYS[1]),
+            Some(GUIDED_TOUR_KEYS[4]),
             None,
             Some(&stow_partial),
         );
@@ -8023,7 +8081,7 @@ mod tests {
             "{ov_step5_blocked}"
         );
 
-        // 2. Empty cargo (provisions & propellant stay aboard) -> Step 5 flips to [HOLD CLEAR]
+        // 2. Empty cargo (provisions & propellant stay aboard) -> Step 2 flips to [HOLD CLEAR]
         let stow_clear = QuestStowageTelemetry {
             cargo_kg: 0,
             propellant_kg: 8_000,
@@ -8042,7 +8100,7 @@ mod tests {
             "schema": 1,
             "active": [
                 {
-                    "key": GUIDED_TOUR_KEYS[2],
+                    "key": GUIDED_TOUR_KEYS[5],
                     "title": "Metals Down the Corridor",
                     "next_room_entry": "room.p07_receiving",
                     "checkpoints": [{
@@ -8054,7 +8112,7 @@ mod tests {
                     }]
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[4],
+                    "key": GUIDED_TOUR_KEYS[1],
                     "title": "Refit the Dray for Surface Mining",
                     "next_room_entry": "room.c05_registry",
                     "checkpoints": [{
@@ -8066,7 +8124,7 @@ mod tests {
                     }]
                 },
                 {
-                    "key": GUIDED_TOUR_KEYS[5],
+                    "key": GUIDED_TOUR_KEYS[2],
                     "title": "Scan, Sound, and Mine a Landing Site",
                     "next_room_entry": "room.c07_exchange",
                     "checkpoints": [
@@ -8108,7 +8166,7 @@ mod tests {
             cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
         };
 
-        // Step 3: 0t metals -> +market/list; 5t metals -> +ship/plan stickney
+        // Step 6: 0t metals -> +market/list; 5t metals -> +ship/plan stickney
         let mut st = QuestOverlayState::default();
         st.open_tab_index(QuestTab::Active, 0);
         assert_eq!(
@@ -8121,7 +8179,7 @@ mod tests {
             QuestOverlayAction::Prefill("+ship/plan stickney".into())
         );
 
-        // Step 5: 5t cargo -> +market/list; empty cargo (even with 10d stores) -> +coop/refit prospector
+        // Step 2: 5t cargo -> +market/list; empty cargo (even with 10d stores) -> +coop/refit prospector
         st.open_tab_index(QuestTab::Active, 1);
         assert_eq!(
             st.handle_key_full(Key::Char('p'), &snap, Some("ceres"), Some(&loaded_metals)),
@@ -8138,7 +8196,7 @@ mod tests {
             QuestOverlayAction::Prefill("+coop/refit prospector".into())
         );
 
-        // Step 6 post-mine: 0t ore -> +tv/1 recover go; 1t carbon_ore stowed -> +ship/plan ceres
+        // Step 3 post-mine: 0t ore -> +tv/1 recover go; 1t carbon_ore stowed -> +ship/plan ceres
         st.open_tab_index(QuestTab::Active, 2);
         assert_eq!(
             st.handle_key_full(Key::Char('p'), &snap, Some("commons"), Some(&empty_hold)),
@@ -8201,7 +8259,7 @@ mod tests {
                     "npc_id": "#18",
                     "npc_name": "Ilse Oduya-Brandt",
                     "marker": "turn_in",
-                    "quest_key": GUIDED_TOUR_KEYS[1],
+                    "quest_key": GUIDED_TOUR_KEYS[4],
                     "category": "guided"
                 }
             ]
@@ -8209,7 +8267,7 @@ mod tests {
         let (ti_badge, ti_color) = turn_in_snap
             .status_bar_quest_badge()
             .expect("guided turn-in badge");
-        assert_eq!(ti_badge, "[?] Ilse Oduya-Brandt: Turn-In [Step 2/7] (F11)");
+        assert_eq!(ti_badge, "[?] Ilse Oduya-Brandt: Turn-In [Step 5/7] (F11)");
         assert_eq!(ti_color, Color::Green);
     }
 
@@ -8267,15 +8325,18 @@ mod tests {
                 .join("\n")
         };
 
-        // 1. Step 3 with fuel & provisions OK but 0/5 metals -> [CARGO MISSING] + Buy Cargo (+market/list)
+        // 1. Step 6 with fuel & provisions OK but 0/5 metals -> [CARGO MISSING] + Buy Cargo (+market/list)
         let step3 = parse_frame(&json!({
             "schema": 1,
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "S1" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "S2" }
+                { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
+                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" },
+                { "key": GUIDED_TOUR_KEYS[4], "title": "S2" }
             ],
             "active": [{
-                "key": GUIDED_TOUR_KEYS[2],
+                "key": GUIDED_TOUR_KEYS[5],
                 "title": "Metals Down the Corridor",
                 "next_step": "Buy 5t metals at Ceres Exchange and deliver to Stickney Yards",
                 "checkpoints": [{
@@ -8307,7 +8368,7 @@ mod tests {
             "{txt_empty}"
         );
 
-        // 2. Step 3 with 5t metals loaded -> [READY TO LEAVE] + Plan Stickney Yards (+ship/plan stickney)
+        // 2. Step 6 with 5t metals loaded -> [READY TO LEAVE] + Plan Stickney Yards (+ship/plan stickney)
         let stow_loaded = QuestStowageTelemetry {
             cargo_kg: 5_000,
             propellant_kg: 10_000,
@@ -8326,18 +8387,15 @@ mod tests {
             "{txt_loaded}"
         );
 
-        // 3. Step 6 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] + Recover Rig (+tv/1 recover go)
+        // 3. Step 3 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] + Recover Rig (+tv/1 recover go)
         let mut step6 = parse_frame(&json!({
             "schema": 1,
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "S1" },
-                { "key": GUIDED_TOUR_KEYS[1], "title": "S2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "S3" },
-                { "key": GUIDED_TOUR_KEYS[3], "title": "S4" },
-                { "key": GUIDED_TOUR_KEYS[4], "title": "S5" }
+                { "key": GUIDED_TOUR_KEYS[1], "title": "S5" }
             ],
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Prospect the Surface",
                 "next_room_entry": "room.c07_exchange",
                 "next_step": "Recover rig and return carbon_ore to Ceres Exchange",
@@ -8382,7 +8440,7 @@ mod tests {
             "{txt_s6_recover}"
         );
 
-        // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [READY TO LEAVE] + Plan Ceres Freeport
+        // 4. Step 3 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [READY TO LEAVE] + Plan Ceres Freeport
         let stow_ore = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
@@ -8409,10 +8467,10 @@ mod tests {
             "{txt_s6_ready}"
         );
 
-        // 4b. Between guided steps at an off-port station (Step 3 done, standing at Ceres while Step 4 giver Jonas is at Stickney)
+        // 4b. Between guided steps at an off-port station (Step 6 done, standing at Ceres while Step 7 giver Jonas is at Stickney)
         let between_s4 = parse_frame(&json!({
             "schema": 1,
-            "completed": GUIDED_TOUR_KEYS[..3].iter().map(|k| json!({ "key": k, "title": k })).collect::<Vec<_>>(),
+            "completed": GUIDED_TOUR_KEYS[..6].iter().map(|k| json!({ "key": k, "title": k })).collect::<Vec<_>>(),
             "active": [],
             "available": []
         }));
@@ -8438,7 +8496,7 @@ mod tests {
         let ready_here = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[1],
+                "key": GUIDED_TOUR_KEYS[4],
                 "title": "Stock the Locker and Tanks",
                 "ready_to_finish": true,
                 "can_finish_now": true,
@@ -8464,7 +8522,7 @@ mod tests {
         let mut snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "ready_to_finish": true,
                 "next_room_entry": "room.c07_exchange",
@@ -8580,12 +8638,12 @@ mod tests {
 
     #[test]
     fn ship_compartment_wayfinding_respects_step6_rig_recovery_and_origin_port_procurement() {
-        // 1. Step 6 post-mine on surface pad: routes to "bay" while ore is unrecovered (0t in hold),
+        // 1. Step 3 post-mine on surface pad: routes to "bay" while ore is unrecovered (0t in hold),
         // then flips to "bridge" once 1t carbon_ore is stowed in the hold.
         let mut s6_post = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "next_room_entry": "room.c07_exchange",
                 "checkpoints": [
@@ -8637,12 +8695,12 @@ mod tests {
             Some("airlock")
         );
 
-        // 2. Step 3 (buy 5t metals at Ceres -> Stickney): docked at Ceres without metals -> "airlock",
+        // 2. Step 6 (buy 5t metals at Ceres -> Stickney): docked at Ceres without metals -> "airlock",
         // docked at unrelated Deimos -> "bridge", docked at Ceres with 5t metals -> "bridge".
         let s3 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[2],
+                "key": GUIDED_TOUR_KEYS[5],
                 "title": "Metals Down the Corridor",
                 "next_room_entry": "room.p07_receiving",
                 "checkpoints": [{
@@ -8703,7 +8761,7 @@ mod tests {
         let mut step6 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "turn_in_name": "Rosalind Qureshi-Mbeki",
                 "next_room_entry": "room.c07_exchange",
@@ -8814,7 +8872,7 @@ mod tests {
         let pre_mine = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "turn_in_name": "Rosalind Qureshi-Mbeki",
                 "next_room_name": "Exchange Hall",
@@ -8836,7 +8894,7 @@ mod tests {
         let mut mined_unrecovered = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "turn_in_name": "Rosalind Qureshi-Mbeki",
                 "next_room_name": "Exchange Hall",
@@ -8856,18 +8914,18 @@ mod tests {
         assert!(
             m1[0]
                 .notice_text()
-                .contains("[QUEST] [Step 6/7] Recover Rig First [!]:"),
+                .contains("[QUEST] [Step 3/7] Recover Rig First [!]:"),
             "{}",
             m1[0].notice_text()
         );
 
-        // Roadmap renders bold LightRed [!] 6. Surface Mining instead of premature green [?]
+        // Roadmap renders bold LightRed [!] 3. Surface Mining instead of premature green [?]
         let roadmap_blocked = mined_unrecovered
             .render_guided_tour_roadmap_line_with_stowage(Some(&empty_hold))
             .expect("roadmap");
         assert!(
             roadmap_blocked.spans.iter().any(|s| {
-                s.content.contains("[!] 6. Surface Mining") && s.style.fg == Some(Color::LightRed)
+                s.content.contains("[!] 3. Surface Mining") && s.style.fg == Some(Color::LightRed)
             }),
             "{roadmap_blocked:?}"
         );
@@ -8886,7 +8944,7 @@ mod tests {
             .expect("roadmap");
         assert!(
             roadmap_ready.spans.iter().any(|s| {
-                s.content.contains("[?] 6. Surface Mining") && s.style.fg == Some(Color::Green)
+                s.content.contains("[?] 3. Surface Mining") && s.style.fg == Some(Color::Green)
             }),
             "{roadmap_ready:?}"
         );
@@ -8898,7 +8956,7 @@ mod tests {
             "schema": 1,
             "active": [
                 {
-                    "key": GUIDED_TOUR_KEYS[5],
+                    "key": GUIDED_TOUR_KEYS[2],
                     "title": "Scan, Sound, and Mine a Landing Site",
                     "giver_name": "Rosalind Qureshi-Mbeki",
                     "turn_in_name": "Rosalind Qureshi-Mbeki",
@@ -8956,10 +9014,10 @@ mod tests {
                 .join("\n")
         };
 
-        // 1. Tracker with Step 6 tracked & 0t ore stowed -> LightRed Recover Rig cue (NO Complete [?])
+        // 1. Tracker with Step 3 tracked & 0t ore stowed -> LightRed Recover Rig cue (NO Complete [?])
         let trk_blocked = render_quest_tracker_lines_full(
             &snap,
-            Some(GUIDED_TOUR_KEYS[5]),
+            Some(GUIDED_TOUR_KEYS[2]),
             None,
             Some(&empty_hold),
             Some("ceres"),
@@ -8971,7 +9029,7 @@ mod tests {
         );
         assert!(!trk_txt.contains("F11 -> Enter: Complete [?]"), "{trk_txt}");
 
-        // 2. When another quest is tracked, Step 6 with 0t ore stowed must NOT leak into secondary Ready here
+        // 2. When another quest is tracked, Step 3 with 0t ore stowed must NOT leak into secondary Ready here
         let trk_other = join(render_quest_tracker_lines_full(
             &snap,
             Some("quest.side_patrol"),
@@ -9032,12 +9090,12 @@ mod tests {
                 "npc_id": "#31",
                 "npc_name": "Rosalind Qureshi-Mbeki",
                 "marker": "turn_in",
-                "quest_key": GUIDED_TOUR_KEYS[5],
+                "quest_key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "category": "guided"
             }],
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "category": "guided",
                 "turn_in_id": "#31",
@@ -9077,7 +9135,7 @@ mod tests {
             .expect("recover rig status bar badge");
         assert_eq!(
             blocked_badge,
-            "[!] Recover Rig (+tv/1 recover go) [Step 6/7] (F11)"
+            "[!] Recover Rig (+tv/1 recover go) [Step 3/7] (F11)"
         );
         assert_eq!(blocked_col, Color::LightRed);
 
@@ -9087,7 +9145,7 @@ mod tests {
             .expect("ready turn-in status bar badge");
         assert_eq!(
             ready_badge,
-            "[?] Rosalind Qureshi-Mbeki: Turn-In [Step 6/7] (F11)"
+            "[?] Rosalind Qureshi-Mbeki: Turn-In [Step 3/7] (F11)"
         );
         assert_eq!(ready_col, Color::Green);
     }
@@ -9097,7 +9155,7 @@ mod tests {
         let snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[6],
+                "key": GUIDED_TOUR_KEYS[3],
                 "title": "Deliver Your Mined Ore to Market",
                 "next_room_entry": "room.p11_service",
                 "checkpoints": [{
@@ -9274,7 +9332,7 @@ mod tests {
             cargo_lots: vec![],
         };
 
-        // 1. Just refitted in Step 5 (0d stores at Ceres) -> Co-op Chandlery, Stock Provisions, Airlock
+        // 1. Just refitted in Step 2 (0d stores at Ceres) -> Co-op Chandlery, Stock Provisions, Airlock
         let r_stores = QuestsSnapshot::origin_port_restock_need(q, &dry_stores, "ceres")
             .expect("step 6 provisions restock");
         assert_eq!(r_stores.commodity_slug, "provisions");
@@ -9390,7 +9448,7 @@ mod tests {
                 .join("\n");
         assert!(
             sheet_txt.contains("Restock provisions at Co-op Chandlery"),
-            "expected Step 6 restock cue on Sheet:\n{sheet_txt}"
+            "expected Step 3 restock cue on Sheet:\n{sheet_txt}"
         );
     }
 
@@ -9403,7 +9461,10 @@ mod tests {
             "completed": [
                 { "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" },
                 { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
-                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" }
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" },
+                { "key": GUIDED_TOUR_KEYS[3], "title": "Step 4" },
+                { "key": GUIDED_TOUR_KEYS[4], "title": "Step 5" },
+                { "key": GUIDED_TOUR_KEYS[5], "title": "Step 6" }
             ]
         }));
         let dry_stores = QuestStowageTelemetry {
@@ -9428,7 +9489,7 @@ mod tests {
             cargo_lots: vec![],
         };
 
-        // 1. At Ceres needing to sail to Stickney for Step 4 with 0d stores -> Co-op Chandlery & airlock
+        // 1. At Ceres needing to sail to Stickney for Step 7 with 0d stores -> Co-op Chandlery & airlock
         let r_stores = snap
             .next_guided_offer_restock_need(&dry_stores, "ceres")
             .expect("between-steps provisions restock");
@@ -9531,7 +9592,7 @@ mod tests {
         let snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[6],
+                "key": GUIDED_TOUR_KEYS[3],
                 "title": "Deliver Your Mined Ore to Market",
                 "next_room_entry": "room.p11_service",
                 "checkpoints": [{
@@ -9582,7 +9643,7 @@ mod tests {
         let snap = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
+                "key": GUIDED_TOUR_KEYS[2],
                 "title": "Scan, Sound, and Mine a Landing Site",
                 "next_room_entry": "room.c07_exchange",
                 "checkpoints": [{
@@ -9619,7 +9680,7 @@ mod tests {
         let snap3 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[2],
+                "key": GUIDED_TOUR_KEYS[5],
                 "title": "Metals Down the Corridor",
                 "next_room_entry": "room.p07_receiving",
                 "checkpoints": [{
@@ -9667,11 +9728,11 @@ mod tests {
                 .is_none()
         );
 
-        // Step 7 carbon_ore at Stickney Yards -> Sell Cargo (+market/list) and no stale departure preflight
+        // Step 4 carbon_ore at Stickney Yards -> Sell Cargo (+market/list) and no stale departure preflight
         let snap7 = parse_frame(&json!({
             "schema": 1,
             "active": [{
-                "key": GUIDED_TOUR_KEYS[6],
+                "key": GUIDED_TOUR_KEYS[3],
                 "title": "Deliver Your Mined Ore to Market",
                 "next_room_entry": "room.p11_service",
                 "checkpoints": [{

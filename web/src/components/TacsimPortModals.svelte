@@ -1931,7 +1931,7 @@
     },
   );
   // Wave 172: 1-click `[SELL CARGO]` payday strip for held non-consumable cargo with funded Port Bids
-  // (suppressed while Step 5 Refit hold-clearing banner is active to avoid duplicate sell prompts).
+  // (suppressed while Step 2 Refit hold-clearing banner is active to avoid duplicate sell prompts).
   const sellableCargoOffers = $derived.by(() => {
     if (!holdSellsHere || refitClearActions.length > 0) return [];
     return computeSellableCargoOffers(trade.bids, st);
@@ -2095,7 +2095,7 @@
   );
 
   // Wave 163 + 174: route fuel & provisions top-up suggestions with have/need
-  // telemetry and 1-click "Top Up All" (suppressed during Step 5 refit hold-clearing).
+  // telemetry and 1-click "Top Up All" (suppressed during Step 2 refit hold-clearing).
   const routeSupplyTopUpPlan = $derived.by(() => {
     if (refitHoldReadiness && questCoopAction?.kind === "refit") return null;
     return computeRouteSupplyTopUps(supplyPassage, trade.asks, app.tacsim.goodsById, st, trade.creditsMinor);
@@ -2103,7 +2103,7 @@
   const routeSupplyTopUps = $derived(routeSupplyTopUpPlan?.items ?? []);
 
   // Wave 171 + Wave E: Live Daily Bulletin Cross-Port Arbitrage / Trade Runs Planner
-  // (reserves credits for missing route fuel/stores, suppressed during Step 5 refit).
+  // (reserves credits for missing route fuel/stores, suppressed during Step 2 refit).
   const bulletinArbitrageOpportunities = $derived.by(() => {
     if (refitHoldReadiness && questCoopAction?.kind === "refit") return [];
     const reserveMinor = routeSupplyTopUps.reduce(

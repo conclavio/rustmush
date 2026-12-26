@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import ChartScreen from "./ChartScreen.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { ChartStore } from "$lib/stores/chart.svelte";
-import { QuestsStore } from "$lib/stores/quests.svelte";
+import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 
 function skyChartFixture(): unknown {
   return JSON.parse(
@@ -38,7 +38,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(container.querySelector(".quest-dest-banner")).toBeNull();
     expect(container.querySelector("[data-quest-body]")).toBeNull();
 
-    // Activate Step 3 quest heading to Stickney Yards (+ship/plan stickney)
+    // Activate Step 6 quest heading to Stickney Yards (+ship/plan stickney)
     quests.applyFrame({
       schema: 1,
       room_id: "#10",
@@ -81,7 +81,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
   });
 
-  it("highlights between-steps Next Guided Offer port when off-station and shows Ground Chart jump for Step 6", async () => {
+  it("highlights between-steps Next Guided Offer port when off-station and shows Ground Chart jump for Step 3", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
@@ -98,13 +98,11 @@ describe("ChartScreen quest destination guidance", () => {
       focusComposer,
     } as unknown as GameApp;
 
-    // Between steps 3 & 4 while reading sky chart from Ceres -> highlights Stickney Yards for Jonas
+    // Between steps 6 & 7 while reading sky chart from Ceres -> highlights Stickney Yards for Jonas
     quests.applyFrame({
       schema: 1,
       completed: [
-        { key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", title: "S1" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", title: "S2" },
-        { key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", title: "S3" },
+        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
@@ -113,12 +111,12 @@ describe("ChartScreen quest destination guidance", () => {
     const first = render(ChartScreen, { props: { app } });
     const banner = await screen.findByRole("status", { name: "active quest destination" });
     expect(banner.textContent).toContain("Stickney Yards");
-    expect(banner.textContent).toContain("Next Guided (4/7)");
+    expect(banner.textContent).toContain("Next Guided (7/7)");
     await fireEvent.click(screen.getByRole("button", { name: "Plan +ship/plan stickney" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
     first.unmount();
 
-    // Active Step 6 surface mining -> offers 1-click Ground Chart (CARBON) jump
+    // Active Step 3 surface mining -> offers 1-click Ground Chart (CARBON) jump
     quests.applyFrame({
       schema: 1,
       active: [
@@ -252,7 +250,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
   });
 
-  it("displays Step 6/7 badge, highlights Ceres during surface mining, and transitions to Ceres return post-mine", async () => {
+  it("displays Step 3/7 badge, highlights Ceres during surface mining, and transitions to Ceres return post-mine", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
@@ -276,7 +274,7 @@ describe("ChartScreen quest destination guidance", () => {
     });
     const { container } = render(ChartScreen, { props: { app } });
     const banner = await screen.findByRole("status", { name: "active quest destination" });
-    expect(banner.textContent).toContain("Step 6/7");
+    expect(banner.textContent).toContain("Step 3/7");
     expect(container.querySelector('[data-quest-body="ceres"]')).not.toBeNull();
 
     // Once mining completes -> flips to Return Destination: Ceres Freeport (+ship/plan ceres)
@@ -358,14 +356,14 @@ describe("ChartScreen quest destination guidance", () => {
     chart.applyKeyframe(raw);
     render(ChartScreen, { props: { app: app1 } });
     const banner = await screen.findByRole("status", { name: "active quest destination" });
-    expect(banner.textContent).toContain("[QUEST ARRIVED] Step 3/7");
+    expect(banner.textContent).toContain("[QUEST ARRIVED] Step 6/7");
     expect(banner.textContent).toContain("At Stickney Yards");
     expect(screen.queryByLabelText("chart sailing preflight")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /Step Ashore \(\+ship\/leave\)/i }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("shows cargo-aware pre-flight and guards Step 6 post-mine ChartScreen with [RECOVER RIG FIRST] until ore is stowed", async () => {
+  it("shows cargo-aware pre-flight and guards Step 3 post-mine ChartScreen with [RECOVER RIG FIRST] until ore is stowed", async () => {
     const raw = skyChartFixture() as { chart: { vantage: { port: string; body: string } } };
     const chart = new ChartStore();
     chart.applyKeyframe(raw);
@@ -373,7 +371,7 @@ describe("ChartScreen quest destination guidance", () => {
     quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     const focusComposer = vi.fn();
 
-    // 1. Step 3 with fuel & stores OK but 0/5 metals -> [CHECK BEFORE UNDOCK] with ✗ metals 0/5
+    // 1. Step 6 with fuel & stores OK but 0/5 metals -> [CHECK BEFORE UNDOCK] with ✗ metals 0/5
     quests.applyFrame({
       schema: 1,
       active: [
@@ -426,7 +424,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(pfOk.textContent).toContain("✓ metals 5/5");
     r2.unmount();
 
-    // 2. Step 6 post-mine with 0t ore stowed (even with Ceres vantage & settledPad) -> [RECOVER RIG FIRST] (+tv/1 recover go)
+    // 2. Step 3 post-mine with 0t ore stowed (even with Ceres vantage & settledPad) -> [RECOVER RIG FIRST] (+tv/1 recover go)
     ownStowage.cargoKg = 0;
     ownStowage.cargoLines = [];
     (app.tacsim.ambient as { settledPad: boolean }).settledPad = true;
@@ -447,7 +445,7 @@ describe("ChartScreen quest destination guidance", () => {
     });
     const r3 = render(ChartScreen, { props: { app } });
     const bRecover = await screen.findByRole("status", { name: "active quest destination" });
-    expect(bRecover.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(bRecover.textContent).toContain("[RECOVER RIG FIRST] Step 3/7");
     expect(bRecover.classList.contains("recover")).toBe(true);
     expect(bRecover.classList.contains("arrived")).toBe(false);
     expect(screen.queryByRole("button", { name: "Plan +ship/plan ceres" })).toBeNull();
@@ -463,7 +461,7 @@ describe("ChartScreen quest destination guidance", () => {
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     render(ChartScreen, { props: { app } });
     const bReady = await screen.findByRole("status", { name: "active quest destination" });
-    expect(bReady.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(bReady.textContent).toContain("[ORE HOLD READY] Step 3/7");
     expect(bReady.classList.contains("arrived")).toBe(true);
     expect(bReady.classList.contains("recover")).toBe(false);
     expect(bReady.textContent).toContain("Return to: Ceres Freeport");
@@ -535,7 +533,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("shows Step 6 pre-expedition preflight warning and Restock / Step Ashore buttons on Sky Chart", async () => {
+  it("shows Step 3 pre-expedition preflight warning and Restock / Step Ashore buttons on Sky Chart", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
@@ -597,7 +595,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("shows Recover Rig & Ground Chart buttons instead of Buy carbon ore on Sky Chart when Step 7 has 0t carbon_ore stowed", async () => {
+  it("shows Recover Rig & Ground Chart buttons instead of Buy carbon ore on Sky Chart when Step 4 has 0t carbon_ore stowed", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
@@ -643,7 +641,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+chart/ground");
   });
 
-  it("shows surface pad no-market note instead of Restock/Step Ashore buttons on Sky Chart during Step 6 return with 0d stores", () => {
+  it("shows surface pad no-market note instead of Restock/Step Ashore buttons on Sky Chart during Step 3 return with 0d stores", () => {
     const chart = new ChartStore();
     const baseChart = skyChartFixture() as Record<string, unknown>;
     chart.applyKeyframe({

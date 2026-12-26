@@ -401,7 +401,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(screen.queryByRole("button", { name: /missile_carrier/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /heavy_mech/i })).toBeNull();
 
-    // 6. Active Step 5 refit quest surfaces golden [QUEST] banner in both Co-op Desk & Works/Yard
+    // 6. Active Step 2 refit quest surfaces golden [QUEST] banner in both Co-op Desk & Works/Yard
     app.quests.applyFrame({
       schema: 1,
       room_id: "#105",

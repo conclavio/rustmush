@@ -7002,7 +7002,7 @@ impl TuiApp {
         });
 
         // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
-        // guarding Step 6 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
+        // guarding Step 3 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
         let mut pushed_recover_rig_cmd = false;
         let recover = self.quests_snap.recover_command();
         for &idx in &active_indices {
@@ -11163,6 +11163,14 @@ mod tests {
             utf8: true,
             structured: false,
         }
+    }
+
+    /// Every step of the tour but the last one, whose giver is at Stickney.
+    fn six_steps_done() -> serde_json::Value {
+        let done = &crate::tui::quests::GUIDED_TOUR_KEYS[..6];
+        done.iter()
+            .map(|key| serde_json::json!({ "key": key, "title": key }))
+            .collect()
     }
 
     pub(super) fn app() -> TuiApp {
@@ -17511,9 +17519,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] [Step 3/7] Accepted: Metals Down the Corridor")
+                s.contains("[QUEST] [Step 6/7] Accepted: Metals Down the Corridor")
             }),
-            "post-hydration accepted quest must emit a [QUEST] [Step 3/7] scrollback notice"
+            "post-hydration accepted quest must emit a [QUEST] [Step 6/7] scrollback notice"
         );
         app.active = CHART_SCREEN;
         let cbuf = painted(&mut app, 130, 36);
@@ -17972,17 +17980,13 @@ mod tests {
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "S1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "S2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "S3" }
-                ],
+                "completed": six_steps_done(),
                 "active": [],
                 "available": []
             }),
         });
 
-        // Off-station at Ceres between Steps 3 & 4 -> Ctrl-K + "sail" prefills +ship/plan stickney
+        // Off-station at Ceres between Steps 6 & 7 -> Ctrl-K + "sail" prefills +ship/plan stickney
         app.feed_input(b"\x0bsail");
         assert!(app.palette_open());
         app.feed_input(b"\r");
@@ -18075,7 +18079,7 @@ mod tests {
     fn palette_surfaces_step6_ground_chart_post_mine_return_and_corridor_captain_jobs() {
         let mut app = app();
 
-        // 1. Step 6 pre-mine -> Ctrl-K + "ground" prefills +chart/ground
+        // 1. Step 3 pre-mine -> Ctrl-K + "ground" prefills +chart/ground
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18114,7 +18118,7 @@ mod tests {
         app.feed_input(b"\r");
         assert_eq!(app.line.text(), "+chart/ground");
 
-        // 2. Step 6 post-mine off-station -> Ctrl-K + "return" prefills +ship/plan ceres
+        // 2. Step 3 post-mine off-station -> Ctrl-K + "return" prefills +ship/plan ceres
         app.feed_input(b"\x1b");
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
@@ -18185,8 +18189,8 @@ mod tests {
     #[test]
     fn palette_cosurfaces_stowage_next_step_alongside_route_with_step_and_readiness_tags() {
         let mut app = app();
-        // Default PortWalkState is at Ceres Freeport (room.c03_arrivals); Step 3 with 5/5t metals stowed
-        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 3/7] & [READY TO LEAVE].
+        // Default PortWalkState is at Ceres Freeport (room.c03_arrivals); Step 6 with 5/5t metals stowed
+        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 6/7] & [READY TO LEAVE].
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static("port.trade"),
             kind: PanelFrameKind::Keyframe,
@@ -18240,8 +18244,8 @@ mod tests {
             .find(|e| e.label.contains("[>] Walk ->") || e.label.contains("[>] Board Ship"))
             .expect("expected active route row");
         assert!(
-            route_row.label.contains("[Step 3/7]"),
-            "expected [Step 3/7] on route row: {}",
+            route_row.label.contains("[Step 6/7]"),
+            "expected [Step 6/7] on route row: {}",
             route_row.label
         );
         assert!(
@@ -18256,8 +18260,8 @@ mod tests {
         assert!(
             next_row
                 .label
-                .contains("Next: Plan Stickney Yards [Step 3/7]"),
-            "expected [Step 3/7] on co-surfaced Next row: {}",
+                .contains("Next: Plan Stickney Yards [Step 6/7]"),
+            "expected [Step 6/7] on co-surfaced Next row: {}",
             next_row.label
         );
         assert!(
@@ -18266,7 +18270,7 @@ mod tests {
             next_row.detail
         );
 
-        // Between steps (1-3 complete, at Ceres) -> Sail -> Stickney Yards [Step 4/7]
+        // Between steps (1-6 complete, at Ceres) -> Sail -> Stickney Yards [Step 7/7]
         app.feed_input(b"\x1b\x15");
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
@@ -18275,11 +18279,7 @@ mod tests {
                 "schema": 1,
                 "active": [],
                 "available": [],
-                "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "S1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "S2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "S3" }
-                ]
+                "completed": six_steps_done()
             }),
         });
         app.feed_input(b"\x0bsail");
@@ -18287,9 +18287,9 @@ mod tests {
         assert!(
             sail_entries
                 .iter()
-                .any(|e| e.label.contains("Sail -> Stickney Yards [Step 4/7]")
+                .any(|e| e.label.contains("Sail -> Stickney Yards [Step 7/7]")
                     && e.insert == "+ship/plan stickney"),
-            "expected Sail -> Stickney Yards [Step 4/7], got {:?}",
+            "expected Sail -> Stickney Yards [Step 7/7], got {:?}",
             sail_entries
                 .iter()
                 .map(|e| (&e.label, &e.insert))
@@ -18300,17 +18300,13 @@ mod tests {
     #[test]
     fn sailing_drawer_auto_selects_between_steps_next_guided_offer_port_and_clears_at_port() {
         let mut app = app();
-        // Default PortWalkState starts at Ceres Freeport; Steps 1-3 complete -> Step 4 Jonas at Stickney Yards
+        // Default PortWalkState starts at Ceres Freeport; Steps 1-6 complete -> Step 7 Jonas at Stickney Yards
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "S1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "S2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "S3" }
-                ],
+                "completed": six_steps_done(),
                 "active": [],
                 "available": []
             }),
@@ -18436,17 +18432,13 @@ mod tests {
         let _ = app.feed_input(b"v");
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
-        // Between Steps 3 & 4 at Ceres -> SpaceCockpit top status bar shows Stickney destination
+        // Between Steps 6 & 7 at Ceres -> SpaceCockpit top status bar shows Stickney destination
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "S1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "S2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "S3" }
-                ],
+                "completed": six_steps_done(),
                 "active": [],
                 "available": []
             }),
@@ -18468,7 +18460,7 @@ mod tests {
             "expected off-station Next Guided destination on SpaceCockpit status bar:\n{next_txt}"
         );
 
-        // Active Step 6 surface mining -> SpaceCockpit status bar shows Quarry ground-wash hint
+        // Active Step 3 surface mining -> SpaceCockpit status bar shows Quarry ground-wash hint
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18489,11 +18481,11 @@ mod tests {
         let mine_txt = dump_buf(&mut app);
         assert!(
             mine_txt.contains("[QUEST] Mine carbon_ore (Alt+q quarry, z: ground, l: carbon)"),
-            "expected Step 6 mining hint on SpaceCockpit status bar:\n{mine_txt}"
+            "expected Step 3 mining hint on SpaceCockpit status bar:\n{mine_txt}"
         );
 
-        // Once Step 6 mining completes -> SpaceCockpit transitions to Return: Ceres Freeport (+ship/plan ceres)
-        // and text-mode CHART_SCREEN shows [Step 6/7] + Destination: Ceres Freeport (+ship/plan ceres)
+        // Once Step 3 mining completes -> SpaceCockpit transitions to Return: Ceres Freeport (+ship/plan ceres)
+        // and text-mode CHART_SCREEN shows [Step 3/7] + Destination: Ceres Freeport (+ship/plan ceres)
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18519,12 +18511,12 @@ mod tests {
             ret_space_txt.contains("Ceres Freeport (+ship/plan ceres)"),
             "expected post-mine return cue on SpaceCockpit status bar:\n{ret_space_txt}"
         );
-        // Close Kitty pixel view -> text-mode CHART_SCREEN bar shows [Step 6/7] + Destination: Ceres Freeport
+        // Close Kitty pixel view -> text-mode CHART_SCREEN bar shows [Step 3/7] + Destination: Ceres Freeport
         let _ = app.feed_input(b"\x07");
         let text_chart_txt = dump_buf(&mut app);
         assert!(
-            text_chart_txt.contains("[Step 6/7]"),
-            "expected [Step 6/7] badge on CHART_SCREEN quest bar:\n{text_chart_txt}"
+            text_chart_txt.contains("[Step 3/7]"),
+            "expected [Step 3/7] badge on CHART_SCREEN quest bar:\n{text_chart_txt}"
         );
         assert!(
             text_chart_txt.contains("Destination: Ceres Freeport")
@@ -18601,11 +18593,11 @@ mod tests {
         assert!(app.pixel.docking_active());
         let live_txt = dump_buf(&mut app);
         assert!(
-            live_txt.contains("[QUEST DOCK] [Step 3/7] Stickney Yards — Metals Down the Corridor"),
-            "expected live Docking status bar approach hint with Step 3/7:\n{live_txt}"
+            live_txt.contains("[QUEST DOCK] [Step 6/7] Stickney Yards — Metals Down the Corridor"),
+            "expected live Docking status bar approach hint with Step 6/7:\n{live_txt}"
         );
 
-        // Post-mine Step 6 switches Docking status bar to Ceres Freeport return approach with [Step 6/7]
+        // Post-mine Step 3 switches Docking status bar to Ceres Freeport return approach with [Step 3/7]
         app.apply_event(&OutputEvent::Panel {
             feed: QUESTS_FEED.into(),
             kind: PanelFrameKind::Keyframe,
@@ -18628,9 +18620,9 @@ mod tests {
         let step6_dock_txt = dump_buf(&mut app);
         assert!(
             step6_dock_txt.contains(
-                "[QUEST DOCK] [Step 6/7] Ceres Freeport — Scan, Sound, and Mine a Landing Site"
+                "[QUEST DOCK] [Step 3/7] Ceres Freeport — Scan, Sound, and Mine a Landing Site"
             ),
-            "expected post-mine Step 6 Ceres return Docking bar:\n{step6_dock_txt}"
+            "expected post-mine Step 3 Ceres return Docking bar:\n{step6_dock_txt}"
         );
 
         // Live stowage with 0t ore -> [RECOVER RIG FIRST] on Kitty Docking bar; 1t carbon_ore -> [ORE HOLD READY]
@@ -18680,8 +18672,8 @@ mod tests {
             "expected live text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
         );
         assert!(
-            text_mode_txt.contains("[Step 6/7]") && text_mode_txt.contains("[ORE HOLD READY]"),
-            "expected [Step 6/7] and [ORE HOLD READY] on text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
+            text_mode_txt.contains("[Step 3/7]") && text_mode_txt.contains("[ORE HOLD READY]"),
+            "expected [Step 3/7] and [ORE HOLD READY] on text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
         );
     }
 
@@ -18812,7 +18804,7 @@ mod tests {
             "moving into between-steps Next Guided giver room must emit arrival notice"
         );
 
-        // 4. Cross-port Step 3 at Ceres: 0/5t metals -> Exchange Hall emits objective arrival;
+        // 4. Cross-port Step 6 at Ceres: 0/5t metals -> Exchange Hall emits objective arrival;
         //    after loading 5/5t metals -> Berth Gallery emits Board Ship (+ship/board) arrival.
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
@@ -18857,9 +18849,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] [Step 3/7] Arrived at objective: Exchange Hall")
+                s.contains("[QUEST] [Step 6/7] Arrived at objective: Exchange Hall")
             }),
-            "entering Exchange Hall while procuring Step 3 metals must emit [Step 3/7] arrival notice"
+            "entering Exchange Hall while procuring Step 6 metals must emit [Step 6/7] arrival notice"
         );
 
         app.apply_event(&OutputEvent::Panel {
@@ -18888,13 +18880,13 @@ mod tests {
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
                 s.contains(
-                    "[QUEST] [Step 3/7] Board Ship here: Visiting Berth Gallery (+ship/board)",
+                    "[QUEST] [Step 6/7] Board Ship here: Visiting Berth Gallery (+ship/board)",
                 )
             }),
-            "entering Berth Gallery once cargo is loaded must emit [Step 3/7] Board Ship notice"
+            "entering Berth Gallery once cargo is loaded must emit [Step 6/7] Board Ship notice"
         );
 
-        // 5. Step 6 post-mine with 0t ore stowed: stepping into Vehicle Bay aboard a Dray-P emits Recover Rig arrival notice
+        // 5. Step 3 post-mine with 0t ore stowed: stepping into Vehicle Bay aboard a Dray-P emits Recover Rig arrival notice
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18955,9 +18947,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] [Step 6/7] Recover Rig here: Vehicle Bay (+tv/1 recover go)")
+                s.contains("[QUEST] [Step 3/7] Recover Rig here: Vehicle Bay (+tv/1 recover go)")
             }),
-            "entering Vehicle Bay during Step 6 rig recovery must emit Recover Rig arrival notice"
+            "entering Vehicle Bay during Step 3 rig recovery must emit Recover Rig arrival notice"
         );
     }
 
@@ -18995,10 +18987,7 @@ mod tests {
                     }]
                 }],
                 "completed": [
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "Step 1" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "title": "Step 2" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "Step 3" },
-                    { "key": "tacsim.quests.guided_onboarding/quest.guide_04_return_haul", "title": "Step 4" }
+                    { "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "title": "Step 1" }
                 ]
             }),
         });
@@ -19007,7 +18996,7 @@ mod tests {
         assert!(app.quests_overlay.open);
         let qbuf = painted(&mut app, 130, 36);
         assert!(
-            find_in(&qbuf, "Tour [####>--] 4/7", 0).is_some()
+            find_in(&qbuf, "Tour [#>-----] 1/7", 0).is_some()
                 && find_in(&qbuf, "+coop/refit prospector", 0).is_some(),
             "quest overlay must display 7-step guided tour progress bar and suggested command:\n{}",
             dump(&qbuf)
@@ -19227,7 +19216,7 @@ mod tests {
         });
         let qbuf_rec = painted(&mut app, 240, 32);
         let text_rec = dump(&qbuf_rec);
-        assert!(text_rec.contains("[Step 6/7]"), "{text_rec}");
+        assert!(text_rec.contains("[Step 3/7]"), "{text_rec}");
         assert!(text_rec.contains("[RECOVER RIG FIRST]"), "{text_rec}");
         assert!(
             text_rec.contains("Next: Recover Rig (+tv/1 recover go)"),
@@ -19259,7 +19248,7 @@ mod tests {
         });
         let qbuf2 = painted(&mut app, 240, 32);
         let text2 = dump(&qbuf2);
-        assert!(text2.contains("[Step 6/7]"), "{text2}");
+        assert!(text2.contains("[Step 3/7]"), "{text2}");
         assert!(
             text2.contains("Hold: 2t carbon ore [ORE HOLD READY]"),
             "{text2}"
@@ -19387,7 +19376,7 @@ mod tests {
             }),
         });
 
-        // Auto-track prefers Guided Step 6 even though side job is first
+        // Auto-track prefers Guided Step 3 even though side job is first
         assert_eq!(
             app.quests_overlay.tracked_key.as_deref(),
             Some("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining")
@@ -19454,8 +19443,8 @@ mod tests {
             .collect();
         let active_idx = labels
             .iter()
-            .position(|l| l.contains("Scan and Mine [Step 6/7]"))
-            .expect("expected active [Step 6/7]");
+            .position(|l| l.contains("Scan and Mine [Step 3/7]"))
+            .expect("expected active [Step 3/7]");
         let guided_offer_idx = labels
             .iter()
             .position(|l| l.contains("[!] First Papers [Step 1/7]"))
@@ -19666,7 +19655,7 @@ mod tests {
             None
         };
 
-        // 3. Step 6 post-mine with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] (+tv/1 recover go),
+        // 3. Step 3 post-mine with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] (+tv/1 recover go),
         //    suppressing premature [QUEST ARRIVED] even when vantage port is Ceres Freeport and ready_to_finish is true
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
@@ -19711,7 +19700,7 @@ mod tests {
         let txt3 = dump(&buf3);
         assert!(txt3.contains("[RECOVER RIG FIRST]"), "{txt3}");
         assert!(txt3.contains("(+tv/1 recover go)"), "{txt3}");
-        assert!(txt3.contains("[Step 6/7]"), "{txt3}");
+        assert!(txt3.contains("[Step 3/7]"), "{txt3}");
         assert!(!txt3.contains("[QUEST ARRIVED]"), "{txt3}");
         assert!(!txt3.contains("(+ship/plan ceres)"), "{txt3}");
         assert_eq!(
@@ -19803,7 +19792,7 @@ mod tests {
         let _ = app.feed_input(b"v");
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
-        // 1. Step 3 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [READY TO LEAVE]
+        // 1. Step 6 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [READY TO LEAVE]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19838,7 +19827,7 @@ mod tests {
         let s3_missing = dump(&painted(&mut app, 220, 28));
         assert!(
             s3_missing
-                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [CARGO MISSING]"),
+                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 6/7] [CARGO MISSING]"),
             "{s3_missing}"
         );
 
@@ -19864,7 +19853,7 @@ mod tests {
         let s3_ok = dump(&s3_buf);
         assert!(
             s3_ok
-                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [READY TO LEAVE]"),
+                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 6/7] [READY TO LEAVE]"),
             "{s3_ok}"
         );
 
@@ -19890,11 +19879,11 @@ mod tests {
         }));
         let s3_arrived = dump(&painted(&mut app, 220, 28));
         assert!(
-            s3_arrived.contains("[QUEST ARRIVED] At Stickney Yards (+ship/leave) [Step 3/7]"),
+            s3_arrived.contains("[QUEST ARRIVED] At Stickney Yards (+ship/leave) [Step 6/7]"),
             "{s3_arrived}"
         );
 
-        // 3. Step 6 post-mine on landing pad: 0t carbon_ore -> [RECOVER RIG FIRST]; 1t stowed -> [ORE HOLD READY]
+        // 3. Step 3 post-mine on landing pad: 0t carbon_ore -> [RECOVER RIG FIRST]; 1t stowed -> [ORE HOLD READY]
         app.apply_event(&OutputEvent::Room(mush_proto::RoomView {
             id: "#20".into(),
             name: "Bridge".into(),
@@ -19946,7 +19935,7 @@ mod tests {
         });
         let s6_recover = dump(&painted(&mut app, 220, 28));
         assert!(
-            s6_recover.contains("[RECOVER RIG FIRST] Recover Rig (+tv/1 recover go) [Step 6/7]"),
+            s6_recover.contains("[RECOVER RIG FIRST] Recover Rig (+tv/1 recover go) [Step 3/7]"),
             "{s6_recover}"
         );
 
@@ -19970,7 +19959,7 @@ mod tests {
         let s6_ready = dump(&painted(&mut app, 220, 28));
         assert!(
             s6_ready
-                .contains("[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 6/7]"),
+                .contains("[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 3/7]"),
             "{s6_ready}"
         );
     }
@@ -19979,7 +19968,7 @@ mod tests {
     fn command_palette_surfaces_stowage_preflight_tags_and_step6_rig_recovery_guard() {
         let mut app = app();
         app.quests_snap.set_rig_out(true);
-        // 1. Step 3 with 0/5 metals -> Buy Cargo (+market/list) with [CARGO MISSING]
+        // 1. Step 6 with 0/5 metals -> Buy Cargo (+market/list) with [CARGO MISSING]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20051,7 +20040,7 @@ mod tests {
         app.feed_input(b"\x1b");
         app.line.clear();
 
-        // 3. Step 6 post-mine with 0t ore stowed -> Recover Rig First [RECOVER RIG FIRST] (+tv/1 recover go), no premature +ship/plan ceres
+        // 3. Step 3 post-mine with 0t ore stowed -> Recover Rig First [RECOVER RIG FIRST] (+tv/1 recover go), no premature +ship/plan ceres
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20102,7 +20091,7 @@ mod tests {
         app.feed_input(b"\x1b");
         app.line.clear();
 
-        // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> Return -> Ceres Freeport [ORE HOLD READY]
+        // 4. Step 3 after rig recovery (1t carbon_ore stowed) -> Return -> Ceres Freeport [ORE HOLD READY]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20210,7 +20199,7 @@ mod tests {
         assert_eq!(accept_out.commands, vec!["+quest/accept #11=tok1"]);
         assert!(!app.port_walk.drawer_open());
 
-        // 2. Active Step 5 refit with cargo/stores aboard -> Talk drawer shows Next + [REFIT CHECK]
+        // 2. Active Step 2 refit with cargo/stores aboard -> Talk drawer shows Next + [REFIT CHECK]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20309,7 +20298,7 @@ mod tests {
         assert_eq!(fin_out.commands, vec!["+quest/finish #18=tok2"]);
         assert!(!app.port_walk.drawer_open());
 
-        // 4. Step 6 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
+        // 4. Step 3 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
         //    -> LightRed [!] Recover Rig First + [f:Recover Rig (+tv/1 recover go)], suppresses premature turn-in
         let draw_npc_buf =
             |pw: &mut crate::tui::port_walk::PortWalkState| -> ratatui::buffer::Buffer {
@@ -20454,7 +20443,7 @@ mod tests {
             None
         };
 
-        // 1. Step 6 with the rig out and 0t carbon_ore stowed ->
+        // 1. Step 3 with the rig out and 0t carbon_ore stowed ->
         //    suppresses premature +quest/finish, promotes LightRed [!] Recover Rig First (+tv/1 recover go),
         //    and replaces [?] on the active quest row with [!].
         app.apply_event(&OutputEvent::Panel {
@@ -20507,7 +20496,7 @@ mod tests {
             .unwrap_or_else(|| panic!("expected +tv/1 recover go entry: {entries:?}"));
         assert!(
             rec.label
-                .contains("[!] Recover Rig First [RECOVER RIG FIRST] [Step 6/7]"),
+                .contains("[!] Recover Rig First [RECOVER RIG FIRST] [Step 3/7]"),
             "{rec:?}"
         );
         let active_row = entries
@@ -20655,7 +20644,7 @@ mod tests {
                 .filter(|l| l.contains("[QUEST]"))
                 .collect()
         };
-        // 1. Hydrate with empty ship hold & Step 6 active (not yet mined)
+        // 1. Hydrate with empty ship hold & Step 3 active (not yet mined)
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20695,7 +20684,7 @@ mod tests {
         let initial_quest_lines = quest_lines(&app);
         assert!(initial_quest_lines.is_empty(), "{initial_quest_lines:?}");
 
-        // 2. Step 6 mine_carbon_ore + ready_to_finish flips while 0t ore stowed -> Recover Rig First, NOT Ready to turn in
+        // 2. Step 3 mine_carbon_ore + ready_to_finish flips while 0t ore stowed -> Recover Rig First, NOT Ready to turn in
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20724,7 +20713,7 @@ mod tests {
         assert!(
             after_mine.iter().any(|l| {
                 l.contains(
-                    "[QUEST] [Step 6/7] Recover Rig First [!]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
+                    "[QUEST] [Step 3/7] Recover Rig First [!]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
                 )
             }),
             "expected Recover Rig First milestone: {after_mine:?}"
@@ -20762,7 +20751,7 @@ mod tests {
         let after_walk = quest_lines(&app);
         assert!(
             after_walk.iter().any(|l| {
-                l.contains("[QUEST] [Step 6/7] Recover Rig here: Exchange Hall (+tv/1 recover go)")
+                l.contains("[QUEST] [Step 3/7] Recover Rig here: Exchange Hall (+tv/1 recover go)")
             }),
             "expected Recover Rig here on Exchange arrival: {after_walk:?}"
         );
@@ -20793,7 +20782,7 @@ mod tests {
         assert!(
             after_recover.iter().any(|l| {
                 l.contains(
-                    "[QUEST] [Step 6/7] Ready to turn in: Scan, Sound, and Mine a Landing Site -> Rosalind Qureshi-Mbeki (Exchange Hall)",
+                    "[QUEST] [Step 3/7] Ready to turn in: Scan, Sound, and Mine a Landing Site -> Rosalind Qureshi-Mbeki (Exchange Hall)",
                 )
             }),
             "expected deferred Ready to turn in after ore stowed: {after_recover:?}"
@@ -20990,7 +20979,7 @@ mod tests {
         assert!(
             ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)")
                 && ashore_txt.contains("Restock provisions at Co-op Chandlery (+market/list)"),
-            "expected Step 6 pre-expedition restock cue on Quarry Ground Chart:\n{ashore_txt}"
+            "expected Step 3 pre-expedition restock cue on Quarry Ground Chart:\n{ashore_txt}"
         );
 
         // 2. Aboard ship docked at Ceres -> Step ashore (+ship/leave) -> Co-op Chandlery
@@ -21014,7 +21003,7 @@ mod tests {
         let aboard_txt = dump(&painted(&mut app, 340, 28));
         assert!(
             aboard_txt.contains("Step ashore (+ship/leave) -> Co-op Chandlery"),
-            "expected Step 6 aboard-ship restock cue on Quarry Ground Chart:\n{aboard_txt}"
+            "expected Step 3 aboard-ship restock cue on Quarry Ground Chart:\n{aboard_txt}"
         );
 
         // 3. Provisions stocked -> flips cleanly to [READY TO LEAVE]
@@ -21117,11 +21106,11 @@ mod tests {
         let ashore_txt = dump(&painted(&mut app, 320, 28));
         assert!(
             ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)"),
-            "expected Step 6 preflight on Sky Chart:\n{ashore_txt}"
+            "expected Step 3 preflight on Sky Chart:\n{ashore_txt}"
         );
         assert!(
             ashore_txt.contains("Restock provisions at Co-op Chandlery (+market/list)"),
-            "expected Step 6 restock desk cue on Sky Chart:\n{ashore_txt}"
+            "expected Step 3 restock desk cue on Sky Chart:\n{ashore_txt}"
         );
 
         app.apply_event(&OutputEvent::Room(mush_proto::RoomView {
@@ -21144,7 +21133,7 @@ mod tests {
         let aboard_txt = dump(&painted(&mut app, 320, 28));
         assert!(
             aboard_txt.contains("Step ashore (+ship/leave) -> Co-op Chandlery"),
-            "expected Step 6 aboard-ship restock cue on Sky Chart:\n{aboard_txt}"
+            "expected Step 3 aboard-ship restock cue on Sky Chart:\n{aboard_txt}"
         );
     }
 
@@ -21247,7 +21236,7 @@ mod tests {
         assert!(
             dry_txt.contains("[PROVISIONS SHORT]")
                 && dry_txt.contains("Restock provisions at Co-op Chandlery"),
-            "expected Step 6 preflight restock line in NPC Talk drawer:\n{dry_txt}"
+            "expected Step 3 preflight restock line in NPC Talk drawer:\n{dry_txt}"
         );
         assert!(
             dry_txt.contains("[f:Restock provisions (+market/list)]"),
@@ -21508,7 +21497,7 @@ mod tests {
                 .join("\n")
         };
 
-        // 1. Trade drawer displays BOTH tracked Step 3 trade guidance AND [? READY HERE] secondary turn-in; 'f' finishes secondary
+        // 1. Trade drawer displays BOTH tracked Step 6 trade guidance AND [? READY HERE] secondary turn-in; 'f' finishes secondary
         let mut queries = Vec::new();
         app.port_walk.open_drawer(
             crate::tui::port_walk::PortDrawerKind::Trade,
@@ -21530,7 +21519,7 @@ mod tests {
             vec!["+quest/finish side.ceres_assay_receipt"]
         );
 
-        // 2. Co-op drawer shows secondary [QUEST READY] without borrowing tracked quest's [Step 3/7]
+        // 2. Co-op drawer shows secondary [QUEST READY] without borrowing tracked quest's [Step 6/7]
         app.port_walk.open_drawer(
             crate::tui::port_walk::PortDrawerKind::Coop,
             &[],
@@ -21542,8 +21531,8 @@ mod tests {
             "expected secondary [QUEST READY] in Co-op drawer:\n{coop_txt}"
         );
         assert!(
-            !coop_txt.contains("[Step 3/7]"),
-            "secondary turn-in must not inherit tracked quest Step 3/7 badge:\n{coop_txt}"
+            !coop_txt.contains("[Step 6/7]"),
+            "secondary turn-in must not inherit tracked quest Step 6/7 badge:\n{coop_txt}"
         );
 
         // 3. Walk HUD exposes [?] f:Turn In Quest and 'f' submits secondary finish_cmd
@@ -21664,7 +21653,7 @@ mod tests {
         assert!(
             blocked_txt.contains("[REFIT CHECK]")
                 && blocked_txt.contains("[f:Clear Hold (+market/list)]"),
-            "expected Step 5 [REFIT CHECK] + Clear Hold quick action in NPC Talk drawer:\n{blocked_txt}"
+            "expected Step 2 [REFIT CHECK] + Clear Hold quick action in NPC Talk drawer:\n{blocked_txt}"
         );
         let out_clear = app
             .port_walk
@@ -21698,7 +21687,7 @@ mod tests {
         assert!(
             ready_txt.contains("[READY]")
                 && ready_txt.contains("[f:Refit Dray-P (+coop/refit prospector)]"),
-            "expected Step 5 [READY] + Refit Dray-P quick action in NPC Talk drawer:\n{ready_txt}"
+            "expected Step 2 [READY] + Refit Dray-P quick action in NPC Talk drawer:\n{ready_txt}"
         );
         let out_refit = app
             .port_walk
@@ -21798,7 +21787,7 @@ mod tests {
             vec!["+coop"]
         );
 
-        // 2. Step 3 at Ceres: 0t metals -> [f:Open Exchange (+market/list)], 5t metals + fuel/stores -> [f:Plan Stickney Yards (+ship/plan stickney)]
+        // 2. Step 6 at Ceres: 0t metals -> [f:Open Exchange (+market/list)], 5t metals + fuel/stores -> [f:Plan Stickney Yards (+ship/plan stickney)]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -21861,7 +21850,7 @@ mod tests {
         let buy_txt = draw_npc(&mut app.port_walk);
         assert!(
             buy_txt.contains("[f:Open Exchange (+market/list)]"),
-            "expected Step 3 Open Exchange quick action:\n{buy_txt}"
+            "expected Step 6 Open Exchange quick action:\n{buy_txt}"
         );
         assert_eq!(
             app.port_walk
@@ -21895,7 +21884,7 @@ mod tests {
         let sail_txt = draw_npc(&mut app.port_walk);
         assert!(
             sail_txt.contains("[f:Plan Stickney Yards (+ship/plan stickney)]"),
-            "expected Step 3 Plan Stickney Yards quick action:\n{sail_txt}"
+            "expected Step 6 Plan Stickney Yards quick action:\n{sail_txt}"
         );
         assert_eq!(
             app.port_walk
@@ -21984,7 +21973,7 @@ mod tests {
         assert!(
             sell_txt.contains("[f:Sell at Exchange (+market/list)]")
                 && !sell_txt.contains("SHORT]"),
-            "expected Step 3 Sell at Exchange without stale undock warning at destination:\n{sell_txt}"
+            "expected Step 6 Sell at Exchange without stale undock warning at destination:\n{sell_txt}"
         );
     }
 

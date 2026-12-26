@@ -162,7 +162,7 @@ describe("paletteEntries", () => {
           kind: "step",
           key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
           command: "+tv/1 recover go",
-          title: "Recover Rig First [RECOVER RIG FIRST] [Step 6/7]",
+          title: "Recover Rig First [RECOVER RIG FIRST] [Step 3/7]",
           detail: "+tv/1 recover go — Stow mined carbon ore",
           tone: "recover",
         },
@@ -170,7 +170,7 @@ describe("paletteEntries", () => {
           kind: "step",
           key: "q.done",
           command: "+quest/finish #31=tok6",
-          title: "Complete: Scan, Sound, and Mine [Step 6/7]",
+          title: "Complete: Scan, Sound, and Mine [Step 3/7]",
           detail: "+quest/finish #31=tok6",
           ready: true,
           tone: "ready",
@@ -179,17 +179,17 @@ describe("paletteEntries", () => {
           kind: "route",
           key: "q.refit",
           command: "goto Exchange",
-          title: "Walk → Exchange (1h) [Step 5/7]",
+          title: "Walk → Exchange (1h) [Step 2/7]",
           detail: "[REFIT CHECK] 1 hop to Exchange",
           tone: "warn",
         },
       ],
     });
     const rec = entries.find((e) => e.insert === "+tv/1 recover go");
-    expect(rec?.label).toBe("[!] Recover Rig First [RECOVER RIG FIRST] [Step 6/7]");
+    expect(rec?.label).toBe("[!] Recover Rig First [RECOVER RIG FIRST] [Step 3/7]");
     expect(rec?.questTone).toBe("recover");
     const done = entries.find((e) => e.insert === "+quest/finish #31=tok6");
-    expect(done?.label).toBe("[?] Complete: Scan, Sound, and Mine [Step 6/7]");
+    expect(done?.label).toBe("[?] Complete: Scan, Sound, and Mine [Step 3/7]");
     expect(done?.questTone).toBe("ready");
     const warn = entries.find((e) => e.insert === "goto Exchange");
     expect(warn?.questTone).toBe("warn");
