@@ -135,6 +135,8 @@ hold over its limits, goods you bought not yet aboard — it says why and nothin
 is burned. A clearance that cannot launch is held, you are told, and staff are
 told; staff can stand it down, and nothing burned is returned. To leave at a
 later hour, or while you are off watch, file a sailing plan (`help orders`).
+The buttons of the clients ask for a second press before she leaves. A line that
+you type goes out at once.
 
 Docking is automatic: the ship arrives at the far port's berth gallery when it
 is due, and every room aboard hears it. Under way, `+travel/status` aboard says

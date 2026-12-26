@@ -1906,8 +1906,13 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   too when the player drops the run or presses the button of a run again, also before the answer came. An answer
   that comes late is still taken.
 - **A plan is filed with the two verbs of §3.4,** `+ship/order check` and then `+ship/order file`. The typed answer is the
-  pushed frame `port.plan`. A plan that spends waits for a second press, with a box for each price limit. One that buys
-  nothing is filed as soon as the check is good. That is the client's own process, as Q-53-7 leaves it.
+  pushed frame `port.plan`. A plan that spends waits for a second press, with a box for each price limit. So does one with
+  a departure, by the owner's ruling of 2026-12-26. One that neither buys nor departs is filed as soon as the check is
+  good. That is the client's own process, as Q-53-7 leaves it.
+- **Before a departure each client shows one line of figures** from `port.passage`, in the words of
+  `fixtures/passage.json`: the port, how long it takes, when she is there, and what it takes of her fuel and
+  provisions. The second press matches the command and not the figures, and the question does not wait for them. They are
+  left out when another departure on the plan comes first, since they would be those of another leg.
 - **The loops are back,** and with them each button that queues a run, on one desk where it is checked. The switch that hid
   them (B-002) is gone. A loop shows only when she can clear for its first port. What the ports after it clear for, the
   check of the whole plan says.

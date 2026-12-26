@@ -725,15 +725,16 @@ header it has `schema`, `enabled` and the two clocks alone, and it goes by no nu
 | `refused_text` | Why the plan as a whole is refused, or null |
 | `refused_count` | How many of the orders are refused |
 | `orders` | A row for each order, in the order in which they were sent. `number` counts from 1, `typed_text` is what was sent, and `refused_text` is why this one is refused. `what` and `forecast` are those of a step in `port.fleet`. `id` is its number on the sailing plan once it is filed. Only a check has forecasts |
-| `act_kind` | `"spending"` when a buy is among them, else `"plain"` |
+| `act_kind` | `"spending"` when a buy is among them, `"ending"` when a departure is and no buy, else `"plain"` |
 | `most_minor` | The most that the buys with a price limit can pay, all together, or null when none has a limit. A `fill` counts as a full tank or locker. Each row has its own |
 | `unlimited_buy_count` | How many buys have no `max=`. They pay what the board asks, and are not in `most_minor` |
 | `forecasts_from_utc` | The second from which a check has forecasts again, for a player who asked too often. Null in every other case. It is one limit with that of `port.fleet` |
 | `rev` | The revision of the sailing plan |
 | `from` | The port where the first of these orders runs. Its keys are null for a ship in open space, or cleared for a place there |
 
-**A plan that spends takes a second press.** Send the check, show `most_text`, how many buys have no limit and
-the forecasts, and file on the second press. A plan that is `"plain"` can be filed at once. The fuel of a
+**A plan that spends or departs takes a second press.** Send the check, show `most_text`, how many buys have no limit,
+the forecasts and where she leaves for, and file on the second press. A plan that is `"plain"` can be filed at
+once, and one with a value that you do not know asks too. The fuel of a
 departure is bought by a buy, and a duty is in `port.passage`, so neither is in the total.
 
 **Send `rev=` and `from=` with every plan that a button files**, before the first order, with the `rev` and the

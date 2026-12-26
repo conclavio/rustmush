@@ -162,8 +162,9 @@ confirm with Enter. The exceptions:
   how much of what it buys and the total, and the client accepts the quote for you if
   the price has not gone up. A buy from the arbitrage list shows the most that it may
   cost. `u` on the Trade tab and `w` on the Sailing tab fill the tank and the stores
-  at the port's price. None of them buys again until the game has answered. Undocking
-  and clearing a sailing plan ask for a second press too. The Sailing tab lists the ports
+  at the port's price. None of them buys again until the game has answered. Undocking,
+  putting a departure on the plan, and resuming or clearing a plan ask for a second press
+  too, and a departure says first what it takes. The Sailing tab lists the ports
   that your ship can clear for. For the one that you are on it says whether she can leave
   now, what the voyage takes of her fuel and provisions, and why she cannot;
 - the station picture (Ctrl-G on the scene screen): walking moves you from room to
@@ -396,10 +397,11 @@ cockpit picture are in `help cockpit`, and those of a ship's bridge in `help spa
 
 ### The port drawer: Sailing
 
-  Enter                  Plot the way to the port, or put it on the plan.
+  Enter                  Plot the way to the port, or put it on the plan
+                         with a second press.
   r                      Whether Enter plots or puts it on the plan.
-  u                      Undock for the port.
-  p, P                   Pause and resume the plan.
+  u                      Undock for the port, with a second press.
+  p, P                   Pause the plan, or resume it with a second press.
   x                      Clear the plan.
   w                      Fill the tank and the stores.
   o                      The steps of the plan.

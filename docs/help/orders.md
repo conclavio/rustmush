@@ -71,6 +71,9 @@ counts as a full tank). A buy with no `max=` pays what the board asks.
 twice, and `from=` only when the first of the orders would run at that port. The
 buttons of the graphical clients send both.
 
+The buttons of the clients ask once more before they file a departure. A line that you
+type does not, and nobody is asked when a filed departure falls due.
+
 Put the fuel and the stores **before** the cargo buys of a leg: the port keeps
 back enough of your money for the next departure's reaction mass and stores, and
 clamps each cargo buy to what is left, to the stock, and to the room in the hold
