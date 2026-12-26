@@ -247,6 +247,8 @@ namespace TacSim.Tests
             Assert.AreEqual($"FINAL APPROACH -> {name.ToUpperInvariant()} · PREPARING TO LAND (99%)", Beacon());
             space.SetOrbitalTransitCruise(false, string.Empty, 0f);
 
+            bool told = false;
+            space.OnStationClearedLineOfSight += _ => told = true;
             // Her room names the pad by its entry, when the feed has not told of the passage yet.
             space.BeginStationDepartureSequence($"{site}_port", "Ceres Freeport");
             Assert.AreEqual($"LIFTING FROM {name.ToUpperInvariant()} -> CERES FREEPORT", Beacon());
@@ -257,6 +259,8 @@ namespace TacSim.Tests
                 Assert.IsFalse(space.DepartureStationVisible, $"{s} s");
                 Assert.IsFalse(space.OriginStationLightVisible, "a light is what is left of a station");
             }
+            Assert.IsFalse(space.IsDepartureSequenceActive);
+            Assert.IsFalse(told, "she has cleared no station");
         }
 
         [TestCaseSource(nameof(Ports))]
@@ -316,9 +320,37 @@ namespace TacSim.Tests
                 space.SetOrbitalTransitCruise(true, name, 0.05f, from);
                 Assert.AreSame(ahead, Of("DestinationBodyGlobe"), "each frame would make a new material");
                 Assert.AreSame(port == "ceres" ? catalog.marsSurfaceTex : catalog.ceresSurfaceTex, Of("CeresGlobe").GetTexture("_BaseMap"));
-                space.SetOrbitalTransitCruise(false, string.Empty, 0f);
+                space.SetOrbitalTransitCruise(false, $"{port}_port", 0f);
                 Assert.AreSame(surface, Of("CeresGlobe").GetTexture("_BaseMap"), "she is there now");
             }
+        }
+
+        [Test]
+        public void AShipThatLeavesTheLaneKeepsTheBodyThatSheLeft()
+        {
+            var catalog = Planets();
+            var space = Stage(catalog);
+            space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.07f, "Aitken Highport");
+            space.SetOrbitalTransitCruise(false, string.Empty, 0f);
+            Assert.AreSame(catalog.moonSurfaceTex, Part("CeresGlobe").GetComponent<MeshRenderer>().sharedMaterial.GetTexture("_BaseMap"));
+        }
+
+        [TestCase("ahuna_port", "Ceres Freeport")]
+        [TestCase("Ceres Freeport", "Ahuna Flank")]
+        public void TheCameraThatLooksBackSeesTheBody_AlsoOnATripOnOneBody(string from, string to)
+        {
+            var space = Stage();
+            var behind = Part("CeresGlobe").GetComponent<MeshRenderer>();
+            space.BeginStationDepartureSequence(from, to);
+            for (int s = 0; s < 10; s++)
+            {
+                Assert.IsTrue(behind.enabled, $"{s} s");
+                space.StepDepartureAndCruise(1f);
+            }
+            Assert.IsTrue(space.IsDepartureSequenceActive);
+            space.StepDepartureAndCruise(1f);
+            Assert.IsFalse(space.IsDepartureSequenceActive);
+            Assert.IsFalse(behind.enabled, "now the ball ahead is the only one");
         }
 
         [Test]

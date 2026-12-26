@@ -5415,7 +5415,7 @@ namespace TacSim.Core
                 _arrivalTimeUntold = false;
                 SpaceStage?.EndFlight();
                 Hud?.Overlays?.ClearSpaceCombatTally();
-                SpaceStage?.SetOrbitalTransitCruise(false, string.Empty, 0f);
+                SpaceStage?.SetOrbitalTransitCruise(false, TradeState?.ShipDockedPort, 0f);
                 ShipInterior?.ApplyVoyageTransitToHolotank(false, string.Empty, string.Empty, 0f);
                 if (CameraRig != null)
                     CameraRig.AmbientOrbitalDriftEnabled = false;

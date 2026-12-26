@@ -1794,11 +1794,11 @@ namespace TacSim.Space
         private void SyncTransitCelestialBodies()
         {
             bool inTransit = IsInOrbitalCruiseMode || IsDepartureSequenceActive;
-            // Between two places on one body only the ball ahead is seen: two of them would be the same body twice. Only the
-            // drawing goes off, since the station that the ship left still goes by this ball.
+            // Between two places on one body only the ball ahead is seen: two of them would be the same body twice. While she
+            // leaves, the camera looks back at this one, so it goes off after that. Only the drawing goes off, since the
+            // station that the ship left still goes by this ball.
             bool oneBody = inTransit && _origin.Body.Length > 0 && _origin.Body == _destination.Body;
-            foreach (var part in _originBodyRenderers) part.enabled = !oneBody;
-            // After the passage the ship is where she was going.
+            foreach (var part in _originBodyRenderers) part.enabled = !oneBody || IsDepartureSequenceActive;
             ShowBody(_originBodyRenderers, ref _originBodyShown, inTransit ? _origin.Body : _destination.Body);
             if (!inTransit)
             {
@@ -1871,6 +1871,10 @@ namespace TacSim.Space
             ActiveTransitDustStreakCount = active;
         }
 
+        /// <summary>
+        /// The view of a passage, or its end. At the end `destinationPort` is the port that the ship came to, and empty for a
+        /// ship that left the lane: she keeps the body that she had behind her.
+        /// </summary>
         public void SetOrbitalTransitCruise(bool underWay, string destinationPort, float progress01, string originPort = null)
         {
             if (!underWay)
@@ -1884,6 +1888,7 @@ namespace TacSim.Space
                 _departureElapsedSec = 0f;
                 _transitProgress01 = 0f;
                 _origin = PassageEnd.Nowhere;
+                _destination = _destination.Named((destinationPort ?? string.Empty).Trim());
                 if (_departureStationAnchor != null) _departureStationAnchor.gameObject.SetActive(false);
                 if (_originStationLight != null) _originStationLight.gameObject.SetActive(false);
                 if (_approachStationAnchor != null) _approachStationAnchor.gameObject.SetActive(false);
@@ -1998,8 +2003,9 @@ namespace TacSim.Space
                     IsDestinationApproachActive = _transitProgress01 >= FinalApproachStartProgress01;
                     SyncDestinationApproachStationPose();
                     SyncTransitBeacon();
+                    SyncTransitCelestialBodies();
                     UpdateDrivePlume();
-                    OnStationClearedLineOfSight?.Invoke(TransitDestinationLabel);
+                    if (_origin.HasStation) OnStationClearedLineOfSight?.Invoke(TransitDestinationLabel);
                 }
             }
             else if (IsInOrbitalCruiseMode)
