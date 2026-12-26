@@ -646,6 +646,12 @@ namespace TacSim.Tests
                 Asked();
                 _coord.SimulateServerSystemLineForTests(line);
                 Assert.IsTrue(Asked(), line);
+                // The order can be on its way still, and then this map does not have it.
+                Map("null");
+                _server.Client.PumpMainThread();
+                StringAssert.DoesNotStartWith("Rig 1 is", Next());
+                _coord.SimulateServerSystemLineForTests("Done.");
+                Assert.IsTrue(Asked(), "once more when the server has done it");
                 Map($@"{{ ""kind"": ""{kind}"", ""due_ic"": 900 }}");
                 _server.Client.PumpMainThread();
             }

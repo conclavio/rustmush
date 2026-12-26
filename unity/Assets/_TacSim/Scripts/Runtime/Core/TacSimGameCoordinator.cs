@@ -6357,7 +6357,8 @@ namespace TacSim.Core
             // What another person wrote stays off the walls: it can be a letter.
             if (playerText) return;
             // The answer to each order of a rig begins so. No `tv.status` says that a scan or a sounding has begun, and the map does.
-            if (plainLine != null && plainLine.StartsWith("Rig ", StringComparison.Ordinal)) AskQuestReadings();
+            // That answer can come before the act is on the map. `Done.` comes after.
+            if (plainLine != null && (plainLine.StartsWith("Rig ", StringComparison.Ordinal) || plainLine == "Done.")) AskQuestReadings();
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
         }
