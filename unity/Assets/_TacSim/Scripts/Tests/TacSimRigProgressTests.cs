@@ -310,6 +310,24 @@ namespace TacSim.Tests
         private const string Unloads = @"{ ""kind"": ""unload"", ""started_ic"": 10600, ""due_ic"": 11200 }";
 
         [Test]
+        public void WhoWalksToAnotherDeckStaysThere_UntilTheNextOrderToARig()
+        {
+            OnThePadWithTwoRigs();
+            void Map() => _server.Reply(99, JsonNode.Parse($@"{{ ""t"": ""panel"", ""d"": {{ ""feed"": ""site.map"", ""kind"": ""keyframe"", ""data"": {TacSimEditModeTests.ReadRustFixtureJson("site_map_512_drive.json")} }} }}"));
+            void MapComes() { Map(); _server.Client.PumpMainThread(); }
+            MapComes();
+            Assert.IsTrue(_coord.SurfaceStage.IsExcursionActive, "the rig is out, and nobody has walked away");
+            Aboard("bridge", "pad", rigs: @"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""bay"" }]");
+            Assert.IsFalse(_coord.SurfaceStage.IsExcursionActive);
+            RigSays(1, "out", TacSimRigProgressTests.Cycle);
+            MapComes();
+            Assert.IsFalse(_coord.SurfaceStage.IsExcursionActive, "a frame does not take the player from the bridge");
+            _coord.ExecutePlayerCommand("+tv/1 scan go");
+            MapComes();
+            Assert.IsTrue(_coord.SurfaceStage.IsExcursionActive, "their own order does");
+        }
+
+        [Test]
         public void EachRigThatWorksHasABar_ThatFillsByItself_OnEveryDeck()
         {
             float was = Time.unscaledTime;

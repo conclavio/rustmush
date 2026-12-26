@@ -5293,6 +5293,7 @@ namespace TacSim.Core
             Hud.AppendLogLine(echo);
             if (Hud.IsModalOpen) Hud.AppendModalResponseLine(echo, resetPreviousResponses: true);
 
+            if (cmd.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && cmd.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) _walkedFromTheGround = false;
             OnCommandDispatched?.Invoke(cmd);
 
             if (_ws != null && _ws.IsConnected)
@@ -5640,7 +5641,10 @@ namespace TacSim.Core
                 if (ArenaStage != null && ArenaStage.IsArenaActive)
                     ArenaStage.ExitArena();
                 if (SurfaceStage != null && SurfaceStage.IsExcursionActive && (resolvedComp != "bay" || !SurfaceStage.RigOnGround))
+                {
+                    _walkedFromTheGround = SurfaceStage.RigOnGround;
                     ReconcileSurfaceExcursionEnded();
+                }
 
                 bool wasAboard = _isAboardShip;
                 bool firstSync = _awaitingInitialRoomSync;
@@ -6652,7 +6656,8 @@ namespace TacSim.Core
                     {
                         SurfaceStage.ApplySiteMapFrame(data);
                         var youArr = data["you"].AsArray();
-                        if (!SurfaceStage.IsExcursionActive && SurfaceStage.RigOnGround && youArr != null && youArr.Count >= 2)
+                        if (!SurfaceStage.RigOnGround) _walkedFromTheGround = false;
+                        if (!SurfaceStage.IsExcursionActive && SurfaceStage.RigOnGround && !_walkedFromTheGround && youArr != null && youArr.Count >= 2)
                             EnterPlanetarySurfaceStage();
                         else if (SurfaceStage.IsExcursionActive && (!SurfaceStage.RigOnGround || youArr == null || youArr.Count < 2))
                             ReconcileSurfaceExcursionEnded();
@@ -6834,6 +6839,12 @@ namespace TacSim.Core
                 q["family"] = JsonNode.FromString(family);
             _ws.SendPanelSubscribe("site.map", q);
         }
+
+        /// <summary>
+        /// The player walked to another deck while a rig is out. The view of the ground then opens again only with their next
+        /// order to a rig, and not with each frame that tells what the rig does.
+        /// </summary>
+        private bool _walkedFromTheGround;
 
         private void EnterPlanetarySurfaceStage()
         {
