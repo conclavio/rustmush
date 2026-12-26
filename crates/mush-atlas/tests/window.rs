@@ -1977,12 +1977,13 @@ fn a_window_shows_nobody_whom_a_look_would_not_show() {
     let mut all = modules();
     all.push(Box::new(cloak.clone()));
     let mut tw = TestWorld::with_modules(all);
-    let shop = room_named(&tw, "Coffee Shop");
+    // Both are outside, so the two rooms are on one surface.
+    let yard = room_named(&tw, "Forecourt & Bus Stop");
     let backlot = room_named(&tw, "Backlot");
-    tw.world_mut().move_to(GOD, shop).expect("staff");
-    let (domain, _) = open_over(&mut tw, GOD, &format!("#{},#{}", shop.0, backlot.0));
+    tw.world_mut().move_to(GOD, yard).expect("staff");
+    let (domain, _) = open_over(&mut tw, GOD, &format!("#{},#{}", yard.0, backlot.0));
     let [rae, kit] = ["Rae", "Kit"].map(|name| tw.spawn_player(name));
-    for (who, room) in [(GOD, shop), (rae, shop), (kit, backlot)] {
+    for (who, room) in [(GOD, yard), (rae, yard), (kit, backlot)] {
         tw.world_mut().move_to(who, room).expect("to the room");
         with_ctx(&mut tw, GOD, move |ctx| {
             mush_atlas::window::place_in_room(ctx, domain, who, room, None)
@@ -1995,13 +1996,6 @@ fn a_window_shows_nobody_whom_a_look_would_not_show() {
             let units = frame["units"].as_array().expect("units");
             units.iter().any(|u| u["name"] == "Kit")
         };
-        // The backlot is outside, and the shop is a floor of a building.
-        let st = tw.world_mut().module_state_mut::<AtlasState>();
-        let windows = &mut st.expect("atlas").windows;
-        let mut surfaces = windows.open[&domain.0].frame.surfaces.iter();
-        let ground = surfaces.position(|s| *s == mush_atlas::SurfaceRef::Ground);
-        let ground = ground.expect("the ground");
-        windows.viewer_floor.insert(viewer, ground);
         let events = tw.run(viewer, "+map");
         let said = text(tw, &events, viewer).contains("Kit");
         let pushed = panel_frames(&events, viewer, mush_proto::PanelFrameKind::Keyframe);
