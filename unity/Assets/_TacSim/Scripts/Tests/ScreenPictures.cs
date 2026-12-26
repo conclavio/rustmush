@@ -323,6 +323,8 @@ namespace TacSim.Tests
                 }),
             },
             new ScreenPicture { Id = "space-bridge", Room = "underWay", Before = InSpace, At = "ShipHelmSeated", Words = "TAC STATUS", Go = Ways(Press("Take Helm")) },
+            Approach("space-approach-site", "Ahuna Flank"),
+            Approach("space-approach-port", "Stickney Yards"),
             new ScreenPicture
             {
                 Id = "space-docking", Room = "underWay", Before = InSpace, At = "docking", Words = "6-DOF BOW COLLAR ALIGNMENT",
@@ -330,6 +332,22 @@ namespace TacSim.Tests
             },
             new ScreenPicture { Id = "person-vendor", At = "detail", Words = "OKAFOR", Go = Ways(stage => stage.Use(InteractableKind.NpcActor, "Okafor")) },
             new ScreenPicture { Id = "detail-note", At = "detail", Words = "A long hall under a price board", Go = Ways(stage => stage.Use(InteractableKind.RoomDetailPlaque)) },
+        };
+
+        /// <summary>The view from outside the ship, at the end of her passage from Ceres.</summary>
+        private static ScreenPicture Approach(string id, string port) => new ScreenPicture
+        {
+            Id = id, Room = "underWay", At = "ShipHelmSeated", Words = $"FINAL APPROACH (95%)  ·  {port}", Go = Ways(Press("Take Helm")),
+            Before = stage =>
+            {
+                OnTheFirstLeg(stage);
+                var voyage = stage.Server.Frames["port.trade"]["ship"]["voyage"];
+                voyage["destination"] = JsonNode.FromString(port);
+                voyage["leg"] = voyage["legs"] = JsonNode.FromLong(1);
+                voyage["progress_permille"] = JsonNode.FromLong(950);
+                // So long that she comes no nearer while the picture is taken.
+                voyage["eta_real_seconds"] = JsonNode.FromLong(3600);
+            },
         };
 
         private static void InSpace(ScreenStage stage)
