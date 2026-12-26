@@ -2277,9 +2277,14 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
         let entry = format!("{STICKNEY_PACK} {window}");
         assert!(after.contains_key(&entry), "{entry}");
     }
+    // A new quest names the person who gives it, who was there before.
+    let new = after
+        .values()
+        .flatten()
+        .filter(|object| !before.values().flatten().any(|old| old == *object));
     assert_eq!(
         live_objects(&tw),
-        objects + after.values().flatten().count(),
+        objects + new.count(),
         "only a new entry makes an object"
     );
     assert_eq!(location(&tw, visitor), Some(gallery));
@@ -2325,12 +2330,12 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
     );
 }
 
-/// **A running world takes the new order of the guided tour**: a world that holds version 5 changes the
-/// seven quests in place, on the people who gave them before.
+/// **A running world takes the fit-out step of the guided tour**: a world that holds version 6 gets one
+/// more quest and changes the other seven in place, on the people who gave them before.
 #[test]
-fn a_running_world_takes_the_new_order_of_the_tour() {
+fn a_running_world_takes_the_new_step_of_the_tour() {
     const TOUR: &str = "tacsim.quests.guided_onboarding";
-    let old = include_str!("../support/history/guided_onboarding_v5.json");
+    let old = include_str!("../support/history/guided_onboarding_v6.json");
     let mut packs = tacsim::composition::boot_pack_list(true, true).expect("the boot list");
     let slot = packs
         .iter_mut()
@@ -2349,24 +2354,35 @@ fn a_running_world_takes_the_new_order_of_the_tour() {
     let objects = live_objects(&tw);
     let (plan, apply) = plan_and_apply(&mut tw, TOUR);
     assert!(
-        apply.contains(&format!("{TOUR}@{now}: 0 created, 7 updated, 0 retired")),
+        apply.contains(&format!("{TOUR}@{now}: 1 created, 7 updated, 0 retired")),
         "{plan}\n{apply}"
     );
     assert_eq!(live_objects(&tw), objects);
-    let ilse = obj(&tw, CERES_PACK, "npc.oduya");
-    let offers = tw.world().attr(ilse, "quest:definition").expect("quests");
+    let rosalind = obj(&tw, CERES_PACK, "npc.qureshi");
+    let offers = tw
+        .world()
+        .attr(rosalind, "quest:definition")
+        .expect("quests");
     let offers = offers
         .as_json()
         .and_then(|v| v.as_array())
         .expect("several");
-    let stores = offers
-        .iter()
-        .find(|quest| quest["key"] == format!("{TOUR}/quest.guide_02_provisions_fuel"))
-        .expect("the stores step");
-    assert_eq!(
-        stores["prerequisite"]["completed"]["quest"],
-        format!("{TOUR}/quest.guide_07_sell_mined_ore")
-    );
+    for (step, after) in [
+        (
+            "quest.guide_08_preflight",
+            "quest.guide_05_refit_prospector",
+        ),
+        ("quest.guide_06_surface_mining", "quest.guide_08_preflight"),
+    ] {
+        let quest = offers
+            .iter()
+            .find(|quest| quest["key"] == format!("{TOUR}/{step}"))
+            .expect("on Rosalind");
+        assert_eq!(
+            quest["prerequisite"]["completed"]["quest"],
+            format!("{TOUR}/{after}")
+        );
+    }
 }
 
 /// Whether `text` names a verb: a `+` directly followed by an ASCII letter, at any
