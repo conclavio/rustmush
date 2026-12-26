@@ -134,6 +134,7 @@ namespace TacSim.Tests
                     Material shown = suit.sharedMaterials[0];
                     string zone = shown.HasProperty("_To_Texture_Color_1") ? "_To_Texture_Color_1" : "_BaseColor";
                     Assert.AreEqual(look["picture"].Str("suit", string.Empty), Hex(shown.GetColor(zone)));
+                    Assert.AreEqual(catalog.trooperSuitMaterials[0].GetColor("_Emission_Color"), shown.GetColor("_Emission_Color"), "no suit glows");
                 }
             }
             finally
@@ -191,6 +192,47 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(root);
                 UnityEngine.Object.DestroyImmediate(catalog.stellarGirlAstraModular);
                 UnityEngine.Object.DestroyImmediate(catalog.stellarGirlCelesteModular);
+                UnityEngine.Object.DestroyImmediate(catalog);
+            }
+        }
+
+        /// <summary>Some hair of the packs is white with a brown map. The map goes when a color is picked, or the color hardly shows.</summary>
+        [Test]
+        public void HairWithItsColorInTheMap_TakesTheColorOfTheLook()
+        {
+            var root = new GameObject("LooksHairMap");
+            var catalog = ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+            var model = new GameObject("MockTrooper");
+            var brown = new Texture2D(1, 1) { name = "BrownHair" };
+            try
+            {
+                Material Pack(string name, Color own)
+                {
+                    var pack = new Material(UrpMaterialFactory.GetOpaque(name, Color.white, 0.5f, 0.5f)) { name = name };
+                    pack.EnableKeyword("_ALPHATEST_ON");
+                    pack.SetColor("_Root_Color", own);
+                    pack.SetTexture("_Basecolor_Map", brown);
+                    return pack;
+                }
+                var go = new GameObject("SK_TROOPER_F_HAIR_01");
+                go.transform.SetParent(model.transform, false);
+                go.AddComponent<MeshRenderer>().sharedMaterials = new[] { Pack("LooksWhiteHair", Color.white), Pack("LooksGrayHair", Color.gray) };
+                catalog.stellarTrooperFemaleModular = model;
+                var spawner = root.AddComponent<CharacterVisualSpawner>();
+                TacSimAvatarProfile.TryParse(Sample()["looks"].AsArray().Select(l => l.Str("saved", string.Empty)).First(saved =>
+                    TacSimAvatarProfile.TryParse(saved, out var p) && p.Archetype == PlayerAvatarPreset.StellarTrooperFemale), out var profile);
+                spawner.BuildAvatarVisual(catalog, profile);
+                Material[] shown = root.GetComponentsInChildren<MeshRenderer>(true).First(r => r.name == "SK_TROOPER_F_HAIR_01").sharedMaterials;
+                if (!shown[0].HasProperty("_Root_Color")) Assert.Ignore("the hair shader of the packs is not here");
+                Assert.IsTrue(shown.All(m => Hex(m.GetColor("_Root_Color")) == Hex(profile.GetHairRootColor())));
+                Assert.IsNull(shown[0].GetTexture("_Basecolor_Map"));
+                Assert.AreSame(brown, shown[1].GetTexture("_Basecolor_Map"), "a map that goes with a color stays");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(model);
+                UnityEngine.Object.DestroyImmediate(brown);
                 UnityEngine.Object.DestroyImmediate(catalog);
             }
         }

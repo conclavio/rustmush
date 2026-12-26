@@ -93,7 +93,7 @@ namespace TacSim.Editor
                 string.Join("\n", broken);
             if (!allowMissing)
                 throw new BuildFailedException(
-                    message + "\nPut the shaders of these packs into unity/Assets, or pass -AllowMissingShaders / TACSIM_ALLOW_MISSING_SHADERS=1 to build without them.");
+                    message + "\nRun 'TacSim > 1. Import Vertical Slice Assets' again, which unpacks the shaders of the packs, or pass -AllowMissingShaders / TACSIM_ALLOW_MISSING_SHADERS=1 to build without them.");
             Debug.LogWarning(message);
         }
 
@@ -102,8 +102,7 @@ namespace TacSim.Editor
 
         /// <summary>
         /// Imports TextMeshPro's essential resources, in an editor run of its own before the build. Unity's own importer
-        /// does it, because the package holds shaders, which ours refuses. That importer works on after this method
-        /// returns, so start the editor WITHOUT <c>-quit</c>: this ends it.
+        /// does it, as its menu item does. That importer works on after this method returns, so start the editor WITHOUT <c>-quit</c>: this ends it.
         /// </summary>
         public static void ImportTextMeshProBatch()
         {

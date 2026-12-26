@@ -1812,7 +1812,14 @@ namespace TacSim.Character
                 Material baseMat = GetSanitizedMaterialOrSelf(rawBase);
                 var clone = new Material(baseMat) { name = baseMat.name + "_CustomHair" };
                 _ownedCustomMaterials.Add(clone);
-                if (clone.HasProperty("_Root_Color")) clone.SetColor("_Root_Color", rootCol);
+                if (clone.HasProperty("_Root_Color"))
+                {
+                    // Hair that is white by itself has its color in the map, which would darken any other. Its shape is in _Alpha_Map.
+                    Color own = clone.GetColor("_Root_Color");
+                    if (own.r > 0.99f && own.g > 0.99f && own.b > 0.99f && clone.HasProperty("_Basecolor_Map"))
+                        clone.SetTexture("_Basecolor_Map", null);
+                    clone.SetColor("_Root_Color", rootCol);
+                }
                 if (clone.HasProperty("_Tip_Color")) clone.SetColor("_Tip_Color", useOmbre ? tipCol : rootCol);
                 if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", rootCol);
                 if (clone.HasProperty("_Color")) clone.SetColor("_Color", rootCol);
@@ -1837,18 +1844,13 @@ namespace TacSim.Character
                 if (clone.HasProperty("_To_Texture_Color_4")) clone.SetColor("_To_Texture_Color_4", Color.Lerp(suitCol, Color.black, 0.25f));
                 if (clone.HasProperty("_To_Texture_Color_6")) clone.SetColor("_To_Texture_Color_6", trimCol);
                 if (clone.HasProperty("_To_Texture_Color_7")) clone.SetColor("_To_Texture_Color_7", trimCol * 0.85f);
-                if (clone.HasProperty("_Emission_Color")) clone.SetColor("_Emission_Color", trimCol * 0.65f);
+                // _Emission_Color stays black: no suit of the packs has a map of the parts that glow, so all of it would.
                 if (!clone.HasProperty("_To_Texture_Color_1"))
                 {
                     if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", suitCol);
                     if (clone.HasProperty("_Color")) clone.SetColor("_Color", suitCol);
                 }
-                if (clone.HasProperty("_ENABLE_DIRT"))
-                {
-                    clone.SetFloat("_ENABLE_DIRT", weathered ? 1f : 0f);
-                    if (weathered) clone.EnableKeyword("_ENABLE_DIRT");
-                    else clone.DisableKeyword("_ENABLE_DIRT");
-                }
+                SetDirt(clone, weathered);
                 assigned = clone;
             }
 
@@ -1938,6 +1940,15 @@ namespace TacSim.Character
         /// The one material of the pack that takes a color: the custom one, or the white one. Each outfit is painted
         /// on it in its own color, so the suit here is the suit on the web and in the server's line about the look.
         /// </summary>
+        /// <summary>Wears a suit out or cleans it. A build must hold the shader in both states, so it asks here too.</summary>
+        public static void SetDirt(Material suit, bool weathered)
+        {
+            if (!suit.HasProperty("_ENABLE_DIRT")) return;
+            suit.SetFloat("_ENABLE_DIRT", weathered ? 1f : 0f);
+            if (weathered) suit.EnableKeyword("_ENABLE_DIRT");
+            else suit.DisableKeyword("_ENABLE_DIRT");
+        }
+
         private static Material PickSuitMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p)
         {
             if (cat == null) return null;
