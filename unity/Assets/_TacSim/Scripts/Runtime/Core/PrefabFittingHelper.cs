@@ -271,7 +271,8 @@ namespace TacSim.Core
                     bool isUrpCompatible = sh != null &&
                                            sh.isSupported &&
                                            shName != "Hidden/InternalErrorShader" &&
-                                           (shName.StartsWith("Universal Render Pipeline/", StringComparison.Ordinal) ||
+                                           (m.GetTag("RenderPipeline", false) == "UniversalPipeline" ||
+                                            shName.StartsWith("Universal Render Pipeline/", StringComparison.Ordinal) ||
                                             shName.StartsWith("Shader Graphs/", StringComparison.Ordinal) ||
                                             shName.StartsWith("Sprites/", StringComparison.Ordinal) ||
                                             shName.StartsWith("UI/", StringComparison.Ordinal) ||
