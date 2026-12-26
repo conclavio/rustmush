@@ -456,6 +456,34 @@ the store (*Redeploy*, above); this one flushes it, for a delta the old store
 cannot take or a world that is to start again. Every player is disconnected and
 the world is gone, so it is run only on the owner's word, each time.
 
+**The one command.** [`scripts/redeploy.sh`](../scripts/redeploy.sh) runs all of it, the
+**Unity client** included, from the Windows machine that has the Unity editor and
+the bought model packs:
+
+```bash
+git fetch origin && git switch --detach origin/main     # a checkout with nothing else in it
+PACKS=<the folder of the packs> scripts/redeploy.sh --wipe --dry-run dev1 dev2   # what runs, whose accounts
+PACKS=<the folder of the packs> scripts/redeploy.sh --wipe dev1 dev2
+```
+
+It builds the servers on the box and the client on the machine at the same time.
+Nothing live changes until both are good. Then it backs up, wipes and cuts over
+each instance, uploads the client to `/opt/rustmush/clients`, waits for the
+bring-ups, and checks that each instance runs the commit and offers a client of
+the same commit. The client goes with every redeploy because one built apart from
+it, from a fresh checkout, went out on 2026-12-25 without its lettering and
+shaders. The recipe imports the packs again when the importer has changed, and the
+build stops when a shader or the lettering is missing. A stopped run is taken up again with
+`FROM=cutover`, `FROM=client` or `FROM=verify`; the head of the script says what
+each skips. The upload keeps the five newest clients of a platform.
+
+A redeploy that **keeps** the store (*Redeploy*, above) sends the client with
+`scripts/release-unity-client.ps1 -PackFolder <packs> -DeployTarget
+root@conclav.io:/opt/rustmush/clients -SshPort 2222 -IdentityFile <key>`, from a
+checkout at the deployed commit.
+
+The rest of this section is what the command does, step by step.
+
 The three on-box steps are scripts in [`redeploy/`](redeploy/), run as root and
 named by the instance (`dev1`, `dev2`, ...: `/opt/rustmush/<n>`,
 `deploy/<n>-split/`): [`stage-build.sh`](redeploy/stage-build.sh),
