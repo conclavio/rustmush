@@ -1237,6 +1237,9 @@ export function resolveLocalStationQuestTarget(
   return berth ? { roomEntry: berth.entryId, isBoardingTarget: true } : null;
 }
 
+/** How far a room is, in words: "1 room" or "3 rooms". */
+export const roomsAway = (hops: number): string => (hops === 1 ? "1 room" : `${hops} rooms`);
+
 export function computeNextQuestExitBreadcrumb(
   pack: AtlasNeighborhoodPack | null | undefined,
   currentRoomEntry: string | null | undefined,
