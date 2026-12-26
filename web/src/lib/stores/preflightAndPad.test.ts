@@ -14,6 +14,7 @@ import {
   extractActiveTradeNeeds,
   extractQuestSuggestedAction,
   extractSurfaceMiningPrepActions,
+  formatQuestHoldReadinessSummary,
   GUIDED_TOUR_KEYS,
   isMiningSite,
   QuestsStore,
@@ -213,6 +214,17 @@ describe("the rule of the pad", () => {
         expect(word).not.toMatch(/ashore|disembark|refuel|restock/i);
       }
     }
+  });
+
+  it("asks for a rig that is out first, also with ore in the hold", () => {
+    const hold = { ...HOLD, cargoKg: 1_000, cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }] };
+    const says = (rigs: ShipRig[]) => {
+      const store = onPad(MINED, rigs);
+      const { tag, ready } = formatQuestHoldReadinessSummary(store.trackedQuest, hold)!;
+      return [tag, ready, resolveQuestShipTargetCompartment(store.active, null, null, true, null, hold)];
+    };
+    expect(says(OUT)).toEqual(["[RECOVER RIG FIRST]", false, "bay"]);
+    expect(says(BAY)).toEqual(["[ORE HOLD READY]", true, "bridge"]);
   });
 
   it("says why she flies home without a rig", () => {

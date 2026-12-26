@@ -169,6 +169,17 @@ export function evaluateRefitHoldReadiness(
 /** The command that brings a rig home (53a B-469). The quest itself speaks of rig 1. */
 export const recoverRigCommand = (slot: number | null | undefined): string => `+tv/${slot ?? 1} recover go`;
 
+/**
+ * Where the mined ore is, with `held` tonnes of it in the hold: true in the hold, false in a rig to recover first, null
+ * before the mining and once the ore is gone. The terminal's twin is `ore_stowed`.
+ */
+export function oreStowed(mining: QuestSurfaceMiningStatus | null, held: number): boolean | null {
+  if (!mining?.mineDone) return null;
+  // From a pad she does not lift with a rig out, whatever lies in the hold.
+  if (held >= 1 && !(mining.onPad && mining.recoverRig)) return true;
+  return mining.recoverRig ? false : null;
+}
+
 export function extractSurfaceMiningPrepActions(
   mining: QuestSurfaceMiningStatus | null,
   rigSlot?: number,
@@ -441,8 +452,8 @@ export function formatQuestHoldReadinessSummary(
       }
     }
     const targetQty = 1;
-    const ready = currentQty >= targetQty;
-    const recover = mining.recoverRig;
+    const recover = oreStowed(mining, currentQty) === false;
+    const ready = currentQty >= targetQty && !recover;
     const label = mining.targetOreSlug.replaceAll("_", " ").toUpperCase();
     const primary: QuestStowageReadiness = {
       commoditySlug: mining.targetOreSlug,

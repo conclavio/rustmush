@@ -97,6 +97,28 @@ it("flies home for a rig when none is aboard", () => {
   expect(document.body.textContent).toContain("No rig aboard. Lease one in the Exchange Hall at Ceres.");
 });
 
+it("asks for a rig that is out before the flight home, also with ore in the hold", () => {
+  const shown = (state: string) => {
+    const { app } = landed("bridge", [{ slot: 1, state }], 3);
+    app.tacsim.ambient.ownStowage = {
+      cargoKg: 1000, cargoMaxKg: 40_000, cargoL: 0, cargoMaxL: 0, propellantKg: 9000, propellantMaxKg: 90_000, provisionsCrewDays: 9, provisionsMaxCrewDays: 90,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    };
+    app.tacsim.view3dOpen = true;
+    app.tacsim.sitAtBridgeHelm();
+    app.paletteQuery("/");
+    render(QuestTrackerPanel, { props: { app, onCmd: vi.fn() } });
+    render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    const depart = screen.getByRole<HTMLButtonElement>("button", { name: /^(Recover Rig First|Depart →.*)$/ });
+    const tag = /\[RECOVER RIG FIRST\]|\[ORE HOLD READY\]/.exec(document.body.textContent ?? "")?.[0];
+    const says = [tag, depart.disabled, app.paletteEntries.some((e) => e.questAction?.kind === "step" && e.questAction.command === "+ship/plan ceres")];
+    cleanup();
+    return says;
+  };
+  expect(shown("out")).toEqual(["[RECOVER RIG FIRST]", true, false]);
+  expect(shown("bay")).toEqual(["[ORE HOLD READY]", false, true]);
+});
+
 it("seals the hatch of the walk, which leads to the bay", () => {
   const stage = new TacsimStage3D(document.createElement("canvas"), {
     onSendCommand: () => {}, onPhysicalLocationChanged: () => {}, onFocusedPromptChanged: () => {}, onInteractableTriggered: () => {},

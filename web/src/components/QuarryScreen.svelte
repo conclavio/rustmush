@@ -69,6 +69,7 @@
     extractSurfaceMiningPrepActions,
     inferStationPortFromRoomEntry,
     normalizeGoodSlug,
+    oreStowed,
     resolveOriginPortRestockNeed,
     tourStep,
   } from "$lib/stores/quests.svelte";
@@ -265,10 +266,9 @@
   });
 
   const questMiningHoldState = $derived.by((): "stowed" | "recover" | null => {
-    if (!questMining?.mineDone || questMiningHoldQty === null) return null;
-    const recover = questMining.recoverRig ? "recover" : null;
-    // She does not lift with a rig out, whatever lies in the hold.
-    return questMiningHoldQty > 0 && !(padStep && recover) ? "stowed" : recover;
+    if (questMiningHoldQty === null) return null;
+    const stowed = oreStowed(questMining, questMiningHoldQty);
+    return stowed === null ? null : stowed ? "stowed" : "recover";
   });
 
   // The passage of a ship that has left is no news, so nobody asks for it.

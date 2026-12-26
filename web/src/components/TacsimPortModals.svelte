@@ -62,6 +62,7 @@
     formatTradeNeedVenueHint,
     matchesQuestTradeRow,
     normalizeGoodSlug,
+    oreStowed,
     resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
@@ -1639,10 +1640,8 @@
     return { portId: inferred, portLabel: portRef(inferred)?.name ?? inferred };
   });
   const questMiningHoldState = $derived.by((): "stowed" | "recover" | null => {
-    if (!questMining?.mineDone) return null;
-    const recover = questMining.recoverRig ? "recover" : null;
-    // She does not lift with a rig out, whatever lies in the hold.
-    return questMiningHoldQty > 0 && !(padStep && recover) ? "stowed" : recover;
+    const stowed = oreStowed(questMining, questMiningHoldQty);
+    return stowed === null ? null : stowed ? "stowed" : "recover";
   });
   const portDockingActive = $derived(
     isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),

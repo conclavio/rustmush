@@ -22,6 +22,7 @@
     inferStationPortFromRoomEntry,
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
+    oreStowed,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestShipTargetCompartment,
@@ -672,10 +673,9 @@
     }
     return total;
   });
-  const questRecoverRigFirst = $derived(
-    Boolean(questMining?.recoverRig) && step6OreHeldQty !== null && step6OreHeldQty < 1,
-  );
-  const questOreHoldReady = $derived(step6OreHeldQty !== null && step6OreHeldQty >= 1);
+  const questOreStowed = $derived(step6OreHeldQty === null ? null : oreStowed(questMining, step6OreHeldQty));
+  const questRecoverRigFirst = $derived(questOreStowed === false);
+  const questOreHoldReady = $derived(questOreStowed === true);
   const effectiveRoomMarkers = $derived.by(() => {
     const raw = app.quests?.roomMarkers ?? [];
     if (!questRecoverRigFirst) return raw;
