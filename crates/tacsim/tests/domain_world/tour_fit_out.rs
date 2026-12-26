@@ -312,6 +312,36 @@ fn a_rig_that_cannot_work_and_a_license_that_lapsed_meet_nothing() {
     no_refused_writes(&rig.tw);
 }
 
+/// **A license that cannot be read is refused by the step, and the log is not filled with it**: the
+/// feed asks on every port tick, and the mark over the contact each time it is drawn.
+#[test]
+fn a_license_that_cannot_be_read_fills_no_log() {
+    let mut rig = stocked();
+    let (actor, _) = prospector(&mut rig, "DarkBook", 868, "Dark Book");
+    let npc = rosalind(&mut rig);
+    accept(&mut rig, actor, npc, PREFLIGHT);
+    visit(&mut rig, actor, npc);
+    let key = tacsim::port::licence::licence_key(rig.oracle.0.lock().unwrap()[&actor]);
+    rig = reboot_editing(rig, key.as_str(), &[actor], |doc| {
+        *doc = json!("unreadable")
+    });
+
+    let log = crate::error_log::Capture::default();
+    let dispatch = crate::error_log::capture_dispatch(log.clone());
+    let _guard = tracing::dispatcher::set_default(&dispatch);
+    pump(&mut rig);
+    assert!(!met(&shown(&mut rig, actor)["active"][0])[0]);
+    let _ = support::mark_over(&mut rig.tw, actor, npc);
+    let check = format!("+quest/check #{}={PREFLIGHT}", npc.0);
+    let (out, queued) = command(&mut rig, actor, &check);
+    assert!(
+        queued.is_empty() && out.contains(tacsim::port::licence::LICENCE_BOOKS_DARK),
+        "{out}"
+    );
+    let log = log.text();
+    assert!(!log.contains("unreadable license"), "{log}");
+}
+
 /// **A pilot past the fit-out is not sent back to it**: the lists do not offer it while they hold the
 /// mining step or have done it. `+quest/offer` still shows it.
 #[test]
