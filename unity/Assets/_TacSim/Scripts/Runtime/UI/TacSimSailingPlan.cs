@@ -53,11 +53,13 @@ namespace TacSim.UI
         public long? ForecastsInSecs;
         /// <summary>Whether a new step can be filed.</summary>
         private PortGateButton _file;
+        /// <summary>It may lack what was filed since.</summary>
+        private bool _old;
 
         /// <summary>What the section says of the plan. Before there is an answer, nothing can be filed.</summary>
         internal static TacSimSailingPlan Read(PortSectionView view)
         {
-            var plan = new TacSimSailingPlan();
+            var plan = new TacSimSailingPlan { _old = view.Old };
             if (view.State != PortSectionState.Data) return plan;
             var rows = view.Data["rows"].AsArray();
             var ship = rows?.FirstOrDefault(row => row.Bool("is_commanded"));
@@ -107,8 +109,13 @@ namespace TacSim.UI
                 Steps.Add(ReadStep(filed, rows, i, now));
         }
 
-        /// <summary>Whether a new departure would begin at this berth: the plan was read, and none is on it yet.</summary>
-        internal bool LeavesNext => Free.HasValue && !Steps.Exists(step => step.What.Str("kind") == "depart");
+        /// <summary>
+        /// Whether a new departure on it would leave this berth at once. False when the plan stands still or has another order
+        /// first. Null when it would begin at another berth, or when nobody can say.
+        /// </summary>
+        internal bool? LeavesAtOnce =>
+            _old || !Free.HasValue || Steps.Exists(step => step.What.Str("kind") == "depart") ? (bool?)null
+            : Steps.Count == 0 && (State.Length == 0 || State == "running");
 
         /// <summary>What a move does that puts <paramref name="row"/> first, or nothing when it is no departure.</summary>
         private static string LeavesFirst(JsonNode row) =>

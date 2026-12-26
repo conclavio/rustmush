@@ -27,9 +27,10 @@ namespace TacSim.World
         public bool HasHour;
         /// <summary>It goes on the sailing plan, and does not take her out now.</summary>
         public bool Filed;
-        /// <summary>Of a plan: the name of the port, and whether it is the first order.</summary>
+        /// <summary>The name of the port, of a plan.</summary>
         public string Name = string.Empty;
-        public bool First;
+        /// <summary>No order of the plan to file comes before it.</summary>
+        public bool First = true;
 
         /// <summary>The voyage of `+ship/undock`, `+ship/lift` or `+ship/order depart`, or null for any other line.</summary>
         public static TacSimDeparting Of(string line)
@@ -95,9 +96,10 @@ namespace TacSim.World
         /// <summary>
         /// What a player reads before the second press of a departure (Q-53-7, the owner's ruling of 2026-12-26): where she
         /// goes, how long it takes, when she is there, and what it takes. The second press matches the command and not these
-        /// figures. Nothing while the port or the time is unknown, and the question never waits for it.
+        /// figures. When she does not leave <paramref name="atOnce"/>, nobody can say when she arrives, and the orders before it
+        /// can change her load. Nothing while the port or the time is unknown, and the question never waits for it.
         /// </summary>
-        public string LeavingWords(DateTime nowUtc, bool hasHour)
+        public string LeavingWords(DateTime nowUtc, bool hasHour, bool atOnce)
         {
             if (ToName.Length == 0 || Time.Length == 0) return string.Empty;
             var there = nowUtc.AddSeconds(IcSecs.Value / (double)TacSim.UI.TacSimVoidOffer.IcRate);
@@ -106,8 +108,8 @@ namespace TacSim.World
             var takes = new List<string>();
             if (BurnT.HasValue && TankT.HasValue) takes.Add($"{BurnT} of {TankT} t of fuel");
             if (CrewDays.HasValue && StoresDays.HasValue) takes.Add($"{CrewDays} of {StoresDays} d of provisions");
-            return $"{ToName}: {Time}" +
-                   (hasHour ? "." : $", there about {there.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC {day}.") +
+            return $"{(atOnce ? string.Empty : "At her load now: ")}{ToName}: {Time}" +
+                   (hasHour || !atOnce ? "." : $", there about {there.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC {day}.") +
                    (takes.Count > 0 ? $" Takes {string.Join(" and ", takes)}." : string.Empty) +
                    (DutyText.Length > 0 ? $" Duty about {DutyText}." : string.Empty);
         }
@@ -276,10 +278,13 @@ namespace TacSim.World
         /// The line of figures under the question before <paramref name="voyage"/>, or nothing. A departure for the plan has them
         /// only when it is the next one, since those of this berth would be of another leg. Reading it also asks for it.
         /// </summary>
-        internal string Leaving(TacSimDeparting voyage, bool leavesNext) =>
-            voyage == null || _trade.HasPassage || (voyage.Filed && !leavesNext)
-                ? string.Empty
-                : View(voyage.To, voyage.Via, voyage.Throttle).Passage.LeavingWords(DateTime.UtcNow, voyage.HasHour);
+        /// <param name="leavesAtOnce"><see cref="TacSim.UI.TacSimSailingPlan.LeavesAtOnce"/> of the filed plan.</param>
+        internal string Leaving(TacSimDeparting voyage, bool? leavesAtOnce)
+        {
+            if (voyage == null || _trade.HasPassage || (voyage.Filed && leavesAtOnce == null)) return string.Empty;
+            bool atOnce = !voyage.Filed || (voyage.First && leavesAtOnce == true);
+            return View(voyage.To, voyage.Via, voyage.Throttle).Passage.LeavingWords(DateTime.UtcNow, voyage.HasHour, atOnce);
+        }
 
         /// <summary>The command for the voyage that <see cref="To"/> tells of. A window without a ship has none picked.</summary>
         public static string Command(TacSimTradeAndShipState trade, string verb, string port) => trade?.Passages.Command(verb, port) ?? $"{verb} {port}";

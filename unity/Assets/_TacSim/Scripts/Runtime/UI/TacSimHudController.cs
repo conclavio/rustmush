@@ -10253,7 +10253,7 @@ namespace TacSim.UI
             if (_hullsView.Data != null)
                 cards.InsertRange(0, TacSimVoyageLegs.Cards(_hullsView.Data, _hullsView.Frame, TacSimTravelFeeds.SecondsSince(_hullsView.Frame, Time.unscaledTime)));
             if (_drawLegsAt < float.MaxValue) _drawLegsAt = Time.unscaledTime + 1f;
-            cards.InsertRange(0, PlanDraft.Cards(_boundTradeState.Passages.Leaving(PlanDraft.Leaves, SailingPlan.LeavesNext)));
+            cards.InsertRange(0, PlanDraft.Cards(_boundTradeState.Passages.Leaving(PlanDraft.Leaves, SailingPlan.LeavesAtOnce)));
             _sailingPlanRows.Draw(cards, _hullsView.Notice);
             _sailingOrdersCardsPanel.SetActive(true);
         }

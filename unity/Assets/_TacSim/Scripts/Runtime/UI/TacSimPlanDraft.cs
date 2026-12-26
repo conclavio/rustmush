@@ -283,9 +283,7 @@ namespace TacSim.UI
             var cards = new List<TacSimActCard>();
             _boxes.Clear();
             if (!IsOpen) return cards;
-            // What is bought first changes what the voyage takes.
-            if (figures.Length > 0) figures = $"\n{(Leaves.First ? string.Empty : "At her load now: ")}{figures}";
-            var head = new TacSimActCard($"<color=#FFDF9E><b>TO FILE: {Esc(Label)}</b></color>\n{Esc(Words + figures)}");
+            var head = new TacSimActCard($"<color=#FFDF9E><b>TO FILE: {Esc(Label)}</b></color>\n{Esc($"{Words}\n{figures}".TrimEnd())}");
             if (CanFile) head.Acts.Add(new TacSimAct { Label = Answer.Departs ? "Confirm Departure" : $"File All {Orders.Count}", Local = File });
             else if (State != Stage.Filed && !IsBusy) head.Acts.Add(new TacSimAct { Label = "Check", Local = Check });
             head.Acts.Add(new TacSimAct { Label = State == Stage.Filed ? "Close" : "Drop", Local = Close });

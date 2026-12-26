@@ -77,7 +77,7 @@ namespace TacSim.Tests
             foreach (var one in cases)
             {
                 var now = System.DateTimeOffset.FromUnixTimeSeconds(one.Long("now_utc")).UtcDateTime;
-                Assert.AreEqual(one.Str("leaves"), Read(Sampled(one)).LeavingWords(now, one.Bool("has_hour")), one.Str("name"));
+                Assert.AreEqual(one.Str("leaves"), Read(Sampled(one)).LeavingWords(now, one.Bool("has_hour"), !one.ContainsKey("at_once") || one.Bool("at_once")), one.Str("name"));
             }
         }
 
@@ -136,12 +136,24 @@ namespace TacSim.Tests
         public void ADepartureForThePlan_HasTheFiguresOfThisBerth_OnlyWhenItIsTheNextOne()
         {
             _trade.Passages.Follow(_server.Client.PortFeeds);
-            string Said(string line, TacSimSailingPlan plan) => _trade.Passages.Leaving(TacSimDeparting.Of(line), plan.LeavesNext);
+            string Said(string line, TacSimSailingPlan plan) => _trade.Passages.Leaving(TacSimDeparting.Of(line), plan.LeavesAtOnce);
             var free = TacSimSailingPlan.Read(HullsFeed.With());
             Assert.IsEmpty(Said("+ship/undock ceres", free), "nothing was answered yet");
             Pass(300);
             var leaves = HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Depart("isidis"), "stickney"));
             StringAssert.StartsWith("Ceres Freeport: ", Said("+ship/order depart ceres", free));
+            StringAssert.Contains("there about", Said("+ship/order depart ceres", HullsFeed.Read("running")));
+            foreach (var later in new[] { HullsFeed.Read("paused"), HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Buy("metals", 2), "stickney")) })
+            {
+                StringAssert.StartsWith("At her load now: Ceres Freeport: ", Said("+ship/order depart ceres", later));
+                StringAssert.DoesNotContain("there about", Said("+ship/order depart ceres", later), "nobody can say when she leaves");
+                StringAssert.Contains("there about", Said("+ship/undock ceres", later));
+            }
+            var second = TacSimDeparting.Of("+ship/order depart ceres");
+            second.First = false;
+            StringAssert.StartsWith("At her load now: ", _trade.Passages.Leaving(second, free.LeavesAtOnce));
+            var old = TacSimSailingPlan.Read(HullsFeed.With().AsOld(0, null));
+            Assert.IsEmpty(Said("+ship/order depart ceres", old), "a departure may have been filed since");
             StringAssert.StartsWith("Ceres Freeport: ", Said("+ship/undock ceres", leaves));
             Assert.IsEmpty(Said("+ship/order depart ceres", leaves));
             Assert.IsEmpty(Said("+ship/order depart ceres", new TacSimSailingPlan()), "the plan was not read yet");
