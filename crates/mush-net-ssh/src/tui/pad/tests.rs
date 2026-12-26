@@ -1,6 +1,8 @@
 //! What the tour tells a player to do next, from the fit-out to the pad and home, by the words of the shipped quests. The
 //! twin of the web is `preflightAndPad.test.ts`.
 
+#![cfg(test)]
+
 use serde_json::{Value, json};
 
 use super::super::action_bar::{

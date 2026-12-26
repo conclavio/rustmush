@@ -8712,7 +8712,7 @@ impl TuiApp {
                 Style::default().fg(Color::Cyan),
             ));
             let show_prep_hint =
-                qm.pad.is_none() && !qm.mine_done || (qm.recover_rig && ore_qty_opt.is_none());
+                qm.pad.is_none() && (!qm.mine_done || (qm.recover_rig && ore_qty_opt.is_none()));
             let recover_hint =
                 format!("Next: Recover Rig ({})", self.quests_snap.recover_command());
             let pad_hint = qm

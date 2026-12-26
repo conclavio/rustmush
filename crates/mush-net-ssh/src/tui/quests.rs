@@ -139,7 +139,7 @@ pub struct ActiveQuest {
     pub can_check_now: bool,
     pub can_finish_now: bool,
     /// The rig that the last `tv.status` of each puts outside the bay, the lowest number of several.
-    /// Not in the quest frame: [`QuestsSnapshot::observe_rig_status`] fills it.
+    /// Not in the quest frame: [`QuestsSnapshot::set_ship`] fills it.
     pub rig_out: Option<u8>,
     /// What is known of the player's ship. Not in the quest frame: [`QuestsSnapshot::set_ship`] fills it.
     pub ship: Arc<QuestShip>,
@@ -1525,9 +1525,7 @@ impl QuestsSnapshot {
                 _ => {}
             }
         }
-        if scan_done.or(sound_done).or(mine_done).is_none() {
-            return None;
-        }
+        scan_done.or(sound_done).or(mine_done)?;
         if ore_slug.is_empty() {
             ore_slug = "carbon_ore";
         }
