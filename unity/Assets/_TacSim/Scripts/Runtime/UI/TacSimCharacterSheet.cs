@@ -1419,7 +1419,7 @@ namespace TacSim.UI
                             done++;
                     }
                     int stepNo = TacSimQuestJournal.GuidedStepNumber(activeQuest.Key);
-                    string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                    string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
                     string prog = activeQuest.Checkpoints.Count > 0 ? $" ({done}/{activeQuest.Checkpoints.Count})" : string.Empty;
                     bool hasHold = _questJournal.TryGetQuestHoldReadinessSummary(activeQuest, out string holdSummary, out bool holdReady);
                     bool recoverRigFirst = hasHold && holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
@@ -1502,7 +1502,7 @@ namespace TacSim.UI
                 {
                     var topOffer = _questJournal.GetPrioritizedAvailableOffer() ?? qPanel.Available[0];
                     int offerStepNo = TacSimQuestJournal.GuidedStepNumber(topOffer.Key);
-                    string offerStepTag = offerStepNo > 0 ? $" [Step {offerStepNo}/7]" : string.Empty;
+                    string offerStepTag = TacSimQuestJournal.StepSuffix(offerStepNo);
                     string extraTag = qPanel.Available.Count > 1 ? $" (+{qPanel.Available.Count - 1} more)" : string.Empty;
                     sb.AppendFormat("<color=#FFDD44><b>QUEST AVAILABLE:</b></color> <b>{0}</b>{1}{2}  |  Completed: {3}\n",
                         MushProtocol.EscapeUnityRichText(topOffer.Title),
@@ -1512,8 +1512,8 @@ namespace TacSim.UI
                 }
                 else if (_questJournal.TryGetNextGuidedOffer(out var nextOffer))
                 {
-                    sb.AppendFormat("<color=#FFDD44><b>NEXT GUIDED ({0}/7):</b></color> <b>{1}</b> — speak with {2} ({3})  |  Completed: {4}\n",
-                        nextOffer.Step,
+                    sb.AppendFormat("<color=#FFDD44><b>NEXT GUIDED ({0}):</b></color> <b>{1}</b> — speak with {2} ({3})  |  Completed: {4}\n",
+                        TacSimQuestJournal.StepOf(nextOffer.Step),
                         MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel),
                         MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel),
                         MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName),
@@ -1678,7 +1678,7 @@ namespace TacSim.UI
                         if (hasHold || hasPf)
                         {
                             int stepNo = TacSimQuestJournal.GuidedStepNumber(activeQ.Key);
-                            string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                            string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
                             sb.AppendFormat("<color=#FFDD44><b>QUEST LOGISTICS{0}:</b></color> <b>{1}</b>\n",
                                 stepTag,
                                 MushProtocol.EscapeUnityRichText(activeQ.Title));
@@ -1704,8 +1704,8 @@ namespace TacSim.UI
                             : (_trade != null && !string.IsNullOrEmpty(_trade.ActiveVenue) ? _trade.ActiveVenue : _locationName);
                         if (!shipWrecked && !shipDocking && _questJournal.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
                         {
-                            sb.AppendFormat("<color=#FFDD44><b>NEXT GUIDED ({0}/7):</b></color> Sail to <b>{1}</b> (+ship/plan {2}) — {3}\n\n",
-                                nextOffer.Step,
+                            sb.AppendFormat("<color=#FFDD44><b>NEXT GUIDED ({0}):</b></color> Sail to <b>{1}</b> (+ship/plan {2}) — {3}\n\n",
+                                TacSimQuestJournal.StepOf(nextOffer.Step),
                                 MushProtocol.EscapeUnityRichText(nextDest.PortLabel),
                                 MushProtocol.EscapeUnityRichText(nextDest.PortId),
                                 MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel));
@@ -1789,7 +1789,8 @@ namespace TacSim.UI
             {
                 return true;
             }
-            return false;
+            return _trade != null && _trade.IsOnPad &&
+                (cmd.StartsWith("+ship/leave", StringComparison.OrdinalIgnoreCase) || cmd.StartsWith("+market/", StringComparison.OrdinalIgnoreCase));
         }
 
         private void RefreshSpaceFitTab()

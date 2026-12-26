@@ -2033,7 +2033,7 @@ namespace TacSim.UI
                 {
                     _jobsQuestFilterKind = "haul";
                     if (_jobsQuestLabel != null)
-                        _jobsQuestLabel.text = "[★ CORRIDOR CAPTAIN 7/7] Guided Tour Complete — Open corridor freight & survey contracts unlocked";
+                        _jobsQuestLabel.text = $"[★ CORRIDOR CAPTAIN {TacSimQuestJournal.StepOf(TacSimQuestJournal.TourSteps)}] Guided Tour Complete — Open corridor freight & survey contracts unlocked";
                     if (_jobsQuestBtnLabel != null)
                         _jobsQuestBtnLabel.text = "Browse Haulage";
                     if (_jobsQuestBannerBg != null)

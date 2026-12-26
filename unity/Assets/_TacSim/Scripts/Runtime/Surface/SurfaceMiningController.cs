@@ -227,6 +227,57 @@ namespace TacSim.Surface
         private string _cachedHullSiteTitle;
         public bool IsPadVisible => _padRoot != null && _padRoot.gameObject.activeSelf;
 
+        /// <summary>What the map of the whole site said of the ore of the quest. The map around a rig shows one field.</summary>
+        private List<JsonNode> _siteReadings;
+
+        /// <summary>
+        /// Reads the readings of a `site.map` of the whole site. The ground on the stage stays the one around the rig.
+        /// </summary>
+        public void ReadSiteOverview(JsonNode frame)
+        {
+            _siteReadings = frame["site"]["readings"].AsArray();
+            OnSurfaceTelemetryChanged?.Invoke();
+        }
+
+        /// <summary>The ship has left the site, so nothing that was read there is of the ground where she is.</summary>
+        public void ForgetSite()
+        {
+            _siteReadings = null;
+            _lastReadings = null;
+        }
+
+        /// <summary>What is read of the ore of the quest, seen from the addressed rig, or null before the first map.</summary>
+        public TacSimSiteReadings QuestReadings()
+        {
+            if (_siteReadings == null && _lastReadings == null) return null;
+            var ore = (_siteReadings ?? new List<JsonNode>()).Concat(_lastReadings ?? new List<JsonNode>())
+                .Where(reading => reading.Str("family") == QuestTargetFamily && reading.Str("grade") != "barren" && reading.Str("target").Length > 0)
+                .Select(reading => (Rank: GradeRank(reading.Str("grade")) * 4 + GradeRank(reading.Str("grade_low")), Reading: new TacSimSiteReading(reading.Str("target"), MetresFromRig(reading))))
+                .OrderBy(reading => reading.Reading.Metres)
+                .ToList();
+            TacSimSiteReading? First(IEnumerable<(int Rank, TacSimSiteReading Reading)> of) => of.Select(reading => (TacSimSiteReading?)reading.Reading).FirstOrDefault();
+            return new TacSimSiteReadings(
+                AddressedRigSlot,
+                First(ore.OrderByDescending(reading => reading.Rank)),
+                First(ore.Where(reading => TacSimSiteReading.IsPocket(reading.Reading.Target))));
+        }
+
+        /// <summary>How far the nearest pocket is that holds the ore on the map, or null while none is known.</summary>
+        public int? PocketMetres() => _lastReadings?
+            .Where(reading => TacSimSiteReading.IsPocket(reading.Str("target")))
+            .Select(reading => (int?)MetresFromRig(reading)).Min();
+
+        /// <summary>As the server counts it. The map of a whole site counts from the pad, so the client counts again from a rig on the ground.</summary>
+        private int MetresFromRig(JsonNode reading)
+        {
+            var cell = reading["cell"].AsArray();
+            return RigOnGround && cell != null && cell.Count >= 2
+                ? 10 * Math.Max(Math.Abs(cell[0].AsInt() - AuthoritativeSiteCellX), Math.Abs(cell[1].AsInt() - AuthoritativeSiteCellY))
+                : reading.Int("m", 0);
+        }
+
+        private static int GradeRank(string grade) => grade == "rich" ? 3 : grade == "fair" ? 2 : grade == "lean" ? 1 : 0;
+
         public void SetQuestMiningTarget(string oreSlug, string family)
         {
             string normOre = string.IsNullOrWhiteSpace(oreSlug) ? string.Empty : oreSlug.Trim().ToLowerInvariant();
@@ -236,13 +287,14 @@ namespace TacSim.Surface
                 return;
             QuestTargetOreSlug = normOre;
             QuestTargetFamily = normFam;
+            // Once, so that the player can look at another ore after it.
+            if (NormalizeCanonicalOreFamilyToken(normFam).Length > 0) ActiveOreFamily = NormalizeCanonicalOreFamilyToken(normFam);
             if (_lastReadings != null && TerrainGrid != null)
                 RebuildLiveReadingsMarkers(_lastReadings);
         }
 
         private bool IsQuestMatchingReading(JsonNode reading) =>
-            !string.IsNullOrEmpty(QuestTargetFamily) &&
-            (string.Equals(ActiveOreFamily, QuestTargetFamily, StringComparison.OrdinalIgnoreCase) || reading.Str("family") == QuestTargetFamily);
+            QuestTargetFamily.Length > 0 && reading.Str("family") == QuestTargetFamily;
 
         private void OnDestroy()
         {
@@ -260,7 +312,7 @@ namespace TacSim.Surface
             _hasDriveWaypoint = false;
             _hasCachedHullSiteCell = false;
             _cachedHullSiteTitle = null;
-            _lastReadings = null;
+            ForgetSite();
             QuestTargetOreSlug = string.Empty;
             QuestTargetFamily = string.Empty;
             QuestMatchedBeaconCount = 0;

@@ -354,7 +354,7 @@ namespace TacSim.World
         /// <summary>The port here by the server's name for it, or nothing away from a port. A command takes the id instead.</summary>
         public string PortHereName =>
             _portName.Length > 0 ? _portName
-            : AboardDockedPortHint.Length > 0 ? AboardDockedPortHint
+            : AboardDockedPortHint.Length > 0 ? FormatArrivalPortDisplayName(AboardDockedPortHint)
             : FormatArrivalPortDisplayName(ActiveVenue.Length > 0 ? ActiveVenue : ShipDockedPort);
         public string AboardDockedPortHint { get; private set; } = string.Empty;
         public string ShipDockedPort { get; private set; } = string.Empty;
@@ -558,6 +558,13 @@ namespace TacSim.World
         public string ShipPortName { get; private set; } = string.Empty;
         /// <summary>Whether she lies at a port or on a pad.</summary>
         public bool AtBerth { get; private set; } = true;
+        /// <summary>
+        /// Whether the player is aboard a ship that lies on a landing pad. Nobody steps out there, and there is no market.
+        /// </summary>
+        public bool IsOnPad => IsAboard && BerthState == "settled";
+        /// <summary>The rigs of the ship where the player is.</summary>
+        public TacSimRigBoard Rigs { get; } = new TacSimRigBoard();
+
         /// <summary>Her clearance is filed and the passage cannot begin. Null when the server did not say.</summary>
         public bool? IsLaunchHeld { get; private set; }
 
@@ -643,7 +650,7 @@ namespace TacSim.World
             if (low == "deimos" || low.Contains("voltaire")) return "Voltaire Anchorage";
             if (low == "titan" || low.Contains("ligeia")) return "Ligeia Terminal";
             if (low == "isidis" || low.Contains("isidis")) return "Isidis Concession";
-            return rawPort.Trim();
+            return VenueNamed(rawPort, out string label).Length > 0 ? label : rawPort.Trim();
         }
 
         /// <summary>
@@ -5535,6 +5542,7 @@ namespace TacSim.World
         public void StandAshore()
         {
             IsAboard = false;
+            Rigs.ReadRoom(null);
             _aboardHullId = string.Empty;
             RecentArrivalPort = string.Empty;
         }

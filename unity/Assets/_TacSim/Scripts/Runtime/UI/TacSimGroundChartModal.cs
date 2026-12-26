@@ -794,6 +794,9 @@ namespace TacSim.UI
             if (!_questJournal.TryGetActiveSurfaceMiningStatus(out var qMine) || qMine.MineDone)
                 return false;
 
+            if (_questJournal.TryGetActiveDestinationPort(out var named))
+                site = CurrentFrame.Sites.Find(s => !s.Here && string.Equals(s.Venue, named.PortId, StringComparison.OrdinalIgnoreCase));
+            if (site != null) return true;
             for (int i = 0; i < CurrentFrame.Sites.Count; i++)
             {
                 var s = CurrentFrame.Sites[i];
@@ -841,7 +844,7 @@ namespace TacSim.UI
                 _questRecommendedFamily = qMine.RecommendedFamily;
                 var tracked = _questJournal.GetTrackedActiveQuest();
                 int stepNo = TacSimQuestJournal.GuidedStepNumber(tracked?.Key);
-                string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
                 string scanMark = qMine.ScanDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
                 string soundMark = qMine.SoundDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
                 string mineMark = qMine.MineDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
@@ -851,7 +854,13 @@ namespace TacSim.UI
                 string leadTag = "[QUEST]";
                 string extra = string.Empty;
                 string restockBtnLabel = string.Empty;
-                if (qMine.MineDone)
+                if (_questJournal.TryGetPadAct(out var padAct))
+                {
+                    extra = padAct.Words.Length > 0 ? $"  ·  <color=#FFDD44>{MushProtocol.EscapeUnityRichText(padAct.Words)}</color>" : string.Empty;
+                    _questRestockCmd = padAct.Command;
+                    restockBtnLabel = padAct.Label.ToUpperInvariant();
+                }
+                else if (qMine.MineDone)
                 {
                     if (qMine.RecoverRig && hasStowage && oreQty < 1)
                     {
@@ -921,9 +930,9 @@ namespace TacSim.UI
                                 ? $"  ·  <color=#FFD166>Fuel {tankT}t | Stores {storesD}d — Step ashore (+ship/leave) -> {safeDesk}</color>"
                                 : $"  ·  <color=#FFD166>Fuel {tankT}t | Stores {storesD}d — Restock {MushProtocol.EscapeUnityRichText(preRestock.CommoditySlug)} at {safeDesk} (+market/list)</color>";
                         }
-                        else
+                        else if (_questJournal.TryGetActiveDestinationPort(out var bound))
                         {
-                            extra = $"  ·  {TacSimQuestJournal.DepartureMarkup(_tradeState, "commons")}";
+                            extra = $"  ·  {TacSimQuestJournal.DepartureMarkup(_tradeState, bound.PortId)}";
                         }
                     }
                     if (TryGetRecommendedQuestSite(out var recSite))
@@ -1724,7 +1733,7 @@ namespace TacSim.UI
                                     !string.IsNullOrEmpty(_tradeState.ShipHullId) &&
                                     _tradeState.GetHoldCommodityQuantity(qMineRow.TargetOreSlug) >= 1;
             if (hasQuestMining && !oreAlreadyStowed)
-                sb.AppendLine($"<color=#FFDD44>[PROSPECTING]</color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(qMineRow.FormatPrepHintLine())}</color>");
+                sb.AppendLine($"<color=#FFDD44>[PROSPECTING]</color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(_questJournal.PrepLine(qMineRow))}</color>");
 
             ClaimsWorkSummarySnapshot = string.Empty;
             _renewable = claims?.Claims.FindAll(claim => claim.CanRenew) ?? new List<TacSimClaimFacts>();

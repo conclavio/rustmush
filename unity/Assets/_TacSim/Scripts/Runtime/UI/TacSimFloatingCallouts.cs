@@ -88,7 +88,7 @@ namespace TacSim.UI
                 return includeJobsHint ? $"{core} · TRY +market/jobs" : core;
             }
             string title = string.IsNullOrWhiteSpace(questTitle) ? "QUEST" : questTitle.Trim().ToUpperInvariant();
-            string stepTag = guidedStep > 0 ? $" [STEP {guidedStep}/7]" : string.Empty;
+            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
             if (!string.IsNullOrWhiteSpace(nextStepHint))
                 return $"QUEST COMPLETED{stepTag}: {title} · {nextStepHint.Trim().ToUpperInvariant()}";
             return $"QUEST COMPLETED{stepTag}: {title}";
@@ -97,7 +97,7 @@ namespace TacSim.UI
         public static string FormatQuestMilestoneCallout(string kind, string title, int guidedStep = 0)
         {
             string label = string.IsNullOrWhiteSpace(title) ? "QUEST" : title.Trim().ToUpperInvariant();
-            string stepTag = guidedStep > 0 ? $" [STEP {guidedStep}/7]" : string.Empty;
+            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
             switch (kind)
             {
                 case "recover_rig":
@@ -126,8 +126,8 @@ namespace TacSim.UI
         {
             string roomUpper = string.IsNullOrWhiteSpace(roomName) ? "OBJECTIVE ROOM" : roomName.Trim().ToUpperInvariant();
             if (nextGuidedStep > 0 && !string.IsNullOrWhiteSpace(nextGuidedGiver))
-                return $"NEXT GUIDED ({nextGuidedStep}/7) [!]: {nextGuidedGiver.Trim().ToUpperInvariant()} — {roomUpper}";
-            string stepTag = guidedStep > 0 ? $" [STEP {guidedStep}/7]" : string.Empty;
+                return $"NEXT GUIDED ({TacSimQuestJournal.StepOf(nextGuidedStep)}) [!]: {nextGuidedGiver.Trim().ToUpperInvariant()} — {roomUpper}";
+            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep).ToUpperInvariant();
             if (isRecoverRig)
                 return $"RECOVER RIG HERE{stepTag}: {roomUpper} ({TacSimRecoverRig.Command})";
             if (isBoarding)
