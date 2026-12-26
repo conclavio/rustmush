@@ -978,6 +978,7 @@ namespace UnityEngine
         public Material(Shader shader) { this.shader = shader; }
         private readonly Dictionary<string, Color> _colors = new Dictionary<string, Color>();
         private readonly Dictionary<string, float> _floats = new Dictionary<string, float>();
+        private readonly Dictionary<string, Texture> _textures = new Dictionary<string, Texture>();
         private readonly HashSet<string> _keywords = new HashSet<string>();
         public Material(Material source)
         {
@@ -985,12 +986,13 @@ namespace UnityEngine
             this.color = source != null ? source.color : Color.white;
             if (source != null) _colors = new Dictionary<string, Color>(source._colors);
             if (source != null) _floats = new Dictionary<string, float>(source._floats);
+            if (source != null) _textures = new Dictionary<string, Texture>(source._textures);
             if (source != null) _keywords = new HashSet<string>(source._keywords);
         }
         public bool HasProperty(string name) => true;
         public Color GetColor(string name) => _colors.TryGetValue(name, out Color set) ? set : color;
         public float GetFloat(string name) => _floats.TryGetValue(name, out float set) ? set : 0f;
-        public Texture GetTexture(string name) => null;
+        public Texture GetTexture(string name) => _textures.TryGetValue(name, out Texture set) ? set : null;
         public Vector2 GetTextureScale(string name) => Vector2.one;
         public Vector2 GetTextureOffset(string name) => Vector2.zero;
         public string[] shaderKeywords { get => new List<string>(_keywords).ToArray(); set { _keywords.Clear(); if (value != null) _keywords.UnionWith(value); } }
@@ -999,7 +1001,7 @@ namespace UnityEngine
         public void SetFloat(string name, float value) { _floats[name] = value; }
         public void SetInt(string name, int value) { _floats[name] = value; }
         public void SetVector(string name, Vector4 value) { }
-        public void SetTexture(string name, Texture value) { }
+        public void SetTexture(string name, Texture value) { _textures[name] = value; }
         public void SetTextureScale(string name, Vector2 value) { }
         public void SetTextureOffset(string name, Vector2 value) { }
         public void EnableKeyword(string keyword) { _keywords.Add(keyword); }
