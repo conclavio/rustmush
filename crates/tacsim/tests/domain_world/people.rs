@@ -4,8 +4,10 @@
 use super::onboarding_quests::{giver, visit};
 use super::port_feed_samples::port_sample::hold_sample;
 use super::*;
-use crate::support::{people_pushed, with_ctx};
-use mush_core::{DeliveryClass, Flags, ObjKind, WorldEvent};
+use crate::support::{mark_over, next_pushed, people_frames, people_pushed, with_ctx};
+use mush_core::{
+    DeliveryClass, EventHook, Flags, HookReadContext, ObjKind, Perceive, WorldEvent, contents_shown,
+};
 use serde_json::{Value, json};
 
 const NOBODY: Vec<Value> = Vec::new();
@@ -35,6 +37,23 @@ fn has(row: &Value, who: ObjId) -> bool {
 fn sent_to(rig: &mut Rig, who: ObjId, room: ObjId) -> Vec<(Audience, OutputEvent)> {
     rig.tw
         .run(GOD, &format!("@teleport #{}=#{}", who.0, room.0))
+}
+
+/// The link of `who` ends, and their session with it.
+fn cut_off(rig: &mut Rig, who: ObjId) -> Vec<(Audience, OutputEvent)> {
+    let mut out = mush_core::Outbox::new();
+    let mut fx = mush_core::Effects::new();
+    let theirs = (1..=64).find(|conn| rig.tw.engine().actor_of(*conn) == Some(who));
+    let down = mush_core::Inbound::ConnDown {
+        conn: theirs.expect("a connection"),
+        actor: who,
+        reason: mush_core::DisconnectKind::Lost,
+    };
+    let gone = mush_core::Inbound::SessionGone { actor: who };
+    for step in [down, gone] {
+        rig.tw.engine_mut().step(step, &mut out, &mut fx);
+    }
+    out.take()
 }
 
 /// The next second begins.
@@ -94,8 +113,12 @@ fn a_frame_is_what_a_look_shows() {
     let mut rig = stocked();
     let reader = pilot(&mut rig, "Reader", 202);
     let guest = pilot(&mut rig, "Guest", 203);
+    let neighbor = pilot(&mut rig, "Neighbor", 204);
     let ma = giver(&rig.tw, "quest.ma_connections");
     let bar = rig.tw.world().get(ma).unwrap().location.unwrap();
+    let look = wears_a_look(&mut rig, neighbor);
+    let concourse = station_room(&rig.tw, "ceres_port", "room.c04_concourse");
+    let _ = sent_to(&mut rig, neighbor, concourse);
     visit(&mut rig, reader, ma);
     next_second(&mut rig);
 
@@ -106,32 +129,23 @@ fn a_frame_is_what_a_look_shows() {
     let players = json!([guest.to_string()]);
     assert_eq!(rows[0]["occupants"]["players"], players);
     assert_eq!(rows[0], looked(&mut rig, reader));
-    let whole = events.iter().find_map(|(audience, event)| match event {
-        OutputEvent::Panel { feed, data, .. }
-            if feed == "tacsim.people" && *audience == Audience::Actor(reader) =>
-        {
-            Some(data.clone())
-        }
-        _ => None,
-    });
-    let shown = ["/rooms", "/rooms/0/contents", "/rooms/0/occupants/npcs"];
-    hold_sample("tacsim_people.json", &whole.unwrap(), &shown).unwrap();
+    // The door of the bar leads to the Concourse, and the look of a player there goes along.
+    let whole = people_frames(&events, reader).remove(0);
+    let next = &whole["next"][0];
+    assert_eq!(next["entry"], "room.c04_concourse");
+    assert_eq!(next["looks"], json!({ neighbor.to_string(): look }));
+    let shown = [
+        "/rooms",
+        "/rooms/0/contents",
+        "/rooms/0/occupants/npcs",
+        "/next/0/contents",
+        "/next/0/looks",
+    ];
+    hold_sample("tacsim_people.json", &whole, &shown).unwrap();
     // Whoever comes gets the room without themselves.
     assert_eq!(people_pushed(&events, guest), [looked(&mut rig, guest)]);
 
-    let mut out = mush_core::Outbox::new();
-    let mut fx = mush_core::Effects::new();
-    let theirs = (1..=64).find(|conn| rig.tw.engine().actor_of(*conn) == Some(guest));
-    let down = mush_core::Inbound::ConnDown {
-        conn: theirs.expect("the guest's connection"),
-        actor: guest,
-        reason: mush_core::DisconnectKind::Lost,
-    };
-    let gone = mush_core::Inbound::SessionGone { actor: guest };
-    for step in [down, gone] {
-        rig.tw.engine_mut().step(step, &mut out, &mut fx);
-    }
-    let events = out.take();
+    let events = cut_off(&mut rig, guest);
     let rows = people_pushed(&events, reader);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(!has(&rows[0], guest), "{rows:?}");
@@ -292,4 +306,327 @@ fn a_look_between_two_frames_does_not_keep_the_wrong_people() {
     let rows = people_pushed(&next_tick(&mut rig), reader);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(has(&rows[0], ma), "{rows:?}");
+}
+
+// ---- the next rooms ---------------------------------------------------------------------
+
+/// `who` saves a look of their own.
+fn wears_a_look(rig: &mut Rig, who: ObjId) -> String {
+    use tacsim::avatar::{AvatarArchetype, AvatarSpec};
+    let look = AvatarSpec::default_for(AvatarArchetype::Astra).to_wire();
+    let _ = rig.tw.run(who, &format!("+avatar/set {look}"));
+    look
+}
+
+/// The room of Ceres Freeport by the entry that made it.
+fn ceres(rig: &Rig, entry: &str) -> ObjId {
+    station_room(&rig.tw, "ceres_port", entry)
+}
+
+/// The rows of the next rooms that `reader` has now. After a look the tick always sends a frame.
+fn beside(rig: &mut Rig, reader: ObjId) -> Vec<Value> {
+    let _ = rig.tw.run(reader, "look");
+    let mut frames = next_pushed(&next_tick(rig), reader);
+    frames.pop().expect("a frame after a look")
+}
+
+/// The entries of the rows that have `who`.
+fn entries_with(rows: &[Value], who: ObjId) -> Vec<String> {
+    let rows = rows.iter().filter(|row| has(row, who));
+    rows.map(|row| row["entry"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn flag(rig: &mut Rig, what: ObjId, flag: Flags, on: bool) {
+    rig.tw.world_mut().set_flag(what, flag, on).unwrap();
+}
+
+/// The exit from one room to another.
+fn way(rig: &Rig, from: ObjId, to: ObjId) -> ObjId {
+    let w = rig.tw.world();
+    let mut exits = w.exits_of(from).iter().copied();
+    exits
+        .find(|&exit| w.get(exit).unwrap().destination == Some(to))
+        .expect("a way")
+}
+
+/// Lock `exit` for everybody but God.
+fn lock(rig: &mut Rig, exit: ObjId) {
+    let lock = mush_core::lock::parse_lock("#1", |_| None).unwrap();
+    let exit = rig.tw.world_mut().get_mut(exit).unwrap();
+    exit.locks.insert(mush_core::lock::LockType::Basic, lock);
+}
+
+/// Hides one person from everybody else.
+struct Cloak(ObjId);
+
+impl EventHook for Cloak {
+    fn perceives(&self, _: &HookReadContext<'_>, observer: ObjId, subject: ObjId) -> Perceive {
+        if subject == self.0 && observer != subject {
+            Perceive::Conceal
+        } else {
+            Perceive::Abstain
+        }
+    }
+}
+
+/// **A row of a next room has whom a look from the door would show**, and says where it is.
+#[test]
+fn a_next_room_has_the_people_whom_this_reader_sees_there() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 202);
+    let other = pilot(&mut rig, "Other", 203);
+    let look = wears_a_look(&mut rig, other);
+    let arrivals = ceres(&rig, "room.c03_arrivals");
+    let _ = sent_to(&mut rig, other, arrivals);
+    let ball = with_ctx(&mut rig.tw, |ctx| {
+        ctx.w
+            .create(ObjKind::Thing, "ball", GOD, Some(arrivals))
+            .unwrap()
+    });
+    let rows = beside(&mut rig, reader);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let row = &rows[0];
+    assert_eq!(row["room_id"], arrivals.to_string());
+    assert_eq!(row["pack"], "neighborhood.ceres_freeport");
+    assert_eq!(row["entry"], "room.c03_arrivals");
+    assert_eq!(
+        row["name"],
+        rig.tw.world().get(arrivals).unwrap().name.as_str()
+    );
+    assert_eq!(row["looks"], json!({ other.to_string(): look }));
+    assert_eq!(row["occupants"]["players"], json!([other.to_string()]));
+    let shown = with_ctx(&mut rig.tw, |ctx| {
+        contents_shown(ctx.w, reader, arrivals, |who| ctx.can_perceive(reader, who))
+    });
+    assert!(shown.contains(&ball) && !has(row, ball), "no things: {row}");
+    let kinds = row["occupants"].as_object().unwrap();
+    let listed: BTreeSet<&str> = kinds
+        .values()
+        .flat_map(|ids| ids.as_array().unwrap())
+        .map(|id| id.as_str().unwrap())
+        .collect();
+    assert!(kinds.keys().all(|kind| kind == "npcs" || kind == "players"));
+    let shown: Vec<String> = shown.iter().map(ObjId::to_string).collect();
+    let expected: Vec<&String> = shown
+        .iter()
+        .filter(|id| listed.contains(id.as_str()))
+        .collect();
+    let given = row["contents"].as_array().unwrap().iter();
+    let given: Vec<&str> = given.map(|one| one["id"].as_str().unwrap()).collect();
+    assert_eq!(given, expected);
+}
+
+/// **Nothing is told of somebody unseen next door**: no row, and no frame when they come. A dark room, an
+/// opaque room and a room where nobody is are the same to the reader.
+#[test]
+fn a_person_unseen_next_door_causes_no_row_and_no_frame() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 202);
+    let staff = pilot(&mut rig, "Staff", 203);
+    let other = pilot(&mut rig, "Other", 204);
+    let person = rig.tw.world_mut().get_mut(staff).unwrap();
+    person.powers.insert(mush_core::Powers::SEE_HIDDEN);
+    let arrivals = ceres(&rig, "room.c03_arrivals");
+    let far = ceres(&rig, "room.c08_chandlery");
+    let _ = sent_to(&mut rig, other, far);
+    flag(&mut rig, other, Flags::DARK, true);
+    let before = beside(&mut rig, reader);
+    let _ = beside(&mut rig, staff);
+
+    let _ = sent_to(&mut rig, other, arrivals);
+    let events = next_tick(&mut rig);
+    assert_eq!(people_pushed(&events, reader), NOBODY);
+    let rows = next_pushed(&events, staff).remove(0);
+    assert_eq!(entries_with(&rows, other), ["room.c03_arrivals"]);
+    assert_eq!(beside(&mut rig, reader), before);
+
+    // They show themselves: the port tick tells of it.
+    flag(&mut rig, other, Flags::DARK, false);
+    let (events, _) = fire(&mut rig);
+    let rows = next_pushed(&events, reader).remove(0);
+    assert_eq!(entries_with(&rows, other), ["room.c03_arrivals"]);
+    for hidden in [Flags::DARK, Flags::OPAQUE] {
+        flag(&mut rig, arrivals, hidden, true);
+        assert_eq!(beside(&mut rig, reader), NOBODY, "{hidden:?}");
+        flag(&mut rig, arrivals, hidden, false);
+        assert_eq!(beside(&mut rig, reader).len(), 1);
+    }
+    // Whom a module hides is hidden through the door too.
+    let registry = &mut rig.tw.engine_mut().registry;
+    mush_core::module::Registrar::new(registry, "test_cloak").hook(
+        mush_core::module::HookPoint::Perceive,
+        Arc::new(Cloak(other)),
+    );
+    let rows = beside(&mut rig, reader);
+    assert_eq!(entries_with(&rows, other), [""; 0], "{rows:?}");
+}
+
+/// **A player who is off is in no next room**, and is there again when they come on.
+#[test]
+fn a_player_who_is_off_is_not_next_door() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 202);
+    let other = pilot(&mut rig, "Other", 203);
+    let arrivals = ceres(&rig, "room.c03_arrivals");
+    let _ = sent_to(&mut rig, other, arrivals);
+    assert_eq!(entries_with(&beside(&mut rig, reader), other).len(), 1);
+    let _ = cut_off(&mut rig, other);
+    let rows = next_pushed(&next_tick(&mut rig), reader).remove(0);
+    assert_eq!(entries_with(&rows, other), [""; 0]);
+    let _ = rig.tw.connect(other);
+    let rows = next_pushed(&next_tick(&mut rig), reader).remove(0);
+    assert_eq!(entries_with(&rows, other), ["room.c03_arrivals"]);
+}
+
+/// **Only a step on one floor counts**: not the stair, not the staff ladder, not the way from Limbo. A
+/// door that is locked now shows nobody.
+#[test]
+fn a_stair_a_hidden_way_and_a_locked_door_show_nobody() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 202);
+    let other = pilot(&mut rig, "Other", 203);
+    let [registry, arrivals] = ["room.c05_registry", "room.c03_arrivals"].map(|e| ceres(&rig, e));
+    let ways = [
+        (arrivals, ceres(&rig, "room.c14_dockmaster")),
+        (registry, ceres(&rig, "room.c16_authority")),
+        (mush_core::LIMBO, arrivals),
+    ];
+    for (from, to) in ways {
+        let _ = sent_to(&mut rig, reader, from);
+        let _ = sent_to(&mut rig, other, to);
+        let rows = beside(&mut rig, reader);
+        assert_eq!(entries_with(&rows, other), [""; 0], "{from} to {to}");
+    }
+    // Nor for staff, who could climb the ladder.
+    let _ = sent_to(&mut rig, reader, registry);
+    let _ = sent_to(&mut rig, other, ways[1].1);
+    let person = rig.tw.world_mut().get_mut(reader).unwrap();
+    person
+        .powers
+        .insert(mush_core::Powers::SIM_ADMIN | mush_core::Powers::SEE_HIDDEN);
+    assert_eq!(entries_with(&beside(&mut rig, reader), other), [""; 0]);
+    rig.tw.world_mut().get_mut(reader).unwrap().powers = mush_core::Powers::empty();
+
+    let _ = sent_to(&mut rig, other, arrivals);
+    assert_eq!(entries_with(&beside(&mut rig, reader), other).len(), 1);
+    // A door that the reader does not see tells them nothing either.
+    let door = way(&rig, registry, arrivals);
+    flag(&mut rig, door, Flags::DARK, true);
+    assert_eq!(beside(&mut rig, reader), NOBODY);
+    flag(&mut rig, door, Flags::DARK, false);
+    assert_eq!(entries_with(&beside(&mut rig, reader), other).len(), 1);
+    lock(&mut rig, door);
+    let (events, _) = fire(&mut rig);
+    assert_eq!(next_pushed(&events, reader), [NOBODY]);
+}
+
+/// **Aboard a ship each compartment one exit away counts**, by the word of its template. Whoever is
+/// outside sees nobody in her, and nobody in her sees the station.
+#[test]
+fn aboard_a_ship_the_next_compartments_show_their_people() {
+    let mut rig = stocked();
+    let (captain, row) = passengers::charter(&mut rig, "Captain", 201, "Passenger Moth");
+    let outside = pilot(&mut rig, "Outside", 202);
+    let mate = pilot(&mut rig, "Mate", 203);
+    let gallery = ceres(&rig, "room.c01_berth_gallery");
+    let _ = sent_to(&mut rig, outside, gallery);
+    let deck = |entry: &str| ObjId(row.rooms[&cid(entry)]);
+    for (who, entry) in [(captain, "airlock"), (mate, "passage")] {
+        teleport(&mut rig.tw, who, deck(entry));
+    }
+    for (reader, other, entry) in [(captain, mate, "passage"), (mate, captain, "airlock")] {
+        let rows = beside(&mut rig, reader);
+        assert_eq!(entries_with(&rows, other), [entry]);
+        let with = rows.iter().find(|row| has(row, other)).unwrap();
+        assert!(with.get("pack").is_none(), "{with}");
+        assert_eq!(with["room_id"], deck(entry).to_string());
+        assert_eq!(entries_with(&rows, outside), [""; 0]);
+    }
+    // Another deck counts, two exits do not.
+    teleport(&mut rig.tw, mate, deck("bridge"));
+    assert_eq!(entries_with(&beside(&mut rig, captain), mate), [""; 0]);
+    teleport(&mut rig.tw, captain, deck("passage"));
+    assert_eq!(entries_with(&beside(&mut rig, captain), mate), ["bridge"]);
+    let rows = beside(&mut rig, outside);
+    assert_eq!(entries_with(&rows, captain), [""; 0]);
+    // A locked hatch shows nobody.
+    let hatch = way(&rig, deck("passage"), deck("bridge"));
+    lock(&mut rig, hatch);
+    assert_eq!(entries_with(&beside(&mut rig, captain), mate), [""; 0]);
+}
+
+/// **A step between the own room and the next** is one frame at once, with both.
+#[test]
+fn a_step_through_the_door_is_one_frame_with_both_rooms() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 202);
+    let other = pilot(&mut rig, "Other", 203);
+    let _ = next_tick(&mut rig);
+    next_second(&mut rig);
+    for (way, here) in [("s", false), ("n", true)] {
+        let events = rig.tw.run(other, way);
+        let own = people_pushed(&events, reader);
+        let next = next_pushed(&events, reader);
+        assert_eq!((own.len(), next.len()), (1, 1), "{way}");
+        assert_eq!(has(&own[0], other), here, "{way}");
+        let there: &[&str] = if here { &[] } else { &["room.c03_arrivals"] };
+        assert_eq!(entries_with(&next[0], other), there, "{way}");
+    }
+}
+
+/// **A step next door that does not touch the own room waits for the tick**, and many are one frame.
+#[test]
+fn steps_beyond_the_door_come_with_the_tick() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 202);
+    let other = pilot(&mut rig, "Other", 203);
+    let [arrivals, concourse] = ["room.c03_arrivals", "room.c04_concourse"].map(|e| ceres(&rig, e));
+    let _ = sent_to(&mut rig, other, concourse);
+    let _ = beside(&mut rig, reader);
+    next_second(&mut rig);
+    for step in 0..21 {
+        let to = if step % 2 == 0 { arrivals } else { concourse };
+        let events = sent_to(&mut rig, other, to);
+        assert_eq!(people_pushed(&events, reader), NOBODY);
+    }
+    let rows = next_pushed(&next_tick(&mut rig), reader);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(entries_with(&rows[0], other), ["room.c03_arrivals"]);
+}
+
+/// **The reader who goes through the door** has the rows of the new room with the next tick, and so has
+/// one who comes back after a lost connection.
+#[test]
+fn a_reader_who_moves_or_comes_back_has_the_next_rooms() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 202);
+    let other = pilot(&mut rig, "Other", 203);
+    let mut events = rig.tw.run(reader, "s");
+    events.extend(next_tick(&mut rig));
+    let last = next_pushed(&events, reader).pop().unwrap();
+    assert_eq!(entries_with(&last, other), ["room.c05_registry"]);
+    let _ = cut_off(&mut rig, reader);
+    let mut events = rig.tw.connect(reader);
+    events.extend(next_tick(&mut rig));
+    let last = next_pushed(&events, reader).pop().unwrap();
+    assert_eq!(entries_with(&last, other), ["room.c05_registry"]);
+}
+
+/// **Whoever is next door is not present**: no mark over them, and nothing of them in the room view.
+#[test]
+fn a_neighbor_is_not_present() {
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 202);
+    let ma = giver(&rig.tw, "quest.ma_connections");
+    visit(&mut rig, reader, ma);
+    assert!(mark_over(&mut rig.tw, reader, ma).is_some());
+    let concourse = ceres(&rig, "room.c04_concourse");
+    let _ = sent_to(&mut rig, reader, concourse);
+    let rows = beside(&mut rig, reader);
+    assert_eq!(entries_with(&rows, ma), ["room.c10_slack_line"]);
+    assert!(mark_over(&mut rig.tw, reader, ma).is_none());
+    let view = looked(&mut rig, reader);
+    assert!(!has(&view, ma), "{view}");
+    assert!(!view["occupants"].to_string().contains(&ma.to_string()));
 }

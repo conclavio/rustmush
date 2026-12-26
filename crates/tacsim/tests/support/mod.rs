@@ -1445,23 +1445,49 @@ pub fn pull_feed(
     query(tw, actor, name, args).unwrap_or_else(|| panic!("{name} answers with a panel"))
 }
 
+/// Each `tacsim.people` frame that `events` push to `reader`.
+#[must_use]
+pub fn people_frames(
+    events: &[(mush_core::Audience, mush_proto::OutputEvent)],
+    reader: mush_core::ObjId,
+) -> Vec<serde_json::Value> {
+    let frames = events.iter().filter_map(|(audience, event)| match event {
+        mush_proto::OutputEvent::Panel { feed, data, .. }
+            if feed == "tacsim.people" && *audience == mush_core::Audience::Actor(reader) =>
+        {
+            Some(data.clone())
+        }
+        _ => None,
+    });
+    frames.collect()
+}
+
 /// The one row of each `tacsim.people` frame that `events` push to `reader`.
 #[must_use]
 pub fn people_pushed(
     events: &[(mush_core::Audience, mush_proto::OutputEvent)],
     reader: mush_core::ObjId,
 ) -> Vec<serde_json::Value> {
-    let rows = events.iter().filter_map(|(audience, event)| match event {
-        mush_proto::OutputEvent::Panel { feed, data, .. }
-            if feed == "tacsim.people" && *audience == mush_core::Audience::Actor(reader) =>
-        {
-            let rows = data["rooms"].as_array().expect("the rooms of a frame");
-            assert_eq!(rows.len(), 1, "only the reader's own room: {data}");
-            Some(rows[0].clone())
-        }
-        _ => None,
+    let rows = people_frames(events, reader).into_iter().map(|data| {
+        let rows = data["rooms"].as_array().expect("the rooms of a frame");
+        assert_eq!(rows.len(), 1, "only the reader's own room: {data}");
+        rows[0].clone()
     });
     rows.collect()
+}
+
+/// The rows of the next rooms in each of these frames, which can have none.
+#[must_use]
+pub fn next_pushed(
+    events: &[(mush_core::Audience, mush_proto::OutputEvent)],
+    reader: mush_core::ObjId,
+) -> Vec<Vec<serde_json::Value>> {
+    let rows = people_frames(events, reader).into_iter().map(|data| {
+        let rows = data.get("next")?.as_array().expect("the next rooms");
+        assert!(!rows.is_empty(), "no key without a row: {data}");
+        Some(rows.clone())
+    });
+    rows.map(Option::unwrap_or_default).collect()
 }
 
 /// The mark that `reader` sees over `npc` where they stand, or `None` (doc 53 unit CL.14b).

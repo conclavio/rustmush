@@ -52,11 +52,9 @@ use crate::attr::{Attr, AttrFlags, AttrValue};
 use crate::cmd::{
     AliasOutcome, AliasStage, ArgShape, CmdError, CommandSpec, Ctx, Registry, RegistryError,
 };
-use crate::flags::{Flags, Powers};
 use crate::module::WorldEvent;
 use crate::obj::ObjId;
-use crate::output::Outbox;
-use crate::perm;
+use crate::output::{Outbox, exits_shown};
 use crate::world::World;
 
 use super::movement::{exit_name_matches, find_exit};
@@ -172,8 +170,7 @@ fn verb_refusal(verb: &str) -> Option<&'static str> {
 }
 
 /// Whether `name` is an exit the room view lists to `actor`: one of the
-/// actor's location's OWN exits, not GOING, and not DARK unless the actor
-/// controls it or holds `SEE_HIDDEN` — the rule `output::room_view` applies.
+/// actor's location's OWN exits that [`exits_shown`] gives.
 /// The definition's "also an exit" note is told only for such an exit, so it
 /// is never a silent probe for a hidden one (a DARK exit, a zone master's, a
 /// global one on Limbo). The stage's exit-wins rule is unchanged: typing a
@@ -182,14 +179,9 @@ fn exit_listed_here(w: &World, actor: ObjId, name: &str) -> bool {
     let Some(loc) = w.get(actor).and_then(|o| o.location) else {
         return false;
     };
-    let see_hidden = perm::has_power(w, actor, Powers::SEE_HIDDEN);
-    w.exits_of(loc).iter().any(|&e| {
-        w.get(e).is_some_and(|o| {
-            !o.flags.contains(Flags::GOING)
-                && (!o.flags.contains(Flags::DARK) || see_hidden || perm::controls(w, actor, e))
-                && exit_name_matches(o, name)
-        })
-    })
+    exits_shown(w, actor, loc)
+        .iter()
+        .any(|&e| w.get(e).is_some_and(|o| exit_name_matches(o, name)))
 }
 
 /// A usable name's characters: after trimming, 1 to [`MAX_MACRO_NAME_LEN`]

@@ -1,4 +1,26 @@
 {
+  "next": [
+    {
+      "contents": [
+        {
+          "id": "#892",
+          "name": "Neighbor"
+        }
+      ],
+      "entry": "room.c04_concourse",
+      "looks": {
+        "#892": "v1:a=astra;f=0;h=0;b=0;hc=1;ht=0;e=1;o=0;g=16;p=365a82;x=33ddff"
+      },
+      "name": "Freeport Concourse",
+      "occupants": {
+        "players": [
+          "#892"
+        ]
+      },
+      "pack": "neighborhood.ceres_freeport",
+      "room_id": "#104"
+    }
+  ],
   "rooms": [
     {
       "contents": [
