@@ -7,7 +7,7 @@ use serde_json::json;
 use super::super::super::pad::tests::{FIT_OUT, MINING, SCANNED, STEPS, map, told};
 use super::*;
 
-fn hears(app: &mut TuiApp, feed: &str, data: Value) -> Vec<(String, Value)> {
+pub(super) fn hears(app: &mut TuiApp, feed: &str, data: Value) -> Vec<(String, Value)> {
     app.apply_event(&OutputEvent::Panel {
         feed: SmolStr::new(feed),
         kind: PanelFrameKind::Keyframe,
@@ -15,7 +15,7 @@ fn hears(app: &mut TuiApp, feed: &str, data: Value) -> Vec<(String, Value)> {
     })
 }
 
-fn enters(app: &mut TuiApp, ambient: Value) -> Vec<(String, Value)> {
+pub(super) fn enters(app: &mut TuiApp, ambient: Value) -> Vec<(String, Value)> {
     app.apply_event(&OutputEvent::Room(room(&ambient)))
 }
 
@@ -40,7 +40,7 @@ fn aboard(comp: &str, rigs: Value) -> Value {
         "docked": true, "settled_pad": true, "port": "ahuna_port", "rigs": rigs } })
 }
 
-fn landed() -> TuiApp {
+pub(super) fn landed() -> TuiApp {
     let mut app = app();
     app.set_manifest(TuiManifest {
         panels: vec![

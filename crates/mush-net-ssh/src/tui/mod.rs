@@ -47,6 +47,7 @@ pub mod quests;
 mod recorded_server;
 pub mod render;
 pub mod replay;
+pub mod rig_doing;
 mod sailing_plan;
 pub mod screen;
 #[cfg(test)]

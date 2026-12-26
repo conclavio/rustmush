@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::backend::sanitize_control_sequences as sanitize;
 use super::quests::QuestSurfaceMiningStatus;
+use super::rig_doing::{RigDoing, rig_ordered};
 
 /// Where the ship is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,12 +19,11 @@ pub enum ShipAt {
     Way,
 }
 
-/// What a rig does, and the last act that it is known to have ended. `line` is the server's own, with the time.
+/// What a rig does, and the kind of the last act that it is known to have begun.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct RigWork {
-    act: Option<String>,
+    doing: Option<RigDoing>,
     last: Option<String>,
-    line: String,
 }
 
 /// A row of the ground around the rig.
@@ -56,11 +56,15 @@ pub struct QuestShip {
     rigs: BTreeMap<u8, String>,
     /// The room has named every rig of the ship, so one that is not known is not aboard.
     rigs_named: bool,
-    work: BTreeMap<u8, RigWork>,
+    /// The ship that the player is aboard, and 0 while nobody has said.
+    hull: u64,
+    aboard: bool,
+    /// By ship and slot: a player with two ships hears of the rigs of both, and each has a rig 1.
+    work: BTreeMap<(u64, u8), RigWork>,
     readings: Option<Vec<Reading>>,
 }
 
-/// The next act on a pad. While a rig works there is only the line.
+/// The next act on a pad. While a rig works there is only the line. The bar of the rig says how long that takes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PadStep {
     pub label: String,
@@ -108,6 +112,10 @@ impl QuestShip {
             ShipAt::Station
         };
         self.move_to(at);
+        self.aboard = aboard;
+        let hull = word("hull_id").and_then(Value::as_str);
+        let hull = hull.and_then(|id| id.trim_start_matches('#').parse().ok());
+        self.hull = hull.filter(|_| aboard).unwrap_or(0);
         let rigs = word("rigs").and_then(Value::as_array);
         self.rigs_named = rigs.is_some();
         // Ashore nobody says where the rigs are, and one that was out still is.
@@ -123,7 +131,10 @@ impl QuestShip {
     pub fn move_to(&mut self, at: ShipAt) {
         if self.at != Some(at) {
             self.readings = None;
-            self.work.clear();
+            // What a rig does now is told when it changes, and that can come before the room.
+            for work in self.work.values_mut() {
+                work.last = work.doing.as_ref().map(|it| it.kind.clone());
+            }
         }
         self.at = Some(at);
     }
@@ -135,26 +146,43 @@ impl QuestShip {
         Some(slot)
     }
 
-    /// Reads where a rig is from a `tv.status` keyframe. The server sends one only when a rig changes.
+    /// Reads where a rig is and what it does from a `tv.status` keyframe. The server sends one only when that changes.
     pub fn observe_rig_status(&mut self, data: &Value) {
-        if let Some(rig) = data.get("rig")
-            && let Some(slot) = self.put_rig(rig)
-        {
-            self.put_work(slot, rig, String::new());
+        let rig = &data["rig"];
+        let hull = rig["hull"].as_u64().unwrap_or(self.hull);
+        if self.hull == 0 || hull == self.hull {
+            self.put_rig(rig);
+        }
+        if let Some(slot) = slot_of(rig) {
+            self.put_work(hull, slot, rig);
         }
     }
 
-    fn put_work(&mut self, slot: u8, rig: &Value, line: String) {
-        let act = rig.pointer("/act/kind").and_then(Value::as_str);
-        let act = act.or_else(|| rig.get("run").filter(|run| run.is_object()).map(|_| "mine"));
-        let work = self.work.entry(slot).or_default();
-        if !line.is_empty() || act != work.act.as_deref() {
-            work.line = line;
+    fn put_work(&mut self, hull: u64, slot: u8, rig: &Value) {
+        let work = self.work.entry((hull, slot)).or_default();
+        work.doing = RigDoing::read(rig);
+        if let Some(doing) = &work.doing {
+            work.last = Some(doing.kind.clone());
         }
-        work.act = act.map(sanitize);
-        if work.act.is_some() {
-            work.last.clone_from(&work.act);
-        }
+    }
+
+    /// The rigs that do something, by slot, of the ship that the player is aboard. A crew member hears of the rig that they
+    /// work, and no room names her rigs to them.
+    #[must_use]
+    pub fn at_work(&self) -> Vec<(u8, &RigDoing)> {
+        let rigs = self.work.range((self.hull, 0)..=(self.hull, u8::MAX));
+        rigs.filter(|((_, slot), _)| !self.rigs_named || self.rigs.contains_key(slot))
+            .filter_map(|((_, slot), work)| Some((*slot, work.doing.as_ref()?)))
+            .filter(|_| self.aboard)
+            .collect()
+    }
+
+    /// The rig that this line orders and what it does, when the server would refuse the line because of that.
+    #[must_use]
+    pub fn busy_for(&self, line: &str) -> Option<(u8, &RigDoing)> {
+        let slot = rig_ordered(line)?;
+        let mut rigs = self.at_work().into_iter();
+        rigs.find(|(it, doing)| *it == slot && doing.refuses(line))
     }
 
     /// Reads the ground around the rigs from a `site.map` frame. A map of another ore than `family` says only what the
@@ -173,7 +201,7 @@ impl QuestShip {
         };
         for rig in rows("rigs") {
             if let Some(slot) = slot_of(rig) {
-                self.put_work(slot, rig, text(rig, "line"));
+                self.put_work(self.hull, slot, rig);
             }
         }
         if family.is_none() || frame.pointer("/site/family_word").and_then(Value::as_str) != family
@@ -246,13 +274,16 @@ impl QuestShip {
             rigs.find(|(_, it)| *it == state).map(|(slot, _)| *slot)
         };
         let away = self.rig_to_recover();
-        let n = away
+        // She does not lift while any rig works.
+        let busy = self.at_work().first().map(|(slot, _)| *slot);
+        let n = busy
+            .or(away)
             .filter(|_| quest.mine_done)
             .or_else(|| of("out"))
             .or_else(|| of("bay"))
             .or(away)
             .unwrap_or(1);
-        let work = self.work.get(&n);
+        let work = self.work.get(&(self.hull, n));
         let go = |label: &str, act: &str| {
             Some(PadStep {
                 label: label.to_owned(),
@@ -273,11 +304,10 @@ impl QuestShip {
             return home("Fly Home for a Rig", line);
         }
         if let Some(work) = work
-            && let Some(act) = &work.act
+            && let Some(doing) = &work.doing
         {
-            let line = Some(work.line.clone()).filter(|line| !line.is_empty());
             return Some(PadStep {
-                line: line.unwrap_or_else(|| format!("Rig {n}: {act}.")),
+                line: format!("Rig {n}: {}.", doing.words()),
                 ..PadStep::default()
             });
         }

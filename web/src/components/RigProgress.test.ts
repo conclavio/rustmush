@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 /** The bars of the rigs that do something: from the frames of the server to the screen, and the buttons that are off meanwhile. */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { cleanup, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -101,6 +104,12 @@ it("has a bar for each rig of the ship where the player is, also when the frame 
   await tick();
   expect(bars()).toEqual(both);
   server.deliver("room", roomOf(null));
+  await tick();
+  expect(bars()).toEqual([]);
+  // Nor from the map of the site, which names no ship.
+  const map = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/site/site_map.json"), "utf8"));
+  map.site.rigs[0].doing = SCAN;
+  server.deliver("panel", { feed: "site.map", kind: "keyframe", data: map });
   await tick();
   expect(bars()).toEqual([]);
   server.deliver("room", roomOf(500, [{ slot: 1, state: "out" }]));
