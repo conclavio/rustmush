@@ -208,12 +208,14 @@ impl PortWalkState {
                 passage.tag,
                 passage.why()
             ));
+        } else if self.is_held_down(&arm_key, now) {
+            // The first press waits on.
         } else if self.is_second(&arm_key, now) {
             self.picked_port = Some(port);
             self.push_drawer_log(format!("> {command}"));
             out.commands.push(command);
         } else {
-            let figures = passage.leaving_words(system_clock(), false);
+            let figures = passage.leaving_words(system_clock(), false, true);
             self.ask_again(arm_key, &figures, "u", &command, now);
         }
     }
@@ -231,6 +233,9 @@ impl PortWalkState {
         };
         let command = format!("+ship/order depart {venue}");
         let arm_key = format!("sailing:depart:{venue}");
+        if self.is_held_down(&arm_key, now) {
+            return;
+        }
         if self.is_second(&arm_key, now) {
             out.refresh_trade = true;
             self.push_drawer_log(format!("[Sailing] {name}: {command}"));
@@ -238,11 +243,13 @@ impl PortWalkState {
             return;
         }
         // After another departure on the plan, the figures of this berth are those of another leg.
-        let figures = if self.clears_for(&venue) && !self.filed.departs() {
-            let passage = self.passages().to(&venue);
-            passage.leaving_words(system_clock(), false)
-        } else {
-            String::new()
+        let at_once = self.filed.leaves_at_once();
+        let figures = match at_once.filter(|_| self.clears_for(&venue)) {
+            Some(at_once) => {
+                let passage = self.passages().to(&venue);
+                passage.leaving_words(system_clock(), false, at_once)
+            }
+            None => String::new(),
         };
         self.ask_again(arm_key, &figures, "Enter", &command, now);
     }
@@ -258,6 +265,7 @@ impl PortWalkState {
         now: Instant,
     ) {
         self.armed_drawer_action.wait(arm_key, now);
+        self.asks_key.press(now);
         let asks = format!("[Confirm] Press {key} again to run {command} (any other key cancels).");
         for text in [figures.to_owned(), asks] {
             for row in wrap_spans(&[Span::raw(text)], LOG_WIDTH) {

@@ -36,7 +36,7 @@ mod voyage;
 pub use self::feeds::TRADE_SECTIONS;
 use self::feeds::{HAULAGE, JOB_ROWS, RowDoes, SURVEYS, WORKS_ROWS, is_market_room};
 use super::backend::sanitize_control_sequences as sanitize;
-use super::desk::{DeskTab, word};
+use super::desk::{DeskTab, HeldKey, word};
 use super::exchange_desk::{ExchangeTab, JobsTab};
 use super::fit::{cut as truncate_str, cut_line, window_width};
 use super::keys::{Arrow, Key};
@@ -1132,6 +1132,8 @@ pub struct PortWalkState {
     drawer: Option<PortDrawerKind>,
     /// The act of the drawer that waits for its second press (B-64, B-85).
     armed_drawer_action: SecondPress<String, Instant>,
+    /// The key of the Sailing tab that asked for a second press last.
+    asks_key: HeldKey,
     /// The player has pressed twice for what the last key sends.
     asked: bool,
     trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids, 2 = Hold/Locker, 3 = Arbitrage
@@ -1284,6 +1286,7 @@ impl PortWalkState {
             room_avatar_tints: HashMap::new(),
             drawer: None,
             armed_drawer_action: SecondPress::default(),
+            asks_key: HeldKey::default(),
             asked: false,
             trade_subtab: 0,
             trade_filter: super::trade_desk::TradeFilterKind::All,
@@ -6110,8 +6113,7 @@ impl PortWalkState {
                 )
         );
         if !keep_arm {
-            self.armed_drawer_action.disarm();
-            self.spending.let_go();
+            self.let_go_of_the_first();
         }
 
         if kind == PortDrawerKind::Sim && self.matches.open && self.match_list_key(&key, &mut out) {
@@ -6468,6 +6470,7 @@ impl PortWalkState {
                 }
                 Key::Enter if self.queue_depart => self.file_departure(now, &mut out),
                 Key::Enter => {
+                    self.let_go_of_the_first();
                     if let Some(Destination { venue, name, .. }) = self.sail_to() {
                         let cmd = format!("+ship/plan {venue}");
                         out.commands.push(cmd.clone());
@@ -18647,7 +18650,10 @@ mod tests {
 
         let u1 = st.handle_key(Key::Char('u'), false, false, &[], now);
         assert!(u1.commands.is_empty(), "1st `u` must only arm");
-        let u2 = st.handle_key(Key::Char('u'), false, false, &[], now);
+        let held = st.handle_key(Key::Char('u'), false, false, &[], now);
+        assert!(held.commands.is_empty(), "a held key is no second press");
+        let later = now + Duration::from_secs(2);
+        let u2 = st.handle_key(Key::Char('u'), false, false, &[], later);
         assert_eq!(u2.commands.len(), 1);
         assert!(u2.commands[0].starts_with("+ship/undock "));
 

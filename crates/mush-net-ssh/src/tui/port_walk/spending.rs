@@ -57,6 +57,24 @@ impl PortWalkState {
         self.asked
     }
 
+    /// Another key, or a press that does something else: what waited is dropped, and nothing is held down.
+    pub(super) fn let_go_of_the_first(&mut self) {
+        self.armed_drawer_action.disarm();
+        self.spending.let_go();
+    }
+
+    /// Whether the key that asked for `press` is still held down. That is no second press, and the first one waits on.
+    pub(super) fn is_held_down(&mut self, press: &str, now: Instant) -> bool {
+        let waits = self.armed_drawer_action.waiting();
+        waits.is_some_and(|waits| waits == press) && self.asks_key.repeats(now)
+    }
+
+    /// The player lets go of the key, for a test whose clock is its own.
+    #[cfg(test)]
+    pub fn let_go(&mut self) {
+        self.asks_key.let_go();
+    }
+
     /// **Whether this press spends.** `terms` are what the player reads before the second press, and one
     /// that would send or cost anything else is a first press again. `changes` are the sections that have
     /// to be read again after the last purchase.

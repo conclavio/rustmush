@@ -12,6 +12,8 @@ use super::*;
 #[derive(Clone, Debug, Default)]
 pub(super) struct FiledPlan {
     plan: SailingPlan,
+    /// It may lack what was filed since.
+    old: bool,
     /// Why there is none to show, or that this one may be out of date.
     pub(super) notes: Vec<Line<'static>>,
     /// The passages of the player's ships, leg by leg.
@@ -23,12 +25,18 @@ pub(super) struct FiledPlan {
 impl FiledPlan {
     pub(super) fn observe(&mut self, view: &SectionView, now: i64) {
         self.plan = SailingPlan::read(view);
+        self.old = matches!(view, SectionView::Data(section) if section.old);
         self.legs = voyage_legs::lines(view, now);
         self.notes = section_lines(view, "o, then r", |_| Vec::new());
     }
 
     pub(super) fn departs(&self) -> bool {
         self.plan.departs
+    }
+
+    /// [`SailingPlan::leaves_at_once`], of a plan that is not old.
+    pub(super) fn leaves_at_once(&self) -> Option<bool> {
+        self.plan.leaves_at_once().filter(|_| !self.old)
     }
 
     /// The first lines of the plan.
@@ -95,11 +103,18 @@ impl PortWalkState {
             .and_then(|act| act.open())
             .map(str::to_owned);
         let arm_key = "sailing:resume";
-        match command {
-            Some(command) if !self.is_second(arm_key, now) => {
-                self.ask_again(arm_key.to_owned(), "", "P", &command, now);
-            }
-            _ => self.act_on_plan("Resume", out),
+        let Some(command) = command else {
+            self.let_go_of_the_first();
+            self.act_on_plan("Resume", out);
+            return;
+        };
+        if self.is_held_down(arm_key, now) {
+            return;
+        }
+        if self.is_second(arm_key, now) {
+            self.act_on_plan("Resume", out);
+        } else {
+            self.ask_again(arm_key.to_owned(), "", "P", &command, now);
         }
     }
 

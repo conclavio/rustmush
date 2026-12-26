@@ -164,9 +164,10 @@ impl Passage {
 
     /// **What a player reads before the second press of a departure** (Q-53-7, the owner's ruling of 2026-12-26):
     /// where she goes, how long it takes, when she is there, and what it takes. One that `has_hour` of its own has no
-    /// time of arrival. Nothing while the port or the time is unknown, and the question never waits for it.
+    /// time of arrival, and neither has one that does not leave `at_once`: the orders before it can change her load too.
+    /// Nothing while the port or the time is unknown, and the question never waits for it.
     #[must_use]
-    pub fn leaving_words(&self, now_utc: i64, has_hour: bool) -> String {
+    pub fn leaving_words(&self, now_utc: i64, has_hour: bool, at_once: bool) -> String {
         let Some(secs) = self.ic_secs.filter(|_| !self.name.is_empty()) else {
             return String::new();
         };
@@ -179,7 +180,7 @@ impl Passage {
             1 => "tomorrow".to_owned(),
             days => format!("in {days} days"),
         };
-        let there = if has_hour {
+        let there = if has_hour || !at_once {
             String::new()
         } else {
             format!(", there about {} UTC {day}", hhmm(there))
@@ -192,7 +193,8 @@ impl Passage {
             takes(self.crew_days, self.stores, "d of provisions"),
         ];
         let takes: Vec<_> = takes.into_iter().flatten().collect();
-        let mut line = format!("{}: {}{there}.", self.name, self.time);
+        let load = if at_once { "" } else { "At her load now: " };
+        let mut line = format!("{load}{}: {}{there}.", self.name, self.time);
         if !takes.is_empty() {
             line = format!("{line} Takes {}.", takes.join(" and "));
         }

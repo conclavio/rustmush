@@ -2808,6 +2808,7 @@ impl TuiApp {
         self.exchange_desk.let_go();
         self.treasury_desk.let_go();
         self.jobs_desk.let_go();
+        self.port_walk.let_go();
     }
 
     /// Another character, or perhaps one: nothing that is held is theirs.
@@ -18326,6 +18327,7 @@ mod tests {
         let now = std::time::Instant::now();
         let mut enter = || {
             let key = crate::tui::keys::Key::Enter;
+            app.port_walk.let_go();
             app.port_walk.handle_key(key, false, false, &[], now)
         };
         assert!(enter().commands.is_empty(), "a departure asks first");

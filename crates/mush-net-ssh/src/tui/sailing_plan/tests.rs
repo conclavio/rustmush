@@ -237,6 +237,8 @@ fn a_plan_is_resumed_on_the_second_press() {
     server.press(b"jP");
     assert_eq!(server.commands, [""; 0]);
     shows(&mut server, &["Press P again to run +ship/order resume"]);
+    server.hold(b"PPPP");
+    assert_eq!(server.commands, [""; 0], "it is held down");
     server.press(b"P");
     assert_eq!(server.commands, ["+ship/order resume"]);
 }
