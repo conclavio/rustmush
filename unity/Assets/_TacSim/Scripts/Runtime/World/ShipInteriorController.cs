@@ -1885,7 +1885,8 @@ namespace TacSim.World
             if (!TryGetCompartmentDef(from, out var comp) || Mathf.Abs(comp.LocalCenter.y - to.LocalCenter.y) >= 0.5f ||
                 FindExitPath(comp.Id, to.Id).Count != 1)
                 return false;
-            door = ComputeCompartmentBoundaryMidpoint(comp, to, out _, out _);
+            door = ComputeCompartmentBoundaryMidpoint(comp, to, out _, out _, out bool touches);
+            if (!touches) return false;
             door.y = to.LocalCenter.y - to.LocalSize.y * 0.5f;
             door += ShipInteriorWorldOrigin;
             return true;
