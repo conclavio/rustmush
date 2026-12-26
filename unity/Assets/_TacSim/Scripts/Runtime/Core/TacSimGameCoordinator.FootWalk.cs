@@ -36,6 +36,22 @@ namespace TacSim.Core
             else PlotStationWayfinderRoute(room, autoWalk: true, isQuestObjective: isQuest);
         }
 
+        /// <summary>
+        /// The next step of the quest, on its buttons. An act of the server stays that act. Through a door the character walks,
+        /// and all the way: the buttons then name the room where the walk ends, and count the rooms up to it.
+        /// </summary>
+        private void ShowQuestRoute(string name, string command, int rooms, string from, string goal)
+        {
+            if (command.StartsWith("goto ", StringComparison.Ordinal) && !string.IsNullOrEmpty(goal))
+            {
+                name = RoomName(goal);
+                command = $"{WalkToCommand} {goal}";
+                rooms = (_isAboardShip ? ShipInterior.FindExitPath(from, goal) : StationWorld.FindExitPath(from, goal)).Count;
+            }
+            Hud.SetQuestExitBreadcrumb(name, command, rooms);
+            Hud.QuestJournal?.SetTrackerRouteBreadcrumb(name, command, rooms);
+        }
+
         /// <summary>Walks to the end of the trail. False when that cannot be now.</summary>
         private bool StartFootWalk()
         {

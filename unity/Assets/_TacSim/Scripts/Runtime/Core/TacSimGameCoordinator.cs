@@ -2113,11 +2113,7 @@ namespace TacSim.Core
                         out string nextShipCmd,
                         out int shipHops))
                 {
-                    // An act of the ship stays that act. Through a hatch the character walks, and all the way.
-                    if (nextShipCmd.StartsWith("goto ", StringComparison.Ordinal))
-                        nextShipCmd = $"{WalkToCommand} {ShipInterior.QuestCompartmentOf(shipTarget)}";
-                    Hud.SetQuestExitBreadcrumb(nextCompName, nextShipCmd, shipHops);
-                    Hud.QuestJournal.SetTrackerRouteBreadcrumb(nextCompName, nextShipCmd, shipHops);
+                    ShowQuestRoute(nextCompName, nextShipCmd, shipHops, currentComp, ShipInterior.QuestCompartmentOf(shipTarget));
                 }
                 else
                 {
@@ -2148,11 +2144,8 @@ namespace TacSim.Core
                     needsOriginExchangeFirst: needsOriginExchange,
                     needsShipExpedition: needsShipExpedition))
             {
-                if (nextCmd.StartsWith("goto ", StringComparison.Ordinal) &&
-                    StationWorld.TryResolveLocalQuestRoom(targetRoomEntry, needsOriginExchange, needsShipExpedition, out string goalRoom, out _))
-                    nextCmd = $"{WalkToCommand} {goalRoom}";
-                Hud.SetQuestExitBreadcrumb(nextRoomName, nextCmd, hops);
-                Hud.QuestJournal?.SetTrackerRouteBreadcrumb(nextRoomName, nextCmd, hops);
+                StationWorld.TryResolveLocalQuestRoom(targetRoomEntry, needsOriginExchange, needsShipExpedition, out string goalRoom, out _);
+                ShowQuestRoute(nextRoomName, nextCmd, hops, currentRoom, goalRoom);
             }
             else
             {
