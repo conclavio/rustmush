@@ -1984,11 +1984,10 @@ fn sm9_the_site_map_frame_carries_what_the_screens_read() {
 // Q7. `tv.status`
 // ---------------------------------------------------------------------------
 
-/// **Q7 — `tv.status` is pushed on each projection change** (the brief's 3.4, D13): a scan's due
-/// step and its tell, and a drive's first fire (the start the tick projects at once: an act with
-/// a leg, SM.4b's P8 — a scan has none, so its first fire changes nothing and pushes nothing),
+/// **Q7 — `tv.status` is pushed on each projection change** (the brief's 3.4, D13): the first fire
+/// of a scan and of a drive (the start, which the tick projects at once), the due step and the tell
 /// each push the operator exactly one keyframe whose `rig` is the stored projection right after
-/// that fire, marked `retain: "latest"` (a whole-state keyframe: the session keeps only the
+/// that fire and, beside it, what the rig does now, marked `retain: "latest"` (a whole-state keyframe: the session keeps only the
 /// newest beside the resume ring); a walker hears none; a fire that writes nothing pushes
 /// nothing; a line-mode render of the keyframe prints nothing (shape `status`).
 #[test]
@@ -2013,8 +2012,10 @@ fn sm9_tv_status_is_pushed_on_each_projection_change() {
         let (audience, data) = &pushed[0];
         assert_eq!(*audience, Audience::Actor(a), "only the operator at {step}");
         assert_ne!(*audience, Audience::Actor(b));
+        let mut told = data["rig"].clone();
+        let doing = told.as_object_mut().and_then(|rig| rig.remove("doing"));
         assert_eq!(
-            &data["rig"], stored,
+            &told, stored,
             "the keyframe is the stored projection at {step}"
         );
         assert_eq!(
@@ -2022,25 +2023,36 @@ fn sm9_tv_status_is_pushed_on_each_projection_change() {
             json!({ "id": TV_STATUS_FEED, "shape": "status", "version": 1, "retain": "latest" }),
             "a whole-state keyframe at {step}"
         );
+        doing.expect("the frame says what the rig does")
     };
-    // A scan's first fire: no leg to project, nothing changed, nothing pushed.
+    // A scan's first fire tells that it began.
     let (events, queued) = fire(&mut rig);
     assert!(ic_now(&rig.tw) < due, "the first fire is before the due");
     land_all(&mut rig, &queued);
+    let scanning = json!({ "kind": "scan", "started_ic": due - 600, "due_ic": due });
+    let doing = one(
+        &statuses(&events),
+        &stored_now(&rig),
+        "the scan's first fire",
+    );
+    assert_eq!(doing, scanning);
+    // Under way, nothing changes: nothing pushed.
+    let (events, queued) = fire(&mut rig);
+    land_all(&mut rig, &queued);
     assert!(
         statuses(&events).is_empty(),
-        "a scan's first fire writes no projection"
+        "a scan under way pushes nothing"
     );
     // The due step.
     let (events, queued) = advance_to(&mut rig, due);
     let at_due = statuses(&events);
-    one(&at_due, &stored_now(&rig), "the due");
+    assert_eq!(one(&at_due, &stored_now(&rig), "the due"), scanning);
     land_all(&mut rig, &queued);
     // The tell.
     let (events, queued) = fire(&mut rig);
     land_all(&mut rig, &queued);
     let at_tell = statuses(&events);
-    one(&at_tell, &stored_now(&rig), "the tell");
+    assert_eq!(one(&at_tell, &stored_now(&rig), "the tell"), Value::Null);
     let data = at_tell[0].1.clone();
     let (events, queued) = fire(&mut rig);
     land_all(&mut rig, &queued);
@@ -2060,7 +2072,11 @@ fn sm9_tv_status_is_pushed_on_each_projection_change() {
     assert!(ic_now(&rig.tw) < arrives, "still under way");
     land_all(&mut rig, &queued);
     let at_start = statuses(&events);
-    one(&at_start, &stored_now(&rig), "the drive's first fire");
+    let doing = one(&at_start, &stored_now(&rig), "the drive's first fire");
+    assert_eq!(
+        (&doing["kind"], &doing["due_ic"]),
+        (&json!("drive"), &json!(arrives))
+    );
     assert_eq!(at_start[0].1["rig"]["act"]["kind"], "drive");
     assert!(
         !at_start[0].1["rig"]["leg"].is_null(),
@@ -2095,6 +2111,98 @@ fn sm9_tv_status_is_pushed_on_each_projection_change() {
         &mut bytes,
     );
     assert!(bytes.is_empty(), "{}", String::from_utf8_lossy(&bytes));
+    no_refused_writes(&rig.tw);
+}
+
+/// `who`'s last connection drops uncleanly and comes back inside the grace; what the return pushed.
+fn revived(tw: &mut TestWorld, who: ObjId) -> Vec<(Audience, OutputEvent)> {
+    let mut fx = mush_core::Effects::new();
+    let mut out = mush_core::Outbox::new();
+    let conns: Vec<u64> = (1..=64)
+        .filter(|conn| tw.engine().actor_of(*conn) == Some(who))
+        .collect();
+    assert!(!conns.is_empty(), "{who} holds a connection");
+    for conn in conns {
+        tw.engine_mut().step(
+            mush_core::Inbound::ConnDown {
+                conn,
+                actor: who,
+                reason: mush_core::DisconnectKind::Lost,
+            },
+            &mut out,
+            &mut fx,
+        );
+    }
+    let mut out = mush_core::Outbox::new();
+    tw.engine_mut().step(
+        mush_core::Inbound::ConnUp {
+            conn: 64,
+            actor: who,
+            caps_structured: true,
+            from_linkdead: true,
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.take()
+}
+
+/// **A pilot who comes back hears what each of their rigs does.** Rig 1 scans from the bay, which is
+/// one act over the ramp and the scan, and rig 2 goes down the ramp. Each start tells its own rig,
+/// to its operator alone, and `site.map` says the same of both. A dropped connection that returns
+/// gets one frame for each rig, as does a login after a restart, and one for a rig that does nothing
+/// any more. Another pilot who returns hears nothing.
+#[test]
+fn a_returning_pilot_hears_what_each_rig_does() {
+    let mut rig = stocked();
+    let (a, _, tvs) = on_pad(&mut rig, 2);
+    let b = pilot(&mut rig, "Walker", 3);
+    let house = tacsim::port::yard::dispatchers(rig.tw.world());
+    // Each frame as (slot, doing), by slot; the house's drones hear their own.
+    let told = |events: &[(Audience, OutputEvent)]| -> Vec<(u64, Value)> {
+        let mut rows: Vec<(u64, Value)> = statuses(events)
+            .into_iter()
+            .filter(|(to, _)| !matches!(to, Audience::Actor(who) if house.contains(who)))
+            .map(|(to, data)| {
+                assert_eq!(to, Audience::Actor(a), "only the operator is told");
+                let slot = data["rig"]["slot"].as_u64().expect("a slot");
+                (slot, data["rig"]["doing"].clone())
+            })
+            .collect();
+        rows.sort_by_key(|(slot, _)| *slot);
+        rows
+    };
+    let from = ic_now(&rig.tw);
+    let _ = act_go(&mut rig, a, "+tv/1 scan go");
+    let scan = json!({ "kind": "scan", "started_ic": from, "due_ic": from + 900 });
+    let (events, queued) = fire(&mut rig);
+    land_all(&mut rig, &queued);
+    assert_eq!(told(&events), vec![(1, scan.clone())]);
+    let from = ic_now(&rig.tw);
+    let _ = act_go(&mut rig, a, "+tv/2 launch go");
+    let launch = json!({ "kind": "launch", "started_ic": from, "due_ic": from + 300 });
+    let (events, queued) = fire(&mut rig);
+    land_all(&mut rig, &queued);
+    assert_eq!(told(&events), vec![(2, launch.clone())]);
+    let frame = map_frame(&mut rig, a, json!({ "view": "site" }));
+    let rows: Vec<Value> = frame["site"]["rigs"]
+        .as_array()
+        .expect("the rigs")
+        .iter()
+        .map(|row| row["doing"].clone())
+        .collect();
+    assert_eq!(rows, vec![scan.clone(), launch.clone()]);
+
+    let back = revived(&mut rig.tw, a);
+    assert_eq!(told(&back), vec![(1, scan.clone()), (2, launch.clone())]);
+    assert!(told(&revived(&mut rig.tw, b)).is_empty());
+    let mut rig = reboot(rig, &[b]);
+    let back = rig.tw.connect(a);
+    assert_eq!(told(&back), vec![(1, scan.clone()), (2, launch)]);
+    // The launch ends, and the scan goes on.
+    let _ = finish(&mut rig, tvs[1], a);
+    let back = revived(&mut rig.tw, a);
+    assert_eq!(told(&back), vec![(1, scan), (2, Value::Null)]);
     no_refused_writes(&rig.tw);
 }
 
@@ -2249,6 +2357,10 @@ fn sm9_a_rigs_log_is_its_current_operators() {
     let out = run(&mut rig.tw, a, "+tv/1 lease return go");
     assert!(!left.is_empty());
     assert!(rigs_of(&rig.tw, a).is_empty(), "A returned the rig: {out}");
+    assert!(
+        statuses(&revived(&mut rig.tw, a)).is_empty(),
+        "a rig that A gave back is not A's to hear of"
+    );
     // B leases the same TV (the counter hands out the first free rig).
     let (b, b_row) = prospector(&mut rig, "Bryn", 2, "Tally Moth");
     lease_one(&mut rig, b);

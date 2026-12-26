@@ -1106,6 +1106,12 @@ impl Run {
             .sum()
     }
 
+    /// When the cycle in flight began: one cycle's length before it is due.
+    #[must_use]
+    pub fn cycle_started_ic(&self) -> i64 {
+        self.due_ic.saturating_sub(i64::from(self.secs))
+    }
+
     /// **The run's pocket address** (doc 32 cut S.1): its block letter and number, which its
     /// start named under its site's own scheme (`C117`; `C1024` on a 512 site).
     #[must_use]

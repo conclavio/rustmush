@@ -46,9 +46,9 @@
 //! **only once the projection write that advances `told` succeeded**, so the at-least-once tell
 //! never repeats a heard line.
 //!
-//! **Doc 20 cut SM.4b** adds **the started leg** — a third candidate reason: a drive (or a far
-//! recover) in flight, not yet due, whose leg the projection does not show yet is projected at
-//! once, so clients interpolate the rig between its waypoints; **the drive's due step** — the rig
+//! **Doc 20 cut SM.4b** adds **the started act** — a third candidate reason: an act in flight, not
+//! yet due, that the projection does not show yet is projected at once, so clients show what the
+//! rig does and interpolate a drive between its waypoints; **the drive's due step** — the rig
 //! placed at its leg's end (from the bay straight there, the ramp half inside the act), a far
 //! recover's rig placed back in the bay from its leg's start, its end or beside the ramp; **the
 //! arrival** — `ARRIVED`, with the operator's own reading of the end pocket; and the projection
@@ -848,11 +848,11 @@ fn backing_off(state: &SurfaceTickState, key: ActKey) -> bool {
 /// `(instant, tv)`. Returns the candidates and how many backed-off acts were left out.
 ///
 /// **Doc 20 cut SM.4b** adds a third reason, **started** (the brief's decision P8): an act in
-/// flight, not yet due, whose params carry a leg and whose projection's act (`shown`, the
-/// projection's act ordinal, read like `told`) is not that act — ordered by `(started_ic, tv)`
-/// among the others, so a drive's leg reaches `tacsim:tv:<tv>` on the first fire after its start.
+/// flight, not yet due, whose projection's act (`shown`, the projection's act ordinal, read like
+/// `told`) is not that act — ordered by `(started_ic, tv)` among the others, so an act, and a
+/// drive's leg with it, reaches `tacsim:tv:<tv>` on the first fire after its start.
 /// **Doc 20 cut SM.7** (the SM.7 lead's pre-commit round, item 4) makes a run started the same way:
-/// its cycle not yet due and the projection's run (`shown_run`, its ordinal and cycle) not this
+/// its cycle not yet due and the projection's run (`shown_run`: its ordinal, its cycle and its stop) not this
 /// run's — ordered by the cycle's own start (`due_ic − secs`), so the run reaches the projection
 /// on the first fire after the start lands, never only at its first cycle's due.
 ///
@@ -874,7 +874,7 @@ pub(crate) fn candidates(
     now: i64,
     told: impl Fn(ObjId) -> (u32, u8),
     shown: impl Fn(ObjId) -> Option<u32>,
-    shown_run: impl Fn(ObjId) -> Option<(u32, u8)>,
+    shown_run: impl Fn(ObjId) -> Option<(u32, u8, bool)>,
     state: &SurfaceTickState,
     plans: &PlanReads<'_>,
 ) -> (Vec<Candidate>, u32) {
@@ -886,15 +886,15 @@ pub(crate) fn candidates(
             let act_started = record
                 .act
                 .as_ref()
-                .filter(|act| act.due_ic > now && act.params.leg().is_some())
+                .filter(|act| act.due_ic > now)
                 .filter(|act| shown(record.tv) != Some(act.ordinal))
                 .map(|act| act.started_ic);
             let run_started = record
                 .run
                 .as_ref()
                 .filter(|run| run.due_ic > now)
-                .filter(|run| shown_run(record.tv) != Some((run.ordinal, run.k)))
-                .map(|run| run.due_ic.saturating_sub(i64::from(run.secs)));
+                .filter(|run| shown_run(record.tv) != Some((run.ordinal, run.k, run.stop)))
+                .map(crate::surface::excursion::Run::cycle_started_ic);
             let started_at = match (act_started, run_started) {
                 (Some(act), Some(run)) => Some(act.min(run)),
                 (act, run) => act.or(run),
@@ -1135,7 +1135,7 @@ fn walk(ctx: &mut Ctx<'_>, state: &mut SurfaceTickState) -> SurfaceFireStats {
             stats.told = stats.told.saturating_add(1);
             stats.worked = stats.worked.saturating_add(1);
         }
-        // Doc 20 cut SM.4b (decision P8): a started drive's leg, projected at once — and, doc 20
+        // Doc 20 cut SM.4b (decision P8): a started act, projected at once — and, doc 20
         // cut SM.7 (the lead's pre-commit round, item 4), a started run with it (`project_start`
         // writes the run beside the act; a run with no act in flight through `project_run`).
         if candidate.started && !candidate.due {
@@ -1501,14 +1501,16 @@ fn shown_of(w: &World, tv: ObjId) -> Option<u32> {
     }
 }
 
-/// The projection's run, as its ordinal and cycle (doc 20 cut SM.7; the lead's pre-commit round,
+/// The projection's run, as its ordinal, its cycle and whether it stops (doc 20 cut SM.7; the lead's pre-commit round,
 /// item 4), `None` when it shows no run or is absent or unreadable.
-fn shown_run_of(w: &World, tv: ObjId) -> Option<(u32, u8)> {
+fn shown_run_of(w: &World, tv: ObjId) -> Option<(u32, u8, bool)> {
     match w
         .module_state::<TacsimStore>()
         .and_then(|store| store.tv_rec(tv))
     {
-        Some(TvRecState::Present(rec)) => rec.run.as_ref().map(|run| (run.ordinal, run.k)),
+        Some(TvRecState::Present(rec)) => {
+            rec.run.as_ref().map(|run| (run.ordinal, run.k, run.stop))
+        }
         Some(TvRecState::Unreadable) | None => None,
     }
 }
@@ -1530,8 +1532,9 @@ fn leg_view(record: &RigRecord) -> Option<FrozenLeg> {
     })
 }
 
-/// **A started drive's projection** (doc 20 cut SM.4b; decision P8): the act view, its leg for
-/// interpolation, and the state and pose as the placement reads now. Nothing else moves.
+/// **A started act's projection** (doc 20 cut SM.4b; decision P8): the act view, the leg of a drive
+/// for interpolation, and the state and pose as the placement reads now. Nothing else moves. Each
+/// act has one, so its operator is told when it begins and not only when it ends.
 fn project_start(ctx: &mut Ctx<'_>, record: &RigRecord) {
     let Some(act) = &record.act else {
         return;
@@ -3900,12 +3903,12 @@ mod tests {
         assert!(picked[0].untold && !picked[0].due, "told, not submitted");
     }
 
-    /// **A started drive is a candidate once** (doc 20 cut SM.4b; decision P8): an act in
-    /// flight, not yet due, whose params carry a leg is a candidate while the projection's act
-    /// is not that ordinal, and never once it is; an act without a leg is not; a due drive is a
-    /// due candidate, not a started one; ordered by `(started_ic, tv)` among the others.
+    /// **A started act is a candidate once** (doc 20 cut SM.4b; decision P8): an act in flight, not
+    /// yet due, with a leg or without one, is a candidate while the projection's act is not that
+    /// ordinal, and never once it is; a due drive is a due candidate, not a started one; ordered by
+    /// `(started_ic, tv)` among the others.
     #[test]
-    fn sm4b_a_started_drive_is_a_candidate_once() {
+    fn sm4b_a_started_act_is_a_candidate_once() {
         use crate::surface::excursion::{Act, ActParams, Charge, LegWaypoint};
         let now = 10_000;
         let site = mush_core::CanonicalId::new("ahuna_port").expect("an id");
@@ -3993,8 +3996,13 @@ mod tests {
             .collect();
         assert_eq!(
             order,
-            vec![(21, true, false), (20, true, false), (23, false, true)],
-            "two started drives by their start, the due drive at its due instant, no leg no visit"
+            vec![
+                (21, true, false),
+                (20, true, false),
+                (22, true, false),
+                (23, false, true)
+            ],
+            "the started acts by their start, the scan too, and the due drive at its due instant"
         );
         // Once the projection shows the act, a started drive is no longer a candidate.
         let (picked, _) = candidates(
@@ -4098,6 +4106,29 @@ mod tests {
         }
     }
 
+    /// What a rig does is told to the person who set it going and to nobody else, and it holds only
+    /// what they know: none of the pocket's truth.
+    #[test]
+    fn what_a_rig_does_is_its_operators_alone() {
+        use crate::port::site_map::doing_now;
+        let nobody = serde_json::Value::Null;
+        let scanning = drilling(1, 11_000, 2, Some(10_600));
+        let running = drilling(1, 11_000, 2, None);
+        for record in [&scanning, &running] {
+            assert_eq!(doing_now(Some(record), ObjId(9)), nobody);
+        }
+        assert_eq!(doing_now(None, ObjId(7)), nobody);
+        assert_eq!(
+            doing_now(Some(&scanning), ObjId(7)),
+            json!({ "kind": "scan", "started_ic": 10_000, "due_ic": 10_600 })
+        );
+        assert_eq!(
+            doing_now(Some(&running), ObjId(7)),
+            json!({ "kind": "mine", "started_ic": 9_200, "due_ic": 11_000,
+                "k": 2, "cycles": 4, "ore": "metal ore" })
+        );
+    }
+
     /// **A run and an act take turns** (doc 20 cut SM.7; the brief's 3.8): the earlier due item
     /// first — the act when it falls due before the cycle, the cycle otherwise — a tie to the run
     /// (its cycle began first); each key's back-off independent (the act resting leaves the cycle
@@ -4108,7 +4139,10 @@ mod tests {
         let state = SurfaceTickState::default();
         // The projection already shows each record's run (the started reason is the next test's).
         let pick = |record: RigRecord, state: &SurfaceTickState| {
-            let shown = record.run.as_ref().map(|run| (run.ordinal, run.k));
+            let shown = record
+                .run
+                .as_ref()
+                .map(|run| (run.ordinal, run.k, run.stop));
             let (picked, _) = candidates(
                 vec![record],
                 now,
@@ -4167,14 +4201,14 @@ mod tests {
 
     /// **A started run is a candidate once** (doc 20 cut SM.7; the SM.7 lead's pre-commit round,
     /// item 4): a run whose cycle is not yet due is a started candidate (not a due one) while the
-    /// projection shows no run, or another run's or another cycle's — ordered by its cycle's start
-    /// (`due_ic − secs`) — and never once it shows this run's ordinal and cycle; a due cycle is a
+    /// projection shows no run, another run's, another cycle's, or not the stop that was asked —
+    /// ordered by its cycle's start (`due_ic − secs`) — and never once it shows this one; a due cycle is a
     /// due candidate, not a started one.
     #[test]
     fn sm7_a_started_run_is_a_candidate_once() {
         let now = 10_000;
         let state = SurfaceTickState::default();
-        let pick = |record: RigRecord, shown: Option<(u32, u8)>| {
+        let pick = |record: RigRecord, shown: Option<(u32, u8, bool)>| {
             let (picked, _) = candidates(
                 vec![record],
                 now,
@@ -4192,19 +4226,27 @@ mod tests {
             "the start landed; the projection shows no run yet"
         );
         assert_eq!(
-            pick(drilling(1, 11_000, 2, None), Some((3, 1))),
+            pick(drilling(1, 11_000, 2, None), Some((3, 1, false))),
             Some((true, false, (11_000 - 1_800, 1))),
             "the projection shows the cycle before"
         );
         assert_eq!(
-            pick(drilling(1, 11_000, 2, None), Some((2, 2))),
+            pick(drilling(1, 11_000, 2, None), Some((2, 2, false))),
             Some((true, false, (11_000 - 1_800, 1))),
             "another run's"
         );
         assert_eq!(
-            pick(drilling(1, 11_000, 2, None), Some((3, 2))),
+            pick(drilling(1, 11_000, 2, None), Some((3, 2, false))),
             None,
             "shown: never again"
+        );
+        let mut stopping = drilling(1, 11_000, 2, None);
+        if let Some(run) = stopping.run.as_mut() {
+            run.stop = true;
+        }
+        assert!(
+            pick(stopping, Some((3, 2, false))).is_some_and(|(started, ..)| started),
+            "a stop that the projection does not show yet"
         );
         assert_eq!(
             pick(drilling(1, 9_000, 2, None), None).map(|(started, due, _)| (started, due)),
@@ -4369,7 +4411,10 @@ mod tests {
         let mut busy = queued(1, 9_000);
         busy.act = drilling(1, 9_000, 2, Some(12_000)).act;
         busy.ordinal = 4;
-        assert!(pick(vec![busy], &state).0.is_empty(), "an act beside it");
+        assert!(
+            pick(vec![busy], &state).0.iter().all(|c| !c.1),
+            "never queued beside an act"
+        );
         let mut drilling_too = drilling(1, 12_000, 2, None);
         drilling_too.queued = queued(1, 9_000).queued;
         if let Some(q) = drilling_too.queued.as_mut() {

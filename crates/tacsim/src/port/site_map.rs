@@ -40,7 +40,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
-use mush_core::{CanonicalId, CmdError, Ctx, HookReadContext, ObjId, QueryHandler, World};
+use mush_core::{
+    CanonicalId, CmdError, Ctx, EventHook, HookPoint, HookReadContext, ObjId, QueryHandler, World,
+};
 use mush_inventory::record::EndpointRef;
 use mush_proto::{OutputEvent, PanelFrameKind, RichText};
 use serde_json::{Value, json};
@@ -52,7 +54,9 @@ use crate::port_tick::PoolReadError;
 use crate::surface::address::{self, Octant, Scheme};
 use crate::surface::chart::{self, ChartKey, ChartRecord, SitePeek};
 use crate::surface::cursor::PocketCursor;
-use crate::surface::excursion::{LAUNCH_S, LegWaypoint, RigKey, RigRecord, cells_apart, site_cell};
+use crate::surface::excursion::{
+    ActKind, LAUNCH_S, LegWaypoint, RigKey, RigRecord, cells_apart, site_cell,
+};
 use crate::surface::geology::{FieldGround, OreFamily, Word, by_family};
 use crate::surface::reading::{FieldReading, Footing, READING_RULE_VERSION, read_r1, read_r2};
 
@@ -106,7 +110,8 @@ pub const MAP_NO_READINGS: &str = "You have no readings of {family} in view.";
 /// **The pushed status feed** (doc 20 cut SM.9; §13's SM.9 row, item 3.4, decision D13): one
 /// keyframe to a rig's operator each time its `tacsim:tv:<tv>` projection changes — a start's
 /// first fire, a due step, a tell — so the quarry screens pull `site.map` again. Shape `status`
-/// (not `grid`), so a line-mode connection prints nothing; push only, no query handler.
+/// (not `grid`), so a line-mode connection prints nothing; push only, no query handler. Its
+/// `rig.doing` is what the rig does now, with its start and its end, for a progress bar.
 pub const TV_STATUS_FEED: &str = "tv.status";
 /// **The run clause the screens show under a drilling rig's line** (doc 20 cut SM.9; the
 /// brief's 3.3 item 7): `{addr}`, `{ore}`, `{k}`, `{cycles}`, `{when}`, `{stop}` — the same words
@@ -740,16 +745,88 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     // Doc 20 cut SM.9 (the brief's 3.4): push only — the surface tick pushes it through
     // [`push_status`]; a subscribe to it is answered by the gateway's "subscribed" ack.
     drop(reg.panel_feed(TV_STATUS_FEED)?);
+    reg.hook(HookPoint::Connected, Arc::new(StatusOnConnect));
     Ok(())
+}
+
+/// **What a rig does now, as `viewer` may know it**: `{ kind, started_ic, due_ic }`, and of a
+/// mining cycle also `k`, `cycles` and `ore`; `null` when it does nothing, or when somebody else
+/// set it going. A client draws its progress bar from the two times. A scan that a drilling rig
+/// makes comes before the run: it is what its operator just asked for, and the run is told again
+/// when it ends. The ramp half of an act from the bay is inside its times. Read from the record at
+/// each push and never stored, and it holds none of the run's truth (`RunView`'s rule).
+pub(crate) fn doing_now(record: Option<&RigRecord>, viewer: ObjId) -> Value {
+    let Some(record) = record else {
+        return Value::Null;
+    };
+    if let Some(act) = record.act.as_ref().filter(|act| act.operator == viewer) {
+        return json!({
+            "kind": act.kind.word(),
+            "started_ic": act.started_ic,
+            "due_ic": act.due_ic,
+        });
+    }
+    let Some(run) = record.run.as_ref().filter(|run| run.operator == viewer) else {
+        return Value::Null;
+    };
+    json!({
+        "kind": ActKind::Mine.word(),
+        "started_ic": run.cycle_started_ic(),
+        "due_ic": run.due_ic,
+        "k": run.k,
+        "cycles": run.cycles,
+        "ore": crate::port::tv::ore_words(run.good.as_str()),
+    })
+}
+
+/// **Tells a pilot who comes back what each of their rigs does.** A session keeps only the newest
+/// `tv.status`, which is one rig's, and a new session has none: so each of their rigs is pushed
+/// again, and one that finished while they were away is no longer shown at work.
+struct StatusOnConnect;
+
+impl EventHook for StatusOnConnect {
+    fn connected(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
+        let Some(store) = ctx.w.module_state::<crate::store::TacsimStore>() else {
+            return;
+        };
+        let theirs: Vec<crate::surface::excursion::TvRec> = store
+            .tv_recs
+            .values()
+            .filter_map(|state| match state {
+                crate::surface::excursion::TvRecState::Present(rec) => Some(rec),
+                crate::surface::excursion::TvRecState::Unreadable => None,
+            })
+            .filter(|rec| rec.operator == Some(actor))
+            .cloned()
+            .collect();
+        for rec in theirs {
+            // A rig that they gave back is another's now. A crew member works a rig that they do
+            // not lease, so what they set going counts too.
+            let leased = crate::port::yard::rig_lease(ctx.w, rec.tv)
+                .is_some_and(|lease| lease.live() && lease.pilot == actor);
+            let record = SurfaceReads::rig(ctx, rec.tv).ok().flatten();
+            if leased || !doing_now(record.as_ref(), actor).is_null() {
+                push_status(ctx, &rec);
+            }
+        }
+    }
+
+    fn revived(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
+        self.connected(ctx, actor);
+    }
+
+    fn reattached(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
+        self.connected(ctx, actor);
+    }
 }
 
 /// **One `tv.status` keyframe to the projection's operator** (doc 20 cut SM.9; the brief's 3.4,
 /// decision D13): `{ schema: { id: "tv.status", shape: "status", version: 1 }, rig: <the
 /// projection> }` — the operator's own `tacsim:tv:<tv>`, whose log holds only their own lines of
 /// this excursion (`crate::surface::tick`'s `projection_for`, D16) and which carries no truth
-/// (`RunView`, never `Run`). Called by the tick's `write_projection` only when the store wrote a
-/// changed record; a projection no act wrote (`operator: None`) pushes nothing. No submission,
-/// no write: one event.
+/// (`RunView`, never `Run`), with [`doing_now`] beside it, read now. Called by the tick's
+/// `write_projection` only when the store wrote a changed record, and for a pilot who comes back;
+/// a projection no act wrote (`operator: None`) pushes nothing. No submission, no write: one event.
 ///
 /// The frame is a **whole-state keyframe** and carries the `retain: "latest"` marker
 /// ([`RETAIN_LATEST`](crate::match_::cockpit::RETAIN_LATEST), 16b cut Q.3): the session keeps
@@ -760,6 +837,11 @@ pub(crate) fn push_status(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::Tv
     let Some(operator) = rec.operator else {
         return;
     };
+    let record = SurfaceReads::rig(ctx, rec.tv).ok().flatten();
+    let mut rig = json!(rec);
+    if let Some(row) = rig.as_object_mut() {
+        row.insert("doing".to_owned(), doing_now(record.as_ref(), operator));
+    }
     ctx.out.push(
         mush_core::Audience::Actor(operator),
         OutputEvent::Panel {
@@ -772,7 +854,7 @@ pub(crate) fn push_status(ctx: &mut Ctx<'_>, rec: &crate::surface::excursion::Tv
                     "version": 1,
                     "retain": crate::match_::cockpit::RETAIN_LATEST,
                 },
-                "rig": rec,
+                "rig": rig,
             }),
         },
     );
@@ -2630,6 +2712,7 @@ fn rig_row(
             "hopper_kg": load.map(|(kg, _)| kg),
             "hopper_capacity_kg": load.map(|(_, capacity)| capacity),
             "act": act.map(|act| json!({ "kind": act.kind.word(), "due_ic": act.due_ic })),
+            "doing": doing_now(record, actor),
             "leg": leg,
             "line": line,
             "run": run,
