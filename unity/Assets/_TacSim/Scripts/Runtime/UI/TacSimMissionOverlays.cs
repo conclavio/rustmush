@@ -234,8 +234,7 @@ namespace TacSim.UI
         public int InactiveRigAlertCountForTests { get; private set; }
         public bool TriggerSurfaceDriveNearestForTests()
         {
-            if (!IsSurfaceDriveNearestVisible || _surface == null) return false;
-            return _surface.DriveToBestOreBeacon();
+            return IsSurfaceDriveNearestVisible && DriveToPocket();
         }
         public bool TriggerSurfaceReturnPortForTests()
         {
@@ -5846,10 +5845,7 @@ namespace TacSim.UI
             }
 
             // Wave LV: 1-Click Drive to Nearest Rich/Quest Ore Pocket CTA inside QuarryCard
-            _surfDriveNearestBtn = CreateBtn(card.transform, "DRIVE NEAREST POCKET", new Color(0.14f, 0.44f, 0.56f), () =>
-            {
-                _surface?.DriveToBestOreBeacon();
-            });
+            _surfDriveNearestBtn = CreateBtn(card.transform, "DRIVE NEAREST POCKET", new Color(0.14f, 0.44f, 0.56f), () => DriveToPocket());
             _surfDriveNearestBtn.name = "SurfaceDriveNearestBtn";
             _surfDriveNearestBtnLbl = _surfDriveNearestBtn.GetComponentInChildren<Text>();
             if (_surfDriveNearestBtnLbl != null) _surfDriveNearestBtnLbl.fontSize = 11;
@@ -6478,7 +6474,11 @@ namespace TacSim.UI
                 int holdOre = _tradeState != null ? _tradeState.GetHoldCommodityQuantity(qMine.TargetOreSlug) : 0;
                 bool oreStowedInHold = qMine.MineDone && holdOre > 0 && _surface.HopperLoadedTonnes <= 0;
                 bool needsRigRecovery = qMine.MineDone && !oreStowedInHold && (hasStowage || _surface.HopperLoadedTonnes > 0);
-                if (!qMine.ScanDone)
+                if (_questJournal.TryGetPadAct(out var padAct) && padAct.Step == TacSimPadStep.Drive)
+                {
+                    HighlightedSurfaceQuestStepForTests = "drive";
+                }
+                else if (!qMine.ScanDone)
                 {
                     HighlightedSurfaceQuestStepForTests = "scan";
                     if (_surfScanBtnBg != null) _surfScanBtnBg.color = questGold;
@@ -6687,6 +6687,9 @@ namespace TacSim.UI
             return true;
         }
 
+        private bool KnowsWhereToDrive =>
+            (_questJournal != null && _questJournal.TryGetPadAct(out var act) && act.Step == TacSimPadStep.Drive) || _surface.TryFindBestOreBeacon(out _, out _, out _);
+
         /// <summary>To the pocket of the quest, or else to the best one that is known.</summary>
         private bool DriveToPocket()
         {
@@ -6759,6 +6762,7 @@ namespace TacSim.UI
                 string txt = prefix + baseLabels[i];
                 if (_surfPipeBtnLabels[i] != null)
                     _surfPipeBtnLabels[i].text = txt;
+                if (i == 2) _surfPipeBtnImages[i].GetComponent<Button>().interactable = KnowsWhereToDrive;
                 if (_surfPipeBtnImages[i] != null)
                 {
                     _surfPipeBtnImages[i].color = isDone

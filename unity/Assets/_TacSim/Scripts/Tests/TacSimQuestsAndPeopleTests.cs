@@ -74,7 +74,7 @@ namespace TacSim.Tests
 
             const string second = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
             hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(second, "Stock the Locker", "Buy provisions"), completed: done));
-            Assert.AreEqual("QUEST (0/1) · TOUR 1/8 [J]", hud.QuestJournal.PinnedCategory);
+            Assert.AreEqual("QUEST (0/1) · TOUR 2/8 [J]", hud.QuestJournal.PinnedCategory);
         }
 
         [Test]

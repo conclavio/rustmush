@@ -2205,7 +2205,7 @@ namespace TacSim.Core
                     Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var miningStatus))
                 {
                     SurfaceStage.SetQuestMiningTarget(miningStatus.TargetOreSlug, miningStatus.RecommendedFamily);
-                    if (TradeState != null && TradeState.IsOnPad && SurfaceStage.QuestReadings() == null) AskQuestReadings();
+                    if (SurfaceStage.QuestReadings() == null) AskQuestReadings();
                 }
                 else
                 {
@@ -5462,7 +5462,6 @@ namespace TacSim.Core
                 ShipInterior?.ApplyVoyageTransitToHolotank(false, string.Empty, string.Empty, 0f);
                 if (CameraRig != null)
                     CameraRig.AmbientOrbitalDriftEnabled = false;
-                SyncQuestDestinationToBridgeHolo();
                 if (allowCinematic)
                 {
                     if (TradeState != null)
@@ -6617,14 +6616,11 @@ namespace TacSim.Core
                         if (rigActiveOnGround)
                             SendSiteMapPull(SurfaceStage != null ? SurfaceStage.ActiveOreFamily : "volatiles");
                     }
-                    if (TradeState != null && TradeState.IsOnPad) AskQuestReadings();
+                    if (SurfaceStage != null && (!SurfaceStage.RigOnGround || SurfaceStage.ActiveOreFamily != SurfaceStage.QuestTargetFamily)) AskQuestReadings();
                     break;
                 case "site.map":
-                    if (SurfaceStage != null && data != null && data.IsObject && data["site"].Str("view") == "site")
-                    {
-                        SurfaceStage.ReadSiteOverview(data);
-                    }
-                    else if (SurfaceStage != null && data != null && data.IsObject && data["rows"].IsArray)
+                    if (SurfaceStage != null && data != null && data.IsObject && SurfaceStage.TakeQuestReadings(data)) break;
+                    if (SurfaceStage != null && data != null && data.IsObject && data["rows"].IsArray)
                     {
                         SurfaceStage.ApplySiteMapFrame(data);
                         var youArr = data["you"].AsArray();
@@ -6791,25 +6787,21 @@ namespace TacSim.Core
             }
         }
 
-        /// <summary>
-        /// What is read of the ore of the quest on the whole site. The map around a rig is less than one field wide, so it
-        /// never shows that another field is better.
-        /// </summary>
+        /// <summary>Asks what is read at this site of the ore of the quest, whichever ore the player looks at.</summary>
         private void AskQuestReadings()
         {
-            if (_ws == null || !_ws.HasAdvertisedPanel("site.map") || SurfaceStage == null || SurfaceStage.QuestTargetFamily.Length == 0) return;
-            var q = JsonNode.NewObject();
-            q["view"] = JsonNode.FromString("site");
-            q["family"] = JsonNode.FromString(SurfaceStage.QuestTargetFamily);
-            _ws.SendPanelSubscribe("site.map", q);
+            if (TradeState == null || !TradeState.IsOnPad || SurfaceStage == null || SurfaceStage.QuestTargetFamily.Length == 0) return;
+            // The map is of the ground around a rig, so without one there is none.
+            var slots = TradeState.Rigs.Rigs.Select(rig => rig.Slot).ToList();
+            if (slots.Count > 0) SendSiteMapPull(SurfaceStage.QuestTargetFamily, slots.Contains(SurfaceStage.AddressedRigSlot) ? SurfaceStage.AddressedRigSlot : slots[0]);
         }
 
-        private void SendSiteMapPull(string family)
+        private void SendSiteMapPull(string family, int? rig = null)
         {
-            if (_ws == null || !_ws.IsConnected) return;
+            if (_ws == null || !_ws.HasAdvertisedPanel("site.map")) return;
             var q = JsonNode.NewObject();
             q["view"] = JsonNode.FromString("drive");
-            q["rig"] = JsonNode.FromLong(SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1);
+            q["rig"] = JsonNode.FromLong(rig ?? (SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1));
             if (!string.IsNullOrEmpty(family))
                 q["family"] = JsonNode.FromString(family);
             _ws.SendPanelSubscribe("site.map", q);

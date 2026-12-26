@@ -227,54 +227,48 @@ namespace TacSim.Surface
         private string _cachedHullSiteTitle;
         public bool IsPadVisible => _padRoot != null && _padRoot.gameObject.activeSelf;
 
-        /// <summary>What the map of the whole site said of the ore of the quest. The map around a rig shows one field.</summary>
-        private List<JsonNode> _siteReadings;
+        /// <summary>What the last map with the ore of the quest said, nearest first, and which rig it was asked for.</summary>
+        private (int Slot, List<JsonNode> Readings)? _questReadings;
 
         /// <summary>
-        /// Reads the readings of a `site.map` of the whole site. The ground on the stage stays the one around the rig.
+        /// Reads the ore of the quest from a `site.map`. True when the frame is good for nothing else: the player looks at
+        /// another ore, or no rig is on the ground.
         /// </summary>
-        public void ReadSiteOverview(JsonNode frame)
+        public bool TakeQuestReadings(JsonNode frame)
         {
-            _siteReadings = frame["site"]["readings"].AsArray();
-            OnSurfaceTelemetryChanged?.Invoke();
+            var site = frame["site"];
+            string family = site.Str("family_word", string.Empty);
+            if (family.Length == 0 || family != QuestTargetFamily) return false;
+            _questReadings = (site.Int("addressed", AddressedRigSlot), site["readings"].AsArray() ?? new List<JsonNode>());
+            bool forTheStage = family == ActiveOreFamily && (IsExcursionActive || !frame["you"].IsNull);
+            if (!forTheStage) OnSurfaceTelemetryChanged?.Invoke();
+            return !forTheStage;
         }
 
         /// <summary>The ship has left the site, so nothing that was read there is of the ground where she is.</summary>
         public void ForgetSite()
         {
-            _siteReadings = null;
+            _questReadings = null;
             _lastReadings = null;
         }
 
-        /// <summary>What is read of the ore of the quest, seen from the addressed rig, or null before the first map.</summary>
+        /// <summary>What is read of the ore of the quest, seen from its rig, or null before the first map.</summary>
         public TacSimSiteReadings QuestReadings()
         {
-            if (_siteReadings == null && _lastReadings == null) return null;
-            var ore = (_siteReadings ?? new List<JsonNode>()).Concat(_lastReadings ?? new List<JsonNode>())
-                .Where(reading => reading.Str("family") == QuestTargetFamily && reading.Str("grade") != "barren" && reading.Str("target").Length > 0)
-                .Select(reading => (Rank: GradeRank(reading.Str("grade")) * 4 + GradeRank(reading.Str("grade_low")), Reading: new TacSimSiteReading(reading.Str("target"), MetresFromRig(reading))))
-                .OrderBy(reading => reading.Reading.Metres)
-                .ToList();
-            TacSimSiteReading? First(IEnumerable<(int Rank, TacSimSiteReading Reading)> of) => of.Select(reading => (TacSimSiteReading?)reading.Reading).FirstOrDefault();
+            if (_questReadings == null) return null;
+            var ore = _questReadings.Value.Readings.Where(reading => reading.Str("grade") != "barren" && reading.Str("target", string.Empty).Length > 0).ToList();
+            TacSimSiteReading? First(IEnumerable<JsonNode> readings) =>
+                readings.Select(reading => (TacSimSiteReading?)new TacSimSiteReading(reading.Str("target"), reading.Int("m", 0))).FirstOrDefault();
             return new TacSimSiteReadings(
-                AddressedRigSlot,
-                First(ore.OrderByDescending(reading => reading.Rank)),
-                First(ore.Where(reading => TacSimSiteReading.IsPocket(reading.Reading.Target))));
+                _questReadings.Value.Slot,
+                First(ore.OrderByDescending(reading => GradeRank(reading.Str("grade"))).ThenByDescending(reading => GradeRank(reading.Str("grade_low"))).ThenBy(reading => reading.Int("m", 0))),
+                First(ore.Where(reading => TacSimSiteReading.IsPocket(reading.Str("target"))).OrderBy(reading => reading.Int("m", 0))));
         }
 
         /// <summary>How far the nearest pocket is that holds the ore on the map, or null while none is known.</summary>
         public int? PocketMetres() => _lastReadings?
-            .Where(reading => TacSimSiteReading.IsPocket(reading.Str("target")))
-            .Select(reading => (int?)MetresFromRig(reading)).Min();
-
-        /// <summary>As the server counts it. The map of a whole site counts from the pad, so the client counts again from a rig on the ground.</summary>
-        private int MetresFromRig(JsonNode reading)
-        {
-            var cell = reading["cell"].AsArray();
-            return RigOnGround && cell != null && cell.Count >= 2
-                ? 10 * Math.Max(Math.Abs(cell[0].AsInt() - AuthoritativeSiteCellX), Math.Abs(cell[1].AsInt() - AuthoritativeSiteCellY))
-                : reading.Int("m", 0);
-        }
+            .Where(reading => TacSimSiteReading.IsPocket(reading.Str("target", string.Empty)))
+            .Select(reading => (int?)reading.Int("m", 0)).Min();
 
         private static int GradeRank(string grade) => grade == "rich" ? 3 : grade == "fair" ? 2 : grade == "lean" ? 1 : 0;
 

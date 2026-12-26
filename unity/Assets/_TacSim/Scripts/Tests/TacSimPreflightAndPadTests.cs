@@ -94,14 +94,13 @@ namespace TacSim.Tests
         private void Status(string state, string act = "null", int slot = 1) =>
             Journal.ObserveRigStatus(JsonNode.Parse($@"{{ ""rig"": {{ ""slot"": {slot}, ""state"": ""{state}"", ""act"": {act} }} }}"));
 
-        /// <summary>The map of the whole site, with the rig in the cell (100, 100). Each reading is `target grade metres`.</summary>
-        private void Map(params string[] readings)
+        /// <summary>The map around the rig, as the server answers for an ore. Each reading is `target grade metres`, nearest first.</summary>
+        private void Map(string family, params string[] readings)
         {
             _surface.SetQuestMiningTarget("carbon_ore", "carbon");
-            _surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""pose"": { ""x_cm"": 100500, ""y_cm"": 100500 } } }"));
-            string rows = string.Join(",", readings.Select(reading => reading.Split(' ')).Select(word =>
-                $@"{{ ""target"": ""{word[0]}"", ""grade"": ""{word[1]}"", ""grade_low"": ""{word[1]}"", ""family"": ""{(word.Length > 3 ? word[3] : "carbon")}"", ""m"": 7777, ""cell"": [{100 + int.Parse(word[2]) / 10}, 100] }}"));
-            _surface.ReadSiteOverview(JsonNode.Parse($@"{{ ""site"": {{ ""view"": ""site"", ""readings"": [{rows}] }} }}"));
+            string rows = string.Join(",", readings.Select(reading => reading.Split(' ')).OrderBy(word => int.Parse(word[2])).Select(word =>
+                $@"{{ ""target"": ""{word[0]}"", ""grade"": ""{word[1]}"", ""grade_low"": ""{word[1]}"", ""family"": ""{family}"", ""m"": {word[2]}, ""cell"": [100, 100] }}"));
+            _surface.TakeQuestReadings(JsonNode.Parse($@"{{ ""you"": null, ""site"": {{ ""view"": ""drive"", ""addressed"": 1, ""family_word"": ""{family}"", ""readings"": [{rows}] }} }}"));
         }
 
         private string Destination => Journal.TryGetActiveDestinationPort(out var port) ? port.PortId : null;
@@ -257,16 +256,16 @@ namespace TacSim.Tests
             yield return Row("MinedAndHandedBack", 3, null, null, null, "Fly Home", "+ship/plan ceres");
             yield return Row("FirstScanFromTheBay", 0, "bay", null, null, "Launch and Scan", "+tv/1 scan go");
             yield return Row("FirstScan", 0, "out", null, new[] { "C-N rich 0" }, "Scan Site", "+tv/1 scan go");
-            yield return Row("AnotherFieldIsBetter", 1, "out", "scan", new[] { "C-N lean 40", "C-NW rich 320", "C-W rich 640", "C-S rich 40 metals" }, "Drive to Carbon", "+tv/1 drive C-NW go");
+            yield return Row("AnotherFieldIsBetter", 1, "out", "scan", new[] { "C-N lean 40", "C-NW rich 320", "C-W rich 640" }, "Drive to Carbon", "+tv/1 drive C-NW go");
             yield return Row("OnTheBestField", 1, "out", "drive", new[] { "C-NW rich 40", "C-W rich 320", "C-N lean 0" }, "Sound Pockets", "+tv/1 sound go");
             yield return Row("BesideTheBestField", 1, "out", "drive", new[] { "C-NW rich 50" }, "Drive to Carbon", "+tv/1 drive C-NW go");
-            yield return Row("NoCarbonRead", 1, "out", "scan", new[] { "C-NW barren 0", "C-N rich 0 metals" }, "Drive On and Scan", "+tv/1 drive ne 300 go");
+            yield return Row("NoCarbonRead", 1, "out", "scan", new[] { "C-NW barren 0" }, "Drive On and Scan", "+tv/1 drive ne 300 go");
             yield return Row("NoCarbonReadAndDrivenOn", 1, "out", "drive", none, "Scan Site", "+tv/1 scan go");
             yield return Row("ScannedWithoutAMap", 1, "out", null, null, "Sound Pockets", "+tv/1 sound go");
             yield return Row("PocketFarOff", 2, "out", "sound", new[] { "C-NW rich 0", "C117 lean 20", "C118 rich 30" }, "Drive to C117", "+tv/1 drive C117 go");
             yield return Row("OnThePocket", 2, "out", "drive", new[] { "C-NW rich 0", "C117 lean 10", "C118 rich 30" }, "Mine Carbon", "+tv/1 mine carbon 1 go");
             yield return Row("PocketAtTheRamp", 2, "bay", null, new[] { "C117 lean 10" }, "Drive to C117", "+tv/1 drive C117 go");
-            yield return Row("NoCarbonPocket", 2, "out", "sound", new[] { "C-NW rich 0", "C117 rich 0 metals" }, "Drive On and Sound", "+tv/1 drive ne 300 go");
+            yield return Row("NoCarbonPocket", 2, "out", "sound", new[] { "C-NW rich 0", "C117 barren 0" }, "Drive On and Sound", "+tv/1 drive ne 300 go");
             yield return Row("NoCarbonPocketAndDrivenOn", 2, "out", "drive", new[] { "C-NW rich 0" }, "Sound Pockets", "+tv/1 sound go");
         }
 
@@ -280,7 +279,7 @@ namespace TacSim.Tests
                 Status(state, $@"{{ ""kind"": ""{last}"", ""due_ic"": 5 }}");
                 Status(state);
             }
-            if (map != null) Map(map);
+            if (map != null) Map("carbon", map);
 
             Assert.IsTrue(Journal.TryGetPadAct(out var act));
             Assert.AreEqual((label, command), (act.Label, act.Command));
@@ -373,17 +372,18 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheMapOfTheSiteLeavesTheGroundAlone_AndTheOreOfTheQuestIsPickedOnce()
+        public void TheOreOfTheQuestIsPickedOnce_AndReadWhicheverOreThePlayerLooksAt()
         {
             Assert.AreEqual("volatiles", _surface.ActiveOreFamily);
-            Assert.IsNull(_surface.QuestReadings());
-            Map("C117 rich 30");
+            Map("carbon", "C117 rich 30");
             Assert.AreEqual("carbon", _surface.ActiveOreFamily);
-            Assert.AreEqual(("C117", 30), (_surface.QuestReadings().NearestPocket.Value.Target, _surface.QuestReadings().NearestPocket.Value.Metres), "from the rig, not from the pad");
-            Assert.IsNull(_surface.TerrainGrid);
             _surface.SetOreFamilyFilter("metals");
-            _surface.SetQuestMiningTarget("carbon_ore", "carbon");
+            Map("metals", "C200 rich 0");
             Assert.AreEqual("metals", _surface.ActiveOreFamily, "the player looks at another ore");
+            Assert.AreEqual("C117", _surface.QuestReadings().NearestPocket.Value.Target);
+            Map("carbon", "C118 rich 10");
+            Assert.AreEqual("C118", _surface.QuestReadings().NearestPocket.Value.Target);
+            Assert.AreEqual("metals", _surface.ActiveOreFamily);
             _surface.ForgetSite();
             Assert.IsNull(_surface.QuestReadings());
         }
@@ -503,31 +503,39 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void OnThePadTheWholeSiteIsAskedForTheOreOfTheQuest()
+        public void OnThePadTheMapIsAskedForTheOreOfTheQuest_WhileTheRigIsStillInTheBay()
         {
             OpenClient();
             _server.Deliver("hello", @"{""proto"":1,""server"":""test"",""features"":[],""panels"":[""site.map""]}");
             _coord.Hud.QuestJournal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 0));
             Aboard("bay", "way");
-            _server.Pass(0);
-            _server.Asked.Clear();
+            const string asked = @"site.map {""view"":""drive"",""rig"":1,""family"":""carbon""}";
+            string[] Asked()
+            {
+                _server.Pass(0);
+                var maps = _server.Asked.Where(ask => ask.StartsWith("site.map")).ToArray();
+                _server.Asked.Clear();
+                return maps;
+            }
+            Asked();
             Aboard("bay", "pad");
-            _server.Pass(0);
-            const string whole = @"site.map {""view"":""site"",""family"":""carbon""}";
-            CollectionAssert.Contains(_server.Asked, whole);
-            _server.Asked.Clear();
-            _server.Panel("tv.status", "keyframe", JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"", ""pose"": { ""x_cm"": 100500, ""y_cm"": 100500 } } }"));
-            _server.Pass(0);
-            _server.Pass(0);
-            CollectionAssert.Contains(_server.Asked, whole);
-            var ground = _coord.SurfaceStage.TerrainGrid;
-            _server.Panel("site.map", "keyframe", JsonNode.Parse(@"{ ""width"": 2, ""height"": 2, ""rows"": [[["","", 2]], [["","", 2]]], ""you"": null, ""site"": { ""view"": ""site"",
-                ""readings"": [{ ""target"": ""C-NW"", ""family"": ""carbon"", ""grade"": ""rich"", ""grade_low"": ""fair"", ""m"": 10, ""cell"": [132, 100] }] } }"));
-            _server.Client.PumpMainThread();
-            Assert.AreSame(ground, _coord.SurfaceStage.TerrainGrid);
+            CollectionAssert.AreEqual(new[] { asked }, Asked());
+            void Map(string you)
+            {
+                _server.Panel("site.map", "keyframe", JsonNode.Parse($@"{{ ""width"": 2, ""height"": 2, ""rows"": [[["","", 2]], [["","", 2]]], ""you"": {you}, ""site"": {{ ""view"": ""drive"",
+                    ""family_word"": ""carbon"", ""addressed"": 1, ""grid"": {{ ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 }}, ""log"": [""An old line.""],
+                    ""readings"": [{{ ""target"": ""C-NW"", ""family"": ""carbon"", ""grade"": ""rich"", ""grade_low"": ""fair"", ""m"": 320, ""cell"": [132, 100] }}] }} }}"));
+                _server.Client.PumpMainThread();
+            }
+            Map("null");
             Assert.AreEqual(320, _coord.SurfaceStage.QuestReadings().Best.Value.Metres);
+            Assert.IsNull(_coord.SurfaceStage.TerrainGrid, "nobody is on the ground");
+            _server.Panel("tv.status", "keyframe", JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""bay"" } }"));
+            CollectionAssert.AreEqual(new[] { asked }, Asked());
             Aboard("bay", "way");
             Assert.IsNull(_coord.SurfaceStage.QuestReadings(), "she left the site");
+            Aboard("bay", "pad", rigs: "[]");
+            CollectionAssert.IsEmpty(Asked(), "without a rig there is no map");
         }
 
         /// <summary>The server says that she has settled a moment after the crew hears it, and from then on nothing says that she is due.</summary>

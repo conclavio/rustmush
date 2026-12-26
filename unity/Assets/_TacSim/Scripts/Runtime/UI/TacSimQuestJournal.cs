@@ -2835,12 +2835,12 @@ namespace TacSim.UI
                 : $"Fuel {Mathf.Max(0, trade.TankTonnes)} t · Provisions {Mathf.Max(0, trade.StoresCrewDays)} d";
             // She may be bound for another port than this card is about, so the card names only hers.
             if (trade.HasPassage) return $"{passage.Tag} {supplies} · {passage.Why}";
-            string rig = trade.Rigs.NoneAboard && TacSimReference.SiteIds.Contains(destPortId) ? $" {TacSimPadRule.NoRigForSite}" : string.Empty;
+            string rig = trade.RigWarning(destPortId);
             var parts = new List<string> { $"{(cargo.Length > 0 ? "[CARGO MISSING]" : passage.Tag)} {supplies}{(cargo.Length > 0 ? $" · {cargo}" : string.Empty)} → {destLabel}" };
             if (passage.Time.Length > 0) parts.Add(passage.Time);
             if (trade.TryEstimateDestinationCargoPayout(destPortId, out var payout)) parts.Add($"Cargo ~{payout.EstimatedGrossMinor / 100}cr");
             if (desk.Length > 0) parts.Add(desk);
-            return string.Join(" · ", parts) + (passage.Why.Length > 0 ? $" {passage.Why}" : string.Empty) + rig;
+            return string.Join(" · ", parts) + (passage.Why.Length > 0 ? $" {passage.Why}" : string.Empty) + (rig.Length > 0 ? $" {rig}" : string.Empty);
         }
 
         /// <summary>The same of the voyage to <paramref name="port"/>, or nothing without a port. Plain text.</summary>

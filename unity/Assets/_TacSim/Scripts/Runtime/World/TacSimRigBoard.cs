@@ -88,7 +88,7 @@ namespace TacSim.World
         public bool IsHere => Metres <= (IsPocket(Target) ? PocketMetres : FieldMetres);
     }
 
-    /// <summary>What the map of a site says of one ore, from where the rig of a slot stands.</summary>
+    /// <summary>What the map of a site says of one ore, seen from the rig of a slot.</summary>
     public sealed class TacSimSiteReadings
     {
         public readonly int Slot;

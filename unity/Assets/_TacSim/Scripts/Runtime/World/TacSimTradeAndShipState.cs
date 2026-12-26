@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using TacSim.Core;
 using TacSim.Net;
@@ -564,6 +565,8 @@ namespace TacSim.World
         public bool IsOnPad => IsAboard && BerthState == "settled";
         /// <summary>The rigs of the ship where the player is.</summary>
         public TacSimRigBoard Rigs { get; } = new TacSimRigBoard();
+        /// <summary>What to know before a flight to this port when no rig is aboard, or nothing.</summary>
+        internal string RigWarning(string port) => Rigs.NoneAboard && TacSimReference.SiteIds.Contains(port) ? TacSim.UI.TacSimPadRule.NoRigForSite : string.Empty;
 
         /// <summary>Her clearance is filed and the passage cannot begin. Null when the server did not say.</summary>
         public bool? IsLaunchHeld { get; private set; }

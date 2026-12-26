@@ -471,7 +471,7 @@ namespace TacSim.Tests
         public void ClonedQuests_FollowEachOtherAndNotTheSourcePack()
         {
             var chain = Find(ReadContent("tacsim", "content"), "quests/guided_onboarding.json");
-            Assert.AreEqual(6, PrerequisiteQuests(chain.CurrentDoc).Count);
+            Assert.AreEqual(7, PrerequisiteQuests(chain.CurrentDoc).Count);
             var clones = new List<(string id, JsonNode doc)>();
             var single = TacSimPackClonerModel.CloneWithFreshEntryIds(chain.CurrentDoc, chain.Id, chain.RepoPath, "outpost").Result.Primary;
             clones.Add((single.Id, single.Doc));
@@ -482,7 +482,7 @@ namespace TacSim.Tests
             foreach (var (id, doc) in clones)
             {
                 var links = PrerequisiteQuests(doc);
-                Assert.AreEqual(6, links.Count);
+                Assert.AreEqual(7, links.Count);
                 foreach (string link in links)
                 {
                     StringAssert.StartsWith(id + "/", link);
