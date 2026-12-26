@@ -62,13 +62,14 @@ const BAY: ShipRig[] = [{ slot: 1, state: "bay" }];
 const OUT: ShipRig[] = [{ slot: 1, state: "out" }];
 const PAD = { docked: true, settledPad: true };
 
-/** A `site.map` around rig 1 at cell (100, 100), with one row for each reading: target, meters east of the rig, grade. */
+/** A `site.map` around rig 1 at cell (100, 100), with one row for each reading: target, meters east of the rig, grade. The
+ * `m` of a row counts from the pad, as in the view of the whole site. */
 function map(readings: readonly [string, number, string][], act: string | null = null, family = "carbon") {
   const frame = parseSiteFrame({
     schema: { shape: "grid" }, window: 0, title: "Ahuna Flank", width: 1, height: 1, rows: ["@"], legend: [], units: [], you: null,
     site: {
       view: "drive", site: "Ahuna Flank", family: "carbon feedstock", family_word: family,
-      readings: readings.map(([target, m, grade]) => ({ target, m, grade, family, cell: [100 + m / 10, 100], text: target, dir: "E" })),
+      readings: readings.map(([target, m, grade]) => ({ target, m: 5_000, grade, family, cell: [100 + m / 10, 100], text: target, dir: "E" })),
       rigs: [{ slot: 1, mark: "R1", cell: [100, 100], line: "Rig 1: (100, 100); drive, there in 4 min.", act: act && { kind: act, due_ic: 9 } }],
     },
   });
@@ -115,7 +116,7 @@ describe("the fit-out", () => {
   it("reads the purchases from the objective and not from the words", () => {
     const store = new QuestsStore();
     const frame = told(FIT_OUT, []);
-    for (const step of frame.active[0]!.checkpoints) step.title = step.instructions = "Metals for 99";
+    for (const step of frame.active[0]!.checkpoints) step.id = step.title = step.instructions = "Metals for 99";
     store.applyFrame(frame);
     expect(extractActiveTradeNeeds(store.active, null).map((n) => [n.commoditySlug, n.targetQuantity, n.wantsBuy, n.wantsSell])).toEqual([
       ["provisions", 10, true, false],
