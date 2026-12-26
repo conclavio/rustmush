@@ -16882,7 +16882,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void CanonicalGuidedOnboardingPack_7StepEndToEndWalkthrough()
+        public void CanonicalGuidedOnboardingPack_8StepEndToEndWalkthrough()
         {
             var pack = JsonNode.Parse(ReadCanonicalGuidedOnboardingJson());
             string packId = pack["manifest"]["id"].AsString();
@@ -16933,6 +16933,7 @@ namespace TacSim.Tests
                     cObj["room_entry"] = JsonNode.FromString(rEntry);
                     cObj["checked"] = JsonNode.FromBool(done);
                     cObj["live_ready"] = JsonNode.FromBool(done);
+                    cObj["objective"] = rcp["objective"];
                     cpsArr.Add(cObj);
                 }
                 if (string.IsNullOrEmpty(nextRoom) && rawCps.Count > 0)
@@ -17019,26 +17020,35 @@ namespace TacSim.Tests
                 c5["title"] = JsonNode.FromString(entries[entryNames[1]]["def"]["title"].AsString());
                 completedArr.Add(c5);
 
-                // 3. Step 3: Surface mining prep -> post-mine Ceres return -> [ORE HOLD READY]
-                var s6Pre = BuildActiveNode(entryNames[2], "Rosalind Qureshi-Mbeki", "Rosalind Qureshi-Mbeki", null, false, false);
+                // 3. Step 3: the fit-out begins with the license, and its goods are the last two steps
+                ApplyPanel(BuildActiveNode(entryNames[2], "Rosalind Qureshi-Mbeki", "Rosalind Qureshi-Mbeki", null, false, false), null);
+                Assert.IsTrue(hud.QuestJournal.TryGetSuggestedCommand(hud.QuestJournal.LatestPanel.Active[0], out string fitOut, out _));
+                Assert.AreEqual("Buy License", fitOut);
+                CollectionAssert.AreEqual(new[] { "provisions 10", "propellant 5" }, hud.QuestJournal.GetActiveTradeNeeds().ConvertAll(need => $"{need.CommoditySlug} {need.TargetQuantity}"));
+                var c8 = JsonNode.NewObject();
+                c8["key"] = JsonNode.FromString($"{packId}/{entryNames[2]}");
+                completedArr.Add(c8);
+
+                // 4. Step 4: Surface mining prep -> post-mine Ceres return -> [ORE HOLD READY]
+                var s6Pre = BuildActiveNode(entryNames[3], "Rosalind Qureshi-Mbeki", "Rosalind Qureshi-Mbeki", null, false, false);
                 ApplyPanel(s6Pre, null);
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var m6));
                 Assert.AreEqual("carbon_ore", m6.TargetOreSlug);
                 StringAssert.Contains("Prep: +license  |  +tv/lease  |  +chart/ground", hud.QuestJournal.TrackerDetailSnapshot);
 
-                var s6Post = BuildActiveNode(entryNames[2], "Rosalind Qureshi-Mbeki", "Rosalind Qureshi-Mbeki",
+                var s6Post = BuildActiveNode(entryNames[3], "Rosalind Qureshi-Mbeki", "Rosalind Qureshi-Mbeki",
                     new System.Collections.Generic.HashSet<string> { "scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore" }, true, false);
                 ApplyPanel(s6Post, null);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""commons"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":1000,""cargo_limit_kg"":100000,""tank_kg"":10000,""tank_limit_kg"":80000,""stores_days"":6,""stores_limit_days"":120,""items"":[{""good"":""tacsim:carbon_ore"",""label"":""Carbon Ore"",""qty"":1}]}}}"));
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveDestinationPort(out var s6Ret) && s6Ret.PortId == "ceres");
                 StringAssert.Contains("[ORE HOLD READY]", hud.QuestJournal.TrackerDetailSnapshot);
                 var c6 = JsonNode.NewObject();
-                c6["key"] = JsonNode.FromString($"{packId}/{entryNames[2]}");
-                c6["title"] = JsonNode.FromString(entries[entryNames[2]]["def"]["title"].AsString());
+                c6["key"] = JsonNode.FromString($"{packId}/{entryNames[3]}");
+                c6["title"] = JsonNode.FromString(entries[entryNames[3]]["def"]["title"].AsString());
                 completedArr.Add(c6);
 
-                // 4. Step 4: Sell carbon_ore at Ceres, where the ship already is
-                var s7 = BuildActiveNode(entryNames[3], "Rosalind Qureshi-Mbeki", "Ilse Oduya-Brandt", null, false, false);
+                // 5. Step 5: Sell carbon_ore at Ceres, where the ship already is
+                var s7 = BuildActiveNode(entryNames[4], "Rosalind Qureshi-Mbeki", "Ilse Oduya-Brandt", null, false, false);
                 ApplyPanel(s7, null);
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveTradeNeed(out var s7Need));
                 Assert.AreEqual("carbon_ore", s7Need.CommoditySlug);
@@ -17049,12 +17059,12 @@ namespace TacSim.Tests
                 Assert.AreEqual("Sell Cargo (+market/list)", sellLabel);
 
                 var c7 = JsonNode.NewObject();
-                c7["key"] = JsonNode.FromString($"{packId}/{entryNames[3]}");
-                c7["title"] = JsonNode.FromString(entries[entryNames[3]]["def"]["title"].AsString());
+                c7["key"] = JsonNode.FromString($"{packId}/{entryNames[4]}");
+                c7["title"] = JsonNode.FromString(entries[entryNames[4]]["def"]["title"].AsString());
                 completedArr.Add(c7);
 
-                // 5. Step 5: provisions + propellant
-                var s2 = BuildActiveNode(entryNames[4], "Ilse Oduya-Brandt", "Ilse Oduya-Brandt", null, false, false);
+                // 6. Step 6: provisions + propellant
+                var s2 = BuildActiveNode(entryNames[5], "Ilse Oduya-Brandt", "Ilse Oduya-Brandt", null, false, false);
                 ApplyPanel(s2, null);
                 var s2Needs = hud.QuestJournal.GetActiveTradeNeeds();
                 Assert.AreEqual(2, s2Needs.Count);
@@ -17064,12 +17074,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetStowageObjectiveRoom(hud.QuestJournal.LatestPanel.Active[0], out string reportRoom));
                 Assert.AreEqual("room.c05_registry", reportRoom);
                 var c2 = JsonNode.NewObject();
-                c2["key"] = JsonNode.FromString($"{packId}/{entryNames[4]}");
-                c2["title"] = JsonNode.FromString(entries[entryNames[4]]["def"]["title"].AsString());
+                c2["key"] = JsonNode.FromString($"{packId}/{entryNames[5]}");
+                c2["title"] = JsonNode.FromString(entries[entryNames[5]]["def"]["title"].AsString());
                 completedArr.Add(c2);
 
-                // 6. Step 6: the metals are bought first, and then delivered
-                var s3 = BuildActiveNode(entryNames[5], "Ilse Oduya-Brandt", "Jonas Achterberg-Nkemelu", null, false, false);
+                // 7. Step 7: the metals are bought first, and then delivered
+                var s3 = BuildActiveNode(entryNames[6], "Ilse Oduya-Brandt", "Jonas Achterberg-Nkemelu", null, false, false);
                 ApplyPanel(s3, null);
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveTradeNeed(out var s3Need));
                 Assert.AreEqual("metals", s3Need.CommoditySlug, "Step 6 must resolve metals, not provisions");
@@ -17082,25 +17092,25 @@ namespace TacSim.Tests
                 Assert.AreEqual(4, s2Needs[1].StillNeeded(tradeState), "What the tank holds counts");
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveDestinationPort(out var s3Dest));
                 Assert.AreEqual("stickney", s3Dest.PortId);
-                ApplyPanel(BuildActiveNode(entryNames[5], "Ilse Oduya-Brandt", "Jonas Achterberg-Nkemelu",
+                ApplyPanel(BuildActiveNode(entryNames[6], "Ilse Oduya-Brandt", "Jonas Achterberg-Nkemelu",
                     new System.Collections.Generic.HashSet<string> { "buy_metals" }, false, false), null);
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveTradeNeed(out var s3Sale) && s3Sale.WantsSell);
                 Assert.AreEqual(60, s3Sale.TargetQuantity);
                 var c3 = JsonNode.NewObject();
-                c3["key"] = JsonNode.FromString($"{packId}/{entryNames[5]}");
-                c3["title"] = JsonNode.FromString(entries[entryNames[5]]["def"]["title"].AsString());
+                c3["key"] = JsonNode.FromString($"{packId}/{entryNames[6]}");
+                c3["title"] = JsonNode.FromString(entries[entryNames[6]]["def"]["title"].AsString());
                 completedArr.Add(c3);
 
-                // 7. Step 7: industrial_parts Stickney -> Ceres
-                var s4 = BuildActiveNode(entryNames[6], "Jonas Achterberg-Nkemelu", "Ilse Oduya-Brandt", null, false, false);
+                // 8. Step 8: industrial_parts Stickney -> Ceres
+                var s4 = BuildActiveNode(entryNames[7], "Jonas Achterberg-Nkemelu", "Ilse Oduya-Brandt", null, false, false);
                 ApplyPanel(s4, null);
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveTradeNeed(out var s4Need));
                 Assert.AreEqual("industrial_parts", s4Need.CommoditySlug);
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveDestinationPort(out var s4Dest));
                 Assert.AreEqual("ceres", s4Dest.PortId);
                 var c4 = JsonNode.NewObject();
-                c4["key"] = JsonNode.FromString($"{packId}/{entryNames[6]}");
-                c4["title"] = JsonNode.FromString(entries[entryNames[6]]["def"]["title"].AsString());
+                c4["key"] = JsonNode.FromString($"{packId}/{entryNames[7]}");
+                c4["title"] = JsonNode.FromString(entries[entryNames[7]]["def"]["title"].AsString());
                 completedArr.Add(c4);
                 ApplyPanel(null, null);
 
@@ -20717,7 +20727,7 @@ namespace TacSim.Tests
                 }"));
                 Assert.AreEqual(2, fired.Count);
                 Assert.AreEqual("ready", fired[1].kind);
-                Assert.AreEqual(3, fired[1].step);
+                Assert.AreEqual(4, fired[1].step);
                 StringAssert.Contains("Rosalind Qureshi-Mbeki (Exchange Hall)", fired[1].title);
             }
             finally

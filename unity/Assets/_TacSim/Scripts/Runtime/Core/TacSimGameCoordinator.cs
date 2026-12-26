@@ -6616,8 +6616,8 @@ namespace TacSim.Core
                                                  (data.ContainsKey("seated") && data.Bool("seated", false));
                         if (rigActiveOnGround)
                             SendSiteMapPull(SurfaceStage != null ? SurfaceStage.ActiveOreFamily : "volatiles");
-                        if (TradeState != null && TradeState.IsOnPad) AskQuestReadings();
                     }
+                    if (TradeState != null && TradeState.IsOnPad) AskQuestReadings();
                     break;
                 case "site.map":
                     if (SurfaceStage != null && data != null && data.IsObject && data["site"].Str("view") == "site")
@@ -6797,7 +6797,7 @@ namespace TacSim.Core
         /// </summary>
         private void AskQuestReadings()
         {
-            if (_ws == null || !_ws.IsConnected || SurfaceStage == null || SurfaceStage.QuestTargetFamily.Length == 0) return;
+            if (_ws == null || !_ws.HasAdvertisedPanel("site.map") || SurfaceStage == null || SurfaceStage.QuestTargetFamily.Length == 0) return;
             var q = JsonNode.NewObject();
             q["view"] = JsonNode.FromString("site");
             q["family"] = JsonNode.FromString(SurfaceStage.QuestTargetFamily);

@@ -5528,7 +5528,7 @@ namespace TacSim.World
                 ClearVoyageState();
                 TakeRoomPlace();
             }
-            else if (atBerth != AtBerth || BerthState.Length == 0)
+            else if (atBerth != AtBerth || BerthState.Length == 0 || (atBerth && settledPad != (BerthState == "settled")))
             {
                 bool arrived = wasAboard && !AtBerth && atBerth;
                 TakeRoomPlace();
