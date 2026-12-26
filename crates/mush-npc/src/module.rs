@@ -5163,7 +5163,7 @@ fn strip_leading_opener(s: &str) -> Option<(usize, bool)> {
 /// (with byte offset `base` in `lower`). Supports `"Name, ..."`, `"Name: ..."`,
 /// `"Name!"`, `"Name?"`, bare `"Name"`, compound `"NameA and NameB, ..."`, and
 /// (when `allow_bare_rest` is true, e.g. after `"Hey "` or `"@"`) `"Name ..."`.
-pub(crate) fn match_leading_vocative(
+fn match_leading_vocative(
     slice: &str,
     base: usize,
     cand: &str,

@@ -1,6 +1,7 @@
-//! **A line to somebody who is gone.** A line that opens with the name of a person who is not in the room
-//! is not for the people who are there, so none of them wakes, and the speaker reads that the person is
-//! not here.
+//! **A line to somebody who is gone.** A line that opens with the name of a person who is not in the room,
+//! and a comma or colon after it, is not for the people who are there, so none of them wakes, and the
+//! speaker reads that the person is not here. A bare name, or one with a question mark, is ordinary talk:
+//! it can answer or ask somebody who is there.
 //!
 //! The rule goes by what the speaker saw, and by nothing else: only by the full names of people whom
 //! [`contents_shown`] showed them since they came into this room. So the answer is the same whether the
@@ -11,7 +12,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use mush_core::{Ctx, ObjId, ObjKind, World, contents_shown};
 
-use crate::module::{addresses_in_room, display_name, is_connected_player, match_leading_vocative};
+use crate::module::{addresses_in_room, display_name, is_connected_player};
 
 /// Whom each player who is on saw where they stand, by name. Nothing is stored.
 #[derive(Clone, Default)]
@@ -90,7 +91,8 @@ pub(crate) fn addressed(
     let line = text.trim().to_lowercase();
     let opens_with = |name: &&String| {
         let name = name.to_lowercase();
-        !name.is_empty() && match_leading_vocative(&line, 0, &name, false).is_some()
+        let rest = line.strip_prefix(&name).filter(|_| !name.is_empty());
+        rest.is_some_and(|rest| rest.trim_start().starts_with([',', ':']))
     };
     let seen = ctx.state::<SeenHere>()?.0.get(&speaker)?;
     seen.iter().find(opens_with).cloned()

@@ -5152,7 +5152,8 @@ fn told_and_woken(rig: &mut Rig, alice: ObjId, npc: ObjId, line: &str) -> (Strin
 }
 
 /// **A line to a person who left wakes nobody else**, and the speaker reads that the person is not here
-/// (playtest report 16). The others remember the line. Ordinary openings still get an answer.
+/// (playtest report 16). The others remember the line. Ordinary openings still get an answer, and so does
+/// the bare name, which can answer or ask the person to whom the speaker talks.
 #[test]
 fn a_line_to_somebody_who_left_wakes_nobody() {
     let (mut rig, alice, [ilya, nadia], _) = a_bar_with_nadia();
@@ -5166,6 +5167,11 @@ fn a_line_to_somebody_who_left_wakes_nobody() {
     assert_eq!(heard, (gone, 0));
 
     let open = [
+        "say Ilya Moss, hello",
+        "say Nadia Okafor-Sato",
+        "say Nadia Okafor-Sato? Where did she go?",
+        "say Nadia Okafor-Sato! She was here.",
+        "say Where are Rook and Nadia Okafor-Sato, does anybody know?",
         "say Well, that was quick.",
         "say Nadia Okafor-Sato went where?",
         "say Nadia Okafor-Sato and Ilya Moss, hi",
@@ -5174,6 +5180,9 @@ fn a_line_to_somebody_who_left_wakes_nobody() {
     for (count, line) in open.iter().enumerate() {
         let heard = told_and_woken(&mut rig, alice, ilya, line);
         assert_eq!(heard, (String::new(), count + 1), "{line}");
+        let last = rig.host().runtime(ilya).unwrap().mailbox.last();
+        let to_ilya = matches!(last, Some(mush_npc::Stimulus::SpokenTo { .. }));
+        assert!(to_ilya, "the talk with Ilya goes on: {line}");
     }
     rig.run(nadia, "bar");
     let heard = told_and_woken(&mut rig, alice, nadia, "say Nadia Okafor-Sato, hi");
