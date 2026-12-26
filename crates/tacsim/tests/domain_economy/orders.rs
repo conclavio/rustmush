@@ -5253,3 +5253,26 @@ fn a_check_says_what_the_buys_can_spend() {
     assert_eq!(frame["act_kind"], "plain", "{frame}");
     assert!(!said.contains("spend"), "{said}");
 }
+
+/// The owner's ruling of 2026-12-26: a client asks once more before a plan with a departure is filed,
+/// also when she does not leave at once.
+#[test]
+fn a_plan_with_a_departure_and_no_buy_ends_something() {
+    let mut rig = stocked();
+    let (pilot, _) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let kind = |rig: &mut _, line: &str| draft(rig, pilot, line).0["act_kind"].clone();
+    for orders in [
+        "depart stickney",
+        "depart stickney at=+2h",
+        "sell metals 2; depart stickney",
+    ] {
+        assert_eq!(
+            kind(&mut rig, &format!("check {orders}")),
+            "ending",
+            "{orders}"
+        );
+    }
+    let both = "check buy metals 1 max=90; depart stickney";
+    assert_eq!(kind(&mut rig, both), "spending");
+    assert_eq!(kind(&mut rig, "file depart stickney at=+2h"), "ending");
+}

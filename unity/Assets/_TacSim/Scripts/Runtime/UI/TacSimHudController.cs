@@ -966,6 +966,7 @@ namespace TacSim.UI
         private Button _sailingPlanBtn;
         private Button _sailingUndockBtn;
         private Text _sailingUndockBtnLbl;
+        private string _sailingUndockRest;
         private Button _sailingDepartBtn;
         private Text _sailingDepartBtnLbl;
         private Button _sailingQuickTopUpBtn;
@@ -4021,6 +4022,7 @@ namespace TacSim.UI
                 Room.Arrange(Room.Writes(_chatInput.isFocused, Input.GetMouseButton(0)), ResolveActiveMindTerminal()?.Window, ResolveActiveContentStudio()?.Window, BugReportModal?.Window);
                 Room.FitCard(DisplayOptions?.Card);
                 SyncBugReportChip();
+                SyncSailingUndockLabel();
             }
             if (_pendingChatCaretToEndFrames > 0)
             {
@@ -7110,6 +7112,14 @@ namespace TacSim.UI
             RefreshSailingOutputBox();
         }
 
+        /// <summary>The button says itself that it waits for its second press: its question stands at the foot of the screen.</summary>
+        private void SyncSailingUndockLabel()
+        {
+            if (_sailingUndockBtnLbl == null || _sailingUndockRest == null) return;
+            bool asks = _boundTradeState != null && SailTo != null && TacSimSecondPress.Asks(SailingCommand("+ship/undock"));
+            _sailingUndockBtnLbl.text = asks ? "Press Again to Leave" : _sailingUndockRest;
+        }
+
         private string SailingCommand(string verb) => _boundTradeState.Passages.Command(verb, SailTo);
 
         private void SelectDestinationPort(string portCode)
@@ -7865,13 +7875,15 @@ namespace TacSim.UI
             }
         }
 
-        public void ShowTradeNote(string text)
+        /// <param name="asks">It is the question before a second press. It stands in the strip also over the trade window then, and larger.</param>
+        public void ShowTradeNote(string text, bool asks = false)
         {
             string rich = $"<color=#FFCC66>{MushProtocol.EscapeUnityRichText(text)}</color>";
             AppendLogLine(rich);
             AppendModalResponseLine(rich);
             // No echo comes before a note of the client, and below a long answer nobody would see it.
-            ShowInAnswerStrip(rich, begins: true);
+            ShowInAnswerStrip(asks ? $"<size=16>{rich}</size>" : rich, begins: true);
+            if (asks) Room.AsksUntil = Time.unscaledTime + TacSimSecondPress.WindowSeconds;
         }
 
         public bool TriggerExchangeRouteTopUpFuel() =>
@@ -9998,9 +10010,10 @@ namespace TacSim.UI
             }
             if (_sailingUndockBtnLbl != null)
             {
-                _sailingUndockBtnLbl.text = sailingUndockBlocked
+                _sailingUndockRest = sailingUndockBlocked
                     ? sailingUndockBlockedLabel
                     : (sailingLowSupplies ? $"{passage.Tag} Undock" : "Clear & Undock");
+                SyncSailingUndockLabel();
             }
 
             _sailingQuickTopUpIsStepAshore = false;
@@ -10253,7 +10266,7 @@ namespace TacSim.UI
             if (_hullsView.Data != null)
                 cards.InsertRange(0, TacSimVoyageLegs.Cards(_hullsView.Data, _hullsView.Frame, TacSimTravelFeeds.SecondsSince(_hullsView.Frame, Time.unscaledTime)));
             if (_drawLegsAt < float.MaxValue) _drawLegsAt = Time.unscaledTime + 1f;
-            cards.InsertRange(0, PlanDraft.Cards());
+            cards.InsertRange(0, PlanDraft.Cards(_boundTradeState.Passages.Leaving(PlanDraft.Leaves, SailingPlan.LeavesAtOnce)));
             _sailingPlanRows.Draw(cards, _hullsView.Notice);
             _sailingOrdersCardsPanel.SetActive(true);
         }

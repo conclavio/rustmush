@@ -3,11 +3,15 @@
 
 use std::borrow::Cow;
 
+use super::super::app::system_clock;
 use super::super::passage::{Destination, Passage, Passages, departure_line, departure_style};
 use super::super::port_feeds::{PortFeedStore, PortSections};
 use super::super::quests::KNOWN_DESTINATIONS;
 use super::super::render::wrap_spans;
 use super::*;
+
+/// What fits in one row of the drawer's log at the narrowest terminal, which has 120 columns.
+const LOG_WIDTH: usize = 66;
 
 /// The voyage that the tracked quest asks for, and its cargo.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,10 +190,12 @@ impl PortWalkState {
             venue: port, name, ..
         }) = self.sail_to()
         else {
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!("[Sailing] {}", self.no_port()));
             return;
         };
         if !self.clears_for(&port) {
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!("[Sailing] She cannot clear for {name} now."));
             return;
         }
@@ -204,15 +210,69 @@ impl PortWalkState {
                 passage.tag,
                 passage.why()
             ));
+        } else if self.is_held_down(&arm_key, now) {
+            // The first press waits on.
         } else if self.is_second(&arm_key, now) {
             self.picked_port = Some(port);
             self.push_drawer_log(format!("> {command}"));
             out.commands.push(command);
         } else {
-            self.armed_drawer_action.wait(arm_key, now);
-            self.push_drawer_log(format!(
-                "[Confirm] Press u again to run {command} (any other key cancels)."
-            ));
+            let figures = passage.leaving_words(system_clock(), false, true);
+            self.ask_again(arm_key, &figures, "u", &command, now);
+        }
+    }
+
+    /// Enter puts a departure for the port on the sailing plan on its second press (the owner's ruling of 2026-12-26).
+    pub(super) fn file_departure(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
+        if !self.has_room_in_plan(1) {
+            self.armed_drawer_action.disarm();
+            return;
+        }
+        let Some(Destination { venue, name, .. }) = self.sail_to() else {
+            self.armed_drawer_action.disarm();
+            self.push_drawer_log(format!("[Sailing] {}", self.no_port()));
+            return;
+        };
+        let command = format!("+ship/order depart {venue}");
+        let arm_key = format!("sailing:depart:{venue}");
+        if self.is_held_down(&arm_key, now) {
+            return;
+        }
+        if self.is_second(&arm_key, now) {
+            out.refresh_trade = true;
+            self.push_drawer_log(format!("[Sailing] {name}: {command}"));
+            out.commands.push(command);
+            return;
+        }
+        // After another departure on the plan, the figures of this berth are those of another leg.
+        let at_once = self.filed.leaves_at_once();
+        let figures = match at_once.filter(|_| self.clears_for(&venue)) {
+            Some(at_once) => {
+                let passage = self.passages().to(&venue);
+                passage.leaving_words(system_clock(), false, at_once)
+            }
+            None => String::new(),
+        };
+        self.ask_again(arm_key, &figures, "Enter", &command, now);
+    }
+
+    /// The first press of an act of the Sailing tab. The log cuts each entry at the edge and shows the last ones, so the
+    /// words go in row by row, and how to go on comes last.
+    pub(super) fn ask_again(
+        &mut self,
+        arm_key: String,
+        figures: &str,
+        key: &str,
+        command: &str,
+        now: Instant,
+    ) {
+        self.armed_drawer_action.wait(arm_key, now);
+        self.asks_key.press(now);
+        let asks = format!("[Confirm] Press {key} again to run {command} (any other key cancels).");
+        for text in [figures.to_owned(), asks] {
+            for row in wrap_spans(&[Span::raw(text)], LOG_WIDTH) {
+                self.push_drawer_log(row.iter().map(|span| span.content.as_ref()).collect());
+            }
         }
     }
 

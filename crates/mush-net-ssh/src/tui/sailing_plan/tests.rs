@@ -215,13 +215,32 @@ fn the_keys_of_the_tab_act_by_the_gates_and_read_the_plan_again() {
     assert_eq!(server.commands, [""; 0]);
     server.press(b"p");
     server.press(b"xx");
-    server.press(b"\r");
+    server.press(b"\r\r");
     let sent = std::mem::take(&mut server.commands);
     assert_eq!(sent[..2], ["+ship/order pause", "+ship/order clear"]);
     assert!(sent[2].starts_with("+ship/order depart "), "{sent:?}");
     server.pass(ANSWERED);
     let asked = server.asked.iter().filter(|ask| ask.feed == FLEET_FEED);
     assert_eq!(asked.count(), 1);
+}
+
+#[test]
+fn a_plan_is_resumed_on_the_second_press() {
+    let mut held = running();
+    held["set"] = json!({
+        "/hulls/rows/0/orders_plan/state": "paused",
+        "/hulls/rows/0/orders_plan/can_resume": true,
+        "/hulls/rows/0/orders_plan/resume_blocked_text": null,
+    });
+    let mut server = tab(&held);
+    server.press(b"P");
+    server.press(b"jP");
+    assert_eq!(server.commands, [""; 0]);
+    shows(&mut server, &["Press P again to run +ship/order resume"]);
+    server.hold(b"PPPP");
+    assert_eq!(server.commands, [""; 0], "it is held down");
+    server.press(b"P");
+    assert_eq!(server.commands, ["+ship/order resume"]);
 }
 
 #[test]

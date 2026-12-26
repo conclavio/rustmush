@@ -81,12 +81,36 @@ it("moves, skips and strikes by the gates, and reads the plan again after each",
   await pass();
   expect(readsOfHulls()).toBe(2);
   await press("Skip", step(2));
+  expect(server.commands).toEqual(["+ship/order move 1=2"]);
+  await press("Skip", step(2));
   await press("Strike", step(3));
   expect(server.commands).toEqual(["+ship/order move 1=2", "+ship/order skip 2"]);
   await press("Confirm Strike", step(3));
   expect(server.commands.at(-1)).toBe("+ship/order del 3");
   await pass();
   expect(readsOfHulls()).toBe(3);
+});
+
+it("asks before a move that puts a departure first, and before no other one", async () => {
+  const { server, holds, pass, press, step } = await opened("port_fleet_plan");
+  const { frame } = sampledHulls("port_fleet_plan") as { frame: Record<string, unknown> };
+  const row = (frame["hulls"] as { rows: { orders_plan: { steps: { rows: Record<string, unknown>[] } } }[] }).rows[0]!;
+  const kinds = row.orders_plan.steps.rows.map((it) => (it["what"] as Record<string, unknown>)["kind"]);
+  expect(kinds[2]).toBe("depart");
+  await press("Up", step(3));
+  expect(server.commands).toEqual(["+ship/order move 3=2"]);
+
+  holds("port_fleet_plan", { [`${PLAN}/steps/rows/1/what`]: { kind: "depart" }, [`${PLAN}/steps/rows/1/summary`]: "depart for Ceres" });
+  await press("Refresh");
+  await pass();
+  for (const [name, id, line] of [["Up", 2, "+ship/order move 2=1"], ["Down", 1, "+ship/order move 1=2"]] as const) {
+    const before = server.commands.length;
+    await press(name, step(id));
+    expect(server.commands).toHaveLength(before);
+    expect(screen.getAllByRole("status").map((it) => it.textContent).join(" ")).toContain('puts "depart for Ceres" first, and she leaves when it is due');
+    await press(`Confirm ${name}`, step(id));
+    expect(server.commands.slice(before)).toEqual([line]);
+  }
 });
 
 it("turns every button off with the server's reason when the ship is out of reach", async () => {

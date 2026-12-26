@@ -1,11 +1,21 @@
 <script lang="ts">
   // The run of sailing orders that is about to be filed whole (doc 53 unit CL.34). `planDraft.svelte.ts` has its words.
   import type { GameApp } from "$lib/game.svelte";
+  import { leavesAtOnce, leavingWords, utcNow } from "$lib/tacsim/departure";
+  import { passageFor, passageShown } from "$lib/tacsim/passage";
+  import { FLEET_FEED } from "$lib/tacsim/sailingPlan";
 
   let { app }: { app: GameApp } = $props();
 
   const draft = $derived(app.planDraft);
   const locked = $derived(draft.busy || draft.state === "filed");
+  const atOnce = $derived(leavesAtOnce(app.portFeeds.view(FLEET_FEED, "hulls")));
+  /** Its departure, when that begins at this berth: only then are the figures of its own leg. */
+  const leaves = $derived(draft.canFile && atOnce !== null ? (draft.answer?.leaves ?? null) : null);
+  $effect(() => (leaves ? app.portFeeds.show(...passageShown(leaves)) : undefined));
+  const figures = $derived(
+    leaves ? leavingWords(passageFor(app.portFeeds, leaves), utcNow(), leaves.hasHour, leaves.first && atOnce === true) : "",
+  );
 </script>
 
 {#if draft.open}
@@ -14,7 +24,9 @@
       <strong>{draft.label}</strong>
       <div class="acts">
         {#if draft.canFile}
-          <button type="button" class="armed" onclick={() => draft.file()}>File All {draft.orders.length}</button>
+          <button type="button" class="armed" onclick={() => draft.file()}>
+            {draft.answer?.departs ? "Confirm Departure" : `File All ${draft.orders.length}`}
+          </button>
         {:else if draft.state !== "filed"}
           <button type="button" disabled={locked || draft.badLimit} onclick={() => draft.check()}>Check</button>
         {/if}
@@ -46,6 +58,7 @@
       {/each}
     </ol>
     <p role="status" aria-label="sailing plan to file, answer">{draft.words}</p>
+    {#if figures}<p aria-label="departure to file">{figures}</p>{/if}
   </section>
 {/if}
 

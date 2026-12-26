@@ -95,6 +95,12 @@ namespace TacSim.UI
         /// <summary>Whether the game answered while the window is open that is open now.</summary>
         public bool Answered { get; set; }
 
+        /// <summary>
+        /// Until when a press waits for its second one. Its question stands in the strip then also over a window that shows
+        /// answers itself: there it would be at the end of a long text.
+        /// </summary>
+        public float AsksUntil { get; set; }
+
         /// <summary>Whether the contacts of a fight have no row to show.</summary>
         public bool NoContacts { get; set; }
 
@@ -170,7 +176,7 @@ namespace TacSim.UI
             if (open.Count == 0 && !Dimmed) Answered = false;
             if (Named(AnswerStrip) is { } answer)
             {
-                bool shown = Answered && chatCovered && !writes && !AnswerThemselves.Any(Shown);
+                bool shown = Answered && chatCovered && !writes && (Time.unscaledTime < AsksUntil || !AnswerThemselves.Any(Shown));
                 if (answer.gameObject.activeSelf != shown) answer.gameObject.SetActive(shown);
                 if (shown)
                 {

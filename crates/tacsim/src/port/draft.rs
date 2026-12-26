@@ -13,7 +13,7 @@
 //!
 //! The player reads lines. The connection that sent the command also gets one frame on `port.plan`,
 //! with every order by its number, its refusal, and what the buys can spend, so that a client can ask
-//! once more before it spends (Q-53-7). It is no query: 16 orders do not fit in one.
+//! once more before it spends or departs (Q-53-7). It is no query: 16 orders do not fit in one.
 
 use std::collections::BTreeMap;
 
@@ -438,13 +438,24 @@ fn answer_json(ctx: &Ctx<'_>, draft: &Draft<'_>, answer: &Answer<'_>) -> (Value,
     let first_at = draft.first_at.as_ref();
     let venue = first_at.and_then(|at| at.venue.as_ref());
     let limited = spend.buys > spend.open;
+    let departs = draft
+        .rows
+        .iter()
+        .any(|row| matches!(row.what, Ok(What::Depart { .. })));
+    let kind = if spend.buys > 0 {
+        "spending"
+    } else if departs {
+        "ending"
+    } else {
+        "plain"
+    };
     let frame = json!({
         "schema": { "id": PLAN_FEED, "version": PLAN_SCHEMA_VERSION },
         "enabled": true,
         "now_ic": w.world_ic_now().at,
         "now_utc": w.now(),
         "act": if answer.files { "file" } else { "check" },
-        "act_kind": if spend.buys > 0 { "spending" } else { "plain" },
+        "act_kind": kind,
         "filed": answer.filed,
         "refused_text": answer.refused,
         "refused_count": draft.rows.iter().filter(|row| row.what.is_err()).count(),

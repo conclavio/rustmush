@@ -129,6 +129,31 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void AQuestionBeforeASecondPressIsSeenOverTheTradeWindowToo() => With("sailing-route", (stage, room) =>
+        {
+            var strip = room.Named(TacSimWindowRoom.AnswerStrip);
+            stage.Hud.AppendModalResponseLine("The server's answer");
+            room.Arrange(Small, false);
+            Assert.IsFalse(Seen(strip), "the trade window shows an answer itself");
+            stage.Game.ExecutePlayerCommand("+ship/undock ceres");
+            room.Arrange(Small, false);
+            Assert.IsTrue(Seen(strip));
+            StringAssert.Contains("Press again to send", strip.GetComponentInChildren<Text>().text);
+            string Button()
+            {
+                typeof(TacSimHudController).GetMethod("LateUpdate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(stage.Hud, null);
+                return stage.Hud.SailingUndockLabelSnapshot;
+            }
+            Assert.AreEqual("Press Again to Leave", Button());
+            TacSimSecondPress.DropWaiting();
+            Assert.AreEqual("Clear & Undock", Button());
+            Assert.AreEqual(strip.parent.childCount - 1, strip.GetSiblingIndex(), "over the window");
+            room.AsksUntil = 0f;
+            room.Arrange(Small, false);
+            Assert.IsFalse(Seen(strip), "the time for the second press is over");
+        });
+
+        [Test]
         public void ANoteOfTheClientStandsFirstInTheStrip_AfterALongAnswer() => With("main-key-help", (stage, room) =>
         {
             stage.Press("RUN");

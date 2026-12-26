@@ -173,6 +173,14 @@ impl SailingPlan {
             .collect();
     }
 
+    /// Whether a new departure on it would leave this berth at once. False when the plan stands still or has another
+    /// order first, and none when it would begin at another berth or when nobody can say.
+    #[must_use]
+    pub fn leaves_at_once(&self) -> Option<bool> {
+        self.free.filter(|_| !self.departs)?;
+        Some(self.steps.is_empty() && ["", "running"].contains(&self.state.as_str()))
+    }
+
     /// Why `count` more steps cannot be filed now, or none when they can.
     #[must_use]
     pub fn why_not_filed(&self, count: u64) -> Option<String> {

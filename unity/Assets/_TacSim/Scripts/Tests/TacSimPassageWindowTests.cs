@@ -42,11 +42,30 @@ namespace TacSim.Tests
 
             _coord.Hud.TriggerSailingQueueDepartForTests();
             Assert.AreEqual("+ship/order check depart ceres throttle=750", _sent.Single());
-            _server.Panel(TacSimPlanDraft.Feed, "keyframe", TacSimPlanDraftTests.AnswerTo(_sent[0], "plain"));
+            _server.Frames["port.fleet"]["hulls"] = HullsFeed.With().Data;
+            _server.Change("port.fleet/hulls");
+            Follow();
+            var answer = TacSimPlanDraftTests.AnswerTo(_sent[0], "ending");
+            answer["orders"].AsArray()[0]["what"] = JsonNode.Parse(@"{ ""kind"": ""depart"", ""when"": ""now"", ""via"": null, ""throttle_permille"": 750, ""to"": { ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"" } }");
+            _server.Panel(TacSimPlanDraft.Feed, "keyframe", answer);
             Follow(0);
+            Assert.AreEqual(1, _sent.Count, "a departure waits for the second press");
+            StringAssert.Contains("She leaves for Ceres Freeport by herself when it is due", PlanRows.Shown);
+            StringAssert.Contains("\nCeres Freeport: 4.", PlanRows.Shown);
+            PressPlan("Confirm Departure");
             Assert.AreEqual("+ship/order file rev=4 from=stickney depart ceres throttle=750", _sent.Last());
 
             // The bar at the helm and the hot bar send the voyage that the desk shows.
+            int before = _sent.Count;
+            _coord.ExecutePlayerCommand("action:undock_selected");
+            Assert.AreEqual(before, _sent.Count);
+            var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
+            string takes = $"Takes {passage.Int("burn_t")} of {passage.Int("tank_t")} t of fuel";
+            StringAssert.Contains(takes, _coord.Hud.FloatingCallouts.LastShownText);
+            string strip = _coord.Hud.GetComponentsInChildren<UnityEngine.RectTransform>(true).Single(rect => rect.name == TacSimWindowRoom.AnswerStrip)
+                .GetComponentInChildren<UnityEngine.UI.Text>(true).text;
+            StringAssert.Contains(takes, strip);
+            StringAssert.Contains("nobody can call her back", strip);
             _coord.ExecutePlayerCommand("action:undock_selected");
             Assert.AreEqual("+ship/undock ceres throttle=750", _sent.Last());
 

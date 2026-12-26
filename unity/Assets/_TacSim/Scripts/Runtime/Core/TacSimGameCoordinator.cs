@@ -4758,8 +4758,11 @@ namespace TacSim.Core
         {
             if (Audio != null) Audio.PlayUiClick();
             if (Hud == null) return;
-            Hud.ShowTradeNote(says);
-            Hud.FloatingCallouts?.ShowCallout(says, new Color(1f, 0.80f, 0.40f, 1f), TacSimSecondPress.WindowSeconds);
+            // What a departure takes, when the server has said it. The question does not wait for it.
+            string figures = TradeState?.Passages.Leaving(TacSimDeparting.Of(cmd), Hud.SailingPlan.LeavesAtOnce) ?? string.Empty;
+            Hud.ShowTradeNote($"{says} {figures}".TrimEnd(), asks: true);
+            foreach (string line in new[] { says, figures })
+                Hud.FloatingCallouts?.ShowCallout(line, new Color(1f, 0.80f, 0.40f, 1f), TacSimSecondPress.WindowSeconds);
         });
 
         private void LogDisconnectedCommandNotice()

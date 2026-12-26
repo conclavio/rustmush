@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.World;
 
 namespace TacSim.UI
 {
@@ -39,8 +40,13 @@ namespace TacSim.UI
         public bool Filed;
         /// <summary>Whether it can be filed as it stands.</summary>
         public bool Good;
+        /// <summary>Whether it is filed on a second press only.</summary>
+        public bool Asks;
         public bool Spends;
-        /// <summary>What the buys can cost, or why nothing can be filed.</summary>
+        public bool Departs;
+        /// <summary>Its first departure, or null when there is none or nobody can say where to.</summary>
+        public TacSimDeparting Leaves;
+        /// <summary>What the buys can cost and that she leaves, or why nothing can be filed.</summary>
         public string Summary = string.Empty;
         /// <summary>For each order what it is and what it would do now, or why it is refused.</summary>
         public readonly List<(string Head, string Note, bool Refused)> Rows = new List<(string, string, bool)>();
@@ -54,16 +60,22 @@ namespace TacSim.UI
             var orders = frame["orders"].AsArray() ?? new List<JsonNode>();
             long? refused = frame["refused_count"].IsNumber ? frame.Long("refused_count") : (long?)null;
             string whole = frame.Str("refused_text") ?? string.Empty;
+            string kind = frame.Str("act_kind");
+            int departs = orders.FindIndex(row => row["what"].Str("kind") == "depart");
             var it = new TacSimPlanAnswer
             {
                 Filed = frame.Bool("filed"),
                 Good = whole.Length == 0 && refused == 0,
-                Spends = frame.Str("act_kind") != "plain",
+                // An act that this client does not know is asked about too.
+                Asks = kind != "plain",
+                Spends = kind == "spending",
+                Departs = departs >= 0 || kind == "ending",
+                Leaves = departs >= 0 ? LeavesFor(orders[departs]["what"], departs == 0) : null,
                 Rev = frame["rev"].IsNumber ? frame.Long("rev") : (long?)null,
                 From = frame["from"].Str("venue")
             };
             it.Summary = whole.Length > 0 ? whole
-                : it.Good ? it.SpendWords(frame)
+                : it.Good ? it.DoesWords(frame)
                 : $"{refused?.ToString() ?? "Some"} of {orders.Count} orders are refused, so none is filed.";
             foreach (var row in orders)
             {
@@ -75,10 +87,32 @@ namespace TacSim.UI
             return it;
         }
 
-        private string SpendWords(JsonNode frame)
+        private static TacSimDeparting LeavesFor(JsonNode what, bool first)
+        {
+            string to = what["to"].Str("venue");
+            if (string.IsNullOrEmpty(to)) return null;
+            return new TacSimDeparting
+            {
+                To = to,
+                Via = what["via"].IsNull ? null : what.Str("via"),
+                Throttle = what["throttle_permille"].IsNumber ? (int)what.Long("throttle_permille") : 1000,
+                HasHour = what.Str("when") != "now",
+                Filed = true,
+                Name = what["to"].Str("port_name") ?? TacSimFeedWords.Unknown,
+                First = first
+            };
+        }
+
+        private string DoesWords(JsonNode frame)
         {
             if (Filed) return "Filed on the sailing plan.";
-            if (!Spends) return "It buys nothing.";
+            if (!Spends && !Departs) return "It buys nothing.";
+            string leaves = Departs ? $"She leaves{(Leaves != null ? $" for {Leaves.Name}" : string.Empty)} by herself when it is due, also while you are logged off." : string.Empty;
+            return $"{(Spends ? SpendWords(frame) : string.Empty)} {leaves}".Trim();
+        }
+
+        private static string SpendWords(JsonNode frame)
+        {
             if (frame["most_minor"].IsNull) return "The buys have no price limit, so they pay what the board asks.";
             string most = frame.Str("most_text");
             int open = frame.Int("unlimited_buy_count");
@@ -93,8 +127,8 @@ namespace TacSim.UI
     /// player sees and changes its price limits, and the game takes all of them or none.
     ///
     /// The server says what a plan would spend (`+ship/order check`), and its answer comes as the pushed frame `port.plan`. The
-    /// second press is this client's own (Q-53-7): a plan that buys nothing is filed as soon as the check is good. The twins are
-    /// the web's `planDraft.svelte.ts`, and `fixtures/plan_draft.json` has the words of both. The terminal files no runs.
+    /// second press is this client's own (Q-53-7): a plan that neither buys nor departs is filed as soon as the check is good.
+    /// The twins are the web's `planDraft.svelte.ts`, and `fixtures/plan_draft.json` has the words of both. The terminal files no runs.
     /// </summary>
     public sealed class TacSimPlanDraft
     {
@@ -221,8 +255,8 @@ namespace TacSim.UI
             Answer = answer;
             State = answer.Filed ? Stage.Filed : Stage.Checked;
             if (act == "file" || _lostRev == answer.Rev) _lost = false;
-            // A plan that spends nothing needs no second press, unless it may be filed already.
-            if (act == "check" && answer.Good && !answer.Spends && !_lost) File();
+            // A plan that neither spends nor departs needs no second press, unless it may be filed already.
+            if (act == "check" && answer.Good && !answer.Asks && !_lost) File();
             _changed();
         }
 
@@ -239,14 +273,18 @@ namespace TacSim.UI
         /// <summary>The price limit of an order's card, or null.</summary>
         internal TacSimCardBox BoxOf(TacSimActCard card) => _boxes.TryGetValue(card, out var box) ? box : null;
 
+        /// <summary>The departure of a run that waits for its second press, or null.</summary>
+        internal TacSimDeparting Leaves => CanFile ? Answer.Leaves : null;
+
         /// <summary>A card for the run, and one for each of its orders. Rich text.</summary>
-        internal List<TacSimActCard> Cards()
+        /// <param name="figures">What <see cref="Leaves"/> takes, or nothing.</param>
+        internal List<TacSimActCard> Cards(string figures)
         {
             var cards = new List<TacSimActCard>();
             _boxes.Clear();
             if (!IsOpen) return cards;
-            var head = new TacSimActCard($"<color=#FFDF9E><b>TO FILE: {Esc(Label)}</b></color>\n{Esc(Words)}");
-            if (CanFile) head.Acts.Add(new TacSimAct { Label = $"File All {Orders.Count}", Local = File });
+            var head = new TacSimActCard($"<color=#FFDF9E><b>TO FILE: {Esc(Label)}</b></color>\n{Esc($"{Words}\n{figures}".TrimEnd())}");
+            if (CanFile) head.Acts.Add(new TacSimAct { Label = Answer.Departs ? "Confirm Departure" : $"File All {Orders.Count}", Local = File });
             else if (State != Stage.Filed && !IsBusy) head.Acts.Add(new TacSimAct { Label = "Check", Local = Check });
             head.Acts.Add(new TacSimAct { Label = State == Stage.Filed ? "Close" : "Drop", Local = Close });
             cards.Add(head);

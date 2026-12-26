@@ -2,9 +2,11 @@
 // the player sees and changes its price limits, and the game takes all of them or none.
 //
 // The server says what a plan would spend (`+ship/order check`), and its answer comes as the pushed frame `port.plan`.
-// The second press is this client's own (Q-53-7): a plan that buys nothing is filed as soon as the check is good. The
-// twin is `TacSimPlanDraft.cs`, and `fixtures/plan_draft.json` has the words of both. The terminal files no runs.
+// The second press is this client's own (Q-53-7): a plan that neither buys nor departs is filed as soon as the check is
+// good. The twin is `TacSimPlanDraft.cs`, and `fixtures/plan_draft.json` has the words of both. The terminal files no
+// runs.
 
+import type { Departing } from "../tacsim/departure";
 import { forecastWords } from "../tacsim/forecast";
 import { asRow, listOf, numberIn, said, type Row } from "../tacsim/worldFeeds";
 
@@ -28,8 +30,13 @@ export interface PlanAnswer {
   filed: boolean;
   /** Whether it can be filed as it stands. */
   good: boolean;
+  /** Whether it is filed on a second press only. */
+  asks: boolean;
   spends: boolean;
-  /** What the buys can cost, or why nothing can be filed. */
+  departs: boolean;
+  /** Its first departure, or null when there is none or nobody can say where to. */
+  leaves: (Departing & { name: string; first: boolean }) | null;
+  /** What the buys can cost and that she leaves, or why nothing can be filed. */
   summary: string;
   /** For each order what it is and what it would do now, or why it is refused. */
   rows: { head: string; note: string; refused: boolean }[];
@@ -64,12 +71,20 @@ export function planAnswer(raw: unknown): PlanAnswer | null {
   const whole = said(frame["refused_text"] ?? "");
   const filed = frame["filed"] === true;
   const good = !whole && refused === 0;
-  const spends = frame["act_kind"] !== "plain";
+  // An act that this client does not know is asked about too.
+  const asks = frame["act_kind"] !== "plain";
+  const spends = frame["act_kind"] === "spending";
+  const at = orders.findIndex((row) => asRow(row["what"])["kind"] === "depart");
+  const departs = at >= 0 || frame["act_kind"] === "ending";
+  const leaves = leavesFor(asRow(orders[at]?.["what"]), at === 0);
   return {
     filed,
     good,
+    asks,
     spends,
-    summary: whole || (good ? spendWords(frame, spends, filed) : `${refused ?? "Some"} of ${orders.length} orders are refused, so none is filed.`),
+    departs,
+    leaves,
+    summary: whole || (good ? doesWords(frame, { filed, spends, departs, leaves }) : `${refused ?? "Some"} of ${orders.length} orders are refused, so none is filed.`),
     rows: orders.map((row) => {
       const why = said(row["refused_text"] ?? "");
       const words = said(row["summary"] ?? "") || said(row["typed_text"]);
@@ -80,9 +95,30 @@ export function planAnswer(raw: unknown): PlanAnswer | null {
   };
 }
 
-function spendWords(frame: Row, spends: boolean, filed: boolean): string {
+function leavesFor(what: Row, first: boolean): PlanAnswer["leaves"] {
+  const to = asRow(what["to"]);
+  if (typeof to["venue"] !== "string") return null;
+  return {
+    to: to["venue"],
+    via: typeof what["via"] === "string" ? what["via"] : null,
+    throttle: numberIn(what["throttle_permille"]),
+    hasHour: what["when"] !== "now",
+    filed: true,
+    name: said(to["port_name"]),
+    first,
+  };
+}
+
+function doesWords(frame: Row, { filed, spends, departs, leaves }: Pick<PlanAnswer, "filed" | "spends" | "departs" | "leaves">): string {
   if (filed) return "Filed on the sailing plan.";
-  if (!spends) return "It buys nothing.";
+  const parts = [
+    ...(spends ? [spendWords(frame)] : []),
+    ...(departs ? [`She leaves${leaves ? ` for ${leaves.name}` : ""} by herself when it is due, also while you are logged off.`] : []),
+  ];
+  return parts.join(" ") || "It buys nothing.";
+}
+
+function spendWords(frame: Row): string {
   const open = numberIn(frame["unlimited_buy_count"]) ?? 0;
   if (frame["most_minor"] === null) return "The buys have no price limit, so they pay what the board asks.";
   const most = said(frame["most_text"]);
@@ -193,8 +229,8 @@ export class PlanDraftStore {
     this.answer = answer;
     this.state = answer.filed ? "filed" : "checked";
     if (act === "file" || this.#lost?.rev === answer.rev) this.#lost = null;
-    // A plan that spends nothing needs no second press, unless it may be filed already.
-    if (act === "check" && answer.good && !answer.spends && !this.#lost) this.file();
+    // A plan that neither spends nor departs needs no second press, unless it may be filed already.
+    if (act === "check" && answer.good && !answer.asks && !this.#lost) this.file();
   }
 
   #transmit(state: State, act: string): void {

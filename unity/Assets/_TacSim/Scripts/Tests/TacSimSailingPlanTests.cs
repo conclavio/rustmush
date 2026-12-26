@@ -121,6 +121,8 @@ namespace TacSim.Tests
             PressPlan("Down");
             _server.Pass(AnsweredMs);
             PressPlan("Skip", 1);
+            CollectionAssert.AreEqual(new[] { "+ship/order move 1=2" }, _sent);
+            PressPlan("Skip", 1);
             PressPlan("Strike", 2);
             CollectionAssert.AreEqual(new[] { "+ship/order move 1=2", "+ship/order skip 2" }, _sent);
             StringAssert.Contains("strikes \"depart for Ceres Freeport", PlanRows.Shown);
@@ -128,6 +130,24 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             Assert.AreEqual("+ship/order del 3", _sent.Last());
             CollectionAssert.AreEqual(new[] { Hulls, Hulls }, _server.Asked, "the plan is read after each act");
+        }
+
+        [Test]
+        public void AMoveThatPutsADepartureFirst_Asks_AndNoOtherOneDoes()
+        {
+            string Names(int step, string label, params string[] kinds)
+            {
+                var steps = kinds.Select((what, at) => HullsFeed.Step(at + 1, "depart for Ceres", what, "ceres")).ToArray();
+                return HullsFeed.Read("running", steps).Steps[step].Acts.Single(act => act.Label == label).Names;
+            }
+            const string Puts = "puts \"depart for Ceres\" first, and she leaves when it is due";
+            string stop = HullsFeed.Stop, leaves = HullsFeed.Depart("ceres");
+            Assert.AreEqual(Puts, Names(1, "Up", stop, leaves));
+            Assert.AreEqual(Puts, Names(0, "Down", stop, leaves));
+            Assert.IsNull(Names(2, "Up", stop, stop, leaves));
+            Assert.IsNull(Names(1, "Down", stop, stop, leaves));
+            Assert.IsNull(Names(1, "Up", leaves, stop));
+            Assert.IsNull(Names(0, "Down", leaves, stop));
         }
 
         private const string QuestToStickney = @"{ ""schema"": 1, ""available"": [], ""completed"": [], ""active"": [{

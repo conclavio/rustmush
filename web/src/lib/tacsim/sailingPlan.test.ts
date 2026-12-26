@@ -6,7 +6,8 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { buy, depart, filedPlan, sampledHulls, sell, step } from "../fixtures/hulls";
-import { departPorts, planProfit, sailingPlan, type SailingPlan, whyNotFiled } from "./sailingPlan";
+import { planProfit } from "./planProfit";
+import { departPorts, sailingPlan, type SailingPlan, whyNotFiled } from "./sailingPlan";
 import { type Act, whyOff } from "./squadFeeds";
 
 type Row = Record<string, unknown>;

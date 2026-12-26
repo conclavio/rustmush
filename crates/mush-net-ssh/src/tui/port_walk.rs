@@ -36,7 +36,7 @@ mod voyage;
 pub use self::feeds::TRADE_SECTIONS;
 use self::feeds::{HAULAGE, JOB_ROWS, RowDoes, SURVEYS, WORKS_ROWS, is_market_room};
 use super::backend::sanitize_control_sequences as sanitize;
-use super::desk::{DeskTab, word};
+use super::desk::{DeskTab, HeldKey, word};
 use super::exchange_desk::{ExchangeTab, JobsTab};
 use super::fit::{cut as truncate_str, cut_line, window_width};
 use super::keys::{Arrow, Key};
@@ -1140,6 +1140,8 @@ pub struct PortWalkState {
     drawer: Option<PortDrawerKind>,
     /// The act of the drawer that waits for its second press (B-64, B-85).
     armed_drawer_action: SecondPress<String, Instant>,
+    /// The key of the Sailing tab that asked for a second press last.
+    asks_key: HeldKey,
     /// The player has pressed twice for what the last key sends.
     asked: bool,
     trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids, 2 = Hold/Locker, 3 = Arbitrage
@@ -1292,6 +1294,7 @@ impl PortWalkState {
             room_avatar_tints: HashMap::new(),
             drawer: None,
             armed_drawer_action: SecondPress::default(),
+            asks_key: HeldKey::default(),
             asked: false,
             trade_subtab: 0,
             trade_filter: super::trade_desk::TradeFilterKind::All,
@@ -6108,16 +6111,17 @@ impl PortWalkState {
         // Clear any pending drawer confirmation arm unless the user presses the confirming key.
         let keep_arm = matches!(
             (kind, &key),
-            (PortDrawerKind::Sailing, Key::Char('x' | 'u' | 'w'))
-                | (PortDrawerKind::Coop, Key::Enter)
+            (
+                PortDrawerKind::Sailing,
+                Key::Enter | Key::Char('x' | 'u' | 'w' | 'P')
+            ) | (PortDrawerKind::Coop, Key::Enter)
                 | (
                     PortDrawerKind::Trade,
                     Key::Enter | Key::Char('b' | 'B' | 'u' | 'U')
                 )
         );
         if !keep_arm {
-            self.armed_drawer_action.disarm();
-            self.spending.let_go();
+            self.let_go_of_the_first();
         }
 
         if kind == PortDrawerKind::Sim && self.matches.open && self.match_list_key(&key, &mut out) {
@@ -6440,7 +6444,7 @@ impl PortWalkState {
                 Key::Char('u') => self.undock(now, &mut out),
                 Key::Char('o') => Self::open_plan(&mut out),
                 Key::Char('p') => self.act_on_plan("Pause", &mut out),
-                Key::Char('P') => self.act_on_plan("Resume", &mut out),
+                Key::Char('P') => self.resume_plan(now, &mut out),
                 Key::Char('x') => {
                     const ARM_KEY: &str = "sailing:clear";
                     if self.is_second(ARM_KEY, now) {
@@ -6453,8 +6457,12 @@ impl PortWalkState {
                         );
                     }
                 }
-                Key::Char('w') if self.has_room_in_plan(2) => {
-                    self.top_up(true, true, now, &mut out);
+                Key::Char('w') => {
+                    if self.has_room_in_plan(2) {
+                        self.top_up(true, true, now, &mut out);
+                    } else {
+                        self.armed_drawer_action.disarm();
+                    }
                 }
                 Key::Char('d') => {
                     // Guard `+helm/dock` while ashore (`SSH-L-01`); while underway in space
@@ -6472,17 +6480,11 @@ impl PortWalkState {
                         self.push_drawer_log(format!("> +helm/dock {target_id}"));
                     }
                 }
+                Key::Enter if self.queue_depart => self.file_departure(now, &mut out),
                 Key::Enter => {
-                    if self.queue_depart && !self.has_room_in_plan(1) {
-                        return out;
-                    }
+                    self.let_go_of_the_first();
                     if let Some(Destination { venue, name, .. }) = self.sail_to() {
-                        out.refresh_trade = self.queue_depart;
-                        let cmd = if self.queue_depart {
-                            format!("+ship/order depart {venue}")
-                        } else {
-                            format!("+ship/plan {venue}")
-                        };
+                        let cmd = format!("+ship/plan {venue}");
                         out.commands.push(cmd.clone());
                         self.push_drawer_log(format!("[Sailing] {name}: {cmd}"));
                     } else {
@@ -18660,7 +18662,10 @@ mod tests {
 
         let u1 = st.handle_key(Key::Char('u'), false, false, &[], now);
         assert!(u1.commands.is_empty(), "1st `u` must only arm");
-        let u2 = st.handle_key(Key::Char('u'), false, false, &[], now);
+        let held = st.handle_key(Key::Char('u'), false, false, &[], now);
+        assert!(held.commands.is_empty(), "a held key is no second press");
+        let later = now + Duration::from_secs(2);
+        let u2 = st.handle_key(Key::Char('u'), false, false, &[], later);
         assert_eq!(u2.commands.len(), 1);
         assert!(u2.commands[0].starts_with("+ship/undock "));
 

@@ -854,7 +854,7 @@ pub struct TuiApp {
     complete_runs: usize,
 }
 
-fn system_clock() -> i64 {
+pub(super) fn system_clock() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
@@ -2808,6 +2808,7 @@ impl TuiApp {
         self.exchange_desk.let_go();
         self.treasury_desk.let_go();
         self.jobs_desk.let_go();
+        self.port_walk.let_go();
     }
 
     /// Another character, or perhaps one: nothing that is held is theirs.
@@ -18323,20 +18324,14 @@ mod tests {
             &[],
             &mut queries,
         );
-        let out = app.port_walk.handle_key(
-            crate::tui::keys::Key::Enter,
-            false,
-            false,
-            &[],
-            std::time::Instant::now(),
-        );
-        assert!(
-            out.commands
-                .iter()
-                .any(|c| c == "+ship/order depart stickney" || c == "+ship/plan stickney"),
-            "expected Sailing drawer to auto-select stickney, got {:?}",
-            out.commands
-        );
+        let now = std::time::Instant::now();
+        let mut enter = || {
+            let key = crate::tui::keys::Key::Enter;
+            app.port_walk.let_go();
+            app.port_walk.handle_key(key, false, false, &[], now)
+        };
+        assert!(enter().commands.is_empty(), "a departure asks first");
+        assert_eq!(enter().commands, ["+ship/order depart stickney"]);
 
         // Once reading sky chart at Stickney Yards -> off-station Next Guided destination clears
         app.apply_event(&OutputEvent::Panel {

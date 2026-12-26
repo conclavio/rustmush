@@ -90,6 +90,19 @@ fn it_says_the_words_that_every_client_says() {
         });
         assert_eq!(said, case["says"], "{}", case["name"]);
     }
+    let leaves = cases()
+        .into_iter()
+        .filter(|case| case["leaves"].is_string());
+    let mut told = 0;
+    for case in leaves {
+        let now = case["now_utc"].as_i64().expect("a time");
+        let has_hour = case["has_hour"].as_bool().expect("whether");
+        let said =
+            Passage::of(&frame(&case)).leaving_words(now, has_hour, case["at_once"] != false);
+        assert_eq!(said, case["leaves"], "{}", case["name"]);
+        told += 1;
+    }
+    assert!(told > 5);
     assert_eq!(
         Passage::default().reason,
         "The server was asked for the passage."
@@ -184,6 +197,7 @@ fn the_sailing_tab_shows_the_verdict_and_the_reason_and_lets_her_leave_only_when
 
     let passage = sample("port_passage.json");
     let fuel = |key: &str| passage["passage"][key].to_string();
+    let takes = format!("{} of {} t of fuel", fuel("burn_t"), fuel("tank_t"));
     let ready = format!(
         "[READY TO LEAVE] Fuel {}/{} t",
         fuel("tank_t"),
@@ -193,8 +207,159 @@ fn the_sailing_tab_shows_the_verdict_and_the_reason_and_lets_her_leave_only_when
     server.change(&["port.trade/ship"]);
     server.pass(ANSWERED);
     assert!(server.screen().contains(&ready), "{ready}");
-    server.press(b"uu");
+    server.press(b"u");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    let screen = server.screen();
+    for words in [
+        "Ceres Freeport: 4.1 IC days, ~4h 04m real, there about",
+        takes.as_str(),
+        "146 d of provisions.",
+        "Press u again to run +ship/undock ceres",
+        "cancels).",
+    ] {
+        assert!(screen.contains(words), "{words}: {screen}");
+    }
+    server.press(b"u");
     assert_eq!(server.commands, ["+ship/undock ceres"]);
+}
+
+#[test]
+fn a_departure_is_filed_on_the_second_enter_and_any_other_key_drops_the_first() {
+    let mut server = RecordedServer::new();
+    without_a_plan(&mut server);
+    let _ = sailing_tab(&mut server);
+    server.press(b"\r");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    let screen = server.screen();
+    for words in ["there about", "Press Enter again to run"] {
+        assert!(screen.contains(words), "{words}: {screen}");
+    }
+    server.press(b"j\r");
+    server.press(b"k\r");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+ship/order depart ceres"]);
+    // To plot a course is no departure.
+    server.commands.clear();
+    server.press(b"r\r");
+    assert_eq!(server.commands, ["+ship/plan ceres"]);
+}
+
+/// Not every terminal tells a held key from one that is pressed again.
+#[test]
+fn a_key_that_is_held_down_neither_files_a_departure_nor_takes_her_out() {
+    for (key, command) in [
+        (b"\r", "+ship/order depart ceres"),
+        (b"u", "+ship/undock ceres"),
+    ] {
+        let mut server = RecordedServer::new();
+        without_a_plan(&mut server);
+        let _ = sailing_tab(&mut server);
+        for _ in 0..40 {
+            server.hold(key);
+        }
+        assert!(server.commands.is_empty(), "{:?}", server.commands);
+        // Let go, it is the second press.
+        server.press(key);
+        assert_eq!(server.commands, [command]);
+    }
+}
+
+#[test]
+fn every_other_key_drops_the_first_press_as_the_drawer_says() {
+    // To plot a course, and to resume a plan that has nothing to resume.
+    for other in ["\r", "P"] {
+        for first in ["u", "x", "w"] {
+            let mut server = RecordedServer::new();
+            let _ = sailing_tab(&mut server);
+            server.press(b"r");
+            for key in [first, other, first] {
+                server.press(key.as_bytes());
+            }
+            let sent = server.commands.iter();
+            let sent: Vec<_> = sent
+                .filter(|line| !line.starts_with("+ship/plan"))
+                .collect();
+            assert!(sent.is_empty(), "{first} {other}: {sent:?}");
+            server.press(first.as_bytes());
+            assert!(!server.commands.is_empty(), "{first} {other}");
+        }
+    }
+}
+
+#[test]
+fn a_top_up_without_room_on_the_plan_drops_the_first_press_too() {
+    for (first, command) in [
+        ("u", "+ship/undock ceres"),
+        ("\r", "+ship/order depart ceres"),
+    ] {
+        let mut server = RecordedServer::new();
+        let fleet = server.frames.get_mut("port.fleet").expect("a frame");
+        for row in fleet["hulls"]["rows"].as_array_mut().expect("the ships") {
+            // Room for a departure, and a top-up is two steps.
+            row["orders_plan"] = json!({
+                "state": "running", "steps": { "rows": [] }, "max_step_count": 1, "unfinished_step_count": 0,
+            });
+        }
+        let _ = sailing_tab(&mut server);
+        for key in [first, "w", first] {
+            server.press(key.as_bytes());
+        }
+        assert!(server.commands.is_empty(), "{:?}", server.commands);
+        server.press(first.as_bytes());
+        assert_eq!(server.commands, [command]);
+    }
+}
+
+#[test]
+fn an_undock_with_no_port_to_clear_for_drops_the_first_press_too() {
+    let mut server = RecordedServer::new();
+    let passage = server.frames.get_mut(PASSAGE_FEED).expect("a frame");
+    passage["destinations"] = json!([]);
+    let _ = sailing_tab(&mut server);
+    server.press(b"r");
+    server.press(b"xux");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    server.press(b"x");
+    assert_eq!(server.commands, ["+ship/order clear"]);
+}
+
+#[test]
+fn a_departure_behind_another_order_has_no_time_of_arrival() {
+    let buy = json!({ "state": "pending", "id": 1, "summary": "buy", "what": { "kind": "buy" } });
+    for (state, steps, words, at_once) in [
+        ("running", json!([]), "there about", true),
+        ("paused", json!([]), "At her load now: Ceres", false),
+        ("running", json!([buy]), "At her load now: Ceres", false),
+    ] {
+        let mut server = RecordedServer::new();
+        let fleet = server.frames.get_mut("port.fleet").expect("a frame");
+        for row in fleet["hulls"]["rows"].as_array_mut().expect("the ships") {
+            row["orders_plan"] = json!({
+                "state": state, "steps": { "rows": steps }, "max_step_count": 16, "unfinished_step_count": 0,
+            });
+        }
+        let _ = sailing_tab(&mut server);
+        server.press(b"\r");
+        let screen = server.screen();
+        assert!(screen.contains(words), "{state} {words}: {screen}");
+        assert_eq!(screen.contains("there about"), at_once, "{screen}");
+    }
+}
+
+#[test]
+fn a_plan_that_was_not_read_again_gives_no_figures() {
+    let mut server = RecordedServer::new();
+    without_a_plan(&mut server);
+    let _ = sailing_tab(&mut server);
+    // A departure was filed since, and nobody has read it.
+    server.silent = true;
+    server.change(&["port.fleet/hulls"]);
+    let _ = server.screen();
+    server.press(b"\r");
+    let screen = server.screen();
+    assert!(screen.contains("Press Enter again to run"), "{screen}");
+    assert!(!screen.contains("there about"), "{screen}");
 }
 
 #[test]
@@ -389,7 +554,8 @@ fn a_captain_who_was_refused_ashore_comes_aboard_and_leaves() {
     server.pass(ANSWERED);
     let screen = server.screen();
     assert!(screen.contains("[READY TO LEAVE]"), "{screen}");
-    server.press(b"uu");
+    server.press(b"u");
+    server.press(b"u");
     assert_eq!(server.commands, ["+ship/undock ceres"]);
 }
 
@@ -404,7 +570,8 @@ fn a_refused_press_asks_the_server_once_more() {
     server.pass(ANSWERED);
     let screen = server.screen();
     assert!(screen.contains("[READY TO LEAVE]"), "{screen}");
-    server.press(b"uu");
+    server.press(b"u");
+    server.press(b"u");
     assert_eq!(server.commands, ["+ship/undock ceres"]);
 }
 
@@ -431,7 +598,27 @@ fn a_later_leg_can_be_filed_back_to_the_port_where_she_lies() {
     server.press(b"uu");
     assert!(server.commands.is_empty(), "{:?}", server.commands);
     server.press(b"\r");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    let screen = server.screen();
+    assert!(screen.contains("Press Enter again to run"), "{screen}");
+    // The figures of this berth would be those of another leg.
+    assert!(!screen.contains("there about"), "{screen}");
+    // She cannot clear for it now, and the key drops the first press all the same.
+    server.press(b"u\r");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    server.press(b"\r");
     assert_eq!(server.commands, ["+ship/order depart stickney"]);
+}
+
+#[test]
+fn a_departure_behind_another_one_shows_no_figures_of_this_berth() {
+    let mut server = RecordedServer::new();
+    let screen = sailing_tab(&mut server);
+    assert!(screen.contains("> Ceres Freeport"), "{screen}");
+    server.press(b"\r");
+    let screen = server.screen();
+    assert!(screen.contains("Press Enter again to run"), "{screen}");
+    assert!(!screen.contains("there about"), "{screen}");
 }
 
 #[test]

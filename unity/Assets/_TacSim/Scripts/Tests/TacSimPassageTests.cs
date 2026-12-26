@@ -70,6 +70,30 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void SaysBeforeSheLeaves_WhatTheVoyageTakes()
+        {
+            var cases = Words("passage.json")["cases"].AsArray().Where(one => one.ContainsKey("leaves")).ToList();
+            Assert.Greater(cases.Count, 5);
+            foreach (var one in cases)
+            {
+                var now = System.DateTimeOffset.FromUnixTimeSeconds(one.Long("now_utc")).UtcDateTime;
+                Assert.AreEqual(one.Str("leaves"), Read(Sampled(one)).LeavingWords(now, one.Bool("has_hour"), !one.ContainsKey("at_once") || one.Bool("at_once")), one.Str("name"));
+            }
+        }
+
+        [Test]
+        public void KnowsTheVoyageThatALineBegins()
+        {
+            (string, string, int, bool, bool)? Of(string line) =>
+                TacSimDeparting.Of(line) is TacSimDeparting it ? (it.To, it.Via, it.Throttle, it.HasHour, it.Filed) : ((string, string, int, bool, bool)?)null;
+            Assert.AreEqual(("ceres", (string)null, 1000, false, false), Of("+ship/undock ceres"));
+            Assert.AreEqual(("ceres", "kirkwood", 750, false, false), Of(" +SHIP/LIFT Ceres via=kirkwood throttle=750"));
+            Assert.AreEqual(("ceres", (string)null, 1000, true, true), Of("+ship/order depart ceres at=daily 20:00"));
+            foreach (string line in new[] { "+ship/undock", "+ship/plan ceres", "+ship/order skip 2", "+ship/order depart", "+helm/autopilot ceres", "" })
+                Assert.IsNull(Of(line), line);
+        }
+
+        [Test]
         public void HoldsBackTheLegHomeFromAMiningSite_AsTheServerCountsIt()
         {
             var frame = RecordedPortServer.Sample("port_passage_site.json");
@@ -106,6 +130,34 @@ namespace TacSim.Tests
             Assert.AreEqual("ceres", _trade.Passages.Next("stickney"));
             Pass(5_000);
             Assert.AreEqual(2, Asked.Count);
+        }
+
+        [Test]
+        public void ADepartureForThePlan_HasTheFiguresOfThisBerth_OnlyWhenItIsTheNextOne()
+        {
+            _trade.Passages.Follow(_server.Client.PortFeeds);
+            string Said(string line, TacSimSailingPlan plan) => _trade.Passages.Leaving(TacSimDeparting.Of(line), plan.LeavesAtOnce);
+            var free = TacSimSailingPlan.Read(HullsFeed.With());
+            Assert.IsEmpty(Said("+ship/undock ceres", free), "nothing was answered yet");
+            Pass(300);
+            var leaves = HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Depart("isidis"), "stickney"));
+            StringAssert.StartsWith("Ceres Freeport: ", Said("+ship/order depart ceres", free));
+            StringAssert.Contains("there about", Said("+ship/order depart ceres", HullsFeed.Read("running")));
+            foreach (var later in new[] { HullsFeed.Read("paused"), HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Buy("metals", 2), "stickney")) })
+            {
+                StringAssert.StartsWith("At her load now: Ceres Freeport: ", Said("+ship/order depart ceres", later));
+                StringAssert.DoesNotContain("there about", Said("+ship/order depart ceres", later), "nobody can say when she leaves");
+                StringAssert.Contains("there about", Said("+ship/undock ceres", later));
+            }
+            var second = TacSimDeparting.Of("+ship/order depart ceres");
+            second.First = false;
+            StringAssert.StartsWith("At her load now: ", _trade.Passages.Leaving(second, free.LeavesAtOnce));
+            var old = TacSimSailingPlan.Read(HullsFeed.With().AsOld(0, null));
+            Assert.IsEmpty(Said("+ship/order depart ceres", old), "a departure may have been filed since");
+            StringAssert.StartsWith("Ceres Freeport: ", Said("+ship/undock ceres", leaves));
+            Assert.IsEmpty(Said("+ship/order depart ceres", leaves));
+            Assert.IsEmpty(Said("+ship/order depart ceres", new TacSimSailingPlan()), "the plan was not read yet");
+            Assert.IsEmpty(Said("+ship/order resume", free));
         }
 
         /// <summary>The quest said FUEL SHORT for full throttle while the desk said READY TO LEAVE at the one that was picked.</summary>
