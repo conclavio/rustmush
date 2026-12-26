@@ -24,11 +24,21 @@ namespace TacSim.Tests
         [TearDown]
         public void TearDown() => Object.DestroyImmediate(_root);
 
-        private SpaceFlightController Stage()
+        private SpaceFlightController Stage(TacSimAssetCatalog catalog = null)
         {
             var space = _root.AddComponent<SpaceFlightController>();
-            space.BuildSpaceStage(null);
+            space.BuildSpaceStage(catalog);
             return space;
+        }
+
+        /// <summary>The bought planets are not in the repository, so these stand in for them.</summary>
+        private static TacSimAssetCatalog Planets()
+        {
+            var catalog = ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+            catalog.ceresSurfaceTex = new Texture2D(2, 2);
+            catalog.marsSurfaceTex = new Texture2D(2, 2);
+            catalog.moonSurfaceTex = new Texture2D(2, 2);
+            return catalog;
         }
 
         private Transform Part(string name) => _root.GetComponentsInChildren<Transform>(true).Single(one => one.name == name);
@@ -122,6 +132,7 @@ namespace TacSim.Tests
             game.CameraRig = rigGo.AddComponent<TacSimCameraRig>();
             game.CameraRig.ControlledCamera = rigGo.GetComponent<Camera>();
             game.EnsureSubsystems();
+            game.Hud.SetActivePortHint("ceres");
             const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(TacSimGameCoordinator).GetField("_isAboardShip", Hidden).SetValue(game, true);
             typeof(TacSimGameCoordinator).GetField("_hullIsDocked", Hidden).SetValue(game, false);
@@ -215,6 +226,168 @@ namespace TacSim.Tests
             Assert.IsFalse(space.OriginStationLightVisible);
             space.SetOrbitalTransitCruise(true, "Ceres Freeport", 0.3f);
             Assert.IsFalse(space.OriginStationLightVisible, "no name of the passage before");
+        }
+
+        private string Beacon() => Part("TransitDestinationBeacon").GetComponentInChildren<TMPro.TextMeshPro>(true).text;
+
+        private static readonly string[] Sites = TacSimReference.SiteIds.ToArray();
+        private static readonly string[] Ports = TacSimReference.MarketPortIds.ToArray();
+
+        [TestCaseSource(nameof(Sites))]
+        public void AMiningSiteHasNoStation(string site)
+        {
+            string name = TacSimReference.PortName(site);
+            var space = Stage();
+            foreach (float progress in new[] { 0.75f, 0.91f, 0.99f })
+            {
+                space.SetOrbitalTransitCruise(true, name, progress, "Ceres Freeport");
+                space.StepDepartureAndCruise(0.1f);
+                Assert.IsFalse(space.ApproachStationVisible, $"{progress}");
+            }
+            Assert.AreEqual($"FINAL APPROACH -> {name.ToUpperInvariant()} · PREPARING TO LAND (99%)", Beacon());
+            space.SetOrbitalTransitCruise(false, string.Empty, 0f);
+
+            // Her room names the pad by its entry, when the feed has not told of the passage yet.
+            space.BeginStationDepartureSequence($"{site}_port", "Ceres Freeport");
+            Assert.AreEqual($"LIFTING FROM {name.ToUpperInvariant()} -> CERES FREEPORT", Beacon());
+            for (int s = 0; s < 40; s++)
+            {
+                space.SetOrbitalTransitCruise(true, "Ceres Freeport", 0.02f, name);
+                space.StepDepartureAndCruise(1f);
+                Assert.IsFalse(space.DepartureStationVisible, $"{s} s");
+                Assert.IsFalse(space.OriginStationLightVisible, "a light is what is left of a station");
+            }
+        }
+
+        [TestCaseSource(nameof(Ports))]
+        public void AStationGrowsOutOfAPoint_AndNeverJumps(string port)
+        {
+            string name = TacSimReference.PortName(port);
+            var space = Stage();
+            var station = Part("DestinationStationComplex");
+            float last = 0f;
+            for (int percent = 74; percent <= 100; percent++)
+            {
+                space.SetOrbitalTransitCruise(true, name, percent / 100f, "Ahuna Flank");
+                space.StepDepartureAndCruise(0.1f);
+                Assert.AreEqual(percent >= 75, space.ApproachStationVisible, $"{percent}%");
+                if (percent < 75) continue;
+                float now = SizeToTheEye(station);
+                if (percent == 75) Assert.Less(now * 60f, 0.01f, "the whole of it is a point");
+                else Assert.That(now / last, Is.InRange(1f, 1.5f), $"{percent}%");
+                last = now;
+                Assert.AreEqual(percent >= 90, space.IsDestinationApproachActive);
+            }
+            Assert.AreEqual(1f, station.localScale.x, 0.0001f);
+            Assert.AreEqual($"FINAL APPROACH -> {name.ToUpperInvariant()} · PREPARING TO DOCK (100%)", Beacon());
+            space.SetOrbitalTransitCruise(false, string.Empty, 0f);
+            space.BeginStationDepartureSequence(name, "Ahuna Flank");
+            Assert.IsTrue(space.DepartureStationVisible);
+            Assert.AreEqual($"CLEARING {name.ToUpperInvariant()} -> AHUNA FLANK", Beacon());
+        }
+
+        [Test]
+        public void APortThatTheLaneDoesNotHaveShowsNoStation_UntilTheFeedNamesIt()
+        {
+            var space = Stage();
+            space.BeginStationDepartureSequence(null, null);
+            Assert.IsFalse(space.DepartureStationVisible);
+            space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.01f, "Ceres Freeport");
+            Assert.IsTrue(space.DepartureStationVisible);
+        }
+
+        [Test]
+        public void EachBallHasTheSurfaceOfItsBodyFromTheFirstFrame()
+        {
+            var catalog = Planets();
+            var space = Stage(catalog);
+            Material Of(string ball) => Part(ball).GetComponent<MeshRenderer>().sharedMaterial;
+            var surfaces = new[]
+            {
+                ("ceres", catalog.ceresSurfaceTex), ("stickney", catalog.marsSurfaceTex), ("isidis", catalog.marsSurfaceTex),
+                ("luna", catalog.moonSurfaceTex), ("ahuna", catalog.ceresSurfaceTex), ("titan", null),
+            };
+            foreach (var (port, surface) in surfaces)
+            {
+                string name = TacSimReference.PortName(port), from = port == "ceres" ? "Stickney Yards" : "Ceres Freeport";
+                space.SetOrbitalTransitCruise(true, name, 0.04f, from);
+                var ahead = Of("DestinationBodyGlobe");
+                Assert.AreSame(surface, ahead.GetTexture("_BaseMap"), port);
+                space.SetOrbitalTransitCruise(true, name, 0.05f, from);
+                Assert.AreSame(ahead, Of("DestinationBodyGlobe"), "each frame would make a new material");
+                Assert.AreSame(port == "ceres" ? catalog.marsSurfaceTex : catalog.ceresSurfaceTex, Of("CeresGlobe").GetTexture("_BaseMap"));
+                space.SetOrbitalTransitCruise(false, string.Empty, 0f);
+                Assert.AreSame(surface, Of("CeresGlobe").GetTexture("_BaseMap"), "she is there now");
+            }
+        }
+
+        [Test]
+        public void ATripOnOneBodyShowsTheBodyOnce()
+        {
+            var space = Stage();
+            var behind = Part("CeresGlobe");
+            var ahead = Part("DestinationBodyGlobe");
+            space.SetOrbitalTransitCruise(true, "Ahuna Flank", 0f, "Ceres Freeport");
+            Assert.IsFalse(behind.GetComponent<MeshRenderer>().enabled);
+            Assert.IsTrue(behind.gameObject.activeSelf, "the light of the station goes by it");
+            Assert.IsTrue(space.OriginStationLightVisible);
+            Assert.AreEqual(700f, space.DestinationBodyStageOffset.z, 0.01f);
+            Assert.AreEqual(110f, ahead.localScale.x, 0.01f);
+            space.SetOrbitalTransitCruise(true, "Stickney Yards", 0f, "Ceres Freeport");
+            Assert.IsTrue(behind.GetComponent<MeshRenderer>().enabled);
+            Assert.AreEqual(1580f, space.DestinationBodyStageOffset.z, 0.01f);
+            space.SetOrbitalTransitCruise(true, "Ahuna Flank", 0f, "Ceres Freeport");
+            space.SetOrbitalTransitCruise(false, string.Empty, 0f);
+            Assert.IsTrue(behind.GetComponent<MeshRenderer>().enabled, "at a berth it is there again");
+        }
+
+        private static MushRoomView Aboard(string unit, string place) => MushProtocol.ParseRoomView(JsonNode.Parse(@"{ ""id"": ""#201"", ""name"": ""Salt Moth"",
+            ""ambient"": { ""tacsim"": { ""mode"": ""interior"", ""unit"": ""tacsim.unit." + unit + @""", ""room"": ""airlock"", ""hull_id"": ""#200"",
+            ""hull_name"": ""Salt Moth"", " + place + " } } }"));
+
+        [Test]
+        public void TheLockIsSealedOnAPad_AndOpensAtABerth()
+        {
+            var ship = _root.AddComponent<ShipInteriorController>();
+            ship.BuildInterior(null, "dray_p");
+            WorldInteractable Lock() => Part("OuterAirlockDoor").GetComponent<WorldInteractable>();
+            const string Pad = @"""docked"": true, ""settled_pad"": true, ""port"": ""ahuna_port""";
+            ship.ApplyRoomView(Aboard("dray_p", Pad));
+            Assert.AreEqual("Outer lock sealed", Lock().promptTitle);
+            Assert.AreEqual("You are on the pad at Ahuna Flank. The crew stays aboard. Work the rig from the vehicle bay.", Lock().promptSubtitle);
+            Assert.IsEmpty(Lock().commandOrKey);
+
+            ship.ApplyRoomView(Aboard("dray_p", @"""docked"": true, ""settled_pad"": false, ""port"": ""ceres_port"""));
+            StringAssert.StartsWith("Disembark Salt Moth", Lock().promptTitle);
+            Assert.AreEqual("Step out into the Berth Gallery (+ship/leave)", Lock().promptSubtitle);
+            Assert.AreEqual("+ship/leave", Lock().commandOrKey);
+        }
+
+        [Test]
+        public void TheLockOfAShipWithNoBaySpeaksOfNoRig()
+        {
+            var ship = _root.AddComponent<ShipInteriorController>();
+            ship.BuildInterior(null, "dray");
+            ship.ApplyRoomView(Aboard("dray", @"""docked"": true, ""settled_pad"": true, ""port"": ""ahuna_port"""));
+            Assert.AreEqual("You are on the pad at Ahuna Flank. The crew stays aboard.", Part("OuterAirlockDoor").GetComponent<WorldInteractable>().promptSubtitle);
+        }
+
+        [Test]
+        public void TheWindowOfTheBridgeShowsTheBodyOfThePort_AndMakesItsMaterialOnce()
+        {
+            var catalog = Planets();
+            var ship = _root.AddComponent<ShipInteriorController>();
+            ship.BuildInterior(catalog, "dray");
+            Material Planet() => Part("BridgeVistaPrimaryBody").GetComponent<MeshRenderer>().sharedMaterial;
+            ship.ApplyVistaPortTheme("ahuna_port");
+            var ceres = Planet();
+            Assert.AreSame(catalog.ceresSurfaceTex, ceres.GetTexture("_BaseMap"));
+            ship.ApplyVistaPortTheme("Ceres Freeport");
+            Assert.AreSame(ceres, Planet(), "the same body");
+            ship.ApplyVistaPortTheme("isidis_port");
+            Assert.AreSame(catalog.marsSurfaceTex, Planet().GetTexture("_BaseMap"));
+            ship.ApplyVistaPortTheme("titan_port");
+            Assert.IsNull(Planet().GetTexture("_BaseMap"), "there is no picture of Titan, and it is not Ceres");
         }
     }
 }
