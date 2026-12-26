@@ -119,6 +119,9 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>Whether `line` waits there for its second press.</summary>
+        public static bool Asks(string line) => Plain.Waits && string.Equals(Plain._sends, line?.Trim(), StringComparison.Ordinal);
+
         /// <summary>For an act that spends. The first press puts the total on the button.</summary>
         public bool PressToPay(string sends, string total, Text label)
         {
