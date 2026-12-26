@@ -146,7 +146,9 @@ pub use readout::{FLOODED, TICK_MARK, after_ticks};
 pub use reply::{Reply, ask};
 pub use scratch::scratch_dir;
 pub use step::{at_most, round_trip, within, within_for};
-pub use term::{AcceptAll, BUSY_RETRIES, COLS, RECONNECTED, RESTARTING, ROWS, Term, strip_ansi};
+pub use term::{
+    AcceptAll, BUSY_RETRIES, COLS, RECONNECTED, RESTARTING, ROWS, Term, painted_words, strip_ansi,
+};
 pub use wait::{
     LOAD_FACTOR, POLL_INTERVAL, STEP_TIMEOUT, STEP_UNLOADED, loaded, wait_for, wait_until,
 };

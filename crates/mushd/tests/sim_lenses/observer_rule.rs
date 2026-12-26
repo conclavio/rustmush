@@ -4055,9 +4055,10 @@ async fn the_tui_cockpit_shows_a_pilot_no_more_than_their_own_sensors_found() {
     // is a split on every non-hex-digit character, and squeezing a screen puts
     // the words hard against each other: `BA 1111111111111111 blue` squeezed is
     // one nineteen-character hex-ish word, and an assertion on a word's LENGTH
-    // would sail past the very id it is looking for.
+    // would sail past the very id it is looking for. A cursor move counts as a
+    // space too: the match clock paints one digit each second in the same cell.
     no_sixteen_digit_word(
-        &strip_ansi(&ada.raw()[opened..]),
+        &mush_storykit::painted_words(&ada.raw()[opened..]),
         "the TUI cockpit before detection",
     );
     for trace in ["X1", ba.as_str()] {
@@ -4093,7 +4094,7 @@ async fn the_tui_cockpit_shows_a_pilot_no_more_than_their_own_sensors_found() {
     );
     tui_names_nothing(&after, red, blue);
     no_sixteen_digit_word(
-        &strip_ansi(&ada.raw()[closing..]),
+        &mush_storykit::painted_words(&ada.raw()[closing..]),
         "the TUI cockpit after detection",
     );
 
