@@ -1,9 +1,12 @@
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using TacSim.Arena;
+using TacSim.Character;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.Space;
+using TacSim.Surface;
 using TacSim.World;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -24,6 +27,188 @@ namespace TacSim.Tests
 
         private Transform Part(string name) =>
             _root.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == name);
+
+        private IEnumerable<Transform> Parts(string name) =>
+            _root.GetComponentsInChildren<Transform>(true).Where(t => t.name == name);
+
+        private static float Glow(Transform part)
+        {
+            var material = part.GetComponent<MeshRenderer>().sharedMaterial;
+            return material.name.StartsWith("TacSim_Emissive_") ? material.GetColor("_EmissionColor").maxColorComponent : 0f;
+        }
+
+        // Playtest of 2026-12-25, reports 4 and 18.
+        [Test]
+        public void ADoorFrameIsPlainSteelWithOneThinDimLine()
+        {
+            foreach (var pack in new[] { "neighborhood.ceres_freeport", "neighborhood.ooc_area" })
+            {
+                var go = new GameObject(pack);
+                go.transform.SetParent(_root.transform, false);
+                go.AddComponent<StationWorldController>().BuildStation(null, pack);
+            }
+            var ship = new GameObject("Ship");
+            ship.transform.SetParent(_root.transform, false);
+            ship.AddComponent<ShipInteriorController>().BuildInterior(null);
+
+            foreach (var name in new[] { "DoorJamb_A", "DoorHeaderBeam", "TransitPost_A", "TransitPost_B", "TransitLintel", "HatchStrip" })
+            {
+                Assert.That(Parts(name), Is.Not.Empty, name);
+                foreach (var part in Parts(name)) Assert.AreEqual(0f, Glow(part), name);
+            }
+            Assert.That(Parts("DoorTrim_A"), Is.Empty);
+            Assert.AreEqual(Parts("DoorHeaderBeam").Count() + Parts("TransitLintel").Count(), Parts("DoorHeaderLine").Count());
+            foreach (var line in Parts("DoorHeaderLine"))
+            {
+                Assert.That(Glow(line), Is.InRange(0.01f, 0.3f));
+                Assert.That(Mathf.Min(line.localScale.x, line.localScale.z), Is.LessThan(0.05f));
+            }
+        }
+
+        // Report 22: the strip under the ceiling of the bridge is an alert light, so it is dark when all is well.
+        [Test]
+        public void TheAlertStripOfTheBridgeLightsForAmberAndRedOnly()
+        {
+            var ship = _root.AddComponent<ShipInteriorController>();
+            ship.BuildInterior(null);
+            var strip = Part("BridgeAlertStatusStrip");
+            Assert.AreEqual(0f, Glow(strip));
+            ship.SetAlertLevel(ShipAlertLevel.Caution);
+            Assert.That(Glow(strip), Is.GreaterThan(1f));
+            ship.SetAlertLevel(ShipAlertLevel.RedAlert);
+            Assert.That(Glow(strip), Is.GreaterThan(1f));
+            ship.SetAlertLevel(ShipAlertLevel.Normal);
+            Assert.AreEqual(0f, Glow(strip));
+        }
+
+        // Reports 20 and 21
+        [Test]
+        public void TheConsolesOfTheShipAreTheBoughtModelOrSayWhatTheyAre()
+        {
+            var consoles = new Dictionary<string, string>
+                { ["HoldManifestConsole"] = "HOLD MANIFEST", ["CrewLogTerminal"] = "SHIP LOG", ["ShipSimBayConsole"] = "SIM BAY" };
+            var ship = _root.AddComponent<ShipInteriorController>();
+            ship.BuildInterior(null);
+            Assert.That(Parts("PodHoloVisor"), Is.Empty);
+            foreach (var lamp in Parts("PodStatusLed")) Assert.That(lamp.localScale.x, Is.LessThan(0.1f));
+            foreach (var console in consoles)
+            {
+                Assert.AreEqual(0f, Glow(Part(console.Key).Find("ConsoleScreen")), console.Key);
+                Assert.AreEqual(console.Value, Part(console.Key).GetComponentInChildren<TMPro.TextMeshPro>(true).text);
+            }
+
+            var catalog = ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+            var model = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                catalog.stationConsoleProp = model;
+                ship.BuildInterior(catalog);
+                foreach (var console in consoles.Keys)
+                {
+                    Assert.IsNotNull(Part(console).Find("ConsoleDesk"), console);
+                    Assert.IsNull(Part(console).Find("ConsoleScreen"), console);
+                    Assert.AreEqual(0f, Quaternion.Angle(Part(console).rotation, Part(console).Find("ConsoleDesk").rotation), 0.1f, console);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(model);
+                Object.DestroyImmediate(catalog);
+            }
+        }
+
+        // Reports 1 and 3: one lamp in the middle left the ends of a large room black.
+        [TestCase("neighborhood.ceres_freeport")]
+        [TestCase("neighborhood.aitken_highport")]
+        [TestCase("neighborhood.ligeia_terminal")]
+        [TestCase("neighborhood.stickney_yards")]
+        [TestCase("neighborhood.voltaire_anchorage")]
+        [TestCase("neighborhood.ooc_area")]
+        public void TheLampsOfARoomReachItsCornersAndHangClearOfTheStairs(string packId)
+        {
+            var station = _root.AddComponent<StationWorldController>();
+            station.BuildStation(null, packId);
+            string here = station.Pack.Rooms.Keys.First();
+            station.HighlightActiveRoom(here);
+            var steps = _root.GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith("Step_")).ToList();
+            foreach (var room in station.Pack.Rooms.Values)
+            {
+                var lamps = Part(room.EntryId).GetComponentsInChildren<Light>(true).Where(l => l.name == "RoomLight").ToList();
+                Assert.That(lamps.Count, Is.InRange(1, 4), room.EntryId);
+                if (Mathf.Max(room.Size2D.x, room.Size2D.y) > InteriorLighting.LampSpacingM * 1.5f) Assert.That(lamps.Count, Is.GreaterThan(1), room.EntryId);
+                foreach (var corner in new[] { new Vector2(room.MinX, room.MinY), new Vector2(room.MaxX, room.MinY), new Vector2(room.MinX, room.MaxY), new Vector2(room.MaxX, room.MaxY) })
+                {
+                    var at = station.AtlasToUnity(corner.x, station.Pack.GetFloorElevationY(room.FloorIndex), corner.y);
+                    Assert.IsTrue(lamps.Any(l => Vector3.Distance(l.transform.position, at) < l.range), $"{room.EntryId} {corner}");
+                }
+                Assert.IsTrue(lamps.All(l => l.intensity == (room.EntryId == here ? InteriorLighting.ActiveRoomLamp : InteriorLighting.OtherRoomLamp)), room.EntryId);
+            }
+            foreach (var fixture in Parts("CeilingFixtureHousing"))
+                foreach (var step in steps)
+                {
+                    var apart = fixture.position - step.position;
+                    var size = (fixture.localScale + step.localScale) * 0.5f;
+                    Assert.IsFalse(Mathf.Abs(apart.x) < size.x && Mathf.Abs(apart.z) < size.z && Mathf.Abs(apart.y) < 2.2f,
+                        $"{fixture.parent.name}: a lamp hangs at {fixture.position} in the way of {step.parent.name} {step.name}");
+                }
+        }
+
+        // The arena sets its own ambient light. The station must not keep it.
+        [Test]
+        public void TheAmbientLightComesBackWhenTheArenaIsLeft()
+        {
+            var arena = new GameObject("Arena").AddComponent<OocArenaController>();
+            arena.transform.SetParent(_root.transform, false);
+            var director = new TacSimStageDirector(null, null, null, null, arena, null, null, null);
+            // The second visit finds the ground already built.
+            for (int visit = 0; visit < 2; visit++)
+            {
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{ ""seated"": true, ""match"": 1, ""callsign"": ""ONE"" }"));
+                director.SyncFrame(isAboardShip: false, isTextInputFocused: false);
+                AssertAmbient(arena.ActiveBiomeLighting.AmbientColor, InteriorLighting.OutsideEquator, InteriorLighting.OutsideGround);
+
+                arena.ExitArena();
+                director.SyncFrame(isAboardShip: false, isTextInputFocused: false);
+                AssertInteriorAmbient();
+            }
+        }
+
+        // The brighter light of the rooms must not flatten the dark side of a hull or of the ground.
+        [Test]
+        public void TheGroundAndTheViewOfTheHullKeepTheDarkerAmbientLight()
+        {
+            var surface = new GameObject("Surface").AddComponent<SurfaceMiningController>();
+            surface.transform.SetParent(_root.transform, false);
+            var rig = new GameObject("Rig").AddComponent<TacSimCameraRig>();
+            rig.transform.SetParent(_root.transform, false);
+            var director = new TacSimStageDirector(null, null, null, surface, null, rig, null, null);
+
+            director.SyncFrame(isAboardShip: true, isTextInputFocused: false);
+            AssertInteriorAmbient();
+            foreach (var mode in new[] { CameraRigMode.OrbitalExterior, CameraRigMode.OrbitalTacticalHigh, CameraRigMode.BowDockingCollar })
+            {
+                rig.SetMode(mode);
+                director.SyncFrame(isAboardShip: true, isTextInputFocused: false);
+                AssertAmbient(InteriorLighting.OutsideSky, InteriorLighting.OutsideEquator, InteriorLighting.OutsideGround);
+            }
+            rig.SetMode(CameraRigMode.ThirdPersonWalk);
+            director.SyncFrame(isAboardShip: true, isTextInputFocused: false);
+            AssertInteriorAmbient();
+
+            surface.EnterSurfaceMode();
+            director.SyncFrame(isAboardShip: true, isTextInputFocused: false);
+            AssertAmbient(InteriorLighting.OutsideSky, InteriorLighting.OutsideEquator, InteriorLighting.OutsideGround);
+        }
+
+        private static void AssertInteriorAmbient() =>
+            AssertAmbient(InteriorLighting.AmbientSky, InteriorLighting.AmbientEquator, InteriorLighting.AmbientGround);
+
+        private static void AssertAmbient(Color sky, Color equator, Color ground)
+        {
+            Assert.AreEqual(sky, RenderSettings.ambientSkyColor);
+            Assert.AreEqual(equator, RenderSettings.ambientEquatorColor);
+            Assert.AreEqual(ground, RenderSettings.ambientGroundColor);
+        }
 
         // B-563
         [TestCase("neighborhood.ceres_freeport", 4)]
@@ -52,6 +237,18 @@ namespace TacSim.Tests
                     Assert.AreEqual(top, part.position.y + part.localScale.y * 0.5f, 0.001f, $"{room.EntryId} {part.name}");
             }
             Assert.AreEqual(roomsBelowAFloor, below);
+        }
+
+        // Seen in the pictures of the simulator lobby: the words over the desk hung mirrored in the middle of the room.
+        [Test]
+        public void ASignThatStandsFreeInARoomTurnsToTheReader()
+        {
+            var station = _root.AddComponent<StationWorldController>();
+            station.BuildStation(null, "neighborhood.ooc_area");
+            var free = _root.GetComponentsInChildren<Transform>(true).Where(p => p.name.StartsWith("Sign_") && p.parent != null &&
+                (p.parent.name == "SimulatorSelectorConsole" || p.parent.name == "ReturnToIcKiosk" || p.parent.name.Contains("_Pod_"))).ToList();
+            Assert.AreEqual(14, free.Count, "the desk, the kiosk and twelve pods");
+            Assert.IsTrue(free.All(p => p.GetComponent<WorldBillboard>() != null));
         }
 
         // B-570

@@ -26,7 +26,7 @@ namespace TacSim.World
         public event Action<ExitPortalTrigger, string, string> OnPortalCrossed;
 
         private readonly Dictionary<string, Transform> _roomRoots = new Dictionary<string, Transform>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Light> _roomLights = new Dictionary<string, Light>(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<Light>> _roomLights = new Dictionary<string, List<Light>>(StringComparer.Ordinal);
         private readonly Dictionary<string, TextMeshPro> _roomBoards = new Dictionary<string, TextMeshPro>(StringComparer.Ordinal);
         private readonly Dictionary<string, List<string>> _roomBoardLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _spawnedActors = new Dictionary<string, GameObject>(StringComparer.Ordinal);
@@ -747,21 +747,30 @@ namespace TacSim.World
 
             // Recessed architectural ceiling luminaire + soft diffused room light (no bare glaring ceiling hotspot!)
             Color lightColor = GetRoomLightColor(room.EntryId, isStickneyOrRock);
-            float fixtureLenX = Mathf.Clamp(size2d.x * 0.28f, 1.8f, 4.4f);
+            var lamps = InteriorLighting.LampGrid(size2d);
+            var lampArea = new Vector2(size2d.x / lamps.x, size2d.y / lamps.y);
+            float fixtureLenX = Mathf.Clamp(lampArea.x * 0.28f, 1.8f, 4.4f);
             Material housingMat = UrpMaterialFactory.GetOpaque("CeilingFixtureHousing", new Color(0.14f, 0.17f, 0.21f), 0.22f, 0.45f);
             Material diffuserMat = UrpMaterialFactory.GetEmissive("CeilingDiffuser_" + room.EntryId, lightColor * 0.85f, lightColor * 1.15f);
-            CreateBox(root, "CeilingFixtureHousing", AtlasToUnity(center2d.x, elev + height - 0.06f, center2d.y), new Vector3(fixtureLenX, 0.10f, 0.62f), housingMat, withCollider: false);
-            CreateBox(root, "CeilingLightDiffuser", AtlasToUnity(center2d.x, elev + height - 0.11f, center2d.y), new Vector3(fixtureLenX - 0.16f, 0.03f, 0.44f), diffuserMat, withCollider: false);
+            var roomLights = new List<Light>();
+            _roomLights[room.EntryId] = roomLights;
+            for (int i = 0; i < lamps.x * lamps.y; i++)
+            {
+                float lampX = room.MinX + (i % lamps.x + 0.5f) * lampArea.x;
+                float lampY = room.MinY + (i / lamps.x + 0.5f) * lampArea.y;
+                CreateBox(root, "CeilingFixtureHousing", AtlasToUnity(lampX, elev + height - 0.06f, lampY), new Vector3(fixtureLenX, 0.10f, 0.62f), housingMat, withCollider: false);
+                CreateBox(root, "CeilingLightDiffuser", AtlasToUnity(lampX, elev + height - 0.11f, lampY), new Vector3(fixtureLenX - 0.16f, 0.03f, 0.44f), diffuserMat, withCollider: false);
 
-            var lightGo = new GameObject("RoomLight");
-            lightGo.transform.SetParent(root, false);
-            lightGo.transform.position = AtlasToUnity(center2d.x, elev + height - 1.25f, center2d.y);
-            var lt = lightGo.AddComponent<Light>();
-            lt.type = LightType.Point;
-            lt.color = lightColor;
-            lt.range = Mathf.Max(size2d.x, size2d.y) * 1.05f;
-            lt.intensity = room.Restricted ? 1.25f : 2.15f;
-            _roomLights[room.EntryId] = lt;
+                var lightGo = new GameObject("RoomLight");
+                lightGo.transform.SetParent(root, false);
+                lightGo.transform.position = AtlasToUnity(lampX, elev + height - 1.25f, lampY);
+                var lt = lightGo.AddComponent<Light>();
+                lt.type = LightType.Point;
+                lt.color = lightColor;
+                lt.range = Mathf.Max(lampArea.x, lampArea.y) * InteriorLighting.LampReach;
+                lt.intensity = InteriorLighting.OtherRoomLamp;
+                roomLights.Add(lt);
+            }
 
             // Floating architectural sector header
             Color signCol = room.EntryId == "room.sim_red" ? new Color(1f, 0.42f, 0.38f)
@@ -1532,7 +1541,6 @@ namespace TacSim.World
         {
             var portalsRoot = new GameObject("ExitPortals").transform;
             portalsRoot.SetParent(transform, false);
-            Material portalMat = UrpMaterialFactory.GetEmissive("DoorFrameGlow", new Color(0.1f, 0.35f, 0.5f), new Color(0.15f, 0.75f, 1.0f) * 1.1f);
 
             foreach (var d in hDoors)
             {
@@ -1541,7 +1549,7 @@ namespace TacSim.World
                 float elev = Pack.GetFloorElevationY(d.floor);
                 Vector3 pos = AtlasToUnity(d.centerX, elev + 1.5f, d.yWall);
                 Vector3 axis = rB.Center2D.y > rA.Center2D.y ? Vector3.forward : Vector3.back;
-                CreatePortalTrigger(portalsRoot, d.exit, pos, new Vector3(4.0f, 3.0f, 1.6f), axis, portalMat, horizontal: true);
+                CreatePortalTrigger(portalsRoot, d.exit, pos, new Vector3(4.0f, 3.0f, 1.6f), axis, horizontal: true);
             }
 
             foreach (var d in vDoors)
@@ -1551,7 +1559,7 @@ namespace TacSim.World
                 float elev = Pack.GetFloorElevationY(d.floor);
                 Vector3 pos = AtlasToUnity(d.xWall, elev + 1.5f, d.centerY);
                 Vector3 axis = rB.Center2D.x > rA.Center2D.x ? Vector3.right : Vector3.left;
-                CreatePortalTrigger(portalsRoot, d.exit, pos, new Vector3(1.6f, 3.0f, 4.0f), axis, portalMat, horizontal: false);
+                CreatePortalTrigger(portalsRoot, d.exit, pos, new Vector3(1.6f, 3.0f, 4.0f), axis, horizontal: false);
             }
 
             // Spawn explicit transit portal arches for non-adjacent same-floor exits (e.g. OOC exit.hall_simulator_lobby)
@@ -1562,8 +1570,8 @@ namespace TacSim.World
                     var ex = nonAdjacentExits[i];
                     if (!Pack.Rooms.TryGetValue(ex.FromRoom, out var rA) || !Pack.Rooms.TryGetValue(ex.ToRoom, out var rB))
                         continue;
-                    SpawnTransitPortalArch(portalsRoot, ex, rA, rB, isForward: true, portalMat);
-                    SpawnTransitPortalArch(portalsRoot, ex, rB, rA, isForward: false, portalMat);
+                    SpawnTransitPortalArch(portalsRoot, ex, rA, rB, isForward: true);
+                    SpawnTransitPortalArch(portalsRoot, ex, rB, rA, isForward: false);
                 }
             }
 
@@ -1591,7 +1599,7 @@ namespace TacSim.World
                         CreateBox(stairRoot, $"Step_{i}", AtlasToUnity(ax, y, ay), stepScale, stairMat, true);
                     }
 
-                    // Architectural dark-steel stair side stringers & handrails (no glowing cyan doorway posts on stairs!)
+                    // Architectural dark-steel stair side stringers & handrails
                     Material railMat = UrpMaterialFactory.GetOpaque("StairRailSteel", new Color(0.20f, 0.23f, 0.27f), 0.32f, 0.65f);
                     Vector3 topMid = AtlasToUnity(topXY.x, elevTop + 0.85f, topXY.y);
                     Vector3 botMid = AtlasToUnity(botXY.x, elevBot + 0.85f, botXY.y);
@@ -1619,13 +1627,12 @@ namespace TacSim.World
                         AtlasToUnity(midXY.x, (elevTop + elevBot) * 0.5f, midXY.y),
                         trigSize,
                         trigAxis,
-                        portalMat,
                         horizontal: !runAlongX);
                 }
             }
         }
 
-        private void SpawnTransitPortalArch(Transform parent, AtlasExitDef ex, AtlasRoomDef srcRoom, AtlasRoomDef dstRoom, bool isForward, Material portalMat)
+        private void SpawnTransitPortalArch(Transform parent, AtlasExitDef ex, AtlasRoomDef srcRoom, AtlasRoomDef dstRoom, bool isForward)
         {
             float elev = Pack.GetFloorElevationY(srcRoom.FloorIndex);
             Vector2 delta = dstRoom.Center2D - srcRoom.Center2D;
@@ -1657,10 +1664,12 @@ namespace TacSim.World
             // Visual arch posts + lintel + destination sign
             Vector3 postOff = onVerticalWall ? new Vector3(0f, 1.5f, 1.4f) : new Vector3(1.4f, 1.5f, 0f);
             Vector3 postMirror = onVerticalWall ? new Vector3(0f, 1.5f, -1.4f) : new Vector3(-1.4f, 1.5f, 0f);
+            Material portalMat = DoorSteel();
             CreateBox(root.transform, "TransitPost_A", floorPos + postOff, new Vector3(0.18f, 3.0f, 0.18f), portalMat, false);
             CreateBox(root.transform, "TransitPost_B", floorPos + postMirror, new Vector3(0.18f, 3.0f, 0.18f), portalMat, false);
             Vector3 lintelScale = onVerticalWall ? new Vector3(0.22f, 0.22f, 3.0f) : new Vector3(3.0f, 0.22f, 0.22f);
             CreateBox(root.transform, "TransitLintel", floorPos + new Vector3(0f, 3.05f, 0f), lintelScale, portalMat, false);
+            AddDoorLine(root.transform, floorPos + new Vector3(0f, 2.94f, 0f), 2.6f, alongX: !onVerticalWall);
 
             string label = isForward ? ex.ForwardLabel : ex.ReverseLabel;
             string cmd = TacSimContentLoader.FormatSafeExitCommand(isForward ? ex.ForwardCommand : ex.ReverseCommand);
@@ -1691,7 +1700,16 @@ namespace TacSim.World
             }
         }
 
-        private void CreatePortalTrigger(Transform parent, AtlasExitDef ex, Vector3 pos, Vector3 boxSize, Vector3 axisAToB, Material frameMat, bool horizontal)
+        /// <summary>The plain steel of every door frame that stands open.</summary>
+        private static Material DoorSteel() =>
+            UrpMaterialFactory.GetOpaque("DoorwayJambFrame", new Color(0.20f, 0.25f, 0.31f), 0.55f, 0.55f);
+
+        /// <summary>A thin dim line of light on the underside of a door header.</summary>
+        private static void AddDoorLine(Transform door, Vector3 undersideOfHeader, float length, bool alongX) =>
+            CreateBox(door, "DoorHeaderLine", undersideOfHeader, alongX ? new Vector3(length, 0.02f, 0.04f) : new Vector3(0.04f, 0.02f, length),
+                UrpMaterialFactory.GetEmissive("DoorHeaderLine", InteriorLighting.DoorLine, InteriorLighting.DoorLine), false);
+
+        private void CreatePortalTrigger(Transform parent, AtlasExitDef ex, Vector3 pos, Vector3 boxSize, Vector3 axisAToB, bool horizontal)
         {
             var go = new GameObject($"Portal_{ex.EntryId}");
             go.transform.SetParent(parent, false);
@@ -1738,19 +1756,16 @@ namespace TacSim.World
                 }
                 else
                 {
-                    Material jambMat = UrpMaterialFactory.GetOpaque("DoorwayJambFrame", new Color(0.20f, 0.25f, 0.31f), 0.55f, 0.55f);
+                    Material jambMat = DoorSteel();
                     float halfOpening = Mathf.Max(2.05f, (horizontal ? boxSize.x : boxSize.z) * 0.5f + 0.10f);
                     Vector3 jambOffset = horizontal ? new Vector3(halfOpening, 0f, 0f) : new Vector3(0f, 0f, halfOpening);
                     Vector3 jambSize = horizontal ? new Vector3(0.24f, boxSize.y + 0.2f, 0.42f) : new Vector3(0.42f, boxSize.y + 0.2f, 0.24f);
                     Vector3 lintelSize = horizontal ? new Vector3(halfOpening * 2f + 0.24f, 0.24f, 0.44f) : new Vector3(0.44f, 0.24f, halfOpening * 2f + 0.24f);
-                    Vector3 trimOffset = horizontal ? new Vector3(halfOpening - 0.13f, 0f, 0f) : new Vector3(0f, 0f, halfOpening - 0.13f);
-                    Vector3 trimSize = horizontal ? new Vector3(0.04f, boxSize.y - 0.2f, 0.44f) : new Vector3(0.44f, boxSize.y - 0.2f, 0.04f);
 
                     CreateBox(go.transform, "DoorJamb_A", pos - jambOffset, jambSize, jambMat, false);
                     CreateBox(go.transform, "DoorJamb_B", pos + jambOffset, jambSize, jambMat, false);
                     CreateBox(go.transform, "DoorHeaderBeam", new Vector3(pos.x, floorCenter.y + boxSize.y + 0.12f, pos.z), lintelSize, jambMat, false);
-                    CreateBox(go.transform, "DoorTrim_A", pos - trimOffset, trimSize, frameMat, false);
-                    CreateBox(go.transform, "DoorTrim_B", pos + trimOffset, trimSize, frameMat, false);
+                    AddDoorLine(go.transform, floorCenter + Vector3.up * boxSize.y, halfOpening * 2f - 0.4f, alongX: horizontal);
                 }
 
                 SpawnDoorwayDestinationLintels(go.transform, ex, pos, boxSize, axisAToB, horizontal);
@@ -2122,7 +2137,7 @@ namespace TacSim.World
                 CreateBox(selDesk.transform, "SelectorDeskBody", selPos + Vector3.up * 0.58f, new Vector3(3.4f, 1.16f, 1.4f), consoleMat, true);
                 CreateBox(selDesk.transform, "RedTeamBeacon", selPos + new Vector3(-0.9f, 1.24f, 0f), new Vector3(0.9f, 0.16f, 0.6f), redGlow, false);
                 CreateBox(selDesk.transform, "BlueTeamBeacon", selPos + new Vector3(0.9f, 1.24f, 0f), new Vector3(0.9f, 0.16f, 0.6f), blueGlow, false);
-                CreateWorldSign(selDesk.transform, "RED vs BLUE SIMULATOR SELECTOR", selPos + new Vector3(0f, 2.05f, 0f), Quaternion.Euler(0f, 180f, 0f), 2.4f, new Color(1f, 0.88f, 0.45f));
+                CreateWorldSign(selDesk.transform, "RED vs BLUE SIMULATOR SELECTOR", selPos + new Vector3(0f, 2.05f, 0f), Quaternion.Euler(0f, 180f, 0f), 2.4f, new Color(1f, 0.88f, 0.45f), standsFree: true);
                 var selCol = selDesk.AddComponent<BoxCollider>();
                 selCol.center = new Vector3(0f, 0.58f, 0f);
                 selCol.size = new Vector3(3.4f, 1.16f, 1.4f);
@@ -2143,7 +2158,7 @@ namespace TacSim.World
                 icStand.transform.localScale = Vector3.one;
                 CreateBox(icStand.transform, "IcKioskBody", icPos + Vector3.up * 0.9f, new Vector3(1.2f, 1.8f, 0.6f),
                     UrpMaterialFactory.GetEmissive("IcGate", new Color(0.12f, 0.42f, 0.34f), new Color(0.20f, 0.90f, 0.65f) * 1.3f), true);
-                CreateWorldSign(icStand.transform, "RETURN TO IC PORT (+IC)", icPos + new Vector3(0f, 2.25f, 0f), Quaternion.identity, 2.0f, new Color(0.45f, 1f, 0.78f));
+                CreateWorldSign(icStand.transform, "RETURN TO IC PORT (+IC)", icPos + new Vector3(0f, 2.25f, 0f), Quaternion.identity, 2.0f, new Color(0.45f, 1f, 0.78f), standsFree: true);
                 var icCol = icStand.AddComponent<BoxCollider>();
                 icCol.center = new Vector3(0f, 0.9f, 0f);
                 icCol.size = new Vector3(1.2f, 1.8f, 0.6f);
@@ -2190,7 +2205,7 @@ namespace TacSim.World
                 podGo.transform.localScale = Vector3.one;
                 CreateBox(podGo.transform, "PodShell", podPos + Vector3.up * 1.35f, new Vector3(2.1f, 2.7f, 2.3f), podShell, true);
                 CreateBox(podGo.transform, "TeamChevron", podPos + new Vector3(0f, 2.45f, 1.18f), new Vector3(1.65f, 0.28f, 0.08f), stripeMat, false);
-                CreateWorldSign(podGo.transform, $"{teamWord} {slot}", podPos + new Vector3(0f, 3.05f, 0f), Quaternion.identity, 2.6f, teamCol);
+                CreateWorldSign(podGo.transform, $"{teamWord} {slot}", podPos + new Vector3(0f, 3.05f, 0f), Quaternion.identity, 2.6f, teamCol, standsFree: true);
                 var podCol = podGo.AddComponent<BoxCollider>();
                 podCol.center = new Vector3(0f, 1.35f, 0f);
                 podCol.size = new Vector3(2.1f, 2.7f, 2.3f);
@@ -2538,8 +2553,8 @@ namespace TacSim.World
             ActiveRoomEntryId = roomEntryId;
             foreach (var kv in _roomLights)
             {
-                bool active = kv.Key == ActiveRoomEntryId;
-                kv.Value.intensity = active ? 4.4f : 2.1f;
+                float lamp = kv.Key == ActiveRoomEntryId ? InteriorLighting.ActiveRoomLamp : InteriorLighting.OtherRoomLamp;
+                foreach (var light in kv.Value) light.intensity = lamp;
             }
         }
 
@@ -3481,7 +3496,7 @@ namespace TacSim.World
             switch (entryId)
             {
                 case "room.c01_berth_gallery": return new Color(0.75f, 0.88f, 1.0f);
-                case "room.c03_arrivals":      return new Color(1.0f, 0.92f, 0.76f);
+                case "room.c03_arrivals":      return new Color(1.0f, 0.86f, 0.62f);
                 case "room.c10_slack_line":    return new Color(1.0f, 0.72f, 0.48f);
                 case "room.c14_dockmaster":    return new Color(1.0f, 0.68f, 0.32f);
                 default:                       return new Color(0.86f, 0.93f, 1.0f);
@@ -3871,12 +3886,14 @@ namespace TacSim.World
             return go;
         }
 
-        private static void CreateWorldSign(Transform parent, string label, Vector3 worldPos, Quaternion rot, float fontSize, Color color)
+        /// <summary>A sign that <paramref name="standsFree"/> has no wall behind it and turns to the reader. From behind its words would be mirrored.</summary>
+        private static void CreateWorldSign(Transform parent, string label, Vector3 worldPos, Quaternion rot, float fontSize, Color color, bool standsFree = false)
         {
             string safeLabel = MushProtocol.EscapeUnityRichText(label);
             var tmp = CreateTmp3D(parent, "Sign_" + safeLabel, Vector3.zero, safeLabel, fontSize, color, allowRichText: false);
             tmp.transform.position = worldPos;
             tmp.transform.rotation = rot;
+            if (standsFree) tmp.gameObject.AddComponent<WorldBillboard>();
         }
 
         private static TextMeshPro CreateTmp3D(Transform parent, string name, Vector3 localPos, string text, float fontSize, Color color, bool allowRichText = false)
