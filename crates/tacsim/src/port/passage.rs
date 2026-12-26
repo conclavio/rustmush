@@ -1466,6 +1466,56 @@ pub fn flip_profile(
     })
 }
 
+/// **Where a ship is on her passage, and how fast** ([`motion_at`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PassageMotion {
+    /// Her speed along the leg, m/s. 0 on a leg to a place on the same body, for which the plan
+    /// has no distance.
+    pub speed_mps: f64,
+    /// Which leg of the plan she is on.
+    pub leg: usize,
+    /// How much of that leg she has made, `0.0..=1.0`.
+    pub made: f64,
+    /// What her drive gives, permille: the throttle of the plan under the flip law, and 0 for a
+    /// coast.
+    pub thrust_permille: u32,
+}
+
+/// **The motion of `plan`, `elapsed_s` after its departure**: [`leg_seconds`] read the other way.
+/// That law makes a flip leg `T = 2√(d / a)` long, so she gains `a = 4d / T²` until `T / 2` and loses
+/// it again after, and has made all of `d` just as the leg ends. A coast leg has one speed. `None`
+/// for a plan without a leg.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn motion_at(plan: &PassagePlan, elapsed_s: i64) -> Option<PassageMotion> {
+    let elapsed_s = elapsed_s.clamp(0, plan.total_s);
+    let at = plan.depart_ic.saturating_add(elapsed_s);
+    let last = plan.legs.len().checked_sub(1)?;
+    let index = plan.legs.iter().position(|leg| at < leg.t1).unwrap_or(last);
+    let leg = plan.legs.get(index)?;
+    let span = f64::from(leg.secs.max(1));
+    let flown = (at.saturating_sub(leg.t0) as f64 / span).clamp(0.0, 1.0);
+    let mean_mps = leg.dist_km as f64 * 1_000.0 / span;
+    let left = 1.0 - flown;
+    let (speed_mps, made, thrust_permille) = if plan.law.as_str() == "flip" {
+        let made = if flown <= 0.5 {
+            2.0 * flown * flown
+        } else {
+            1.0 - 2.0 * left * left
+        };
+        let speed_mps = 4.0 * mean_mps * flown.min(left);
+        (speed_mps, made, plan.throttle_permille)
+    } else {
+        (mean_mps, flown, 0)
+    };
+    Some(PassageMotion {
+        speed_mps,
+        leg: index,
+        made,
+        thrust_permille,
+    })
+}
+
 /// **The drive law's fuel function** (§4.4 "The fuel function is the planner's
 /// output"; lead ruling L19; D-19-8): Coast burns a fraction of departure mass
 /// per departure, distance-free, so it ignores `legs` — `ceil((dry + payload) ×
@@ -1752,6 +1802,70 @@ mod tests {
         );
         // The coast law is unchanged: ceil(d / kms), laden.
         assert_eq!(leg_seconds(&coast(), 240_000, 0, 226_000), Ok(1_000));
+    }
+
+    /// **The speed and the time of arrival are one law**: the speed is `a·t` up to the turn, where it
+    /// is the peak that `+ship/plan` prints, and it falls as it rose. She comes to rest as the leg
+    /// ends, and what she flew on the way is the whole distance.
+    #[test]
+    fn a_ship_under_way_moves_as_her_time_of_arrival_says() {
+        let drive = flip().at_throttle(700);
+        let dist_km = 414_000_000;
+        let secs = leg_seconds(&drive, 240_000, 100_000, dist_km).expect("a leg");
+        let flown = |to: i64, dist_km: u64| LegPlan {
+            dist_km,
+            t0: to - i64::from(secs),
+            t1: to,
+            ..leg(secs)
+        };
+        let total_s = 2 * i64::from(secs);
+        let mut plan = PassagePlan {
+            route: cid("r"),
+            law: cid(drive.law.word()),
+            depart_ic: 500,
+            sky_rev: DefinitionDigest::from_bytes([7; 32]),
+            legs: vec![flown(500 + total_s / 2, dist_km), flown(500 + total_s, 0)],
+            total_s,
+            burn_t: 1,
+            crew_days: 1,
+            throttle_permille: 700,
+            landed_crew_days: 0,
+        };
+        plan.check().expect("a plan");
+        let at = |plan: &PassagePlan, t: i64| motion_at(plan, t).expect("a motion");
+        let profile = flip_profile(&drive, 240_000, 100_000, &plan.legs).expect("a flip");
+        let near = |got: f64, want: f64| (got / want - 1.0).abs() < 1e-3;
+
+        let leg_s = i64::from(secs);
+        for t in [leg_s / 10, leg_s / 4, leg_s / 2] {
+            let speed = at(&plan, t).speed_mps;
+            assert!(near(speed, profile.accel_mps2 * t as f64), "{t}: {speed}");
+            assert!(near(at(&plan, leg_s - t).speed_mps, speed), "{t}");
+        }
+        assert!(near(at(&plan, leg_s / 2).speed_mps, profile.peak_mps));
+        assert!((at(&plan, leg_s / 2).made - 0.5).abs() < 1e-3);
+        let flown_m: f64 = (0..leg_s)
+            .step_by(60)
+            .map(|t| at(&plan, t).speed_mps * 60.0)
+            .sum();
+        assert!(near(flown_m, dist_km as f64 * 1_000.0), "{flown_m}");
+        assert_eq!(at(&plan, 0).speed_mps, 0.0);
+        assert_eq!((at(&plan, 0).leg, at(&plan, 0).made), (0, 0.0));
+        assert_eq!(at(&plan, 0).thrust_permille, 700);
+        // The second leg is a hop at one body: it has a time and no distance.
+        assert_eq!(at(&plan, leg_s + 9).speed_mps, 0.0);
+        let landed = at(&plan, total_s + 9);
+        assert_eq!((landed.leg, landed.made), (1, 1.0));
+
+        // A coast has one speed all the way, and its drive rests.
+        plan.law = cid(coast().law.word());
+        let coasting = at(&plan, leg_s / 4);
+        assert!(near(
+            coasting.speed_mps,
+            dist_km as f64 * 1_000.0 / leg_s as f64
+        ));
+        assert!((coasting.made - 0.25).abs() < 1e-3);
+        assert_eq!(coasting.thrust_permille, 0);
     }
 
     #[test]

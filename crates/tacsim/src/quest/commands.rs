@@ -10,7 +10,7 @@ use mush_core::{
 use serde_json::{Value, json};
 
 use super::{
-    QuestReads, available, check_place, checked_with_person, close, definitions, detail,
+    QuestReads, available, bookings_for, check_place, checked_anywhere, close, definitions, detail,
     model::{
         self, CheckEvidence, ClosureKind, Objective, Prerequisite, QuestDef, QuestKey, QuestRecord,
         Stamp,
@@ -26,7 +26,7 @@ const UNAVAILABLE: &str = "No optional quest is available for you here right now
 const NO_ERRAND: &str = "I have no errand for you right now";
 pub(super) const OFFER_SECONDS: i64 = 600;
 const MAX_SHOWN_OFFER_PAIRS: usize = 256;
-const HELP: &str = "+quest [<giver>[=<quest-key>]] -- your private quest journal.\n+quest/offer <giver>[=<quest-key>] -- ask a present acquaintance about available favors.\n+quest/accept <giver>[=<token|quest-key>] -- explicitly accept the offered favor/path shown to you.\n+quest/decline <giver>[=<token|quest-key>] -- permanently decline that offer, without a penalty or reward.\n+quest/check <giver>[=<quest-key>] -- verify the next objective at its named location.\n+quest/finish <giver>[=<quest-key>] -- return to the giver to compare notes.\n+quest/abandon <giver>[=<quest-key>] -- close an accepted quest from anywhere, without a penalty or reward.\nUse the quest-key shown in your journal when a giver has several active favors. Declined and abandoned quests cannot be restarted; accepting a path keeps that choice even if abandoned. Conversation can explain an offer; only these commands advance your journal. Offers expire after ten minutes.";
+const HELP: &str = "+quest [<giver>[=<quest-key>]] -- your private quest journal.\n+quest/offer <giver>[=<quest-key>] -- ask a present acquaintance about available favors.\n+quest/accept <giver>[=<token|quest-key>] -- explicitly accept the offered favor/path shown to you.\n+quest/decline <giver>[=<token|quest-key>] -- permanently decline that offer, without a penalty or reward.\n+quest/check <giver>[=<quest-key>] -- verify the next objective at its named location. A step of the guided series that a receipt proves is verified from anywhere.\n+quest/finish <giver>[=<quest-key>] -- return to the giver to compare notes.\n+quest/abandon <giver>[=<quest-key>] -- close an accepted quest from anywhere, without a penalty or reward.\nUse the quest-key shown in your journal when a giver has several active favors. Declined and abandoned quests cannot be restarted; accepting a path keeps that choice even if abandoned. Conversation can explain an offer; only these commands advance your journal. Offers expire after ten minutes.";
 
 /// Last quest offers shown to `(actor, npc)` in RAM (mirrors crew hiring's
 /// `ShownOffers`). Allows short `+quest/accept #<npc>` (or `=<quest-key>`)
@@ -658,7 +658,11 @@ fn journal(ctx: &Ctx<'_>, row: &QuestRecord) -> String {
             format!(
                 "{} — {giver}\nNext: {record} {}: +quest/check #{}={}",
                 row.definition.title,
-                check_place(ctx.w, row, first),
+                check_place(
+                    ctx.w,
+                    first,
+                    checked_anywhere(row, first, &bookings_for(ctx, first))
+                ),
                 row.npc.0,
                 row.definition.key
             )
@@ -825,15 +829,16 @@ fn check_gate(ctx: &impl QuestReads, row: &QuestRecord) -> Result<CheckEvidence,
     let checkpoint = row.definition.checkpoints.get(row.checks.len()).ok_or(
         "Your objectives are already recorded. Speak with the quest contact and use +quest/finish.",
     )?;
+    if mush_sim::deployed::is_custodied(w, row.actor) {
+        return Err("You are deployed. Record this step when you are back.".into());
+    }
     let at_checkpoint = w.get(row.actor).and_then(|p| p.location) == Some(checkpoint.room)
         && ctx.perceives(row.actor, checkpoint.room);
-    let guided_remote_ok = checked_with_person(row, checkpoint)
-        && (close(ctx, row.actor, row.turn_in_npc()) || close(ctx, row.actor, row.npc));
-    if !at_checkpoint && !guided_remote_ok {
+    if !at_checkpoint && !checked_anywhere(row, checkpoint, &bookings_for(ctx, checkpoint)) {
         return Err(format!(
             "\"{}\" is recorded {}. {}",
             checkpoint.title,
-            check_place(w, row, checkpoint),
+            check_place(w, checkpoint, false),
             checkpoint.instructions
         ));
     }

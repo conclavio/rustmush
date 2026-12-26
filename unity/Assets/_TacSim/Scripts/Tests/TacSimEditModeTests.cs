@@ -23793,6 +23793,10 @@ namespace TacSim.Tests
                 }"));
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 0f);
                 StringAssert.Contains("FLIP TURNOVER", coord.Hud.HelmPrimarySummarySnapshot);
+                // The player frame names the phase too, although the drive burns at its throttle all the way.
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{ ""mode"": ""passage"", ""thrust_permille"": 1000 }"));
+                coord.SyncMmorpgHudFramesForTests(TacSim.Core.TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual("FLIP TURNOVER", coord.Hud.UnitFrames.PlayerBar1Text);
 
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,

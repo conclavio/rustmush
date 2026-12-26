@@ -197,6 +197,9 @@ pub enum ObjectiveProof {
         role: String,
         origin: String,
         destination: String,
+        /// The player's own passage with the traveler, when that is the proof and not a meeting.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        booking: Option<u64>,
     },
     Contact {
         actor: ObjId,
@@ -306,6 +309,7 @@ impl ObjectiveProof {
                     role,
                     origin,
                     destination,
+                    ..
                 },
                 Objective::Passenger { npc: expected },
             ) => {
@@ -1752,6 +1756,28 @@ fn passenger_proof(
         role: role.key,
         origin: role.origin,
         destination: role.destination,
+        booking: None,
+    })
+}
+/// The proof in the player's own passage with the traveler: agreed, under way or done. A traveler
+/// agrees to one only face to face, so the two have met.
+pub(crate) fn booked_proof(
+    bookings: &[crate::port::passenger::store::Booking],
+    actor: ObjId,
+    npc: ObjId,
+) -> Option<ObjectiveProof> {
+    let booking = bookings.iter().find(|booking| {
+        booking.captain == actor
+            && booking.npc == npc
+            && booking.phase != crate::port::passenger::store::Phase::Cancelled
+    })?;
+    Some(ObjectiveProof::Passenger {
+        actor,
+        npc,
+        role: booking.traveller_key.clone(),
+        origin: booking.origin.clone(),
+        destination: booking.destination.clone(),
+        booking: Some(booking.id),
     })
 }
 /// Public presence only: private persona, memories and conversation are not
@@ -2134,7 +2160,10 @@ pub(crate) fn checkpoint_live_ready(
                 && super::detail(w, checkpoint).is_some()
         }
         Objective::CoopEnrolment => coop_proof(w, row.actor).is_some(),
-        Objective::Passenger { npc } => passenger_proof(w, row.actor, *npc, checkpoint).is_some(),
+        Objective::Passenger { npc } => {
+            passenger_proof(w, row.actor, *npc, checkpoint).is_some()
+                || booked_proof(bookings, row.actor, *npc).is_some()
+        }
         Objective::Contact { npc } => contact_proof(w, row.actor, *npc, checkpoint).is_some(),
         Objective::Trade { .. } => trade_proof(w, row, checkpoint).is_some(),
         Objective::MarketPurchase { .. } => market_purchase_proof(w, row, checkpoint).is_some(),
@@ -2209,12 +2238,14 @@ pub(crate) fn capture(
             coop_proof(w, row.actor).ok_or("Your own paid Co-op charter must be in force.")?,
         ),
         Objective::Passenger { npc } => {
-            if !ctx.perceives(row.actor, *npc) || !ctx.perceives(*npc, row.actor) {
-                return Err("Meet the traveler in person first.".into());
-            }
+            let met = (ctx.perceives(row.actor, *npc) && ctx.perceives(*npc, row.actor))
+                .then(|| passenger_proof(w, row.actor, *npc, checkpoint))
+                .flatten();
             Some(
-                passenger_proof(w, row.actor, *npc, checkpoint)
-                    .ok_or("Meet the traveler at the named bar first.")?,
+                met.or_else(|| {
+                    booked_proof(&super::bookings_for(ctx, checkpoint), row.actor, *npc)
+                })
+                .ok_or("Meet the traveler at the named bar first.")?,
             )
         }
         Objective::Contact { npc } => {
@@ -2316,10 +2347,15 @@ pub(crate) fn capture(
         Some(ObjectiveProof::Passenger {
             origin,
             destination,
+            booking,
             ..
-        }) => format!(
-            "You met the traveler in person. Their public route is {origin} to {destination}."
-        ),
+        }) => {
+            let met = match booking {
+                Some(_) => "You agreed a passage with the traveler.",
+                None => "You met the traveler in person.",
+            };
+            format!("{met} Their public route is {origin} to {destination}.")
+        }
         Some(ObjectiveProof::Trade { purchase, sale }) => format!(
             "Paid purchase of {} {} at {}, followed by a paid delivery sale of {} at {} from the same hold.",
             purchase.quantity, purchase.commodity, purchase.market, sale.quantity, sale.market
@@ -2413,6 +2449,10 @@ pub(crate) fn guard(w: &World, row: &QuestRecord, evidence: &CheckEvidence) -> b
         ObjectiveProof::ShipRefit { unit, .. } => {
             ship_refit_proof(w, row.actor, unit).as_ref() == Some(proof)
         }
+        // The provider rereads the exact booking at all three action boundaries.
+        ObjectiveProof::Passenger {
+            booking: Some(_), ..
+        } => true,
         ObjectiveProof::Passenger { npc, .. } => {
             passenger_proof(w, row.actor, *npc, checkpoint).as_ref() == Some(proof)
         }

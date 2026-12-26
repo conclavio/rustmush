@@ -100,6 +100,29 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     let matching = bridge("command", false, Some("match"), None);
     told(&events, captain, "free_flight", &matching);
     told(&events, guest, "free_flight", &Value::Null);
+    let adrift_frame = last_cockpit_frame(&events, captain).expect("a frame");
+    let events = rig.tw.run(captain, "+helm/autopilot stickney");
+    told(&events, captain, "passage", &bound);
+    // She flies the new plan from where she is, and her drive burns at its throttle.
+    let frame = last_cockpit_frame(&events, captain).expect("a frame");
+    let (before, after) = (km_from(&adrift_frame, "ceres"), km_from(&frame, "ceres"));
+    assert!(before > 1_000.0, "she has left Ceres: {before}");
+    assert!((after - before).abs() < 2.0, "{before} became {after}");
+    assert!(frame["thrust_permille"].as_u64() > Some(0), "{frame}");
+    for submit in drain(&mut rig.tw) {
+        land(&mut rig, &submit).expect("the passage's burn lands");
+    }
+    // A second decouple leaves her where the cockpit drew her, and not back near Ceres.
+    let later = ic_now(&rig.tw) + 21_600;
+    let _ = to_ic(&mut rig, later);
+    let frame = query_space_panel(&mut rig.tw, captain, tacsim::space::SPACE_COCKPIT_FEED);
+    let drawn = km_from(&frame, "ceres");
+    assert!(drawn > 1_000_000.0, "she is far from Ceres: {drawn}");
+    let events = rig.tw.run(captain, "+helm/decouple");
+    told(&events, captain, "free_flight", &adrift);
+    let frame = last_cockpit_frame(&events, captain).expect("a frame");
+    let left = km_from(&frame, "ceres");
+    assert!((left - drawn).abs() < 2.0, "{drawn} became {left}");
     let events = rig.tw.run(captain, "+helm/autopilot stickney");
     told(&events, captain, "passage", &bound);
     for submit in drain(&mut rig.tw) {
@@ -149,6 +172,125 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     let title = format!("@asset/transfer #{}=#{}", hull.0, captain.0);
     let events = rig.tw.run(GOD, &title);
     told(&events, captain, "docked", &by_right);
+}
+
+/// How far `body` is from the ship in `frame`, km.
+fn km_from(frame: &serde_json::Value, body: &str) -> f64 {
+    let bodies = frame["bodies"].as_array().expect("the sky");
+    let row = bodies.iter().find(|row| row["id"] == body);
+    row.expect("the body")["distance_km"].as_f64().expect("km")
+}
+
+/// **A hop between Ceres and one of her sites stays at Ceres**: the site has a name of its own, which
+/// is not the name of its body.
+#[test]
+fn a_hop_from_a_site_of_ceres_is_drawn_at_ceres() {
+    let mut rig = stocked_with(Roster::default());
+    let (captain, row) = chartered(&mut rig, "Captain", 1);
+    let hull = ObjId(row.hull);
+    let vault = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, vault, "propellant", 54, LotId(903));
+    seed_pool(&mut rig, vault, "provisions", 60, LotId(904));
+    set_rate(&mut rig.tw, 24);
+    board(&mut rig, captain);
+    for port in ["kerwan", "ceres"] {
+        let (out, queued) = undock(&mut rig, captain, &format!("+ship/undock {port}"));
+        assert!(out.contains("Clearance filed for "), "{out}");
+        land_all(&mut rig, &queued);
+        let events = fire_quietly(&mut rig);
+        let frame = last_cockpit_frame(&events, captain).expect("a frame at the launch");
+        assert_eq!(frame["mode"], serde_json::json!("passage"));
+        // At Ceres herself the feed tells this fixed distance.
+        assert_eq!(km_from(&frame, "ceres"), 4_500.0, "to {port}");
+        let arrival = journey(&rig.tw, hull)
+            .and_then(|journey| journey.arrival_at())
+            .expect("an arrival");
+        let _ = to_ic(&mut rig, arrival);
+    }
+}
+
+/// **The bridge shows the speed that the time of arrival is made of**, and the crew is told of it all
+/// the way, without asking. A ship that staff diverted flies no plan, and nobody knows her speed.
+#[test]
+fn a_passage_tells_the_crew_her_real_speed_and_throttle() {
+    let mut rig = stocked_with(Roster {
+        // No picket stops her at the depot.
+        seed_lane: Some(lane_without_the_kirkwood_interdiction()),
+        ..Roster::default()
+    });
+    let (captain, row) = chartered(&mut rig, "Captain", 1);
+    let hull = ObjId(row.hull);
+    let vault = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, vault, "propellant", 54, LotId(903));
+    seed_pool(&mut rig, vault, "provisions", 60, LotId(904));
+    set_rate(&mut rig.tw, 3_600);
+    board(&mut rig, captain);
+    let plan = undock_and_burn(&mut rig, captain, hull).plan;
+    let events = fire_quietly(&mut rig);
+    let frame = last_cockpit_frame(&events, captain).expect("a frame at the launch");
+    assert_eq!(frame["mode"], serde_json::json!("passage"));
+    set_rate(&mut rig.tw, 24);
+
+    // What she gains each second, from the length of the leg and the time it takes.
+    let leg = &plan.legs[0];
+    let gain = 4_000.0 * leg.dist_km as f64 / f64::from(leg.secs).powi(2);
+    let speed_at = |ic: i64| gain * ((ic - leg.t0).min(leg.t1 - ic)) as f64;
+    let mut speeds = Vec::new();
+    let mut from_ceres = Vec::new();
+    for part in [4, 2] {
+        let _ = to_ic(&mut rig, leg.t0 + i64::from(leg.secs) / part);
+        let mut told = 0;
+        for _ in 0..10 {
+            let next = ic_now(&rig.tw) + 24;
+            let events = to_ic(&mut rig, next);
+            let Some(frame) = last_cockpit_frame(&events, captain) else {
+                continue;
+            };
+            told += 1;
+            let speed = frame["speed_mps"].as_f64().expect("a speed");
+            let want = speed_at(ic_now(&rig.tw));
+            assert!((speed - want).abs() < 2.0, "{speed} is not {want}");
+            assert_eq!(frame["thrust_permille"], plan.throttle_permille);
+            speeds.push(speed);
+            from_ceres.push(km_from(&frame, "ceres"));
+        }
+        assert_eq!(told, 2, "one frame every five seconds");
+    }
+    assert!(speeds[0] > 100_000.0, "{speeds:?}");
+    // The way she has made grows with the square of her speed until the turn.
+    let way = from_ceres[1] / from_ceres[0];
+    let want = (speeds[1] / speeds[0]).powi(2);
+    assert!(
+        (way / want - 1.0).abs() < 0.001,
+        "{from_ceres:?} {speeds:?}"
+    );
+    assert!(speeds[1] > speeds[0], "she gains: {speeds:?}");
+    assert!(
+        speeds[3] < speeds[2],
+        "she brakes past the turn: {speeds:?}"
+    );
+
+    // The first leg is the short one: she ends it at the depot, a small part of the way to Mars.
+    assert_eq!(leg.body.as_str(), "kirkwood");
+    let _ = to_ic(&mut rig, leg.t1);
+    let frame = (1..=5)
+        .find_map(|step| {
+            let events = to_ic(&mut rig, leg.t1 + 24 * step);
+            last_cockpit_frame(&events, captain)
+        })
+        .expect("a frame past the depot");
+    assert_eq!(frame["mode"], serde_json::json!("passage"));
+    let way = km_from(&frame, "ceres") / leg.dist_km as f64;
+    assert!((way - 1.0).abs() < 0.05, "{way} of the leg's length");
+
+    let luna = port_map(&rig.tw, "luna_port").host.expect("its host");
+    let divert = format!("@journey/divert #{}=to_luna #{luna}:600", hull.0);
+    let events = rig.tw.run(GOD, &divert);
+    let frame = last_cockpit_frame(&events, captain).expect("a frame");
+    assert_eq!(
+        (&frame["speed_mps"], &frame["thrust_permille"]),
+        (&serde_json::json!(0), &serde_json::json!(0))
+    );
 }
 
 /// **Doc 53 unit CL.8b (Q-53-15): in an encounter the server steers against the lock.**

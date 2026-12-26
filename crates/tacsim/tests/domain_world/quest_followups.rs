@@ -962,10 +962,10 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     pump(&mut rig);
 
     let snap_ready = query_quests(&mut rig);
-    // A step of the tour is recorded with the person who takes it in.
+    // A step of the tour that a receipt proves is recorded from anywhere; the panel leads to Ilse.
     assert_eq!(
         snap_ready["active"][0]["next_step"],
-        "Record this step with Ilse Oduya-Brandt at Registry & Co-op Desk, Ceres Freeport (+quest/check)"
+        "Record this step wherever you are (+quest/check)"
     );
     assert_eq!(
         snap_ready["active"][0]["next_room_entry"],
@@ -1001,5 +1001,93 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
             .any(|q| q["key"] == STEP2),
         "Finishing Step 1 must unlock Step 2 (provisions & fuel) on Ilse: {snap_done}"
     );
+    no_refused_writes(&rig.tw);
+}
+
+/// **A step of the tour that a receipt proves is recorded wherever the player stands** (playtest of
+/// 2026-12-25). The reaction mass of the second step is on sale in the Chandlery too, and neither
+/// that room nor Ilse's desk has to be found to record it. The panel says so when the command does
+/// it. Only the turn-in to Ilse is in person.
+#[test]
+fn a_paid_step_of_the_tour_is_recorded_where_it_was_bought() {
+    const STEP1: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
+    const STEP2: &str = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
+    let mut rig = stocked();
+    let (actor, _) = passengers::charter(&mut rig, "TankFiller", 838, "Full Tank");
+    let account = tacsim::port::credit::own_account(rig.tw.world(), actor)
+        .unwrap()
+        .id;
+    let treasury = port_map(&rig.tw, "ceres_port").treasury.unwrap();
+    let _ = run(
+        &mut rig.tw,
+        GOD,
+        &format!("@econ/mint {treasury}={} 10000000", account.0),
+    );
+    let maren = mush_atlas::travel::latched_object(
+        rig.tw.world(),
+        &mush_atlas::RecordKey::new(
+            cid("tacsim.quests.guided_onboarding"),
+            cid("npc.maren_halvorsen"),
+        ),
+    )
+    .unwrap();
+    let ilse = giver(&rig.tw, "quest.oduya_first_hull");
+    let chandlery = station_room(&rig.tw, "ceres_port", "room.c08_chandlery");
+    accept(&mut rig, actor, maren, STEP1);
+    teleport(&mut rig.tw, actor, chandlery);
+    step(&mut rig, actor, maren, STEP1, "check");
+    visit(&mut rig, actor, ilse);
+    step(&mut rig, actor, ilse, STEP1, "finish");
+    pump(&mut rig);
+
+    accept(&mut rig, actor, ilse, STEP2);
+    pump(&mut rig);
+    teleport(&mut rig.tw, actor, chandlery);
+    let check = format!("+quest/check #{}={STEP2}", ilse.0);
+    refused(&mut rig, actor, &check);
+    for (recorded, vendor, good, tonnes) in [
+        (0, "coop", "provisions", 30),
+        (1, "occator", "propellant", 70),
+    ] {
+        assert_eq!(quest_passages::panel(&rig, actor)["can_check_now"], false);
+        let _ = onboarding_trade::buy_quantity(&mut rig, actor, "ceres_port", vendor, good, tonnes);
+        assert_eq!(
+            rig.tw.world().get(actor).unwrap().location,
+            Some(chandlery),
+            "it was bought here"
+        );
+        let shown = quest_passages::panel(&rig, actor);
+        assert_eq!(shown["checkpoints"][recorded]["live_ready"], true);
+        assert_eq!(shown["can_check_now"], true, "{shown}");
+        assert_eq!(shown["check_cmd"], check);
+
+        // A deployed character records nothing, and the panel does not say otherwise.
+        let deployed = mush_sim::deployed::DeployedMark::new(1, "test");
+        mush_sim::deployed::mark(rig.tw.world_mut(), actor, deployed);
+        assert_eq!(quest_passages::panel(&rig, actor)["can_check_now"], false);
+        let (out, queued) = command(&mut rig, actor, &check);
+        assert!(
+            queued.is_empty() && out.contains("You are deployed"),
+            "{out}"
+        );
+        mush_sim::deployed::clear(rig.tw.world_mut(), actor);
+
+        step(&mut rig, actor, ilse, STEP2, "check");
+        pump(&mut rig);
+        let row = progress(&mut rig, STEP2, actor, None).unwrap();
+        assert_eq!(row["checks"].as_array().unwrap().len(), recorded + 1);
+    }
+    let shown = quest_passages::panel(&rig, actor);
+    assert_eq!(shown["next_step"], "Turn in to Ilse Oduya-Brandt");
+    assert_eq!(shown["can_finish_now"], false);
+    refused(
+        &mut rig,
+        actor,
+        &format!("+quest/finish #{}={STEP2}", ilse.0),
+    );
+    visit(&mut rig, actor, ilse);
+    step(&mut rig, actor, ilse, STEP2, "finish");
+    let row = progress(&mut rig, STEP2, actor, None).unwrap();
+    assert!(row["completed"].is_object());
     no_refused_writes(&rig.tw);
 }

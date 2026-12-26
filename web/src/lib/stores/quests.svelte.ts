@@ -915,7 +915,10 @@ export interface QuestSurfaceMiningStatus {
   soundDone: boolean;
   hasMineStep: boolean;
   mineDone: boolean;
-  /** The ore is mined, a rig is known to be out, and the quest cannot be finished or checked here. */
+  /**
+   * The ore is mined and a rig is known to be out. Not where the quest can be finished, or its last
+   * steps verified beside the person who takes it in. A step verified elsewhere does not lift this.
+   */
   recoverRig: boolean;
   /** Brings that rig home. */
   recoverCommand: string;
@@ -1836,7 +1839,7 @@ export function extractActiveSurfaceMiningStatus(
         soundDone,
         hasMineStep: hasMine,
         mineDone,
-        recoverRig: mineDone && !q.canFinishNow && !q.canCheckNow && Boolean(q.rigOut),
+        recoverRig: mineDone && !q.canFinishNow && !(q.canCheckNow && q.turnInHere) && Boolean(q.rigOut),
         recoverCommand: recoverRigCommand(q.rigOut),
         nextStepText: q.nextStep,
       };

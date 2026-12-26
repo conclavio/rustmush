@@ -13,7 +13,8 @@ fn vendor_room(tw: &TestWorld, port: &str, vendor: &str) -> ObjId {
     // Stock cages live in maintenance rooms, outside the public market venue.
     // Use the actual board/counter where a player makes the trade.
     let room = match (port, vendor) {
-        ("ceres_port", "coop") => "room.c08_chandlery",
+        // The Chandlery's board carries the reaction mass of Occator too.
+        ("ceres_port", "coop" | "occator") => "room.c08_chandlery",
         ("ceres_port", "freeport_exchange") => "room.c07_exchange",
         ("stickney_port", "kasei") => "room.p08_exchange",
         ("stickney_port", "stickney_yards") => "room.p11_service",

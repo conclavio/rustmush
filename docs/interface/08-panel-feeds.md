@@ -2457,15 +2457,17 @@ client that counts for itself fails the test. All three clients are held to it.
 ## The bridge in space.cockpit
 
 `space.cockpit` goes to everybody aboard a ship: at once when one of these keys changes, once a second
-while she is in a bubble, in free flight or at a cluster, when a held link is attached again after a
-restart, and as the answer to a `PanelSubscribe`. It is always a whole keyframe, so a client forgets
-what the frame before it said. A reader who is aboard no ship gets `{ "active": false }`, and so does one
+while she is in a bubble, in free flight or at a cluster, every five seconds on a passage, when a held
+link is attached again after a restart, and as the answer to a `PanelSubscribe`. It is always a whole
+keyframe, so a client forgets what the frame before it said. A reader who is aboard no ship gets `{ "active": false }`, and so does one
 aboard a ship that has neither a berth nor a passage. No line of text is needed for any of these keys,
 and none should set them.
 
 | Key | Meaning |
 | --- | --- |
 | `mode` | What the ship is doing: `docked` (also on a pad), `passage` (to a port), `free_flight`, `cluster`, `bubble`, or `adrift` for a wreck whose passage failed |
+| `speed_mps` | Her speed, m/s. On a passage it is her speed along the leg, by the law that gives the time of arrival: it grows until the middle of the leg and falls after it. It is 0 for a wreck, on a leg to a place on the same body, and when staff sent or diverted her, because then she flies no plan |
+| `thrust_permille` | The throttle of the main drive. On a passage it is the one that the plan is flown at |
 | `bridge` | The reader's own bridge, or null for a person who holds no station |
 | `bridge.seat` | Their station, by the word that `+helm/station` takes |
 | `bridge.assigned` | `false` for a captain who has the command only because nobody else holds it. `+helm/station off` then has nothing to vacate |
@@ -2516,7 +2518,7 @@ none, so a client offers no control for it.
 **A row does not judge what the player still has to pick.** The command judges the port, the rock, the contact
 and the number, with what they cost, when the line is sent. So a line can be refused although its row says yes:
 
-- `+helm/dock` does not say how near the port is, because no frame comes as a ship on a passage closes on it.
+- `+helm/dock` does not say how near the port is.
 - `+helm/autopilot`, `+helm/burn` and, in free flight, `+helm/thrust` do not say whether the tank and the locker
   are enough for the way that is picked.
 - A command that puts something on record can ask for a moment while an earlier one is still on its way.

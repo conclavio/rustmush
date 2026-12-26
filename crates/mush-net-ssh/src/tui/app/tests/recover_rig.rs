@@ -47,6 +47,23 @@ fn it_follows_the_rigs_as_they_go_out_and_come_home() {
 }
 
 #[test]
+fn it_comes_before_a_step_that_is_verified_away_from_the_person_who_takes_the_quest_in() {
+    for (here, recover) in [(false, true), (true, false)] {
+        let mut snap = mined();
+        snap.active[0].checkpoints[1].checked = false;
+        snap.active[0].can_check_now = true;
+        snap.active[0].turn_in_here = here;
+        tell(&mut snap, 2, "out");
+        let mining = snap.surface_mining_status(None).expect("the mining step");
+        assert_eq!(mining.recover_rig, recover, "beside them: {here}");
+        // With the rig home, the step can be verified.
+        tell(&mut snap, 2, "bay");
+        let mining = snap.surface_mining_status(None).expect("the mining step");
+        assert!(!mining.recover_rig);
+    }
+}
+
+#[test]
 fn aboard_the_ship_the_action_bar_brings_that_rig_home() {
     let mut app = app();
     app.apply_event(&OutputEvent::Panel {

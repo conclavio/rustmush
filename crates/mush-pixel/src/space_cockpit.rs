@@ -27,6 +27,16 @@ use crate::ship_shader::{ShipModelStyle, ShipSpriteDraw, draw_ship_sprite};
 /// The first-person space bridge cockpit feed.
 pub const SPACE_COCKPIT_FEED: &str = "space.cockpit";
 
+/// A ship's own speed: in km/s from 10,000 m/s up, as on any passage.
+#[must_use]
+pub fn ship_speed_text(mps: f64) -> String {
+    if mps >= 10_000.0 {
+        format!("{:.1} km/s", mps / 1_000.0)
+    } else {
+        format!("{mps:.0} m/s")
+    }
+}
+
 /// Horizontal field of view of the bridge canopy camera, degrees.
 pub const CANOPY_FOV_DEG: f64 = 70.0;
 
@@ -738,9 +748,10 @@ fn draw_canopy_frame_and_cowling(
         .unwrap_or("BRIDGE");
     let speed_mps = cockpit
         .get("speed_mps")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
-    let header = format!("{callsign}  HDG:{cam_yaw:03.0} PIT:{cam_pitch:+03.0}  V:{speed_mps}M/S");
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let speed = ship_speed_text(speed_mps).replace(' ', "").to_uppercase();
+    let header = format!("{callsign}  HDG:{cam_yaw:03.0} PIT:{cam_pitch:+03.0}  V:{speed}");
     let _ = text(frame, 6 * s, 2 * s, &header, TEXT, sc);
 
     // Bottom cowling instrument strip
@@ -818,6 +829,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_ship_under_way_is_clocked_in_kilometers_a_second() {
+        assert_eq!(ship_speed_text(9_999.0), "9999 m/s");
+        assert_eq!(ship_speed_text(62_412.0), "62.4 km/s");
+    }
 
     #[test]
     fn space_cockpit_renders_neptune_triton_hud_and_holotank_inset_under_256_colours() {

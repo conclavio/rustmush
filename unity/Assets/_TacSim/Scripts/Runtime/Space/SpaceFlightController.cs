@@ -1986,7 +1986,7 @@ namespace TacSim.Space
                 // Keep a living brachistochrone torch burn (throttled through midpoint flip, softened on approach; suppressed when wrecked or docking)
                 bool cruiseAllowPlume = !IsHullWrecked && !IsDockingActive;
                 float pulseAmp = phase == OrbitalBurnPhase.FlipTurnover ? 0.03f : 0.08f;
-                if (_mainDrivePlume != null && ThrottlePermille <= 5f)
+                if (_mainDrivePlume != null)
                 {
                     _mainDrivePlume.gameObject.SetActive(cruiseAllowPlume);
                     if (cruiseAllowPlume)
@@ -1995,7 +1995,7 @@ namespace TacSim.Space
                         _mainDrivePlume.localScale = new Vector3(1.55f * pulse, 3.1f * pulse, 1.55f * pulse);
                     }
                 }
-                if (_particlePlumeInstance != null && ThrottlePermille <= 5f)
+                if (_particlePlumeInstance != null)
                 {
                     _particlePlumeInstance.gameObject.SetActive(cruiseAllowPlume);
                     if (cruiseAllowPlume)
@@ -4489,7 +4489,10 @@ namespace TacSim.Space
             }
 
             if (PlayerShipTransform != null)
-                PlayerShipTransform.rotation = ComputePlayerShipRotation(ShipYawDeg, ShipPitchDeg, ShipRollDeg);
+                // A frame comes every few seconds of a passage. There the phase of the burn turns her, not her place in the sky.
+                PlayerShipTransform.rotation = IsInOrbitalCruiseMode || IsDepartureSequenceActive
+                    ? Quaternion.Euler(0f, CurrentOrbitalShipYawDeg, 0f)
+                    : ComputePlayerShipRotation(ShipYawDeg, ShipPitchDeg, ShipRollDeg);
             UpdateDrivePlume();
             SyncPdcDefenseRingVisual(0f);
             SyncLockedAspectIndicator();
@@ -4647,18 +4650,20 @@ namespace TacSim.Space
                 ? ThrottlePermille
                 : (IsDepartureSequenceActive ? 820f : (IsInOrbitalCruiseMode ? 360f : 0f));
             float t = Mathf.Clamp01(effectiveThrottle / 1000f);
+            // On a passage the cruise step gives the flame its size, by the phase of the burn.
+            bool sized = burning && (IsDepartureSequenceActive || !IsInOrbitalCruiseMode);
 
             if (_mainDrivePlume != null)
             {
                 _mainDrivePlume.gameObject.SetActive(burning);
-                if (burning)
+                if (sized)
                     _mainDrivePlume.localScale = new Vector3(1.4f + t * 1.1f, 1.8f + t * 5.2f, 1.4f + t * 1.1f);
             }
 
             if (_particlePlumeInstance != null)
             {
                 _particlePlumeInstance.gameObject.SetActive(burning);
-                if (burning)
+                if (sized)
                     _particlePlumeInstance.localScale = Vector3.one * (0.65f + t * 0.95f);
             }
             SyncOrbitalTacticalVisuals();

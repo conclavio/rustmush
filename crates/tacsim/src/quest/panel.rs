@@ -22,7 +22,7 @@ use smol_str::SmolStr;
 
 use super::evidence::{SurveyEvidenceBook, checkpoint_live_ready};
 use super::model::{Checkpoint, Objective, QuestDef, QuestIndexKey, QuestRecord};
-use super::{QuestReads, check_place, checked_with_person, close_world, commands, evidence, store};
+use super::{QuestReads, check_place, checked_anywhere, close_world, commands, evidence, store};
 use crate::port::families::PortHandles;
 use crate::port::passenger::store::{Booking, BookingKey};
 use crate::surface::survey::{SurveyKey, SurveyRecord};
@@ -317,7 +317,6 @@ fn build_quests_payload(
         let turn_in_id = row.turn_in_npc();
         let turn_in_name = crate::port::coop::name_of(w, turn_in_id);
         let turn_in_here = close_world(w, turn_in_id, actor);
-        let giver_here = close_world(w, giver_id, actor);
         let all_checked = row.checks.len() == row.definition.checkpoints.len();
         let ready_to_finish = all_checked && evidence::completion_ready(w, row);
 
@@ -338,10 +337,10 @@ fn build_quests_payload(
             let cp_room_name = crate::port::coop::name_of(w, cp.room);
             if idx == row.checks.len() {
                 next_objective_ready = live_ready;
-                let with_person = checked_with_person(row, cp);
-                let at_room = room == Some(cp.room);
-                can_check_now =
-                    live_ready && (at_room || (with_person && (turn_in_here || giver_here)));
+                let anywhere = checked_anywhere(row, cp, &snap.bookings);
+                can_check_now = live_ready
+                    && (anywhere || room == Some(cp.room))
+                    && !mush_sim::deployed::is_custodied(w, actor);
                 // The objective to do, or else the place where this one is recorded.
                 let next = to_do.unwrap_or(cp);
                 next_room_entry.clone_from(&next.room_entry);
@@ -350,13 +349,13 @@ fn build_quests_payload(
                     next_step.clone_from(&next.title);
                     next_instructions.clone_from(&next.instructions);
                 } else {
-                    let place = check_place(w, row, cp);
+                    let place = check_place(w, cp, anywhere);
                     next_step = format!("Record this step {place} (+quest/check)");
                     next_instructions = format!(
                         "You have done this step. Record it {place} (+quest/check #{}={}).",
                         giver_id.0, row.definition.key
                     );
-                    go_to_taker = with_person;
+                    go_to_taker = anywhere;
                 }
             }
             checkpoints_json.push(json!({

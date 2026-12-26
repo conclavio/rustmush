@@ -3551,6 +3551,7 @@ pub fn space_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     // before any interdiction is promoted.
     super::duty::catch_up_crossings(ctx);
     promote_due_interdictions(ctx, &now);
+    tell_crews_on_passage(ctx);
     step_delivered_tows_at_port(ctx, &now);
     crate::surface::claim::tick(ctx);
     reconcile_space_burns(ctx);
@@ -5195,6 +5196,34 @@ fn step_active_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         .unwrap_or_default();
     for chull in stepped_carrier_hulls {
         super::commands::push_space_panels(ctx, chull);
+    }
+}
+
+/// How often the crew of a ship on a passage gets a frame, real seconds.
+const PASSAGE_FRAME_SECS: i64 = 5;
+
+/// Send the crew of each ship on a passage her frames, because her speed changes all the way.
+fn tell_crews_on_passage(ctx: &mut Ctx<'_>) {
+    if ctx.w.now() % PASSAGE_FRAME_SECS != 0 || ctx.w.world_timeline().is_frozen() {
+        return;
+    }
+    let hulls: std::collections::BTreeSet<ObjId> = ctx
+        .w
+        .connected()
+        .filter_map(|person| super::commands::hull_aboard_for_actor(ctx.w, person))
+        .filter(|hull| {
+            let journey = ctx
+                .w
+                .module_state::<JourneyBook>()
+                .and_then(|book| book.get(*hull));
+            journey.is_some_and(|journey| {
+                use mush_sim::JourneyState::{Cruising, Diverted};
+                matches!(journey.state(), Cruising | Diverted { .. })
+            })
+        })
+        .collect();
+    for hull in hulls {
+        super::commands::push_space_panels(ctx, hull);
     }
 }
 

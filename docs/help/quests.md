@@ -17,8 +17,9 @@ available without accepting a quest.
 
 Acceptance and finishing require the giver to be present and mutually
 perceivable. A check requires you to be in the objective's named room. In the
-guided series the person who takes the step in records the work too. The
-service verifies the actual work: saying you did it does not record a check.
+guided series a step that a receipt proves, such as a purchase, is checked from
+anywhere, as soon as the payment settles. The service verifies the actual work:
+saying you did it does not record a check.
 `+quest` and the quest trackers name what you have to do next. When that is done
 and only the record is missing, they name the place where `+quest/check` works.
 Your progress and service answers are private to you. Use the acceptance command
@@ -100,9 +101,10 @@ does not prove this work. Prices and demand are live, so no profit is promised.
 Ma's introduction does not require booking a passage. Nadia initially sits in
 the Slack Line, south of the Freeport Concourse. `+passage Nadia` shows her
 current situation; use `+quest/check Yusra` with Nadia present to record the
-meeting. She is one persistent person: she may already be booked or have left,
-and the invitation never summons or resets her. A fare discussion through
-`+passage/offer Nadia` is a separate choice.
+meeting. Your own passage with her, unless it was canceled, proves the meeting
+too, and then the check works from anywhere. She is one persistent person: she
+may already be booked or have left, and the invitation never summons or resets
+her. A fare discussion through `+passage/offer Nadia` is a separate choice.
 
 Accept Rosalind's invitation before the scan and sounding. `help mining`
 explains the license, refit and rig lease; choose a real site with
@@ -304,9 +306,11 @@ checkpoint objectives use these source shapes:
 ```
 
 Each still needs its title, instructions and bound `room_pack`/`room_entry`:
-that is where the player acknowledges the verified work with `+quest/check`.
+that is where the player acknowledges the verified work with `+quest/check`. In
+the guided series work that a receipt proves is acknowledged from anywhere.
 `detail` may be omitted for these objectives. A passenger objective verifies a
-local meeting with the real traveler, not a booking or completed passage.
+local meeting with the real traveler, or the player's own passage with them
+that was not canceled.
 Trade and survey evidence must come from actual work after acceptance. Use
 honest current availability when a shared traveler has already left.
 
