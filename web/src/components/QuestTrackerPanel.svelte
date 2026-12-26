@@ -1,6 +1,6 @@
 <script lang="ts">
   // Collapsible HUD Quest Tracker bar mounted on the Scene screen.
-  // Shows the currently tracked active quest, 7-step Guided Tour progress pill,
+  // Shows the currently tracked active quest, Guided Tour progress pill,
   // turn-by-turn 1-click station route step, objective checklist, 1-click Verify/Complete/Abandon,
   // or a quick-accept prompt when a quest NPC in the room has an available quest.
   import type { GameApp } from "$lib/game.svelte";
@@ -21,6 +21,8 @@
     resolveQuestPreflightDestination,
     resolveQuestShipTargetCompartment,
     resolveStowageObjectiveRoom,
+    tourStep,
+    windowOf,
   } from "$lib/stores/quests.svelte";
   import {
     computeNextQuestExitBreadcrumb,
@@ -107,7 +109,8 @@
   const aboardUnderWay = $derived(
     Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
   );
-  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
+  const onPad = $derived(Boolean(app.tacsim?.isAboardShip && app.tacsim?.ambient?.settledPad));
+  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay || onPad);
   const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
   function isBlockedTrackerCmd(rawCmd: string | null | undefined): boolean {
     if (!rawCmd) return false;
@@ -166,6 +169,7 @@
           extractActiveTradeNeed([tracked], tracked.key),
           liveStowage,
           trackedPassage,
+          q.rigs,
         )
       : null,
   );
@@ -283,7 +287,7 @@
         {tracked.title}
       </button>
       {#if trackedStep !== null}
-        <span class="step-pill">Step {trackedStep}/7</span>
+        <span class="step-pill">Step {tourStep(trackedStep)}</span>
       {/if}
       <span class="progress">
         ({doneCount}/{tracked.checkpoints.length})
@@ -372,7 +376,7 @@
         <button type="button" class="tbtn complete" onclick={() => onCmd(tracked.finishCmd)}>
           Complete
         </button>
-      {:else if tracked.canCheckNow && !needsRigRecovery}
+      {:else if tracked.canCheckNow && !needsRigRecovery && !q.padStep}
         <button type="button" class="tbtn primary" onclick={() => onCmd(tracked.checkCmd)}>
           Verify Step
         </button>
@@ -396,6 +400,8 @@
         </button>
       {:else if suggested?.command.startsWith("+coop/refit")}
         <button type="button" class="tbtn primary" onclick={() => app.tacsim.executeUiOrMushAction("ui:open_yard")}>Show the Co-op Yard</button>
+      {:else if windowOf(suggested)}
+        <button type="button" class="tbtn primary" onclick={() => app.tacsim.executeUiOrMushAction(windowOf(suggested)!)}>{suggested!.label}</button>
       {:else if suggested && !isBlockedTrackerCmd(suggested.command)}
         <button
           type="button"
@@ -406,6 +412,12 @@
         >
           {suggested.label}
         </button>
+      {/if}
+      {#if q.padStep && tracked.canCheckNow}
+        <button type="button" class="tbtn" onclick={() => onCmd(tracked.checkCmd)}>Verify Step</button>
+      {/if}
+      {#if q.padStep?.line}
+        <span class="inline-next" role="status" aria-label="rig on the pad">{q.padStep.line}</span>
       {/if}
       <button type="button" class="tbtn" onclick={() => q.openLog("active")}>
         Quest Log ({q.active.length})
@@ -469,7 +481,7 @@
         <div class="next-row">
           <span class="next-text">
             <strong>Next:</strong> {tracked.nextStep}
-            {#if needsRigRecovery}
+            {#if needsRigRecovery && q.padStep?.command !== null}
               {" "}— recover rig in Vehicle Bay ({app.quests.recoverRigCommand})
             {:else if tracked.readyToFinish}
               {" "}— speak with {tracked.turnInName}
@@ -487,7 +499,7 @@
     <div class="tracker-bar">
       <span class="qmark" data-marker="available">!</span>
       {#if firstOfferStep !== null}
-        <span class="step-pill">Step {firstOfferStep}/7</span>
+        <span class="step-pill">Step {tourStep(firstOfferStep)}</span>
       {/if}
       <span class="inline-next">
         <strong>{firstOffer.giverName}</strong> offers: <em>{firstOffer.title}</em>{#if extraOfferCount > 0}{" "}<span class="extra-count">(+{extraOfferCount} more)</span>{/if}
@@ -523,7 +535,7 @@
     <div class="tracker-bar">
       <span class="qmark" data-marker="available">!</span>
       <span class="inline-next">
-        <strong>Next Guided ({nextOffer.step}/7):</strong> {nextOffer.shortLabel} — speak with <strong>{nextOffer.giverLabel}</strong> ({nextOffer.giverRoomName})
+        <strong>Next Guided ({tourStep(nextOffer.step)}):</strong> {nextOffer.shortLabel} — speak with <strong>{nextOffer.giverLabel}</strong> ({nextOffer.giverRoomName})
       </span>
       {#if nextOfferPreflight && nextOfferDest}
         <span

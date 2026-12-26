@@ -26,7 +26,10 @@
     resolveOriginPortRestockNeed,
     resolveQuestShipTargetCompartment,
     resolveStowageObjectiveRoom,
+    tourStep,
   } from "$lib/stores/quests.svelte";
+  import { GO_TO_BAY, PAD_LOCK_REASON, sealedLock, type PadStep } from "$lib/tacsim/pad";
+  import { formatArrivalPortDisplayName } from "$lib/stores/tacsim.svelte";
   import {
     findShipExitPath,
     normalizePortVenueTarget,
@@ -490,7 +493,13 @@
     const idx = GUIDED_TOUR_KEYS.indexOf(key);
     return idx >= 0 ? idx + 1 : null;
   });
-  const questStepTag = $derived(trackedQuestStep !== null ? ` [Step ${trackedQuestStep}/7]` : "");
+  const questStepTag = $derived(trackedQuestStep !== null ? ` [Step ${tourStep(trackedQuestStep)}]` : "");
+  const onPad = $derived(Boolean(app.tacsim.isAboardShip && app.tacsim.ambient?.settledPad));
+  const padStep = $derived(onPad ? (app.quests?.padStep ?? null) : null);
+  const hasBay = $derived(app.tacsim.shipTemplate.compartments.has("bay"));
+  /** What the lock says while she is on a pad. */
+  const padLock = $derived(onPad ? sealedLock(formatArrivalPortDisplayName(app.tacsim.ambient.port) ?? "the site", hasBay) : null);
+  const atLock = $derived((app.tacsim.physicalLocationKey ?? app.tacsim.serverShipCompartment) === "airlock");
   const inVehicleBay = $derived(
     app.tacsim.isAboardShip &&
       (app.tacsim.serverShipCompartment === "bay" || app.tacsim.physicalLocationKey === "bay"),
@@ -633,7 +642,7 @@
   $effect(() => showPassages(app.portFeeds, [sailTo]));
   const sailCheck = $derived(
     sailTo
-      ? departureCheck({ questTitle: "", portId: sailTo, portLabel: primaryDestLabel }, null, liveStowage, passageFor(app.portFeeds, { to: sailTo }))
+      ? departureCheck({ questTitle: "", portId: sailTo, portLabel: primaryDestLabel }, null, liveStowage, passageFor(app.portFeeds, { to: sailTo }), app.quests?.rigs)
       : null,
   );
   const liveRoutePreflight = $derived(isUnderWay || recentArrivalPort ? null : sailCheck);
@@ -697,7 +706,7 @@
   const helmPreflight = $derived.by(() => {
     if (!questDest || arrivedAtQuestDest || questRecoverRigFirst || !liveStowage) return null;
     const need = app.quests ? extractActiveTradeNeed(app.quests.active, app.quests.trackedKey) : null;
-    return departureCheck(questDest, need, liveStowage, passageFor(app.portFeeds, sailTo === questDest.portId ? { to: sailTo } : null));
+    return departureCheck(questDest, need, liveStowage, passageFor(app.portFeeds, sailTo === questDest.portId ? { to: sailTo } : null), app.quests?.rigs);
   });
   const helmOriginRestock = $derived.by(() => {
     if (spaceHullWrecked || dockingActive || isUnderWay) return null;
@@ -712,13 +721,6 @@
       app.quests.nextGuidedOffer,
       helmPreflight.passage,
     );
-  });
-  const helmPreExpeditionRestock = $derived.by(() => {
-    if (spaceHullWrecked || dockingActive || isUnderWay) return null;
-    if (questDest || !questMining || questMining.mineDone || !app.quests) return null;
-    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
-    const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
-    return resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, liveStowage, dockedPort);
   });
   const helmOriginBuyCargo = $derived.by(() => {
     if (spaceHullWrecked || dockingActive || isUnderWay) return false;
@@ -804,7 +806,7 @@
     const activeTrade = app.quests
       ? extractActiveTradeNeed(app.quests.active, app.quests.trackedKey)
       : null;
-    const needsOriginRestock = Boolean(helmOriginRestock || helmPreExpeditionRestock);
+    const needsOriginRestock = helmOriginRestock !== null;
     let stepAshoreReason: DockedStepAshoreReason | null = null;
     if (dockedAtStationPort && !questRecoverRigFirst && !needsOriginRestock) {
       const dockedTarget =
@@ -857,12 +859,17 @@
       needsRigRecovery: questRecoverRigFirst,
       recoverCommand: app.quests.recoverRigCommand,
       oreHoldReady: questOreHoldReady,
+      onPad,
+      padStep,
+      wantsLicense: cmdLow === "+license/buy",
+      wantsRig: cmdLow === "+tv/lease",
+      planSite: sug && cmdLow.startsWith("+ship/plan") ? sug : null,
       needsOriginRestock,
       dockedAtStationPort,
       stepAshoreReason,
       wantsTrade: Boolean(activeTrade && !questRecoverRigFirst),
       wantsSailing: Boolean(questDest && !arrivedAtQuestDest && !questRecoverRigFirst),
-      hasVehicleBay: app.tacsim.shipTemplate.compartments.has("bay"),
+      hasVehicleBay: hasBay,
       dockedLocalCargoSellCr,
       dockedRouteSupplyDeficit,
     };
@@ -887,11 +894,30 @@
         : "Station Walk",
   );
   const dockOrder = $derived(app.tacsim.spaceOrder(`+helm/dock ${app.tacsim.dockTarget}`));
+  const padSlot = (step: PadStep): ContextActionSlot => ({
+    id: "pad.step",
+    label: step.label,
+    title: step.command!,
+    accent: true,
+    tone: "quest",
+    onTrigger: () => handleAction(step.command!),
+  });
   const sceneActionBarSlots = $derived.by((): ContextActionSlot[] => {
     if (app.tacsim.view3dOpen && showBridgeVisor) {
       const slots: ContextActionSlot[] = [];
       if (!isUnderWay) {
-        if (!spaceHullWrecked && !dockingActive && liveRoutePreflight && !liveRoutePreflight.stocked) {
+        if (padStep && !padStep.home && hasBay) {
+          slots.push({
+            id: "helm.bay",
+            label: `[Q] ${GO_TO_BAY.label}`,
+            title: "Leave the helm and go down to the rig",
+            accent: true,
+            tone: "quest",
+            onTrigger: () => handleAction(GO_TO_BAY.action),
+          });
+        }
+        if (padStep?.command) slots.push(padSlot(padStep));
+        if (!onPad && !spaceHullWrecked && !dockingActive && liveRoutePreflight && !liveRoutePreflight.stocked) {
           slots.push({
             id: "helm.refuel",
             label: "Step Ashore (Refuel)",
@@ -909,7 +935,7 @@
             : dockingActive
               ? "Complete or abort 6-DOF docking first"
               : `+ship/plan ${primaryDestPort}`,
-          accent: !planBlocked,
+          accent: !planBlocked && (!padStep || padStep.home),
           disabled: planBlocked,
           onTrigger: () => {
             if (planBlocked) return;
@@ -1166,7 +1192,7 @@
         },
       ];
     }
-    const aboardAshoreBlocked = app.tacsim.isAboardShip && (spaceHullWrecked || dockingActive || isUnderWay);
+    const aboardAshoreBlocked = app.tacsim.isAboardShip && (spaceHullWrecked || dockingActive || isUnderWay || onPad);
     const aboardSailBlocked = app.tacsim.isAboardShip && (spaceHullWrecked || dockingActive);
     const orderOf = (qa: QuickActionItem) =>
       /^\+(helm|mine)\//.test(qa.action) ? app.tacsim.spaceOrder(qa.action) : null;
@@ -1351,6 +1377,7 @@
       }
     }
     if (!sailCheck) return null;
+    if (onPad) return { text: PAD_LOCK_REASON, tone: "info" as const, action: "ui:open_sailing", title: "Open Sailing Plan" };
     const { tankShortT, storesShortDays, tag } = sailCheck.passage;
     const short = tankShortT ? `Low Fuel +${tankShortT}t` : storesShortDays ? `Low Stores +${storesShortDays}d` : null;
     if (short) {
@@ -2391,29 +2418,41 @@
       </span>
     {/if}
 
+    {#if padStep}
+      <button
+        type="button"
+        class="quest-dest-chip"
+        disabled={!padStep.command}
+        aria-label="next act on the pad"
+        title={padStep.command ?? padStep.line}
+        onclick={() => padStep.command && handleAction(padStep.command)}
+      >
+        <span class="qdest-tag">[QUEST]</span>{" "}{[padStep.label, padStep.line].filter(Boolean).join(" · ")}{questStepTag}
+      </button>
+    {/if}
     {#if inVehicleBay && questMining}
       <button
         type="button"
         class="quest-dest-chip"
         class:arrived={questOreHoldReady}
         class:recover={questRecoverRigFirst}
-        class:warn={!questRecoverRigFirst && !questOreHoldReady && Boolean(helmPreExpeditionRestock)}
+        class:warn={!questRecoverRigFirst && !questOreHoldReady && Boolean(helmOriginRestock)}
         onclick={() => handleAction("ui:open_rig")}
-        title={helmPreExpeditionRestock && !questRecoverRigFirst && !questOreHoldReady
-          ? `Check hold before undocking: Restock ${helmPreExpeditionRestock.commoditySlug} at ${helmPreExpeditionRestock.roomName} (+ship/leave)`
+        title={helmOriginRestock && !questRecoverRigFirst && !questOreHoldReady
+          ? `Check hold before undocking: Restock ${helmOriginRestock.commoditySlug} at ${helmOriginRestock.roomName} (+ship/leave)`
           : `Open Dray-P Prospector Rig Cradle for ${questMining.questTitle}`}
       >
         {#if questRecoverRigFirst}
           <span class="qdest-tag">[RECOVER RIG FIRST]</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
         {:else if questOreHoldReady}
           <span class="qdest-tag">[ORE HOLD READY]</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
-        {:else if helmPreExpeditionRestock}
-          <span class="qdest-tag">[CHECK HOLD]</span>{" "}Rig: Restock {helmPreExpeditionRestock.commoditySlug} at {helmPreExpeditionRestock.roomName} · +ship/leave{questStepTag}
+        {:else if helmOriginRestock}
+          <span class="qdest-tag">[CHECK HOLD]</span>{" "}Rig: Restock {helmOriginRestock.commoditySlug} at {helmOriginRestock.roomName} · +ship/leave{questStepTag}
         {:else}
           <span class="qdest-tag">[QUEST]</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
         {/if}
       </button>
-    {:else if app.tacsim.isAboardShip && questDest}
+    {:else if app.tacsim.isAboardShip && questDest && !padStep}
       <button
         type="button"
         class="quest-dest-chip"
@@ -2437,17 +2476,14 @@
           <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.stocked ? ` · ${helmPreflight.tag}` : helmOriginRestock ? ` · ${helmPreflight.tag} · Restock ${helmOriginRestock.commoditySlug} (+ship/leave)` : helmOriginBuyCargo ? ` · ${helmPreflight.tag} · Buy ${helmPreflight.cargoLabel} (+ship/leave)` : helmMissingMinedOre ? ` · ${helmPreflight.tag} · ${app.quests.recoverRigCommand}` : ` · ${helmPreflight.tag}`) : ""}
         {/if}
       </button>
-    {:else if app.tacsim.isAboardShip && questMining && !questMining.mineDone}
+    {:else if app.tacsim.isAboardShip && questMining && !questMining.mineDone && !padStep}
       <button
         type="button"
         class="quest-dest-chip"
-        class:warn={Boolean(helmPreExpeditionRestock)}
-        onclick={() => (helmPreExpeditionRestock ? onCmd("+ship/leave") : openQuestGroundChart())}
-        title={helmPreExpeditionRestock
-          ? `Check hold before undocking: Restock ${helmPreExpeditionRestock.commoditySlug} at ${helmPreExpeditionRestock.roomName} (+ship/leave)`
-          : `Open Ground Chart (${questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site`}
+        onclick={openQuestGroundChart}
+        title={`Open Ground Chart (${questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site`}
       >
-        <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug}{#if helmPreExpeditionRestock}{questStepTag} · [CHECK HOLD] · +ship/leave{:else}{" "}· Ground Chart{questStepTag}{/if}
+        <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug} · Ground Chart{questStepTag}
       </button>
     {/if}
   </div>
@@ -2467,6 +2503,13 @@
           {delta.text}
         </button>
       {/each}
+    </div>
+  {/if}
+
+  {#if padLock && atLock}
+    <div class="berth-readiness-strip" role="status" aria-label="outer lock">
+      <div class="br-copy"><span class="br-text"><strong>{padLock.title}</strong> {padLock.line}</span></div>
+      <div class="br-btns">{@render padWays()}</div>
     </div>
   {/if}
 
@@ -2513,6 +2556,20 @@
     </div>
   {/if}
 
+  {#snippet padWays()}
+    {#each padLock?.ways ?? [] as way (way.action)}
+      <button
+        type="button"
+        class="qbtn"
+        onclick={() => {
+          app.tacsim.dismissRecentArrival();
+          handleAction(way.action);
+        }}
+      >
+        {way.label}
+      </button>
+    {/each}
+  {/snippet}
   {#if app.tacsim.view3dOpen}
     {#if showBridgeVisor}
       <div class="helm-visor">
@@ -2537,7 +2594,18 @@
               {#if !bridgeCargoPayout && isBridgeHoldEmptyForCorridor}Hold empty{/if}
             </span>
           {/if}
-          {#if questDest}
+          {#if padStep}
+            <button
+              type="button"
+              class="quest-dest-chip"
+              disabled={!padStep.command}
+              aria-label="next act on the pad"
+              title={padStep.command ?? padStep.line}
+              onclick={() => padStep.command && handleAction(padStep.command)}
+            >
+              <span class="qdest-tag">[QUEST]</span>{" "}{[padStep.label, padStep.line].filter(Boolean).join(" · ")}{questStepTag}
+            </button>
+          {:else if questDest}
             <button
               type="button"
               class="quest-dest-chip"
@@ -2565,13 +2633,10 @@
             <button
               type="button"
               class="quest-dest-chip"
-              class:warn={Boolean(helmPreExpeditionRestock)}
-              onclick={() => (helmPreExpeditionRestock ? onCmd("+ship/leave") : openQuestGroundChart())}
-              title={helmPreExpeditionRestock
-                ? `Check hold before undocking: Restock ${helmPreExpeditionRestock.commoditySlug} at ${helmPreExpeditionRestock.roomName} (+ship/leave)`
-                : `Open Ground Chart (${questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site`}
+              onclick={openQuestGroundChart}
+              title={`Open Ground Chart (${questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site`}
             >
-              <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug}{#if helmPreExpeditionRestock}{questStepTag} · [CHECK HOLD] · +ship/leave{:else}{" "}· Ground Chart{questStepTag}{/if}
+              <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug} · Ground Chart{questStepTag}
             </button>
           {/if}
         </div>
@@ -2606,9 +2671,11 @@
           <div class="arrival-handoff-strip inline" role="status" aria-label="voyage arrival handoff">
             <div class="ah-copy">
               <span class="ah-badge">Arrived</span>
-              <strong>Docked at {recentArrivalPort}</strong>
+              <strong>{onPad ? "On the pad at" : "Docked at"} {recentArrivalPort}</strong>
               <span class="ah-sub">
-                {#if arrivalCargoPayout}
+                {#if padLock}
+                  {padStep?.line || padLock.line}
+                {:else if arrivalCargoPayout}
                   Sell {arrivalCargoPayout.itemSummary} (~{Math.floor(arrivalCargoPayout.estGrossMinor / 100)}cr) ashore{#if trackedQuest?.nextStep} · {trackedQuest.nextStep}{/if}
                 {:else}
                   {trackedQuest?.nextStep || "Step ashore to trade or turn in."}
@@ -2616,17 +2683,21 @@
               </span>
             </div>
             <div class="ah-btns">
-              <button
-                type="button"
-                class="qbtn"
-                data-tone="ready"
-                onclick={() => {
-                  app.tacsim.dismissRecentArrival();
-                  onCmd("+ship/leave");
-                }}
-              >
-                Step Ashore (+ship/leave)
-              </button>
+              {#if padLock}
+                {@render padWays()}
+              {:else}
+                <button
+                  type="button"
+                  class="qbtn"
+                  data-tone="ready"
+                  onclick={() => {
+                    app.tacsim.dismissRecentArrival();
+                    onCmd("+ship/leave");
+                  }}
+                >
+                  Step Ashore (+ship/leave)
+                </button>
+              {/if}
               <button
                 type="button"
                 class="qbtn"
@@ -4152,9 +4223,11 @@
           <div class="arrival-handoff-strip floating" role="status" aria-label="voyage arrival handoff">
             <div class="ah-copy">
               <span class="ah-badge">Arrived</span>
-              <strong>Docked at {recentArrivalPort}</strong>
+              <strong>{onPad ? "On the pad at" : "Docked at"} {recentArrivalPort}</strong>
               <span class="ah-sub">
-                {#if arrivalCargoPayout}
+                {#if padLock}
+                  {padStep?.line || padLock.line}
+                {:else if arrivalCargoPayout}
                   Sell {arrivalCargoPayout.itemSummary} (~{Math.floor(arrivalCargoPayout.estGrossMinor / 100)}cr) ashore{#if trackedQuest?.nextStep} · {trackedQuest.nextStep}{/if}
                 {:else}
                   {trackedQuest?.nextStep || "Step ashore to trade or turn in."}
@@ -4162,17 +4235,21 @@
               </span>
             </div>
             <div class="ah-btns">
-              <button
-                type="button"
-                class="qbtn"
-                data-tone="ready"
-                onclick={() => {
-                  app.tacsim.dismissRecentArrival();
-                  onCmd("+ship/leave");
-                }}
-              >
-                Step Ashore (+ship/leave)
-              </button>
+              {#if padLock}
+                {@render padWays()}
+              {:else}
+                <button
+                  type="button"
+                  class="qbtn"
+                  data-tone="ready"
+                  onclick={() => {
+                    app.tacsim.dismissRecentArrival();
+                    onCmd("+ship/leave");
+                  }}
+                >
+                  Step Ashore (+ship/leave)
+                </button>
+              {/if}
               <button
                 type="button"
                 class="qbtn"
@@ -4242,7 +4319,7 @@
           >
             <span class="qhud-crest">{pillRecover ? "!" : trackedQuest.readyToFinish || trackedQuest.canFinishNow ? "?" : "▸"}</span>
             <span class="qhud-body">
-              <strong>{trackedQuest.title}{#if trackedStepNo > 0} [Step {trackedStepNo}/7]{/if}</strong>
+              <strong>{trackedQuest.title}{#if trackedStepNo > 0} [Step {tourStep(trackedStepNo)}]{/if}</strong>
               {#if shipTargetDeckLabel}
                 <span>Deck: Go to {shipTargetDeckLabel}{#if pillRecover && shipTargetDeckLabel === "Vehicle Bay"}{" "}(Recover Rig){/if}{#if trackedQuest.nextStep}{" "}· {trackedQuest.nextStep}{/if}</span>
               {:else}
@@ -4302,11 +4379,11 @@
             class="quest-hud-pill"
             data-ready="false"
             onclick={() => app.quests?.openLog("completed")}
-            title="Next Guided Tour Step ({nextGuidedOffer.step}/7)"
+            title="Next Guided Tour Step ({tourStep(nextGuidedOffer.step)})"
           >
             <span class="qhud-crest">!</span>
             <span class="qhud-body">
-              <strong>Next Guided ({nextGuidedOffer.step}/7): {nextGuidedOffer.shortLabel}</strong>
+              <strong>Next Guided ({tourStep(nextGuidedOffer.step)}): {nextGuidedOffer.shortLabel}</strong>
               <span>
                 {#if shipTargetDeckLabel}Deck: Go to {shipTargetDeckLabel} · {/if}Speak with {nextGuidedOffer.giverLabel} ({nextGuidedOffer.giverRoomName}){#if questDest} · Sail: +ship/plan {questDest.portId}{/if}
               </span>

@@ -102,7 +102,7 @@ describe("ChartScreen quest destination guidance", () => {
     quests.applyFrame({
       schema: 1,
       completed: [
-        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
@@ -111,7 +111,7 @@ describe("ChartScreen quest destination guidance", () => {
     const first = render(ChartScreen, { props: { app } });
     const banner = await screen.findByRole("status", { name: "active quest destination" });
     expect(banner.textContent).toContain("Stickney Yards");
-    expect(banner.textContent).toContain("Next Guided (7/7)");
+    expect(banner.textContent).toContain("Next Guided (8/8)");
     await fireEvent.click(screen.getByRole("button", { name: "Plan +ship/plan stickney" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
     first.unmount();
@@ -250,7 +250,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
   });
 
-  it("displays Step 3/7 badge, highlights Ceres during surface mining, and transitions to Ceres return post-mine", async () => {
+  it("displays Step 4/8 badge, highlights Ceres during surface mining, and transitions to Ceres return post-mine", async () => {
     const chart = new ChartStore();
     chart.applyKeyframe(skyChartFixture());
     const quests = new QuestsStore();
@@ -274,7 +274,7 @@ describe("ChartScreen quest destination guidance", () => {
     });
     const { container } = render(ChartScreen, { props: { app } });
     const banner = await screen.findByRole("status", { name: "active quest destination" });
-    expect(banner.textContent).toContain("Step 3/7");
+    expect(banner.textContent).toContain("Step 4/8");
     expect(container.querySelector('[data-quest-body="ceres"]')).not.toBeNull();
 
     // Once mining completes -> flips to Return Destination: Ceres Freeport (+ship/plan ceres)
@@ -356,7 +356,7 @@ describe("ChartScreen quest destination guidance", () => {
     chart.applyKeyframe(raw);
     render(ChartScreen, { props: { app: app1 } });
     const banner = await screen.findByRole("status", { name: "active quest destination" });
-    expect(banner.textContent).toContain("[QUEST ARRIVED] Step 6/7");
+    expect(banner.textContent).toContain("[QUEST ARRIVED] Step 7/8");
     expect(banner.textContent).toContain("At Stickney Yards");
     expect(screen.queryByLabelText("chart sailing preflight")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /Step Ashore \(\+ship\/leave\)/i }));
@@ -445,7 +445,7 @@ describe("ChartScreen quest destination guidance", () => {
     });
     const r3 = render(ChartScreen, { props: { app } });
     const bRecover = await screen.findByRole("status", { name: "active quest destination" });
-    expect(bRecover.textContent).toContain("[RECOVER RIG FIRST] Step 3/7");
+    expect(bRecover.textContent).toContain("[RECOVER RIG FIRST] Step 4/8");
     expect(bRecover.classList.contains("recover")).toBe(true);
     expect(bRecover.classList.contains("arrived")).toBe(false);
     expect(screen.queryByRole("button", { name: "Plan +ship/plan ceres" })).toBeNull();
@@ -461,7 +461,7 @@ describe("ChartScreen quest destination guidance", () => {
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     render(ChartScreen, { props: { app } });
     const bReady = await screen.findByRole("status", { name: "active quest destination" });
-    expect(bReady.textContent).toContain("[ORE HOLD READY] Step 3/7");
+    expect(bReady.textContent).toContain("[ORE HOLD READY] Step 4/8");
     expect(bReady.classList.contains("arrived")).toBe(true);
     expect(bReady.classList.contains("recover")).toBe(false);
     expect(bReady.textContent).toContain("Return to: Ceres Freeport");

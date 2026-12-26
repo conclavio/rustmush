@@ -24,6 +24,8 @@ import {
   type AvatarProfile,
 } from "./avatar";
 import { classifyFlipBurnPhase, type OrbitalFlipBurnPhase } from "./trade";
+import { sealedLock } from "./pad";
+import { portRef } from "./reference";
 import {
   AMBER_RIG_RAMP,
   BLUE_TEAM_RAMP,
@@ -65,7 +67,10 @@ import {
   type ShipUnitTemplate,
   type VerticalDoorDef,
   type VisibleRoomActor,
+  normalizePortVenueTarget,
 } from "./spatial";
+
+const LEAVE_SUBTITLE = "Step out into the Berth Gallery (+ship/leave)";
 
 export type InteractableKind3D =
   | "desk"
@@ -1898,9 +1903,14 @@ export class TacsimStage3D {
         }
       }
       if (this.airlockLeaveWi) {
-        this.airlockLeaveWi.title = ambient.docked
-          ? `Disembark ${ambient.hullName ?? "Ship"} Ashore`
-          : "Outer Airlock Sealed (Under Way)";
+        const wi = this.airlockLeaveWi;
+        // On a pad nobody steps out, so the lock leads to the bay, or to the bridge of a ship with none.
+        const lock = ambient.settledPad
+          ? sealedLock(portRef(normalizePortVenueTarget(ambient.port) ?? "")?.name ?? "the site", shipTemplate.compartments.has("bay"))
+          : null;
+        wi.title = lock?.title ?? (ambient.docked ? `Disembark ${ambient.hullName ?? "Ship"} Ashore` : "Outer Airlock Sealed (Under Way)");
+        wi.subtitle = lock ? `${lock.line} ${lock.ways[0]!.label}.` : LEAVE_SUBTITLE;
+        wi.actionOrKey = lock?.ways[0]!.action ?? "+ship/leave";
       }
       this.updateCargoFill(Math.round(stowageCargoKg / 1000));
       this.updateHolotank(
@@ -3534,7 +3544,7 @@ export class TacsimStage3D {
         id: "ship:airlock_leave",
         kind: "airlock_leave",
         title: "Cycle Outer Airlock Ashore",
-        subtitle: "Step out into the Berth Gallery (+ship/leave)",
+        subtitle: LEAVE_SUBTITLE,
         actionOrKey: "+ship/leave",
         worldPos: localPos.clone().add(this.shipOrigin),
         maxDistance: 3.8,

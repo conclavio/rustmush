@@ -31,6 +31,7 @@ import {
   filterVisibleRoomActors,
   findShipExitPath,
   mergeCastPackIntoNeighborhood,
+  normalizePortVenueTarget,
   normalizeUnitId,
   parseNeighborhoodPack,
   parseShipUnitJson,
@@ -78,6 +79,8 @@ import {
   type SpaceFireSnapshot,
 } from "../tacsim/space-fire";
 import { spaceOrderGate } from "../tacsim/spaceOrders";
+import { GO_TO_BAY } from "../tacsim/pad";
+import { portRef } from "../tacsim/reference";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -128,16 +131,9 @@ function asObj(v: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function formatArrivalPortDisplayName(raw: string | null | undefined): string | null {
+export function formatArrivalPortDisplayName(raw: string | null | undefined): string | null {
   if (!raw || !raw.trim()) return null;
-  const low = raw.trim().toLowerCase();
-  if (low === "ceres" || low.includes("ceres")) return "Ceres Freeport";
-  if (low === "stickney" || low.includes("stickney")) return "Stickney Yards";
-  if (low === "luna" || low.includes("aitken")) return "Aitken Highport";
-  if (low === "deimos" || low.includes("voltaire")) return "Voltaire Anchorage";
-  if (low === "titan" || low.includes("ligeia")) return "Ligeia Terminal";
-  if (low === "isidis" || low.includes("isidis")) return "Isidis Concession";
-  return raw.trim();
+  return portRef(normalizePortVenueTarget(raw) ?? "")?.name ?? raw.trim();
 }
 
 export class TacsimPortStore {
@@ -1198,6 +1194,13 @@ export class TacsimPortStore {
       const fromComp = this.physicalLocationKey ?? this.serverShipCompartment ?? "airlock";
       const hops = findShipExitPath(this.shipTemplate, fromComp, "bridge");
       this.#hooks.sendCommand(hops[0]?.command ?? "bridge");
+      return;
+    }
+    if (action === GO_TO_BAY.action) {
+      if (this.seatedAtBridgeHelm) this.standFromBridgeHelm();
+      const fromComp = this.physicalLocationKey ?? this.serverShipCompartment ?? "airlock";
+      const hop = findShipExitPath(this.shipTemplate, fromComp, "bay")[0];
+      if (hop) this.#hooks.sendCommand(hop.command);
       return;
     }
     if (action === "ui:goto_engineering") {

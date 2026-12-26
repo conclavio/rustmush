@@ -2993,7 +2993,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.quests.applyFrame({
       schema: 1,
       completed: [
-        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
@@ -3020,7 +3020,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/guided");
     const nextIdx = app.paletteEntries.findIndex((e) => e.questAction?.kind === "nextGuided");
     expect(nextIdx).toBeGreaterThanOrEqual(0);
-    expect(app.paletteEntries[nextIdx]?.label).toContain("Next Guided (7/7): Return Load");
+    expect(app.paletteEntries[nextIdx]?.label).toContain("Next Guided (8/8): Return Load");
     expect(app.paletteEntries[nextIdx]?.detail).toContain("Jonas Achterberg-Nkemelu");
     app.paletteSelected = nextIdx;
     app.palettePick(false);
@@ -3100,7 +3100,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const questToasts = app.notifications.list.filter((n) => n.category === "quest");
     expect(questToasts).toHaveLength(1);
     expect(questToasts[0]?.text[0]?.text).toBe(
-      "Next Guided Step (2/7) [!]: Speak with Ilse Oduya-Brandt in Registry & Co-op Desk",
+      "Next Guided Step (2/8) [!]: Speak with Ilse Oduya-Brandt in Registry & Co-op Desk",
     );
   });
 
@@ -3173,9 +3173,9 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     );
     const afterExch = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterExch).toHaveLength(1);
-    expect(afterExch[0]?.text[0]?.text).toBe("Quest Objective [Step 6/7]: Exchange Hall");
+    expect(afterExch[0]?.text[0]?.text).toBe("Quest Objective [Step 7/8]: Exchange Hall");
 
-    // 2. Load 5/5t metals and walk to Berth Gallery -> emits Board Ship arrival toast with [Step 6/7] and +ship/board prefill
+    // 2. Load 5/5t metals and walk to Berth Gallery -> emits Board Ship arrival toast with [Step 7/8] and +ship/board prefill
     app.tacsim.trade.stowage = {
       ...app.tacsim.trade.stowage,
       cargoKg: 5000,
@@ -3197,7 +3197,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const afterBerth = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterBerth).toHaveLength(2);
     expect(afterBerth[0]?.text[0]?.text).toBe(
-      "Board Ship Here [Step 6/7]: Visiting Berth Gallery (+ship/board)",
+      "Board Ship Here [Step 7/8]: Visiting Berth Gallery (+ship/board)",
     );
     expect(afterBerth[0]?.action).toEqual({ label: "Board Ship", prefill: "+ship/board" });
 
@@ -3245,6 +3245,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
               hull_name: "SS Prospector",
               unit: "dray_p",
               settled_pad: true,
+              rigs: [{ slot: 1, state: "out" }],
             },
           },
         },
@@ -3253,7 +3254,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const afterBay = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterBay).toHaveLength(3);
     expect(afterBay[0]?.text[0]?.text).toBe(
-      "Recover Rig Here [Step 3/7]: Vehicle Bay (+tv/1 recover go)",
+      "Recover Rig Here [Step 4/8]: Vehicle Bay (+tv/1 recover go)",
     );
     expect(afterBay[0]?.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });
@@ -3330,7 +3331,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(sent[sent.length - 1]).toEqual({ t: "line", d: "+quest/finish #50=tok2" });
   });
 
-  it("command palette prioritizes guided offers first, appends [Step n/7] badges, and labels +tv/bay as Enter Vehicle Bay", () => {
+  it("command palette prioritizes guided offers first, appends [Step n/8] badges, and labels +tv/bay as Enter Vehicle Bay", () => {
     const { app } = boot();
     app.quests.applyFrame({
       schema: 1,
@@ -3395,8 +3396,8 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/quest");
     const labels = app.paletteEntries.map((e) => e.label);
     const bayIdx = labels.findIndex((l) => l.includes("Enter Vehicle Bay"));
-    const step6Idx = labels.findIndex((l) => l.includes("Scan, Sound, and Mine a Landing Site [Step 3/7]"));
-    const guidedOfferIdx = labels.findIndex((l) => l.includes("[!] First Papers at the Registry [Step 1/7]"));
+    const step6Idx = labels.findIndex((l) => l.includes("Scan, Sound, and Mine a Landing Site [Step 4/8]"));
+    const guidedOfferIdx = labels.findIndex((l) => l.includes("[!] First Papers at the Registry [Step 1/8]"));
     const sideOfferIdx = labels.findIndex((l) => l.includes("[!] Side Barge Audit"));
     expect(bayIdx).toBeGreaterThanOrEqual(0);
     expect(step6Idx).toBeGreaterThanOrEqual(0);
@@ -3404,7 +3405,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(sideOfferIdx).toBeGreaterThan(guidedOfferIdx);
   });
 
-  it("command palette surfaces Step 3 Ground Chart, post-mine Ceres Return, and Corridor Captain (7/7) Jobs Board", () => {
+  it("command palette surfaces Step 3 Ground Chart, post-mine Ceres Return, and Corridor Captain (8/8) Jobs Board", () => {
     const { app } = boot();
     let focused = "";
     app.composer = {
@@ -3505,7 +3506,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.palettePick(false);
     expect(focused).toBe("+ship/plan ceres");
 
-    // 3. All 7 guided quests completed -> Corridor Captain (7/7) Jobs Board (+market/jobs)
+    // 3. All 7 guided quests completed -> Corridor Captain (8/8) Jobs Board (+market/jobs)
     app.quests.applyFrame({
       schema: 1,
       active: [],
@@ -3526,7 +3527,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+market/jobs",
     );
     expect(jobsIdx).toBeGreaterThanOrEqual(0);
-    expect(app.paletteEntries[jobsIdx]?.label).toContain("Corridor Captain (7/7) — Jobs Board");
+    expect(app.paletteEntries[jobsIdx]?.label).toContain("Corridor Captain (8/8) — Jobs Board");
     app.paletteSelected = jobsIdx;
     app.palettePick(false);
     expect(focused).toBe("+market/jobs");
@@ -3645,7 +3646,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(readyRet?.label).toContain("Return → Ceres Freeport [ORE HOLD READY]");
   });
 
-  it("co-surfaces stowage-aware Next step alongside active ship route with [Step n/7] and readiness badges", () => {
+  it("co-surfaces stowage-aware Next step alongside active ship route with [Step n/8] and readiness badges", () => {
     const { app } = boot();
     app.tacsim.isAboardShip = true;
     app.tacsim.seatedAtBridgeHelm = false;
@@ -3701,12 +3702,12 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     answerPassages(app);
     app.paletteQuery("/quest");
     const routeEntry = app.paletteEntries.find((e) => e.questAction?.kind === "route");
-    expect(routeEntry?.label).toContain("[Step 6/7]");
+    expect(routeEntry?.label).toContain("[Step 7/8]");
     expect(routeEntry?.detail).toContain("[READY TO LEAVE]");
     const nextPlanEntry = app.paletteEntries.find(
       (e) => e.questAction?.kind === "step" && e.questAction.command === "+ship/plan stickney",
     );
-    expect(nextPlanEntry?.label).toContain("Next: Plan Stickney Yards [Step 6/7]");
+    expect(nextPlanEntry?.label).toContain("Next: Plan Stickney Yards [Step 7/8]");
     expect(nextPlanEntry?.detail).toContain("[READY TO LEAVE]");
     expect(nextPlanEntry?.questTone).toBe("quest");
   });
@@ -3719,7 +3720,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       schema: 1,
       active: [],
       available: [],
-      completed: GUIDED_TOUR_KEYS.slice(0, 6).map((key) => ({ key, title: key })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 7).map((key) => ({ key, title: key })),
     });
     answerPassages(app);
     app.paletteQuery("/next");
@@ -3813,7 +3814,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(app.paletteEntries.some((e) => e.insert === "+quest/finish #31=tok6")).toBe(false);
     const recRow = app.paletteEntries.find((e) => e.insert === "+tv/1 recover go");
     expect(recRow).toBeTruthy();
-    expect(recRow?.label).toContain("[!] Recover Rig First [RECOVER RIG FIRST] [Step 3/7]");
+    expect(recRow?.label).toContain("[!] Recover Rig First [RECOVER RIG FIRST] [Step 4/8]");
     expect(recRow?.questTone).toBe("recover");
     const activeRow = app.paletteEntries.find((e) => e.questAction?.kind === "active");
     expect(activeRow?.label).not.toMatch(/^\[\?\]/);
@@ -3827,7 +3828,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.paletteQuery("/quest");
     const finRow = app.paletteEntries.find((e) => e.insert === "+quest/finish #31=tok6");
     expect(finRow).toBeTruthy();
-    expect(finRow?.label).toContain("[?] Complete: Scan, Sound, and Mine a Landing Site [Step 3/7]");
+    expect(finRow?.label).toContain("[?] Complete: Scan, Sound, and Mine a Landing Site [Step 4/8]");
     expect(finRow?.questTone).toBe("ready");
     expect(app.paletteEntries.some((e) => e.insert === "+tv/1 recover go")).toBe(false);
   });
@@ -3936,7 +3937,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const afterMine = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterMine).toHaveLength(1);
     expect(afterMine[0]?.severity).toBe("warn");
-    expect(afterMine[0]?.text[0]?.text).toContain("Recover Rig First [!] [Step 3/7]");
+    expect(afterMine[0]?.text[0]?.text).toContain("Recover Rig First [!] [Step 4/8]");
     expect(afterMine[0]?.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
 
     // 3. Walking into Exchange Hall while 0t ore stowed must emit Recover Rig Here, NOT Quest Turn-In Here
@@ -3969,7 +3970,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     const arrivalToast = app.notifications.list.find(
       (n) => n.category === "quest" && n.text[0]?.text.includes("Exchange Hall"),
     );
-    expect(arrivalToast?.text[0]?.text).toBe("Recover Rig Here [Step 3/7]: Exchange Hall (+tv/1 recover go)");
+    expect(arrivalToast?.text[0]?.text).toBe("Recover Rig Here [Step 4/8]: Exchange Hall (+tv/1 recover go)");
     expect(arrivalToast?.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
 
     // 4. Live port.trade stowage delivers 1t carbon_ore -> immediately fires deferred Ready to Turn In [?]
@@ -3994,7 +3995,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     );
     const readyToast = app.notifications.list[0];
     expect(readyToast?.text[0]?.text).toBe(
-      "Ready to Turn In [?] [Step 3/7]: Scan, Sound, and Mine a Landing Site → Rosalind Qureshi-Mbeki (Exchange Hall)",
+      "Ready to Turn In [?] [Step 4/8]: Scan, Sound, and Mine a Landing Site → Rosalind Qureshi-Mbeki (Exchange Hall)",
     );
   });
 

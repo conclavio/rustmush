@@ -17,6 +17,8 @@
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
+    tourStep,
+    windowOf,
   } from "$lib/stores/quests.svelte";
   import {
     approvalKind,
@@ -100,6 +102,7 @@
           extractActiveTradeNeed([trackedQuest], trackedQuest.key),
           liveStowage,
           trackedPassage,
+          app.quests.rigs,
         )
       : null,
   );
@@ -116,9 +119,10 @@
     Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
   );
   const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
+  const onPad = $derived(Boolean(app.tacsim?.isAboardShip && app.tacsim?.ambient?.settledPad));
   const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
   const trackedRestockNeed = $derived(
-    trackedQuest && trackedPreflight && !trackedPreflight.stocked && !aboardAshoreBlocked
+    trackedQuest && trackedPreflight && !trackedPreflight.stocked && !aboardAshoreBlocked && !onPad
       ? resolveOriginPortRestockNeed([trackedQuest], trackedQuest.key, liveStowage, currentPort, null, trackedPassage)
       : null,
   );
@@ -158,6 +162,7 @@
     ) {
       return true;
     }
+    if (onPad && (low.startsWith("+ship/leave") || low.startsWith("+market/"))) return true;
     if (
       aboardAshoreBlocked &&
       (low.startsWith("+ship/undock") ||
@@ -246,7 +251,7 @@
     if (!nextStop) return null;
     const name = destinationsOf(app.portFeeds)?.find((port) => port.venue === nextStop)?.name ?? portRef(nextStop)?.name ?? nextStop;
     const dest = { questTitle: "", portId: nextStop, portLabel: name };
-    const check = departureCheck(dest, null, liveStowage, passageFor(app.portFeeds, { to: nextStop }));
+    const check = departureCheck(dest, null, liveStowage, passageFor(app.portFeeds, { to: nextStop }), app.quests?.rigs);
     if (!check) return null;
     return { mode: "docked" as const, hullName, haveFuelT, tankMaxT, haveStoresD, cargoT, cargoMaxT, name, check };
   });
@@ -467,7 +472,7 @@
                       : step.status === "available"
                         ? "!"
                         : "○"}
-                {@const tip = `Step ${step.step}/7 · ${step.shortLabel} · ${step.giverLabel} (${step.giverRoomName})`}
+                {@const tip = `Step ${tourStep(step.step)} · ${step.shortLabel} · ${step.giverLabel} (${step.giverRoomName})`}
                 {#if step.status === "active" || step.status === "available"}
                   <button
                     type="button"
@@ -504,7 +509,7 @@
             <div class="qsum-line">
               <strong class="qsum-title">{trackedQuest.title}</strong>
               {#if trackedStepNo > 0}
-                <span class="qsum-step-badge">Step {trackedStepNo}/7</span>
+                <span class="qsum-step-badge">Step {tourStep(trackedStepNo)}</span>
               {/if}
               {#if trackedQuest.checkpoints.length > 0}
                 <span class="qsum-prog">({trackedDoneCount}/{trackedQuest.checkpoints.length})</span>
@@ -550,10 +555,16 @@
                     class="qsum-action-btn step"
                     class:recover={trackedRecoverRigFirst}
                     title={`Prefill ${sugCmd}`}
-                    onclick={() => app.focusComposer?.(suggestedAction.command)}
+                    onclick={() => {
+                      const window = windowOf(suggestedAction);
+                      if (window) app.tacsim.executeUiOrMushAction(window);
+                      else app.focusComposer?.(suggestedAction.command);
+                    }}
                   >
                     Next: {suggestedAction.label}{suggestedAction.label.includes(sugCmd) ? "" : ` (${sugCmd})`}
                   </button>
+                {:else if app.quests?.padStep?.line}
+                  <span class="qsum-next" role="status" aria-label="rig on the pad">{app.quests.padStep.line}</span>
                 {:else if trackedRecoverRigFirst}
                   <button
                     type="button"
@@ -602,7 +613,7 @@
                 class="qsum-action-btn offer"
                 onclick={() => app.quests?.openQuestDialog(topOffer.key)}
               >
-                [!] {topOffer.giverName ? `${topOffer.giverName} offers: ` : ""}{topOffer.title}{availableQuestsCount > 1 ? ` (+${availableQuestsCount - 1} more)` : ""}{#if topOfferStepNo > 0}{" "}Step {topOfferStepNo}/7{/if}
+                [!] {topOffer.giverName ? `${topOffer.giverName} offers: ` : ""}{topOffer.title}{availableQuestsCount > 1 ? ` (+${availableQuestsCount - 1} more)` : ""}{#if topOfferStepNo > 0}{" "}Step {tourStep(topOfferStepNo)}{/if}
               </button>
               {#if availableQuestsCount > 1}
                 <button
@@ -616,7 +627,7 @@
             </div>
           {:else if nextGuidedOffer}
             <p class="qsum-next">
-              <strong>Next Guided ({nextGuidedOffer.step}/7):</strong> {nextGuidedOffer.shortLabel} — speak with <strong>{nextGuidedOffer.giverLabel}</strong> ({nextGuidedOffer.giverRoomName})
+              <strong>Next Guided ({tourStep(nextGuidedOffer.step)}):</strong> {nextGuidedOffer.shortLabel} — speak with <strong>{nextGuidedOffer.giverLabel}</strong> ({nextGuidedOffer.giverRoomName})
             </p>
             {#if nextOfferPreflight && nextOfferDest}
               <div

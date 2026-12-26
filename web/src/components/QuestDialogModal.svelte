@@ -20,6 +20,8 @@
     resolveQuestPreflightDestination,
     type ActiveQuestView,
     type AvailableQuestView,
+    tourStep,
+    windowOf,
   } from "$lib/stores/quests.svelte";
   import { type Passage, passageFor, showPassages } from "$lib/tacsim/passage";
   import { estimateDestinationCargoPayout } from "$lib/tacsim/trade";
@@ -81,7 +83,8 @@
   const aboardUnderWay = $derived(
     Boolean(app.tacsim?.isAboardShip && app.tacsim?.trade?.voyage),
   );
-  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay);
+  const onPad = $derived(Boolean(app.tacsim?.isAboardShip && app.tacsim?.ambient?.settledPad));
+  const aboardAshoreBlocked = $derived(aboardHullWrecked || aboardDockingActive || aboardUnderWay || onPad);
   const aboardSailBlocked = $derived(aboardHullWrecked || aboardDockingActive);
   function isBlockedDialogCmd(rawCmd: string | null | undefined): boolean {
     if (!rawCmd) return false;
@@ -334,7 +337,7 @@
               <span class="cat-pill">Optional Quest</span>
             {/if}
             {#if offerStepNo !== null}
-              <span class="step-pill">Step {offerStepNo}/7</span>
+              <span class="step-pill">Step {tourStep(offerStepNo)}</span>
             {/if}
           </div>
           <p class="prose">{selectedOffer.introduction}</p>
@@ -406,6 +409,7 @@
                 extractActiveTradeNeed([selectedActive], selectedActive.key),
                 liveStowage,
                 passageOf(activeDest),
+                q.rigs,
               )}
         {@const activeRestock =
           activePreflight && !activePreflight.stocked && !aboardAshoreBlocked
@@ -419,7 +423,7 @@
               <span class="cat-pill">Optional Quest</span>
             {/if}
             {#if activeStepNo !== null}
-              <span class="step-pill">Step {activeStepNo}/7</span>
+              <span class="step-pill">Step {tourStep(activeStepNo)}</span>
             {/if}
             {#if activeRecoverRig}
               <span class="cat-pill recover">Recover Rig First</span>
@@ -555,7 +559,12 @@
                 class="btn primary"
                 class:recover={activeRecoverRig}
                 title={`Prefill ${suggested.command}`}
-                onclick={() => prefillAndClose(suggested.command)}
+                onclick={() => {
+                  const window = windowOf(suggested);
+                  if (!window) return prefillAndClose(suggested.command);
+                  q.closeModals();
+                  app.tacsim.executeUiOrMushAction(window);
+                }}
               >
                 {suggested.label}
               </button>
@@ -658,7 +667,7 @@
                     : step.status === "available"
                       ? "!"
                       : "○"}
-              {@const tip = `Step ${step.step}/7 · ${step.shortLabel} · ${step.giverLabel} (${step.locationLabel})`}
+              {@const tip = `Step ${tourStep(step.step)} · ${step.shortLabel} · ${step.giverLabel} (${step.locationLabel})`}
               {#if clickable}
                 <button
                   type="button"
@@ -719,10 +728,10 @@
                 <div class="qcard-top">
                   <strong>
                     <span class="mini-sym" data-marker="available">!</span>{" "}
-                    Next Guided Step ({nextOffer.step}/7): {nextOffer.shortLabel}
+                    Next Guided Step ({tourStep(nextOffer.step)}): {nextOffer.shortLabel}
                   </strong>
                   <span class="qcard-meta">
-                    <span class="step-pill">Step {nextOffer.step}/7</span>
+                    <span class="step-pill">Step {tourStep(nextOffer.step)}</span>
                     <span class="room-tag">{nextOffer.giverRoomName}</span>
                   </span>
                 </div>
@@ -862,7 +871,7 @@
                   </strong>
                   <span class="qcard-meta">
                     {#if activeLogStepNo !== null}
-                      <span class="step-pill">Step {activeLogStepNo}/7</span>
+                      <span class="step-pill">Step {tourStep(activeLogStepNo)}</span>
                     {/if}
                     <span class="cat-pill" class:guided={item.category === "guided"}>
                       {item.category === "guided" ? "Guided" : "Optional"}{item.allowRestart ? " · Restartable" : ""}
@@ -968,7 +977,7 @@
                   <strong><span class="mini-sym" data-marker="available">!</span> {offer.title}</strong>
                   <span class="qcard-meta">
                     {#if availStepNo !== null}
-                      <span class="step-pill">Step {availStepNo}/7</span>
+                      <span class="step-pill">Step {tourStep(availStepNo)}</span>
                     {/if}
                     {#if offer.allowRestart}
                       <span class="cat-pill guided">Optional · Restartable</span>
@@ -999,7 +1008,7 @@
         {:else}
           {#if tour?.allDone}
             <div class="tour-complete-banner" role="status" aria-label="Guided corridor tour complete">
-              <span>★ Guided Corridor Tour Complete (7/7) — Corridor Captain ★</span>
+              <span>★ Guided Corridor Tour Complete ({tourStep(GUIDED_TOUR_KEYS.length)}) — Corridor Captain ★</span>
               <button
                 type="button"
                 class="btn sm primary"
@@ -1013,10 +1022,10 @@
               <div class="qcard-top">
                 <strong>
                   <span class="mini-sym" data-marker="available">!</span>{" "}
-                  Next Guided Step ({nextOffer.step}/7): {nextOffer.shortLabel}
+                  Next Guided Step ({tourStep(nextOffer.step)}): {nextOffer.shortLabel}
                 </strong>
                 <span class="qcard-meta">
-                  <span class="step-pill">Step {nextOffer.step}/7</span>
+                  <span class="step-pill">Step {tourStep(nextOffer.step)}</span>
                   <span class="room-tag">{nextOffer.giverRoomName}</span>
                 </span>
               </div>
@@ -1074,7 +1083,7 @@
                   <strong>✓ {done.title}</strong>
                   <span class="qcard-meta">
                     {#if stepNo !== null}
-                      <span class="step-pill">Step {stepNo}/7</span>
+                      <span class="step-pill">Step {tourStep(stepNo)}</span>
                     {/if}
                     <span class="room-tag">{done.turnInName}</span>
                   </span>

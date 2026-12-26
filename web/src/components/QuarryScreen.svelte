@@ -70,7 +70,9 @@
     inferStationPortFromRoomEntry,
     normalizeGoodSlug,
     resolveOriginPortRestockNeed,
+    tourStep,
   } from "$lib/stores/quests.svelte";
+  import { PAD_LOCK_REASON } from "$lib/tacsim/pad";
   import ContextActionBar, { type ContextActionSlot } from "./ContextActionBar.svelte";
   import DeskGroups from "./DeskGroups.svelte";
   import PortSection from "./PortSection.svelte";
@@ -89,14 +91,9 @@
   const questMiningPrepActions = $derived(
     extractSurfaceMiningPrepActions(questMining, q.selectedRig ?? 1),
   );
-  const questNextRigCmd = $derived.by((): { label: string; verb: string } | null => {
-    if (!questMining) return null;
-    if (!questMining.scanDone) return { label: "Scan Site", verb: "scan go" };
-    if (!questMining.soundDone) return { label: "Sound Pocket", verb: "sound go" };
-    if (!questMining.mineDone) return { label: "Mine Ore", verb: "mine go" };
-    if (!questMining.recoverRig) return null;
-    return { label: "Recover Rig", verb: "recover go" };
-  });
+  const padStep = $derived(app.quests?.padStep ?? null);
+  const rigStep = $derived(app.quests?.rigStep ?? null);
+  const quarryOnPad = $derived(Boolean(app.tacsim?.isAboardShip && app.tacsim?.ambient?.settledPad));
 
   // Wave D (P4): Live 4-Stage Surface Prospecting Pipeline state (1. Scan -> 2. Sound -> 3. Drill -> 4. Recover)
   const surfacePipeline = $derived.by(() => {
@@ -179,11 +176,10 @@
     if (!questMining || questMining.mineDone || !groundBlock) return null;
     const matched = groundBlock.sites.find((s) => !s.here && matchesQuestOre(s.best_family));
     if (matched) return matched;
-    // Before the player has surface readings at any site, guide them to the open Ceres
-    // starter sites named in Step 3 (Freeport Commons / Ahuna Flank), or first open site.
+    // Before the player has surface readings at any site, guide them to the one that the quest names, or the first open site.
+    const named = app.quests?.miningSite ?? "commons";
     return (
-      groundBlock.sites.find((s) => !s.here && s.venue.toLowerCase() === "commons") ??
-      groundBlock.sites.find((s) => !s.here && s.venue.toLowerCase() === "ahuna") ??
+      groundBlock.sites.find((s) => !s.here && s.venue.toLowerCase() === named) ??
       groundBlock.sites.find((s) => !s.here && hasFreeBlock(s)) ??
       null
     );
@@ -217,7 +213,7 @@
     return null;
   });
   const quarryAshoreBlocked = $derived(
-    quarryHullWrecked || quarryDockingActive || quarryUnderWay,
+    quarryHullWrecked || quarryDockingActive || quarryUnderWay || quarryOnPad,
   );
   const quarryAshoreBlockReason = $derived(
     quarryHullWrecked
@@ -226,7 +222,9 @@
         ? "Docking active — restock unavailable"
         : quarryUnderWay
           ? "Under way — restock unavailable"
-          : null,
+          : quarryOnPad
+            ? PAD_LOCK_REASON
+            : null,
   );
   const quarryDepartBlock = $derived.by((): { label: string; reason: string } | null => {
     if (quarryPlanBlock) return quarryPlanBlock;
@@ -279,17 +277,14 @@
       : null,
   );
 
-  /** Where an expedition goes before the player has picked a site. */
-  const EXPEDITION = { questTitle: "", portId: "commons", portLabel: portRef("commons")!.name };
-  const expeditionPort = $derived(
-    atBerth && questMining && !questMining.mineDone && !app.tacsim?.ambient?.settledPad ? EXPEDITION.portId : null,
-  );
+  /** Where an expedition goes: to the landing site that the quest names. */
+  const expedition = $derived(questMining && !questMining.mineDone && !quarryOnPad ? (app.quests.activeDestinationPort ?? null) : null);
+  const expeditionPort = $derived((atBerth && expedition?.portId) || null);
   const questExpeditionPreflight = $derived.by(() => {
-    if (!questMining || questMining.mineDone || !liveStowage) return null;
-    if (app.tacsim?.ambient?.settledPad) return null;
+    if (!expedition || !liveStowage) return null;
     if (q.mode !== "ground" && block !== null) return null;
     const passage = passageFor(app.portFeeds, expeditionPort ? { to: expeditionPort } : null);
-    const check = departureCheck(EXPEDITION, null, liveStowage, passage)!;
+    const check = departureCheck(expedition, null, liveStowage, passage, app.quests.rigs)!;
     const currentPort =
       app.tacsim?.trade?.venueId ||
       app.tacsim?.ambient?.port ||
@@ -589,7 +584,7 @@
     const cargoMaxT = Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000);
     const to = sitePort ? { to: sitePort } : null;
     const dest = { questTitle: "", portId: targetSite?.venue ?? "", portLabel: targetSite?.site ?? "" };
-    const check = targetSite && atBerth ? departureCheck(dest, null, liveStowage, passageFor(app.portFeeds, to)) : null;
+    const check = targetSite && atBerth ? departureCheck(dest, null, liveStowage, passageFor(app.portFeeds, to), app.quests?.rigs) : null;
     const settledPad = Boolean(app.tacsim?.ambient?.settledPad);
     const aboardDocked = Boolean(
       app.tacsim?.isAboardShip && app.tacsim?.ambient?.docked && !settledPad,
@@ -1012,7 +1007,7 @@
         aria-label="quest mining checklist"
       >
         <div class="qm-head">
-          <span class="qm-tag">{#if questMiningHoldState === "recover"}[RECOVER RIG FIRST]{:else if questMiningHoldState === "stowed"}[ORE HOLD READY]{:else}[QUEST]{/if}{#if questMiningStep !== null}{" "}Step {questMiningStep}/7{/if}</span>
+          <span class="qm-tag">{#if questMiningHoldState === "recover"}[RECOVER RIG FIRST]{:else if questMiningHoldState === "stowed"}[ORE HOLD READY]{:else}[QUEST]{/if}{#if questMiningStep !== null}{" "}Step {tourStep(questMiningStep)}{/if}</span>
           <strong>{questMining.questTitle}</strong>
           {#if questMiningHoldState === "stowed" && questReturnDest}
             <button
@@ -1027,16 +1022,15 @@
               Return: {questReturnDest.portLabel}
             </button>
           {:else}
-            {#if questNextRigCmd}
-              <button
-                type="button"
-                class="qm-action"
-                onclick={() => prefill(rigPrefill(q.selectedRig, questNextRigCmd.verb))}
-              >
-                Next: {#if questMiningHoldState === "recover"}Recover Rig First{:else}{questNextRigCmd.label}{/if}
+            {#if questMiningHoldState === "recover" && !padStep}
+              <button type="button" class="qm-action" onclick={() => prefill(app.quests.recoverRigCommand)}>Next: Recover Rig First</button>
+            {:else if rigStep?.command}
+              <button type="button" class="qm-action" title={`Prefill ${rigStep.command}`} onclick={() => prefill(rigStep.command!)}>
+                Next: {rigStep.label}
               </button>
             {/if}
-            {#if firstQuestReading}
+            {#if rigStep?.line}<span role="status" aria-label="rig on the pad">{rigStep.line}</span>{/if}
+            {#if firstQuestReading && !padStep}
               <button
                 type="button"
                 class="qm-plan"
@@ -1058,7 +1052,7 @@
               >
                 Return: {questReturnDest.portLabel}
               </button>
-            {:else if recommendedQuestSite}
+            {:else if recommendedQuestSite && !padStep}
               <button
                 type="button"
                 class="qm-plan"
@@ -1133,7 +1127,7 @@
               class="qm-preflight"
               aria-label="quarry expedition preflight"
             >
-              · <PassageCheck check={questExpeditionPreflight.check} dest={EXPEDITION.portLabel} restock={questExpeditionPreflight.restockNeed} aboard={questExpeditionPreflight.aboardDocked} />{#if !questExpeditionPreflight.check.stocked && !questExpeditionPreflight.restockNeed && quarryAshoreBlockReason}{" "}· {quarryAshoreBlockReason}{/if}
+              · <PassageCheck check={questExpeditionPreflight.check} dest={expedition?.portLabel ?? ""} restock={questExpeditionPreflight.restockNeed} aboard={questExpeditionPreflight.aboardDocked} />{#if !questExpeditionPreflight.check.stocked && !questExpeditionPreflight.restockNeed && quarryAshoreBlockReason}{" "}· {quarryAshoreBlockReason}{/if}
             </span>
           {/if}
         </div>
