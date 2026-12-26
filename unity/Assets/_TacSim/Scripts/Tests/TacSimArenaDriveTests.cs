@@ -120,6 +120,19 @@ namespace TacSim.Tests
             Assert.AreEqual(200f + SpeedKph / 3.6f, DrawnNorth, 3f, "a new place is no late frame");
         }
 
+        [TestCase(5400)]
+        [TestCase(10400)]
+        public void ATankThatIsHeldBehindAnotherIsNotDrawnPastItByFramesOnTime(int untilMs)
+        {
+            // The server holds the tank at 310 m and leaves it its speed.
+            LargestStepBack(new[]
+            {
+                (0, Frame(0, tempo: "quiet")), (5000, Frame(5000, SpeedKph, 310f, tempo: "quiet")),
+                (10000, Frame(10000, SpeedKph, 310f, tempo: "quiet")),
+            }, untilMs);
+            Assert.AreEqual(310f + SpeedKph / 3.6f * 0.4f, DrawnNorth, 3f, "a frame on time puts the tank at its place");
+        }
+
         [Test]
         public void AFrameOfTheNextMatchPlacesTheTankWhateverItsClock()
         {

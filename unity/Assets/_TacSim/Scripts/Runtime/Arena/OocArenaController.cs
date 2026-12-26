@@ -1359,8 +1359,7 @@ namespace TacSim.Arena
         private long _lastFrameAnchorMs;
         private long? _placeTMs;
         private const float LeadMarginM = 20f;
-        private Vector3 _framePlace;
-        private float _longestLeadM;
+        private float _lateLeadM;
         private long? _toldSecondsLeft;
 
         private float _desiredLiveSpeedKph;
@@ -2666,11 +2665,14 @@ namespace TacSim.Arena
             {
                 State.Xm = d.Int("x_cm", (int)(State.Xm * 100f)) * 0.01f;
                 State.Zm = d.Int("y_cm", (int)(State.Zm * 100f)) * 0.01f;
-                // A tank that drives on is never behind the place of the frame before, however late this frame is.
-                // So a late frame can leave it drawn ahead by no more than the way that was drawn since that place.
-                bool drivesOn = _lastFrameAnchorMs > 0L && matchId == prevMatchId && PlayerRig?.Root != null;
-                _longestLeadM = LeadMarginM + (drivesOn ? Vector3.Distance(PlayerRig.Root.transform.position, _framePlace) : 0f);
-                _framePlace = ArenaStageOrigin + ArenaWorldMetersToLocalPos(State.Xm, State.Zm);
+                // How far ahead the lateness of this frame leaves the drawn tank: the way that was drawn since the frame
+                // before, less the way that the server drove between the two. A frame on time explains no lead.
+                bool drivesOn = _lastFrameAnchorMs > 0L && matchId == prevMatchId && frameTMs.HasValue && _placeTMs.HasValue;
+                float mPerMs = Mathf.Abs(State.SpeedKph) / 3600f;
+                _lateLeadM = drivesOn
+                    ? Mathf.Max(0f, Mathf.Max(_lateLeadM, mPerMs * Math.Min(nowMs - _lastFrameAnchorMs, Helm.ReckonCapMs))
+                        - mPerMs * Math.Max(0L, frameTMs.Value - _placeTMs.Value))
+                    : 0f;
                 _lastFrameAnchorMs = nowMs;
             }
             _placeTMs = frameTMs;
@@ -4095,7 +4097,7 @@ namespace TacSim.Arena
                 Vector3 travel = Quaternion.Euler(0f, shownHeading, 0f) * (State.SpeedKph > 0f ? Vector3.forward : Vector3.back);
                 float along = Vector3.Dot(step, travel);
                 if (along < 0f)
-                    step = Vector3.Dot(shownPos - targetPos, travel) <= _longestLeadM ? step - travel * along : targetPos - shownPos;
+                    step = Vector3.Dot(shownPos - targetPos, travel) <= LeadMarginM + _lateLeadM ? step - travel * along : targetPos - shownPos;
             }
             PlayerRig.Root.transform.position = shownPos + step;
             PlayerRig.Root.transform.rotation = Quaternion.Slerp(PlayerRig.Root.transform.rotation, slopeRot, 1f - Mathf.Exp(-18f * dt));
