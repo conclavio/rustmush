@@ -471,7 +471,7 @@ describe("room band exit buttons submit safe goto commands", () => {
     expect(onCmd).toHaveBeenCalledWith("+tv/bay in");
   });
 
-  it("tie-breaks guided tour markers ahead of optional markers at equal urgency and shows Step n/7 badges", () => {
+  it("tie-breaks guided tour markers ahead of optional markers at equal urgency and shows Step n/8 badges", () => {
     const onCmd = vi.fn();
     const view: RoomView = {
       id: "#12",
@@ -529,21 +529,21 @@ describe("room band exit buttons submit safe goto commands", () => {
     const { container } = render(RoomBand, { props: { app, onCmd } });
     const markerBtns = Array.from(container.querySelectorAll("button.qmarker"));
     expect(markerBtns).toHaveLength(2);
-    // Guided Step 1/7 offer sorts ahead of optional Dockside Broker at equal 'available' urgency
+    // Guided Step 1/8 offer sorts ahead of optional Dockside Broker at equal 'available' urgency
     // and wins the per-NPC tie-break on Maren Halvorsen (#42) with ×2 count.
     expect(markerBtns[0]!.textContent).toContain("Maren Halvorsen");
     expect(markerBtns[0]!.textContent).toContain("Offer");
-    expect(markerBtns[0]!.textContent).toContain("Step 1/7");
+    expect(markerBtns[0]!.textContent).toContain("Step 1/8");
     expect(markerBtns[0]!.textContent).toContain("×2");
     expect(markerBtns[0]!.getAttribute("title")).toContain("First Papers at the Registry");
-    expect(markerBtns[0]!.getAttribute("title")).toContain("[Step 1/7]");
+    expect(markerBtns[0]!.getAttribute("title")).toContain("[Step 1/8]");
     expect(markerBtns[0]!.getAttribute("title")).toContain("(+1 more)");
 
     expect(markerBtns[1]!.textContent).toContain("Dockside Broker");
     expect(markerBtns[1]!.textContent).not.toContain("Step ");
   });
 
-  it("renders a clickable between-steps Next Guided pill or Corridor Captain 7/7 mastery pill when no room markers are present", async () => {
+  it("renders a clickable between-steps Next Guided pill or Corridor Captain 8/8 mastery pill when no room markers are present", async () => {
     const openLog = vi.fn();
     const betweenApp = {
       roomView: HALL,
@@ -563,7 +563,7 @@ describe("room band exit buttons submit safe goto commands", () => {
           locationLabel: "Ceres Freeport",
           status: "available",
         },
-        guidedTourProgress: { completed: 1, total: 7, currentStep: 2, allDone: false },
+        guidedTourProgress: { completed: 1, total: 8, currentStep: 2, allDone: false },
         openLog,
       },
       tacsim: null,
@@ -573,7 +573,7 @@ describe("room band exit buttons submit safe goto commands", () => {
     const nextBtn = screen.getByRole("button", { name: "next guided quest step" });
     expect(nextBtn.textContent).toContain("Next: Ilse");
     expect(nextBtn.textContent).toContain("Registry & Co-op Desk");
-    expect(nextBtn.textContent).toContain("Step 2/7");
+    expect(nextBtn.textContent).toContain("Step 2/8");
     await fireEvent.click(nextBtn);
     expect(openLog).toHaveBeenCalledWith("completed");
     first.unmount();
@@ -604,14 +604,14 @@ describe("room band exit buttons submit safe goto commands", () => {
         active: [],
         trackedKey: null,
         nextGuidedOffer: null,
-        guidedTourProgress: { completed: 7, total: 7, currentStep: null, allDone: true },
+        guidedTourProgress: { completed: 8, total: 8, currentStep: null, allDone: true },
         openLog,
       },
     } as unknown as GameApp;
     const second = render(RoomBand, { props: { app: masterApp, onCmd: vi.fn() } });
     const masterBtn = screen.getByRole("button", { name: "guided tour mastered" });
     expect(masterBtn.textContent).toContain("Corridor Captain");
-    expect(masterBtn.textContent).toContain("7/7");
+    expect(masterBtn.textContent).toContain("8/8");
     await fireEvent.click(masterBtn);
     expect(openLog).toHaveBeenCalledTimes(2);
     second.unmount();

@@ -7,6 +7,7 @@
 // reads it (rule 5).
 
 import type { NoticeAction, NoticeSeverity, RichText } from "../proto";
+import { GUIDED_TOUR_KEYS, tourStep } from "./quests.svelte";
 
 /** One held notification. */
 export interface Notification {
@@ -119,7 +120,7 @@ export class NotificationStore {
     },
   ): Notification | null {
     const label = title.trim() || "Quest";
-    const stepTag = opts?.step && opts.step > 0 ? ` [Step ${opts.step}/7]` : "";
+    const stepTag = opts?.step && opts.step > 0 ? ` [Step ${tourStep(opts.step)}]` : "";
     const detail = opts?.detail?.trim() || "";
     const nextStepHint = opts?.nextStepHint?.trim() || "";
     const turnInHint = opts?.turnInHint?.trim() || "";
@@ -127,7 +128,7 @@ export class NotificationStore {
     const text =
       kind === "completed"
         ? opts?.tourAllDone
-          ? `★ Corridor Captain (7/7) — Guided Tour Complete: ${label} · Try +market/jobs`
+          ? `★ Corridor Captain (${tourStep(GUIDED_TOUR_KEYS.length)}) — Guided Tour Complete: ${label} · Try +market/jobs`
           : nextStepHint
             ? `Quest Completed${stepTag}: ${label} · ${nextStepHint}`
             : `Quest Completed${stepTag}: ${label}`
@@ -175,9 +176,9 @@ export class NotificationStore {
     opts?: { step?: number; recoverRig?: string | null },
   ): Notification | null {
     const label = roomName.trim() || "Objective Room";
-    const stepTag = opts?.step && opts.step > 0 ? ` [Step ${opts.step}/7]` : "";
+    const stepTag = opts?.step && opts.step > 0 ? ` [Step ${tourStep(opts.step)}]` : "";
     const text = nextGuided
-      ? `Next Guided Step (${nextGuided.step}/7) [!]: Speak with ${nextGuided.giverLabel} in ${label}`
+      ? `Next Guided Step (${tourStep(nextGuided.step)}) [!]: Speak with ${nextGuided.giverLabel} in ${label}`
       : opts?.recoverRig
         ? `Recover Rig Here${stepTag}: ${label} (${opts.recoverRig})`
         : isBoarding

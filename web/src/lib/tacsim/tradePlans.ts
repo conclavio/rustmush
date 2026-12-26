@@ -713,7 +713,7 @@ export function pickBestFundedVendorBid(
 
 /**
  * Wave 175: Computes a route-aware, fuel-safe 1-click NPC vendor buy plan:
- * - For propellant & provisions (including active Step 5 quest prompts), boosts target to cover
+ * - For propellant & provisions (including active Step 6 quest prompts), boosts target to cover
  *   what `port.passage` says the voyage takes, so new pilots never under-buy fuel and have to walk
  *   back off their ship.
  * - For commercial cargo (metals, industrial_parts, etc.), reserves credits needed for missing

@@ -54,7 +54,7 @@ import {
   SPACE_DOCKING_FEED,
   SPACE_HOLOTANK_FEED,
 } from "./picture";
-import { BODY_GROUND_FEED, SITE_MAP_FEED, TV_STATUS_FEED, groundParams, rigPrefill, siteParams } from "./quarry";
+import { BODY_GROUND_FEED, SITE_MAP_FEED, TV_STATUS_FEED, groundParams, parseSiteFrame, rigPrefill, siteParams } from "./quarry";
 import { QuarryStore } from "./stores/quarry.svelte";
 import { HOLDINGS_FEED, MARKET_FEED, OFFLINE, PENDING, marketActionError } from "./market";
 import { MarketStore } from "./stores/market.svelte";
@@ -157,11 +157,13 @@ import {
   inferStationPortFromRoomEntry,
   needsOriginPortProcurement,
   needsSurfaceExpeditionBoarding,
+  questPadStep,
   resolveNextGuidedOfferDestination,
   resolveOriginPortRestockNeed,
   resolveQuestPreflightDestination,
   resolveQuestShipTargetCompartment,
   resolveStowageObjectiveRoom,
+  tourStep,
 } from "./stores/quests.svelte";
 import {
   computeNextQuestExitBreadcrumb,
@@ -1034,6 +1036,9 @@ export class GameApp {
     this.scrollback.push("ev-room", roomLines(view), ts);
     this.tacsim.observeRoom(view);
     this.quests.observeRoom(view);
+    const { isAboardShip, ambient } = this.tacsim;
+    if (isAboardShip || ambient.atlasEntry) this.quests.observeShip(isAboardShip, ambient);
+    if (this.quests.needsPadMap) this.#askPadMap();
     this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
     if (prevRoomId && prevRoomId !== view.id) {
       // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
@@ -1417,7 +1422,11 @@ export class GameApp {
       // SM.10 (SM.9's lead round, inherited): a reason frame that cleared the pick is re-asked once
       // while the quarry is the screen, so it is not held until the next push or `r`.
       if (d.kind === "keyframe") {
-        const cleared = this.quarry.applySite(d.data, Date.now());
+        const site = parseSiteFrame(d.data)?.site ?? null;
+        // The quarry keeps the ore that the player picked: a map of the quest's own is then for the quest alone.
+        const forQuest = site !== null && site.family_word === this.quests.padFamily && this.#quarryShowsOther(site.family_word);
+        const cleared = !forQuest && this.quarry.applySite(d.data, Date.now());
+        this.quests.observeSite(site);
         if (cleared && this.screens.active === QUARRY_SCREEN.def.id) {
           this.refreshQuarrySite();
         }
@@ -1431,7 +1440,9 @@ export class GameApp {
       // the screen, pulls the site map again. The quests read whether the rig is home.
       if (d.kind === "keyframe") {
         this.quests.observeRigStatus(d.data);
-        if (this.screens.active === QUARRY_SCREEN.def.id) this.refreshQuarrySite();
+        const shown = this.screens.active === QUARRY_SCREEN.def.id;
+        if (shown) this.refreshQuarrySite();
+        if (!shown || this.#quarryShowsOther(this.quests.padFamily)) this.#askPadMap();
       }
     } else if (d.feed === REPLAY_FEED) {
       // A finished match (16b cut I.2; 16c N9): the pushed grid opens it, the
@@ -1470,6 +1481,8 @@ export class GameApp {
     } else if (d.feed === PORT_TRADE_FEED) {
       if (d.kind === "keyframe") {
         this.tacsim.observePortTrade(d.data);
+        if (this.tacsim.isAboardShip) this.quests.observeBerth(this.tacsim.ambient);
+        if (this.quests.needsPadMap) this.#askPadMap();
         this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
       }
     } else if (d.feed === TACSIM_CONTENT_FEED) {
@@ -1481,6 +1494,7 @@ export class GameApp {
         this.offers.observeQuests(d.data);
         const milestones = this.quests.applyFrame(d.data, this.#liveQuestStowage());
         this.#emitQuestMilestones(milestones);
+        if (this.quests.needsPadMap) this.#askPadMap();
       }
     } else if (d.feed === PEOPLE_FEED) {
       // Kept before the view of its room is there: the frame of a step can come first.
@@ -2254,6 +2268,20 @@ export class GameApp {
     }
   }
 
+  /** The player has picked an ore for the quarry, and it is not `family`. */
+  #quarryShowsOther(family: string | null): boolean {
+    return this.quarry.family !== null && this.quarry.family !== family;
+  }
+
+  /** On a pad the next act of the mining quest goes by the ground, so its map is read also while the quarry is not the
+   * screen. The quarry then opens on the ore of the quest, unless the player has picked another one. */
+  #askPadMap(): void {
+    const family = this.quests.padFamily;
+    if (family === null || !this.session.hasPanel(SITE_MAP_FEED)) return;
+    this.quarry.family ??= family;
+    this.#req({ kind: "site.map" }, { t: "panel_subscribe", d: { feed: SITE_MAP_FEED, params: siteParams("drive", null, family) } });
+  }
+
   /** The site map alone (a pushed `tv.status` asks no ground chart: no act moves it). */
   refreshQuarrySite(): void {
     this.#req(
@@ -2405,7 +2433,7 @@ export class GameApp {
       }
       const dest = resolveQuestPreflightDestination(aq, paletteCurrentPort, paletteSettledPad);
       if (dest) {
-        const pf = departureCheck(dest, extractActiveTradeNeed([aq], aq.key), liveStowage, askPassage(dest));
+        const pf = departureCheck(dest, extractActiveTradeNeed([aq], aq.key), liveStowage, askPassage(dest), this.quests.rigs);
         // Before the answer has come there is nothing to say of her.
         if (pf) return pf.tag === "[UNKNOWN]" ? "" : pf.tag;
       }
@@ -2428,14 +2456,14 @@ export class GameApp {
 
     const stepSuffix = (key: string): string => {
       const idx = (GUIDED_TOUR_KEYS as readonly string[]).indexOf(key);
-      return idx >= 0 ? ` [Step ${idx + 1}/7]` : "";
+      return idx >= 0 ? ` [Step ${tourStep(idx + 1)}]` : "";
     };
     const isGuidedQuest = (key: string, category: string): boolean =>
       category.toLowerCase() === "guided" || (GUIDED_TOUR_KEYS as readonly string[]).includes(key);
 
     // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
     // so ready-to-finish secondary quests are never hidden behind whichever quest is currently tracked.
-    // Guard Step 3 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
+    // Guard Step 4 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
     const orderedActives = [...this.quests.active].sort((a, b) => {
       const aRec = questNeedsRigRecovery(a);
       const bRec = questNeedsRigRecovery(b);
@@ -2450,7 +2478,8 @@ export class GameApp {
     for (const aq of orderedActives) {
       const sfx = stepSuffix(aq.key);
       if (questNeedsRigRecovery(aq)) {
-        if (!pushedRecoverRigCmd) {
+        // While the rig works there is nothing to order.
+        if (!pushedRecoverRigCmd && questPadStep(aq)?.command !== null) {
           pushedRecoverRigCmd = true;
           const m = extractActiveSurfaceMiningStatus([aq], aq.key);
           const oreLabel = (m?.targetOreSlug ?? "carbon_ore").replaceAll("_", " ");
@@ -2495,7 +2524,7 @@ export class GameApp {
     const palettePlanBlocked = paletteSpaceHullWrecked || paletteDockingActive;
     const paletteAshoreBlocked =
       Boolean(this.tacsim.isAboardShip) &&
-      (paletteSpaceHullWrecked || paletteDockingActive || paletteActiveVoyage);
+      (paletteSettledPad || paletteSpaceHullWrecked || paletteDockingActive || paletteActiveVoyage);
     const isBlockedPaletteShipCmd = (rawCmd: string | null | undefined): boolean => {
       if (!rawCmd) return false;
       const c = rawCmd.trim().toLowerCase();
@@ -2633,20 +2662,20 @@ export class GameApp {
       const mining = extractActiveSurfaceMiningStatus([tracked], tracked.key);
       if (mining) {
         if (!mining.mineDone) {
-          if (pushedSuggestedCmd !== "+chart/ground") {
+          if (!mining.onPad) {
             const oreLabel = mining.targetOreSlug.replaceAll("_", " ");
             questItems.push({
               kind: "step",
               key: tracked.key,
               command: "+chart/ground",
               title: `Ground Chart: ${oreLabel} (${mining.recommendedFamily})`,
-              detail: "+chart/ground — Pick a Ceres landing site (Freeport Commons / Ahuna Flank)",
+              detail: "+chart/ground — The landing sites of Ceres",
             });
           }
         } else {
           const miningHold = formatQuestHoldReadinessSummary(tracked, liveStowage);
           if (miningHold?.tag === "[RECOVER RIG FIRST]") {
-            if (!pushedRecoverRigCmd && pushedSuggestedCmd !== this.quests.recoverRigCommand) {
+            if (!pushedRecoverRigCmd && questPadStep(tracked)?.command !== null && pushedSuggestedCmd !== this.quests.recoverRigCommand) {
               pushedRecoverRigCmd = true;
               const oreLabel = mining.targetOreSlug.replaceAll("_", " ");
               questItems.push({
@@ -2775,7 +2804,7 @@ export class GameApp {
           kind: "route",
           key: nextGuided.key,
           command: routeCrumb.nextExitCommand,
-          title: `${routeTitle} [Step ${nextGuided.step}/7]`,
+          title: `${routeTitle} [Step ${tourStep(nextGuided.step)}]`,
           detail: `${routeCrumb.hops} ${routeCrumb.hops === 1 ? "hop" : "hops"} to ${nextRestock ? nextRestock.roomName : nextGuided.giverRoomName} · ${routeCrumb.nextExitCommand}`,
           tone: nextRestock ? "warn" : undefined,
         });
@@ -2792,7 +2821,7 @@ export class GameApp {
           kind: "step",
           key: nextGuided.key,
           command: `+ship/plan ${nextDest.portId}`,
-          title: `Sail → ${nextDest.portLabel} [Step ${nextGuided.step}/7]`,
+          title: `Sail → ${nextDest.portLabel} [Step ${tourStep(nextGuided.step)}]`,
           detail: `${pfPrefix}+ship/plan ${nextDest.portId} — ${nextDest.questTitle}`,
           tone: nextPreflight && !nextPreflight.stocked ? "warn" : undefined,
         });
@@ -2801,7 +2830,7 @@ export class GameApp {
       questItems.push({
         kind: "nextGuided",
         key: nextGuided.key,
-        title: `Next Guided (${nextGuided.step}/7): ${nextGuided.shortLabel}`,
+        title: `Next Guided (${tourStep(nextGuided.step)}): ${nextGuided.shortLabel}`,
         detail: `Speak with ${nextGuided.giverLabel} (${nextGuided.giverRoomName})`,
       });
     } else if (this.quests.available.length === 0 && this.quests.guidedTourProgress?.allDone) {

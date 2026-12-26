@@ -112,7 +112,7 @@ describe("QuarryScreen's side pane", () => {
 
     const nextBtn = screen.getByRole("button", { name: /Next: Sound Pocket/i });
     nextBtn.click();
-    expect(focusComposer).toHaveBeenCalledWith("+tv sound go");
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 sound go");
 
     const readingBtn = screen.getByRole("button", { name: /\[QUEST\] B · 140 m N — rich carbon_ore pocket/i });
     expect(readingBtn.classList.contains("quest-match")).toBe(true);
@@ -172,7 +172,7 @@ describe("QuarryScreen's side pane", () => {
     });
     render(QuarryScreen, { props: { app } });
     screen.getByRole("button", { name: /Next: Recover Rig/i }).click();
-    expect(focusComposer).toHaveBeenCalledWith("+tv recover go");
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
   });
 
   it("offers 1-click Plan button for matching carbon landing site on Ground Chart and Return button after mining", () => {
@@ -344,7 +344,7 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv drive C");
   });
 
-  it("displays Step 3/7 badge, live hold ore quantity, and post-mine Return fallback to Ceres Freeport", () => {
+  it("displays Step 4/8 badge, live hold ore quantity, and post-mine Return fallback to Ceres Freeport", () => {
     const quarry = new QuarryStore();
     quarry.applySite(fixture("site_map_other.json"), Date.now());
     const quests = new QuestsStore();
@@ -386,7 +386,7 @@ describe("QuarryScreen's side pane", () => {
     });
 
     const checklist = screen.getByRole("status", { name: "quest mining checklist" });
-    expect(checklist.textContent).toContain("Step 3/7");
+    expect(checklist.textContent).toContain("Step 4/8");
     expect(checklist.textContent).toContain("Hold: 2t carbon ore");
     const retBtn = screen.getByRole("button", { name: /Return: Ceres Freeport/i });
     retBtn.click();
@@ -432,7 +432,7 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const c1 = screen.getByRole("status", { name: "quest mining checklist" });
-    expect(c1.textContent).toContain("[RECOVER RIG FIRST] Step 3/7");
+    expect(c1.textContent).toContain("[RECOVER RIG FIRST] Step 4/8");
     expect(c1.classList.contains("recover")).toBe(true);
     expect(screen.queryByLabelText("quarry return preflight")).toBeNull();
     expect(screen.queryByRole("button", { name: /Return: Ceres Freeport/i })).toBeNull();
@@ -463,7 +463,7 @@ describe("QuarryScreen's side pane", () => {
       },
     });
     const c2 = screen.getByRole("status", { name: "quest mining checklist" });
-    expect(c2.textContent).toContain("[ORE HOLD READY] Step 3/7");
+    expect(c2.textContent).toContain("[ORE HOLD READY] Step 4/8");
     expect(c2.classList.contains("stowed")).toBe(true);
     const pfOk = screen.getByLabelText("quarry return preflight");
     expect(pfOk.textContent).toContain("[READY TO LEAVE]");
@@ -996,7 +996,7 @@ describe("QuarryScreen's side pane", () => {
           },
           activeDestinationPort: opts.mineDone
             ? { questTitle: "Surface Prospecting", portId: "ceres", portLabel: "Ceres Freeport" }
-            : null,
+            : { questTitle: "Surface Prospecting", portId: "ahuna", portLabel: "Ahuna Flank" },
         },
         tacsim: {
           isAboardShip: true,
@@ -2411,5 +2411,59 @@ describe("QuarryScreen's side pane", () => {
     const fleetExt = screen.getByLabelText("fleet extraction estimator");
     expect(fleetExt.textContent).toContain("2/12t");
     r.unmount();
+  });
+});
+
+describe("the quarry on the pad of a landing site", () => {
+  /** The screen with `done` steps of the mining quest, a pocket of carbon some way off, and rig 1 out. */
+  function onPad(done: number, act: string | null = null, cargo: object[] = []) {
+    const quests = new QuestsStore();
+    const steps = ["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"];
+    quests.applyFrame({
+      schema: 1,
+      active: [{ key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining", title: "Mine", next_room_entry: "room.c07_exchange", checkpoints: steps.map((id, at) => ({ id, title: id, live_ready: at < done })) }],
+    });
+    quests.observeShip(true, { docked: true, settledPad: true, rigs: [{ slot: 1, state: "out" }] });
+    const raw = fixture("site_map_other.json");
+    raw.site.family_word = "carbon";
+    raw.site.readings = [{ target: "C117", m: 90, line: "C117", family: "carbon", grade: "rich", cell: [21, 12] }];
+    raw.site.rigs = [{ slot: 1, mark: "1", cell: [12, 12], charge_pct: 84, act: act && { kind: act, due_ic: 9 }, leg: null, line: "Rig 1: at work.", run: null, queued: null, plan: null }];
+    const quarry = new QuarryStore();
+    quarry.applySite(raw, Date.now());
+    quests.observeSite(quarry.site!.site);
+    const focusComposer = vi.fn();
+    const stowage = { cargoKg: 0, propellantKg: 5000, provisionsCrewDays: 10, cargoLines: cargo };
+    const tacsim = { isAboardShip: true, ambient: { docked: true, settledPad: true, port: "ahuna_port" }, trade: { stowage } };
+    render(QuarryScreen, { props: { app: { quarry, quests, tacsim, focusComposer, refreshQuarry: vi.fn() } as unknown as GameApp } });
+    return focusComposer;
+  }
+  const lit = () => [...document.querySelectorAll(".sp-step.active")].map((it) => it.textContent?.trim());
+  const bar = () => screen.getByRole("toolbar");
+
+  it("has the act of the pad first in the bar, and nothing else is next", () => {
+    const focusComposer = onPad(2);
+    const [first, ...rest] = within(bar()).getAllByRole("button");
+    expect(first!.textContent).toMatch(/Drive to C117.*Next/s);
+    expect(rest.filter((it) => /Next/.test(it.textContent ?? ""))).toEqual([]);
+    expect(lit()).toEqual([]);
+    first!.click();
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 drive C117 go");
+  });
+
+  it("offers nothing as next while the rig works", () => {
+    onPad(1, "drive");
+    expect(bar().textContent).toContain("Scan Site");
+    expect(bar().textContent).not.toContain("Next");
+    expect(lit()).toEqual([]);
+  });
+
+  it("asks for the rig before the flight home, also with ore in the hold", () => {
+    const focusComposer = onPad(3, null, [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }]);
+    const list = screen.getByRole("status", { name: "quest mining checklist" });
+    expect(list.textContent).toContain("[RECOVER RIG FIRST]");
+    expect(document.body.textContent).not.toMatch(/ORE HOLD READY|Ore Stowed/);
+    expect(within(list).queryByRole("button", { name: /Return:/ })).toBeNull();
+    within(list).getByRole("button", { name: "Next: Recover Rig" }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
   });
 });

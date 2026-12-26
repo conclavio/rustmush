@@ -90,6 +90,7 @@ use crate::kill::{KillSwitch, Killable};
 use crate::tui::OFFERS_FEED;
 use crate::tui::app::people::{PEOPLE_FEED, with_people};
 use crate::tui::port_feeds::{PANEL_CHANGED_FEED, PortRequest, is_port_ask};
+use crate::tui::render::TV_STATUS_FEED;
 use crate::tui::{MAX_TUI_BURST_OPS, MAX_TUI_BURST_SUBMIT_BYTES, TuiManifest, TuiSession};
 use crate::welcome::{WelcomeCmd, parse_welcome};
 use crate::{caps, hostkey};
@@ -3377,7 +3378,8 @@ fn render_line_event(sh: &mut Shared, ev: &OutputEvent, theme: &AnsiTheme, bytes
 /// **Remember the room a later `@tui` opens on** (16b cut B.3, `B-66`): a bare
 /// `Room` event, or a `Reply` whose inner event is one (16b cut B.4 makes the
 /// attach look a `Reply { Room }`), replaces [`TuiManifest::room`], and the people
-/// of a [`PEOPLE_FEED`] frame replace those in it.
+/// of a [`PEOPLE_FEED`] frame replace those in it. A [`TV_STATUS_FEED`] frame says where one rig of
+/// the ship is now, and the server shows no room for that.
 ///
 /// The output pump calls this for EVERY event BEFORE its line/TUI branch. In
 /// TUI mode the pump hands events to `TuiApp::apply_event` and
@@ -3396,6 +3398,15 @@ fn remember_the_room(manifest: &mut TuiManifest, ev: &OutputEvent) {
             let room = manifest.room.as_ref();
             if let Some(view) = room.and_then(|room| with_people(room, data)) {
                 manifest.room = Some(view);
+            }
+        }
+        OutputEvent::Panel { feed, data, .. } if feed == TV_STATUS_FEED => {
+            let room = manifest.room.as_mut();
+            let ship = room.and_then(|room| room.ambient.get_mut("tacsim"));
+            let rigs = ship.and_then(|ship| ship.get_mut("rigs")?.as_array_mut());
+            if let Some((rigs, rig)) = rigs.zip(data.get("rig")) {
+                rigs.retain(|it| it["slot"] != rig["slot"]);
+                rigs.push(serde_json::json!({ "slot": rig["slot"], "state": rig["state"] }));
             }
         }
         _ => {}
@@ -4120,6 +4131,36 @@ mod tests {
         let shown = manifest.room.expect("a room");
         assert_eq!(shown.contents[0].name, "Ann");
         assert_eq!(shown.name, "Pod");
+    }
+
+    /// A rig goes out and no room is shown: a TUI that opens now has it out.
+    #[test]
+    fn the_last_room_shown_keeps_where_the_rigs_are() {
+        let mut manifest = TuiManifest::default();
+        let hears = |manifest: &mut TuiManifest, slot: u8, state: &str| {
+            let feed = TV_STATUS_FEED.into();
+            let kind = mush_proto::PanelFrameKind::Keyframe;
+            let data = serde_json::json!({ "rig": { "slot": slot, "state": state, "charge": 9 } });
+            remember_the_room(manifest, &OutputEvent::Panel { feed, kind, data });
+            let room = manifest.room.as_ref();
+            room.and_then(|room| room.ambient.get("tacsim")?.get("rigs").cloned())
+        };
+        assert_eq!(hears(&mut manifest, 1, "out"), None);
+        let mut bay = room("Bay");
+        // Another player's ship: the room says nothing of her rigs, and neither does this.
+        bay.ambient
+            .insert("tacsim".into(), serde_json::json!({ "room": "bay" }));
+        manifest.room = Some(bay.clone());
+        assert_eq!(hears(&mut manifest, 1, "out"), None);
+        let rigs =
+            serde_json::json!([{ "slot": 1, "state": "bay" }, { "slot": 2, "state": "bay" }]);
+        bay.ambient
+            .insert("tacsim".into(), serde_json::json!({ "rigs": rigs }));
+        manifest.room = Some(bay);
+        assert_eq!(
+            hears(&mut manifest, 1, "out"),
+            Some(serde_json::json!([{ "slot": 2, "state": "bay" }, { "slot": 1, "state": "out" }]))
+        );
     }
 
     /// 16b cut B.3 (`B-66`): a walk inside the TUI is a burst — the `Sys` line
