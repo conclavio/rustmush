@@ -423,7 +423,7 @@ namespace TacSim.UI
             { "booked", "Booked on" }, { "aboard", "Aboard" }, { "delivered", "Arrived on" }, { "canceled", "Canceled on" },
         };
 
-        private static TacSimBayAct Invite(JsonNode row) =>
+        internal static TacSimBayAct Invite(JsonNode row) =>
             Act("Invite Aboard", $"Invite {Said(row, "npc_name")} aboard", $"+passage/board {Said(row, "npc_id")}", PortGateButton.From(row, "can_board"), false);
 
         /// <summary>The passages that the player agreed on as a captain.</summary>

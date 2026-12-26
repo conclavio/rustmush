@@ -16947,7 +16947,7 @@ namespace TacSim.Tests
                 var s6Post = BuildActiveNode(entryNames[5], "Rosalind Qureshi-Mbeki", "Rosalind Qureshi-Mbeki",
                     new System.Collections.Generic.HashSet<string> { "scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore" }, true, false);
                 ApplyPanel(s6Post, null);
-                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":1000,""cargo_limit_kg"":100000,""tank_kg"":10000,""tank_limit_kg"":80000,""stores_days"":6,""stores_limit_days"":120,""items"":[{""good"":""tacsim:carbon_ore"",""label"":""Carbon Ore"",""qty"":1}]}}}"));
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""commons"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":1000,""cargo_limit_kg"":100000,""tank_kg"":10000,""tank_limit_kg"":80000,""stores_days"":6,""stores_limit_days"":120,""items"":[{""good"":""tacsim:carbon_ore"",""label"":""Carbon Ore"",""qty"":1}]}}}"));
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveDestinationPort(out var s6Ret) && s6Ret.PortId == "ceres");
                 StringAssert.Contains("[ORE HOLD READY]", hud.QuestJournal.TrackerDetailSnapshot);
                 var c6 = JsonNode.NewObject();
@@ -23244,6 +23244,9 @@ namespace TacSim.Tests
                     ""available"": [],
                     ""completed"": []
                 }}")));
+                // The step is met, so the client records it by itself. Until the server has answered, the button is there too.
+                CollectionAssert.AreEqual(new[] { "+quest/check #55=tok1" }, sent);
+                sent.Clear();
                 Assert.IsTrue(coord.Hud.QuestJournal.OpenNpcQuestDialog("#55"));
                 Assert.AreEqual("VERIFY & TURN IN", coord.Hud.QuestJournal.DialogPrimaryLabelSnapshot);
                 Assert.IsTrue(coord.Hud.QuestJournal.TriggerPrimaryDialogAction());

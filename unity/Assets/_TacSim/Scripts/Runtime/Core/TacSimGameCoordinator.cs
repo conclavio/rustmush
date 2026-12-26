@@ -1168,6 +1168,7 @@ namespace TacSim.Core
             _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
             _ws.OnLineSent += line =>
             {
+                Hud?.BookedPassenger.LineSent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
             };
             _ws.OnCommandRejected += reason =>
@@ -3153,6 +3154,7 @@ namespace TacSim.Core
             _lastAutoTradeRefreshAt = -10f;
             StopBatchQueues(null);
             Hud?.PlanDraft.Forget();
+            Hud?.BookedPassenger.Forget();
 
             TacSimContentLoader.ClearDynamicPacks();
             TradeState?.ResetSessionState();
@@ -3860,11 +3862,8 @@ namespace TacSim.Core
                     {
                         questGoodSlug = vqNeed.CommoditySlug ?? string.Empty;
                         questWantsSellHere = vqNeed.WantsSell && !vqNeed.WantsBuy;
-                        if (vqNeed.WantsBuy && vqNeed.TargetQuantity > 0)
-                        {
-                            int held = TradeState.GetHoldCommodityQuantity(questGoodSlug);
-                            suggestedShopQty = Mathf.Max(1, vqNeed.TargetQuantity - held);
-                        }
+                        if (vqNeed.WantsBuy)
+                            suggestedShopQty = Mathf.Max(1, vqNeed.StillNeeded(TradeState));
                     }
 
                     // Surface up to 2 direct 1-click SELL buttons when the pilot holds cargo a local Bid buys
@@ -3970,11 +3969,10 @@ namespace TacSim.Core
                             {
                                 if (isQuestGood && suggestedShopQty > 0)
                                 {
-                                    int haveFuel = Mathf.Max(0, TradeState.TankTonnes);
-                                    int targetTotal = Mathf.Max(suggestedShopQty, routeNeedFuelT);
-                                    if (routeNeedFuelT > suggestedShopQty)
-                                        routeBoosted = true;
-                                    baseTarget = Mathf.Max(1, targetTotal - haveFuel);
+                                    // Both are what is still missing aboard.
+                                    int routeMissing = routeNeedFuelT - Mathf.Max(0, TradeState.TankTonnes);
+                                    routeBoosted = routeMissing > suggestedShopQty;
+                                    baseTarget = Mathf.Max(suggestedShopQty, routeMissing);
                                 }
                                 else
                                 {
@@ -3985,11 +3983,9 @@ namespace TacSim.Core
                             {
                                 if (isQuestGood && suggestedShopQty > 0)
                                 {
-                                    int haveStores = Mathf.Max(0, TradeState.StoresCrewDays);
-                                    int targetTotal = Mathf.Max(suggestedShopQty, routeNeedStoresD);
-                                    if (routeNeedStoresD > suggestedShopQty)
-                                        routeBoosted = true;
-                                    baseTarget = Mathf.Max(1, targetTotal - haveStores);
+                                    int routeMissing = routeNeedStoresD - Mathf.Max(0, TradeState.StoresCrewDays);
+                                    routeBoosted = routeMissing > suggestedShopQty;
+                                    baseTarget = Mathf.Max(suggestedShopQty, routeMissing);
                                 }
                                 else
                                 {
@@ -4327,7 +4323,8 @@ namespace TacSim.Core
                 $"{questBanner}{charterBlock}",
                 actions,
                 commandPrefix: TacSimCoopOffer.SignOnCommand,
-                defaultInputValue: suggested);
+                defaultInputValue: suggested,
+                questAction: questWantsEnroll ? TacSimCoopOffer.SignOn : null);
             Hud.CoopOffer.Open($"{questBanner}{charterBlock}");
         }
 
