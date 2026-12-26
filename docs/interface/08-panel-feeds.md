@@ -2254,6 +2254,17 @@ nothing to ask for: a `PanelSubscribe` gets one line and no frame. A sample is
       "contents": [{ "id": "#31", "name": "Leila" }, { "id": "#57", "name": "Ann" }],
       "occupants": { "npcs": ["#31"], "players": ["#57"] }
     }
+  ],
+  "next": [
+    {
+      "room_id": "#43",
+      "name": "Arrivals",
+      "pack": "neighborhood.ceres_freeport",
+      "entry": "room.c03_arrivals",
+      "contents": [{ "id": "#32", "name": "Maren" }, { "id": "#58", "name": "Bo" }],
+      "occupants": { "npcs": ["#32"], "players": ["#58"] },
+      "looks": { "#58": "v1:..." }
+    }
   ]
 }
 ```
@@ -2263,6 +2274,10 @@ nothing to ask for: a `PanelSubscribe` gets one line and no frame. A sample is
 | `rooms` | One row, the room where the player stands. Find the row by `room_id` and pass over any other. |
 | `contents` | The `contents` of the room's view, for this player: the whole list each time. |
 | `occupants` | The `ambient.occupants` of the view: which of them are `npcs`, `dormant`, `players` and `things`. A list with nobody in it is missing. |
+| `next` | The rooms beside it with somebody whom the player sees there. Missing when there is none. |
+| `next[].pack`, `next[].entry` | Where the room is on the map. Aboard a ship there is no `pack`, and `entry` is the word of `ambient.tacsim.room`. |
+| `next[].contents`, `next[].occupants` | The people alone: `npcs` and `players`, at most 16 of each. |
+| `next[].looks` | The saved looks of these players, as `tacsim.avatar` has them. A player who is missing has none, and so has everybody when the key is missing. |
 
 - **Put both into the view that you hold,** and draw the people from it again. The rest of the view stays. It
   is no arrival: the player stands where they stood.
@@ -2275,6 +2290,18 @@ nothing to ask for: a `PanelSubscribe` gets one line and no frame. A sample is
   can reach the client before a view that was made earlier, and the view has the older people.
 - **Four changes of a room in one second are sent at once.** After that the last state comes within about a
   second.
+
+**The people of `next` are not present.** Draw them where they stand, and offer nothing with them: no talk, no
+mark, no target. They do not hear the player.
+
+- **A room is next when the player could step there now:** ashore through a public door, gate, ramp, hatch or open
+  threshold on the same floor, aboard through any one exit. A stair, a ladder, a hidden way and a way that takes time
+  do not count.
+- **A room without a row says nothing.** It can be empty, dark, locked or private. Do not guess which.
+- **A step between the player's room and a next one is one frame at once,** with both. Any other coming and going in
+  a next room comes within about a second, and a lock, a look or a new name within about five.
+- **When the player crosses, keep the figures.** The frame of a step can come before the view of the new room or
+  after it. Until it is there, the room that the player left is still in sight.
 
 ## A frame that is too large
 

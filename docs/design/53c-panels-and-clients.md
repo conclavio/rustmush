@@ -3211,3 +3211,22 @@ Unity twins with `TacSimSceneAndIntelModal.cs` and `TacSimSocialAndMailModal.cs`
 - **Not judged:** how a moved desk should look.
 - **The desks of `port.network`, and part of the salvage desk,** were mapped from the inventories of the three clients
   and the code of the feed. The four surveys did not cover them.
+
+## 9. Added on 2026-12-26: the people in the next room
+
+The owner ruled on 2026-12-26 that a player should see people in the next room. `tacsim.people` got the key `next` for it
+([the feed](../interface/08-panel-feeds.md#tacsimpeople)), and its schema version stays 1. These defaults are accepted:
+- **Ashore a room is next through a public door, gate, ramp, hatch or open threshold between two rooms on one floor.** A
+  stair, a ladder, a way that takes time, a hidden way and the way from Limbo do not count.
+- **Aboard, every compartment one exit away counts,** on another deck too. Nobody ashore sees into a ship, and nobody aboard
+  sees the station.
+- **Whoever may not enter a room now does not see into it.** The checks of the step decide (`mush_atlas::next_through`), so it
+  covers locks, staff rooms, private homes, scenes and custody. It goes one way where the right goes one way: a tenant sees
+  the corridor, and the corridor does not see the tenant.
+- **`contents_shown` decides whom they see there,** as for a look from outside. Only active NPCs and players go out, at most
+  16 of each. An empty, dark, locked or private room has no row, and nothing says which it is.
+- **These people are not present.** They are in a key of their own, so that no client offers a talk, a mark or a target.
+- **Unity** draws their figures, at most 32 for all next rooms together, and each keeps its figure when somebody crosses. A
+  person who goes from one room in view to the other walks through the door. Between two decks they are there at once.
+- **The web** has one plain line in the room band, with at most four names a room. Its 3D deck stays with the player's room.
+- **The terminal does not change.** Its station map has the names of the people in each room.
