@@ -87,6 +87,10 @@ space](../help/space.md), under "The keys of the bridge". The file
 | A rover on the surface | `SurfaceMiningController` |
 | The simulator's cockpit, and its replays | `OocArenaController`, `TacSimReplayControlsHud` |
 
+**A button that says WALK walks there.** The character goes through the doors, around what stands in the rooms, and
+the server follows as it does when the player walks (`TacSimFootWalk`). A movement key, Esc or a window that opens
+ends the walk. NAV and 3D TRAIL only draw the trail.
+
 **How the desks get their data.** Most panels read [a feed](08-panel-feeds.md). The windows on O and L read
 nothing else. What a player only reads there, such as the clocks or the chronicle, is shown in the server's
 words, and nothing is taken from it.
