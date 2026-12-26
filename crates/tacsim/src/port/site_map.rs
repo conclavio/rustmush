@@ -780,8 +780,8 @@ pub(crate) fn doing_now(record: Option<&RigRecord>, viewer: ObjId) -> Value {
 }
 
 /// **Tells a pilot who comes back what each of their rigs does.** A session keeps only the newest
-/// `tv.status`, which is one rig's, and a new session has none: so each of their rigs is pushed
-/// again, and one that finished while they were away is no longer shown at work.
+/// `tv.status`, which is one rig's, and a new session or a second client has none: so each of their
+/// rigs is pushed again, and one that finished while they were away is no longer shown at work.
 struct StatusOnConnect;
 
 impl EventHook for StatusOnConnect {
@@ -818,6 +818,38 @@ impl EventHook for StatusOnConnect {
     fn reattached(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
         self.connected(ctx, actor);
     }
+
+    fn joined(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
+        self.connected(ctx, actor);
+    }
+}
+
+/// **Tells the operator before that their rig stopped**, when `rec` is the first projection for
+/// somebody else: staff cancel a crew member's act, and the lessee is told of the rig from then on.
+/// The frame is their own last one (`was`), without the act and with the rig where it stands now;
+/// nothing of the new operator's is in it.
+pub(crate) fn push_ended(
+    ctx: &mut Ctx<'_>,
+    was: crate::surface::excursion::TvRec,
+    rec: &crate::surface::excursion::TvRec,
+) {
+    let Some(before) = was.operator.filter(|who| rec.operator != Some(*who)) else {
+        return;
+    };
+    let record = SurfaceReads::rig(ctx, rec.tv).ok().flatten();
+    if (was.act.is_none() && was.run.is_none()) || !doing_now(record.as_ref(), before).is_null() {
+        return;
+    }
+    let ended = crate::surface::excursion::TvRec {
+        state: rec.state,
+        pose: rec.pose,
+        act: None,
+        leg: None,
+        run: None,
+        plan: None,
+        ..was
+    };
+    push_status(ctx, &ended);
 }
 
 /// **One `tv.status` keyframe to the projection's operator** (doc 20 cut SM.9; the brief's 3.4,

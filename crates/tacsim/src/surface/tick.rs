@@ -1659,12 +1659,15 @@ pub(super) fn write_projection(ctx: &mut Ctx<'_>, rec: &TvRec) -> bool {
     // oldest log lines go, never the leg.
     let mut rec = rec.clone();
     rec.fit();
-    let same = ctx
+    let was = match ctx
         .w
         .module_state::<TacsimStore>()
         .and_then(|store| store.tv_rec(rec.tv))
-        .is_some_and(|state| *state == TvRecState::Present(rec.clone()));
-    if same {
+    {
+        Some(TvRecState::Present(was)) => Some(was.clone()),
+        Some(TvRecState::Unreadable) | None => None,
+    };
+    if was.as_ref() == Some(&rec) {
         return true;
     }
     if let Err(error) = rec.check() {
@@ -1676,6 +1679,9 @@ pub(super) fn write_projection(ctx: &mut Ctx<'_>, rec: &TvRec) -> bool {
     // Nothing is pushed for an equal record (the early return above) or a refused one.
     let wrote = put_tv_rec(ctx, &rec);
     if wrote {
+        if let Some(was) = was {
+            crate::port::site_map::push_ended(ctx, was, &rec);
+        }
         crate::port::site_map::push_status(ctx, &rec);
     }
     wrote

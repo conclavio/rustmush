@@ -3524,6 +3524,52 @@ fn each_act_is_told_when_it_begins_and_when_it_ends() {
     no_refused_writes(&rig.tw);
 }
 
+/// **A crew member whose act staff cancel is told that it ended.** The act is the crew member's and the
+/// lease is the lessee's, so the rig is the lessee's again when staff close it: each of the two gets
+/// one frame that says that the rig does nothing, and the crew member's has no line of the lessee's.
+#[test]
+fn a_crew_members_act_that_staff_close_is_told_to_both() {
+    let mut rig = stocked();
+    let (lessee, _, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let staff = recovery_staff(&mut rig.tw);
+    let mate = rig.tw.spawn_player("Mate");
+    let _ = act_go(&mut rig, lessee, "+tv/1 launch go");
+    let mut record = record_of(&mut rig.tw, tv).expect("the launch");
+    let act = record.act.as_mut().expect("the launch");
+    act.operator = mate;
+    let launch = json!({ "kind": "launch", "started_ic": act.started_ic, "due_ic": act.due_ic });
+    put_record(&mut rig, record);
+    assert_eq!(told(&mut rig, None, mate), vec![launch]);
+    let (_, queued) = command(&mut rig, staff, &format!("@tacsim/tv close #{}", tv.0));
+    land_all(&mut rig, &queued);
+    let (events, queued) = fire(&mut rig);
+    land_all(&mut rig, &queued);
+    let ended: Vec<(Audience, Value)> = events
+        .into_iter()
+        .filter_map(|(to, event)| match event {
+            OutputEvent::Panel { feed, data, .. } if feed.as_str() == TV_STATUS_FEED => {
+                Some((to, data["rig"].clone()))
+            }
+            _ => None,
+        })
+        .filter(|(to, _)| [mate, lessee].map(Audience::Actor).contains(to))
+        .collect();
+    let to: Vec<&Audience> = ended.iter().map(|(to, _)| to).collect();
+    assert_eq!(
+        to,
+        vec![&Audience::Actor(mate), &Audience::Actor(lessee)],
+        "one frame each"
+    );
+    for (_, data) in &ended {
+        assert_eq!(data["doing"], Value::Null);
+        assert_eq!(data["act"], Value::Null);
+    }
+    assert_eq!(ended[0].1["log"], json!([]), "nothing of the lessee's log");
+    assert_ne!(ended[1].1["log"], json!([]), "the lessee reads the close");
+    no_refused_writes(&rig.tw);
+}
+
 /// A SIM_ADMIN without Royalty exercises the other half of the shared staff gate.
 fn recovery_staff(tw: &mut TestWorld) -> ObjId {
     let staff = tw.spawn_player("Recovery staff");

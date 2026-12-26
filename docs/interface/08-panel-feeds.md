@@ -2298,8 +2298,9 @@ progress bar:
   `mine` again when the reading is done.
 
 The server pushes `tv.status` to the rig's operator, and to nobody else, when an act or a cycle begins and when
-it ends, whoever set it going: the player, a plan, the rig itself or staff. A frame is of one rig. A player who
-logs in or comes back gets one for each of their rigs, so keep `doing` by `rig.slot`.
+it ends, whoever set it going: the player, a plan, the rig itself or staff. A frame is of one rig. Each
+client that logs in or comes back brings one for each of the player's rigs, to all their clients, so keep
+`doing` by `rig.slot`. When staff cancel what a crew member does with somebody else's rig, both are told.
 
 ## tacsim.people
 

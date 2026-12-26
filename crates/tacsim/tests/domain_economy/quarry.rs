@@ -2147,10 +2147,27 @@ fn revived(tw: &mut TestWorld, who: ObjId) -> Vec<(Audience, OutputEvent)> {
     out.take()
 }
 
+/// Another connection of `who` comes up while the one they have is live; what that pushed.
+fn joined(tw: &mut TestWorld, who: ObjId, conn: u64) -> Vec<(Audience, OutputEvent)> {
+    let mut out = mush_core::Outbox::new();
+    tw.engine_mut().step(
+        mush_core::Inbound::ConnUp {
+            conn,
+            actor: who,
+            caps_structured: true,
+            from_linkdead: false,
+        },
+        &mut out,
+        &mut mush_core::Effects::new(),
+    );
+    out.take()
+}
+
 /// **A pilot who comes back hears what each of their rigs does.** Rig 1 scans from the bay, which is
 /// one act over the ramp and the scan, and rig 2 goes down the ramp. Each start tells its own rig,
 /// to its operator alone, and `site.map` says the same of both. A dropped connection that returns
-/// gets one frame for each rig, as does a login after a restart, and one for a rig that does nothing
+/// gets one frame for each rig, as does a login after a restart and a client that comes up beside a live
+/// one (a second client, or a return before the old socket is given up), and one for a rig that does nothing
 /// any more. Another pilot who returns hears nothing.
 #[test]
 fn a_returning_pilot_hears_what_each_rig_does() {
@@ -2195,6 +2212,9 @@ fn a_returning_pilot_hears_what_each_rig_does() {
 
     let back = revived(&mut rig.tw, a);
     assert_eq!(told(&back), vec![(1, scan.clone()), (2, launch.clone())]);
+    let beside = joined(&mut rig.tw, a, 65);
+    assert_eq!(told(&beside), vec![(1, scan.clone()), (2, launch.clone())]);
+    assert!(told(&joined(&mut rig.tw, b, 66)).is_empty());
     assert!(told(&revived(&mut rig.tw, b)).is_empty());
     let mut rig = reboot(rig, &[b]);
     let back = rig.tw.connect(a);
