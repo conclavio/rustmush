@@ -6,9 +6,12 @@
 //! `web/src/lib/tacsim/reference.json`, which `crates/tacsim/src/client_reference.rs` writes. All three
 //! are held to the lines of `web/src/lib/fixtures/act_lines.json`.
 //!
+//! A departure is here by the owner's ruling of 2026-12-26: nobody can call her back.
+//!
 //! Not here, because the line alone does not tell: an act that spends or ends something only at times,
-//! such as `+seat/activate` while another seat is held, or a sailing plan that buys. The desk that shows
-//! it knows, and asks. Not here either: what a pilot does in a fight or at the helm, which acts at once.
+//! such as `+seat/activate` while another seat is held, or a sailing plan filed whole that buys or departs.
+//! The desk that shows it knows, and asks. Not here either: what a pilot does in a fight or at the helm,
+//! which acts at once. Only `+helm/autopilot` is, because it begins a passage.
 
 use serde::Serialize;
 
@@ -153,6 +156,10 @@ pub const ACTS: &[Act] = &[
     spends("+haul/accept", "takes the job, and leaves its bond").go(),
     spends("+haul/post", "posts the job and sets its fee aside").go(),
     gives_up("+haul/withdraw", "withdraws the job").go(),
+    gives_up(
+        "+helm/autopilot",
+        "sets out on the passage, and takes its fuel and stores now",
+    ),
     gives_up("+helm/run", "runs from the picket, which is an offense"),
     gives_up("+helm/tow", "lets the tow go").with("release"),
     gives_up("+home/leave", "moves you out for good"),
@@ -218,13 +225,36 @@ pub const ACTS: &[Act] = &[
         "gives up your seat, which cannot be accepted again",
     ),
     gives_up(
+        "+ship/lift",
+        "takes her out now, and nobody can call her back",
+    ),
+    gives_up(
         "+ship/mind",
         "changes who holds the ship while nobody is linked",
     )
     .go(),
     spends("+ship/order", "buys for the ship at the port's price").with("buy"),
     gives_up("+ship/order", "strikes the whole sailing plan").with("clear"),
+    gives_up(
+        "+ship/order",
+        "puts a departure on the sailing plan, and she leaves by herself when it is due",
+    )
+    .with("depart"),
+    gives_up(
+        "+ship/order",
+        "sets the sailing plan going again, and a departure on it leaves by itself",
+    )
+    .with("resume"),
+    gives_up(
+        "+ship/order",
+        "passes over the step for good, and the one after it runs",
+    )
+    .with("skip"),
     gives_up("+ship/release", "lets the captive go"),
+    gives_up(
+        "+ship/undock",
+        "takes her out now, and nobody can call her back",
+    ),
     gives_up(
         "+sortie/discharge",
         "ends the hire and settles the last wage",

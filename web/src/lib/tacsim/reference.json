@@ -190,6 +190,13 @@
       "words": ""
     },
     {
+      "command": "+helm/autopilot",
+      "ends": "",
+      "kind": "ending",
+      "says": "sets out on the passage, and takes its fuel and stores now",
+      "words": ""
+    },
+    {
       "command": "+helm/run",
       "ends": "",
       "kind": "ending",
@@ -421,6 +428,13 @@
       "words": ""
     },
     {
+      "command": "+ship/lift",
+      "ends": "",
+      "kind": "ending",
+      "says": "takes her out now, and nobody can call her back",
+      "words": ""
+    },
+    {
       "command": "+ship/mind",
       "ends": "go",
       "kind": "ending",
@@ -442,10 +456,38 @@
       "words": "clear"
     },
     {
+      "command": "+ship/order",
+      "ends": "",
+      "kind": "ending",
+      "says": "puts a departure on the sailing plan, and she leaves by herself when it is due",
+      "words": "depart"
+    },
+    {
+      "command": "+ship/order",
+      "ends": "",
+      "kind": "ending",
+      "says": "sets the sailing plan going again, and a departure on it leaves by itself",
+      "words": "resume"
+    },
+    {
+      "command": "+ship/order",
+      "ends": "",
+      "kind": "ending",
+      "says": "passes over the step for good, and the one after it runs",
+      "words": "skip"
+    },
+    {
       "command": "+ship/release",
       "ends": "",
       "kind": "ending",
       "says": "lets the captive go",
+      "words": ""
+    },
+    {
+      "command": "+ship/undock",
+      "ends": "",
+      "kind": "ending",
+      "says": "takes her out now, and nobody can call her back",
       "words": ""
     },
     {
