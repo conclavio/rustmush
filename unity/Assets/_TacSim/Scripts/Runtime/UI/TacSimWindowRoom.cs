@@ -52,7 +52,7 @@ namespace TacSim.UI
         {
             "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", "InteractBanner", "ArrivalWelcomeCard", "TopRightClockPill",
             "ActiveRpSceneBanner", "RoomQuestActionBanner", Wayfinder, "PinnedObjectiveTracker", "TacticalMinimap", "PlayerUnitFrame", "TargetUnitFrame",
-            "TacticalOverviewDrawer", "TopStrip", Chat,
+            "TacticalOverviewDrawer", "TopStrip", Chat, TacSimRigProgress.PanelName,
         };
 
         /// <summary>

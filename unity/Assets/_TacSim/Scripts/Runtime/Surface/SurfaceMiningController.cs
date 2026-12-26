@@ -133,7 +133,6 @@ namespace TacSim.Surface
         public event Action<int, int> OnTerrainCellDriveClicked;
         public event Action<int> OnRigSlotSelected;
         public event Action OnSurfaceTelemetryChanged;
-        public event Action<string> OnSurfaceLogEvent;
 
         private readonly List<SurfaceRigSummary> _ownedRigs = new List<SurfaceRigSummary>(4);
         public IReadOnlyList<SurfaceRigSummary> OwnedRigs => _ownedRigs;
@@ -1160,11 +1159,8 @@ namespace TacSim.Surface
                 {
                     var lastLog = logArr[logArr.Count - 1];
                     string latestLine = lastLog.IsObject ? lastLog.Str("text", string.Empty) : lastLog.AsString(string.Empty);
-                    if (!string.IsNullOrWhiteSpace(latestLine) && latestLine != StatusSummaryLine)
-                    {
-                        StatusSummaryLine = latestLine;
-                        OnSurfaceLogEvent?.Invoke(latestLine);
-                    }
+                    // The server says this line to the player too, so it goes on the card alone.
+                    if (!string.IsNullOrWhiteSpace(latestLine)) StatusSummaryLine = latestLine;
                 }
             }
             OnSurfaceTelemetryChanged?.Invoke();
@@ -1344,11 +1340,7 @@ namespace TacSim.Surface
                 if (logArr != null && logArr.Count > 0)
                 {
                     string latest = logArr[logArr.Count - 1].AsString(StatusSummaryLine);
-                    if (!string.IsNullOrWhiteSpace(latest) && latest != StatusSummaryLine)
-                    {
-                        StatusSummaryLine = latest;
-                        OnSurfaceLogEvent?.Invoke(latest);
-                    }
+                    if (!string.IsNullOrWhiteSpace(latest)) StatusSummaryLine = latest;
                 }
                 else if (_recentSiteLines.Count > 0)
                 {

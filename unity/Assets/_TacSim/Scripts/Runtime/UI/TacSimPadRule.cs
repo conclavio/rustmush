@@ -52,21 +52,18 @@ namespace TacSim.UI
         public const string LockReason = "ON A PAD: LOCK SEALED";
 
         public static string LockLine(string portName, bool hasBay) =>
-            $"You are on the pad at {portName}. The crew stays aboard.{(hasBay ? " Work the rig from the vehicle bay." : string.Empty)}";
+            $"You are on the pad{(portName.Length > 0 ? $" at {portName}" : string.Empty)}. The crew stays aboard.{(hasBay ? " Work the rig from the vehicle bay." : string.Empty)}";
 
         /// <param name="home">The order that takes her home.</param>
         /// <param name="site">What is read of the ore of the quest, or null while there is no map.</param>
-        public static TacSimPadAct Next(QuestSurfaceMiningStatus quest, TacSimRigBoard rigs, TacSimSiteReadings site, string home, System.Func<long, string> timeTo)
+        public static TacSimPadAct Next(QuestSurfaceMiningStatus quest, TacSimRigBoard rigs, TacSimSiteReadings site, string home)
         {
             if (rigs.NoneAboard && !quest.MineDone) return new TacSimPadAct(TacSimPadStep.FlyHome, "Fly Home for a Rig", home, NoRigLine);
             // She lifts for no errand while a rig is at work, in the bay too.
-            var rig = rigs.Rigs.FirstOrDefault(one => one.Act.Length > 0) ?? (quest.MineDone ? rigs.ToRecover : WorkingRig(rigs, site));
+            var rig = rigs.Rigs.FirstOrDefault(one => one.AtWork) ?? (quest.MineDone ? rigs.ToRecover : WorkingRig(rigs, site));
             if (rig == null) return new TacSimPadAct(TacSimPadStep.FlyHome, "Fly Home", home);
-            if (rig.Act.Length > 0)
-            {
-                string time = rig.DueIc.HasValue ? timeTo(rig.DueIc.Value) : string.Empty;
-                return new TacSimPadAct(TacSimPadStep.Wait, string.Empty, string.Empty, $"Rig {rig.Slot} is {Doing(rig.Act)}{(time.Length > 0 ? $": {time}" : string.Empty)}.");
-            }
+            if (rig.AtWork)
+                return new TacSimPadAct(TacSimPadStep.Wait, string.Empty, string.Empty, $"{rig.Doing?.Line(rig.Slot, rigs.Clock.Now) ?? $"Rig {rig.Slot} unloads next"}.");
             string tv = $"+tv/{rig.Slot}";
             if (quest.MineDone) return new TacSimPadAct(TacSimPadStep.Recover, "Recover Rig", $"{tv} recover go");
             var scan = new TacSimPadAct(TacSimPadStep.Scan, rig.InBay ? "Launch and Scan" : "Scan Site", $"{tv} scan go");
@@ -102,21 +99,5 @@ namespace TacSim.UI
 
         private static string Ore(QuestSurfaceMiningStatus quest) =>
             quest.RecommendedFamily.Length == 0 ? "Ore" : char.ToUpperInvariant(quest.RecommendedFamily[0]) + quest.RecommendedFamily.Substring(1);
-
-        private static string Doing(string act)
-        {
-            switch (act)
-            {
-                case "launch": return "driving down the ramp";
-                case "recover": return "on its way into the bay";
-                case "scan": return "scanning";
-                case "sound": return "sounding";
-                case "drive": return "driving";
-                case "mine": return "drilling";
-                case "dump":
-                case "unload": return "unloading";
-                default: return "at work";
-            }
-        }
     }
 }

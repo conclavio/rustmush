@@ -100,6 +100,7 @@ namespace TacSim.UI
         public TacSimDisplayOptions DisplayOptions { get; private set; }
         public TacSimSolarSystemMap SolarMap { get; private set; }
         public TacSimGroundChartModal GroundChart { get; private set; }
+        public TacSimRigProgress RigProgress { get; private set; }
         public TacSimUnitFrames UnitFrames { get; private set; }
         public TacSimTacticalMinimap Minimap { get; private set; }
         public TacSimCharacterSheet CharacterSheet { get; private set; }
@@ -190,6 +191,7 @@ namespace TacSim.UI
                 sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen);
             CoopOffer.Follow(feeds);
             QuestJournal?.FollowFeeds(feeds);
+            RigProgress?.Step();
             BookedPassenger.Follow(feeds);
             // The loops of the other tabs go behind the filed plan too.
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
@@ -425,6 +427,7 @@ namespace TacSim.UI
         private Transform _quickActionsContainer;
         private readonly List<Action> _quickSlotActions = new List<Action>();
         private readonly List<string> _quickSlotLabels = new List<string>();
+        private readonly List<Button> _quickSlotButtons = new List<Button>();
         private GameObject _helmFlightBar;
         private Text _helmStatusLabel;
         private Text _holoModeBtnLabel;
@@ -1396,6 +1399,7 @@ namespace TacSim.UI
             _chatTabImages.Clear();
             _quickSlotActions.Clear();
             _quickSlotLabels.Clear();
+            _quickSlotButtons.Clear();
             _listingCardPool.Clear();
             _listingRowQuantities.Clear();
             _vendorHoldRowPool.Clear();
@@ -1447,6 +1451,10 @@ namespace TacSim.UI
 
             BuildActiveGameplayHud(canvasGo.transform);
             BuildLoginAndAvatarOverlay(canvasGo.transform);
+
+            // Before the windows, whose buttons it watches.
+            RigProgress = gameObject.GetComponent<TacSimRigProgress>() ?? gameObject.AddComponent<TacSimRigProgress>();
+            RigProgress.BuildUi(_hudRoot.transform, _uiFont);
 
             Overlays = gameObject.GetComponent<TacSimMissionOverlays>() ?? gameObject.AddComponent<TacSimMissionOverlays>();
             Overlays.BuildOverlays(_hudRoot.transform, _uiFont);
@@ -1596,6 +1604,7 @@ namespace TacSim.UI
                 _quickActionsStripPanel.SetActive(false);
             UnitFrames?.SetHiddenByHudPreset(_isCinematicHudActive);
             Minimap?.SetHiddenByHudPreset(_isCinematicHudActive);
+            if (RigProgress != null) RigProgress.IsHidden = _isCinematicHudActive;
             if (_cinematicRestoreChip != null)
                 _cinematicRestoreChip.SetActive(_isCinematicHudActive && !IsLoginOverlayVisible);
             RefreshQuestTopBadgeAndRoomBanner();
@@ -4922,8 +4931,13 @@ namespace TacSim.UI
             SetComposingState(false);
             // What the player typed is no press of a button.
             TacSimSecondPress.LetGo(line);
-            OnCommandSubmitted?.Invoke(line);
+            SendsTypedLine = true;
+            try { OnCommandSubmitted?.Invoke(line); }
+            finally { SendsTypedLine = false; }
         }
+
+        /// <summary>The command that goes out now is one that the player typed. The server answers it, also when it refuses it.</summary>
+        internal bool SendsTypedLine { get; private set; }
 
         public List<string> GetRecentCommsLogLines(int maxCount = 25)
         {
@@ -5250,7 +5264,7 @@ namespace TacSim.UI
 
         public bool TriggerQuickActionSlot(int slotIndex)
         {
-            if (slotIndex < 0 || slotIndex >= _quickSlotActions.Count)
+            if (slotIndex < 0 || slotIndex >= _quickSlotActions.Count || !_quickSlotButtons[slotIndex].interactable)
                 return false;
             _quickSlotActions[slotIndex]?.Invoke();
             return true;
@@ -5711,7 +5725,7 @@ namespace TacSim.UI
                 case "interior:bay":
                     AddPadActButton(onBridge: false);
                     AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
-                    if (!_boundTradeState.Rigs.NoneAboard) AddQuickBtn("Launch Rig", () => OnCommandSubmitted?.Invoke("surface:launch"));
+                    if (!_boundTradeState.Rigs.NoneAboard) AddQuickBtn("Launch Rig", () => OnCommandSubmitted?.Invoke("surface:launch"), rigOrder: "surface:launch");
                     AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
                     return true;
                 case "interior:bridge":
@@ -5900,10 +5914,7 @@ namespace TacSim.UI
             else if (Overlays != null && Overlays.IsArenaActionBarActive)
                 fired = Overlays.TriggerArenaActionSlot(slotIndex);
             else if (IsWalkQuickActionsVisible && slotIndex < _quickSlotActions.Count)
-            {
-                TriggerQuickActionSlot(slotIndex);
-                fired = true;
-            }
+                fired = TriggerQuickActionSlot(slotIndex);
 
             if (fired)
             {
@@ -6011,6 +6022,7 @@ namespace TacSim.UI
                 DestroySafe(_quickActionsContainer.GetChild(i).gameObject);
             _quickSlotActions.Clear();
             _quickSlotLabels.Clear();
+            _quickSlotButtons.Clear();
             HighlightedQuestQuickActionCount = 0;
 
             bool isShipDeck = normalizedKey.StartsWith("interior:", StringComparison.OrdinalIgnoreCase);
@@ -6058,7 +6070,7 @@ namespace TacSim.UI
                 }
                 AddQuickBtn("Stand Up", () => OnStandFromHelmRequested?.Invoke());
                 if (needsRigRecoveryNow)
-                    AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover);
+                    AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover, rigOrder: TacSimRecoverRig.Command);
                 else if (originRestockBlockedNow)
                     AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                 else if (hasStepAshoreNow)
@@ -6166,7 +6178,7 @@ namespace TacSim.UI
                     break;
                 case "room.c07_exchange":
                     if (needsRigRecoveryNow)
-                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover);
+                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover, rigOrder: TacSimRecoverRig.Command);
                     AddQuickBtn(questWantsTrade ? "[Q] Visual Trade Board" : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
                     // These open a window whose buttons ask for a second press, so a number key spends nothing (Q-53-7).
                     bool wantsLicense = QuestJournal != null && QuestJournal.Wants(TacSimQuestJournal.LicenseStep);
@@ -6260,7 +6272,7 @@ namespace TacSim.UI
                 case "interior:bay":
                     if (needsRigRecoveryNow)
                     {
-                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover);
+                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover, rigOrder: TacSimRecoverRig.Command);
                         AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
                     }
@@ -6296,7 +6308,7 @@ namespace TacSim.UI
                     break;
                 case "interior:bridge":
                     if (needsRigRecoveryNow)
-                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover);
+                        AddQuickBtn($"[!] Recover Rig {TacSimRecoverRig.Slot ?? 1}", () => OnCommandSubmitted?.Invoke(TacSimRecoverRig.Command), tone: QuickActionTone.Recover, rigOrder: TacSimRecoverRig.Command);
                     else if (originRestockBlockedNow)
                         AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                     else if (stepAshoreReasonNow != DockedStepAshoreReason.None)
@@ -6543,6 +6555,7 @@ namespace TacSim.UI
                 _boundTradeState.OnTradeDeltasDetected -= HandleBoundTradeDeltasDetected;
             }
             _boundTradeState = state;
+            RigProgress?.BindTradeState(state);
             QuestJournal?.BindTradeState(state);
             Overlays?.BindTradeState(state);
             GroundChart?.BindTradeState(state);
@@ -10378,7 +10391,8 @@ namespace TacSim.UI
             _sailingTextScrollViewportRect.offsetMax = new Vector2(0f, -(height + 12f));
         }
 
-        private void AddQuickBtn(string label, Action onClick, bool isQuestHighlight = false, QuickActionTone tone = QuickActionTone.Default)
+        /// <param name="rigOrder">The order of a rig that it gives, if it gives one.</param>
+        private void AddQuickBtn(string label, Action onClick, bool isQuestHighlight = false, QuickActionTone tone = QuickActionTone.Default, string rigOrder = null)
         {
             int slotNum = _quickSlotActions.Count + 1;
             _quickSlotActions.Add(onClick);
@@ -10419,6 +10433,8 @@ namespace TacSim.UI
                 SetRect(badge.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(4f, -15f), new Vector2(18f, -1f));
                 btn.GetComponentInChildren<Text>().rectTransform.offsetMin = new Vector2(14f, 2f);
             }
+            _quickSlotButtons.Add(btn);
+            if (rigOrder != null) RigProgress.Watch(btn, () => Overlays.SurfaceLine(rigOrder) ?? rigOrder);
         }
 
         public void CloseDetailModal(bool cancelServerRequest = true)

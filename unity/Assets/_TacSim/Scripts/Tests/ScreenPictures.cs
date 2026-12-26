@@ -44,6 +44,12 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "main-log", At = "StationWalk", Words = "The quote board flickers." },
             new ScreenPicture { Id = "main-bridge", Room = "bridge", At = "ShipInteriorWalk", Words = "The helm is on the left" },
             new ScreenPicture { Id = "main-under-way", Room = "underWay", Before = OnTheFirstLeg, At = "ShipInteriorWalk", Words = "The helm is on the left" },
+            new ScreenPicture
+            {
+                Id = "rig-progress", Room = "bridge", At = "ShipInteriorWalk", Words = "Rig 1: Mining carbon ore, cycle 2 of 4",
+                // With a map of the site the client shows the ground, and the picture is of the deck.
+                Before = stage => stage.Server.Frames.Remove("site.map"), Go = Ways(TwoRigsAtWork),
+            },
             new ScreenPicture { Id = "main-simulator", Room = "simulator", At = "StationWalk", Words = "Eight pods stand in two rows" },
             new ScreenPicture
             {
@@ -80,6 +86,19 @@ namespace TacSim.Tests
             new ScreenPicture { Id = "quests-log", At = "quests", Words = "GUIDED CORRIDOR TOUR", Go = Ways(Press("[J]")) },
             new ScreenPicture { Id = "quests-offer", At = "quest", Words = "REQUIREMENTS", Go = Ways(Press("[!] Yusra")) },
         };
+
+        /// <summary>The player stands in the bay of their ship on a landing pad. One rig drills, and the other unloads.</summary>
+        internal static void TwoRigsAtWork(ScreenStage stage)
+        {
+            var bay = stage.Parts["rooms"]["bridge"].Clone();
+            bay["name"] = JsonNode.FromString("Salt Moth — Vehicle Bay");
+            bay["ambient"]["ic_time"] = JsonNode.Parse(@"{""unix"":10600,""hour"":14,""minute"":20,""season"":""spring"",""time_of_day"":""day""}");
+            bay["ambient"]["tacsim"].MergeObjectDelta(JsonNode.Parse(
+                @"{""unit"":""tacsim.unit.dray_p"",""room"":""bay"",""class"":""Dray-P"",""port"":""ahuna_port"",""settled_pad"":true,""rigs"":[{""slot"":1,""state"":""out""},{""slot"":2,""state"":""bay""}]}"));
+            stage.Tell("room", bay);
+            stage.Push("tv.status", TacSimRigProgressTests.Status(1, "out", TacSimRigProgressTests.Cycle, hull: 200));
+            stage.Push("tv.status", TacSimRigProgressTests.Status(2, "bay", @"{""kind"":""unload"",""started_ic"":10300,""due_ic"":10900}", hull: 200));
+        }
 
         /// <summary>The ship of the player is on her way, as `voyage_strip.json` has it.</summary>
         private static void OnTheFirstLeg(ScreenStage stage)

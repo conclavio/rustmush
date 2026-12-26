@@ -1736,9 +1736,8 @@ namespace TacSim.World
                 {
                     // On a pad the ship is docked too, and nobody steps out.
                     TacSimTradeAndShipState.VenueNamed(rv.TacSim.Port, out string port);
-                    _airlockLeaveInteractable.promptTitle = "Outer lock sealed";
-                    _airlockLeaveInteractable.promptSubtitle = $"You are on the pad{(port.Length > 0 ? $" at {port}" : string.Empty)}. The crew stays aboard." +
-                        (Template.Compartments.ContainsKey("bay") ? " Work the rig from the vehicle bay." : string.Empty);
+                    _airlockLeaveInteractable.promptTitle = TacSim.UI.TacSimPadRule.LockTitle;
+                    _airlockLeaveInteractable.promptSubtitle = TacSim.UI.TacSimPadRule.LockLine(port, Template.Compartments.ContainsKey("bay"));
                     _airlockLeaveInteractable.commandOrKey = string.Empty;
                 }
                 else

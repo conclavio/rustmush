@@ -6,6 +6,7 @@
   { "id": "main-log", "title": "The main screen: the room, the log and the input line", "group": "Main screen", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "main-bridge", "title": "The main screen aboard a ship at her berth", "group": "Main screen", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "main-under-way", "title": "The main screen aboard a ship on her way", "group": "Main screen", "clients": { "web": true, "terminal": true, "unity": true } },
+  { "id": "rig-progress", "title": "Two rigs at work: a bar for each, aboard their ship", "group": "Main screen", "clients": { "web": "the web has no picture of it yet", "terminal": "the terminal has no picture of it yet", "unity": true } },
   { "id": "main-simulator", "title": "The main screen in the lobby of the simulator", "group": "Main screen", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "main-input", "title": "A line that is being typed", "group": "Main screen", "clients": { "web": true, "terminal": true, "unity": true } },
   { "id": "main-palette", "title": "The palette, just opened", "group": "Main screen", "clients": { "web": true, "terminal": true, "unity": true } },

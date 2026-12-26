@@ -428,18 +428,15 @@ namespace TacSim.UI
         private readonly TacSimRigBoard _ownRigs = new TacSimRigBoard();
         private TacSimRigBoard Rigs => _boundTradeState?.Rigs ?? _ownRigs;
         private SurfaceMiningController _surface;
-        /// <summary>The clock of the game, in its seconds, or null while nobody has said.</summary>
-        private Func<double?> _icNow = () => null;
 
-        public void BindSurface(SurfaceMiningController surface, Func<double?> icNow)
+        public void BindSurface(SurfaceMiningController surface)
         {
             if (_surface != null) _surface.OnSurfaceTelemetryChanged -= TellPadAct;
             _surface = surface;
             if (_surface != null) _surface.OnSurfaceTelemetryChanged += TellPadAct;
-            _icNow = icNow;
         }
 
-        /// <summary>Reads a rig from a `tv.status` frame. The server sends one only when a rig changes.</summary>
+        /// <summary>Reads a rig from a `tv.status` frame. The server sends one each time that a rig changes.</summary>
         public void ObserveRigStatus(JsonNode frame)
         {
             if (frame == null || !frame.IsObject || !frame["rig"]["slot"].IsNumber) return;
@@ -450,16 +447,15 @@ namespace TacSim.UI
         /// <summary>Reads from a `site.map` frame what each rig does.</summary>
         public void ObserveSiteRigs(JsonNode frame)
         {
-            var rows = frame["site"]["rigs"].AsArray();
-            if (rows == null) return;
-            Rigs.ReadMap(rows);
+            if (!frame["site"].IsObject) return;
+            Rigs.ReadMap(frame["site"]);
             ShowRigs();
         }
 
-        /// <summary>The rigs of a room frame, or null when the room does not say.</summary>
-        public void ObserveRoomRigs(IReadOnlyList<(int Slot, string State)> rigs)
+        /// <summary>The rigs of a room frame, or null when the room does not say, and the ship of that room.</summary>
+        public void ObserveRoomRigs(IReadOnlyList<(int Slot, string State)> rigs, string hull = "")
         {
-            Rigs.ReadRoom(rigs);
+            Rigs.ReadRoom(rigs, hull);
             ShowRigs();
         }
 
@@ -469,6 +465,13 @@ namespace TacSim.UI
             MarkRigOut(LatestPanel);
             SyncStructuredTrackerCard();
             TellPadAct();
+        }
+
+        /// <summary>This button brings the rig home when the quest wants that, and waits while the rig is at work.</summary>
+        private void WatchRecover(Button button, Func<MushActiveQuest> quest)
+        {
+            var rigs = GetComponent<TacSimRigProgress>();
+            if (rigs != null) rigs.Watch(button, () => quest() is { } one && QuestNeedsRigRecovery(one) ? TacSimRecoverRig.Command : string.Empty);
         }
 
         /// <summary>The act on the pad that every window has drawn.</summary>
@@ -502,7 +505,7 @@ namespace TacSim.UI
             act = !Rigs.IsKnown
                 ? new TacSimPadAct(TacSimPadStep.Wait, string.Empty, string.Empty)
                 : TacSimPadRule.Next(mining, Rigs, _surface != null ? _surface.QuestReadings() : null,
-                    TacSimPassages.Command(_boundTradeState, "+ship/plan", HomeOf(quest)), TimeTo);
+                    TacSimPassages.Command(_boundTradeState, "+ship/plan", HomeOf(quest)));
             return true;
         }
 
@@ -522,14 +525,6 @@ namespace TacSim.UI
 
         private static string HomeOf(MushActiveQuest quest) =>
             InferStationPortFromRoomEntry(quest.Checkpoints.Select(cp => cp.RoomEntry).LastOrDefault(room => !string.IsNullOrEmpty(room))) ?? "ceres";
-
-        private string TimeTo(long ic)
-        {
-            double? now = _icNow();
-            if (now == null) return string.Empty;
-            long left = (long)Math.Ceiling((ic - now.Value) / TacSimVoidOffer.IcRate);
-            return left > 0 ? $"{TacSimTradeAndShipState.FormatRealCountdown(left)} left" : "done in a moment";
-        }
 
         /// <summary>
         /// The landing site of a mining quest: the first one that its steps name, done or not. A quest that was accepted before
@@ -1796,6 +1791,7 @@ namespace TacSim.UI
 
             _qNextBtn = CreateButton(_questStructActions.transform, "NEXT QUEST ▸", new Color(0.14f, 0.28f, 0.40f), CycleSelectedJournalQuest);
             _qPrimaryBtn = CreateLabeledButton(_questStructActions.transform, "ACCEPT / VERIFY", new Color(0.66f, 0.46f, 0.12f), TriggerJournalPrimaryAction, out _qPrimaryLbl);
+            WatchRecover(_qPrimaryBtn, () => ActiveQuestSubTab == "active" && LatestPanel?.Active.Count > 0 ? LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count] : null);
             _qPrefillBtn = CreateLabeledButton(_questStructActions.transform, "PREFILL CMD", new Color(0.22f, 0.46f, 0.24f), () => TriggerJournalSuggestedPrefill(), out _qPrefillLbl);
             _qPrefillBtn.gameObject.SetActive(false);
             _qWayfinderBtn = CreateButton(_questStructActions.transform, "WAYFINDER ROUTE", new Color(0.12f, 0.44f, 0.56f), TriggerJournalWayfinder);
@@ -1866,6 +1862,7 @@ namespace TacSim.UI
             hlg.childForceExpandWidth = true;
 
             _dlgPrimaryBtn = CreateLabeledButton(btnRow.transform, "ACCEPT QUEST", new Color(0.72f, 0.50f, 0.12f), () => TriggerPrimaryDialogAction(), out _dlgPrimaryLbl);
+            WatchRecover(_dlgPrimaryBtn, () => LatestPanel != null ? FindActiveByKey(DialogQuestKey) : null);
             _dlgWayfinderBtn = CreateButton(btnRow.transform, "WAYFINDER", new Color(0.14f, 0.44f, 0.56f), TriggerDialogWayfinder);
             _dlgCycleBtn = CreateLabeledButton(btnRow.transform, "OTHER QUEST", new Color(0.16f, 0.28f, 0.42f), CycleNpcDialogQuest, out _dlgCycleLbl);
             _dlgAbandonBtn = CreateLabeledButton(btnRow.transform, "ABANDON", new Color(0.46f, 0.16f, 0.18f), () => AbandonDialogQuest(), out _dlgAbandonLbl);
@@ -3257,6 +3254,7 @@ namespace TacSim.UI
         public void ResetSessionState()
         {
             Rigs.ReadRoom(null);
+            Rigs.Clock.Clear();
             _padActTold = string.Empty;
             _shownRoomEntry = string.Empty;
             _waitsForRig = false;
