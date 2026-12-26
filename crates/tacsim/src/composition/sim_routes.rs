@@ -253,6 +253,7 @@ impl CarrierHooks for TacsimCarrierHooks {
             && def.site.is_some()
         {
             let entry = map.entry.clone();
+            crate::port::voyage::tell_landed_rig(ctx, hull);
             match crate::surface::hull_home(ctx.w, hull) {
                 Some((site, ramp)) => crate::surface::want_home(ctx.w, &site, ramp),
                 None => crate::surface::want_site_ground(ctx.w, &entry),
