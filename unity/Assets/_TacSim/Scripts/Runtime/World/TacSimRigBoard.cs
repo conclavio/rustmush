@@ -6,7 +6,8 @@ namespace TacSim.World
 {
     /// <summary>
     /// What this client knows of the rigs of the ship where the player is aboard. A room frame says where each one is, to
-    /// whoever commands her, and replaces what was known. A later `tv.status` says it of one of them.
+    /// whoever commands her, and replaces what was known. A later `tv.status` says it of one of them. Only the map of a site
+    /// says that a scan, a sounding or an unloading has begun.
     /// </summary>
     public sealed class TacSimRigBoard
     {
@@ -53,8 +54,21 @@ namespace TacSim.World
             IsKnown = true;
             var of = Of(rig.Int("slot", 0));
             of.State = state;
+            ReadAct(of, rig);
+        }
+
+        /// <summary>The `site.rigs` of a `site.map` frame: what each rig does now. It does not say where a rig is that is not known.</summary>
+        public void ReadMap(IEnumerable<JsonNode> rows)
+        {
+            foreach (var row in rows)
+                if (_rigs.TryGetValue(row.Int("slot", 0), out var rig)) ReadAct(rig, row);
+        }
+
+        private static void ReadAct(Rig of, JsonNode rig)
+        {
             var act = rig["act"].IsObject ? rig["act"] : rig["run"];
-            string kind = !act.IsObject ? string.Empty : rig["act"].IsObject ? act.Str("kind", string.Empty) : "mine";
+            // A rig with ore that came into the bay unloads next, and she does not lift before that.
+            string kind = rig["act"].IsObject ? act.Str("kind", string.Empty) : act.IsObject ? "mine" : rig.Str("queued", string.Empty).Length > 0 ? "unload" : string.Empty;
             if (of.Act.Length > 0 && kind != of.Act) of.LastAct = of.Act;
             of.Act = kind;
             of.DueIc = act.IsObject && act["due_ic"].IsNumber ? act.Long("due_ic") : (long?)null;

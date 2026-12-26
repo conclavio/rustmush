@@ -353,6 +353,24 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void SheDoesNotFlyHomeWhileTheRigUnloads()
+        {
+            OnThePad((1, "out"));
+            Journal.ApplyQuestsPanel(PanelOf(Mining, 3));
+            _icNow = 10;
+            TacSimPadAct Act() => Journal.TryGetPadAct(out var act) ? act : default;
+            Status("bay", @"{ ""kind"": ""unload"", ""due_ic"": 5 }");
+            Assert.AreEqual((TacSimPadStep.Wait, string.Empty, "Rig 1 is unloading: done in a moment."), (Act().Step, Act().Command, Act().Words));
+            Status("bay");
+            Assert.AreEqual("Fly Home", Act().Label);
+            // The rig is in, and its ore waits for the same.
+            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": ""Unloads its hopper into the hold next."" }] } }"));
+            Assert.AreEqual("Rig 1 is unloading.", Act().Words);
+            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": null }] } }"));
+            Assert.AreEqual("Fly Home", Act().Label);
+        }
+
+        [Test]
         public void NobodyHearsOfRigsThatTheRoomDoesNotSay()
         {
             var said = MushProtocol.ParseRoomView(JsonNode.Parse(@"{ ""id"": ""#4"", ""ambient"": { ""tacsim"": { ""mode"": ""interior"", ""settled_pad"": true, ""rigs"": [{ ""slot"": 2, ""state"": ""parked"" }] } } }"));
@@ -554,6 +572,57 @@ namespace TacSim.Tests
             Assert.IsNull(_coord.SurfaceStage.QuestReadings(), "she left the site");
             Aboard("bay", "pad", rigs: "[]");
             CollectionAssert.IsEmpty(Asked(), "without a rig there is no map");
+        }
+
+        /// <summary>The server sends no `tv.status` when a scan or a sounding begins. The map says it, also after a new login.</summary>
+        [Test]
+        public void TheMapSaysThatAScanOrASoundingHasBegun()
+        {
+            OpenClient();
+            _server.Deliver("hello", @"{""proto"":1,""server"":""test"",""features"":[],""panels"":[""site.map""]}");
+            Aboard("bay", "pad");
+            void Steps(int met) => _coord.Hud.QuestJournal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, met));
+            Steps(0);
+            string Next() => _coord.Hud.QuestJournal.TryGetPadAct(out var act) ? act.Label + act.Words : null;
+            bool Asked()
+            {
+                _server.Pass(0);
+                bool asked = _server.Asked.Any(ask => ask.StartsWith("site.map"));
+                _server.Asked.Clear();
+                return asked;
+            }
+            // The answer goes to the request, as on the wire.
+            void Map(string act, string family = "carbon") => _server.Reply(99, JsonNode.Parse($@"{{ ""t"": ""panel"", ""d"": {{ ""feed"": ""site.map"", ""kind"": ""keyframe"", ""data"": {{ ""width"": 2, ""height"": 2,
+                ""rows"": [[["","", 2]], [["","", 2]]], ""you"": null, ""site"": {{ ""view"": ""drive"", ""family_word"": ""{family}"", ""addressed"": 1, ""readings"": [],
+                ""grid"": {{ ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 }}, ""rigs"": [{{ ""slot"": 1, ""act"": {act}, ""run"": null, ""queued"": null }}] }} }} }} }}"));
+            void Begins(string line, string kind)
+            {
+                Asked();
+                _coord.SimulateServerSystemLineForTests(line);
+                Assert.IsTrue(Asked(), line);
+                Map($@"{{ ""kind"": ""{kind}"", ""due_ic"": 900 }}");
+                _server.Client.PumpMainThread();
+            }
+            Map("null");
+            _server.Client.PumpMainThread();
+            StringAssert.StartsWith("Launch and Scan", Next());
+            Begins("Rig 1 starts down the stern ramp to scan: done IC 12:00.", "scan");
+            StringAssert.StartsWith("Rig 1 is scanning", Next());
+            _coord.SurfaceStage.SetOreFamilyFilter("metals");
+            _server.Panel("tv.status", "keyframe", JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }"));
+            Assert.IsTrue(Asked(), "once more when it has ended");
+            Steps(1);
+            StringAssert.StartsWith("Drive On and Scan", Next());
+            Begins("Rig 1 starts its sounding: done IC 12:20.", "sound");
+            StringAssert.StartsWith("Rig 1 is sounding", Next());
+
+            // Two answers that wait together are both read, and the map of the ore that the player looks at is drawn.
+            Assert.IsNull(_coord.SurfaceStage.TerrainGrid);
+            Map("null", "metals");
+            Map(@"{ ""kind"": ""sound"", ""due_ic"": 900 }");
+            _server.Client.PumpMainThread();
+            Assert.IsNotNull(_coord.SurfaceStage.TerrainGrid);
+            StringAssert.StartsWith("Rig 1 is sounding", Next());
         }
 
         /// <summary>The server says that she has settled a moment after the crew hears it, and from then on nothing says that she is due.</summary>

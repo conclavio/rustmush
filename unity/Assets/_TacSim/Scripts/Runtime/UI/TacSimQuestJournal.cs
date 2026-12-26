@@ -443,6 +443,15 @@ namespace TacSim.UI
             ShowRigs();
         }
 
+        /// <summary>Reads from a `site.map` frame what each rig does.</summary>
+        public void ObserveSiteRigs(JsonNode frame)
+        {
+            var rows = frame["site"]["rigs"].AsArray();
+            if (rows == null) return;
+            Rigs.ReadMap(rows);
+            ShowRigs();
+        }
+
         /// <summary>The rigs of a room frame, or null when the room does not say.</summary>
         public void ObserveRoomRigs(IReadOnlyList<(int Slot, string State)> rigs)
         {

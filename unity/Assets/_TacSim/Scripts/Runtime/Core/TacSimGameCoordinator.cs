@@ -6354,6 +6354,8 @@ namespace TacSim.Core
 
             // What another person wrote stays off the walls: it can be a letter.
             if (playerText) return;
+            // The answer to each order of a rig begins so. No `tv.status` says that a scan or a sounding has begun, and the map does.
+            if (plainLine != null && plainLine.StartsWith("Rig ", StringComparison.Ordinal)) AskQuestReadings();
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
         }
@@ -6619,6 +6621,7 @@ namespace TacSim.Core
                     if (SurfaceStage != null && (!SurfaceStage.RigOnGround || SurfaceStage.ActiveOreFamily != SurfaceStage.QuestTargetFamily)) AskQuestReadings();
                     break;
                 case "site.map":
+                    if (data != null && data.IsObject) Hud?.QuestJournal?.ObserveSiteRigs(data);
                     if (SurfaceStage != null && data != null && data.IsObject && SurfaceStage.TakeQuestReadings(data)) break;
                     if (SurfaceStage != null && data != null && data.IsObject && data["rows"].IsArray)
                     {

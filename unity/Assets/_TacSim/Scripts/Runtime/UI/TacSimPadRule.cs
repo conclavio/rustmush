@@ -59,7 +59,8 @@ namespace TacSim.UI
         public static TacSimPadAct Next(QuestSurfaceMiningStatus quest, TacSimRigBoard rigs, TacSimSiteReadings site, string home, System.Func<long, string> timeTo)
         {
             if (rigs.NoneAboard && !quest.MineDone) return new TacSimPadAct(TacSimPadStep.FlyHome, "Fly Home for a Rig", home, NoRigLine);
-            var rig = quest.MineDone ? rigs.ToRecover : WorkingRig(rigs, site);
+            // She lifts for no errand while a rig is at work, in the bay too.
+            var rig = rigs.Rigs.FirstOrDefault(one => one.Act.Length > 0) ?? (quest.MineDone ? rigs.ToRecover : WorkingRig(rigs, site));
             if (rig == null) return new TacSimPadAct(TacSimPadStep.FlyHome, "Fly Home", home);
             if (rig.Act.Length > 0)
             {
@@ -93,8 +94,7 @@ namespace TacSim.UI
         private static TacSimRigBoard.Rig WorkingRig(TacSimRigBoard rigs, TacSimSiteReadings site)
         {
             var able = rigs.Rigs.Where(rig => rig.InBay || rig.State == "out").ToList();
-            return able.FirstOrDefault(rig => rig.Act.Length > 0)
-                ?? able.FirstOrDefault(rig => site != null && rig.Slot == site.Slot)
+            return able.FirstOrDefault(rig => site != null && rig.Slot == site.Slot)
                 ?? able.FirstOrDefault(rig => !rig.InBay)
                 ?? able.FirstOrDefault()
                 ?? rigs.Rigs.FirstOrDefault();
