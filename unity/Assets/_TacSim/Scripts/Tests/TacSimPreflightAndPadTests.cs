@@ -384,8 +384,26 @@ namespace TacSim.Tests
             Map("carbon", "C118 rich 10");
             Assert.AreEqual("C118", _surface.QuestReadings().NearestPocket.Value.Target);
             Assert.AreEqual("metals", _surface.ActiveOreFamily);
+            // Such a frame is not drawn over the ore that the player looks at, and one of that ore is.
+            var frame = JsonNode.Parse(@"{ ""you"": [1, 1], ""site"": { ""family_word"": ""carbon"", ""readings"": [] } }");
+            Assert.IsTrue(_surface.TakeQuestReadings(frame));
+            _surface.SetOreFamilyFilter("carbon");
+            Assert.IsFalse(_surface.TakeQuestReadings(frame));
             _surface.ForgetSite();
             Assert.IsNull(_surface.QuestReadings());
+        }
+
+        /// <summary>The studio writes the two kinds back with nothing beside them, and counts them as work in the field.</summary>
+        [Test]
+        public void TheStudioKeepsTheObjectivesOfTheFitOut()
+        {
+            var doc = JsonNode.Parse(File.ReadAllText(TacSimDeadControlTests.RepoPath("crates/tacsim/content/quests/guided_onboarding.json")));
+            var quest = TacSimContentStudioModel.ExtractQuestModels(doc).Single(one => one.EntryId == FitOut);
+            quest.Title = "Fit Out";
+            foreach (var step in quest.Checkpoints) CollectionAssert.Contains(TacSimContentStudioModel.ValidObjectiveKinds, step.Objective.Kind);
+            var written = TacSimContentStudioModel.ApplyQuestModelToDoc(doc, quest)["entries"][FitOut]["def"]["checkpoints"].AsArray();
+            Assert.AreEqual(@"{""kind"":""prospecting_license""}", written[0]["objective"].ToJson());
+            Assert.AreEqual(@"{""kind"":""rig_aboard""}", written[1]["objective"].ToJson());
         }
 
         [Test]

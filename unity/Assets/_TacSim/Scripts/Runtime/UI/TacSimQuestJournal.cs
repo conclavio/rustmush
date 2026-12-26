@@ -421,7 +421,7 @@ namespace TacSim.UI
             }
         }
 
-        private TacSimRigBoard _ownRigs = new TacSimRigBoard();
+        private readonly TacSimRigBoard _ownRigs = new TacSimRigBoard();
         private TacSimRigBoard Rigs => _boundTradeState?.Rigs ?? _ownRigs;
         private SurfaceMiningController _surface;
         /// <summary>The clock of the game, in its seconds, or null while nobody has said.</summary>
@@ -493,9 +493,6 @@ namespace TacSim.UI
             return true;
         }
 
-        /// <summary>What comes next, for a window with a line for it.</summary>
-        public string PrepLine(QuestSurfaceMiningStatus mining) => TryGetPadAct(out var act) ? act.Words : mining.FormatPrepHintLine();
-
         /// <summary>The same of the tracked quest, or else of the first one that is about a site.</summary>
         public bool TryGetPadAct(out TacSimPadAct act)
         {
@@ -506,6 +503,9 @@ namespace TacSim.UI
                 if (TryGetPadAct(quest, out act)) return true;
             return false;
         }
+
+        /// <summary>What comes next, for a window with a line for it.</summary>
+        public string PrepLine(QuestSurfaceMiningStatus mining) => TryGetPadAct(out var act) ? act.Words : mining.FormatPrepHintLine();
 
         private static string HomeOf(MushActiveQuest quest) =>
             InferStationPortFromRoomEntry(quest.Checkpoints.Select(cp => cp.RoomEntry).LastOrDefault(room => !string.IsNullOrEmpty(room))) ?? "ceres";
@@ -3529,6 +3529,7 @@ namespace TacSim.UI
 
         private void SyncStructuredTrackerCard()
         {
+            _waitsForRig = false;
             if (_manualPinActive || LatestPanel == null) return;
             bool hasTour = TryGetGuidedTourProgress(out int tourDone, out int tourTotal, out _, out bool tourAllDone);
             var active = FindActiveByKey(TrackedQuestKey) ?? (LatestPanel.Active.Count > 0 ? LatestPanel.Active[0] : null);

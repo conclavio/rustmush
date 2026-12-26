@@ -625,7 +625,7 @@ namespace TacSim.UI
         {
             if (kind == "trade" || kind == "market_purchase" || kind == "market_sale" || kind == "passenger")
                 return "trade";
-            if (kind == "surface_mine" || kind == "ship_refit")
+            if (kind == "surface_mine" || kind == "ship_refit" || kind == "prospecting_license" || kind == "rig_aboard")
                 return "field_industry";
             if (kind == "survey_commission" || kind == "survey")
                 return "survey";
