@@ -953,13 +953,10 @@ pub fn resolve_unambiguous_npc_address_name(target: &str, room_actor_names: &[St
 }
 
 /// Wave 213: Builds or cleanly swaps a `say <Npc>, ...` composer prefill without dropping typed speech.
+/// It has the full name: only by that does the server tell that the person left while the player typed.
 #[must_use]
-pub fn apply_npc_address_prefill(
-    current_input: &str,
-    target: &str,
-    room_actor_names: &[String],
-) -> String {
-    let addr = resolve_unambiguous_npc_address_name(target, room_actor_names);
+pub fn apply_npc_address_prefill(current_input: &str, target: &str) -> String {
+    let addr = primary_actor_name(target);
     if addr.is_empty() {
         return "say ".to_string();
     }
@@ -978,10 +975,12 @@ pub fn apply_npc_address_prefill(
         if after_say.is_empty() {
             return prefix;
         }
+        // A name can have a nickname in quotes; a separator inside quoted speech ends no name.
         if let Some(sep) = after_say.find([',', ':'])
             && sep > 0
             && sep <= 64
-            && !after_say[..sep].contains('"')
+            && !after_say.starts_with('"')
+            && after_say[..sep].matches('"').count().is_multiple_of(2)
         {
             let remainder = after_say[sep + 1..].trim_start();
             return if remainder.is_empty() {
@@ -6730,8 +6729,6 @@ impl PortWalkState {
                     }
                 }
                 Key::Char('t' | 'T') => {
-                    let room_names: Vec<String> =
-                        self.actors.iter().map(|a| a.name.clone()).collect();
                     let target = if self.selected_npc_name.is_empty() {
                         self.actors
                             .first()
@@ -6740,7 +6737,7 @@ impl PortWalkState {
                     } else {
                         self.selected_npc_name.as_str()
                     };
-                    let prefill = apply_npc_address_prefill("", target, &room_names);
+                    let prefill = apply_npc_address_prefill("", target);
                     self.push_drawer_log(format!("[TALK] Prefilled `{prefill}` into composer."));
                     self.close_drawer();
                     out.prefill_input = Some(prefill);
@@ -6750,13 +6747,7 @@ impl PortWalkState {
                         let cmd = if self.selected_npc_name.is_empty() {
                             format!("say {question}")
                         } else {
-                            let room_names: Vec<String> =
-                                self.actors.iter().map(|a| a.name.clone()).collect();
-                            let addr = resolve_unambiguous_npc_address_name(
-                                &self.selected_npc_name,
-                                &room_names,
-                            );
-                            format!("say {addr}, {question}")
+                            apply_npc_address_prefill(question, &self.selected_npc_name)
                         };
                         out.commands.push(cmd);
                     }
@@ -18262,19 +18253,22 @@ mod tests {
         );
         assert_eq!(
             apply_npc_address_prefill(
-                "say Rosalind, how do I sell ore?",
-                "Margit Søndergaard-Achebe",
-                &cast
+                "say Yusra \"Ma\" Petrossian, how do I sell ore?",
+                "Margit Søndergaard-Achebe"
             ),
-            "say Margit, how do I sell ore?"
+            "say Margit Søndergaard-Achebe, how do I sell ore?"
         );
         assert_eq!(
-            apply_npc_address_prefill("+market/list", "Rosalind Qureshi-Mbeki", &cast),
-            "say Rosalind, "
+            apply_npc_address_prefill("say \"Hi\" they said, and left", "Rosalind Qureshi-Mbeki"),
+            "say Rosalind Qureshi-Mbeki, \"Hi\" they said, and left"
         );
         assert_eq!(
-            apply_npc_address_prefill("鉱石です", "Rosalind Qureshi-Mbeki", &cast),
-            "say Rosalind, 鉱石です"
+            apply_npc_address_prefill("+market/list", "Rosalind Qureshi-Mbeki"),
+            "say Rosalind Qureshi-Mbeki, "
+        );
+        assert_eq!(
+            apply_npc_address_prefill("鉱石です", "Rosalind Qureshi-Mbeki"),
+            "say Rosalind Qureshi-Mbeki, 鉱石です"
         );
         let nobody = PortWalkState::new();
         assert_eq!(
@@ -18342,12 +18336,22 @@ mod tests {
             "Talk drawer must render quick-address chips with thinking pulse: {rendered}"
         );
 
+        let out = st.handle_key(Key::Enter, false, false, &[], now);
+        let question = NPC_TOPICS[0].1;
+        assert_eq!(
+            out.commands,
+            [format!("say Margit Søndergaard-Achebe, {question}")]
+        );
+
         let out = st.handle_key(Key::Char('t'), false, false, &[], now);
         assert!(
             out.commands.is_empty(),
             "t quick-address must prefill, never auto-send"
         );
-        assert_eq!(out.prefill_input.as_deref(), Some("say Margit, "));
+        assert_eq!(
+            out.prefill_input.as_deref(),
+            Some("say Margit Søndergaard-Achebe, ")
+        );
         assert!(!st.drawer_open());
     }
 
