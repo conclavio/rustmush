@@ -1931,13 +1931,10 @@ export function resolveUnambiguousNpcAddressName(
 
 /**
  * Wave 213: Prefills or swaps a `say <Npc>, ...` line cleanly without losing already-typed speech.
+ * It has the full name: only by that does the server tell that the person left while the player typed.
  */
-export function applyNpcAddressPrefill(
-  currentInput: string,
-  targetName: string,
-  roomActorNames: readonly string[],
-): string {
-  const addr = resolveUnambiguousNpcAddressName(targetName, roomActorNames);
+export function applyNpcAddressPrefill(currentInput: string, targetName: string): string {
+  const addr = primaryActorName(targetName);
   if (!addr) return "say ";
   const prefix = `say ${addr}, `;
   const trimmed = (currentInput ?? "").trimStart();
@@ -1946,7 +1943,8 @@ export function applyNpcAddressPrefill(
   if (trimmed.toLowerCase().startsWith("say ")) {
     const afterSay = trimmed.slice(4).trimStart();
     if (!afterSay) return prefix;
-    const sepMatch = /^[^",:]{1,64}[,:]\s*(.*)$/.exec(afterSay);
+    // A name can have a nickname in quotes; a separator inside quoted speech ends no name.
+    const sepMatch = /^[^",:]{1,64}(?:"[^",:]*"[^",:]*)?[,:]\s*(.*)$/.exec(afterSay);
     if (sepMatch) {
       const remainder = sepMatch[1]?.trimStart() ?? "";
       return remainder ? `${prefix}${remainder}` : prefix;
@@ -1981,9 +1979,9 @@ export function extractActiveRoomNpcChips(
   dormantNpcIds: ReadonlySet<string> | undefined | null,
   playerIds: ReadonlySet<string> | undefined | null,
   maxChips = 4,
-): { chips: RoomNpcAddressChip[]; allActorNames: string[] } {
+): { chips: RoomNpcAddressChip[] } {
   if (!contents || contents.length === 0 || !npcIds || npcIds.size === 0) {
-    return { chips: [], allActorNames: [] };
+    return { chips: [] };
   }
   const allActorNames: string[] = [];
   const activeNpcNames: string[] = [];
@@ -2009,7 +2007,7 @@ export function extractActiveRoomNpcChips(
     fullName,
     shortName: resolveUnambiguousNpcAddressName(fullName, allActorNames),
   }));
-  return { chips, allActorNames };
+  return { chips };
 }
 
 // ── Wave L: In-Transit Living Bridge Light-Delay Relay Lag Telemetry ──────────

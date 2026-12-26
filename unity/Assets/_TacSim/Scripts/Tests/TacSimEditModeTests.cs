@@ -27469,11 +27469,14 @@ namespace TacSim.Tests
 
                 // Smart prefix swap preserves already-typed question
                 Assert.AreEqual(
-                    "say Margit, how do I sell ore?",
-                    TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("say Rosalind, how do I sell ore?", "Margit Søndergaard-Achebe", roomCast));
+                    "say Margit Søndergaard-Achebe, how do I sell ore?",
+                    TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("say Yusra \"Ma\" Petrossian, how do I sell ore?", "Margit Søndergaard-Achebe"));
                 Assert.AreEqual(
-                    "say Rosalind, ",
-                    TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("+market/list", "Rosalind Qureshi-Mbeki", roomCast));
+                    "say Rosalind Qureshi-Mbeki, ",
+                    TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("+market/list", "Rosalind Qureshi-Mbeki"));
+                Assert.AreEqual(
+                    "say Rosalind Qureshi-Mbeki, \"Hi\" they said, and left",
+                    TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("say \"Hi\" they said, and left", "Rosalind Qureshi-Mbeki"));
 
                 var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
                 hud.BuildHud();
@@ -27489,10 +27492,10 @@ namespace TacSim.Tests
 
                 // Clicking chip 0 prefills, typing body, then clicking chip 1 swaps addressee cleanly
                 Assert.IsTrue(hud.ClickRoomNpcAddressChipForTests(0));
-                Assert.AreEqual("say Rosalind, ", hud.CurrentChatInputTextForTests);
+                Assert.AreEqual("say Rosalind Qureshi-Mbeki, ", hud.CurrentChatInputTextForTests);
                 hud.PrefillChatInput("say Rosalind, check the board?");
                 Assert.IsTrue(hud.ClickRoomNpcAddressChipForTests(1));
-                Assert.AreEqual("say Margit, check the board?", hud.CurrentChatInputTextForTests);
+                Assert.AreEqual("say Margit Søndergaard-Achebe, check the board?", hud.CurrentChatInputTextForTests);
 
                 // Live thinking pulse adds ellipsis to the thinking NPC chip only
                 hud.SetRoomNpcThinking("Margit Søndergaard-Achebe", true);

@@ -113,7 +113,14 @@ impl GatewaySink for Recorder {
                 if state.events.len() >= MAX_EVENTS {
                     state.events.pop_front();
                 }
+                // A tick sends who is in the room to every player at a moment of its own. It answers no
+                // command, so it is no line of one. A test that wants it finds it in `events`.
+                let of_the_room =
+                    matches!(&*event, OutputEvent::Panel { feed, .. } if feed == "tacsim.people");
                 state.events.push_back((target.clone(), event));
+                if of_the_room {
+                    continue;
+                }
                 if text.len() > 16 * 1024 || state.lines.len() >= 4096 {
                     state.overflow = true;
                 } else {

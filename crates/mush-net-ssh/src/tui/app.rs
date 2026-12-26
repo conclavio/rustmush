@@ -43,6 +43,7 @@ use serde_json::Value;
 mod marks;
 mod offers;
 mod overlays;
+pub(crate) mod people;
 mod voyage;
 
 use super::action_bar::{
@@ -3074,6 +3075,12 @@ impl TuiApp {
                 }
                 if feed.as_str() == OFFERS_FEED {
                     self.observe_offers(data);
+                    return queries;
+                }
+                if feed.as_str() == people::PEOPLE_FEED {
+                    if *kind == PanelFrameKind::Keyframe {
+                        self.apply_people(data);
+                    }
                     return queries;
                 }
                 if feed.as_str() == MARKS_FEED {

@@ -61,6 +61,9 @@ mod quest_passages;
 #[path = "quest_commissions.rs"]
 mod quest_commissions;
 
+#[path = "people.rs"]
+mod people;
+
 #[path = "marks.rs"]
 mod marks;
 

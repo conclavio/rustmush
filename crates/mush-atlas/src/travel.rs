@@ -1674,7 +1674,9 @@ pub fn depart(
         .and_then(|st| rec.ahead().map(|n| node_name(&st.records, ctx.w, n)))
         .unwrap_or_else(|| "the far end".to_string());
     // The projection first, so a refusal leaves no record.
-    if !traveler.is_carrier() {
+    let transit = if traveler.is_carrier() {
+        None
+    } else {
         let transit = transit_room(ctx, &way, &route.name)?;
         authorize_travel_move(ctx, obj, transit, false)
             .map_err(|e| format!("You cannot set off: {e}"))?;
@@ -1687,6 +1689,17 @@ pub fn depart(
         ctx.w
             .move_to(obj, transit)
             .map_err(|e| format!("You cannot set off: {e}"))?;
+        Some(transit)
+    };
+    // The record before the move is told: `perceives` reads it to hide the travelers of a road from
+    // each other.
+    put_journey(ctx, rec.clone());
+    if let Some(st) = state_mut(ctx) {
+        st.travel.next_id = st.travel.next_id.saturating_add(1);
+        st.travel.stranded.remove(&obj);
+    }
+    persist_meta(ctx);
+    if let Some(transit) = transit {
         let text = RichText::new()
             .span(name_span(ctx.w, obj))
             .text(format!(" sets off along the {}.", route.name));
@@ -1712,12 +1725,6 @@ pub fn depart(
     } else {
         announce_departure(ctx, &rec, origin);
     }
-    put_journey(ctx, rec);
-    if let Some(st) = state_mut(ctx) {
-        st.travel.next_id = st.travel.next_id.saturating_add(1);
-        st.travel.stranded.remove(&obj);
-    }
-    persist_meta(ctx);
     Ok(id)
 }
 

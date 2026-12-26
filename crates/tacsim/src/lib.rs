@@ -117,6 +117,7 @@ pub mod avatar;
 pub mod carrier_damage;
 pub mod client_sync;
 pub mod commands;
+pub(crate) mod people;
 mod port_feed_wire;
 pub mod port_finance_feed;
 pub mod port_fleet_feed;

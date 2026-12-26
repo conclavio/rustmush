@@ -45,6 +45,7 @@ import {
   isMindSwitchCoolingDown,
   isNoticeSentence,
 } from "./cockpit";
+import { PEOPLE_FEED, withPeople } from "./people";
 import { SKY_CHART_FEED } from "./chart";
 import { ChartStore } from "./stores/chart.svelte";
 import { PictureStore } from "./stores/picture.svelte";
@@ -1471,6 +1472,13 @@ export class GameApp {
         this.offers.observeQuests(d.data);
         const milestones = this.quests.applyFrame(d.data, this.#liveQuestStowage());
         this.#emitQuestMilestones(milestones);
+      }
+    } else if (d.feed === PEOPLE_FEED) {
+      const view = d.kind === "keyframe" ? withPeople(this.roomView, d.data) : null;
+      if (view) {
+        this.roomView = view;
+        const gone = this.tacsim.observePeople(view);
+        if (gone) this.scrollback.push("ev-sys ev-demoted", [renderRich([{ text: `${gone} is no longer here.` }])]);
       }
     } else if (d.feed === MARKS_FEED) {
       if (d.kind === "keyframe") this.quests.applyMarks(d.data);

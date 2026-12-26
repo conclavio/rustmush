@@ -1445,6 +1445,25 @@ pub fn pull_feed(
     query(tw, actor, name, args).unwrap_or_else(|| panic!("{name} answers with a panel"))
 }
 
+/// The one row of each `tacsim.people` frame that `events` push to `reader`.
+#[must_use]
+pub fn people_pushed(
+    events: &[(mush_core::Audience, mush_proto::OutputEvent)],
+    reader: mush_core::ObjId,
+) -> Vec<serde_json::Value> {
+    let rows = events.iter().filter_map(|(audience, event)| match event {
+        mush_proto::OutputEvent::Panel { feed, data, .. }
+            if feed == "tacsim.people" && *audience == mush_core::Audience::Actor(reader) =>
+        {
+            let rows = data["rooms"].as_array().expect("the rooms of a frame");
+            assert_eq!(rows.len(), 1, "only the reader's own room: {data}");
+            Some(rows[0].clone())
+        }
+        _ => None,
+    });
+    rows.collect()
+}
+
 /// The mark that `reader` sees over `npc` where they stand, or `None` (doc 53 unit CL.14b).
 pub fn mark_over(
     tw: &mut TestWorld,

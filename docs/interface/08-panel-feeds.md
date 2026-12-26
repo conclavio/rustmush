@@ -2238,6 +2238,44 @@ no sections and no parameters. A sample is `web/src/lib/fixtures/port/tacsim_mar
 `in_progress` means that the next step of the quest can be recorded with this person now. A quest under
 way with nothing to do here has no mark, and is in the player's journal (`tacsim.quests`).
 
+## tacsim.people
+
+`tacsim.people` is no port feed. It says **who is in the player's room**, each time that somebody comes or
+goes. The server pushes it, and no line of text goes with it. A client starts from the room view, so there is
+nothing to ask for: a `PanelSubscribe` gets one line and no frame. A sample is
+`web/src/lib/fixtures/port/tacsim_people.json`.
+
+```json
+{
+  "schema": { "id": "tacsim.people", "version": 1, "retain": "latest" },
+  "rooms": [
+    {
+      "room_id": "#42",
+      "contents": [{ "id": "#31", "name": "Leila" }, { "id": "#57", "name": "Ann" }],
+      "occupants": { "npcs": ["#31"], "players": ["#57"] }
+    }
+  ]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `rooms` | One row, the room where the player stands. Find the row by `room_id` and pass over any other. |
+| `contents` | The `contents` of the room's view, for this player: the whole list each time. |
+| `occupants` | The `ambient.occupants` of the view: which of them are `npcs`, `dormant`, `players` and `things`. A list with nobody in it is missing. |
+
+- **Put both into the view that you hold,** and draw the people from it again. The rest of the view stays. It
+  is no arrival: the player stands where they stood.
+- **Drop a frame for a room that is not on screen,** as after a `look` at a room elsewhere. The next view of
+  the player's own room has its people.
+- **Close a talk window whose person is gone,** and say so. What it sends would be said to the whole room.
+- **The reason is not told.** A person who hid is gone in the same way as one who walked out. Nobody gets a
+  frame because of somebody whom they do not see.
+- **After each room view the people come once more,** within about a second, though nothing changed. A frame
+  can reach the client before a view that was made earlier, and the view has the older people.
+- **Four changes of a room in one second are sent at once.** After that the last state comes within about a
+  second.
+
 ## A frame that is too large
 
 A frame takes at most 128 KiB. When it would take more, the server cuts the longest list from its

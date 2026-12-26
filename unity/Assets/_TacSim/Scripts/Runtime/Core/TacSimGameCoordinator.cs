@@ -5483,7 +5483,10 @@ namespace TacSim.Core
         private void HandleServerRoomView(MushRoomView rv)
         {
             string prevRoomId = _lastRoomView != null ? _lastRoomView.Id : null;
+            string talksWith = Hud != null ? Hud.OpenTalkName : null;
+            bool wasHere = HasPerson(_lastRoomView, talksWith);
             _lastRoomView = rv;
+            if (wasHere) EndTalkWhenGone(talksWith);
             _limboStepWaits = false;
             if (!string.IsNullOrEmpty(prevRoomId) && !string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal))
             {
@@ -6051,6 +6054,42 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>
+        /// Somebody came into the room or left it: their figure, their TALK chip, their row in the list of who is here,
+        /// and a talk window that is open with them. The player stays where they stand.
+        /// </summary>
+        private void ApplyRoomPeople(JsonNode data)
+        {
+            var rv = _lastRoomView;
+            string talksWith = Hud != null ? Hud.OpenTalkName : null;
+            bool wasHere = HasPerson(rv, talksWith);
+            if (!MushProtocol.TryApplyPeople(data, rv)) return;
+            string selfId = _ws != null && _ws.ActiveCharacter != null ? _ws.ActiveCharacter.Id : null;
+            if (_isAboardShip)
+            {
+                ShipInterior?.SyncPeople(rv, selfId);
+            }
+            else if (StationWorld != null && StationWorld.TryMatchStationRoom(rv, out string entry))
+            {
+                StationWorld.SyncPeople(rv, selfId, entry);
+            }
+            SyncRoomNpcAddressChips(rv);
+            Hud?.OpsDirectory?.UpdateLiveRoom(rv, ActiveStage);
+            if (wasHere) EndTalkWhenGone(talksWith);
+        }
+
+        /// <summary>Closes the talk window and says so when the person it is with is not in the room.</summary>
+        private void EndTalkWhenGone(string talksWith)
+        {
+            if (HasPerson(_lastRoomView, talksWith)) return;
+            Hud.CloseDetailModal();
+            Hud.AppendLogLine($"<color=#A0B0C0>{MushProtocol.EscapeUnityRichText(talksWith)} is no longer here.</color>");
+        }
+
+        private static bool HasPerson(MushRoomView rv, string name) =>
+            rv != null && !string.IsNullOrEmpty(name) &&
+            rv.Contents.Exists(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase));
+
         private void SyncRoomNpcAddressChips(MushRoomView rv)
         {
             if (Hud == null) return;
@@ -6372,6 +6411,9 @@ namespace TacSim.Core
                     }
                     break;
                 }
+                case "tacsim.people":
+                    ApplyRoomPeople(data);
+                    break;
                 case "tacsim.marks":
                     if (data != null && data.IsObject && Hud?.QuestJournal != null)
                     {

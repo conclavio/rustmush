@@ -72,6 +72,8 @@ pub const NOT_ENABLED: &str = "TacSim is not enabled on this server.";
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     crate::port::passenger::register(reg)?;
     crate::quest::register(reg)?;
+    // Before the marks, so that a person is there before the mark over them.
+    crate::people::register(reg)?;
     crate::marks::register(reg)?;
     // Like +ship and +tv, the primary verb takes the ceiling class of its switches:
     // /tv submits a staff recovery; the existing content and time switches keep their lanes.

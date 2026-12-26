@@ -131,6 +131,10 @@ Addressing someone else with a leading name and comma or colon, leaving the room
 or the NPC moving ends that focus. Recent questions, public replies, and action
 outcomes take priority over background chatter in its working memory.
 
+A line that opens with the full name of somebody who has left the room and a comma
+or colon, as "Nadia Okafor-Sato, ...", is for nobody else: you read that they are
+not here, and no other NPC answers. This goes for people you saw in this room since you came in.
+
 Raw recent history is kept only for the current server session. Rolling summaries
 and bounded experiences, beliefs, and legacy notes persist across restarts. Failed memory-summary
 calls keep recent events and retry with backoff; the bounded buffer can still

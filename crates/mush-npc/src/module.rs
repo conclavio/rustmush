@@ -16,13 +16,14 @@ use mush_core::{
     ArgShape, Attr, AttrFlags, CmdError, CommandSpec, Ctx, Deferred, Effect, EventHook, Flags,
     GameModule, HookPoint, HookReadContext, ModError, ModuleBootData, ModuleCtx, ModuleOp,
     ModuleWrite, ObjId, ObjKind, Powers, Registrar, Role, TickCadence, World, WorldEventKind,
-    WorldObserver, obj_ref, perm,
+    WorldObserver, contents_shown, obj_ref, perm,
 };
 use mush_proto::{NarrativeKind, OutputEvent, RichText};
 use smol_str::SmolStr;
 
 use mush_faction::{FactionId, FactionState, Principal};
 
+use crate::absent::{self, SeenHere};
 use crate::action::NpcAction;
 use crate::experience::{
     ExperienceKind, PersonalMemoryRecord, PersonalMemoryStore, RecallPerson, mind_key,
@@ -163,6 +164,7 @@ impl GameModule for NpcModule {
         state.config.wake_majors = self.wake_majors;
         let tick_period = state.config.tick;
         reg.state(state);
+        reg.state(SeenHere::default());
         // WS03-A1: `crate::content`'s entry appliers run under the CONTENT
         // module's identity — the content module's pack pass drives every
         // kind's applier itself — so the lore pools and people a pack places
@@ -497,9 +499,20 @@ impl WorldObserver for NpcObserver {
                 kind,
                 text,
             } => on_said(ctx, *who, *room, *kind, text),
-            WorldEvent::Moved { who, from, to } => on_moved(ctx, *who, *from, *to),
-            WorldEvent::Connected { who } => on_presence(ctx, *who, true),
-            WorldEvent::Disconnected { who } => on_presence(ctx, *who, false),
+            WorldEvent::Moved { who, from, to } => {
+                absent::came(ctx, *who, *to);
+                on_moved(ctx, *who, *from, *to);
+            }
+            WorldEvent::Connected { who } => {
+                if let Some(room) = ctx.w.get(*who).and_then(|o| o.location) {
+                    absent::came(ctx, *who, room);
+                }
+                on_presence(ctx, *who, true);
+            }
+            WorldEvent::Disconnected { who } => {
+                absent::forget(ctx, *who);
+                on_presence(ctx, *who, false);
+            }
             WorldEvent::PowerUsed {
                 who,
                 room,
@@ -606,6 +619,15 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
         return;
     }
 
+    // A line to somebody who is gone is for nobody here.
+    let absent = (kind == NarrativeKind::Say)
+        .then(|| absent::addressed(ctx, who, room, text))
+        .flatten();
+    if let Some(name) = &absent {
+        ctx.out
+            .sys_to_actor(who, "system", format!("{name} is not here."));
+    }
+
     // First pass: evaluate which perceivable enabled NPCs in this room are
     // directly addressed or continuing an active conversation with `who`.
     let mut evaluated: Vec<(ObjId, bool, bool, bool)> = Vec::new();
@@ -624,6 +646,10 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
             continue;
         };
         if !profile.enabled {
+            continue;
+        }
+        if absent.is_some() {
+            evaluated.push((npc, true, false, false));
             continue;
         }
         let addresses_self = addresses_in_room(ctx.w, room, npc, text);
@@ -659,6 +685,7 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
     // When another active perceivable NPC in the room is directly spoken to
     // (`owns_reply`), unaddressed bystander NPCs still remember the line for
     // room context and file any watched intel, but do NOT wake up to chime in.
+    // The same goes for all of them when the line is to somebody who is gone.
     for &(npc, addresses_other, directed, _) in &evaluated {
         if let Some(h) = ctx.state_mut::<NpcHostState>() {
             let rt = h.runtime_mut(npc);
@@ -677,7 +704,7 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
             && evaluated.iter().any(|&(other, _, _, other_owns)| {
                 other != npc && other_owns && ctx.can_perceive(npc, other)
             });
-        if other_npc_owns_reply {
+        if absent.is_some() || other_npc_owns_reply {
             record_event(
                 ctx,
                 npc,
@@ -4949,7 +4976,7 @@ fn bounded_text(mut value: String, maximum_bytes: usize) -> String {
     value
 }
 
-fn is_connected_player(w: &World, who: ObjId) -> bool {
+pub(crate) fn is_connected_player(w: &World, who: ObjId) -> bool {
     w.get(who).is_some_and(|o| o.kind == ObjKind::Player) && w.is_connected(who)
 }
 
@@ -5248,7 +5275,7 @@ fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> O
 
 /// Whether `text` explicitly addresses `who` as a vocative in `room`.
 /// Unlike a name mentioned inside a question, this ends another conversation.
-fn addresses_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> bool {
+pub(crate) fn addresses_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> bool {
     address_position_in_room(w, room, who, text).is_some()
 }
 
@@ -5275,7 +5302,7 @@ fn mentions_in_room(w: &World, room: ObjId, npc: ObjId, text: &str) -> bool {
     })
 }
 
-fn display_name(w: &World, id: ObjId) -> String {
+pub(crate) fn display_name(w: &World, id: ObjId) -> String {
     w.get(id)
         .map(|o| primary(&o.name).to_string())
         .unwrap_or_else(|| format!("#{}", id.0))
@@ -5323,7 +5350,7 @@ const MAX_AMBIENT_THINGS: usize = 32;
 
 /// Publishes `RoomView.ambient["occupants"]` (`{ "npcs": [...], "dormant": [...],
 /// "players": [...], "things": [...] }`) for perceivable occupants in `room`
-/// (enforcing both `Flags::DARK` and registered `HookPoint::Perceive` concealers)
+/// ([`contents_shown`], as the room view itself)
 /// using a single ambient key so 3D and spatial clients can distinguish NPC cast
 /// characters, connected player avatars, and inanimate props/hulls without
 /// exhausting `MAX_AMBIENT_KEYS`.
@@ -5337,82 +5364,48 @@ impl EventHook for NpcAmbient {
         room: ObjId,
     ) -> Vec<(SmolStr, serde_json::Value)> {
         let w = ctx.world();
-        let Some(r) = w.get(room) else {
-            return Vec::new();
-        };
-        let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
-        let inside = w.get(looker).and_then(|o| o.location) == Some(room);
-        let room_privileged = see_hidden || perm::controls(w, looker, room);
-        let hide_contents = !room_privileged
-            && (r.flags.contains(Flags::DARK) || (r.flags.contains(Flags::OPAQUE) && !inside));
-        if hide_contents {
-            return Vec::new();
-        }
-        let mut npcs = Vec::new();
-        let mut dormant_npcs = Vec::new();
-        let mut players = Vec::new();
-        let mut things = Vec::new();
-        for &c in &r.contents {
-            if c == looker {
-                continue;
-            }
-            let Some(o) = w.get(c) else {
-                continue;
-            };
-            if o.flags.contains(Flags::GOING) {
-                continue;
-            }
-            if o.flags.contains(Flags::DARK) && !see_hidden && !perm::controls(w, looker, c) {
-                continue;
-            }
-            if !ctx.can_perceive(looker, c) {
-                continue;
-            }
-            match o.kind {
-                ObjKind::Npc => {
-                    if enabled_npc(w, c) {
-                        if npcs.len() < MAX_AMBIENT_NPCS {
-                            npcs.push(serde_json::Value::String(c.to_string()));
-                        }
-                    } else if dormant_npcs.len() < MAX_AMBIENT_NPCS {
-                        dormant_npcs.push(serde_json::Value::String(c.to_string()));
-                    }
-                }
-                ObjKind::Player => {
-                    if w.is_connected(c) && players.len() < MAX_AMBIENT_NPCS {
-                        players.push(serde_json::Value::String(c.to_string()));
-                    }
-                }
-                ObjKind::Thing => {
-                    if things.len() < MAX_AMBIENT_THINGS {
-                        things.push(serde_json::Value::String(c.to_string()));
-                    }
-                }
-                ObjKind::Room | ObjKind::Exit => {}
-            }
-        }
-        let mut obj = serde_json::Map::new();
-        if !npcs.is_empty() {
-            obj.insert("npcs".to_owned(), serde_json::Value::Array(npcs));
-        }
-        if !dormant_npcs.is_empty() {
-            obj.insert("dormant".to_owned(), serde_json::Value::Array(dormant_npcs));
-        }
-        if !players.is_empty() {
-            obj.insert("players".to_owned(), serde_json::Value::Array(players));
-        }
-        if !things.is_empty() {
-            obj.insert("things".to_owned(), serde_json::Value::Array(things));
-        }
-        if obj.is_empty() {
+        let shown = contents_shown(w, looker, room, |c| ctx.can_perceive(looker, c));
+        let occupants = occupants(w, &shown);
+        if occupants.is_empty() {
             Vec::new()
         } else {
             vec![(
                 SmolStr::new_static("occupants"),
-                serde_json::Value::Object(obj),
+                serde_json::Value::Object(occupants),
             )]
         }
     }
+}
+
+/// What each of `shown` is, by the ids under `npcs`, `dormant`, `players` and `things`: the
+/// `occupants` of a room view. An empty list is left out. `shown` is what the reader sees there
+/// ([`contents_shown`]).
+#[must_use]
+pub fn occupants(w: &World, shown: &[ObjId]) -> serde_json::Map<String, serde_json::Value> {
+    let mut lists: [(&str, usize, Vec<serde_json::Value>); 4] = [
+        ("npcs", MAX_AMBIENT_NPCS, Vec::new()),
+        ("dormant", MAX_AMBIENT_NPCS, Vec::new()),
+        ("players", MAX_AMBIENT_NPCS, Vec::new()),
+        ("things", MAX_AMBIENT_THINGS, Vec::new()),
+    ];
+    for &c in shown {
+        let list = match w.get(c).map(|o| o.kind) {
+            Some(ObjKind::Npc) if enabled_npc(w, c) => 0,
+            Some(ObjKind::Npc) => 1,
+            Some(ObjKind::Player) => 2,
+            Some(ObjKind::Thing) => 3,
+            Some(ObjKind::Room | ObjKind::Exit) | None => continue,
+        };
+        let (_, most, ids) = &mut lists[list];
+        if ids.len() < *most {
+            ids.push(serde_json::Value::String(c.to_string()));
+        }
+    }
+    lists
+        .into_iter()
+        .filter(|(_, _, ids)| !ids.is_empty())
+        .map(|(key, _, ids)| (key.to_owned(), serde_json::Value::Array(ids)))
+        .collect()
 }
 
 /// A script-formatted transcript line (matches the plain-text render shapes).

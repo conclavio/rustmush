@@ -764,15 +764,7 @@ namespace TacSim.Net
                 RawAmbient = d["ambient"]
             };
 
-            var contentsArr = d["contents"].AsArray();
-            if (contentsArr != null)
-            {
-                for (int i = 0; i < contentsArr.Count; i++)
-                {
-                    var o = ParseObjRef(contentsArr[i]);
-                    if (o != null) rv.Contents.Add(o);
-                }
-            }
+            ReadContents(d["contents"], rv.Contents);
 
             var exitsArr = d["exits"].AsArray();
             if (exitsArr != null)
@@ -910,14 +902,7 @@ namespace TacSim.Net
                     };
                 }
 
-                var occ = amb["occupants"];
-                if (occ.IsObject)
-                {
-                    ReadIdSet(occ["npcs"], rv.NpcIds);
-                    ReadIdSet(occ["dormant"], rv.DormantNpcIds);
-                    ReadIdSet(occ["players"], rv.PlayerIds);
-                    ReadIdSet(occ["things"], rv.ThingIds);
-                }
+                ReadOccupants(amb["occupants"], rv);
                 ReadIdSet(amb["npcs"], rv.NpcIds);
                 ReadIdSet(amb["dormant_npcs"], rv.DormantNpcIds);
                 ReadIdSet(amb["players"], rv.PlayerIds);
@@ -947,6 +932,50 @@ namespace TacSim.Net
             }
 
             return rv;
+        }
+
+        private static void ReadContents(JsonNode node, List<MushObjRef> dest)
+        {
+            var arr = node.AsArray();
+            if (arr == null) return;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var o = ParseObjRef(arr[i]);
+                if (o != null) dest.Add(o);
+            }
+        }
+
+        private static void ReadOccupants(JsonNode occ, MushRoomView rv)
+        {
+            if (!occ.IsObject) return;
+            ReadIdSet(occ["npcs"], rv.NpcIds);
+            ReadIdSet(occ["dormant"], rv.DormantNpcIds);
+            ReadIdSet(occ["players"], rv.PlayerIds);
+            ReadIdSet(occ["things"], rv.ThingIds);
+        }
+
+        /// <summary>
+        /// Puts the people of a `tacsim.people` frame into the view of their room. False when the frame has nothing
+        /// for this room, as after a look at a room elsewhere.
+        /// </summary>
+        public static bool TryApplyPeople(JsonNode data, MushRoomView rv)
+        {
+            var rooms = data?["rooms"].AsArray();
+            if (rooms == null || rv == null) return false;
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                var row = rooms[i];
+                if (!row.IsObject || row.Str("room_id", string.Empty) != rv.Id) continue;
+                rv.Contents.Clear();
+                rv.NpcIds.Clear();
+                rv.DormantNpcIds.Clear();
+                rv.PlayerIds.Clear();
+                rv.ThingIds.Clear();
+                ReadContents(row["contents"], rv.Contents);
+                ReadOccupants(row["occupants"], rv);
+                return true;
+            }
+            return false;
         }
 
         /// <summary>The `marks` of a `tacsim.marks` frame: who has something for the player in its `room_id`.</summary>

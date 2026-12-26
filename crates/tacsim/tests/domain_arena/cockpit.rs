@@ -732,7 +732,7 @@ impl Rig {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn board_puts_the_body_in_the_pod_the_station_on_the_tank_and_the_seat_in_hand() {
-    let mut rig = Rig::boot(2);
+    let mut rig = Rig::boot(3);
     rig.say(0, "sim team red");
     rig.say(1, "sim team blue");
     rig.say(0, "sim start");
@@ -741,8 +741,15 @@ async fn board_puts_the_body_in_the_pod_the_station_on_the_tank_and_the_seat_in_
 
     let pod = rig.pod(0).expect("red pod 1 is locked to the first pilot");
     let tank = rig.tank(0);
-    let said = rig.say(0, "board");
+    // Somebody else in the red room.
+    rig.walk_to(2, match_::RED_ROOM_ENTRY);
+    let (pilot, bystander) = (rig.pilot(0), rig.pilot(2));
+    let events = rig.events(0, "board");
+    let said = rig.tw.seen_by(&events, pilot).join("\n");
     assert!(said.contains("climb into"), "{said}");
+    let told = support::people_pushed(&events, bystander);
+    assert_eq!(told.len(), 1, "they are gone at once");
+    assert!(told[0]["occupants"]["players"].is_null(), "{told:?}");
 
     // The body is in the pod (doc 16 §3.7: the pod is where the body sits).
     assert_eq!(rig.location(0), Some(pod), "the pilot is inside the pod");
@@ -8090,10 +8097,15 @@ async fn y3_a_dropped_pilot_in_the_team_room_boards_back_in_and_the_room_hears_i
             .expect("the body walks into the team room");
     });
     assert_eq!(rig.location(0), Some(team_room));
+    let now = rig.now;
+    rig.tick_to(now + 5);
     let events = rig.events(0, "board");
     let said = rig.tw.seen_by(&events, pilot).join("\n");
     assert!(said.contains("is yours again where it stands"), "{said}");
     assert_eq!(rig.location(0), Some(pod), "the body is back in the pod");
+    let told = support::people_pushed(&events, bystander);
+    assert_eq!(told.len(), 1);
+    assert!(told[0]["occupants"]["players"].is_null(), "{told:?}");
     let heard = rig.tw.seen_by(&events, bystander).join("\n");
     assert!(
         heard.contains(&format!(
