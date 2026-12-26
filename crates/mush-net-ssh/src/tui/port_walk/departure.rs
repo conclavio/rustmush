@@ -190,10 +190,12 @@ impl PortWalkState {
             venue: port, name, ..
         }) = self.sail_to()
         else {
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!("[Sailing] {}", self.no_port()));
             return;
         };
         if !self.clears_for(&port) {
+            self.armed_drawer_action.disarm();
             self.push_drawer_log(format!("[Sailing] She cannot clear for {name} now."));
             return;
         }

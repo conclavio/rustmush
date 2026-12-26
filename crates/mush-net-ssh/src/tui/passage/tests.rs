@@ -288,6 +288,43 @@ fn every_other_key_drops_the_first_press_as_the_drawer_says() {
 }
 
 #[test]
+fn a_top_up_without_room_on_the_plan_drops_the_first_press_too() {
+    for (first, command) in [
+        ("u", "+ship/undock ceres"),
+        ("\r", "+ship/order depart ceres"),
+    ] {
+        let mut server = RecordedServer::new();
+        let fleet = server.frames.get_mut("port.fleet").expect("a frame");
+        for row in fleet["hulls"]["rows"].as_array_mut().expect("the ships") {
+            // Room for a departure, and a top-up is two steps.
+            row["orders_plan"] = json!({
+                "state": "running", "steps": { "rows": [] }, "max_step_count": 1, "unfinished_step_count": 0,
+            });
+        }
+        let _ = sailing_tab(&mut server);
+        for key in [first, "w", first] {
+            server.press(key.as_bytes());
+        }
+        assert!(server.commands.is_empty(), "{:?}", server.commands);
+        server.press(first.as_bytes());
+        assert_eq!(server.commands, [command]);
+    }
+}
+
+#[test]
+fn an_undock_with_no_port_to_clear_for_drops_the_first_press_too() {
+    let mut server = RecordedServer::new();
+    let passage = server.frames.get_mut(PASSAGE_FEED).expect("a frame");
+    passage["destinations"] = json!([]);
+    let _ = sailing_tab(&mut server);
+    server.press(b"r");
+    server.press(b"xux");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    server.press(b"x");
+    assert_eq!(server.commands, ["+ship/order clear"]);
+}
+
+#[test]
 fn a_departure_behind_another_order_has_no_time_of_arrival() {
     let buy = json!({ "state": "pending", "id": 1, "summary": "buy", "what": { "kind": "buy" } });
     for (state, steps, words, at_once) in [
@@ -566,6 +603,9 @@ fn a_later_leg_can_be_filed_back_to_the_port_where_she_lies() {
     assert!(screen.contains("Press Enter again to run"), "{screen}");
     // The figures of this berth would be those of another leg.
     assert!(!screen.contains("there about"), "{screen}");
+    // She cannot clear for it now, and the key drops the first press all the same.
+    server.press(b"u\r");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
     server.press(b"\r");
     assert_eq!(server.commands, ["+ship/order depart stickney"]);
 }

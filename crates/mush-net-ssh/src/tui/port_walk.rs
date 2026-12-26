@@ -6449,8 +6449,12 @@ impl PortWalkState {
                         );
                     }
                 }
-                Key::Char('w') if self.has_room_in_plan(2) => {
-                    self.top_up(true, true, now, &mut out);
+                Key::Char('w') => {
+                    if self.has_room_in_plan(2) {
+                        self.top_up(true, true, now, &mut out);
+                    } else {
+                        self.armed_drawer_action.disarm();
+                    }
                 }
                 Key::Char('d') => {
                     // Guard `+helm/dock` while ashore (`SSH-L-01`); while underway in space
