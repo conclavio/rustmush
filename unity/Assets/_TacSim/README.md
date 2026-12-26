@@ -29,7 +29,7 @@ Authoritative pure-online Unity 6 Universal Render Pipeline (URP) 3D client for 
 |---|---|
 | The asset packs are not imported | Do step 2 above, or pass `-AllowGraybox` for a client with built-in shapes only. |
 | `TMP Settings` or its default font is missing | Do step 3 above, or delete `Assets/TextMesh Pro` and run the script. |
-| The shader of some materials is missing, with a list of them | Our importer does not unpack shaders, so a fresh checkout lacks those that the packs bring. Add them, or pass `-AllowMissingShaders` (`TACSIM_ALLOW_MISSING_SHADERS=1`). The player then draws these materials plain, without their textures. |
+| The shader of some materials is missing, with a list of them | Do step 2 above again: the import unpacks the shaders of the packs, but an older one left them out. Or pass `-AllowMissingShaders` (`TACSIM_ALLOW_MISSING_SHADERS=1`). The player then draws these materials plain, without their textures. |
 | The build would lack a shader variant | Delete `Assets/_TacSim/Scenes/ShaderKeepAlive` and build again. |
 
 ## Controls

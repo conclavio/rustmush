@@ -4118,7 +4118,7 @@ namespace TacSim.Tests
             string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TacSimP2Client4_" + System.Guid.NewGuid().ToString("N"));
             try
             {
-                // 1. Executable/script/assembly/shader extensions blocked EVERYWHERE under Assets/ (not just Editor/),
+                // 1. Executable/script/assembly extensions blocked EVERYWHERE under Assets/ (not just Editor/),
                 //    Windows trailing dots/spaces & reserved device names rejected, while valid passive assets succeed.
                 byte[] payload = System.Text.Encoding.UTF8.GetBytes("payload");
                 using (var pkg = BuildSyntheticUnityPackage(
@@ -4137,7 +4137,7 @@ namespace TacSim.Tests
                     ("00000000000000000000000000000007/asset", payload),
                     ("00000000000000000000000000000007/pathname", System.Text.Encoding.UTF8.GetBytes("Assets/Vendor/Legacy.boo\n")),
                     ("00000000000000000000000000000008/asset", payload),
-                    ("00000000000000000000000000000008/pathname", System.Text.Encoding.UTF8.GetBytes("Assets/Vendor/Custom.shader\n")),
+                    ("00000000000000000000000000000008/pathname", System.Text.Encoding.UTF8.GetBytes("Assets/Vendor/Custom.compute\n")),
                     ("00000000000000000000000000000009/asset", payload),
                     ("00000000000000000000000000000009/pathname", System.Text.Encoding.UTF8.GetBytes("Assets/_TacSim./Prefabs/Bypass.prefab\n")),
                     ("0000000000000000000000000000000a/asset", payload),
@@ -4156,7 +4156,7 @@ namespace TacSim.Tests
                 }
                 Assert.IsTrue(System.IO.File.Exists(System.IO.Path.Combine(tempDir, "Assets", "Vendor", "SafeProp.prefab")));
                 Assert.IsFalse(System.IO.File.Exists(System.IO.Path.Combine(tempDir, "Assets", "Vendor", "RuntimeEvil.cs")));
-                Assert.IsFalse(System.IO.File.Exists(System.IO.Path.Combine(tempDir, "Assets", "Vendor", "Custom.shader")));
+                Assert.IsFalse(System.IO.File.Exists(System.IO.Path.Combine(tempDir, "Assets", "Vendor", "Custom.compute")));
                 Assert.IsFalse(System.IO.Directory.Exists(System.IO.Path.Combine(tempDir, "Assets", "_TacSim")));
 
                 // 2. Non-regular tar typeFlags (hardlink '1', symlink '2', char dev '3', FIFO '6') throw InvalidDataException;
@@ -4191,6 +4191,60 @@ namespace TacSim.Tests
                 if (System.IO.Directory.Exists(tempDir))
                     System.IO.Directory.Delete(tempDir, recursive: true);
             }
+        }
+
+        /// <summary>Unpacks one file per path and returns what lies in the folder around the project afterward.</summary>
+        private static string[] FilesAfterUnpacking(params string[] assetPaths)
+        {
+            string around = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "TacSimPackShaders_" + System.Guid.NewGuid().ToString("N"));
+            string project = System.IO.Path.Combine(around, "project");
+            System.IO.Directory.CreateDirectory(project);
+            try
+            {
+                var entries = new List<(string, byte[])>();
+                for (int i = 0; i < assetPaths.Length; i++)
+                {
+                    string guid = (i + 1).ToString("x32");
+                    entries.Add((guid + "/asset", System.Text.Encoding.UTF8.GetBytes("payload")));
+                    entries.Add((guid + "/asset.meta", System.Text.Encoding.UTF8.GetBytes("guid: " + guid)));
+                    entries.Add((guid + "/pathname", System.Text.Encoding.UTF8.GetBytes(assetPaths[i] + "\n")));
+                }
+                using (var pkg = BuildSyntheticUnityPackage(entries.ToArray()))
+                    UnityPackageArchiveExtractor.ExtractPackageStream(pkg, project);
+                return System.IO.Directory.GetFiles(around, "*", System.IO.SearchOption.AllDirectories)
+                    .Select(f => f.Substring(around.Length + 1).Replace('\\', '/'))
+                    .ToArray();
+            }
+            finally
+            {
+                System.IO.Directory.Delete(around, recursive: true);
+            }
+        }
+
+        [Test]
+        public void ThePackImporterUnpacksShaderSourcesAndNothingThatRunsOnTheMachine()
+        {
+            foreach (string ext in new[] { "shader", "shadergraph", "shadersubgraph", "hlsl", "cginc", "glslinc" })
+            {
+                string path = "Assets/Vendor/Shaders/Skin." + ext;
+                CollectionAssert.AreEquivalent(new[] { "project/" + path, "project/" + path + ".meta" }, FilesAfterUnpacking(path));
+
+                foreach (string bad in new[]
+                {
+                    "Assets/_TacSim/Skin.", "Assets/_tacsim/Skin.", "Assets/_TacSim./Skin.", "Assets/Vendor/Editor/Skin.",
+                    "ProjectSettings/Skin.", "Packages/com.unity.ugui/Skin.", "Assets/../ProjectSettings/Skin.",
+                    "Assets/Vendor/../../../Skin.", "../Skin.", "C:/Skin.", "/Skin.", "Assets/Vendor/CON.", "Assets/Vendor/Skin.cs:x."
+                })
+                    CollectionAssert.IsEmpty(FilesAfterUnpacking(bad + ext), bad + ext);
+                CollectionAssert.IsEmpty(FilesAfterUnpacking(path + "."), "a trailing dot, which Windows drops");
+            }
+
+            foreach (string ext in new[]
+            {
+                "cs", "asmdef", "asmref", "dll", "js", "boo", "rsp", "exe", "so", "dylib", "bundle", "bat", "cmd", "ps1", "sh",
+                "py", "vbs", "jar", "aar", "winmd", "lib", "meta", "compute", "raytrace"
+            })
+                CollectionAssert.IsEmpty(FilesAfterUnpacking("Assets/Vendor/Skin." + ext, "Assets/Vendor/Skin.shader." + ext), ext);
         }
 
         [Test]

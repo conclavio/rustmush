@@ -25,8 +25,7 @@ namespace TacSim.Core
         private static readonly HashSet<string> BlockedExecutableExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             ".cs", ".asmdef", ".asmref", ".dll", ".exe", ".so", ".dylib", ".bundle",
-            ".rsp", ".js", ".boo", ".shader", ".compute", ".raytrace", ".cginc", ".hlsl",
-            ".glslinc", ".shadergraph", ".shadersubgraph", ".bat", ".cmd", ".ps1", ".sh",
+            ".rsp", ".js", ".boo", ".compute", ".raytrace", ".bat", ".cmd", ".ps1", ".sh",
             ".py", ".rb", ".pl", ".vbs", ".wsf", ".hta", ".msi", ".com", ".scr", ".jar",
             ".aar", ".winmd", ".pdb", ".mdb", ".a", ".lib", ".ocx", ".meta"
         };
@@ -44,6 +43,9 @@ namespace TacSim.Core
             ".mixer", ".rendertexture", ".lighting", ".flare", ".guiskin", ".fontsettings",
             ".ttf", ".otf", ".unity", ".unitypackage", ".playable", ".signal",
             ".terrainlayer", ".brush", ".preset", ".spriteatlas", ".spriteatlasv2",
+            // Shader sources. They run on the graphics card alone, and without them the materials of a pack draw
+            // plain. A custom inspector that one names is a C# class, and none is unpacked.
+            ".shader", ".shadergraph", ".shadersubgraph", ".hlsl", ".cginc", ".glslinc",
             // Audio
             ".wav", ".mp3", ".ogg", ".aif", ".aiff", ".flac",
             // Passive docs / data
