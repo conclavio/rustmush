@@ -15,12 +15,11 @@ describe("SheetPanel guided corridor tour summary", () => {
     quests.applyFrame({
       schema: 1,
       completed: [
-        { key: GUIDED_TOUR_KEYS[0], title: "First Papers" },
-        { key: GUIDED_TOUR_KEYS[1], title: "Stock Locker" },
+        ...GUIDED_TOUR_KEYS.slice(0, 5).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           next_step: "Buy 5t metals at Exchange",
           checkpoints: [{ id: "deliver_metals", title: "Deliver 5t metals", checked: false, live_ready: false }],
@@ -42,27 +41,25 @@ describe("SheetPanel guided corridor tour summary", () => {
     } as unknown as GameApp;
 
     const first = render(SheetPanel, { props: { app } });
-    expect(screen.getByText(/Tour 2\/7/i)).toBeTruthy();
-    const step3Btn = screen.getByRole("button", { name: /3\. Metals Haul/i });
-    await fireEvent.click(step3Btn);
+    expect(screen.getByText(/Tour 5\/7/i)).toBeTruthy();
+    const step6Btn = screen.getByRole("button", { name: /6\. Metals Haul/i });
+    await fireEvent.click(step6Btn);
     expect(quests.dialogOpen).toBe(true);
-    expect(quests.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[2]);
+    expect(quests.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[5]);
     first.unmount();
 
-    // Between steps (Steps 1–3 complete, no active or room offers) -> shows Next Guided (4/7) Jonas
+    // Between steps (Steps 1–6 complete, no active or room offers) -> shows Next Guided (7/7) Jonas
     quests.applyFrame({
       schema: 1,
       completed: [
-        { key: GUIDED_TOUR_KEYS[0], title: "S1" },
-        { key: GUIDED_TOUR_KEYS[1], title: "S2" },
-        { key: GUIDED_TOUR_KEYS[2], title: "S3" },
+        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
     });
     render(SheetPanel, { props: { app } });
-    expect(screen.getByText(/Tour 3\/7/i)).toBeTruthy();
-    expect(screen.getByText(/Next Guided \(4\/7\):/i)).toBeTruthy();
+    expect(screen.getByText(/Tour 6\/7/i)).toBeTruthy();
+    expect(screen.getByText(/Next Guided \(7\/7\):/i)).toBeTruthy();
     expect(screen.getByText(/Jonas Achterberg-Nkemelu/i)).toBeTruthy();
   });
 
@@ -73,7 +70,7 @@ describe("SheetPanel guided corridor tour summary", () => {
       completed: [{ key: GUIDED_TOUR_KEYS[0], title: "First Papers" }],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Stock the Locker",
           next_step: "Buy 10 provisions at Chandlery",
           can_finish_now: false,
@@ -96,14 +93,14 @@ describe("SheetPanel guided corridor tour summary", () => {
           giver_name: "Dock Clerk",
         },
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           category: "guided",
           giver_name: "Ilse Oduya-Brandt",
         },
       ],
     });
-    quests.track(GUIDED_TOUR_KEYS[1]!);
+    quests.track(GUIDED_TOUR_KEYS[4]!);
 
     const app = {
       sheet: {
@@ -118,7 +115,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     } as unknown as GameApp;
 
     const first = render(SheetPanel, { props: { app } });
-    expect(screen.getByText(/Step 2\/7/i)).toBeTruthy();
+    expect(screen.getByText(/Step 5\/7/i)).toBeTruthy();
 
     // Clicking completed Step 1 opens the Completed tab of the Quest Log
     const step1Btn = screen.getByRole("button", { name: /1\. Co-op Charter/i });
@@ -149,7 +146,7 @@ describe("SheetPanel guided corridor tour summary", () => {
           giver_name: "Dock Clerk",
         },
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           category: "guided",
           giver_name: "Ilse Oduya-Brandt",
@@ -158,11 +155,11 @@ describe("SheetPanel guided corridor tour summary", () => {
     });
     render(SheetPanel, { props: { app } });
     const offerBtn = screen.getByRole("button", {
-      name: /\[!\] Ilse Oduya-Brandt offers: Metals Down the Corridor \(\+1 more\).*Step 3\/7/i,
+      name: /\[!\] Ilse Oduya-Brandt offers: Metals Down the Corridor \(\+1 more\).*Step 6\/7/i,
     });
     await fireEvent.click(offerBtn);
     expect(quests.dialogOpen).toBe(true);
-    expect(quests.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[2]);
+    expect(quests.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[5]);
   });
 
   it("displays live hold readiness, cross-port pre-flight check, and Corridor Captain Jobs Board shortcut on SheetPanel", async () => {
@@ -172,7 +169,7 @@ describe("SheetPanel guided corridor tour summary", () => {
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Deliver Your Mined Ore to Market",
           next_step: "Fly to Stickney Yards and sell carbon_ore",
           checkpoints: [
@@ -239,18 +236,17 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+market/jobs");
   });
 
-  it("shows cargo-aware sailing preflight, stowage-aware Next Command, and Step 6 rig recovery guard on SheetPanel", async () => {
+  it("shows cargo-aware sailing preflight, stowage-aware Next Command, and Step 3 rig recovery guard on SheetPanel", async () => {
     const quests = new QuestsStore();
     quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       completed: [
-        { key: GUIDED_TOUR_KEYS[0], title: "S1" },
-        { key: GUIDED_TOUR_KEYS[1], title: "S2" },
+        ...GUIDED_TOUR_KEYS.slice(0, 5).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           next_step: "Buy 5t metals at Ceres Exchange and deliver to Stickney Yards",
           checkpoints: [
@@ -290,7 +286,7 @@ describe("SheetPanel guided corridor tour summary", () => {
       focusComposer,
     } as unknown as GameApp;
 
-    // 1. Step 3 with fuel & provisions OK but 0/5 metals -> [CHECK BEFORE UNDOCK] + Buy Cargo (+market/list)
+    // 1. Step 6 with fuel & provisions OK but 0/5 metals -> [CHECK BEFORE UNDOCK] + Buy Cargo (+market/list)
     const s3Empty = render(SheetPanel, { props: { app } });
     const pfEmpty = screen.getByLabelText("sheet quest sailing preflight");
     expect(pfEmpty.textContent).toContain("[CARGO MISSING]");
@@ -300,7 +296,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+market/list");
     s3Empty.unmount();
 
-    // 2. Step 3 with 5t metals stowed -> [READY TO LEAVE] + Plan Stickney Yards (+ship/plan stickney)
+    // 2. Step 6 with 5t metals stowed -> [READY TO LEAVE] + Plan Stickney Yards (+ship/plan stickney)
     focusComposer.mockClear();
     ownStowage.cargoKg = 5000;
     ownStowage.cargoLines = [{ good: "tacsim:metals", label: "Metals", qty: 5 }];
@@ -314,16 +310,16 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
     s3Loaded.unmount();
 
-    // 3. Step 6 post-mine with 0t carbon_ore in ship hold -> [RECOVER RIG FIRST] + crimson Recover Rig (+tv/1 recover go), suppresses premature [?] Ready to turn in here
+    // 3. Step 3 post-mine with 0t carbon_ore in ship hold -> [RECOVER RIG FIRST] + crimson Recover Rig (+tv/1 recover go), suppresses premature [?] Ready to turn in here
     focusComposer.mockClear();
     ownStowage.cargoKg = 0;
     ownStowage.cargoLines = [];
     quests.applyFrame({
       schema: 1,
-      completed: GUIDED_TOUR_KEYS.slice(0, 5).map((key, i) => ({ key, title: `S${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 2).map((key, i) => ({ key, title: `S${i + 1}` })),
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Prospect the Surface",
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and return carbon_ore to Rosalind at Ceres Exchange",
@@ -360,7 +356,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     s6Recover.unmount();
 
-    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [READY TO LEAVE] + [?] Ready to turn in here
+    // 4. Step 3 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [READY TO LEAVE] + [?] Ready to turn in here
     focusComposer.mockClear();
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
@@ -375,11 +371,11 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(screen.getByRole("button", { name: /\[\?\] Ready to turn in here/i })).toBeTruthy();
     s6Ready.unmount();
 
-    // 5. Between guided steps at an off-port station (Step 3 done, standing at Ceres while Step 4 giver Jonas is at Stickney) -> 1-click Sail button
+    // 5. Between guided steps at an off-port station (Step 6 done, standing at Ceres while Step 7 giver Jonas is at Stickney) -> 1-click Sail button
     focusComposer.mockClear();
     quests.applyFrame({
       schema: 1,
-      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `S${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
       active: [],
       available: [],
     });
@@ -390,13 +386,13 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
   });
 
-  it("shows Step 6 pre-expedition preflight warning & Co-op Chandlery restock cue on SheetPanel after Step 5 refit", () => {
+  it("shows Step 3 pre-expedition preflight warning & Co-op Chandlery restock cue on SheetPanel after Step 2 refit", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -431,7 +427,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
-      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `Step ${i + 1}` })),
       active: [],
       available: [],
     });
@@ -558,7 +554,7 @@ describe("SheetPanel guided corridor tour summary", () => {
       schema: 1,
       active: [],
       available: [],
-      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `Step ${i + 1}` })),
     });
 
     const chartFrame = {

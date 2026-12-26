@@ -2424,7 +2424,7 @@ export class GameApp {
 
     // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
     // so ready-to-finish secondary quests are never hidden behind whichever quest is currently tracked.
-    // Guard Step 6 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
+    // Guard Step 3 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
     const orderedActives = [...this.quests.active].sort((a, b) => {
       const aRec = questNeedsRigRecovery(a);
       const bRec = questNeedsRigRecovery(b);

@@ -402,7 +402,7 @@ describe("room band exit buttons submit safe goto commands", () => {
     expect(markerBtns[0]!.getAttribute("title")).toContain("(+2 more)");
   });
 
-  it("renders a clickable ★ Enter Vehicle Bay (+tv/bay in) exit chip when in Hold on Step 6 surface mining", async () => {
+  it("renders a clickable ★ Enter Vehicle Bay (+tv/bay in) exit chip when in Hold on Step 3 surface mining", async () => {
     const onCmd = vi.fn();
     const holdView: RoomView = {
       id: "#70",
@@ -707,7 +707,7 @@ describe("channel colorHex inline style sanitization", () => {
   });
 });
 
-describe("RoomBand Step 6 rig-recovery guard", () => {
+describe("RoomBand Step 3 rig-recovery guard", () => {
   it("shows a turn-in as the server marks it and flips the bay exit chip to recover until mined ore is stowed", () => {
     const ownStowage = {
       cargoKg: 0,

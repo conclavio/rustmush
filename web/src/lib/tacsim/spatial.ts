@@ -1189,7 +1189,7 @@ function findSameStationRoleRoom(
 
 /**
  * Resolve an active quest's target room onto the player's currently loaded station pack:
- * - Step 6 surface expeditions resolve to the local `berth_gallery` (`isBoardingTarget: true`).
+ * - Step 3 surface expeditions resolve to the local `berth_gallery` (`isBoardingTarget: true`).
  * - Same-station targets resolve directly (with same-station role-suffix fallback for fallback packs).
  * - Cross-port targets (e.g. Stickney while standing on Ceres) resolve to the local Exchange /
  *   Chandlery / Service Counter while `needsOriginExchangeFirst` is true, or to the local

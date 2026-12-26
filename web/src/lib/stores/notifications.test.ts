@@ -103,14 +103,14 @@ describe("NotificationStore", () => {
     const obj = s.fromQuestArrival("Co-op Registry", false, 400)!;
     const ti = s.fromQuestArrival("Port Watch Arrivals", true, 500)!;
     const nextG = s.fromQuestArrival("Exchange Hall", false, 600, {
-      step: 6,
+      step: 3,
       giverLabel: "Rosalind Qureshi-Mbeki",
     })!;
     expect(obj.category).toBe("quest");
     expect(obj.text[0]?.text).toBe("Quest Objective: Co-op Registry");
     expect(ti.text[0]?.text).toBe("Quest Turn-In Here: Port Watch Arrivals");
     expect(nextG.text[0]?.text).toBe(
-      "Next Guided Step (6/7) [!]: Speak with Rosalind Qureshi-Mbeki in Exchange Hall",
+      "Next Guided Step (3/7) [!]: Speak with Rosalind Qureshi-Mbeki in Exchange Hall",
     );
     const board = s.fromQuestArrival("Visiting Berth Gallery", false, 700, undefined, true)!;
     expect(board.text[0]?.text).toBe("Board Ship Here: Visiting Berth Gallery (+ship/board)");
@@ -119,15 +119,15 @@ describe("NotificationStore", () => {
     expect(s.toasts).toHaveLength(3);
     expect(s.list).toHaveLength(4);
 
-    // Guided step badges and Step 6 Vehicle Bay rig-recovery arrival toast
-    const gObj = s.fromQuestArrival("Exchange Hall", false, 800, undefined, false, { step: 3 })!;
-    expect(gObj.text[0]?.text).toBe("Quest Objective [Step 3/7]: Exchange Hall");
-    const gTurn = s.fromQuestArrival("Receiving Counter", true, 900, undefined, false, { step: 3 })!;
-    expect(gTurn.text[0]?.text).toBe("Quest Turn-In Here [Step 3/7]: Receiving Counter");
-    const gBoard = s.fromQuestArrival("Visiting Berth Gallery", false, 1000, undefined, true, { step: 3 })!;
-    expect(gBoard.text[0]?.text).toBe("Board Ship Here [Step 3/7]: Visiting Berth Gallery (+ship/board)");
-    const gBay = s.fromQuestArrival("Vehicle Bay", false, 1100, undefined, false, { step: 6, recoverRig: "+tv/1 recover go" })!;
-    expect(gBay.text[0]?.text).toBe("Recover Rig Here [Step 6/7]: Vehicle Bay (+tv/1 recover go)");
+    // Guided step badges and Step 3 Vehicle Bay rig-recovery arrival toast
+    const gObj = s.fromQuestArrival("Exchange Hall", false, 800, undefined, false, { step: 6 })!;
+    expect(gObj.text[0]?.text).toBe("Quest Objective [Step 6/7]: Exchange Hall");
+    const gTurn = s.fromQuestArrival("Receiving Counter", true, 900, undefined, false, { step: 6 })!;
+    expect(gTurn.text[0]?.text).toBe("Quest Turn-In Here [Step 6/7]: Receiving Counter");
+    const gBoard = s.fromQuestArrival("Visiting Berth Gallery", false, 1000, undefined, true, { step: 6 })!;
+    expect(gBoard.text[0]?.text).toBe("Board Ship Here [Step 6/7]: Visiting Berth Gallery (+ship/board)");
+    const gBay = s.fromQuestArrival("Vehicle Bay", false, 1100, undefined, false, { step: 3, recoverRig: "+tv/1 recover go" })!;
+    expect(gBay.text[0]?.text).toBe("Recover Rig Here [Step 3/7]: Vehicle Bay (+tv/1 recover go)");
     expect(gBay.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });
 
@@ -149,11 +149,11 @@ describe("NotificationStore", () => {
     expect(cap.text[0]?.text).toContain("+market/jobs");
     expect(cap.action).toEqual({ label: "Jobs Board", prefill: "+market/jobs" });
 
-    const nextDone = s.fromQuestMilestone("completed", "Return Load", 400, {
-      nextStepHint: "Next (5/7): Ilse Oduya-Brandt in Registry & Co-op Desk",
+    const nextDone = s.fromQuestMilestone("completed", "First Papers", 400, {
+      nextStepHint: "Next (2/7): Ilse Oduya-Brandt in Registry & Co-op Desk",
     })!;
     expect(nextDone.text[0]?.text).toBe(
-      "Quest Completed: Return Load · Next (5/7): Ilse Oduya-Brandt in Registry & Co-op Desk",
+      "Quest Completed: First Papers · Next (2/7): Ilse Oduya-Brandt in Registry & Co-op Desk",
     );
     const readyWho = s.fromQuestMilestone("ready", "Metals Haul", 500, {
       turnInHint: "Jonas Achterberg-Nkemelu (Receiving Counter)",
@@ -169,36 +169,36 @@ describe("NotificationStore", () => {
       "Quest Abandoned (restart with Ilse Oduya-Brandt in Registry & Co-op Desk): Stock the Locker",
     );
 
-    const accStep3 = s.fromQuestMilestone("accepted", "Metals Down the Corridor", 700, { step: 3 })!;
-    expect(accStep3.text[0]?.text).toBe("Quest Accepted [Step 3/7]: Metals Down the Corridor");
-    const readyStep3 = s.fromQuestMilestone("ready", "Metals Down the Corridor", 800, {
-      step: 3,
+    const accStep6 = s.fromQuestMilestone("accepted", "Metals Down the Corridor", 700, { step: 6 })!;
+    expect(accStep6.text[0]?.text).toBe("Quest Accepted [Step 6/7]: Metals Down the Corridor");
+    const readyStep6 = s.fromQuestMilestone("ready", "Metals Down the Corridor", 800, {
+      step: 6,
       turnInHint: "Jonas Achterberg-Nkemelu (Receiving Counter)",
     })!;
-    expect(readyStep3.text[0]?.text).toBe(
-      "Ready to Turn In [?] [Step 3/7]: Metals Down the Corridor → Jonas Achterberg-Nkemelu (Receiving Counter)",
+    expect(readyStep6.text[0]?.text).toBe(
+      "Ready to Turn In [?] [Step 6/7]: Metals Down the Corridor → Jonas Achterberg-Nkemelu (Receiving Counter)",
     );
-    const cpStep6 = s.fromQuestMilestone("checkpoint", "Prospect the Surface", 900, {
-      step: 6,
+    const cpStep3 = s.fromQuestMilestone("checkpoint", "Prospect the Surface", 900, {
+      step: 3,
       detail: "Mine 1t carbon_ore",
     })!;
-    expect(cpStep6.text[0]?.text).toBe("Objective Complete [Step 6/7]: Mine 1t carbon_ore");
-    const doneStep3 = s.fromQuestMilestone("completed", "Metals Down the Corridor", 1000, {
-      step: 3,
-      nextStepHint: "Next (4/7): Speak with Jonas Achterberg-Nkemelu here",
+    expect(cpStep3.text[0]?.text).toBe("Objective Complete [Step 3/7]: Mine 1t carbon_ore");
+    const doneStep6 = s.fromQuestMilestone("completed", "Metals Down the Corridor", 1000, {
+      step: 6,
+      nextStepHint: "Next (7/7): Speak with Jonas Achterberg-Nkemelu here",
     })!;
-    expect(doneStep3.text[0]?.text).toBe(
-      "Quest Completed [Step 3/7]: Metals Down the Corridor · Next (4/7): Speak with Jonas Achterberg-Nkemelu here",
+    expect(doneStep6.text[0]?.text).toBe(
+      "Quest Completed [Step 6/7]: Metals Down the Corridor · Next (7/7): Speak with Jonas Achterberg-Nkemelu here",
     );
 
-    const recStep6 = s.fromQuestMilestone("recover_rig", "Scan, Sound, and Mine a Landing Site", 1100, {
-      step: 6,
+    const recStep3 = s.fromQuestMilestone("recover_rig", "Scan, Sound, and Mine a Landing Site", 1100, {
+      step: 3,
       detail: "+tv/1 recover go",
     })!;
-    expect(recStep6.severity).toBe("warn");
-    expect(recStep6.text[0]?.text).toBe(
-      "Recover Rig First [!] [Step 6/7]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
+    expect(recStep3.severity).toBe("warn");
+    expect(recStep3.text[0]?.text).toBe(
+      "Recover Rig First [!] [Step 3/7]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
     );
-    expect(recStep6.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
+    expect(recStep3.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });
 });
