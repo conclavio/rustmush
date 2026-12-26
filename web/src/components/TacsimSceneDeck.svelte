@@ -497,7 +497,7 @@
   const onPad = $derived(Boolean(app.tacsim.isAboardShip && app.tacsim.ambient?.settledPad));
   const padStep = $derived(onPad ? (app.quests?.padStep ?? null) : null);
   const hasBay = $derived(app.tacsim.shipTemplate.compartments.has("bay"));
-  /** What the lock says while she is on a pad. */
+  /** What the lock says while she is on a pad. The quick bar has the ways that it names. */
   const padLock = $derived(onPad ? sealedLock(formatArrivalPortDisplayName(app.tacsim.ambient.port) ?? "the site", hasBay) : null);
   const atLock = $derived((app.tacsim.physicalLocationKey ?? app.tacsim.serverShipCompartment) === "airlock");
   const inVehicleBay = $derived(
@@ -2508,8 +2508,7 @@
 
   {#if padLock && atLock}
     <div class="berth-readiness-strip" role="status" aria-label="outer lock">
-      <div class="br-copy"><span class="br-text"><strong>{padLock.title}</strong> {padLock.line}</span></div>
-      <div class="br-btns">{@render padWays()}</div>
+      <span class="br-text"><strong>{padLock.title}</strong> {padLock.line}</span>
     </div>
   {/if}
 
