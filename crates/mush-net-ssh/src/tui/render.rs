@@ -346,7 +346,7 @@ pub fn render_event(
     render_event_with_quest_context(event, caps, theme, now, None, &[], false)
 }
 
-/// Render one event to scrollback entries with both quest exit highlighting and Step 3
+/// Render one event to scrollback entries with both quest exit highlighting and Step 4
 /// rig-recovery guarding for the `marks` over people & Vehicle Bay hatch hints.
 #[must_use]
 pub fn render_event_with_quest_context(
@@ -5306,7 +5306,7 @@ pub fn chart_transit_bar(place: &ShipPlace, now: Instant, utf8: bool) -> Option<
 }
 
 /// Quest-aware variant of [`render_chart_table_rows`] that prepends the active
-/// destination (`+ship/plan <port>`) or Step 3 surface-mining banner and highlights
+/// destination (`+ship/plan <port>`) or Step 4 surface-mining banner and highlights
 /// matching passage rows in bold gold.
 pub fn render_chart_table_rows_with_quest(
     data: &Value,
@@ -5326,7 +5326,7 @@ pub fn render_chart_table_rows_with_quest(
 }
 
 /// Full quest-aware variant of [`render_chart_table_rows`] supporting `[QUEST ARRIVED]`,
-/// cargo-aware pre-flight readiness, and Step 3 `[RECOVER RIG FIRST]` / `[ORE HOLD READY]`.
+/// cargo-aware pre-flight readiness, and Step 4 `[RECOVER RIG FIRST]` / `[ORE HOLD READY]`.
 pub fn render_chart_table_rows_with_quest_context(
     data: &Value,
     ctx: &RenderCtx<'_>,
@@ -5977,7 +5977,7 @@ pub struct QuarryQuestContext<'a> {
     pub ore_payout_hint: Option<&'a str>,
 }
 
-/// Quest-aware variant of [`render_quarry_side_rows`] that surfaces matching Step 3 landing sites
+/// Quest-aware variant of [`render_quarry_side_rows`] that surfaces matching Step 4 landing sites
 /// (`+ship/plan <venue>`) and mineral readings first in bold gold `[QUEST]` rows.
 pub fn render_quarry_side_rows_with_quest(
     data: &Value,
@@ -5994,7 +5994,7 @@ pub fn render_quarry_side_rows_with_quest(
     )
 }
 
-/// Full quest-aware variant of [`render_quarry_side_rows`] supporting Step 3 post-mine
+/// Full quest-aware variant of [`render_quarry_side_rows`] supporting Step 4 post-mine
 /// `[RECOVER RIG FIRST]` and `[ORE HOLD READY]` return banners on both Ground and Site views.
 pub fn render_quarry_side_rows_with_quest_context(
     data: &Value,

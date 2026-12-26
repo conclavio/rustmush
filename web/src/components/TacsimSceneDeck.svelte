@@ -4275,7 +4275,7 @@
             <div class="aw-copy">
               <strong>Welcome to Ceres Freeport</strong>
               <span>
-                Start the optional 7-step Guided Tour with {arrivalWelcomeOffer.npcName} to charter a ship and run your first trade corridor, or explore freely.
+                Start the optional {GUIDED_TOUR_KEYS.length}-step Guided Tour with {arrivalWelcomeOffer.npcName} to charter a ship and run your first trade corridor, or explore freely.
               </span>
             </div>
             <div class="aw-btns">

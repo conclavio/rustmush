@@ -629,8 +629,8 @@ export function departureCheck(
 /**
  * Resolve the effective departure destination for pre-flight readiness pills across
  * Quest Tracker, Quest Dialog / Log, Character Sheet, and Command Palette:
- * - Returns the active cross-port destination (Steps 6 & 7 or post-mine Step 3 return).
- * - For pre-mine Step 3 (`!mineDone`) when at a station port (`ceres`/`stickney`, never
+ * - Returns the active cross-port destination (Steps 7 & 8 or post-mine Step 4 return).
+ * - For pre-mine Step 4 (`!mineDone`) when at a station port (`ceres`/`stickney`, never
  *   while settled on a surface pad), returns a Ceres landing site destination so pilots
  *   coming straight out of Step 2's empty-stores refit see live `[CHECK BEFORE UNDOCK]`
  *   fuel/provisions status and restock desk guidance everywhere.
@@ -664,8 +664,8 @@ export function resolveQuestPreflightDestination(
 }
 
 /**
- * True when the tracked quest is a cross-port trade run (e.g. Step 6 metals
- * or Step 7 industrial_parts) whose required cargo is not yet loaded in the ship's hold,
+ * True when the tracked quest is a cross-port trade run (e.g. Step 7 metals
+ * or Step 8 industrial_parts) whose required cargo is not yet loaded in the ship's hold,
  * so station wayfinding should direct the player to the local Exchange before Berth Gallery.
  */
 export function needsOriginPortProcurement(
@@ -761,7 +761,7 @@ function normalizeOriginRestockPort(raw: string | null | undefined): string | nu
 
 /**
  * When the tracked quest requires an interplanetary crossing away from the pilot's current origin
- * port (Steps 6/7 once delivery cargo is stowed), returns the missing consumable restock need (`provisions` first,
+ * port (Steps 7/8 once delivery cargo is stowed), returns the missing consumable restock need (`provisions` first,
  * then `propellant`) with the canonical local station desk. Returns `null` once docked at the
  * destination port so selling cargo is never interrupted on arrival.
  */
@@ -896,10 +896,10 @@ export function resolveOriginPortRestockNeed(
  * Live-stowage-aware station room resolver for multi-desk quests:
  * - Step 2 (`+coop/refit`): routes through Exchange Hall (cargo) and Co-op Chandlery (provisions)
  *   before returning to Co-op Registry once empty.
- * - Step 5 / multi-item buy quests: advances past buy-only checkpoints already satisfied in live
+ * - Step 6 / multi-item buy quests: advances past buy-only checkpoints already satisfied in live
  *   ship stowage (e.g. Chandlery -> Exchange Hall once 10d provisions are stocked, then -> Co-op
  *   Registry once both provisions and 5t propellant are stowed).
- * - Cross-port departures (Steps 6 & 7): when docked at the origin port with cargo loaded but
+ * - Cross-port departures (Steps 7 & 8): when docked at the origin port with cargo loaded but
  *   empty provisions or propellant, routes to the local restock desk before Berth Gallery.
  */
 export function resolveStowageObjectiveRoom(
@@ -1231,7 +1231,7 @@ export function guidedStepNumber(key: string): number | null {
 }
 
 /**
- * Returns true when any active quest currently requires Step 3 surface rig recovery
+ * Returns true when any active quest currently requires Step 4 surface rig recovery
  * (`mine_done` with `0t` target ore stowed in live ship stowage).
  */
 export function hasStep6RigRecovery(
@@ -1608,7 +1608,7 @@ const CANONICAL_TRADE_ROOM_LABELS: Record<string, string> = {
 
 /**
  * Resolve a human-readable station desk label for a trade need when no matching listing
- * appears on the currently opened Port Exchange board (e.g. Step 5 at Chandlery needing
+ * appears on the currently opened Port Exchange board (e.g. Step 6 at Chandlery needing
  * Propellant from Exchange Hall, or vice versa).
  */
 export function formatTradeNeedVenueHint(
@@ -1629,9 +1629,9 @@ export function formatTradeNeedVenueHint(
 
 /**
  * Resolves the most relevant Exchange trade need for the pilot's current stowage and venue book:
- * - For multi-item buy quests (e.g. Step 5: 10 provisions + 5 propellant), advances past items
+ * - For multi-item buy quests (e.g. Step 6: 10 provisions + 5 propellant), advances past items
  *   already satisfied in live stowage and prefers an unsatisfied item present on the current book.
- * - For dual buy+sell delivery runs (Steps 6 & 7), narrows to SELL-only once the required cargo
+ * - For dual buy+sell delivery runs (Steps 7 & 8), narrows to SELL-only once the required cargo
  *   quantity is already loaded in the ship's hold so only Standing Bids are highlighted.
  */
 export function resolveContextualTradeNeed(
@@ -2663,7 +2663,7 @@ export class QuestsStore {
   }
 
   /**
-   * Re-evaluates Step 3 rig-recovery readiness when live ship stowage updates (e.g. after
+   * Re-evaluates Step 4 rig-recovery readiness when live ship stowage updates (e.g. after
    * `+tv/<n> recover go` moves `carbon_ore` into the ship's hold), firing the deferred
    * `"ready"` milestone once mined ore is stowed.
    */

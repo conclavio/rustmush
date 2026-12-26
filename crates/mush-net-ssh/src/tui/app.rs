@@ -6601,8 +6601,10 @@ impl TuiApp {
             .and_then(QuestsSnapshot::suggested_action_for)
             .filter(|act| [LICENSE_COMMAND, LEASE_COMMAND].contains(&act.command.as_str()));
         self.port_walk.observe_quest_fit_out(fit_out);
-        self.port_walk
-            .observe_rig_out(self.quests_snap.rig_to_recover());
+        self.port_walk.observe_rig_out(
+            self.quests_snap.rig_to_recover(),
+            self.quests_snap.ship.has_no_rig(),
+        );
         self.port_walk.observe_quest_mining_status(
             tracked_snap
                 .as_ref()
@@ -7065,7 +7067,7 @@ impl TuiApp {
         });
 
         // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
-        // guarding Step 3 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
+        // guarding Step 4 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
         let mut pushed_recover_rig_cmd = false;
         let recover = self.quests_snap.recover_command();
         for &idx in &active_indices {

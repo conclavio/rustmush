@@ -143,3 +143,24 @@ fn f_opens_the_desk_of_the_license_and_puts_the_lease_in_the_line() {
         }
     }
 }
+
+#[test]
+fn the_sailing_tab_warns_of_an_empty_bay() {
+    let mut app = landed();
+    hears(&mut app, QUESTS_FEED, told(MINING, &[]));
+    let drawer = |app: &mut TuiApp, rigs: serde_json::Value| {
+        let mut room = aboard("bridge", rigs);
+        room["tacsim"]["settled_pad"] = json!(false);
+        room["tacsim"]["port"] = json!("ceres_port");
+        enters(app, room);
+        app.port_walk.sailing_check(100)
+    };
+    let warning = "No rig in your bay.";
+    let empty = drawer(&mut app, json!([]));
+    assert!(
+        empty.contains("Ahuna Flank") && empty.contains(warning),
+        "{empty}"
+    );
+    let full = drawer(&mut app, json!([{ "slot": 1, "state": "bay" }]));
+    assert!(!full.contains(warning), "{full}");
+}

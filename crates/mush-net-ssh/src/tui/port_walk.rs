@@ -1019,7 +1019,7 @@ pub fn apply_npc_address_prefill(current_input: &str, target: &str) -> String {
     format!("{prefix}{trimmed}")
 }
 
-/// Ready-to-turn-in quest handoff shown in the Trade drawer once Step 4/5/6/7 trade objectives complete.
+/// Ready-to-turn-in quest handoff shown in the Trade drawer once Step 5/6/7/8 trade objectives complete.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestReadyTurnIn {
     pub quest_title: String,
@@ -1100,6 +1100,8 @@ pub struct PortWalkState {
     quest_mining_status: Option<QuestSurfaceMiningStatus>,
     /// The rig that is out, which the recover command names.
     rig_out: Option<u8>,
+    /// The bay is known to hold no rig.
+    no_rig: bool,
     quest_step_badge: String,
     quest_ready_turn_in: Option<QuestReadyTurnIn>,
     secondary_quest_ready_turn_in: Option<QuestReadyTurnIn>,
@@ -1268,6 +1270,7 @@ impl PortWalkState {
             quest_fit_out: None,
             quest_mining_status: None,
             rig_out: None,
+            no_rig: false,
             quest_step_badge: String::new(),
             quest_ready_turn_in: None,
             secondary_quest_ready_turn_in: None,
@@ -1729,7 +1732,7 @@ impl PortWalkState {
         self.sort_trade_listings_for_quest();
     }
 
-    /// Sync all pending trade needs on the tracked quest (e.g. Step 5 provisions + propellant).
+    /// Sync all pending trade needs on the tracked quest (e.g. Step 6 provisions + propellant).
     pub fn observe_quest_trade_needs(&mut self, needs: Vec<QuestTradeNeed>) {
         self.quest_trade_need = needs.first().cloned();
         self.quest_trade_needs = needs;
@@ -1767,8 +1770,9 @@ impl PortWalkState {
     }
 
     /// Which rig is out. Call it before [`Self::observe_quest_mining_status`], which draws the bay anew.
-    pub fn observe_rig_out(&mut self, rig_out: Option<u8>) {
+    pub fn observe_rig_out(&mut self, rig_out: Option<u8>, none_aboard: bool) {
         self.rig_out = rig_out;
+        self.no_rig = none_aboard;
     }
 
     /// Sync the license or the lease that the tracked quest asks for next.
@@ -1787,7 +1791,7 @@ impl PortWalkState {
         self.quest_step_badge = badge;
     }
 
-    /// Sync ready-to-turn-in quest handoff for post-trade Exchange guidance (Steps 4, 5, 6, 7).
+    /// Sync ready-to-turn-in quest handoff for post-trade Exchange guidance (Steps 5, 6, 7, 8).
     pub fn observe_quest_ready_turn_in(&mut self, ready: Option<QuestReadyTurnIn>) {
         self.quest_ready_turn_in = ready;
     }
@@ -2130,9 +2134,9 @@ impl PortWalkState {
     }
 
     /// Resolve the most relevant active quest trade need for the pilot's live stowage & venue book:
-    /// - Advances Step 5 past buy-only items already satisfied in live stowage and prefers an
+    /// - Advances Step 6 past buy-only items already satisfied in live stowage and prefers an
     ///   unsatisfied item present on the current venue's book.
-    /// - Narrows dual buy+sell delivery quests (Steps 6 & 7) to SELL-only once the required cargo
+    /// - Narrows dual buy+sell delivery quests (Steps 7 & 8) to SELL-only once the required cargo
     ///   is loaded in the ship's hold.
     #[must_use]
     pub fn effective_quest_trade_need(&self) -> Option<QuestTradeNeed> {
@@ -2225,7 +2229,7 @@ impl PortWalkState {
     }
 
     /// Returns true when the pilot is already docked or ashore at the active quest's corridor
-    /// destination port (excluding Step 3 pre-mine or unrecovered post-mine ore).
+    /// destination port (excluding Step 4 pre-mine or unrecovered post-mine ore).
     #[must_use]
     pub fn quest_arrived_at_destination(&self) -> bool {
         let Some(ref dest) = self.quest_dest_port else {
@@ -2395,7 +2399,7 @@ impl PortWalkState {
     }
 
     /// True when the tracked cross-port quest is ready to sail from the origin port (cargo stowed),
-    /// or a Step 3 surface expedition is docked at a station before launch, fuel/stores telemetry
+    /// or a Step 4 surface expedition is docked at a station before launch, fuel/stores telemetry
     /// is populated, and either provisions or propellant is still empty.
     /// Returns `(commodity_slug, canonical_room_entry, canonical_room_name)`.
     #[must_use]
@@ -2465,7 +2469,7 @@ impl PortWalkState {
     }
 
     /// True when an Ask listing supplies empty pre-flight `provisions` or `propellant` while
-    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`) or Step 3 launch.
+    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`) or Step 4 launch.
     #[must_use]
     pub fn is_restock_ask(&self, ask: &AskRow) -> bool {
         let (provisions_ok, propellant_ok) = if self.quest_trade_ready_to_sail_dest().is_some() {
@@ -2657,7 +2661,7 @@ impl PortWalkState {
     /// Compute the immediate next station exit OR ship interior compartment hatch
     /// along the shortest BFS path to the tracked quest's objective room/compartment.
     /// Supports cross-port Berth Gallery boarding (`+ship/board`), docked Airlock
-    /// disembark (`+ship/leave`), and Step 3 surface expedition / settled-pad routing.
+    /// disembark (`+ship/leave`), and Step 4 surface expedition / settled-pad routing.
     #[must_use]
     pub fn next_quest_hop(&self) -> Option<QuestExitBreadcrumb> {
         let mut extra_step_label: Option<&'static str> = None;
@@ -5684,7 +5688,7 @@ impl PortWalkState {
                 .is_some_and(|pf| !pf.cargo_ok && !pf.cargo_needs_buy)
     }
 
-    /// contextual quick-action buttons for Step 2 refit & Step 3 rig recovery).
+    /// contextual quick-action buttons for Step 2 refit & Step 4 rig recovery).
     #[must_use]
     pub fn walk_quest_quick_action_label(&self) -> Option<Cow<'static, str>> {
         if let Some(step) = self.pad_step() {

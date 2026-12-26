@@ -927,7 +927,7 @@ impl QuestMilestoneTracker {
         out
     }
 
-    /// Re-evaluates deferred Step 3 readiness when live ship stowage updates (e.g. after
+    /// Re-evaluates deferred Step 4 readiness when live ship stowage updates (e.g. after
     /// the recover command puts `1t carbon_ore` into the hold), firing the deferred `Ready`
     /// milestone immediately without waiting for another quest keyframe.
     pub fn observe_stowage(
@@ -1010,7 +1010,8 @@ pub const MINING_SITES: [&str; 7] = [
 ];
 
 /// What a departure for a landing site says while no rig is aboard. It does not hold her.
-const NO_RIG: &str = "No rig in your bay. There is nothing to do at a landing site without one.";
+pub(super) const NO_RIG: &str =
+    "No rig in your bay. There is nothing to do at a landing site without one.";
 
 /// The commands that show the terms of the license, and of the lease of a rig. Each is paid with `go`.
 pub const LICENSE_COMMAND: &str = "+license/buy";
@@ -1700,9 +1701,9 @@ impl QuestsSnapshot {
     }
 
     /// Docked-port and settled-pad aware ship compartment resolver:
-    /// - Docked at station (`!settled_pad`) with incomplete Step 3 mining -> `"bridge"` (fly to surface site).
-    /// - Settled on a surface pad (or station-docked unset) with incomplete Step 3 mining -> `"bay"`.
-    /// - Step 3 mining complete, not yet docked at turn-in station -> `"bridge"` (lift off & return to Ceres).
+    /// - Docked at station (`!settled_pad`) with incomplete Step 4 mining -> `"bridge"` (fly to surface site).
+    /// - Settled on a surface pad (or station-docked unset) with incomplete Step 4 mining -> `"bay"`.
+    /// - Step 4 mining complete, not yet docked at turn-in station -> `"bridge"` (lift off & return to Ceres).
     /// - Docked at turn-in station (`!settled_pad`) with mining done or non-mining quest -> `"airlock"`.
     #[must_use]
     pub fn active_ship_target_compartment_for_location(
@@ -1720,9 +1721,9 @@ impl QuestsSnapshot {
     }
 
     /// Live-stowage-aware ship compartment resolver:
-    /// - Step 3 post-mine (`mine_done`) on a surface pad with live stowage showing `ore_qty < 1`
+    /// - Step 4 post-mine (`mine_done`) on a surface pad with live stowage showing `ore_qty < 1`
     ///   routes to `"bay"` (`[RECOVER RIG FIRST]`), flipping to `"bridge"` once ore is stowed.
-    /// - Cross-port buy+deliver quests (Steps 6 & 7) while docked at the origin port without the
+    /// - Cross-port buy+deliver quests (Steps 7 & 8) while docked at the origin port without the
     ///   required cargo loaded route to `"airlock"` (`+ship/leave` to buy ashore) before `"bridge"`.
     #[must_use]
     pub fn active_ship_target_compartment_for_location_with_stowage(
@@ -1988,7 +1989,7 @@ impl QuestsSnapshot {
     }
 
     /// Live-stowage-aware variant of [`Self::render_guided_tour_roadmap_line`] that guards
-    /// Step 3 (`[RECOVER RIG FIRST]`) with bold `LightRed` `[!]` instead of premature green `[?]`.
+    /// Step 4 (`[RECOVER RIG FIRST]`) with bold `LightRed` `[!]` instead of premature green `[?]`.
     #[must_use]
     pub fn render_guided_tour_roadmap_line_with_stowage(
         &self,
@@ -2055,8 +2056,8 @@ impl QuestsSnapshot {
 
     /// Live-stowage-aware variant of [`Self::suggested_action_for`]:
     /// - Step 2 refit with cargo/stores aboard -> `Clear Hold (+market/list)` until empty.
-    /// - Step 3 post-mine with mined ore stowed -> `Plan <Return Port>` (`+ship/plan <port>`).
-    /// - Steps 6 & 7 buy+deliver with cargo not yet loaded -> `Buy Cargo (+market/list)` until loaded.
+    /// - Step 4 post-mine with mined ore stowed -> `Plan <Return Port>` (`+ship/plan <port>`).
+    /// - Steps 7 & 8 buy+deliver with cargo not yet loaded -> `Buy Cargo (+market/list)` until loaded.
     #[must_use]
     pub fn suggested_action_for_with_stowage(
         q: &ActiveQuest,
@@ -2570,7 +2571,7 @@ impl QuestsSnapshot {
     }
 
     /// Format a compact cross-port sailing pre-flight fuel & provisions readiness line for
-    /// inter-station quests (Steps 6 and 7) inside the F11 Quest Overlay.
+    /// inter-station quests (Steps 7 and 8) inside the F11 Quest Overlay.
     #[must_use]
     pub fn preflight_readiness_line_for(
         q: &ActiveQuest,
@@ -2621,7 +2622,7 @@ impl QuestsSnapshot {
         }
     }
 
-    /// Port-aware pre-flight readiness line (Steps 6 and 7 cross-port hauls plus pre-mine Step 3
+    /// Port-aware pre-flight readiness line (Steps 7 and 8 cross-port hauls plus pre-mine Step 4
     /// when at a station port `ceres`/`stickney`). Appends the local restock desk when blocked.
     #[must_use]
     pub fn preflight_readiness_line_for_port(
@@ -2776,7 +2777,7 @@ impl QuestsSnapshot {
     }
 
     /// Live-stowage-aware variant of [`Self::status_bar_quest_badge`] that suppresses premature
-    /// green `[?] Turn-In` badges for Step 3 (`[RECOVER RIG FIRST]`) until mined ore is stowed,
+    /// green `[?] Turn-In` badges for Step 4 (`[RECOVER RIG FIRST]`) until mined ore is stowed,
     /// rendering a bold `LightRed` `[!] Recover Rig (+tv/1 recover go) [Step 4/8] (F11)` alert instead.
     #[must_use]
     pub fn status_bar_quest_badge_with_stowage(
@@ -3002,7 +3003,7 @@ fn marker_priority(marker: &str) -> u8 {
 }
 
 /// A compact colored badge for an NPC (`" [!]"`, `" [?]"`, `" [$]"`, `" [#]"`), from their most
-/// urgent mark, with ` xN` when several quests apply. It holds back a Step 3 `turn_in` while the
+/// urgent mark, with ` xN` when several quests apply. It holds back a Step 4 `turn_in` while the
 /// mined ore is not yet in the ship's hold (`0t` stowed).
 #[must_use]
 pub fn marker_badge_with_count_for_npc_guarded(

@@ -238,6 +238,20 @@ fn each_line_of_the_rule_has_its_act() {
 }
 
 #[test]
+fn without_a_quest_a_pad_has_no_market_either() {
+    let bar = |on_pad: bool| {
+        let bar = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::ShipDeck),
+            on_pad,
+            low_supplies: true,
+            ..Default::default()
+        });
+        bar.expect("a bar").slots[0].label.clone()
+    };
+    assert_eq!([bar(false), bar(true)], ["Refuel Ashore", "Take Helm"]);
+}
+
+#[test]
 fn a_rig_at_work_is_shown_and_nothing_is_offered() {
     for (done, again) in [(SCANNED, "Scan Site"), (SOUNDED, "Sound Pockets")] {
         let mut snap = on_pad(done, &room(Some("out")), Some(map(&[], Some("drive"))));
