@@ -2403,7 +2403,7 @@ namespace TacSim.Core
                         : "HELM ACTIVE";
                     float displayDriveFrac = throttleFrac;
                     string displayDriveLabel = $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%";
-                    if (TradeState != null && TradeState.IsOnPassage && !ownSpaceWrecked && !ownSpaceDocking && throttleFrac <= 0.001f)
+                    if (TradeState != null && TradeState.IsOnPassage && !ownSpaceWrecked && !ownSpaceDocking)
                     {
                         SpaceFlightController.ComputeFlipBurnTelemetry(
                             false,
