@@ -164,3 +164,96 @@ fn the_sailing_tab_warns_of_an_empty_bay() {
     let full = drawer(&mut app, json!([{ "slot": 1, "state": "bay" }]));
     assert!(!full.contains(warning), "{full}");
 }
+
+#[test]
+fn the_rule_begins_when_she_lands_although_no_room_is_shown() {
+    let mut app = landed();
+    hears(&mut app, QUESTS_FEED, told(MINING, &[]));
+    let mut room = aboard("bridge", json!([{ "slot": 1, "state": "bay" }]));
+    room["tacsim"]["settled_pad"] = json!(false);
+    room["tacsim"]["port"] = json!("ceres_port");
+    enters(&mut app, room);
+    let berth = |state: &str, port: Value| json!({ "ship": { "docked": !port.is_null(), "berth_state": state, "port": port, "port_name": port } });
+    let says = |app: &TuiApp| {
+        let snap = &app.quests_snap;
+        let going = snap.active_destination_port(None).map(|it| it.port_id);
+        let step = snap.surface_mining_status(None).and_then(|it| it.pad);
+        (going, step.map(|it| it.label))
+    };
+    assert_eq!(says(&app), (Some("ahuna".to_owned()), None));
+    hears(&mut app, PORT_TRADE_FEED, berth("under_way", Value::Null));
+    assert_eq!(says(&app), (None, None));
+    let asked = hears(
+        &mut app,
+        PORT_TRADE_FEED,
+        berth("settled", json!("ahuna_port")),
+    );
+    assert_eq!(says(&app), (None, Some("Launch and Scan".to_owned())));
+    let ask = json!({ "view": "drive", "family": "carbon" });
+    assert!(asked.contains(&(SITE_MAP_FEED.to_owned(), ask)));
+}
+
+#[test]
+fn the_ore_of_the_quest_is_read_while_the_quarry_shows_another_one() {
+    let mut app = landed();
+    hears(&mut app, QUESTS_FEED, told(MINING, SCANNED));
+    enters(
+        &mut app,
+        aboard("bay", json!([{ "slot": 1, "state": "out" }])),
+    );
+    hears(&mut app, SITE_MAP_FEED, map(&[("C-NE", 330, "fair")], None));
+    app.active = QUARRY_SCREEN;
+    let pick = |app: &mut TuiApp, family: &str| {
+        let mut view = app.panels.quarry().clone();
+        view.family = Some(family.into());
+        app.panels.set_quarry(view);
+    };
+    let step = |app: &TuiApp| {
+        let mining = app.quests_snap.surface_mining_status(None);
+        mining.and_then(|it| it.pad).expect("a step").label
+    };
+    let shown = |app: &TuiApp| {
+        let frame = app.panels.get(SITE_MAP_FEED);
+        frame.and_then(|it| it.pointer("/site/family_word").cloned())
+    };
+    let asked = |app: &mut TuiApp| {
+        let moved = json!({ "rig": { "slot": 1, "state": "out" } });
+        let asks = hears(app, TV_STATUS_FEED, moved);
+        asks.into_iter()
+            .map(|(_, params)| params["family"].clone())
+            .collect::<Vec<_>>()
+    };
+    pick(&mut app, "metals");
+    let mut metals = map(&[("M-N", 90, "fair")], None);
+    metals["site"]["family_word"] = json!("metals");
+    hears(&mut app, SITE_MAP_FEED, metals);
+    assert_eq!(step(&app), "Drive to Carbon");
+    assert_eq!(asked(&mut app), ["metals", "carbon"]);
+    hears(&mut app, SITE_MAP_FEED, map(&[("C-NE", 0, "fair")], None));
+    assert_eq!(step(&app), "Sound Pockets");
+    assert_eq!(shown(&app), Some(json!("metals")));
+    // With the ore of the quest on the screen one map serves both.
+    pick(&mut app, "carbon");
+    assert_eq!(asked(&mut app), ["carbon"]);
+    hears(&mut app, SITE_MAP_FEED, map(&[("C-NE", 0, "fair")], None));
+    assert_eq!(shown(&app), Some(json!("carbon")));
+}
+
+#[test]
+fn ore_in_the_hold_does_not_hide_a_rig_that_is_out() {
+    let mut app = landed();
+    let done = [
+        "scan_landing_site",
+        "sound_mineral_pocket",
+        "mine_carbon_ore",
+    ];
+    hears(&mut app, QUESTS_FEED, told(MINING, &done));
+    for (state, stowed) in [("out", Some(false)), ("bay", Some(true))] {
+        enters(
+            &mut app,
+            aboard("bay", json!([{ "slot": 1, "state": state }])),
+        );
+        let mining = app.quests_snap.surface_mining_status(None);
+        assert_eq!(mining.expect("mining").ore_stowed(1), stowed, "{state}");
+    }
+}

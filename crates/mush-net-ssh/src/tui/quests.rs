@@ -351,9 +351,10 @@ impl QuestSurfaceMiningStatus {
     pub fn ore_stowed(&self, held: i64) -> Option<bool> {
         if !self.mine_done {
             None
-        } else if held >= 1 {
+        } else if held >= 1 && !(self.pad.is_some() && self.recover_rig) {
             Some(true)
         } else {
+            // From a pad she does not lift with a rig out, whatever lies in the hold.
             self.recover_rig.then_some(false)
         }
     }

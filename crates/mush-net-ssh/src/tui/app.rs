@@ -2077,6 +2077,12 @@ impl TuiApp {
         q.into_iter().next()
     }
 
+    /// The player has picked an ore for the quarry, and it is not `family`.
+    fn quarry_shows_other(&self, family: Option<&str>) -> bool {
+        let picked = self.panels.quarry().family.as_deref();
+        picked.is_some() && picked != family
+    }
+
     /// **The map that the next act on a pad goes by**, of the ore that the quest wants. It is asked for also while the
     /// quarry is not the screen: when a rig has `moved`, and until the first one has come. The quarry then opens on
     /// that ore, unless the player has picked another one.
@@ -3195,6 +3201,11 @@ impl TuiApp {
                             self.refresh_port_trade();
                         }
                         self.end_flight_at_berth(was_flying, now);
+                        // The server shows no room when she leaves or lands.
+                        if let Some(at) = self.port_walk.ship_at() {
+                            self.quests_snap.observe_ship(|it| it.move_to(at));
+                            queries.extend(self.pad_map_ask(false));
+                        }
                         for delta_msg in self.port_walk.drain_trade_deltas() {
                             self.push_local_line(&format!("[Trade] {delta_msg}"));
                         }
@@ -3330,6 +3341,20 @@ impl TuiApp {
                         data.get("unit").and_then(Value::as_u64).is_some()
                             && data.get("seated").and_then(Value::as_bool) != Some(false);
                 }
+                if feed.as_str() == SITE_MAP_FEED && *kind == PanelFrameKind::Keyframe {
+                    // On a pad the next act of the mining quest goes by the ground around the rig.
+                    let tracked = self.quests_overlay.tracked_key.as_deref();
+                    let family = self.quests_snap.pad_family(tracked);
+                    self.quests_snap
+                        .observe_ship(|it| it.observe_site(data, family.as_deref()));
+                    self.sync_port_walk_quest_state();
+                    // The quarry keeps the ore that the player picked, so this map is for the quest alone.
+                    let word = data.pointer("/site/family_word").and_then(Value::as_str);
+                    if word.is_some() && word == family.as_deref() && self.quarry_shows_other(word)
+                    {
+                        return queries;
+                    }
+                }
                 match self.panels.apply_panel(feed, *kind, data, now) {
                     PanelOutcome::NeedsResync(f) => {
                         queries.push((f.to_string(), Value::Object(serde_json::Map::new())));
@@ -3361,21 +3386,15 @@ impl TuiApp {
                     self.quests_snap
                         .observe_ship(|it| it.observe_rig_status(data));
                     self.sync_port_walk_quest_state();
-                    if self.active == QUARRY_SCREEN
-                        && let Some(ask) = self.quarry_map_ask()
-                    {
-                        queries.push(ask);
-                    } else {
-                        queries.extend(self.pad_map_ask(true));
+                    let shown = self.active == QUARRY_SCREEN;
+                    if shown {
+                        queries.extend(self.quarry_map_ask());
                     }
-                }
-                // On a pad the next act of the mining quest goes by the ground around the rig.
-                if feed.as_str() == SITE_MAP_FEED && *kind == PanelFrameKind::Keyframe {
                     let tracked = self.quests_overlay.tracked_key.as_deref();
                     let family = self.quests_snap.pad_family(tracked);
-                    self.quests_snap
-                        .observe_ship(|it| it.observe_site(data, family.as_deref()));
-                    self.sync_port_walk_quest_state();
+                    if !shown || self.quarry_shows_other(family.as_deref()) {
+                        queries.extend(self.pad_map_ask(true));
+                    }
                 }
                 match feed.as_str() {
                     "commands.list" => self.set_commands(data),
@@ -5134,10 +5153,9 @@ impl TuiApp {
         let tracked_key = self.quests_overlay.tracked_key.as_deref();
         let stowage = self.port_walk.quest_stowage_telemetry();
         let qm = self.quests_snap.surface_mining_status(tracked_key);
-        let ore_stowed = qm
-            .as_ref()
-            .zip(stowage.as_ref())
-            .is_some_and(|(m, st)| st.commodity_qty(&m.target_ore_slug) > 0);
+        let ore_stowed = qm.as_ref().zip(stowage.as_ref()).is_some_and(|(m, st)| {
+            m.ore_stowed(st.commodity_qty(&m.target_ore_slug)) == Some(true)
+        });
         let needs_rig_recovery = qm.as_ref().is_some_and(|m| m.recover_rig && !ore_stowed);
         let quest_mining_step = qm.as_ref().and_then(|m| {
             if !m.scan_done {

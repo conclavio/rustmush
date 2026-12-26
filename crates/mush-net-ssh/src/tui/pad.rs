@@ -107,11 +107,7 @@ impl QuestShip {
         } else {
             ShipAt::Station
         };
-        if self.at != Some(at) {
-            self.readings = None;
-            self.work.clear();
-        }
-        self.at = Some(at);
+        self.move_to(at);
         let rigs = word("rigs").and_then(Value::as_array);
         self.rigs_named = rigs.is_some();
         // Ashore nobody says where the rigs are, and one that was out still is.
@@ -121,6 +117,15 @@ impl QuestShip {
                 self.put_rig(rig);
             }
         }
+    }
+
+    /// She is `at` now. The rigs that are known stay, so this is also for words that do not name them.
+    pub fn move_to(&mut self, at: ShipAt) {
+        if self.at != Some(at) {
+            self.readings = None;
+            self.work.clear();
+        }
+        self.at = Some(at);
     }
 
     fn put_rig(&mut self, rig: &Value) -> Option<u8> {
