@@ -1180,12 +1180,16 @@ namespace TacSim.Net
                     return false;
                 if (feed == "tv.status" && payload != null && payload.IsObject && payload.Bool("cleared", false))
                     return false;
-                key = "panel:" + feed;
+                key = TelemetryKey(feed, payload);
                 return true;
             }
 
             return false;
         }
+
+        /// <summary>A `tv.status` is of one rig, and does not stand for that of another.</summary>
+        private static string TelemetryKey(string feed, JsonNode data) =>
+            feed == "tv.status" && data != null ? $"panel:{feed} {data["rig"].Int("slot", 0)}" : "panel:" + feed;
 
         private static bool TryGetReplaceableViewId(MushEnvelope env, out string viewId)
         {
@@ -1240,7 +1244,7 @@ namespace TacSim.Net
                     string feed = env.Data.Str("feed", string.Empty);
                     if (!string.IsNullOrEmpty(feed))
                     {
-                        string tKey = "panel:" + feed;
+                        string tKey = TelemetryKey(feed, env.Data["data"]);
                         if (_latestTelemetry.TryGetValue(tKey, out var removedTel))
                         {
                             _latestTelemetry.Remove(tKey);
