@@ -9,6 +9,8 @@ it, and carry it home to sell at Ceres. This page walks the loop beat by beat.
 **The go rule.** A bare act shows what it would do and commits nothing: what it
 reads or moves, how long it takes and what it leaves in the battery. Add `go` and
 it does exactly that. `+tv/1 scan` is a preview; `+tv/1 scan go` is the scan.
+While a rig works, a bar in the full-screen terminal, the web page and the Unity
+client says what it does and how much time is left.
 
 **The slot rule.** A Dray-P carries up to two rigs, one in each bay slot, and
 the slot number is the rig's name: `+tv/2 scan` names rig 2. Without a number

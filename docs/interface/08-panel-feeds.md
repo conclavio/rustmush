@@ -2275,6 +2275,32 @@ rigs of that ship, by slot.
 - **An empty list means that there is no rig.** A missing key means that it is not known, as for a guest aboard: say
   nothing about rigs then.
 
+## What a rig does now
+
+The `rig` of a `tv.status` frame has `doing`, and so has each row of `site.rigs` in `site.map`. It is for a
+progress bar:
+
+```json
+{ "kind": "mine", "started_ic": 91200, "due_ic": 93000, "k": 2, "cycles": 4, "ore": "carbon ore" }
+```
+
+- **`kind`** is `launch`, `drive`, `scan`, `sound`, `mine`, `recover`, `unload` or `dump`. Show a word that you do
+  not know as it is.
+- **`started_ic` and `due_ic`** are when it began and when it is due, as in "Times". An act that goes down the
+  ramp first is one act over the whole time. The server can take a few seconds to record an end, so a bar that
+  is full stays full until the next frame.
+- **`k`, `cycles` and `ore`** are of a `mine` only, and its two times are those of the cycle in flight. `run`
+  beside it has the rest, such as `blind` for a core and `stop`. A stop pushes a frame, and `doing` stays as it
+  is until the cycle ends.
+- **Null means that the rig does nothing now**, or that it works for somebody else. Between a recover and the
+  unload that follows it there is a moment of null.
+- **A scan or a sounding from a drilling rig comes before the run.** `run` is still there, and `doing` is the
+  `mine` again when the reading is done.
+
+The server pushes `tv.status` to the rig's operator, and to nobody else, when an act or a cycle begins and when
+it ends, whoever set it going: the player, a plan, the rig itself or staff. A frame is of one rig. A player who
+logs in or comes back gets one for each of their rigs, so keep `doing` by `rig.slot`.
+
 ## tacsim.people
 
 `tacsim.people` is no port feed. It says **who is in the player's room**, each time that somebody comes or
@@ -2405,7 +2431,7 @@ used to read out of them:
 
 | Frame | Where | Keys |
 | --- | --- | --- |
-| `site.map` | A row of `site.rigs` | `hopper_kg` and `hopper_capacity_kg`, both null when the hopper does not read |
+| `site.map` | A row of `site.rigs` | `hopper_kg` and `hopper_capacity_kg`, both null when the hopper does not read. `doing`, as in "What a rig does now" |
 | | `site.readings` | The player's own readings of the family, the 12 nearest first. In the drive view too they are of the whole site, so `cell` can be off the map that is shown. `m` is from the rig there, and from the pad in the site view |
 | | A row of `site.readings` | `family`, a word that the `family` parameter takes, and `grade`, which is `"lean"`, `"fair"` or `"rich"`. A field can read two words, with the truth one of them: `grade_low` is then the worse one, which can be `"barren"`, and otherwise the same |
 | | A row of `site.ground` | `number`, which `+tv/<slot> pickup` and `+tv/<slot> scrap` take. Null for a wreck, and for what is only remembered |
