@@ -934,6 +934,31 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheStepAshoreOfTheSolarMapClosesTheMap_AndTheWalkBegins()
+        {
+            Show("bridge");
+            // Little fuel, and nobody aboard sells any.
+            _coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""credits_minor"": 500000, ""asks"": [],
+                ""ship"": { ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"",
+                    ""stowage"": { ""cargo_kg"": 0, ""cargo_max_kg"": 100000, ""propellant_kg"": 5000, ""propellant_max_kg"": 80000, ""provisions_crew_days"": 1, ""provisions_max_crew_days"": 120 } }
+            }"));
+            var map = _coord.Hud.SolarMap;
+            map.SetOpen(true);
+            map.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{ ""chart"": {
+                ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                ""bodies"": [{ ""id"": ""ceres"", ""label"": ""Ceres"", ""r_au"": 2.77, ""here"": true }, { ""id"": ""mars"", ""label"": ""Mars"", ""r_au"": 1.52 }],
+                ""routes"": [{ ""to"": ""stickney"", ""venue"": ""stickney"", ""body"": ""mars"", ""loaded"": { ""total_s"": 194400, ""burn_t"": 24, ""crew_days"": 6 } }]
+            } }")));
+            map.SelectBody("mars", "stickney");
+            Assert.AreEqual("STEP ASHORE TO RESTOCK", map.InlineFixButtonLabelSnapshot);
+            Assert.IsTrue(map.TriggerInlineTurnaroundFix());
+            Assert.IsFalse(map.IsOpen);
+            Run(60f, () => _sent.Contains("+ship/leave"));
+            CollectionAssert.AreEqual(_coord.ShipInterior.FindExitPath("bridge", "airlock").Select(hop => hop.command).Append("+ship/leave"), _sent);
+        }
+
+        [Test]
         public void AboardTheButtonsNameTheAirlock_AndGoingAshoreIsNoRoomOnTheWay()
         {
             Show("bridge");
