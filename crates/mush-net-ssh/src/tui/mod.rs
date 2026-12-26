@@ -47,6 +47,7 @@ pub mod quests;
 mod recorded_server;
 pub mod render;
 pub mod replay;
+pub mod rig_doing;
 mod sailing_plan;
 pub mod screen;
 #[cfg(test)]
@@ -168,6 +169,11 @@ impl TuiSession {
     /// The last `panel.offers` frame that this connection got before the TUI opened.
     pub fn panel_offers(&mut self, frame: &serde_json::Value) {
         self.app.observe_offers(frame);
+    }
+
+    /// The last `tv.status` frame of a rig that this connection got before the TUI opened.
+    pub fn rig_status(&mut self, frame: &serde_json::Value) {
+        self.app.observe_rig_work(frame);
     }
 
     #[cfg(test)]

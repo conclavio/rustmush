@@ -2332,6 +2332,24 @@ describe("the quarry (doc 20 cut SM.9)", () => {
     expect(paramsOf(last)).toEqual({ view: "site", rig: 1, family: "strategic" });
   });
 
+  it("the keys of a busy rig say what it does, and order only what the server allows", () => {
+    const { app, ws } = boot(QUARRY_PANELS);
+    app.act({ kind: "screenKey", key: "q" });
+    const site = ws.reqs().filter((r) => feedOf(r) === "site.map").at(-1)!;
+    ws.deliver(reply(5, site.id, panelEvent("site.map", "keyframe", siteFixture())));
+    app.quests.observeShip(true, { docked: true, settledPad: true, rigs: [{ slot: 1, state: "out" }] });
+    const focus = vi.spyOn(app, "focusComposer");
+    const press = (kind: string) => {
+      ws.deliver(panel(6, "tv.status", "keyframe", { rig: { slot: 1, state: "out", doing: { kind, started_ic: 0, due_ic: 600 } } }));
+      focus.mockClear();
+      app.toasts = [];
+      for (const key of ["s", "d", "x", "m"]) app.runBinding(key);
+      return [focus.mock.calls.map(([line]) => line), app.toasts.map((t) => t.text)];
+    };
+    expect(press("mine")).toEqual([["+tv/1 scan", "+tv/1 drive ", "+tv/1 sound"], ["Rig 1: Mining."]]);
+    expect(press("scan")).toEqual([[], Array(4).fill("Rig 1: Scanning.")]);
+  });
+
   it("a tv.status keyframe re-pulls the site map on the quarry, and nowhere else", () => {
     const { app, ws } = boot(QUARRY_PANELS);
     const status = { schema: { id: "tv.status", shape: "status", version: 1 }, rig: {} };

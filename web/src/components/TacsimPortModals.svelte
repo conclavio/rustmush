@@ -3139,6 +3139,7 @@
               <button
                 type="button"
                 class="qbtn-gold recover"
+                {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                 onclick={() => {
                   onCmd(app.quests.recoverRigCommand);
                   app.tacsim.closeModal();
@@ -5076,6 +5077,7 @@
                 <button
                   type="button"
                   class="qbtn-gold recover"
+                  {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                   onclick={() => {
                     onCmd(app.quests.recoverRigCommand);
                     app.tacsim.closeModal();
@@ -5646,6 +5648,7 @@
                 <button
                   type="button"
                   class="qbtn-gold recover"
+                  {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                   onclick={() => {
                     onCmd(app.quests.recoverRigCommand);
                     app.tacsim.closeModal();
@@ -9396,6 +9399,7 @@
                   <button
                     type="button"
                     class="qbtn-gold recover"
+                    {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                     onclick={() => onCmd(app.quests.recoverRigCommand)}
                   >
                     Recover Rig ({app.quests.recoverRigCommand})
@@ -9446,6 +9450,7 @@
                       <button
                         type="button"
                         class="qbtn-gold"
+                        {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                         onclick={() => onCmd(app.quests.recoverRigCommand)}
                       >
                         Recover Rig ({app.quests.recoverRigCommand})
@@ -9517,6 +9522,7 @@
                     <button
                       type="button"
                       class="qbtn-gold recover"
+                      {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                       onclick={() => onCmd(app.quests.recoverRigCommand)}
                     >
                       Recover Rig ({app.quests.recoverRigCommand})
@@ -10126,6 +10132,7 @@
             <button
               type="button"
               class="qbtn-gold recover"
+              {...app.quests.rigOrder(app.quests.recoverRigCommand)}
               onclick={() => {
                 onCmd(app.quests.recoverRigCommand);
                 app.tacsim.closeModal();
@@ -10512,6 +10519,7 @@
               <button
                 type="button"
                 class="qbtn-gold recover"
+                {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                 onclick={() => {
                   onCmd(app.quests.recoverRigCommand);
                   app.tacsim.closeModal();
@@ -11391,6 +11399,7 @@
                 <button
                   type="button"
                   class="qbtn-gold recover"
+                  {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                   onclick={() => onCmd(app.quests.recoverRigCommand)}
                 >
                   Recover Rig First ({app.quests.recoverRigCommand})
@@ -11434,7 +11443,7 @@
                 </button>
               {:else}
                 {#if rigStep?.command}
-                  <button type="button" class="qbtn-gold" onclick={() => onCmd(rigStep.command!)}>{rigStep.label} ({rigStep.command})</button>
+                  <button type="button" class="qbtn-gold" {...app.quests.rigOrder(rigStep.command)} onclick={() => onCmd(rigStep.command!)}>{rigStep.label} ({rigStep.command})</button>
                 {/if}
                 {#if questMiningReturnDest && !portSailBlocked}
                   <button
@@ -11499,7 +11508,7 @@
             {/if}
             <div class="cc-btns">
               {#if rigVitals.settledPad}
-                <button type="button" class="ghost sm" onclick={() => onCmd(app.quests.recoverRigCommand)}>
+                <button type="button" class="ghost sm" {...app.quests.rigOrder(app.quests.recoverRigCommand)} onclick={() => onCmd(app.quests.recoverRigCommand)}>
                   Recover Rig ({app.quests.recoverRigCommand})
                 </button>
                 {@const returnCommand = planTo(trade, rigVitals.bestPayout?.portId ?? "ceres")}
@@ -11554,7 +11563,7 @@
         <!-- A rig goes out only on a pad, and Occator leases one only at its counter. -->
         <div class="act-row">
           {#if onPad && !padStep}
-            <button type="button" class="buybtn" onclick={() => onCmd("+tv/1 launch go")}>
+            <button type="button" class="buybtn" {...app.quests.rigOrder("+tv/1 launch go")} onclick={() => onCmd("+tv/1 launch go")}>
               Launch Rig 1
             </button>
           {/if}

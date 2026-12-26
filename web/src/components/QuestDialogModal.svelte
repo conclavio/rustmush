@@ -559,6 +559,7 @@
                 class="btn primary"
                 class:recover={activeRecoverRig}
                 title={`Prefill ${suggested.command}`}
+                {...app.quests.rigOrder(suggested.command)}
                 onclick={() => {
                   const window = windowOf(suggested);
                   if (!window) return prefillAndClose(suggested.command);

@@ -601,6 +601,7 @@ impl Ingress {
                 manifest: TuiManifest::default(),
                 panel_changed: None,
                 panel_offers: None,
+                rig_statuses: Vec::new(),
                 repaint: Arc::new(Notify::new()),
                 output_fence: None,
                 history_rendered: Arc::new(Notify::new()),
@@ -790,6 +791,8 @@ struct Shared {
     /// The last `panel.offers` frame, for the same reason (unit CL.10b). It can come before the
     /// `SessionInfo`, which says who plays. A connection plays one character.
     panel_offers: Option<serde_json::Value>,
+    /// The last `tv.status` frame of each rig, by its ship and slot. No room says what a rig does.
+    rig_statuses: Vec<serde_json::Value>,
     /// Signals the output pump to repaint the TUI without a world event
     /// (resize, input edit). Only pulsed while `Mode::Tui`, so line mode is
     /// never woken by it (invariant T1).
@@ -848,6 +851,12 @@ impl Shared {
             OutputEvent::Panel { feed, data, .. } if feed == OFFERS_FEED => {
                 self.panel_offers = Some(data.clone());
             }
+            OutputEvent::Panel { feed, data, .. } if feed == TV_STATUS_FEED => {
+                let rig =
+                    |it: &serde_json::Value| (it["rig"]["hull"].clone(), it["rig"]["slot"].clone());
+                self.rig_statuses.retain(|it| rig(it) != rig(data));
+                self.rig_statuses.push(data.clone());
+            }
             OutputEvent::Hello { .. } => self.panel_offers = None,
             _ => {}
         }
@@ -860,6 +869,9 @@ impl Shared {
         }
         if let Some(frame) = &self.panel_offers {
             tui.panel_offers(frame);
+        }
+        for frame in &self.rig_statuses {
+            tui.rig_status(frame);
         }
         tui
     }
@@ -3379,7 +3391,7 @@ fn render_line_event(sh: &mut Shared, ev: &OutputEvent, theme: &AnsiTheme, bytes
 /// `Room` event, or a `Reply` whose inner event is one (16b cut B.4 makes the
 /// attach look a `Reply { Room }`), replaces [`TuiManifest::room`], and the people
 /// of a [`PEOPLE_FEED`] frame replace those in it. A [`TV_STATUS_FEED`] frame says where one rig of
-/// the ship is now, and the server shows no room for that.
+/// a ship is now, and the server shows no room for that.
 ///
 /// The output pump calls this for EVERY event BEFORE its line/TUI branch. In
 /// TUI mode the pump hands events to `TuiApp::apply_event` and
@@ -3401,12 +3413,16 @@ fn remember_the_room(manifest: &mut TuiManifest, ev: &OutputEvent) {
             }
         }
         OutputEvent::Panel { feed, data, .. } if feed == TV_STATUS_FEED => {
+            let rig = &data["rig"];
+            let (hull, slot) = (&rig["hull"], &rig["slot"]);
             let room = manifest.room.as_mut();
             let ship = room.and_then(|room| room.ambient.get_mut("tacsim"));
-            let rigs = ship.and_then(|ship| ship.get_mut("rigs")?.as_array_mut());
-            if let Some((rigs, rig)) = rigs.zip(data.get("rig")) {
-                rigs.retain(|it| it["slot"] != rig["slot"]);
-                rigs.push(serde_json::json!({ "slot": rig["slot"], "state": rig["state"] }));
+            // A player with two ships hears of the rigs of both, and each has a rig 1.
+            let hull = hull.as_u64().map(|hull| format!("#{hull}"));
+            let ship = ship.filter(|ship| hull.is_none_or(|hull| ship["hull_id"] == hull));
+            if let Some(rigs) = ship.and_then(|ship| ship.get_mut("rigs")?.as_array_mut()) {
+                rigs.retain(|it| it["slot"] != *slot);
+                rigs.push(serde_json::json!({ "slot": slot, "state": rig["state"] }));
             }
         }
         _ => {}
@@ -4163,6 +4179,62 @@ mod tests {
         );
     }
 
+    /// A TUI that opens while a rig works has its bar, also when a room came after the frame that said so.
+    #[test]
+    fn a_tui_that_opens_late_shows_what_the_rigs_do() {
+        let ship = |hull: u64, rigs: serde_json::Value| {
+            let mut view = room("Bay");
+            let hull = format!("#{hull}");
+            let ship = serde_json::json!({ "mode": "interior", "hull_id": hull, "room": "bay", "rigs": rigs });
+            view.ambient.insert("tacsim".into(), ship);
+            OutputEvent::Room(view)
+        };
+        let rig = |hull: u64, doing: serde_json::Value| {
+            let state = if hull == 411 { "out" } else { "held" };
+            let rig =
+                serde_json::json!({ "hull": hull, "slot": 1, "state": state, "doing": doing });
+            OutputEvent::Panel {
+                feed: TV_STATUS_FEED.into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({ "rig": rig }),
+            }
+        };
+        let drives = || serde_json::json!({ "kind": "drive", "started_ic": 0, "due_ic": 600 });
+        let out = || serde_json::json!([{ "slot": 1, "state": "out" }]);
+        let bars = |sh: &Shared| {
+            let out = String::from_utf8(sh.new_tui().paint()).unwrap();
+            out.contains("Driving")
+        };
+        let mut sh = line_mode_shared();
+        (sh.caps.width, sh.caps.height) = (120, 40);
+        // At a login the frame comes before the first room.
+        sh.remember(&rig(411, drives()));
+        assert!(!bars(&sh), "nobody has said where the player is");
+        sh.remember(&ship(411, out()));
+        assert!(bars(&sh));
+        // They look, or go to another compartment, and a crew member is not told which rigs she has.
+        sh.remember(&ship(411, out()));
+        assert!(bars(&sh));
+        sh.remember(&ship(411, serde_json::Value::Null));
+        assert!(bars(&sh));
+        // Rig 1 of another ship is another rig.
+        sh.remember(&rig(500, serde_json::Value::Null));
+        assert!(bars(&sh));
+        sh.remember(&ship(500, out()));
+        assert!(!bars(&sh));
+        sh.remember(&ship(411, out()));
+        sh.remember(&rig(411, serde_json::Value::Null));
+        assert!(!bars(&sh));
+        sh.remember(&rig(500, drives()));
+        assert!(!bars(&sh));
+        let view = sh.manifest.room.as_ref().expect("a room");
+        assert_eq!(view.ambient["tacsim"]["rigs"], out());
+        // She went back to the lessor with the rig still out.
+        sh.remember(&rig(411, drives()));
+        sh.remember(&ship(411, serde_json::json!([])));
+        assert!(!bars(&sh));
+    }
+
     /// 16b cut B.3 (`B-66`): a walk inside the TUI is a burst — the `Sys` line
     /// wakes the pump and the `Room` is queued behind it — so the room is
     /// recorded by the coalescing drain, not by the pre-branch call. The drain
@@ -4298,6 +4370,7 @@ mod tests {
             manifest: TuiManifest::default(),
             panel_changed: None,
             panel_offers: None,
+            rig_statuses: Vec::new(),
             repaint: Arc::new(Notify::new()),
             output_fence: None,
             history_rendered: Arc::new(Notify::new()),

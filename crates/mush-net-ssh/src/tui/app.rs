@@ -88,6 +88,7 @@ use super::render::{
     wrap_spans, wrap_spans_count,
 };
 use super::replay::{Document, Live, Picture, REPLAY_DOCUMENT_SHAPE, REPLAY_GRID_SHAPE};
+use super::rig_doing::{self, GameClock};
 use super::sailing_plan;
 use super::screen::{
     BorderRole, CHART_SCREEN, COCKPIT_SCREEN, FLOOR_COLS, GLOBAL_KEYS, JUMP_KEYS, KeyAction,
@@ -819,6 +820,9 @@ pub struct TuiApp {
     last_action_bar_context: Option<super::action_bar::ActionBarContext>,
     last_action_bar_slot: Option<(u8, Instant)>,
     last_stance_notice: Option<String>,
+    /// The clock of the game, and the second in which the bars of the rigs were last drawn anew.
+    game_clock: GameClock,
+    rigs_drawn: i64,
     /// Active `^G` pixel picture temporarily suspended while a modal overlay
     /// (Quests, Palette, Help, Workshop, Market, Requests, etc.) is on screen,
     /// restored seamlessly once the modal closes.
@@ -1239,6 +1243,8 @@ impl TuiApp {
             last_action_bar_context: None,
             last_action_bar_slot: None,
             last_stance_notice: None,
+            game_clock: GameClock::default(),
+            rigs_drawn: 0,
             pixel_suspended_kind: None,
             offers: Offers::default(),
             mouse_enabled: false,
@@ -1278,6 +1284,7 @@ impl TuiApp {
     pub fn set_manifest(&mut self, manifest: TuiManifest) {
         if self.manifest.character != manifest.character {
             self.forget_character();
+            self.quests_snap.set_ship(Default::default());
         }
         if self.room.is_none()
             && let Some(view) = manifest.room.as_ref()
@@ -1302,6 +1309,12 @@ impl TuiApp {
                 .observe_ship(|it| it.observe_room(aboard, ship));
         }
         says
+    }
+
+    /// Reads what a rig does from a frame that came before the TUI opened, and maybe before the kept room.
+    pub(super) fn observe_rig_work(&mut self, frame: &Value) {
+        self.quests_snap
+            .observe_ship(|it| it.observe_rig_work(frame));
     }
 
     /// Another character plays here from now on: nothing that this one read or was told stays.
@@ -2748,6 +2761,12 @@ impl TuiApp {
         self.active == COCKPIT_SCREEN && shown != left(&self.panels)
     }
 
+    /// The bars of the rigs run on by themselves: each second while there is one, they are drawn anew.
+    fn follow_rigs(&mut self, now: i64) -> bool {
+        !self.quests_snap.ship.at_work().is_empty()
+            && std::mem::replace(&mut self.rigs_drawn, now) != now
+    }
+
     /// **The clock of the port feeds** (doc 53 unit CL.20c), on each tick of the pump's frame clock:
     /// the requests to send now, and whether to repaint. A desk that reads a feed says here what it
     /// shows, with [`PortFeedStore::show`], and an empty list while it is closed.
@@ -2801,7 +2820,10 @@ impl TuiApp {
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
-        let counts = self.follow_voyage(now) | self.follow_legs(utc) | self.follow_match_clock(utc);
+        let counts = self.follow_voyage(now)
+            | self.follow_legs(utc)
+            | self.follow_match_clock(utc)
+            | self.follow_rigs(utc);
         let (requests, lost) = self.port_feeds.tick(now);
         (requests, lost || disarmed || counts || !over.is_empty())
     }
@@ -2958,6 +2980,7 @@ impl TuiApp {
                     queries.push(("scenes".to_owned(), Value::Object(serde_json::Map::new())));
                 }
                 self.room = Some(view.clone());
+                self.game_clock.read_room(view, now);
                 self.exit_keys = exit_keys(&view.exits);
                 self.quests_snap.room_name = view.name.clone();
                 self.show_marks();
@@ -3089,6 +3112,7 @@ impl TuiApp {
                         }
                     } else if self.port_walk.is_aboard_ship()
                         && needs_rig_recovery
+                        && self.rig_busy(self.quests_snap.recover_command()).is_none()
                         && (self.port_walk.active_location_key() == "bay"
                             || view
                                 .ambient
@@ -3127,6 +3151,7 @@ impl TuiApp {
                 }
             }
             OutputEvent::Panel { feed, kind, data } => {
+                self.game_clock.read_frame(data, now);
                 if feed.as_str() == PANEL_CHANGED_FEED {
                     self.port_feeds.changed(data);
                     return queries;
@@ -3401,7 +3426,10 @@ impl TuiApp {
                     }
                     let tracked = self.quests_overlay.tracked_key.as_deref();
                     let family = self.quests_snap.pad_family(tracked);
-                    if !shown || self.quarry_shows_other(family.as_deref()) {
+                    // The ground has not changed while the rig still works.
+                    let step = self.quests_snap.pad_step(tracked);
+                    let over = step.is_some_and(|step| step.command.is_some());
+                    if over && (!shown || self.quarry_shows_other(family.as_deref())) {
                         queries.extend(self.pad_map_ask(true));
                     }
                 }
@@ -3696,7 +3724,12 @@ impl TuiApp {
                 self.forget_character();
                 self.offers.plays(&character.id);
                 self.panels.forget_ended_scene();
-                self.manifest.character = Some(sanitize(&character.name));
+                // What the rigs of this character do is told before this.
+                let name = Some(sanitize(&character.name));
+                if self.manifest.character.is_some() && self.manifest.character != name {
+                    self.quests_snap.set_ship(Default::default());
+                }
+                self.manifest.character = name;
             }
             OutputEvent::Resumed { .. } => {
                 self.workshop.reset();
@@ -4417,10 +4450,7 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => {
-                    self.mode = Mode::Input;
-                    self.prefill(&cmd);
-                }
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd),
                 QuestOverlayAction::Submit(cmd) => {
                     // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
@@ -4672,10 +4702,7 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => {
-                    self.mode = Mode::Input;
-                    self.prefill(&cmd);
-                }
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd),
                 QuestOverlayAction::Submit(cmd) => {
                     // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
@@ -5110,12 +5137,21 @@ impl TuiApp {
         Some(bar)
     }
 
-    /// Why an order of the bridge in a slot of the bar is off, or `None` for one that is on and for any
-    /// other command.
+    /// Why an order of the bridge or of a rig in a slot of the bar is off, or `None` for one that is on and for
+    /// any other command.
     fn order_off(&self, cmd: &str) -> Option<String> {
         is_space_order(cmd)
             .then(|| order_refusal(self.bridge_frame(), cmd))
             .flatten()
+            .or_else(|| self.rig_busy(cmd))
+    }
+
+    /// What the rig does that this line orders, when the server would refuse the line because of that, as
+    /// `Rig 1: Mining, 1:10.`
+    fn rig_busy(&self, line: &str) -> Option<String> {
+        let (slot, doing) = self.quests_snap.ship.busy_for(line)?;
+        let words = doing.busy_words(self.game_clock.at(self.now()));
+        Some(format!("Rig {slot}: {words}."))
     }
 
     fn resolve_action_bar(&self) -> Option<ContextActionBar> {
@@ -5627,10 +5663,17 @@ impl TuiApp {
             // box; nothing is sent.
             KeyAction::PrefillRig(act) => {
                 let line = match self.quarry_rig() {
+                    // During a run the key that began it ends it.
+                    Some(n) if act == "mine" && self.quests_snap.ship.mines(n) => {
+                        format!("+tv/{n} mine stop")
+                    }
                     Some(n) => format!("+tv/{n} {act}"),
                     None => format!("+tv {act}"),
                 };
-                self.enter_input(Some(line));
+                match self.rig_busy(&line) {
+                    Some(why) => self.push_local_line(&why),
+                    None => self.enter_input(Some(line)),
+                }
             }
         }
     }
@@ -6291,6 +6334,16 @@ impl TuiApp {
             self.sticky = StickyMode::None;
         }
         self.line.set(text);
+    }
+
+    /// Puts the next command of a quest in the box, or says what its rig does instead.
+    fn prefill_from_quests(&mut self, cmd: &str) {
+        if let Some(why) = self.rig_busy(cmd) {
+            self.push_local_line(&why);
+            return;
+        }
+        self.mode = Mode::Input;
+        self.prefill(cmd);
     }
 
     /// Leave input mode, keeping a non-empty line as the draft when asked.
@@ -9196,6 +9249,7 @@ impl TuiApp {
         } else {
             body_area
         };
+        let body_area = self.draw_rigs(frame, body_area);
         let body_area = if self.active == ScreenId(1)
             && body_area.height >= 7
             && let offers = self.offer_buttons()
@@ -9579,18 +9633,19 @@ impl TuiApp {
         let status = fit::status(status_spans.into(), usize::from(areas.status.width));
         frame.render_widget(Paragraph::new(status), areas.status);
         let held = cockpit.clone().unwrap_or(Value::Null);
+        let panel = self.draw_rigs(frame, areas.panel);
         let panel_area = if !chatting
             && self.pixel.kind() == PictureKind::StationWalk
-            && areas.panel.height >= 5
+            && panel.height >= 5
             && let offers = self.offer_buttons()
             && !offers.is_empty()
         {
             let [top_panel, offer_row] =
-                Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(areas.panel);
+                Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(panel);
             self.draw_offer_bar(frame, offer_row, &offers);
             top_panel
         } else {
-            areas.panel
+            panel
         };
         let panel_area = if !chatting
             && panel_area.height >= 4
@@ -9874,6 +9929,10 @@ impl TuiApp {
     /// An order of the bridge goes out only when its row is on, and otherwise says why (Q-53-1). Taking
     /// the helm asks for the command, which a person who may not assign the stations goes without.
     fn submit_command(&mut self, cmd: String, asked: bool, r: &mut InputResult) {
+        if let Some(why) = self.rig_busy(&cmd) {
+            self.push_local_line(&why);
+            return;
+        }
         if is_space_order(&cmd)
             && let Some(why) = order_refusal(self.bridge_frame(), &cmd)
         {
@@ -10499,6 +10558,21 @@ impl TuiApp {
             ));
         }
         frame.render_widget(Paragraph::new(line), area);
+    }
+
+    /// The bars of the rigs at the foot of `area`, above the line where the player types, and what is left of it. They
+    /// stand there on every screen.
+    fn draw_rigs(&self, frame: &mut Frame<'_>, area: Rect) -> Rect {
+        let rigs = self.quests_snap.ship.at_work();
+        let rows = rig_doing::rows_of(rigs.len());
+        if rows == 0 || area.height < rows + 3 {
+            return area;
+        }
+        let [rest, bars] =
+            Layout::vertical([Constraint::Min(0), Constraint::Length(rows)]).areas(area);
+        let color = !matches!(self.caps.color, mush_proto::ColorDepth::None);
+        rig_doing::draw(frame, bars, &rigs, self.game_clock.at(self.now()), color);
+        rest
     }
 
     fn draw_legend(&self, frame: &mut Frame<'_>, area: Rect) {
@@ -11185,6 +11259,7 @@ mod tests {
     mod pad;
     mod picture_clicks;
     mod recover_rig;
+    mod rig_bars;
     mod sticky_prefill;
 
     use std::sync::atomic::{AtomicI64, Ordering};

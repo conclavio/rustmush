@@ -408,6 +408,7 @@
           class="tbtn primary"
           class:recover={needsRigRecovery}
           title={`Prefill ${suggested.command}`}
+          {...q.rigOrder(suggested.command)}
           onclick={() => app.focusComposer?.(suggested.command)}
         >
           {suggested.label}

@@ -6,6 +6,7 @@
 import type { RoomView } from "../proto";
 import type { SiteBlock } from "../quarry";
 import { padStep, type PadStep, type QuestShip, type RigWork, type ShipRig } from "../tacsim/pad";
+import { busyWords, GameClock, isRefused, readDoing, type RigDoing, rigOrdered } from "../tacsim/rigDoing";
 import type { Passage } from "../tacsim/passage";
 import { portRef } from "../tacsim/reference";
 
@@ -2341,9 +2342,49 @@ export class QuestsStore {
   #rigsNamed = false;
   #rigOut = $state<number | null>(null);
   #at: QuestShip["at"] | null = null;
-  #work = new Map<number, RigWork>();
+  /** The ship that the player is aboard, or null ashore and while nobody has said. */
+  #hull: string | null = null;
+  #aboard = false;
+  /** By ship and slot: a player with two ships hears of the rigs of both, and each has a rig 1. */
+  #work = new Map<string, RigWork>();
   #readings: SiteBlock["readings"] | null = null;
   #ship = $state.raw<QuestShip | null>(null);
+  #atWork = $state.raw<readonly { slot: number; doing: RigDoing }[]>([]);
+  readonly clock = new GameClock();
+  #nowIc = $state<number | null>(null);
+
+  /** The rigs that do something, by slot, of the ship that the player is aboard. */
+  get atWork(): readonly { slot: number; doing: RigDoing }[] {
+    return this.#atWork;
+  }
+
+  /** The clock of the game at the last tick, or null while nobody has said. */
+  get nowIc(): number | null {
+    return this.#nowIc;
+  }
+
+  /** Each second while a rig is at work, and with each frame that tells of one. */
+  tick(): void {
+    this.#nowIc = this.clock.now;
+  }
+
+  /** What the rig does that this line orders, when the server would refuse the line because of it, as `Mining, 1:10`. */
+  rigBusy(line: string): string | null {
+    const doing = this.#atWork.find(({ slot }) => slot === rigOrdered(line))?.doing;
+    return doing && isRefused(line, doing) ? busyWords(doing, this.#nowIc) : null;
+  }
+
+  /** The same as a line for a mark or a key, which no button shows as off: `Rig 1: Mining, 1:10.` */
+  rigBusyLine(line: string): string | null {
+    const busy = this.rigBusy(line);
+    return busy && `Rig ${rigOrdered(line)}: ${busy}.`;
+  }
+
+  /** For the button that sends this line: it is off while the server would refuse the line, and says what the rig does. */
+  rigOrder(line: string | null): { disabled?: true; "data-busy"?: string } {
+    const busy = line && this.rigBusy(line);
+    return busy ? { disabled: true, "data-busy": busy } : {};
+  }
 
   /** The rigs of the ship by slot, or null while nobody has said. */
   get rigs(): readonly ShipRig[] | null {
@@ -2378,12 +2419,20 @@ export class QuestsStore {
 
   #tellShip(): void {
     const rigs = [...this.#rigs].map(([slot, state]) => ({ slot, state })).sort((a, b) => a.slot - b.slot);
+    // A crew member hears of the rig that they work, and no room names her rigs to them.
+    const here = [...this.#work].flatMap(([key, work]): [number, RigWork][] => {
+      const [hull, slot] = key.split("/");
+      return hull === (this.#hull ?? "") && (!this.#rigsNamed || this.#rigs.has(Number(slot))) ? [[Number(slot), work]] : [];
+    });
+    const work = new Map(here.sort(([a], [b]) => a - b));
+    this.#atWork = this.#aboard ? [...work].flatMap(([slot, { doing }]) => (doing ? [{ slot, doing }] : [])) : [];
+    this.tick();
     const away = rigs.filter((r) => r.state !== "bay");
     this.#rigOut = (away.find((r) => r.state === "out") ?? away[0])?.slot ?? null;
     this.#ship =
       this.#at === null
         ? null
-        : { at: this.#at, rigs: this.#rigsNamed || rigs.length > 0 ? rigs : null, work: new Map(this.#work), readings: this.#readings };
+        : { at: this.#at, rigs: this.#rigsNamed || rigs.length > 0 ? rigs : null, work, readings: this.#readings };
     for (const a of this.active) {
       a.rigOut = this.#rigOut;
       a.ship = this.#ship;
@@ -2393,7 +2442,8 @@ export class QuestsStore {
   #moveShip(at: QuestShip["at"]): void {
     if (at !== this.#at) {
       this.#readings = null;
-      this.#work.clear();
+      // What a rig does now is told when it changes, and that can come before the room.
+      for (const [key, { doing }] of this.#work) this.#work.set(key, { doing, last: doing?.kind ?? null });
     }
     this.#at = at;
   }
@@ -2405,7 +2455,9 @@ export class QuestsStore {
   }
 
   /** Reads from a room frame where the player's ship is and which rigs she has. */
-  observeShip(aboard: boolean, room: { docked: boolean; settledPad: boolean; rigs: readonly ShipRig[] | null }): void {
+  observeShip(aboard: boolean, room: { docked: boolean; settledPad: boolean; rigs: readonly ShipRig[] | null; hullId?: string | null }): void {
+    this.#aboard = aboard;
+    this.#hull = aboard ? (room.hullId ?? null) : null;
     this.#moveShip(!aboard ? "station" : room.settledPad ? "pad" : room.docked ? "station" : "way");
     this.#rigsNamed = room.rigs !== null;
     // Ashore nobody says where the rigs are, and one that was out still is.
@@ -2413,15 +2465,15 @@ export class QuestsStore {
     this.#tellShip();
   }
 
-  #observeWork(slot: number, act: string | null, line: string): void {
-    const was = this.#work.get(slot);
-    this.#work.set(slot, { act, last: act ?? was?.last ?? null, line: line || (act === was?.act ? was!.line : "") });
+  #observeWork(hull: string | null, slot: number, doing: RigDoing | null): void {
+    const key = `${hull ?? ""}/${slot}`;
+    this.#work.set(key, { doing, last: doing?.kind ?? this.#work.get(key)?.last ?? null });
   }
 
   /** Reads the ground around the rigs from a `site.map` frame. One of another ore says only what the rigs do. */
   observeSite(site: SiteBlock | null): void {
     if (!site) return;
-    for (const rig of site.rigs) this.#observeWork(rig.slot, rig.act?.kind ?? (rig.run ? "mine" : null), rig.line);
+    for (const rig of site.rigs) this.#observeWork(this.#hull, rig.slot, rig.doing);
     if (site.family_word === this.padFamily) {
       // The map of the whole site counts from the pad. What counts here is how far the rig is.
       const rig = site.rigs.find((r) => this.#rigs.get(r.slot) === "out")?.cell;
@@ -2438,14 +2490,15 @@ export class QuestsStore {
     return recoverRigCommand(this.#rigOut);
   }
 
-  /** Reads where a rig is from a `tv.status` frame. The server sends one only when a rig changes, so
+  /** Reads from a `tv.status` frame where a rig is and what it does. The server sends one only when that changes, so
    * until then no rig is asked for. */
   observeRigStatus(data: unknown): void {
     const rig = asObj(asObj(data)?.["rig"]);
     const slot = rig?.["slot"];
-    if (typeof slot !== "number") return;
-    this.#rigs.set(slot, asStr(rig?.["state"], "bay"));
-    this.#observeWork(slot, asStr(asObj(rig?.["act"])?.["kind"]) || (asObj(rig?.["run"]) ? "mine" : null), "");
+    if (!rig || typeof slot !== "number") return;
+    const hull = typeof rig["hull"] === "number" ? `#${rig["hull"]}` : this.#hull;
+    if (this.#hull === null || hull === this.#hull) this.#rigs.set(slot, asStr(rig["state"], "bay"));
+    this.#observeWork(hull, slot, readDoing(rig));
     this.#tellShip();
   }
 
@@ -2832,6 +2885,8 @@ export class QuestsStore {
     this.#rigs.clear();
     this.#rigsNamed = false;
     this.#at = null;
+    this.#hull = null;
+    this.#aboard = false;
     this.#work.clear();
     this.#readings = null;
     this.#tellShip();
