@@ -166,24 +166,26 @@ namespace TacSim.Tests
             Assert.IsNull(new TacSimRigBoard().Refuses("+tv"));
         }
 
-        [TestCase(Cycle, "off: Mining, 1:40")]
-        [TestCase("null", "off: Working a plan")]
-        public void ARigWithALivePlanTakesNoOrderByHand(string doing, string says)
+        [TestCase("live", Cycle, "off: Mining, 1:40")]
+        [TestCase("live", "null", "off: Working a plan")]
+        [TestCase("parking", "null", "off: Working a plan")]
+        public void ARigWithALivePlanTakesNoOrderByHand(string plan, string doing, string says)
         {
             var rigs = new TacSimRigBoard();
             rigs.Clock.Read(10_000, 0);
             string Says(string order) => rigs.Refuses($"+tv/1 {order}") is { } rig ? $"off: {rig.OnButton}" : "on";
-            rigs.ReadStatus(Status(1, "out", doing, plan: @"{ ""state"": ""live"" }")["rig"]);
+            rigs.ReadStatus(Status(1, "out", doing, plan: $@"{{ ""state"": ""{plan}"" }}")["rig"]);
             foreach (string order in new[] { "scan go", "sound go", "sound quiet go", "drive C117", "drive C117 go", "mine", "mine stop", "dump go", "unload go" })
                 Assert.AreEqual(says, Says(order), order);
             foreach (string order in new[] { "plan clear", "plan show", "tow #42", "map", "" }) Assert.AreEqual("on", Says(order), order);
             Assert.AreEqual(doing == "null" ? "on" : says, Says("recover go"), "from a rig that has left a field");
-            Assert.IsTrue(rigs.Rigs.Single().AtWork);
+            var pad = TacSimPadRule.Next(new QuestSurfaceMiningStatus(), rigs, null, "+ship/plan");
+            Assert.AreEqual((TacSimPadStep.Wait, rigs.Rigs.Single().Line + "."), (pad.Step, pad.Line));
             // The map says it too, and then the plan has ended.
             string own = doing == "null" ? "on" : says;
             rigs.ReadMap(JsonNode.Parse($@"{{ ""rigs"": [{{ ""slot"": 1, ""act"": null, ""doing"": {doing}, ""plan"": {{ ""state"": ""ended"" }} }}] }}"), 0);
             Assert.AreEqual(("on", "on", "on", own), (Says("scan go"), Says("drive C117"), Says("mine stop"), Says("mine")));
-            rigs.ReadMap(JsonNode.Parse($@"{{ ""rigs"": [{{ ""slot"": 1, ""act"": null, ""doing"": {doing}, ""plan"": {{ ""state"": ""live"" }} }}] }}"), 0);
+            rigs.ReadMap(JsonNode.Parse($@"{{ ""rigs"": [{{ ""slot"": 1, ""act"": null, ""doing"": {doing}, ""plan"": {{ ""state"": ""{plan}"" }} }}] }}"), 0);
             Assert.AreEqual(says, Says("scan go"));
         }
 

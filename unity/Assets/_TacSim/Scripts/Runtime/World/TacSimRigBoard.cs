@@ -219,7 +219,8 @@ namespace TacSim.World
             var doing = TacSimRigDoing.Read(rig);
             if (of.Told != null && doing?.Kind != of.Told.Kind) of.LastAct = of.Told.Kind;
             of.Told = doing;
-            of.WorksPlan = rig["plan"].Str("state") == "live";
+            // One that parks still holds the rig, until it has come home and unloaded.
+            of.WorksPlan = rig["plan"].Str("state") is "live" or "parking";
             Changes++;
             if (doing?.StartedIc != null) Clock.AtLeast(doing.StartedIc.Value);
         }
