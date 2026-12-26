@@ -6,6 +6,7 @@ using TacSim.World;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using Ref = TacSim.World.TacSimReference;
 
 namespace TacSim.Space
 {
@@ -593,9 +594,51 @@ namespace TacSim.Space
 
         private Transform _ceresBody;
         private Vector3 _originBodyBaseScale = Vector3.one * 150f;
+        private MeshRenderer[] _originBodyRenderers = Array.Empty<MeshRenderer>();
         private Transform _destinationBody;
-        private MeshRenderer _destinationBodyRenderer;
-        private string _lastDestBodyTintKey = string.Empty;
+        private MeshRenderer[] _destinationBodyRenderers = Array.Empty<MeshRenderer>();
+        /// <summary>The body whose surface each of the two balls has.</summary>
+        private string _originBodyShown = string.Empty;
+        private string _destinationBodyShown = string.Empty;
+
+        /// <summary>One end of a passage: its name, the body that it is at, and whether it is a station or a mining site.</summary>
+        private sealed class PassageEnd
+        {
+            public static readonly PassageEnd Nowhere = new PassageEnd(string.Empty);
+            private readonly string _said;
+            public readonly string Label;
+            public readonly string Body = string.Empty;
+            public readonly bool HasStation;
+            public readonly bool IsSite;
+
+            private PassageEnd(string said)
+            {
+                _said = said;
+                string venue = TacSimTradeAndShipState.VenueNamed(said, out Label);
+                // A name that the lane does not have has no body and no station.
+                if (venue.Length == 0)
+                {
+                    Label = said;
+                    return;
+                }
+                Body = Ref.Text("ports", venue, "body");
+                HasStation = Contains(Ref.MarketPortIds, venue);
+                IsSite = Contains(Ref.SiteIds, venue);
+            }
+
+            private static bool Contains(IReadOnlyList<string> ids, string id)
+            {
+                foreach (string one in ids)
+                    if (one == id) return true;
+                return false;
+            }
+
+            /// <summary>The end with this name. The lane is read again only for another name.</summary>
+            public PassageEnd Named(string said) => said == _said ? this : new PassageEnd(said);
+        }
+
+        private PassageEnd _origin = PassageEnd.Nowhere;
+        private PassageEnd _destination = PassageEnd.Nowhere;
         private GameObject _starfieldRoot;
         private GameObject _sunVisualRoot;
         private Transform _mainDrivePlume;
@@ -627,6 +670,8 @@ namespace TacSim.Space
         private float _transitProgress01;
         private const float DepartureClearDurationSec = 10.5f;
         public const float FinalApproachStartProgress01 = 0.90f;
+        /// <summary>From here the station ahead grows out of a point, until the final approach.</summary>
+        private const float StationInSightProgress01 = 0.75f;
 
         public bool IsDepartureSequenceActive { get; private set; }
         public bool IsInOrbitalCruiseMode { get; private set; }
@@ -637,8 +682,8 @@ namespace TacSim.Space
         public bool DepartureStationVisible => _departureStationAnchor != null && _departureStationAnchor.gameObject.activeSelf;
         public bool ApproachStationVisible => _approachStationAnchor != null && _approachStationAnchor.gameObject.activeSelf;
         public bool OriginStationLightVisible => _originStationLight != null && _originStationLight.gameObject.activeSelf;
-        public string DepartureOriginLabel { get; private set; } = string.Empty;
-        public string TransitDestinationLabel { get; private set; } = string.Empty;
+        public string DepartureOriginLabel => _origin.Label;
+        public string TransitDestinationLabel => _destination.Label;
         public float DepartureStationOffsetZ =>
             _departureStationAnchor != null ? (_departureStationAnchor.position.z - OrbitalStageOrigin.z) : 0f;
         public float DestinationStationOffsetZ =>
@@ -1050,8 +1095,10 @@ namespace TacSim.Space
             _transitDustStreaks.Clear();
             _ceresBody = null;
             _destinationBody = null;
-            _destinationBodyRenderer = null;
-            _lastDestBodyTintKey = string.Empty;
+            _originBodyRenderers = Array.Empty<MeshRenderer>();
+            _destinationBodyRenderers = Array.Empty<MeshRenderer>();
+            _originBodyShown = string.Empty;
+            _destinationBodyShown = string.Empty;
             _starfieldRoot = null;
             _sunVisualRoot = null;
             StarfieldStarCount = 0;
@@ -1071,8 +1118,8 @@ namespace TacSim.Space
             _departureElapsedSec = 0f;
             _cruisePulseClock = 0f;
             _transitProgress01 = 0f;
-            DepartureOriginLabel = string.Empty;
-            TransitDestinationLabel = string.Empty;
+            _origin = PassageEnd.Nowhere;
+            _destination = PassageEnd.Nowhere;
             _fireMounts.Clear();
             ActiveLock = null;
             SelectedRockId = string.Empty;
@@ -1158,10 +1205,6 @@ namespace TacSim.Space
             // 2. Distant Planet Backdrop, Starfield Dome & Visible Sun
             BuildOrbitalStarfieldAndSun();
 
-            Material ceresUrpMat = (Catalog != null && Catalog.ceresSurfaceTex != null)
-                ? UrpMaterialFactory.CreateTexturedLit("CeresRegolithTex", Catalog.ceresSurfaceTex, smoothness: 0.08f, metallic: 0.02f)
-                : UrpMaterialFactory.GetOpaque("CeresRegolith", new Color(0.42f, 0.40f, 0.38f), 0.12f, 0.05f);
-
             if (Catalog != null && Catalog.ceresPlanetPrefab != null)
             {
                 var p = PrefabFittingHelper.SpawnCentered(
@@ -1172,14 +1215,7 @@ namespace TacSim.Space
                     Quaternion.identity,
                     maxDimensionM: 150f,
                     keepColliders: false);
-                if (p != null)
-                {
-                    // Replace legacy Built-in planet shader with URP Lit textured Ceres regolith so it never renders flat gray
-                    var rends = p.GetComponentsInChildren<MeshRenderer>(true);
-                    for (int ri = 0; ri < rends.Length; ri++)
-                        rends[ri].sharedMaterial = ceresUrpMat;
-                    _ceresBody = p.transform;
-                }
+                if (p != null) _ceresBody = p.transform;
             }
             else
             {
@@ -1190,9 +1226,11 @@ namespace TacSim.Space
                 ceres.transform.localScale = Vector3.one * 150f;
                 var cc = ceres.GetComponent<Collider>();
                 if (cc != null) { if (Application.isPlaying) Destroy(cc); else DestroyImmediate(cc); }
-                ceres.GetComponent<MeshRenderer>().sharedMaterial = ceresUrpMat;
                 _ceresBody = ceres.transform;
             }
+            if (_ceresBody != null) _originBodyRenderers = _ceresBody.GetComponentsInChildren<MeshRenderer>(true);
+            // The shader of the bought planet is not for this pipeline, so the ball has a material from the start.
+            ShowBody(_originBodyRenderers, ref _originBodyShown, "ceres");
             _originBodyBaseScale = _ceresBody != null ? _ceresBody.localScale : Vector3.one * 150f;
 
             var destGlobe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -1202,9 +1240,8 @@ namespace TacSim.Space
             destGlobe.transform.localScale = Vector3.one * 32f;
             var dc = destGlobe.GetComponent<Collider>();
             if (dc != null) { if (Application.isPlaying) Destroy(dc); else DestroyImmediate(dc); }
-            _destinationBodyRenderer = destGlobe.GetComponent<MeshRenderer>();
-            if (_destinationBodyRenderer != null)
-                _destinationBodyRenderer.sharedMaterial = UrpMaterialFactory.GetOpaque("DestBodyDefault", new Color(0.62f, 0.44f, 0.34f), 0.10f, 0.04f);
+            _destinationBodyRenderers = destGlobe.GetComponents<MeshRenderer>();
+            ShowBody(_destinationBodyRenderers, ref _destinationBodyShown, "ceres");
             _destinationBody = destGlobe.transform;
             _destinationBody.gameObject.SetActive(false);
 
@@ -1382,7 +1419,7 @@ namespace TacSim.Space
             stationGo.SetActive(false);
             BuildOriginStationLight();
 
-            // Destination station complex visible ahead of the bow during final approach (>= 90% transit)
+            // The station at the destination, ahead of the bow near the end of the passage
             var approachGo = new GameObject("DestinationStationComplex");
             approachGo.transform.SetParent(transform, false);
             approachGo.transform.position = OrbitalStageOrigin + new Vector3(45f, 14f, 340f);
@@ -1470,7 +1507,8 @@ namespace TacSim.Space
 
         /// <summary>
         /// After the departure the station shrinks away toward the body that the ship left. Then its light stays beside that body
-        /// for as long as the body is in sight. A passage that was under way when the player came has only the light.
+        /// for as long as the body is in sight. A passage that was under way when the player came has only the light, and one
+        /// that began at a mining site has neither.
         /// </summary>
         private void SyncOriginStation(float dt)
         {
@@ -1492,7 +1530,7 @@ namespace TacSim.Space
                 _departureStationAnchor.localScale = Vector3.one * Mathf.Pow(StationSmallestScale, t);
             }
 
-            bool lit = inSight && !receding && DepartureOriginLabel.Length > 0;
+            bool lit = inSight && !receding && _origin.HasStation;
             _originStationLight.gameObject.SetActive(lit);
             if (!lit) return;
             _originStationLight.position = OrbitalStageOrigin + beside;
@@ -1564,8 +1602,8 @@ namespace TacSim.Space
 
         public void BeginStationDepartureSequence(string originPort, string destinationPort)
         {
-            DepartureOriginLabel = string.IsNullOrWhiteSpace(originPort) ? "Station" : originPort.Trim();
-            TransitDestinationLabel = string.IsNullOrWhiteSpace(destinationPort) ? "Corridor" : destinationPort.Trim();
+            _origin = _origin.Named(string.IsNullOrWhiteSpace(originPort) ? "Station" : originPort.Trim());
+            _destination = _destination.Named(string.IsNullOrWhiteSpace(destinationPort) ? "Corridor" : destinationPort.Trim());
             IsDepartureSequenceActive = true;
             IsInOrbitalCruiseMode = true;
             IsDestinationApproachActive = false;
@@ -1584,18 +1622,42 @@ namespace TacSim.Space
                 _departureStationAnchor.position = OrbitalStageOrigin + new Vector3(-24f, -3f, -14f);
                 _departureStationAnchor.rotation = Quaternion.identity;
                 _departureStationAnchor.localScale = Vector3.one;
-                _departureStationAnchor.gameObject.SetActive(true);
+                _departureStationAnchor.gameObject.SetActive(_origin.HasStation);
             }
             _stationRecedeSec = 0f;
             if (_originStationLight != null) _originStationLight.gameObject.SetActive(false);
-            if (_transitDestBeacon != null)
-            {
-                if (_transitDestBeaconText != null)
-                    _transitDestBeaconText.text = MushProtocolLiteEscape($"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}");
-                _transitDestBeacon.gameObject.SetActive(true);
-            }
+            SyncTransitBeacon();
             SyncTransitCelestialBodies();
             UpdateDrivePlume();
+        }
+
+        /// <summary>The line ahead of the bow. It is there while the ship leaves, and on the final approach.</summary>
+        private void SyncTransitBeacon()
+        {
+            if (_transitDestBeacon == null) return;
+            bool shown = IsDepartureSequenceActive || IsDestinationApproachActive;
+            if (shown && _transitDestBeaconText != null)
+            {
+                string from = MushProtocolLiteEscape(DepartureOriginLabel.ToUpperInvariant());
+                string to = MushProtocolLiteEscape(TransitDestinationLabel.ToUpperInvariant());
+                int pct = Mathf.Clamp(Mathf.RoundToInt(_transitProgress01 * 100f), 0, 100);
+                _transitDestBeaconText.text = IsDepartureSequenceActive
+                    ? $"{(_origin.IsSite ? "LIFTING FROM" : "CLEARING")} {from} -> {to}"
+                    : $"FINAL APPROACH -> {to} · PREPARING TO {(_destination.IsSite ? "LAND" : "DOCK")} ({pct}%)";
+            }
+            _transitDestBeacon.gameObject.SetActive(shown);
+        }
+
+        /// <summary>
+        /// Gives a ball the surface of a body. It keeps the one that it has when the body is not known, and also when the body
+        /// is the same: each call for a surface makes a new material.
+        /// </summary>
+        private void ShowBody(MeshRenderer[] ball, ref string shown, string body)
+        {
+            if (body.Length == 0 || body == shown) return;
+            shown = body;
+            Material surface = ShipInteriorController.VistaBodyMaterial(Catalog, body, out _);
+            foreach (var part in ball) part.sharedMaterial = surface;
         }
 
         private void BuildOrbitalStarfieldAndSun()
@@ -1732,6 +1794,12 @@ namespace TacSim.Space
         private void SyncTransitCelestialBodies()
         {
             bool inTransit = IsInOrbitalCruiseMode || IsDepartureSequenceActive;
+            // Between two places on one body only the ball ahead is seen: two of them would be the same body twice. While she
+            // leaves, the camera looks back at this one, so it goes off after that. Only the drawing goes off, since the
+            // station that the ship left still goes by this ball.
+            bool oneBody = inTransit && _origin.Body.Length > 0 && _origin.Body == _destination.Body;
+            foreach (var part in _originBodyRenderers) part.enabled = !oneBody || IsDepartureSequenceActive;
+            ShowBody(_originBodyRenderers, ref _originBodyShown, inTransit ? _origin.Body : _destination.Body);
             if (!inTransit)
             {
                 if (_ceresBody != null)
@@ -1769,26 +1837,9 @@ namespace TacSim.Space
                 _destinationBody.position = OrbitalStageOrigin + new Vector3(
                     Mathf.Lerp(320f, 155f, p),
                     Mathf.Lerp(78f, -38f, p),
-                    Mathf.Lerp(1580f, 330f, p));
-                _destinationBody.localScale = Vector3.one * Mathf.Lerp(26f, 146f, approachEase);
-
-                string tintKey = (TransitDestinationLabel ?? string.Empty).Trim().ToLowerInvariant();
-                if (_destinationBodyRenderer != null && !string.Equals(_lastDestBodyTintKey, tintKey, StringComparison.Ordinal))
-                {
-                    _lastDestBodyTintKey = tintKey;
-                    Color bodyCol = new Color(0.56f, 0.50f, 0.44f);
-                    if (tintKey.Contains("stickney") || tintKey.Contains("mars") || tintKey.Contains("phobos") || tintKey.Contains("tharsis"))
-                        bodyCol = new Color(0.72f, 0.36f, 0.24f);
-                    else if (tintKey.Contains("europa") || tintKey.Contains("ganymede") || tintKey.Contains("callisto") || tintKey.Contains("enceladus"))
-                        bodyCol = new Color(0.64f, 0.76f, 0.86f);
-                    else if (tintKey.Contains("vesta") || tintKey.Contains("pallas") || tintKey.Contains("hygiea"))
-                        bodyCol = new Color(0.60f, 0.56f, 0.46f);
-                    else if (tintKey.Contains("luna") || tintKey.Contains("tycho") || tintKey.Contains("ceres"))
-                        bodyCol = new Color(0.50f, 0.50f, 0.52f);
-                    else if (tintKey.Contains("earth") || tintKey.Contains("l1") || tintKey.Contains("l4") || tintKey.Contains("l5"))
-                        bodyCol = new Color(0.30f, 0.54f, 0.78f);
-                    _destinationBodyRenderer.sharedMaterial = UrpMaterialFactory.GetOpaque($"DestBody_{tintKey}", bodyCol, 0.12f, 0.04f);
-                }
+                    Mathf.Lerp(oneBody ? 700f : 1580f, 330f, p));
+                _destinationBody.localScale = Vector3.one * Mathf.Lerp(oneBody ? 110f : 26f, 146f, approachEase);
+                ShowBody(_destinationBodyRenderers, ref _destinationBodyShown, _destination.Body);
             }
         }
 
@@ -1820,6 +1871,10 @@ namespace TacSim.Space
             ActiveTransitDustStreakCount = active;
         }
 
+        /// <summary>
+        /// The view of a passage, or its end. At the end `destinationPort` is the port that the ship came to, and empty for a
+        /// ship that left the lane: she keeps the body that she had behind her.
+        /// </summary>
         public void SetOrbitalTransitCruise(bool underWay, string destinationPort, float progress01, string originPort = null)
         {
             if (!underWay)
@@ -1832,7 +1887,8 @@ namespace TacSim.Space
                 DeparturePhaseProgress01 = 0f;
                 _departureElapsedSec = 0f;
                 _transitProgress01 = 0f;
-                DepartureOriginLabel = string.Empty;
+                _origin = PassageEnd.Nowhere;
+                _destination = _destination.Named((destinationPort ?? string.Empty).Trim());
                 if (_departureStationAnchor != null) _departureStationAnchor.gameObject.SetActive(false);
                 if (_originStationLight != null) _originStationLight.gameObject.SetActive(false);
                 if (_approachStationAnchor != null) _approachStationAnchor.gameObject.SetActive(false);
@@ -1848,9 +1904,12 @@ namespace TacSim.Space
             }
 
             if (!string.IsNullOrWhiteSpace(destinationPort))
-                TransitDestinationLabel = destinationPort.Trim();
+                _destination = _destination.Named(destinationPort.Trim());
             if (!string.IsNullOrWhiteSpace(originPort))
-                DepartureOriginLabel = originPort.Trim();
+                _origin = _origin.Named(originPort.Trim());
+            // The feed can name the port after the ship has left it.
+            if (IsDepartureSequenceActive && _departureStationAnchor != null)
+                _departureStationAnchor.gameObject.SetActive(_origin.HasStation);
             _transitProgress01 = Mathf.Clamp01(progress01);
             IsInOrbitalCruiseMode = true;
             ComputeFlipBurnTelemetry(IsDepartureSequenceActive, _transitProgress01, out var phase, out float yawDeg, out _);
@@ -1860,42 +1919,30 @@ namespace TacSim.Space
                 PlayerShipTransform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
             IsDestinationApproachActive = phase == OrbitalBurnPhase.FinalApproach;
             SyncDestinationApproachStationPose();
-            if (_transitDestBeacon != null)
-            {
-                bool showBeacon = IsDepartureSequenceActive || IsDestinationApproachActive;
-                if (showBeacon)
-                {
-                    int pct = Mathf.Clamp(Mathf.RoundToInt(_transitProgress01 * 100f), 0, 100);
-                    string label = IsDepartureSequenceActive
-                        ? $"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}"
-                        : $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK ({pct}%)";
-                    if (_transitDestBeaconText != null)
-                        _transitDestBeaconText.text = MushProtocolLiteEscape(label);
-                }
-                _transitDestBeacon.gameObject.SetActive(showBeacon);
-            }
+            SyncTransitBeacon();
             SyncTransitCelestialBodies();
             SyncOriginStation(0f);
             UpdateDrivePlume();
         }
 
+        /// <summary>
+        /// The station of the destination grows out of a point far ahead, and glides to the bow on the final approach. A mining
+        /// site has none.
+        /// </summary>
         private void SyncDestinationApproachStationPose()
         {
             if (_approachStationAnchor == null) return;
-            if (!IsDestinationApproachActive)
-            {
-                if (_approachStationAnchor.gameObject.activeSelf)
-                    _approachStationAnchor.gameObject.SetActive(false);
-                return;
-            }
+            bool shown = _destination.HasStation && !IsDepartureSequenceActive && _transitProgress01 >= StationInSightProgress01;
+            _approachStationAnchor.gameObject.SetActive(shown);
+            if (!shown) return;
+            float grown = Mathf.InverseLerp(StationInSightProgress01, FinalApproachStartProgress01, _transitProgress01);
+            _approachStationAnchor.localScale = Vector3.one * Mathf.Pow(StationSmallestScale, 1f - grown);
             float t = Mathf.InverseLerp(FinalApproachStartProgress01, 1f, _transitProgress01);
             float ease = 1f - (1f - t) * (1f - t);
             _approachStationAnchor.position = OrbitalStageOrigin + new Vector3(
                 Mathf.Lerp(45f, 16f, ease),
                 Mathf.Lerp(14f, 2f, ease),
                 Mathf.Lerp(340f, 38f, ease));
-            if (!_approachStationAnchor.gameObject.activeSelf)
-                _approachStationAnchor.gameObject.SetActive(true);
         }
 
         public void StepDepartureAndCruise(float dt)
@@ -1955,15 +2002,10 @@ namespace TacSim.Space
                     if (PlayerShipTransform != null) PlayerShipTransform.position = OrbitalStageOrigin;
                     IsDestinationApproachActive = _transitProgress01 >= FinalApproachStartProgress01;
                     SyncDestinationApproachStationPose();
-                    if (_transitDestBeacon != null)
-                        _transitDestBeacon.gameObject.SetActive(IsDestinationApproachActive);
-                    if (_transitDestBeaconText != null && IsDestinationApproachActive)
-                    {
-                        _transitDestBeaconText.text = MushProtocolLiteEscape(
-                            $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK");
-                    }
+                    SyncTransitBeacon();
+                    SyncTransitCelestialBodies();
                     UpdateDrivePlume();
-                    OnStationClearedLineOfSight?.Invoke(TransitDestinationLabel);
+                    if (_origin.HasStation) OnStationClearedLineOfSight?.Invoke(TransitDestinationLabel);
                 }
             }
             else if (IsInOrbitalCruiseMode)
@@ -1976,12 +2018,9 @@ namespace TacSim.Space
                     PlayerShipTransform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
 
                 bool approaching = IsDestinationApproachActive;
-                if (approaching)
-                {
-                    SyncDestinationApproachStationPose();
-                    if (_approachStationRing != null)
-                        _approachStationRing.Rotate(Vector3.forward, -dt * 9.5f, UnityEngine.Space.Self);
-                }
+                SyncDestinationApproachStationPose();
+                if (_approachStationRing != null)
+                    _approachStationRing.Rotate(Vector3.forward, -dt * 9.5f, UnityEngine.Space.Self);
 
                 // Keep a living brachistochrone torch burn (throttled through midpoint flip, softened on approach; suppressed when wrecked or docking)
                 bool cruiseAllowPlume = !IsHullWrecked && !IsDockingActive;
@@ -2567,8 +2606,9 @@ namespace TacSim.Space
             StopMiningLaser();
             ToggleDroneSortie(false);
             SetOrbitalTransitCruise(false, string.Empty, 0f);
-            DepartureOriginLabel = string.Empty;
-            TransitDestinationLabel = string.Empty;
+            _origin = PassageEnd.Nowhere;
+            _destination = PassageEnd.Nowhere;
+            ShowBody(_originBodyRenderers, ref _originBodyShown, "ceres");
             GuidanceAssistEnabled = false;
             KeyboardSuspended = false;
             ShipYawDeg = 0f;
