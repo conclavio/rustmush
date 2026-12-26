@@ -179,7 +179,7 @@ describe("paletteEntries", () => {
           kind: "route",
           key: "q.refit",
           command: "goto Exchange",
-          title: "Walk → Exchange (1h) [Step 2/7]",
+          title: "Walk → Exchange (1 room) [Step 2/7]",
           detail: "[REFIT CHECK] 1 hop to Exchange",
           tone: "warn",
         },

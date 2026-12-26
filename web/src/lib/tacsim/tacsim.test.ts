@@ -53,6 +53,7 @@ import {
   parseShipUnitJson,
   resolveDynamicDockTarget,
   RoomBoundNavWalker,
+  roomsAway,
   tryFindContainingCompartment,
   tryFindContainingRoomWithHysteresis,
   worldToAtlas2D,
@@ -2718,6 +2719,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(crumb!.hops).toBeGreaterThanOrEqual(1);
     expect(crumb!.nextExitCommand.toLowerCase().startsWith("goto ")).toBe(true);
     expect(computeNextQuestExitBreadcrumb(pack, destRoom, destRoom)).toBeNull();
+    // "3h" reads as three hours.
+    expect([roomsAway(1), roomsAway(3)]).toEqual(["1 room", "3 rooms"]);
 
     // Mounted TacsimSceneDeck renders golden [QUEST] Dest chip aboard ship & at Bridge Helm
     let ws: FakeSocket | null = null;

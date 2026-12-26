@@ -197,6 +197,14 @@ pub struct QuestExitBreadcrumb {
 }
 
 impl QuestExitBreadcrumb {
+    /// How far the goal is, in words: "1 room" or "3 rooms".
+    pub fn rooms_away(&self) -> String {
+        match self.hops {
+            1 => "1 room".to_string(),
+            hops => format!("{hops} rooms"),
+        }
+    }
+
     /// True when a `RoomView` exit (by name or alias) matches the first hop of this route.
     #[must_use]
     pub fn matches_exit(&self, exit_name: &str, aliases: &[String]) -> bool {

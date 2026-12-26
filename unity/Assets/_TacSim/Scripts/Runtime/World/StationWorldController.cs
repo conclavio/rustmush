@@ -143,6 +143,7 @@ namespace TacSim.World
         private GameObject _questDeskMark;
         private readonly List<(int floor, float yWall, float centerX, AtlasExitDef exit)> _builtHorizontalDoors = new List<(int, float, float, AtlasExitDef)>();
         private readonly List<(int floor, float xWall, float centerY, AtlasExitDef exit)> _builtVerticalDoors = new List<(int, float, float, AtlasExitDef)>();
+        private readonly List<AtlasExitDef> _builtStairs = new List<AtlasExitDef>();
 
         public bool TryGetRoomCounterFootprint(string roomId, out StationCounterFootprint footprint)
         {
@@ -256,6 +257,98 @@ namespace TacSim.World
         {
             if (Pack == null) return new List<(string, string)>();
             return Pack.FindExitPath(fromRoomEntry, toRoomEntry);
+        }
+
+        /// <summary>The way on foot from one room to another, with one leg for each exit. Empty when there is none.</summary>
+        internal List<FootLeg> FootRoute(string fromRoomEntry, string toRoomEntry)
+        {
+            var legs = new List<FootLeg>();
+            string at = fromRoomEntry;
+            foreach (var (command, next) in FindExitPath(fromRoomEntry, toRoomEntry))
+            {
+                legs.Add(FootLegBetween(Pack.Rooms[at], Pack.Rooms[next], command));
+                at = next;
+            }
+            return legs;
+        }
+
+        private FootLeg FootLegBetween(AtlasRoomDef from, AtlasRoomDef to, string command)
+        {
+            bool Joins(AtlasExitDef ex) => !ex.Locked &&
+                ((ex.FromRoom == from.EntryId && ex.ToRoom == to.EntryId) || (ex.FromRoom == to.EntryId && ex.ToRoom == from.EntryId));
+            float stands = Pack.GetFloorElevationY(from.FloorIndex) + 0.15f;
+            FootLeg OnFoot(Vector3 near, Vector3 far) => new FootLeg(from.EntryId, to.EntryId, command, near, far, onFoot: true);
+
+            foreach (var d in _builtHorizontalDoors)
+            {
+                if (!Joins(d.exit)) continue;
+                float ahead = to.Center2D.y > d.yWall ? 1f : -1f;
+                return OnFoot(AtlasToUnity(d.centerX, stands, d.yWall - ahead * TacSimFootPath.BeforeM),
+                              AtlasToUnity(d.centerX, stands, d.yWall + ahead * TacSimFootPath.BehindM));
+            }
+            foreach (var d in _builtVerticalDoors)
+            {
+                if (!Joins(d.exit)) continue;
+                float ahead = to.Center2D.x > d.xWall ? 1f : -1f;
+                return OnFoot(AtlasToUnity(d.xWall - ahead * TacSimFootPath.BeforeM, stands, d.centerY),
+                              AtlasToUnity(d.xWall + ahead * TacSimFootPath.BehindM, stands, d.centerY));
+            }
+            foreach (var ex in _builtStairs)
+            {
+                if (Joins(ex) && TryGetStairEnds(ex, out Vector3 foot, out Vector3 head, out _))
+                    return from.FloorIndex < to.FloorIndex ? OnFoot(foot, head) : OnFoot(head, foot);
+            }
+            return new FootLeg(from.EntryId, to.EntryId, command, TransitArchFloor(from, to, out _) + Vector3.up * 0.15f, GetRoomSpawnPosition(to.EntryId), onFoot: false);
+        }
+
+        /// <summary>Where a body stands before a stair, below and above, and the ground that its steps cover.</summary>
+        private bool TryGetStairEnds(AtlasExitDef ex, out Vector3 foot, out Vector3 head, out Rect steps)
+        {
+            foot = head = Vector3.zero;
+            steps = default;
+            AtlasRoomDef a = Pack.Rooms[ex.FromRoom], b = Pack.Rooms[ex.ToRoom];
+            AtlasRoomDef upper = a.FloorIndex > b.FloorIndex ? a : b;
+            AtlasRoomDef lower = a.FloorIndex > b.FloorIndex ? b : a;
+            if (!TryGetUpperStairOpening(upper, _builtStairs, out float hx0, out float hy0, out float hx1, out float hy1)) return false;
+
+            ComputeInterFloorStairGeometry(ex, a, b, out Vector2 top, out Vector2 bottom, out _, out _, out bool runAlongX, out float width);
+            Vector2 up = (top - bottom).normalized;
+            Vector2 below = bottom - up * 0.6f;
+            Vector2 above = runAlongX
+                ? new Vector2(up.x > 0f ? hx1 + 0.5f : hx0 - 0.5f, top.y)
+                : new Vector2(top.x, up.y > 0f ? hy1 + 0.5f : hy0 - 0.5f);
+            foot = AtlasToUnity(below.x, Pack.GetFloorElevationY(lower.FloorIndex) + 0.15f, below.y);
+            head = AtlasToUnity(above.x, Pack.GetFloorElevationY(upper.FloorIndex) + 0.15f, above.y);
+            Vector2 half = runAlongX ? new Vector2(0.36f, width * 0.5f) : new Vector2(width * 0.5f, 0.36f);
+            steps = OnTheGround(Mathf.Min(top.x, bottom.x) - half.x, Mathf.Min(top.y, bottom.y) - half.y,
+                                Mathf.Max(top.x, bottom.x) + half.x, Mathf.Max(top.y, bottom.y) + half.y);
+            return true;
+        }
+
+        /// <summary>A rectangle of the atlas as x and z of the world.</summary>
+        private Rect OnTheGround(float minX, float minY, float maxX, float maxY) =>
+            Rect.MinMaxRect(minX + _originOffsetX, minY + _originOffsetZ, maxX + _originOffsetX, maxY + _originOffsetZ);
+
+        /// <summary>The way around what stands in one room, or null when there is none.</summary>
+        internal List<Vector2> FootPathIn(string roomEntryId, Vector3 from, Vector3 to)
+        {
+            if (Pack == null || !Pack.Rooms.TryGetValue(roomEntryId, out var room)) return null;
+            float floorY = Pack.GetFloorElevationY(room.FloorIndex);
+            Rect? hole = TryGetUpperStairOpening(room, _builtStairs, out float hx0, out float hy0, out float hx1, out float hy1)
+                ? OnTheGround(hx0, hy0, hx1, hy1)
+                : (Rect?)null;
+
+            var at = new Vector2(from.x, from.z);
+            Vector2? offStair = null;
+            foreach (var ex in _builtStairs)
+            {
+                if ((ex.FromRoom != roomEntryId && ex.ToRoom != roomEntryId) || !TryGetStairEnds(ex, out Vector3 foot, out Vector3 head, out Rect steps))
+                    continue;
+                bool above = Pack.Rooms[ex.FromRoom].FloorIndex + Pack.Rooms[ex.ToRoom].FloorIndex < 2 * room.FloorIndex;
+                if (above ? hole.HasValue && hole.Value.Contains(at) : from.y > floorY + TacSimFootPath.StepM && steps.Contains(at))
+                    offStair = above ? new Vector2(head.x, head.z) : new Vector2(foot.x, foot.z);
+            }
+            return TacSimFootPath.InRoom(transform, OnTheGround(room.MinX, room.MinY, room.MaxX, room.MaxY), floorY, hole, offStair, at, new Vector2(to.x, to.z));
         }
 
         private static bool IsCorridorStationRoomEntry(string roomEntry)
@@ -577,6 +670,7 @@ namespace TacSim.World
             _roomCounters.Clear();
             _builtHorizontalDoors.Clear();
             _builtVerticalDoors.Clear();
+            _builtStairs.Clear();
             DoorwaySignCount = 0;
             _cradleHullSigns.Clear();
             _cradleHullObjects.Clear();
@@ -641,6 +735,7 @@ namespace TacSim.World
 
             _builtHorizontalDoors.AddRange(horizontalDoors);
             _builtVerticalDoors.AddRange(verticalDoors);
+            _builtStairs.AddRange(interFloorExits);
 
             foreach (var kv in Pack.Rooms)
             {
@@ -686,14 +781,7 @@ namespace TacSim.World
             Material trimMat = UrpMaterialFactory.GetOpaque("StationTrim", new Color(0.32f, 0.36f, 0.42f), 0.45f, 0.55f);
 
             // Check if an inter-floor stair/ladder opens down through this upper room's floor
-            if (room.EntryId == "room.c03_arrivals")
-            {
-                CreateTexturedFloorSlab(root, "Floor_West", room.EntryId, room.MinX, room.MinY, 122f, room.MaxY, elev);
-                CreateTexturedFloorSlab(root, "Floor_East", room.EntryId, 128f, room.MinY, room.MaxX, room.MaxY, elev);
-                CreateTexturedFloorSlab(root, "Floor_South", room.EntryId, 122f, room.MinY, 128f, 143f, elev);
-                CreateTexturedFloorSlab(root, "Floor_North", room.EntryId, 122f, 154f, 128f, room.MaxY, elev);
-            }
-            else if (TryGetUpperStairOpening(room, interFloorExits, out float hx0, out float hy0, out float hx1, out float hy1))
+            if (TryGetUpperStairOpening(room, interFloorExits, out float hx0, out float hy0, out float hx1, out float hy1))
             {
                 if (hx0 > room.MinX + 0.3f) CreateTexturedFloorSlab(root, "Floor_West", room.EntryId, room.MinX, room.MinY, hx0, room.MaxY, elev);
                 if (room.MaxX > hx1 + 0.3f) CreateTexturedFloorSlab(root, "Floor_East", room.EntryId, hx1, room.MinY, room.MaxX, room.MaxY, elev);
@@ -1032,6 +1120,11 @@ namespace TacSim.World
         private bool TryGetUpperStairOpening(AtlasRoomDef room, List<AtlasExitDef> interFloorExits, out float hx0, out float hy0, out float hx1, out float hy1)
         {
             hx0 = hy0 = hx1 = hy1 = 0f;
+            if (room.EntryId == "room.c03_arrivals")
+            {
+                (hx0, hy0, hx1, hy1) = (122f, 143f, 128f, 154f);
+                return true;
+            }
             if (interFloorExits == null) return false;
             for (int i = 0; i < interFloorExits.Count; i++)
             {
@@ -1632,12 +1725,13 @@ namespace TacSim.World
             }
         }
 
-        private void SpawnTransitPortalArch(Transform parent, AtlasExitDef ex, AtlasRoomDef srcRoom, AtlasRoomDef dstRoom, bool isForward)
+        /// <summary>Where the arch stands that leads to a room with no shared wall.</summary>
+        private Vector3 TransitArchFloor(AtlasRoomDef srcRoom, AtlasRoomDef dstRoom, out bool onVerticalWall)
         {
             float elev = Pack.GetFloorElevationY(srcRoom.FloorIndex);
             Vector2 delta = dstRoom.Center2D - srcRoom.Center2D;
             float px, py;
-            bool onVerticalWall = Mathf.Abs(delta.x) >= Mathf.Abs(delta.y);
+            onVerticalWall = Mathf.Abs(delta.x) >= Mathf.Abs(delta.y);
             if (onVerticalWall)
             {
                 px = delta.x >= 0f ? srcRoom.MaxX - 1.15f : srcRoom.MinX + 1.15f;
@@ -1648,8 +1742,13 @@ namespace TacSim.World
                 px = srcRoom.Center2D.x;
                 py = delta.y >= 0f ? srcRoom.MaxY - 1.15f : srcRoom.MinY + 1.15f;
             }
+            return AtlasToUnity(px, elev, py);
+        }
 
-            Vector3 floorPos = AtlasToUnity(px, elev, py);
+        private void SpawnTransitPortalArch(Transform parent, AtlasExitDef ex, AtlasRoomDef srcRoom, AtlasRoomDef dstRoom, bool isForward)
+        {
+            Vector2 delta = dstRoom.Center2D - srcRoom.Center2D;
+            Vector3 floorPos = TransitArchFloor(srcRoom, dstRoom, out bool onVerticalWall);
             string suffix = isForward ? "Fwd" : "Rev";
             var root = new GameObject($"TransitPortal_{ex.EntryId}_{suffix}");
             root.transform.SetParent(parent, false);

@@ -7128,7 +7128,7 @@ impl TuiApp {
                     )
                 } else {
                     (
-                        format!("[>] Walk -> {} ({}h)", hop.next_room_name, hop.hops),
+                        format!("[>] Walk -> {} ({})", hop.next_room_name, hop.rooms_away()),
                         "route walk",
                     )
                 };
@@ -7323,7 +7323,7 @@ impl TuiApp {
                     )
                 } else {
                     (
-                        format!("[>] Walk -> {} ({}h)", hop.next_room_name, hop.hops),
+                        format!("[>] Walk -> {} ({})", hop.next_room_name, hop.rooms_away()),
                         "route walk",
                     )
                 };
