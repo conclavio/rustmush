@@ -1543,6 +1543,8 @@ namespace TacSim.UI
             }
             if (_inlineFixStepsAshore)
             {
+                // The character walks to the airlock, and does not while a window is open.
+                SetOpen(false);
                 OnCommandRequested?.Invoke("+ship/leave");
                 return true;
             }

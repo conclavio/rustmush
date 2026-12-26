@@ -360,7 +360,10 @@ async fn the_split_gateway_paints_the_cockpit_on_screen_zero() {
     );
     // The observer rule over everything the full screen painted.
     tui_names_nothing(&screen, red, blue);
-    no_sixteen_digit_word(&ada.since(opened), "the split TUI cockpit");
+    no_sixteen_digit_word(
+        &mush_storykit::painted_words(&ada.raw()[opened..]),
+        "the split TUI cockpit",
+    );
 
     // ---- `@notui`: a working line client again ------------------------------
     ada.send_line("").await; // the box, empty: the focused map pane has no row

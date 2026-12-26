@@ -168,6 +168,7 @@ import {
   computeShipQuestBreadcrumb,
   normalizePortVenueTarget,
   resolveLocalStationQuestTarget,
+  roomsAway,
 } from "./tacsim/spatial";
 
 /** Doc 31 cut UD.3b: the pulled feed of published unit designs' looks. */
@@ -2595,7 +2596,7 @@ export class GameApp {
               ? "Cycle Ashore"
               : routeCrumb.nextExitCommand === "+tv/bay in" || routeCrumb.nextExitCommand === "+tv/bay"
                 ? "Enter Vehicle Bay"
-                : `Walk → ${routeCrumb.nextRoomName} (${routeCrumb.hops}h)`;
+                : `Walk → ${routeCrumb.nextRoomName} (${roomsAway(routeCrumb.hops)})`;
         questItems.push({
           kind: "route",
           key: tracked.key,
@@ -2769,7 +2770,7 @@ export class GameApp {
               ? "Cycle Ashore"
               : routeCrumb.nextExitCommand === "+tv/bay in" || routeCrumb.nextExitCommand === "+tv/bay"
                 ? "Enter Vehicle Bay"
-                : `Walk → ${routeCrumb.nextRoomName} (${routeCrumb.hops}h)`;
+                : `Walk → ${routeCrumb.nextRoomName} (${roomsAway(routeCrumb.hops)})`;
         questItems.push({
           kind: "route",
           key: nextGuided.key,

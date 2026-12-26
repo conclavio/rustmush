@@ -78,6 +78,9 @@ namespace TacSim.UI
         private GameObject _bannerRoot;
         private Image _bannerAccent;
         private Text _bannerText;
+        private Text _bannerWalkText;
+        /// <summary>The character walks the trail now, and the button of the banner stops it.</summary>
+        public bool IsWalking { get; set; }
 
         // [N] Modal
         private GameObject _modalRoot;
@@ -221,6 +224,7 @@ namespace TacSim.UI
             _bannerText.resizeTextMaxSize = 12;
 
             var walkBtn = CreateButton(_bannerRoot.transform, "WALK", new Color(0.14f, 0.46f, 0.42f), () => OnStepWayfinderWalkRequested?.Invoke());
+            _bannerWalkText = walkBtn.GetComponentInChildren<Text>();
             SetRect(walkBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 4f), new Vector2(-46f, -4f));
 
             var clearBtn = CreateButton(_bannerRoot.transform, "×", new Color(0.42f, 0.16f, 0.18f), () => OnClearWayfinderRequested?.Invoke());
@@ -279,7 +283,7 @@ namespace TacSim.UI
             var body = CreatePanel(parent, "TabDeckDirectory", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -92f), new Color(0.04f, 0.08f, 0.13f, 0.85f));
             _tabBodies[0] = body;
 
-            var hint = CreateText(body.transform, "Pick any deck/compartment to project a live 3D holographic floor ribbon (`3D TRAIL`) or step there automatically (`WALK`).", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.96f));
+            var hint = CreateText(body.transform, "Pick any deck/compartment to project a live 3D holographic floor ribbon (`3D TRAIL`) or walk there (`WALK`).", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.96f));
             SetRect(hint.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -30f), new Vector2(-12f, -4f));
 
             var scrollContent = CreateScrollList(body.transform, "DirectoryScroll", new Vector2(10f, 10f), new Vector2(-10f, -34f));
@@ -577,6 +581,7 @@ namespace TacSim.UI
                         ((_wayfinder.Scope == WayfinderScope.Station && stage == TacSimActiveStage.StationWalk) ||
                          (_wayfinder.Scope == WayfinderScope.Ship && stage == TacSimActiveStage.ShipInteriorWalk));
             _bannerRoot.SetActive(show);
+            _bannerWalkText.text = IsWalking ? "STOP" : "WALK";
             if (show && _bannerText != null)
             {
                 bool isQuest = _wayfinder.IsQuestTrail;

@@ -187,8 +187,12 @@ namespace TacSim.UI
             if (string.Equals(rCmd, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(rCmd, "+tv/bay", StringComparison.OrdinalIgnoreCase))
                 return "Enter Vehicle Bay";
-            return $"Walk -> {rRoom} ({rHops}h)";
+            return $"Walk -> {rRoom} ({TacSimQuestJournal.RoomsAway(rHops)})";
         }
+
+        /// <summary>The order as the row shows it. A walk is the client's own, and no line that a player can type.</summary>
+        private static string QuestRouteOrder(string rCmd) =>
+            rCmd.StartsWith(TacSimGameCoordinator.WalkToCommand, StringComparison.Ordinal) ? "on foot" : rCmd;
 
         /// <summary>
         /// Returns true when a server command's usage line shows required or optional arguments
@@ -1064,7 +1068,7 @@ namespace TacSim.UI
                             _allEntries.Add(new PaletteEntry(
                                 "QUEST ROUTE",
                                 $"{rTitle}{trackedStepSfx}",
-                                $"{tagPfx}{rHops} {hopWord} · {rCmd}",
+                                $"{tagPfx}{rHops} {hopWord} · {QuestRouteOrder(rCmd)}",
                                 () => OnCommandRequested?.Invoke(rCmd),
                                 $"quest route walk board ashore vehicle bay {rRoom} {rCmd} {tracked.Title}"));
                         }
@@ -1215,7 +1219,7 @@ namespace TacSim.UI
                             _allEntries.Add(new PaletteEntry(
                                 "QUEST ROUTE",
                                 $"{rTitle}{nextStepSfx}",
-                                $"{rHops} {hopWord} to {nextGuided.GiverRoomName} · {rCmd}",
+                                $"{rHops} {hopWord} to {nextGuided.GiverRoomName} · {QuestRouteOrder(rCmd)}",
                                 () => OnCommandRequested?.Invoke(rCmd),
                                 $"quest route walk board ashore vehicle bay {rRoom} {nextGuided.GiverRoomName} {rCmd} next guided"));
                         }

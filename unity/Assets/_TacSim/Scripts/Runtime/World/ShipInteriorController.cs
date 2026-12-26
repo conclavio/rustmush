@@ -160,6 +160,13 @@ namespace TacSim.World
         private static readonly Rect BridgeStairwellXZ = new Rect(-2.45f, 2.15f, 1.70f, 4.05f); // X [-2.45, -0.75], Z [2.15, 6.20]
         private static readonly Rect HoldStairwellXZ = new Rect(0.75f, -0.10f, 1.70f, 3.60f);   // X [0.75, 2.45],  Z [-0.10, 3.50]
 
+        // The two ends of each companionway ramp.
+        private static readonly Vector3 BridgeRampFoot = new Vector3(-1.6f, -1.6f, 2.5f);
+        private static readonly Vector3 BridgeRampHead = new Vector3(-1.6f, 1.8f, 6.2f);
+        private static readonly Vector3 HoldRampFoot = new Vector3(1.6f, -5.3f, 0.2f);
+        private static readonly Vector3 HoldRampHead = new Vector3(1.6f, -1.6f, 3.5f);
+        private const float RampWidthM = 1.6f;
+
         private bool TryGetCompartmentDef(string compartmentId, out ShipCompartmentDef comp)
         {
             comp = null;
@@ -289,6 +296,110 @@ namespace TacSim.World
             return Template.FindExitPath(normFrom, normTo);
         }
 
+        /// <summary>The way on foot from one compartment to another, with one leg for each exit. Empty when there is none.</summary>
+        internal List<FootLeg> FootRoute(string fromComp, string toComp)
+        {
+            var legs = new List<FootLeg>();
+            if (!TryGetCompartmentDef(fromComp, out var at)) return legs;
+            foreach (var (command, next) in FindExitPath(fromComp, toComp))
+            {
+                var to = Template.Compartments[next];
+                legs.Add(FootLegBetween(at, to, command));
+                at = to;
+            }
+            return legs;
+        }
+
+        private static float FloorOf(ShipCompartmentDef comp) => comp.LocalCenter.y - comp.LocalSize.y * 0.5f;
+        private static bool IsPassage(ShipCompartmentDef comp) => comp.Id == "passage" || comp.Id == "corridor";
+        private static Rect? HoleIn(ShipCompartmentDef comp) =>
+            IsPassage(comp) ? HoldStairwellXZ : comp.Id == "bridge" ? BridgeStairwellXZ : (Rect?)null;
+
+        private FootLeg FootLegBetween(ShipCompartmentDef from, ShipCompartmentDef to, string command)
+        {
+            FootLeg OnFoot(Vector3 near, Vector3 far) =>
+                new FootLeg(from.Id, to.Id, command, ShipInteriorWorldOrigin + near, ShipInteriorWorldOrigin + far, onFoot: true);
+            foreach (string deck in new[] { "bridge", "hold" })
+            {
+                if (IsPassage(from) && to.Id == deck) return OnFoot(RampEnd(deck, inPassage: true), RampEnd(deck, inPassage: false));
+                if (IsPassage(to) && from.Id == deck) return OnFoot(RampEnd(deck, inPassage: false), RampEnd(deck, inPassage: true));
+            }
+
+            Vector3 mid = ComputeCompartmentBoundaryMidpoint(from, to, out bool spansAlongZ, out float spanW, out bool touches);
+            if (!touches)
+                return new FootLeg(from.Id, to.Id, command, GetCompartmentSpawnWorldPos(from.Id), GetCompartmentSpawnWorldPos(to.Id), onFoot: false);
+
+            Vector3 ahead = spansAlongZ
+                ? new Vector3(0f, 0f, to.LocalCenter.z > mid.z ? 1f : -1f)
+                : new Vector3(to.LocalCenter.x > mid.x ? 1f : -1f, 0f, 0f);
+            Vector3 aside = spansAlongZ ? Vector3.right : Vector3.forward;
+            mid.y = FloorOf(from) + 0.2f;
+            Vector3 near = mid - ahead * TacSimFootPath.BeforeM;
+            Vector3 far = mid + ahead * TacSimFootPath.BehindM;
+
+            // A hole in the floor close to the hatch (the relay of the Halcyon): cross beside it.
+            float free = HatchWidth(spanW) * 0.5f - TacSimFootPath.BodyM;
+            for (float slide = 0f; slide <= free; slide += 0.05f)
+            {
+                foreach (float side in new[] { slide, -slide })
+                {
+                    if (IsOverHole(from, near + aside * side) || IsOverHole(to, far + aside * side)) continue;
+                    return OnFoot(near + aside * side, far + aside * side);
+                }
+            }
+            return OnFoot(near, far);
+        }
+
+        private static bool IsOverHole(ShipCompartmentDef comp, Vector3 local)
+        {
+            var hole = HoleIn(comp);
+            return hole.HasValue && TacSimFootPath.Grown(hole.Value).Contains(new Vector2(local.x, local.z));
+        }
+
+        /// <summary>Where a body stands before the ramp to the bridge or to the hold, in the passage or on the other deck.</summary>
+        private static Vector3 RampEnd(string deck, bool inPassage)
+        {
+            Vector3 stands = deck == "bridge"
+                ? inPassage ? BridgeRampFoot + Vector3.back * 0.6f : BridgeRampHead + Vector3.forward * 0.7f
+                : inPassage ? HoldRampHead + Vector3.forward * 0.45f : HoldRampFoot + Vector3.back * 0.6f;
+            return stands + Vector3.up * 0.2f;
+        }
+
+        /// <summary>The way around what stands in one compartment, or null when there is none.</summary>
+        internal List<Vector2> FootPathIn(string compartmentId, Vector3 from, Vector3 to)
+        {
+            if (!TryGetCompartmentDef(compartmentId, out var comp)) return null;
+            Vector3 lp = from - ShipInteriorWorldOrigin;
+            var local = new Vector2(lp.x, lp.z);
+            var hole = HoleIn(comp);
+
+            // From a ramp the way leads to the end of it on this deck first.
+            string ramp = null;
+            if (hole.HasValue && hole.Value.Contains(local))
+                ramp = IsPassage(comp) ? "hold" : "bridge";
+            else if (lp.y > FloorOf(comp) + TacSimFootPath.StepM)
+            {
+                Vector3 foot = IsPassage(comp) ? BridgeRampFoot : HoldRampFoot;
+                Vector3 head = IsPassage(comp) ? BridgeRampHead : HoldRampHead;
+                if ((IsPassage(comp) || comp.Id == "hold") && Mathf.Abs(local.x - foot.x) <= RampWidthM * 0.5f && local.y >= foot.z - 0.28f && local.y <= head.z + 0.28f)
+                    ramp = IsPassage(comp) ? "bridge" : "hold";
+            }
+            Vector2 OnTheGround(Vector3 p) => new Vector2(p.x + ShipInteriorWorldOrigin.x, p.z + ShipInteriorWorldOrigin.z);
+            Vector2? offRamp = ramp != null ? OnTheGround(RampEnd(ramp, IsPassage(comp))) : (Vector2?)null;
+
+            Vector2 origin = OnTheGround(Vector3.zero);
+            var room = new Rect(origin + new Vector2(comp.LocalCenter.x - comp.LocalSize.x * 0.5f, comp.LocalCenter.z - comp.LocalSize.z * 0.5f), new Vector2(comp.LocalSize.x, comp.LocalSize.z));
+            if (hole.HasValue) hole = new Rect(origin + hole.Value.min, hole.Value.size);
+            return TacSimFootPath.InRoom(transform, room, ShipInteriorWorldOrigin.y + FloorOf(comp), hole, offRamp, new Vector2(from.x, from.z), new Vector2(to.x, to.z));
+        }
+
+        /// <summary>The compartment of this hull that a quest means: the hold when it has no bay. Null when it has none.</summary>
+        internal string QuestCompartmentOf(string targetComp)
+        {
+            if (Template.Compartments.ContainsKey(targetComp)) return targetComp;
+            return string.Equals(targetComp, "bay", StringComparison.OrdinalIgnoreCase) && Template.Compartments.ContainsKey("hold") ? "hold" : null;
+        }
+
         public bool TryGetNextQuestCompartmentBreadcrumb(
             string fromComp,
             string targetComp,
@@ -305,19 +416,8 @@ namespace TacSim.World
             if (Template == null || string.IsNullOrEmpty(fromComp) || string.IsNullOrEmpty(targetComp))
                 return false;
 
-            string resolvedTarget = targetComp;
-            if (!Template.Compartments.ContainsKey(resolvedTarget))
-            {
-                if (string.Equals(resolvedTarget, "bay", StringComparison.OrdinalIgnoreCase) &&
-                    Template.Compartments.ContainsKey("hold"))
-                {
-                    resolvedTarget = "hold";
-                }
-                else
-                {
-                    return false;
-                }
-            }
+            string resolvedTarget = QuestCompartmentOf(targetComp);
+            if (resolvedTarget == null) return false;
 
             string normFrom = TryGetCompartmentDef(fromComp, out var cFrom) ? cFrom.Id : fromComp;
             if (string.Equals(normFrom, resolvedTarget, StringComparison.OrdinalIgnoreCase))
@@ -540,8 +640,8 @@ namespace TacSim.World
             }
 
             // Walkable inclined companionway ramps + safety handrails connecting Passage <-> Bridge (+3.4m) and Passage <-> Hold (-3.6m)
-            BuildCompanionwayRamp(transform, new Vector3(-1.6f, -1.6f, 2.5f), new Vector3(-1.6f, 1.8f, 6.2f), 1.6f, rampMat, railMat, "BridgeCompanionway");
-            BuildCompanionwayRamp(transform, new Vector3(1.6f, -1.6f, 3.5f), new Vector3(1.6f, -5.3f, 0.2f), 1.6f, rampMat, railMat, "HoldCompanionway");
+            BuildCompanionwayRamp(transform, BridgeRampFoot, BridgeRampHead, RampWidthM, rampMat, railMat, "BridgeCompanionway");
+            BuildCompanionwayRamp(transform, HoldRampHead, HoldRampFoot, RampWidthM, rampMat, railMat, "HoldCompanionway");
 
             // Ship ExitPortalTriggers matching dray.json exits
             BuildShipExitTriggers();
@@ -1084,8 +1184,12 @@ namespace TacSim.World
                 CreateLocalBox(cRoot, $"CrewBunk_LadderRung_{r}", new Vector3(x - halfW - 0.04f, floorY + 0.32f + r * 0.32f, z + 0.72f), new Vector3(0.04f, 0.04f, 0.44f), frameMat, false);
         }
 
-        private static Vector3 ComputeCompartmentBoundaryMidpoint(ShipCompartmentDef cA, ShipCompartmentDef cB, out bool spansAlongZ, out float sharedSpanWidth)
+        /// <summary>How wide the opening is in a wall between two compartments.</summary>
+        private static float HatchWidth(float sharedSpanWidth) => Mathf.Clamp(sharedSpanWidth - 1.4f, 2.3f, 2.8f);
+
+        private static Vector3 ComputeCompartmentBoundaryMidpoint(ShipCompartmentDef cA, ShipCompartmentDef cB, out bool spansAlongZ, out float sharedSpanWidth, out bool touches)
         {
+            touches = false;
             spansAlongZ = true;
             sharedSpanWidth = Mathf.Min(cA.LocalSize.x, cB.LocalSize.x);
             if (Mathf.Abs(cA.LocalCenter.y - cB.LocalCenter.y) >= 0.5f)
@@ -1106,6 +1210,7 @@ namespace TacSim.World
             // Touching along Z plane (e.g. Airlock <-> Passage at Z=10, Passage <-> Crew at Z=-2, Hold <-> Engineering at Z=-4)
             if (Mathf.Abs(aMaxZ - bMinZ) < 0.6f || Mathf.Abs(aMinZ - bMaxZ) < 0.6f)
             {
+                touches = true;
                 spansAlongZ = true;
                 float seamZ = Mathf.Abs(aMaxZ - bMinZ) < 0.6f ? (aMaxZ + bMinZ) * 0.5f : (aMinZ + bMaxZ) * 0.5f;
                 float oxMin = Mathf.Max(aMinX, bMinX);
@@ -1117,6 +1222,7 @@ namespace TacSim.World
             // Touching along X plane (e.g. Passage <-> Relay at X=+2.75)
             if (Mathf.Abs(aMaxX - bMinX) < 0.6f || Mathf.Abs(aMinX - bMaxX) < 0.6f)
             {
+                touches = true;
                 spansAlongZ = false;
                 float seamX = Mathf.Abs(aMaxX - bMinX) < 0.6f ? (aMaxX + bMinX) * 0.5f : (aMinX + bMaxX) * 0.5f;
                 float ozMin = Mathf.Max(aMinZ, bMinZ);
@@ -1139,7 +1245,7 @@ namespace TacSim.World
                     continue;
 
                 bool sameDeck = Mathf.Abs(cA.LocalCenter.y - cB.LocalCenter.y) < 0.5f;
-                Vector3 mid = ComputeCompartmentBoundaryMidpoint(cA, cB, out bool spansAlongZ, out float spanW);
+                Vector3 mid = ComputeCompartmentBoundaryMidpoint(cA, cB, out bool spansAlongZ, out float spanW, out _);
                 Vector3 axis = (cB.LocalCenter - cA.LocalCenter).normalized;
 
                 var go = new GameObject($"ShipPortal_{ex.From}_{ex.To}");
@@ -1167,7 +1273,7 @@ namespace TacSim.World
                 // Flush floor threshold strip (never floating at chest height!)
                 if (sameDeck)
                 {
-                    float doorW = Mathf.Clamp(spanW - 1.4f, 2.3f, 2.8f);
+                    float doorW = HatchWidth(spanW);
                     float doorH = Mathf.Min(2.48f, deckH - 0.35f);
                     Vector3 stripSize = spansAlongZ ? new Vector3(doorW, 0.04f, 0.18f) : new Vector3(0.18f, 0.04f, doorW);
                     CreateLocalBox(go.transform, "HatchStrip", new Vector3(0f, localFloorY + 0.02f, 0f), stripSize, trimMat, false);

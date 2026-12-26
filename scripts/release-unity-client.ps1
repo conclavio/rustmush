@@ -6,6 +6,8 @@
 .DESCRIPTION
     1. Runs the fast .NET C# & NUnit preflight (`unity/CI~/TacSim.CI.csproj`) unless -SkipTests is set.
     2. Auto-detects the Unity Editor matching `unity/ProjectSettings/ProjectVersion.txt`.
+       With -PackFolder, imports the bought model packs again when the importer has changed since
+       the last import in this checkout.
     3. Imports Unity's own TextMeshPro resources in an editor run of its own, when the checkout has none.
        Then invokes `TacSim.Editor.TacSimStandaloneBuilder.Build*Batch` in headless batchmode
        (automatically staging sanitized fallback content packs via `IPreprocessBuildWithReport`).
@@ -37,6 +39,9 @@ param(
     [string]$UnityPath = "",
 
     [switch]$OnlyIfChanged,
+
+    # The folder of the bought model packs. An old import can lack what a newer importer unpacks.
+    [string]$PackFolder = "",
 
     [switch]$SkipTests,
 
@@ -75,6 +80,11 @@ $BuildsRoot = Join-Path $UnityProject "Builds"
 $ReleasesDir = Join-Path $BuildsRoot "Releases"
 $LogsDir = Join-Path $UnityProject "Logs"
 $LastBuildShaFile = Join-Path $BuildsRoot ".last-unity-build-sha"
+$LastImportFile = Join-Path $BuildsRoot ".last-pack-import"
+$ImporterSources = @(
+    "Assets\_TacSim\Scripts\Editor\AssetPackImporter.cs",
+    "Assets\_TacSim\Scripts\Runtime\Core\UnityPackageArchiveExtractor.cs"
+)
 
 $WatchPaths = @(
     "unity/Assets/_TacSim",
@@ -255,6 +265,24 @@ function Invoke-Unity([string]$Method, [string]$LogFile, [switch]$NoQuit) {
 
 # 2. Build each requested target via Unity batchmode
 Write-Host "`n[2/5] Building standalone target(s)..." -ForegroundColor Cyan
+if (-not $SkipBuild -and -not [string]::IsNullOrWhiteSpace($PackFolder)) {
+    if (-not (Test-Path $PackFolder)) { throw "-PackFolder not found: $PackFolder" }
+    $importer = ($ImporterSources | ForEach-Object { (Get-FileHash -Path (Join-Path $UnityProject $_) -Algorithm SHA256).Hash }) -join " "
+    $imported = if (Test-Path $LastImportFile) { (Get-Content $LastImportFile -Raw).Trim() } else { "" }
+    if ($imported -eq $importer) {
+        Write-Host "  -> The model packs were imported by this importer already"
+    } else {
+        Write-Host "  -> Importing the model packs from $PackFolder"
+        $prevPacks = $env:TACSIM_3D_ASSETS
+        try {
+            $env:TACSIM_3D_ASSETS = $PackFolder
+            Invoke-Unity -Method "TacSim.Editor.AssetPackImporter.ImportAllBatch" -LogFile (Join-Path $LogsDir "release-pack-import.log")
+        } finally {
+            $env:TACSIM_3D_ASSETS = $prevPacks
+        }
+        if (-not $DryRun) { Write-Utf8NoBom -Path $LastImportFile -Text ($importer + "`n") }
+    }
+}
 # Without these resources the player shows no 3D text. The import works on after its method returns, so no -quit.
 if (-not $SkipBuild -and -not (Test-Path (Join-Path $UnityProject "Assets\TextMesh Pro\Resources\TMP Settings.asset"))) {
     Write-Host "  -> TextMeshPro resources are missing; importing them"

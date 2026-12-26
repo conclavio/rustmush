@@ -663,7 +663,8 @@ WebAssembly on their own; anything that needs the raw 3D assets is not theirs to
   box as a commit: baked on the Windows box, committed, built on the box.
 - A build from a clean clone (below) is the proof that nothing else is read.
 - **The Unity client** (`scripts/release-unity-client.ps1`): built with Unity and uploaded to
-  `/opt/rustmush/clients`. It is not part of a server deploy.
+  `/opt/rustmush/clients`. The box cannot build it; `scripts/redeploy.sh` builds it on the
+  owner's machine and uploads it with the server deploy.
 - **The operator's seat**: the root SSH key, the `gh` login, the provider keys placed in
   `<inst>.env`. These are who runs a deploy, not what it is built from.
 
