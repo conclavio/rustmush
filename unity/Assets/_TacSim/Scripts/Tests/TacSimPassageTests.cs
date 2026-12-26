@@ -132,6 +132,22 @@ namespace TacSim.Tests
             Assert.AreEqual(2, Asked.Count);
         }
 
+        [Test]
+        public void ADepartureForThePlan_HasTheFiguresOfThisBerth_OnlyWhenItIsTheNextOne()
+        {
+            _trade.Passages.Follow(_server.Client.PortFeeds);
+            string Said(string line, TacSimSailingPlan plan) => _trade.Passages.Leaving(TacSimDeparting.Of(line), plan.LeavesNext);
+            var free = TacSimSailingPlan.Read(HullsFeed.With());
+            Assert.IsEmpty(Said("+ship/undock ceres", free), "nothing was answered yet");
+            Pass(300);
+            var leaves = HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Depart("isidis"), "stickney"));
+            StringAssert.StartsWith("Ceres Freeport: ", Said("+ship/order depart ceres", free));
+            StringAssert.StartsWith("Ceres Freeport: ", Said("+ship/undock ceres", leaves));
+            Assert.IsEmpty(Said("+ship/order depart ceres", leaves));
+            Assert.IsEmpty(Said("+ship/order depart ceres", new TacSimSailingPlan()), "the plan was not read yet");
+            Assert.IsEmpty(Said("+ship/order resume", free));
+        }
+
         /// <summary>The quest said FUEL SHORT for full throttle while the desk said READY TO LEAVE at the one that was picked.</summary>
         [Test]
         public void EveryCardAsksAtTheThrottleAndTheWayOfTheSailingDesk_ForThePortThatItIsOn()
