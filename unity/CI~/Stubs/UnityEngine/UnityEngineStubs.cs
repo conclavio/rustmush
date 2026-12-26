@@ -1004,6 +1004,7 @@ namespace UnityEngine
         public void SetTexture(string name, Texture value) { _textures[name] = value; }
         public void SetTextureScale(string name, Vector2 value) { }
         public void SetTextureOffset(string name, Vector2 value) { }
+        public void CopyPropertiesFromMaterial(Material mat) { }
         public void EnableKeyword(string keyword) { _keywords.Add(keyword); }
         public void DisableKeyword(string keyword) { _keywords.Remove(keyword); }
         private readonly Dictionary<string, string> _tags = new Dictionary<string, string>();

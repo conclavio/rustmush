@@ -1850,12 +1850,7 @@ namespace TacSim.Character
                     if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", suitCol);
                     if (clone.HasProperty("_Color")) clone.SetColor("_Color", suitCol);
                 }
-                if (clone.HasProperty("_ENABLE_DIRT"))
-                {
-                    clone.SetFloat("_ENABLE_DIRT", weathered ? 1f : 0f);
-                    if (weathered) clone.EnableKeyword("_ENABLE_DIRT");
-                    else clone.DisableKeyword("_ENABLE_DIRT");
-                }
+                SetDirt(clone, weathered);
                 assigned = clone;
             }
 
@@ -1945,6 +1940,15 @@ namespace TacSim.Character
         /// The one material of the pack that takes a color: the custom one, or the white one. Each outfit is painted
         /// on it in its own color, so the suit here is the suit on the web and in the server's line about the look.
         /// </summary>
+        /// <summary>Wears a suit out or cleans it. A build must hold the shader in both states, so it asks here too.</summary>
+        public static void SetDirt(Material suit, bool weathered)
+        {
+            if (!suit.HasProperty("_ENABLE_DIRT")) return;
+            suit.SetFloat("_ENABLE_DIRT", weathered ? 1f : 0f);
+            if (weathered) suit.EnableKeyword("_ENABLE_DIRT");
+            else suit.DisableKeyword("_ENABLE_DIRT");
+        }
+
         private static Material PickSuitMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p)
         {
             if (cat == null) return null;

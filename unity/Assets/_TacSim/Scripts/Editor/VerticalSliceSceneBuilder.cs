@@ -1,3 +1,4 @@
+using System.Linq;
 using TacSim.Arena;
 using TacSim.Character;
 using TacSim.Core;
@@ -191,6 +192,16 @@ namespace TacSim.Editor
                     if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(0.3f, 0.85f, 1f, 0.45f));
                 }));
             }
+
+            // The packs save each suit with dirt or without it, and the client switches.
+            foreach (var suits in new[] { catalog?.trooperSuitMaterials, catalog?.cyberClothesMaterials })
+                foreach (Material suit in (suits ?? new System.Collections.Generic.List<Material>()).Where(m => m != null && m.shader != null && m.HasProperty("_ENABLE_DIRT")))
+                    foreach (bool weathered in new[] { false, true })
+                        list.Add(SaveKeepAliveMaterial($"{dir}/KeepAlive_{suit.name}_{(weathered ? "Worn" : "Clean")}.mat", suit.shader, mat =>
+                        {
+                            mat.CopyPropertiesFromMaterial(suit);
+                            CharacterVisualSpawner.SetDirt(mat, weathered);
+                        }));
 
             AssetDatabase.SaveAssets();
             if (glass != null)
