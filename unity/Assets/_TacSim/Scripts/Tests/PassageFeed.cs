@@ -42,8 +42,9 @@ namespace TacSim.Tests
             return last == null ? new List<string>() : last.Substring(Check.Length).Split(new[] { "; " }, StringSplitOptions.None).Select(order => "+ship/order " + order).ToList();
         }
 
-        private static JsonNode Answer(TacSimTradeAndShipState trade, string to)
+        private static JsonNode Answer(TacSimTradeAndShipState trade, JsonNode query)
         {
+            string to = query.Str("to");
             string at = (new[] { trade.AboardDockedPortHint, trade.ShipDockedPort, trade.ActiveVenue }.FirstOrDefault(name => !string.IsNullOrEmpty(name)) ?? "elsewhere").ToLowerInvariant();
             string from = TacSimTradeAndShipState.ResolveCanonicalVenuePortId(at);
             if (string.IsNullOrEmpty(from)) from = at;
@@ -62,6 +63,9 @@ namespace TacSim.Tests
                 return frame;
             }
             var (burn, days, secs) = Needs.TryGetValue(to, out var need) ? need : (1, 1, 86_400);
+            // A slower voyage burns less and takes longer. The server's own law is another.
+            int throttle = query.Int("throttle", 1000);
+            (burn, days) = (burn * throttle / 1000, days * 1000 / throttle);
             int tank = trade.TankTonnes, stores = trade.StoresCrewDays;
             int fuelShort = Math.Max(0, burn - tank), storesShort = Math.Max(0, days - stores);
             string blocked = fuelShort > 0 ? @"""The tank is short.""" : storesShort > 0 ? @"""The locker is short.""" : "null";

@@ -153,13 +153,21 @@ namespace TacSim.World
         private readonly List<Asked> _asked = new List<Asked>();
         private PortFeedStore _store;
         private bool _news;
-        /// <summary>Answers in place of a server, for tests of a window without one: the ship, the port, and the answer or null.</summary>
-        internal static Func<TacSimTradeAndShipState, string, JsonNode> AnswersForTests;
+        /// <summary>Answers in place of a server, for tests of a window without one: the ship, the request, and the answer or null.</summary>
+        internal static Func<TacSimTradeAndShipState, JsonNode, JsonNode> AnswersForTests;
 
         /// <summary>From 250 to 1000. The player picks it on the sailing desk, and it holds for the voyage that is planned there.</summary>
         public int Throttle = 1000;
 
-        internal TacSimPassages(TacSimTradeAndShipState trade) => _trade = trade;
+        private (int, string, string) _drawnAt;
+
+        internal TacSimPassages(TacSimTradeAndShipState trade)
+        {
+            _trade = trade;
+            _drawnAt = OfTheDesk;
+        }
+
+        private (int, string, string) OfTheDesk => (Throttle, _trade.PreferredVia, _trade.SelectedDestinationPort);
 
         /// <summary>It may run in every frame. The passage of a ship that has left is no news, so nobody asks for it.</summary>
         public void Follow(PortFeedStore store)
@@ -174,18 +182,54 @@ namespace TacSim.World
             _asked.RemoveAll(asked => now - asked.ReadAt >= ForgetAfterSecs);
         }
 
-        /// <summary>Whether an answer has come since the last call, so that the windows draw again.</summary>
+        /// <summary>
+        /// Whether an answer has come since the last call, or the player has picked another voyage on the sailing desk, so that the
+        /// windows draw again. The answer for what is picked can be here already.
+        /// </summary>
         public bool TakeNews()
         {
             foreach (var asked in _asked) Read(asked);
-            bool news = _news;
+            bool news = _news || _drawnAt != OfTheDesk;
             _news = false;
+            _drawnAt = OfTheDesk;
             return news;
         }
 
-        /// <summary>The voyage as the server has it for her now.</summary>
-        public TacSimPassage To(string port, string via = null, int throttle = 1000) =>
-            string.IsNullOrWhiteSpace(port) ? new TacSimPassage() : View(port.Trim().ToLowerInvariant(), via, throttle).Passage;
+        /// <summary>What every card says of the fuel while she is on a voyage: it is taken out of the tank when she is cleared.</summary>
+        public const string FuelIsSpent = "Fuel for this trip is already spent.";
+
+        /// <summary>
+        /// The voyage as the server has it for her now. To the port that the sailing desk is on it goes at the throttle and by the
+        /// way that are picked there, so that every card says the same of it. A ship on a voyage is short of nothing.
+        /// </summary>
+        public TacSimPassage To(string port)
+        {
+            if (string.IsNullOrWhiteSpace(port)) return new TacSimPassage();
+            if (_trade.HasPassage) return new TacSimPassage { Tag = "[IN TRANSIT]", Reason = $"{_trade.VoyageLine}. {FuelIsSpent}", TankShortT = 0, StoresShortDays = 0 };
+            string at = port.Trim().ToLowerInvariant();
+            var (via, throttle) = Picked(at);
+            return View(at, via, throttle).Passage;
+        }
+
+        /// <summary>The voyage at full throttle by the fastest way, as a trade run files it.</summary>
+        internal TacSimPassage AtFullThrottle(string port) => View(port, null, 1000).Passage;
+
+        /// <summary>The command for the voyage that <see cref="To"/> tells of. A window without a ship has none picked.</summary>
+        public static string Command(TacSimTradeAndShipState trade, string verb, string port) => trade?.Passages.Command(verb, port) ?? $"{verb} {port}";
+
+        /// <summary>The command for the voyage that <see cref="To"/> tells of.</summary>
+        public string Command(string verb, string port)
+        {
+            var (via, throttle) = Picked(port);
+            return TacSimTradeAndShipState.FormatCorridorSailCommand(verb, port, via, throttle);
+        }
+
+        private (string Via, int Throttle) Picked(string port)
+        {
+            if (Throttle >= 1000 && string.IsNullOrEmpty(_trade.PreferredVia)) return (null, 1000);
+            string desk = Next(_trade.SelectedDestinationPort);
+            return string.Equals(desk, port.Trim(), StringComparison.OrdinalIgnoreCase) ? (Via(desk), Throttle) : (null, 1000);
+        }
 
         /// <summary>The ports that she can clear for, or null while nobody has said.</summary>
         public List<TacSimDestination> Ports => View(null, null, 1000).Ports;
@@ -246,7 +290,7 @@ namespace TacSim.World
 
         private void Read(Asked asked)
         {
-            var made = AnswersForTests?.Invoke(_trade, asked.Params.Str("to"));
+            var made = AnswersForTests?.Invoke(_trade, asked.Params);
             var view = made != null ? new PortSectionView(PortSectionState.Data, made, made) : asked.Pane.View(PortFeedStore.WholeFrame);
             if (ReferenceEquals(view, asked.View)) return;
             asked.View = view;

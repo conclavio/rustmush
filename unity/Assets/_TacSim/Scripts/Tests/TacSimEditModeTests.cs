@@ -21541,6 +21541,11 @@ namespace TacSim.Tests
                 }"));
                 hud.RefreshTradeTerminal();
                 Assert.AreEqual("[Q] Plan: Freeport Commons", hud.GetQuickActionLabelForTests(0));
+                tradeState.SelectedDestinationPort = "commons";
+                tradeState.Passages.Throttle = 750;
+                Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+                Assert.AreEqual("+ship/plan commons throttle=750", emitted[emitted.Count - 1]);
+                tradeState.Passages.Throttle = 1000;
                 hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
                 Assert.AreEqual("[Q] Sailing Plan", hud.GetQuickActionLabelForTests(0));
 
@@ -27837,10 +27842,10 @@ namespace TacSim.Tests
                 onRoom.Invoke(coord, new object[] { bridgeDockedRv });
                 Assert.IsFalse(coord.TradeState.HasActiveVoyage, "Authoritative docked room view must clear stale IsVoyageUnderWay");
                 Assert.AreEqual("Stickney Yards", coord.TradeState.RecentArrivalPort);
-                StringAssert.DoesNotContain("BERTH CLAMPS RELEASED", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
+                StringAssert.DoesNotContain("DEPARTED FOR", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
 
                 // Even if a fresh departing clearance is active while docked, walking bridge -> passage must NEVER re-fire
-                // BERTH CLAMPS RELEASED or yank the player back into the helm seat / orbital camera.
+                // DEPARTED FOR or yank the player back into the helm seat / orbital camera.
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""ship"":{""hull_id"":""#77"",""hull_name"":""Phoenix"",""docked"":true,""berth_state"":""docked"",""port"":""stickney"",""voyage"":{""status"":""departing"",""destination"":""Ceres Freeport"",""is_held"":false}}}"));
                 Assert.IsTrue(coord.TradeState.IsVoyageDeparting);
                 coord.Hud.FloatingCallouts.ResetSessionState();
@@ -27850,7 +27855,7 @@ namespace TacSim.Tests
                 onRoom.Invoke(coord, new object[] { passageDockedRv });
                 Assert.IsFalse(coord.Player.IsSeatedAtHelm, "Moving compartments while docked must never seat player at helm");
                 Assert.AreEqual(TacSim.Character.CameraRigMode.ThirdPersonWalk, coord.CameraRig.Mode, "Moving compartments while docked must stay in ThirdPersonWalk");
-                StringAssert.DoesNotContain("BERTH CLAMPS RELEASED", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
+                StringAssert.DoesNotContain("DEPARTED FOR", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
 
                 // StandFromHelm while server compartment is passage and player is physically in passage must NOT teleport back to Bridge
                 UnityEngine.Vector3 passagePos = coord.ShipInterior.GetCompartmentSpawnWorldPos("passage");
@@ -27897,7 +27902,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/leave", dispatched[2]);
 
                 // 3. Logging in while ALREADY under way (docked: false) followed by initial port.trade must NOT fire
-                //    "BERTH CLAMPS RELEASED" (the ship already left port earlier).
+                //    "DEPARTED FOR" (the ship already left port earlier).
                 coord.ResetSessionState();
                 simConnField.SetValue(coord, true);
                 var bridgeUnderWayRv = MushProtocol.ParseRoomView(JsonNode.Parse(@"{
@@ -27940,7 +27945,7 @@ namespace TacSim.Tests
                         }
                     }")
                 });
-                StringAssert.DoesNotContain("BERTH CLAMPS RELEASED", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
+                StringAssert.DoesNotContain("DEPARTED FOR", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
 
                 // 4. Floating callout pool uses a wide best-fit rect so long departure banners never clip the destination.
                 UnityEngine.UI.Text calloutTxt = null;
@@ -28133,8 +28138,12 @@ namespace TacSim.Tests
                 hud.CharacterSheet.ToggleGear(TacSim.Core.AvatarGearFlags.OuterLayer);
                 hud.CharacterSheet.SetPrimarySuitHex("9c2b34");
                 Assert.IsTrue(hud.CharacterSheet.HasUnsavedAvatarChanges);
+                Assert.AreEqual(("PREVIEW ONLY. Press SAVE to keep this look.", true), hud.CharacterSheet.AvatarSaveSnapshot);
 
                 hud.CharacterSheet.SaveAndSyncCurrentAvatar();
+                Assert.AreEqual(("SAVING...", true), hud.CharacterSheet.AvatarSaveSnapshot, "the server can refuse it");
+                hud.CharacterSheet.AdoptServerAvatar(saved, saved.ToWireSpec());
+                Assert.AreEqual(("SAVED. This is the look others see.", false), hud.CharacterSheet.AvatarSaveSnapshot);
                 Assert.IsNotNull(saved);
                 Assert.AreEqual(TacSim.Core.PlayerAvatarPreset.StellarGirlCeleste, saved.Archetype);
                 Assert.AreEqual(1, saved.Hair);
@@ -41685,7 +41694,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("74%", onlineThreatSub);
                 brackets.ScreenProjectionOverrideForTests = null;
 
-                // 3. Helm Flight Deck Bar SIM DRILL button disables when ship hull is wrecked or 6-DOF docking is active
+                // 3. Helm Flight Deck Bar WALK TO SIM BAY button disables when ship hull is wrecked or 6-DOF docking is active
                 var cmds = new List<string>();
                 hud.OnCommandSubmitted += cmds.Add;
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -41704,7 +41713,7 @@ namespace TacSim.Tests
                     ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 0 }
                 }"));
                 hud.UpdateHelmStatus(0f, "standard", space);
-                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Active docking must disable Helm SIM DRILL button");
+                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Active docking must disable Helm WALK TO SIM BAY button");
                 cmds.Clear();
                 hud.TriggerHelmTransitSimForTests();
                 Assert.AreEqual(0, cmds.Count);
@@ -41712,7 +41721,7 @@ namespace TacSim.Tests
                 space.StopDockingSession();
                 space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""delta_v_mps"": 300, ""thrust_permille"": 0, ""emcon"": ""standard"" }"));
                 hud.UpdateHelmStatus(0f, "standard", space);
-                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Wrecked hull must disable Helm SIM DRILL button");
+                Assert.IsFalse(hud.GetHelmOpsButtonInteractableForTests("sim"), "Wrecked hull must disable Helm WALK TO SIM BAY button");
                 hud.TriggerHelmTransitSimForTests();
                 Assert.AreEqual(0, cmds.Count);
             }

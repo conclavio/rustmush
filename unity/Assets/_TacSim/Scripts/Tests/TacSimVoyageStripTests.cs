@@ -159,6 +159,54 @@ namespace TacSim.Tests
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void WhenSheLeaves_TheSailingDeskCloses_AndTheClientSaysWhenSheArrives(bool theRoomTellsFirst)
+        {
+            var root = new GameObject("Departure");
+            try
+            {
+                var coord = root.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var hud = coord.Hud;
+                void Follow(bool wasDocked) => typeof(TacSimGameCoordinator).GetMethod("FollowShip", Private).Invoke(coord, new object[] { wasDocked, true });
+                typeof(TacSimGameCoordinator).GetField("_isAboardShip", Private).SetValue(coord, true);
+                var cleared = ShipOf("cleared");
+                string own = cleared.Str("hull_id");
+                coord.TradeState.StandAboard(own, docked: true, settledPad: false, port: "ceres_port");
+                Says(coord.TradeState, cleared);
+                hud.OpenTradeAndSailingModal("CERES", openSailingTab: true);
+                Follow(true);
+                Assert.IsTrue(hud.IsTradePanelOpen, "a clearance is no departure");
+
+                typeof(TacSimGameCoordinator).GetField("_hullIsDocked", Private).SetValue(coord, false);
+                if (theRoomTellsFirst)
+                {
+                    coord.TradeState.StandAboard(own, docked: false, settledPad: false, port: string.Empty);
+                    Follow(true);
+                    Assert.IsFalse(hud.IsTradePanelOpen);
+                    Assert.AreEqual("DEPARTED FOR STICKNEY YARDS", hud.FloatingCallouts.LastShownText);
+                }
+                var away = ShipOf("on the first leg");
+                away["hull_id"] = JsonNode.FromString(own);
+                Says(coord.TradeState, away);
+                Follow(!theRoomTellsFirst);
+                Assert.IsFalse(hud.IsTradePanelOpen);
+                StringAssert.StartsWith("DEPARTED FOR STICKNEY YARDS · ARRIVES IN ", hud.FloatingCallouts.LastShownText);
+
+                // It is told once, and a desk that is opened on the way stays.
+                hud.FloatingCallouts.ResetSessionState();
+                hud.OpenTradeAndSailingModal("CERES", openSailingTab: true);
+                Follow(false);
+                Assert.IsTrue(hud.IsTradePanelOpen);
+                Assert.IsEmpty(hud.FloatingCallouts.LastShownText);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
         private const string CombatFrame = @"{ ""callsign"": ""Salt Moth"", ""combat"": [ { ""seq"": 1, ""kind"": ""hit"", ""arm"": ""laser"", ""count"": 1,
             ""shooter"": { ""id"": ""hull.7"", ""name"": ""Salt Moth"", ""you"": true }, ""target"": { ""id"": ""raider_1"", ""name"": ""Raider"", ""you"": false },
             ""section"": null, ""stopped_by"": null, ""text"": ""A laser shot from your ship hit Raider."" } ] }";

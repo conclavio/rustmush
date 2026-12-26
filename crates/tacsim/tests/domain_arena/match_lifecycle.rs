@@ -373,8 +373,8 @@ impl Rig {
     /// `arena_bridge`'s `Ended` arm reduced to the one call that puts the reason
     /// on the board. Nothing is returned, because what this is for is the
     /// centre's half and not the cells.
-    fn end_match(&mut self, reason: tacsim::arena::EndReason) {
-        self.end_match_returning(reason, &[]);
+    fn end_match(&mut self, reason: tacsim::arena::EndReason) -> String {
+        self.end_match_returning(reason, &[])
     }
 
     /// The same end, with the cells the arena hands back on it (16b cut D.3):
@@ -384,7 +384,7 @@ impl Rig {
         &mut self,
         reason: tacsim::arena::EndReason,
         returned: &[tacsim::arena::damage::UnitReturn],
-    ) {
+    ) -> String {
         let match_id = self
             .centre()
             .match_id
@@ -403,12 +403,19 @@ impl Rig {
         };
         let end = tacsim::arena::MatchEnd {
             reason,
-            t_ms: 12_000,
+            t_ms: if reason == tacsim::arena::EndReason::Timeout {
+                900_000
+            } else {
+                12_000
+            },
         };
         assert!(
             match_::finish(&mut ctx, match_id, end, "0".repeat(64), returned),
             "the match had a live record to check in"
         );
+        let lines = out.events().iter();
+        let lines = lines.map(|(_, event)| mush_testkit::text_of(event));
+        lines.collect::<Vec<String>>().join("\n")
     }
 
     /// **Which pods the running match actually fielded** (16b cut Q.7), as
@@ -1426,7 +1433,9 @@ async fn ap2_an_elimination_end_prints_the_boards_and_the_historys_words() {
     rig.say(0, "sim team red");
     rig.say(0, "sim start");
     assert!(rig.seat(0));
-    rig.end_match(tacsim::arena::EndReason::Timeout);
+    let said = rig.end_match(tacsim::arena::EndReason::Timeout);
+    let (up, over) = (said.find("TIME IS UP: draw."), said.find("Match 1 is over"));
+    assert!(up.is_some() && up < over, "{said}");
     assert_eq!(rig.state(), MatchState::Ended);
     let said = rig.say(0, "sim status");
     assert!(

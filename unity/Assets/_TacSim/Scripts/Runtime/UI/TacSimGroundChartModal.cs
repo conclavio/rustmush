@@ -374,7 +374,7 @@ namespace TacSim.UI
             if (!MushProtocol.TryValidateSafeCommandToken(_bestSitePlanVenue, out string safeVenue, maxLen: 48))
                 return false;
             SelectSite(_bestSitePlanVenue, _bestSitePlanLetter);
-            OnCommandRequested?.Invoke($"+ship/plan {safeVenue}");
+            OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/plan", safeVenue));
             return true;
         }
         public bool IsRenewClaimButtonVisible => _renewClaimBtn != null && _renewClaimBtn.gameObject.activeSelf;
@@ -771,7 +771,7 @@ namespace TacSim.UI
             {
                 if (IsPlanBlocked(out _))
                     return false;
-                OnCommandRequested?.Invoke($"+ship/plan {_questReturnPortId}");
+                OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/plan", _questReturnPortId));
                 return true;
             }
             return ApplyQuestWashFilter();
@@ -1167,7 +1167,7 @@ namespace TacSim.UI
         {
             if (IsPlanBlocked(out _)) return;
             if (TryResolveSelectedVenue(out string venue))
-                OnCommandRequested?.Invoke($"+ship/plan {venue}");
+                OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/plan", venue));
             else
                 OnCommandRequested?.Invoke("+chart/ground");
         }
@@ -1178,7 +1178,7 @@ namespace TacSim.UI
             var active = Selected;
             if (active != null && active.Here) return;
             if (TryResolveSelectedVenue(out string venue))
-                OnCommandRequested?.Invoke($"+ship/order depart {venue}");
+                OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/order depart", venue));
         }
 
         public void DispatchUndockToSite()
@@ -1187,7 +1187,7 @@ namespace TacSim.UI
             var active = Selected;
             if (active != null && active.Here) return;
             if (TryResolveSelectedVenue(out string venue))
-                OnCommandRequested?.Invoke($"+ship/undock {venue}");
+                OnCommandRequested?.Invoke(TacSimPassages.Command(_tradeState, "+ship/undock", venue));
         }
 
         public void DispatchChartWindow()
@@ -1731,7 +1731,7 @@ namespace TacSim.UI
             ShowRenewButton();
             var toWork = claims?.Claims.Where(claim => !claim.CanRenew && claim.FloorT > claim.WorkedT).OrderByDescending(claim => claim.FloorT - claim.WorkedT).ToList() ?? new List<TacSimClaimFacts>();
             _workClaimBtn.gameObject.SetActive(toWork.Count > 0);
-            _workClaimCmd = toWork.Count > 0 ? $"+ship/plan {toWork[0].Venue}" : string.Empty;
+            _workClaimCmd = toWork.Count > 0 ? TacSimPassages.Command(_tradeState, "+ship/plan", toWork[0].Venue) : string.Empty;
             if (toWork.Count > 0)
             {
                 _workClaimBtn.interactable = !IsPlanBlocked(out _) && (_tradeState == null || !_tradeState.HasActiveVoyage);

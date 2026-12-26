@@ -2314,7 +2314,7 @@ namespace TacSim.World
         private (int days, int burnTonnes)? CorridorTransit(string buyPortId, string sellPortId)
         {
             if (!string.Equals(Passages.From, buyPortId, StringComparison.OrdinalIgnoreCase) || !_spreadPorts.Contains(sellPortId)) return null;
-            var passage = Passages.To(sellPortId);
+            var passage = Passages.AtFullThrottle(sellPortId);
             return passage.BurnT.HasValue && passage.CrewDays.HasValue ? (passage.CrewDays.Value, passage.BurnT.Value) : ((int, int)?)null;
         }
 

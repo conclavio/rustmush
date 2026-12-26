@@ -18,12 +18,15 @@ namespace TacSim.UI
         internal const float BelowTopStrip = 66f;
         private const float Edge = 8f;
         private const string Chat = "CommsDrawer";
+        internal const string Wayfinder = "WayfinderCompassBanner";
         /// <summary>The right end of the frame of the target, with a gap.</summary>
         private const float BesideFrames = 572f;
         /// <summary>How far down the lines in the middle at the top of a fight reach, and half a line more.</summary>
         private const float BelowMiddle = 226f;
-        /// <summary>The same for the scene under the quest offer.</summary>
+        /// <summary>The same for two rows of banners, such as the scene under the quest offer.</summary>
         private const float BelowScene = 164f;
+        /// <summary>The right end of the banners is this far from the edge of the screen, beside the clock.</summary>
+        private const float BesideClock = 244f;
         /// <summary>How high the chat reaches when the player has not made it higher.</summary>
         internal const float ChatHeight = 282f;
 
@@ -48,7 +51,7 @@ namespace TacSim.UI
         internal static readonly string[] PartNames =
         {
             "QuickActionStrip", "ContextFocusStrip", "HelmFlightDeckBar", "InteractBanner", "ArrivalWelcomeCard", "TopRightClockPill",
-            "ActiveRpSceneBanner", "RoomQuestActionBanner", "PinnedObjectiveTracker", "TacticalMinimap", "PlayerUnitFrame", "TargetUnitFrame",
+            "ActiveRpSceneBanner", "RoomQuestActionBanner", Wayfinder, "PinnedObjectiveTracker", "TacticalMinimap", "PlayerUnitFrame", "TargetUnitFrame",
             "TacticalOverviewDrawer", "TopStrip", Chat,
         };
 
@@ -141,15 +144,23 @@ namespace TacSim.UI
                 else if (window.parent != _hud) open.Add(new Rect(Vector2.zero, screen));
                 else Dimmed = true;
             }
+            // The banners have a row each: the offer of a quest, the way that is shown, and the scene.
+            float top = Shown("RoomQuestActionBanner") ? -110f : -70f;
+            if (Named(Wayfinder) is { } way && Shown(Wayfinder))
+            {
+                var (from, to) = Between(Made(way).width, BesideFrames, screen.x - BesideClock, screen.x);
+                way.offsetMin = new Vector2(from - screen.x * 0.5f, top - 34f);
+                way.offsetMax = new Vector2(to - screen.x * 0.5f, top);
+                top -= 38f;
+            }
             if (Named("ActiveRpSceneBanner") is { } scene)
             {
-                float top = Shown("RoomQuestActionBanner") ? -110f : -70f;
                 scene.offsetMin = new Vector2(scene.offsetMin.x, top - 34f);
                 scene.offsetMax = new Vector2(scene.offsetMax.x, top);
             }
 
             if (Shown(ChartCard)) Stand(Named(ChartCard), screen, Edge, AnswerTop + Edge);
-            FitMiddle(screen);
+            FitMiddle(screen, Shown("ActiveRpSceneBanner") ? 54f - top : 0f);
             _callouts?.StepBack(open.Count > 0);
             FitTarget(screen);
 
@@ -278,12 +289,13 @@ namespace TacSim.UI
             return (middle - width * 0.5f, middle + width * 0.5f);
         }
 
-        private void FitMiddle(Vector2 screen)
+        /// <param name="belowBanners">How far down the lowest banner reaches, and half a line more.</param>
+        private void FitMiddle(Vector2 screen, float belowBanners)
         {
             string card = RightCards.FirstOrDefault(Shown);
             if (card == null)
             {
-                _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - BelowScene);
+                _callouts?.KeepTo(0f, float.MaxValue, screen.y * 0.5f - Mathf.Max(BelowScene, belowBanners));
                 return;
             }
             float right = Place(Named(card), screen).xMin - 10f;

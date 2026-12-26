@@ -195,7 +195,7 @@ namespace TacSim.UI
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
             PlanDraft.Tick();
             _hullsFeed.Follow(trades || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false), feeds);
-            if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing) DrawSailingPlan();
+            if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing) RefreshSailingOutputBox();
             if (Time.unscaledTime < _askHullsAt) return;
             _askHullsAt = float.MaxValue;
             _hullsFeed.Refresh();
@@ -289,7 +289,7 @@ namespace TacSim.UI
         private string SailTo => _boundTradeState?.Passages.Next(_boundTradeState.SelectedDestinationPort);
         private string SailVia => _boundTradeState?.Passages.Via(SailTo);
         /// <summary>The voyage as it is on the sailing desk.</summary>
-        private TacSimPassage SailPassage => _boundTradeState.Passages.To(SailTo, SailVia, _boundTradeState.Passages.Throttle);
+        private TacSimPassage SailPassage => _boundTradeState.Passages.To(SailTo);
 
         private List<(string Venue, string Name)> LegPorts =>
             SailingPlan.DepartPorts(_boundTradeState?.HasActiveVoyage == true, _boundTradeState?.Passages.Ports);
@@ -1027,6 +1027,7 @@ namespace TacSim.UI
         public void TriggerSailingThrottleForTests() => NextSailingThrottle();
         public void TriggerSailingUndockForTests() => _sailingUndockBtn.onClick.Invoke();
         public void TriggerSailingQueueDepartForTests() => _sailingDepartBtn.onClick.Invoke();
+        public bool IsSailingUndockShown => _sailingUndockBtn != null && _sailingUndockBtn.gameObject.activeSelf;
         public bool IsSailingUndockInteractable => _sailingUndockBtn != null && _sailingUndockBtn.interactable;
         public string SailingUndockLabelSnapshot => _sailingUndockBtnLbl != null ? _sailingUndockBtnLbl.text : string.Empty;
         public bool IsSailingQueueDepartInteractable => _sailingDepartBtn != null && _sailingDepartBtn.interactable;
@@ -2035,11 +2036,11 @@ namespace TacSim.UI
             _helmArrivalManifestBtn.gameObject.SetActive(false);
 
             // Wave L: In-Transit Living Bridge Activity Quick-Buttons (Onboard Sim & Dest Market Prep)
-            _helmTransitSimBtn = CreateButton(primaryBtnStrip.transform, "SIM DRILL", new Color(0.54f, 0.36f, 0.10f), () =>
+            _helmTransitSimBtn = CreateButton(primaryBtnStrip.transform, "WALK TO SIM BAY", new Color(0.54f, 0.36f, 0.10f), () =>
             {
                 if (_boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive))
                     return;
-                OnCommandSubmitted?.Invoke("ui:open_ship_sim");
+                OnCommandSubmitted?.Invoke("ui:goto_engineering");
             });
             ConfigureTopStripButtonLabel(_helmTransitSimBtn);
             _helmTransitSimBtn.gameObject.SetActive(false);
@@ -2442,6 +2443,21 @@ namespace TacSim.UI
                 _bridgeHoloModeChipLabel.text = string.IsNullOrEmpty(modeLabel) ? "Holo: Auto" : modeLabel;
         }
 
+        private void CloseTradeTerminal()
+        {
+            _tradePanel.SetActive(false);
+            EconomyPanels?.DisarmConfirm();
+            _twice.Disarm();
+            EconomyPanels?.BatchQueue.Stop("The window closed.");
+            BatchQueue.Stop("The window closed.");
+        }
+
+        /// <summary>She has left, and the sailing desk would stand before the view of it.</summary>
+        internal void CloseSailingDesk()
+        {
+            if (IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing) CloseTradeTerminal();
+        }
+
         private void BuildTradeAndSailingTerminal(Transform parent)
         {
             _tradePanel = CreatePanel(parent, "TradeAndSailingTerminal", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-520f, -310f), new Vector2(520f, 310f), new Color(0.03f, 0.07f, 0.12f, 0.99f));
@@ -2452,14 +2468,7 @@ namespace TacSim.UI
             _tradeCreditsText = CreateText(_tradePanel.transform, "CREDITS: — cr", 16, FontStyle.Bold, TextAnchor.MiddleRight, new Color(0.45f, 1.0f, 0.72f));
             SetRect(_tradeCreditsText.rectTransform, new Vector2(0.62f, 1f), new Vector2(1f, 1f), new Vector2(0f, -44f), new Vector2(-132f, -8f));
 
-            var closeBtn = CreateButton(_tradePanel.transform, "CLOSE [ESC]", new Color(0.45f, 0.16f, 0.18f), () =>
-            {
-                _tradePanel.SetActive(false);
-                EconomyPanels?.DisarmConfirm();
-                _twice.Disarm();
-                EconomyPanels?.BatchQueue.Stop("The window closed.");
-                BatchQueue.Stop("The window closed.");
-            });
+            var closeBtn = CreateButton(_tradePanel.transform, "CLOSE [ESC]", new Color(0.45f, 0.16f, 0.18f), CloseTradeTerminal);
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-118f, -42f), new Vector2(-16f, -10f));
 
             // Dual Dray Hold Mass / Volume + Tank + Stores Gauges Strip
@@ -4407,11 +4416,7 @@ namespace TacSim.UI
             }
             if (_tradePanel != null && _tradePanel.activeSelf)
             {
-                _tradePanel.SetActive(false);
-                EconomyPanels?.DisarmConfirm();
-                _twice.Disarm();
-                EconomyPanels?.BatchQueue.Stop("The window closed.");
-                BatchQueue.Stop("The window closed.");
+                CloseTradeTerminal();
                 return true;
             }
             if (Overlays != null && Overlays.IsLobbyModalOpen)
@@ -6188,7 +6193,7 @@ namespace TacSim.UI
                     else if (dockedStationBeforeSurfaceNow)
                     {
                         if (!sailBlockedNow)
-                            AddQuickBtn("[Q] Plan: Freeport Commons", () => OnCommandSubmitted?.Invoke("+ship/plan commons"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                            AddQuickBtn("[Q] Plan: Freeport Commons", () => OnCommandSubmitted?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", "commons")), isQuestHighlight: true, tone: QuickActionTone.Ready);
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
                         AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"));
@@ -6268,7 +6273,7 @@ namespace TacSim.UI
                         string simBayBtnLabel = engSimCareer != null
                             ? $"Combat Sim Bay ({(engSimCareer.AllAce ? "All Ace" : $"{engSimCareer.ClearedDrills}/{engSimCareer.TotalDrills}")})"
                             : "Combat Sim Bay";
-                        AddQuickBtn(simBayBtnLabel, () => OnCommandSubmitted?.Invoke("ui:open_ship_sim"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                        AddQuickBtn(simBayBtnLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), isQuestHighlight: true, tone: QuickActionTone.Ready);
                         if (engSimCareer != null && !string.IsNullOrEmpty(engSimCareer.RecommendedDrillId))
                         {
                             string recId = engSimCareer.RecommendedDrillId;
@@ -7105,8 +7110,7 @@ namespace TacSim.UI
             RefreshSailingOutputBox();
         }
 
-        private string SailingCommand(string verb) =>
-            TacSimTradeAndShipState.FormatCorridorSailCommand(verb, SailTo, SailVia, _boundTradeState.Passages.Throttle);
+        private string SailingCommand(string verb) => _boundTradeState.Passages.Command(verb, SailTo);
 
         private void SelectDestinationPort(string portCode)
         {
@@ -9949,7 +9953,12 @@ namespace TacSim.UI
                 _sailingThrottleLbl.text = passage.ThrottleThatFits is int fits ? $"Throttle {throttle}, take {fits}" : $"Throttle {throttle}";
 
             var sb = new StringBuilder(640);
-            if (destCode == null)
+            bool onVoyage = _boundTradeState.HasPassage;
+            if (onVoyage)
+            {
+                sb.AppendLine($"<color=#55EE99>{MushProtocol.EscapeUnityRichText(_boundTradeState.VoyageLine)}. {TacSimPassages.FuelIsSpent}</color>");
+            }
+            else if (destCode == null)
             {
                 sb.AppendLine(_boundTradeState.Passages.Ports == null ? "The ports that she can clear for are unknown." : "She can clear for no port from here.");
             }
@@ -9964,13 +9973,17 @@ namespace TacSim.UI
             bool sailingPlanBlocked = IsSailingPlanBlocked(out string sailingPlanBlockedLabel);
             bool sailingUndockBlocked = IsSailingUndockBlocked(out string sailingUndockBlockedLabel);
             if (_sailingPlanBtn != null)
+            {
+                _sailingPlanBtn.gameObject.SetActive(!onVoyage);
                 _sailingPlanBtn.interactable = destCode != null;
+            }
             if (_sailingDepartBtn != null)
                 _sailingDepartBtn.interactable = !sailingPlanBlocked && destCode != null;
             if (_sailingDepartBtnLbl != null)
                 _sailingDepartBtnLbl.text = sailingPlanBlocked ? sailingPlanBlockedLabel : "File Sailing Plan";
             if (_sailingUndockBtn != null)
             {
+                _sailingUndockBtn.gameObject.SetActive(!onVoyage);
                 // Off until the server says that she can leave. Its reason stands in the text below.
                 _sailingUndockBtn.interactable = !sailingUndockBlocked && passage.CanDepart == true;
                 var uImg = _sailingUndockBtn.GetComponent<Image>();
@@ -10088,7 +10101,7 @@ namespace TacSim.UI
                         emptyArb.UnitSpreadMinor / 100,
                         qtyHint);
                 }
-                else if (destCode != null)
+                else if (destCode != null && !onVoyage)
                 {
                     sb.AppendFormat("<color=#AABBCC><b>CARGO HOLD:</b></color> Empty (0/{0}t) — consider loading corridor cargo at Exchange before departing.\n",
                         _boundTradeState.HoldMassLimitTonnes);

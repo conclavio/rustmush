@@ -2695,6 +2695,18 @@ impl TuiApp {
         queries
     }
 
+    /// Counts the time left of the match on, and tells whether the cockpit has to be painted again.
+    fn follow_match_clock(&mut self, now: i64) -> bool {
+        let left = |panels: &PanelStore| {
+            panels
+                .get(COCKPIT_FEED)
+                .and_then(|frame| panels.match_seconds_left(frame))
+        };
+        let shown = left(&self.panels);
+        self.panels.set_now(now);
+        self.active == COCKPIT_SCREEN && shown != left(&self.panels)
+    }
+
     /// **The clock of the port feeds** (doc 53 unit CL.20c), on each tick of the pump's frame clock:
     /// the requests to send now, and whether to repaint. A desk that reads a feed says here what it
     /// shows, with [`PortFeedStore::show`], and an empty list while it is closed.
@@ -2748,7 +2760,7 @@ impl TuiApp {
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
-        let counts = self.follow_voyage(now) | self.follow_legs(utc);
+        let counts = self.follow_voyage(now) | self.follow_legs(utc) | self.follow_match_clock(utc);
         let (requests, lost) = self.port_feeds.tick(now);
         (requests, lost || disarmed || counts || !over.is_empty())
     }
@@ -8448,6 +8460,7 @@ impl TuiApp {
             return;
         }
         let now = self.now();
+        self.panels.set_now(now);
         // Doc 21 cut G.12b: screen 0's picture where the state says.
         self.pixel_sync();
         // Doc 20 cut SM.9 (the 0z ruling 1): the quarry map places the viewer's moving rigs by
@@ -13617,6 +13630,40 @@ mod tests {
         // And a seat taken again IS a new seating: the screen opens for it.
         app.apply_event(&arena_keyframe(COCKPIT_FEED, next));
         assert_eq!(app.active_screen(), COCKPIT_SCREEN);
+    }
+
+    /// The cockpit shows the time left of the match, and counts it on by the clock of the terminal: a
+    /// tank that stands still is sent no frame. It paints when the figure changes and not else.
+    #[test]
+    fn the_cockpit_counts_the_time_left_of_the_match() {
+        use std::sync::atomic::AtomicI64;
+        static CLOCK: AtomicI64 = AtomicI64::new(1_000);
+        let at = |app: &mut TuiApp, now: i64| {
+            CLOCK.store(now, Ordering::Relaxed);
+            let (_, repaint) = app.port_feeds_tick(Instant::now());
+            (repaint, super::super::frame_text(app, 120, 34))
+        };
+        let mut app = TuiApp::new(caps());
+        app.set_clock(|| CLOCK.load(Ordering::Relaxed));
+        app.set_manifest(arena_manifest());
+        let mut frame = arena_json(COCKPIT_FIXTURE);
+        frame["time_left_ms"] = serde_json::json!(136_000);
+        app.apply_event(&arena_keyframe(COCKPIT_FEED, frame.clone()));
+        let (_, text) = at(&mut app, 1_000);
+        assert!(text.contains("LEFT 2:16"), "{text}");
+        let (repaint, _) = at(&mut app, 1_000);
+        assert!(!repaint, "nothing changed");
+        let (repaint, text) = at(&mut app, 1_016);
+        assert!(repaint && text.contains("LEFT 2:00"), "{text}");
+        let (_, text) = at(&mut app, 1_500);
+        assert!(text.contains("LEFT 0:00"), "{text}");
+
+        // An IC field has no time limit.
+        let keys = frame.as_object_mut().expect("a frame");
+        keys.remove("time_left_ms");
+        app.apply_event(&arena_keyframe(COCKPIT_FEED, frame));
+        let (_, text) = at(&mut app, 1_501);
+        assert!(!text.contains("LEFT "), "{text}");
     }
 
     /// 16b cut Q.4: `arena.map` is PULLED. Holding a cockpit frame of match M

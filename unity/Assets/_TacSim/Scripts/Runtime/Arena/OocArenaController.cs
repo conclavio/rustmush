@@ -303,6 +303,24 @@ namespace TacSim.Arena
     {
         public ulong MatchId;
         public long ArenaClockMs;
+        /// <summary>What the match still has before its time limit, as the last frame said it, or null where there is no limit.</summary>
+        public long? TimeLeftMs;
+        public long TimeLeftReadAtMs;
+
+        /// <summary>The time left, counted on from the last frame: a tank that stands still is sent none.</summary>
+        internal long? TimeLeftNowMs => TimeLeftMs.HasValue
+            ? Math.Max(0L, TimeLeftMs.Value - Math.Max(0L, OocArenaController.CurrentHelmClockMs() - TimeLeftReadAtMs))
+            : (long?)null;
+
+        /// <summary>The clock of the match: the time left, or the time gone where there is no limit.</summary>
+        public string ClockText => TimeLeftNowMs is long left
+            ? $"LEFT {TacSimArenaReplayModel.FormatClockText(left + 999L)}"
+            : (ArenaClockMs > 0 ? TacSimArenaReplayModel.FormatClockText(ArenaClockMs) : string.Empty);
+
+        /// <summary><see cref="ClockText"/>, amber for the last two minutes and red for the last thirty seconds.</summary>
+        public string ClockRichText => TimeLeftNowMs is long left && left <= 120_000L
+            ? $"<color={(left <= 30_000L ? "#FF5544" : "#FFBB44")}><b>TIME {ClockText}</b></color>"
+            : ClockText;
         public string Callsign = "R1";
         public string Party = "R";
         public string UnitType = "tacsim.unit.line_tank";
@@ -1258,6 +1276,7 @@ namespace TacSim.Arena
             _lastNotifiedDetachmentOrderKey = string.Empty;
             _nextHeldThrottleBumpMs = 0L;
             _lastFrameAnchorMs = 0L;
+            _placeTMs = null;
             _hasPrevArmorSnapshot = false;
             _prevArmorMatchId = 0;
             _playerMuzzleFlashUntil = -1f;
@@ -1298,7 +1317,7 @@ namespace TacSim.Arena
             OnReplayStateChanged?.Invoke();
         }
 
-        private static long CurrentHelmClockMs() => (long)Math.Round(Time.unscaledTime * 1000.0);
+        internal static long CurrentHelmClockMs() => (long)Math.Round(Time.unscaledTime * 1000.0);
 
         private Transform _terrainRoot;
         private Transform _propsRoot;
@@ -1338,6 +1357,10 @@ namespace TacSim.Arena
         private string _lastNotifiedDetachmentOrderKey = string.Empty;
         private long _nextHeldThrottleBumpMs;
         private long _lastFrameAnchorMs;
+        private long? _placeTMs;
+        private const float LeadMarginM = 20f;
+        private float _lateLeadM;
+        private long? _toldSecondsLeft;
 
         private float _desiredLiveSpeedKph;
         private float _desiredLiveHeadingDeg = 90f;
@@ -2633,8 +2656,26 @@ namespace TacSim.Arena
                 State.EmconSilent = false;
             }
 
-            State.Xm = d.Int("x_cm", (int)(State.Xm * 100f)) * 0.01f;
-            State.Zm = d.Int("y_cm", (int)(State.Zm * 100f)) * 0.01f;
+            long? frameTMs = (d["t_ms"].Kind == JsonKind.Int || d["t_ms"].Kind == JsonKind.Float)
+                ? d.Long("t_ms", 0)
+                : (long?)null;
+            long nowMs = CurrentHelmClockMs();
+            // A read verb sends the held frame again: its place is as old as its t_ms, and the tank has driven on since.
+            if (!frameTMs.HasValue || frameTMs != _placeTMs || matchId != prevMatchId)
+            {
+                State.Xm = d.Int("x_cm", (int)(State.Xm * 100f)) * 0.01f;
+                State.Zm = d.Int("y_cm", (int)(State.Zm * 100f)) * 0.01f;
+                // How far ahead the lateness of this frame leaves the drawn tank: the way that was drawn since the frame
+                // before, less the way that the server drove between the two. A frame on time explains no lead.
+                bool drivesOn = _lastFrameAnchorMs > 0L && matchId == prevMatchId && frameTMs.HasValue && _placeTMs.HasValue;
+                float mPerMs = Mathf.Abs(State.SpeedKph) / 3600f;
+                _lateLeadM = drivesOn
+                    ? Mathf.Max(0f, Mathf.Max(_lateLeadM, mPerMs * Math.Min(nowMs - _lastFrameAnchorMs, Helm.ReckonCapMs))
+                        - mPerMs * Math.Max(0L, frameTMs.Value - _placeTMs.Value))
+                    : 0f;
+                _lastFrameAnchorMs = nowMs;
+            }
+            _placeTMs = frameTMs;
             int headingMdeg = d["heading_mdeg"].Kind == JsonKind.Int || d["heading_mdeg"].Kind == JsonKind.Float
                 ? d.Int("heading_mdeg", 90_000)
                 : Mathf.RoundToInt(d.Float("heading_deg", 90f) * 1000f);
@@ -2643,13 +2684,10 @@ namespace TacSim.Arena
             State.MaxSpeedKph = Mathf.Max(10f, d.Float("max_speed_kph", 54f));
             State.ReverseSpeedKph = Mathf.Max(5f, d.Float("reverse_kph", 20f));
 
-            long nowMs = CurrentHelmClockMs();
-            _lastFrameAnchorMs = nowMs;
-            long? frameTMs = (d["t_ms"].Kind == JsonKind.Int || d["t_ms"].Kind == JsonKind.Float)
-                ? d.Long("t_ms", 0)
-                : (long?)null;
             if (frameTMs.HasValue && frameTMs.Value >= 0L)
                 State.ArenaClockMs = frameTMs.Value;
+            State.TimeLeftMs = d["time_left_ms"].IsNumber ? d.Long("time_left_ms", 0) : (long?)null;
+            State.TimeLeftReadAtMs = nowMs;
             int? turnRateMdegS = (d["turn_rate_mdeg_s"].Kind == JsonKind.Int || d["turn_rate_mdeg_s"].Kind == JsonKind.Float)
                 ? d.Int("turn_rate_mdeg_s", 0)
                 : (int?)null;
@@ -2934,7 +2972,8 @@ namespace TacSim.Arena
             if (PlayerRig == null || prevUnitType != State.UnitType || prevParty != State.Party)
                 EnsurePlayerRigSpawned(State.UnitType, State.Callsign, State.Party);
 
-            UpdateOwnPlayerRigPose(0.1f);
+            // A frame does not move a tank that drives: the next step of the client's own movement does.
+            UpdateOwnPlayerRigPose(IsDriving ? 0f : 0.1f);
             DetectAndEmitPlayerArmorDamage();
 
             // Strict server-projected detachment roster & orders (`crates/tacsim/src/detachment/live.rs`)
@@ -3953,6 +3992,8 @@ namespace TacSim.Arena
 
         public bool CanSteerLiveArenaHelm => !KeyboardSuspended && (State == null || !State.IsWreck) && !IsPowerNotOnline;
 
+        private bool IsDriving => !State.IsWreck && Mathf.Abs(State.SpeedKph) > 0.2f;
+
         private void StepLiveClientInterpolationAndHelm(float dt)
         {
             long nowMs = CurrentHelmClockMs();
@@ -4019,7 +4060,7 @@ namespace TacSim.Arena
             _desiredLiveSpeedKph = TargetCruiseSpeedKph;
 
             bool withinReckonCap = _lastFrameAnchorMs <= 0L || (nowMs - _lastFrameAnchorMs) <= Helm.ReckonCapMs;
-            if (!State.IsWreck && withinReckonCap && Mathf.Abs(State.SpeedKph) > 0.2f)
+            if (IsDriving && withinReckonCap)
             {
                 float mps = State.SpeedKph / 3.6f;
                 Vector3 fwd = Quaternion.Euler(0f, smoothHeading, 0f) * Vector3.forward;
@@ -4032,6 +4073,11 @@ namespace TacSim.Arena
                 State.Zm = Mathf.Clamp(State.Zm + fwd.z * mps * dt, minWorldZ, maxWorldZ);
             }
             UpdateOwnPlayerRigPose(dt);
+
+            long? secondsLeft = State.TimeLeftNowMs / 1000L;
+            if (secondsLeft == _toldSecondsLeft) return;
+            _toldSecondsLeft = secondsLeft;
+            OnArenaStateUpdated?.Invoke();
         }
 
         private void UpdateOwnPlayerRigPose(float dt)
@@ -4043,7 +4089,17 @@ namespace TacSim.Arena
             Quaternion slopeRot = ComputeArenaChassisRotation(TerrainGrid, localPos, shownHeading, PlayerRig.IsBiped, out float tiltDeg);
             LastPlayerSlopeTiltDeg = tiltDeg;
 
-            PlayerRig.Root.transform.position = Vector3.Lerp(PlayerRig.Root.transform.position, targetPos, 1f - Mathf.Exp(-14f * dt));
+            Vector3 shownPos = PlayerRig.Root.transform.position;
+            Vector3 step = (targetPos - shownPos) * (1f - Mathf.Exp(-14f * dt));
+            // A late frame puts the tank behind where it is drawn. It waits there until its place has caught up, and does not go back.
+            if (IsDriving)
+            {
+                Vector3 travel = Quaternion.Euler(0f, shownHeading, 0f) * (State.SpeedKph > 0f ? Vector3.forward : Vector3.back);
+                float along = Vector3.Dot(step, travel);
+                if (along < 0f)
+                    step = Vector3.Dot(shownPos - targetPos, travel) <= LeadMarginM + _lateLeadM ? step - travel * along : targetPos - shownPos;
+            }
+            PlayerRig.Root.transform.position = shownPos + step;
             PlayerRig.Root.transform.rotation = Quaternion.Slerp(PlayerRig.Root.transform.rotation, slopeRot, 1f - Mathf.Exp(-18f * dt));
             int minArmor = Mathf.Min(Mathf.Min(State.ArmorFrontPct, State.ArmorLeftPct), Mathf.Min(State.ArmorRightPct, State.ArmorRearPct));
             string ownHealthWord = State.IsWreck

@@ -136,6 +136,12 @@ namespace TacSim.Tests
             Assert.AreEqual("metals", byNetDay[0].GoodSlug);
             Assert.AreEqual(18L * 4000L + 12L * 1000L, byNetDay[0].EstTripCostMinor);
             Assert.IsFalse(byNetDay[1].EstTripCostMinor.HasValue, "it starts at another port");
+            // The run that Load Plan files goes at full throttle, whatever is picked on the sailing desk for the same port.
+            _trade.SelectedDestinationPort = "stickney";
+            _trade.Passages.Throttle = 500;
+            Assert.AreEqual(9, _trade.Passages.To("stickney").BurnT);
+            Assert.AreEqual(18L * 4000L + 12L * 1000L, _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true)[0].EstTripCostMinor);
+            _trade.Passages.Throttle = 1000;
             _trade.ReadPassagesOfRuns(onScreen: false);
             Assert.IsFalse(_trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true)[0].EstTripCostMinor.HasValue);
 

@@ -2945,3 +2945,14 @@ pub fn row_of_offer(
     assert_eq!(found.len(), 1, "{offer} fits one row of {rows:?}");
     found[0].clone()
 }
+
+/// The payload without the time left of the match, which the world adds and no frame holds.
+pub fn without_time_left(mut payload: serde_json::Value) -> serde_json::Value {
+    let left = payload
+        .as_object_mut()
+        .and_then(|object| object.remove("time_left_ms"))
+        .and_then(|left| left.as_i64())
+        .expect("a match says how long it still has");
+    assert!((1..=900_000).contains(&left), "{left}");
+    payload
+}

@@ -884,7 +884,7 @@ namespace TacSim.UI
             if (IsPlanBlocked())
                 return;
             if (TryResolveSelectedSafePort(out string port))
-                OnCommandRequested?.Invoke($"+ship/plan {port}");
+                OnCommandRequested?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/plan", port));
             else
                 OnCommandRequested?.Invoke("+ship/plan");
         }
@@ -894,7 +894,7 @@ namespace TacSim.UI
             if (IsDepartureBlocked(out _))
                 return;
             if (TryResolveSelectedSafePort(out string port))
-                OnCommandRequested?.Invoke($"+ship/order depart {port}");
+                OnCommandRequested?.Invoke(TacSimPassages.Command(_boundTradeState, "+ship/order depart", port));
         }
 
         public void DispatchWindowScan()

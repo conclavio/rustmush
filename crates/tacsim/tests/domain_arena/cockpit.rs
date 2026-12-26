@@ -1175,9 +1175,9 @@ async fn the_live_window_is_the_pure_one_plus_the_tank_s_own_name() {
     let unit = held.frame.unit;
     let name = mush_core::output::display_name(rig.tw.world(), unit);
 
-    let live = rig.with_ctx(0, |ctx| {
+    let live = support::without_time_left(rig.with_ctx(0, |ctx| {
         cockpit::view_frame(ctx, held.match_id, &held.frame)
-    });
+    }));
     let mut pure = cockpit::view_window(
         cockpit::status_frame(held.match_id, &held.frame),
         ground.id.as_str(),
@@ -1224,7 +1224,9 @@ async fn the_live_window_is_the_pure_one_plus_the_tank_s_own_name() {
     let mut near = held.frame.clone();
     near.pose.x_cm = 60 * 1_000 + 500;
     near.pose.y_cm = 97 * 1_000 + 500;
-    let live_near = rig.with_ctx(0, |ctx| cockpit::view_frame(ctx, held.match_id, &near));
+    let live_near = support::without_time_left(
+        rig.with_ctx(0, |ctx| cockpit::view_frame(ctx, held.match_id, &near)),
+    );
     let mut pure_near = cockpit::view_window(
         cockpit::status_frame(held.match_id, &near),
         ground.id.as_str(),
@@ -2252,7 +2254,8 @@ async fn the_cockpit_query_answers_the_mirror_and_an_unseated_asker_nothing() {
         .and_then(|registry| registry.last_frame(rig.pilot(0)))
         .cloned()
         .expect("the mirror holds a frame");
-    let answered = rig.query(rig.pilot(0), tacsim::arena_bridge::FRAME_FEED);
+    let answered =
+        support::without_time_left(rig.query(rig.pilot(0), tacsim::arena_bridge::FRAME_FEED));
     assert_eq!(
         answered,
         cockpit::status_frame(held.match_id, &held.frame),

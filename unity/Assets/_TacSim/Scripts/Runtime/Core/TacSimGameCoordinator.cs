@@ -741,7 +741,7 @@ namespace TacSim.Core
                         _activeAvatarProfile.SwitchArchetype(preset);
                     if (Player != null && Player.VisualSpawner != null)
                         Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
-                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>. SAVE & SYNC LOOK keeps it.");
+                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Showing <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>. SAVE keeps it.");
                 };
                 Hud.CharacterSheet.OnAvatarProfilePreviewed += profile =>
                 {
@@ -767,7 +767,7 @@ namespace TacSim.Core
                         return;
                     }
                     Hud.CharacterSheet.AdoptServerAvatar(_activeAvatarProfile, string.Empty);
-                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved customized look locally (connect to sync with other players).");
+                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved the look on this computer. Connect and press SAVE to show it to others.");
                 };
                 Hud.CharacterSheet.OnAvatarProfileResetRequested += () =>
                 {
@@ -2694,7 +2694,7 @@ namespace TacSim.Core
                         string coverTag = (!st.IsWreck && !string.IsNullOrEmpty(ArenaStage.CurrentTerrainIntel.CoverLabel))
                             ? $" | {ArenaStage.CurrentTerrainIntel.CoverLabel}"
                             : string.Empty;
-                        string clockTag = st.ArenaClockMs > 0 ? $"{TacSimArenaReplayModel.FormatClockText(st.ArenaClockMs)} | " : string.Empty;
+                        string clockTag = st.ClockText.Length > 0 ? $"{st.ClockText} | " : string.Empty;
                         bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
                         bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
@@ -3141,6 +3141,7 @@ namespace TacSim.Core
             _playerChoseBridgeInteriorForCurrentVoyage = false;
             _pendingLeaveShipAtAirlock = false;
             _awaitingInitialRoomSync = true;
+            _arrivalTimeUntold = false;
             _limboAutoEnterAttempted = false;
             _limboStepWaits = false;
             _lastCelebratedSimDebriefMatchId = 0UL;
@@ -3646,7 +3647,7 @@ namespace TacSim.Core
                                     if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
                                     {
                                         string capPortId = retPortId;
-                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand($"+ship/plan {capPortId}")));
+                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand(TacSimPassages.Command(TradeState, "+ship/plan", capPortId))));
                                     }
                                     bool bayAshoreBlocked = bayPlanBlocked || (TradeState != null && TradeState.HasActiveVoyage);
                                     if (!bayAshoreBlocked && trackedBay != null && (trackedBay.CanFinishNow || trackedBay.ReadyToFinish))
@@ -3667,7 +3668,7 @@ namespace TacSim.Core
                                     if (!bayPlanBlocked && !string.IsNullOrEmpty(retPortId))
                                     {
                                         string capPortId = retPortId;
-                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand($"+ship/plan {capPortId}")));
+                                        bayActions.Add(($"Return to {retPortLabel} (+ship/plan {capPortId})", () => ExecutePlayerCommand(TacSimPassages.Command(TradeState, "+ship/plan", capPortId))));
                                     }
                                 }
                             }
@@ -4555,6 +4556,8 @@ namespace TacSim.Core
             _simulatorFeed.Follow(InSimulatorLobby, feeds);
             Hud.FollowPortFeeds(feeds);
             SettleTrades();
+            // A pick on the sailing desk whose answer is here already comes with no news from the server.
+            if (TradeState.ReadPassages()) Hud.DrawPassages();
         }
 
         private bool InBerthGallery => !_isAboardShip &&
@@ -4815,10 +4818,16 @@ namespace TacSim.Core
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
 
-            if (cmd == "ui:open_ship_sim")
+            // The simulator takes orders only from its own compartment, so elsewhere every button leads there.
+            if (cmd == "ui:goto_engineering")
             {
                 if (Audio != null) Audio.PlayUiClick();
-                OpenOnboardShipSimModal();
+                if (Player != null && Player.IsSeatedAtHelm)
+                    StandFromHelm();
+                if (ShipInterior != null && string.Equals(ShipInterior.ActiveCompartmentId, "engineering", StringComparison.OrdinalIgnoreCase))
+                    OpenOnboardShipSimModal();
+                else
+                    PlotShipWayfinderRoute("engineering", autoWalk: true);
                 return;
             }
             if (cmd == "ui:open_ship_hold")
@@ -4831,17 +4840,6 @@ namespace TacSim.Core
             {
                 if (Audio != null) Audio.PlayUiClick();
                 OpenCrewShipLogModal();
-                return;
-            }
-            if (cmd == "ui:goto_engineering")
-            {
-                if (Audio != null) Audio.PlayUiClick();
-                if (Player != null && Player.IsSeatedAtHelm)
-                    StandFromHelm();
-                if (ShipInterior != null && string.Equals(ShipInterior.ActiveCompartmentId, "engineering", StringComparison.OrdinalIgnoreCase))
-                    OpenOnboardShipSimModal();
-                else
-                    PlotShipWayfinderRoute("engineering", autoWalk: true);
                 return;
             }
             if (cmd == "ui:open_map" || cmd == "ui:solar_map")
@@ -5166,7 +5164,7 @@ namespace TacSim.Core
             if (cmd == "action:undock_selected")
             {
                 string dest = Hud?.BoundPort ?? TradeState?.SelectedDestinationPort;
-                if (!string.IsNullOrEmpty(dest)) ExecutePlayerCommand($"+ship/undock {dest}");
+                if (!string.IsNullOrEmpty(dest)) ExecutePlayerCommand(TradeState.Passages.Command("+ship/undock", dest));
                 return;
             }
             if (cmd == "action:start_docking")
@@ -5351,6 +5349,19 @@ namespace TacSim.Core
             Hud.UpdateBridgeHoloControlsStrip(showHoloStrip, zoomFactor, modeLbl, TradeState);
         }
 
+        /// <summary>The room can tell that she has left before the feed tells when she arrives.</summary>
+        private bool _arrivalTimeUntold;
+
+        private void TellDeparture(string dest)
+        {
+            string arrival = TradeState != null ? TacSimVoyageStrip.Words(TradeState, Time.unscaledTime).Arrival : string.Empty;
+            _arrivalTimeUntold = arrival.Length == 0;
+            Hud?.FloatingCallouts?.ShowMilestoneBanner(
+                $"DEPARTED FOR {dest}{(arrival.Length > 0 ? $" · {arrival}" : string.Empty)}".ToUpperInvariant(),
+                new Color(0.40f, 0.96f, 0.72f, 1f),
+                6f);
+        }
+
         /// <summary>
         /// The departure view when the ship that the player is aboard leaves her berth, and the end of the flight when she comes
         /// to one. A clearance alone is no departure, and a ship that stopped on the way has not arrived.
@@ -5377,10 +5388,8 @@ namespace TacSim.Core
                 SpaceStage?.BeginStationDepartureSequence(origin, dest);
                 ShipInterior?.ApplyVoyageTransitToHolotank(true, origin, dest, TradeState?.GetVoyageProgress01() ?? 0f);
                 Audio?.PlayAirlockCycle();
-                Hud?.FloatingCallouts?.ShowCallout(
-                    $"BERTH CLAMPS RELEASED — DEPARTING FOR {dest.ToUpperInvariant()}",
-                    new Color(0.40f, 0.96f, 0.72f, 1f),
-                    3.2f);
+                Hud?.CloseSailingDesk();
+                TellDeparture(dest);
 
                 bool busyInOtherStage = (ArenaStage != null && ArenaStage.IsArenaActive) ||
                     (SurfaceStage != null && SurfaceStage.IsExcursionActive) ||
@@ -5404,9 +5413,14 @@ namespace TacSim.Core
                     Hud?.UpdateVoyageTransitBar(TradeState, isOrbitalCamera: true, Time.unscaledTime);
                 }
             }
+            else if (_arrivalTimeUntold && TradeState?.IsOnPassage == true)
+            {
+                TellDeparture(TradeState.VoyageDestination);
+            }
             else if (arrived)
             {
                 _playerChoseBridgeInteriorForCurrentVoyage = false;
+                _arrivalTimeUntold = false;
                 SpaceStage?.EndFlight();
                 Hud?.Overlays?.ClearSpaceCombatTally();
                 SpaceStage?.SetOrbitalTransitCruise(false, string.Empty, 0f);

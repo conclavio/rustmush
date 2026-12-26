@@ -203,6 +203,12 @@ pub fn enrich(w: &World, actor: ObjId, mut payload: Value) -> Value {
         } else {
             object.remove("detachment");
         }
+        let left = cockpit::last_frame(w, actor).and_then(|held| cockpit::time_left_ms(w, &held));
+        if let Some(left) = left {
+            object.insert("time_left_ms".to_owned(), left.into());
+        } else {
+            object.remove("time_left_ms");
+        }
     }
     payload
 }
