@@ -3842,7 +3842,7 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+helm/run");
             });
 
-            // Compact quest navigation & Step 6 surface-mining strip docked right above Orbital Ops Bar
+            // Compact quest navigation & Step 3 surface-mining strip docked right above Orbital Ops Bar
             _orbitalQuestStrip = CreatePanel(
                 _orbitalOpsBar.transform,
                 "OrbitalQuestStrip",

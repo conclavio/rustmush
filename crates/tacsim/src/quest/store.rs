@@ -342,6 +342,11 @@ pub(crate) fn progress_valid(before: Option<&QuestRecord>, next: &QuestRecord) -
         fixed.checks.clone_from(&before.checks);
         fixed.completed.clone_from(&before.completed);
         fixed.closed.clone_from(&before.closed);
+        // Its giver may have new terms since: a new start is on those, as a first one is.
+        fixed.definition.clone_from(&before.definition);
+        fixed
+            .prerequisite_receipt
+            .clone_from(&before.prerequisite_receipt);
         return fixed == *before
             && next.restart_count == before.restart_count.saturating_add(1)
             && next.checks.is_empty()
@@ -739,20 +744,16 @@ pub fn stage_accept(ctx: &mut Ctx<'_>, mut row: QuestRecord) -> Result<(), Strin
     }
     if let Some(existing) = get(ctx, &row.key)? {
         if existing.is_restartable_abandoned() {
-            let mut next = existing.clone();
-            next.revision = existing
+            row.revision = existing
                 .revision
                 .checked_add(1)
                 .ok_or("quest revision exhausted")?;
-            next.restart_count = existing
+            row.restart_count = existing
                 .restart_count
                 .checked_add(1)
                 .ok_or("quest restarts exhausted")?;
-            next.accepted = Stamp::now(ctx.w);
-            next.checks.clear();
-            next.completed = None;
-            next.closed = None;
-            return stage(ctx, &existing, next);
+            row.accepted = Stamp::now(ctx.w);
+            return stage(ctx, &existing, row);
         }
         return Err("this quest already has a receipt".into());
     }
@@ -1875,6 +1876,33 @@ mod tests {
         check!(gates(&same_path, Some(&index), |_| Ok(None)).is_err());
         // A separately resolved acceptance cannot use its previous empty-index CAS.
         check!(index_hash(Some(&index))? != order.index_hash);
+        Ok(())
+    }
+
+    /// A guided quest abandoned before its text changed starts again on the text of today. Nothing
+    /// else may differ.
+    #[test]
+    fn a_restart_takes_the_terms_of_today() -> TestResult {
+        let mut abandoned = record();
+        abandoned.definition.allow_restart = true;
+        abandoned.closed = Some(ClosedQuest {
+            kind: ClosureKind::Abandoned,
+            at: abandoned.accepted.clone(),
+        });
+        abandoned.revision += 1;
+        let mut again = abandoned.clone();
+        again.closed = None;
+        again.revision += 1;
+        again.restart_count = 1;
+        check!(progress_valid(Some(&abandoned), &again));
+        again.definition.title = "Terms of today".into();
+        check!(progress_valid(Some(&abandoned), &again));
+        let mut other = again.clone();
+        other.npc = ObjId(other.npc.0 + 1);
+        check!(!progress_valid(Some(&abandoned), &other));
+        let mut skipped = again;
+        skipped.restart_count = 2;
+        check!(!progress_valid(Some(&abandoned), &skipped));
         Ok(())
     }
 

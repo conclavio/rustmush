@@ -299,12 +299,12 @@ mod tests {
         assert_eq!(maren.def_value()["room"], "room.c03_arrivals");
         let expected_chain = [
             "quest.guide_01_coop_enroll",
-            "quest.guide_02_provisions_fuel",
-            "quest.guide_03_metals_delivery",
-            "quest.guide_04_return_haul",
             "quest.guide_05_refit_prospector",
             "quest.guide_06_surface_mining",
             "quest.guide_07_sell_mined_ore",
+            "quest.guide_02_provisions_fuel",
+            "quest.guide_03_metals_delivery",
+            "quest.guide_04_return_haul",
         ];
         for (idx, id) in expected_chain.iter().enumerate() {
             let entry = pack.entry(&CanonicalId::new(*id).unwrap()).unwrap();
@@ -312,10 +312,12 @@ mod tests {
             let def = entry.def_value();
             assert_eq!(def["category"], "guided");
             assert_eq!(def["allow_restart"], true);
+            let step = format!("{}/7", idx + 1);
             assert!(
                 def["reward_summary"]
                     .as_str()
-                    .is_some_and(|s| !s.is_empty())
+                    .is_some_and(|s| s.contains(&step)),
+                "{id}"
             );
             if idx == 0 {
                 assert_eq!(def["prerequisite"], "open");
@@ -326,68 +328,228 @@ mod tests {
                 );
             }
         }
+    }
 
-        // Verify Step 2 loads enough provisions (30d) & propellant (70t) for Ceres -> Stickney
-        // at any orbital alignment, and Step 3 loads a profitable 60t metals cargo that fits
-        // the Dray payload rail (181t) and 25,000 cr Co-op starting stake.
-        let step2_val = pack
-            .entry(&CanonicalId::new("quest.guide_02_provisions_fuel").unwrap())
+    fn quest(id: &str) -> serde_json::Value {
+        let pack = mush_content::load_pack(GUIDED_ONBOARDING_JSON).unwrap();
+        pack.entry(&CanonicalId::new(id).unwrap())
             .unwrap()
-            .def_value();
-        let step2_cps = step2_val["checkpoints"].as_array().unwrap();
-        let prov_qty = step2_cps[0]["objective"]["quantity"].as_u64().unwrap();
-        let prop_qty = step2_cps[1]["objective"]["quantity"].as_u64().unwrap();
-        assert_eq!(prov_qty, 30);
-        assert_eq!(prop_qty, 70);
+            .def_value()
+            .clone()
+    }
 
-        let step3_val = pack
-            .entry(&CanonicalId::new("quest.guide_03_metals_delivery").unwrap())
-            .unwrap()
-            .def_value();
-        let step3_cps = step3_val["checkpoints"].as_array().unwrap();
-        let metals_qty = step3_cps[0]["objective"]["quantity"].as_u64().unwrap();
-        assert_eq!(metals_qty, 60);
+    /// **The tour can be paid and flown to its end** by a pilot who does what its text says, with
+    /// the rig handed back and with the rig kept: at the prices, fees and holds of the content, on
+    /// every tenth day of the sky table.
+    #[test]
+    fn the_tour_can_be_paid_and_flown_to_its_end() {
+        use crate::definitions::content::{DRAY_P, LANE_JSON, TV_PROSPECTOR};
+        use crate::pack::PackEntry;
+        use crate::port::passage::{PassagePlan, plan_passage};
+        use mush_economy::Amount;
 
-        // Cash outlay (30*10 + 70*40 + 60*200 = 15,100 cr) stays well below the 25,000 cr stake,
-        // payload (60t + 70t + 0.12t + 0.1t < 181t) fits Dray limits, and net margin after 25%
-        // Co-op lay (60 * 80 * 0.75 = 3,600 cr) comfortably exceeds worst-case fuel+stores cost.
-        let outlay_cr = prov_qty * 10 + prop_qty * 40 + metals_qty * 200;
-        assert!(
-            outlay_cr <= 20_000,
-            "outlay {outlay_cr} cr exceeds safe margin of 25,000 cr stake"
+        let lane = crate::pack::load_pack(LANE_JSON).unwrap();
+        let id = |text: &str| CanonicalId::new(text).unwrap();
+        let port = |entry: &str| match lane.entry(&id(entry)) {
+            Some(PackEntry::Port(def)) => def,
+            _ => panic!("{entry} is no port"),
+        };
+        let (ceres, stickney) = (port("ceres_port"), port("stickney_port"));
+        let sells = |at: &crate::port::PortDef, good: &str| {
+            let mut asks = at.vendors.iter().flat_map(|v| &v.asks);
+            asks.find(|a| a.good.as_str() == good).unwrap().price_major
+        };
+        let buys = |at: &crate::port::PortDef, good: &str| {
+            let mut bids = at.vendors.iter().flat_map(|v| &v.bids);
+            bids.find(|b| b.good.as_str() == good).unwrap().price_major
+        };
+        let asked = |quest_id: &str, checkpoint: usize| {
+            quest(quest_id)["checkpoints"][checkpoint]["objective"]["quantity"]
+                .as_u64()
+                .unwrap()
+        };
+        let tells = |quest_id: &str, words: &str| {
+            let told = quest(quest_id)["introduction"].as_str().unwrap().to_owned();
+            assert!(told.contains(words), "{quest_id} says {words}: {told}");
+        };
+        let (fuel_first, stores_first) = (5, 10);
+        tells(
+            "quest.guide_06_surface_mining",
+            &format!("{fuel_first} tonnes of propellant"),
         );
-        let gross_margin_cr = metals_qty * (280 - 200);
-        let net_margin_after_lay_cr = gross_margin_cr * 3 / 4;
-        let trip_supply_cost_cr = prov_qty * 10 + prop_qty * 40;
-        assert!(
-            net_margin_after_lay_cr > trip_supply_cost_cr,
-            "first run must generate net profit: net margin {net_margin_after_lay_cr} cr vs supplies {trip_supply_cost_cr} cr"
+        tells(
+            "quest.guide_06_surface_mining",
+            &format!("{stores_first} provisions"),
         );
+        let ore = asked("quest.guide_07_sell_mined_ore", 0);
+        let stores = asked("quest.guide_02_provisions_fuel", 0);
+        let fuel = asked("quest.guide_02_provisions_fuel", 1);
+        let metals = asked("quest.guide_03_metals_delivery", 0);
+        assert_eq!(metals, asked("quest.guide_03_metals_delivery", 1));
+        let parts = asked("quest.guide_04_return_haul", 0);
 
-        // Verify Step 4 return haul (35t industrial_parts Stickney -> Ceres) fits Dray volume
-        // (35 * 2.3 m³ = 80.5 m³ < 120 m³), stays affordable after Step 3 profits (25,500 cr cash),
-        // leaves room for return fuel+provisions even at opposition (~3,970 cr), and clears strong margin.
-        let step4_val = pack
-            .entry(&CanonicalId::new("quest.guide_04_return_haul").unwrap())
-            .unwrap()
-            .def_value();
-        let step4_cps = step4_val["checkpoints"].as_array().unwrap();
-        let parts_qty = step4_cps[0]["objective"]["quantity"].as_u64().unwrap();
-        assert_eq!(parts_qty, 35);
-        assert!(
-            parts_qty * 2_300 <= 120_000,
-            "return haul volume must fit inside Dray 120 m³ hold"
+        let catalog = crate::definitions::Catalog::build_fielded(&[], crate::NS).unwrap();
+        let goods = crate::definitions::goods::goods_table().unwrap();
+        let (_, hull) = crate::port::burn::hull_spec_of(&catalog, &goods, &id(DRAY_P)).unwrap();
+        let logistics = catalog.specs[&id(DRAY_P)].logistics.as_ref().unwrap();
+        let limit = |compartment: &str, measure: &str| {
+            logistics.stowage[&id(compartment)].limits[&id(measure)]
+        };
+        let tank = limit("propellant", "si.mass_kg") / 1_000;
+        let good = |name: &str| goods.good(&id(name)).unwrap();
+        for (load, tonnes) in [("metals", metals), ("industrial_parts", parts)] {
+            assert!(tonnes * 1_000 <= limit("cargo", "si.mass_kg"));
+            assert!(
+                tonnes * good(load).measures[&id("si.volume_l")] <= limit("cargo", "si.volume_l")
+            );
+        }
+        let larder = good("provisions").measures[&id("si.mass_kg")];
+        assert!((stores_first + stores) * larder <= limit("provisions", "si.mass_kg"));
+        let tv = catalog.specs[&id(TV_PROSPECTOR)]
+            .logistics
+            .as_ref()
+            .unwrap();
+        let rig_kg = u64::from(tv.dry_mass_t) * 1_000;
+        // The rest of one hopper's ore stays aboard.
+        let hopper = tv.stowage[&id("hopper")].limits[&id("si.mass_kg")] / 1_000;
+        let unsold = hopper - ore;
+        assert!((metals + unsold) * 1_000 <= limit("cargo", "si.mass_kg"));
+
+        // The sky moves as it does in the live world.
+        let moving = crate::config::EphemerisConfig {
+            rate: 1_000,
+            ..Default::default()
+        };
+        let sky = crate::sky::Sky::from_pack(&lane, &moving);
+        let fly = |route: &CanonicalId, day: i64, tank_t: u64, cargo_t: u64, rig: bool| {
+            let payload = (tank_t + cargo_t) * 1_000
+                + (stores_first + stores) * larder
+                + u64::from(hull.allowance_kg)
+                + if rig { rig_kg } else { 0 };
+            let plan: PassagePlan = plan_passage(
+                &sky,
+                &lane,
+                route,
+                &hull.drive,
+                hull.dry_kg,
+                payload,
+                1,
+                day,
+            )
+            .unwrap();
+            assert!(
+                plan.burn_t <= tank_t,
+                "{route} burns {} of {tank_t} t",
+                plan.burn_t
+            );
+            plan
+        };
+        let (first, last) = sky_span();
+
+        // A hop to a site and home, with the hopper full: what the first fuel leaves in the tank.
+        let mut left = fuel_first;
+        for routes in ceres.routes.values() {
+            let route = &routes[0];
+            let Some(PackEntry::Route(def)) = lane.entry(route) else {
+                panic!("{route} is no route");
+            };
+            let hop = def.legs.iter().all(|leg| {
+                matches!(lane.entry(&leg.to), Some(PackEntry::Location(place))
+                    if place.body.as_ref().is_some_and(|body| body.as_str() == "ceres"))
+            });
+            if hop {
+                let out = fly(route, first, fuel_first, 0, true).burn_t;
+                left = left.min(fuel_first - 2 * out - 1);
+            }
+        }
+        assert!(left < fuel_first, "a hop burns fuel");
+        // Even with none of the first fuel burned there is room to buy the whole amount.
+        assert!(fuel_first + fuel <= tank, "the step can be met by buying");
+
+        let programme = ceres.programme.as_ref().unwrap();
+        let (rig, license) = (
+            ceres.vehicles.as_ref().unwrap(),
+            ceres.licence.as_ref().unwrap(),
         );
-        let cash_at_stickney_cr = 25_000 - outlay_cr + (metals_qty * 280 - gross_margin_cr / 4);
-        let parts_buy_cr = parts_qty * 520;
-        assert!(
-            parts_buy_cr + 4_000 <= cash_at_stickney_cr,
-            "Step 4 buy ({parts_buy_cr} cr) + return fuel reserve must fit inside {cash_at_stickney_cr} cr cash"
-        );
-        let return_net_margin_cr = parts_qty * (600 - 520) * 3 / 4;
-        assert!(
-            return_net_margin_cr >= 2_000,
-            "Step 4 return haul must generate meaningful net margin ({return_net_margin_cr} cr)"
-        );
+        // Berths and small dues for a week of the game.
+        let dues = 7 * crate::port::berth::BERTH_CR_PER_DAY;
+        let share = |good: &str, price: u64, quantity: u64| {
+            let owner = &programme.reference[&id(good)];
+            let (entry, _) = owner.split_once('/').unwrap();
+            let reference = sells(port(entry), good);
+            let major = |n: u64| Amount::from_minor(i64::try_from(n * 100).unwrap());
+            let (_, cut) = crate::port::proceeds::share_of(
+                major(price),
+                major(reference),
+                quantity,
+                programme.share_permille,
+            )
+            .unwrap();
+            u64::try_from(cut.minor()).unwrap().div_ceil(100)
+        };
+        let (out, home) = (id("ceres_stickney_direct"), id("stickney_ceres_direct"));
+        let (mut quickest, mut slowest) = (i64::MAX, 0);
+        for kept in [false, true] {
+            let pay = |cash: &mut u64, bill: u64, what: &str| {
+                *cash = cash.checked_sub(bill).unwrap_or_else(|| {
+                    panic!("{what} costs {bill} of {cash} cr, rig kept: {kept}")
+                });
+            };
+            let mut cash = programme.stake_major;
+            pay(&mut cash, dues, "the berth");
+            pay(&mut cash, license.fee_major, "the license");
+            pay(&mut cash, rig.fee_major + rig.deposit_major, "the lease");
+            let supplies = |at, fuel_t, days| {
+                fuel_t * sells(at, "propellant") + days * sells(at, "provisions")
+            };
+            pay(
+                &mut cash,
+                supplies(ceres, fuel_first, stores_first),
+                "the first supplies",
+            );
+            let bid = buys(ceres, "carbon_ore");
+            cash += ore * bid - share("carbon_ore", bid, ore);
+            if !kept {
+                cash += rig.deposit_major;
+            }
+            // Dearest: nothing of the first fuel is left.
+            pay(&mut cash, supplies(ceres, fuel, stores), "stores and fuel");
+            pay(&mut cash, metals * sells(ceres, "metals"), "the metals");
+            let bid = buys(stickney, "metals");
+            cash += metals * bid - share("metals", bid, metals);
+            let after_parts = cash
+                .checked_sub(parts * sells(stickney, "industrial_parts"))
+                .expect("the parts");
+
+            let mut day = first;
+            while day < last {
+                let there = fly(&out, day, fuel, metals + unsold, kept);
+                quickest = quickest.min(there.total_s);
+                slowest = slowest.max(there.total_s);
+                // Home on a full tank: the most that the way back can burn.
+                let back = fly(&home, day + there.total_s, tank, parts + unsold, kept);
+                assert!(u64::from(there.crew_days + back.crew_days) <= stores);
+                let mut cash = after_parts;
+                let short = back.burn_t.saturating_sub(fuel - there.burn_t);
+                pay(&mut cash, supplies(stickney, short, 0), "the fuel home");
+                day += 10 * 86_400;
+            }
+        }
+        // What the text says of the long haul, at the 24 game seconds of a real second.
+        let hours = |ic: i64| ic / 24 / 360;
+        tells("quest.guide_03_metals_delivery", "about 3 to 6 real hours");
+        assert!((25..=60).contains(&hours(quickest)), "{}", hours(quickest));
+        assert!((55..=64).contains(&hours(slowest)), "{}", hours(slowest));
+    }
+
+    /// The first and the last instant of the sky table.
+    fn sky_span() -> (i64, i64) {
+        let lane: serde_json::Value =
+            serde_json::from_str(crate::definitions::content::LANE_JSON).unwrap();
+        let rows = lane["entries"]["ceres"]["def"]["elements"]
+            .as_array()
+            .unwrap();
+        let at = |row: &serde_json::Value| row[0].as_i64().unwrap();
+        (at(&rows[0]), at(rows.last().unwrap()))
     }
 }

@@ -2325,6 +2325,50 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
     );
 }
 
+/// **A running world takes the new order of the guided tour**: a world that holds version 5 changes the
+/// seven quests in place, on the people who gave them before.
+#[test]
+fn a_running_world_takes_the_new_order_of_the_tour() {
+    const TOUR: &str = "tacsim.quests.guided_onboarding";
+    let old = include_str!("../support/history/guided_onboarding_v5.json");
+    let mut packs = tacsim::composition::boot_pack_list(true, true).expect("the boot list");
+    let slot = packs
+        .iter_mut()
+        .find(|pack| pack.manifest().id().as_str() == TOUR)
+        .expect("in the boot list");
+    let now = slot.manifest().version();
+    *slot = mush_content::load_pack(old).expect("published");
+    let mut roster = production_roster_with_starter(config());
+    roster.pop();
+    roster.extend(support::roster_booting(config(), packs).pop());
+    let mut tw = TestWorld::with_modules(roster);
+    let store = fold_module_ops(tw.take_module_ops());
+    let mut tw = tw
+        .reboot_into(production_roster_with_starter(config()), store)
+        .expect("a kept world boots the new binary");
+    let objects = live_objects(&tw);
+    let (plan, apply) = plan_and_apply(&mut tw, TOUR);
+    assert!(
+        apply.contains(&format!("{TOUR}@{now}: 0 created, 7 updated, 0 retired")),
+        "{plan}\n{apply}"
+    );
+    assert_eq!(live_objects(&tw), objects);
+    let ilse = obj(&tw, CERES_PACK, "npc.oduya");
+    let offers = tw.world().attr(ilse, "quest:definition").expect("quests");
+    let offers = offers
+        .as_json()
+        .and_then(|v| v.as_array())
+        .expect("several");
+    let stores = offers
+        .iter()
+        .find(|quest| quest["key"] == format!("{TOUR}/quest.guide_02_provisions_fuel"))
+        .expect("the stores step");
+    assert_eq!(
+        stores["prerequisite"]["completed"]["quest"],
+        format!("{TOUR}/quest.guide_07_sell_mined_ore")
+    );
+}
+
 /// Whether `text` names a verb: a `+` directly followed by an ASCII letter, at any
 /// position (`(+market/sell)` and `"+ship"` as well as `+atlas`).
 fn names_a_verb(text: &str) -> bool {

@@ -235,13 +235,13 @@ describe("TacsimPortModals desk buttons and lists", () => {
 });
 
 describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", () => {
-  it("renders live empty-hold readiness inside Co-op Desk for Step 5 refit", () => {
+  it("renders live empty-hold readiness inside Co-op Desk for Step 2 refit", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           checkpoints: [
             {
@@ -286,13 +286,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(readyStrip.textContent).toContain("Stores 0 d OK");
   });
 
-  it("renders Step 6 prospecting checklist and 1-click rig/prep commands inside Dray-P Vehicle Bay modal", async () => {
+  it("renders Step 3 prospecting checklist and 1-click rig/prep commands inside Dray-P Vehicle Bay modal", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           checkpoints: [
             { id: "scan_landing_site", title: "Surface scan", instructions: "Run +tv/1 scan go.", checked: false, live_ready: false },
@@ -325,7 +325,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           checkpoints: [
             {
@@ -386,15 +386,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     quests.applyFrame({
       schema: 1,
       completed: [
-        { key: GUIDED_TOUR_KEYS[0], title: "S1" },
-        { key: GUIDED_TOUR_KEYS[1], title: "S2" },
-        { key: GUIDED_TOUR_KEYS[2], title: "S3" },
+        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
     });
 
-    // At Ceres between Steps 3 & 4 -> auto-selects Stickney Yards, renders banner + pre-flight check
+    // At Ceres between Steps 6 & 7 -> auto-selects Stickney Yards, renders banner + pre-flight check
     const offStationApp = makeApp(quests, "sailing", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -412,7 +410,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const banner = await screen.findByRole("status", { name: "active quest destination" });
     expect(banner.textContent).toContain("DESTINATION: STICKNEY YARDS");
-    expect(banner.textContent).toContain("Next Guided (4/7): Return Load");
+    expect(banner.textContent).toContain("Next Guided (7/7): Return Load");
     expect(offStationApp.tacsim.selectedDestination).toBe("stickney");
     expect(screen.getByLabelText("sailing pre-flight readiness").textContent).toContain("[READY TO LEAVE]");
     first.unmount();
@@ -503,13 +501,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd2).toHaveBeenCalledWith("+quest/finish #19=tok2");
   });
 
-  it("advances Step 2 Exchange guidance past loaded provisions to propellant and narrows loaded Step 3 metals to SELL bids", async () => {
+  it("advances Step 5 Exchange guidance past loaded provisions to propellant and narrows loaded Step 6 metals to SELL bids", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Stock the Locker and Tanks",
           checkpoints: [
             {
@@ -571,12 +569,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(step2App.tacsim.selectedQtyPreset).toBe(5);
     first.unmount();
 
-    // Step 3 with 5t metals already loaded -> banner narrows from BUY/SELL to SELL and highlights Standing Bid only
+    // Step 6 with 5t metals already loaded -> banner narrows from BUY/SELL to SELL and highlights Standing Bid only
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           checkpoints: [
             {
@@ -639,7 +637,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           checkpoints: [
             {
@@ -665,12 +663,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.getByRole("button", { name: /\[Q\] Refined Metals/i })).toBeTruthy();
     first.unmount();
 
-    // Also verify Step 7 mined carbon_ore asks for the history of exactly that good
+    // Also verify Step 4 mined carbon_ore asks for the history of exactly that good
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Deliver Your Mined Ore to Market",
           checkpoints: [
             {
@@ -701,7 +699,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           checkpoints: [
             {
@@ -728,12 +726,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd3).not.toHaveBeenCalled();
     first.unmount();
 
-    // Step 6 surface prospecting highlights Survey Commissions instead
+    // Step 3 surface prospecting highlights Survey Commissions instead
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           checkpoints: [
             {
@@ -773,7 +771,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
           npc_id: "#50",
           npc_name: "Ilse Oduya-Brandt",
           marker: "available",
-          quest_key: GUIDED_TOUR_KEYS[1],
+          quest_key: GUIDED_TOUR_KEYS[4],
           title: "Locker & Tanks",
           category: "guided",
         },
@@ -792,7 +790,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       room_name: "Registry & Co-op Desk",
       available: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Locker & Tanks",
           category: "guided",
           giver_id: "#50",
@@ -847,7 +845,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           checkpoints: [
             {
@@ -940,7 +938,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           checkpoints: [
             { id: "deliver_metals", title: "Buy 5t metals", instructions: "Buy 5t metals at Exchange.", checked: false, live_ready: false },
@@ -984,13 +982,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(runs(50)).toEqual([40, 40]);
   });
 
-  it("sorts the quest destination card first in Sailing Plan, marks current port [HERE], and shows Step 6 ground expedition banner", async () => {
+  it("sorts the quest destination card first in Sailing Plan, marks current port [HERE], and shows Step 3 ground expedition banner", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           checkpoints: [
             {
@@ -1014,12 +1012,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(cards[0]!.textContent).toContain("Stickney Yards");
     first.unmount();
 
-    // Step 6 active surface mining -> shows ground expedition banner with Ground Chart & Freeport Commons shortcuts
+    // Step 3 active surface mining -> shows ground expedition banner with Ground Chart & Freeport Commons shortcuts
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           checkpoints: [
             { id: "scan_landing_site", title: "Surface scan", instructions: "Run +tv/1 scan go.", checked: false, live_ready: false },
@@ -1043,13 +1041,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+chart/ground");
   });
 
-  it("shows Step 6/7 badge, live carbon ore hold progress, and post-mine Return button in Rig Bay modal", async () => {
+  it("shows Step 3/7 badge, live carbon ore hold progress, and post-mine Return button in Rig Bay modal", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -1071,7 +1069,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     render(TacsimPortModals, { props: { app, onCmd } });
 
     const banner = screen.getByRole("status", { name: "active quest rig bay guidance" });
-    expect(banner.textContent).toContain("Step 6/7");
+    expect(banner.textContent).toContain("Step 3/7");
     expect(banner.textContent).toContain("Hold: 2t carbon ore");
     const retBtn = screen.getByRole("button", { name: /Return → Ceres Freeport \(\+ship\/plan ceres\)/i });
     await fireEvent.click(retBtn);
@@ -1084,7 +1082,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           giver_id: "#18",
           giver_name: "Ilse Oduya-Brandt",
@@ -1105,12 +1103,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const tradeApp = makeApp(quests, "trade");
     const rTrade = render(TacsimPortModals, { props: { app: tradeApp, onCmd: vi.fn() } });
-    expect(screen.getByRole("status", { name: "active quest trade guidance" }).textContent).toContain("Step 3/7");
+    expect(screen.getByRole("status", { name: "active quest trade guidance" }).textContent).toContain("Step 6/7");
     rTrade.unmount();
 
     const sailApp = makeApp(quests, "sailing");
     const rSail = render(TacsimPortModals, { props: { app: sailApp, onCmd: vi.fn() } });
-    expect(screen.getByRole("status", { name: "active quest destination" }).textContent).toContain("Step 3/7");
+    expect(screen.getByRole("status", { name: "active quest destination" }).textContent).toContain("Step 6/7");
     rSail.unmount();
 
     // Step 1 Co-op Desk + NPC Conversation modal
@@ -1169,13 +1167,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.getByRole("button", { name: /Open Quest Dialog.*Step 1\/7/i })).toBeTruthy();
   });
 
-  it("shows cross-port Haul guard, missing stores reminder, and 1-click Sail handoff at origin port on Step 7", async () => {
+  it("shows cross-port Haul guard, missing stores reminder, and 1-click Sail handoff at origin port on Step 4", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Deliver Your Mined Ore to Market",
           next_room_entry: "room.p11_service",
           checkpoints: [
@@ -1233,13 +1231,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: /Sail → Stickney Yards/i })).toBeNull();
   });
 
-  it("guides Step 5 Refit hold-clearing in Port Exchange (highlights stowed/provisions bids, flips to Co-op Desk handoff when clear)", async () => {
+  it("guides Step 2 Refit hold-clearing in Port Exchange (highlights stowed/provisions bids, flips to Co-op Desk handoff when clear)", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           next_room_entry: "room.c05_registry",
           checkpoints: [
@@ -1311,7 +1309,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const rBlocked = render(TacsimPortModals, { props: { app: blockedApp, onCmd: vi.fn() } });
     const refitBanner = screen.getByRole("status", { name: "active quest refit hold clearing" });
-    expect(refitBanner.textContent).toContain("Step 5/7");
+    expect(refitBanner.textContent).toContain("Step 2/7");
     expect(refitBanner.textContent).toContain("[REFIT PREP] EMPTY HOLD BEFORE REFIT");
     expect(refitBanner.textContent).toContain("Cargo 2.0t");
     expect(screen.getAllByText("[REFIT CLEAR]").length).toBe(1);
@@ -1337,14 +1335,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.getByRole("button", { name: "Refresh Yard" })).toBeTruthy();
   });
 
-  it("shows [QUEST READY] turn-in handoff inside Port Exchange when trade checkpoints finish (Steps 2, 3, 4, 7)", async () => {
-    // 1. Same-room turn-in (e.g., Step 3 sold metals at Stickney Receiving -> Jonas right here)
+  it("shows [QUEST READY] turn-in handoff inside Port Exchange when trade checkpoints finish (Steps 4, 5, 6, 7)", async () => {
+    // 1. Same-room turn-in (e.g., Step 6 sold metals at Stickney Receiving -> Jonas right here)
     const questsHere = new QuestsStore();
     questsHere.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "First Corridor Run: Metals to Stickney",
           turn_in_name: "Jonas Achterberg-Nkemelu",
           next_room_entry: "room.p07_receiving",
@@ -1368,20 +1366,20 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const hereApp = makeApp(questsHere, "trade");
     const rHere = render(TacsimPortModals, { props: { app: hereApp, onCmd } });
     const readyBanner = screen.getByRole("status", { name: "active quest ready to turn in" });
-    expect(readyBanner.textContent).toContain("[QUEST READY] Step 3/7");
+    expect(readyBanner.textContent).toContain("[QUEST READY] Step 6/7");
     expect(readyBanner.textContent).toContain("Ready to turn in to Jonas Achterberg-Nkemelu here");
     await fireEvent.click(screen.getByRole("button", { name: /Turn In Now \(\?\)/i }));
     expect(onCmd).toHaveBeenCalledWith("+quest/finish #77=tok-step3");
     expect(hereApp.tacsim.closeModal).toHaveBeenCalled();
     rHere.unmount();
 
-    // 2. Different-room turn-in (e.g., Step 2 bought provisions & fuel -> return to Ilse at Co-op Registry)
+    // 2. Different-room turn-in (e.g., Step 5 bought provisions & fuel -> return to Ilse at Co-op Registry)
     const questsRemote = new QuestsStore();
     questsRemote.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Stock the Dray: Provisions and Fuel",
           turn_in_name: "Ilse Oduya-Brandt",
           next_room_entry: "room.c05_registry",
@@ -1410,15 +1408,15 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const remoteApp = makeApp(questsRemote, "trade");
     render(TacsimPortModals, { props: { app: remoteApp, onCmd: vi.fn() } });
     const remoteBanner = screen.getByRole("status", { name: "active quest ready to turn in" });
-    expect(remoteBanner.textContent).toContain("[QUEST READY] Step 2/7");
+    expect(remoteBanner.textContent).toContain("[QUEST READY] Step 5/7");
     expect(remoteBanner.textContent).toContain("Return to Ilse Oduya-Brandt (Co-op Registry)");
     expect(screen.queryByRole("button", { name: /Turn In Now \(\?\)/i })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /Open Quest Dialog/i }));
     expect(remoteApp.tacsim.closeModal).toHaveBeenCalled();
-    expect(questsRemote.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[1]);
+    expect(questsRemote.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[4]);
   });
 
-  it("shows [QUEST READY] turn-in handoff in Co-op Desk (Step 1) and Works & Yard (Step 5) once action completes", async () => {
+  it("shows [QUEST READY] turn-in handoff in Co-op Desk (Step 1) and Works & Yard (Step 2) once action completes", async () => {
     // 1. Step 1 enrolled at Registry -> Ilse is right here -> Turn In Now (?) inside Co-op Desk
     const qStep1 = new QuestsStore();
     qStep1.applyFrame({
@@ -1456,13 +1454,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(coopApp.tacsim.closeModal).toHaveBeenCalled();
     rCoop.unmount();
 
-    // 2. Step 5 refitted at Works & Yard -> Return to Rosalind in Exchange Hall
+    // 2. Step 2 refitted at Works & Yard -> Return to Rosalind in Exchange Hall
     const qStep5 = new QuestsStore();
     qStep5.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           turn_in_name: "Rosalind Qureshi-Mbeki",
           next_room_entry: "room.c07_exchange",
@@ -1485,20 +1483,20 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     render(TacsimPortModals, { props: { app: indApp, onCmd: vi.fn() } });
     await fireEvent.click(screen.getByRole("button", { name: /Works & Yard/i }));
     const indBanner = screen.getByRole("status", { name: "active quest industry ready to turn in" });
-    expect(indBanner.textContent).toContain("[QUEST READY] Step 5/7");
+    expect(indBanner.textContent).toContain("[QUEST READY] Step 2/7");
     expect(indBanner.textContent).toContain("Return to Rosalind Qureshi-Mbeki (Exchange Hall)");
     await fireEvent.click(screen.getByRole("button", { name: /Open Quest Dialog/i }));
     expect(indApp.tacsim.closeModal).toHaveBeenCalled();
-    expect(qStep5.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[4]);
+    expect(qStep5.dialogQuestKey).toBe(GUIDED_TOUR_KEYS[1]);
   });
 
-  it("shows missing-listing desk hint & Walk button when Step 2 remaining commodity is sold at another desk", async () => {
+  it("shows missing-listing desk hint & Walk button when Step 5 remaining commodity is sold at another desk", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Stock the Locker and Tanks",
           checkpoints: [
             {
@@ -1589,7 +1587,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           next_room_entry: "room.p07_receiving",
           next_room_name: "Receiving Counter",
@@ -1625,7 +1623,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const r1 = render(TacsimPortModals, { props: { app: aboardApp, onCmd } });
     const arrivedBanner = screen.getByRole("status", { name: "active quest destination" });
-    expect(arrivedBanner.textContent).toContain("[QUEST ARRIVED] Step 3/7");
+    expect(arrivedBanner.textContent).toContain("[QUEST ARRIVED] Step 6/7");
     expect(arrivedBanner.textContent).toContain("DOCKED AT STICKNEY YARDS");
     expect(screen.queryByLabelText("sailing pre-flight readiness")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /Step Ashore \(\+ship\/leave\)/i }));
@@ -1643,14 +1641,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(aboardApp.tacsim.activeModal).toBe("trade");
   });
 
-  it("distinguishes [RECOVER RIG FIRST] vs [ORE HOLD READY] and ready turn-in inside Step 6 Rig Bay", async () => {
+  it("distinguishes [RECOVER RIG FIRST] vs [ORE HOLD READY] and ready turn-in inside Step 3 Rig Bay", async () => {
     const quests = new QuestsStore();
     quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           turn_in_name: "Rosalind Qureshi-Mbeki",
           next_room_entry: "room.c07_exchange",
@@ -1671,7 +1669,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const hopperApp = makeApp(quests, "rig");
     const r1 = render(TacsimPortModals, { props: { app: hopperApp, onCmd: onCmd1 } });
     const b1 = screen.getByRole("status", { name: "active quest rig bay guidance" });
-    expect(b1.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(b1.textContent).toContain("[RECOVER RIG FIRST] Step 3/7");
     expect(b1.classList.contains("recover")).toBe(true);
     expect(b1.classList.contains("ready")).toBe(false);
     expect(screen.queryByRole("button", { name: /Return → Ceres Freeport/i })).toBeNull();
@@ -1697,7 +1695,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     });
     const rMid = render(TacsimPortModals, { props: { app: stowedPreFinishApp, onCmd: onCmdMid } });
     const bMid = screen.getByRole("status", { name: "active quest rig bay guidance" });
-    expect(bMid.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(bMid.textContent).toContain("[ORE HOLD READY] Step 3/7");
     expect(bMid.classList.contains("ready")).toBe(true);
     expect(bMid.classList.contains("recover")).toBe(false);
     expect(screen.queryByRole("button", { name: /Recover Rig/i })).toBeNull();
@@ -1711,7 +1709,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           turn_in_name: "Rosalind Qureshi-Mbeki",
           next_room_entry: "room.c07_exchange",
@@ -1741,7 +1739,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     stowedApp.tacsim.isAboardShip = true;
     render(TacsimPortModals, { props: { app: stowedApp, onCmd: onCmd2 } });
     const b2 = screen.getByRole("status", { name: "active quest rig bay guidance" });
-    expect(b2.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(b2.textContent).toContain("[ORE HOLD READY] Step 3/7");
     expect(screen.queryByRole("button", { name: /Recover Rig/i })).toBeNull();
     expect(screen.queryByLabelText("rig bay prospecting prep actions")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /Step Ashore \(\+ship\/leave\)/i }));
@@ -1756,7 +1754,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[1],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Stock the Locker and Tanks",
           turn_in_name: "Ilse Oduya-Brandt",
           next_room_name: "Registry & Co-op Desk",
@@ -1772,7 +1770,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r1 = render(TacsimPortModals, { props: { app: readyApp, onCmd: onCmd1 } });
     await fireEvent.click(screen.getByRole("button", { name: /^Jobs & Crew$/i }));
     const readyBanner = screen.getByRole("status", { name: "active quest ready to turn in" });
-    expect(readyBanner.textContent).toContain("[QUEST READY] Step 2/7");
+    expect(readyBanner.textContent).toContain("[QUEST READY] Step 5/7");
     expect(readyBanner.textContent).toContain("Ilse Oduya-Brandt");
     await fireEvent.click(screen.getByRole("button", { name: /Turn In Now \(\?\)/i }));
     expect(onCmd1).toHaveBeenCalledWith("+quest/finish #18=tok-step2");
@@ -1800,14 +1798,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd2).not.toHaveBeenCalled();
   });
 
-  it("guards Step 6 post-mine Sailing Plan with [RECOVER RIG FIRST] until ore is stowed, then shows [ORE HOLD READY]", async () => {
+  it("guards Step 3 post-mine Sailing Plan with [RECOVER RIG FIRST] until ore is stowed, then shows [ORE HOLD READY]", async () => {
     const quests = new QuestsStore();
     quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           turn_in_name: "Rosalind Qureshi-Mbeki",
           next_room_entry: "room.c07_exchange",
@@ -1848,7 +1846,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     recApp.tacsim.trade.hullPort = "commons";
     const r1 = render(TacsimPortModals, { props: { app: recApp, onCmd: onCmd1 } });
     const guardBanner = screen.getByRole("status", { name: "active quest rig recovery guard" });
-    expect(guardBanner.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(guardBanner.textContent).toContain("[RECOVER RIG FIRST] Step 3/7");
     expect(guardBanner.textContent).toContain("STOW CARBON ORE BEFORE DEPARTURE");
     expect(guardBanner.classList.contains("recover")).toBe(true);
     const sailRecBtn = screen.getByRole("button", { name: /Recover Rig \(\+tv\/1 recover go\)/i });
@@ -1877,7 +1875,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     stowedApp.tacsim.trade.hullPort = "commons";
     render(TacsimPortModals, { props: { app: stowedApp, onCmd: vi.fn() } });
     const destBanner = screen.getByRole("status", { name: "active quest destination" });
-    expect(destBanner.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(destBanner.textContent).toContain("[ORE HOLD READY] Step 3/7");
     expect(destBanner.classList.contains("ready")).toBe(true);
     expect(destBanner.classList.contains("recover")).toBe(false);
     expect(destBanner.textContent).toContain("RETURN TO: CERES FREEPORT");
@@ -1885,13 +1883,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(stowedApp.tacsim.selectedDestination).toBe("ceres");
   });
 
-  it("guards Step 5 Co-op Desk & Industry Refit CTAs with 1-click Exchange hold-clear handoff until cargo & stores are empty", async () => {
+  it("guards Step 2 Co-op Desk & Industry Refit CTAs with 1-click Exchange hold-clear handoff until cargo & stores are empty", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           checkpoints: [
             {
@@ -1918,23 +1916,23 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 2, unit: "u", massKg: 2000 }],
     };
 
-    // 1. Co-op Desk with cargo & stores aboard -> [CLEAR HOLD FIRST] Step 5/7 + Open Exchange to Clear Hold
+    // 1. Co-op Desk with cargo & stores aboard -> [CLEAR HOLD FIRST] Step 2/7 + Open Exchange to Clear Hold
     const onCmdCoopBlocked = vi.fn();
     const coopBlockedApp = makeApp(quests, "coop", loadedStowage);
     const r1 = render(TacsimPortModals, { props: { app: coopBlockedApp, onCmd: onCmdCoopBlocked } });
     const coopBannerBlocked = screen.getByRole("status", { name: "active quest coop guidance" });
-    expect(coopBannerBlocked.textContent).toContain("[CLEAR HOLD FIRST] Step 5/7");
+    expect(coopBannerBlocked.textContent).toContain("[CLEAR HOLD FIRST] Step 2/7");
     await fireEvent.click(screen.getByRole("button", { name: "Open Exchange to Clear Hold" }));
     expect(coopBlockedApp.tacsim.activeModal).toBe("trade");
     expect(onCmdCoopBlocked).not.toHaveBeenCalled();
     r1.unmount();
 
-    // 2. Co-op Desk with empty hold & stores (propellant OK) -> [HOLD CLEAR] Step 5/7, and every button of the window shows the yard
+    // 2. Co-op Desk with empty hold & stores (propellant OK) -> [HOLD CLEAR] Step 2/7, and every button of the window shows the yard
     const onCmdCoopReady = vi.fn();
     const coopReadyApp = makeApp(quests, "coop");
     const r2 = render(TacsimPortModals, { props: { app: coopReadyApp, onCmd: onCmdCoopReady } });
     const coopBannerReady = screen.getByRole("status", { name: "active quest coop guidance" });
-    expect(coopBannerReady.textContent).toContain("[HOLD CLEAR] Step 5/7");
+    expect(coopBannerReady.textContent).toContain("[HOLD CLEAR] Step 2/7");
     for (const at of [0, 1]) {
       coopReadyApp.tacsim.activeModal = "coop";
       await tick();
@@ -1946,25 +1944,25 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmdCoopReady).not.toHaveBeenCalled();
     r2.unmount();
 
-    // 3. Industry tab with cargo & stores aboard -> [CLEAR HOLD FIRST] Step 5/7 + Clear Hold at Exchange switches to Book
+    // 3. Industry tab with cargo & stores aboard -> [CLEAR HOLD FIRST] Step 2/7 + Clear Hold at Exchange switches to Book
     const onCmdIndBlocked = vi.fn();
     const indBlockedApp = makeApp(quests, "trade", loadedStowage);
     const r3 = render(TacsimPortModals, { props: { app: indBlockedApp, onCmd: onCmdIndBlocked } });
     await fireEvent.click(screen.getByRole("button", { name: /^Works & Yard$/i }));
     const indBannerBlocked = screen.getByRole("status", { name: "active quest refit guidance" });
-    expect(indBannerBlocked.textContent).toContain("[CLEAR HOLD FIRST] Step 5/7");
+    expect(indBannerBlocked.textContent).toContain("[CLEAR HOLD FIRST] Step 2/7");
     expect(screen.queryByRole("button", { name: /Run \+coop\/refit prospector/i })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Clear Hold at Exchange" }));
     expect(screen.getByLabelText("filter exchange listings")).toBeTruthy();
     r3.unmount();
 
-    // 4. Industry tab with empty hold & stores -> emerald [HOLD CLEAR] Step 5/7 + the way to the Co-op's yard, which says whether it takes her
+    // 4. Industry tab with empty hold & stores -> emerald [HOLD CLEAR] Step 2/7 + the way to the Co-op's yard, which says whether it takes her
     const onCmdIndReady = vi.fn();
     const indReadyApp = makeApp(quests, "trade");
     render(TacsimPortModals, { props: { app: indReadyApp, onCmd: onCmdIndReady } });
     await fireEvent.click(screen.getByRole("button", { name: /^Works & Yard$/i }));
     const indBannerReady = screen.getByRole("status", { name: "active quest refit guidance" });
-    expect(indBannerReady.textContent).toContain("[HOLD CLEAR] Step 5/7");
+    expect(indBannerReady.textContent).toContain("[HOLD CLEAR] Step 2/7");
     expect(indBannerReady.classList.contains("ready")).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Show the Co-op Yard" }));
     expect(onCmdIndReady).not.toHaveBeenCalled();
@@ -1977,7 +1975,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           turn_in_name: "Rosalind Qureshi-Mbeki",
           next_room_entry: "room.c07_exchange",
@@ -2019,7 +2017,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const rTrade = render(TacsimPortModals, { props: { app: tradeApp, onCmd } });
     const bookRec = screen.getByRole("status", { name: "active quest rig recovery required" });
     expect(bookRec.classList.contains("recover")).toBe(true);
-    expect(bookRec.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(bookRec.textContent).toContain("[RECOVER RIG FIRST] Step 3/7");
     expect(screen.queryByRole("status", { name: "active quest ready to turn in" })).toBeNull();
 
     await fireEvent.click(screen.getByRole("button", { name: /^Jobs & Crew$/i }));
@@ -2049,7 +2047,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     render(TacsimPortModals, { props: { app: coopReady, onCmd: onCmdCoop } });
     const coopTurnIn = screen.getByRole("status", { name: "active quest coop ready to turn in" });
     expect(coopTurnIn.classList.contains("ready")).toBe(true);
-    expect(coopTurnIn.textContent).toContain("[QUEST READY] Step 6/7");
+    expect(coopTurnIn.textContent).toContain("[QUEST READY] Step 3/7");
   });
 
   it("renders live quest offer preview and active hold/refit readiness inside NPC Talk modal", () => {
@@ -2096,13 +2094,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(preview.textContent).toContain("Reward: Guided Tour Step 1/7 · Co-op Charter");
     rOffer.unmount();
 
-    // 2. NPC with in-progress Step 5 refit & live stowage -> shows Next step + [REFIT CHECK], then [READY] once cleared
+    // 2. NPC with in-progress Step 2 refit & live stowage -> shows Next step + [REFIT CHECK], then [READY] once cleared
     const activeQuests = new QuestsStore();
     activeQuests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit the Dray for Surface Mining",
           giver_id: "#18",
           giver_name: "Ilse Oduya-Brandt",
@@ -2169,7 +2167,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(statusClear.classList.contains("ready")).toBe(true);
   });
 
-  it("guards NPC Talk modal against premature Step 6 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {
+  it("guards NPC Talk modal against premature Step 3 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {
     const quests = new QuestsStore();
     quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     quests.applyMarks({ marks: [
@@ -2177,7 +2175,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
           npc_id: "#31",
           npc_name: "Rosalind Qureshi-Mbeki",
           marker: "turn_in",
-          quest_key: GUIDED_TOUR_KEYS[5],
+          quest_key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
         },
       ] });
@@ -2185,7 +2183,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           giver_id: "#31",
           giver_name: "Rosalind Qureshi-Mbeki",
@@ -2264,13 +2262,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmdReady).toHaveBeenCalledWith("+quest/finish #31=tok6");
   });
 
-  it("highlights Provisions/Propellant asks with [RESTOCK] and names the local restock desk on Step 7 at Ceres", async () => {
+  it("highlights Provisions/Propellant asks with [RESTOCK] and names the local restock desk on Step 4 at Ceres", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Deliver Your Mined Ore to Market",
           next_room_entry: "room.p11_service",
           checkpoints: [
@@ -2349,7 +2347,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Deliver Your Mined Ore to Market",
           next_room_entry: "room.p11_service",
           checkpoints: [
@@ -2388,13 +2386,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("highlights Step 6 pre-expedition [RESTOCK] banner, gauges, and asks when stores are empty at Ceres", () => {
+  it("highlights Step 3 pre-expedition [RESTOCK] banner, gauges, and asks when stores are empty at Ceres", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -2450,7 +2448,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     ];
     const { container } = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
     const banner = screen.getByRole("status", { name: "active quest expedition restock" });
-    expect(banner.textContent).toContain("[RESTOCK] Step 6/7");
+    expect(banner.textContent).toContain("[RESTOCK] Step 3/7");
     expect(banner.textContent).toContain("BUY PROVISIONS");
     expect(document.body.textContent).toContain("[RESTOCK] Crew Stores");
     const firstAskRow = container.querySelector(".tcol .rows .lrow");
@@ -2459,13 +2457,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(firstAskRow?.textContent).toContain("Voyage Provisions");
   });
 
-  it("shows Step 6 pre-expedition Sailing Plan readiness strip with restock desk & Step Ashore handoff", async () => {
+  it("shows Step 3 pre-expedition Sailing Plan readiness strip with restock desk & Step Ashore handoff", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -2503,13 +2501,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("guards Step 6 Vehicle Bay modal when docked at Ceres with empty stores, flips to Plan Freeport Commons when stocked, and restores Scan on surface pads", async () => {
+  it("guards Step 3 Vehicle Bay modal when docked at Ceres with empty stores, flips to Plan Freeport Commons when stocked, and restores Scan on surface pads", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -2560,7 +2558,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const v1 = render(TacsimPortModals, { props: { app: blockedApp, onCmd: onCmdBlocked } });
     const b1 = screen.getByRole("status", { name: "active quest rig bay guidance" });
-    expect(b1.textContent).toContain("[PROVISIONS SHORT] Step 6/7");
+    expect(b1.textContent).toContain("[PROVISIONS SHORT] Step 3/7");
     expect(screen.queryByRole("button", { name: /Scan Site/i })).toBeNull();
     const strip1 = screen.getByLabelText("rig bay pre-flight readiness");
     expect(strip1.textContent).toContain("Restock provisions at Co-op Chandlery");
@@ -2590,7 +2588,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const v2 = render(TacsimPortModals, { props: { app: stockedApp, onCmd: onCmdStocked } });
     const b2 = screen.getByRole("status", { name: "active quest rig bay guidance" });
-    expect(b2.textContent).toContain("[READY TO LEAVE] Step 6/7");
+    expect(b2.textContent).toContain("[READY TO LEAVE] Step 3/7");
     const strip2 = screen.getByLabelText("rig bay pre-flight readiness");
     expect(strip2.textContent).toContain("Sail to a Ceres landing site before launching rig");
     await fireEvent.click(screen.getByRole("button", { name: /Plan: Freeport Commons/i }));
@@ -2623,13 +2621,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     v3.unmount();
   });
 
-  it("shows live pre-flight readiness, restock desk cue, and 1-click Open Exchange in NPC Talk modal during Step 6 pre-mine", async () => {
+  it("shows live pre-flight readiness, restock desk cue, and 1-click Open Exchange in NPC Talk modal during Step 3 pre-mine", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           giver_id: "#31",
           giver_name: "Rosalind Qureshi-Mbeki",
@@ -2646,7 +2644,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       completed: [],
     });
 
-    // 1. Talking to Rosalind right after Step 5 refit (0d provisions) -> [CHECK BEFORE UNDOCK] + Co-op Chandlery + Open Exchange button
+    // 1. Talking to Rosalind right after Step 2 refit (0d provisions) -> [CHECK BEFORE UNDOCK] + Co-op Chandlery + Open Exchange button
     const dryApp = makeApp(quests, "rig", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -2705,13 +2703,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     v2.unmount();
   });
 
-  it("shows Stow/mine carbon ore recovery CTAs instead of misleading Buy carbon ore in Sailing Plan when Step 7 has 0t ore stowed", async () => {
+  it("shows Stow/mine carbon ore recovery CTAs instead of misleading Buy carbon ore in Sailing Plan when Step 4 has 0t ore stowed", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Deliver Your Mined Ore to Market",
           next_room_entry: "room.p11_service",
           checkpoints: [
@@ -2751,13 +2749,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
   });
 
-  it("hides phantom Open Exchange and Step Ashore buttons on a surface landing pad during Step 6 return with 0d stores", () => {
+  it("hides phantom Open Exchange and Step Ashore buttons on a surface landing pad during Step 3 return with 0d stores", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[2],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -2806,7 +2804,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Deliver Metals to Stickney Yards",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -2831,7 +2829,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         },
       ],
     });
-    quests.trackedKey = GUIDED_TOUR_KEYS[2] ?? null;
+    quests.trackedKey = GUIDED_TOUR_KEYS[5] ?? null;
 
     const onCmd = vi.fn();
     const openQuestDialog = vi.spyOn(quests, "openQuestDialog");
@@ -2847,7 +2845,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       cargoLines: [],
     });
 
-    // 1. Exchange modal shows BOTH tracked Step 3 trade banner AND secondary [? READY HERE] banner
+    // 1. Exchange modal shows BOTH tracked Step 6 trade banner AND secondary [? READY HERE] banner
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });
     expect(screen.getByRole("status", { name: "active quest trade guidance" })).toBeTruthy();
     const secBanner = screen.getByRole("status", { name: "secondary quest ready to turn in" });
@@ -2858,26 +2856,26 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+quest/finish side.ceres_assay_receipt");
     r1.unmount();
 
-    // 2. Co-op modal (where Step 3 has no banner) falls back to secondary [QUEST READY] without borrowing Step 3/7 tag
+    // 2. Co-op modal (where Step 6 has no banner) falls back to secondary [QUEST READY] without borrowing Step 6/7 tag
     onCmd.mockClear();
     const coopApp = makeApp(quests, "coop");
     const r2 = render(TacsimPortModals, { props: { app: coopApp, onCmd } });
     const coopReady = screen.getByRole("status", { name: "active quest coop ready to turn in" });
     expect(coopReady.textContent).toContain("[QUEST READY]");
     expect(coopReady.textContent).toContain("Assay Receipt Delivery");
-    expect(coopReady.textContent).not.toContain("Step 3/7");
+    expect(coopReady.textContent).not.toContain("Step 6/7");
     await fireEvent.click(screen.getByRole("button", { name: "Open Quest Dialog" }));
     expect(openQuestDialog).toHaveBeenCalledWith("side.ceres_assay_receipt");
     r2.unmount();
   });
 
-  it("shows 1-click Clear Hold at Exchange and Refit Dray-P actions inside Ilse's NPC Talk modal during Step 5", async () => {
+  it("shows 1-click Clear Hold at Exchange and Refit Dray-P actions inside Ilse's NPC Talk modal during Step 2", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[1],
           title: "Refit to a Dray-P Prospector",
           giver_id: "#18",
           giver_name: "Ilse Oduya-Brandt",
@@ -2958,7 +2956,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
-  it("shows 1-click Co-op, Exchange buy/sell, and Sailing Plan actions in NPC Talk modal across Steps 1, 3, and 7", async () => {
+  it("shows 1-click Co-op, Exchange buy/sell, and Sailing Plan actions in NPC Talk modal across Steps 1, 4, and 6", async () => {
     const onCmd = vi.fn();
 
     // 1. Step 1 (Ilse): Open Co-op Desk (+coop) jumps straight to Co-op modal
@@ -3011,13 +3009,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(app1.tacsim.activeModal).toBe("coop");
     r1.unmount();
 
-    // 2. Step 3 at Ceres with 0t metals -> Open Exchange; with 5t metals + fuel + stores -> Sailing Plan -> Stickney Yards
+    // 2. Step 6 at Ceres with 0t metals -> Open Exchange; with 5t metals + fuel + stores -> Sailing Plan -> Stickney Yards
     const q3 = new QuestsStore();
     q3.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Metals Down the Corridor",
           giver_id: "#18",
           giver_name: "Ilse Oduya-Brandt",
@@ -3085,7 +3083,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(app3Sail.tacsim.selectedDestination).toBe("stickney");
     r3.unmount();
 
-    // 3. Step 3 arrived at Stickney Yards talking to Jonas with 5t metals -> Sell at Exchange (no bogus pre-flight check)
+    // 3. Step 6 arrived at Stickney Yards talking to Jonas with 5t metals -> Sell at Exchange (no bogus pre-flight check)
     const app3Sell = makeApp(q3, "rig", {
       cargoKg: 5_000,
       cargoMaxKg: 100_000,
@@ -3114,13 +3112,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(app3Sell.tacsim.activeModal).toBe("trade");
     r4.unmount();
 
-    // 4. Step 7 at Ceres missing mined carbon_ore -> never shows phantom Open Exchange; once stowed -> Sailing Plan -> Stickney Yards
+    // 4. Step 4 at Ceres missing mined carbon_ore -> never shows phantom Open Exchange; once stowed -> Sailing Plan -> Stickney Yards
     const q7 = new QuestsStore();
     q7.applyFrame({
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[6],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Deliver Mined Ore to Stickney Yards",
           giver_id: "#31",
           giver_name: "Rosalind Qureshi-Mbeki",
@@ -5010,7 +5008,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2]!,
+          key: GUIDED_TOUR_KEYS[5]!,
           title: "Metals Down the Corridor",
           next_step: "Sell metals at Stickney",
           checkpoints: [{ id: "deliver", title: "Deliver metals to Stickney", checked: false, live_ready: false }],
@@ -5047,7 +5045,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2]!,
+          key: GUIDED_TOUR_KEYS[5]!,
           title: "Metals Down the Corridor",
           next_step: "Sell metals at Stickney",
           checkpoints: [{ id: "deliver", title: "Deliver metals to Stickney", checked: false, live_ready: false }],

@@ -265,8 +265,6 @@ pub(crate) fn transition_allowed(
                     && old.actor == next.actor
                     && old.npc == next.npc
                     && old.passage == next.passage
-                    && old.prerequisite_receipt == next.prerequisite_receipt
-                    && old.definition == next.definition
                     && next.checks.is_empty()
                     && next.completed.is_none()
                     && next.closed.is_none()

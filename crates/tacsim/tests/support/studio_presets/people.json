@@ -357,30 +357,6 @@
               "value": "Enroll in the Belt Co-op at the Registry & Co-op Desk again"
             },
             {
-              "at": "/entries/quest.guide_02_provisions_fuel/def/title",
-              "value": "Stock the Locker and Tanks again"
-            },
-            {
-              "at": "/entries/quest.guide_02_provisions_fuel/def/checkpoints/0/title",
-              "value": "Buy at least 30 provisions at Ceres Co-op Chandlery again"
-            },
-            {
-              "at": "/entries/quest.guide_03_metals_delivery/def/title",
-              "value": "Metals Down the Corridor again"
-            },
-            {
-              "at": "/entries/quest.guide_03_metals_delivery/def/checkpoints/0/title",
-              "value": "Buy 60 tonnes of metals at Ceres and deliver them to Stickney Yards again"
-            },
-            {
-              "at": "/entries/quest.guide_04_return_haul/def/title",
-              "value": "A Return Load for Ceres again"
-            },
-            {
-              "at": "/entries/quest.guide_04_return_haul/def/checkpoints/0/title",
-              "value": "Haul 35 tonnes of industrial parts from Stickney back to Ceres again"
-            },
-            {
               "at": "/entries/quest.guide_05_refit_prospector/def/title",
               "value": "Refit the Dray for Surface Mining again"
             },
@@ -402,7 +378,31 @@
             },
             {
               "at": "/entries/quest.guide_07_sell_mined_ore/def/checkpoints/0/title",
-              "value": "Sell at least 1 tonne of carbon ore at Stickney Yards again"
+              "value": "Sell at least 1 tonne of carbon ore at the Ceres Exchange again"
+            },
+            {
+              "at": "/entries/quest.guide_02_provisions_fuel/def/title",
+              "value": "Stock the Locker and Tanks again"
+            },
+            {
+              "at": "/entries/quest.guide_02_provisions_fuel/def/checkpoints/0/title",
+              "value": "Buy at least 30 provisions at Ceres Co-op Chandlery again"
+            },
+            {
+              "at": "/entries/quest.guide_03_metals_delivery/def/title",
+              "value": "Metals Down the Corridor again"
+            },
+            {
+              "at": "/entries/quest.guide_03_metals_delivery/def/checkpoints/0/title",
+              "value": "Buy 60 tonnes of metals in one purchase at Ceres Exchange Hall again"
+            },
+            {
+              "at": "/entries/quest.guide_04_return_haul/def/title",
+              "value": "A Return Load for Ceres again"
+            },
+            {
+              "at": "/entries/quest.guide_04_return_haul/def/checkpoints/0/title",
+              "value": "Haul 20 tonnes of industrial parts from Stickney back to Ceres again"
             }
           ]
         },

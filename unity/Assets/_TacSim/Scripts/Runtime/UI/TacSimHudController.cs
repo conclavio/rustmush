@@ -8878,7 +8878,7 @@ namespace TacSim.UI
             }
 
             // Wave 174: 1-click `[ROUTE TOP-UP]` fuel & provisions banner from live sky.chart
-            // (suppressed during Step 5 Refit hold-clearing, which requires empty cargo & 0 stores)
+            // (suppressed during Step 2 Refit hold-clearing, which requires empty cargo & 0 stores)
             _hasExchangeRouteTopUpPlan = false;
             _exchangeRouteTopUpPlan = default;
             float bannerCursorTop = showBanner ? -110f : -74f;
@@ -8981,7 +8981,7 @@ namespace TacSim.UI
             if (_exchangeRouteTopUpBanner != null)
                 _exchangeRouteTopUpBanner.SetActive(_hasExchangeRouteTopUpPlan);
 
-            // Wave 172 + Wave MO: Update 1-click `[SELL CARGO]` arrival payday & bulk multi-lot liquidation banner (suppressed during Step 5 Refit hold-clearing)
+            // Wave 172 + Wave MO: Update 1-click `[SELL CARGO]` arrival payday & bulk multi-lot liquidation banner (suppressed during Step 2 Refit hold-clearing)
             _hasExchangeSellCargoOffer = false;
             _exchangeSellCargoOffer = default;
             _exchangeLiquidationOffers.Clear();
@@ -9093,7 +9093,7 @@ namespace TacSim.UI
             if (_exchangeSellCargoBanner != null)
                 _exchangeSellCargoBanner.SetActive(_hasExchangeSellCargoOffer);
 
-            // Wave 171: Update fuel-safe profitable corridor cargo loader banner (suppressed during Step 5 Refit hold-clearing)
+            // Wave 171: Update fuel-safe profitable corridor cargo loader banner (suppressed during Step 2 Refit hold-clearing)
             _hasExchangeProfitLoadPlan = false;
             _exchangeProfitLoadPlan = default;
             if (!hasRefitPrep && _boundTradeState != null && _exchangeProfitLoadBanner != null)
