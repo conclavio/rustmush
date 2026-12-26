@@ -1284,6 +1284,7 @@ impl TuiApp {
     pub fn set_manifest(&mut self, manifest: TuiManifest) {
         if self.manifest.character != manifest.character {
             self.forget_character();
+            self.quests_snap.set_ship(Default::default());
         }
         if self.room.is_none()
             && let Some(view) = manifest.room.as_ref()
@@ -1310,6 +1311,12 @@ impl TuiApp {
         says
     }
 
+    /// Reads what a rig does from a frame that came before the TUI opened, and maybe before the kept room.
+    pub(super) fn observe_rig_work(&mut self, frame: &Value) {
+        self.quests_snap
+            .observe_ship(|it| it.observe_rig_work(frame));
+    }
+
     /// Another character plays here from now on: nothing that this one read or was told stays.
     fn forget_character(&mut self) {
         self.workshop.reset();
@@ -1317,7 +1324,6 @@ impl TuiApp {
         self.avatar_modal.reset();
         self.marks = Default::default();
         self.quests_snap.room_markers.clear();
-        self.quests_snap.set_ship(Default::default());
         self.port_walk.observe_quest_markers(&[]);
         self.port_walk.observe_avatar_tints(None, HashMap::new());
         self.forget_port_feeds();
@@ -3718,7 +3724,12 @@ impl TuiApp {
                 self.forget_character();
                 self.offers.plays(&character.id);
                 self.panels.forget_ended_scene();
-                self.manifest.character = Some(sanitize(&character.name));
+                // What the rigs of this character do is told before this.
+                let name = Some(sanitize(&character.name));
+                if self.manifest.character.is_some() && self.manifest.character != name {
+                    self.quests_snap.set_ship(Default::default());
+                }
+                self.manifest.character = name;
             }
             OutputEvent::Resumed { .. } => {
                 self.workshop.reset();
@@ -4439,10 +4450,7 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => {
-                    self.mode = Mode::Input;
-                    self.prefill(&cmd);
-                }
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd),
                 QuestOverlayAction::Submit(cmd) => {
                     // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
@@ -4694,10 +4702,7 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => {
-                    self.mode = Mode::Input;
-                    self.prefill(&cmd);
-                }
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd),
                 QuestOverlayAction::Submit(cmd) => {
                     // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
@@ -5658,6 +5663,10 @@ impl TuiApp {
             // box; nothing is sent.
             KeyAction::PrefillRig(act) => {
                 let line = match self.quarry_rig() {
+                    // During a run the key that began it ends it.
+                    Some(n) if act == "mine" && self.quests_snap.ship.mines(n) => {
+                        format!("+tv/{n} mine stop")
+                    }
                     Some(n) => format!("+tv/{n} {act}"),
                     None => format!("+tv {act}"),
                 };
@@ -6325,6 +6334,16 @@ impl TuiApp {
             self.sticky = StickyMode::None;
         }
         self.line.set(text);
+    }
+
+    /// Puts the next command of a quest in the box, or says what its rig does instead.
+    fn prefill_from_quests(&mut self, cmd: &str) {
+        if let Some(why) = self.rig_busy(cmd) {
+            self.push_local_line(&why);
+            return;
+        }
+        self.mode = Mode::Input;
+        self.prefill(cmd);
     }
 
     /// Leave input mode, keeping a non-empty line as the draft when asked.

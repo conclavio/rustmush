@@ -133,16 +133,72 @@ fn each_rig_of_the_ship_where_the_player_is_has_a_bar() {
 #[test]
 fn a_terminal_that_opens_while_a_rig_works_has_its_bar() {
     let mut app = app();
-    let mut kept = ship(411, &[1]);
-    kept["tacsim"]["rigs"][0]["doing"] = scan();
+    let rig = json!({ "slot": 1, "hull": 411, "state": "out", "doing": scan() });
     app.set_manifest(TuiManifest {
-        room: Some(room(&kept)),
+        room: Some(room(&ship(411, &[1]))),
         ..TuiManifest::default()
     });
+    app.observe_rig_work(&json!({ "rig": rig }));
     // The room can be an old one, so what it says of the time counts for nothing.
     assert_eq!(words(&mut app), ["Rig 1: Scanning"]);
     hears(&mut app, PORT_TRADE_FEED, json!({ "now_ic": IC + 240 }));
     assert_eq!(words(&mut app), ["Rig 1: Scanning 0:15 left"]);
+}
+
+/// The server says what the rigs do, then who plays, and then the room.
+#[test]
+fn a_terminal_that_comes_back_keeps_what_it_was_just_told() {
+    let plays = |app: &mut TuiApp, name: &str| {
+        app.apply_event(&OutputEvent::SessionInfo {
+            character: mush_proto::ObjRef::new("#8", name),
+            account: "ann".into(),
+            connections: 1,
+        });
+        enters(app, ship(411, &[1]));
+    };
+    let mut app = landed();
+    says(&mut app, 411, 1, scan());
+    plays(&mut app, "Ben");
+    assert_eq!(words(&mut app), ["Rig 1: Scanning 0:25 left"]);
+    says(&mut app, 411, 1, mine());
+    plays(&mut app, "Ben");
+    assert_eq!(words(&mut app).len(), 1);
+    plays(&mut app, "Another");
+    assert_eq!(words(&mut app), Vec::<String>::new());
+}
+
+#[test]
+fn the_quest_dialog_does_not_offer_what_the_server_would_refuse() {
+    let mut app = landed();
+    let done = &[
+        "scan_landing_site",
+        "sound_mineral_pocket",
+        "mine_carbon_ore",
+    ];
+    hears(&mut app, QUESTS_FEED, told(MINING, done));
+    enters(&mut app, ship(411, &[1]));
+    let hold = json!({ "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] });
+    let trade = json!({ "enabled": true, "venue": "ahuna_port", "ship": { "hull_id": "#411", "stowage": hold } });
+    hears(&mut app, PORT_TRADE_FEED, trade);
+    let press = |app: &mut TuiApp, key: Key| {
+        app.leave_input(false);
+        app.quests_overlay.open_for(&app.quests_snap);
+        let shown = painted_text(app);
+        app.handle_key(key, &mut InputResult::default());
+        (shown, app.input_text())
+    };
+    let (shown, line) = press(&mut app, Key::Enter);
+    assert!(shown.contains("Enter/p: recover rig (+tv/1 recover go)"));
+    assert_eq!(line, "+tv/1 recover go");
+    says(&mut app, 411, 1, mine());
+    for key in [Key::Enter, Key::Char('p')] {
+        let (shown, line) = press(&mut app, key);
+        assert!(shown.contains("Rig 1: Mining carbon ore, cycle 2 of 4  |  t: track"));
+        assert!(!shown.contains("recover rig ("));
+        assert_eq!(line, "");
+        assert_eq!(app.mode, Mode::Nav);
+    }
+    assert!(painted_text(&mut app).contains("Rig 1: Mining, 1:10."));
 }
 
 #[test]
@@ -199,11 +255,12 @@ fn what_the_server_would_refuse_is_not_sent() {
     assert_eq!(off(&app), ["Drill", "Unload", "Recover"]);
     assert_eq!(key(&mut app, 's'), "+tv/1 scan");
     assert_eq!(key(&mut app, 'd'), "+tv/1 drive ");
-    assert_eq!(key(&mut app, 'm'), "");
-    assert!(painted_text(&mut app).contains("Rig 1: Mining, 1:10."));
+    assert_eq!(key(&mut app, 'm'), "+tv/1 mine stop");
     says(&mut app, 411, 1, scan());
     assert_eq!(off(&app), ["Scan", "Sound", "Drill", "Unload", "Recover"]);
     assert_eq!(key(&mut app, 's'), "");
+    assert_eq!(key(&mut app, 'm'), "");
+    assert!(painted_text(&mut app).contains("Rig 1: Scanning, 0:25."));
     // The keys of the bar and of the windows go the same way.
     let mut sent = InputResult::default();
     assert!(app.trigger_context_action_slot(6, &mut sent));

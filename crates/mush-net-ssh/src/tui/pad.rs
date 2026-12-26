@@ -122,11 +122,7 @@ impl QuestShip {
         if aboard {
             self.rigs.clear();
             for rig in rigs.into_iter().flatten() {
-                let slot = self.put_rig(rig);
-                // Only a room that the terminal kept from before it opened says what they do.
-                if let Some(slot) = slot.filter(|_| rig.get("doing").is_some()) {
-                    self.put_work(self.hull, slot, rig);
-                }
+                self.put_rig(rig);
             }
         }
     }
@@ -143,11 +139,11 @@ impl QuestShip {
         self.at = Some(at);
     }
 
-    fn put_rig(&mut self, rig: &Value) -> Option<u8> {
-        let slot = slot_of(rig)?;
-        let state = rig.get("state").and_then(Value::as_str).unwrap_or("bay");
-        self.rigs.insert(slot, state.to_owned());
-        Some(slot)
+    fn put_rig(&mut self, rig: &Value) {
+        if let Some(slot) = slot_of(rig) {
+            let state = rig.get("state").and_then(Value::as_str).unwrap_or("bay");
+            self.rigs.insert(slot, state.to_owned());
+        }
     }
 
     /// Reads where a rig is and what it does from a `tv.status` keyframe. The server sends one only when that changes.
@@ -157,8 +153,14 @@ impl QuestShip {
         if self.hull == 0 || hull == self.hull {
             self.put_rig(rig);
         }
+        self.observe_rig_work(data);
+    }
+
+    /// Reads only what the rig does, from a frame that can be older than the room.
+    pub fn observe_rig_work(&mut self, data: &Value) {
+        let rig = &data["rig"];
         if let Some(slot) = slot_of(rig) {
-            self.put_work(hull, slot, rig);
+            self.put_work(rig["hull"].as_u64().unwrap_or(self.hull), slot, rig);
         }
     }
 
@@ -181,12 +183,28 @@ impl QuestShip {
             .collect()
     }
 
+    /// Whether this rig is in a run.
+    #[must_use]
+    pub fn mines(&self, slot: u8) -> bool {
+        let mut rigs = self.at_work().into_iter();
+        rigs.any(|(it, doing)| it == slot && doing.kind == "mine")
+    }
+
     /// The rig that this line orders and what it does, when the server would refuse the line because of that.
     #[must_use]
     pub fn busy_for(&self, line: &str) -> Option<(u8, &RigDoing)> {
         let slot = rig_ordered(line)?;
         let mut rigs = self.at_work().into_iter();
         rigs.find(|(it, doing)| *it == slot && doing.refuses(line))
+    }
+
+    /// The words for the key that brings the rig home with this command, or what the rig does instead.
+    #[must_use]
+    pub fn recover_key(&self, command: &str) -> String {
+        match self.busy_for(command) {
+            Some((slot, doing)) => format!("Rig {slot}: {}", doing.words()),
+            None => format!("Enter/p: recover rig ({command})"),
+        }
     }
 
     /// Reads the ground around the rigs from a `site.map` frame. A map of another ore than `family` says only what the

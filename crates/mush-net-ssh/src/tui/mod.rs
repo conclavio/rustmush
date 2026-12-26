@@ -171,6 +171,11 @@ impl TuiSession {
         self.app.observe_offers(frame);
     }
 
+    /// The last `tv.status` frame of a rig that this connection got before the TUI opened.
+    pub fn rig_status(&mut self, frame: &serde_json::Value) {
+        self.app.observe_rig_work(frame);
+    }
+
     #[cfg(test)]
     pub fn offer_count(&self) -> usize {
         self.app.offer_buttons().len()

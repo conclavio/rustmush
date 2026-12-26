@@ -5021,8 +5021,8 @@ pub fn render_quest_overlay_full(
                 .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
         });
     let recover_footer = format!(
-        "Enter/p: recover rig ({})  |  t: track  |  x: abandon  |  Tab: tab  |  Esc: close",
-        snap.recover_command()
+        "{}  |  t: track  |  x: abandon  |  Tab: tab  |  Esc: close",
+        snap.ship.recover_key(snap.recover_command())
     );
     let footer = match state.tab {
         QuestTab::Active if selected_recover_rig => recover_footer.as_str(),
