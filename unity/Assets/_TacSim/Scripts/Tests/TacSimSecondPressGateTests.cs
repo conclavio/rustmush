@@ -8,6 +8,7 @@ using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace TacSim.Tests
@@ -52,6 +53,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(row["says"].IsNull ? null : row.Str("says"), TacSimServerAct.Of(row.Str("line"))?.Says, row.Str("line"));
         }
 
+        private List<string> Callouts() =>
+            _coord.Hud.GetComponentsInChildren<Text>().Where(text => text.name.StartsWith("Callout_")).Select(text => text.text).ToList();
+
         [Test]
         public void EveryActOfTheListTakesTwoPressesAndGoesOutOnce()
         {
@@ -62,7 +66,7 @@ namespace TacSim.Tests
                 _out.Clear();
                 _coord.ExecutePlayerCommand(line);
                 Assert.IsEmpty(_out, line);
-                StringAssert.Contains(act.Says, _coord.Hud.FloatingCallouts.LastShownText);
+                Assert.IsTrue(Callouts().Exists(text => text.Contains(act.Says)), line);
                 _coord.ExecutePlayerCommand(line);
                 CollectionAssert.AreEqual(new[] { line }, _out);
                 _coord.ExecutePlayerCommand(line);
@@ -91,12 +95,13 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+market/accept 4" }, _out, "once");
         }
 
-        [Test]
-        public void WhatThePlayerTypedGoesOutAtOnce()
+        [TestCase("+market/accept 4")]
+        [TestCase("+ship/undock ceres")]
+        public void WhatThePlayerTypedGoesOutAtOnce(string line)
         {
-            TacSimSecondPress.LetGo("+market/accept 4");
-            _coord.ExecutePlayerCommand("+market/accept 4");
-            CollectionAssert.AreEqual(new[] { "+market/accept 4" }, _out);
+            TacSimSecondPress.LetGo(line);
+            _coord.ExecutePlayerCommand(line);
+            CollectionAssert.AreEqual(new[] { line }, _out);
         }
 
         /// <summary>A line that goes to the socket by itself would not meet the second press.</summary>

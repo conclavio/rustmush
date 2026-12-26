@@ -16,6 +16,42 @@ namespace TacSim.World
         public readonly List<(string Id, string Label)> Via = new List<(string, string)>();
     }
 
+    /// <summary>A voyage that a line begins, or that a plan has as its first departure.</summary>
+    public sealed class TacSimDeparting
+    {
+        public string To = string.Empty;
+        /// <summary>The way that it takes, or null for the fastest.</summary>
+        public string Via;
+        public int Throttle = 1000;
+        /// <summary>It leaves at an hour of its own, so nobody can say when she arrives.</summary>
+        public bool HasHour;
+        /// <summary>It goes on the sailing plan, and does not take her out now.</summary>
+        public bool Filed;
+        /// <summary>Of a plan: the name of the port, and whether it is the first order.</summary>
+        public string Name = string.Empty;
+        public bool First;
+
+        /// <summary>The voyage of `+ship/undock`, `+ship/lift` or `+ship/order depart`, or null for any other line.</summary>
+        public static TacSimDeparting Of(string line)
+        {
+            var words = (line ?? string.Empty).ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+            bool filed = words.Count > 1 && words[0] == "+ship/order" && words[1] == "depart";
+            if (!filed && (words.Count == 0 || (words[0] != "+ship/undock" && words[0] != "+ship/lift"))) return null;
+            words.RemoveRange(0, filed ? 2 : 1);
+            string After(string key) => words.Find(word => word.StartsWith(key, StringComparison.Ordinal))?.Substring(key.Length);
+            string to = words.Find(word => word.IndexOf('=') < 0);
+            if (to == null) return null;
+            return new TacSimDeparting
+            {
+                To = to,
+                Via = After("via="),
+                Throttle = int.TryParse(After("throttle="), NumberStyles.None, CultureInfo.InvariantCulture, out int throttle) ? throttle : 1000,
+                HasHour = !string.IsNullOrEmpty(After("at=")),
+                Filed = filed
+            };
+        }
+    }
+
     /// <summary>
     /// Choosing a passage (doc 53 unit CL.34), from `port.passage`. The server works out the burn, the stores and the time
     /// for the player's own ship at the load that she has, and says whether she can leave. This only puts it into words. Its
@@ -41,6 +77,7 @@ namespace TacSim.World
         public int? TankT, TankNeededT, TankShortT, StoresDays, StoresNeededDays, StoresShortDays;
         /// <summary>The leg itself, for its cost and its length.</summary>
         public int? BurnT, CrewDays;
+        public long? IcSecs;
         public string DutyText = string.Empty;
         public string ToName = string.Empty;
 
@@ -54,6 +91,26 @@ namespace TacSim.World
             TankShortT > 0 ? $"+{TankShortT} t fuel" : string.Empty,
             StoresShortDays > 0 ? $"+{StoresShortDays} d provisions" : string.Empty
         }.Where(part => part.Length > 0));
+
+        /// <summary>
+        /// What a player reads before the second press of a departure (Q-53-7, the owner's ruling of 2026-12-26): where she
+        /// goes, how long it takes, when she is there, and what it takes. The second press matches the command and not these
+        /// figures. Nothing while the port or the time is unknown, and the question never waits for it.
+        /// </summary>
+        public string LeavingWords(DateTime nowUtc, bool hasHour)
+        {
+            if (ToName.Length == 0 || Time.Length == 0) return string.Empty;
+            var there = nowUtc.AddSeconds(IcSecs.Value / (double)TacSim.UI.TacSimVoidOffer.IcRate);
+            int days = (there.Date - nowUtc.Date).Days;
+            string day = days <= 0 ? "today" : days == 1 ? "tomorrow" : $"in {days} days";
+            var takes = new List<string>();
+            if (BurnT.HasValue && TankT.HasValue) takes.Add($"{BurnT} of {TankT} t of fuel");
+            if (CrewDays.HasValue && StoresDays.HasValue) takes.Add($"{CrewDays} of {StoresDays} d of provisions");
+            return $"{ToName}: {Time}" +
+                   (hasHour ? "." : $", there about {there.ToString("HH:mm", CultureInfo.InvariantCulture)} UTC {day}.") +
+                   (takes.Count > 0 ? $" Takes {string.Join(" and ", takes)}." : string.Empty) +
+                   (DutyText.Length > 0 ? $" Duty about {DutyText}." : string.Empty);
+        }
 
         internal static TacSimPassage Read(PortSectionView view)
         {
@@ -89,6 +146,7 @@ namespace TacSim.World
             if (row["total_ic_secs"].IsNumber)
             {
                 long secs = row.Long("total_ic_secs");
+                it.IcSecs = secs;
                 it.Time = $"{(secs / 86_400.0).ToString("0.0", CultureInfo.InvariantCulture)} IC days, {TacSimTradeAndShipState.FormatRealTransitDuration(secs)}";
             }
             var fits = row["throttle_that_fits"];
@@ -213,6 +271,15 @@ namespace TacSim.World
 
         /// <summary>The voyage at full throttle by the fastest way, as a trade run files it.</summary>
         internal TacSimPassage AtFullThrottle(string port) => View(port, null, 1000).Passage;
+
+        /// <summary>
+        /// The line of figures under the question before <paramref name="voyage"/>, or nothing. A departure for the plan has them
+        /// only when it is the next one, since those of this berth would be of another leg. Reading it also asks for it.
+        /// </summary>
+        internal string Leaving(TacSimDeparting voyage, bool leavesNext) =>
+            voyage == null || _trade.HasPassage || (voyage.Filed && !leavesNext)
+                ? string.Empty
+                : View(voyage.To, voyage.Via, voyage.Throttle).Passage.LeavingWords(DateTime.UtcNow, voyage.HasHour);
 
         /// <summary>The command for the voyage that <see cref="To"/> tells of. A window without a ship has none picked.</summary>
         public static string Command(TacSimTradeAndShipState trade, string verb, string port) => trade?.Passages.Command(verb, port) ?? $"{verb} {port}";

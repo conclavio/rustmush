@@ -70,6 +70,14 @@ namespace TacSim.Tests
                 var says = one["says"];
                 var it = TacSimPlanAnswer.Read(TacSimPassageTests.Sampled(one));
                 Assert.AreEqual((says.Bool("good"), says.Bool("spends"), says.Bool("filed")), (it.Good, it.Spends, it.Filed), name);
+                Assert.AreEqual((says.Bool("asks"), says.Bool("departs")), (it.Asks, it.Departs), name);
+                var leaves = says["leaves"];
+                Assert.AreEqual(leaves.IsNull, it.Leaves == null, name);
+                if (it.Leaves != null)
+                {
+                    Assert.AreEqual((leaves.Str("to"), leaves["via"].IsNull ? null : leaves.Str("via"), leaves["throttle"].IsNull ? 1000 : leaves.Int("throttle")), (it.Leaves.To, it.Leaves.Via, it.Leaves.Throttle), name);
+                    Assert.AreEqual((leaves.Bool("hasHour"), leaves.Bool("filed"), leaves.Str("name"), leaves.Bool("first")), (it.Leaves.HasHour, it.Leaves.Filed, it.Leaves.Name, it.Leaves.First), name);
+                }
                 Assert.AreEqual((says.Long("rev"), says.Str("from")), (it.Rev, it.From), name);
                 Assert.AreEqual(says.Str("summary"), it.Summary, name);
                 if (says["rows"].IsArray)
@@ -96,11 +104,24 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void FilesAPlanThatBuysNothing_AsSoonAsTheCheckIsGood()
+        public void FilesAPlanThatNeitherBuysNorDeparts_AsSoonAsTheCheckIsGood()
+        {
+            _draft.Start("Stop", new[] { "+ship/order stop" });
+            _draft.Observe(AnswerTo(_sent[0], "plain", null));
+            CollectionAssert.AreEqual(new[] { "+ship/order check stop", "+ship/order file rev=4 stop" }, _sent);
+        }
+
+        [Test]
+        public void HoldsADepartureThatCostsNothing_UntilTheSecondPress()
         {
             _draft.Start("Leave", new[] { "+ship/order depart ceres" });
-            _draft.Observe(AnswerTo(_sent[0], "plain", null));
-            CollectionAssert.AreEqual(new[] { "+ship/order check depart ceres", "+ship/order file rev=4 depart ceres" }, _sent);
+            _draft.Observe(AnswerTo(_sent[0], "ending"));
+            Assert.AreEqual(1, _sent.Count);
+            Assert.AreEqual((true, "She leaves by herself when it is due, also while you are logged off."), (_draft.CanFile, _draft.Words));
+            Assert.AreEqual("Confirm Departure", _draft.Cards(string.Empty)[0].Acts[0].Label);
+            _draft.File();
+            _draft.File();
+            CollectionAssert.AreEqual(new[] { "+ship/order file rev=4 from=stickney depart ceres" }, _sent.Skip(1));
         }
 
         [Test]
@@ -141,7 +162,7 @@ namespace TacSim.Tests
         public void DoesNotFileAPlanAgainByItself_WhenTheAnswerToItWasLost()
         {
             string mayBeFiled = File.Str("may_be_filed");
-            _draft.Start("Loop", new[] { "+ship/order depart ceres" });
+            _draft.Start("Loop", new[] { "+ship/order stop" });
             _draft.Observe(AnswerTo(_sent.Last(), "plain"));
             NoAnswerComes();
             for (int i = 0; i < 2; i++)
@@ -152,7 +173,7 @@ namespace TacSim.Tests
                 Assert.AreEqual((true, mayBeFiled + " It buys nothing."), (_draft.CanFile, _draft.Words));
             }
             _draft.File();
-            Assert.AreEqual("+ship/order file rev=5 from=stickney depart ceres", _sent.Last());
+            Assert.AreEqual("+ship/order file rev=5 from=stickney stop", _sent.Last());
             _draft.Observe(AnswerTo(_sent.Last(), rev: 6));
             Assert.AreEqual("Filed on the sailing plan.", _draft.Words);
         }
@@ -199,12 +220,12 @@ namespace TacSim.Tests
         [Test]
         public void FilesItAfterAll_WhenThePlanIsStillTheOneThatItWasMadeFor()
         {
-            _draft.Start("Loop", new[] { "+ship/order depart ceres" });
+            _draft.Start("Loop", new[] { "+ship/order stop" });
             _draft.Observe(AnswerTo(_sent.Last(), "plain"));
             NoAnswerComes();
             _draft.Check();
             _draft.Observe(AnswerTo(_sent.Last(), "plain"));
-            Assert.AreEqual((TacSimPlanDraft.Stage.Filing, "+ship/order file rev=4 from=stickney depart ceres"), (_draft.State, _sent.Last()));
+            Assert.AreEqual((TacSimPlanDraft.Stage.Filing, "+ship/order file rev=4 from=stickney stop"), (_draft.State, _sent.Last()));
         }
 
         [Test]

@@ -70,6 +70,30 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void SaysBeforeSheLeaves_WhatTheVoyageTakes()
+        {
+            var cases = Words("passage.json")["cases"].AsArray().Where(one => one.ContainsKey("leaves")).ToList();
+            Assert.Greater(cases.Count, 5);
+            foreach (var one in cases)
+            {
+                var now = System.DateTimeOffset.FromUnixTimeSeconds(one.Long("now_utc")).UtcDateTime;
+                Assert.AreEqual(one.Str("leaves"), Read(Sampled(one)).LeavingWords(now, one.Bool("has_hour")), one.Str("name"));
+            }
+        }
+
+        [Test]
+        public void KnowsTheVoyageThatALineBegins()
+        {
+            (string, string, int, bool, bool)? Of(string line) =>
+                TacSimDeparting.Of(line) is TacSimDeparting it ? (it.To, it.Via, it.Throttle, it.HasHour, it.Filed) : ((string, string, int, bool, bool)?)null;
+            Assert.AreEqual(("ceres", (string)null, 1000, false, false), Of("+ship/undock ceres"));
+            Assert.AreEqual(("ceres", "kirkwood", 750, false, false), Of(" +SHIP/LIFT Ceres via=kirkwood throttle=750"));
+            Assert.AreEqual(("ceres", (string)null, 1000, true, true), Of("+ship/order depart ceres at=daily 20:00"));
+            foreach (string line in new[] { "+ship/undock", "+ship/plan ceres", "+ship/order skip 2", "+ship/order depart", "+helm/autopilot ceres", "" })
+                Assert.IsNull(Of(line), line);
+        }
+
+        [Test]
         public void HoldsBackTheLegHomeFromAMiningSite_AsTheServerCountsIt()
         {
             var frame = RecordedPortServer.Sample("port_passage_site.json");

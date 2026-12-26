@@ -104,11 +104,20 @@ namespace TacSim.UI
             if (Number(filed, "forecasts_from_utc") is long from && now.IsNumber) ForecastsInSecs = Math.Max(1L, from - now.AsLong());
             var rows = TacSimFeedWords.Rows(filed["steps"]);
             for (int i = 0; i < rows.Count; i++)
-                Steps.Add(ReadStep(filed, rows[i], i > 0 ? rows[i - 1] : null, i + 1 < rows.Count ? rows[i + 1] : null, now));
+                Steps.Add(ReadStep(filed, rows, i, now));
         }
 
-        private static TacSimSailingStep ReadStep(JsonNode filed, JsonNode row, JsonNode before, JsonNode after, JsonNode now)
+        /// <summary>Whether a new departure would begin at this berth: the plan was read, and none is on it yet.</summary>
+        internal bool LeavesNext => Free.HasValue && !Steps.Exists(step => step.What.Str("kind") == "depart");
+
+        /// <summary>What a move does that puts <paramref name="row"/> first, or nothing when it is no departure.</summary>
+        private static string LeavesFirst(JsonNode row) =>
+            row["what"].Str("kind") == "depart" ? $"puts \"{Said(row, "summary", Unknown)}\" first, and she leaves when it is due" : null;
+
+        private static TacSimSailingStep ReadStep(JsonNode filed, List<JsonNode> rows, int at, JsonNode now)
         {
+            var row = rows[at];
+            JsonNode before = at > 0 ? rows[at - 1] : null, after = at + 1 < rows.Count ? rows[at + 1] : null;
             string id = Said(row, "id"), summary = Said(row, "summary", Unknown), state = Said(row, "state");
             var next = filed["next_due"];
             bool isNext = row["id"].IsNumber && next["step_id"].IsNumber && row.Long("id") == next.Long("step_id");
@@ -125,8 +134,9 @@ namespace TacSim.UI
                 Told = forecast["units"].IsNumber ? new PricedUnits(Number(forecast, "unit_price_minor") ?? 0L, (int)forecast.Long("units")) : (PricedUnits?)null
             };
             var move = PortGateButton.From(row, "can_move");
-            step.Acts.Add(Act("Up", move, MoveTo(row, before)));
-            step.Acts.Add(Act("Down", move, MoveTo(row, after)));
+            // Only a move that puts a departure first asks.
+            step.Acts.Add(Act("Up", move, MoveTo(row, before), at == 1 ? LeavesFirst(row) : null));
+            step.Acts.Add(Act("Down", move, MoveTo(row, after), at == 0 && after != null ? LeavesFirst(after) : null));
             step.Acts.Add(Act("Skip", PortGateButton.From(row, "can_skip"), $"+ship/order skip {id}"));
             step.Acts.Add(Act("Strike", PortGateButton.From(row, "can_strike"), $"+ship/order del {id}", $"strikes \"{summary}\""));
             return step;
