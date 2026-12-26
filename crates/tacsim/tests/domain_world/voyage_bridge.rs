@@ -112,6 +112,22 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     for submit in drain(&mut rig.tw) {
         land(&mut rig, &submit).expect("the passage's burn lands");
     }
+    // A second decouple leaves her where the cockpit drew her, and not back near Ceres.
+    let later = ic_now(&rig.tw) + 21_600;
+    let _ = to_ic(&mut rig, later);
+    let frame = query_space_panel(&mut rig.tw, captain, tacsim::space::SPACE_COCKPIT_FEED);
+    let drawn = km_from(&frame, "ceres");
+    assert!(drawn > 1_000_000.0, "she is far from Ceres: {drawn}");
+    let events = rig.tw.run(captain, "+helm/decouple");
+    told(&events, captain, "free_flight", &adrift);
+    let frame = last_cockpit_frame(&events, captain).expect("a frame");
+    let left = km_from(&frame, "ceres");
+    assert!((left - drawn).abs() < 2.0, "{drawn} became {left}");
+    let events = rig.tw.run(captain, "+helm/autopilot stickney");
+    told(&events, captain, "passage", &bound);
+    for submit in drain(&mut rig.tw) {
+        land(&mut rig, &submit).expect("the passage's burn lands");
+    }
     // Staff send her to the Moon: the autopilot's port is the new one at once.
     let luna = port_map(&rig.tw, "luna_port").host.expect("its host");
     let divert = format!("@journey/divert #{}=to_luna #{luna}:600", hull.0);
@@ -163,6 +179,34 @@ fn km_from(frame: &serde_json::Value, body: &str) -> f64 {
     let bodies = frame["bodies"].as_array().expect("the sky");
     let row = bodies.iter().find(|row| row["id"] == body);
     row.expect("the body")["distance_km"].as_f64().expect("km")
+}
+
+/// **A hop between Ceres and one of her sites stays at Ceres**: the site has a name of its own, which
+/// is not the name of its body.
+#[test]
+fn a_hop_from_a_site_of_ceres_is_drawn_at_ceres() {
+    let mut rig = stocked_with(Roster::default());
+    let (captain, row) = chartered(&mut rig, "Captain", 1);
+    let hull = ObjId(row.hull);
+    let vault = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, vault, "propellant", 54, LotId(903));
+    seed_pool(&mut rig, vault, "provisions", 60, LotId(904));
+    set_rate(&mut rig.tw, 24);
+    board(&mut rig, captain);
+    for port in ["kerwan", "ceres"] {
+        let (out, queued) = undock(&mut rig, captain, &format!("+ship/undock {port}"));
+        assert!(out.contains("Clearance filed for "), "{out}");
+        land_all(&mut rig, &queued);
+        let events = fire_quietly(&mut rig);
+        let frame = last_cockpit_frame(&events, captain).expect("a frame at the launch");
+        assert_eq!(frame["mode"], serde_json::json!("passage"));
+        // At Ceres herself the feed tells this fixed distance.
+        assert_eq!(km_from(&frame, "ceres"), 4_500.0, "to {port}");
+        let arrival = journey(&rig.tw, hull)
+            .and_then(|journey| journey.arrival_at())
+            .expect("an arrival");
+        let _ = to_ic(&mut rig, arrival);
+    }
 }
 
 /// **The bridge shows the speed that the time of arrival is made of**, and the crew is told of it all

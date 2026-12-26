@@ -1087,6 +1087,57 @@ fn resolve_sky_body_pos_km(w: &World, slug: &str, now_ic: i64) -> Option<[i64; 3
     Some([p.x, p.y, p.z])
 }
 
+/// The leg of her plan that a hull on a passage flies: its two ends (heliocentric km), how much of
+/// it she has made, and the seconds that it takes.
+struct FlownLeg {
+    from_km: [i64; 3],
+    to_km: [i64; 3],
+    made: f64,
+    secs: i64,
+}
+
+/// The leg that `hull` flies on `journey`: the cockpit draws her on it, and a decouple leaves her
+/// on it. `None` when she flies no plan ([`crate::port::voyage::passage_motion`]).
+fn flown_leg(w: &World, hull: ObjId, journey: &mush_sim::CarrierJourney) -> Option<FlownLeg> {
+    let now_ic = w.world_ic_now().at;
+    let (departed, motion) = crate::port::voyage::passage_motion(w, hull, journey)?;
+    let legs = &departed.plan.as_ref()?.legs;
+    let leg = legs.get(motion.leg)?;
+    let from_km = match motion.leg.checked_sub(1) {
+        Some(before) => resolve_sky_body_pos_km(w, legs.get(before)?.body.as_str(), now_ic)?,
+        None => match departed.from_km {
+            Some(from_km) => from_km,
+            None => host_pos_km(w, journey.route().endpoints().0, now_ic)?,
+        },
+    };
+    Some(FlownLeg {
+        from_km,
+        to_km: resolve_sky_body_pos_km(w, leg.body.as_str(), now_ic)?,
+        made: motion.made,
+        secs: i64::from(leg.secs.max(1)),
+    })
+}
+
+/// Where the body of the lane place with host `host` is. The name of a place need not name its body.
+fn host_pos_km(w: &World, host: ObjId, now_ic: i64) -> Option<[i64; 3]> {
+    let lane = mush_core::CanonicalId::new(crate::definitions::content::LANE_PACK).ok()?;
+    let version = w
+        .module_state::<crate::store::TacsimStore>()?
+        .applied_in(w, &lane)?;
+    let (sky, pack) = crate::port::voyage::lane_sky_of(w, version).ok()?;
+    let place = crate::port::voyage::place_id_of(w, host)?;
+    let body = crate::port::passage::body_or_place_of(&sky, pack, &place).ok()?;
+    let p = sky.position_km(&body, now_ic)?;
+    Some([p.x, p.y, p.z])
+}
+
+/// The point `part` (`0.0..=1.0`) of the way from `from_km` to `to_km`.
+fn point_between(from_km: [i64; 3], to_km: [i64; 3], part: f64) -> [i64; 3] {
+    std::array::from_fn(|axis| {
+        from_km[axis] + ((to_km[axis] - from_km[axis]) as f64 * part).round() as i64
+    })
+}
+
 fn build_tier1_space_panel_payloads(
     w: &World,
     hull: ObjId,
@@ -1139,37 +1190,18 @@ fn build_tier1_space_panel_payloads(
         })
     {
         let (origin_host, dest_host) = journey.route().endpoints();
-        let origin_name = display_name(w, origin_host);
         let dest_name = display_name(w, dest_host);
-        let flown = crate::port::voyage::passage_motion(w, hull, journey);
-        let motion = flown.map(|(_, motion)| motion);
-        // She is on the line between the two ends of her leg.
-        let leg_ends = flown.and_then(|(departed, motion)| {
-            let legs = &departed.plan.as_ref()?.legs;
-            let end_km =
-                |leg: usize| resolve_sky_body_pos_km(w, legs.get(leg)?.body.as_str(), now_ic);
-            let start = match motion.leg.checked_sub(1) {
-                Some(before) => end_km(before),
-                None => departed
-                    .from_km
-                    .or_else(|| resolve_sky_body_pos_km(w, &origin_name, now_ic)),
-            };
-            Some((start?, end_km(motion.leg)?, motion.made))
-        });
-        // Without a plan nobody knows her speed. The legs behind her still tell where she is.
-        let (p0, p1, t) = leg_ends.unwrap_or_else(|| {
-            let end_km = |name: &str| resolve_sky_body_pos_km(w, name, now_ic);
-            (
-                end_km(&origin_name).unwrap_or([414_000_000, 0, 0]),
-                end_km(&dest_name).unwrap_or([228_000_000, 0, 0]),
+        let motion =
+            crate::port::voyage::passage_motion(w, hull, journey).map(|(_, motion)| motion);
+        let pos_km = match flown_leg(w, hull, journey) {
+            Some(leg) => point_between(leg.from_km, leg.to_km, leg.made),
+            // Without a plan nobody knows her speed. The legs behind her still tell where she is.
+            None => point_between(
+                host_pos_km(w, origin_host, now_ic).unwrap_or([414_000_000, 0, 0]),
+                host_pos_km(w, dest_host, now_ic).unwrap_or([228_000_000, 0, 0]),
                 f64::from(journey.cursor()) / journey.route().legs().len().max(1) as f64,
-            )
-        });
-        let pos_km = [
-            p0[0] + (((p1[0] - p0[0]) as f64) * t) as i64,
-            p0[1] + (((p1[1] - p0[1]) as f64) * t) as i64,
-            p0[2] + (((p1[2] - p0[2]) as f64) * t) as i64,
-        ];
+            ),
+        };
         // A wreck lies where her journey stopped, with her drive dead.
         let (mode, speed_mps) = if journey.state().is_under_way() {
             passage_thrust_permille = motion.map_or(0, |motion| motion.thrust_permille);
@@ -3306,20 +3338,10 @@ fn decouple_carrier_into_free_flight(
         .unwrap_or_else(|_| origin_place.clone());
     let target_body = crate::port::passage::body_or_place_of(&sky, pack, &target_place)
         .unwrap_or_else(|_| target_place.clone());
-    let p0 = sky
-        .position_km(&origin_body, now.at)
-        .unwrap_or(crate::sky::PosKm {
-            x: 414_000_000,
-            y: 0,
-            z: 0,
-        });
-    let p1 = sky
-        .position_km(&target_body, now.at)
-        .unwrap_or(crate::sky::PosKm {
-            x: 227_940_000,
-            y: 0,
-            z: 0,
-        });
+    let body_km = |body: &mush_core::CanonicalId, or_km: [i64; 3]| {
+        sky.position_km(body, now.at)
+            .map_or(or_km, |p| [p.x, p.y, p.z])
+    };
     let [vx0, vy0, vz0] = sky
         .velocity_mps(&origin_body, now.at)
         .unwrap_or([0, 17_900, 0]);
@@ -3344,36 +3366,39 @@ fn decouple_carrier_into_free_flight(
     };
     let elapsed_s = now.at.saturating_sub(leg_start_ic).max(0);
     let remaining_s = leg_s.saturating_sub(elapsed_s).max(0);
-    let (pos_km, vel_mps) = if remaining_s <= 120 {
-        (
-            [p1.x, p1.y, p1.z],
-            [i64::from(vx1), i64::from(vy1), i64::from(vz1)],
-        )
+    // She leaves the corridor where the cockpit draws her. Without a plan the time tells where she is.
+    let flown = flown_leg(ctx.w, hull, &journey).unwrap_or_else(|| FlownLeg {
+        from_km: body_km(&origin_body, [414_000_000, 0, 0]),
+        to_km: body_km(&target_body, [227_940_000, 0, 0]),
+        made: if remaining_s <= 120 {
+            1.0
+        } else {
+            (elapsed_s as f64 / leg_s as f64).clamp(0.0, 0.95)
+        },
+        secs: leg_s,
+    });
+    // In the last two minutes she is at the port, where a collar can take her.
+    let at_port = journey
+        .arrival_at()
+        .is_some_and(|at| at.saturating_sub(now.at) <= 120);
+    let made = if at_port { 1.0 } else { flown.made };
+    let pos_km = point_between(flown.from_km, flown.to_km, made);
+    let vel_mps = if remaining_s <= 120 {
+        [i64::from(vx1), i64::from(vy1), i64::from(vz1)]
     } else if elapsed_s == 0 {
         // P2-TSW-11: at zero elapsed time, keep the ship at the departure body with its orbital
         // velocity rather than jumping 15% down the leg while granting 100% prepaid credit.
-        (
-            [p0.x, p0.y, p0.z],
-            [i64::from(vx0), i64::from(vy0), i64::from(vz0)],
-        )
+        [i64::from(vx0), i64::from(vy0), i64::from(vz0)]
     } else {
-        let frac = ((elapsed_s as f64) / (leg_s as f64)).clamp(0.0, 0.95);
-        let p = [
-            p0.x + (((p1.x - p0.x) as f64) * frac).round() as i64,
-            p0.y + (((p1.y - p0.y) as f64) * frac).round() as i64,
-            p0.z + (((p1.z - p0.z) as f64) * frac).round() as i64,
-        ];
-        let chord_vel_mps = [
-            ((i128::from(p1.x) - i128::from(p0.x)) * 1_000 / i128::from(leg_s)) as i64,
-            ((i128::from(p1.y) - i128::from(p0.y)) * 1_000 / i128::from(leg_s)) as i64,
-            ((i128::from(p1.z) - i128::from(p0.z)) * 1_000 / i128::from(leg_s)) as i64,
-        ];
-        let v = [
-            i64::from(vx0).saturating_add(chord_vel_mps[0] / 4),
-            i64::from(vy0).saturating_add(chord_vel_mps[1] / 4),
-            i64::from(vz0).saturating_add(chord_vel_mps[2] / 4),
-        ];
-        (p, v)
+        let along_mps = |axis: usize| {
+            let way_km = i128::from(flown.to_km[axis]) - i128::from(flown.from_km[axis]);
+            (way_km * 1_000 / i128::from(flown.secs)) as i64 / 4
+        };
+        [
+            i64::from(vx0).saturating_add(along_mps(0)),
+            i64::from(vy0).saturating_add(along_mps(1)),
+            i64::from(vz0).saturating_add(along_mps(2)),
+        ]
     };
 
     let total_journey_s = journey
