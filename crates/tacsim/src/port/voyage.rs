@@ -459,6 +459,10 @@ pub const NOTHING_BURNED: &str = " Nothing was burned.";
 pub const NOTHING_WRITTEN: &str = "Nothing was written.";
 /// **Doc 20 cut SM.2**: the arrival at a site, aboard (§1 beat 3): `{name}`, `{port}`.
 pub const SETTLES: &str = "{name} settles onto the pad at {port}.";
+/// After it aboard, with a rig in the bay that can scan: `{n}`, its slot.
+pub const SETTLES_RIG: &str = " Rig {n} is in the bay: +tv/{n} scan go sends it to work.";
+/// After it aboard a ship whose bay is empty.
+pub const SETTLES_NO_RIG: &str = " No rig is in the bay, so there is nothing to work here.";
 /// The arrival at a site for an absent tenant: `{hhmm}`, `{name}`, `{port}`. With the
 /// stores line it is the once-per-stay short-rations notice (decision 8).
 pub const SETTLED_NOTICE: &str = "{hhmm} UTC {name} settled on the pad at {port}.";
@@ -1033,6 +1037,27 @@ pub(crate) fn boundary_line(
     )
 }
 
+/// What a ship that lands at a site has to work with: her first rig, or an empty bay. Nothing for a
+/// ship without a bay, and for one whose vehicles carry no scanner.
+fn rig_tail(w: &World, hull: ObjId) -> String {
+    let Some(view) = hull_view(w, hull).filter(|view| view.bay().is_some()) else {
+        return String::new();
+    };
+    let mut aboard = crate::port::tv::live_on_hull(w, hull);
+    aboard.retain(|rig| crate::port::tv::in_bay_of(w, &view, rig.tv));
+    if aboard.is_empty() {
+        return SETTLES_NO_RIG.to_owned();
+    }
+    aboard
+        .iter()
+        .filter(|rig| crate::surface::act::rig_scanner_id(w, rig.tv).is_some())
+        .map(|rig| rig.slot)
+        .min()
+        .map_or_else(String::new, |slot| {
+            SETTLES_RIG.replace("{n}", &slot.to_string())
+        })
+}
+
 /// [`DOCKS`] and [`ARRIVAL_NOTICE`] (without its time) for a hull's arrival: the
 /// destination port's name and its gallery.
 #[must_use]
@@ -1070,8 +1095,9 @@ pub(crate) fn arrival_lines(w: &World, journey: &mush_sim::CarrierJourney) -> (S
         };
         let tail = stores.map_or_else(String::new, |line| format!(" {line}"));
         let settles = format!(
-            "{}{tail}",
-            SETTLES.replace("{name}", &name).replace("{port}", &port)
+            "{}{tail}{}",
+            SETTLES.replace("{name}", &name).replace("{port}", &port),
+            rig_tail(w, hull)
         );
         let notice = format!(
             "{}{tail}",

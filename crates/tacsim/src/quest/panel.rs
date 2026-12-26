@@ -252,13 +252,22 @@ pub(super) fn guided_first(a: &QuestDef, b: &QuestDef) -> std::cmp::Ordering {
 const GUIDED_ENROLL: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
 const GUIDED_METALS: &str = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
 const GUIDED_ORE_SALE: &str = "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore";
+/// The fit-out of the tour, and the mining step that it leads to.
+const GUIDED_PREFLIGHT: &str = "tacsim.quests.guided_onboarding/quest.guide_08_preflight";
+const GUIDED_MINING: &str = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining";
 
 /// Returns `true` when an optional Ceres side quest should stay hidden from
 /// the `!` marks and the graphical `available` offer list until a pilot has
-/// finished the guided step that teaches what it asks for.
+/// finished the guided step that teaches what it asks for, and when the guided
+/// fit-out should: a pilot who holds or has done the mining step is past it.
 /// Direct CLI `+quest/offer` commands remain available for experienced pilots
 /// and integration suites.
 pub(super) fn suppressed_for_new_player_focus(def: &QuestDef, own: &[QuestRecord]) -> bool {
+    if def.key == GUIDED_PREFLIGHT {
+        return own
+            .iter()
+            .any(|r| r.key.source == GUIDED_MINING && r.closed.is_none());
+    }
     if def.is_guided() {
         return false;
     }
@@ -292,6 +301,15 @@ fn offers_here(
                 .map(move |basis| (npc, basis))
         })
         .collect()
+}
+
+/// What a checkpoint asks for, as data. A person's object number stays out: the feed names people.
+fn objective_json(objective: &Objective) -> Value {
+    let mut value = serde_json::to_value(objective).unwrap_or(Value::Null);
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("npc");
+    }
+    value
 }
 
 fn reward_summary_for(w: &World, def: &QuestDef, turn_in: ObjId) -> String {
@@ -369,6 +387,7 @@ fn build_quests_payload(
                 "id": cp.id,
                 "title": cp.title,
                 "instructions": cp.instructions,
+                "objective": objective_json(&cp.objective),
                 "room_entry": cp.room_entry,
                 "room_name": cp_room_name,
                 "checked": checked,
@@ -400,7 +419,8 @@ fn build_quests_payload(
         row.key.source.hash(&mut fp_hasher);
         row.revision.hash(&mut fp_hasher);
         next_step.hash(&mut fp_hasher);
-        next_objective_ready.hash(&mut fp_hasher);
+        // Every objective: one that is met out of order moves no other field.
+        met.hash(&mut fp_hasher);
         can_check_now.hash(&mut fp_hasher);
         can_finish_now.hash(&mut fp_hasher);
 
@@ -462,6 +482,7 @@ fn build_quests_payload(
                     "id": cp.id,
                     "title": cp.title,
                     "instructions": cp.instructions,
+                    "objective": objective_json(&cp.objective),
                     "room_entry": cp.room_entry,
                     "room_name": crate::port::coop::name_of(w, cp.room),
                 })
@@ -1023,6 +1044,47 @@ mod tests {
         }
         let guided = make_def(GUIDED_ENROLL, Some("guided"));
         assert!(!suppressed_for_new_player_focus(&guided, &[]));
+
+        // Nobody who holds or has done the mining step is sent back to the fit-out.
+        let preflight = make_def(GUIDED_PREFLIGHT, Some("guided"));
+        assert!(!suppressed_for_new_player_focus(&preflight, &own));
+        let mut mining = done(GUIDED_MINING);
+        assert!(suppressed_for_new_player_focus(
+            &preflight,
+            std::slice::from_ref(&mining)
+        ));
+        mining.completed = None;
+        assert!(suppressed_for_new_player_focus(
+            &preflight,
+            std::slice::from_ref(&mining)
+        ));
+        mining.closed = Some(ClosedQuest {
+            kind: ClosureKind::Abandoned,
+            at: mining.accepted.clone(),
+        });
+        assert!(!suppressed_for_new_player_focus(&preflight, &[mining]));
+    }
+
+    #[test]
+    fn an_objective_is_sent_with_its_own_fields_and_never_a_persons_number() {
+        let meet = Objective::PaidPassage {
+            npc: ObjId(30),
+            origin: "ceres".into(),
+            destination: "stickney".into(),
+        };
+        assert_eq!(
+            objective_json(&meet),
+            json!({"kind": "paid_passage", "origin": "ceres", "destination": "stickney"})
+        );
+        for (objective, kind) in [
+            (Objective::Contact { npc: ObjId(30) }, "contact"),
+            (Objective::Passenger { npc: ObjId(30) }, "passenger"),
+            (Objective::ProspectingLicense, "prospecting_license"),
+            (Objective::RigAboard, "rig_aboard"),
+            (Objective::Observation, "observation"),
+        ] {
+            assert_eq!(objective_json(&objective), json!({ "kind": kind }));
+        }
     }
 
     #[test]

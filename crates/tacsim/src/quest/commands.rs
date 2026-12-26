@@ -922,8 +922,8 @@ fn finish(ctx: &mut Ctx<'_>, npc: ObjId, selector: Option<&str>) -> Result<Strin
     }
     store::stage_finish(ctx, &row)?;
     Ok(format!(
-        "You compare notes. Completion of {} submitted; your shared experience will be recorded once.",
-        row.definition.title
+        "You compare notes. Completion of {} submitted; your shared experience will be recorded once.\n{}",
+        row.definition.title, row.definition.completion
     ))
 }
 
