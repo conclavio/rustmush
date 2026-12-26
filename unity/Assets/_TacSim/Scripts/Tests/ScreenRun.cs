@@ -36,7 +36,21 @@ namespace TacSim.Tests
         /// For `-executeMethod`, with a window: without one Unity draws no Game view. SCREENS_OUT is the folder for the pictures,
         /// and SCREENS_IDS names those to take. The editor closes in the end.
         /// </summary>
-        public static void TakeFromCli() => EditorApplication.delayCall += () => Play(quits: true);
+        public static void TakeFromCli()
+        {
+            // A window in the background sleeps until somebody clicks it, and does not call what waits in `delayCall`.
+            var wake = typeof(EditorApplication).GetMethod("SignalTick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            if (wake != null) _awake = new System.Threading.Timer(_ => wake.Invoke(null, null), null, 0, 30);
+            EditorApplication.update += Start;
+        }
+
+        private static System.Threading.Timer _awake;
+
+        private static void Start()
+        {
+            EditorApplication.update -= Start;
+            Play(quits: true);
+        }
 
         private static void Play(bool quits)
         {
