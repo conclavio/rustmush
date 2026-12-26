@@ -146,6 +146,40 @@ pub fn trace() -> Value {
     trace_data(101, 7)
 }
 
+/// Two rigs at work at a landing site: one drills, and the other unloads in the bay.
+fn rigs_at_work(it: &mut Stage) {
+    let mut bay = PARTS["rooms"]["bridge"].clone();
+    bay["name"] = json!("Salt Moth — Vehicle Bay");
+    bay["ambient"]["ic_time"] = json!({ "unix": 10_600, "hour": 14, "minute": 20, "season": "spring", "time_of_day": "day" });
+    let ship = &mut bay["ambient"]["tacsim"];
+    ship["unit"] = json!("tacsim.unit.dray_p");
+    ship["room"] = json!("bay");
+    ship["class"] = json!("Dray-P");
+    ship["port"] = json!("ahuna_port");
+    ship["settled_pad"] = json!(true);
+    ship["rigs"] = json!([{ "slot": 1, "state": "out" }, { "slot": 2, "state": "bay" }]);
+    it.send(&event("room", &bay));
+    for (tv, slot, state, doing) in [
+        (
+            301,
+            1,
+            "out",
+            json!({ "kind": "mine", "started_ic": 10_000, "due_ic": 12_400, "k": 2, "cycles": 4, "ore": "carbon ore" }),
+        ),
+        (
+            302,
+            2,
+            "bay",
+            json!({ "kind": "unload", "started_ic": 10_300, "due_ic": 10_900 }),
+        ),
+    ] {
+        it.push(
+            "tv.status",
+            json!({ "rig": { "tv": tv, "slot": slot, "hull": 200, "operator": 7, "state": state, "doing": doing, "run": null } }),
+        );
+    }
+}
+
 fn seat(it: &mut Stage) {
     it.push("arena.map", fixture("cockpit/arena_map.json"));
     it.push("arena.cockpit", fixture("cockpit/cockpit_frame.json"));
@@ -183,6 +217,11 @@ fn around() -> Vec<Capture> {
         keys("main-under-way", "Take Helm", &[])
             .room("underWay")
             .before(|it| ship_is(it, "on the first leg")),
+        shot(
+            "rig-progress",
+            "Rig 2: Unloading into the hold",
+            rigs_at_work,
+        ),
         keys("main-simulator", "Simulator Lobby", &[]).room("simulator"),
         shot("main-3d-station", "Stowage & Wallet", |it| {
             it.can_draw_pictures();
