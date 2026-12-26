@@ -2239,6 +2239,42 @@ no sections and no parameters. A sample is `web/src/lib/fixtures/port/tacsim_mar
 `in_progress` means that the next step of the quest can be recorded with this person now. A quest under
 way with nothing to do here has no mark, and is in the player's journal (`tacsim.quests`).
 
+## What a quest asks for
+
+Each row of `checkpoints` in `tacsim.quests`, in `active` and in `available`, has an `objective`: what the
+step asks for, as data. A client takes its buttons and its places from it, and not from the words of the step.
+
+```json
+{ "kind": "market_purchase", "market": "ceres", "commodity": "provisions", "quantity": 10 }
+```
+
+| `kind` | Its other keys |
+| --- | --- |
+| `market_purchase`, `market_sale` | `market`, `commodity`, `quantity` |
+| `trade` | `origin`, `destination`, `commodity`, `quantity` |
+| `ship_refit` | `unit` |
+| `survey` | `mode`, which is `"scan"` or `"sound"` |
+| `surface_mine` | `commodity`, `quantity` |
+| `paid_passage` | `origin`, `destination` |
+| `prospecting_license`, `rig_aboard`, `coop_enrolment`, `survey_commission`, `observation`, `contact`, `passenger` | None. A person whom the step names is in its words |
+
+The steps can be met in any order. `live_ready` of a row says that it is met now, and the server pushes the
+feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the list.
+
+## The rigs of the player's ship
+
+`ambient.tacsim` of a room aboard a ship has `rigs` when the reader commands her: one row for each of their own
+rigs of that ship, by slot.
+
+```json
+{ "mode": "interior", "settled_pad": true, "rigs": [{ "slot": 1, "state": "bay" }] }
+```
+
+- **`state`** is `bay`, `out`, `held` or `parked`, the word of `rig.state` in `tv.status`. A later `tv.status`
+  changes one slot, and each room view replaces them all.
+- **An empty list means that there is no rig.** A missing key means that it is not known, as for a guest aboard: say
+  nothing about rigs then.
+
 ## tacsim.people
 
 `tacsim.people` is no port feed. It says **who is in the player's room**, each time that somebody comes or
@@ -2370,6 +2406,7 @@ used to read out of them:
 | Frame | Where | Keys |
 | --- | --- | --- |
 | `site.map` | A row of `site.rigs` | `hopper_kg` and `hopper_capacity_kg`, both null when the hopper does not read |
+| | `site.readings` | The player's own readings of the family, the 12 nearest first. In the drive view too they are of the whole site, so `cell` can be off the map that is shown. `m` is from the rig there, and from the pad in the site view |
 | | A row of `site.readings` | `family`, a word that the `family` parameter takes, and `grade`, which is `"lean"`, `"fair"` or `"rich"`. A field can read two words, with the truth one of them: `grade_low` is then the worse one, which can be `"barren"`, and otherwise the same |
 | | A row of `site.ground` | `number`, which `+tv/<slot> pickup` and `+tv/<slot> scrap` take. Null for a wreck, and for what is only remembered |
 | `body.ground` | A row of `ground.sites` | `passage_ic_secs`, `passage_burn_t` and `passage_loaded` (at the player's own load, or empty), null when no passage is planned. `best_family`, `best_grade` and `best_grade_low` of the player's best reading, where `best_grade` can also be `"barren"`, and null means that they have none. `open_block_count`, `commons_block_count`, `claimed_block_count` and `held_block_count`, 16 in all |

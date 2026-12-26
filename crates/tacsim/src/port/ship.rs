@@ -176,8 +176,8 @@ pub const STATUS_SETTLED_DEPARTS: &str =
     "Aboard the {name} ({mark}), settled on the pad at {port}; departs {hhmm} UTC (in {span}).";
 /// `+ship/leave` on a pad (decision 10: a soul left on a pad with no exits and no `+ic`
 /// route would be stranded when the pilot lifts): `{name}`, `{port}`.
-pub const LEAVE_PAD: &str =
-    "The {name} is settled on the pad at {port}; the lock stays sealed until she docks.";
+pub const LEAVE_PAD: &str = "The {name} is settled on the pad at {port}. Nobody steps out onto a \
+     pad. Work your rig from aboard (+tv), then fly home.";
 
 /// **One programme hull, resolved.**
 #[derive(Clone, Debug)]
@@ -1227,6 +1227,32 @@ fn leave_open(w: &World, actor: ObjId) -> Result<Lock, CmdError> {
     })
 }
 
+/// The reader's own rigs of `hull` by slot, each with the word of `tv.status` for where it is.
+/// `None` unless the reader commands her: `+tv/<n>` acts on that ship's rigs alone.
+fn rigs_ambient(w: &World, reader: ObjId, view: &HullView<'_>) -> Option<serde_json::Value> {
+    use crate::surface::{TvRecState, TvState};
+    let hull = view.hull();
+    if crate::port::coop::helm_of(w, reader)?.hull != hull {
+        return None;
+    }
+    let store = w.module_state::<TacsimStore>()?;
+    let rows: Vec<serde_json::Value> = crate::surface::act::operator_rigs(w, reader)
+        .into_iter()
+        .map(|rig| {
+            let state = if crate::port::tv::in_bay_of(w, view, rig.tv) {
+                TvState::Bay
+            } else {
+                match store.tv_rec(rig.tv) {
+                    Some(TvRecState::Present(rec)) if rec.state != TvState::Bay => rec.state,
+                    _ => TvState::Out,
+                }
+            };
+            serde_json::json!({ "slot": rig.slot, "state": state })
+        })
+        .collect();
+    Some(rows.into())
+}
+
 /// **`+ship/leave`** (D-18-34): what [`leave_open`] checks, then unplace (keep), move to the
 /// gallery, and stamp its port (L15).
 fn leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -1556,6 +1582,9 @@ impl EventHook for ShipLook {
                 "port": port_entry,
             });
             if let Some(obj) = ambient.as_object_mut() {
+                if let Some(rigs) = rigs_ambient(w, looker, &view) {
+                    obj.insert("rigs".to_owned(), rigs);
+                }
                 if is_engineering {
                     let spec = crate::match_::ship_sim::ShipSimSpec::for_unit(view.unit.as_str());
                     let (delay_s, _) = crate::match_::ship_sim::relay_status(w, hull);

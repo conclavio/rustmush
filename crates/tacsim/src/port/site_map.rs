@@ -2167,8 +2167,10 @@ pub(crate) fn site_map_frame(
         MapView::Drive { .. } => addressed_cell.unwrap_or(ramp_cell),
         MapView::Site => pad_cell,
     };
+    // The viewer's readings of the whole site, nearest first, also in the drive view: its window
+    // holds one field, and a scan reads nine that the rig can be sent to.
     let mut readings: Vec<(u64, String, Value)> = Vec::new();
-    for s in sounded.iter().filter(in_view_pocket) {
+    for s in sounded {
         let class = by_family(s.classes, family);
         if class == Word::Barren {
             continue;
@@ -2193,7 +2195,7 @@ pub(crate) fn site_map_frame(
             }),
         ));
     }
-    for s in scanned.iter().filter(in_view_field) {
+    for s in scanned {
         let Some(text) = field_family_text(s, family, scheme) else {
             continue;
         };

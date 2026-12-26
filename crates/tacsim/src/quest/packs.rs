@@ -339,6 +339,51 @@ mod tests {
             .clone()
     }
 
+    /// **The words that a client reads for its next button**: an older client finds the next command
+    /// in the text of a step, so a step names no command that belongs to another one.
+    #[test]
+    fn text_traps() {
+        let texts = |id: &str| -> Vec<String> {
+            let def = quest(id);
+            def["checkpoints"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|step| format!("{} {}", step["title"], step["instructions"]).to_lowercase())
+                .collect()
+        };
+        let mining = texts("quest.guide_06_surface_mining");
+        assert!(mining[0].contains("scan go"));
+        for step in &mining {
+            assert!(step.contains("+ship/plan ahuna"), "names the site: {step}");
+        }
+        for step in &mining[1..] {
+            for words in ["scan go", "surface scan"] {
+                assert!(!step.contains(words), "{words}: {step}");
+            }
+        }
+        let fit_out = texts("quest.guide_08_preflight");
+        for step in &fit_out {
+            for words in [
+                "scan go",
+                "sound go",
+                "mine go",
+                "mine at least",
+                "ahuna",
+                "ceres",
+                "freeport",
+                "stickney",
+            ] {
+                assert!(!step.contains(words), "{words}: {step}");
+            }
+        }
+        for step in &fit_out[..2] {
+            for good in ["provisions", "propellant", "metals", "carbon", "industrial"] {
+                assert!(!step.contains(good), "{good}: {step}");
+            }
+        }
+    }
+
     /// **The tour can be paid and flown to its end** by a pilot who does what its text says, with
     /// the rig handed back and with the rig kept: at the prices, fees and holds of the content, on
     /// every tenth day of the sky table.

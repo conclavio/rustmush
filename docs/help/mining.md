@@ -28,7 +28,9 @@ into a Dray-P (`+coop/refit prospector`), and Occator leases terrain vehicles
 into its bay at the Exchange Hall counter (`+tv/lease`, `help ships`). A lease
 needs a license in force or in its grace. After buying out your Dray, your title lets you
 refit her and lease rigs on the same terms. Return any rigs before the buyout;
-once title has passed, you can lease them again.
+once title has passed, you can lease them again. The guided quest **Fit Out for
+the Surface** goes through the license, the rig and the first supplies
+(`help quests`).
 
   +license/buy [go]        the Freeport Registry's prospecting license
   +license                 your license: in force, in its grace, or lapsed
