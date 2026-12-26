@@ -2475,13 +2475,15 @@ pub fn step(ctx: &mut Ctx<'_>, actor: ObjId, target: StepTarget) -> Result<StepR
         let (mut si, mut x, mut y) =
             locate(composite, &pose).ok_or_else(|| "you are off the map".to_string())?;
         // Everyone else's cells, on every surface (hiding `Flags::DARK` objects
-        // from non-staff movers without `Powers::SEE_HIDDEN`, P2-MOD-72).
+        // from non-staff movers without `Powers::SEE_HIDDEN`, P2-MOD-72, and
+        // whomever a `Perceive` hook hides from the mover).
         let see_dark =
             staff || mush_core::perm::has_power(ctx.w, actor, mush_core::Powers::SEE_HIDDEN);
         let taken: BTreeSet<(usize, u16, u16)> = mush_sim::participants(ctx.w, domain)
             .into_iter()
             .filter(|(o, _)| {
                 *o != actor
+                    && ctx.can_perceive(actor, *o)
                     && (see_dark
                         || !ctx
                             .w

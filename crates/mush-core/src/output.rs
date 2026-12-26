@@ -748,6 +748,17 @@ pub fn name_span(w: &World, id: ObjId) -> Span {
     }
 }
 
+/// Whether `room` shows `looker` anything of what is in it: a `DARK` room does not, and an `OPAQUE` one
+/// only from **inside**. Both are waived for whoever controls the room or holds `SEE_HIDDEN`.
+/// [`contents_shown`] asks it before it looks at each thing.
+#[must_use]
+pub fn room_shows_contents(w: &World, looker: ObjId, room: ObjId) -> bool {
+    let Some(r) = w.get(room) else { return false };
+    let inside = w.get(looker).and_then(|o| o.location) == Some(room);
+    let hidden = r.flags.contains(Flags::DARK) || (r.flags.contains(Flags::OPAQUE) && !inside);
+    !hidden || perm::has_power(w, looker, Powers::SEE_HIDDEN) || perm::controls(w, looker, room)
+}
+
 /// What `looker` sees in `room`, in the order of its contents: the one rule for who and what a room
 /// shows. The render ([`room_view`]) and every feed of a room's people ask it. `perceives` is
 /// [`can_perceive`](crate::module::can_perceive) for this looker, as the caller reaches it.
@@ -771,12 +782,10 @@ pub fn contents_shown(
     let Some(r) = w.get(room) else {
         return Vec::new();
     };
-    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
-    let inside = w.get(looker).and_then(|o| o.location) == Some(room);
-    let hidden = r.flags.contains(Flags::DARK) || (r.flags.contains(Flags::OPAQUE) && !inside);
-    if hidden && !see_hidden && !perm::controls(w, looker, room) {
+    if !room_shows_contents(w, looker, room) {
         return Vec::new();
     }
+    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
     let shown = |c: ObjId| {
         let Some(o) = w.get(c) else { return false };
         if c == looker || o.flags.contains(Flags::GOING) {

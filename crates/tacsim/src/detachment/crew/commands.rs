@@ -1,8 +1,9 @@
 //! Thin sortie adapters: inspect terms, then submit their exact acceptance.
 use super::{
-    CrewHandles, HireTerms, NpcMissionScope, offers,
+    CrewHandles, HireTerms, NpcMissionScope, offers_seen,
     runtime::{ShownOffers, check_contract, shown_offer},
 };
+use crate::port_tick::Read;
 use mush_core::{CanonicalHash, CmdError, Ctx, IdempotencyKeyText, ObjId, PerceivedRef};
 use serde_json::json;
 
@@ -108,14 +109,8 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         if !raw.is_empty() {
             return Err(unavailable());
         }
-        let rows = offers(ctx.w, ctx.actor, |npc| {
-            check_contract(
-                npc,
-                ctx.action_state(&handles.contracts, &npc)
-                    .map_err(|e| e.to_string())?,
-            )
-        })
-        .map_err(|_| unavailable())?;
+        let rows =
+            offers_seen(ctx, &handles, ctx.actor, Read::Current).map_err(|_| unavailable())?;
         if rows.is_empty() {
             line(ctx, "No NPC crew available for hire in this port room.");
         }
@@ -220,15 +215,9 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "An authoritative request is already pending.",
         ));
     }
-    let current = offers(ctx.w, ctx.actor, |id| {
-        check_contract(
-            id,
-            ctx.action_state(&handles.contracts, &id)
-                .map_err(|e| e.to_string())?,
-        )
-    })
-    .ok()
-    .and_then(|rows| rows.into_iter().find(|row| row.npc == npc));
+    let current = offers_seen(ctx, &handles, ctx.actor, Read::Current)
+        .ok()
+        .and_then(|rows| rows.into_iter().find(|row| row.npc == npc));
     let terms = match typed {
         Some(terms) => terms.to_owned(),
         None => {
