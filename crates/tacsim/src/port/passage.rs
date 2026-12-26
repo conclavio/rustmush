@@ -1472,8 +1472,10 @@ pub struct PassageMotion {
     /// Her speed along the leg, m/s. 0 on a leg to a place on the same body, for which the plan
     /// has no distance.
     pub speed_mps: f64,
-    /// How much of the way she has made, `0.0..=1.0`, with every leg counted as equally long.
-    pub fraction: f64,
+    /// Which leg of the plan she is on.
+    pub leg: usize,
+    /// How much of that leg she has made, `0.0..=1.0`.
+    pub made: f64,
     /// What her drive gives, permille: the throttle of the plan under the flip law, and 0 for a
     /// coast.
     pub thrust_permille: u32,
@@ -1508,7 +1510,8 @@ pub fn motion_at(plan: &PassagePlan, elapsed_s: i64) -> Option<PassageMotion> {
     };
     Some(PassageMotion {
         speed_mps,
-        fraction: (index as f64 + made) / plan.legs.len() as f64,
+        leg: index,
+        made,
         thrust_permille,
     })
 }
@@ -1840,18 +1843,19 @@ mod tests {
             assert!(near(at(&plan, leg_s - t).speed_mps, speed), "{t}");
         }
         assert!(near(at(&plan, leg_s / 2).speed_mps, profile.peak_mps));
-        assert!((at(&plan, leg_s / 2).fraction - 0.25).abs() < 1e-3);
+        assert!((at(&plan, leg_s / 2).made - 0.5).abs() < 1e-3);
         let flown_m: f64 = (0..leg_s)
             .step_by(60)
             .map(|t| at(&plan, t).speed_mps * 60.0)
             .sum();
         assert!(near(flown_m, dist_km as f64 * 1_000.0), "{flown_m}");
         assert_eq!(at(&plan, 0).speed_mps, 0.0);
-        assert_eq!(at(&plan, 0).fraction, 0.0);
+        assert_eq!((at(&plan, 0).leg, at(&plan, 0).made), (0, 0.0));
         assert_eq!(at(&plan, 0).thrust_permille, 700);
         // The second leg is a hop at one body: it has a time and no distance.
         assert_eq!(at(&plan, leg_s + 9).speed_mps, 0.0);
-        assert_eq!(at(&plan, total_s + 9).fraction, 1.0);
+        let landed = at(&plan, total_s + 9);
+        assert_eq!((landed.leg, landed.made), (1, 1.0));
 
         // A coast has one speed all the way, and its drive rests.
         plan.law = cid(coast().law.word());
@@ -1860,7 +1864,7 @@ mod tests {
             coasting.speed_mps,
             dist_km as f64 * 1_000.0 / leg_s as f64
         ));
-        assert!((coasting.fraction - 0.125).abs() < 1e-3);
+        assert!((coasting.made - 0.25).abs() < 1e-3);
         assert_eq!(coasting.thrust_permille, 0);
     }
 

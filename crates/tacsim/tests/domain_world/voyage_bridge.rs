@@ -100,10 +100,14 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     let matching = bridge("command", false, Some("match"), None);
     told(&events, captain, "free_flight", &matching);
     told(&events, guest, "free_flight", &Value::Null);
+    let adrift_frame = last_cockpit_frame(&events, captain).expect("a frame");
     let events = rig.tw.run(captain, "+helm/autopilot stickney");
     told(&events, captain, "passage", &bound);
-    // She flies the new plan, so her drive burns at its throttle.
+    // She flies the new plan from where she is, and her drive burns at its throttle.
     let frame = last_cockpit_frame(&events, captain).expect("a frame");
+    let (before, after) = (km_from(&adrift_frame, "ceres"), km_from(&frame, "ceres"));
+    assert!(before > 1_000.0, "she has left Ceres: {before}");
+    assert!((after - before).abs() < 2.0, "{before} became {after}");
     assert!(frame["thrust_permille"].as_u64() > Some(0), "{frame}");
     for submit in drain(&mut rig.tw) {
         land(&mut rig, &submit).expect("the passage's burn lands");
@@ -154,11 +158,22 @@ fn cl8a_the_cockpit_frame_carries_the_bridge_to_each_reader() {
     told(&events, captain, "docked", &by_right);
 }
 
+/// How far `body` is from the ship in `frame`, km.
+fn km_from(frame: &serde_json::Value, body: &str) -> f64 {
+    let bodies = frame["bodies"].as_array().expect("the sky");
+    let row = bodies.iter().find(|row| row["id"] == body);
+    row.expect("the body")["distance_km"].as_f64().expect("km")
+}
+
 /// **The bridge shows the speed that the time of arrival is made of**, and the crew is told of it all
 /// the way, without asking. A ship that staff diverted flies no plan, and nobody knows her speed.
 #[test]
 fn a_passage_tells_the_crew_her_real_speed_and_throttle() {
-    let mut rig = stocked_with(Roster::default());
+    let mut rig = stocked_with(Roster {
+        // No picket stops her at the depot.
+        seed_lane: Some(lane_without_the_kirkwood_interdiction()),
+        ..Roster::default()
+    });
     let (captain, row) = chartered(&mut rig, "Captain", 1);
     let hull = ObjId(row.hull);
     let vault = hold_vault(&rig.tw, &row);
@@ -193,9 +208,7 @@ fn a_passage_tells_the_crew_her_real_speed_and_throttle() {
             assert!((speed - want).abs() < 2.0, "{speed} is not {want}");
             assert_eq!(frame["thrust_permille"], plan.throttle_permille);
             speeds.push(speed);
-            let bodies = frame["bodies"].as_array().expect("the sky");
-            let ceres = bodies.iter().find(|body| body["id"] == "ceres");
-            from_ceres.push(ceres.expect("Ceres")["distance_km"].as_f64().expect("km"));
+            from_ceres.push(km_from(&frame, "ceres"));
         }
         assert_eq!(told, 2, "one frame every five seconds");
     }
@@ -212,6 +225,19 @@ fn a_passage_tells_the_crew_her_real_speed_and_throttle() {
         speeds[3] < speeds[2],
         "she brakes past the turn: {speeds:?}"
     );
+
+    // The first leg is the short one: she ends it at the depot, a small part of the way to Mars.
+    assert_eq!(leg.body.as_str(), "kirkwood");
+    let _ = to_ic(&mut rig, leg.t1);
+    let frame = (1..=5)
+        .find_map(|step| {
+            let events = to_ic(&mut rig, leg.t1 + 24 * step);
+            last_cockpit_frame(&events, captain)
+        })
+        .expect("a frame past the depot");
+    assert_eq!(frame["mode"], serde_json::json!("passage"));
+    let way = km_from(&frame, "ceres") / leg.dist_km as f64;
+    assert!((way - 1.0).abs() < 0.05, "{way} of the leg's length");
 
     let luna = port_map(&rig.tw, "luna_port").host.expect("its host");
     let divert = format!("@journey/divert #{}=to_luna #{luna}:600", hull.0);

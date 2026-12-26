@@ -1141,14 +1141,30 @@ fn build_tier1_space_panel_payloads(
         let (origin_host, dest_host) = journey.route().endpoints();
         let origin_name = display_name(w, origin_host);
         let dest_name = display_name(w, dest_host);
-        let p0 = resolve_sky_body_pos_km(w, &origin_name, now_ic).unwrap_or([414_000_000, 0, 0]);
-        let p1 = resolve_sky_body_pos_km(w, &dest_name, now_ic).unwrap_or([228_000_000, 0, 0]);
-        let motion = crate::port::voyage::passage_motion(w, hull, journey);
+        let flown = crate::port::voyage::passage_motion(w, hull, journey);
+        let motion = flown.map(|(_, motion)| motion);
+        // She is on the line between the two ends of her leg.
+        let leg_ends = flown.and_then(|(departed, motion)| {
+            let legs = &departed.plan.as_ref()?.legs;
+            let end_km =
+                |leg: usize| resolve_sky_body_pos_km(w, legs.get(leg)?.body.as_str(), now_ic);
+            let start = match motion.leg.checked_sub(1) {
+                Some(before) => end_km(before),
+                None => departed
+                    .from_km
+                    .or_else(|| resolve_sky_body_pos_km(w, &origin_name, now_ic)),
+            };
+            Some((start?, end_km(motion.leg)?, motion.made))
+        });
         // Without a plan nobody knows her speed. The legs behind her still tell where she is.
-        let t = motion.map_or_else(
-            || f64::from(journey.cursor()) / journey.route().legs().len().max(1) as f64,
-            |motion| motion.fraction,
-        );
+        let (p0, p1, t) = leg_ends.unwrap_or_else(|| {
+            let end_km = |name: &str| resolve_sky_body_pos_km(w, name, now_ic);
+            (
+                end_km(&origin_name).unwrap_or([414_000_000, 0, 0]),
+                end_km(&dest_name).unwrap_or([228_000_000, 0, 0]),
+                f64::from(journey.cursor()) / journey.route().legs().len().max(1) as f64,
+            )
+        });
         let pos_km = [
             p0[0] + (((p1[0] - p0[0]) as f64) * t) as i64,
             p0[1] + (((p1[1] - p0[1]) as f64) * t) as i64,
@@ -4669,6 +4685,7 @@ pub(crate) fn engage_port_autopilot(
             );
             dep.crew_days = Some(plan.crew_days);
             dep.plan = Some(plan.clone());
+            dep.from_km = Some(start_pos_km);
         }
         crate::store::put_voyage(ctx, &voyage);
     }

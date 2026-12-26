@@ -175,6 +175,10 @@ pub struct Departed {
     /// [`motion_at`] reads her speed: the time of arrival is its last leg's end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<PassagePlan>,
+    /// **Where that plan begins**, heliocentric km, when it began in free flight or at a cluster.
+    /// `None` when it began at the port of departure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_km: Option<[i64; 3]>,
 }
 
 /// **What a hull bound for a site will arrive with** (doc 20 cut SM.2; Q-20-7): the
@@ -820,17 +824,18 @@ pub(crate) fn passage_of(w: &World, hull: ObjId) -> Option<Passage> {
     })
 }
 
-/// How `journey` of `hull` moves by the plan that it flies ([`motion_at`]). A pause holds her where
-/// she is. `None` when she flies no plan: staff sent her, or diverted her.
-pub(crate) fn passage_motion(
-    w: &World,
+/// How `journey` of `hull` moves by the plan that it flies ([`motion_at`]), with the departure that
+/// holds the plan. A pause holds her where she is. `None` when she flies no plan: staff sent her, or diverted her.
+pub(crate) fn passage_motion<'w>(
+    w: &'w World,
     hull: ObjId,
     journey: &mush_sim::CarrierJourney,
-) -> Option<PassageMotion> {
+) -> Option<(&'w Departed, PassageMotion)> {
     let VoyageState::Present(voyage) = w.module_state::<TacsimStore>()?.voyage_state(hull) else {
         return None;
     };
-    let plan = voyage.departed.as_ref()?.plan.as_ref()?;
+    let departure = voyage.departed.as_ref()?;
+    let plan = departure.plan.as_ref()?;
     let departed = journey.departed().at;
     if journey.arrival_at()?.checked_sub(departed)? != plan.total_s {
         return None;
@@ -843,7 +848,8 @@ pub(crate) fn passage_motion(
         | JourneyState::Captured { .. }
         | JourneyState::Failed => journey.advanced_at().at,
     };
-    motion_at(plan, at.saturating_sub(departed))
+    let motion = motion_at(plan, at.saturating_sub(departed))?;
+    Some((departure, motion))
 }
 
 /// `+ship`'s first line for a hull on passage (`{name}`, `{class}` left for the caller).
@@ -4393,6 +4399,7 @@ fn departed_of(
         burn_t: Some(pending.plan.burn_t),
         crew_days: Some(pending.plan.crew_days),
         plan: Some(pending.plan.clone()),
+        from_km: None,
     })
 }
 
@@ -5265,6 +5272,7 @@ mod tests {
                 burn_t: None,
                 crew_days: None,
                 plan: None,
+                from_km: None,
             }),
         };
         flown.check().unwrap();

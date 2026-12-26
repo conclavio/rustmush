@@ -133,6 +133,7 @@ fn s2_ceres_to_stickney_opens_and_closes() {
             burn_t: Some(t.plan.burn_t),
             crew_days: Some(t.plan.crew_days),
             plan: Some(t.plan.clone()),
+            from_km: None,
         }),
         "the launch records the departure (V5)"
     );
