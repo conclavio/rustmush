@@ -6100,8 +6100,10 @@ impl PortWalkState {
         // Clear any pending drawer confirmation arm unless the user presses the confirming key.
         let keep_arm = matches!(
             (kind, &key),
-            (PortDrawerKind::Sailing, Key::Char('x' | 'u' | 'w'))
-                | (PortDrawerKind::Coop, Key::Enter)
+            (
+                PortDrawerKind::Sailing,
+                Key::Enter | Key::Char('x' | 'u' | 'w' | 'P')
+            ) | (PortDrawerKind::Coop, Key::Enter)
                 | (
                     PortDrawerKind::Trade,
                     Key::Enter | Key::Char('b' | 'B' | 'u' | 'U')
@@ -6432,7 +6434,7 @@ impl PortWalkState {
                 Key::Char('u') => self.undock(now, &mut out),
                 Key::Char('o') => Self::open_plan(&mut out),
                 Key::Char('p') => self.act_on_plan("Pause", &mut out),
-                Key::Char('P') => self.act_on_plan("Resume", &mut out),
+                Key::Char('P') => self.resume_plan(now, &mut out),
                 Key::Char('x') => {
                     const ARM_KEY: &str = "sailing:clear";
                     if self.is_second(ARM_KEY, now) {
@@ -6464,17 +6466,10 @@ impl PortWalkState {
                         self.push_drawer_log(format!("> +helm/dock {target_id}"));
                     }
                 }
+                Key::Enter if self.queue_depart => self.file_departure(now, &mut out),
                 Key::Enter => {
-                    if self.queue_depart && !self.has_room_in_plan(1) {
-                        return out;
-                    }
                     if let Some(Destination { venue, name, .. }) = self.sail_to() {
-                        out.refresh_trade = self.queue_depart;
-                        let cmd = if self.queue_depart {
-                            format!("+ship/order depart {venue}")
-                        } else {
-                            format!("+ship/plan {venue}")
-                        };
+                        let cmd = format!("+ship/plan {venue}");
                         out.commands.push(cmd.clone());
                         self.push_drawer_log(format!("[Sailing] {name}: {cmd}"));
                     } else {

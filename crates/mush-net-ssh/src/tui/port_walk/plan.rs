@@ -86,6 +86,23 @@ impl PortWalkState {
         }
     }
 
+    /// `P` sets the plan going again on its second press, since a departure on it leaves by itself then. When it cannot,
+    /// the drawer says why on the first.
+    pub(super) fn resume_plan(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
+        let mut acts = self.filed.plan.acts.iter();
+        let command = acts
+            .find(|act| act.label == "Resume")
+            .and_then(|act| act.open())
+            .map(str::to_owned);
+        let arm_key = "sailing:resume";
+        match command {
+            Some(command) if !self.is_second(arm_key, now) => {
+                self.ask_again(arm_key.to_owned(), "", "P", &command, now);
+            }
+            _ => self.act_on_plan("Resume", out),
+        }
+    }
+
     /// Whether `count` more steps can be filed. The drawer says why not.
     pub(super) fn has_room_in_plan(&mut self, count: u64) -> bool {
         let why = self.filed.plan.why_not_filed(count);

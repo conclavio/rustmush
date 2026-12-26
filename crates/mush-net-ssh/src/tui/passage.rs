@@ -11,7 +11,8 @@ use ratatui::style::{Color, Modifier, Style};
 use serde_json::{Value, json};
 
 use super::port_feeds::{Params, PortFeedStore, PortSections, SectionView, Trouble};
-use super::render::clean;
+use super::render::{clean, hhmm};
+use super::void_offer::IC_RATE;
 
 pub const PASSAGE_FEED: &str = "port.passage";
 /// The one part of an answer that can be `null`. A request names no sections.
@@ -49,6 +50,14 @@ pub struct Passage {
     pub stores_short: Option<i64>,
     pub tank_needed: Option<i64>,
     pub stores_needed: Option<i64>,
+    /// The name of the port, and what the leg itself takes: for the line under the question before she leaves.
+    pub name: String,
+    pub burn: Option<i64>,
+    pub tank: Option<i64>,
+    pub crew_days: Option<i64>,
+    pub stores: Option<i64>,
+    pub ic_secs: Option<i64>,
+    pub duty: String,
 }
 
 impl Default for Passage {
@@ -70,6 +79,13 @@ impl Passage {
             stores_short: None,
             tank_needed: None,
             stores_needed: None,
+            name: String::new(),
+            burn: None,
+            tank: None,
+            crew_days: None,
+            stores: None,
+            ic_secs: None,
+            duty: String::new(),
         }
     }
 
@@ -104,13 +120,15 @@ impl Passage {
         let reason = reason
             .filter(|_| can_depart != Some(true))
             .unwrap_or_default();
+        let (tank, stores) = (number("tank_t"), number("stores_crew_days"));
+        let ic_secs = number("total_ic_secs");
         let supplies = if tank_needed.is_none() && stores_needed.is_none() {
             String::new()
         } else {
             format!(
                 "Fuel {} · Provisions {}",
-                supply(number("tank_t"), tank_needed, tank_short, "t"),
-                supply(number("stores_crew_days"), stores_needed, stores_short, "d"),
+                supply(tank, tank_needed, tank_short, "t"),
+                supply(stores, stores_needed, stores_short, "d"),
             )
         };
         let fits = &row["throttle_that_fits"];
@@ -126,7 +144,7 @@ impl Passage {
         Passage {
             tag: tag_of(can_depart, tank_short, stores_short),
             supplies,
-            time: number("total_ic_secs").map_or_else(String::new, time_words),
+            time: ic_secs.map_or_else(String::new, time_words),
             reason,
             advice,
             can_depart,
@@ -134,7 +152,54 @@ impl Passage {
             stores_short,
             tank_needed,
             stores_needed,
+            name: words(&row["to"], "port_name").unwrap_or_default(),
+            burn: number("burn_t"),
+            tank,
+            crew_days: number("crew_days"),
+            stores,
+            ic_secs,
+            duty: words(row, "duty_estimate_text").unwrap_or_default(),
         }
+    }
+
+    /// **What a player reads before the second press of a departure** (Q-53-7, the owner's ruling of 2026-12-26):
+    /// where she goes, how long it takes, when she is there, and what it takes. One that `has_hour` of its own has no
+    /// time of arrival. Nothing while the port or the time is unknown, and the question never waits for it.
+    #[must_use]
+    pub fn leaving_words(&self, now_utc: i64, has_hour: bool) -> String {
+        let Some(secs) = self.ic_secs.filter(|_| !self.name.is_empty()) else {
+            return String::new();
+        };
+        let there = now_utc.saturating_add(secs / IC_RATE);
+        let days = there
+            .div_euclid(86_400)
+            .saturating_sub(now_utc.div_euclid(86_400));
+        let day = match days {
+            ..=0 => "today".to_owned(),
+            1 => "tomorrow".to_owned(),
+            days => format!("in {days} days"),
+        };
+        let there = if has_hour {
+            String::new()
+        } else {
+            format!(", there about {} UTC {day}", hhmm(there))
+        };
+        let takes = |need: Option<i64>, have: Option<i64>, what: &str| {
+            Some(format!("{} of {} {what}", need?, have?))
+        };
+        let takes = [
+            takes(self.burn, self.tank, "t of fuel"),
+            takes(self.crew_days, self.stores, "d of provisions"),
+        ];
+        let takes: Vec<_> = takes.into_iter().flatten().collect();
+        let mut line = format!("{}: {}{there}.", self.name, self.time);
+        if !takes.is_empty() {
+            line = format!("{line} Takes {}.", takes.join(" and "));
+        }
+        if !self.duty.is_empty() {
+            line = format!("{line} Duty about {}.", self.duty);
+        }
+        line
     }
 
     /// The reason and the advice in one line, or nothing.
