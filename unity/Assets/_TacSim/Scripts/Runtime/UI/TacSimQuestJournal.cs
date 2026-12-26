@@ -42,9 +42,17 @@ namespace TacSim.UI
             RoomName = roomName ?? string.Empty;
         }
 
-        /// <summary>How much of a purchase is not aboard yet. Of a need that only sells, all of it.</summary>
-        public int StillNeeded(TacSimTradeAndShipState trade) =>
-            WantsBuy ? Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug)) : TargetQuantity;
+        /// <summary>
+        /// How much is left to buy: fuel and stores up to the amount, and cargo in one lot, because a trade run
+        /// takes one lot. Of a need that only sells, all of it.
+        /// </summary>
+        public int StillNeeded(TacSimTradeAndShipState trade)
+        {
+            if (!WantsBuy) return TargetQuantity;
+            int left = Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug));
+            bool cargo = CommoditySlug != "propellant" && CommoditySlug != "provisions";
+            return cargo && left > 0 ? TargetQuantity : left;
+        }
 
         public string FormatVenueHint()
         {
@@ -934,7 +942,7 @@ namespace TacSim.UI
             if (tracked == null || tracked.ReadyToFinish || tracked.CanFinishNow) return false;
             QuestTradeNeed need = default;
             if (!TryGetFirstTradeNeedForQuest(tracked, out need)) return false;
-            if (!need.WantsBuy || !need.WantsSell) return false;
+            if (!need.WantsBuy) return false;
             if (string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
             {
@@ -1046,8 +1054,9 @@ namespace TacSim.UI
                 bool appended = false;
                 for (int i = 0; i < qNeeds.Count; i++)
                 {
-                    if (i == primaryIdx) continue;
                     var ex = qNeeds[i];
+                    // The metals to buy and the metals to deliver are the same load.
+                    if (i == primaryIdx || ex.CommoditySlug == qNeeds[primaryIdx].CommoditySlug) continue;
                     int exCur = _boundTradeState.GetHoldCommodityQuantity(ex.CommoditySlug);
                     int exTgt = Mathf.Max(1, ex.TargetQuantity);
                     string exUnit = string.Equals(ex.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase)
@@ -2159,9 +2168,9 @@ namespace TacSim.UI
 
         /// <summary>
         /// Contextually resolves the most relevant Exchange trade need for live ship stowage and venue listings:
-        /// - Advances Step 2 past buy-only items already satisfied in live stowage and prefers an unsatisfied
+        /// - Advances Step 5 past buy-only items already satisfied in live stowage and prefers an unsatisfied
         ///   item actually listed on the current venue's book.
-        /// - Narrows dual buy+sell delivery runs (Steps 3 &amp; 4) to SELL-only once required cargo is loaded.
+        /// - Narrows dual buy+sell delivery runs (Steps 6 &amp; 7) to SELL-only once required cargo is loaded.
         /// </summary>
         public bool TryResolveContextualTradeNeed(TacSimTradeAndShipState trade, out QuestTradeNeed need, out List<QuestTradeNeed> allNeeds)
         {
@@ -2501,7 +2510,7 @@ namespace TacSim.UI
                 }
             }
 
-            // Once all objectives are satisfied (e.g. post-mine Step 6 on a surface landing pad),
+            // Once all objectives are satisfied (e.g. post-mine Step 3 on a surface landing pad),
             // fall back to the turn-in room's station port so the Space HUD, Solar Orrery, and
             // Sailing Plan guide the pilot home unless they are already at the turn-in room.
             if (!q.CanFinishNow && !q.TurnInHere && (q.ReadyToFinish || (!hasPendingCp && q.Checkpoints.Count > 0)))
@@ -2622,9 +2631,8 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// When the tracked cross-port quest (e.g. Step 7 carbon ore after Step 5 refit cleared stores,
-        /// or Steps 3/4 once required cargo is stowed) is at an origin port with empty provisions or
-        /// propellant, resolves the canonical local restock desk (`room.c08_chandlery` / `room.c07_exchange`
+        /// When the tracked cross-port quest (Steps 6/7 once required cargo is stowed) is at an
+        /// origin port with empty provisions or propellant, resolves the canonical local restock desk (`room.c08_chandlery` / `room.c07_exchange`
         /// at Ceres, `room.p09_commissary` / `room.p08_exchange` at Stickney). Never fires at the destination port.
         /// </summary>
         public bool TryGetNextGuidedOfferPreflightSummary(
@@ -2858,7 +2866,7 @@ namespace TacSim.UI
                         return false;
                     }
                 }
-                if (GuidedStepNumber(active.Key) == 2)
+                if (string.Equals(active.Key, StoresStepKey, StringComparison.Ordinal))
                 {
                     roomEntry = "room.c05_registry";
                     return true;
@@ -3819,13 +3827,16 @@ namespace TacSim.UI
         private static readonly (string key, string shortLabel, string giverLabel, string giverRoomEntry, string giverRoomName, string locationLabel)[] GuidedTourRoadmapMeta =
         {
             ("tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", "Co-op Charter", "Maren Halvorsen", "room.c03_arrivals", "Port Watch Arrivals", "Ceres Arrivals -> Registry"),
-            ("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "Locker & Tanks", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Chandlery & Exchange"),
-            ("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "Metals Haul", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres -> Stickney Receiving"),
-            ("tacsim.quests.guided_onboarding/quest.guide_04_return_haul", "Return Load", "Jonas Achterberg-Nkemelu", "room.p07_receiving", "Receiving Counter", "Stickney -> Ceres Chandlery"),
             ("tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector", "Dray-P Refit", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Registry -> Exchange"),
             ("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining", "Surface Mining", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Surface Landing Site"),
-            ("tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore", "Sell Mined Ore", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres -> Stickney Service")
+            ("tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore", "Sell Mined Ore", "Rosalind Qureshi-Mbeki", "room.c07_exchange", "Exchange Hall", "Ceres Exchange -> Registry"),
+            ("tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel", "Locker & Tanks", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres Chandlery & Exchange"),
+            ("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "Metals Haul", "Ilse Oduya-Brandt", "room.c05_registry", "Registry & Co-op Desk", "Ceres -> Stickney Receiving"),
+            ("tacsim.quests.guided_onboarding/quest.guide_04_return_haul", "Return Load", "Jonas Achterberg-Nkemelu", "room.p07_receiving", "Receiving Counter", "Stickney -> Ceres Chandlery")
         };
+
+        /// <summary>The step that stocks the locker and the tank.</summary>
+        private const string StoresStepKey = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
 
         private static readonly string[] GuidedTourKeys =
         {
@@ -4097,9 +4108,9 @@ namespace TacSim.UI
         /// <summary>
         /// Live-stowage-aware suggested command for UI prefill buttons (Quest Dialog, Quest Journal,
         /// and Command Palette):
-        /// - Step 5 refit with cargo/stores aboard -> Clear Hold (+market/list) until empty.
-        /// - Step 6 post-mine with mined ore stowed -> Plan <Return Port> (+ship/plan <port>).
-        /// - Steps 3 & 4 buy+deliver with cargo not yet loaded -> Buy Cargo (+market/list) until loaded.
+        /// - Step 2 refit with cargo/stores aboard -> Clear Hold (+market/list) until empty.
+        /// - Step 3 post-mine with mined ore stowed -> Plan <Return Port> (+ship/plan <port>).
+        /// - Steps 6 & 7 buy+deliver with cargo not yet loaded -> Buy Cargo (+market/list) until loaded.
         /// </summary>
         public bool TryGetStowageAwareSuggestedCommand(MushActiveQuest active, out string label, out string command)
         {
