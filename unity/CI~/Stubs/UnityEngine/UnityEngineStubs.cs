@@ -1004,7 +1004,9 @@ namespace UnityEngine
         public void SetTextureOffset(string name, Vector2 value) { }
         public void EnableKeyword(string keyword) { _keywords.Add(keyword); }
         public void DisableKeyword(string keyword) { _keywords.Remove(keyword); }
-        public void SetOverrideTag(string tag, string val) { }
+        private readonly Dictionary<string, string> _tags = new Dictionary<string, string>();
+        public void SetOverrideTag(string tag, string val) { _tags[tag] = val; }
+        public string GetTag(string tag, bool searchFallbacks) => _tags.TryGetValue(tag, out string set) ? set : string.Empty;
     }
 
     public enum TextureWrapMode { Repeat, Clamp, Mirror, MirrorOnce }

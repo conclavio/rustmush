@@ -4248,6 +4248,32 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void APropKeepsAShaderOfItsPackThatIsMadeForThisRenderer()
+        {
+            UnityEngine.Material Drawn(string pipeline)
+            {
+                var prop = new UnityEngine.GameObject("Door");
+                try
+                {
+                    var own = new UnityEngine.Material(UnityEngine.Shader.Find("Vendor/Trim")) { name = "Trim" };
+                    own.SetOverrideTag("RenderPipeline", pipeline);
+                    var r = prop.AddComponent<UnityEngine.MeshRenderer>();
+                    r.sharedMaterials = new[] { own };
+                    PrefabFittingHelper.SanitizeRenderersForUrp(prop);
+                    return r.sharedMaterials[0];
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(prop);
+                }
+            }
+
+            Assert.AreEqual("Vendor/Trim", Drawn("UniversalPipeline").shader.name);
+            Assert.AreEqual("Universal Render Pipeline/Lit", Drawn("HDRenderPipeline").shader.name);
+            Assert.AreEqual("Universal Render Pipeline/Lit", Drawn("").shader.name);
+        }
+
+        [Test]
         public void Security_P2_CLIENT_8_FallbackPackSanitizer_DropsCompoundStaffLocks_AndRedactsNonStaffLocks()
         {
             string rawPack = @"{
