@@ -310,6 +310,21 @@ namespace TacSim.Tests
         private const string Unloads = @"{ ""kind"": ""unload"", ""started_ic"": 10600, ""due_ic"": 11200 }";
 
         [Test]
+        public void ACradleOfTheBayHoldsOnlyARigThatIsThere()
+        {
+            OpenClient();
+            string Shown() => string.Join(" ", _coord.ShipInterior.GetComponentsInChildren<Transform>(true).Where(part => part.name.StartsWith("Rover_RIG") && part.gameObject.activeSelf).Select(part => part.name.Substring(6)));
+            Aboard("bay", "pad", rigs: "[]");
+            Assert.AreEqual("", Shown(), "nobody flies out in the belief that there is one");
+            Aboard("bay", "pad");
+            Assert.AreEqual("RIG 1", Shown());
+            RigSays(1, "out", TacSimRigProgressTests.Cycle);
+            Assert.AreEqual("", Shown());
+            RigSays(1, "bay", "null");
+            Assert.AreEqual("RIG 1", Shown());
+        }
+
+        [Test]
         public void WhoWalksToAnotherDeckStaysThere_UntilTheNextOrderToARig()
         {
             OnThePadWithTwoRigs();

@@ -3122,7 +3122,10 @@ namespace TacSim.Core
                     CameraRig.BridgeHoloPivot = ShipInterior.BridgeHoloCenter;
                 }
                 if (_isAboardShip && _lastRoomView != null)
+                {
                     ShipInterior.ApplyRoomView(_lastRoomView, _ws != null && _ws.ActiveCharacter != null ? _ws.ActiveCharacter.Id : null);
+                    ShowRigsInTheBay();
+                }
             }
             if (dirtyRegion && SurfaceStage != null && !SurfaceStage.IsExcursionActive && !string.IsNullOrEmpty(SurfaceStage.ActiveSiteSlug))
             {
@@ -5657,6 +5660,7 @@ namespace TacSim.Core
                 _serverShipCompartment = resolvedComp;
                 _serverStationRoomEntry = null;
                 ShipInterior.ApplyRoomView(rv, _ws != null && _ws.ActiveCharacter != null ? _ws.ActiveCharacter.Id : null);
+                ShowRigsInTheBay();
                 if (SurfaceStage == null || !SurfaceStage.IsExcursionActive)
                     Audio?.SetSoundscape(AmbientSoundscape.ShipInterior);
 
@@ -6634,6 +6638,7 @@ namespace TacSim.Core
                     break;
                 case "tv.status":
                     Hud?.QuestJournal?.ObserveRigStatus(data);
+                    ShowRigsInTheBay();
                     if (SurfaceStage != null)
                     {
                         SurfaceStage.ApplyTvStatusFrame(data);
@@ -6845,6 +6850,11 @@ namespace TacSim.Core
         /// order to a rig, and not with each frame that tells what the rig does.
         /// </summary>
         private bool _walkedFromTheGround;
+
+        private void ShowRigsInTheBay()
+        {
+            if (ShipInterior != null && TradeState != null) ShipInterior.ShowRigs(TradeState.Rigs);
+        }
 
         private void EnterPlanetarySurfaceStage()
         {

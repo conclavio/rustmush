@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TacSim.Character;
 using TacSim.Core;
 using TacSim.Net;
@@ -919,12 +920,16 @@ namespace TacSim.World
                     {
                         float rx = rSlot == 1 ? -2.25f : 2.25f;
                         Vector3 rigWorld = ShipInteriorWorldOrigin + new Vector3(rx, floorY, comp.LocalCenter.z - 0.6f);
-                        var rover = TacSimVehicleVisualFactory.SpawnSurfaceRover(Catalog, cRoot, $"RIG {rSlot}", rigWorld, 180f, isEscort: rSlot == 2);
-                        var col = rover.Root.AddComponent<BoxCollider>();
+                        // The cradle stays where it is, and the rig in it comes and goes.
+                        var cradle = new GameObject($"Cradle {rSlot}");
+                        cradle.transform.SetParent(cRoot, false);
+                        cradle.transform.SetPositionAndRotation(rigWorld, Quaternion.Euler(0f, 180f, 0f));
+                        _cradleRigs[rSlot] = TacSimVehicleVisualFactory.SpawnSurfaceRover(Catalog, cradle.transform, $"RIG {rSlot}", rigWorld, 180f, isEscort: rSlot == 2).Root;
+                        var col = cradle.AddComponent<BoxCollider>();
                         col.size = new Vector3(2.8f, 2.4f, 5.0f);
                         col.center = new Vector3(0f, 1.2f, 0f);
 
-                        var rWi = rover.Root.AddComponent<WorldInteractable>();
+                        var rWi = cradle.AddComponent<WorldInteractable>();
                         rWi.kind = InteractableKind.VehicleBayRig;
                         rWi.promptTitle = $"Operate Rig {rSlot} (Dray-P Cradle)";
                         rWi.promptSubtitle = "Launch down stern ramp, lease rig, or open Surface Quarry HUD";
@@ -934,6 +939,15 @@ namespace TacSim.World
                     }
                     break;
             }
+        }
+
+        private readonly Dictionary<int, GameObject> _cradleRigs = new Dictionary<int, GameObject>();
+
+        /// <summary>A cradle of the bay holds a rig only while one stands in it. While nobody has said, both do.</summary>
+        public void ShowRigs(TacSimRigBoard rigs)
+        {
+            foreach (var cradle in _cradleRigs)
+                if (cradle.Value != null) cradle.Value.SetActive(!rigs.IsKnown || rigs.Rigs.Any(rig => rig.Slot == cradle.Key && rig.InBay));
         }
 
         private void BuildShipUtilityTerminal(
