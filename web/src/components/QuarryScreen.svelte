@@ -128,16 +128,18 @@
     }
 
     const nextIdx = !scanDone ? 0 : !soundDone ? 1 : !drillDone ? 2 : !recoverDone ? 3 : 4;
+    // On a pad the rule of the pad says what is next, and its act stands in the bar.
+    const activeIdx = padStep ? -1 : nextIdx;
     const stages = [
-      { idx: 0, label: "1. Scan", verb: "scan go", done: scanDone, active: nextIdx === 0, urgent: false },
-      { idx: 1, label: "2. Sound", verb: "sound go", done: soundDone, active: nextIdx === 1, urgent: false },
-      { idx: 2, label: "3. Drill", verb: "mine go", done: drillDone, active: nextIdx === 2, urgent: false },
+      { idx: 0, label: "1. Scan", verb: "scan go", done: scanDone, active: activeIdx === 0, urgent: false },
+      { idx: 1, label: "2. Sound", verb: "sound go", done: soundDone, active: activeIdx === 1, urgent: false },
+      { idx: 2, label: "3. Drill", verb: "mine go", done: drillDone, active: activeIdx === 2, urgent: false },
       {
         idx: 3,
         label: "4. Recover",
         verb: "recover go",
         done: recoverDone,
-        active: nextIdx === 3,
+        active: activeIdx === 3,
         urgent:
           hopperFull ||
           lowBattery ||
@@ -264,8 +266,9 @@
 
   const questMiningHoldState = $derived.by((): "stowed" | "recover" | null => {
     if (!questMining?.mineDone || questMiningHoldQty === null) return null;
-    if (questMiningHoldQty > 0) return "stowed";
-    return questMining.recoverRig ? "recover" : null;
+    const recover = questMining.recoverRig ? "recover" : null;
+    // She does not lift with a rig out, whatever lies in the hold.
+    return questMiningHoldQty > 0 && !(padStep && recover) ? "stowed" : recover;
   });
 
   // The passage of a ship that has left is no news, so nobody asks for it.
@@ -638,21 +641,26 @@
     const rig = q.selectedRig ?? 1;
     const retDest = questReturnDest;
     const canReturn = Boolean(retDest && questMiningHoldState !== "recover");
+    const padAct = padStep?.command ?? null;
+    // On a pad the rule of the pad says what is next.
+    const next = !questMining || padStep ? null : !questMining.scanDone ? "scan" : !questMining.soundDone ? "sound" : !questMining.mineDone ? "mine" : null;
     return [
-      {
-        id: "rig.scan",
-        label: "Scan Site",
-        title: rigPrefill(rig, "scan go"),
-        tone: questMining && !questMining.scanDone ? "quest" : "default",
-        badge: questMining ? (questMining.scanDone ? "Done" : "Next") : undefined,
-        onTrigger: () => prefill(rigPrefill(rig, "scan go")),
-      },
+      padStep && padAct
+        ? { id: "rig.pad", label: padStep.label, title: padAct, tone: "quest", badge: "Next", onTrigger: () => prefill(padAct) }
+        : {
+            id: "rig.scan",
+            label: "Scan Site",
+            title: rigPrefill(rig, "scan go"),
+            tone: next === "scan" ? "quest" : "default",
+            badge: questMining?.scanDone ? "Done" : next === "scan" ? "Next" : undefined,
+            onTrigger: () => prefill(rigPrefill(rig, "scan go")),
+          },
       {
         id: "rig.sound",
         label: "Sound Pocket",
         title: rigPrefill(rig, "sound go"),
-        tone: questMining && questMining.scanDone && !questMining.soundDone ? "quest" : "default",
-        badge: questMining ? (questMining.soundDone ? "Done" : questMining.scanDone ? "Next" : undefined) : undefined,
+        tone: next === "sound" ? "quest" : "default",
+        badge: questMining?.soundDone ? "Done" : next === "sound" ? "Next" : undefined,
         onTrigger: () => prefill(rigPrefill(rig, "sound go")),
       },
       {
@@ -661,16 +669,18 @@
         title: surfaceDrillBlockedReason ?? rigPrefill(rig, "mine go"),
         tone: surfaceDrillBlockedReason
           ? "warn"
-          : questMining && questMining.scanDone && questMining.soundDone && !questMining.mineDone
+          : next === "mine"
             ? "quest"
             : "ready",
         badge: surfacePipeline?.hopperFull
           ? "Full"
           : surfacePipeline?.lowBattery
             ? "Low Bat"
-            : questMining
-              ? (questMining.mineDone ? "Done" : questMining.soundDone ? "Next" : undefined)
-              : undefined,
+            : questMining?.mineDone
+              ? "Done"
+              : next === "mine"
+                ? "Next"
+                : undefined,
         disabled: surfaceDrillBlockedReason !== null,
         onTrigger: () => {
           if (!surfaceDrillBlockedReason) prefill(rigPrefill(rig, "mine go"));
@@ -1009,7 +1019,7 @@
         <div class="qm-head">
           <span class="qm-tag">{#if questMiningHoldState === "recover"}[RECOVER RIG FIRST]{:else if questMiningHoldState === "stowed"}[ORE HOLD READY]{:else}[QUEST]{/if}{#if questMiningStep !== null}{" "}Step {tourStep(questMiningStep)}{/if}</span>
           <strong>{questMining.questTitle}</strong>
-          {#if questMiningHoldState === "stowed" && questReturnDest}
+          {#if questMiningHoldState === "stowed" && questReturnDest && !padStep}
             <button
               type="button"
               class="qm-action"
@@ -1040,7 +1050,7 @@
                 Drive: {firstQuestReading.target}
               </button>
             {/if}
-            {#if questReturnDest && questMiningHoldState !== "recover"}
+            {#if questReturnDest && questMiningHoldState !== "recover" && !padStep}
               <button
                 type="button"
                 class="qm-return"

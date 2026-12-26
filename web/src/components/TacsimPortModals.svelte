@@ -1640,8 +1640,9 @@
   });
   const questMiningHoldState = $derived.by((): "stowed" | "recover" | null => {
     if (!questMining?.mineDone) return null;
-    if (questMiningHoldQty > 0) return "stowed";
-    return questMining.recoverRig ? "recover" : null;
+    const recover = questMining.recoverRig ? "recover" : null;
+    // She does not lift with a rig out, whatever lies in the hold.
+    return questMiningHoldQty > 0 && !(padStep && recover) ? "stowed" : recover;
   });
   const portDockingActive = $derived(
     isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
@@ -11337,7 +11338,12 @@
               </span>
             </div>
             <div class="act-row">
-              {#if questMiningHoldState === "stowed"}
+              {#if padStep}
+                {#if padStep.command}
+                  <button type="button" class="qbtn-gold" onclick={() => onCmd(padStep.command!)}>{padStep.label} ({padStep.command})</button>
+                {/if}
+                {#if padStep.line}<span role="status" aria-label="rig on the pad">{padStep.line}</span>{/if}
+              {:else if questMiningHoldState === "stowed"}
                 {#if questReadyTurnIn && !questReadyTurnIn.isSecondary && questReadyTurnIn.canFinishNow}
                   <button
                     type="button"
@@ -11382,11 +11388,6 @@
                     Open Quest Dialog
                   </button>
                 {/if}
-              {:else if padStep}
-                {#if padStep.command}
-                  <button type="button" class="qbtn-gold" onclick={() => onCmd(padStep.command!)}>{padStep.label} ({padStep.command})</button>
-                {/if}
-                {#if padStep.line}<span role="status" aria-label="rig on the pad">{padStep.line}</span>{/if}
               {:else if questMiningHoldState === "recover"}
                 <button
                   type="button"

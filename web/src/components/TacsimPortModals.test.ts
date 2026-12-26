@@ -7534,4 +7534,31 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     r.unmount();
   });
+
+  it("asks for the rig on a pad before the flight home, also with ore in the hold", async () => {
+    const quests = new QuestsStore();
+    const steps = ["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"];
+    quests.applyFrame({
+      schema: 1,
+      active: [{ key: GUIDED_TOUR_KEYS[3], title: "Mine", next_room_entry: "room.c07_exchange", checkpoints: steps.map((id) => ({ id, title: id, live_ready: true })) }],
+    });
+    const app = makeApp(quests, "rig");
+    app.tacsim.trade.stowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }];
+    app.tacsim.isAboardShip = true;
+    Object.assign(app.tacsim.ambient, { docked: true, settledPad: true });
+    const shown = async (state: string) => {
+      quests.observeShip(true, { docked: true, settledPad: true, rigs: [{ slot: 1, state }] });
+      const onCmd = vi.fn();
+      const it = render(TacsimPortModals, { props: { app, onCmd } });
+      const banner = screen.getByRole("status", { name: "active quest rig bay guidance" });
+      const words = banner.textContent;
+      const button = within(banner).getAllByRole("button")[0]!;
+      const label = button.textContent;
+      await fireEvent.click(button);
+      it.unmount();
+      return [/\[[A-Z ]+\]/.exec(words!)![0], label, onCmd.mock.lastCall?.[0]];
+    };
+    expect(await shown("out")).toEqual(["[RECOVER RIG FIRST]", "Recover Rig (+tv/1 recover go)", "+tv/1 recover go"]);
+    expect(await shown("bay")).toEqual(["[ORE HOLD READY]", "Fly Home (+ship/plan ceres)", "+ship/plan ceres"]);
+  });
 });
