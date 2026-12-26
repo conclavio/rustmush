@@ -58,6 +58,7 @@ use super::fit;
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
 use super::market::{HOLDINGS_FEED, MARKET_FEED, MarketDesk, MarketPane};
 use super::mind_workshop::MindWorkshop;
+use super::pad::PadStep;
 use super::panels::{
     ARENA_MAP_FEED, COCKPIT_FEED, ChanMsg, NOTICE_SENTENCE_TAG, OBSERVER_FEED, PanelOutcome,
     PanelStore, QuarryMode, REPLAY_FEED, UNIT_FEED,
@@ -71,9 +72,10 @@ use super::port_walk::{
     PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED, TRADE_SECTIONS, WalkKeyOutcome,
 };
 use super::quests::{
-    ActiveQuest, MARKS_FEED, QUESTS_FEED, QuestMarker, QuestMilestoneKind, QuestMilestoneTracker,
-    QuestOverlayAction, QuestOverlayState, QuestTab, QuestsSnapshot, guided_step_badge,
-    is_guided_quest, parse_frame as parse_quests_frame, render_quest_overlay_full,
+    ActiveQuest, LEASE_COMMAND, LICENSE_COMMAND, MARKS_FEED, MINING_SITES, QUESTS_FEED,
+    QuestMarker, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState,
+    QuestTab, QuestsSnapshot, guided_step_badge, is_guided_quest,
+    parse_frame as parse_quests_frame, port_label, render_quest_overlay_full,
     render_quest_sheet_lines_full, render_quest_tracker_lines_full,
 };
 use super::render::{
@@ -2075,6 +2077,26 @@ impl TuiApp {
         q.into_iter().next()
     }
 
+    /// **The map that the next act on a pad goes by**, of the ore that the quest wants. It is asked for also while the
+    /// quarry is not the screen: when a rig has `moved`, and until the first one has come. The quarry then opens on
+    /// that ore, unless the player has picked another one.
+    fn pad_map_ask(&mut self, moved: bool) -> Option<(String, Value)> {
+        let tracked = self.quests_overlay.tracked_key.as_deref();
+        let family = self.quests_snap.pad_family(tracked)?;
+        if !(moved || self.quests_snap.ship.needs_map())
+            || !manifest_has(&self.manifest, SITE_MAP_FEED)
+        {
+            return None;
+        }
+        if self.panels.quarry().family.is_none() {
+            let mut view = self.panels.quarry().clone();
+            view.family = Some(family.as_str().into());
+            self.panels.set_quarry(view);
+        }
+        let params = serde_json::json!({ "view": "drive", "family": family });
+        Some((SITE_MAP_FEED.to_owned(), params))
+    }
+
     /// The slots of the rigs the held site frame lists (`site.rigs[].slot`), in its order;
     /// none for a reason frame or no frame.
     fn quarry_slots(&self) -> Vec<u8> {
@@ -2925,6 +2947,14 @@ impl TuiApp {
                 self.port_walk
                     .observe_room(view, self.manifest.character.as_deref());
                 self.end_flight_at_berth(was_flying, now);
+                let aboard = self.port_walk.is_aboard_ship();
+                if aboard || view.ambient.contains_key("atlas") {
+                    let ship = view.ambient.get("tacsim");
+                    self.quests_snap
+                        .observe_ship(|it| it.observe_room(aboard, ship));
+                    self.sync_port_walk_quest_state();
+                    queries.extend(self.pad_map_ask(false));
+                }
                 let on_the_bridge = view
                     .ambient
                     .get("tacsim")
@@ -2991,8 +3021,8 @@ impl TuiApp {
                             && atlas_entry.eq_ignore_ascii_case(next_offer.giver_room_entry)
                         {
                             let notice = format!(
-                                "[QUEST] Next Guided Step ({}/7) [!]: Speak with {} in {} (F11)",
-                                next_offer.step,
+                                "[QUEST] Next Guided Step ({}) [!]: Speak with {} in {} (F11)",
+                                super::quests::tour_step(next_offer.step),
                                 next_offer.giver_label,
                                 sanitize(&view.name)
                             );
@@ -3104,12 +3134,13 @@ impl TuiApp {
                 }
                 if feed.as_str() == QUESTS_FEED {
                     if *kind == PanelFrameKind::Keyframe {
-                        let rigs_out = std::mem::take(&mut self.quests_snap.rigs_out);
+                        let ship = std::mem::take(&mut self.quests_snap.ship);
                         let marks = std::mem::take(&mut self.quests_snap.room_markers);
                         self.offers.observe_quests(data);
                         self.quests_snap = parse_quests_frame(data);
                         self.quests_snap.room_markers = marks;
-                        self.quests_snap.set_rigs_out(rigs_out);
+                        self.quests_snap.set_ship(ship);
+                        queries.extend(self.pad_map_ask(false));
                         self.quests_overlay.clamp_selection(&self.quests_snap);
                         self.quests_overlay.sync_tracked_for(&self.quests_snap);
                         self.sync_port_walk_quest_state();
@@ -3327,13 +3358,24 @@ impl TuiApp {
                 // site map again (never `body.ground`, which no act moves). Anywhere else the
                 // keyframe is stored and asks nothing.
                 if feed.as_str() == TV_STATUS_FEED && *kind == PanelFrameKind::Keyframe {
-                    self.quests_snap.observe_rig_status(data);
+                    self.quests_snap
+                        .observe_ship(|it| it.observe_rig_status(data));
                     self.sync_port_walk_quest_state();
                     if self.active == QUARRY_SCREEN
                         && let Some(ask) = self.quarry_map_ask()
                     {
                         queries.push(ask);
+                    } else {
+                        queries.extend(self.pad_map_ask(true));
                     }
+                }
+                // On a pad the next act of the mining quest goes by the ground around the rig.
+                if feed.as_str() == SITE_MAP_FEED && *kind == PanelFrameKind::Keyframe {
+                    let tracked = self.quests_overlay.tracked_key.as_deref();
+                    let family = self.quests_snap.pad_family(tracked);
+                    self.quests_snap
+                        .observe_ship(|it| it.observe_site(data, family.as_deref()));
+                    self.sync_port_walk_quest_state();
                 }
                 match feed.as_str() {
                     "commands.list" => self.set_commands(data),
@@ -5323,6 +5365,8 @@ impl TuiApp {
 
         ContextActionBar::build(&ActionBarInput {
             context: Some(context),
+            on_pad: self.port_walk.settled_pad(),
+            pad: qm.as_ref().and_then(|m| m.pad.as_ref()),
             dest_port,
             dest_label,
             // On the ground the player picks a rig. Elsewhere it is the one to bring home.
@@ -6551,6 +6595,12 @@ impl TuiApp {
                 .as_ref()
                 .and_then(|s| s.active_coop_action(tracked)),
         );
+        let fit_out = tracked_snap
+            .as_ref()
+            .and_then(|s| s.active.first())
+            .and_then(QuestsSnapshot::suggested_action_for)
+            .filter(|act| [LICENSE_COMMAND, LEASE_COMMAND].contains(&act.command.as_str()));
+        self.port_walk.observe_quest_fit_out(fit_out);
         self.port_walk
             .observe_rig_out(self.quests_snap.rig_to_recover());
         self.port_walk.observe_quest_mining_status(
@@ -6745,7 +6795,9 @@ impl TuiApp {
                 && brief_port_slug.is_some()
                 && preflight_info.as_ref().is_some_and(|(_, ok)| *ok)
             {
-                active_dest.as_ref().filter(|d| d.port_id != "commons")
+                active_dest
+                    .as_ref()
+                    .filter(|d| !MINING_SITES.contains(&d.port_id.as_str()))
             } else {
                 None
             };
@@ -6775,6 +6827,16 @@ impl TuiApp {
                     "f:Verify Step".to_string(),
                     q.check_cmd.clone(),
                     0,
+                )
+            } else if let Some(act) = sug_action
+                .as_ref()
+                .filter(|act| [LICENSE_COMMAND, LEASE_COMMAND].contains(&act.command.as_str()))
+            {
+                (
+                    Some('f'),
+                    format!("f:{} ({})", act.label, act.command),
+                    act.command.clone(),
+                    1,
                 )
             } else if let Some(ref r) = restock_opt {
                 (
@@ -7010,7 +7072,13 @@ impl TuiApp {
             let q = &self.quests_snap.active[idx];
             let step_badge = guided_step_badge(&q.key);
             if quest_needs_rig_recovery(q) {
-                if !pushed_recover_rig_cmd {
+                // While the rig works there is nothing to order.
+                let busy = |it: &PadStep| it.command.is_none();
+                let busy = self
+                    .quests_snap
+                    .pad_step(Some(&q.key))
+                    .is_some_and(|it| busy(&it));
+                if !pushed_recover_rig_cmd && !busy {
                     pushed_recover_rig_cmd = true;
                     let ore_label = self
                         .quests_snap
@@ -7190,13 +7258,13 @@ impl TuiApp {
                 .and_then(|s| s.surface_mining_status(Some(tq.key.as_str())))
             {
                 if !mining.mine_done {
-                    if pushed_suggested_cmd != "+chart/ground" {
+                    if mining.pad.is_none() {
                         let ore_label = mining.target_ore_slug.replace('_', " ");
                         let label = format!(
                             "[>] Ground Chart: {ore_label} ({})",
                             mining.recommended_family
                         );
-                        let detail = "+chart/ground — Pick a Ceres landing site (Freeport Commons / Ahuna Flank)".to_string();
+                        let detail = "+chart/ground — The landing sites of Ceres".to_string();
                         let search = format!(
                             "ground chart mining {ore_label} {} +chart/ground quest",
                             mining.recommended_family
@@ -7216,7 +7284,10 @@ impl TuiApp {
                         .as_ref()
                         .is_some_and(|(line, _)| line.starts_with("[RECOVER RIG FIRST]"))
                     {
-                        if !pushed_recover_rig_cmd && pushed_suggested_cmd != recover {
+                        if !pushed_recover_rig_cmd
+                            && mining.pad.is_none()
+                            && pushed_suggested_cmd != recover
+                        {
                             let ore_label = mining.target_ore_slug.replace('_', " ");
                             let label = format!(
                                 "[!] Recover Rig First [RECOVER RIG FIRST]{tracked_step_badge}"
@@ -7308,7 +7379,7 @@ impl TuiApp {
                 });
             }
         } else if let Some(next_guided) = self.quests_snap.next_guided_offer() {
-            let next_step_badge = format!(" [Step {}/7]", next_guided.step);
+            let next_step_badge = guided_step_badge(next_guided.key);
             if let Some(hop) = self.port_walk.next_quest_hop() {
                 let (route_base, search_head) = if hop.next_exit_command == "+ship/board" {
                     ("[>] Board Ship".to_string(), "board ship route walk")
@@ -7410,8 +7481,9 @@ impl TuiApp {
                 next_guided.short_label, next_guided.giver_label, next_guided.giver_room_name
             );
             let label = format!(
-                "[!] Next Guided ({}/7): {}",
-                next_guided.step, next_guided.short_label
+                "[!] Next Guided ({}): {}",
+                super::quests::tour_step(next_guided.step),
+                next_guided.short_label
             );
             let detail = format!(
                 "Speak with {} ({})",
@@ -8639,10 +8711,17 @@ impl TuiApp {
                 format!(" (l: {} wash)  |  ", qm.recommended_family),
                 Style::default().fg(Color::Cyan),
             ));
-            let show_prep_hint = !qm.mine_done || (qm.recover_rig && ore_qty_opt.is_none());
+            let show_prep_hint =
+                qm.pad.is_none() && !qm.mine_done || (qm.recover_rig && ore_qty_opt.is_none());
             let recover_hint =
                 format!("Next: Recover Rig ({})", self.quests_snap.recover_command());
-            let next_key_hint = if !qm.scan_done {
+            let pad_hint = qm
+                .pad
+                .as_ref()
+                .map(|pad| format!("Next: {}  |  ", pad.words()));
+            let next_key_hint = if let Some(hint) = &pad_hint {
+                hint.as_str()
+            } else if !qm.scan_done {
                 "Next: s(scan)  |  "
             } else if !qm.sound_done {
                 "Next: x(sound)  |  "
@@ -8666,6 +8745,7 @@ impl TuiApp {
                 ));
             }
             if !qm.mine_done
+                && qm.pad.is_none()
                 && let Some(drive_target) = self
                     .panels
                     .get(SITE_MAP_FEED)
@@ -8716,7 +8796,8 @@ impl TuiApp {
                     && self.port_walk.quest_stowage_telemetry().is_some()
                 {
                     if let Some((slug, _, desk_name)) = self.port_walk.origin_port_restock_desk() {
-                        let line = self.port_walk.departure_to("commons", "Freeport Commons");
+                        let name = port_label(qm.site).unwrap_or(qm.site);
+                        let line = self.port_walk.departure_to(qm.site, name);
                         let line = bar_words(&line);
                         let cue = if self.port_walk.is_aboard_ship() {
                             format!("{line}  |  Step ashore (+ship/leave) -> {desk_name}  |  ")
@@ -8728,16 +8809,18 @@ impl TuiApp {
                     } else if self.panels.get(BODY_GROUND_FEED).is_some()
                         && self.panels.get(SITE_MAP_FEED).is_none()
                     {
-                        let line = self.port_walk.departure_to("commons", "Freeport Commons");
+                        let name = port_label(qm.site).unwrap_or(qm.site);
+                        let line = self.port_walk.departure_to(qm.site, name);
                         let line = bar_words(&line);
                         let style = departure_style(line);
                         spans.push(Span::styled(format!("{line}  |  "), style));
                     }
                 }
-                if let Some(site_rec) = self
-                    .panels
-                    .get(BODY_GROUND_FEED)
-                    .and_then(|f| qm.recommended_ground_site(f))
+                if qm.pad.is_none()
+                    && let Some(site_rec) = self
+                        .panels
+                        .get(BODY_GROUND_FEED)
+                        .and_then(|f| qm.recommended_ground_site(f))
                     && !site_rec.here
                 {
                     spans.push(Span::styled(
@@ -8957,8 +9040,8 @@ impl TuiApp {
                             self.port_walk.quest_stowage_telemetry().and_then(|st| {
                                 if let Some(q) = tracked_quest {
                                     let (pf_line, pf_ok) =
-                                    super::quests::QuestsSnapshot::preflight_readiness_line_for(
-                                        q, &st,
+                                    super::quests::QuestsSnapshot::preflight_readiness_line_for_port(
+                                        q, &st, port_hint,
                                     )?;
                                     let restock_opt = if !pf_ok {
                                         port_hint.and_then(|p| {
@@ -9060,44 +9143,11 @@ impl TuiApp {
                         format!("— {}{step_badge}", m.quest_title),
                         Style::default().fg(Color::Gray),
                     ));
-                    if !self.port_walk.settled_pad()
-                        && let Some(q) = tracked_quest
-                        && let Some(st) = self.port_walk.quest_stowage_telemetry()
-                    {
-                        let line = self.port_walk.departure_to("commons", "Freeport Commons");
-                        let line = bar_words(&line);
-                        let style = departure_style(line);
-                        spans.push(Span::styled(format!("  |  {line}"), style));
-                        if st.has_for(&st.passages.to("commons")) != (true, true) {
-                            let port_hint = vantage_port.or(cur_port);
-                            let restock_opt = port_hint.and_then(|p| {
-                                super::quests::QuestsSnapshot::origin_port_restock_need(q, &st, p)
-                            });
-                            let restock_cue = if self.port_walk.is_aboard_ship()
-                                && !self.port_walk.settled_pad()
-                            {
-                                if let Some(ref r) = restock_opt {
-                                    format!("  |  Step ashore (+ship/leave) -> {}", r.room_name)
-                                } else {
-                                    "  |  Step ashore (+ship/leave) to restock".to_string()
-                                }
-                            } else if let Some(ref r) = restock_opt {
-                                format!(
-                                    "  |  Restock {} at {} (+market/list)",
-                                    r.commodity_slug, r.room_name
-                                )
-                            } else {
-                                String::new()
-                            };
-                            if !restock_cue.is_empty() {
-                                spans.push(Span::styled(
-                                    restock_cue,
-                                    Style::default()
-                                        .fg(Color::LightYellow)
-                                        .add_modifier(Modifier::BOLD),
-                                ));
-                            }
-                        }
+                    if let Some(pad) = &m.pad {
+                        spans.push(Span::styled(
+                            format!("  |  {}", pad.words()),
+                            Style::default().fg(Color::Cyan),
+                        ));
                     }
                 }
                 if let Some(m) = qm {
@@ -9400,42 +9450,15 @@ impl TuiApp {
                 ));
             } else if let Some(qm) = self.quests_snap.surface_mining_status(tracked_key) {
                 let (text, col) = if !qm.mine_done {
-                    let pre_restock = if !self.port_walk.settled_pad() {
-                        tracked_q.zip(stowage.as_ref()).and_then(|(q, st)| {
-                            self.port_walk
-                                .docked_port_slug()
-                                .or_else(|| self.port_walk.current_port_slug())
-                                .and_then(|p| {
-                                    super::quests::QuestsSnapshot::origin_port_restock_need(
-                                        q, st, p,
-                                    )
-                                })
-                        })
-                    } else {
-                        None
+                    let act = match &qm.pad {
+                        Some(pad) => pad.words(),
+                        None => {
+                            let ore = &qm.target_ore_slug;
+                            let wash = &qm.recommended_family;
+                            format!("Mine {ore} (Alt+q quarry, z: ground, l: {wash})")
+                        }
                     };
-                    if let Some(r) = pre_restock {
-                        let cue = if self.port_walk.is_aboard_ship() {
-                            format!(
-                                "  |  [QUEST] Mine {} [CHECK HOLD] Step ashore (+ship/leave) -> {}{step_badge}",
-                                qm.target_ore_slug, r.room_name
-                            )
-                        } else {
-                            format!(
-                                "  |  [QUEST] Mine {} [CHECK HOLD] Restock {} at {} (+market/list){step_badge}",
-                                qm.target_ore_slug, r.commodity_slug, r.room_name
-                            )
-                        };
-                        (cue, Color::LightYellow)
-                    } else {
-                        (
-                            format!(
-                                "  |  [QUEST] Mine {} (Alt+q quarry, z: ground, l: {}){step_badge}",
-                                qm.target_ore_slug, qm.recommended_family
-                            ),
-                            Color::Yellow,
-                        )
-                    }
+                    (format!("  |  [QUEST] {act}{step_badge}"), Color::Yellow)
                 } else {
                     let slug = tracked_q
                         .and_then(|q| {
@@ -11130,6 +11153,7 @@ mod tests {
     mod bars_and_desks;
     mod bridge_asks;
     mod offer_bar;
+    mod pad;
     mod picture_clicks;
     mod recover_rig;
     mod sticky_prefill;
@@ -11168,7 +11192,7 @@ mod tests {
 
     /// Every step of the tour but the last one, whose giver is at Stickney.
     fn six_steps_done() -> serde_json::Value {
-        let done = &crate::tui::quests::GUIDED_TOUR_KEYS[..6];
+        let done = &crate::tui::quests::GUIDED_TOUR_KEYS[..7];
         done.iter()
             .map(|key| serde_json::json!({ "key": key, "title": key }))
             .collect()
@@ -17520,9 +17544,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] [Step 6/7] Accepted: Metals Down the Corridor")
+                s.contains("[QUEST] [Step 7/8] Accepted: Metals Down the Corridor")
             }),
-            "post-hydration accepted quest must emit a [QUEST] [Step 6/7] scrollback notice"
+            "post-hydration accepted quest must emit a [QUEST] [Step 7/8] scrollback notice"
         );
         app.active = CHART_SCREEN;
         let cbuf = painted(&mut app, 130, 36);
@@ -18191,7 +18215,7 @@ mod tests {
     fn palette_cosurfaces_stowage_next_step_alongside_route_with_step_and_readiness_tags() {
         let mut app = app();
         // Default PortWalkState is at Ceres Freeport (room.c03_arrivals); Step 6 with 5/5t metals stowed
-        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 6/7] & [READY TO LEAVE].
+        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 7/8] & [READY TO LEAVE].
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static("port.trade"),
             kind: PanelFrameKind::Keyframe,
@@ -18245,8 +18269,8 @@ mod tests {
             .find(|e| e.label.contains("[>] Walk ->") || e.label.contains("[>] Board Ship"))
             .expect("expected active route row");
         assert!(
-            route_row.label.contains("[Step 6/7]"),
-            "expected [Step 6/7] on route row: {}",
+            route_row.label.contains("[Step 7/8]"),
+            "expected [Step 7/8] on route row: {}",
             route_row.label
         );
         assert!(
@@ -18261,8 +18285,8 @@ mod tests {
         assert!(
             next_row
                 .label
-                .contains("Next: Plan Stickney Yards [Step 6/7]"),
-            "expected [Step 6/7] on co-surfaced Next row: {}",
+                .contains("Next: Plan Stickney Yards [Step 7/8]"),
+            "expected [Step 7/8] on co-surfaced Next row: {}",
             next_row.label
         );
         assert!(
@@ -18271,7 +18295,7 @@ mod tests {
             next_row.detail
         );
 
-        // Between steps (1-6 complete, at Ceres) -> Sail -> Stickney Yards [Step 7/7]
+        // Between steps (1-6 complete, at Ceres) -> Sail -> Stickney Yards [Step 8/8]
         app.feed_input(b"\x1b\x15");
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
@@ -18288,9 +18312,9 @@ mod tests {
         assert!(
             sail_entries
                 .iter()
-                .any(|e| e.label.contains("Sail -> Stickney Yards [Step 7/7]")
+                .any(|e| e.label.contains("Sail -> Stickney Yards [Step 8/8]")
                     && e.insert == "+ship/plan stickney"),
-            "expected Sail -> Stickney Yards [Step 7/7], got {:?}",
+            "expected Sail -> Stickney Yards [Step 8/8], got {:?}",
             sail_entries
                 .iter()
                 .map(|e| (&e.label, &e.insert))
@@ -18473,6 +18497,11 @@ mod tests {
                 "completed": []
             }),
         });
+        // The site is the destination at a station. On the way there is none.
+        let ship = serde_json::json!({ "docked": false });
+        app.quests_snap
+            .observe_ship(|it| it.observe_room(true, Some(&ship)));
+        app.sync_port_walk_quest_state();
         let mine_txt = dump_buf(&mut app);
         assert!(
             mine_txt.contains("[QUEST] Mine carbon_ore (Alt+q quarry, z: ground, l: carbon)"),
@@ -18480,7 +18509,7 @@ mod tests {
         );
 
         // Once Step 3 mining completes -> SpaceCockpit transitions to Return: Ceres Freeport (+ship/plan ceres)
-        // and text-mode CHART_SCREEN shows [Step 3/7] + Destination: Ceres Freeport (+ship/plan ceres)
+        // and text-mode CHART_SCREEN shows [Step 4/8] + Destination: Ceres Freeport (+ship/plan ceres)
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18506,12 +18535,12 @@ mod tests {
             ret_space_txt.contains("Ceres Freeport (+ship/plan ceres)"),
             "expected post-mine return cue on SpaceCockpit status bar:\n{ret_space_txt}"
         );
-        // Close Kitty pixel view -> text-mode CHART_SCREEN bar shows [Step 3/7] + Destination: Ceres Freeport
+        // Close Kitty pixel view -> text-mode CHART_SCREEN bar shows [Step 4/8] + Destination: Ceres Freeport
         let _ = app.feed_input(b"\x07");
         let text_chart_txt = dump_buf(&mut app);
         assert!(
-            text_chart_txt.contains("[Step 3/7]"),
-            "expected [Step 3/7] badge on CHART_SCREEN quest bar:\n{text_chart_txt}"
+            text_chart_txt.contains("[Step 4/8]"),
+            "expected [Step 4/8] badge on CHART_SCREEN quest bar:\n{text_chart_txt}"
         );
         assert!(
             text_chart_txt.contains("Destination: Ceres Freeport")
@@ -18588,11 +18617,11 @@ mod tests {
         assert!(app.pixel.docking_active());
         let live_txt = dump_buf(&mut app);
         assert!(
-            live_txt.contains("[QUEST DOCK] [Step 6/7] Stickney Yards — Metals Down the Corridor"),
-            "expected live Docking status bar approach hint with Step 6/7:\n{live_txt}"
+            live_txt.contains("[QUEST DOCK] [Step 7/8] Stickney Yards — Metals Down the Corridor"),
+            "expected live Docking status bar approach hint with Step 7/8:\n{live_txt}"
         );
 
-        // Post-mine Step 3 switches Docking status bar to Ceres Freeport return approach with [Step 3/7]
+        // Post-mine Step 3 switches Docking status bar to Ceres Freeport return approach with [Step 4/8]
         app.apply_event(&OutputEvent::Panel {
             feed: QUESTS_FEED.into(),
             kind: PanelFrameKind::Keyframe,
@@ -18615,7 +18644,7 @@ mod tests {
         let step6_dock_txt = dump_buf(&mut app);
         assert!(
             step6_dock_txt.contains(
-                "[QUEST DOCK] [Step 3/7] Ceres Freeport — Scan, Sound, and Mine a Landing Site"
+                "[QUEST DOCK] [Step 4/8] Ceres Freeport — Scan, Sound, and Mine a Landing Site"
             ),
             "expected post-mine Step 3 Ceres return Docking bar:\n{step6_dock_txt}"
         );
@@ -18667,8 +18696,8 @@ mod tests {
             "expected live text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
         );
         assert!(
-            text_mode_txt.contains("[Step 3/7]") && text_mode_txt.contains("[ORE HOLD READY]"),
-            "expected [Step 3/7] and [ORE HOLD READY] on text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
+            text_mode_txt.contains("[Step 4/8]") && text_mode_txt.contains("[ORE HOLD READY]"),
+            "expected [Step 4/8] and [ORE HOLD READY] on text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
         );
     }
 
@@ -18773,7 +18802,7 @@ mod tests {
         );
 
         // 3. Between guided steps (Step 1 done, Step 2 not yet accepted): moving into
-        //    Ilse's Registry room emits Next Guided Step (2/7) arrival notice
+        //    Ilse's Registry room emits Next Guided Step (2/8) arrival notice
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -18794,7 +18823,7 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] Next Guided Step (2/7) [!]: Speak with Ilse Oduya-Brandt in Registry & Co-op Desk (F11)")
+                s.contains("[QUEST] Next Guided Step (2/8) [!]: Speak with Ilse Oduya-Brandt in Registry & Co-op Desk (F11)")
             }),
             "moving into between-steps Next Guided giver room must emit arrival notice"
         );
@@ -18844,9 +18873,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] [Step 6/7] Arrived at objective: Exchange Hall")
+                s.contains("[QUEST] [Step 7/8] Arrived at objective: Exchange Hall")
             }),
-            "entering Exchange Hall while procuring Step 6 metals must emit [Step 6/7] arrival notice"
+            "entering Exchange Hall while procuring Step 6 metals must emit [Step 7/8] arrival notice"
         );
 
         app.apply_event(&OutputEvent::Panel {
@@ -18875,10 +18904,10 @@ mod tests {
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
                 s.contains(
-                    "[QUEST] [Step 6/7] Board Ship here: Visiting Berth Gallery (+ship/board)",
+                    "[QUEST] [Step 7/8] Board Ship here: Visiting Berth Gallery (+ship/board)",
                 )
             }),
-            "entering Berth Gallery once cargo is loaded must emit [Step 6/7] Board Ship notice"
+            "entering Berth Gallery once cargo is loaded must emit [Step 7/8] Board Ship notice"
         );
 
         // 5. Step 3 post-mine with 0t ore stowed: stepping into Vehicle Bay aboard a Dray-P emits Recover Rig arrival notice
@@ -18927,7 +18956,8 @@ mod tests {
                 "room": "bay",
                 "hull_name": "SS Prospector",
                 "unit": "dray_p",
-                "settled_pad": true
+                "settled_pad": true,
+                "rigs": [{ "slot": 1, "state": "out" }]
             }),
         );
         app.apply_event(&OutputEvent::Room(RoomView {
@@ -18942,7 +18972,7 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] [Step 3/7] Recover Rig here: Vehicle Bay (+tv/1 recover go)")
+                s.contains("[QUEST] [Step 4/8] Recover Rig here: Vehicle Bay (+tv/1 recover go)")
             }),
             "entering Vehicle Bay during Step 3 rig recovery must emit Recover Rig arrival notice"
         );
@@ -18991,9 +19021,9 @@ mod tests {
         assert!(app.quests_overlay.open);
         let qbuf = painted(&mut app, 130, 36);
         assert!(
-            find_in(&qbuf, "Tour [#>-----] 1/7", 0).is_some()
+            find_in(&qbuf, "Tour [#>------] 1/8", 0).is_some()
                 && find_in(&qbuf, "+coop/refit prospector", 0).is_some(),
-            "quest overlay must display 7-step guided tour progress bar and suggested command:\n{}",
+            "quest overlay must display the guided tour progress bar and suggested command:\n{}",
             dump(&qbuf)
         );
 
@@ -19211,7 +19241,7 @@ mod tests {
         });
         let qbuf_rec = painted(&mut app, 240, 32);
         let text_rec = dump(&qbuf_rec);
-        assert!(text_rec.contains("[Step 3/7]"), "{text_rec}");
+        assert!(text_rec.contains("[Step 4/8]"), "{text_rec}");
         assert!(text_rec.contains("[RECOVER RIG FIRST]"), "{text_rec}");
         assert!(
             text_rec.contains("Next: Recover Rig (+tv/1 recover go)"),
@@ -19243,7 +19273,7 @@ mod tests {
         });
         let qbuf2 = painted(&mut app, 240, 32);
         let text2 = dump(&qbuf2);
-        assert!(text2.contains("[Step 3/7]"), "{text2}");
+        assert!(text2.contains("[Step 4/8]"), "{text2}");
         assert!(
             text2.contains("Hold: 2t carbon ore [ORE HOLD READY]"),
             "{text2}"
@@ -19297,7 +19327,7 @@ mod tests {
         });
         let offer_txt = dump(&painted(&mut app, 180, 24));
         assert!(
-            offer_txt.contains("[!] Maren Halvorsen: Offer [Step 1/7] (F11)"),
+            offer_txt.contains("[!] Maren Halvorsen: Offer [Step 1/8] (F11)"),
             "{offer_txt}"
         );
 
@@ -19327,7 +19357,7 @@ mod tests {
         });
         let turnin_txt = dump(&painted(&mut app, 180, 24));
         assert!(
-            turnin_txt.contains("[?] Ilse Oduya-Brandt: Turn-In [Step 1/7] (F11)"),
+            turnin_txt.contains("[?] Ilse Oduya-Brandt: Turn-In [Step 1/8] (F11)"),
             "{turnin_txt}"
         );
     }
@@ -19376,7 +19406,7 @@ mod tests {
             app.quests_overlay.tracked_key.as_deref(),
             Some("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining")
         );
-        assert!(app.port_walk.quest_dest_hint().is_none());
+        assert_eq!(app.port_walk.quest_dest_hint().unwrap().port_id, "commons");
 
         // Cycle to side job -> port_walk flips cleanly to Deimos without mining leakage
         app.quests_overlay.cycle_tracked(&app.quests_snap);
@@ -19438,12 +19468,12 @@ mod tests {
             .collect();
         let active_idx = labels
             .iter()
-            .position(|l| l.contains("Scan and Mine [Step 3/7]"))
-            .expect("expected active [Step 3/7]");
+            .position(|l| l.contains("Scan and Mine [Step 4/8]"))
+            .expect("expected active [Step 4/8]");
         let guided_offer_idx = labels
             .iter()
-            .position(|l| l.contains("[!] First Papers [Step 1/7]"))
-            .expect("expected guided offer [Step 1/7]");
+            .position(|l| l.contains("[!] First Papers [Step 1/8]"))
+            .expect("expected guided offer [Step 1/8]");
         let side_offer_idx = labels
             .iter()
             .position(|l| l.contains("[!] Side Barge Audit"))
@@ -19695,7 +19725,7 @@ mod tests {
         let txt3 = dump(&buf3);
         assert!(txt3.contains("[RECOVER RIG FIRST]"), "{txt3}");
         assert!(txt3.contains("(+tv/1 recover go)"), "{txt3}");
-        assert!(txt3.contains("[Step 3/7]"), "{txt3}");
+        assert!(txt3.contains("[Step 4/8]"), "{txt3}");
         assert!(!txt3.contains("[QUEST ARRIVED]"), "{txt3}");
         assert!(!txt3.contains("(+ship/plan ceres)"), "{txt3}");
         assert_eq!(
@@ -19822,7 +19852,7 @@ mod tests {
         let s3_missing = dump(&painted(&mut app, 220, 28));
         assert!(
             s3_missing
-                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 6/7] [CARGO MISSING]"),
+                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 7/8] [CARGO MISSING]"),
             "{s3_missing}"
         );
 
@@ -19848,7 +19878,7 @@ mod tests {
         let s3_ok = dump(&s3_buf);
         assert!(
             s3_ok
-                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 6/7] [READY TO LEAVE]"),
+                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 7/8] [READY TO LEAVE]"),
             "{s3_ok}"
         );
 
@@ -19874,7 +19904,7 @@ mod tests {
         }));
         let s3_arrived = dump(&painted(&mut app, 220, 28));
         assert!(
-            s3_arrived.contains("[QUEST ARRIVED] At Stickney Yards (+ship/leave) [Step 6/7]"),
+            s3_arrived.contains("[QUEST ARRIVED] At Stickney Yards (+ship/leave) [Step 7/8]"),
             "{s3_arrived}"
         );
 
@@ -19895,7 +19925,8 @@ mod tests {
                     "hull_name": "Salt Moth",
                     "docked": false,
                     "settled_pad": true,
-                    "port": "ceres"
+                    "port": "ceres",
+                    "rigs": [{ "slot": 1, "state": "out" }]
                 }),
             )]),
         }));
@@ -19930,7 +19961,7 @@ mod tests {
         });
         let s6_recover = dump(&painted(&mut app, 220, 28));
         assert!(
-            s6_recover.contains("[RECOVER RIG FIRST] Recover Rig (+tv/1 recover go) [Step 3/7]"),
+            s6_recover.contains("[RECOVER RIG FIRST] Recover Rig (+tv/1 recover go) [Step 4/8]"),
             "{s6_recover}"
         );
 
@@ -19954,7 +19985,7 @@ mod tests {
         let s6_ready = dump(&painted(&mut app, 220, 28));
         assert!(
             s6_ready
-                .contains("[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 3/7]"),
+                .contains("[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 4/8]"),
             "{s6_ready}"
         );
     }
@@ -20161,7 +20192,7 @@ mod tests {
                     "giver_id": "#11",
                     "giver_name": "Maren Halvorsen",
                     "accept_cmd": "+quest/accept #11=tok1",
-                    "reward_summary": "Guided Tour Step 1/7",
+                    "reward_summary": "Guided Tour Step 1/8",
                     "checkpoints": [{
                         "id": "enroll_coop",
                         "title": "Enroll your Dray hull with Ilse",
@@ -20184,7 +20215,7 @@ mod tests {
             "{offer_txt}"
         );
         assert!(
-            offer_txt.contains("Reward: Guided Tour Step 1/7"),
+            offer_txt.contains("Reward: Guided Tour Step 1/8"),
             "{offer_txt}"
         );
 
@@ -20491,7 +20522,7 @@ mod tests {
             .unwrap_or_else(|| panic!("expected +tv/1 recover go entry: {entries:?}"));
         assert!(
             rec.label
-                .contains("[!] Recover Rig First [RECOVER RIG FIRST] [Step 3/7]"),
+                .contains("[!] Recover Rig First [RECOVER RIG FIRST] [Step 4/8]"),
             "{rec:?}"
         );
         let active_row = entries
@@ -20708,7 +20739,7 @@ mod tests {
         assert!(
             after_mine.iter().any(|l| {
                 l.contains(
-                    "[QUEST] [Step 3/7] Recover Rig First [!]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
+                    "[QUEST] [Step 4/8] Recover Rig First [!]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
                 )
             }),
             "expected Recover Rig First milestone: {after_mine:?}"
@@ -20746,7 +20777,7 @@ mod tests {
         let after_walk = quest_lines(&app);
         assert!(
             after_walk.iter().any(|l| {
-                l.contains("[QUEST] [Step 3/7] Recover Rig here: Exchange Hall (+tv/1 recover go)")
+                l.contains("[QUEST] [Step 4/8] Recover Rig here: Exchange Hall (+tv/1 recover go)")
             }),
             "expected Recover Rig here on Exchange arrival: {after_walk:?}"
         );
@@ -20777,7 +20808,7 @@ mod tests {
         assert!(
             after_recover.iter().any(|l| {
                 l.contains(
-                    "[QUEST] [Step 3/7] Ready to turn in: Scan, Sound, and Mine a Landing Site -> Rosalind Qureshi-Mbeki (Exchange Hall)",
+                    "[QUEST] [Step 4/8] Ready to turn in: Scan, Sound, and Mine a Landing Site -> Rosalind Qureshi-Mbeki (Exchange Hall)",
                 )
             }),
             "expected deferred Ready to turn in after ore stowed: {after_recover:?}"
@@ -21514,7 +21545,7 @@ mod tests {
             vec!["+quest/finish side.ceres_assay_receipt"]
         );
 
-        // 2. Co-op drawer shows secondary [QUEST READY] without borrowing tracked quest's [Step 6/7]
+        // 2. Co-op drawer shows secondary [QUEST READY] without borrowing tracked quest's [Step 7/8]
         app.port_walk.open_drawer(
             crate::tui::port_walk::PortDrawerKind::Coop,
             &[],
@@ -21526,8 +21557,8 @@ mod tests {
             "expected secondary [QUEST READY] in Co-op drawer:\n{coop_txt}"
         );
         assert!(
-            !coop_txt.contains("[Step 6/7]"),
-            "secondary turn-in must not inherit tracked quest Step 6/7 badge:\n{coop_txt}"
+            !coop_txt.contains("[Step 7/8]"),
+            "secondary turn-in must not inherit tracked quest Step 7/8 badge:\n{coop_txt}"
         );
 
         // 3. Walk HUD exposes [?] f:Turn In Quest and 'f' submits secondary finish_cmd

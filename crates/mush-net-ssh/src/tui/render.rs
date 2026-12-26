@@ -6089,15 +6089,7 @@ pub fn render_quarry_side_rows_with_quest_context(
                         !s.get("here").and_then(Value::as_bool).unwrap_or(false)
                             && s.get("venue")
                                 .and_then(Value::as_str)
-                                .is_some_and(|v| v.eq_ignore_ascii_case("commons"))
-                    })
-                    .or_else(|| {
-                        sites.iter().find(|s| {
-                            !s.get("here").and_then(Value::as_bool).unwrap_or(false)
-                                && s.get("venue")
-                                    .and_then(Value::as_str)
-                                    .is_some_and(|v| v.eq_ignore_ascii_case("ahuna"))
-                        })
+                                .is_some_and(|v| v.eq_ignore_ascii_case(m.site))
                     })
                     .or_else(|| {
                         sites.iter().find(|s| {
@@ -9701,6 +9693,9 @@ mod tests {
             mine_done: false,
             recover_rig: false,
             rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         };
         let row_texts = |rows: PaneRows| -> Vec<String> {
             rows.rows
@@ -9854,6 +9849,9 @@ mod tests {
             mine_done: false,
             recover_rig: false,
             rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         };
         let mine_rows = row_texts(render_chart_table_rows_with_quest(
             &chart_data,
@@ -9914,7 +9912,7 @@ mod tests {
             &ctx,
             &ChartQuestContext {
                 quest_dest: Some(&stickney),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 7/8]",
                 preflight_line: Some(
                     "[CARGO MISSING] Fuel 10/5 t · Provisions 10/3 d · ✗ metals 0/5 → Stickney Yards"
                         .into(),
@@ -9924,7 +9922,7 @@ mod tests {
         ));
         assert_eq!(
             pf_rows[0],
-            "[QUEST] Dest: Stickney Yards (+ship/plan stickney) — Metals Down the Corridor [Step 6/7]"
+            "[QUEST] Dest: Stickney Yards (+ship/plan stickney) — Metals Down the Corridor [Step 7/8]"
         );
         assert!(pf_rows[1].contains("[CARGO MISSING]"), "{pf_rows:?}");
         assert!(pf_rows[1].contains("metals 0/5"), "{pf_rows:?}");
@@ -9935,7 +9933,7 @@ mod tests {
             &ctx,
             &ChartQuestContext {
                 quest_dest: Some(&stickney),
-                step_badge: " [Step 6/7]",
+                step_badge: " [Step 7/8]",
                 arrived: true,
                 aboard_ship: true,
                 ..Default::default()
@@ -9943,7 +9941,7 @@ mod tests {
         ));
         assert_eq!(
             arr_rows[0],
-            "[QUEST ARRIVED] At Stickney Yards — Step ashore (+ship/leave) [Step 6/7]"
+            "[QUEST ARRIVED] At Stickney Yards — Step ashore (+ship/leave) [Step 7/8]"
         );
 
         // 3. Step 3 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] (+tv/1 recover go)
@@ -9961,6 +9959,9 @@ mod tests {
             mine_done: true,
             recover_rig: true,
             rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         };
         let rec_pane = render_chart_table_rows_with_quest_context(
             &chart_data,
@@ -9968,7 +9969,7 @@ mod tests {
             &ChartQuestContext {
                 quest_dest: Some(&ceres),
                 quest_mining: Some(&mine_done),
-                step_badge: " [Step 3/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(false),
                 ..Default::default()
             },
@@ -9980,7 +9981,7 @@ mod tests {
         let rec_rows = row_texts(rec_pane);
         assert_eq!(
             rec_rows[0],
-            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 3/7]"
+            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 4/8]"
         );
 
         // 4. Step 3 after rig recovery -> [ORE HOLD READY] Return: Ceres Freeport
@@ -9990,7 +9991,7 @@ mod tests {
             &ChartQuestContext {
                 quest_dest: Some(&ceres),
                 quest_mining: Some(&mine_done),
-                step_badge: " [Step 3/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(true),
                 ..Default::default()
             },
@@ -10002,7 +10003,7 @@ mod tests {
         let ready_rows = row_texts(ready_pane);
         assert_eq!(
             ready_rows[0],
-            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) — Scan, Sound, and Mine [Step 3/7]"
+            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) — Scan, Sound, and Mine [Step 4/8]"
         );
     }
 
@@ -10030,6 +10031,9 @@ mod tests {
             mine_done: true,
             recover_rig: true,
             rig_out: None,
+            has_mine_step: true,
+            site: "commons",
+            ..Default::default()
         };
         let ceres = super::super::quests::QuestDestinationHint {
             quest_title: "Scan, Sound, and Mine".into(),
@@ -10062,7 +10066,7 @@ mod tests {
             &QuarryQuestContext {
                 quest_mining: Some(&mine_done),
                 return_dest: Some(&ceres),
-                step_badge: " [Step 3/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(false),
                 ..Default::default()
             },
@@ -10074,7 +10078,7 @@ mod tests {
         let site_rec = row_texts(site_rec_pane);
         assert_eq!(
             site_rec[0],
-            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 3/7]"
+            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 4/8]"
         );
 
         let site_ready_pane = render_quarry_side_rows_with_quest_context(
@@ -10083,7 +10087,7 @@ mod tests {
             &QuarryQuestContext {
                 quest_mining: Some(&mine_done),
                 return_dest: Some(&ceres),
-                step_badge: " [Step 3/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(true),
                 ..Default::default()
             },
@@ -10095,7 +10099,7 @@ mod tests {
         let site_ready = row_texts(site_ready_pane);
         assert_eq!(
             site_ready[0],
-            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 3/7]"
+            "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 4/8]"
         );
 
         // 2. Ground view: post-mine 0t stowed -> [RECOVER RIG FIRST] at top of ground side pane
@@ -10131,14 +10135,14 @@ mod tests {
             &QuarryQuestContext {
                 quest_mining: Some(&mine_done),
                 return_dest: Some(&ceres),
-                step_badge: " [Step 3/7]",
+                step_badge: " [Step 4/8]",
                 ore_stowed: Some(false),
                 ..Default::default()
             },
         ));
         assert_eq!(
             g_rec[0],
-            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 3/7]"
+            "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 4/8]"
         );
     }
 

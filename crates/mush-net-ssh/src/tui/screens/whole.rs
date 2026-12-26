@@ -123,7 +123,7 @@ fn what_a_screen_says_is_whole_or_has_a_mark() {
 #[test]
 fn the_top_line_of_a_bridge_has_the_whole_command_of_the_quest() {
     let captures = captures();
-    let done = crate::tui::quests::GUIDED_TOUR_KEYS[..6].iter();
+    let done = crate::tui::quests::GUIDED_TOUR_KEYS[..7].iter();
     let done: Vec<Value> = done
         .map(|key| json!({ "key": key, "title": key }))
         .collect();
