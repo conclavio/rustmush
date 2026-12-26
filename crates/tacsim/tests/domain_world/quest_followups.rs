@@ -506,6 +506,28 @@ fn definition_of(rig: &Rig, npc: ObjId, entry: &str) -> Value {
     }
 }
 
+/// Change the terms that `npc` offers under `source`, as an applied pack does.
+fn amend(rig: &mut Rig, npc: ObjId, source: &str, change: impl FnOnce(&mut Value)) {
+    let mut attr = rig
+        .tw
+        .world()
+        .attr(npc, "quest:definition")
+        .unwrap()
+        .clone();
+    let mut terms = attr.as_json().unwrap().clone();
+    match &mut terms {
+        Value::Array(items) => {
+            change(items.iter_mut().find(|item| item["key"] == source).unwrap());
+        }
+        only => change(only),
+    }
+    attr.value = mush_core::Attr::json(terms, GOD).value;
+    rig.tw
+        .world_mut()
+        .set_attr(npc, "quest:definition", attr)
+        .unwrap();
+}
+
 #[test]
 fn independent_quests_on_one_giver_require_explicit_selection() {
     let mut rig = stocked();
@@ -867,7 +889,7 @@ fn large_npc_quest_catalog_returns_complete_private_commands_and_exact_selectors
 #[test]
 fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     const STEP1: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
-    const STEP2: &str = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
+    const STEP2: &str = "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector";
 
     let mut rig = stocked();
     let actor = pilot(&mut rig, "FreshCaptain", 836);
@@ -937,6 +959,12 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     let mark = support::mark_over(&mut rig.tw, actor, maren).expect("the offer is back");
     assert_eq!(mark["marker"], "available");
     assert_eq!(snap_reoffer["active"].as_array().unwrap().len(), 0);
+    // Her terms have changed since the pilot left them. They start again on the new ones.
+    let changed = "First Papers, Second Printing";
+    amend(&mut rig, maren, STEP1, |terms| {
+        terms["title"] = changed.into()
+    });
+    let snap_reoffer = query_quests(&mut rig);
     let restart_cmd = snap_reoffer["available"]
         .as_array()
         .unwrap()
@@ -954,6 +982,7 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     );
     land_all(&mut rig, &queued);
     pump(&mut rig);
+    assert_eq!(query_quests(&mut rig)["active"][0]["title"], changed);
 
     // 4. Enroll at Co-op Desk -> Ilse shows `turn_in` (`?`) -> verify & finish Step 1 -> Step 2 unlocks (`!`) on Ilse!
     visit(&mut rig, actor, ilse);
@@ -999,21 +1028,22 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
             .unwrap()
             .iter()
             .any(|q| q["key"] == STEP2),
-        "Finishing Step 1 must unlock Step 2 (provisions & fuel) on Ilse: {snap_done}"
+        "Finishing Step 1 must unlock Step 2 (the refit) on Ilse: {snap_done}"
     );
     no_refused_writes(&rig.tw);
 }
 
-/// **A step of the tour that a receipt proves is recorded wherever the player stands** (playtest of
-/// 2026-12-25). The reaction mass of the second step is on sale in the Chandlery too, and neither
-/// that room nor Ilse's desk has to be found to record it. The panel says so when the command does
-/// it. Only the turn-in to Ilse is in person.
-#[test]
-fn a_paid_step_of_the_tour_is_recorded_where_it_was_bought() {
+/// The quest under way as the clients pull it.
+fn shown_to(rig: &mut Rig, actor: ObjId) -> Value {
+    support::pull_feed(&mut rig.tw, actor, "tacsim.quests", json!({}))["active"][0].clone()
+}
+
+/// A pilot with money whose ship is chartered, back from the first step of the tour with Ilse, who
+/// offers them `next` at once.
+fn enrolled(name: &str, seed: i64, next: &str) -> (Rig, ObjId, HullRow, ObjId) {
     const STEP1: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
-    const STEP2: &str = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
     let mut rig = stocked();
-    let (actor, _) = passengers::charter(&mut rig, "TankFiller", 838, "Full Tank");
+    let (actor, hull) = passengers::charter(&mut rig, name, seed, "Full Tank");
     let account = tacsim::port::credit::own_account(rig.tw.world(), actor)
         .unwrap()
         .id;
@@ -1040,23 +1070,58 @@ fn a_paid_step_of_the_tour_is_recorded_where_it_was_bought() {
     step(&mut rig, actor, ilse, STEP1, "finish");
     pump(&mut rig);
 
+    amend(&mut rig, ilse, next, |terms| {
+        terms["prerequisite"] = json!({"completed": {"quest": STEP1}});
+    });
+    (rig, actor, hull, ilse)
+}
+
+/// **A step of the tour that a receipt proves is recorded wherever the player stands** (playtest of
+/// 2026-12-25). The reaction mass of the stores step is on sale in the Chandlery too, and neither
+/// that room nor Ilse's desk has to be found to record it. The panel says so when the command does
+/// it. Only the turn-in to Ilse is in person. What the tank held before the step counts: it takes 80 t,
+/// so a pilot with some left could not buy the whole amount.
+#[test]
+fn a_paid_step_of_the_tour_is_recorded_where_it_was_bought() {
+    const STEP2: &str = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
+    let (mut rig, actor, _, ilse) = enrolled("TankFiller", 838, STEP2);
+    let chandlery = station_room(&rig.tw, "ceres_port", "room.c08_chandlery");
+    let left = 9;
+    let _ = onboarding_trade::buy_quantity(
+        &mut rig,
+        actor,
+        "ceres_port",
+        "occator",
+        "propellant",
+        left,
+    );
+    visit(&mut rig, actor, ilse);
     accept(&mut rig, actor, ilse, STEP2);
     pump(&mut rig);
     teleport(&mut rig.tw, actor, chandlery);
     let check = format!("+quest/check #{}={STEP2}", ilse.0);
     refused(&mut rig, actor, &check);
+    let asked = definition_of(&rig, ilse, "quest.guide_02_provisions_fuel");
+    let fuel = asked["checkpoints"][1]["objective"]["quantity"]
+        .as_u64()
+        .unwrap();
     for (recorded, vendor, good, tonnes) in [
         (0, "coop", "provisions", 30),
-        (1, "occator", "propellant", 70),
+        (1, "occator", "propellant", 1),
     ] {
-        assert_eq!(quest_passages::panel(&rig, actor)["can_check_now"], false);
+        if good == "propellant" {
+            let most = fuel - left - 1;
+            let _ =
+                onboarding_trade::buy_quantity(&mut rig, actor, "ceres_port", vendor, good, most);
+        }
+        assert_eq!(shown_to(&mut rig, actor)["can_check_now"], false);
         let _ = onboarding_trade::buy_quantity(&mut rig, actor, "ceres_port", vendor, good, tonnes);
         assert_eq!(
             rig.tw.world().get(actor).unwrap().location,
             Some(chandlery),
             "it was bought here"
         );
-        let shown = quest_passages::panel(&rig, actor);
+        let shown = shown_to(&mut rig, actor);
         assert_eq!(shown["checkpoints"][recorded]["live_ready"], true);
         assert_eq!(shown["can_check_now"], true, "{shown}");
         assert_eq!(shown["check_cmd"], check);
@@ -1064,7 +1129,7 @@ fn a_paid_step_of_the_tour_is_recorded_where_it_was_bought() {
         // A deployed character records nothing, and the panel does not say otherwise.
         let deployed = mush_sim::deployed::DeployedMark::new(1, "test");
         mush_sim::deployed::mark(rig.tw.world_mut(), actor, deployed);
-        assert_eq!(quest_passages::panel(&rig, actor)["can_check_now"], false);
+        assert_eq!(shown_to(&mut rig, actor)["can_check_now"], false);
         let (out, queued) = command(&mut rig, actor, &check);
         assert!(
             queued.is_empty() && out.contains("You are deployed"),
@@ -1077,7 +1142,7 @@ fn a_paid_step_of_the_tour_is_recorded_where_it_was_bought() {
         let row = progress(&mut rig, STEP2, actor, None).unwrap();
         assert_eq!(row["checks"].as_array().unwrap().len(), recorded + 1);
     }
-    let shown = quest_passages::panel(&rig, actor);
+    let shown = shown_to(&mut rig, actor);
     assert_eq!(shown["next_step"], "Turn in to Ilse Oduya-Brandt");
     assert_eq!(shown["can_finish_now"], false);
     refused(
@@ -1088,6 +1153,105 @@ fn a_paid_step_of_the_tour_is_recorded_where_it_was_bought() {
     visit(&mut rig, actor, ilse);
     step(&mut rig, actor, ilse, STEP2, "finish");
     let row = progress(&mut rig, STEP2, actor, None).unwrap();
+    assert!(row["completed"].is_object());
+    assert_eq!(row["checks"][1]["proof"]["kind"], "stocked");
+    assert_eq!(row["checks"][1]["proof"]["quantity"], fuel);
+    no_refused_writes(&rig.tw);
+}
+
+/// **The metals run of the tour, with the pilot logged off** (playtests 12 and 31 of 2026-12-25). The
+/// purchase shows as progress of its own as soon as it is one lot that the delivery takes; smaller
+/// lots that add up to the amount do not. The filed plan then sails, docks and sells with nobody
+/// connected, and that sale ends the step.
+#[test]
+fn the_metals_run_shows_the_purchase_and_ends_while_the_pilot_is_away() {
+    const METALS: &str = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
+    let (mut rig, actor, hull, ilse) = enrolled("NightHauler", 839, METALS);
+    // Twice this fits in the hold, which the whole amount does not.
+    let tonnes = 40;
+    amend(&mut rig, ilse, METALS, |terms| {
+        for checkpoint in terms["checkpoints"].as_array_mut().unwrap() {
+            checkpoint["objective"]["quantity"] = tonnes.into();
+        }
+    });
+    accept(&mut rig, actor, ilse, METALS);
+    let buy = |rig: &mut Rig, vendor: &str, good: &str, quantity| {
+        onboarding_trade::buy_quantity(rig, actor, "ceres_port", vendor, good, quantity);
+    };
+    for _ in 0..2 {
+        buy(&mut rig, "freeport_exchange", "metals", tonnes / 2);
+    }
+    let check = format!("+quest/check #{}={METALS}", ilse.0);
+    let shown = shown_to(&mut rig, actor);
+    assert_eq!(shown["checkpoints"][0]["live_ready"], false, "{shown}");
+    let (out, queued) = command(&mut rig, actor, &check);
+    assert!(
+        queued.is_empty() && out.contains("in one purchase"),
+        "{out}"
+    );
+
+    buy(&mut rig, "freeport_exchange", "metals", tonnes);
+    let shown = shown_to(&mut rig, actor);
+    assert_eq!(shown["checkpoints"][0]["live_ready"], true, "{shown}");
+    assert_eq!(shown["checkpoints"][1]["live_ready"], false, "{shown}");
+    assert_eq!(shown["next_step"], shown["checkpoints"][1]["title"]);
+    step(&mut rig, actor, ilse, METALS, "check");
+    pump(&mut rig);
+
+    buy(&mut rig, "coop", "provisions", 30);
+    buy(&mut rig, "occator", "propellant", 74);
+    board(&mut rig, actor);
+    // The very line that the step prints.
+    let told = shown["checkpoints"][1]["instructions"].as_str().unwrap();
+    let line = told
+        .split_once("+ship/order file ")
+        .and_then(|(_, rest)| rest.split_once(". "))
+        .unwrap()
+        .0;
+    let (out, queued) = command(&mut rig, actor, &format!("+ship/order file {line}"));
+    assert!(out.contains("Filed together: orders 1 to 2."), "{out}");
+    land_quietly(&mut rig, &queued);
+    let theirs = (1..=64).find(|conn| rig.tw.engine().actor_of(*conn) == Some(actor));
+    let down = mush_core::Inbound::ConnDown {
+        conn: theirs.expect("the pilot's connection"),
+        actor,
+        reason: mush_core::DisconnectKind::Quit,
+    };
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    for inbound in [down, mush_core::Inbound::SessionGone { actor }] {
+        rig.tw.engine_mut().step(inbound, &mut out, &mut fx);
+    }
+    assert!(!rig.tw.world().is_connected(actor), "logged off");
+
+    let hull = ObjId(hull.hull);
+    let sailed = (0..40).find_map(|_| {
+        let (_, queued) = fire(&mut rig);
+        land_quietly(&mut rig, &queued);
+        ticket(&mut rig.tw, hull, 1)
+    });
+    passengers::arrive(&mut rig, &sailed.expect("she departs"), "stickney_port");
+    for _ in 0..80 {
+        let (_, queued) = fire(&mut rig);
+        land_quietly(&mut rig, &queued);
+    }
+    assert!(!rig.tw.world().is_connected(actor), "still away");
+
+    let _ = rig.tw.connect(actor);
+    pump(&mut rig);
+    let shown = shown_to(&mut rig, actor);
+    assert_eq!(shown["checkpoints"][1]["live_ready"], true, "{shown}");
+    step(&mut rig, actor, ilse, METALS, "check");
+    pump(&mut rig);
+    let jonas = mush_atlas::travel::latched_object(
+        rig.tw.world(),
+        &mush_atlas::RecordKey::new(cid("neighborhood.stickney_yards"), cid("npc.achterberg")),
+    )
+    .unwrap();
+    let ashore = run(&mut rig.tw, actor, "+ship/leave");
+    assert!(ashore.contains("You cycle the lock out into"), "{ashore}");
+    visit(&mut rig, actor, jonas);
+    step(&mut rig, actor, jonas, METALS, "finish");
+    let row = progress(&mut rig, METALS, actor, None).unwrap();
     assert!(row["completed"].is_object());
     no_refused_writes(&rig.tw);
 }

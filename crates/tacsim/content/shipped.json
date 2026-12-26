@@ -160,7 +160,7 @@
     "passengers/stickney_v1.json": {"version":1,"digest":"332f285b34febcba999c33b6502cbfeef5911d09ec19c190fd9036d21d2bfff7"},
     "plants/plants.json": {"version":1,"digest":"c43273d380345d4c3cb507fa42721adb1b72ffd1d57d7bbe5d751e5ac55f94b2"},
     "quests/first_steps.json": {"version":3,"digest":"a654803cbb00352d2ac552e80b376f38bce0093879eae3b45262cbaad591ff82","retired":[{"version":2,"digest":"28df05748cea045a81c2d98b712f2bd58d6f1010abe5ff52d61d6a3fe06ace26"}]},
-    "quests/guided_onboarding.json": {"version":5,"digest":"4681b0bec9e2bb48833d9db8ca255f0044a11a7bc0f2479c2691c3f3b9233be1","retired":[{"version":4,"digest":"c60d5a6fbaace49dee1d186bdf070255a005228408eec5ac17ebaa579975b0e6"}]},
+    "quests/guided_onboarding.json": {"version":6,"digest":"5ac930448f7d546be13781ac32c0ec9e49e785e8f2577af3145d2e98a3e73688","retired":[{"version":4,"digest":"c60d5a6fbaace49dee1d186bdf070255a005228408eec5ac17ebaa579975b0e6"},{"version":5,"digest":"4681b0bec9e2bb48833d9db8ca255f0044a11a7bc0f2479c2691c3f3b9233be1"}]},
     "quests/leila_followup.json": {"version":3,"digest":"ca9fb3a65b4b8e0fd92a5a2a87dc59d17e12f8da7ba7f4b451bf6f0635da9d32","retired":[{"version":2,"digest":"11ebc86cf02e4276474755824fd2acb62dbf62948152263226dc3c6e5baba4ac"}]},
     "quests/port_connections.json": {"version":1,"digest":"93867df0c6d78e5b840ad9661434b01ce4c119d773db134af54de107740b174a"},
     "quests/safe_passage.json": {"version":2,"digest":"594421e542bcd2536c37acb0d7395130c45dabea6c0bd80da9fe55d420c100d2","retired":[{"version":1,"digest":"ca683a10cc932f89affa4ad5ff731d89c2d66759ae865bda8c2bee29ddeeb059"}]},
