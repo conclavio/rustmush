@@ -122,7 +122,11 @@ impl QuestShip {
         if aboard {
             self.rigs.clear();
             for rig in rigs.into_iter().flatten() {
-                self.put_rig(rig);
+                let slot = self.put_rig(rig);
+                // Only a room that the terminal kept from before it opened says what they do.
+                if let Some(slot) = slot.filter(|_| rig.get("doing").is_some()) {
+                    self.put_work(self.hull, slot, rig);
+                }
             }
         }
     }

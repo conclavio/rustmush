@@ -3379,7 +3379,7 @@ fn render_line_event(sh: &mut Shared, ev: &OutputEvent, theme: &AnsiTheme, bytes
 /// `Room` event, or a `Reply` whose inner event is one (16b cut B.4 makes the
 /// attach look a `Reply { Room }`), replaces [`TuiManifest::room`], and the people
 /// of a [`PEOPLE_FEED`] frame replace those in it. A [`TV_STATUS_FEED`] frame says where one rig of
-/// the ship is now, and the server shows no room for that.
+/// the ship is now and what it does, and the server shows no room for that.
 ///
 /// The output pump calls this for EVERY event BEFORE its line/TUI branch. In
 /// TUI mode the pump hands events to `TuiApp::apply_event` and
@@ -3406,7 +3406,9 @@ fn remember_the_room(manifest: &mut TuiManifest, ev: &OutputEvent) {
             let rigs = ship.and_then(|ship| ship.get_mut("rigs")?.as_array_mut());
             if let Some((rigs, rig)) = rigs.zip(data.get("rig")) {
                 rigs.retain(|it| it["slot"] != rig["slot"]);
-                rigs.push(serde_json::json!({ "slot": rig["slot"], "state": rig["state"] }));
+                let said = ["slot", "state", "doing", "run"];
+                let said = said.map(|key| (key.to_owned(), rig[key].clone()));
+                rigs.push(said.into_iter().collect());
             }
         }
         _ => {}
@@ -4140,7 +4142,7 @@ mod tests {
         let hears = |manifest: &mut TuiManifest, slot: u8, state: &str| {
             let feed = TV_STATUS_FEED.into();
             let kind = mush_proto::PanelFrameKind::Keyframe;
-            let data = serde_json::json!({ "rig": { "slot": slot, "state": state, "charge": 9 } });
+            let data = serde_json::json!({ "rig": { "slot": slot, "state": state, "charge": 9, "doing": { "kind": state } } });
             remember_the_room(manifest, &OutputEvent::Panel { feed, kind, data });
             let room = manifest.room.as_ref();
             room.and_then(|room| room.ambient.get("tacsim")?.get("rigs").cloned())
@@ -4159,7 +4161,8 @@ mod tests {
         manifest.room = Some(bay);
         assert_eq!(
             hears(&mut manifest, 1, "out"),
-            Some(serde_json::json!([{ "slot": 2, "state": "bay" }, { "slot": 1, "state": "out" }]))
+            Some(serde_json::json!([{ "slot": 2, "state": "bay" },
+                { "slot": 1, "state": "out", "doing": { "kind": "out" }, "run": null }]))
         );
     }
 

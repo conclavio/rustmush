@@ -1289,7 +1289,6 @@ impl TuiApp {
             && let Some(view) = manifest.room.as_ref()
         {
             self.room = Some(view.clone());
-            self.game_clock.read_room(view, self.now());
             self.exit_keys = exit_keys(&view.exits);
             self.port_walk
                 .observe_room(view, manifest.character.as_deref());

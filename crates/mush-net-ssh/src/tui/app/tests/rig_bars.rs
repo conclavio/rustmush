@@ -5,7 +5,7 @@
 use serde_json::json;
 
 use super::super::super::pad::tests::{MINING, SCANNED, map, told};
-use super::pad::{enters, hears, landed};
+use super::pad::{enters, hears, landed, room};
 use super::*;
 
 const IC: i64 = 900_000;
@@ -128,6 +128,21 @@ fn each_rig_of_the_ship_where_the_player_is_has_a_bar() {
     });
     enters(&mut app, ship(500, &[1]));
     assert_eq!(words(&mut app), Vec::<String>::new());
+}
+
+#[test]
+fn a_terminal_that_opens_while_a_rig_works_has_its_bar() {
+    let mut app = app();
+    let mut kept = ship(411, &[1]);
+    kept["tacsim"]["rigs"][0]["doing"] = scan();
+    app.set_manifest(TuiManifest {
+        room: Some(room(&kept)),
+        ..TuiManifest::default()
+    });
+    // The room can be an old one, so what it says of the time counts for nothing.
+    assert_eq!(words(&mut app), ["Rig 1: Scanning"]);
+    hears(&mut app, PORT_TRADE_FEED, json!({ "now_ic": IC + 240 }));
+    assert_eq!(words(&mut app), ["Rig 1: Scanning 0:15 left"]);
 }
 
 #[test]

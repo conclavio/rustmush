@@ -19,7 +19,7 @@ pub(super) fn enters(app: &mut TuiApp, ambient: Value) -> Vec<(String, Value)> {
     app.apply_event(&OutputEvent::Room(room(&ambient)))
 }
 
-fn room(ambient: &Value) -> RoomView {
+pub(super) fn room(ambient: &Value) -> RoomView {
     let ambient = ambient.as_object().expect("an ambient").clone();
     RoomView {
         id: "#41".into(),
