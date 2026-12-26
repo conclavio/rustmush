@@ -5680,7 +5680,7 @@ namespace TacSim.UI
                          string.Equals(trimmedCmd, "+tv/bay", StringComparison.OrdinalIgnoreCase))
                     nextLabel = "[Q] Enter Vehicle Bay";
                 else
-                    nextLabel = $"[Q] -> {nextRoomName.Trim()} ({hops}h)";
+                    nextLabel = $"[Q] -> {nextRoomName.Trim()} ({TacSimQuestJournal.RoomsAway(hops)})";
             }
             string nextCmd = !string.IsNullOrEmpty(nextLabel) ? trimmedCmd : string.Empty;
             if (string.Equals(_questBreadcrumbLabel, nextLabel, StringComparison.Ordinal) &&

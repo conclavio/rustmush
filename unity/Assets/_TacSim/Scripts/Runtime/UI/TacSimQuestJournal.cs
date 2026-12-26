@@ -3344,8 +3344,11 @@ namespace TacSim.UI
             if (string.Equals(command, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(command, "+tv/bay", StringComparison.OrdinalIgnoreCase))
                 return $"{command} (Vehicle Bay)";
-            return $"-> {roomName} ({hops}h)";
+            return $"-> {roomName} ({RoomsAway(hops)})";
         }
+
+        /// <summary>How far a room is, in words: "1 room" or "3 rooms".</summary>
+        internal static string RoomsAway(int hops) => hops == 1 ? "1 room" : $"{hops} rooms";
 
         private static string FormatTrackerRouteButtonLabel(string command, int hops)
         {
@@ -3356,7 +3359,7 @@ namespace TacSim.UI
             if (string.Equals(command, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(command, "+tv/bay", StringComparison.OrdinalIgnoreCase))
                 return "VEHICLE BAY";
-            return $"WALK ({hops}h)";
+            return $"WALK ({RoomsAway(hops)})";
         }
 
         private static bool IsRecoverRigFirst(string holdSummary)

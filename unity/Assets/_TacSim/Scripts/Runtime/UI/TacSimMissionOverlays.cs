@@ -7005,12 +7005,12 @@ namespace TacSim.UI
             _arenaLobbyWalkRedBtn = CreateBtn(startRow, "WALK TO RED BAY", new Color(0.56f, 0.18f, 0.20f), () =>
             {
                 _arenaLobbyModal.SetActive(false);
-                OnCommandRequested?.Invoke("red");
+                OnCommandRequested?.Invoke("ui:walk_to room.sim_red");
             }).gameObject;
             _arenaLobbyWalkBlueBtn = CreateBtn(startRow, "WALK TO BLUE BAY", new Color(0.16f, 0.38f, 0.68f), () =>
             {
                 _arenaLobbyModal.SetActive(false);
-                OnCommandRequested?.Invoke("blue");
+                OnCommandRequested?.Invoke("ui:walk_to room.sim_blue");
             }).gameObject;
             _arenaLobbyBoardBtn = CreateBtn(startRow, "BOARD POD (BOARD)", new Color(0.52f, 0.34f, 0.12f), () =>
             {

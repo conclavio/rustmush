@@ -42,6 +42,11 @@ namespace TacSim.Character
         public WorldInteractable EffectiveTarget =>
             (SelectedTarget != null && SelectedTarget.isActiveAndEnabled) ? SelectedTarget : FocusedInteractable;
 
+        /// <summary>Where the character walks by itself, as a flat direction. A movement key of the player ends it.</summary>
+        public Vector3? AutoWalkDir { get; set; }
+        public bool AutoWalkRuns { get; set; }
+        public event Action OnAutoWalkTakenOver;
+
         public event Action<WorldInteractable> OnFocusedInteractableChanged;
         public event Action<WorldInteractable> OnSelectedTargetChanged;
 
@@ -177,6 +182,7 @@ namespace TacSim.Character
                 _verticalVelocity = 0f;
                 _currentPlanarSpeed = 0f;
                 PhysicsSuspended = true;
+                AutoWalkDir = null;
                 if (_cc != null) _cc.enabled = false;
                 SetAvatarVisualsVisible(false);
                 if (FocusedInteractable != null)
@@ -206,6 +212,20 @@ namespace TacSim.Character
         private void Update()
         {
             SimulateStep(Time.deltaTime);
+        }
+
+        /// <summary>The way to go: where the player's keys say, or without one along the walk.</summary>
+        internal Vector3 TakeWalkDir(Vector2 moveInput, Vector3 byKeys, ref bool sprinting)
+        {
+            if (!AutoWalkDir.HasValue) return byKeys;
+            if (moveInput.sqrMagnitude > 0f)
+            {
+                AutoWalkDir = null;
+                OnAutoWalkTakenOver?.Invoke();
+                return byKeys;
+            }
+            sprinting |= AutoWalkRuns;
+            return AutoWalkDir.Value;
         }
 
         public void SimulateStep(float dt)
@@ -249,7 +269,7 @@ namespace TacSim.Character
                 camRight = Vector3.Cross(Vector3.up, camForward).normalized;
             }
 
-            Vector3 desiredDir = (camRight * moveInput.x + camForward * moveInput.y);
+            Vector3 desiredDir = TakeWalkDir(moveInput, camRight * moveInput.x + camForward * moveInput.y, ref sprinting);
             bool hasMoveInput = desiredDir.sqrMagnitude > 0.001f;
             float safeDt = Mathf.Max(0.0005f, dt);
             float prevSpeed = _currentPlanarSpeed;
