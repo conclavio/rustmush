@@ -551,6 +551,7 @@
             <button
               type="button"
               class="qplan-btn recover"
+              {...app.quests.rigOrder(app.quests.recoverRigCommand)}
               onclick={() => app.focusComposer?.(app.quests.recoverRigCommand)}
             >
               Recover Rig ({app.quests.recoverRigCommand})
@@ -592,6 +593,7 @@
                 <button
                   type="button"
                   class="qground-btn"
+                  {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                   onclick={() => app.focusComposer?.(app.quests.recoverRigCommand)}
                 >
                   Recover Rig ({app.quests.recoverRigCommand})

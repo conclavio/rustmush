@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { fireEvent, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, screen, within } from "@testing-library/svelte";
 
 import { claimsWith, ownClaim, rigsAt } from "$lib/fixtures/claims";
 import { heldFeeds } from "$lib/fixtures/heldFeeds";
@@ -35,7 +35,7 @@ const held = (claims: ReturnType<typeof claimsWith>, rigs: Parameters<typeof rig
 function mount(raw: unknown): void {
   const quarry = new QuarryStore();
   quarry.applySite(raw, Date.now());
-  const app = { quarry, focusComposer: vi.fn(), refreshQuarry: vi.fn() } as unknown as GameApp;
+  const app = { quarry, quests: new QuestsStore(), focusComposer: vi.fn(), refreshQuarry: vi.fn() } as unknown as GameApp;
   render(QuarryScreen, { props: { app } });
 }
 
@@ -618,6 +618,7 @@ describe("QuarryScreen's side pane", () => {
     const r1 = render(QuarryScreen, {
       props: {
         app: {
+          quests: new QuestsStore(),
           quarry,
           needs: { ahuna: { burn_t: 12, crew_days: 1, total_ic_secs: 21_600 } },
           tacsim: {
@@ -658,6 +659,7 @@ describe("QuarryScreen's side pane", () => {
     const r2 = render(QuarryScreen, {
       props: {
         app: {
+          quests: new QuestsStore(),
           quarry,
           needs: { ahuna: { burn_t: 12, crew_days: 1, total_ic_secs: 21_600 } },
           tacsim: {
@@ -707,6 +709,7 @@ describe("QuarryScreen's side pane", () => {
       const r = render(QuarryScreen, {
         props: {
           app: {
+            quests: new QuestsStore(),
             quarry,
             needs: { kerwan: passage },
             tacsim: {
@@ -753,7 +756,7 @@ describe("QuarryScreen's side pane", () => {
     const quarry = new QuarryStore();
     quarry.applySite(raw, Date.now());
     const focusComposer = vi.fn();
-    const app = { quarry, focusComposer, refreshQuarry: vi.fn() } as unknown as GameApp;
+    const app = { quests: new QuestsStore(), quarry, focusComposer, refreshQuarry: vi.fn() } as unknown as GameApp;
 
     render(QuarryScreen, { props: { app } });
 
@@ -785,6 +788,7 @@ describe("QuarryScreen's side pane", () => {
     quarry.applySite(raw, Date.now());
     const [focusComposer, press] = [vi.fn(), vi.fn()];
     const app = {
+      quests: new QuestsStore(),
       quarry,
       portFeeds: held(claimsWith([ownClaim("ahuna", "C", 40, 40)], { sites: [{ site: "ahuna_port", port_name: "Ahuna Flank", open_block_count: 12, commons_block_count: 2 }] })),
       press,
@@ -834,6 +838,7 @@ describe("QuarryScreen's side pane", () => {
 
     const makeQuarryApp = (opts: { hullPct?: number; docking?: boolean; underway?: boolean }) =>
       ({
+        quests: new QuestsStore(),
         quarry,
         picture: { spaceDockingData: opts.docking ? { active: true } : null },
         tacsim: {
@@ -890,6 +895,7 @@ describe("QuarryScreen's side pane", () => {
 
     const makeQuarryApp = (opts: { hullPct?: number; docking?: boolean; underway?: boolean }) =>
       ({
+        quests: new QuestsStore(),
         quarry,
         picture: {
           spaceMode: opts.docking ? "docking" : null,
@@ -962,6 +968,8 @@ describe("QuarryScreen's side pane", () => {
           spaceDockingData: opts.docking ? { active: true } : null,
         },
         quests: {
+          rigBusy: () => null,
+          rigOrder: () => ({}),
           trackedKey: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
           trackedQuest: {
             key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
@@ -1086,6 +1094,7 @@ describe("QuarryScreen's side pane", () => {
 
     const makeSiteApp = (hullPct = 100) =>
       ({
+        quests: new QuestsStore(),
         quarry,
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
@@ -1233,6 +1242,7 @@ describe("QuarryScreen's side pane", () => {
     quarry.applyGround(rawGround);
 
     const app = {
+      quests: new QuestsStore(),
       quarry,
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
@@ -1352,6 +1362,7 @@ describe("QuarryScreen's side pane", () => {
     const [focusComposer, press] = [vi.fn(), vi.fn()];
     const refreshQuarry = vi.fn();
     const app = {
+      quests: new QuestsStore(),
       quarry,
       portFeeds: held(claimsWith([ownClaim("kerwan", "A", 15, 40), ownClaim("ahuna", "C", 40, 40)]), { "#3": "bay" }),
       press,
@@ -1520,7 +1531,7 @@ describe("QuarryScreen's side pane", () => {
     const app = {
       quarry,
       focusComposer,
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: true,
@@ -1618,7 +1629,7 @@ describe("QuarryScreen's side pane", () => {
         quarry,
         portFeeds: held(claimsWith([ownClaim("kerwan", "A", 15, 40), ownClaim("ahuna", "C", 40, 40)])),
         focusComposer,
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
@@ -1689,7 +1700,7 @@ describe("QuarryScreen's side pane", () => {
       const app = {
         quarry,
         focusComposer,
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
@@ -1789,7 +1800,7 @@ describe("QuarryScreen's side pane", () => {
         quarry,
         portFeeds: held(claimsWith([]), { "#1": "bay" }),
         focusComposer,
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
@@ -1854,7 +1865,7 @@ describe("QuarryScreen's side pane", () => {
       quarry,
       focusComposer,
       refreshQuarry,
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
@@ -1939,7 +1950,7 @@ describe("QuarryScreen's side pane", () => {
         portFeeds: held(claimsWith([]), { "#3": "bay", "#4": "bay" }),
         focusComposer,
         refreshQuarry: vi.fn(),
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
@@ -2032,7 +2043,7 @@ describe("QuarryScreen's side pane", () => {
       quarry,
       focusComposer,
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
@@ -2088,7 +2099,7 @@ describe("QuarryScreen's side pane", () => {
       quarry,
       focusComposer: vi.fn(),
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
@@ -2128,7 +2139,7 @@ describe("QuarryScreen's side pane", () => {
         press,
         focusComposer,
         refreshQuarry: vi.fn(),
-        quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+        quests: new QuestsStore(),
         picture: { spaceMode: null, spaceDockingData: null },
         tacsim: {
           isAboardShip: false,
@@ -2204,7 +2215,7 @@ describe("QuarryScreen's side pane", () => {
       portFeeds: held(claimsWith([ownClaim("ahuna", "C", 40, 40), ownClaim("kerwan", "A", 15, 40)])),
       focusComposer,
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
@@ -2280,7 +2291,7 @@ describe("QuarryScreen's side pane", () => {
       quarry,
       focusComposer,
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
@@ -2317,7 +2328,7 @@ describe("QuarryScreen's side pane", () => {
       quarry: qg,
       focusComposer: vi.fn(),
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
@@ -2389,7 +2400,7 @@ describe("QuarryScreen's side pane", () => {
       portFeeds: held(claimsWith([]), { "#1": "ground", "#2": "away" }),
       focusComposer: vi.fn(),
       refreshQuarry: vi.fn(),
-      quests: { active: [], trackedKey: null, surfaceMiningStatus: null },
+      quests: new QuestsStore(),
       picture: { spaceMode: null, spaceDockingData: null },
       tacsim: {
         isAboardShip: false,
@@ -2427,7 +2438,7 @@ describe("the quarry on the pad of a landing site", () => {
     const raw = fixture("site_map_other.json");
     raw.site.family_word = "carbon";
     raw.site.readings = [{ target: "C117", m: 90, line: "C117", family: "carbon", grade: "rich", cell: [21, 12] }];
-    raw.site.rigs = [{ slot: 1, mark: "1", cell: [12, 12], charge_pct: 84, act: act && { kind: act, due_ic: 9 }, leg: null, line: "Rig 1: at work.", run: null, queued: null, plan: null }];
+    raw.site.rigs = [{ slot: 1, mark: "1", cell: [12, 12], charge_pct: 84, doing: act && { kind: act, started_ic: 0, due_ic: 9 }, leg: null, line: "Rig 1: at work.", run: null, queued: null, plan: null }];
     const quarry = new QuarryStore();
     quarry.applySite(raw, Date.now());
     quests.observeSite(quarry.site!.site);
@@ -2455,6 +2466,24 @@ describe("the quarry on the pad of a landing site", () => {
     expect(bar().textContent).toContain("Scan Site");
     expect(bar().textContent).not.toContain("Next");
     expect(lit()).toEqual([]);
+  });
+
+  it("turns off what the server would refuse, and leaves on what it allows", () => {
+    const busy = (kind: string): (string | undefined)[] => {
+      const focusComposer = onPad(1, kind);
+      const all = screen.getAllByRole<HTMLButtonElement>("button");
+      for (const it of all.filter(({ disabled }) => disabled)) it.click();
+      expect(focusComposer).not.toHaveBeenCalled();
+      const off = all.filter((it) => it.disabled).map((it) => it.textContent!.trim().replace(/\s+/g, " "));
+      expect(all.filter((it) => it.dataset["busy"]).every((it) => it.disabled)).toBe(true);
+      cleanup();
+      return ["Scan Site", "Sound Pocket", "Core / Drill", "Unload Hopper", "Ramp Recover", "Drive", "Quiet Sound", "Launch Sealed", "Stop Drill"].filter((label) => off.some((it) => it.includes(label)));
+    };
+    const always = ["Core / Drill", "Unload Hopper", "Ramp Recover", "Launch Sealed"];
+    expect(busy("drive")).toEqual(["Scan Site", "Sound Pocket", "Core / Drill", "Unload Hopper", "Ramp Recover", "Drive", "Quiet Sound", "Launch Sealed"]);
+    expect(busy("mine")).toEqual(always);
+    onPad(1, "drive");
+    expect(bar().textContent).toMatch(/Scan Site\s*Driving/);
   });
 
   it("asks for the rig before the flight home, also with ore in the hold", () => {

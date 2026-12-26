@@ -3,6 +3,7 @@
 // quarry all read them here. The terminal's twin is `tui/pad.rs`.
 
 import type { SiteReading } from "../quarry";
+import { doingWords, type RigDoing } from "./rigDoing";
 
 /** One of the ship's rigs, in the words of `tv.status`: `bay`, `out`, `held` or `parked`. */
 export interface ShipRig {
@@ -10,11 +11,10 @@ export interface ShipRig {
   readonly state: string;
 }
 
-/** What a rig does, and the last act that it is known to have ended. `line` is the server's own, with the time. */
+/** What a rig does, and the kind of the last act that it is known to have begun. */
 export interface RigWork {
-  readonly act: string | null;
+  readonly doing: RigDoing | null;
   readonly last: string | null;
-  readonly line: string;
 }
 
 /** What the server has said of the player's ship. The quest store fills it; no quest frame holds it. */
@@ -36,7 +36,7 @@ export interface PadQuest {
   readonly mined: boolean;
 }
 
-/** The next act on a pad. While a rig works there is only the line. */
+/** The next act on a pad. While a rig works there is only the line. The bar of the rig says how long that takes. */
 export interface PadStep {
   readonly label: string;
   readonly command: string | null;
@@ -61,13 +61,15 @@ export function padStep(quest: PadQuest, ship: QuestShip): PadStep {
   const { rigs } = ship;
   const away = rigs?.find((r) => r.state === "out") ?? rigs?.find((r) => r.state !== "bay");
   const rig = rigs?.find((r) => r.state === "out") ?? rigs?.find((r) => r.state === "bay") ?? away;
-  const n = (quest.mined && away ? away : rig)?.slot ?? 1;
+  // She does not lift while any rig works.
+  const busy = quest.mined ? [...ship.work].find(([, { doing }]) => doing)?.[0] : undefined;
+  const n = busy ?? (quest.mined && away ? away : rig)?.slot ?? 1;
   const work = ship.work.get(n);
   const go = (label: string, act: string): PadStep => ({ label, command: `+tv/${n} ${act} go`, line: "", home: false });
   const home = (label: string, line = ""): PadStep => ({ label, command: HOME, line, home: true });
 
   if (rigs?.length === 0 && !quest.mined) return home("Fly Home for a Rig", "No rig aboard. Lease one in the Exchange Hall at Ceres.");
-  if (work?.act) return { label: "", command: null, line: work.line || `Rig ${n}: ${work.act}.`, home: false };
+  if (work?.doing) return { label: "", command: null, line: `Rig ${n}: ${doingWords(work.doing)}.`, home: false };
   if (quest.mined) return away ? go("Recover Rig", "recover") : home("Fly Home");
   if (!quest.scanned) return go(rig?.state === "bay" ? "Launch and Scan" : "Scan Site", "scan");
   if (!ship.readings) return go("Sound Pockets", "sound");

@@ -20,6 +20,7 @@
 import { expandRows, parseMapFrame } from "./stores/map.svelte";
 import type { AtlasMapFrame, JsonValue } from "./proto";
 import { canRenew, type ClaimFacts } from "./tacsim/fieldDesk";
+import { readDoing, type RigDoing } from "./tacsim/rigDoing";
 import { formatRealTransitDuration } from "./tacsim/trade";
 
 /** The site map feed (`tacsim::port::site_map::SITE_MAP_FEED`). */
@@ -93,7 +94,7 @@ export interface SiteRig {
   /** Null when the hopper does not read. */
   hopper_kg: number | null;
   hopper_capacity_kg: number | null;
-  act: { kind: string; due_ic: number } | null;
+  doing: RigDoing | null;
   leg: { started_ic: number; waypoints: Waypoint[] } | null;
   /** The rig's line exactly as `+tv/map` prints it. */
   line: string;
@@ -278,7 +279,7 @@ function rig(v: unknown): SiteRig | null {
     hopper: str(v.hopper),
     hopper_kg: numOrNull(v.hopper_kg),
     hopper_capacity_kg: numOrNull(v.hopper_capacity_kg),
-    act: isObj(v.act) ? { kind: str(v.act.kind), due_ic: num(v.act.due_ic) } : null,
+    doing: readDoing(v),
     leg: isObj(v.leg) ? { started_ic: num(v.leg.started_ic), waypoints: waypoints(v.leg.waypoints) } : null,
     line: str(v.line),
     run,
@@ -939,6 +940,7 @@ export function summarizeGroundRigFleetTriage(
     else if (inBay) inBayCount++;
 
     const isBusy =
+      r.doing !== null ||
       r.run !== null ||
       (r.plan !== null && r.plan.state === "live") ||
       Boolean(r.queued && r.queued.trim().length > 0);

@@ -555,6 +555,7 @@
                     class="qsum-action-btn step"
                     class:recover={trackedRecoverRigFirst}
                     title={`Prefill ${sugCmd}`}
+                    {...app.quests.rigOrder(sugCmd)}
                     onclick={() => {
                       const window = windowOf(suggestedAction);
                       if (window) app.tacsim.executeUiOrMushAction(window);
@@ -570,6 +571,7 @@
                     type="button"
                     class="qsum-action-btn recover"
                     title="Prefill {app.quests.recoverRigCommand}"
+                    {...app.quests.rigOrder(app.quests.recoverRigCommand)}
                     onclick={() => app.focusComposer?.(app.quests.recoverRigCommand)}
                   >
                     Next: Recover Rig ({app.quests.recoverRigCommand})
