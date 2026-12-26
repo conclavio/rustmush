@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.Net;
@@ -143,6 +144,91 @@ namespace TacSim.Tests
             Assert.IsTrue(Seen(room.Named(TacSimWindowRoom.AnswerStrip)));
             StringAssert.Contains("Press again to send", answer.text.Split('\n')[0]);
             Assert.AreEqual(Vector2.zero, answer.rectTransform.anchoredPosition, "scrolled back to the top");
+        });
+
+        [TestCase("chart-sky")]
+        [TestCase("quarry-ground")]
+        [TestCase("options-display")]
+        public void ABugCanBeReportedWhileTheScreenIsDimmed(string id) => With(id, (stage, room) =>
+        {
+            var chip = stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip");
+            var place = (RectTransform)chip.transform;
+            RectTransform Card(string name) => stage.Hud.GetComponentsInChildren<RectTransform>(true).Single(one => one.name == name);
+            foreach (var screen in new[] { Large, Small })
+            {
+                room.Arrange(screen, false);
+                stage.Hud.SyncBugReportChip();
+                Assert.IsTrue(chip.gameObject.activeInHierarchy);
+                Assert.AreEqual(place.parent.childCount - 1, place.GetSiblingIndex(), "nothing dims it");
+                Assert.AreEqual(Vector2.right, place.anchorMin, "in the corner at the bottom right");
+                Assert.AreEqual(Vector2.right, place.anchorMax);
+                var at = Rect.MinMaxRect(screen.x + place.offsetMin.x, place.offsetMin.y, screen.x + place.offsetMax.x, place.offsetMax.y);
+                var window = id == "chart-sky" ? Shown(Card("SolarSystemMapCard"), room.MadeSize(Card("SolarSystemMapCard")), screen)
+                    : id == "quarry-ground" ? room.Place(Card("GroundChartCard"), screen)
+                    : TacSimWindowRoom.Fit(new Rect(-372f, -346f, 744f, 692f), screen, 8f, 8f, out _);
+                Assert.IsFalse(at.Overlaps(window), $"on no window at {screen.x}");
+                Assert.IsFalse(at.Overlaps(room.Place(room.Named(TacSimWindowRoom.AnswerStrip), screen)), "beside the answer");
+            }
+
+            int asked = 0;
+            stage.Hud.OnBugReportRequested += () => asked++;
+            chip.onClick.Invoke();
+            Assert.AreEqual(1, asked);
+            stage.Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Cinematic, save: false);
+            stage.Hud.SyncBugReportChip();
+            Assert.IsFalse(chip.gameObject.activeSelf, "the clean view has no buttons");
+            stage.Hud.DisplayOptions.SetHudDensityPreset(TacSimHudDensityPreset.Standard, save: false);
+        });
+
+        private static void LateUpdate(ScreenStage stage) =>
+            typeof(TacSimHudController).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(stage.Hud, null);
+
+        [Test]
+        public void EachFrameSetsTheSecondBugButton_AndTheHeightOfTheContacts()
+        {
+            With("options-display", (stage, _) =>
+            {
+                LateUpdate(stage);
+                Assert.IsTrue(stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip").gameObject.activeSelf);
+            });
+            With("cockpit-seat", (stage, room) =>
+            {
+                Assert.Greater(stage.Hud.Overlays.ShownContactRows, 0);
+                room.NoContacts = true;
+                LateUpdate(stage);
+                Assert.IsFalse(room.NoContacts);
+            });
+        }
+
+        [Test]
+        public void TheButtonAtTheTopIsEnoughBelowAWindow() => With("sheet-pilot", (stage, room) =>
+        {
+            room.Arrange(Small, false);
+            stage.Hud.SyncBugReportChip();
+            Assert.IsFalse(stage.Hud.GetComponentsInChildren<Button>(true).Single(one => one.name == "BugReportChip").gameObject.activeSelf);
+        });
+
+        [Test]
+        public void ContactsWithoutARowAreOnlyAHeader_AndTheGroundShowsThrough() => With("cockpit-seat", (stage, room) =>
+        {
+            var contacts = room.Named("ArenaContactsPanel");
+            room.NoContacts = true;
+            room.Arrange(Large, false);
+            Assert.AreEqual(TacSimWindowRoom.NoContactsHeight, room.Place(contacts, Large).height, 0.01f);
+            room.NoContacts = false;
+            room.Arrange(Large, false);
+            Assert.Greater(room.Place(contacts, Large).height, 300f);
+            foreach (string name in new[] { "ArenaContactsPanel", "TacticalOverviewDrawer" })
+                Assert.Less(room.Named(name).GetComponent<Image>().color.a, 0.5f, name);
+
+            var overview = stage.Hud.TacticalOverview;
+            var drawer = room.Named("TacticalOverviewDrawer");
+            float Height() => drawer.offsetMax.y - drawer.offsetMin.y;
+            overview.BindControllers(null, null, null);
+            overview.SyncOverview(TacSimActiveStage.SimulatorArena, forceImmediate: true);
+            Assert.AreEqual(24f, Height(), 0.01f, "nothing in range");
+            overview.SetFilter(TacticalOverviewFilter.Primary);
+            Assert.Greater(Height(), 200f, "the player can take the filter off again");
         });
 
         [Test]

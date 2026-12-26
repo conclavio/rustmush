@@ -66,7 +66,7 @@ namespace TacSim.Character
         public CameraRigMode Mode { get; private set; } = CameraRigMode.ThirdPersonWalk;
         public bool OrbitInputEnabled { get; set; } = true;
         public bool AmbientOrbitalDriftEnabled { get; set; }
-        public bool AllowOrbitalAutoPan { get; private set; } = true;
+        public bool AllowOrbitalAutoPan { get; private set; }
         public float AmbientOrbitalDriftDegPerSec { get; set; } = 2.4f;
         public Vector3 CurrentShakeOffset { get; private set; }
         public bool IsCameraShakeActive => _shakeRemainingSec > 0f && _shakeIntensity > 0.0001f;
@@ -137,8 +137,11 @@ namespace TacSim.Character
         private float _pitchDeg = 16f;
         private float _bridgeHoloYawDeg = -34f;
         private float _bridgeHoloPitchDeg = 28f;
-        private float _orbitalYawDeg = 25f;
+        private float _orbitalYawDeg; // 0 is behind the ship, and looks forward
         private float _orbitalPitchDeg = 20f;
+        private const float LookBackHoldSec = 5.5f;
+        private const float LookBackSwingSec = 3f;
+        private float _lookBackLeftSec;
         private float _tacticalYawDeg = 32f;
         private float _tacticalPitchDeg = 52f;
         private float _vehicleYawOffsetDeg = 0f;
@@ -242,7 +245,7 @@ namespace TacSim.Character
             bool invY = Application.isPlaying && PlayerPrefs.GetInt(PrefCamInvertY, 0) == 1;
             int fov = Application.isPlaying ? PlayerPrefs.GetInt(PrefCamFovDeg, 62) : 62;
             int shake = Application.isPlaying ? PlayerPrefs.GetInt(PrefCamShakePct, 100) : 100;
-            bool allowAutoPan = !Application.isPlaying || PlayerPrefs.GetInt(PrefOrbitalAutoPan, 1) != 0;
+            bool allowAutoPan = Application.isPlaying && PlayerPrefs.GetInt(PrefOrbitalAutoPan, 0) != 0;
             ApplyCameraPreferences(sens, zoom, invY, fov, savePrefs: false);
             SetCameraShakeScalePct(shake, savePrefs: false);
             SetAllowOrbitalAutoPan(allowAutoPan, savePrefs: false);
@@ -340,6 +343,11 @@ namespace TacSim.Character
         public void SetMode(CameraRigMode mode)
         {
             Mode = mode;
+            if (mode != CameraRigMode.OrbitalExterior && _lookBackLeftSec > 0f)
+            {
+                _lookBackLeftSec = 0f;
+                _orbitalYawDeg = 0f;
+            }
             if (!SupportsArenaOptics)
                 ArenaOpticsZoomLevel = 0;
             if (ControlledCamera != null)
@@ -354,8 +362,34 @@ namespace TacSim.Character
             }
         }
 
+        /// <summary>
+        /// The shot of a launch: from ahead of the ship back at the station that she leaves, then round to the view forward.
+        /// It swings by the side of the ship where the station is not.
+        /// </summary>
+        public void StartLaunchLookBack()
+        {
+            SetOrbitalChasePose(-180f, 16f, 34f);
+            _lookBackLeftSec = LookBackHoldSec + LookBackSwingSec;
+        }
+
+        private void StepLaunchLookBack(float dt)
+        {
+            _lookBackLeftSec = Mathf.Max(0f, _lookBackLeftSec - dt);
+            _orbitalYawDeg = Mathf.SmoothStep(0f, -180f, _lookBackLeftSec / LookBackSwingSec);
+        }
+
+        /// <summary>The player turns the outside view. From then on it is theirs, and the shot of the launch ends.</summary>
+        private void TurnOrbitalView(float yawDeg, float pitchDeg)
+        {
+            if (yawDeg == 0f && pitchDeg == 0f) return;
+            _lookBackLeftSec = 0f;
+            _orbitalYawDeg += yawDeg;
+            _orbitalPitchDeg = Mathf.Clamp(_orbitalPitchDeg + pitchDeg, -55f, 75f);
+        }
+
         public void SetOrbitalChasePose(float yawDeg, float pitchDeg, float distance)
         {
+            _lookBackLeftSec = 0f;
             _orbitalYawDeg = yawDeg;
             _orbitalPitchDeg = Mathf.Clamp(pitchDeg, -55f, 75f);
             orbitalDistance = Mathf.Clamp(distance, 10f, 110f);
@@ -589,8 +623,7 @@ namespace TacSim.Character
                 if (UpdateRmbOrbitDragState(overUi))
                 {
                     float ySign = InvertY ? 1f : -1f;
-                    _orbitalYawDeg += Input.GetAxis("Mouse X") * mouseSensitivity * 1.8f;
-                    _orbitalPitchDeg = Mathf.Clamp(_orbitalPitchDeg + ySign * Input.GetAxis("Mouse Y") * mouseSensitivity * 1.4f, -55f, 75f);
+                    TurnOrbitalView(Input.GetAxis("Mouse X") * mouseSensitivity * 1.8f, ySign * Input.GetAxis("Mouse Y") * mouseSensitivity * 1.4f);
                 }
                 float scroll = Input.mouseScrollDelta.y;
                 if (!overUi && Mathf.Abs(scroll) > 0.01f)
@@ -604,7 +637,9 @@ namespace TacSim.Character
                 _rmbOrbitDragging = false;
             }
 
-            if (AmbientOrbitalDriftEnabled && AllowOrbitalAutoPan && !_rmbOrbitDragging)
+            if (_lookBackLeftSec > 0f)
+                StepLaunchLookBack(dt);
+            else if (AmbientOrbitalDriftEnabled && AllowOrbitalAutoPan && !_rmbOrbitDragging)
             {
                 _orbitalYawDeg = (_orbitalYawDeg + AmbientOrbitalDriftDegPerSec * dt) % 360f;
             }

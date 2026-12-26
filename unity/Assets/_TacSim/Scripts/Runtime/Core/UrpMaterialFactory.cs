@@ -623,6 +623,39 @@ namespace TacSim.Core
             return mat;
         }
 
+        private static Texture2D _sunGlowTex;
+
+        /// <summary>The glow of the sun, for a flat square: it fades to black, which the blend does not show (<see cref="GetDrivePlume"/>).</summary>
+        public static Material GetSunGlow(Color color)
+        {
+            Material mat = GetHologramUnlit("OrbitalSunGlow", color);
+            if (_sunGlowTex == null)
+            {
+                const int Size = 128;
+                var px = new Color32[Size * Size];
+                for (int y = 0; y < Size; y++)
+                {
+                    for (int x = 0; x < Size; x++)
+                    {
+                        float dx = (x + 0.5f) / Size * 2f - 1f, dy = (y + 0.5f) / Size * 2f - 1f;
+                        float left = 1f - Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy));
+                        byte lum = (byte)Mathf.RoundToInt(255f * left * left * left);
+                        px[y * Size + x] = new Color32(lum, lum, lum, 255);
+                    }
+                }
+                _sunGlowTex = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
+                {
+                    name = "SunGlowFade",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear
+                };
+                _sunGlowTex.SetPixels32(px);
+                _sunGlowTex.Apply(false, false);
+            }
+            if (mat.HasProperty("_BaseMap") || mat.HasProperty("_MainTex")) mat.mainTexture = _sunGlowTex;
+            return mat;
+        }
+
         public static Material CreateTexturedLit(string name, Texture2D albedoTex, float smoothness = 0.14f, float metallic = 0.06f)
         {
             var mat = CreateMaterialSafe(FindLitShader(), $"TacSim_Tex_{name}");

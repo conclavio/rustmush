@@ -5455,9 +5455,9 @@ namespace TacSim.World
                 long liveSecs = currentUnscaledTimeS >= 0f ? GetRemainingRealSeconds(currentUnscaledTimeS) : VoyageEtaRealSeconds;
                 long flipSecs = ComputeSecondsToFlip(p, liveSecs);
                 if (flipSecs > 0L)
-                    return $"Flip in {FormatRealCountdown(flipSecs)}";
+                    return $"turns to brake in {FormatRealCountdown(flipSecs)}";
                 int pctToFlip = Math.Max(1, Mathf.RoundToInt((0.50f - p) * 100f));
-                return $"Flip in {pctToFlip}%";
+                return $"turns to brake in {pctToFlip}%";
             }
             if (p <= 0.53f)
                 return "Flip Now";

@@ -23034,7 +23034,7 @@ namespace TacSim.Tests
 
                 coord.SpaceStage.StepDepartureAndCruise(6.0f);
                 Assert.IsFalse(coord.SpaceStage.IsDepartureSequenceActive, "Departure phase must finish once station clears line of sight");
-                Assert.IsFalse(coord.SpaceStage.DepartureStationVisible, "Station must hide once out of line of sight");
+                Assert.IsTrue(coord.SpaceStage.DepartureStationVisible, "The station shrinks away, and does not vanish");
                 Assert.IsTrue(coord.SpaceStage.IsInOrbitalCruiseMode, "Ship must remain in living orbital cruise mode after clearing station");
                 Assert.AreEqual("Stickney Yards", clearedDest);
 
@@ -24838,8 +24838,9 @@ namespace TacSim.Tests
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 5f);
 
                 StringAssert.Contains("FLIP TURNOVER", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Fuel 38t", coord.Hud.HelmPrimarySummarySnapshot);
+                coord.Hud.CharacterSheet.SelectTab(TacSim.UI.CharacterSheetTab.ShipCargo);
+                coord.Hud.CharacterSheet.SetOpen(true);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
             }
             finally
             {
@@ -27295,7 +27296,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 // At 25% progress with 5400s remaining -> (0.25/0.75)*5400 = 1800s = 30:00
-                Assert.AreEqual("Flip in 30:00", trade.FormatFlipBurnCountdown(-1f));
+                Assert.AreEqual("turns to brake in 30:00", trade.FormatFlipBurnCountdown(-1f));
 
                 // 2. CameraRig [Z] quick-zoom presets cycle 1.6x -> 2.8x -> 4.8x -> wrap back to 1.6x
                 var camGo = new UnityEngine.GameObject("CamWave210");
@@ -27310,7 +27311,7 @@ namespace TacSim.Tests
                 Assert.Greater(z2, z1);
                 Assert.AreEqual(z0, z3, 0.05f);
 
-                // 3. Bridge Holo-Tank controls strip displays [Z] tag + Flip @ 50% + live Flip in 30:00 countdown
+                // 3. Bridge Holo-Tank controls strip displays [Z] tag + Flip @ 50% + live countdown to the turn
                 var hudGo = new UnityEngine.GameObject("HudWave210");
                 hudGo.transform.SetParent(rootGo.transform, false);
                 var hud = hudGo.AddComponent<TacSim.UI.TacSimHudController>();
@@ -27318,7 +27319,7 @@ namespace TacSim.Tests
                 hud.UpdateBridgeHoloControlsStrip(true, z1, "Holo: Auto", trade);
                 StringAssert.Contains("[Z]", hud.BridgeHoloReadoutSnapshot);
                 StringAssert.Contains("Flip @ 50%", hud.BridgeHoloReadoutSnapshot);
-                StringAssert.Contains("Flip in 30:00", hud.BridgeHoloReadoutSnapshot);
+                StringAssert.Contains("turns to brake in 30:00", hud.BridgeHoloReadoutSnapshot);
             }
             finally
             {
@@ -46206,15 +46207,16 @@ namespace TacSim.Tests
                 space.SetOrbitalTransitCruise(true, "Stickney Yards", 0.75f);
                 Assert.Less(space.DestinationBodyStageOffset.z, zEarly, "Destination body must approach as transit progresses");
                 space.StepDepartureAndCruise(0.1f);
-                Assert.Greater(space.ActiveTransitDustStreakCount, 0, "Transit dust streaks must stream past ship during cruise");
+                Assert.AreEqual(0, space.ActiveTransitDustStreakCount, "No streaks pass the ship in cruise");
 
                 // 3. Bug #8: Orbital auto-pan comfort toggle
                 var camGo = new UnityEngine.GameObject("CamRig");
                 camGo.transform.SetParent(rootGo.transform, false);
                 var camRig = camGo.AddComponent<TacSim.Character.TacSimCameraRig>();
+                camRig.LoadCameraPreferences();
+                Assert.IsFalse(camRig.AllowOrbitalAutoPan, "The camera circles the ship only for one who asked for it");
+                camRig.SetAllowOrbitalAutoPan(true, savePrefs: false);
                 Assert.IsTrue(camRig.AllowOrbitalAutoPan);
-                camRig.SetAllowOrbitalAutoPan(false, savePrefs: false);
-                Assert.IsFalse(camRig.AllowOrbitalAutoPan);
 
                 // 4. Bug #9: Target ring respects custom floor anchor in front of service desks
                 var deskGo = new UnityEngine.GameObject("Desk");

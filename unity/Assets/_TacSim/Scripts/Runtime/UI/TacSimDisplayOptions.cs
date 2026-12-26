@@ -743,7 +743,7 @@ namespace TacSim.UI
             var vHlg = vfxRow.AddComponent<HorizontalLayoutGroup>();
             vHlg.spacing = 8f; vHlg.childControlWidth = true; vHlg.childControlHeight = true; vHlg.childForceExpandWidth = true;
 
-            var autoPanBtn = CreateButton(vfxRow.transform, "AUTO-PAN: ON", new Color(0.16f, 0.48f, 0.36f), () => SetAllowOrbitalAutoPan(!(_cameraRig == null || _cameraRig.AllowOrbitalAutoPan)));
+            var autoPanBtn = CreateButton(vfxRow.transform, "AUTO-PAN: OFF", new Color(0.16f, 0.48f, 0.36f), () => SetAllowOrbitalAutoPan(_cameraRig != null && !_cameraRig.AllowOrbitalAutoPan));
             _orbitalAutoPanBtnLabel = autoPanBtn.GetComponentInChildren<Text>();
             _orbitalAutoPanBtnImage = autoPanBtn.GetComponent<Image>();
 
@@ -811,7 +811,7 @@ namespace TacSim.UI
         {
             _cameraRig?.ApplyCameraPreferences(100, 100, false, 62, savePrefs: save);
             _cameraRig?.SetCameraShakeScalePct(100, savePrefs: save);
-            _cameraRig?.SetAllowOrbitalAutoPan(true, savePrefs: save);
+            _cameraRig?.SetAllowOrbitalAutoPan(false, savePrefs: save);
             SetHudDensityPreset(TacSimHudDensityPreset.Standard, save: save);
             SetShowArenaTacticalRings(true, save: save);
             SetShowArenaCombatPopups(true, save: save);
@@ -1180,7 +1180,7 @@ namespace TacSim.UI
             bool showPopups = OocArenaController.ShowArenaCombatPopups;
             Color onGreen = new Color(0.16f, 0.50f, 0.38f, 1f);
 
-            bool autoPan = _cameraRig == null || _cameraRig.AllowOrbitalAutoPan;
+            bool autoPan = _cameraRig != null && _cameraRig.AllowOrbitalAutoPan;
             if (_orbitalAutoPanBtnLabel != null)
                 _orbitalAutoPanBtnLabel.text = autoPan ? "AUTO-PAN: ON" : "AUTO-PAN: OFF";
             if (_orbitalAutoPanBtnImage != null)

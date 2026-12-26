@@ -18,7 +18,7 @@ namespace TacSim.UI
     }
 
     /// <summary>
-    /// In-game Bug Reporter modal (`[BUG]` button / `[F12]`).
+    /// In-game Bug Reporter modal (`[F12] BUG` button / `[F12]`).
     /// Captures a clean gameplay screenshot BEFORE opening the modal, downscales it to a
     /// compact JPEG, lets the player pick a category and type a description, auto-attaches
     /// live character/room/stage/commit/log metadata, and posts to `POST /api/bug-reports`.

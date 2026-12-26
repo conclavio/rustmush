@@ -79,6 +79,8 @@ namespace TacSim.UI
 
         /// <summary>The height of the contacts with a few of their rows.</summary>
         private const float FewestContacts = 200f;
+        /// <summary>Their height without a row: the header, and the places to drive to.</summary>
+        internal const float NoContactsHeight = 68f;
 
         private readonly RectTransform _hud;
         private readonly TacSimFloatingCallouts _callouts;
@@ -89,6 +91,12 @@ namespace TacSim.UI
 
         /// <summary>Whether the game answered while the window is open that is open now.</summary>
         public bool Answered { get; set; }
+
+        /// <summary>Whether the contacts of a fight have no row to show.</summary>
+        public bool NoContacts { get; set; }
+
+        /// <summary>Whether a chart covers and dims the whole screen.</summary>
+        public bool Dimmed { get; private set; }
 
         public TacSimWindowRoom(Transform hud, TacSimFloatingCallouts callouts)
         {
@@ -123,7 +131,7 @@ namespace TacSim.UI
         {
             if (screen.x < 1f || screen.y < 1f) return;
             var open = new List<Rect>();
-            bool dimmed = false;
+            Dimmed = false;
             foreach (var window in Windows.Concat(others))
             {
                 if (window == null || !window.gameObject.activeInHierarchy) continue;
@@ -131,7 +139,7 @@ namespace TacSim.UI
                 if (window.anchorMin == window.anchorMax) open.Add(Stand(window, screen, BelowTopStrip, leavesFoot ? AnswerTop + Edge : Edge));
                 // A chart covers the whole screen, and dims what is behind it. The studio has no such dimming.
                 else if (window.parent != _hud) open.Add(new Rect(Vector2.zero, screen));
-                else dimmed = true;
+                else Dimmed = true;
             }
             if (Named("ActiveRpSceneBanner") is { } scene)
             {
@@ -145,10 +153,10 @@ namespace TacSim.UI
             _callouts?.StepBack(open.Count > 0);
             FitTarget(screen);
 
-            bool chatCovered = Shown(Chat) && (dimmed || open.Any(window => window.Overlaps(Place(Named(Chat), screen))));
+            bool chatCovered = Shown(Chat) && (Dimmed || open.Any(window => window.Overlaps(Place(Named(Chat), screen))));
             // The player can write a line with a window open, and sees all of the chat then.
             SetChatPlace(above: chatCovered && writes);
-            if (open.Count == 0 && !dimmed) Answered = false;
+            if (open.Count == 0 && !Dimmed) Answered = false;
             if (Named(AnswerStrip) is { } answer)
             {
                 bool shown = Answered && chatCovered && !writes && !AnswerThemselves.Any(Shown);
@@ -197,7 +205,8 @@ namespace TacSim.UI
                 target.offsetMax = new Vector2(target.offsetMax.x, foot + made.height);
                 if (fits && Shown(target.name)) low = foot + made.height + 8f;
             }
-            contacts.offsetMin = new Vector2(contacts.offsetMin.x, Mathf.Max(Made(contacts).yMin, low));
+            float bottom = NoContacts ? Made(contacts).yMax - NoContactsHeight : Mathf.Max(Made(contacts).yMin, low);
+            contacts.offsetMin = new Vector2(contacts.offsetMin.x, bottom);
         }
 
         /// <summary>How high the chat may reach, so that the log of the fight has its place above it.</summary>

@@ -70,7 +70,7 @@ namespace TacSim.Tests
                 Go = Ways(stage => stage.Tell("disconnect", JsonNode.Parse(@"{""reason"":[{""text"":""Somebody signed in with this character elsewhere.""}]}"))),
             },
             new ScreenPicture { Id = "main-3d-station", At = "StationWalk", Words = "[F9] RESTORE HUD", Go = Ways(stage => stage.Hud.DisplayOptions.ToggleCinematicHudMode()) },
-            new ScreenPicture { Id = "bug-report", At = "report", Words = "WHAT HAPPENED?", Go = Ways(Press("[BUG]")) },
+            new ScreenPicture { Id = "bug-report", At = "report", Words = "WHAT HAPPENED?", Go = Ways(Press("[F12] BUG")) },
             new ScreenPicture { Id = "options-display", At = "options Display", Words = "WINDOW / SCREEN RESOLUTION", Go = Ways(Press("OPTIONS")) },
             new ScreenPicture { Id = "options-audio", At = "options Audio", Words = "MASTER VOLUME", Go = Ways(Press("OPTIONS"), Press("AUDIO MIXER")) },
             new ScreenPicture { Id = "options-camera", At = "options CameraAndHud", Words = "CAMERA ORBIT SENSITIVITY", Go = Ways(Press("OPTIONS"), Press("CAMERA & HUD")) },

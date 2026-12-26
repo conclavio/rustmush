@@ -108,6 +108,7 @@ namespace TacSim.UI
         private RectTransform _rootRect;
         private GameObject _body;
         private Text _headerText;
+        private Button _collapseBtn;
         private Text _collapseBtnLabel;
         private Text _sortBtnLabel;
         private Button _lockBestBtn;
@@ -125,6 +126,8 @@ namespace TacSim.UI
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
         private bool _userEnabled = true;
         private bool _collapsed;
+        /// <summary>Nothing is in range. A filter that hides all of it is no such case: the player needs its buttons.</summary>
+        private bool _nothingInRange;
         private bool _avoidMidLeftMinimap;
         private bool _sortArenaByOdds;
         private float _nextSyncAt;
@@ -168,7 +171,7 @@ namespace TacSim.UI
                 new Vector2(0f, 1f),
                 new Vector2(16f, -396f),
                 new Vector2(316f, -172f),
-                new Color(0.03f, 0.06f, 0.10f, 0.90f));
+                new Color(0.03f, 0.06f, 0.10f, 0.45f));
             _rootRect = _root.GetComponent<RectTransform>();
 
             var hdr = CreatePanel(_root.transform, "OverviewHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero, new Color(0.06f, 0.13f, 0.21f, 0.96f));
@@ -183,8 +186,8 @@ namespace TacSim.UI
             var sortBtn = CreateSmallButton(hdr.transform, "DIST", new Color(0.14f, 0.28f, 0.42f), ToggleSortMode, out _sortBtnLabel);
             SetRect(sortBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-72f, 2f), new Vector2(-30f, -2f));
 
-            var colBtn = CreateSmallButton(hdr.transform, "—", new Color(0.16f, 0.28f, 0.40f), ToggleCollapsed, out _collapseBtnLabel);
-            SetRect(colBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-26f, 2f), new Vector2(-2f, -2f));
+            _collapseBtn = CreateSmallButton(hdr.transform, "—", new Color(0.16f, 0.28f, 0.40f), ToggleCollapsed, out _collapseBtnLabel);
+            SetRect(_collapseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-26f, 2f), new Vector2(-2f, -2f));
 
             _body = CreatePanel(_root.transform, "OverviewBody", Vector2.zero, Vector2.one, Vector2.zero, new Vector2(0f, -24f), Color.clear);
 
@@ -207,7 +210,7 @@ namespace TacSim.UI
             }
 
             // Rows container
-            var rowsBox = CreatePanel(_body.transform, "OverviewRows", Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -28f), new Color(0.02f, 0.04f, 0.08f, 0.85f));
+            var rowsBox = CreatePanel(_body.transform, "OverviewRows", Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear);
             var vlg = rowsBox.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 3f;
             vlg.padding = new RectOffset(4, 4, 4, 4);
@@ -266,6 +269,7 @@ namespace TacSim.UI
             ActiveFilter = TacticalOverviewFilter.All;
             _userEnabled = true;
             _collapsed = false;
+            _nothingInRange = false;
             _avoidMidLeftMinimap = false;
             _sortArenaByOdds = false;
             if (_sortBtnLabel != null) _sortBtnLabel.text = "DIST";
@@ -306,7 +310,6 @@ namespace TacSim.UI
         public void ToggleCollapsed()
         {
             _collapsed = !_collapsed;
-            if (_body != null) _body.SetActive(!_collapsed);
             if (_collapseBtnLabel != null) _collapseBtnLabel.text = _collapsed ? "+" : "—";
             ApplyDrawerBounds();
         }
@@ -316,7 +319,10 @@ namespace TacSim.UI
             if (_rootRect == null) return;
             float xLeft = _avoidMidLeftMinimap ? 242f : 16f;
             float xRight = xLeft + 300f;
-            float yBot = _collapsed ? -196f : -412f;
+            bool headerOnly = _collapsed || _nothingInRange;
+            if (_body != null) _body.SetActive(!headerOnly);
+            if (_collapseBtn != null) _collapseBtn.gameObject.SetActive(!_nothingInRange);
+            float yBot = headerOnly ? -196f : -412f;
             SetRect(_rootRect, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(xLeft, yBot), new Vector2(xRight, -172f));
         }
 
@@ -836,6 +842,8 @@ namespace TacSim.UI
         {
             int shown = Mathf.Min(MaxVisibleRows, _entries.Count);
             VisibleRowCount = shown;
+            _nothingInRange = shown == 0 && ActiveFilter == TacticalOverviewFilter.All;
+            ApplyDrawerBounds();
             if (_emptyLabel != null) _emptyLabel.gameObject.SetActive(shown == 0);
 
             bool isSpectator = stage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
