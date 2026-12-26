@@ -855,6 +855,14 @@ pub trait EventHook: Send + Sync {
     /// at boot sends its frame again here. Send only; write nothing.
     fn reattached(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
 
+    /// Another connection of `actor` came up beside one that is still live: a
+    /// second client, or a client that is back before its old socket was given
+    /// up. Fires on [`HookPoint::Connected`]'s registrations, and defaults to
+    /// nothing. The new client can lack the frames that the first one had: a
+    /// module that only pushes its state sends it again here. Send only; write
+    /// nothing.
+    fn joined(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
+
     /// An actor's last connection dropped uncleanly and the grace is running
     /// (16b cut K.2, K4). The actor is still `connected` world-side; see
     /// [`HookPoint::Linkdead`].
@@ -6314,6 +6322,8 @@ pub enum ConnTransition {
     Revived,
     /// A session held through a restart was attached again.
     Reattached,
+    /// Another connection came up beside a live one.
+    Joined,
     /// The last connection dropped uncleanly; the grace is running.
     Linkdead,
     /// The session ended (a clean quit, or the grace expiring).
@@ -6326,9 +6336,10 @@ impl ConnTransition {
     pub const fn point(self) -> HookPoint {
         match self {
             // A revival is a connect to everyone who registered for one.
-            ConnTransition::Connected | ConnTransition::Revived | ConnTransition::Reattached => {
-                HookPoint::Connected
-            }
+            ConnTransition::Connected
+            | ConnTransition::Revived
+            | ConnTransition::Reattached
+            | ConnTransition::Joined => HookPoint::Connected,
             ConnTransition::Linkdead => HookPoint::Linkdead,
             ConnTransition::Disconnected => HookPoint::Disconnected,
         }
@@ -6362,6 +6373,7 @@ pub fn fire_conn_hook(
             ConnTransition::Connected => h.hook.connected(&mut ctx, actor),
             ConnTransition::Revived => h.hook.revived(&mut ctx, actor),
             ConnTransition::Reattached => h.hook.reattached(&mut ctx, actor),
+            ConnTransition::Joined => h.hook.joined(&mut ctx, actor),
             ConnTransition::Linkdead => h.hook.linkdead(&mut ctx, actor),
             ConnTransition::Disconnected => h.hook.disconnected(&mut ctx, actor),
         }
