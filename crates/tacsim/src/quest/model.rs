@@ -131,6 +131,10 @@ pub enum Objective {
     Survey {
         mode: String,
     },
+    /// A prospecting license of the player's own, in force or in its grace.
+    ProspectingLicense,
+    /// A rig that can scan and mine, in the bay of the player's own ship.
+    RigAboard,
 }
 impl Objective {
     fn is_observation(&self) -> bool {
@@ -146,7 +150,11 @@ impl Objective {
     }
     pub fn check(&self) -> Result<(), String> {
         let valid = match self {
-            Self::Observation | Self::CoopEnrolment | Self::SurveyCommission => true,
+            Self::Observation
+            | Self::CoopEnrolment
+            | Self::SurveyCommission
+            | Self::ProspectingLicense
+            | Self::RigAboard => true,
             Self::Trade {
                 origin,
                 destination,
