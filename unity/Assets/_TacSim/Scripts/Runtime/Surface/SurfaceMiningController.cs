@@ -227,6 +227,51 @@ namespace TacSim.Surface
         private string _cachedHullSiteTitle;
         public bool IsPadVisible => _padRoot != null && _padRoot.gameObject.activeSelf;
 
+        /// <summary>What the last map with the ore of the quest said, nearest first, and which rig it was asked for.</summary>
+        private (int Slot, List<JsonNode> Readings)? _questReadings;
+
+        /// <summary>
+        /// Reads the ore of the quest from a `site.map`. True when the frame is good for nothing else: the player looks at
+        /// another ore, or no rig is on the ground.
+        /// </summary>
+        public bool TakeQuestReadings(JsonNode frame)
+        {
+            var site = frame["site"];
+            string family = site.Str("family_word", string.Empty);
+            if (family.Length == 0 || family != QuestTargetFamily) return false;
+            _questReadings = (site.Int("addressed", AddressedRigSlot), site["readings"].AsArray() ?? new List<JsonNode>());
+            bool forTheStage = family == ActiveOreFamily && (IsExcursionActive || !frame["you"].IsNull);
+            if (!forTheStage) OnSurfaceTelemetryChanged?.Invoke();
+            return !forTheStage;
+        }
+
+        /// <summary>The ship has left the site, so nothing that was read there is of the ground where she is.</summary>
+        public void ForgetSite()
+        {
+            _questReadings = null;
+            _lastReadings = null;
+        }
+
+        /// <summary>What is read of the ore of the quest, seen from its rig, or null before the first map.</summary>
+        public TacSimSiteReadings QuestReadings()
+        {
+            if (_questReadings == null) return null;
+            var ore = _questReadings.Value.Readings.Where(reading => reading.Str("grade") != "barren" && reading.Str("target", string.Empty).Length > 0).ToList();
+            TacSimSiteReading? First(IEnumerable<JsonNode> readings) =>
+                readings.Select(reading => (TacSimSiteReading?)new TacSimSiteReading(reading.Str("target"), reading.Int("m", 0))).FirstOrDefault();
+            return new TacSimSiteReadings(
+                _questReadings.Value.Slot,
+                First(ore.OrderByDescending(reading => GradeRank(reading.Str("grade"))).ThenByDescending(reading => GradeRank(reading.Str("grade_low"))).ThenBy(reading => reading.Int("m", 0))),
+                First(ore.Where(reading => TacSimSiteReading.IsPocket(reading.Str("target"))).OrderBy(reading => reading.Int("m", 0))));
+        }
+
+        /// <summary>How far the nearest pocket is that holds the ore on the map, or null while none is known.</summary>
+        public int? PocketMetres() => _lastReadings?
+            .Where(reading => TacSimSiteReading.IsPocket(reading.Str("target", string.Empty)))
+            .Select(reading => (int?)reading.Int("m", 0)).Min();
+
+        private static int GradeRank(string grade) => grade == "rich" ? 3 : grade == "fair" ? 2 : grade == "lean" ? 1 : 0;
+
         public void SetQuestMiningTarget(string oreSlug, string family)
         {
             string normOre = string.IsNullOrWhiteSpace(oreSlug) ? string.Empty : oreSlug.Trim().ToLowerInvariant();
@@ -236,13 +281,14 @@ namespace TacSim.Surface
                 return;
             QuestTargetOreSlug = normOre;
             QuestTargetFamily = normFam;
+            // Once, so that the player can look at another ore after it.
+            if (NormalizeCanonicalOreFamilyToken(normFam).Length > 0) ActiveOreFamily = NormalizeCanonicalOreFamilyToken(normFam);
             if (_lastReadings != null && TerrainGrid != null)
                 RebuildLiveReadingsMarkers(_lastReadings);
         }
 
         private bool IsQuestMatchingReading(JsonNode reading) =>
-            !string.IsNullOrEmpty(QuestTargetFamily) &&
-            (string.Equals(ActiveOreFamily, QuestTargetFamily, StringComparison.OrdinalIgnoreCase) || reading.Str("family") == QuestTargetFamily);
+            QuestTargetFamily.Length > 0 && reading.Str("family") == QuestTargetFamily;
 
         private void OnDestroy()
         {
@@ -260,7 +306,7 @@ namespace TacSim.Surface
             _hasDriveWaypoint = false;
             _hasCachedHullSiteCell = false;
             _cachedHullSiteTitle = null;
-            _lastReadings = null;
+            ForgetSite();
             QuestTargetOreSlug = string.Empty;
             QuestTargetFamily = string.Empty;
             QuestMatchedBeaconCount = 0;

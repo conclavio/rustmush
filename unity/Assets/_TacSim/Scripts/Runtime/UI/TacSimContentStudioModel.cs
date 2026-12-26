@@ -1707,7 +1707,9 @@ namespace TacSim.UI
             "passenger",
             "contact",
             "paid_passage",
-            "survey"
+            "survey",
+            "prospecting_license",
+            "rig_aboard"
         };
 
         public static int Utf8ByteCount(string text)

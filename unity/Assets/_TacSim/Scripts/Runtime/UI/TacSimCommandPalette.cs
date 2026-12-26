@@ -169,7 +169,7 @@ namespace TacSim.UI
         private static string FormatQuestStepSuffix(string key)
         {
             int step = TacSimQuestJournal.GuidedStepNumber(key);
-            return step > 0 ? $" [Step {step}/7]" : string.Empty;
+            return TacSimQuestJournal.StepSuffix(step);
         }
 
         private static bool IsGuidedQuest(string key, string category)
@@ -869,7 +869,7 @@ namespace TacSim.UI
             bool spaceHullWreckedGlobal = _space != null && _space.IsHullWrecked;
             bool spaceDockingActiveGlobal = _space != null && _space.IsDockingActive;
             bool palettePlanBlocked = spaceHullWreckedGlobal || spaceDockingActiveGlobal;
-            bool paletteAshoreBlocked = aboardShipStage && (spaceHullWreckedGlobal || spaceDockingActiveGlobal || (_trade != null && _trade.HasActiveVoyage));
+            bool paletteAshoreBlocked = aboardShipStage && (spaceHullWreckedGlobal || spaceDockingActiveGlobal || (_trade != null && (_trade.HasActiveVoyage || _trade.IsOnPad)));
             bool IsBlockedShipCommand(string rawCmd)
             {
                 if (string.IsNullOrWhiteSpace(rawCmd)) return false;
@@ -911,7 +911,9 @@ namespace TacSim.UI
 
                 // 1. Surface immediate 1-click Finish / Verify actions across ALL active quests
                 //    (guarding Step 3 when 0t mined ore is stowed -> surface the recover command instead)
-                bool pushedRecoverRigCmd = false;
+                // While a rig is on its way there is nothing to order it.
+                bool rigAtWork = _quests.TryGetPadAct(out var padAct) && padAct.Step == TacSimPadStep.Wait;
+                bool pushedRecoverRigCmd = rigAtWork;
                 for (int i = 0; i < orderedActive.Count; i++)
                 {
                     var q = orderedActive[i];
@@ -1111,7 +1113,7 @@ namespace TacSim.UI
                                 _allEntries.Add(new PaletteEntry(
                                     "QUEST GROUND",
                                     $"Ground Chart: {oreLabel} ({mining.RecommendedFamily})",
-                                    "+chart/ground — Pick a Ceres landing site (Freeport Commons / Ahuna Flank)",
+                                    "+chart/ground — The landing sites of this world, and the ore of each",
                                     () => OnPrefillCommandRequested?.Invoke("+chart/ground"),
                                     $"quest ground chart mining {oreLabel} {mining.RecommendedFamily} +chart/ground"));
                             }
@@ -1133,7 +1135,7 @@ namespace TacSim.UI
                                         $"quest recover rig first {oreLabel} {TacSimRecoverRig.Command} mined ore"));
                                 }
                             }
-                            else if (!tracked.CanFinishNow && !tracked.TurnInHere)
+                            else if (!rigAtWork && !tracked.CanFinishNow && !tracked.TurnInHere)
                             {
                                 string retPortId = string.Empty;
                                 string retLabel = string.Empty;
@@ -1206,7 +1208,7 @@ namespace TacSim.UI
                 }
                 else if (_quests.TryGetNextGuidedOffer(out var nextGuided))
                 {
-                    string nextStepSfx = $" [Step {nextGuided.Step}/7]";
+                    string nextStepSfx = $" {TacSimQuestJournal.StepTag(nextGuided.Step)}";
                     if (_quests.TrackerRouteHops > 0 && !string.IsNullOrEmpty(_quests.TrackerRouteCommand))
                     {
                         string rCmd = _quests.TrackerRouteCommand;
@@ -1262,7 +1264,7 @@ namespace TacSim.UI
                         }
                         _allEntries.Add(new PaletteEntry(
                             "QUEST TRAIL",
-                            $"Wayfinder to Next Guided ({nextGuided.Step}/7): {destLabel}",
+                            $"Wayfinder to Next Guided ({TacSimQuestJournal.StepOf(nextGuided.Step)}): {destLabel}",
                             $"Speak with {nextGuided.GiverLabel} ({nextGuided.LocationLabel})",
                             () => OnPlotStationRoomRequested?.Invoke(targetRoom),
                             $"quest trail wayfinder route navigate next guided {destLabel} {nextGuided.GiverRoomName} {nextGuided.GiverLabel}"));
@@ -1270,7 +1272,7 @@ namespace TacSim.UI
 
                     _allEntries.Add(new PaletteEntry(
                         "QUEST [!]",
-                        $"Next Guided ({nextGuided.Step}/7): {nextGuided.ShortLabel}",
+                        $"Next Guided ({TacSimQuestJournal.StepOf(nextGuided.Step)}): {nextGuided.ShortLabel}",
                         $"Speak with {nextGuided.GiverLabel} ({nextGuided.GiverRoomName})",
                         () => _quests?.SetOpen(true),
                         $"quest next guided tour offer {nextGuided.ShortLabel} {nextGuided.GiverLabel} {nextGuided.GiverRoomName}"));

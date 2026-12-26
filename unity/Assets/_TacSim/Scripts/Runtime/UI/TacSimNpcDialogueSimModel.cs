@@ -748,6 +748,7 @@ namespace TacSim.UI
                 case "survey":
                 case "survey_commission":
                 case "surface_mine":
+                case "rig_aboard":
                     return "exploration";
                 case "ship_refit":
                     return "combat_ops";
@@ -1030,6 +1031,8 @@ namespace TacSim.UI
             {
                 case "observation": return 1.5;
                 case "contact": return 2.0;
+                case "prospecting_license": return 1.5;
+                case "rig_aboard": return 2.5;
                 case "coop_enrolment": return 2.5;
                 case "market_purchase": return 2.5;
                 case "market_sale": return 2.5;

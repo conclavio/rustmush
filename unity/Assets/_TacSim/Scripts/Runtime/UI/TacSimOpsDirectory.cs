@@ -828,7 +828,7 @@ namespace TacSim.UI
                 string questComp = string.Empty;
                 if (_questJournal != null)
                 {
-                    bool settledPad = _lastRoomView?.TacSim?.SettledPad == true;
+                    bool settledPad = _trade != null ? _trade.IsOnPad : _lastRoomView?.TacSim?.SettledPad == true;
                     string dockedHint = !settledPad
                         ? (!string.IsNullOrEmpty(_lastRoomView?.TacSim?.Port)
                             ? _lastRoomView.TacSim.Port
@@ -1072,7 +1072,7 @@ namespace TacSim.UI
                                 ? $"<color=#FFDD44>[{MushProtocol.EscapeUnityRichText(sym)} QUEST]</color>"
                                 : $"<color=#C8D6E4>[{MushProtocol.EscapeUnityRichText(sym)} QUEST]</color>");
                         int stepNo = TacSimQuestJournal.GuidedStepNumber(marker.QuestKey);
-                        string stepTag = stepNo > 0 ? $" <color=#66EEAA>[Step {stepNo}/7]</color>" : string.Empty;
+                        string stepTag = stepNo > 0 ? $" <color=#66EEAA>{TacSimQuestJournal.StepTag(stepNo)}</color>" : string.Empty;
                         int extra = Math.Max(0, entry.questCount - 1);
                         string moreTag = extra > 0 ? $" <color=#AACCDE>(+{extra} more)</color>" : string.Empty;
                         row.Label.text = $"{qBadge} <b>{MushProtocol.EscapeUnityRichText(row.BoundName)}</b>{stepTag}{moreTag}";
@@ -1297,7 +1297,7 @@ namespace TacSim.UI
                         if (tracked.Checkpoints[i].Checked) done++;
                     }
                     int stepNo = TacSimQuestJournal.GuidedStepNumber(tracked.Key);
-                    string stepTag = stepNo > 0 ? $" <color=#66EEAA>[Step {stepNo}/7]</color>" : string.Empty;
+                    string stepTag = stepNo > 0 ? $" <color=#66EEAA>{TacSimQuestJournal.StepTag(stepNo)}</color>" : string.Empty;
                     bool hasHoldSummary = _questJournal.TryGetQuestHoldReadinessSummary(tracked, out string holdSummary, out bool holdReady);
                     bool recoverRigFirst = hasHoldSummary && holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
                     string readyTag = recoverRigFirst
@@ -1335,7 +1335,7 @@ namespace TacSim.UI
                 {
                     var offer = _questJournal.LatestPanel.Available[0];
                     int offerStep = TacSimQuestJournal.GuidedStepNumber(offer.Key);
-                    string offerStepTag = offerStep > 0 ? $" <color=#66EEAA>[Step {offerStep}/7]</color>" : string.Empty;
+                    string offerStepTag = offerStep > 0 ? $" <color=#66EEAA>{TacSimQuestJournal.StepTag(offerStep)}</color>" : string.Empty;
                     sb.AppendLine("<color=#FFDD44><b>ACTIVE GUIDED QUEST</b></color>");
                     sb.AppendFormat("• <color=#FFDD44>[!]</color> <b>{0}</b>{1} — speak with {2} (Completed: {3})\n\n",
                         MushProtocol.EscapeUnityRichText(offer.Title),
@@ -1346,8 +1346,8 @@ namespace TacSim.UI
                 else if (_questJournal.TryGetNextGuidedOffer(out var nextOffer))
                 {
                     sb.AppendLine("<color=#FFDD44><b>NEXT GUIDED STEP</b></color>");
-                    sb.AppendFormat("• <color=#FFDD44>[!]</color> <b>Step {0}/7: {1}</b> — visit {2} at <b>{3}</b> ({4})\n",
-                        nextOffer.Step,
+                    sb.AppendFormat("• <color=#FFDD44>[!]</color> <b>Step {0}: {1}</b> — visit {2} at <b>{3}</b> ({4})\n",
+                        TacSimQuestJournal.StepOf(nextOffer.Step),
                         MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel),
                         MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel),
                         MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName),
@@ -1382,7 +1382,7 @@ namespace TacSim.UI
                     bool ashoreBlocked = aboardOps &&
                         ((_space != null && (_space.IsHullWrecked || _space.IsDockingActive)) ||
                          (_trade != null && _trade.HasActiveVoyage));
-                    sb.AppendLine("<color=#66FFAA><b>★ CORRIDOR CAPTAIN (7/7)</b></color>");
+                    sb.AppendLine($"<color=#66FFAA><b>★ CORRIDOR CAPTAIN ({TacSimQuestJournal.StepOf(TacSimQuestJournal.TourSteps)})</b></color>");
                     sb.AppendLine(ashoreBlocked
                         ? "• Guided Corridor Tour Complete — press <b>[J]</b> to review Journal.\n"
                         : "• Guided Corridor Tour Complete — open Jobs Board (<b>+market/jobs</b>) or press <b>[J]</b>.\n");

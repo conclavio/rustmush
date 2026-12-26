@@ -787,6 +787,9 @@ namespace TacSim.UI
         private static bool MatchesQuestSite(GroundChartSite site, in QuestSurfaceMiningStatus qMine) =>
             !string.IsNullOrEmpty(site?.BestFamily) && site.BestFamily == qMine.RecommendedFamily;
 
+        private static bool IsVenue(GroundChartSite site, string venue) =>
+            !string.IsNullOrEmpty(venue) && string.Equals(site?.Venue, venue, StringComparison.OrdinalIgnoreCase);
+
         public bool TryGetRecommendedQuestSite(out GroundChartSite site)
         {
             site = null;
@@ -794,6 +797,9 @@ namespace TacSim.UI
             if (!_questJournal.TryGetActiveSurfaceMiningStatus(out var qMine) || qMine.MineDone)
                 return false;
 
+            // The site that the quest names, also when she is there.
+            site = CurrentFrame.Sites.Find(s => IsVenue(s, qMine.Site));
+            if (site != null) return true;
             for (int i = 0; i < CurrentFrame.Sites.Count; i++)
             {
                 var s = CurrentFrame.Sites[i];
@@ -828,6 +834,10 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>How to sail to the site of the quest. On her way and on a pad there is nowhere to sail.</summary>
+        private string QuestPlanMarkup(GroundChartSite site) =>
+            _tradeState != null && (_tradeState.IsOnPad || _tradeState.IsAwayOrCleared) ? string.Empty : $" (+ship/plan {MushProtocol.EscapeUnityRichText(site.Venue)})";
+
         private void RefreshQuestMiningBanner()
         {
             if (_questBanner == null) return;
@@ -841,7 +851,7 @@ namespace TacSim.UI
                 _questRecommendedFamily = qMine.RecommendedFamily;
                 var tracked = _questJournal.GetTrackedActiveQuest();
                 int stepNo = TacSimQuestJournal.GuidedStepNumber(tracked?.Key);
-                string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
                 string scanMark = qMine.ScanDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
                 string soundMark = qMine.SoundDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
                 string mineMark = qMine.MineDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
@@ -851,7 +861,13 @@ namespace TacSim.UI
                 string leadTag = "[QUEST]";
                 string extra = string.Empty;
                 string restockBtnLabel = string.Empty;
-                if (qMine.MineDone)
+                if (_questJournal.TryGetPadAct(out var padAct))
+                {
+                    extra = padAct.Words.Length > 0 ? $"  ·  <color=#FFDD44>{MushProtocol.EscapeUnityRichText(padAct.Words)}</color>" : string.Empty;
+                    _questRestockCmd = padAct.Command;
+                    restockBtnLabel = padAct.Label.ToUpperInvariant();
+                }
+                else if (qMine.MineDone)
                 {
                     if (qMine.RecoverRig && hasStowage && oreQty < 1)
                     {
@@ -921,16 +937,16 @@ namespace TacSim.UI
                                 ? $"  ·  <color=#FFD166>Fuel {tankT}t | Stores {storesD}d — Step ashore (+ship/leave) -> {safeDesk}</color>"
                                 : $"  ·  <color=#FFD166>Fuel {tankT}t | Stores {storesD}d — Restock {MushProtocol.EscapeUnityRichText(preRestock.CommoditySlug)} at {safeDesk} (+market/list)</color>";
                         }
-                        else
+                        else if (_questJournal.TryGetActiveDestinationPort(out var bound))
                         {
-                            extra = $"  ·  {TacSimQuestJournal.DepartureMarkup(_tradeState, "commons")}";
+                            extra = $"  ·  {TacSimQuestJournal.DepartureMarkup(_tradeState, bound.PortId)}";
                         }
                     }
                     if (TryGetRecommendedQuestSite(out var recSite))
                     {
                         extra += planBlocked
                             ? $"  ·  <color=#FF7766>Site: [!]{MushProtocol.EscapeUnityRichText(recSite.Site)} ({MushProtocol.EscapeUnityRichText(planBlockLabel)})</color>"
-                            : $"  ·  <color=#FFDD44>Site: [!]{MushProtocol.EscapeUnityRichText(recSite.Site)} (+ship/plan {MushProtocol.EscapeUnityRichText(recSite.Venue)})</color>";
+                            : $"  ·  <color=#FFDD44>Site: [!]{MushProtocol.EscapeUnityRichText(recSite.Site)}{QuestPlanMarkup(recSite)}</color>";
                     }
                 }
                 if (_questBannerText != null)
@@ -1427,19 +1443,19 @@ namespace TacSim.UI
                 if (hasQuestMining && !qMineRow.MineDone)
                 {
                     orderedSites = new List<GroundChartSite>(count);
-                    var recSites = new List<GroundChartSite>(2);
+                    var oreSites = new List<GroundChartSite>(2);
                     var restSites = new List<GroundChartSite>(count);
                     for (int i = 0; i < count; i++)
                     {
                         var s = CurrentFrame.Sites[i];
-                        if (MatchesQuestSite(s, qMineRow))
+                        if (IsVenue(s, recVenue))
                             orderedSites.Add(s);
-                        else if (!string.IsNullOrEmpty(recVenue) && string.Equals(s.Venue, recVenue, StringComparison.OrdinalIgnoreCase))
-                            recSites.Add(s);
+                        else if (MatchesQuestSite(s, qMineRow))
+                            oreSites.Add(s);
                         else
                             restSites.Add(s);
                     }
-                    orderedSites.AddRange(recSites);
+                    orderedSites.AddRange(oreSites);
                     orderedSites.AddRange(restSites);
                 }
                 else
@@ -1571,9 +1587,7 @@ namespace TacSim.UI
                     row.BoundLetter = s.Letter;
                     bool sel = (!string.IsNullOrEmpty(SelectedSiteVenue) && string.Equals(s.Venue, SelectedSiteVenue, StringComparison.OrdinalIgnoreCase)) ||
                                (!string.IsNullOrEmpty(SelectedSiteLetter) && string.Equals(s.Letter, SelectedSiteLetter, StringComparison.OrdinalIgnoreCase));
-                    bool isQuestSite = hasQuestMining && !qMineRow.MineDone &&
-                                       (MatchesQuestSite(s, qMineRow) ||
-                                        (!string.IsNullOrEmpty(recVenue) && string.Equals(s.Venue, recVenue, StringComparison.OrdinalIgnoreCase)));
+                    bool isQuestSite = IsVenue(s, recVenue);
                     bool isBestYieldSite = hasBestOverall && filteredSites.Count >= 2 && ReferenceEquals(bestOverallEval.Site, s);
                     row.Bg.color = sel
                         ? new Color(0.16f, 0.44f, 0.58f, 0.98f)
@@ -1710,13 +1724,11 @@ namespace TacSim.UI
                 if (_undockSiteBg != null) _undockSiteBg.color = UndockUncheckedColor;
             }
 
-            if (hasQuestMining && !qMineRow.MineDone &&
-                (MatchesQuestSite(active, qMineRow) ||
-                 (!string.IsNullOrEmpty(recVenue) && string.Equals(active.Venue, recVenue, StringComparison.OrdinalIgnoreCase))))
+            if (IsVenue(active, recVenue))
             {
                 sb.AppendLine(planBlocked
                     ? $"<color=#FF7766><b>[QUEST TARGET SITE]</b> Recommended for {MushProtocol.EscapeUnityRichText(qMineRow.TargetOreSlug)} ({MushProtocol.EscapeUnityRichText(planBlockedLabel)})</color>"
-                    : $"<color=#FFDD44><b>[QUEST TARGET SITE]</b> Recommended for {MushProtocol.EscapeUnityRichText(qMineRow.TargetOreSlug)} (+ship/plan {MushProtocol.EscapeUnityRichText(active.Venue)})</color>");
+                    : $"<color=#FFDD44><b>[QUEST TARGET SITE]</b> Recommended for {MushProtocol.EscapeUnityRichText(qMineRow.TargetOreSlug)}{QuestPlanMarkup(active)}</color>");
             }
             bool oreAlreadyStowed = hasQuestMining &&
                                     qMineRow.MineDone &&
@@ -1724,7 +1736,7 @@ namespace TacSim.UI
                                     !string.IsNullOrEmpty(_tradeState.ShipHullId) &&
                                     _tradeState.GetHoldCommodityQuantity(qMineRow.TargetOreSlug) >= 1;
             if (hasQuestMining && !oreAlreadyStowed)
-                sb.AppendLine($"<color=#FFDD44>[PROSPECTING]</color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(qMineRow.FormatPrepHintLine())}</color>");
+                sb.AppendLine($"<color=#FFDD44>[PROSPECTING]</color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(_questJournal.PrepLine(qMineRow))}</color>");
 
             ClaimsWorkSummarySnapshot = string.Empty;
             _renewable = claims?.Claims.FindAll(claim => claim.CanRenew) ?? new List<TacSimClaimFacts>();
@@ -1799,9 +1811,7 @@ namespace TacSim.UI
                 }
 
                 // Draw prospecting sites as bright cyan/white discs + quest/selection reticle
-                QuestSurfaceMiningStatus qMineMap = default;
-                bool hasQuestMining = _questJournal != null && _questJournal.TryGetActiveSurfaceMiningStatus(out qMineMap) && !qMineMap.MineDone;
-                string recMapVenue = hasQuestMining && TryGetRecommendedQuestSite(out var recMapSite) ? recMapSite.Venue : string.Empty;
+                string recMapVenue = TryGetRecommendedQuestSite(out var recMapSite) ? recMapSite.Venue : string.Empty;
                 for (int i = 0; i < CurrentFrame.Sites.Count; i++)
                 {
                     var s = CurrentFrame.Sites[i];
@@ -1810,9 +1820,7 @@ namespace TacSim.UI
                     int cy = Mathf.Clamp(Mathf.RoundToInt(uv.y * (TexHeight - 1)), 5, TexHeight - 6);
                     bool sel = (!string.IsNullOrEmpty(SelectedSiteVenue) && string.Equals(s.Venue, SelectedSiteVenue, StringComparison.OrdinalIgnoreCase)) ||
                                (!string.IsNullOrEmpty(SelectedSiteLetter) && string.Equals(s.Letter, SelectedSiteLetter, StringComparison.OrdinalIgnoreCase));
-                    bool isQuestSite = hasQuestMining &&
-                                       (MatchesQuestSite(s, qMineMap) ||
-                                        (!string.IsNullOrEmpty(recMapVenue) && string.Equals(s.Venue, recMapVenue, StringComparison.OrdinalIgnoreCase)));
+                    bool isQuestSite = IsVenue(s, recMapVenue);
 
                     string yieldGrade = s.BestGrade;
                     Color32 yieldRing = yieldGrade == "rich"

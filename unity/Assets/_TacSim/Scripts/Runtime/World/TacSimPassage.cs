@@ -283,7 +283,7 @@ namespace TacSim.World
         {
             if (voyage == null || _trade.HasPassage || (voyage.Filed && leavesAtOnce == null)) return string.Empty;
             bool atOnce = !voyage.Filed || (voyage.First && leavesAtOnce == true);
-            return View(voyage.To, voyage.Via, voyage.Throttle).Passage.LeavingWords(DateTime.UtcNow, voyage.HasHour, atOnce);
+            return $"{View(voyage.To, voyage.Via, voyage.Throttle).Passage.LeavingWords(DateTime.UtcNow, voyage.HasHour, atOnce)} {_trade.RigWarning(voyage.To)}".Trim();
         }
 
         /// <summary>The command for the voyage that <see cref="To"/> tells of. A window without a ship has none picked.</summary>

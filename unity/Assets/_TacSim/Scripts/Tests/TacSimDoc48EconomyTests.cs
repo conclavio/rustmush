@@ -359,8 +359,9 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
-                FindButton(rootGo.transform, "Lease Rig Preview").onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+tv/lease" }, emitted);
+                Assert.IsNull(FindButton(rootGo.transform, "License & Rig"), "nobody without a prospector is offered a rig");
+                FindButton(rootGo.transform, "Credits").onClick.Invoke();
+                CollectionAssert.AreEqual(new[] { "+credit" }, emitted);
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
@@ -1025,7 +1026,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalCollarPrimaryAction());
                 Assert.AreEqual("space:mine_laser", emitted[emitted.Count - 1]);
 
-                // 3. P4: Surface Prospecting 4-Stage Pipeline Strip highlights Scan -> Recover based on live hopper/readings
+                // 3. P4: Surface Prospecting Pipeline Strip highlights Scan -> Recover based on live hopper/readings
                 var surfGo = new UnityEngine.GameObject("WaveDSurfaceTest");
                 surfGo.transform.SetParent(rootGo.transform, false);
                 var surf = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
@@ -1038,8 +1039,8 @@ namespace TacSim.Tests
                     ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":90,""hopper_kg"": 2000, ""hopper_capacity_kg"": 6000}] }
                 }"));
                 hud.Overlays.RefreshSurfaceHud();
-                Assert.AreEqual(3, hud.Overlays.SurfacePipelineStageIndex, "Hopper loaded (2t) should highlight stage 4 (RECOVER)");
-                StringAssert.Contains("▸ 4. RECOVER", hud.Overlays.SurfacePipelineSnapshot);
+                Assert.AreEqual(4, hud.Overlays.SurfacePipelineStageIndex, "Hopper loaded (2t) should highlight stage 5 (RECOVER)");
+                StringAssert.Contains("▸ 5. RECOVER", hud.Overlays.SurfacePipelineSnapshot);
                 Assert.IsTrue(hud.Overlays.TriggerSurfacePipelineNextStage());
                 Assert.AreEqual("surface:recover", emitted[emitted.Count - 1]);
             }

@@ -234,8 +234,7 @@ namespace TacSim.UI
         public int InactiveRigAlertCountForTests { get; private set; }
         public bool TriggerSurfaceDriveNearestForTests()
         {
-            if (!IsSurfaceDriveNearestVisible || _surface == null) return false;
-            return _surface.DriveToBestOreBeacon();
+            return IsSurfaceDriveNearestVisible && DriveToPocket();
         }
         public bool TriggerSurfaceReturnPortForTests()
         {
@@ -4093,7 +4092,7 @@ namespace TacSim.UI
                 if (step <= 0 && _questJournal.TryGetNextGuidedOffer(out var nextOffer))
                     step = nextOffer.Step;
                 if (step > 0)
-                    stepSuffix = $" [Step {step}/7]";
+                    stepSuffix = $" {TacSimQuestJournal.StepTag(step)}";
             }
 
             int heldOre = hasLiveStowage && hasAnyMining && activeQm.MineDone
@@ -4122,7 +4121,19 @@ namespace TacSim.UI
             Color recoverText = new Color(1.0f, 0.72f, 0.68f);
             Color recoverBtn = new Color(0.68f, 0.22f, 0.20f);
 
-            if (recoverRigFirst)
+            if (_questJournal != null && _questJournal.TryGetPadAct(out var padAct))
+            {
+                bool recover = padAct.Step == TacSimPadStep.Recover;
+                _orbitalQuestCommand = padAct.Command;
+                _orbitalQuestOpenGround = padAct.Command.Length == 0;
+                if (_orbitalQuestText != null)
+                    _orbitalQuestText.text = $"[QUEST] {activeQm.QuestTitle}{stepSuffix}{(padAct.Words.Length > 0 ? $" — {padAct.Words}" : string.Empty)}";
+                if (_orbitalQuestBtnLbl != null)
+                    _orbitalQuestBtnLbl.text = padAct.Command.Length == 0 ? "GROUND [G]" : padAct.Label.ToUpperInvariant();
+                SetOrbitalQuestTheme(recover ? recoverPanel : goldPanel, recover ? recoverAccent : goldAccent, recover ? recoverText : goldText, recover ? recoverBtn : goldBtn);
+                _orbitalQuestStrip.SetActive(true);
+            }
+            else if (recoverRigFirst)
             {
                 _orbitalQuestCommand = TacSimRecoverRig.Command;
                 _orbitalQuestOpenGround = false;
@@ -5805,7 +5816,7 @@ namespace TacSim.UI
             }
             HighlightPillGroup(_familyBtnImages, 0, new Color(0.22f, 0.65f, 0.85f));
 
-            // Wave D (P4): 4-Stage Tactile Surface Prospecting Pipeline Strip (SCAN -> SOUND -> DRILL -> RECOVER)
+            // Tactile Surface Prospecting Pipeline Strip (SCAN -> SOUND -> DRIVE -> DRILL -> RECOVER)
             var pipeRow = CreatePanel(card.transform, "SurfacePipelineStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -148f), new Vector2(-10f, -120f), Color.clear);
             var pHlg = pipeRow.AddComponent<HorizontalLayoutGroup>();
             pHlg.spacing = 4f; pHlg.childControlWidth = true; pHlg.childControlHeight = true; pHlg.childForceExpandWidth = true;
@@ -5815,13 +5826,18 @@ namespace TacSim.UI
             {
                 ("1. SCAN", "surface:scan"),
                 ("2. SOUND", "surface:sound"),
-                ("3. DRILL", "surface:mine"),
-                ("4. RECOVER", "surface:recover")
+                ("3. DRIVE", string.Empty),
+                ("4. DRILL", "surface:mine"),
+                ("5. RECOVER", "surface:recover")
             };
             for (int i = 0; i < pipeSpecs.Length; i++)
             {
                 string pCmd = pipeSpecs[i].cmd;
-                var pb = CreateBtn(pipeRow.transform, pipeSpecs[i].label, new Color(0.10f, 0.18f, 0.26f), () => OnCommandRequested?.Invoke(pCmd));
+                var pb = CreateBtn(pipeRow.transform, pipeSpecs[i].label, new Color(0.10f, 0.18f, 0.26f), () =>
+                {
+                    if (pCmd.Length > 0) OnCommandRequested?.Invoke(pCmd);
+                    else DriveToPocket();
+                });
                 var pLbl = pb.GetComponentInChildren<Text>();
                 if (pLbl != null) pLbl.fontSize = 10;
                 _surfPipeBtnImages.Add(pb.GetComponent<Image>());
@@ -5829,10 +5845,7 @@ namespace TacSim.UI
             }
 
             // Wave LV: 1-Click Drive to Nearest Rich/Quest Ore Pocket CTA inside QuarryCard
-            _surfDriveNearestBtn = CreateBtn(card.transform, "DRIVE NEAREST POCKET", new Color(0.14f, 0.44f, 0.56f), () =>
-            {
-                _surface?.DriveToBestOreBeacon();
-            });
+            _surfDriveNearestBtn = CreateBtn(card.transform, "DRIVE NEAREST POCKET", new Color(0.14f, 0.44f, 0.56f), () => DriveToPocket());
             _surfDriveNearestBtn.name = "SurfaceDriveNearestBtn";
             _surfDriveNearestBtnLbl = _surfDriveNearestBtn.GetComponentInChildren<Text>();
             if (_surfDriveNearestBtnLbl != null) _surfDriveNearestBtnLbl.fontSize = 11;
@@ -6461,7 +6474,11 @@ namespace TacSim.UI
                 int holdOre = _tradeState != null ? _tradeState.GetHoldCommodityQuantity(qMine.TargetOreSlug) : 0;
                 bool oreStowedInHold = qMine.MineDone && holdOre > 0 && _surface.HopperLoadedTonnes <= 0;
                 bool needsRigRecovery = qMine.MineDone && !oreStowedInHold && (hasStowage || _surface.HopperLoadedTonnes > 0);
-                if (!qMine.ScanDone)
+                if (_questJournal.TryGetPadAct(out var padAct) && padAct.Step == TacSimPadStep.Drive)
+                {
+                    HighlightedSurfaceQuestStepForTests = "drive";
+                }
+                else if (!qMine.ScanDone)
                 {
                     HighlightedSurfaceQuestStepForTests = "scan";
                     if (_surfScanBtnBg != null) _surfScanBtnBg.color = questGold;
@@ -6496,7 +6513,7 @@ namespace TacSim.UI
                 string mineMark = qMine.MineDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
                 var trackedMine = _questJournal.GetTrackedActiveQuest();
                 int stepNo = TacSimQuestJournal.GuidedStepNumber(trackedMine?.Key);
-                string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
                 string oreName = (qMine.TargetOreSlug ?? string.Empty).Replace('_', ' ');
                 string holdStatusBadge = qMine.MineDone
                     ? (oreStowedInHold
@@ -6507,7 +6524,7 @@ namespace TacSim.UI
                 sb.AppendLine($"{scanMark} Scan Site   {soundMark} Sound Pocket   {mineMark} Mine {MushProtocol.EscapeUnityRichText(qMine.TargetOreSlug)}");
                 sb.AppendLine($"<color=#FFEE88>Hold: {holdOre}t {MushProtocol.EscapeUnityRichText(oreName)}   |   Hopper: {_surface.HopperLoadedTonnes}t</color>{holdStatusBadge}");
                 if (!oreStowedInHold)
-                    sb.AppendLine($"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(qMine.FormatPrepHintLine())}</color>");
+                    sb.AppendLine($"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(_questJournal.PrepLine(qMine))}</color>");
                 if (!needsRigRecovery && TryResolvePostMineReturnPort(qMine, out string retPortId, out string retPortLabel))
                 {
                     bool surfHullWrecked = _space != null && _space.IsHullWrecked;
@@ -6651,12 +6668,18 @@ namespace TacSim.UI
         public bool TriggerSurfacePipelineNextStage()
         {
             if (_surfaceHudRoot == null || !_surfaceHudRoot.activeSelf) return false;
+            if (_questJournal != null && _questJournal.TryGetPadAct(out var padAct))
+            {
+                if (padAct.Command.Length > 0) OnCommandRequested?.Invoke(padAct.Command);
+                return padAct.Command.Length > 0;
+            }
+            if (SurfacePipelineStageIndex == 2) return DriveToPocket();
             string cmd = SurfacePipelineStageIndex switch
             {
                 0 => "surface:scan",
                 1 => "surface:sound",
-                2 => "surface:mine",
-                3 => "surface:recover",
+                3 => "surface:mine",
+                4 => "surface:recover",
                 _ => !string.IsNullOrEmpty(_surfReturnPortId) ? TacSimPassages.Command(_tradeState, "+ship/plan", _surfReturnPortId) : string.Empty
             };
             if (string.IsNullOrEmpty(cmd)) return false;
@@ -6664,13 +6687,26 @@ namespace TacSim.UI
             return true;
         }
 
+        private bool KnowsWhereToDrive =>
+            (_questJournal != null && _questJournal.TryGetPadAct(out var act) && act.Step == TacSimPadStep.Drive) || _surface.TryFindBestOreBeacon(out _, out _, out _);
+
+        /// <summary>To the pocket of the quest, or else to the best one that is known.</summary>
+        private bool DriveToPocket()
+        {
+            if (_questJournal == null || !_questJournal.TryGetPadAct(out var act) || act.Step != TacSimPadStep.Drive)
+                return _surface != null && _surface.DriveToBestOreBeacon();
+            OnCommandRequested?.Invoke(act.Command);
+            return true;
+        }
+
         private void RefreshSurfacePipelineStrip(QuestSurfaceMiningStatus? qMine)
         {
-            if (_surfPipeBtnImages.Count < 4 || _surface == null)
+            if (_surfPipeBtnImages.Count < 5 || _surface == null)
                 return;
 
             bool scanDone;
             bool soundDone;
+            bool driveDone;
             bool drillDone;
             bool recoverDone;
 
@@ -6694,31 +6730,45 @@ namespace TacSim.UI
                 recoverDone = false;
             }
 
-            int nextStage = !scanDone ? 0 : (!soundDone ? 1 : (!drillDone ? 2 : (!recoverDone ? 3 : 4)));
+            // Without a map nobody can say that a pocket is far.
+            driveDone = drillDone || (soundDone && !(_surface.PocketMetres() > TacSimSiteReading.PocketMetres));
+            int nextStage = !scanDone ? 0 : (!soundDone ? 1 : (!driveDone ? 2 : (!drillDone ? 3 : (!recoverDone ? 4 : 5))));
+            if (_questJournal != null && _questJournal.TryGetPadAct(out var padAct))
+            {
+                switch (padAct.Step)
+                {
+                    case TacSimPadStep.Scan: nextStage = 0; break;
+                    case TacSimPadStep.Sound: nextStage = 1; break;
+                    case TacSimPadStep.Drive: nextStage = 2; break;
+                    case TacSimPadStep.Mine: nextStage = 3; break;
+                    case TacSimPadStep.Recover: nextStage = 4; break;
+                }
+            }
             SurfacePipelineStageIndex = nextStage;
 
-            string[] baseLabels = { "1. SCAN", "2. SOUND", "3. DRILL", "4. RECOVER" };
-            bool[] doneFlags = { scanDone, soundDone, drillDone, recoverDone };
+            string[] baseLabels = { "1. SCAN", "2. SOUND", "3. DRIVE", "4. DRILL", "5. RECOVER" };
+            bool[] doneFlags = { scanDone, soundDone, driveDone, drillDone, recoverDone };
             Color colDone = new Color(0.12f, 0.46f, 0.30f, 0.96f);
             Color colActive = new Color(0.74f, 0.52f, 0.10f, 0.98f);
             Color colRecoverUrgent = new Color(0.76f, 0.24f, 0.18f, 0.98f);
             Color colPending = new Color(0.10f, 0.18f, 0.26f, 0.90f);
 
-            var snapParts = new List<string>(4);
-            for (int i = 0; i < 4; i++)
+            var snapParts = new List<string>(5);
+            for (int i = 0; i < 5; i++)
             {
-                bool isDone = doneFlags[i];
                 bool isNext = i == nextStage;
+                bool isDone = doneFlags[i] && !isNext;
                 string prefix = isDone ? "✓ " : (isNext ? "▸ " : "");
                 string txt = prefix + baseLabels[i];
                 if (_surfPipeBtnLabels[i] != null)
                     _surfPipeBtnLabels[i].text = txt;
+                if (i == 2) _surfPipeBtnImages[i].GetComponent<Button>().interactable = KnowsWhereToDrive;
                 if (_surfPipeBtnImages[i] != null)
                 {
                     _surfPipeBtnImages[i].color = isDone
                         ? colDone
                         : (isNext
-                            ? (i == 3 ? colRecoverUrgent : colActive)
+                            ? (i == 4 ? colRecoverUrgent : colActive)
                             : colPending);
                 }
                 snapParts.Add(txt);
