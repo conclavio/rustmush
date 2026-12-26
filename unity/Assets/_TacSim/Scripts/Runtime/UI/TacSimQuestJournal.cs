@@ -137,6 +137,8 @@ namespace TacSim.UI
         /// steps verified beside the person who takes it in. A step verified elsewhere does not lift this.</summary>
         public readonly bool RecoverRig;
         public readonly string NextStepText;
+        /// <summary>The landing site of the quest.</summary>
+        public readonly string Site;
 
         public QuestSurfaceMiningStatus(
             string questTitle,
@@ -149,8 +151,10 @@ namespace TacSim.UI
             bool hasMineStep,
             bool mineDone,
             string nextStepText,
-            bool? recoverRig = null)
+            bool? recoverRig = null,
+            string site = null)
         {
+            Site = site ?? string.Empty;
             QuestTitle = questTitle ?? string.Empty;
             TargetOreSlug = targetOreSlug ?? string.Empty;
             RecommendedFamily = recommendedFamily ?? "carbon";
@@ -2549,7 +2553,8 @@ namespace TacSim.UI
                     hasMine,
                     mineDone,
                     q.NextStep,
-                    mineDone && !q.CanFinishNow && !(q.CanCheckNow && q.TurnInHere) && q.RigOut);
+                    mineDone && !q.CanFinishNow && !(q.CanCheckNow && q.TurnInHere) && q.RigOut,
+                    MiningSiteOf(q));
                 return true;
             }
             return false;
@@ -2603,7 +2608,7 @@ namespace TacSim.UI
             if (q == null) return false;
             bool surveys = TryGetSurfaceMiningStatusForQuest(q, out var mining);
             bool mines = surveys && mining.HasMineStep;
-            string site = surveys && !mining.MineDone && NextStepOf(q) != null ? MiningSiteOf(q) : string.Empty;
+            string site = surveys && !mining.MineDone && NextStepOf(q) != null ? mining.Site : string.Empty;
             // On her way and on the pad there is nowhere to sail: the ore is where she is, or where she is bound.
             if (site.Length > 0 && _boundTradeState != null &&
                 (_boundTradeState.IsOnPad || _boundTradeState.IsAwayOrCleared ||

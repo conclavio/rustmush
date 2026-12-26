@@ -371,6 +371,36 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheGroundChartMarksTheSiteOfTheQuest_OnTheWayAndOnItsPadToo()
+        {
+            void Chart(bool here) => _hud.GroundChart.ApplyGroundFrame(JsonNode.Parse($@"{{ ""width"": 8, ""height"": 4, ""title"": ""Ceres"", ""rows"": [""8."", ""8."", ""8."", ""8.""], ""ground"": {{
+                ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""carbon"", ""family_word"": ""carbon"", ""families"": [""carbon""], ""ports"": [], ""lines"": [], ""sites"": [
+                {{ ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 316000, ""tenure"": ""open"", ""here"": {(here ? "true" : "false")} }},
+                {{ ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 1000, ""lon_mdeg"": 12000, ""tenure"": ""open"", ""here"": false, ""best_line"": ""carbon_ore rich"", ""best_family"": ""carbon"", ""best_grade"": ""rich"", ""best_grade_low"": ""rich"" }}] }} }}"));
+            void Marks(string plan)
+            {
+                Assert.IsTrue(_hud.GroundChart.TryGetRecommendedQuestSite(out var site));
+                Assert.AreEqual("ahuna", site.Venue);
+                StringAssert.DoesNotContain("Commons", _hud.GroundChart.QuestMiningBannerText);
+                _hud.GroundChart.SelectSite("commons", "C");
+                StringAssert.DoesNotContain("QUEST TARGET", _hud.GroundChart.DossierTextSnapshot);
+                _hud.GroundChart.SelectSite("ahuna", "A");
+                StringAssert.Contains($"Recommended for carbon_ore{plan}</color>", _hud.GroundChart.DossierTextSnapshot);
+            }
+            Journal.ApplyQuestsPanel(PanelOf(Mining, 0));
+            Ship("docked", "ceres_port", stores: 10, tank: 5);
+            Chart(here: false);
+            Marks(" (+ship/plan ahuna)");
+            Ship("under_way", "", stores: 10, tank: 4, voyage: @"{ ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Ahuna Flank"", ""eta_real_seconds"": 90 }");
+            Chart(here: false);
+            StringAssert.Contains("Site: [!]Ahuna Flank</color>", _hud.GroundChart.QuestMiningBannerText);
+            Marks(string.Empty);
+            OnThePad((1, "bay"));
+            Chart(here: true);
+            Marks(string.Empty);
+        }
+
+        [Test]
         public void NobodyHearsOfRigsThatTheRoomDoesNotSay()
         {
             var said = MushProtocol.ParseRoomView(JsonNode.Parse(@"{ ""id"": ""#4"", ""ambient"": { ""tacsim"": { ""mode"": ""interior"", ""settled_pad"": true, ""rigs"": [{ ""slot"": 2, ""state"": ""parked"" }] } } }"));
