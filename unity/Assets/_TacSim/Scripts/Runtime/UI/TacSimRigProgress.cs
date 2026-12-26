@@ -133,7 +133,7 @@ namespace TacSim.UI
                 _watched.RemoveAll(one => one.Button == null);
             }
             bool works = false;
-            if (looks) foreach (var rig in Rigs.Rigs) works |= rig.Doing != null;
+            if (looks) foreach (var rig in Rigs.Rigs) works |= rig.AtWork;
             foreach (var one in _watched)
                 if (looks && (works || one.Busy != null)) Show(one);
                 else if (one.Busy != null) Keep(one);
@@ -194,7 +194,7 @@ namespace TacSim.UI
 
         private void Show(Watched one)
         {
-            string busy = Rigs?.Refuses(one.Order())?.Doing.OnButton(Now);
+            string busy = Rigs?.Refuses(one.Order())?.OnButton;
             if (busy == null && one.Busy == null) return;
             if (one.Busy == null) one.IsOn = one.Button.interactable;
             Keep(one);
@@ -212,11 +212,7 @@ namespace TacSim.UI
         }
 
         /// <summary>Why the server would refuse this order now, or null.</summary>
-        public string WhyNot(string order)
-        {
-            var rig = Rigs?.Refuses(order);
-            return rig?.Doing.Line(rig.Slot, Now);
-        }
+        public string WhyNot(string order) => Rigs?.Refuses(order)?.Line;
 
         /// <summary>What the player sees, a line for each bar.</summary>
         internal string Snapshot

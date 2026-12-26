@@ -444,11 +444,11 @@ namespace TacSim.UI
             ShowRigs();
         }
 
-        /// <summary>Reads from a `site.map` frame what each rig does.</summary>
-        public void ObserveSiteRigs(JsonNode frame)
+        /// <summary>Reads from a `site.map` frame, which the server sent at <paramref name="sentMs"/>, what each rig does.</summary>
+        public void ObserveSiteRigs(JsonNode frame, long sentMs)
         {
             if (!frame["site"].IsObject) return;
-            Rigs.ReadMap(frame["site"]);
+            Rigs.ReadMap(frame["site"], sentMs);
             ShowRigs();
         }
 
@@ -1464,6 +1464,7 @@ namespace TacSim.UI
             if (!_waitsForRig || Time.unscaledTime < _nextRigLineAt) return;
             _nextRigLineAt = Time.unscaledTime + 1f;
             SyncStructuredTrackerCard();
+            TellPadAct();
         }
 
         internal void ReadFeeds()
@@ -3253,8 +3254,7 @@ namespace TacSim.UI
 
         public void ResetSessionState()
         {
-            Rigs.ReadRoom(null);
-            Rigs.Clock.Clear();
+            Rigs.Clear();
             _padActTold = string.Empty;
             _shownRoomEntry = string.Empty;
             _waitsForRig = false;

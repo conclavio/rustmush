@@ -63,7 +63,7 @@ namespace TacSim.UI
             var rig = rigs.Rigs.FirstOrDefault(one => one.AtWork) ?? (quest.MineDone ? rigs.ToRecover : WorkingRig(rigs, site));
             if (rig == null) return new TacSimPadAct(TacSimPadStep.FlyHome, "Fly Home", home);
             if (rig.AtWork)
-                return new TacSimPadAct(TacSimPadStep.Wait, string.Empty, string.Empty, $"{rig.Doing?.Line(rig.Slot, rigs.Clock.Now) ?? $"Rig {rig.Slot} unloads next"}.");
+                return new TacSimPadAct(TacSimPadStep.Wait, string.Empty, string.Empty, rig.Line + ".");
             string tv = $"+tv/{rig.Slot}";
             if (quest.MineDone) return new TacSimPadAct(TacSimPadStep.Recover, "Recover Rig", $"{tv} recover go");
             var scan = new TacSimPadAct(TacSimPadStep.Scan, rig.InBay ? "Launch and Scan" : "Scan Site", $"{tv} scan go");

@@ -5602,7 +5602,7 @@ namespace TacSim.Core
 
             if (rv.IcTime != null)
             {
-                TradeState?.Rigs.Clock.Read(rv.IcTime.Unix);
+                TradeState?.Rigs.Clock.Read(rv.IcTime.Unix, _ws?.FrameSentMs ?? 0);
                 _currentClockStr = Marked($"{rv.IcTime.Hour:D2}:{rv.IcTime.Minute:D2} IC", rv.IcTime.TimeOfDay);
             }
 
@@ -6646,7 +6646,7 @@ namespace TacSim.Core
                     if (SurfaceStage != null && (!SurfaceStage.RigOnGround || SurfaceStage.ActiveOreFamily != SurfaceStage.QuestTargetFamily)) AskQuestReadings();
                     break;
                 case "site.map":
-                    if (data != null && data.IsObject) Hud?.QuestJournal?.ObserveSiteRigs(data);
+                    if (data != null && data.IsObject) Hud?.QuestJournal?.ObserveSiteRigs(data, _ws?.FrameSentMs ?? 0);
                     if (SurfaceStage != null && data != null && data.IsObject && SurfaceStage.TakeQuestReadings(data)) break;
                     if (SurfaceStage != null && data != null && data.IsObject && data["rows"].IsArray)
                     {

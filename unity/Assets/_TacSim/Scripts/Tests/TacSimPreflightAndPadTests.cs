@@ -350,7 +350,7 @@ namespace TacSim.Tests
         {
             OnThePad((1, "out"));
             Journal.ApplyQuestsPanel(PanelOf(Mining, 1));
-            _trade.Rigs.Clock.Read(1_000);
+            _trade.Rigs.Clock.Read(1_000, 0);
             Status("out", @"{ ""kind"": ""drive"", ""due_ic"": 3400 }");
             Assert.IsTrue(Journal.TryGetPadAct(out var act));
             Assert.AreEqual((TacSimPadStep.Wait, string.Empty, "Rig 1: Driving, 1:40 left."), (act.Step, act.Command, act.Words));
@@ -364,21 +364,50 @@ namespace TacSim.Tests
             Assert.AreEqual("Rig 1: Mining, finishing.", act.Words);
         }
 
+        /// <summary>No frame tells the captain that the pilot of their rig is done.</summary>
+        [Test]
+        public void TheTrackerGoesOnWhenTheActOfAnotherPilotIsDue()
+        {
+            float was = Time.unscaledTime;
+            try
+            {
+                OnThePad((1, "out"));
+                Journal.ApplyQuestsPanel(PanelOf(Mining, 0));
+                _trade.Rigs.Clock.Read(1_000, 0);
+                Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": { ""kind"": ""drive"", ""due_ic"": 3400 }, ""run"": null, ""queued"": null, ""doing"": null }] } }"), 0);
+                StringAssert.Contains("Rig 1: Driving, 1:40 left.", Journal.TrackerDetailSnapshot);
+                int told = 0;
+                Journal.OnQuestsPanelUpdated += () => told++;
+                Time.unscaledTime += 99;
+                Journal.FollowFeeds(null);
+                Assert.AreEqual(0, told);
+                StringAssert.Contains("0:01 left", Journal.TrackerDetailSnapshot);
+                Time.unscaledTime += 2;
+                Journal.FollowFeeds(null);
+                Assert.AreEqual(1, told, "the action bar and the windows offer the next act");
+                StringAssert.DoesNotContain("Driving", Journal.TrackerDetailSnapshot);
+            }
+            finally
+            {
+                Time.unscaledTime = was;
+            }
+        }
+
         [Test]
         public void SheDoesNotFlyHomeWhileTheRigUnloads()
         {
             OnThePad((1, "out"));
             Journal.ApplyQuestsPanel(PanelOf(Mining, 3));
-            _trade.Rigs.Clock.Read(10);
+            _trade.Rigs.Clock.Read(10, 0);
             TacSimPadAct Act() => Journal.TryGetPadAct(out var act) ? act : default;
             Status("bay", @"{ ""kind"": ""unload"", ""due_ic"": 5 }");
             Assert.AreEqual((TacSimPadStep.Wait, string.Empty, "Rig 1: Unloading into the hold, finishing."), (Act().Step, Act().Command, Act().Words));
             Status("bay");
             Assert.AreEqual("Fly Home", Act().Label);
             // The rig is in, and its ore waits for the same.
-            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": ""Unloads its hopper into the hold next."" }] } }"));
+            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": ""Unloads its hopper into the hold next."" }] } }"), 0);
             Assert.AreEqual("Rig 1 unloads next.", Act().Words);
-            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": null }] } }"));
+            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": null }] } }"), 0);
             Assert.AreEqual("Fly Home", Act().Label);
         }
 

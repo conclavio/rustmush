@@ -204,6 +204,8 @@ namespace TacSim.Net
 
         public bool HasAdvertisedPanel(string feed) => !string.IsNullOrEmpty(feed) && _advertisedPanels.Contains(feed);
 
+        /// <summary>When the server sent the frame that is read now, by its own clock.</summary>
+        public long FrameSentMs { get; private set; }
         public event Action<MushRoomView> OnRoomReceived;
         public event Action<MushNarrativeEvent> OnNarrativeReceived;
         public event Action<MushChannelEvent> OnChannelReceived;
@@ -812,6 +814,7 @@ namespace TacSim.Net
         private void DispatchEvent(MushEnvelope env)
         {
             if (env == null) return;
+            FrameSentMs = env.TimestampMs;
             DispatchEvent(env.EventType, env.Data, env.PongAlreadySent);
         }
 
@@ -1189,7 +1192,7 @@ namespace TacSim.Net
 
         /// <summary>A `tv.status` is of one rig, and does not stand for that of another.</summary>
         private static string TelemetryKey(string feed, JsonNode data) =>
-            feed == "tv.status" && data != null ? $"panel:{feed} {data["rig"].Int("slot", 0)}" : "panel:" + feed;
+            feed == "tv.status" && data != null ? $"panel:{feed} {data["rig"].Long("tv", 0)}" : "panel:" + feed;
 
         private static bool TryGetReplaceableViewId(MushEnvelope env, out string viewId)
         {

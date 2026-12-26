@@ -1,37 +1,48 @@
+using System;
 using TacSim.UI;
 
 namespace TacSim.World
 {
     /// <summary>
     /// The clock of the game, in its seconds. The server says it now and then: with each room, and with the map of a site while a
-    /// rig drives. Between two of them it runs on here, at the rate of the game.
+    /// rig drives. Between two of them it runs on here, at the rate of the game. A frame can come late, and the clock of the game
+    /// can stop or be set back, with a restart too. The second at which the server sent the frame tells the two apart.
     /// </summary>
     public sealed class TacSimGameClock
     {
-        /// <summary>A reading that is this far behind is of a clock that was stopped or set back, and not one that came late.</summary>
-        private const double SetBack = 3600;
+        /// <summary>The server says whole seconds, so two readings differ by this much, in real seconds, and nobody set the clock.</summary>
+        private const double Slack = 2;
 
-        private (double Ic, float At)? _read;
+        /// <summary>The second of the server, from the frame that came with the least delay, and when that was here.</summary>
+        private (double Second, float At)? _server;
+        /// <summary>The clock of the game at the second 0 of the server, by the newest frame that says the time.</summary>
+        private double _ahead;
+        private long _newest;
 
         /// <summary>Null while nobody has said.</summary>
-        public double? Now => _read == null ? (double?)null : _read.Value.Ic + (Time.unscaledTime - _read.Value.At) * TacSimVoidOffer.IcRate;
+        public double? Now => _server == null ? (double?)null : _ahead + ServerNow * TacSimVoidOffer.IcRate;
 
-        /// <summary>
-        /// The server says the time. A reading is old by the way that it had to come, and by the frame in which it waited, and
-        /// never early. So of two the later one is right.
-        /// </summary>
-        public void Read(double ic)
+        private double ServerNow => _server.Value.Second + (Time.unscaledTime - _server.Value.At);
+
+        /// <summary>The server says the time in a frame that it sent at <paramref name="sentMs"/> of its own clock.</summary>
+        public void Read(double ic, long sentMs)
         {
-            if (Now - ic >= SetBack) _read = null;
-            AtLeast(ic);
+            double sent = sentMs / 1000.0;
+            double ahead = ic - sent * TacSimVoidOffer.IcRate;
+            bool isSet = ahead > _ahead || ahead < _ahead - Slack * TacSimVoidOffer.IcRate;
+            if (_server == null || (sentMs >= _newest && isSet)) _ahead = ahead;
+            _newest = _server == null ? sentMs : Math.Max(_newest, sentMs);
+            // A frame is old by the way that it had to come, and by the time that it waited, and never early.
+            if (_server == null || sent > ServerNow) _server = (sent, Time.unscaledTime);
         }
 
         /// <summary>Something has begun at this time, so it is not earlier now.</summary>
         public void AtLeast(double ic)
         {
-            if (!(Now >= ic)) _read = (ic, Time.unscaledTime);
+            if (_server == null) Read(ic, 0);
+            else _ahead += Math.Max(0, ic - Now.Value);
         }
 
-        public void Clear() => _read = null;
+        public void Clear() => _server = null;
     }
 }

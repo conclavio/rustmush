@@ -23,9 +23,12 @@ namespace TacSim.World
         private readonly string _ore;
         /// <summary>A core from a pocket that nobody has read.</summary>
         private readonly bool _isCore;
+        /// <summary>Somebody else set it going. The server then says when it is due, and does not tell this player when it ends.</summary>
+        internal readonly bool IsOfAnother;
 
-        private TacSimRigDoing(JsonNode doing, JsonNode run)
+        private TacSimRigDoing(JsonNode doing, JsonNode run, bool isOfAnother)
         {
+            IsOfAnother = isOfAnother;
             Kind = doing.Str("kind", "mine");
             StartedIc = doing["started_ic"].IsNumber ? doing.Long("started_ic") : (long?)null;
             DueIc = doing["due_ic"].IsNumber ? doing.Long("due_ic") : (long?)null;
@@ -38,9 +41,11 @@ namespace TacSim.World
         /// <summary>Reads the `rig` of a `tv.status` or a row of `site.rigs`. Null when the rig does nothing.</summary>
         public static TacSimRigDoing Read(JsonNode rig)
         {
-            // An older server says only when the act ends, and says it in two places.
-            var doing = rig.ContainsKey("doing") ? rig["doing"] : rig["act"].IsObject ? rig["act"] : rig["run"];
-            return doing.IsObject ? new TacSimRigDoing(doing, rig["run"]) : null;
+            // An older server says only when the act ends, and says it in two places. A newer one says no more of the act of
+            // somebody else.
+            bool says = rig.ContainsKey("doing");
+            var doing = rig["doing"].IsObject ? rig["doing"] : rig["act"].IsObject ? rig["act"] : says ? rig["doing"] : rig["run"];
+            return doing.IsObject ? new TacSimRigDoing(doing, rig["run"], says && !rig["doing"].IsObject) : null;
         }
 
         /// <summary>A run of drilling, beside which the server takes a scan or a sounding.</summary>
@@ -100,8 +105,12 @@ namespace TacSim.World
             public int Slot;
             /// <summary>`bay`, `out`, `held` or `parked`.</summary>
             public string State = string.Empty;
-            /// <summary>What it does now, or null.</summary>
-            public TacSimRigDoing Doing;
+            /// <summary>What it does now, or null. Nobody says that the act of somebody else has ended, so that one counts until it is due.</summary>
+            public TacSimRigDoing Doing => Told != null && Told.IsOfAnother && Clock.Now >= Told.DueIc ? null : Told;
+            internal TacSimRigDoing Told;
+            internal TacSimGameClock Clock;
+            /// <summary>It works a plan of this player, and takes no other order from them, between two steps too.</summary>
+            public bool WorksPlan;
             /// <summary>It unloads into the hold as soon as it can. Only the map says it.</summary>
             public bool UnloadsNext;
             /// <summary>What it did last, once that has ended.</summary>
@@ -110,11 +119,21 @@ namespace TacSim.World
             internal string Hull = string.Empty;
 
             public bool InBay => State == "bay";
-            /// <summary>She does not lift while one of her rigs is at work, and that is also one with ore to unload.</summary>
-            public bool AtWork => Doing != null || UnloadsNext;
+            /// <summary>She does not lift while one of her rigs is at work, and that is also one with ore to unload or with a plan to finish.</summary>
+            public bool AtWork => Doing != null || UnloadsNext || WorksPlan;
+
+            /// <summary>For a button that is off meanwhile.</summary>
+            public string OnButton => Doing?.OnButton(Clock.Now) ?? "Working a plan";
+            /// <summary>What it is at, for one line of text.</summary>
+            public string Line => Doing?.Line(Slot, Clock.Now) ?? $"Rig {Slot} {(WorksPlan ? "works a plan" : "unloads next")}";
         }
 
         private readonly SortedDictionary<int, Rig> _rigs = new SortedDictionary<int, Rig>();
+        /// <summary>
+        /// The newest `tv.status` of each rig, on whichever ship. A player with two ships hears of the rigs of both, and each has
+        /// a rig 1. At a login they can come before the room.
+        /// </summary>
+        private readonly Dictionary<(string Hull, int Slot), JsonNode> _told = new Dictionary<(string, int), JsonNode>();
         /// <summary>The ship where the player is, or empty ashore.</summary>
         private string _hull = string.Empty;
 
@@ -136,8 +155,15 @@ namespace TacSim.World
         /// </summary>
         public void ReadRoom(IReadOnlyList<(int Slot, string State)> rigs, string hull = "")
         {
+            bool isOtherShip = hull != _hull;
             _hull = hull;
             Changes++;
+            if (isOtherShip && hull.Length > 0)
+            {
+                foreach (var rig in _rigs.Values.Where(rig => !IsHere(rig.Hull)).ToList()) _rigs.Remove(rig.Slot);
+                foreach (var ((of, _), rig) in _told)
+                    if (IsHere(of)) Show(rig, of);
+            }
             IsKnown = rigs != null;
             bool Stays(Rig rig) => rigs == null ? rig.Doing != null && hull.Length > 0 && rig.Hull == hull : rigs.Any(one => one.Slot == rig.Slot) && IsHere(rig.Hull);
             foreach (var rig in _rigs.Values.Where(rig => !Stays(rig)).ToList()) _rigs.Remove(rig.Slot);
@@ -146,24 +172,40 @@ namespace TacSim.World
             foreach (var (slot, state) in rigs) Of(slot).State = state;
         }
 
-        /// <summary>The `rig` of a `tv.status` frame. A player with two ships hears of the rigs of both, and each has a rig 1.</summary>
+        /// <summary>The `rig` of a `tv.status` frame.</summary>
         public void ReadStatus(JsonNode rig)
         {
-            string state = rig.Str("state", string.Empty);
             string hull = rig["hull"].IsNumber ? $"#{rig.Long("hull")}" : string.Empty;
-            if (state.Length == 0 || !IsHere(hull)) return;
+            if (rig.Str("state", string.Empty).Length == 0) return;
+            _told[(hull, rig.Int("slot", 0))] = rig;
+            if (IsHere(hull)) Show(rig, hull);
+        }
+
+        private void Show(JsonNode rig, string hull)
+        {
             IsKnown = true;
             var of = Of(rig.Int("slot", 0));
-            of.State = state;
+            of.State = rig.Str("state");
             of.Hull = hull;
             of.UnloadsNext = false;
             ReadDoing(of, rig);
         }
 
-        /// <summary>The `site` of a `site.map` frame: what each rig does now, and the time. It does not say where a rig is that is not known.</summary>
-        public void ReadMap(JsonNode site)
+        /// <summary>The session has ended, and the next one can be of another character.</summary>
+        public void Clear()
         {
-            if (site["clock"]["now_ic"].IsNumber) Clock.Read(site["clock"].Double("now_ic", 0));
+            _told.Clear();
+            ReadRoom(null);
+            Clock.Clear();
+        }
+
+        /// <summary>
+        /// The `site` of a `site.map` frame that the server sent at <paramref name="sentMs"/>: what each rig does now, and the
+        /// time. It does not say where a rig is that is not known.
+        /// </summary>
+        public void ReadMap(JsonNode site, long sentMs)
+        {
+            if (site["clock"]["now_ic"].IsNumber) Clock.Read(site["clock"].Double("now_ic", 0), sentMs);
             foreach (var row in site["rigs"].AsArray() ?? new List<JsonNode>())
             {
                 if (!_rigs.TryGetValue(row.Int("slot", 0), out var rig)) continue;
@@ -175,8 +217,9 @@ namespace TacSim.World
         private void ReadDoing(Rig of, JsonNode rig)
         {
             var doing = TacSimRigDoing.Read(rig);
-            if (of.Doing != null && doing?.Kind != of.Doing.Kind) of.LastAct = of.Doing.Kind;
-            of.Doing = doing;
+            if (of.Told != null && doing?.Kind != of.Told.Kind) of.LastAct = of.Told.Kind;
+            of.Told = doing;
+            of.WorksPlan = rig["plan"].Str("state") == "live";
             Changes++;
             if (doing?.StartedIc != null) Clock.AtLeast(doing.StartedIc.Value);
         }
@@ -185,7 +228,7 @@ namespace TacSim.World
 
         private Rig Of(int slot)
         {
-            if (!_rigs.TryGetValue(slot, out var rig)) _rigs[slot] = rig = new Rig { Slot = slot };
+            if (!_rigs.TryGetValue(slot, out var rig)) _rigs[slot] = rig = new Rig { Slot = slot, Clock = Clock };
             return rig;
         }
 
@@ -193,29 +236,32 @@ namespace TacSim.World
 
         /// <summary>
         /// The rig that this order is for, when the server refuses it because of what the rig does now, or null. The rule is that
-        /// of `busy_refusal` and `run_refusal` in `surface/act/commands.rs`: a rig does one act at a time, and one that drills
-        /// also scans, sounds and looks at a way.
+        /// of `busy_refusal`, `run_refusal` and `plan_holds` in `surface/act/commands.rs`: a rig does one act at a time, and one
+        /// that drills also scans, sounds and looks at a way. One that works a plan does none of that, and its run is not stopped
+        /// by hand: the plan is cleared first.
         /// </summary>
         public Rig Refuses(string order)
         {
             var words = Order.Match(order ?? string.Empty);
-            if (!words.Success || !int.TryParse(words.Groups[1].Value, out int slot) || !_rigs.TryGetValue(slot, out var rig) || rig.Doing == null) return null;
+            if (!words.Success || !int.TryParse(words.Groups[1].Value, out int slot) || !_rigs.TryGetValue(slot, out var rig) || (rig.Doing == null && !rig.WorksPlan)) return null;
             string rest = words.Groups[3].Value.Trim();
+            bool drills = rig.Doing != null && rig.Doing.IsRun && !rig.WorksPlan;
             bool goes = rest == "go" || rest.EndsWith(" go", StringComparison.Ordinal);
             return words.Groups[2].Value.ToLowerInvariant() switch
             {
                 "launch" => true,
-                "recover" => true,
+                // Between two steps of a plan the server takes it from a rig that has left a field, and does not say which one has.
+                "recover" => rig.Doing != null,
                 "dump" => true,
                 "unload" => true,
-                "mine" => rest != "stop",
-                "scan" => !rig.Doing.IsRun,
-                "sound" => !rig.Doing.IsRun,
-                "drive" => goes || !rig.Doing.IsRun,
-                // These say what they would do at any time.
-                "tow" => goes,
-                "pickup" => goes,
-                "scrap" => goes,
+                "mine" => rest != "stop" || rig.WorksPlan,
+                "scan" => !drills,
+                "sound" => !drills,
+                "drive" => goes || !drills,
+                // These say what they would do at any time, and no plan is in their way.
+                "tow" => goes && rig.Doing != null,
+                "pickup" => goes && rig.Doing != null,
+                "scrap" => goes && rig.Doing != null,
                 _ => false,
             } ? rig : null;
         }

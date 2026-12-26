@@ -5880,6 +5880,7 @@ namespace TacSim.UI
             _surfStopRunBtnLbl = _surfStopRunBtn.GetComponentInChildren<Text>();
             if (_surfStopRunBtnLbl != null) _surfStopRunBtnLbl.fontSize = 10;
             _surfStopRunBtn.gameObject.SetActive(false);
+            WatchRig(_surfStopRunBtn, "surface:mine_stop");
 
             _surfLaunchBtn = CreateBtn(_surfAutoOpsRow.transform, "LAUNCH RIG", new Color(0.16f, 0.56f, 0.36f), () =>
             {
@@ -6162,7 +6163,7 @@ namespace TacSim.UI
             if (_surfStopRunBtn != null)
             {
                 _surfStopRunBtn.gameObject.SetActive(showStopRun);
-                _surfStopRunBtn.interactable = stopRunInteractable;
+                SetRigButton(_surfStopRunBtn, stopRunInteractable);
             }
             // Wave NC: Multi-Rig Fleet Triage Posture & Priority Action (Recover Low-Bat > Unload Full > Launch Bay)
             SurfaceFleetTriageSnapshot = string.Empty;

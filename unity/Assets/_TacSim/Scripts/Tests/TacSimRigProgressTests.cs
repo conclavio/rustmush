@@ -19,8 +19,8 @@ namespace TacSim.Tests
 
         private static string Act(string kind, long from = 10_000, long due = 12_400) => $@"{{ ""kind"": ""{kind}"", ""started_ic"": {from}, ""due_ic"": {due} }}";
 
-        internal static JsonNode Status(int slot, string state, string doing, string run = "null", int hull = 411) => JsonNode.Parse(
-            $@"{{ ""rig"": {{ ""slot"": {slot}, ""hull"": {hull}, ""state"": ""{state}"", ""run"": {run}, ""doing"": {doing} }} }}");
+        internal static JsonNode Status(int slot, string state, string doing, string run = "null", int hull = 411, string plan = "null") => JsonNode.Parse(
+            $@"{{ ""rig"": {{ ""tv"": {hull * 10 + slot}, ""slot"": {slot}, ""hull"": {hull}, ""state"": ""{state}"", ""run"": {run}, ""doing"": {doing}, ""plan"": {plan} }} }}");
 
         // ---- The words and the time -------------------------------------------------------------------------
 
@@ -68,26 +68,55 @@ namespace TacSim.Tests
                 var clock = new TacSimGameClock();
                 Assert.IsNull(clock.Now);
                 double game = 5_000_000;
-                void Pass(float seconds) { Time.unscaledTime += seconds; game += seconds * 24; }
+                long server = 1_790_000_000_000;
+                void Pass(float seconds) { Time.unscaledTime += seconds; game += seconds * 24; server += (long)(seconds * 1000); }
                 double Off() => Math.Abs(clock.Now.Value - game) / 24;
-                clock.Read(game);
+                clock.Read(game, server);
                 for (int frame = 0; frame < 3600 * 4; frame++) Pass(0.25f);
                 Assert.Less(Off(), 1.0, "it runs at the rate of the game");
                 // A frame that waited eight seconds while a scene was loading does not set it back.
-                clock.Read(game - 8 * 24);
+                clock.Read(game - 8 * 24, server - 8_000);
                 Assert.Less(Off(), 1.0);
-                // And after one that came late, the next act that begins puts it right.
+                // And after one that came late, the next act that begins puts it right, and so does the next frame.
                 clock.Clear();
-                clock.Read(game - 8 * 24);
+                clock.Read(game - 8 * 24, server - 8_000);
                 Assert.Greater(Off(), 7.0);
                 clock.AtLeast(game - 12);
                 Assert.Less(Off(), 1.0);
                 clock.AtLeast(game - 90_000);
                 Assert.Less(Off(), 1.0, "an act that began long ago says nothing of now");
-                // Staff stopped the clock for ten minutes.
-                game -= 600 * 24;
-                clock.Read(game);
+                clock.Read(game, server);
                 Assert.Less(Off(), 1.0);
+            }
+            finally
+            {
+                Time.unscaledTime = was;
+            }
+        }
+
+        [TestCase(5)]
+        [TestCase(10)]
+        [TestCase(29)]
+        [TestCase(600)]
+        public void AClockThatIsSetBackIsTakenAtOnce_AndALateFrameFromBeforeIsNot(int seconds)
+        {
+            float was = Time.unscaledTime;
+            try
+            {
+                var clock = new TacSimGameClock();
+                const long server = 1_790_000_000_000;
+                double game = 5_000_000;
+                clock.Read(game, server);
+                Time.unscaledTime += 60;
+                // The server has started again, and its clock runs on from where it stopped.
+                game += (60 - seconds) * 24;
+                clock.Read(game, server + 60_000);
+                Assert.Less(Math.Abs(clock.Now.Value - game) / 24, 1.0);
+                clock.Read(5_000_000 + 24 * 20, server + 20_000);
+                Assert.Less(Math.Abs(clock.Now.Value - game) / 24, 1.0, "the map that was sent before");
+                // The server says whole seconds, and that alone does not make the time jump.
+                clock.Read(game - 24, server + 60_000);
+                Assert.Less(Math.Abs(clock.Now.Value - game) / 24, 0.1);
             }
             finally
             {
@@ -137,6 +166,27 @@ namespace TacSim.Tests
             Assert.IsNull(new TacSimRigBoard().Refuses("+tv"));
         }
 
+        [TestCase(Cycle, "off: Mining, 1:40")]
+        [TestCase("null", "off: Working a plan")]
+        public void ARigWithALivePlanTakesNoOrderByHand(string doing, string says)
+        {
+            var rigs = new TacSimRigBoard();
+            rigs.Clock.Read(10_000, 0);
+            string Says(string order) => rigs.Refuses($"+tv/1 {order}") is { } rig ? $"off: {rig.OnButton}" : "on";
+            rigs.ReadStatus(Status(1, "out", doing, plan: @"{ ""state"": ""live"" }")["rig"]);
+            foreach (string order in new[] { "scan go", "sound go", "sound quiet go", "drive C117", "drive C117 go", "mine", "mine stop", "dump go", "unload go" })
+                Assert.AreEqual(says, Says(order), order);
+            foreach (string order in new[] { "plan clear", "plan show", "tow #42", "map", "" }) Assert.AreEqual("on", Says(order), order);
+            Assert.AreEqual(doing == "null" ? "on" : says, Says("recover go"), "from a rig that has left a field");
+            Assert.IsTrue(rigs.Rigs.Single().AtWork);
+            // The map says it too, and then the plan has ended.
+            string own = doing == "null" ? "on" : says;
+            rigs.ReadMap(JsonNode.Parse($@"{{ ""rigs"": [{{ ""slot"": 1, ""act"": null, ""doing"": {doing}, ""plan"": {{ ""state"": ""ended"" }} }}] }}"), 0);
+            Assert.AreEqual(("on", "on", "on", own), (Says("scan go"), Says("drive C117"), Says("mine stop"), Says("mine")));
+            rigs.ReadMap(JsonNode.Parse($@"{{ ""rigs"": [{{ ""slot"": 1, ""act"": null, ""doing"": {doing}, ""plan"": {{ ""state"": ""live"" }} }}] }}"), 0);
+            Assert.AreEqual(says, Says("scan go"));
+        }
+
         // ---- Whose rig it is --------------------------------------------------------------------------------
 
         [Test]
@@ -156,10 +206,26 @@ namespace TacSim.Tests
             rigs.ReadRoom(null, "#411");
             Assert.AreEqual(("1 scan", false), (Doing(), rigs.IsKnown));
             rigs.ReadRoom(null, "#412");
-            Assert.AreEqual(string.Empty, Doing());
+            Assert.AreEqual("1 mine,2 mine", Doing(), "what was heard of the other ship before");
             rigs.ReadStatus(Status(1, "out", Act("scan"), hull: 412)["rig"]);
             rigs.ReadRoom(null);
             Assert.AreEqual(string.Empty, Doing(), "ashore");
+            rigs.ReadRoom(null, "#412");
+            Assert.AreEqual("1 scan,2 mine", Doing(), "aboard again");
+            rigs.Clear();
+            rigs.ReadRoom(null, "#412");
+            Assert.AreEqual(string.Empty, Doing(), "another session");
+        }
+
+        [Test]
+        public void TheRig1OfTwoShips_BothHeardBeforeTheFirstRoom()
+        {
+            var rigs = new TacSimRigBoard();
+            rigs.ReadStatus(Status(1, "out", Cycle)["rig"]);
+            rigs.ReadStatus(Status(1, "bay", "null", hull: 412)["rig"]);
+            rigs.ReadRoom(new[] { (1, "out") }, "#411");
+            var rig = rigs.Rigs.Single();
+            Assert.AreEqual(("mine", "out", string.Empty), (rig.Doing?.Kind, rig.State, rig.LastAct));
         }
 
         [Test]
@@ -167,21 +233,47 @@ namespace TacSim.Tests
         {
             var rigs = new TacSimRigBoard();
             rigs.ReadRoom(new[] { (1, "out") });
-            rigs.ReadMap(JsonNode.Parse(@"{ ""rigs"": [{ ""slot"": 1, ""act"": { ""kind"": ""sound"", ""due_ic"": 900 }, ""run"": null }] }"));
+            rigs.ReadMap(JsonNode.Parse(@"{ ""rigs"": [{ ""slot"": 1, ""act"": { ""kind"": ""sound"", ""due_ic"": 900 }, ""run"": null }] }"), 0);
             var doing = rigs.Rigs.Single().Doing;
             Assert.AreEqual(("Sounding, finishing", (long?)null), (doing.OnButton(900), doing.StartedIc));
-            // With `doing`, the words of older clients count no more.
-            rigs.ReadMap(JsonNode.Parse(@"{ ""rigs"": [{ ""slot"": 1, ""act"": { ""kind"": ""sound"", ""due_ic"": 900 }, ""run"": null, ""doing"": null }] }"));
+            // With `doing`, the run of older clients counts no more.
+            rigs.ReadMap(JsonNode.Parse(@"{ ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": { ""due_ic"": 900 }, ""doing"": null }] }"), 0);
             Assert.IsNull(rigs.Rigs.Single().Doing);
+        }
+
+        /// <summary>The captain leases the rig, and a hired pilot works it. Only the map tells the captain, and it tells no end.</summary>
+        [Test]
+        public void ARigThatSomebodyElseWorksIsBusy_WithoutABar_UntilItIsDue()
+        {
+            float was = Time.unscaledTime;
+            try
+            {
+                var rigs = new TacSimRigBoard();
+                rigs.Clock.Read(300, 0);
+                rigs.ReadRoom(new[] { (1, "out") });
+                rigs.ReadMap(JsonNode.Parse(@"{ ""rigs"": [{ ""slot"": 1, ""act"": { ""kind"": ""scan"", ""due_ic"": 900 }, ""run"": null, ""doing"": null }] }"), 0);
+                var rig = rigs.Rigs.Single();
+                Assert.AreEqual((true, "Scanning, 0:25", (long?)null), (rig.AtWork, rigs.Refuses("+tv/1 recover go")?.OnButton, rig.Doing.StartedIc));
+                var quest = new QuestSurfaceMiningStatus();
+                TacSimPadStep Next() => TacSimPadRule.Next(quest, rigs, null, "+ship/plan").Step;
+                Assert.AreEqual(TacSimPadStep.Wait, Next());
+                Time.unscaledTime += 26;
+                Assert.AreEqual((false, true, TacSimPadStep.Scan), (rig.AtWork, rigs.Refuses("+tv/1 recover go") == null, Next()));
+            }
+            finally
+            {
+                Time.unscaledTime = was;
+            }
         }
 
         [Test]
         public void TheFramesOfTwoRigsThatWaitTogetherAreBothRead()
         {
-            string Key(int slot) => MushWsClient.TryGetReplaceableTelemetryKey(MushProtocol.ParseEnvelope(
-                $@"{{""seq"":0,""ts"":1,""t"":""panel"",""d"":{{""feed"":""tv.status"",""kind"":""keyframe"",""data"":{Status(slot, "out", "null").ToJson()}}}}}"), out string key) ? key : null;
+            string Key(int slot, int hull = 411) => MushWsClient.TryGetReplaceableTelemetryKey(MushProtocol.ParseEnvelope(
+                $@"{{""seq"":0,""ts"":1,""t"":""panel"",""d"":{{""feed"":""tv.status"",""kind"":""keyframe"",""data"":{Status(slot, "out", "null", hull: hull).ToJson()}}}}}"), out string key) ? key : null;
             Assert.AreEqual(Key(1), Key(1), "only the newest of one rig counts");
             Assert.AreNotEqual(Key(1), Key(2));
+            Assert.AreNotEqual(Key(1), Key(1, 412), "each ship has a rig 1");
         }
     }
 
@@ -210,7 +302,7 @@ namespace TacSim.Tests
             OpenClient();
             Aboard("bay", "pad", rigs: @"[{ ""slot"": 1, ""state"": ""out"" }, { ""slot"": 2, ""state"": ""bay"" }]");
             Trade.Rigs.Clock.Clear();
-            Trade.Rigs.Clock.Read(10_000);
+            Trade.Rigs.Clock.Read(10_000, 0);
         }
 
         private const string Unloads = @"{ ""kind"": ""unload"", ""started_ic"": 10600, ""due_ic"": 11200 }";
@@ -245,7 +337,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("Rig 1: Mining carbon ore, cycle 2 of 4 | 0:44 left | 0.56", Bars);
                 // A clock that is set back does not empty the bar, and the next cycle does.
                 Trade.Rigs.Clock.Clear();
-                Trade.Rigs.Clock.Read(10_100);
+                Trade.Rigs.Clock.Read(10_100, 0);
                 After(0f);
                 StringAssert.EndsWith("| 0.56", Bars);
                 RigSays(1, "out", @"{ ""kind"": ""mine"", ""started_ic"": 12400, ""due_ic"": 14800, ""k"": 3, ""cycles"": 4, ""ore"": ""carbon ore"" }");
@@ -259,6 +351,35 @@ namespace TacSim.Tests
                 Trade.StandAshore();
                 After(0f);
                 Assert.IsEmpty(Bars);
+            }
+            finally
+            {
+                Time.unscaledTime = was;
+            }
+        }
+
+        [Test]
+        public void AfterARestartOfTheServerTheRoomSetsTheClock()
+        {
+            float was = Time.unscaledTime;
+            try
+            {
+                OpenClient();
+                Trade.Rigs.Clock.Clear();
+                void Room(long ic, long sentMs)
+                {
+                    _server.Deliver("room", $@"{{ ""id"": ""#501"", ""name"": ""bay"", ""ambient"": {{ ""ic_time"": {{ ""unix"": {ic} }} }} }}", sentMs);
+                    _server.Client.PumpMainThread();
+                }
+                Room(10_000, 1_790_000_000_000);
+                Time.unscaledTime += 100;
+                Room(10_000 + 80 * 24, 1_790_000_100_000);
+                Assert.AreEqual(10_000 + 80 * 24, Trade.Rigs.Clock.Now.Value, 1.0, "it stood still for twenty seconds");
+                // The answer to a request says the time too.
+                Time.unscaledTime += 100;
+                _server.Deliver("reply", $@"{{ ""id"": 99, ""event"": {{ ""t"": ""panel"", ""d"": {{ ""feed"": ""site.map"", ""kind"": ""keyframe"", ""data"": {{ ""site"": {{ ""clock"": {{ ""now_ic"": {10_000 + 160 * 24} }}, ""rigs"": [] }} }} }} }} }}", 1_790_000_200_000);
+                _server.Client.PumpMainThread();
+                Assert.AreEqual(10_000 + 160 * 24, Trade.Rigs.Clock.Now.Value, 1.0);
             }
             finally
             {
@@ -303,6 +424,16 @@ namespace TacSim.Tests
                 foreach (string name in new[] { "SCAN 9 FIELDS", "SOUND POCKETS", "CORE / DRILL", "QUIET SND" })
                     Assert.AreEqual("off: Scanning, 0:25", Says(Surface($"Btn_{name}")), name);
                 Assert.IsTrue(_coord.Hud.Overlays.IsSurfaceStopRunInteractable);
+
+                // A plan works the rig: it is cleared first, and that also stops the run.
+                const string plan = @"{ ""state"": ""live"", ""step"": 1, ""steps"": 2, ""text"": ""Plan 1"" }";
+                SurfaceMap(run + $@", ""plan"": {plan}");
+                _server.Panel("tv.status", "keyframe", TacSimRigProgressTests.Status(1, "out", TacSimRigProgressTests.Cycle, plan: plan));
+                _server.Client.PumpMainThread();
+                After(0f);
+                foreach (string name in new[] { "Btn_SCAN 9 FIELDS", "Btn_SOUND POCKETS", "Btn_QUIET SND", "SurfaceStopRunBtn" })
+                    Assert.AreEqual("off: Mining, 1:39", Says(Surface(name)), name);
+                Assert.IsTrue(Surface("SurfaceAutoPlanBtn").interactable);
 
                 // It is done, and the hopper is full.
                 SurfaceMap(@"""run"": null, ""doing"": null", hopper: 12000);
@@ -369,7 +500,7 @@ namespace TacSim.Tests
                 OpenClient();
                 Aboard("bay", "pad");
                 Trade.Rigs.Clock.Clear();
-                Trade.Rigs.Clock.Read(10_000);
+                Trade.Rigs.Clock.Read(10_000, 0);
                 var journal = _coord.Hud.QuestJournal;
                 journal.ApplyQuestsPanel(TacSimPreflightAndPadTests.PanelOf(TacSimPreflightAndPadTests.Mining, 0));
                 OpenVehicleBay();
