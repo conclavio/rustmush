@@ -2137,7 +2137,7 @@ namespace TacSim.World
                 CreateBox(selDesk.transform, "SelectorDeskBody", selPos + Vector3.up * 0.58f, new Vector3(3.4f, 1.16f, 1.4f), consoleMat, true);
                 CreateBox(selDesk.transform, "RedTeamBeacon", selPos + new Vector3(-0.9f, 1.24f, 0f), new Vector3(0.9f, 0.16f, 0.6f), redGlow, false);
                 CreateBox(selDesk.transform, "BlueTeamBeacon", selPos + new Vector3(0.9f, 1.24f, 0f), new Vector3(0.9f, 0.16f, 0.6f), blueGlow, false);
-                CreateWorldSign(selDesk.transform, "RED vs BLUE SIMULATOR SELECTOR", selPos + new Vector3(0f, 2.05f, 0f), Quaternion.Euler(0f, 180f, 0f), 2.4f, new Color(1f, 0.88f, 0.45f));
+                CreateWorldSign(selDesk.transform, "RED vs BLUE SIMULATOR SELECTOR", selPos + new Vector3(0f, 2.05f, 0f), Quaternion.Euler(0f, 180f, 0f), 2.4f, new Color(1f, 0.88f, 0.45f), standsFree: true);
                 var selCol = selDesk.AddComponent<BoxCollider>();
                 selCol.center = new Vector3(0f, 0.58f, 0f);
                 selCol.size = new Vector3(3.4f, 1.16f, 1.4f);
@@ -2158,7 +2158,7 @@ namespace TacSim.World
                 icStand.transform.localScale = Vector3.one;
                 CreateBox(icStand.transform, "IcKioskBody", icPos + Vector3.up * 0.9f, new Vector3(1.2f, 1.8f, 0.6f),
                     UrpMaterialFactory.GetEmissive("IcGate", new Color(0.12f, 0.42f, 0.34f), new Color(0.20f, 0.90f, 0.65f) * 1.3f), true);
-                CreateWorldSign(icStand.transform, "RETURN TO IC PORT (+IC)", icPos + new Vector3(0f, 2.25f, 0f), Quaternion.identity, 2.0f, new Color(0.45f, 1f, 0.78f));
+                CreateWorldSign(icStand.transform, "RETURN TO IC PORT (+IC)", icPos + new Vector3(0f, 2.25f, 0f), Quaternion.identity, 2.0f, new Color(0.45f, 1f, 0.78f), standsFree: true);
                 var icCol = icStand.AddComponent<BoxCollider>();
                 icCol.center = new Vector3(0f, 0.9f, 0f);
                 icCol.size = new Vector3(1.2f, 1.8f, 0.6f);
@@ -2205,7 +2205,7 @@ namespace TacSim.World
                 podGo.transform.localScale = Vector3.one;
                 CreateBox(podGo.transform, "PodShell", podPos + Vector3.up * 1.35f, new Vector3(2.1f, 2.7f, 2.3f), podShell, true);
                 CreateBox(podGo.transform, "TeamChevron", podPos + new Vector3(0f, 2.45f, 1.18f), new Vector3(1.65f, 0.28f, 0.08f), stripeMat, false);
-                CreateWorldSign(podGo.transform, $"{teamWord} {slot}", podPos + new Vector3(0f, 3.05f, 0f), Quaternion.identity, 2.6f, teamCol);
+                CreateWorldSign(podGo.transform, $"{teamWord} {slot}", podPos + new Vector3(0f, 3.05f, 0f), Quaternion.identity, 2.6f, teamCol, standsFree: true);
                 var podCol = podGo.AddComponent<BoxCollider>();
                 podCol.center = new Vector3(0f, 1.35f, 0f);
                 podCol.size = new Vector3(2.1f, 2.7f, 2.3f);
@@ -3886,12 +3886,14 @@ namespace TacSim.World
             return go;
         }
 
-        private static void CreateWorldSign(Transform parent, string label, Vector3 worldPos, Quaternion rot, float fontSize, Color color)
+        /// <summary>A sign that <paramref name="standsFree"/> has no wall behind it and turns to the reader. From behind its words would be mirrored.</summary>
+        private static void CreateWorldSign(Transform parent, string label, Vector3 worldPos, Quaternion rot, float fontSize, Color color, bool standsFree = false)
         {
             string safeLabel = MushProtocol.EscapeUnityRichText(label);
             var tmp = CreateTmp3D(parent, "Sign_" + safeLabel, Vector3.zero, safeLabel, fontSize, color, allowRichText: false);
             tmp.transform.position = worldPos;
             tmp.transform.rotation = rot;
+            if (standsFree) tmp.gameObject.AddComponent<WorldBillboard>();
         }
 
         private static TextMeshPro CreateTmp3D(Transform parent, string name, Vector3 localPos, string text, float fontSize, Color color, bool allowRichText = false)

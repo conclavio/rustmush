@@ -239,6 +239,18 @@ namespace TacSim.Tests
             Assert.AreEqual(roomsBelowAFloor, below);
         }
 
+        // Seen in the pictures of the simulator lobby: the words over the desk hung mirrored in the middle of the room.
+        [Test]
+        public void ASignThatStandsFreeInARoomTurnsToTheReader()
+        {
+            var station = _root.AddComponent<StationWorldController>();
+            station.BuildStation(null, "neighborhood.ooc_area");
+            var free = _root.GetComponentsInChildren<Transform>(true).Where(p => p.name.StartsWith("Sign_") && p.parent != null &&
+                (p.parent.name == "SimulatorSelectorConsole" || p.parent.name == "ReturnToIcKiosk" || p.parent.name.Contains("_Pod_"))).ToList();
+            Assert.AreEqual(14, free.Count, "the desk, the kiosk and twelve pods");
+            Assert.IsTrue(free.All(p => p.GetComponent<WorldBillboard>() != null));
+        }
+
         // B-570
         [Test]
         public void TheYardObservationGalleryShowsMarsThroughTwoWindowsAndLabelsTheView()
