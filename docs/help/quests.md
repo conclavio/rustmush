@@ -59,18 +59,21 @@ Restarting or repeating a command cannot repeat the completion bonus.
 ## The guided series
 
 It starts with Maren Halvorsen in Port Watch Arrivals at Ceres
-(`+quest/offer Maren`). Its 7 quests come one after another:
+(`+quest/offer Maren`). Its 8 quests come one after another:
 
 1. Sign with the Co-op.
 2. Refit your Dray as a Dray-P.
-3. Scan, sound and mine carbon ore. A site on Ceres is a few minutes away.
-4. Sell some of the ore at the Ceres Exchange, and hand the rig back for its
+3. Fit out for the surface: a prospecting license, a rig in the bay, 10
+   provisions and 5 t of propellant. What you already have counts.
+4. Scan, sound and mine carbon ore. A site on Ceres is a few minutes away. You
+   work the rig from aboard: the lock stays sealed on a pad.
+5. Sell some of the ore at the Ceres Exchange, and hand the rig back for its
    deposit (`+tv/1 lease return go`).
-5. Stock the locker and fill the tank.
-6. Buy 60 t of metal concentrate and carry it to Stickney.
-7. Bring 20 t of crated fittings home.
+6. Fill the locker and the tank for the long haul.
+7. Buy 60 t of metal concentrate and carry it to Stickney.
+8. Bring 20 t of crated fittings home.
 
-The first five keep you at Ceres. The last two are long hauls, about 3 to 6 real
+The first six keep you at Ceres. The last two are long hauls, about 3 to 6 real
 hours each: `+ship/plan` gives today's figure. File the run aboard, for example
 `+ship/order file depart stickney; sell metals all`, and log off there. The ship
 flies and sells without you (`help orders`).
@@ -318,6 +321,8 @@ checkpoint objectives use these source shapes:
 {"kind": "survey", "mode": "scan"}
 {"kind": "survey", "mode": "sound"}
 {"kind": "survey_commission"}
+{"kind": "prospecting_license"}
+{"kind": "rig_aboard"}
 ```
 
 Each still needs its title, instructions and bound `room_pack`/`room_entry`:
@@ -330,6 +335,11 @@ A `market_purchase` objective adds up purchases. Reaction mass and provisions
 also count when they are already aboard a ship that the player has docked at that
 market. When the same quest has a `trade` that starts with the same good at the
 same market, the purchase is one lot of the full amount, as the trade needs it.
+A `prospecting_license` objective is met while the player's own license is in
+force or in its grace. A `rig_aboard` objective is met by a leased or owned rig
+in the bay of the player's own ship. It must carry a scanner and a drill, its
+lease must stand, and it must not be a wreck. What the player had before
+acceptance counts for both, and losing it after the check does not undo it.
 Trade and survey evidence must come from actual work after acceptance. Use
 honest current availability when a shared traveler has already left.
 

@@ -231,6 +231,15 @@ pub enum ObjectiveProof {
         transaction: u64,
         settled_at: i64,
     },
+    ProspectingLicense {
+        actor: ObjId,
+    },
+    RigAboard {
+        actor: ObjId,
+        hull: ObjId,
+        rig: ObjId,
+        mark: String,
+    },
 }
 impl ObjectiveProof {
     pub fn check(&self, objective: &Objective) -> Result<(), String> {
@@ -405,6 +414,23 @@ impl ObjectiveProof {
                         .as_ref()
                         .is_some_and(|delivered| *settled_at >= delivered.at_utc)
             }
+            (Self::ProspectingLicense { actor }, Objective::ProspectingLicense) => actor.0 != 0,
+            (
+                Self::RigAboard {
+                    actor,
+                    hull,
+                    rig,
+                    mark,
+                },
+                Objective::RigAboard,
+            ) => {
+                actor.0 != 0
+                    && hull.0 != 0
+                    && rig.0 != 0
+                    && !mark.trim().is_empty()
+                    && mark.len() <= 64
+                    && !mark.contains('\0')
+            }
             _ => false,
         };
         valid
@@ -426,7 +452,9 @@ impl ObjectiveProof {
                 | Self::ShipRefit { actor: who, .. }
                 | Self::Stocked { actor: who, .. }
                 | Self::Passenger { actor: who, .. }
-                | Self::Contact { actor: who, .. } => *who == actor,
+                | Self::Contact { actor: who, .. }
+                | Self::ProspectingLicense { actor: who }
+                | Self::RigAboard { actor: who, .. } => *who == actor,
                 Self::Trade { purchase, sale } => {
                     purchase.actor == actor
                         && purchase.accepted_at >= accepted.at_utc
@@ -2249,6 +2277,43 @@ fn ship_refit_proof(w: &World, actor: ObjId, expected_unit: &str) -> Option<Obje
     None
 }
 
+/// `actor`'s prospecting license.
+///
+/// # Errors
+///
+/// The line that says why it is not in force.
+fn license_proof(w: &World, actor: ObjId) -> Result<ObjectiveProof, String> {
+    use crate::port::licence::{licence_gate, standing_line};
+    licence_gate(w, actor, w.world_ic_now().at)
+        .map(|()| ObjectiveProof::ProspectingLicense { actor })
+        .map_err(|standing| {
+            standing_line(w, actor, &standing)
+                .unwrap_or_else(|| "Get a prospecting license first: +license/buy go.".to_owned())
+        })
+}
+
+/// The first rig in the bay of `actor`'s ship that can do a mining trip: its lease stands, it is
+/// no wreck, and it carries a scanner and a drill.
+fn rig_aboard_proof(w: &World, actor: ObjId) -> Option<ObjectiveProof> {
+    use crate::port::tv::{in_bay_of, wrecked};
+    use crate::surface::act::{lease_gate, operator_rigs, rig_drill_id, rig_scanner_id};
+    operator_rigs(w, actor)
+        .into_iter()
+        .find(|rig| {
+            lease_gate(w, &rig.record).is_ok()
+                && hull_view(w, rig.hull).is_some_and(|view| in_bay_of(w, &view, rig.tv))
+                && !wrecked(w, rig.tv)
+                && rig_scanner_id(w, rig.tv).is_some()
+                && rig_drill_id(w, rig.tv).is_some()
+        })
+        .map(|rig| ObjectiveProof::RigAboard {
+            actor,
+            hull: rig.hull,
+            rig: rig.tv,
+            mark: rig.mark,
+        })
+}
+
 pub(crate) fn checkpoint_live_ready(
     w: &World,
     row: &QuestRecord,
@@ -2277,6 +2342,8 @@ pub(crate) fn checkpoint_live_ready(
         }
         Objective::MarketSale { .. } => market_sale_proof(w, row, checkpoint).is_some(),
         Objective::ShipRefit { unit } => ship_refit_proof(w, row.actor, unit).is_some(),
+        Objective::ProspectingLicense => license_proof(w, row.actor).is_ok(),
+        Objective::RigAboard => rig_aboard_proof(w, row.actor).is_some(),
         Objective::Survey { mode } => survey_book.is_some_and(|book| {
             book.check().is_ok()
                 && book.actor == row.actor
@@ -2402,6 +2469,10 @@ pub(crate) fn capture(
         Objective::ShipRefit { unit } => Some(ship_refit_proof(w, row.actor, unit).ok_or(
             "Refit your Dray into a Dray-P prospector at the Co-op Registry (+coop/refit prospector) first.",
         )?),
+        Objective::ProspectingLicense => Some(license_proof(w, row.actor)?),
+        Objective::RigAboard => Some(rig_aboard_proof(w, row.actor).ok_or(
+            "No mining rig is in your bay. Lease one in the Exchange Hall: +tv/lease go.",
+        )?),
         Objective::Survey { mode } => {
             let handles = w
                 .module_state::<PortHandles>()
@@ -2511,6 +2582,12 @@ pub(crate) fn capture(
         Some(ObjectiveProof::ShipRefit { unit, .. }) => {
             format!("Your active ship is refitted to {unit}.")
         }
+        Some(ObjectiveProof::ProspectingLicense { .. }) => {
+            "You hold a prospecting license in force.".into()
+        }
+        Some(ObjectiveProof::RigAboard { mark, .. }) => {
+            format!("Rig {mark} is in your ship's bay.")
+        }
         Some(ObjectiveProof::Survey { receipt }) => format!(
             "Your rig completed a {} at {} after this lesson was accepted.",
             receipt.mode, receipt.site
@@ -2574,6 +2651,8 @@ pub(crate) fn guard(w: &World, row: &QuestRecord, evidence: &CheckEvidence) -> b
         ObjectiveProof::ShipRefit { unit, .. } => {
             ship_refit_proof(w, row.actor, unit).as_ref() == Some(proof)
         }
+        ObjectiveProof::ProspectingLicense { .. } => license_proof(w, row.actor).is_ok(),
+        ObjectiveProof::RigAboard { .. } => rig_aboard_proof(w, row.actor).as_ref() == Some(proof),
         // The provider rereads the exact booking at all three action boundaries.
         ObjectiveProof::Passenger {
             booking: Some(_), ..
@@ -2633,6 +2712,41 @@ pub(crate) fn completion_ready(w: &World, row: &QuestRecord) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fit_out_proof_is_the_pilots_own_and_counts_from_before_the_quest() {
+        let at = |at| Stamp {
+            at_ic: at,
+            at_utc: at,
+        };
+        let license = ObjectiveProof::ProspectingLicense { actor: ObjId(7) };
+        let rig = |mark: &str| ObjectiveProof::RigAboard {
+            actor: ObjId(7),
+            hull: ObjId(20),
+            rig: ObjId(30),
+            mark: mark.into(),
+        };
+        for (proof, objective, other) in [
+            (license, Objective::ProspectingLicense, Objective::RigAboard),
+            (
+                rig("OW-01"),
+                Objective::RigAboard,
+                Objective::ProspectingLicense,
+            ),
+        ] {
+            let valid = |objective: &Objective, actor, checked| {
+                proof
+                    .check_for(objective, actor, &at(40), &at(checked))
+                    .is_ok()
+            };
+            assert!(valid(&objective, ObjId(7), 40));
+            assert!(!valid(&objective, ObjId(8), 40), "somebody else's");
+            assert!(!valid(&objective, ObjId(7), 39), "before the quest");
+            assert!(!valid(&other, ObjId(7), 40));
+        }
+        assert!(rig(" ").check(&Objective::RigAboard).is_err());
+        assert!(rig(&"x".repeat(65)).check(&Objective::RigAboard).is_err());
+    }
 
     #[test]
     fn commissioned_work_requires_this_pilots_later_completion_and_bounded_payment() {

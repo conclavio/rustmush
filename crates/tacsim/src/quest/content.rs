@@ -110,6 +110,8 @@ enum SourceObjective {
     Survey {
         mode: String,
     },
+    ProspectingLicense {},
+    RigAboard {},
 }
 
 fn external_object(
@@ -403,6 +405,8 @@ fn checkpoint(w: &World, pack: &Pack, source: SourceCheckpoint) -> Result<Checkp
             }
         }
         SourceObjective::Survey { mode } => Objective::Survey { mode },
+        SourceObjective::ProspectingLicense {} => Objective::ProspectingLicense,
+        SourceObjective::RigAboard {} => Objective::RigAboard,
     };
     if matches!(objective, Objective::Observation) && detail.is_none() {
         return Err("quest checkpoint must name an existing public room detail".into());

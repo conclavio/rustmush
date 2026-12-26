@@ -5117,7 +5117,7 @@ fn plan_return(ctx: &impl Reads, actor: ObjId, named: Option<u8>) -> Result<Retu
 }
 
 /// Whether `tv` stands in one of `view`'s bay rooms.
-fn in_bay_of(w: &World, view: &HullView<'_>, tv: ObjId) -> bool {
+pub(crate) fn in_bay_of(w: &World, view: &HullView<'_>, tv: ObjId) -> bool {
     crate::port::vehicle::bay_rooms(w, view).iter().any(|room| {
         w.module_state::<SpatialState>().is_some_and(|st| {
             matches!(st.parent_of(tv), SpatialParent::Interior { space, .. } if space == *room)

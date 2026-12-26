@@ -286,12 +286,12 @@ mod tests {
     }
 
     #[test]
-    fn guided_onboarding_pack_validates_and_chains_all_seven_steps() {
+    fn guided_onboarding_pack_validates_and_chains_all_eight_steps() {
         let packs = guided_packs().unwrap();
         assert_eq!(packs.len(), 1);
         let pack = &packs[0];
         assert_eq!(pack.manifest().id().as_str(), GUIDED_ONBOARDING_PACK);
-        assert_eq!(pack.entries().len(), 8);
+        assert_eq!(pack.entries().len(), 9);
         let maren = pack
             .entry(&CanonicalId::new("npc.maren_halvorsen").unwrap())
             .unwrap();
@@ -300,6 +300,7 @@ mod tests {
         let expected_chain = [
             "quest.guide_01_coop_enroll",
             "quest.guide_05_refit_prospector",
+            "quest.guide_08_preflight",
             "quest.guide_06_surface_mining",
             "quest.guide_07_sell_mined_ore",
             "quest.guide_02_provisions_fuel",
@@ -312,7 +313,7 @@ mod tests {
             let def = entry.def_value();
             assert_eq!(def["category"], "guided");
             assert_eq!(def["allow_restart"], true);
-            let step = format!("{}/7", idx + 1);
+            let step = format!("{}/8", idx + 1);
             assert!(
                 def["reward_summary"]
                     .as_str()
@@ -372,15 +373,8 @@ mod tests {
             let told = quest(quest_id)["introduction"].as_str().unwrap().to_owned();
             assert!(told.contains(words), "{quest_id} says {words}: {told}");
         };
-        let (fuel_first, stores_first) = (5, 10);
-        tells(
-            "quest.guide_06_surface_mining",
-            &format!("{fuel_first} tonnes of propellant"),
-        );
-        tells(
-            "quest.guide_06_surface_mining",
-            &format!("{stores_first} provisions"),
-        );
+        let stores_first = asked("quest.guide_08_preflight", 2);
+        let fuel_first = asked("quest.guide_08_preflight", 3);
         let ore = asked("quest.guide_07_sell_mined_ore", 0);
         let stores = asked("quest.guide_02_provisions_fuel", 0);
         let fuel = asked("quest.guide_02_provisions_fuel", 1);
@@ -471,6 +465,15 @@ mod tests {
             ceres.vehicles.as_ref().unwrap(),
             ceres.licence.as_ref().unwrap(),
         );
+        let fit_out = license.fee_major
+            + rig.fee_major
+            + rig.deposit_major
+            + stores_first * sells(ceres, "provisions")
+            + fuel_first * sells(ceres, "propellant");
+        assert_eq!(fit_out, 9_200);
+        tells("quest.guide_08_preflight", "about 9,200 cr");
+        tells("quest.guide_08_preflight", "5,000 cr of that is a deposit");
+        assert_eq!(rig.deposit_major, 5_000);
         // Berths and small dues for a week of the game.
         let dues = 7 * crate::port::berth::BERTH_CR_PER_DAY;
         let share = |good: &str, price: u64, quantity: u64| {
