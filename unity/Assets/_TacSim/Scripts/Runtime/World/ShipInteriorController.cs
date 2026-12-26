@@ -69,7 +69,13 @@ namespace TacSim.World
         private readonly Dictionary<string, WorldBillboard> _crewBillboards = new Dictionary<string, WorldBillboard>(StringComparer.Ordinal);
         private readonly List<BridgeHoloMarker> _holoClickNodes = new List<BridgeHoloMarker>();
         private Transform _crewActorsContainer;
-        private string _crewActorsCompartmentId;
+        /// <summary>The compartment that each figure stands in, and the door it walks through first when it changed.</summary>
+        private readonly Dictionary<string, string> _crewRooms = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Vector3> _crewVia = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+
+        /// <summary>Who is in the compartments beside the player's own. Their figures stand there, and nothing can be done with them.</summary>
+        public IReadOnlyList<MushRoomView> NextPeople { get; set; } = Array.Empty<MushRoomView>();
+
         private Transform _holotankBlipsRoot;
         private Transform _holotankTacticalOverlayRoot;
         private Transform _holotankCombatVfxRoot;
@@ -256,7 +262,7 @@ namespace TacSim.World
         {
             ClearCrewActors();
             ClearRemoteAvatars();
-            _crewActorsCompartmentId = null;
+            NextPeople = Array.Empty<MushRoomView>();
             ActiveCompartmentId = "airlock";
             _holoHullWrecked = false;
             _lastHolotankFeed = null;
@@ -362,12 +368,7 @@ namespace TacSim.World
             }
             _gaugeDisplays.Clear();
             _gaugeLines.Clear();
-            _crewActors.Clear();
-            _crewSpawners.Clear();
-            _crewDisplayNames.Clear();
-            _crewTargetPositions.Clear();
-            _crewBillboards.Clear();
-            _crewActorsCompartmentId = null;
+            ClearCrewActors();
 
             transform.position = ShipInteriorWorldOrigin;
 
@@ -1508,6 +1509,11 @@ namespace TacSim.World
                     continue;
 
                 Vector3 curPos = actorGo.transform.position;
+                if (_crewVia.TryGetValue(kv.Key, out Vector3 door))
+                {
+                    if ((door - curPos).magnitude > 0.02f) targetPos = door;
+                    else _crewVia.Remove(kv.Key);
+                }
                 Vector3 delta = targetPos - curPos;
                 float dist = delta.magnitude;
                 _crewSpawners.TryGetValue(kv.Key, out var spawner);
@@ -1761,7 +1767,22 @@ namespace TacSim.World
             _crewSpawners.Clear();
             _crewDisplayNames.Clear();
             _crewTargetPositions.Clear();
+            _crewRooms.Clear();
+            _crewVia.Clear();
             _crewBillboards.Clear();
+        }
+
+        /// <summary>The middle of the door that joins two compartments of one deck, at the floor.</summary>
+        private bool TryGetDoorBetween(string from, ShipCompartmentDef to, out Vector3 door)
+        {
+            door = default;
+            if (!TryGetCompartmentDef(from, out var comp) || Mathf.Abs(comp.LocalCenter.y - to.LocalCenter.y) >= 0.5f ||
+                FindExitPath(comp.Id, to.Id).Count != 1)
+                return false;
+            door = ComputeCompartmentBoundaryMidpoint(comp, to, out _, out _);
+            door.y = to.LocalCenter.y - to.LocalSize.y * 0.5f;
+            door += ShipInteriorWorldOrigin;
+            return true;
         }
 
         private void SyncCompartmentOccupants(MushRoomView rv, string selfActorId, string compartmentId)
@@ -1775,99 +1796,127 @@ namespace TacSim.World
                 _crewActorsContainer.SetParent(transform, false);
             }
 
-            if (!string.Equals(_crewActorsCompartmentId, comp.Id, StringComparison.Ordinal))
-            {
-                ClearCrewActors();
-                _crewActorsCompartmentId = comp.Id;
-            }
-
             bool hasAuthoritativeTyping = rv.ThingIds.Count > 0 || rv.PlayerIds.Count > 0 || rv.NpcIds.Count > 0;
             var seenIds = new HashSet<string>(StringComparer.Ordinal);
-            int slotIdx = 0;
+            int nextActors = 0;
 
-            for (int i = 0; i < rv.Contents.Count; i++)
+            // The people of one compartment. The spot of each goes by the order of the list, as in the station.
+            void Draw(MushRoomView view, ShipCompartmentDef there, bool own)
             {
-                var item = rv.Contents[i];
-                if (string.IsNullOrEmpty(item.Id)) continue;
-                if (!string.IsNullOrEmpty(selfActorId) && item.Id == selfActorId) continue;
-                if (rv.DormantNpcIds.Contains(item.Id) || rv.ThingIds.Contains(item.Id)) continue;
-
-                bool isPlayer = rv.PlayerIds.Contains(item.Id);
-                bool isNpc = rv.NpcIds.Contains(item.Id);
-                if (!isPlayer && !isNpc)
+                int slotIdx = 0;
+                for (int i = 0; i < view.Contents.Count; i++)
                 {
-                    if (hasAuthoritativeTyping || LooksLikeShipFixture(item.Name))
+                    var item = view.Contents[i];
+                    if (string.IsNullOrEmpty(item.Id)) continue;
+                    if (!string.IsNullOrEmpty(selfActorId) && item.Id == selfActorId) continue;
+                    if (!own && (seenIds.Contains(item.Id) || !(view.NpcIds.Contains(item.Id) || view.PlayerIds.Contains(item.Id)))) continue;
+                    if (view.DormantNpcIds.Contains(item.Id) || view.ThingIds.Contains(item.Id)) continue;
+
+                    bool isPlayer = view.PlayerIds.Contains(item.Id);
+                    bool isNpc = view.NpcIds.Contains(item.Id);
+                    if (!isPlayer && !isNpc)
+                    {
+                        if (hasAuthoritativeTyping || LooksLikeShipFixture(item.Name))
+                            continue;
+                    }
+
+                    if (own ? slotIdx >= 32 : nextActors >= StationWorldController.MaxNextRoomActors)
+                        break;
+                    if (!own) nextActors++;
+
+                    seenIds.Add(item.Id);
+                    Vector3 targetPos = ComputeCrewStandSpot(there, slotIdx);
+                    slotIdx++;
+                    _crewTargetPositions[item.Id] = targetPos;
+
+                    Vector3 minW = ShipInteriorWorldOrigin + there.LocalCenter - there.LocalSize * 0.5f;
+                    Vector3 maxW = ShipInteriorWorldOrigin + there.LocalCenter + there.LocalSize * 0.5f;
+                    if (_crewActors.TryGetValue(item.Id, out var existingGo) && existingGo != null)
+                    {
+                        existingGo.GetComponent<WorldInteractable>().enabled = own;
+                        string from = _crewRooms[item.Id];
+                        if (from == there.Id) continue;
+                        _crewRooms[item.Id] = there.Id;
+                        _crewBillboards[item.Id].SetRoomSafeBounds(minW.x, maxW.x, minW.z, maxW.z, wallMarginM: 1.05f);
+                        if (TryGetDoorBetween(from, there, out Vector3 door))
+                        {
+                            _crewVia[item.Id] = door;
+                        }
+                        else
+                        {
+                            _crewVia.Remove(item.Id);
+                            existingGo.transform.position = targetPos;
+                        }
                         continue;
+                    }
+
+                    var actorGo = new GameObject($"ShipActor_{item.Id}_{item.Name}");
+                    actorGo.transform.SetParent(_crewActorsContainer, true);
+                    actorGo.transform.position = targetPos;
+
+                    Vector3 compFloorWorld = ShipInteriorWorldOrigin + new Vector3(there.LocalCenter.x, targetPos.y - ShipInteriorWorldOrigin.y, there.LocalCenter.z);
+                    Vector3 toCenter = compFloorWorld - targetPos;
+                    toCenter.y = 0f;
+                    actorGo.transform.rotation = toCenter.sqrMagnitude > 0.01f
+                        ? Quaternion.LookRotation(toCenter.normalized, Vector3.up)
+                        : Quaternion.Euler(0f, 180f, 0f);
+
+                    var cap = actorGo.AddComponent<CapsuleCollider>();
+                    cap.height = 1.8f;
+                    cap.radius = 0.36f;
+                    cap.center = new Vector3(0f, 0.9f, 0f);
+
+                    var spawner = actorGo.AddComponent<CharacterVisualSpawner>();
+                    bool isMale = TacSimContentLoader.InferIsMale(item.Name, null);
+                    TacSimAvatarProfile remoteAvatar = null;
+                    if (!isNpc && !string.IsNullOrEmpty(item.Id))
+                        _remotePlayerAvatars.TryGetValue(item.Id, out remoteAvatar);
+                    spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale, remoteAvatar: remoteAvatar);
+
+                    var bbGo = new GameObject("Billboard");
+                    bbGo.transform.SetParent(actorGo.transform, false);
+                    bbGo.transform.localPosition = new Vector3(0f, 2.04f, 0f);
+                    var bb = bbGo.AddComponent<WorldBillboard>();
+                    bb.AnchorLocalY = 2.04f;
+                    bb.SetRoomSafeBounds(minW.x, maxW.x, minW.z, maxW.z, wallMarginM: 1.05f);
+
+                    string safeActorName = MushProtocol.EscapeUnityRichText(item.Name);
+                    string roleBadge = isNpc ? "<color=#88CCFF>[CREW / NPC]</color>" : "<color=#66EEAA>[CREW]</color>";
+                    bb.NameplateText = CreateCrewBillboardTmp(bbGo.transform, "Nameplate", Vector3.zero, $"{safeActorName}\n<size=68%>{roleBadge}</size>", 1.26f, Color.white, allowRichText: true);
+                    bb.NameplateText.rectTransform.sizeDelta = new Vector2(2.40f, 0.56f);
+
+                    bb.SpeechBubbleText = CreateCrewBillboardTmp(bbGo.transform, "SpeechBubble", new Vector3(0f, 0.32f, 0f), string.Empty, 1.02f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
+                    bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
+                    bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.35f, 2.00f);
+                    bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
+                    bb.SpeechBubbleText.gameObject.SetActive(false);
+
+                    var wi = actorGo.AddComponent<WorldInteractable>();
+                    wi.kind = InteractableKind.NpcActor;
+                    wi.isRemotePlayer = !isNpc;
+                    wi.actorId = item.Id ?? string.Empty;
+                    wi.promptTitle = $"Talk to {safeActorName}";
+                    wi.promptSubtitle = isNpc ? "Speak with crew member" : "Speak with co-op shipmate";
+                    wi.commandOrKey = MushProtocol.TryValidateSafeKeywordOrName(item.Name, out string safeCrewName) ? safeCrewName : string.Empty;
+                    wi.maxInteractDistance = 3.8f;
+                    wi.OnInteracted = target => OnInteractableTriggered?.Invoke(target);
+                    wi.enabled = own;
+
+                    _crewActors[item.Id] = actorGo;
+                    _crewRooms[item.Id] = there.Id;
+                    _crewSpawners[item.Id] = spawner;
+                    _crewDisplayNames[item.Id] = item.Name ?? string.Empty;
+                    _crewBillboards[item.Id] = bb;
                 }
+            }
 
-                if (slotIdx >= 32)
-                    break;
-
-                seenIds.Add(item.Id);
-                Vector3 targetPos = ComputeCrewStandSpot(comp, slotIdx);
-                slotIdx++;
-                _crewTargetPositions[item.Id] = targetPos;
-
-                if (_crewActors.TryGetValue(item.Id, out var existingGo) && existingGo != null)
-                    continue;
-
-                var actorGo = new GameObject($"ShipActor_{item.Id}_{item.Name}");
-                actorGo.transform.SetParent(_crewActorsContainer, true);
-                actorGo.transform.position = targetPos;
-
-                Vector3 compFloorWorld = ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x, targetPos.y - ShipInteriorWorldOrigin.y, comp.LocalCenter.z);
-                Vector3 toCenter = compFloorWorld - targetPos;
-                toCenter.y = 0f;
-                actorGo.transform.rotation = toCenter.sqrMagnitude > 0.01f
-                    ? Quaternion.LookRotation(toCenter.normalized, Vector3.up)
-                    : Quaternion.Euler(0f, 180f, 0f);
-
-                var cap = actorGo.AddComponent<CapsuleCollider>();
-                cap.height = 1.8f;
-                cap.radius = 0.36f;
-                cap.center = new Vector3(0f, 0.9f, 0f);
-
-                var spawner = actorGo.AddComponent<CharacterVisualSpawner>();
-                bool isMale = TacSimContentLoader.InferIsMale(item.Name, null);
-                TacSimAvatarProfile remoteAvatar = null;
-                if (!isNpc && !string.IsNullOrEmpty(item.Id))
-                    _remotePlayerAvatars.TryGetValue(item.Id, out remoteAvatar);
-                spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale, remoteAvatar: remoteAvatar);
-
-                var bbGo = new GameObject("Billboard");
-                bbGo.transform.SetParent(actorGo.transform, false);
-                bbGo.transform.localPosition = new Vector3(0f, 2.04f, 0f);
-                var bb = bbGo.AddComponent<WorldBillboard>();
-                bb.AnchorLocalY = 2.04f;
-                Vector3 minW = ShipInteriorWorldOrigin + comp.LocalCenter - comp.LocalSize * 0.5f;
-                Vector3 maxW = ShipInteriorWorldOrigin + comp.LocalCenter + comp.LocalSize * 0.5f;
-                bb.SetRoomSafeBounds(minW.x, maxW.x, minW.z, maxW.z, wallMarginM: 1.05f);
-
-                string safeActorName = MushProtocol.EscapeUnityRichText(item.Name);
-                string roleBadge = isNpc ? "<color=#88CCFF>[CREW / NPC]</color>" : "<color=#66EEAA>[CREW]</color>";
-                bb.NameplateText = CreateCrewBillboardTmp(bbGo.transform, "Nameplate", Vector3.zero, $"{safeActorName}\n<size=68%>{roleBadge}</size>", 1.26f, Color.white, allowRichText: true);
-                bb.NameplateText.rectTransform.sizeDelta = new Vector2(2.40f, 0.56f);
-
-                bb.SpeechBubbleText = CreateCrewBillboardTmp(bbGo.transform, "SpeechBubble", new Vector3(0f, 0.32f, 0f), string.Empty, 1.02f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
-                bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
-                bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.35f, 2.00f);
-                bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
-                bb.SpeechBubbleText.gameObject.SetActive(false);
-
-                var wi = actorGo.AddComponent<WorldInteractable>();
-                wi.kind = InteractableKind.NpcActor;
-                wi.isRemotePlayer = !isNpc;
-                wi.actorId = item.Id ?? string.Empty;
-                wi.promptTitle = $"Talk to {safeActorName}";
-                wi.promptSubtitle = isNpc ? "Speak with crew member" : "Speak with co-op shipmate";
-                wi.commandOrKey = MushProtocol.TryValidateSafeKeywordOrName(item.Name, out string safeCrewName) ? safeCrewName : string.Empty;
-                wi.maxInteractDistance = 3.8f;
-                wi.OnInteracted = target => OnInteractableTriggered?.Invoke(target);
-
-                _crewActors[item.Id] = actorGo;
-                _crewSpawners[item.Id] = spawner;
-                _crewDisplayNames[item.Id] = item.Name ?? string.Empty;
-                _crewBillboards[item.Id] = bb;
+            Draw(rv, comp, own: true);
+            foreach (var next in NextPeople)
+            {
+                // Aboard a row has no pack.
+                if (string.IsNullOrEmpty(next.Atlas?.Pack) && !string.IsNullOrEmpty(next.Atlas?.Entry) &&
+                    TryGetCompartmentDef(next.Atlas.Entry, out var beside) && beside != comp)
+                    Draw(next, beside, own: false);
             }
 
             if (_crewActors.Count > seenIds.Count)
@@ -1890,6 +1939,8 @@ namespace TacSim.World
                     _crewSpawners.Remove(depId);
                     _crewDisplayNames.Remove(depId);
                     _crewTargetPositions.Remove(depId);
+                    _crewRooms.Remove(depId);
+                    _crewVia.Remove(depId);
                     _crewBillboards.Remove(depId);
                 }
             }
@@ -2032,6 +2083,8 @@ namespace TacSim.World
         public void ApplyRemoteAvatar(string actorId, TacSimAvatarProfile profile)
         {
             if (string.IsNullOrWhiteSpace(actorId)) return;
+            // As in the station: to build the same figure anew is a flash.
+            if (profile == null && !_remotePlayerAvatars.ContainsKey(actorId)) return;
             if (profile != null)
                 _remotePlayerAvatars[actorId] = profile.Clone();
             else

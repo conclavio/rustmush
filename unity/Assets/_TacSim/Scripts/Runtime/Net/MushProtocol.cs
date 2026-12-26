@@ -327,6 +327,8 @@ namespace TacSim.Net
         public HashSet<string> ThingIds = new HashSet<string>(StringComparer.Ordinal);
         public string WeatherLine;
         public JsonNode RawAmbient;
+        /// <summary>The saved looks by player, on a row of the next rooms alone. A player who is missing has none.</summary>
+        public Dictionary<string, string> Looks;
     }
 
     public sealed class MushNarrativeEvent
@@ -977,6 +979,50 @@ namespace TacSim.Net
             }
             return false;
         }
+
+        /// <summary>
+        /// The rooms beside the player's own in a `tacsim.people` frame, with whom the player sees there. These people
+        /// are not present: nobody can talk to them. The place of a room is in `Atlas`, and aboard it has no pack.
+        /// </summary>
+        public static List<MushRoomView> ParseNextRooms(JsonNode data)
+        {
+            var rooms = new List<MushRoomView>();
+            var arr = data?["next"].AsArray();
+            if (arr == null) return rooms;
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var row = arr[i];
+                if (!row.IsObject) continue;
+                var room = new MushRoomView
+                {
+                    Id = row.Str("room_id", string.Empty),
+                    Name = row.Str("name", string.Empty),
+                    Atlas = new AtlasRoomAmbient { Pack = row.Str("pack", string.Empty), Entry = row.Str("entry", string.Empty) },
+                    Looks = new Dictionary<string, string>(StringComparer.Ordinal)
+                };
+                ReadContents(row["contents"], room.Contents);
+                ReadOccupants(row["occupants"], room);
+                var looks = row["looks"].AsObject();
+                if (looks != null)
+                {
+                    foreach (var kv in looks)
+                        room.Looks[kv.Key] = kv.Value.AsString(string.Empty);
+                }
+                rooms.Add(room);
+            }
+            return rooms;
+        }
+
+        /// <summary>The room that the player has just left, as a row of the next rooms.</summary>
+        public static MushRoomView AsNextRoom(MushRoomView view) => new MushRoomView
+        {
+            Id = view.Id,
+            Name = view.Name,
+            Atlas = string.IsNullOrEmpty(view.TacSim?.HullId) ? view.Atlas : new AtlasRoomAmbient { Entry = view.TacSim.RoomTemplateId },
+            Contents = view.Contents,
+            NpcIds = view.NpcIds,
+            PlayerIds = view.PlayerIds
+        };
 
         /// <summary>The `marks` of a `tacsim.marks` frame: who has something for the player in its `room_id`.</summary>
         public static List<MushNpcQuestMarker> ParseQuestMarkers(JsonNode arrNode)

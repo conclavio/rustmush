@@ -67,7 +67,12 @@ namespace TacSim.World
         private bool _step6RigRecoveryBlocked;
         private readonly List<TacSimDockedHullRef> _lastBerthTradeHulls = new List<TacSimDockedHullRef>();
         private bool _hasAuthoritativeBerthHulls;
-        private string _spawnedActorsRoomEntry;
+        /// <summary>The room that each figure stands in, and the door it walks through first when it changed rooms.</summary>
+        private readonly Dictionary<string, string> _actorRooms = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Vector3> _actorVia = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+
+        /// <summary>Who is in the rooms beside the player's own. Their figures stand there, and nothing can be done with them.</summary>
+        public IReadOnlyList<MushRoomView> NextPeople { get; set; } = Array.Empty<MushRoomView>();
 
         public int ActiveQuestMarkerCount => _actorQuestMarkers.Count;
 
@@ -168,6 +173,8 @@ namespace TacSim.World
         public const int MaxViewingStanchions = 64;
         public const int MaxWallSlotScanSteps = 512;
         public const int MaxSpawnedRoomActors = 64;
+        /// <summary>For all the next rooms together.</summary>
+        public const int MaxNextRoomActors = 32;
         public const int MaxMooredCradleHulls = 16;
 
         // Shift atlas coordinates near Unity origin (0, y, 0) for crisp float precision across any port pack
@@ -565,12 +572,7 @@ namespace TacSim.World
             _roomLights.Clear();
             _roomBoards.Clear();
             _roomBoardLines.Clear();
-            _spawnedActors.Clear();
-            _actorSpawners.Clear();
-            _actorDisplayNames.Clear();
-            _actorTargetPositions.Clear();
-            _actorBillboards.Clear();
-            _spawnedActorsRoomEntry = null;
+            ClearAllSpawnedActors();
             _berthDrones.Clear();
             _exteriorTraffic.Clear();
             _viewPlanets.Clear();
@@ -2417,6 +2419,11 @@ namespace TacSim.World
                     continue;
 
                 Vector3 curPos = actorGo.transform.position;
+                if (_actorVia.TryGetValue(kv.Key, out Vector3 door))
+                {
+                    if ((door - curPos).magnitude > 0.02f) targetPos = door;
+                    else _actorVia.Remove(kv.Key);
+                }
                 Vector3 delta = targetPos - curPos;
                 float dist = delta.magnitude;
                 _actorSpawners.TryGetValue(kv.Key, out var spawner);
@@ -2678,6 +2685,8 @@ namespace TacSim.World
                 int extraQuests = Math.Max(0, Math.Max(distinctKeys.Count, reportedQuests) - 1);
 
                 var wi = actorGo.GetComponent<WorldInteractable>();
+                // Somebody in a next room has no mark, whatever the name.
+                if (wi != null && !wi.enabled) marker = null;
                 string rawActorName = dispName;
                 string safeActorName = MushProtocol.EscapeUnityRichText(rawActorName);
 
@@ -2788,7 +2797,7 @@ namespace TacSim.World
             ClearRemoteAvatars();
             _lastQuestMarkers = null;
             _step6RigRecoveryBlocked = false;
-            _spawnedActorsRoomEntry = null;
+            NextPeople = Array.Empty<MushRoomView>();
             _lastBerthTradeHulls.Clear();
             _hasAuthoritativeBerthHulls = false;
             _roomBoardLines.Clear();
@@ -3004,6 +3013,8 @@ namespace TacSim.World
         public void ApplyRemoteAvatar(string actorId, TacSimAvatarProfile profile)
         {
             if (string.IsNullOrWhiteSpace(actorId)) return;
+            // The server says "no look" again with each step. To build the same figure anew is a flash.
+            if (profile == null && !_remotePlayerAvatars.ContainsKey(actorId)) return;
             if (profile != null)
                 _remotePlayerAvatars[actorId] = profile.Clone();
             else
@@ -3096,9 +3107,31 @@ namespace TacSim.World
             _actorSpawners.Clear();
             _actorDisplayNames.Clear();
             _actorTargetPositions.Clear();
+            _actorRooms.Clear();
+            _actorVia.Clear();
             _actorBillboards.Clear();
             _actorQuestMarkers.Clear();
             _actorQuestMarkerStates.Clear();
+        }
+
+        /// <summary>The middle of the door that joins two rooms, at the floor.</summary>
+        private bool TryGetDoorBetween(string a, string b, out Vector3 door)
+        {
+            bool Joins(AtlasExitDef exit) => (exit.FromRoom == a && exit.ToRoom == b) || (exit.FromRoom == b && exit.ToRoom == a);
+            foreach (var (floor, yWall, centerX, exit) in _builtHorizontalDoors)
+            {
+                if (!Joins(exit)) continue;
+                door = AtlasToUnity(centerX, Pack.GetFloorElevationY(floor), yWall);
+                return true;
+            }
+            foreach (var (floor, xWall, centerY, exit) in _builtVerticalDoors)
+            {
+                if (!Joins(exit)) continue;
+                door = AtlasToUnity(xWall, Pack.GetFloorElevationY(floor), centerY);
+                return true;
+            }
+            door = default;
+            return false;
         }
 
         private void SyncRoomOccupants(MushRoomView rv, string selfActorId, string targetRoomEntry)
@@ -3112,12 +3145,6 @@ namespace TacSim.World
                     ClearAllSpawnedActors();
                     return;
                 }
-            }
-
-            if (!string.Equals(_spawnedActorsRoomEntry, lookupEntry, StringComparison.Ordinal))
-            {
-                ClearAllSpawnedActors();
-                _spawnedActorsRoomEntry = lookupEntry;
             }
 
             bool isBerthGallery = lookupEntry.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -3169,124 +3196,163 @@ namespace TacSim.World
             }
 
             bool hasAuthoritativeThingTyping = rv.ThingIds.Count > 0 || rv.PlayerIds.Count > 0;
-            float elev = Pack.GetFloorElevationY(room.FloorIndex);
             var seenActorIds = new HashSet<string>(StringComparer.Ordinal);
-            int actorIdx = 0;
-            for (int i = 0; i < rv.Contents.Count; i++)
+            int nextActors = 0;
+
+            // The people of one room. The spot of each goes by the order of the list, so it is the same when the player
+            // comes into the room.
+            void Draw(MushRoomView view, AtlasRoomDef there, bool own)
             {
-                var item = rv.Contents[i];
-                if (!string.IsNullOrEmpty(selfActorId) && item.Id == selfActorId)
-                    continue;
-
-                if (rv.DormantNpcIds.Contains(item.Id))
-                    continue;
-
-                var seedNpc = Pack.FindSeedNpcByName(item.Name);
-                if (seedNpc != null && !seedNpc.Enabled)
-                    continue;
-
-                bool isNpc = rv.NpcIds.Contains(item.Id) || (seedNpc != null && seedNpc.Enabled);
-                bool isExplicitThing = rv.ThingIds.Contains(item.Id);
-                bool isExplicitPlayer = rv.PlayerIds.Contains(item.Id);
-                bool isDockedShip = !isNpc && !isExplicitPlayer && (
-                    dockedHullIds.Contains(item.Id) ||
-                    dockedHullNames.Contains(item.Name) ||
-                    (rv.TacSim != null && !string.IsNullOrEmpty(rv.TacSim.OwnHull) && item.Id == rv.TacSim.OwnHull) ||
-                    LooksLikeShipOrVehicleThing(item.Name));
-
-                if (isDockedShip)
+                float elev = Pack.GetFloorElevationY(there.FloorIndex);
+                int actorIdx = 0;
+                for (int i = 0; i < view.Contents.Count; i++)
                 {
-                    if (isBerthGallery && mooredLabelsForCradles.Count < MaxMooredCradleHulls)
+                    var item = view.Contents[i];
+                    if (!string.IsNullOrEmpty(selfActorId) && item.Id == selfActorId)
+                        continue;
+                    if (!own && (seenActorIds.Contains(item.Id) || !(view.NpcIds.Contains(item.Id) || view.PlayerIds.Contains(item.Id))))
+                        continue;
+
+                    if (view.DormantNpcIds.Contains(item.Id))
+                        continue;
+
+                    var seedNpc = Pack.FindSeedNpcByName(item.Name);
+                    if (seedNpc != null && !seedNpc.Enabled)
+                        continue;
+
+                    bool isNpc = view.NpcIds.Contains(item.Id) || (seedNpc != null && seedNpc.Enabled);
+                    bool isExplicitThing = view.ThingIds.Contains(item.Id);
+                    bool isExplicitPlayer = view.PlayerIds.Contains(item.Id);
+                    bool isDockedShip = !isNpc && !isExplicitPlayer && (
+                        dockedHullIds.Contains(item.Id) ||
+                        dockedHullNames.Contains(item.Name) ||
+                        (view.TacSim != null && !string.IsNullOrEmpty(view.TacSim.OwnHull) && item.Id == view.TacSim.OwnHull) ||
+                        LooksLikeShipOrVehicleThing(item.Name));
+
+                    if (isDockedShip)
                     {
-                        string upper = MushProtocol.EscapeUnityRichText((item.Name ?? string.Empty).ToUpperInvariant());
-                        bool alreadyAdded = false;
-                        for (int m = 0; m < mooredLabelsForCradles.Count; m++)
+                        if (isBerthGallery && mooredLabelsForCradles.Count < MaxMooredCradleHulls)
                         {
-                            if (mooredLabelsForCradles[m].IndexOf(upper, StringComparison.OrdinalIgnoreCase) >= 0)
+                            string upper = MushProtocol.EscapeUnityRichText((item.Name ?? string.Empty).ToUpperInvariant());
+                            bool alreadyAdded = false;
+                            for (int m = 0; m < mooredLabelsForCradles.Count; m++)
                             {
-                                alreadyAdded = true;
-                                break;
+                                if (mooredLabelsForCradles[m].IndexOf(upper, StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    alreadyAdded = true;
+                                    break;
+                                }
                             }
+                            if (!alreadyAdded)
+                                mooredLabelsForCradles.Add($"CRADLE {mooredLabelsForCradles.Count + 1:D2} — {upper}");
                         }
-                        if (!alreadyAdded)
-                            mooredLabelsForCradles.Add($"CRADLE {mooredLabelsForCradles.Count + 1:D2} — {upper}");
+                        continue;
                     }
-                    continue;
+
+                    // Never spawn inanimate Things (sim pods, selector consoles, hulls, plaques) as humanoid avatars!
+                    if (isExplicitThing)
+                        continue;
+                    if (!isNpc && !isExplicitPlayer && (hasAuthoritativeThingTyping || isBerthGallery || LooksLikeStaticRoomThing(item.Name, there)))
+                        continue;
+
+                    if (own ? actorIdx >= MaxSpawnedRoomActors : nextActors >= MaxNextRoomActors)
+                        break;
+                    if (!own) nextActors++;
+
+                    seenActorIds.Add(item.Id);
+                    Vector3 pos = ComputeNpcStandSpot(there, elev, actorIdx);
+                    actorIdx++;
+                    _actorTargetPositions[item.Id] = pos;
+
+                    Vector3 roomMinW = AtlasToUnity(there.MinX, elev, there.MinY);
+                    Vector3 roomMaxW = AtlasToUnity(there.MaxX, elev, there.MaxY);
+
+                    // Reuse the existing GameObject of whoever is still in view, so `look` / `RoomView` updates
+                    // never destroy/recreate characters, flash T-poses, or drop active speech bubbles!
+                    if (_spawnedActors.TryGetValue(item.Id, out var existingGo) && existingGo != null)
+                    {
+                        existingGo.GetComponent<WorldInteractable>().enabled = own;
+                        string from = _actorRooms[item.Id];
+                        if (from == there.EntryId) continue;
+                        _actorRooms[item.Id] = there.EntryId;
+                        _actorBillboards[item.Id].SetRoomSafeBounds(roomMinW.x, roomMaxW.x, roomMinW.z, roomMaxW.z, wallMarginM: 1.50f);
+                        if (TryGetDoorBetween(from, there.EntryId, out Vector3 door))
+                        {
+                            _actorVia[item.Id] = door;
+                        }
+                        else
+                        {
+                            _actorVia.Remove(item.Id);
+                            existingGo.transform.position = pos;
+                        }
+                        continue;
+                    }
+
+                    var npcGo = new GameObject($"Actor_{item.Id}_{item.Name}");
+                    npcGo.transform.SetParent(_actorsContainer, false);
+                    npcGo.transform.position = pos;
+                    npcGo.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+
+                    var cap = npcGo.AddComponent<CapsuleCollider>();
+                    cap.height = 1.8f;
+                    cap.radius = 0.38f;
+                    cap.center = new Vector3(0f, 0.9f, 0f);
+
+                    var spawner = npcGo.AddComponent<CharacterVisualSpawner>();
+                    bool isMale = seedNpc != null ? seedNpc.IsMale : TacSimContentLoader.InferIsMale(item.Name, null);
+                    TacSimAvatarProfile remoteAvatar = null;
+                    if (!isNpc && !string.IsNullOrEmpty(item.Id))
+                        _remotePlayerAvatars.TryGetValue(item.Id, out remoteAvatar);
+                    spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale, remoteAvatar: remoteAvatar);
+
+                    var bbGo = new GameObject("Billboard");
+                    bbGo.transform.SetParent(npcGo.transform, false);
+                    bbGo.transform.localPosition = new Vector3(0f, 2.08f, 0f);
+                    var bb = bbGo.AddComponent<WorldBillboard>();
+                    bb.AnchorLocalY = 2.08f;
+                    bb.SetRoomSafeBounds(roomMinW.x, roomMaxW.x, roomMinW.z, roomMaxW.z, wallMarginM: 1.50f);
+
+                    string safeActorName = MushProtocol.EscapeUnityRichText(item.Name);
+                    bb.NameplateText = CreateTmp3D(bbGo.transform, "Nameplate", Vector3.zero, isNpc ? $"{safeActorName}\n<size=68%><color=#88CCFF>[NPC]</color></size>" : safeActorName, 1.32f, Color.white, allowRichText: isNpc);
+                    bb.NameplateText.rectTransform.sizeDelta = new Vector2(2.60f, 0.58f);
+
+                    // Bottom-anchored compact speech bubble so multi-line dialogue grows UPWARD above the nameplate without clipping into walls!
+                    bb.SpeechBubbleText = CreateTmp3D(bbGo.transform, "SpeechBubble", new Vector3(0f, 0.34f, 0f), "", 1.05f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
+                    bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
+                    bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.50f, 2.20f);
+                    bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
+                    bb.SpeechBubbleText.gameObject.SetActive(false);
+
+                    var wi = npcGo.AddComponent<WorldInteractable>();
+                    wi.kind = InteractableKind.NpcActor;
+                    wi.isRemotePlayer = !isNpc;
+                    wi.actorId = item.Id ?? string.Empty;
+                    wi.promptTitle = $"Talk to {MushProtocol.EscapeUnityRichText(item.Name)}";
+                    wi.promptSubtitle = isNpc
+                        ? (!string.IsNullOrEmpty(seedNpc?.ShortDesc) ? seedNpc.ShortDesc : "Speak in-character or ask about the port")
+                        : "Greet pilot";
+                    wi.detailBody = seedNpc?.ShortDesc ?? string.Empty;
+                    wi.commandOrKey = MushProtocol.TryValidateSafeKeywordOrName(item.Name, out string safeNpcName) ? safeNpcName : string.Empty;
+                    wi.maxInteractDistance = 4.2f;
+                    wi.OnInteracted = target => OnInteractableTriggered?.Invoke(target);
+                    // Focus, click, Tab and [E] pass over it until the player is in the room.
+                    wi.enabled = own;
+
+                    _spawnedActors[item.Id] = npcGo;
+                    _actorRooms[item.Id] = there.EntryId;
+                    _actorSpawners[item.Id] = spawner;
+                    _actorDisplayNames[item.Id] = item.Name ?? string.Empty;
+                    _actorBillboards[item.Id] = bb;
                 }
+            }
 
-                // Never spawn inanimate Things (sim pods, selector consoles, hulls, plaques) as humanoid avatars!
-                if (isExplicitThing)
-                    continue;
-                if (!isNpc && !isExplicitPlayer && (hasAuthoritativeThingTyping || isBerthGallery || LooksLikeStaticRoomThing(item.Name, room)))
-                    continue;
-
-                if (actorIdx >= MaxSpawnedRoomActors)
-                    break;
-
-                seenActorIds.Add(item.Id);
-                Vector3 pos = ComputeNpcStandSpot(room, elev, actorIdx);
-                actorIdx++;
-                _actorTargetPositions[item.Id] = pos;
-
-                // Reuse existing GameObject when still present in this room so `look` / `RoomView` updates
-                // never destroy/recreate characters, flash T-poses, or drop active speech bubbles!
-                if (_spawnedActors.TryGetValue(item.Id, out var existingGo) && existingGo != null)
-                    continue;
-
-                var npcGo = new GameObject($"Actor_{item.Id}_{item.Name}");
-                npcGo.transform.SetParent(_actorsContainer, false);
-                npcGo.transform.position = pos;
-                npcGo.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
-
-                var cap = npcGo.AddComponent<CapsuleCollider>();
-                cap.height = 1.8f;
-                cap.radius = 0.38f;
-                cap.center = new Vector3(0f, 0.9f, 0f);
-
-                var spawner = npcGo.AddComponent<CharacterVisualSpawner>();
-                bool isMale = seedNpc != null ? seedNpc.IsMale : TacSimContentLoader.InferIsMale(item.Name, null);
-                TacSimAvatarProfile remoteAvatar = null;
-                if (!isNpc && !string.IsNullOrEmpty(item.Id))
-                    _remotePlayerAvatars.TryGetValue(item.Id, out remoteAvatar);
-                spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale, remoteAvatar: remoteAvatar);
-
-                var bbGo = new GameObject("Billboard");
-                bbGo.transform.SetParent(npcGo.transform, false);
-                bbGo.transform.localPosition = new Vector3(0f, 2.08f, 0f);
-                var bb = bbGo.AddComponent<WorldBillboard>();
-                bb.AnchorLocalY = 2.08f;
-                Vector3 roomMinW = AtlasToUnity(room.MinX, elev, room.MinY);
-                Vector3 roomMaxW = AtlasToUnity(room.MaxX, elev, room.MaxY);
-                bb.SetRoomSafeBounds(roomMinW.x, roomMaxW.x, roomMinW.z, roomMaxW.z, wallMarginM: 1.50f);
-
-                string safeActorName = MushProtocol.EscapeUnityRichText(item.Name);
-                bb.NameplateText = CreateTmp3D(bbGo.transform, "Nameplate", Vector3.zero, isNpc ? $"{safeActorName}\n<size=68%><color=#88CCFF>[NPC]</color></size>" : safeActorName, 1.32f, Color.white, allowRichText: isNpc);
-                bb.NameplateText.rectTransform.sizeDelta = new Vector2(2.60f, 0.58f);
-
-                // Bottom-anchored compact speech bubble so multi-line dialogue grows UPWARD above the nameplate without clipping into walls!
-                bb.SpeechBubbleText = CreateTmp3D(bbGo.transform, "SpeechBubble", new Vector3(0f, 0.34f, 0f), "", 1.05f, new Color(1f, 0.95f, 0.65f), allowRichText: false);
-                bb.SpeechBubbleText.rectTransform.pivot = new Vector2(0.5f, 0.0f);
-                bb.SpeechBubbleText.rectTransform.sizeDelta = new Vector2(2.50f, 2.20f);
-                bb.SpeechBubbleText.alignment = TextAlignmentOptions.Bottom;
-                bb.SpeechBubbleText.gameObject.SetActive(false);
-
-                var wi = npcGo.AddComponent<WorldInteractable>();
-                wi.kind = InteractableKind.NpcActor;
-                wi.isRemotePlayer = !isNpc;
-                wi.actorId = item.Id ?? string.Empty;
-                wi.promptTitle = $"Talk to {MushProtocol.EscapeUnityRichText(item.Name)}";
-                wi.promptSubtitle = isNpc
-                    ? (!string.IsNullOrEmpty(seedNpc?.ShortDesc) ? seedNpc.ShortDesc : "Speak in-character or ask about the port")
-                    : "Greet pilot";
-                wi.detailBody = seedNpc?.ShortDesc ?? string.Empty;
-                wi.commandOrKey = MushProtocol.TryValidateSafeKeywordOrName(item.Name, out string safeNpcName) ? safeNpcName : string.Empty;
-                wi.maxInteractDistance = 4.2f;
-                wi.OnInteracted = target => OnInteractableTriggered?.Invoke(target);
-
-                _spawnedActors[item.Id] = npcGo;
-                _actorSpawners[item.Id] = spawner;
-                _actorDisplayNames[item.Id] = item.Name ?? string.Empty;
-                _actorBillboards[item.Id] = bb;
+            Draw(rv, room, own: true);
+            foreach (var next in NextPeople)
+            {
+                if (string.Equals(next.Atlas?.Pack, LoadedPackId, StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrEmpty(next.Atlas.Entry) &&
+                    Pack.Rooms.TryGetValue(next.Atlas.Entry, out var beside) && beside != room)
+                    Draw(next, beside, own: false);
             }
 
             if (_spawnedActors.Count > seenActorIds.Count)
@@ -3309,6 +3375,8 @@ namespace TacSim.World
                     _actorSpawners.Remove(depId);
                     _actorDisplayNames.Remove(depId);
                     _actorTargetPositions.Remove(depId);
+                    _actorRooms.Remove(depId);
+                    _actorVia.Remove(depId);
                     _actorBillboards.Remove(depId);
                     _actorQuestMarkers.Remove(depId);
                     _actorQuestMarkerStates.Remove(depId);
