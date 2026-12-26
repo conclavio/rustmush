@@ -82,7 +82,6 @@ import {
 } from "./tacsim/space-fire";
 import { destinationsOf, type Passage, passageFor, passageShown, nextPort, showPassages } from "./tacsim/passage";
 import { portRef } from "./tacsim/reference";
-import { rigOrdered } from "./tacsim/rigDoing";
 import { estimateDestinationCargoPayout } from "./tacsim/trade";
 import { isAwayOrCleared, passageOf, voyageLine } from "./tacsim/voyageStrip";
 import { storageDel, storageGet, storageGetJson, storageSet, storageSetJson } from "./storage";
@@ -2002,8 +2001,8 @@ export class GameApp {
 
   /** The first words of an order for a rig go to the box, or a line says what the rig does instead. */
   #orderRig(line: string): void {
-    const busy = this.quests.rigBusy(line);
-    if (busy) this.toast(`Rig ${rigOrdered(line)}: ${busy}.`);
+    const busy = this.quests.rigBusyLine(line);
+    if (busy) this.toast(busy);
     else this.focusComposer(line);
   }
 

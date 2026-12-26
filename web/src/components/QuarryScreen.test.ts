@@ -969,6 +969,7 @@ describe("QuarryScreen's side pane", () => {
         },
         quests: {
           rigBusy: () => null,
+          rigBusyLine: () => null,
           rigOrder: () => ({}),
           trackedKey: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
           trackedQuest: {
@@ -2427,7 +2428,7 @@ describe("QuarryScreen's side pane", () => {
 
 describe("the quarry on the pad of a landing site", () => {
   /** The screen with `done` steps of the mining quest, a pocket of carbon some way off, and rig 1 out. */
-  function onPad(done: number, act: string | null = null, cargo: object[] = []) {
+  function onPad(done: number, act: string | null = null, cargo: object[] = [], toast = vi.fn()) {
     const quests = new QuestsStore();
     const steps = ["scan_landing_site", "sound_mineral_pocket", "mine_carbon_ore"];
     quests.applyFrame({
@@ -2436,6 +2437,7 @@ describe("the quarry on the pad of a landing site", () => {
     });
     quests.observeShip(true, { docked: true, settledPad: true, rigs: [{ slot: 1, state: "out" }] });
     const raw = fixture("site_map_other.json");
+    raw.site.addressed = 1;
     raw.site.family_word = "carbon";
     raw.site.readings = [{ target: "C117", m: 90, line: "C117", family: "carbon", grade: "rich", cell: [21, 12] }];
     raw.site.rigs = [{ slot: 1, mark: "1", cell: [12, 12], charge_pct: 84, doing: act && { kind: act, started_ic: 0, due_ic: 9 }, leg: null, line: "Rig 1: at work.", run: null, queued: null, plan: null }];
@@ -2445,7 +2447,7 @@ describe("the quarry on the pad of a landing site", () => {
     const focusComposer = vi.fn();
     const stowage = { cargoKg: 0, propellantKg: 5000, provisionsCrewDays: 10, cargoLines: cargo };
     const tacsim = { isAboardShip: true, ambient: { docked: true, settledPad: true, port: "ahuna_port" }, trade: { stowage } };
-    render(QuarryScreen, { props: { app: { quarry, quests, tacsim, focusComposer, refreshQuarry: vi.fn() } as unknown as GameApp } });
+    render(QuarryScreen, { props: { app: { quarry, quests, tacsim, focusComposer, toast, refreshQuarry: vi.fn() } as unknown as GameApp } });
     return focusComposer;
   }
   const lit = () => [...document.querySelectorAll(".sp-step.active")].map((it) => it.textContent?.trim());
@@ -2484,6 +2486,14 @@ describe("the quarry on the pad of a landing site", () => {
     expect(busy("mine")).toEqual(always);
     onPad(1, "drive");
     expect(bar().textContent).toMatch(/Scan Site\s*Driving/);
+  });
+
+  it("says what the rig does at a press on a mark of the map", () => {
+    const toast = vi.fn();
+    const focusComposer = onPad(1, "drive", [], toast);
+    document.querySelector("[data-sounding-pin]")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(toast.mock.calls).toEqual([["Rig 1: Driving."]]);
+    expect(focusComposer).not.toHaveBeenCalled();
   });
 
   it("asks for the rig before the flight home, also with ore in the hold", () => {

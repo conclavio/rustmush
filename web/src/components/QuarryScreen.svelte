@@ -850,8 +850,10 @@
   });
 
   function prefill(line: string): void {
-    // The marks on the map are no buttons that could be off.
-    if (!app.quests.rigBusy(line)) app.focusComposer(line);
+    // The marks on the map are no buttons that could be off, so a line says why.
+    const busy = app.quests.rigBusyLine(line);
+    if (busy) app.toast(busy);
+    else app.focusComposer(line);
   }
 
   /** Sends an act on a claim. The press before it named the block and the fee, so it does not wait in the input line. */

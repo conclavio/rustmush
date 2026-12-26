@@ -2374,6 +2374,12 @@ export class QuestsStore {
     return doing && isRefused(line, doing) ? busyWords(doing, this.#nowIc) : null;
   }
 
+  /** The same as a line for a mark or a key, which no button shows as off: `Rig 1: Mining, 1:10.` */
+  rigBusyLine(line: string): string | null {
+    const busy = this.rigBusy(line);
+    return busy && `Rig ${rigOrdered(line)}: ${busy}.`;
+  }
+
   /** For the button that sends this line: it is off while the server would refuse the line, and says what the rig does. */
   rigOrder(line: string | null): { disabled?: true; "data-busy"?: string } {
     const busy = line && this.rigBusy(line);
