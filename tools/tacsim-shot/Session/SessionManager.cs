@@ -42,7 +42,7 @@ public sealed class SessionManager
         foreach (string subDir in Directory.EnumerateDirectories(RootDirectory))
         {
             string folder = Path.GetFileName(subDir);
-            if (folder.StartsWith('.') || folder.Equals("extracted", StringComparison.OrdinalIgnoreCase))
+            if (folder.StartsWith('.') || IsReservedName(folder))
                 continue;
             sessions.Add(ReadSummary(subDir, folder, isRootLegacy: false));
         }
@@ -65,7 +65,7 @@ public sealed class SessionManager
 
         string folderName = baseSlug;
         int suffix = 2;
-        while (Directory.Exists(Path.Combine(RootDirectory, folderName)))
+        while (IsReservedName(folderName) || Directory.Exists(Path.Combine(RootDirectory, folderName)))
         {
             folderName = $"{baseSlug}-{suffix++}";
         }
@@ -74,6 +74,23 @@ public sealed class SessionManager
         var store = new SessionStore(dir, trimmed, description);
         store.RebuildIndex();
         return store;
+    }
+
+    /// <summary>Folders of the root that are no sessions.</summary>
+    private static bool IsReservedName(string folder) =>
+        folder.Equals("extracted", StringComparison.OrdinalIgnoreCase) ||
+        folder.Equals(SessionStore.UndoneFolderName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The folder of a session by folder name or display name, or null. Creates nothing.</summary>
+    public string? FindSession(string folderOrName)
+    {
+        foreach (string name in new[] { folderOrName, ScreenshotNamer.Slugify(folderOrName, 48) })
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            string dir = Path.GetFullPath(Path.Combine(RootDirectory, name));
+            if (Directory.Exists(dir)) return dir;
+        }
+        return null;
     }
 
     public SessionStore OpenSession(string folderOrName, string? defaultDescription = null)

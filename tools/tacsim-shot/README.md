@@ -22,26 +22,36 @@ From the repository root:
 .\scripts\tacsim-shot.ps1 --once
 
 # Inspect embedded PNG metadata chunks on any captured screenshot
-.\scripts\tacsim-shot.ps1 --inspect .\tacsim_shots\001_port-watch-arrivals_welcome-tour.png
-.\scripts\tacsim-shot.ps1 --inspect .\tacsim_shots\001_port-watch-arrivals_welcome-tour.png --chunk tacsim.panels
+$session = "$HOME\Pictures\tacsim_shots\tutorial-pass-1"
+.\scripts\tacsim-shot.ps1 --inspect $session\001_port-watch-arrivals_welcome-tour.png
+.\scripts\tacsim-shot.ps1 --inspect $session\001_port-watch-arrivals_welcome-tour.png --chunk tacsim.panels
 
 # Extract all embedded PNG chunks into standalone .json files
-.\scripts\tacsim-shot.ps1 --extract .\tacsim_shots\001_port-watch-arrivals_welcome-tour.png
+.\scripts\tacsim-shot.ps1 --extract $session\001_port-watch-arrivals_welcome-tour.png
 ```
 
 ## Studio UI Features
 
-- **Sessions**: Group screenshots into named design sessions (subfolders under `tacsim_shots/`), create new sessions with a design goal/description, and switch sessions cleanly from the top toolbar.
-- **Live Filmstrip**: Watch screenshots appear in tutorial order as you press your global hotkey while playing (`Follow latest` toggle, instant search filter, thumbnails, modal & panel badges, right-click delete/reveal/export).
+- **Sessions**: Group screenshots into named design sessions (subfolders of the root folder), create new sessions with a design goal/description, and switch sessions cleanly from the top toolbar.
+- **Live Filmstrip**: Watch screenshots appear in tutorial order as you press your global hotkey while playing (`Follow latest` toggle, instant search filter, thumbnails, modal & panel badges, right-click delete/reveal/export). Delete and undo move the PNG to the folder `undone` of the session.
 - **Preview & Overlays**: High-res preview with `Fit` / `100% Zoom` (drag-pan), plus toggles to render **OCR text boxes** and **CV-detected UI panel regions** right over the screenshot.
-- **Metadata & Client Panel Inspector**: Browse all embedded PNG `iTXt` chunks (`Overview`, `Client Panels` browser with filter & copy, `HUD State`, `Vision & OCR`, and `PNG Chunks`) and save custom **Titles & Design Notes** right back into the PNG's `tacsim.meta` chunk.
-- **Options & Hotkeys**: Interactive hotkey recorder boxes that live-rebind global capture and undo hotkeys immediately without restarting, persisted in `tacsim_shots/tacsim-shot.config.json`.
+- **Metadata & Client Panel Inspector**: Browse all embedded PNG `iTXt` chunks (`Overview`, `Client Panels` browser with filter & copy, `HUD State`, `Vision & OCR`, and `PNG Chunks`) and save custom **Titles & Design Notes** right back into the PNG's `tacsim.meta` chunk. A text that you typed but did not save is saved when another shot comes into view.
+- **Options & Hotkeys**: Interactive hotkey recorder boxes that live-rebind global capture and undo hotkeys immediately without restarting, persisted in `tacsim-shot.config.json` in the root folder. The hotkeys work only while the game or the studio is in front; other programs keep their keys.
+- **Command-line switches** such as `--no-memory` hold for one run. Only `--hotkey` is kept.
+
+## Where the Captures Are
+
+- The root folder is `%USERPROFILE%\Pictures\tacsim_shots`. Another folder that you choose in the options is remembered in `%LOCALAPPDATA%\tacsim-shot\settings.json`. `--out <dir>` wins over both, for one run.
+- Older versions kept the sessions in `tacsim_shots` of the git checkout, where a cleanup of the worktree deletes them. At the first start from such a checkout the tool copies them to the new root, compares each file, and goes on in the same session. The old folder stays as it is. A session with a name that is already taken gets a number at the end. When the copy fails, the tool goes on in the old folder and tries again at the next start.
+- One studio or daemon runs for each root folder. A second start brings the first window to the front. `--once` works beside it.
+- **To restore an undone or deleted shot**, move its PNG from `undone` back into the session folder and open the session again, or run `--rebuild-index --session <name>`. Title and note come back from the PNG. If its number was used again meanwhile, the shot goes to the end of the list. The `.json` beside it is its old manifest entry, for reference.
+- A damaged `manifest.json` is kept as `manifest.json.bad-<time>`, and the list is rebuilt from the PNG files.
 
 ## How It Works
 
 1. **Full Client-Area Window Capture (`Capture/WindowCapture.cs`)**
    - Per-Monitor V2 DPI aware so 150%/200% Windows scaling still captures native game pixels (e.g. `2560x1440`) without window borders or titlebars.
-   - Uses `PrintWindow(..., PW_RENDERFULLCONTENT)` with automatic `ScreenBitBlt` fallback for exclusive fullscreen.
+   - Uses `PrintWindow(..., PW_RENDERFULLCONTENT)` with a `ScreenBitBlt` fallback for exclusive fullscreen. The fallback copies the screen, so it is used only while the game is in front, and the shot carries a warning.
 2. **Read-Only Live Memory Interrogation (`Memory/MonoMemoryReader.cs`, `Memory/TacSimStateExtractor.cs`)**
    - Opens `RustMUSH_TacSim.exe` with **`PROCESS_VM_READ | PROCESS_QUERY_INFORMATION` only** — zero game code changes, zero diagnostic ports, zero DLL injection.
    - Dynamically discovers Mono runtime offsets from `mono-2.0-bdwgc.dll` exports and resolves C# fields by name from live `MonoClassField` metadata.
@@ -78,7 +88,7 @@ In Python (Pillow):
 import json
 from PIL import Image
 
-img = Image.open("tacsim_shots/001_port-watch-arrivals_welcome-tour.png")
+img = Image.open("tutorial-pass-1/001_port-watch-arrivals_welcome-tour.png")
 meta = json.loads(img.info["tacsim.meta"])
 panels = json.loads(img.info["tacsim.panels"])
 hud = json.loads(img.info["tacsim.hud"])

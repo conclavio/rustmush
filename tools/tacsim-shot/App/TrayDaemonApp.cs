@@ -4,6 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Media;
 using System.Runtime.InteropServices;
 using TacSimShot.Capture;
+using TacSimShot.Models;
 using TacSimShot.Session;
 
 namespace TacSimShot.App;
@@ -33,30 +34,36 @@ public sealed class TrayDaemonApp : ApplicationContext
     private readonly NotifyIcon _trayIcon;
     private readonly ToastOverlayForm? _toast;
     private readonly Icon _iconHandle;
-    private int _captureInFlight;
+    private readonly HotkeyGate _hotkeys;
+    private readonly ForegroundWatcher? _foregroundWatcher;
+    private readonly CapturePresses _presses = new();
 
     public TrayDaemonApp(DaemonConfig config)
     {
         _config = config;
         _hotkeyWindow = new HotkeyMessageWindow(OnHotkeyPressed);
         _toast = config.ShowToast ? new ToastOverlayForm() : null;
+        _hotkeys = HotkeyGate.ForWindow(
+            () => _hotkeyWindow.Handle,
+            () => WindowCapture.IsGameOrThisToolInFront(config.CaptureOptions.ProcessName, config.CaptureOptions.WindowTitleFilter));
 
-        if (!RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID_CAPTURE, config.CaptureHotkey.Modifiers, config.CaptureHotkey.VirtualKey))
+        if (!_hotkeys.Set(HOTKEY_ID_CAPTURE, config.CaptureHotkey))
         {
-            int err = Marshal.GetLastWin32Error();
             DisposeResources();
             throw new InvalidOperationException(
-                $"Failed to register global capture hotkey '{config.CaptureHotkey.CanonicalName}' (Win32 error {err}). " +
+                $"Failed to register global capture hotkey '{config.CaptureHotkey.CanonicalName}'. " +
                 "Another app may already own it; try passing --hotkey Ctrl+Shift+F9.");
         }
 
         bool undoRegistered = false;
         if (config.UndoHotkey != null)
         {
-            undoRegistered = RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID_UNDO, config.UndoHotkey.Modifiers, config.UndoHotkey.VirtualKey);
+            undoRegistered = _hotkeys.Set(HOTKEY_ID_UNDO, config.UndoHotkey);
             if (!undoRegistered)
                 Console.WriteLine($"[warn] Could not register undo hotkey '{config.UndoHotkey.CanonicalName}' (continuing without undo hotkey).");
         }
+
+        _foregroundWatcher = new ForegroundWatcher(_hotkeys.Update);
 
         _iconHandle = BuildTrayIcon();
         var menu = new ContextMenuStrip();
@@ -102,7 +109,7 @@ public sealed class TrayDaemonApp : ApplicationContext
         Console.WriteLine($"  Next sequence  : #{config.Store.Manifest.NextSequence:D3} ({config.Store.Manifest.Shots.Count} existing shots)");
         Console.WriteLine($"  Memory reader  : {(config.CaptureOptions.EnableMemory ? "enabled (read-only Mono)" : "disabled")}");
         Console.WriteLine($"  CV + WinRT OCR : {(config.CaptureOptions.EnableOcr ? "enabled" : "CV only (OCR off)")}");
-        Console.WriteLine("  Press the capture hotkey anytime while playing. Ctrl+C or Tray -> Exit to stop.");
+        Console.WriteLine("  Press the capture hotkey anytime while playing; in other programs it does nothing. Ctrl+C or Tray -> Exit to stop.");
         Console.WriteLine();
     }
 
@@ -110,14 +117,23 @@ public sealed class TrayDaemonApp : ApplicationContext
     {
         if (id == HOTKEY_ID_CAPTURE)
             TriggerCapture();
-        else if (id == HOTKEY_ID_UNDO)
+        else if (id == HOTKEY_ID_UNDO && _hotkeys.IsInFront) // The press can be older than the last change of windows
             TriggerUndo();
     }
 
     private async void TriggerCapture()
     {
-        if (Interlocked.Exchange(ref _captureInFlight, 1) != 0)
-            return;
+        switch (_presses.Press())
+        {
+            case PressResult.Waits:
+                Console.WriteLine("[wait] Still saving the last shot. This press is taken right after it.");
+                return;
+            case PressResult.Dropped:
+                Console.WriteLine("[error] Still saving the last shot, and one press waits already. Press again in a moment.");
+                if (_config.PlaySound)
+                    SystemSounds.Hand.Play();
+                return;
+        }
 
         try
         {
@@ -142,13 +158,17 @@ public sealed class TrayDaemonApp : ApplicationContext
             Console.WriteLine(
                 $"       {memInfo} | OCR: {m.Diagnostics.OcrLineCount} lines | UI coverage: {m.Diagnostics.UiCoverageRatio:P0}");
 
+            string warning = string.Join(" ", new[] { shot.PictureWarning, _config.Store.LastWarning }.Where(w => w != null));
+            if (warning.Length > 0)
+                Console.WriteLine($"       [warn] {warning}");
+
             if (_config.PlaySound)
                 SystemSounds.Asterisk.Play();
 
             _toast?.ShowToast(
                 $"#{m.Sequence:D3} {m.InferredTitle}",
-                $"{m.FileName} · {memInfo} · {shot.TotalMs} ms",
-                isError: false,
+                warning.Length > 0 ? warning : $"{m.FileName} · {memInfo} · {shot.TotalMs} ms",
+                isError: warning.Length > 0,
                 anchorWindowHandle: anchorHwnd);
         }
         catch (Exception ex)
@@ -160,16 +180,31 @@ public sealed class TrayDaemonApp : ApplicationContext
         }
         finally
         {
-            Interlocked.Exchange(ref _captureInFlight, 0);
+            if (_presses.Done()) TriggerCapture();
         }
     }
 
     private void TriggerUndo()
     {
-        if (Interlocked.CompareExchange(ref _captureInFlight, 0, 0) != 0)
+        if (_presses.Busy)
+        {
+            Console.WriteLine("[undo] Still saving a shot. Nothing was undone; press again in a moment.");
+            if (_config.PlaySound)
+                SystemSounds.Hand.Play();
             return;
+        }
 
-        var removed = _config.Store.UndoLastShot();
+        SessionShotEntry? removed;
+        try
+        {
+            removed = _config.Store.UndoLastShot();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[error] Undo failed: {ex.Message}");
+            _toast?.ShowToast("Undo Failed", ex.Message, isError: true);
+            return;
+        }
         if (removed == null)
         {
             Console.WriteLine("[undo] No screenshots to undo.");
@@ -177,10 +212,10 @@ public sealed class TrayDaemonApp : ApplicationContext
             return;
         }
 
-        Console.WriteLine($"[undo] Removed #{removed.Sequence:D3}: {removed.FileName}");
+        Console.WriteLine($"[undo] Moved #{removed.Sequence:D3} {removed.FileName} to {_config.Store.UndoneDirectory}");
         if (_config.PlaySound)
             SystemSounds.Exclamation.Play();
-        _toast?.ShowToast($"Undid #{removed.Sequence:D3}", $"Deleted {removed.FileName}", isError: false);
+        _toast?.ShowToast($"Undid #{removed.Sequence:D3}", $"Moved to '{SessionStore.UndoneFolderName}': {removed.FileName}", isError: false);
     }
 
     private static void OpenPath(string path)
@@ -231,11 +266,9 @@ public sealed class TrayDaemonApp : ApplicationContext
 
     private void DisposeResources()
     {
+        _foregroundWatcher?.Dispose();
         if (_hotkeyWindow.Handle != IntPtr.Zero)
-        {
-            UnregisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID_CAPTURE);
-            UnregisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID_UNDO);
-        }
+            _hotkeys.Clear();
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
@@ -282,12 +315,6 @@ public sealed class TrayDaemonApp : ApplicationContext
             base.WndProc(ref m);
         }
     }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);

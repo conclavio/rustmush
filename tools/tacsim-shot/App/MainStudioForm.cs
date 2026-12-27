@@ -12,6 +12,19 @@ using TacSimShot.Session;
 
 namespace TacSimShot.App;
 
+/// <param name="Saved">The settings as they are in the file, without the switches of the command line.</param>
+/// <param name="Instance">Holds the root folder for this studio, which releases it at the end.</param>
+/// <param name="RootSettingsPath">The file that remembers a root folder chosen in the options.</param>
+public sealed record StudioStart(
+    string RootDirectory,
+    AppSettings Saved,
+    SettingsOverrides Overrides,
+    string? Session,
+    RootInstance Instance,
+    string RootSettingsPath,
+    string? Notice,
+    bool NoticeIsError);
+
 /// <summary>
 /// Full dark-mode Windows Studio UI for TacSim 3D design screenshot collection:
 /// live filmstrip as captures arrive, high-res preview with OCR/CV overlays,
@@ -25,13 +38,19 @@ public sealed class MainStudioForm : Form
     private const int HOTKEY_ID_UNDO = 102;
 
     private string _rootDirectory;
-    private AppSettings _settings;
+    private AppSettings _settings; // For this run, with the switches of the command line
+    private AppSettings _saved;    // For the file
+    private RootInstance _instance;
+    private readonly string _rootSettingsPath;
     private SessionManager _sessionManager;
     private SessionStore _store;
 
     private HotkeyBinding? _activeCaptureHotkey;
     private HotkeyBinding? _activeUndoHotkey;
-    private int _captureInFlight;
+    private readonly HotkeyGate _hotkeys;
+    private readonly ForegroundWatcher _foregroundWatcher;
+    private readonly CapturePresses _presses = new();
+    private string? _hotkeyWarning;
     private bool _suppressSessionComboEvent;
     private bool _forceExit;
 
@@ -76,10 +95,17 @@ public sealed class MainStudioForm : Form
     private readonly System.Windows.Forms.Timer _gamePollTimer;
     private int _gamePollBusy;
 
-    public MainStudioForm(string rootDirectory, AppSettings settings, string? initialSessionArg)
+    public MainStudioForm(StudioStart start)
     {
-        _rootDirectory = Path.GetFullPath(rootDirectory);
-        _settings = settings;
+        _rootDirectory = Path.GetFullPath(start.RootDirectory);
+        _saved = start.Saved;
+        _settings = start.Overrides.ApplyTo(_saved);
+        _instance = start.Instance;
+        _rootSettingsPath = start.RootSettingsPath;
+        _hotkeys = HotkeyGate.ForWindow(
+            () => Handle,
+            () => WindowCapture.IsGameOrThisToolInFront(_settings.ProcessName, _settings.WindowTitleFilter));
+        string? initialSessionArg = start.Session;
         _sessionManager = new SessionManager(_rootDirectory);
 
         string? initialFolder = !string.IsNullOrWhiteSpace(initialSessionArg)
@@ -164,7 +190,7 @@ public sealed class MainStudioForm : Form
         _btnOpenGallery = DarkTheme.MakeButton("HTML");
         _btnOpenGallery.Click += (_, _) =>
         {
-            if (!File.Exists(_store.IndexHtmlPath)) _store.RebuildIndex();
+            if (!File.Exists(_store.IndexHtmlPath)) TryFiles("Writing index.html", _store.RebuildIndex);
             OpenPath(_store.IndexHtmlPath);
         };
 
@@ -272,8 +298,8 @@ public sealed class MainStudioForm : Form
         };
         _chkFollowLatest.CheckedChanged += (_, _) =>
         {
-            _settings.FollowLatestShot = _chkFollowLatest.Checked;
-            _settings.Save(_rootDirectory);
+            _settings.FollowLatestShot = _saved.FollowLatestShot = _chkFollowLatest.Checked;
+            SaveSettings();
         };
 
         _lblShotCount = new Label
@@ -401,7 +427,8 @@ public sealed class MainStudioForm : Form
 
         // ── 3C. RIGHT PANE: METADATA & CLIENT PANEL INSPECTOR ────────
         _inspector = new MetadataInspectorControl();
-        _inspector.AnnotationSaveRequested += OnAnnotationSaveRequested;
+        _inspector.AnnotationSaver = SaveAnnotation;
+        _inspector.AnnotationSaved += OnFilmstripSelectionChanged;
         _inspector.ExportChunksRequested += ExportChunksFromPath;
         innerSplit.Panel2.Controls.Add(_inspector);
 
@@ -427,6 +454,9 @@ public sealed class MainStudioForm : Form
                 innerSplit.SplitterDistance = Math.Clamp((int)(innerSplit.Width * 0.59), innerSplit.Panel1MinSize, innerSplit.Width - innerSplit.Panel2MinSize);
             }
             ActiveControl = _filmstrip;
+            _instance.OnSecondStart(OnSecondStart);
+            string notice = string.Join(" ", new[] { _hotkeyWarning, start.Notice, _store.Notice }.Where(n => n != null));
+            if (notice.Length > 0) SetStatus(notice, start.NoticeIsError || _hotkeyWarning != null);
         };
 
         // ── 4. SYSTEM TRAY ICON ──────────────────────────────────────
@@ -451,6 +481,7 @@ public sealed class MainStudioForm : Form
         _gamePollTimer = new System.Windows.Forms.Timer { Interval = 2200 };
         _gamePollTimer.Tick += async (_, _) => await PollTacSimStatusAsync();
         _gamePollTimer.Start();
+        _foregroundWatcher = new ForegroundWatcher(_hotkeys.Update);
 
         RefreshSessionDropdown();
         RebuildFilmstrip(preserveSelection: false, selectLast: true);
@@ -467,11 +498,20 @@ public sealed class MainStudioForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        _inspector.SaveUnsavedText();
         if (!_forceExit && e.CloseReason == CloseReason.UserClosing && _settings.MinimizeToTrayOnClose)
         {
             e.Cancel = true;
             Hide();
             _toast.ShowToast("TacSim Shot Running in Tray", $"Global hotkey {_settings.CaptureHotkey} stays active. Double-click tray icon to reopen.");
+            return;
+        }
+        if (_inspector.HasNotSaved && e.CloseReason != CloseReason.WindowsShutDown &&
+            MessageBox.Show(this, "A title or design note could not be saved and will be lost. Close anyway?",
+                "Note Not Saved", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
+            e.Cancel = true;
+            _forceExit = false;
             return;
         }
         base.OnFormClosing(e);
@@ -481,6 +521,8 @@ public sealed class MainStudioForm : Form
     {
         if (disposing)
         {
+            _instance.Dispose();
+            _foregroundWatcher.Dispose();
             UnregisterAllHotkeys();
             _gamePollTimer.Stop();
             _gamePollTimer.Dispose();
@@ -500,7 +542,7 @@ public sealed class MainStudioForm : Form
             int id = m.WParam.ToInt32();
             if (id == HOTKEY_ID_CAPTURE)
                 TriggerCapture();
-            else if (id == HOTKEY_ID_UNDO)
+            else if (id == HOTKEY_ID_UNDO && _hotkeys.IsInFront) // The press can be older than the last change of windows
                 TriggerUndo();
             return;
         }
@@ -510,12 +552,21 @@ public sealed class MainStudioForm : Form
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         // Allow quick Left/Right browsing when not typing in a text box
-        if (ActiveControl is not TextBoxBase)
+        if (!IsTyping(this))
         {
             if (keyData == Keys.Left) { StepSelection(-1); return true; }
             if (keyData == Keys.Right) { StepSelection(+1); return true; }
         }
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    /// <summary>ActiveControl is only the nearest container, so this walks down to the control with the focus.</summary>
+    public static bool IsTyping(ContainerControl top)
+    {
+        Control? c = top.ActiveControl;
+        while (c is ContainerControl inner && inner.ActiveControl != null)
+            c = inner.ActiveControl;
+        return c is TextBoxBase;
     }
 
     private void RegisterConfiguredHotkeys()
@@ -527,7 +578,7 @@ public sealed class MainStudioForm : Form
 
         if (HotkeyParser.TryParse(_settings.CaptureHotkey, out var cap, out string? capErr) && cap != null)
         {
-            if (RegisterHotKey(Handle, HOTKEY_ID_CAPTURE, cap.Modifiers, cap.VirtualKey))
+            if (_hotkeys.Set(HOTKEY_ID_CAPTURE, cap))
             {
                 _activeCaptureHotkey = cap;
             }
@@ -545,7 +596,7 @@ public sealed class MainStudioForm : Form
             !_settings.UndoHotkey.Equals("none", StringComparison.OrdinalIgnoreCase) &&
             HotkeyParser.TryParse(_settings.UndoHotkey, out var undo, out _) && undo != null)
         {
-            if (RegisterHotKey(Handle, HOTKEY_ID_UNDO, undo.Modifiers, undo.VirtualKey))
+            if (_hotkeys.Set(HOTKEY_ID_UNDO, undo))
                 _activeUndoHotkey = undo;
             else
                 warnings.Add($"Undo hotkey '{undo.CanonicalName}' is already in use.");
@@ -556,19 +607,16 @@ public sealed class MainStudioForm : Form
         _preview.EmptyPrompt = $"Press [{capLabel}] while playing TacSim 3D to capture screenshots into '{_store.Manifest.SessionName}'.";
         _trayIcon.Text = $"TacSim Shot Studio ({capLabel})";
 
-        if (warnings.Count > 0)
-            SetStatus(string.Join(" ", warnings), isError: true);
+        _hotkeyWarning = warnings.Count > 0 ? string.Join(" ", warnings) : null;
+        if (_hotkeyWarning != null)
+            SetStatus(_hotkeyWarning, isError: true);
         else
-            UpdateStatusBar();
+            UpdateHotkeyStatus();
     }
 
     private void UnregisterAllHotkeys()
     {
-        if (IsHandleCreated)
-        {
-            if (_activeCaptureHotkey != null) UnregisterHotKey(Handle, HOTKEY_ID_CAPTURE);
-            if (_activeUndoHotkey != null) UnregisterHotKey(Handle, HOTKEY_ID_UNDO);
-        }
+        if (IsHandleCreated) _hotkeys.Clear();
         _activeCaptureHotkey = null;
         _activeUndoHotkey = null;
     }
@@ -603,8 +651,18 @@ public sealed class MainStudioForm : Form
 
     private async void TriggerCapture()
     {
-        if (Interlocked.Exchange(ref _captureInFlight, 1) != 0) return;
+        switch (_presses.Press())
+        {
+            case PressResult.Waits:
+                SetStatus("Still saving the last shot. This press is taken right after it.");
+                return;
+            case PressResult.Dropped:
+                if (_settings.PlaySound) SystemSounds.Hand.Play();
+                SetStatus("Still saving the last shot, and one press waits already. Press again in a moment.", isError: true);
+                return;
+        }
         _btnCapture.Enabled = false;
+        var store = _store; // The session can be switched while the shot is saved
 
         try
         {
@@ -619,7 +677,7 @@ public sealed class MainStudioForm : Form
                 EnableMemory: _settings.EnableMemory,
                 EnableOcr: _settings.EnableOcr);
 
-            var shot = await CaptureOrchestrator.CaptureOnceAsync(_store, opts);
+            var shot = await CaptureOrchestrator.CaptureOnceAsync(store, opts);
             var m = shot.Meta;
 
             if (_settings.PlaySound)
@@ -628,19 +686,23 @@ public sealed class MainStudioForm : Form
             string memInfo = m.Diagnostics.MemoryAttached
                 ? $"Mem: {m.PanelFeedKeys.Count} panels"
                 : "OCR fallback";
+            string warning = string.Join(" ", new[] { shot.PictureWarning, store.LastWarning }.Where(w => w != null));
 
             if (_settings.ShowToast)
             {
                 _toast.ShowToast(
                     $"#{m.Sequence:D3} {m.InferredTitle}",
-                    $"{m.FileName} · {memInfo} · {shot.TotalMs} ms",
-                    isError: false,
+                    warning.Length > 0 ? warning : $"{m.FileName} · {memInfo} · {shot.TotalMs} ms",
+                    isError: warning.Length > 0,
                     anchorWindowHandle: anchorHwnd);
             }
 
             RefreshSessionDropdown();
-            RebuildFilmstrip(preserveSelection: !_settings.FollowLatestShot, selectSequence: _settings.FollowLatestShot ? m.Sequence : null);
-            SetStatus($"Captured #{m.Sequence:D3} {m.FileName} ({m.Window.Width}×{m.Window.Height}, {memInfo}, {shot.TotalMs} ms)");
+            if (store == _store)
+                RebuildFilmstrip(preserveSelection: !_settings.FollowLatestShot, selectSequence: _settings.FollowLatestShot ? m.Sequence : null);
+            SetStatus(
+                $"Captured #{m.Sequence:D3} {m.FileName} ({m.Window.Width}×{m.Window.Height}, {memInfo}, {shot.TotalMs} ms) {warning}".TrimEnd(),
+                isError: warning.Length > 0);
         }
         catch (Exception ex)
         {
@@ -651,15 +713,22 @@ public sealed class MainStudioForm : Form
         finally
         {
             _btnCapture.Enabled = true;
-            Interlocked.Exchange(ref _captureInFlight, 0);
+            if (_presses.Done() && !IsDisposed) TriggerCapture();
         }
     }
 
     private void TriggerUndo()
     {
-        if (Interlocked.CompareExchange(ref _captureInFlight, 0, 0) != 0) return;
+        if (_presses.Busy)
+        {
+            if (_settings.PlaySound) SystemSounds.Hand.Play();
+            SetStatus("Still saving a shot. Nothing was undone; press again in a moment.", isError: true);
+            return;
+        }
 
-        var removed = _store.UndoLastShot();
+        // A note that is typed for the shot goes with it
+        SessionShotEntry? removed = null;
+        if (!_inspector.SaveUnsavedText() || !TryFiles("Undo", () => removed = _store.UndoLastShot())) return;
         if (removed == null)
         {
             SetStatus("No screenshots in current session to undo.", isError: true);
@@ -669,18 +738,18 @@ public sealed class MainStudioForm : Form
         EvictThumbnail(removed);
         if (_settings.PlaySound) SystemSounds.Exclamation.Play();
         if (_settings.ShowToast)
-            _toast.ShowToast($"Undid #{removed.Sequence:D3}", $"Deleted {removed.FileName}");
+            _toast.ShowToast($"Undid #{removed.Sequence:D3}", $"Moved to '{SessionStore.UndoneFolderName}': {removed.FileName}");
 
         RefreshSessionDropdown();
         RebuildFilmstrip(preserveSelection: false, selectLast: true);
-        SetStatus($"Undid #{removed.Sequence:D3}: {removed.FileName}");
+        SetStatus($"Undid #{removed.Sequence:D3}: {removed.FileName} is now in '{_store.UndoneDirectory}'.");
     }
 
     private void DeleteSelectedShot(SessionShotEntry shot)
     {
         var confirm = MessageBox.Show(
             this,
-            $"Delete #{shot.Sequence:D3} ({shot.FileName}) from disk and manifest?",
+            $"Take #{shot.Sequence:D3} ({shot.FileName}) out of the session? The file moves to the folder '{SessionStore.UndoneFolderName}'.",
             "Delete Screenshot",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Warning);
@@ -688,32 +757,71 @@ public sealed class MainStudioForm : Form
         if (confirm != DialogResult.Yes) return;
 
         int prevIndex = _filmstrip.SelectedIndex;
+        if (!_inspector.SaveUnsavedText() || !TryFiles("Delete", () => _store.DeleteShot(shot.Sequence))) return;
         EvictThumbnail(shot);
         _preview.SetScreenshot(null, null);
-        _store.DeleteShot(shot.Sequence);
         RefreshSessionDropdown();
         RebuildFilmstrip(preserveSelection: false);
         if (_filmstrip.Items.Count > 0)
             _filmstrip.SelectedIndex = Math.Clamp(prevIndex, 0, _filmstrip.Items.Count - 1);
-        SetStatus($"Deleted #{shot.Sequence:D3}: {shot.FileName}");
+        SetStatus($"Deleted #{shot.Sequence:D3}: {shot.FileName} is now in '{_store.UndoneDirectory}'.");
     }
 
-    private void OnAnnotationSaveRequested(int sequence, string newTitle, string? designNote)
+    private bool SaveAnnotation(string pngPath, int sequence, string newTitle, string? designNote)
     {
         try
         {
-            _preview.SetScreenshot(null, null);
-            bool ok = _store.UpdateShotAnnotation(sequence, newTitle, designNote);
-            if (ok)
+            if (!_store.UpdateShotAnnotation(pngPath, newTitle, designNote, out bool savedInPng))
             {
-                RebuildFilmstrip(preserveSelection: true, selectSequence: sequence);
-                SetStatus($"Saved title & design note into PNG tacsim.meta chunk for #{sequence:D3}.");
+                SetStatus($"Note not saved: #{sequence:D3} is not in the open session.", isError: true);
+                return false;
             }
+
+            // The filmstrip still holds the entry from before the save
+            string fileName = Path.GetFileName(pngPath);
+            var saved = _store.Manifest.Shots.First(s => s.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase));
+            foreach (var shown in _filteredShots.Where(s => s.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                shown.InferredTitle = saved.InferredTitle;
+                shown.DesignNote = saved.DesignNote;
+                shown.FileSizeBytes = saved.FileSizeBytes;
+            }
+            _filmstrip.Invalidate();
+
+            if (savedInPng)
+                SetStatus($"Saved title & design note into PNG tacsim.meta chunk for #{sequence:D3}.");
+            else
+                SetStatus($"Saved title & design note for #{sequence:D3} in manifest.json only: the PNG is missing or has no tacsim.meta chunk.", isError: true);
+            return true;
         }
         catch (Exception ex)
         {
             SetStatus($"Failed saving annotation: {ex.Message}", isError: true);
+            return false;
         }
+    }
+
+    /// <summary>Runs a change of files. A failure goes to the status bar, and the answer is false.</summary>
+    private bool TryFiles(string what, Action action)
+    {
+        try
+        {
+            action();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus($"{what} failed: {ex.Message}", isError: true);
+            return false;
+        }
+    }
+
+    private bool SaveSettings() => TryFiles("Saving the options", () => _saved.Save(_rootDirectory));
+
+    private void OnSecondStart()
+    {
+        try { BeginInvoke(RestoreWindow); }
+        catch (InvalidOperationException) { } // The window is closing
     }
 
     private void OpenSettingsDialog()
@@ -726,19 +834,14 @@ public sealed class MainStudioForm : Form
             if (dlg.ShowDialog(this) == DialogResult.OK)
             {
                 bool rootChanged = !string.Equals(_rootDirectory, dlg.ResultRootDirectory, StringComparison.OrdinalIgnoreCase);
+                _saved = AppSettings.WithDialogChanges(_saved, _settings, dlg.ResultSettings);
                 _settings = dlg.ResultSettings;
                 _chkFollowLatest.Checked = _settings.FollowLatestShot;
 
-                if (rootChanged)
-                {
-                    _rootDirectory = dlg.ResultRootDirectory;
-                    _sessionManager = new SessionManager(_rootDirectory);
-                    SwitchToStore(_sessionManager.OpenInitialSession(null));
-                }
-
-                _settings.LastSessionFolder = CurrentSessionFolderName();
-                _settings.Save(_rootDirectory);
-                SetStatus("Options & hotkeys saved and applied.");
+                bool rootIsRight = !rootChanged || ChangeRoot(dlg.ResultRootDirectory);
+                _settings.LastSessionFolder = _saved.LastSessionFolder = CurrentSessionFolderName();
+                if (SaveSettings() && rootIsRight)
+                    SetStatus("Options & hotkeys saved and applied.");
             }
         }
         finally
@@ -747,14 +850,48 @@ public sealed class MainStudioForm : Form
         }
     }
 
+    /// <summary>Goes to another root folder and remembers it for the next start.</summary>
+    private bool ChangeRoot(string newRoot)
+    {
+        var instance = RootInstance.TryTake(newRoot);
+        if (instance == null)
+        {
+            SetStatus($"Another tacsim-shot is open on '{newRoot}'. The root folder stays as it was.", isError: true);
+            return false;
+        }
+
+        SessionManager? manager = null;
+        SessionStore? store = null;
+        if (!TryFiles("Changing the root folder", () =>
+            {
+                manager = new SessionManager(newRoot);
+                store = manager.OpenInitialSession(null);
+                ShotsRoot.Remember(_rootSettingsPath, newRoot);
+            }))
+        {
+            instance.Dispose();
+            return false;
+        }
+
+        _inspector.SaveUnsavedText(); // Belongs to the old session
+        _instance.Dispose();
+        _instance = instance;
+        _instance.OnSecondStart(OnSecondStart);
+        _rootDirectory = newRoot;
+        _sessionManager = manager!;
+        SwitchToStore(store!);
+        return true;
+    }
+
     private void CreateNewSessionFlow()
     {
         using var dlg = new NewSessionDialog(isEdit: false);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
-        var newStore = _sessionManager.CreateSession(dlg.SessionName, dlg.SessionDescription);
-        SwitchToStore(newStore);
-        SetStatus($"Created and switched to session '{newStore.Manifest.SessionName}'.");
+        SessionStore? newStore = null;
+        if (!TryFiles("Creating the session", () => newStore = _sessionManager.CreateSession(dlg.SessionName, dlg.SessionDescription))) return;
+        SwitchToStore(newStore!);
+        SetStatus($"Created and switched to session '{newStore!.Manifest.SessionName}'.");
     }
 
     private void EditCurrentSessionFlow()
@@ -765,7 +902,7 @@ public sealed class MainStudioForm : Form
             initialDescription: _store.Manifest.Description);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
-        _store.UpdateSessionDetails(dlg.SessionName, dlg.SessionDescription);
+        if (!TryFiles("Changing the session", () => _store.UpdateSessionDetails(dlg.SessionName, dlg.SessionDescription))) return;
         RefreshSessionDropdown();
         UpdateStatusBar();
         SetStatus($"Updated session '{_store.Manifest.SessionName}'.");
@@ -778,19 +915,26 @@ public sealed class MainStudioForm : Form
         if (string.Equals(item.Summary.FullPath, _store.OutputDirectory, StringComparison.OrdinalIgnoreCase))
             return;
 
-        SwitchToStore(new SessionStore(item.Summary.FullPath));
-        SetStatus($"Switched to session '{_store.Manifest.SessionName}' ({_store.Manifest.Shots.Count} shots).");
+        SessionStore? store = null;
+        if (!TryFiles("Opening the session", () => store = new SessionStore(item.Summary.FullPath)))
+        {
+            RefreshSessionDropdown();
+            return;
+        }
+        SwitchToStore(store!);
+        SetStatus($"Switched to session '{_store.Manifest.SessionName}' ({_store.Manifest.Shots.Count} shots). {_store.Notice}".TrimEnd());
     }
 
     private void SwitchToStore(SessionStore newStore)
     {
+        _inspector.SaveUnsavedText(); // Before the change: the text belongs to the old session
         _store = newStore;
         ClearThumbnailCache();
         _preview.SetScreenshot(null, null);
         _inspector.ClearSelection();
 
-        _settings.LastSessionFolder = CurrentSessionFolderName();
-        _settings.Save(_rootDirectory);
+        _settings.LastSessionFolder = _saved.LastSessionFolder = CurrentSessionFolderName();
+        SaveSettings();
 
         RefreshSessionDropdown();
         RebuildFilmstrip(preserveSelection: false, selectLast: true);
@@ -1079,7 +1223,11 @@ public sealed class MainStudioForm : Form
             : $"{_store.Manifest.Description}  ·  {_store.OutputDirectory}";
         _lblStatusLeft.Text = goal;
         _lblStatusLeft.ForeColor = DarkTheme.Muted;
+        UpdateHotkeyStatus();
+    }
 
+    private void UpdateHotkeyStatus()
+    {
         string cap = _activeCaptureHotkey?.CanonicalName ?? _settings.CaptureHotkey;
         string undo = _activeUndoHotkey != null ? $" | Undo: {_activeUndoHotkey.CanonicalName}" : string.Empty;
         _lblStatusRight.Text = $"Capture: {cap}{undo} | Next: #{_store.Manifest.NextSequence:D3}";
@@ -1089,9 +1237,7 @@ public sealed class MainStudioForm : Form
     {
         _lblStatusLeft.Text = message;
         _lblStatusLeft.ForeColor = isError ? DarkTheme.Danger : DarkTheme.Success;
-        string cap = _activeCaptureHotkey?.CanonicalName ?? _settings.CaptureHotkey;
-        string undo = _activeUndoHotkey != null ? $" | Undo: {_activeUndoHotkey.CanonicalName}" : string.Empty;
-        _lblStatusRight.Text = $"Capture: {cap}{undo} | Next: #{_store.Manifest.NextSequence:D3}";
+        UpdateHotkeyStatus();
     }
 
     private static CheckBox MakeToggleCheck(string text) => new()
@@ -1247,12 +1393,6 @@ public sealed class MainStudioForm : Form
                 g.DrawString(badge, DarkTheme.SmallFont, bBrush, new RectangleF(tx, cardRect.Y + 4 + rowH * 2, tw, rowH), fmt);
         }
     }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr hIcon);

@@ -18,14 +18,8 @@ internal static class Program
 
         string? outDir = null;
         string? sessionName = null;
-        string? captureHotkeyOverride = null;
-        string? undoHotkeyOverride = null;
-        string? processNameOverride = null;
-        string? titleFilterOverride = null;
-        bool? enableMemoryOverride = null;
-        bool? enableOcrOverride = null;
-        bool? showToastOverride = null;
-        bool? playSoundOverride = null;
+        string? value;
+        var overrides = new SettingsOverrides();
         bool runOnce = false;
         bool runHeadless = false;
         bool rebuildIndex = false;
@@ -54,16 +48,16 @@ internal static class Program
                     rebuildIndex = true;
                     break;
                 case "--no-memory":
-                    enableMemoryOverride = false;
+                    overrides.EnableMemory = false;
                     break;
                 case "--no-ocr":
-                    enableOcrOverride = false;
+                    overrides.EnableOcr = false;
                     break;
                 case "--no-toast":
-                    showToastOverride = false;
+                    overrides.ShowToast = false;
                     break;
                 case "--silent":
-                    playSoundOverride = false;
+                    overrides.PlaySound = false;
                     break;
                 case "--out":
                     if (!TryNextArg(args, ref i, a, out outDir)) return 2;
@@ -72,16 +66,20 @@ internal static class Program
                     if (!TryNextArg(args, ref i, a, out sessionName)) return 2;
                     break;
                 case "--hotkey":
-                    if (!TryNextArg(args, ref i, a, out captureHotkeyOverride)) return 2;
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.CaptureHotkey = value;
                     break;
                 case "--undo-hotkey":
-                    if (!TryNextArg(args, ref i, a, out undoHotkeyOverride)) return 2;
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.UndoHotkey = value;
                     break;
                 case "--process":
-                    if (!TryNextArg(args, ref i, a, out processNameOverride)) return 2;
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.ProcessName = value;
                     break;
                 case "--title":
-                    if (!TryNextArg(args, ref i, a, out titleFilterOverride)) return 2;
+                    if (!TryNextArg(args, ref i, a, out value)) return 2;
+                    overrides.WindowTitleFilter = value;
                     break;
                 case "--inspect":
                     if (!TryNextArg(args, ref i, a, out inspectPath)) return 2;
@@ -106,28 +104,29 @@ internal static class Program
         if (!string.IsNullOrEmpty(extractPath))
             return RunExtract(extractPath, extractOutDir);
 
-        string rootDir = ResolveRootDirectory(outDir);
-        var settings = AppSettings.Load(rootDir);
+        try
+        {
+            return Run(outDir, sessionName, overrides, rebuildIndex, runOnce, runHeadless);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            return 1;
+        }
+    }
 
-        if (!string.IsNullOrWhiteSpace(captureHotkeyOverride)) settings.CaptureHotkey = captureHotkeyOverride;
-        if (!string.IsNullOrWhiteSpace(undoHotkeyOverride)) settings.UndoHotkey = undoHotkeyOverride;
-        if (!string.IsNullOrWhiteSpace(processNameOverride)) settings.ProcessName = processNameOverride;
-        if (!string.IsNullOrWhiteSpace(titleFilterOverride)) settings.WindowTitleFilter = titleFilterOverride;
-        if (enableMemoryOverride.HasValue) settings.EnableMemory = enableMemoryOverride.Value;
-        if (enableOcrOverride.HasValue) settings.EnableOcr = enableOcrOverride.Value;
-        if (showToastOverride.HasValue) settings.ShowToast = showToastOverride.Value;
-        if (playSoundOverride.HasValue) settings.PlaySound = playSoundOverride.Value;
+    private static int Run(string? outDir, string? sessionName, SettingsOverrides overrides, bool rebuildIndex, bool runOnce, bool runHeadless)
+    {
+        var places = RootPlaces.OfThisMachine(FindRepoRootOrCwd());
+        var root = ShotsRoot.Resolve(outDir, places, Console.WriteLine);
+        string rootDir = root.Directory;
+        if (root.Notice != null) Console.WriteLine($"{(root.Failed ? "[warn] " : "")}{root.Notice}");
 
         if (rebuildIndex)
-        {
-            string targetDir = string.IsNullOrWhiteSpace(sessionName)
-                ? rootDir
-                : Path.Combine(rootDir, sessionName);
-            var store = new SessionStore(targetDir, sessionName ?? Path.GetFileName(targetDir));
-            store.RebuildIndex();
-            Console.WriteLine($"Rebuilt {store.IndexHtmlPath} ({store.Manifest.Shots.Count} shots).");
-            return 0;
-        }
+            return RebuildIndex(rootDir, sessionName);
+
+        var saved = AppSettings.Load(rootDir);
+        var settings = overrides.ApplyTo(saved);
 
         var captureOpts = new CaptureOptions(
             ProcessName: settings.ProcessName,
@@ -142,6 +141,18 @@ internal static class Program
                 ? mgr.OpenSession(sessionName)
                 : new SessionStore(rootDir, Path.GetFileName(rootDir));
             return RunOnce(store, captureOpts);
+        }
+
+        using var instance = RootInstance.TryTake(rootDir);
+        if (instance == null)
+        {
+            Console.WriteLine($"tacsim-shot is already open on '{rootDir}'. Its window comes to the front, or look for its icon in the tray.");
+            return runHeadless ? 1 : 0;
+        }
+        if (!string.IsNullOrWhiteSpace(overrides.CaptureHotkey) && HotkeyParser.TryParse(overrides.CaptureHotkey, out _, out _))
+        {
+            saved.CaptureHotkey = overrides.CaptureHotkey;
+            saved.Save(rootDir);
         }
 
         Application.EnableVisualStyles();
@@ -194,7 +205,8 @@ internal static class Program
         // Default: Launch full Studio UI window (with active global hotkeys, tray icon, live filmstrip & panel inspector)
         try
         {
-            using var studio = new MainStudioForm(rootDir, settings, sessionName);
+            using var studio = new MainStudioForm(new StudioStart(
+                rootDir, saved, overrides, sessionName, instance, places.SettingsPath, root.Notice, root.Failed));
             Application.Run(studio);
             return 0;
         }
@@ -205,6 +217,39 @@ internal static class Program
         }
     }
 
+    /// <summary>Rebuilds one session, or all of the root when none is named.</summary>
+    private static int RebuildIndex(string rootDir, string? sessionName)
+    {
+        var mgr = new SessionManager(rootDir);
+        var folders = mgr.ListSessions().Select(s => s.FullPath).ToList();
+        if (!string.IsNullOrWhiteSpace(sessionName))
+        {
+            string? folder = mgr.FindSession(sessionName);
+            if (folder == null)
+            {
+                Console.Error.WriteLine($"Session '{sessionName}' not found in '{rootDir}'.");
+                return 1;
+            }
+            folders = [folder];
+        }
+
+        int exitCode = 0;
+        foreach (string folder in folders)
+        {
+            var store = new SessionStore(folder);
+            if (store.Notice != null) Console.WriteLine(store.Notice);
+            store.RebuildIndex();
+            if (store.LastWarning != null)
+            {
+                Console.Error.WriteLine(store.LastWarning);
+                exitCode = 1;
+                continue;
+            }
+            Console.WriteLine($"Rebuilt {store.IndexHtmlPath} ({store.Manifest.Shots.Count} shots).");
+        }
+        return exitCode;
+    }
+
     private static int RunOnce(SessionStore store, CaptureOptions opts)
     {
         try
@@ -212,6 +257,8 @@ internal static class Program
             var shot = CaptureOrchestrator.CaptureOnceAsync(store, opts).GetAwaiter().GetResult();
             var m = shot.Meta;
             Console.WriteLine($"Saved #{m.Sequence:D3}: {shot.FilePath}");
+            foreach (string? warning in new[] { shot.PictureWarning, store.LastWarning })
+                if (warning != null) Console.WriteLine($"  [warn] {warning}");
             Console.WriteLine($"  Title      : {m.InferredTitle}");
             Console.WriteLine($"  Location   : {m.Location}{(m.RoomId != null ? $" ({m.RoomId})" : "")}");
             Console.WriteLine($"  Stage      : {m.Stage ?? "(unknown)"} | Naming: {m.NamingSource}");
@@ -305,13 +352,6 @@ internal static class Program
         return 0;
     }
 
-    private static string ResolveRootDirectory(string? outDir)
-    {
-        return !string.IsNullOrWhiteSpace(outDir)
-            ? Path.GetFullPath(outDir)
-            : Path.Combine(FindRepoRootOrCwd(), "tacsim_shots");
-    }
-
     private static string FindRepoRootOrCwd()
     {
         var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
@@ -348,15 +388,18 @@ USAGE:
   tacsim-shot --once [options]               Take one screenshot immediately and exit
   tacsim-shot --inspect <png> [--chunk <k>]  Print embedded PNG iTXt metadata chunks
   tacsim-shot --extract <png> [outDir]       Extract all embedded tacsim.* PNG chunks to .json files
-  tacsim-shot --rebuild-index [--out <dir>]  Regenerate index.html gallery from manifest.json
+  tacsim-shot --rebuild-index [options]      Regenerate index.html of --session, or of all sessions; PNG files
+                                             that manifest.json does not list are added to it
 
 OPTIONS:
   --hotkey <chord>       Global capture hotkey (default: F4; persisted in tacsim-shot.config.json)
+                         Hotkeys work only while the game or the studio is in front
   --undo-hotkey <chord>  Global undo-last-shot hotkey (default: Ctrl+Shift+Back, or 'none')
-  --out <dir>            Root sessions directory (default: <repo>/tacsim_shots)
+  --out <dir>            Root sessions directory for this run (default: the folder chosen in the options,
+                         else %USERPROFILE%\Pictures\tacsim_shots)
   --session <name>       Open or create a named session subfolder under --out
   --process <name>       Target process name (default: RustMUSH_TacSim)
-  --title <substring>    Fallback window title match (default: TacSim 3D)
+  --title <substring>    Fallback title match, for Unity windows only (default: TacSim 3D)
   --no-memory            Disable read-only Mono memory interrogation (OCR + CV only)
   --no-ocr               Disable Windows WinRT OCR (pixel CV + memory only)
   --no-toast             Disable floating confirmation toast overlay
