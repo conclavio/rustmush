@@ -2146,24 +2146,25 @@ pub(crate) fn bought_too_early(
     let sum = |lots: &mut dyn Iterator<Item = &TradeReceipt>| -> u64 {
         lots.map(|lot| lot.quantity).fold(0, u64::saturating_add)
     };
-    let early: Vec<TradeReceipt> = w
-        .module_state::<MarketStore>()?
-        .quotes()
-        .filter_map(|quote| from_quote(w, quote))
-        .filter(|lot| {
-            lot.actor == row.actor
-                && lot.purchase
-                && lot.market == *market
-                && lot.commodity == *commodity
-                && lot.accepted_at < row.accepted.at_utc
-        })
-        .collect();
-    if early.is_empty() {
-        return None;
-    }
     let since: Vec<&TradeReceipt> = watch_of(w, row, checkpoint)?.receipts().collect();
     let bought = sum(&mut since.iter().filter(|lot| lot.purchase).copied());
     if bought >= quantity {
+        return None;
+    }
+    // A panel asks this again and again, so only the player's own rows, and the payment last.
+    let early: Vec<TradeReceipt> = w
+        .module_state::<MarketStore>()?
+        .quotes_of_buyer(&PrincipalId::Object(row.actor))
+        .filter(|quote| {
+            quote.market.as_str() == market.as_str()
+                && quote.lot.as_ref().is_some_and(|lot| {
+                    lot.commodity.0.as_str() == commodity.as_str()
+                        && lot.accepted_at < row.accepted.at_utc
+                })
+        })
+        .filter_map(|quote| from_quote(w, quote))
+        .collect();
+    if early.is_empty() {
         return None;
     }
     let good = CanonicalId::new(commodity.as_str()).ok()?;
