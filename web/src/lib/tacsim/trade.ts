@@ -3064,6 +3064,16 @@ export function resolveCanonicalVenuePortId(raw: string | null | undefined): str
   return venueNamed(raw)?.id ?? (raw ?? "").trim().toLowerCase();
 }
 
+/** Whether the feed's ship is docked at this port, so that a sale or a delivery takes from its hold. */
+export function shipDockedHere(
+  trade: { hullDocked?: boolean; hullPort?: string | null; venueId?: string | null } | null | undefined,
+): boolean {
+  return (
+    Boolean(trade?.hullDocked) &&
+    resolveCanonicalVenuePortId(trade?.hullPort) === resolveCanonicalVenuePortId(trade?.venueId)
+  );
+}
+
 /** A price, and the units that trade at it. */
 export interface PricedUnits {
   unitMinor: number;

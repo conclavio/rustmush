@@ -75,7 +75,6 @@
   import { CONSTANTS, PORT_IDS, portRef, PORTS, withGoodNames } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
-    shipDockedHere,
     buildArbitrageLoopCommands,
     buildPriceChartGeometry,
     BID_COMMODITY_GOODS,
@@ -300,6 +299,7 @@
     computeRemainingFitUnits,
     matchesExchangeSearchAndFilter,
     readsOn,
+    shipDockedHere,
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
     planPortLockerBulkMoves,
@@ -12098,7 +12098,9 @@
                 Open a port locker here to {st.staysAboard ? "" : "store cargo off-ship, "}stage materials for Works/Shipyard orders, or receive goods when undocked.
               </p>
               {#if st.staysAboard}
-                <button type="button" class="ghost sm" onclick={openLocker}>Open Port Locker</button>
+                <div class="act-row">
+                  <button type="button" class="ghost sm" onclick={openLocker}>Open Port Locker</button>
+                </div>
               {/if}
             {/if}
           </section>

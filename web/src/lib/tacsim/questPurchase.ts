@@ -6,10 +6,9 @@ import {
   matchesQuestTradeRow,
   type QuestTradeNeed,
 } from "../stores/quests.svelte";
-import { shipDockedHere } from "./economy";
 import type { Purchase } from "./fullHold";
 import type { CargoLine, StowageSnapshot } from "./spatial";
-import { computeRemainingFitUnits, type GoodItemDef, type PortTradeSnapshot, resolveCanonicalVenuePortId } from "./trade";
+import { computeRemainingFitUnits, type GoodItemDef, type PortTradeSnapshot, resolveCanonicalVenuePortId, shipDockedHere } from "./trade";
 
 /** Whether the player buys at `port` what the quest asks for: a quest that trades sells at the port of its room. */
 export function buysAt(need: QuestTradeNeed | null | undefined, port: string | null | undefined): boolean {
