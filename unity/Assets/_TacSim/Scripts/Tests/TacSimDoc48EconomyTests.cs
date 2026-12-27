@@ -614,9 +614,11 @@ namespace TacSim.Tests
 
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
 
-                // Listing #63 defaults to BUY 1, shows Owned: 0 and live daily bulletin Stickney resale hint.
-                StringAssert.Contains("[Owned: 0]", hud.FirstExchangeListingTextSnapshot);
-                StringAssert.Contains("Stickney Yards", hud.FirstExchangeListingTextSnapshot);
+                // The bid for what is in the hold stands first. Listing #63 defaults to BUY 1, shows Owned: 0 and live daily bulletin Stickney resale hint.
+                Assert.AreEqual(18UL, hud.FirstExchangeListingIdSnapshot);
+                string metals = string.Join("\n", hud.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Listing_63").GetComponentsInChildren<Text>(true).Select(t => t.text));
+                StringAssert.Contains("[Owned: 0]", metals);
+                StringAssert.Contains("Stickney Yards", metals);
                 Assert.AreEqual(1, hud.GetListingEffectiveQuantityForTests(63UL));
 
                 // Stepping listing #63 up twice moves ONLY listing #63 to 3, leaving listing #18 at 1.

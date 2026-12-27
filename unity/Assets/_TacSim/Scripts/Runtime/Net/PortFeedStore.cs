@@ -160,7 +160,10 @@ namespace TacSim.Net
         /// Whether a section that is held has yet to be read since it was last asked for, whatever trouble it still shows from
         /// before. A request that failed has ended too.
         /// </summary>
-        public bool Awaits(string section) => _store != null && View(section).Old && _store.IsAsking(_feed, section, _params);
+        public bool Awaits(string section) => View(section).Old && Asks(section);
+
+        /// <summary>Whether the section goes into the next request, or has one that is open.</summary>
+        public bool Asks(string section) => _store != null && _store.IsAsking(_feed, section, _params);
 
         /// <summary>Asks again: after the player's own act, and for a Refresh button.</summary>
         public void Refresh() => _store?.Refresh(_feed, _sections);

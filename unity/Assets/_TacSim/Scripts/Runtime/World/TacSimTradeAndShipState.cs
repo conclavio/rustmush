@@ -61,6 +61,12 @@ namespace TacSim.World
         /// <summary>`purchased`, `mixed`, `mined` or `unknown`. With `unknown` the costs are null.</summary>
         public string CostSource;
         public bool IsSupply;
+        /// <summary>
+        /// The best bid of this port that the player can sell these goods into (`bid_here`), or null when there is none.
+        /// <see cref="KnowsBidHere"/> is false for a server that does not say.
+        /// </summary>
+        public MarketListingRow BidHere;
+        public bool KnowsBidHere;
 
         /// <summary>
         /// What one unit cost its owner, as the server says it: 0 when they mined it, and null when the
@@ -301,6 +307,8 @@ namespace TacSim.World
         public List<HoldCargoLot> SupplyLots { get; } = new List<HoldCargoLot>();
         public ulong ShipHoldVaultId { get; private set; }
         public bool ShipHoldCharterLocked { get; private set; }
+        /// <summary>Why the cargo of this hold cannot go into a locker, in the server's words (`stays_aboard`). Empty when it can, or when the server does not say.</summary>
+        public string StaysAboardText { get; private set; } = string.Empty;
         public bool HasPortLocker { get; private set; }
         /// <summary>
         /// At a port the server sends a locker, open or not. It sends null there only when the goods in
@@ -1415,10 +1423,9 @@ namespace TacSim.World
         public List<SellableCargoOffer> ComputeSellableCargoOffers()
         {
             var results = new List<SellableCargoOffer>();
-            if (!IsShipDockedHere || CargoLots == null || CargoLots.Count == 0 || Listings == null || Listings.Count == 0)
-                return results;
+            if (!IsShipDockedHere) return results;
 
-            var heldBySlug = new Dictionary<string, (int Held, int Sellable)>(StringComparer.Ordinal);
+            var heldBySlug = new Dictionary<string, (int Held, int Sellable, MarketListingRow Bid)>(StringComparer.Ordinal);
             for (int i = 0; i < CargoLots.Count; i++)
             {
                 var lot = CargoLots[i];
@@ -1429,29 +1436,20 @@ namespace TacSim.World
                 if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
                     continue;
                 heldBySlug.TryGetValue(slug, out var existing);
-                heldBySlug[slug] = (existing.Held + lot.Quantity, existing.Sellable + lot.SellableQuantity);
+                heldBySlug[slug] = (existing.Held + lot.Quantity, existing.Sellable + lot.SellableQuantity, existing.Bid ?? BestBidHere(lot));
             }
-            if (heldBySlug.Count == 0) return results;
 
-            var bestBySlug = new Dictionary<string, SellableCargoOffer>(StringComparer.Ordinal);
-            for (int i = 0; i < Listings.Count; i++)
+            foreach (var held in heldBySlug.Values)
             {
-                var bid = Listings[i];
-                if (bid == null || !bid.IsWantedBid || !bid.IsFunded || bid.Quantity <= 0 || bid.UnitPriceMinor <= 0)
-                    continue;
-                string slug = CanonicalCargoGoodSlug(bid.GoodCode);
-                if (string.IsNullOrEmpty(slug))
-                    slug = CanonicalCargoGoodSlug(bid.ItemName);
-                if (string.IsNullOrEmpty(slug) || !heldBySlug.TryGetValue(slug, out var held))
-                    continue;
-
+                var bid = held.Bid;
+                if (bid == null) continue;
                 int sellQty = Math.Min(held.Sellable, bid.Quantity);
                 if (sellQty <= 0) continue;
                 long grossMinor = bid.UnitPriceMinor * sellQty;
                 var goodDef = FindGoodByNameOrCode(!string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName);
                 string unit = goodDef != null && !string.IsNullOrEmpty(goodDef.LedgerUnit) ? goodDef.LedgerUnit : "t";
 
-                var candidate = new SellableCargoOffer
+                results.Add(new SellableCargoOffer
                 {
                     Bid = bid,
                     HeldQuantity = held.Held,
@@ -1459,20 +1457,8 @@ namespace TacSim.World
                     Unit = unit,
                     GrossMinor = grossMinor,
                     SellAll = sellQty >= held.Held
-                };
-
-                if (!bestBySlug.TryGetValue(slug, out var current) ||
-                    bid.UnitPriceMinor > current.Bid.UnitPriceMinor ||
-                    (bid.UnitPriceMinor == current.Bid.UnitPriceMinor &&
-                     (sellQty > current.SellQuantity ||
-                      (sellQty == current.SellQuantity && bid.ListingId < current.Bid.ListingId))))
-                {
-                    bestBySlug[slug] = candidate;
-                }
+                });
             }
-
-            foreach (var kv in bestBySlug)
-                results.Add(kv.Value);
 
             results.Sort((a, b) =>
             {
@@ -1480,6 +1466,32 @@ namespace TacSim.World
                 return cmp != 0 ? cmp : a.Bid.ListingId.CompareTo(b.Bid.ListingId);
             });
             return results;
+        }
+
+        /// <summary>
+        /// The best bid of this port for these goods, or null. The server names it with the goods, whatever page of the board
+        /// it is on. An older one does not, and then it is the best on the pages that were read.
+        /// </summary>
+        public MarketListingRow BestBidHere(HoldCargoLot lot)
+        {
+            if (lot.KnowsBidHere)
+            {
+                if (lot.BidHere != null) lot.BidHere.VendorName ??= Listings.Find(row => row.ListingId == lot.BidHere.ListingId)?.VendorName;
+                return lot.BidHere;
+            }
+            string want = CanonicalCargoGoodSlug(lot.GoodId);
+            if (string.IsNullOrEmpty(want)) want = CanonicalCargoGoodSlug(lot.Label);
+            MarketListingRow best = null;
+            foreach (var bid in Listings)
+            {
+                if (bid == null || !bid.IsWantedBid || !bid.IsFunded || bid.Quantity <= 0 || bid.UnitPriceMinor <= 0) continue;
+                string slug = CanonicalCargoGoodSlug(bid.GoodCode);
+                if ((string.IsNullOrEmpty(slug) ? CanonicalCargoGoodSlug(bid.ItemName) : slug) != want) continue;
+                int more = best == null ? 1 : bid.UnitPriceMinor.CompareTo(best.UnitPriceMinor);
+                if (more == 0) more = Math.Min(lot.Quantity, bid.Quantity).CompareTo(Math.Min(lot.Quantity, best.Quantity));
+                if (more > 0 || (more == 0 && bid.ListingId < best.ListingId)) best = bid;
+            }
+            return best;
         }
 
         public bool TryGetBestSellableCargoOffer(out SellableCargoOffer offer)
@@ -2738,6 +2750,8 @@ namespace TacSim.World
             if (string.IsNullOrWhiteSpace(goodId)) return false;
             string want = CanonicalCargoGoodSlug(goodId);
             if (string.IsNullOrEmpty(want)) return false;
+            var told = CargoLots.Find(lot => lot.KnowsBidHere && CanonicalCargoGoodSlug(lot.GoodId) == want);
+            if (told != null) return told.BidHere != null;
             for (int i = 0; i < Listings.Count; i++)
             {
                 var l = Listings[i];
@@ -4764,6 +4778,7 @@ namespace TacSim.World
 
             bool isReady = true;
             string blockerKind = "ready";
+            string goodWords = slug.Replace('_', ' ');
             string statusText;
             string quickFixCmd = string.Empty;
             string quickFixLbl = string.Empty;
@@ -4808,15 +4823,15 @@ namespace TacSim.World
                         !string.IsNullOrEmpty(holdMoveGoodId) ? holdMoveGoodId : slug,
                         missingLocker);
                     quickFixLbl = $"STOW {missingLocker}t TO LOCKER";
-                    statusText = $"Locker has {lockerQty}/{qty}t {slug} ({holdQty}t in hold — stow {missingLocker}t first).";
+                    statusText = $"Locker has {lockerQty}/{qty}t {goodWords} ({holdQty}t in hold — stow {missingLocker}t first).";
                 }
                 else if (holdQty >= missingLocker && ShipHoldCharterLocked)
                 {
-                    statusText = $"Locker has {lockerQty}/{qty}t {slug} (hold cargo is charter-locked).";
+                    statusText = $"Locker has {lockerQty}/{qty}t {goodWords} (hold cargo is charter-locked).";
                 }
                 else
                 {
-                    statusText = $"Locker has {lockerQty}/{qty}t {slug} (need {missingLocker}t more in locker).";
+                    statusText = $"Locker has {lockerQty}/{qty}t {goodWords} (need {missingLocker}t more in locker).";
                 }
             }
             else if (HasCreditBalance && feeMinor > CreditsMinor)
@@ -4832,8 +4847,8 @@ namespace TacSim.World
             else
             {
                 statusText = HasPortLocker
-                    ? $"Locker ready ({lockerQty}/{qty}t {slug} -> {destName})"
-                    : $"Haul draft ({qty}t {slug} -> {destName})";
+                    ? $"Locker ready ({lockerQty}/{qty}t {goodWords} -> {destName})"
+                    : $"Haul draft ({qty}t {goodWords} -> {destName})";
             }
 
             readiness = new HaulPostReadiness
@@ -5620,6 +5635,7 @@ namespace TacSim.World
             SupplyLots.Clear();
             ShipHoldVaultId = 0;
             ShipHoldCharterLocked = false;
+            StaysAboardText = string.Empty;
             HasPortLocker = false;
             _lockerSentAsNull = false;
             PortLockerOpen = false;
@@ -5695,7 +5711,8 @@ namespace TacSim.World
         /// </summary>
         /// <param name="desks">A window is open that compares prices or shows the locker.</param>
         /// <param name="gallery">The player stands where the hulls in their cradles are drawn.</param>
-        public void FollowFeed(PortFeedStore store, bool desks, bool gallery)
+        /// <param name="board">The board itself is on the screen, not only the prices on it.</param>
+        public void FollowFeed(PortFeedStore store, bool desks, bool gallery, bool board)
         {
             _feedStore = store;
             _barFeed.Follow(true, store);
@@ -5709,9 +5726,25 @@ namespace TacSim.World
                 _askedAtArrival = true;
                 store?.Refresh("port.trade", "ship");
             }
+            if (board) ReadFurtherPages();
             if (desks) return;
             foreach (var page in _pages) page.Feed.Close();
             _pages.Clear();
+        }
+
+        /// <summary>The client reads the board on by itself up to so many listings. After that the player asks for more.</summary>
+        public const int BoardReadsUpTo = 100;
+
+        /// <summary>
+        /// Asks for the next page. One goes out after another, and none while a page before it is read again: the board may end
+        /// elsewhere then. A page that failed is not asked for again, for its words stand over the button.
+        /// </summary>
+        private void ReadFurtherPages()
+        {
+            if (!NextAfterListingId.HasValue || Listings.Count >= BoardReadsUpTo || _boardRead.Count == 0) return;
+            ulong next = NextAfterListingId.Value;
+            if (_barFeed.Asks("listings") || _pages.Exists(page => page.After == next || page.Feed.Asks("listings"))) return;
+            AskFurtherPage(next);
         }
 
         /// <summary>Asks again for what is on the screen: after the player's own act, after a walk to another place, and for a Refresh button.</summary>
@@ -6357,6 +6390,7 @@ namespace TacSim.World
                 long rawHoldVault = st.Long("vault_id", 0);
                 ShipHoldVaultId = rawHoldVault > 0 ? (ulong)rawHoldVault : 0UL;
                 ShipHoldCharterLocked = st.Bool("charter_locked", false);
+                StaysAboardText = st.Str("stays_aboard", null) ?? string.Empty;
                 bool Told(string used, string limit) => st[used].IsNumber && st[limit].IsNumber;
                 _knowsHoldMass = Told("cargo_kg", "cargo_limit_kg");
                 _knowsHoldVolume = Told("cargo_l", "cargo_limit_l");
@@ -6400,6 +6434,7 @@ namespace TacSim.World
                 SupplyLots.Clear();
                 ShipHoldVaultId = 0;
                 ShipHoldCharterLocked = false;
+                StaysAboardText = string.Empty;
                 HasAuthoritativeStowage = false;
                 _knowsHoldMass = _knowsHoldVolume = _knowsTank = _knowsStores = false;
                 HoldMassKg = 0L;
@@ -6444,6 +6479,7 @@ namespace TacSim.World
             string avgText = it.Str("avg_cost_text", avgCost.HasValue ? $"{avgCost.Value / 100.0:0.00}cr" : string.Empty);
             string totText = it.Str("total_cost_text", totCost.HasValue ? $"{totCost.Value / 100.0:0.00}cr" : string.Empty);
             string costSrc = it.Str("cost_source", "unknown");
+            var bid = it["bid_here"];
 
             return new HoldCargoLot
             {
@@ -6465,7 +6501,21 @@ namespace TacSim.World
                 TotalCostMinor = totCost,
                 TotalCostText = totText,
                 CostSource = costSrc,
-                IsSupply = isSupply
+                IsSupply = isSupply,
+                KnowsBidHere = it.ContainsKey("bid_here"),
+                BidHere = !bid.IsObject || bid.Int("qty", 0) <= 0 ? null : new MarketListingRow
+                {
+                    ListingId = (ulong)Math.Max(0L, bid.Long("listing")),
+                    ItemName = lbl,
+                    GoodCode = gid,
+                    Quantity = bid.Int("qty", 0),
+                    UnitPriceMinor = bid.Long("unit_price_minor"),
+                    UnitPriceText = bid.Str("price_text", TacSimFeedWords.Unknown),
+                    UnitPriceMajor = bid.Long("unit_price_minor") / 100m,
+                    NetUnitMinor = bid["net_unit_minor"].IsNumber ? bid.Long("net_unit_minor") : (long?)null,
+                    Venue = ActiveVenue,
+                    IsWantedBid = true
+                }
             };
         }
 
@@ -6632,6 +6682,21 @@ namespace TacSim.World
             long byMass = g.MassKgPerUnit > 0 ? freeKg / g.MassKgPerUnit : 999L;
             long byVol = g.VolumeLPerUnit > 0 ? freeL / g.VolumeLPerUnit : 999L;
             return (int)Math.Max(0L, Math.Min(int.MaxValue, Math.Min(byMass, byVol)));
+        }
+
+        /// <summary>How many more units of a good the ship can take, or null when there is no ship or her figures are not known.</summary>
+        public int? RoomFor(string goodCode)
+        {
+            string stowage = FindGoodByNameOrCode(goodCode)?.Stowage;
+            bool known = stowage == "stow.propellant" ? _knowsTank : stowage == "stow.provisions" ? _knowsStores : _knowsHoldMass && _knowsHoldVolume;
+            return known && !string.IsNullOrEmpty(ShipHullId) ? ComputeMaxAdditionalUnitsForHold(goodCode) : (int?)null;
+        }
+
+        /// <summary>`Short 6,769 cr` for what the player's money does not cover of a price, or nothing.</summary>
+        public string ShortText(long costMinor)
+        {
+            long missing = HasCreditBalance ? costMinor - Math.Max(0L, CreditsMinor) : 0L;
+            return missing <= 0L ? string.Empty : $"Short {((missing + 99L) / 100L).ToString("N0", CultureInfo.InvariantCulture)} cr";
         }
 
         /// <summary>

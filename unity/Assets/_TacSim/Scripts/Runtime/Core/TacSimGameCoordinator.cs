@@ -4593,7 +4593,7 @@ namespace TacSim.Core
         {
             if (_ws == null || Hud == null || TradeState == null) return;
             var feeds = _ws.PortFeeds;
-            TradeState.FollowFeed(feeds, Hud.ShowsPrices, InBerthGallery);
+            TradeState.FollowFeed(feeds, Hud.ShowsPrices, InBerthGallery, Hud.IsTradePanelOpen && Hud.ActiveTradeTab == TradeTerminalTab.Exchange);
             _simulatorFeed.Follow(InSimulatorLobby, feeds);
             Hud.FollowPortFeeds(feeds);
             SettleTrades();

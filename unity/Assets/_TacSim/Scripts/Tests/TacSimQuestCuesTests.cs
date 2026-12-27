@@ -216,10 +216,12 @@ namespace TacSim.Tests
             HasQuests(QuestOf(Stock, @"{""id"":""deliver_metals"",""title"":""Buy 60 tonnes of metals and deliver them to Stickney Yards"",""instructions"":""+ship/plan stickney"",""checked"":false,""live_ready"":false}",
                 @",""next_step"":""Buy the metals"""));
             string card = Journal.TrackerDetailSnapshot;
-            int next = card.IndexOf("Next:"), hold = card.IndexOf("[HOLD]"), voyage = card.IndexOf("Stickney Yards", card.IndexOf("[HOLD]"));
+            int next = card.IndexOf("Next:"), missing = card.IndexOf("[CARGO MISSING] ✗ metals 3/60");
             Assert.Greater(next, 0, card);
-            Assert.Greater(hold, next, card);
-            Assert.Greater(voyage, hold, card);
+            Assert.Greater(missing, next, card);
+            // That line says what the one of the hold would, and it is short enough to be whole on the card.
+            StringAssert.DoesNotContain("[HOLD]", card);
+            StringAssert.EndsWith("metals 3/60", card.Split('\n').Single(line => line.Contains("[CARGO MISSING]")).Replace("</color>", string.Empty));
         }
 
         [Test]
