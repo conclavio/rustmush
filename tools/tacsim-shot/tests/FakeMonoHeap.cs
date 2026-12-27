@@ -37,6 +37,9 @@ internal sealed class FakeMonoHeap
     /// <summary>Runs before each read, with its address.</summary>
     public Action<ulong>? OnRead { get; set; }
 
+    /// <summary>A field that the client does not have: it has one with another name in its place.</summary>
+    public string? RenamedField { get; init; }
+
     public MonoMemoryReader Reader() => new(Read);
 
     private bool Read(ulong addr, byte[] buffer)
@@ -253,7 +256,7 @@ internal sealed class FakeMonoHeap
             var field = declared[i];
             ulong row = rows + (ulong)(0x20 * i);
             U64(row, TypeOf(field.FieldType, field.IsLiteral ? 0x50 : field.IsStatic ? 0x10 : 0));
-            U64(row + (ulong)Off.FieldNameOffset, CString(field.Name));
+            U64(row + (ulong)Off.FieldNameOffset, CString(field.Name == RenamedField ? "_renamed" : field.Name));
             U64(row + (ulong)Off.FieldParentOffset, cls);
             int offset = field.IsStatic ? 8 * statics.IndexOf(field) : offsets[field.Name];
             I32(row + (ulong)Off.FieldOffsetOffset, field.IsLiteral ? 0 : offset);

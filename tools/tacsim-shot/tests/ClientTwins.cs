@@ -39,6 +39,8 @@ namespace TacSim.Core
         {
             JsonValueKind.True or JsonValueKind.False => new JsonNode { Kind = JsonKind.Bool, _boolVal = e.GetBoolean() },
             JsonValueKind.Number when e.TryGetInt64(out long n) => new JsonNode { Kind = JsonKind.Int, _intVal = n },
+            JsonValueKind.Number when e.TryGetUInt64(out ulong u) =>
+                new JsonNode { Kind = JsonKind.Int, _intVal = long.MaxValue, _ulongVal = u, _hasUlongVal = true },
             JsonValueKind.Number => new JsonNode { Kind = JsonKind.Float, _floatVal = e.GetDouble() },
             JsonValueKind.String => new JsonNode { Kind = JsonKind.String, _strVal = e.GetString() },
             JsonValueKind.Array => new JsonNode { Kind = JsonKind.Array, _arrVal = e.EnumerateArray().Select(Of).ToList() },

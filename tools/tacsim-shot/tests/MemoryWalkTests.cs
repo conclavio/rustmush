@@ -82,6 +82,28 @@ public sealed class MemoryWalkTests
         Assert.That(result.Warnings, Has.None.Contains("<DisplayOptions>"));
     }
 
+    private const string Unread = "\"<unread: JsonNode>\"";
+
+    [TestCase(null, """{"b":true,"i":7,"u":18446744073709551615,"f":1.5,"s":"a","l":[1],"n":null}""")]
+    [TestCase("<Kind>k__BackingField", Unread)]
+    [TestCase("_boolVal", $$"""{"b":{{Unread}},"i":7,"u":18446744073709551615,"f":1.5,"s":"a","l":[1],"n":null}""")]
+    [TestCase("_intVal", $$"""{"b":true,"i":{{Unread}},"u":18446744073709551615,"f":1.5,"s":"a","l":[{{Unread}}],"n":null}""")]
+    [TestCase("_hasUlongVal", $$"""{"b":true,"i":7,"u":{{Unread}},"f":1.5,"s":"a","l":[1],"n":null}""")]
+    [TestCase("_ulongVal", $$"""{"b":true,"i":7,"u":{{Unread}},"f":1.5,"s":"a","l":[1],"n":null}""")]
+    [TestCase("_floatVal", $$"""{"b":true,"i":7,"u":18446744073709551615,"f":{{Unread}},"s":"a","l":[1],"n":null}""")]
+    [TestCase("_strVal", $$"""{"b":true,"i":7,"u":18446744073709551615,"f":1.5,"s":{{Unread}},"l":[1],"n":null}""")]
+    [TestCase("_arrVal", $$"""{"b":true,"i":7,"u":18446744073709551615,"f":1.5,"s":"a","l":{{Unread}},"n":null}""")]
+    [TestCase("_objVal", Unread)]
+    public void ARenamedFieldOfTheJson_IsAMarkAndAWarning(string? renamed, string expected)
+    {
+        var ws = new MushWsClient();
+        ws._panelFeeds["x"] = JsonNode.Parse("""{"b":true,"i":7,"u":18446744073709551615,"f":1.5,"s":"a","l":[1],"n":null}""");
+        var result = Read(new FakeMonoHeap { RenamedField = renamed }, ws: ws);
+        Assert.That(result.Panels!.PanelFeeds["x"]!.ToJsonString(TacSimJsonOptions.Compact), Is.EqualTo(expected));
+        Assert.That(result.Warnings.Where(w => w.Contains("JsonNode")),
+            Is.EqualTo(renamed == null ? [] : new[] { $"This client has no JsonNode.{renamed}, so it was not read." }));
+    }
+
     [Test]
     public void AStaticField_IsNoFieldOfTheObject()
     {

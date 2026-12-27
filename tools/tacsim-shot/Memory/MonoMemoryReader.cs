@@ -616,8 +616,12 @@ public sealed class MonoMemoryReader : IDisposable
     private bool TryFindField(ulong objPtr, string fieldName, bool isStatic, out MonoFieldInfo field)
     {
         field = null!;
-        if (!IsValidPtr(objPtr)) return false;
-        ulong cls = GetObjectClass(objPtr);
+        return IsValidPtr(objPtr) && TryFindFieldOf(GetObjectClass(objPtr), fieldName, isStatic, out field);
+    }
+
+    private bool TryFindFieldOf(ulong cls, string fieldName, bool isStatic, out MonoFieldInfo field)
+    {
+        field = null!;
         var fields = GetFields(cls);
         if (fields.Count == 0) return false;
         if (fields.TryGetValue(fieldName, out var found) && found.IsStatic == isStatic)
@@ -853,15 +857,17 @@ public sealed class MonoMemoryReader : IDisposable
 
     /// <summary>
     /// Losslessly reconstructs a live TacSim.Core.JsonNode tree from target memory into System.Text.Json.Nodes.JsonNode.
+    /// A value whose field was not found is &lt;unread: JsonNode&gt;, because a null is a value that the client does not know.
     /// </summary>
     /// <param name="skipKeys">Keys of the outermost object that are not read.</param>
     public JsonNode? ReadTacSimJsonNode(ulong nodePtr, int depth = 0, ICollection<string>? skipKeys = null)
     {
         if (!IsValidPtr(nodePtr)) return null;
         if (depth > MaxJsonDepth) return DepthMark();
-        var fields = GetFields(GetObjectClass(nodePtr));
-        if (!fields.TryGetValue("<Kind>k__BackingField", out var fKind))
-            return null;
+        ulong cls = GetObjectClass(nodePtr);
+        bool Find(string name, out MonoFieldInfo field) => TryFindFieldOf(cls, name, isStatic: false, out field);
+        if (!Find("<Kind>k__BackingField", out var fKind))
+            return UnreadMark("JsonNode");
 
         int kind = ReadI32(nodePtr + fKind.Offset);
         switch (kind)
@@ -869,68 +875,67 @@ public sealed class MonoMemoryReader : IDisposable
             case 0: // Null
                 return null;
             case 1: // Bool
-                return fields.TryGetValue("_boolVal", out var fb)
+                return Find("_boolVal", out var fb)
                     ? JsonValue.Create(ReadU8(nodePtr + fb.Offset) != 0)
-                    : null;
+                    : UnreadMark("JsonNode");
             case 2: // Int
-                if (fields.TryGetValue("_hasUlongVal", out var fhu) && ReadU8(nodePtr + fhu.Offset) != 0 &&
-                    fields.TryGetValue("_ulongVal", out var ful))
-                    return JsonValue.Create(ReadU64(nodePtr + ful.Offset));
-                return fields.TryGetValue("_intVal", out var fi)
-                    ? JsonValue.Create(ReadI64(nodePtr + fi.Offset))
-                    : null;
+                {
+                    bool knowsUlong = Find("_hasUlongVal", out var fhu) & Find("_ulongVal", out var ful);
+                    if (knowsUlong && ReadU8(nodePtr + fhu.Offset) != 0)
+                        return JsonValue.Create(ReadU64(nodePtr + ful.Offset));
+                    if (!Find("_intVal", out var fi)) return UnreadMark("JsonNode");
+                    long n = ReadI64(nodePtr + fi.Offset);
+                    // The client puts the largest long here for each ulong that does not fit.
+                    return knowsUlong || n != long.MaxValue ? JsonValue.Create(n) : UnreadMark("JsonNode");
+                }
             case 3: // Float
-                if (fields.TryGetValue("_floatVal", out var ff))
+                if (Find("_floatVal", out var ff))
                 {
                     double d = ReadF64(nodePtr + ff.Offset);
                     return double.IsNaN(d) || double.IsInfinity(d) ? null : JsonValue.Create(d);
                 }
-                return null;
+                return UnreadMark("JsonNode");
             case 4: // String
-                return fields.TryGetValue("_strVal", out var fs)
+                return Find("_strVal", out var fs)
                     ? JsonValue.Create(ReadMonoString(ReadU64(nodePtr + fs.Offset)))
-                    : null;
+                    : UnreadMark("JsonNode");
             case 5: // Array
                 {
+                    if (!Find("_arrVal", out var fa)) return UnreadMark("JsonNode");
                     var arr = new JsonArray();
-                    if (fields.TryGetValue("_arrVal", out var fa))
+                    ulong listObj = ReadU64(nodePtr + fa.Offset);
+                    if (IsValidPtr(listObj))
                     {
-                        ulong listObj = ReadU64(nodePtr + fa.Offset);
-                        if (IsValidPtr(listObj))
+                        var lf = GetFields(GetObjectClass(listObj));
+                        if (lf.TryGetValue("_size", out var fsz) && lf.TryGetValue("_items", out var fit))
                         {
-                            var lf = GetFields(GetObjectClass(listObj));
-                            if (lf.TryGetValue("_size", out var fsz) && lf.TryGetValue("_items", out var fit))
+                            int sz = ReadI32(listObj + fsz.Offset);
+                            ulong items = ReadU64(listObj + fit.Offset);
+                            int cap = IsValidPtr(items) ? ReadI32(items + (ulong)_off.ArrayLengthOffset) : 0;
+                            int n = Math.Min(Math.Min(sz, cap), 4096);
+                            for (int i = 0; i < n; i++)
                             {
-                                int sz = ReadI32(listObj + fsz.Offset);
-                                ulong items = ReadU64(listObj + fit.Offset);
-                                int cap = IsValidPtr(items) ? ReadI32(items + (ulong)_off.ArrayLengthOffset) : 0;
-                                int n = Math.Min(Math.Min(sz, cap), 4096);
-                                for (int i = 0; i < n; i++)
-                                {
-                                    ulong elem = ReadU64(items + (ulong)_off.ArrayDataOffset + (ulong)(i * 8));
-                                    arr.Add(ReadTacSimJsonNode(elem, depth + 1));
-                                }
-                                if (sz > n) arr.Add(MoreMark(sz - n));
+                                ulong elem = ReadU64(items + (ulong)_off.ArrayDataOffset + (ulong)(i * 8));
+                                arr.Add(ReadTacSimJsonNode(elem, depth + 1));
                             }
+                            if (sz > n) arr.Add(MoreMark(sz - n));
                         }
                     }
                     return arr;
                 }
             case 6: // Object
                 {
+                    if (!Find("_objVal", out var fo)) return UnreadMark("JsonNode");
                     var obj = new JsonObject();
-                    if (fields.TryGetValue("_objVal", out var fo))
+                    ulong dictObj = ReadU64(nodePtr + fo.Offset);
+                    var entries = ReadStringPtrDictionary(dictObj, 4096);
+                    foreach (var kv in entries)
                     {
-                        ulong dictObj = ReadU64(nodePtr + fo.Offset);
-                        var entries = ReadStringPtrDictionary(dictObj, 4096);
-                        foreach (var kv in entries)
-                        {
-                            if (skipKeys?.Contains(kv.Key) == true) continue;
-                            obj[kv.Key] = ReadTacSimJsonNode(kv.Value, depth + 1);
-                        }
-                        int left = CountEntries(dictObj) - entries.Count;
-                        if (left > 0) obj[MoreKey] = MoreMark(left);
+                        if (skipKeys?.Contains(kv.Key) == true) continue;
+                        obj[kv.Key] = ReadTacSimJsonNode(kv.Value, depth + 1);
                     }
+                    int left = CountEntries(dictObj) - entries.Count;
+                    if (left > 0) obj[MoreKey] = MoreMark(left);
                     return obj;
                 }
             default:
