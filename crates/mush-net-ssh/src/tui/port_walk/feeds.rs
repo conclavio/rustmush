@@ -274,9 +274,9 @@ impl PortWalkState {
             RowDoes::List(list, good) => out.open_list = Some((list, good.map(str::to_owned))),
             RowDoes::Locker => {
                 self.drawer = Some(PortDrawerKind::Trade);
+                self.show_whole_board();
                 self.trade_subtab = 2;
                 self.locker_pane_right = true;
-                self.cursor_row = 0;
                 self.drawer_log_scroll = 0;
             }
         }

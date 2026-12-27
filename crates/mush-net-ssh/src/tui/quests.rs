@@ -3709,8 +3709,8 @@ pub fn render_quest_tracker_lines_full(
         for cp in &q.checkpoints {
             lines.push(step_line(cp, stowage));
         }
-        if let Some((hold_txt, hold_ready)) = hold_info {
-            let style = hold_readiness_style(&hold_txt, hold_ready);
+        if let Some((hold_txt, _)) = hold_info {
+            let style = hold_readiness_style(&hold_txt);
             lines.push(Line::from(Span::styled(hold_txt, style)));
         }
         if let Some(st) = stowage
@@ -4019,18 +4019,14 @@ fn step_line(cp: &QuestCheckpoint, stowage: Option<&QuestStowageTelemetry>) -> L
     Line::from(spans)
 }
 
-fn hold_readiness_style(hold_txt: &str, ready: bool) -> Style {
-    if ready {
-        Style::default()
-            .fg(Color::Green)
-            .add_modifier(Modifier::BOLD)
-    } else if hold_txt.starts_with("[RECOVER RIG FIRST]") {
-        Style::default()
-            .fg(Color::LightRed)
-            .add_modifier(Modifier::BOLD)
+/// The line about the hold is what the client sees aboard, so it never has the green of what the server has recorded.
+fn hold_readiness_style(hold_txt: &str) -> Style {
+    let color = if hold_txt.starts_with("[RECOVER RIG FIRST]") {
+        Color::LightRed
     } else {
-        Style::default().fg(Color::Yellow)
-    }
+        Color::Yellow
+    };
+    Style::new().fg(color).add_modifier(Modifier::BOLD)
 }
 
 /// Build golden Guided Quests summary lines for the TUI Character Sheet screen (`2 sheet`),
@@ -4125,8 +4121,8 @@ pub fn render_quest_sheet_lines_full(
                 Span::raw(q.next_step.clone()),
             ]));
         }
-        if let Some((hold_txt, hold_ready)) = hold_info {
-            let style = hold_readiness_style(&hold_txt, hold_ready);
+        if let Some((hold_txt, _)) = hold_info {
+            let style = hold_readiness_style(&hold_txt);
             lines.push(Line::from(Span::styled(format!("  {hold_txt}"), style)));
         }
         if !recover_rig_first
@@ -4702,9 +4698,8 @@ pub fn render_quest_overlay_full(
                         ),
                     ]));
                 }
-                if let Some((hold_line, ready)) = hold_info {
-                    let style =
-                        hold_readiness_style(&hold_line, ready).add_modifier(Modifier::BOLD);
+                if let Some((hold_line, _)) = hold_info {
+                    let style = hold_readiness_style(&hold_line);
                     detail_lines.push(Line::from(Span::styled(hold_line, style)));
                 }
                 if !needs_rig_recovery
@@ -8284,12 +8279,19 @@ mod tests {
             tracker_txt.contains("[ ] Buy 10 provisions [STOWED]"),
             "{tracker_txt}"
         );
-        let steps = tracker_lines.iter().filter(|line| {
+        // Nor has the line about the hold, when all of it is aboard.
+        let (key, mut stow_full) = (Some(GUIDED_TOUR_KEYS[5]), stow_partial.clone());
+        stow_full.propellant_kg = 5_000;
+        let full = render_quest_tracker_lines_full(&snap, key, None, Some(&stow_full), None);
+        assert!(format!("{full:?}").contains("[HOLD READY]"), "{full:?}");
+        for line in tracker_lines.iter().chain(&full) {
             let text = line.to_string();
-            text.contains("Buy 10 provisions") || text.contains("Buy 5t propellant")
-        });
-        for span in steps.flat_map(|line| &line.spans) {
-            assert_ne!(span.style.fg, Some(Color::Green), "{span:?}");
+            let green = line
+                .spans
+                .iter()
+                .any(|it| it.style.fg == Some(Color::Green));
+            let is_ours = text.contains("Buy ") || text.starts_with("[HOLD");
+            assert!(!(green && is_ours), "{line:?}");
         }
         assert!(tracker_txt.contains("[2/5t]"), "{tracker_txt}");
 

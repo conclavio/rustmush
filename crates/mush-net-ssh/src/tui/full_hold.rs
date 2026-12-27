@@ -8,6 +8,9 @@ use serde_json::Value;
 
 use super::backend::sanitize_control_sequences as sanitize;
 
+/// What the clients say while the goods of a quest are aboard and the server has not recorded their purchase.
+pub const NOT_RECORDED: &str = "The purchase is not recorded yet. Goods that you bought before you accepted the quest do not count.";
+
 /// The best bid of this port that the player may sell a good of the hold into (`bid_here`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BidHere {
@@ -158,6 +161,7 @@ mod tests {
         let words = sample("../full_hold_words.json");
         let cases = |kind: &str| words[kind].as_array().expect("cases").clone();
         let text = |case: &Value, key: &str| case[key].as_str().expect("text").to_owned();
+        assert_eq!(NOT_RECORDED, text(&words, "not_recorded"));
         for case in cases("amounts") {
             let qty = case["qty"].as_i64().expect("qty");
             assert_eq!(amount(qty, &text(&case, "unit")), text(&case, "says"));

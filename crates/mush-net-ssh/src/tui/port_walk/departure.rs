@@ -293,9 +293,13 @@ impl PortWalkState {
         self.asks_key.press(now);
         let asks = format!("[Confirm] Press {key} again to run {command} (any other key cancels).");
         for text in [figures.to_owned(), asks] {
-            for row in wrap_spans(&[Span::raw(text)], LOG_WIDTH) {
-                self.push_drawer_log(row.iter().map(|span| span.content.as_ref()).collect());
-            }
+            self.push_wrapped_log(text);
+        }
+    }
+
+    pub(super) fn push_wrapped_log(&mut self, text: String) {
+        for row in wrap_spans(&[Span::raw(text)], LOG_WIDTH) {
+            self.push_drawer_log(row.iter().map(|span| span.content.as_ref()).collect());
         }
     }
 

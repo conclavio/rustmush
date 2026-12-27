@@ -3,7 +3,7 @@
 
 use super::super::full_hold::{BidHere, Purchase, SoldHere, amount, in_the_way};
 use super::super::port_feeds::PortSections;
-use super::super::quests::infer_station_port_from_room_entry;
+use super::super::quests::{infer_station_port_from_room_entry, normalize_good_slug};
 use super::super::trade_desk::{StowageItemDetail, normalize_good_code};
 use super::super::voyage_strip::BerthState;
 use super::*;
@@ -16,13 +16,33 @@ pub(super) fn listing_id(id: u64) -> i64 {
     i64::try_from(id).unwrap_or(i64::MAX)
 }
 
+/// Which of the two supplies of a voyage this ask sells.
+pub(super) fn supply_of(ask: &AskRow) -> Option<&'static str> {
+    let good = normalize_good_slug(&ask.good_id);
+    let name = normalize_good_slug(&ask.good_name);
+    let is_fuel = |name: &str| name.contains("propellant") || name.contains("reaction_mass");
+    if good == "provisions" || name.contains("provisions") {
+        Some("provisions")
+    } else if good == "propellant" || is_fuel(&name) {
+        Some("propellant")
+    } else {
+        None
+    }
+}
+
 impl PortWalkState {
     /// Whether the player looks at the asks or the bids.
     pub(super) fn board_open(&self) -> bool {
         self.drawer == Some(PortDrawerKind::Trade) && self.trade_subtab <= 1
     }
 
-    /// The board as it opens: on the asks, with no filter. The tab that a key of another drawer picked is not kept.
+    /// The board as it opens: on the asks, or on the quest's bid when only its sale is left.
+    pub(super) fn show_board(&mut self) {
+        self.show_whole_board();
+        self.show_quest_bid();
+    }
+
+    /// The asks, with no filter. The tab that a key of another drawer picked is not kept.
     pub(super) fn show_whole_board(&mut self) {
         self.trade_subtab = 0;
         self.trade_filter = super::super::trade_desk::TradeFilterKind::All;
@@ -223,6 +243,19 @@ impl PortWalkState {
                 .and_then(|(_, mass, volume)| self.room_for(slug, (mass, volume))),
             price_minor,
             credits_minor: self.credits_minor,
+        })
+    }
+
+    /// Whether goods that a quest has the player buy are aboard while the server has not recorded the purchase. It counts
+    /// only what was bought after the quest was accepted, but fuel and stores also when they were aboard before.
+    pub(super) fn is_purchase_unrecorded(&self) -> bool {
+        let mut buys = self
+            .quest_trade_needs
+            .iter()
+            .filter(|need| need.wants_buy && !need.wants_sell);
+        buys.any(|need| {
+            let has = self.stowage_readiness_for(need);
+            has.is_some_and(|has| has.gauge_kind == "cargo" && has.ready)
         })
     }
 
