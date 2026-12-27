@@ -3315,7 +3315,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(readyDockBanner.textContent).toContain("[ORE HOLD READY]");
     expect(readyDockBanner.classList.contains("recover")).toBe(false);
     expect(readyDockBanner.classList.contains("ready")).toBe(true);
-    expect(readyDockBanner.querySelector(".qd-hold")?.classList.contains("ready")).toBe(true);
+    expect(readyDockBanner.querySelector(".qd-hold")?.classList.contains("ready")).toBe(false);
     deck.unmount();
   });
 

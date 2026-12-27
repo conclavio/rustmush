@@ -64,6 +64,17 @@ export function questPurchase(
   };
 }
 
+/**
+ * Whether goods that a quest has the player buy are aboard while the server has not recorded the purchase. It counts only
+ * what was bought after the quest was accepted, but fuel and stores also when they were aboard before.
+ */
+export function isPurchaseUnrecorded(needs: readonly QuestTradeNeed[], stowage: StowageSnapshot | null): boolean {
+  return needs.some((need) => {
+    const has = need.wantsBuy && !need.wantsSell ? evaluateQuestStowageReadiness(need, stowage) : null;
+    return has?.gaugeKind === "cargo" && has.ready;
+  });
+}
+
 /** The rows of the hold that a sale at this port can take, for {@link inTheWay}: never what the quest has the player buy. */
 export function holdSoldHere(need: QuestTradeNeed | null, trade: PortTradeSnapshot, port: string | null | undefined): CargoLine[] {
   const here = resolveCanonicalVenuePortId(port);

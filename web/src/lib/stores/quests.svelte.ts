@@ -411,6 +411,10 @@ export function evaluateCheckpointLiveBadge(
   return null;
 }
 
+/**
+ * What the client sees aboard for a quest. Only the server knows whether a step is done, so these words never have the
+ * check mark, and no client shows them in the green, of a step that is.
+ */
 export function formatQuestHoldReadinessSummary(
   quest: ActiveQuestView | null,
   stowage:
@@ -429,7 +433,7 @@ export function formatQuestHoldReadinessSummary(
     const refit = evaluateRefitHoldReadiness(stowage);
     if (!refit) return null;
     const cargoText = refit.cargoEmpty
-      ? "✓ Cargo empty"
+      ? "Cargo empty"
       : `✗ Cargo ${(refit.cargoKg / 1000).toFixed(1)}t`;
     const storesText = `Stores ${refit.provisionsCrewDays}d OK`;
     return {
@@ -468,11 +472,7 @@ export function formatQuestHoldReadinessSummary(
     return {
       kind: "trade",
       tag: ready ? "[ORE HOLD READY]" : recover ? "[RECOVER RIG FIRST]" : "[ORE HOLD]",
-      text: ready
-        ? `✓ ${label}: ${currentQty}/${targetQty} t`
-        : recover
-          ? `○ ${label}: ${currentQty}/${targetQty} t · recover rig (${mining.recoverCommand})`
-          : `○ ${label}: ${currentQty}/${targetQty} t`,
+      text: `${label}: ${currentQty}/${targetQty} t${recover ? ` · recover rig (${mining.recoverCommand})` : ""}`,
       ready,
       primary,
       secondary: [],
@@ -489,7 +489,7 @@ export function formatQuestHoldReadinessSummary(
   // The metals to buy and the metals to deliver are the same load.
   const secondary = items.filter((r) => r !== primary && r.commoditySlug !== primary.commoditySlug);
   const ready = items.every((r) => r.ready);
-  const primaryText = `${primary.ready ? "✓" : "○"} ${primary.label}: ${primary.currentQty}/${primary.targetQty} ${primary.unit}`;
+  const primaryText = `${primary.label}: ${primary.currentQty}/${primary.targetQty} ${primary.unit}`;
   const secondaryText = secondary
     .map((s) => `${s.label} ${s.currentQty}/${s.targetQty}${s.unit}${s.ready ? " OK" : ""}`)
     .join(" · ");

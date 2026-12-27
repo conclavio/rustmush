@@ -378,7 +378,6 @@
         {#if holdReadiness}
           <span
             class="hold-pill"
-            class:ready={holdReadiness.ready}
             class:recover={needsRigRecovery}
             aria-label="Tracked quest hold readiness"
           >
@@ -471,7 +470,6 @@
         {#if holdReadiness}
           <div
             class="hold-strip"
-            class:ready={holdReadiness.ready}
             class:recover={needsRigRecovery}
             aria-label="Tracked quest hold readiness"
           >
@@ -907,12 +905,6 @@
     font-size: 0.72rem;
     align-self: flex-start;
   }
-  .hold-strip.ready,
-  .hold-pill.ready {
-    border-color: rgba(52, 211, 153, 0.6);
-    background: rgba(16, 74, 52, 0.38);
-    color: #a7f3d0;
-  }
   .hold-strip.recover,
   .hold-pill.recover {
     border-color: rgba(248, 113, 113, 0.72);
@@ -923,9 +915,6 @@
     font-family: var(--mono, monospace);
     font-weight: 700;
     color: #fbbf24;
-  }
-  .hold-strip.ready .hold-tag {
-    color: #6ee7b7;
   }
   .hold-strip.recover .hold-tag {
     color: #f87171;

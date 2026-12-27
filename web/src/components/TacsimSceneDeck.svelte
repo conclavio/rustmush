@@ -2649,7 +2649,7 @@
           <div
             class="quest-dock-banner"
             class:recover={questRecoverRigFirst}
-            class:ready={!questRecoverRigFirst && (questOreHoldReady || Boolean(dockHoldReadiness?.ready))}
+            class:ready={!questRecoverRigFirst && questOreHoldReady}
             role="status"
             aria-label="quest docking approach"
           >
@@ -2660,7 +2660,6 @@
             {#if dockHoldReadiness}
               <span
                 class="qd-hold"
-                class:ready={dockHoldReadiness.ready}
                 class:recover={dockHoldReadiness.tag === "[RECOVER RIG FIRST]"}
               >
                 {dockHoldReadiness.tag} {dockHoldReadiness.text}
@@ -4333,7 +4332,6 @@
               {#if dockHoldReadiness}
                 <span
                   class="qhud-hold"
-                  class:ready={dockHoldReadiness.ready}
                   class:recover={pillRecover}
                 >
                   {dockHoldReadiness.tag} {dockHoldReadiness.text}
@@ -4837,12 +4835,6 @@
     background: rgb(234 179 8 / 16%);
     color: #fde047;
     font-weight: 700;
-  }
-
-  .quest-dock-banner .qd-hold.ready {
-    border-color: #34d399;
-    background: rgb(16 185 129 / 20%);
-    color: #6ee7b7;
   }
 
   .quest-dock-banner .qd-hold.recover {
@@ -5918,10 +5910,6 @@
     font-family: var(--font-mono);
     font-size: 0.67rem;
     font-weight: 700;
-  }
-
-  .qhud-body .qhud-hold.ready {
-    color: #6ee7b7;
   }
 
   .qhud-body .qhud-hold.recover {

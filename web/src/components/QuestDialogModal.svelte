@@ -462,11 +462,11 @@
           </ul>
 
           {#if activeHoldSummary?.kind === "refit" && activeHoldSummary.refit}
-            <div class="prep-strip" class:ready={activeHoldSummary.ready} aria-label="refit hold readiness">
+            <div class="prep-strip" aria-label="refit hold readiness">
               <span class="prep-tag">{activeHoldSummary.tag}</span>
-              <span class:ok={activeHoldSummary.refit.cargoEmpty}>
+              <span>
                 {activeHoldSummary.refit.cargoEmpty
-                  ? "✓ Cargo empty"
+                  ? "Cargo empty"
                   : `✗ Cargo ${(activeHoldSummary.refit.cargoKg / 1000).toFixed(1)}t`}
               </span>
               <span class="muted">Stores {activeHoldSummary.refit.provisionsCrewDays}d OK</span>
@@ -475,19 +475,18 @@
           {:else if activeHoldSummary?.kind === "trade" && activeHoldSummary.primary}
             <div
               class="prep-strip"
-              class:ready={activeHoldSummary.ready}
               class:recover={activeHoldSummary.tag === "[RECOVER RIG FIRST]"}
               aria-label="quest hold progress"
             >
               <span class="prep-tag">{activeHoldSummary.tag}</span>
-              <span class:ok={activeHoldSummary.primary.ready}>
-                {activeHoldSummary.primary.ready ? "✓" : "○"} {activeHoldSummary.primary.label}: {activeHoldSummary.primary.currentQty}/{activeHoldSummary.primary.targetQty} {activeHoldSummary.primary.unit}
+              <span>
+                {activeHoldSummary.primary.label}: {activeHoldSummary.primary.currentQty}/{activeHoldSummary.primary.targetQty} {activeHoldSummary.primary.unit}
               </span>
               {#if activeHoldSummary.tag === "[RECOVER RIG FIRST]"}
                 <span class="muted">· recover rig ({app.quests.recoverRigCommand})</span>
               {/if}
               {#each activeHoldSummary.secondary ?? [] as extra (extra.commoditySlug)}
-                <span class="muted" class:ok={extra.ready}>
+                <span class="muted">
                   | {extra.label} {extra.currentQty}/{extra.targetQty}{extra.unit}{extra.ready ? " OK" : ""}
                 </span>
               {/each}
@@ -893,11 +892,11 @@
                   {/each}
                 </div>
                 {#if itemHoldSummary?.kind === "refit" && itemHoldSummary.refit}
-                  <div class="prep-strip" class:ready={itemHoldSummary.ready} aria-label="refit hold readiness">
+                  <div class="prep-strip" aria-label="refit hold readiness">
                     <span class="prep-tag">{itemHoldSummary.tag}</span>
-                    <span class:ok={itemHoldSummary.refit.cargoEmpty}>
+                    <span>
                       {itemHoldSummary.refit.cargoEmpty
-                        ? "✓ Cargo empty"
+                        ? "Cargo empty"
                         : `✗ Cargo ${(itemHoldSummary.refit.cargoKg / 1000).toFixed(1)}t`}
                     </span>
                     <span class="muted">Stores {itemHoldSummary.refit.provisionsCrewDays}d OK</span>
@@ -906,19 +905,18 @@
                 {:else if itemHoldSummary?.kind === "trade" && itemHoldSummary.primary}
                   <div
                     class="prep-strip"
-                    class:ready={itemHoldSummary.ready}
                     class:recover={itemHoldSummary.tag === "[RECOVER RIG FIRST]"}
                     aria-label="quest hold progress"
                   >
                     <span class="prep-tag">{itemHoldSummary.tag}</span>
-                    <span class:ok={itemHoldSummary.primary.ready}>
-                      {itemHoldSummary.primary.ready ? "✓" : "○"} {itemHoldSummary.primary.label}: {itemHoldSummary.primary.currentQty}/{itemHoldSummary.primary.targetQty} {itemHoldSummary.primary.unit}
+                    <span>
+                      {itemHoldSummary.primary.label}: {itemHoldSummary.primary.currentQty}/{itemHoldSummary.primary.targetQty} {itemHoldSummary.primary.unit}
                     </span>
                     {#if itemHoldSummary.tag === "[RECOVER RIG FIRST]"}
                       <span class="muted">· recover rig ({app.quests.recoverRigCommand})</span>
                     {/if}
                     {#each itemHoldSummary.secondary ?? [] as extra (extra.commoditySlug)}
-                      <span class="muted" class:ok={extra.ready}>
+                      <span class="muted">
                         | {extra.label} {extra.currentQty}/{extra.targetQty}{extra.unit}{extra.ready ? " OK" : ""}
                       </span>
                     {/each}
@@ -1550,11 +1548,6 @@
     font-size: 0.76rem;
     color: #fde68a;
   }
-  .prep-strip.ready {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.42);
-    color: #a7f3d0;
-  }
   .prep-strip.recover {
     border-color: rgba(248, 113, 113, 0.72);
     background: rgba(127, 29, 29, 0.44);
@@ -1564,10 +1557,6 @@
     font-family: var(--mono, monospace);
     font-weight: 700;
     color: #fbbf24;
-  }
-  .prep-strip.ready .prep-tag,
-  .prep-strip .ok {
-    color: #6ee7b7;
   }
   .prep-strip.recover .prep-tag {
     color: #f87171;

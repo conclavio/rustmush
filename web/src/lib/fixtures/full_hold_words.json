@@ -63,5 +63,6 @@
       "more": 0, "unit": "t", "room": 0, "price_minor": 20000, "credits_minor": 0, "hold": [],
       "says": null
     }
-  ]
+  ],
+  "not_recorded": "The purchase is not recorded yet. Goods that you bought before you accepted the quest do not count."
 }

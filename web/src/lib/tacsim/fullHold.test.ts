@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
 
 import words from "../fixtures/full_hold_words.json";
-import { amount, buyBlock, inTheWay, sellsHere } from "./fullHold";
+import { amount, buyBlock, inTheWay, NOT_RECORDED, sellsHere } from "./fullHold";
 
 it("says a full hold in the words that the terminal has too", () => {
+  expect(NOT_RECORDED).toBe(words.not_recorded);
   for (const { qty, unit, says } of words.amounts) expect(amount(qty, unit)).toBe(says);
   for (const { price_text, unit, says } of words.sells_here) expect(sellsHere(price_text, unit)).toBe(says);
   for (const { name, qty, unit, room, price_minor, credits_minor, says } of words.buys) {
