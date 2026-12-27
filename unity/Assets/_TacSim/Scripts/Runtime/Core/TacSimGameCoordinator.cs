@@ -258,7 +258,7 @@ namespace TacSim.Core
 
             Hud.BindTradeState(TradeState);
             Hud.BindSpaceStage(SpaceStage);
-            Hud.QuestJournal?.BindSurface(SurfaceStage, IcNow);
+            Hud.QuestJournal?.BindSurface(SurfaceStage);
             Hud.ShipHasBay = () => ShipInterior?.Template == null || ShipInterior.Template.Compartments.ContainsKey("bay");
             if (Hud.Overlays != null)
                 Hud.Overlays.BindControllers(SurfaceStage, ArenaStage, SpaceStage);
@@ -459,22 +459,13 @@ namespace TacSim.Core
                 }
             };
 
-            SurfaceStage.OnTerrainCellDriveClicked += (sx, sy) =>
-            {
-                if (_ws != null && _ws.IsConnected)
-                    _ws.SendLine($"+tv/{SurfaceStage.AddressedRigSlot} drive {sx},{sy} go");
-            };
+            SurfaceStage.OnTerrainCellDriveClicked += (sx, sy) => DriveRigTo(sx, sy);
             SurfaceStage.OnRigSlotSelected += _ =>
             {
                 if (_ws != null && _ws.IsConnected)
                     SendSiteMapPull(SurfaceStage.ActiveOreFamily);
             };
             SurfaceStage.OnRigActBegun += ShowRigAct;
-            SurfaceStage.OnSurfaceLogEvent += ln =>
-            {
-                if (Hud != null)
-                    Hud.AppendLogLine($"<color=#FFCC66>[SURFACE]</color> {MushProtocol.EscapeUnityRichText(ln)}");
-            };
 
             ArenaStage.OnLiveCockpitVerbRequested += verb =>
             {
@@ -570,7 +561,10 @@ namespace TacSim.Core
 
             Hud.OnAuthSubmitted += HandleAuthSubmitted;
             Hud.OnCharacterSelected += HandleCharacterSelected;
-            Hud.OnCommandSubmitted += ExecutePlayerCommand;
+            Hud.OnCommandSubmitted += cmd =>
+            {
+                if (Hud.SendsTypedLine || !IsRigInTheWay(cmd)) ExecutePlayerCommand(cmd);
+            };
             Hud.OnQuestDeskRoomChanged += room => StationWorld?.MarkQuestDesk(room);
             Hud.OnComposingChanged += active =>
             {
@@ -621,11 +615,7 @@ namespace TacSim.Core
                     if (isRock) TryOrderSpaceRockApproach(safeId);
                     else GivePanelCommand($"+tac/lock {safeId}");
                 };
-                Hud.Minimap.OnSurfaceCellClicked += (sx, sy) =>
-                {
-                    if (SurfaceStage != null && _ws != null && _ws.IsConnected)
-                        _ws.SendLine($"+tv/{SurfaceStage.AddressedRigSlot} drive {sx},{sy} go");
-                };
+                Hud.Minimap.OnSurfaceCellClicked += (sx, sy) => DriveRigTo(sx, sy);
                 Hud.Minimap.OnArenaMinimapContactClicked += desig =>
                 {
                     if (ArenaStage != null && MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig))
@@ -915,12 +905,9 @@ namespace TacSim.Core
                 };
                 Hud.TacticalOverview.OnSurfaceBeaconDriveClicked += (sx, sy) =>
                 {
-                    if (SurfaceStage != null && _ws != null && _ws.IsConnected)
-                    {
-                        Audio?.PlayUiClick();
-                        Hud?.FloatingCallouts?.ShowCallout($"ROVER DRIVE -> ({sx},{sy})", new Color(0.32f, 0.96f, 1f, 1f), 1.5f);
-                        _ws.SendLine($"+tv/{SurfaceStage.AddressedRigSlot} drive {sx},{sy} go");
-                    }
+                    if (!DriveRigTo(sx, sy)) return;
+                    Audio?.PlayUiClick();
+                    Hud?.FloatingCallouts?.ShowCallout($"ROVER DRIVE -> ({sx},{sy})", new Color(0.32f, 0.96f, 1f, 1f), 1.5f);
                 };
                 Hud.TacticalOverview.OnArenaContactLockClicked += desig =>
                 {
@@ -3135,7 +3122,10 @@ namespace TacSim.Core
                     CameraRig.BridgeHoloPivot = ShipInterior.BridgeHoloCenter;
                 }
                 if (_isAboardShip && _lastRoomView != null)
+                {
                     ShipInterior.ApplyRoomView(_lastRoomView, _ws != null && _ws.ActiveCharacter != null ? _ws.ActiveCharacter.Id : null);
+                    ShowRigsInTheBay();
+                }
             }
             if (dirtyRegion && SurfaceStage != null && !SurfaceStage.IsExcursionActive && !string.IsNullOrEmpty(SurfaceStage.ActiveSiteSlug))
             {
@@ -3632,6 +3622,7 @@ namespace TacSim.Core
                     {
                         string bayQuestBanner = string.Empty;
                         var bayActions = new List<(string, Action)>();
+                        var bayRigOrders = new List<(string Label, string Order)>();
                         QuestSurfaceMiningStatus bayMining = default;
                         bool hasBayQuest = Hud?.QuestJournal != null &&
                                            Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out bayMining);
@@ -3660,11 +3651,15 @@ namespace TacSim.Core
                             {
                                 string padCmd = padAct.AtHelm ? "action:goto_bridge" : padAct.Command;
                                 if (padAct.Command.Length > 0)
-                                    bayActions.Add(($"[Q] {padAct.Label} ({padAct.Command})", () =>
+                                {
+                                    string padLabel = $"[Q] {padAct.Label} ({padAct.Command})";
+                                    bayRigOrders.Add((padLabel, padAct.Command));
+                                    bayActions.Add((padLabel, () =>
                                     {
                                         Hud.CloseDetailModal(cancelServerRequest: false);
                                         ExecutePlayerCommand(padCmd);
                                     }));
+                                }
                                 bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                             }
                             else if (bayMining.MineDone)
@@ -3721,7 +3716,12 @@ namespace TacSim.Core
                         bool bayOnPad = TradeState != null && TradeState.IsOnPad;
                         if (bayOnPad)
                         {
-                            if (!TradeState.Rigs.NoneAboard) bayActions.Add(("Launch Down Stern Ramp", () => ExecutePlayerCommand("surface:launch")));
+                            if (!TradeState.Rigs.NoneAboard)
+                            {
+                                const string launch = "Launch Down Stern Ramp";
+                                bayRigOrders.Add((launch, ResolveSurfaceCommand("surface:launch", SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1)));
+                                bayActions.Add((launch, () => GivePanelCommand("surface:launch")));
+                            }
                         }
                         else if (TradeState == null || !TradeState.IsAwayOrCleared)
                         {
@@ -3735,6 +3735,8 @@ namespace TacSim.Core
                                 ? $"You are on the pad at <b>{MushProtocol.EscapeUnityRichText(TradeState.ShipPortName)}</b>. Launch your prospecting rig down the stern ramp:"
                                 : "Your prospecting rig drives down the stern ramp at a landing site (`Occator Rim`, `Rheasilvia`, `Ahuna Flank`)."),
                             bayActions);
+                        // The window stays open while the rig begins something else.
+                        foreach (var (label, order) in bayRigOrders) Hud.RigProgress.Watch(Hud.DetailModalButton(label), () => order);
                     }
                     break;
 
@@ -4847,12 +4849,41 @@ namespace TacSim.Core
 
         /// <summary>
         /// Gives what a panel or a click asks for. An order of the bridge whose row is off says why and is not sent
-        /// (Q-53-1). What a player types goes to the server as it is.
+        /// (Q-53-1), and so does one for a rig that is at work. What a player types goes to the server as it is.
         /// </summary>
         private bool GivePanelCommand(string cmd)
         {
             if (TacSimSpaceOrders.IsOrder(cmd) && (SpaceStage == null || !SpaceStage.MayOrder(cmd))) return false;
+            if (IsRigInTheWay(cmd)) return false;
             ExecutePlayerCommand(cmd);
+            return true;
+        }
+
+        private string _toldOfRig = string.Empty;
+        private float _tellsOfRigAgainAt;
+
+        /// <summary>Whether the server would refuse this because of what the rig does now. The player is told what that is.</summary>
+        private bool IsRigInTheWay(string cmd)
+        {
+            string why = Hud?.RigProgress?.WhyNot(ResolveSurfaceCommand(cmd, SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1) ?? cmd);
+            if (why == null) return false;
+            // A key that is held down asks for a drive twice a second.
+            string rig = why.Split(',')[0];
+            if (rig == _toldOfRig && Time.unscaledTime < _tellsOfRigAgainAt) return true;
+            _toldOfRig = rig;
+            _tellsOfRigAgainAt = Time.unscaledTime + 3f;
+            Audio?.PlayUiClick();
+            Hud.FloatingCallouts?.ShowCallout(why, new Color(1f, 0.72f, 0.24f, 1f), 2.4f);
+            return true;
+        }
+
+        /// <summary>The player points at a place on the ground. False when no order went out.</summary>
+        private bool DriveRigTo(int x, int y)
+        {
+            if (SurfaceStage == null || _ws == null || !_ws.IsConnected) return false;
+            string order = $"+tv/{SurfaceStage.AddressedRigSlot} drive {x},{y} go";
+            if (IsRigInTheWay(order)) return false;
+            _ws.SendLine(order);
             return true;
         }
 
@@ -5265,6 +5296,7 @@ namespace TacSim.Core
             Hud.AppendLogLine(echo);
             if (Hud.IsModalOpen) Hud.AppendModalResponseLine(echo, resetPreviousResponses: true);
 
+            if (cmd.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && cmd.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) _walkedFromTheGround = false;
             OnCommandDispatched?.Invoke(cmd);
 
             if (_ws != null && _ws.IsConnected)
@@ -5566,15 +5598,17 @@ namespace TacSim.Core
             if (rv != null && Hud?.QuestJournal != null)
             {
                 Hud.QuestJournal.ObserveRoom(rv.Id, rv.Atlas?.Entry);
-                Hud.QuestJournal.ObserveRoomRigs(rv.TacSim?.Rigs);
+                Hud.QuestJournal.ObserveRoomRigs(rv.TacSim?.Rigs, TacSimTradeAndShipState.NormalizeHullRef(rv.TacSim?.HullId));
                 StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
             }
             _nextMoveStepAllowedAt = Time.time + 0.22f;
             SyncRoomNpcAddressChips(rv);
 
-            if (rv.IcTime != null) _icRead = (rv.IcTime.Unix, Time.unscaledTime);
             if (rv.IcTime != null)
+            {
+                TradeState?.Rigs.Clock.Read(rv.IcTime.Unix, _ws?.FrameSentMs ?? 0);
                 _currentClockStr = Marked($"{rv.IcTime.Hour:D2}:{rv.IcTime.Minute:D2} IC", rv.IcTime.TimeOfDay);
+            }
 
             if (Hud?.SceneIntelModal != null)
             {
@@ -5610,7 +5644,10 @@ namespace TacSim.Core
                 if (ArenaStage != null && ArenaStage.IsArenaActive)
                     ArenaStage.ExitArena();
                 if (SurfaceStage != null && SurfaceStage.IsExcursionActive && (resolvedComp != "bay" || !SurfaceStage.RigOnGround))
+                {
+                    _walkedFromTheGround = SurfaceStage.RigOnGround;
                     ReconcileSurfaceExcursionEnded();
+                }
 
                 bool wasAboard = _isAboardShip;
                 bool firstSync = _awaitingInitialRoomSync;
@@ -5623,6 +5660,7 @@ namespace TacSim.Core
                 _serverShipCompartment = resolvedComp;
                 _serverStationRoomEntry = null;
                 ShipInterior.ApplyRoomView(rv, _ws != null && _ws.ActiveCharacter != null ? _ws.ActiveCharacter.Id : null);
+                ShowRigsInTheBay();
                 if (SurfaceStage == null || !SurfaceStage.IsExcursionActive)
                     Audio?.SetSoundscape(AmbientSoundscape.ShipInterior);
 
@@ -6356,9 +6394,6 @@ namespace TacSim.Core
 
             // What another person wrote stays off the walls: it can be a letter.
             if (playerText) return;
-            // The answer to each order of a rig begins so. No `tv.status` says that a scan or a sounding has begun, and the map does.
-            // That answer can come before the act is on the map. `Done.` comes after.
-            if (plainLine != null && (plainLine.StartsWith("Rig ", StringComparison.Ordinal) || plainLine == "Done.")) AskQuestReadings();
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
         }
@@ -6437,11 +6472,6 @@ namespace TacSim.Core
                 }
             }
         }
-
-        /// <summary>The clock of the game as the last room told it, and when that was.</summary>
-        private (long Unix, float At)? _icRead;
-
-        private double? IcNow() => _icRead == null ? (double?)null : _icRead.Value.Unix + (Time.unscaledTime - _icRead.Value.At) * TacSimVoidOffer.IcRate;
 
         private void AskQuests()
         {
@@ -6608,6 +6638,7 @@ namespace TacSim.Core
                     break;
                 case "tv.status":
                     Hud?.QuestJournal?.ObserveRigStatus(data);
+                    ShowRigsInTheBay();
                     if (SurfaceStage != null)
                     {
                         SurfaceStage.ApplyTvStatusFrame(data);
@@ -6624,13 +6655,14 @@ namespace TacSim.Core
                     if (SurfaceStage != null && (!SurfaceStage.RigOnGround || SurfaceStage.ActiveOreFamily != SurfaceStage.QuestTargetFamily)) AskQuestReadings();
                     break;
                 case "site.map":
-                    if (data != null && data.IsObject) Hud?.QuestJournal?.ObserveSiteRigs(data);
+                    if (data != null && data.IsObject) Hud?.QuestJournal?.ObserveSiteRigs(data, _ws?.FrameSentMs ?? 0);
                     if (SurfaceStage != null && data != null && data.IsObject && SurfaceStage.TakeQuestReadings(data)) break;
                     if (SurfaceStage != null && data != null && data.IsObject && data["rows"].IsArray)
                     {
                         SurfaceStage.ApplySiteMapFrame(data);
                         var youArr = data["you"].AsArray();
-                        if (!SurfaceStage.IsExcursionActive && SurfaceStage.RigOnGround && youArr != null && youArr.Count >= 2)
+                        if (!SurfaceStage.RigOnGround) _walkedFromTheGround = false;
+                        if (!SurfaceStage.IsExcursionActive && SurfaceStage.RigOnGround && !_walkedFromTheGround && youArr != null && youArr.Count >= 2)
                             EnterPlanetarySurfaceStage();
                         else if (SurfaceStage.IsExcursionActive && (!SurfaceStage.RigOnGround || youArr == null || youArr.Count < 2))
                             ReconcileSurfaceExcursionEnded();
@@ -6813,6 +6845,17 @@ namespace TacSim.Core
             _ws.SendPanelSubscribe("site.map", q);
         }
 
+        /// <summary>
+        /// The player walked to another deck while a rig is out. The view of the ground then opens again only with their next
+        /// order to a rig, and not with each frame that tells what the rig does.
+        /// </summary>
+        private bool _walkedFromTheGround;
+
+        private void ShowRigsInTheBay()
+        {
+            if (ShipInterior != null && TradeState != null) ShipInterior.ShowRigs(TradeState.Rigs);
+        }
+
         private void EnterPlanetarySurfaceStage()
         {
             if (SurfaceStage == null) return;
@@ -6838,7 +6881,7 @@ namespace TacSim.Core
                 ReconcileSurfaceExcursionEnded();
                 return;
             }
-            ExecutePlayerCommand($"+tv/{SurfaceStage.AddressedRigSlot} recover go");
+            GivePanelCommand($"+tv/{SurfaceStage.AddressedRigSlot} recover go");
         }
 
         private void ReconcileSurfaceExcursionEnded()

@@ -1970,7 +1970,7 @@ namespace TacSim.Tests
             throw new System.IO.FileNotFoundException($"Missing Unity asset '{relativeUnderTacSim}'.");
         }
 
-        private static string ReadRustFixtureJson(string fileName)
+        internal static string ReadRustFixtureJson(string fileName)
         {
             string dir = System.IO.Directory.GetCurrentDirectory();
             for (int depth = 0; depth < 6 && !string.IsNullOrEmpty(dir); depth++)

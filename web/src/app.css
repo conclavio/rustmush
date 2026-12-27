@@ -420,6 +420,11 @@ body {
   color: var(--fg-muted);
 }
 
+/* A button that orders a rig is off while the rig is busy, and says what it does. */
+button[data-busy]::after {
+  content: " \b7  " attr(data-busy);
+}
+
 .ev-roll {
   color: var(--c-npc);
 }

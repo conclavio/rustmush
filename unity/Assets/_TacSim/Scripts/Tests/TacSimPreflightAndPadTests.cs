@@ -27,7 +27,6 @@ namespace TacSim.Tests
         private TacSimTradeAndShipState _trade;
         private SurfaceMiningController _surface;
         private readonly List<string> _sent = new List<string>();
-        private double _icNow;
 
         private TacSimQuestJournal Journal => _hud.QuestJournal;
         private MushActiveQuest Quest => Journal.LatestPanel.Active[0];
@@ -46,7 +45,7 @@ namespace TacSim.Tests
             _hud.BindTradeState(_trade);
             _surface = new GameObject("Surface").AddComponent<SurfaceMiningController>();
             _surface.transform.SetParent(_root.transform);
-            Journal.BindSurface(_surface, () => _icNow);
+            Journal.BindSurface(_surface);
         }
 
         [TearDown]
@@ -351,18 +350,47 @@ namespace TacSim.Tests
         {
             OnThePad((1, "out"));
             Journal.ApplyQuestsPanel(PanelOf(Mining, 1));
-            _icNow = 1_000;
+            _trade.Rigs.Clock.Read(1_000, 0);
             Status("out", @"{ ""kind"": ""drive"", ""due_ic"": 3400 }");
             Assert.IsTrue(Journal.TryGetPadAct(out var act));
-            Assert.AreEqual((TacSimPadStep.Wait, string.Empty, "Rig 1 is driving: 01:40 left."), (act.Step, act.Command, act.Words));
-            StringAssert.Contains("Rig 1 is driving: 01:40 left.", Journal.TrackerDetailSnapshot);
+            Assert.AreEqual((TacSimPadStep.Wait, string.Empty, "Rig 1: Driving, 1:40 left."), (act.Step, act.Command, act.Words));
+            StringAssert.Contains("Rig 1: Driving, 1:40 left.", Journal.TrackerDetailSnapshot);
             Assert.IsFalse(Journal.TryGetStowageAwareSuggestedCommand(Quest, out _, out _));
             EveryButtonAboard();
             Assert.IsFalse(_sent.Any(command => command.StartsWith("+tv/1 ")), string.Join(", ", _sent));
             // A run of drilling is an act too.
             Journal.ObserveRigStatus(JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"", ""run"": { ""k"": 1, ""cycles"": 1, ""due_ic"": 900 } } }"));
             Assert.IsTrue(Journal.TryGetPadAct(out act));
-            Assert.AreEqual("Rig 1 is drilling: done in a moment.", act.Words);
+            Assert.AreEqual("Rig 1: Mining, finishing.", act.Words);
+        }
+
+        /// <summary>No frame tells the captain that the pilot of their rig is done.</summary>
+        [Test]
+        public void TheTrackerGoesOnWhenTheActOfAnotherPilotIsDue()
+        {
+            float was = Time.unscaledTime;
+            try
+            {
+                OnThePad((1, "out"));
+                Journal.ApplyQuestsPanel(PanelOf(Mining, 0));
+                _trade.Rigs.Clock.Read(1_000, 0);
+                Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": { ""kind"": ""drive"", ""due_ic"": 3400 }, ""run"": null, ""queued"": null, ""doing"": null }] } }"), 0);
+                StringAssert.Contains("Rig 1: Driving, 1:40 left.", Journal.TrackerDetailSnapshot);
+                int told = 0;
+                Journal.OnQuestsPanelUpdated += () => told++;
+                Time.unscaledTime += 99;
+                Journal.FollowFeeds(null);
+                Assert.AreEqual(0, told);
+                StringAssert.Contains("0:01 left", Journal.TrackerDetailSnapshot);
+                Time.unscaledTime += 2;
+                Journal.FollowFeeds(null);
+                Assert.AreEqual(1, told, "the action bar and the windows offer the next act");
+                StringAssert.DoesNotContain("Driving", Journal.TrackerDetailSnapshot);
+            }
+            finally
+            {
+                Time.unscaledTime = was;
+            }
         }
 
         [Test]
@@ -370,16 +398,16 @@ namespace TacSim.Tests
         {
             OnThePad((1, "out"));
             Journal.ApplyQuestsPanel(PanelOf(Mining, 3));
-            _icNow = 10;
+            _trade.Rigs.Clock.Read(10, 0);
             TacSimPadAct Act() => Journal.TryGetPadAct(out var act) ? act : default;
             Status("bay", @"{ ""kind"": ""unload"", ""due_ic"": 5 }");
-            Assert.AreEqual((TacSimPadStep.Wait, string.Empty, "Rig 1 is unloading: done in a moment."), (Act().Step, Act().Command, Act().Words));
+            Assert.AreEqual((TacSimPadStep.Wait, string.Empty, "Rig 1: Unloading into the hold, finishing."), (Act().Step, Act().Command, Act().Words));
             Status("bay");
             Assert.AreEqual("Fly Home", Act().Label);
             // The rig is in, and its ore waits for the same.
-            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": ""Unloads its hopper into the hold next."" }] } }"));
-            Assert.AreEqual("Rig 1 is unloading.", Act().Words);
-            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": null }] } }"));
+            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": ""Unloads its hopper into the hold next."" }] } }"), 0);
+            Assert.AreEqual("Rig 1 unloads next.", Act().Words);
+            Journal.ObserveSiteRigs(JsonNode.Parse(@"{ ""site"": { ""rigs"": [{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": null }] } }"), 0);
             Assert.AreEqual("Fly Home", Act().Label);
         }
 
@@ -515,6 +543,10 @@ namespace TacSim.Tests
             _sent.Clear();
             Uses(TacSim.World.InteractableKind.AirlockDisembark);
             StringAssert.Contains("You are on the pad at Ahuna Flank. The crew stays aboard. Work the rig from the vehicle bay.", _coord.Hud.DetailModalBodySnapshot);
+            // What stands over the lock says the same as its window.
+            var prompt = _coord.GetComponentsInChildren<TacSim.World.WorldInteractable>(true).Concat(_coord.ShipInterior.GetComponentsInChildren<TacSim.World.WorldInteractable>(true))
+                .First(one => one.kind == TacSim.World.InteractableKind.AirlockDisembark);
+            Assert.AreEqual((TacSimPadRule.LockTitle, _coord.Hud.DetailModalBodySnapshot), (prompt.promptTitle, prompt.promptSubtitle));
             Assert.IsNotNull(_coord.Hud.DetailModalButton("Go to Vehicle Bay"));
             Assert.IsNotNull(_coord.Hud.DetailModalButton("Go to Bridge"));
             CollectionAssert.IsEmpty(_sent);
@@ -620,9 +652,9 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(Asked(), "without a rig there is no map");
         }
 
-        /// <summary>The server sends no `tv.status` when a scan or a sounding begins. The map says it, also after a new login.</summary>
+        /// <summary>The server says it when an act begins and when it ends. No line of the log makes the client ask for the map.</summary>
         [Test]
-        public void TheMapSaysThatAScanOrASoundingHasBegun()
+        public void TheServerSaysThatAScanOrASoundingHasBegun()
         {
             OpenClient();
             _server.Deliver("hello", @"{""proto"":1,""server"":""test"",""features"":[],""panels"":[""site.map""]}");
@@ -638,43 +670,39 @@ namespace TacSim.Tests
                 return asked;
             }
             // The answer goes to the request, as on the wire.
-            void Map(string act, string family = "carbon") => _server.Reply(99, JsonNode.Parse($@"{{ ""t"": ""panel"", ""d"": {{ ""feed"": ""site.map"", ""kind"": ""keyframe"", ""data"": {{ ""width"": 2, ""height"": 2,
+            void Map(string family = "carbon") => _server.Reply(99, JsonNode.Parse($@"{{ ""t"": ""panel"", ""d"": {{ ""feed"": ""site.map"", ""kind"": ""keyframe"", ""data"": {{ ""width"": 2, ""height"": 2,
                 ""rows"": [[["","", 2]], [["","", 2]]], ""you"": null, ""site"": {{ ""view"": ""drive"", ""family_word"": ""{family}"", ""addressed"": 1, ""readings"": [],
-                ""grid"": {{ ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 }}, ""rigs"": [{{ ""slot"": 1, ""act"": {act}, ""run"": null, ""queued"": null }}] }} }} }} }}"));
-            void Begins(string line, string kind)
+                ""grid"": {{ ""x0"": 0, ""y0"": 0, ""span"": 1, ""cell_cm"": 1000 }}, ""rigs"": [{{ ""slot"": 1, ""act"": null, ""run"": null, ""queued"": null, ""doing"": null }}] }} }} }} }}"));
+            void Status(string state, string doing) => _server.Panel("tv.status", "keyframe", JsonNode.Parse($@"{{ ""rig"": {{ ""slot"": 1, ""state"": ""{state}"", ""doing"": {doing} }} }}"));
+            void Begins(string line, string kind, string state)
             {
                 Asked();
                 _coord.SimulateServerSystemLineForTests(line);
-                Assert.IsTrue(Asked(), line);
-                // The order can be on its way still, and then this map does not have it.
-                Map("null");
-                _server.Client.PumpMainThread();
-                StringAssert.DoesNotStartWith("Rig 1 is", Next());
                 _coord.SimulateServerSystemLineForTests("Done.");
-                Assert.IsTrue(Asked(), "once more when the server has done it");
-                Map($@"{{ ""kind"": ""{kind}"", ""due_ic"": 900 }}");
+                Assert.IsFalse(Asked(), "a line of the log asks for nothing");
+                Status(state, $@"{{ ""kind"": ""{kind}"", ""started_ic"": 300, ""due_ic"": 900 }}");
                 _server.Client.PumpMainThread();
             }
-            Map("null");
+            Map();
             _server.Client.PumpMainThread();
             StringAssert.StartsWith("Launch and Scan", Next());
-            Begins("Rig 1 starts down the stern ramp to scan: done IC 12:00.", "scan");
-            StringAssert.StartsWith("Rig 1 is scanning", Next());
+            Begins("Rig 1 starts down the stern ramp to scan: done IC 12:00.", "scan", "bay");
+            Assert.AreEqual("Rig 1: Scanning, 0:25 left.", Next());
             _coord.SurfaceStage.SetOreFamilyFilter("metals");
-            _server.Panel("tv.status", "keyframe", JsonNode.Parse(@"{ ""rig"": { ""slot"": 1, ""state"": ""out"" } }"));
-            Assert.IsTrue(Asked(), "once more when it has ended");
+            Asked();
+            Status("out", "null");
+            Assert.IsTrue(Asked(), "what it has read is on the map");
             Steps(1);
             StringAssert.StartsWith("Drive On and Scan", Next());
-            Begins("Rig 1 starts its sounding: done IC 12:20.", "sound");
-            StringAssert.StartsWith("Rig 1 is sounding", Next());
+            Begins("Rig 1 starts its sounding: done IC 12:20.", "sound", "out");
+            StringAssert.StartsWith("Rig 1: Sounding", Next());
 
             // Two answers that wait together are both read, and the map of the ore that the player looks at is drawn.
             Assert.IsNull(_coord.SurfaceStage.TerrainGrid);
-            Map("null", "metals");
-            Map(@"{ ""kind"": ""sound"", ""due_ic"": 900 }");
+            Map("metals");
+            Map();
             _server.Client.PumpMainThread();
             Assert.IsNotNull(_coord.SurfaceStage.TerrainGrid);
-            StringAssert.StartsWith("Rig 1 is sounding", Next());
         }
 
         /// <summary>A lease that is signed ends what was heard of an empty bay, so nobody is offered a second one.</summary>

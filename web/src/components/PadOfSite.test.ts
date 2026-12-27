@@ -57,6 +57,13 @@ it("asks for the ground by the ore of the quest, and again when a rig has moved"
   server.deliver("panel", { feed: "tv.status", kind: "keyframe", data: { rig: { slot: 1, state: "out" } } });
   expect(maps(server).length).toBeGreaterThan(before);
   expect(server.app.quests.rigs).toEqual([{ slot: 1, state: "out" }]);
+  // The begin of an act changes nothing on the ground.
+  const asked = maps(server).length;
+  const doing = { kind: "scan", started_ic: 0, due_ic: 600 };
+  server.deliver("panel", { feed: "tv.status", kind: "keyframe", data: { rig: { slot: 1, state: "out", doing } } });
+  expect(maps(server).length).toBe(asked);
+  server.deliver("panel", { feed: "tv.status", kind: "keyframe", data: { rig: { slot: 1, state: "out", doing: null } } });
+  expect(maps(server).length).toBe(asked + 1);
 });
 
 it("offers the act of the pad in the tracker, on the bar and in the bay window, and no way ashore", async () => {

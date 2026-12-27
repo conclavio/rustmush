@@ -145,8 +145,8 @@ namespace TacSim.Tests
             Client.PumpMainThread();
         }
 
-        public void Deliver(string type, string json) => Client.InjectSyntheticEnvelope(
-            MushProtocol.ParseEnvelope($@"{{""seq"":0,""ts"":1,""t"":""{type}"",""d"":{json}}}"));
+        public void Deliver(string type, string json, long sentMs = 1) => Client.InjectSyntheticEnvelope(
+            MushProtocol.ParseEnvelope($@"{{""seq"":0,""ts"":{sentMs},""t"":""{type}"",""d"":{json}}}"));
 
         /// <summary>The client runs for this long, a frame each millisecond, or less often in a long time.</summary>
         public void Pass(double ms)

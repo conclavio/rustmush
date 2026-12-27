@@ -732,6 +732,7 @@ export class GameApp {
 
   #wire(): void {
     const c = this.client;
+    c.onAny((env) => this.quests.clock.hear(env.ts));
     c.on("hello", (env) => {
       this.#clearMinds();
       this.session.applyHello(env.d);
@@ -1035,6 +1036,8 @@ export class GameApp {
     this.screens.exits = exitKeys(view);
     this.scrollback.push("ev-room", roomLines(view), ts);
     this.tacsim.observeRoom(view);
+    const icTime = view.ambient?.["ic_time"] as { unix?: unknown } | undefined;
+    if (typeof icTime?.unix === "number") this.quests.clock.read(icTime.unix, ts);
     this.quests.observeRoom(view);
     const { isAboardShip, ambient } = this.tacsim;
     if (isAboardShip || ambient.atlasEntry) this.quests.observeShip(isAboardShip, ambient);
@@ -1107,6 +1110,7 @@ export class GameApp {
         tracked &&
         this.tacsim.isAboardShip &&
         needsRigRecovery &&
+        !this.quests.rigBusy(this.quests.recoverRigCommand) &&
         this.tacsim.serverShipCompartment === "bay"
       ) {
         this.notifications.fromQuestArrival(view.name, false, ts, undefined, false, {
@@ -1437,12 +1441,13 @@ export class GameApp {
       }
     } else if (d.feed === TV_STATUS_FEED) {
       // A rig's projection changed (doc 20 cut SM.9, decision D13): the quarry, when it is
-      // the screen, pulls the site map again. The quests read whether the rig is home.
+      // the screen, pulls the site map again. The quests read where the rig is and what it does. The next act on a pad goes
+      // by the ground, which has not changed while the rig still works.
       if (d.kind === "keyframe") {
         this.quests.observeRigStatus(d.data);
         const shown = this.screens.active === QUARRY_SCREEN.def.id;
         if (shown) this.refreshQuarrySite();
-        if (!shown || this.#quarryShowsOther(this.quests.padFamily)) this.#askPadMap();
+        if (this.quests.padStep?.command && (!shown || this.#quarryShowsOther(this.quests.padFamily))) this.#askPadMap();
       }
     } else if (d.feed === REPLAY_FEED) {
       // A finished match (16b cut I.2; 16c N9): the pushed grid opens it, the
@@ -1981,7 +1986,7 @@ export class GameApp {
       case "prefillRig":
         // Doc 20 cut SM.9 (lead ruling 6): the act's line for the quarry's rig; nothing is
         // sent until the pilot adds the target and `go`.
-        this.focusComposer(rigPrefill(this.quarry.selectedRig, b.action.act));
+        this.#orderRig(rigPrefill(this.quarry.selectedRig, b.action.act));
         return true;
       case "run":
         this.submit(b.action.cmd);
@@ -1992,6 +1997,13 @@ export class GameApp {
       default:
         return false;
     }
+  }
+
+  /** The first words of an order for a rig go to the box, or a line says what the rig does instead. */
+  #orderRig(line: string): void {
+    const busy = this.quests.rigBusyLine(line);
+    if (busy) this.toast(busy);
+    else this.focusComposer(line);
   }
 
   /** A screen's local action. */

@@ -2654,6 +2654,7 @@
           178
         ],
         "charge_pct": 95,
+        "doing": null,
         "hopper": "empty",
         "hopper_capacity_kg": 12000,
         "hopper_kg": 0,

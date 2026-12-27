@@ -34,6 +34,7 @@
   import NotificationTray from "./NotificationTray.svelte";
   import QuestDialogModal from "./QuestDialogModal.svelte";
   import RequestModal from "./RequestModal.svelte";
+  import RigProgress from "./RigProgress.svelte";
   import SecondPressAsk from "./SecondPressAsk.svelte";
   import LlmPanel from "./LlmPanel.svelte";
   import LazyPanel from "./LazyPanel.svelte";
@@ -348,6 +349,8 @@
           <p class="muted pad">{active.label}: this screen has no view yet.</p>
         {/if}
       </div>
+
+      <RigProgress {app} />
 
       <!-- The shell's command box (16b cut B.1, Q5): under every screen, so
            the draft, the sticky mode and the history survive a screen switch

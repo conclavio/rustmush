@@ -5840,6 +5840,7 @@ namespace TacSim.UI
                 });
                 var pLbl = pb.GetComponentInChildren<Text>();
                 if (pLbl != null) pLbl.fontSize = 10;
+                WatchRig(pb, pCmd.Length > 0 ? pCmd : AnyDrive);
                 _surfPipeBtnImages.Add(pb.GetComponent<Image>());
                 _surfPipeBtnLabels.Add(pLbl);
             }
@@ -5851,6 +5852,7 @@ namespace TacSim.UI
             if (_surfDriveNearestBtnLbl != null) _surfDriveNearestBtnLbl.fontSize = 11;
             SetRect(_surfDriveNearestBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -176f), new Vector2(-10f, -152f));
             _surfDriveNearestBtn.gameObject.SetActive(false);
+            WatchRig(_surfDriveNearestBtn, AnyDrive);
 
             // Wave MU: Automated Surface Fill-Plan Builder & Active Drill Run Stop Row inside QuarryCard
             _surfAutoOpsRow = CreatePanel(card.transform, "SurfaceAutoOpsRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -204f), new Vector2(-10f, -180f), Color.clear);
@@ -5878,6 +5880,7 @@ namespace TacSim.UI
             _surfStopRunBtnLbl = _surfStopRunBtn.GetComponentInChildren<Text>();
             if (_surfStopRunBtnLbl != null) _surfStopRunBtnLbl.fontSize = 10;
             _surfStopRunBtn.gameObject.SetActive(false);
+            WatchRig(_surfStopRunBtn, "surface:mine_stop");
 
             _surfLaunchBtn = CreateBtn(_surfAutoOpsRow.transform, "LAUNCH RIG", new Color(0.16f, 0.56f, 0.36f), () =>
             {
@@ -5887,6 +5890,7 @@ namespace TacSim.UI
             _surfLaunchBtn.name = "SurfaceLaunchRigBtn";
             _surfLaunchBtnLbl = _surfLaunchBtn.GetComponentInChildren<Text>();
             if (_surfLaunchBtnLbl != null) _surfLaunchBtnLbl.fontSize = 10;
+            WatchRig(_surfLaunchBtn, "surface:launch");
             _surfLaunchBtn.gameObject.SetActive(false);
 
             _surfDumpBtn = CreateBtn(_surfAutoOpsRow.transform, "DUMP SPOIL", new Color(0.52f, 0.28f, 0.14f), HandleSurfaceDumpClick);
@@ -5894,6 +5898,7 @@ namespace TacSim.UI
             _surfDumpBtnImg = _surfDumpBtn.GetComponent<Image>();
             _surfDumpBtnLbl = _surfDumpBtn.GetComponentInChildren<Text>();
             if (_surfDumpBtnLbl != null) _surfDumpBtnLbl.fontSize = 10;
+            WatchRig(_surfDumpBtn, "surface:dump");
             _surfDumpBtn.gameObject.SetActive(false);
 
             _surfFleetTriageBtn = CreateBtn(_surfAutoOpsRow.transform, "FLEET TRIAGE", new Color(0.60f, 0.26f, 0.14f), () =>
@@ -5924,6 +5929,7 @@ namespace TacSim.UI
             fdHlg.spacing = 4f; fdHlg.childControlWidth = true; fdHlg.childControlHeight = true; fdHlg.childForceExpandWidth = true;
             _surfQuietSoundBtn = CreateBtn(fieldDepthRow.transform, "QUIET SND", new Color(0.24f, 0.32f, 0.44f), () => OnCommandRequested?.Invoke("surface:sound_quiet"));
             if (_surfQuietSoundBtn.GetComponentInChildren<Text>() != null) _surfQuietSoundBtn.GetComponentInChildren<Text>().fontSize = 9;
+            WatchRig(_surfQuietSoundBtn, "surface:sound_quiet");
             var planShowBtn = CreateBtn(fieldDepthRow.transform, "PLAN", new Color(0.18f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("surface:plan_show"));
             if (planShowBtn.GetComponentInChildren<Text>() != null) planShowBtn.GetComponentInChildren<Text>().fontSize = 9;
             _surfPostureBtn = CreateBtn(fieldDepthRow.transform, "POST", new Color(0.22f, 0.30f, 0.46f), () => TriggerSurfacePostureCycleForTests());
@@ -5931,10 +5937,12 @@ namespace TacSim.UI
             if (_surfPostureBtnLbl != null) _surfPostureBtnLbl.fontSize = 9;
             var towBtn = CreateBtn(fieldDepthRow.transform, "TOW", new Color(0.32f, 0.34f, 0.18f), () => OnCommandRequested?.Invoke("surface:tow"));
             if (towBtn.GetComponentInChildren<Text>() != null) towBtn.GetComponentInChildren<Text>().fontSize = 9;
+            WatchRig(towBtn, "surface:tow");
             var loadBtn = CreateBtn(fieldDepthRow.transform, "LOAD", new Color(0.16f, 0.44f, 0.36f), () => OnCommandRequested?.Invoke("surface:load"));
             if (loadBtn.GetComponentInChildren<Text>() != null) loadBtn.GetComponentInChildren<Text>().fontSize = 9;
             var pickupBtn = CreateBtn(fieldDepthRow.transform, "PICKUP", new Color(0.22f, 0.38f, 0.46f), () => OnCommandRequested?.Invoke("surface:pickup"));
             if (pickupBtn.GetComponentInChildren<Text>() != null) pickupBtn.GetComponentInChildren<Text>().fontSize = 9;
+            WatchRig(pickupBtn, "surface:pickup");
             _surfScrapBtn = CreateBtn(fieldDepthRow.transform, "SCRAP", new Color(0.50f, 0.22f, 0.16f), () =>
             {
                 string rig = _surface != null ? $"rig {_surface.AddressedRigSlot}" : string.Empty;
@@ -5943,6 +5951,7 @@ namespace TacSim.UI
             });
             _surfScrapBtnLbl = _surfScrapBtn.GetComponentInChildren<Text>();
             if (_surfScrapBtnLbl != null) _surfScrapBtnLbl.fontSize = 9;
+            WatchRig(_surfScrapBtn, "surface:scrap");
 
             _surfaceReadingsText = CreateTxt(card.transform, "WASD or Left-Click terrain to drive Rig 1.\n1) Click SCAN 9 FIELDS  2) Drive near beacon & SOUND  3) CORE / DRILL!", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _surfaceReadingsText.supportRichText = true;
@@ -5972,16 +5981,43 @@ namespace TacSim.UI
             _surfReturnPortBtn.gameObject.SetActive(false);
             RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 7, "PLANET CHART [G]", new Color(0.14f, 0.38f, 0.44f), () => OnOpenGroundChartRequested?.Invoke());
             CreateBtn(actionBar.transform, "CAB / CHASE CAM", new Color(0.24f, 0.32f, 0.42f), () => OnToggleVehicleCameraViewRequested?.Invoke());
-            RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 8, "RETURN TO BAY", new Color(0.48f, 0.18f, 0.20f), () =>
+            var toBay = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 8, "RETURN TO BAY", new Color(0.48f, 0.18f, 0.20f), () =>
             {
                 OnExitSurfaceExcursionRequested?.Invoke();
             });
+            foreach (var (one, order) in new[]
+            {
+                (_surfScanBtnBg.GetComponent<Button>(), "surface:scan"), (_surfSoundBtnBg.GetComponent<Button>(), "surface:sound"), (_surfMineBtn, "surface:mine"),
+                (_surfUnloadBtnBg.GetComponent<Button>(), "surface:unload"), (_surfRecoverBtnBg.GetComponent<Button>(), "surface:recover"),
+            }) WatchRig(one, order);
+            // Without a rig on the ground it only closes this view.
+            WatchRig(toBay, "surface:recover", () => _surface != null && _surface.RigOnGround);
 
             _surfaceHudRoot.SetActive(false);
         }
 
+        /// <summary>Stands for a drive to whatever place.</summary>
+        private const string AnyDrive = "drive here go";
+
+        /// <summary>A button with an order for the rig that the player works. It is off while the server would refuse that.</summary>
+        private void WatchRig(Button button, string word, Func<bool> orders = null)
+        {
+            var rigs = GetComponent<TacSimRigProgress>();
+            if (rigs == null) return;
+            rigs.Watch(button, () => orders != null && !orders() ? string.Empty
+                : word == AnyDrive ? $"+tv/{(_surface != null ? _surface.AddressedRigSlot : 1)} {word}" : SurfaceLine(word));
+        }
+
+        /// <summary>Whether the button can be pressed when the rig is not in its way.</summary>
+        private void SetRigButton(Button button, bool on)
+        {
+            var rigs = GetComponent<TacSimRigProgress>();
+            if (rigs != null) rigs.SetOn(button, on);
+            else button.interactable = on;
+        }
+
         /// <summary>What a button of the rig sends to the server.</summary>
-        private string SurfaceLine(string word) =>
+        internal string SurfaceLine(string word) =>
             TacSim.Core.TacSimGameCoordinator.ResolveSurfaceCommand(word, _surface != null ? _surface.AddressedRigSlot : 1);
 
         private void HandleSurfaceDumpClick()
@@ -6051,7 +6087,7 @@ namespace TacSim.UI
             if (_surfLaunchBtn != null)
             {
                 _surfLaunchBtn.gameObject.SetActive(isRigInBay);
-                _surfLaunchBtn.interactable = isRigInBay;
+                SetRigButton(_surfLaunchBtn, isRigInBay);
                 if (_surfLaunchBtnLbl != null && isRigInBay)
                     _surfLaunchBtnLbl.text = $"LAUNCH RIG {_surface.AddressedRigSlot}";
             }
@@ -6059,7 +6095,7 @@ namespace TacSim.UI
             if (_surfDumpBtn != null)
             {
                 _surfDumpBtn.gameObject.SetActive(showDump);
-                _surfDumpBtn.interactable = showDump;
+                SetRigButton(_surfDumpBtn, showDump);
                 if (showDump) RefreshSurfaceDumpButton();
             }
 
@@ -6127,7 +6163,7 @@ namespace TacSim.UI
             if (_surfStopRunBtn != null)
             {
                 _surfStopRunBtn.gameObject.SetActive(showStopRun);
-                _surfStopRunBtn.interactable = stopRunInteractable;
+                SetRigButton(_surfStopRunBtn, stopRunInteractable);
             }
             // Wave NC: Multi-Rig Fleet Triage Posture & Priority Action (Recover Low-Bat > Unload Full > Launch Bay)
             SurfaceFleetTriageSnapshot = string.Empty;
@@ -6154,7 +6190,7 @@ namespace TacSim.UI
                     if (fr.OnGround) onGroundCnt++;
                     else if (fr.IsInBay) inBayCnt++;
                     bool isLivePlan = fr.HasActivePlan && string.Equals(fr.PlanState, "live", StringComparison.OrdinalIgnoreCase);
-                    bool isBusy = fr.HasActiveRun || isLivePlan || !string.IsNullOrEmpty(fr.QueuedText);
+                    bool isBusy = fr.HasActiveRun || isLivePlan || !string.IsNullOrEmpty(fr.QueuedText) || _tradeState?.Rigs.Rigs.Any(rig => rig.Slot == fr.Slot && rig.AtWork) == true;
                     if (fr.HasActiveRun || isLivePlan)
                         drillingCnt++;
                     if (fr.OnGround && fr.IsHopperFull)
@@ -6366,7 +6402,7 @@ namespace TacSim.UI
             if (_surfScanBtnBg != null) _surfScanBtnBg.color = new Color(0.14f, 0.44f, 0.54f);
             if (_surfSoundBtnBg != null) _surfSoundBtnBg.color = new Color(0.52f, 0.36f, 0.12f);
             // Review B-144: Server has no 25% charge floor for core/drill; only disable when in bay, away, hopper full, or 0% dead battery.
-            if (_surfMineBtn != null) _surfMineBtn.interactable = !isRigElsewhere && !isHopperFull && !isBatteryDead;
+            if (_surfMineBtn != null) SetRigButton(_surfMineBtn, !isRigElsewhere && !isHopperFull && !isBatteryDead);
             if (_surfMineBtnBg != null) _surfMineBtnBg.color = (isRigElsewhere || isHopperFull || isBatteryDead) ? new Color(0.24f, 0.24f, 0.28f) : (isLowBattery ? new Color(0.52f, 0.34f, 0.12f) : new Color(0.14f, 0.52f, 0.34f));
             if (_surfUnloadBtnBg != null) _surfUnloadBtnBg.color = isHopperFull ? new Color(0.76f, 0.44f, 0.12f) : new Color(0.22f, 0.40f, 0.48f);
             if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = isLowBattery ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.28f, 0.28f, 0.44f);
@@ -6762,7 +6798,7 @@ namespace TacSim.UI
                 string txt = prefix + baseLabels[i];
                 if (_surfPipeBtnLabels[i] != null)
                     _surfPipeBtnLabels[i].text = txt;
-                if (i == 2) _surfPipeBtnImages[i].GetComponent<Button>().interactable = KnowsWhereToDrive;
+                if (i == 2) SetRigButton(_surfPipeBtnImages[i].GetComponent<Button>(), KnowsWhereToDrive);
                 if (_surfPipeBtnImages[i] != null)
                 {
                     _surfPipeBtnImages[i].color = isDone

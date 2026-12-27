@@ -52,6 +52,7 @@ struct ToyState {
     hook_connected: Vec<ObjId>,
     hook_revived: Vec<ObjId>,
     hook_reattached: Vec<ObjId>,
+    hook_joined: Vec<ObjId>,
     hook_linkdead: Vec<ObjId>,
     hook_disconnected: Vec<ObjId>,
     scenes_started: Vec<u64>,
@@ -106,6 +107,10 @@ impl EventHook for ToyHook {
 
     fn reattached(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
         state(ctx).hook_reattached.push(actor);
+    }
+
+    fn joined(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
+        state(ctx).hook_joined.push(actor);
     }
 
     fn linkdead(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
@@ -2975,6 +2980,23 @@ fn a_reattached_session_has_its_own_hook() {
         assert_eq!(toy(&engine).hook_reattached, vec![nick], "conn {conn}");
     }
     assert_eq!(presence_told(&engine), nobody);
+}
+
+/// A second connection beside a live one has its own word, and is no second connect.
+#[test]
+fn a_connection_beside_a_live_one_has_its_own_hook() {
+    let (mut engine, nick) = setup();
+    for conn in [2, 3] {
+        let up = Inbound::ConnUp {
+            conn,
+            actor: nick,
+            caps_structured: true,
+            from_linkdead: false,
+        };
+        step(&mut engine, up);
+        assert_eq!(toy(&engine).hook_connected, vec![nick], "conn {conn}");
+    }
+    assert_eq!(toy(&engine).hook_joined, vec![nick]);
 }
 
 /// Doc 44 unit MW.24: a bare connection is bound to its actor and is never

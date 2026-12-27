@@ -71,7 +71,7 @@ function map(readings: readonly [string, number, string][], act: string | null =
     site: {
       view: "drive", site: "Ahuna Flank", family: "carbon feedstock", family_word: family,
       readings: readings.map(([target, m, grade]) => ({ target, m: 5_000, grade, family, cell: [100 + m / 10, 100], text: target, dir: "E" })),
-      rigs: [{ slot: 1, mark: "R1", cell: [100, 100], line: "Rig 1: (100, 100); drive, there in 4 min.", act: act && { kind: act, due_ic: 9 } }],
+      rigs: [{ slot: 1, mark: "R1", cell: [100, 100], line: "Rig 1: (100, 100).", doing: act && { kind: act, started_ic: 0, due_ic: 9 } }],
     },
   });
   if (!frame?.site) throw new Error("no site");
@@ -227,6 +227,14 @@ describe("the rule of the pad", () => {
     expect(says(BAY)).toEqual(["[ORE HOLD READY]", true, "bridge"]);
   });
 
+  it("waits for each rig before the flight home, also for one in the bay", () => {
+    const store = onPad(MINED, [{ slot: 1, state: "bay" }, { slot: 2, state: "bay" }]);
+    store.observeRigStatus({ rig: { slot: 2, state: "bay", doing: { kind: "unload", started_ic: 0, due_ic: 600 } } });
+    expect(store.padStep).toMatchObject({ command: null, line: "Rig 2: Unloading into the hold." });
+    store.observeRigStatus({ rig: { slot: 2, state: "bay", doing: null } });
+    expect(store.padStep?.label).toBe("Fly Home");
+  });
+
   it("says why she flies home without a rig", () => {
     expect(onPad([], []).padStep?.line).toBe("No rig aboard. Lease one in the Exchange Hall at Ceres.");
   });
@@ -234,7 +242,7 @@ describe("the rule of the pad", () => {
   it("scans or sounds again after it has driven on", () => {
     for (const [done, label] of [[SCAN, "Scan Site"], [SOUND, "Sound Pockets"]] as const) {
       const store = onPad(done, OUT, map([], "drive"));
-      expect(store.padStep).toMatchObject({ command: null, line: "Rig 1: (100, 100); drive, there in 4 min." });
+      expect(store.padStep).toMatchObject({ command: null, line: "Rig 1: Driving." });
       expect(extractQuestSuggestedAction(store.trackedQuest, HOLD, "ahuna")).toBeNull();
       store.observeRigStatus({ rig: { slot: 1, state: "out" } });
       expect(store.padStep?.label).toBe(label);

@@ -35,6 +35,35 @@ export const AROUND: Capture[] = [
       trade["ship"] = { ...(trade["ship"] as object), ...ship, hull_id: "#200", hull_name: "Salt Moth" };
     },
   },
+  {
+    id: "rig-progress",
+    room: "bridge",
+    soon: true,
+    go: async (hand) => {
+      await hand.page.evaluate(() => {
+        const rig = { hull: 200, operator: 7, run: null };
+        window.screens.tell("room", {
+          id: "#205",
+          name: "Salt Moth — Vehicle Bay",
+          desc: [{ text: "Two cradles stand over the stern ramp." }],
+          contents: [],
+          exits: [{ name: "Cargo Hold", aliases: ["u"] }],
+          ambient: {
+            ic_time: { unix: 10600, hour: 14, minute: 20, season: "spring", time_of_day: "day" },
+            tacsim: {
+              mode: "interior", unit: "tacsim.unit.dray_p", room: "bay", class: "Dray-P", hull_id: "#200", hull_name: "Salt Moth",
+              port: "ahuna_port", docked: true, settled_pad: true, rigs: [{ slot: 1, state: "out" }, { slot: 2, state: "bay" }],
+            },
+          },
+        });
+        window.screens.push("tv.status", {
+          rig: { ...rig, tv: 301, slot: 1, state: "out", doing: { kind: "mine", started_ic: 10000, due_ic: 12400, k: 2, cycles: 4, ore: "carbon ore" } },
+        });
+        window.screens.push("tv.status", { rig: { ...rig, tv: 302, slot: 2, state: "bay", doing: { kind: "unload", started_ic: 10300, due_ic: 10900 } } });
+      });
+      await hand.settle();
+    },
+  },
   { id: "main-simulator", room: "simulator" },
   {
     id: "main-input",

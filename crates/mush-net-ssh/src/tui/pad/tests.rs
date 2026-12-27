@@ -74,8 +74,7 @@ pub(in crate::tui) fn map(readings: &[(&str, i64, &str)], act: Option<&str>) -> 
     });
     json!({ "site": {
         "family_word": "carbon", "readings": rows.collect::<Vec<_>>(),
-        "rigs": [{ "slot": 1, "cell": [100, 100], "line": "Rig 1: drive, there in 4 min.",
-            "act": act.map(|kind| json!({ "kind": kind, "due_ic": 9 })) }],
+        "rigs": [{ "slot": 1, "cell": [100, 100], "doing": act.map(|kind| json!({ "kind": kind, "started_ic": 0, "due_ic": 9 })) }],
     }})
 }
 
@@ -258,7 +257,7 @@ fn a_rig_at_work_is_shown_and_nothing_is_offered() {
         let step = snap.pad_step(None).expect("a step");
         assert_eq!(
             (step.command, step.line.as_str()),
-            (None, "Rig 1: drive, there in 4 min.")
+            (None, "Rig 1: Driving.")
         );
         assert_eq!(QuestsSnapshot::suggested_action_for(&snap.active[0]), None);
         // It has driven on, so it looks again. When that shows nothing, it drives on.
@@ -274,6 +273,26 @@ fn a_rig_at_work_is_shown_and_nothing_is_offered() {
                 .label
                 .starts_with("Drive On")
         );
+    }
+}
+
+#[test]
+fn she_does_not_lift_while_any_rig_works() {
+    let bay = json!({ "docked": true, "settled_pad": true, "rigs": [
+        { "slot": 1, "state": "bay" }, { "slot": 2, "state": "bay" }] });
+    let mut snap = on_pad(MINED, &bay, None);
+    for (doing, label, line) in [
+        (
+            json!({ "kind": "unload", "started_ic": 0, "due_ic": 600 }),
+            "",
+            "Rig 2: Unloading into the hold.",
+        ),
+        (Value::Null, "Fly Home", ""),
+    ] {
+        let rig = json!({ "rig": { "slot": 2, "state": "bay", "doing": doing } });
+        snap.observe_ship(|ship| ship.observe_rig_status(&rig));
+        let step = snap.pad_step(None).expect("a step");
+        assert_eq!((step.label.as_str(), step.line.as_str()), (label, line));
     }
 }
 

@@ -1202,6 +1202,8 @@
         orderOf(qa)?.offered !== false,
     );
     return filteredQuickActions.map((qa): ContextActionSlot => {
+      const busy = app.quests?.rigBusy(qa.action);
+      if (busy) return { id: `${qa.action}:${qa.label}`, label: qa.label, badge: busy, disabled: true, onTrigger: () => {} };
       if (qa.action === "ui:open_sim" && simCareerBadge) {
         return {
           id: `${qa.action}:${qa.label}`,
@@ -2160,6 +2162,7 @@
     onCmd(`+ship/plan ${questDest.portId}`);
   }
 
+  const questChipOrder = $derived(questRecoverRigFirst || helmMissingMinedOre ? app.quests.rigOrder(app.quests.recoverRigCommand) : {});
   function handleQuestDestChipClick(): void {
     if (questRecoverRigFirst || helmMissingMinedOre) {
       onCmd(app.quests.recoverRigCommand);
@@ -2459,6 +2462,7 @@
         class:arrived={arrivedAtQuestDest || questOreHoldReady}
         class:recover={questRecoverRigFirst}
         class:warn={!questRecoverRigFirst && helmPreflight !== null && !helmPreflight.stocked}
+        {...questChipOrder}
         onclick={handleQuestDestChipClick}
         title={questRecoverRigFirst
           ? `Recover mining rig so mined ${questMining?.targetOreSlug ?? "ore"} transfers into ship hold (${app.quests.recoverRigCommand})`
@@ -2611,6 +2615,7 @@
               class:arrived={arrivedAtQuestDest || questOreHoldReady}
               class:recover={questRecoverRigFirst}
               class:warn={!questRecoverRigFirst && helmPreflight !== null && !helmPreflight.stocked}
+              {...questChipOrder}
               onclick={handleQuestDestChipClick}
               title={questRecoverRigFirst
                 ? `Recover mining rig so mined ${questMining?.targetOreSlug ?? "ore"} transfers into ship hold (${app.quests.recoverRigCommand})`
