@@ -43,16 +43,39 @@ namespace TacSim.UI
             RoomName = roomName ?? string.Empty;
         }
 
+        /// <summary>How much is left to buy, for purchases add up. Of a need that only sells, all of it.</summary>
+        public int StillNeeded(TacSimTradeAndShipState trade) =>
+            WantsBuy ? Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug)) : TargetQuantity;
+
         /// <summary>
-        /// How much is left to buy: fuel and stores up to the amount, and cargo in one lot, because a trade run
-        /// takes one lot. Of a need that only sells, all of it.
+        /// What is in the way of buying the rest, and what the player can sell here to clear it:
+        /// `No room: 25 t more to buy, 0 t free. Sell 51 t of metal ore here first (70.00cr/t).` Nothing when it can be bought. Plain text.
         /// </summary>
-        public int StillNeeded(TacSimTradeAndShipState trade)
+        public string InTheWay(TacSimTradeAndShipState trade)
         {
-            if (!WantsBuy) return TargetQuantity;
-            int left = Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug));
-            bool cargo = CommoditySlug != "propellant" && CommoditySlug != "provisions";
-            return cargo && left > 0 ? TargetQuantity : left;
+            var asks = trade.Listings.Where(MatchesListing).Where(row => !row.IsWantedBid && row.Quantity > 0 && row.UnitPriceMinor > 0L).ToList();
+            // A run that is sold as well as bought is bought where the goods are for sale. Elsewhere its rest is on the way or sold.
+            if (!WantsBuy || (WantsSell && asks.Count == 0)) return string.Empty;
+            int left = StillNeeded(trade);
+            if (left == 0) return string.Empty;
+            string unit = TacSimFeedWords.UnitWord(trade.FindGoodByNameOrCode(CommoditySlug)?.LedgerUnit);
+            int? room = trade.RoomFor(CommoditySlug);
+            long price = asks.Count > 0
+                ? asks.Min(row => row.UnitPriceMinor)
+                : trade.GetBulletinQuotesForGood(CommoditySlug)?.Find(quote => quote.IsCurrentPort)?.BestAskMinor ?? 0L;
+            string shortBy = trade.ShortText(price * left);
+            string line = room < left ? $"No room: {left} {unit} more to buy, {room} {unit} free.{(shortBy.Length > 0 ? $" {shortBy}." : string.Empty)}"
+                : shortBy.Length > 0 ? $"{shortBy}: {left} {unit} more to buy."
+                : string.Empty;
+            if (line.Length == 0) return line;
+            string want = CommoditySlug;
+            var sale = trade.CargoLots
+                .Where(lot => lot.BidHere != null && lot.SellableQuantity > 0 && NormalizeGoodSlug(lot.GoodId) != want)
+                .OrderByDescending(lot => lot.TotalMassKg).FirstOrDefault();
+            if (sale == null) return line;
+            string its = TacSimFeedWords.UnitWord(sale.Unit);
+            // `metal ore, run-of-mine` is metal ore.
+            return $"{line} Sell {Mathf.Min(sale.SellableQuantity, sale.BidHere.Quantity)} {its} of {sale.Label.Split(',')[0]} here first ({sale.BidHere.UnitPriceText}/{its}).";
         }
 
         public string FormatVenueHint()
@@ -251,17 +274,22 @@ namespace TacSim.UI
             CargoQty = Mathf.Max(0, cargoQty);
             CargoTarget = Mathf.Max(0, cargoTarget);
             CargoOk = !cargoRequired || CargoQty >= Mathf.Max(1, CargoTarget);
-            Tag = CargoOk ? passage.Tag : "[CARGO MISSING]";
+            Tag = CargoOk ? passage.Tag : TacSimQuestJournal.CargoMissing;
             Stocked = PropellantOk && ProvisionsOk && CargoOk;
         }
 
         public string FormatInlineSummary()
         {
             string supplies = Passage.Supplies.Length > 0 ? Passage.Supplies : $"Fuel {PropellantTonnes} t · Provisions {ProvisionsDays} d";
-            string cargo = CargoRequired ? $" · {(CargoOk ? "✓" : "✗")} {CargoLabel} {CargoQty}/{CargoTarget}" : string.Empty;
+            string cargo = $"{(CargoOk ? "✓" : "✗")} {CargoLabel} {CargoQty}/{CargoTarget}";
+            string load = !CargoRequired ? supplies : CargoOk ? $"{supplies} · {cargo}" : MissingWords(cargo, Passage);
             string time = Passage.Time.Length > 0 ? $" · {Passage.Time}" : string.Empty;
-            return $"{Tag} {supplies}{cargo}{time}{(Passage.Why.Length > 0 ? $" {Passage.Why}" : string.Empty)}";
+            return $"{Tag} {load}{time}{(Passage.Why.Length > 0 ? $" {Passage.Why}" : string.Empty)}";
         }
+
+        /// <summary>What stands behind `[CARGO MISSING]`: the cargo, and of the fuel and the stores only what is missing too.</summary>
+        internal static string MissingWords(string cargo, TacSimPassage passage) =>
+            passage.Missing.Length > 0 ? $"{cargo} · {passage.Missing}" : cargo;
     }
 
     public readonly struct QuestDestinationHint
@@ -347,6 +375,7 @@ namespace TacSim.UI
         public event Action<string, string> OnQuestMilestoneReached;
 
         private const string QuestsTitle = "QUESTS & FAVORS";
+        internal const string CargoMissing = "[CARGO MISSING]";
 
         private Font _font;
         private GameObject _modalRoot;
@@ -1202,6 +1231,13 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>What is in the way of the open step, when that is to buy goods, or nothing. Plain text.</summary>
+        private string OpenStepIsBlockedBy(MushActiveQuest q)
+        {
+            var open = q.Checkpoints.Find(cp => !cp.Checked && !cp.LiveReady);
+            return _boundTradeState != null && TryExtractTradeNeedFromCheckpoint(q.Title, open, out var need) ? need.InTheWay(_boundTradeState) : string.Empty;
+        }
+
         private bool IsMiningOreStowed(QuestSurfaceMiningStatus status)
         {
             return status.MineDone &&
@@ -1687,6 +1723,9 @@ namespace TacSim.UI
             BuildNpcQuestDialogModal(hudRoot);
         }
 
+        /// <summary>How far down the card reaches. It has room for eleven lines.</summary>
+        private const float TrackerFoot = -558f;
+
         private void BuildPinnedTrackerCard(Transform hudRoot)
         {
             // Docked cleanly below TacticalMinimap (`-232..-16`, `-348..-112`) on right edge
@@ -1695,7 +1734,7 @@ namespace TacSim.UI
                 "PinnedObjectiveTracker",
                 new Vector2(1f, 1f),
                 new Vector2(1f, 1f),
-                new Vector2(-232f, -530f),
+                new Vector2(-232f, TrackerFoot),
                 new Vector2(-16f, -354f),
                 new Color(0.03f, 0.06f, 0.11f, 0.94f));
             _trackerRect = _trackerRoot.GetComponent<RectTransform>();
@@ -2848,7 +2887,7 @@ namespace TacSim.UI
             // She may be bound for another port than this card is about, so the card names only hers.
             if (trade.HasPassage) return $"{passage.Tag} {supplies} · {passage.Why}";
             string rig = trade.RigWarning(destPortId);
-            var parts = new List<string> { $"{(cargo.Length > 0 ? "[CARGO MISSING]" : passage.Tag)} {supplies}{(cargo.Length > 0 ? $" · {cargo}" : string.Empty)} → {destLabel}" };
+            var parts = new List<string> { cargo.Length > 0 ? $"{CargoMissing} {QuestSailingPreflightReadiness.MissingWords(cargo, passage)} → {destLabel}" : $"{passage.Tag} {supplies} → {destLabel}" };
             if (passage.Time.Length > 0) parts.Add(passage.Time);
             if (trade.TryEstimateDestinationCargoPayout(destPortId, out var payout)) parts.Add($"Cargo ~{payout.EstimatedGrossMinor / 100}cr");
             if (desk.Length > 0) parts.Add(desk);
@@ -3344,7 +3383,7 @@ namespace TacSim.UI
             if (_trackerBody != null) _trackerBody.SetActive(!_trackerCollapsed);
             if (_trackerCollapseLbl != null) _trackerCollapseLbl.text = _trackerCollapsed ? "+" : "—";
             if (_trackerRect != null)
-                _trackerRect.offsetMin = new Vector2(-232f, _trackerCollapsed ? -382f : -530f);
+                _trackerRect.offsetMin = new Vector2(-232f, _trackerCollapsed ? -382f : TrackerFoot);
         }
 
         public void SyncTrackerVisibility(TacSimActiveStage stage, bool rightCornerBusy)
@@ -3549,6 +3588,8 @@ namespace TacSim.UI
             {
                 int done = 0;
                 var sb = new StringBuilder(192);
+                string inTheWay = OpenStepIsBlockedBy(active);
+                string nextStep = inTheWay.Length > 0 ? inTheWay : active.NextStep;
                 for (int i = 0; i < active.Checkpoints.Count; i++)
                 {
                     var cp = active.Checkpoints[i];
@@ -3561,14 +3602,18 @@ namespace TacSim.UI
                     sb.Append('\n');
                 }
                 // The card cuts off what does not fit, so the next step comes before the lines about the ship.
-                if (!string.IsNullOrEmpty(active.NextStep))
-                    sb.Append("<color=#77DDFF>Next:</color> ").Append(MushProtocol.EscapeUnityRichText(active.NextStep)).Append('\n');
+                if (!string.IsNullOrEmpty(nextStep))
+                    sb.Append("<color=#77DDFF>Next:</color> ").Append(MushProtocol.EscapeUnityRichText(nextStep)).Append('\n');
                 bool onPad = TryGetPadAct(active, out var padAct);
                 _waitsForRig = onPad && padAct.Step == TacSimPadStep.Wait;
                 if (onPad && padAct.Words.Length > 0)
                     sb.Append("<color=#FFDD44>").Append(MushProtocol.EscapeUnityRichText(padAct.Words)).Append("</color>\n");
                 bool needsRigRecovery = false;
-                if (TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady))
+                bool hasPreflight = TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out _);
+                bool cargoMissing = hasPreflight && pfSummary.StartsWith(CargoMissing, StringComparison.Ordinal);
+                // The card is narrow: here the line ends with what is missing, and it says the same as that of the hold.
+                if (cargoMissing) pfSummary = pfSummary.Substring(0, pfSummary.IndexOf(" → ", StringComparison.Ordinal));
+                if (TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady) && (!cargoMissing || IsRecoverRigFirst(holdSummary)))
                 {
                     needsRigRecovery = IsRecoverRigFirst(holdSummary);
                     string holdHex = HoldReadinessColorHex(holdSummary, holdReady);
@@ -3576,7 +3621,7 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(holdSummary))
                       .Append("</color>\n");
                 }
-                if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out _))
+                if (!needsRigRecovery && hasPreflight)
                 {
                     string pfHex = PreflightColorHex(pfSummary);
                     sb.Append("<color=").Append(pfHex).Append('>')
@@ -3652,7 +3697,7 @@ namespace TacSim.UI
                 string activeStepSuffix = StepSuffix(activeStepNo);
                 PinnedCategory = $"QUEST ({done}/{active.Checkpoints.Count}){tourSuffix} [J]";
                 PinnedTitle = active.Title;
-                PinnedDetail = active.NextStep;
+                PinnedDetail = nextStep;
                 if (_trackerHeaderText != null) _trackerHeaderText.text = PinnedCategory;
                 if (_trackerDetailText != null)
                 {

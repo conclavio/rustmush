@@ -187,6 +187,13 @@ namespace TacSim.Tests
 
         private static Action<ScreenStage> Take(string feed, string file, params string[] sections) => stage => stage.Take(feed, file, sections);
 
+        /// <summary>A chartered hold is full of ore, and the quest wants metals.</summary>
+        private static void FullHold(ScreenStage stage)
+        {
+            FullHoldFeed.Fill(stage.Server);
+            stage.Server.Frames["tacsim.quests"] = FullHoldFeed.Quest();
+        }
+
         private static readonly ScreenPicture[] TradeWindow =
         {
             Trade("trade-exchange", "Exchange", "LOT QTY:", null, null),
@@ -202,6 +209,7 @@ namespace TacSim.Tests
                 stage.Server.Frames["port.trade"]["ship"] = JsonNode.Null;
                 foreach (string key in new[] { "my_listings", "my_orders" }) stage.Server.Frames["port.finance"][key] = NoRows();
             }),
+            Trade("trade-exchange-full-hold", "Exchange", "Sells here: 70.00cr/t", null, FullHold),
             Trade("trade-listings", "History", "Choose what to sell", "[MY ASK #88]", null, "24W HISTORY", "Post Ask"),
             Trade("trade-listings-confirm", "History", "CONFIRM WITHDRAW", "[MY ASK #88]", null, "24W HISTORY", "WITHDRAW"),
             new ScreenPicture
@@ -264,6 +272,8 @@ namespace TacSim.Tests
             Draft("sailing-draft-refused", "port_plan_refused.json", "Trade run"),
             new ScreenPicture { Id = "cargo-hold", At = "hold", Words = "CARGO HOLD & INVENTORY MANIFEST", Go = Ways(Press("[I] CARGO")) },
             new ScreenPicture { Id = "cargo-locker", At = "hold", Words = "PORT LOCKER NOT OPEN", Go = Ways(Press("[I] CARGO"), Press("PORT LOCKER")) },
+            new ScreenPicture { Id = "cargo-hold-full", At = "hold", Words = "Sells here: 70.00cr/t", Before = FullHold, Go = Ways(Press("[I] CARGO")) },
+            new ScreenPicture { Id = "cargo-charter", At = "hold", Words = FullHoldFeed.StaysAboard, Before = FullHold, Go = Ways(Press("[I] CARGO"), Press("PORT LOCKER")) },
             new ScreenPicture { Id = "coop-charter", At = "sheet ShipCargo", Words = "BUY HER OUT", Go = Ways(Press("[C] SHEET"), Press("SHIP & CARGO")) },
             Trade("coop-treasury", "History", "MONEY SET ASIDE", null, null, "24W HISTORY", "Treasury"),
             Trade("coop-vaults", "History", "VAULTS", null, Take("port.finance", "port_finance_lost_ship.json", "vaults", "lots"), "24W HISTORY", "Assets", "Vaults"),

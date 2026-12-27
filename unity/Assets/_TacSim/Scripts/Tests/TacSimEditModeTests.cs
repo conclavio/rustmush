@@ -12231,9 +12231,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsSailingQuestBannerVisible);
                 Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
                 StringAssert.Contains("[CARGO MISSING]", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("Fuel 0/1 t (1 t short)", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("Provisions 0/1 d (1 d short)", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("✗ metals 2/5", hud.SailingPreflightSummarySnapshot);
+                StringAssert.Contains("[CARGO MISSING] ✗ metals 2/5 · +1 t fuel, +1 d provisions", hud.SailingPreflightSummarySnapshot);
                 StringAssert.Contains("[CARGO MISSING]", hud.SailingQuestBannerText);
 
                 // Clicking Exchange jump switches to Exchange tab
@@ -17088,7 +17086,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.NeedsOriginPortProcurement(tradeState));
                 Assert.AreEqual(60, s3Need.StillNeeded(tradeState));
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":20000,""cargo_limit_kg"":100000,""tank_kg"":70000,""tank_limit_kg"":80000,""stores_days"":36,""stores_limit_days"":120,""items"":[{""good"":""tacsim:metals"",""label"":""Metals"",""qty"":20}]}}}"));
-                Assert.AreEqual(60, s3Need.StillNeeded(tradeState), "A trade run takes one lot");
+                Assert.AreEqual(40, s3Need.StillNeeded(tradeState), "Purchases add up");
                 Assert.AreEqual(4, s2Needs[1].StillNeeded(tradeState), "What the tank holds counts");
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveDestinationPort(out var s3Dest));
                 Assert.AreEqual("stickney", s3Dest.PortId);
@@ -18560,7 +18558,7 @@ namespace TacSim.Tests
                     ""available"": []
                 }")));
                 hud.CharacterSheet.RefreshContents();
-                StringAssert.Contains("[CARGO MISSING] Fuel 10/1 t · Provisions 10/1 d · ✗ metals 0/5 → Stickney Yards", hud.CharacterSheet.PilotSummarySnapshot);
+                StringAssert.Contains("[CARGO MISSING] ✗ metals 0/5 → Stickney Yards", hud.CharacterSheet.PilotSummarySnapshot);
                 StringAssert.Contains("NEXT CMD:</b></color> Buy Cargo (+market/list)", hud.CharacterSheet.PilotSummarySnapshot);
 
                 // 2. Step 6 with 5t metals loaded -> [READY TO LEAVE] + NEXT CMD: Plan Stickney Yards (+ship/plan stickney)
@@ -23825,8 +23823,10 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                StringAssert.Contains("→ Stickney (~280cr bid, +80cr/t ref)", coord.Hud.FirstExchangeListingTextSnapshot);
-                StringAssert.Contains("(Fits:", coord.Hud.FirstExchangeListingTextSnapshot);
+                Assert.AreEqual(202UL, coord.Hud.FirstExchangeListingIdSnapshot, "the bid for what is in the hold");
+                string metalsAsk = string.Join("\n", coord.Hud.GetComponentsInChildren<UnityEngine.Transform>(true).Single(t => t.name == "Listing_201").GetComponentsInChildren<UnityEngine.UI.Text>(true).Select(t => t.text));
+                StringAssert.Contains("→ Stickney (~280cr bid, +80cr/t ref)", metalsAsk);
+                StringAssert.Contains("(Fits:", metalsAsk);
 
                 // 3. Active Step 2 Refit Dray-P with 5t leftover metals -> [REFIT PREP] banner surfaces 1-click SELL 5 METALS (+900cr) while keeping SailJump hidden
                 MarketListingRow soldRow = null;
