@@ -3,7 +3,7 @@
     "id": "tacsim.quests.guided_onboarding",
     "version": 8,
     "kind": "campaign_seed",
-    "digest": "eaf86e83f2c337cf8cd668531c348f9e054f9c3655be2a1bb8a25c5e573c5beb",
+    "digest": "4b6c46b029b84e1704243ef74692a62e2af576dd61a74081b46a0d9092bd067e",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 5 }
@@ -387,15 +387,15 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Complete (8/8) + Full Corridor Captain recognition (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "A Return Load for Ceres",
-        "introduction": "Never fly home with an empty hold. Stickney Yards sells crated industrial parts (520 cr/t, 2.3 m³/t) that the Co-op Chandlery back on Ceres bids 600 cr/t for. Buy 20 tonnes of industrial parts here at Stickney (10,400 cr, 46 m³), which leaves you the cash for the fuel home, haul them to Ceres Freeport, sell them to Dov Akintola at the Co-op Chandlery, and check in with Ilse Oduya-Brandt. So small a load pays for part of its fuel only; carry more when you have the cash. The way back is as long as the way out: file it and log off.",
+        "introduction": "Never fly home with an empty hold. Stickney Yards sells yard fittings (industrial parts, 520 cr/t, 2.3 m³/t) that the Co-op Chandlery back on Ceres bids 600 cr/t for. Accept this first: only what you buy after that counts. Then buy 20 tonnes of yard fittings here at Stickney (10,400 cr, 46 m³), which leaves you the cash for the fuel home, haul them to Ceres Freeport, sell them to Dov Akintola at the Co-op Chandlery, and check in with Ilse Oduya-Brandt. So small a load pays for part of its fuel only; carry more when you have the cash. The way back is as long as the way out: file it and log off.",
         "destination": "stickney",
         "checkpoints": [
           {
             "id": "return_industrial_parts",
-            "title": "Haul 20 tonnes of industrial parts from Stickney back to Ceres",
+            "title": "Haul 20 tonnes of yard fittings (industrial parts) from Stickney back to Ceres",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "At Stickney's Service Counter or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to buy 20 tonnes of industrial parts (or run +market/buy industrial_parts 20 go). Purchases add up, and so do sales, from the one ship. Read +ship/plan ceres and top up propellant and provisions to its figures. Board your ship and depart with +ship/undock ceres, or file +ship/order file depart ceres; sell industrial_parts all, then log off aboard. By hand, sell your 20 tonnes of industrial parts to Dov Akintola at the Co-op Chandlery (room.c08_chandlery, +market/sell). Go ashore (+ship/leave), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
+            "instructions": "At Stickney's Service Counter or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to buy 20 tonnes of yard fittings, crated (or run +market/buy industrial_parts 20 go). Accept this quest first: only what you buy after that counts. From then on purchases add up, and so do sales, from the one ship. Read +ship/plan ceres and top up propellant and provisions to its figures. Board your ship and depart with +ship/undock ceres, or file the whole run: +ship/order file buy propellant fill; depart ceres; sell industrial_parts all. Then log off aboard. By hand, sell your 20 tonnes of yard fittings to Dov Akintola at the Co-op Chandlery (room.c08_chandlery, +market/sell). Go ashore (+ship/leave), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
             "objective": {
               "kind": "trade",
               "origin": "stickney",

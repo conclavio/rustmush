@@ -2463,10 +2463,13 @@ used to read out of them:
 - **What a hold row sells for here.** `bid_here` of a row in `items` of the ship's `stowage` is the bid at the
   port where the player stands that pays them most for that good now, and null when they can sell it into
   none: `listing` for `+market/sell <listing>=all`, `unit_price_minor`, `price_text`, `net_unit_minor` as in
-  `listings`, and `qty`, what the bid still takes. It does not go by the page of `listings`, so it is there when
+  `listings`, and `qty`, what one sale into the bid can still take: 1 for a part, because parts sell one at a
+  time, and `=all` sells one. It does not go by the page of `listings`, so it is there when
   the bid is on a later one. It counts only bids that they may see and sell into from that hold: not their own, not
-  one offered to somebody else, not one that the law of the port refuses them. Aboard the ship it is null, because
-  nobody trades from there. How much a buyer can still pay for can change without a hint, and so can the law.
+  one offered to somebody else, not one that the law of the port refuses them, and not one that takes nothing of
+  what lies there free to sell (a port's own bid takes no worn part). Aboard the ship it is null, because
+  nobody trades from there. How much a buyer can still pay for can change without a hint, and so can
+  the law, and which parts are held for another sale.
 - **`stays_aboard`** in `stowage` is why the cargo cannot go into a locker, in the words that `@inv/move` refuses it
   with, and null when it can. `charter_locked` is true with it.
 - **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her

@@ -424,6 +424,60 @@ fn a_hold_row_has_the_best_bid_of_the_port_for_its_reader() {
     assert_eq!(aboard, Value::Null, "nobody trades from aboard");
 }
 
+/// **A part in the hold has only a bid that takes it.** A port's house takes no worn part, a person's bid
+/// takes every one. Of two sound ones a sale takes one, and `=all` sells that one.
+#[test]
+fn a_part_in_the_hold_has_only_a_bid_that_takes_it() {
+    use mush_tactics::field_ops::{ComponentCondition, ProvenanceLegalityStatus};
+    use tacsim::port::bay_work::{INTACT_GRADE, WORN_GRADE};
+    const WORN: &str = "tacsim.part.sensor.thermal_mk1";
+    const SOUND: &str = "tacsim.part.sensor.visual_mk1";
+
+    let mut rig = stocked();
+    let (seller, row, _) = owner_with_a_locker(&mut rig, "Seller", 124, "Parts Tern");
+    let (other, _, stores) = owner_with_a_locker(&mut rig, "Bidder", 125, "Spare Tern");
+    let hold = hold_vault_of(&rig.tw, &row);
+    let intact = (ComponentCondition::Intact, INTACT_GRADE);
+    for (good, lot, state) in [
+        (WORN, 0xc131, (ComponentCondition::Damaged, WORN_GRADE)),
+        (SOUND, 0xc132, intact),
+        (SOUND, 0xc133, intact),
+    ] {
+        let clean = ProvenanceLegalityStatus::CleanTitle;
+        crate::driving_rig::seed_part_at(&mut rig, hold, good, LotId(lot), state, clean);
+    }
+    let bid_here = |rig: &mut Rig, good: &str| {
+        let frame = trade(rig, seller);
+        let row = row_of(&frame["ship"]["stowage"]["items"], good);
+        row.map(|row| row["bid_here"].clone())
+    };
+    let house = |rig: &Rig, good: &str| {
+        let occator = &port_map(&rig.tw, "ceres_port").vendors[&cid("occator")];
+        occator.bids[&cid(good)].listing
+    };
+    assert_eq!(bid_here(&mut rig, WORN), Some(Value::Null), "a worn part");
+    let into = stores.0;
+    let bid = format!("+market/bid tacsim:{WORN} qty=1 price=100 into={into}");
+    let out = run(&mut rig.tw, other, &bid);
+    settle(&mut rig);
+    let theirs = bid_here(&mut rig, WORN).expect("the worn part");
+    assert_eq!(theirs["unit_price_minor"], 100, "{out}");
+    assert_ne!(theirs["listing"], house(&rig, WORN));
+
+    let sound = bid_here(&mut rig, SOUND).expect("the sound parts");
+    let listing = house(&rig, SOUND);
+    assert_eq!(
+        (&sound["listing"], &sound["qty"]),
+        (&json!(listing), &json!(1))
+    );
+    let out = run(&mut rig.tw, seller, &format!("+market/sell {listing}=all"));
+    assert!(out.contains("Sold 1 "), "{out}");
+    settle(&mut rig);
+    let frame = trade(&mut rig, seller);
+    let left = row_of(&frame["ship"]["stowage"]["items"], SOUND);
+    assert_eq!(left.map(|row| &row["qty"]), Some(&json!(1)));
+}
+
 /// One tonne of metals is posted at Ceres far under the house's price, and a new bulletin comes
 /// out. Its seller, a captain at Stickney, and Ceres' metals row as that captain's feed has it.
 fn undercut(rig: &mut Rig) -> (ObjId, ObjId, Value) {
