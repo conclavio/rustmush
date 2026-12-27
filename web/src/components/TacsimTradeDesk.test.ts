@@ -292,6 +292,8 @@ const sectionsAsked = (feed: string) =>
 
 it("shows a locker as open after it was opened, though no hint tells of it", async () => {
   finance()["my_listings"] = { ...list(ownListing({ id: 5 })), open_listing_count: 1, max_listings: 32 };
+  // The cargo of a ship on a Co-op charter stays aboard, and then this button is not here.
+  ((trade()["ship"] as Json)["stowage"] as Json)["stays_aboard"] = null;
   await open("trade");
   Object.assign(locker(), { open: true, vault_id: 77 });
   await press("Open Locker");
