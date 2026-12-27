@@ -1,7 +1,9 @@
 //! **What a purchase needs, and the board that is read whole** (plan PT7): the free room and the money for an ask,
 //! what the tracked quest still has the player buy, the order of the board, its next page, and the sale from the hold.
 
-use super::super::full_hold::{BidHere, Purchase, SoldHere, amount, in_the_way};
+use super::super::full_hold::{
+    BOUGHT_BEFORE, BidHere, NOT_RECORDED, Purchase, SoldHere, amount, in_the_way,
+};
 use super::super::port_feeds::PortSections;
 use super::super::quests::{infer_station_port_from_room_entry, normalize_good_slug};
 use super::super::trade_desk::{StowageItemDetail, normalize_good_code};
@@ -30,13 +32,19 @@ pub(super) fn supply_of(ask: &AskRow) -> Option<&'static str> {
     }
 }
 
+/// The port where the quest sells: that of the step's room.
+fn sale_port(need: &QuestTradeNeed) -> Option<&'static str> {
+    let port = infer_station_port_from_room_entry(&need.room_entry);
+    port.filter(|_| need.wants_sell)
+}
+
 impl PortWalkState {
     /// Whether the player looks at the asks or the bids.
     pub(super) fn board_open(&self) -> bool {
         self.drawer == Some(PortDrawerKind::Trade) && self.trade_subtab <= 1
     }
 
-    /// The board as it opens: on the asks, or on the quest's bid when only its sale is left.
+    /// The board as it opens: on the asks, or on the quest's bid when only its sale at this port is left.
     pub(super) fn show_board(&mut self) {
         self.show_whole_board();
         self.show_quest_bid();
@@ -203,11 +211,16 @@ impl PortWalkState {
         }
     }
 
-    /// Whether the player buys at this port what the quest asks for. A quest that trades sells at the port of its room.
+    /// Whether the player buys at this port what the quest asks for.
     fn buys_here(&self, need: &QuestTradeNeed) -> bool {
-        let sold_at = infer_station_port_from_room_entry(&need.room_entry);
-        need.wants_buy
-            && !(need.wants_sell && sold_at.is_some() && sold_at == self.current_port_slug())
+        let sold_at = sale_port(need);
+        need.wants_buy && !(sold_at.is_some() && sold_at == self.current_port_slug())
+    }
+
+    /// Whether the quest sells at another port than this one.
+    pub(super) fn sells_elsewhere(&self, need: &QuestTradeNeed) -> bool {
+        let ports = sale_port(need).zip(self.current_port_slug());
+        ports.is_some_and(|(sold_at, here)| sold_at != here)
     }
 
     /// What the player still has to buy of what the tracked quest asks for, and what there is for it here. What lies in
@@ -246,17 +259,27 @@ impl PortWalkState {
         })
     }
 
-    /// Whether goods that a quest has the player buy are aboard while the server has not recorded the purchase. It counts
-    /// only what was bought after the quest was accepted, but fuel and stores also when they were aboard before.
-    pub(super) fn is_purchase_unrecorded(&self) -> bool {
-        let mut buys = self
-            .quest_trade_needs
-            .iter()
-            .filter(|need| need.wants_buy && !need.wants_sell);
-        buys.any(|need| {
+    /// What to say while goods that a quest has the player buy are aboard and the server has not said that it recorded the
+    /// purchase. It counts only what was bought after the quest was accepted, but fuel and stores also when they were
+    /// aboard before.
+    pub(super) fn purchase_unrecorded(&self) -> Option<&'static str> {
+        let need = self.quest_trade_needs.iter().find(|need| {
             let has = self.stowage_readiness_for(need);
-            has.is_some_and(|has| has.gauge_kind == "cargo" && has.ready)
+            need.wants_buy
+                && (!need.wants_sell || need.buy_step_missing)
+                && has.is_some_and(|has| has.gauge_kind == "cargo" && has.ready)
+        })?;
+        Some(if need.wants_sell {
+            BOUGHT_BEFORE
+        } else {
+            NOT_RECORDED
         })
+    }
+
+    /// Whether all that the quest asks for is aboard, and no purchase of it is in doubt.
+    pub(super) fn is_quest_loaded(&self) -> bool {
+        let has = self.quest_stowage_readiness();
+        has.is_some_and(|has| has.ready) && self.purchase_unrecorded().is_none()
     }
 
     /// What stands in the way of that purchase, in words.

@@ -195,6 +195,8 @@ pub struct QuestTradeNeed {
     pub target_quantity: i64,
     pub wants_buy: bool,
     pub wants_sell: bool,
+    /// The quest buys and sells in this one step, so nothing says whether the server has counted the purchase.
+    pub buy_step_missing: bool,
     pub room_entry: String,
     pub room_name: String,
 }
@@ -1376,6 +1378,10 @@ impl QuestsSnapshot {
                 if !seen.insert(dedup) {
                     continue;
                 }
+                let objectives = q.checkpoints.iter().filter_map(|it| it.objective.as_ref());
+                let has_buy_step = objectives
+                    .filter(|it| it.kind == "market_purchase")
+                    .any(|it| it.commodity == slug);
                 let asked = cp.objective.as_ref().map(|it| it.quantity);
                 let target_quantity = asked
                     .filter(|quantity| *quantity > 0)
@@ -1389,6 +1395,7 @@ impl QuestsSnapshot {
                     target_quantity,
                     wants_buy,
                     wants_sell,
+                    buy_step_missing: kind == Some("trade") && !has_buy_step,
                     room_entry: cp.room_entry.clone(),
                     room_name: cp.room_name.clone(),
                 });
@@ -2136,6 +2143,7 @@ impl QuestsSnapshot {
                 target_quantity: passage.stores_needed.unwrap_or(0).max(10),
                 wants_buy: true,
                 wants_sell: false,
+                buy_step_missing: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
             });
@@ -2153,6 +2161,7 @@ impl QuestsSnapshot {
                 target_quantity: passage.tank_needed.unwrap_or(0).max(5),
                 wants_buy: true,
                 wants_sell: false,
+                buy_step_missing: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
             });
@@ -2188,6 +2197,7 @@ impl QuestsSnapshot {
                 target_quantity: passage.stores_needed.unwrap_or(0).max(10),
                 wants_buy: true,
                 wants_sell: false,
+                buy_step_missing: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
             });
@@ -2205,6 +2215,7 @@ impl QuestsSnapshot {
                 target_quantity: passage.tank_needed.unwrap_or(0).max(5),
                 wants_buy: true,
                 wants_sell: false,
+                buy_step_missing: false,
                 room_entry: room_entry.into(),
                 room_name: room_name.into(),
             });
@@ -4020,7 +4031,7 @@ fn step_line(cp: &QuestCheckpoint, stowage: Option<&QuestStowageTelemetry>) -> L
 }
 
 /// The line about the hold is what the client sees aboard, so it never has the green of what the server has recorded.
-fn hold_readiness_style(hold_txt: &str) -> Style {
+pub(super) fn hold_readiness_style(hold_txt: &str) -> Style {
     let color = if hold_txt.starts_with("[RECOVER RIG FIRST]") {
         Color::LightRed
     } else {
@@ -5042,6 +5053,8 @@ pub fn render_quest_overlay_full(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    mod trade;
 
     /// A quest frame and, from its `marks`, the marks frame that came with it.
     fn frame_with_marks(data: &Value) -> QuestsSnapshot {
@@ -6275,52 +6288,6 @@ mod tests {
         );
         assert!(done_txt.contains("[Step 1/8]"), "{done_txt}");
         assert!(done_txt.contains("Tour Step 1/8"), "{done_txt}");
-    }
-
-    #[test]
-    fn active_trade_needs_extracts_both_step2_items_and_advances_hold_readiness() {
-        let snap = parse_frame(&json!({
-            "schema": 1,
-            "active": [{
-                "key": GUIDED_TOUR_KEYS[5],
-                "title": "Stock the Locker and Tanks",
-                "checkpoints": [
-                    {
-                        "id": "buy_provisions",
-                        "title": "Buy at least 10 provisions at Ceres Co-op Chandlery",
-                        "instructions": "Buy 10 provisions.",
-                        "checked": false,
-                        "live_ready": false
-                    },
-                    {
-                        "id": "buy_propellant",
-                        "title": "Buy at least 5 tonnes of propellant at Ceres Exchange Hall",
-                        "instructions": "Buy 5 propellant.",
-                        "checked": false,
-                        "live_ready": false
-                    }
-                ]
-            }]
-        }));
-        let needs = snap.active_trade_needs(None);
-        assert_eq!(needs.len(), 2);
-        assert_eq!(needs[0].commodity_slug, "provisions");
-        assert_eq!(needs[1].commodity_slug, "propellant");
-
-        let (line, ready) = QuestsSnapshot::hold_readiness_line_for(
-            &snap.active[0],
-            &QuestStowageTelemetry {
-                cargo_kg: 0,
-                propellant_kg: 0,
-                provisions_days: 10,
-                passages: Passages::hops(0, 10),
-                cargo_lots: Vec::new(),
-            },
-        )
-        .expect("hold readiness");
-        assert!(!ready);
-        assert!(line.contains("[HOLD] PROPELLANT: 0/5 t"), "{line}");
-        assert!(line.contains("PROVISIONS 10/10d OK"), "{line}");
     }
 
     #[test]

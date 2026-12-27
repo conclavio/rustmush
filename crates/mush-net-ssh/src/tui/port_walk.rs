@@ -40,7 +40,7 @@ use super::backend::sanitize_control_sequences as sanitize;
 use super::desk::{DeskTab, HeldKey, word};
 use super::exchange_desk::{ExchangeTab, JobsTab};
 use super::fit::{cut as truncate_str, cut_line, window_width};
-use super::full_hold::{NOT_RECORDED, amount, sells_here};
+use super::full_hold::{amount, sells_here};
 use super::keys::{Arrow, Key};
 use super::pad::{PAD_LOCK_REASON, PadStep, sealed_lock};
 use super::passage::{Destination, Passages, departure_style};
@@ -2863,11 +2863,9 @@ impl PortWalkState {
             .stowage_readiness_for(&need)
             .is_some_and(|has| has.ready);
         if self.quest_trade_ready_to_sail_dest().is_some() || (need.wants_buy && is_aboard) {
-            let said = if self.is_purchase_unrecorded() {
-                NOT_RECORDED
-            } else {
-                "All that it asks for is aboard."
-            };
+            let said = self
+                .purchase_unrecorded()
+                .unwrap_or("All that it asks for is aboard.");
             self.push_wrapped_log(format!("[QUEST] {said}"));
             return true;
         }
@@ -8461,7 +8459,7 @@ impl PortWalkState {
             ),
         ];
         if let Some(r) = readiness {
-            let (tag, col) = if r.ready {
+            let (tag, col) = if self.is_quest_loaded() {
                 ("[READY]", Color::Green)
             } else {
                 ("[QUEST]", Color::Yellow)
@@ -8679,8 +8677,7 @@ impl PortWalkState {
                         "BUY"
                     };
                     let readiness = self.stowage_readiness_for(need);
-                    let is_ready = readiness.as_ref().is_some_and(|r| r.ready)
-                        && !self.is_purchase_unrecorded();
+                    let is_ready = self.is_quest_loaded();
                     let hold_suffix = if let Some(ref r) = readiness {
                         if is_ready {
                             format!(" | {}/{} [READY]", r.current_qty, r.target_qty)
@@ -8727,7 +8724,8 @@ impl PortWalkState {
                         truncate_str(&qline, inner_w),
                         Style::default().fg(banner_col).add_modifier(Modifier::BOLD),
                     )));
-                    if let Some(words) = self.quest_in_the_way() {
+                    let unrecorded = self.purchase_unrecorded().map(str::to_owned);
+                    for words in self.quest_in_the_way().into_iter().chain(unrecorded) {
                         let bold = Style::new().add_modifier(Modifier::BOLD);
                         let words = Span::styled(words, bold.fg(Color::LightYellow));
                         lines.extend(wrap_spans(&[words], inner_w).into_iter().map(Line::from));
@@ -15887,6 +15885,7 @@ mod tests {
                 target_quantity: 10,
                 wants_buy: true,
                 wants_sell: false,
+                buy_step_missing: false,
                 room_entry: "room.c08_chandlery".into(),
                 room_name: "Co-op Chandlery".into(),
             },
@@ -15897,6 +15896,7 @@ mod tests {
                 target_quantity: 5,
                 wants_buy: true,
                 wants_sell: false,
+                buy_step_missing: false,
                 room_entry: "room.c07_exchange".into(),
                 room_name: "Exchange Hall".into(),
             },
@@ -17481,6 +17481,7 @@ mod tests {
                 target_quantity: 1,
                 wants_buy: false,
                 wants_sell: true,
+                buy_step_missing: false,
                 room_entry: "room.p11_service".into(),
                 room_name: "Service Counter".into(),
             }),
@@ -17665,6 +17666,7 @@ mod tests {
                 target_quantity: 5,
                 wants_buy: true,
                 wants_sell: true,
+                buy_step_missing: false,
                 room_entry: "room.p07_receiving".into(),
                 room_name: "Receiving Counter".into(),
             }),
@@ -17723,6 +17725,7 @@ mod tests {
                 target_quantity: 5,
                 wants_buy: true,
                 wants_sell: true,
+                buy_step_missing: false,
                 room_entry: "room.p07_receiving".into(),
                 room_name: "Receiving Counter".into(),
             }),
@@ -17785,6 +17788,7 @@ mod tests {
                 target_quantity: 1,
                 wants_buy: false,
                 wants_sell: true,
+                buy_step_missing: false,
                 room_entry: "room.p11_service".into(),
                 room_name: "Service Counter".into(),
             }),
