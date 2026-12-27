@@ -453,7 +453,7 @@
   }
 
   const trackedQuest = $derived(
-    app.quests?.active.find((q) => q.key === app.quests?.trackedKey) ?? app.quests?.active[0] ?? null,
+    app.quests?.trackedQuest ?? null,
   );
   const trackedStepNo = $derived.by(() => {
     if (!trackedQuest) return 0;
@@ -508,7 +508,8 @@
   const roomOfferMarker = $derived(
     !trackedQuest
       ? ((app.quests?.prioritizedRoomMarkers ?? app.quests?.roomMarkers ?? []).find(
-          (m) => m.marker === "turn_in" || m.marker === "available",
+          // The next step of the tour comes before another offer.
+          (m) => m.marker === "turn_in" || (m.marker === "available" && !app.quests?.nextGuidedOffer),
         ) ?? null)
       : null,
   );
@@ -561,11 +562,11 @@
   const passage01 = $derived(
     onPassage ? Math.round(voyageProgress01(activeVoyage, nowMs) * 1_000) / 1_000 : 0,
   );
-  const recentArrivalPort = $derived(
-    app.tacsim.isAboardShip && !isUnderWay && !spaceHullWrecked && !dockingActive
-      ? app.tacsim.recentArrivalPort
-      : null,
-  );
+  const recentArrivalPort = $derived.by(() => {
+    if (!app.tacsim.isAboardShip || isUnderWay || spaceHullWrecked || dockingActive) return null;
+    // She can have come to the quest's port while the player was away.
+    return app.tacsim.recentArrivalPort ?? (arrivedAtQuestDest ? app.tacsim.berthAtLogin : null);
+  });
   const isDepartingStation = $derived(
     app.tacsim.departureStartedAtMs !== null && nowMs - app.tacsim.departureStartedAtMs < 10_500,
   );
@@ -917,15 +918,19 @@
           });
         }
         if (padStep?.command) slots.push(padSlot(padStep));
-        if (!onPad && !spaceHullWrecked && !dockingActive && liveRoutePreflight && !liveRoutePreflight.stocked) {
-          slots.push({
-            id: "helm.refuel",
-            label: "Step Ashore (Refuel)",
-            title: "+ship/leave",
-            tone: "warn",
-            onTrigger: () => onCmd("+ship/leave"),
-          });
-        }
+        // The way out is on the bar wherever she can be left. It comes first when there is something to do ashore.
+        const goesAshore = Boolean(quickActionQuestCtx.stepAshoreReason);
+        const refuel = liveRoutePreflight !== null && !liveRoutePreflight.stocked;
+        const canLeave = !onPad && !spaceHullWrecked && !dockingActive && app.tacsim.ambient?.docked;
+        const ashore: ContextActionSlot = {
+          id: "helm.ashore",
+          label: goesAshore ? "[Q] Step Ashore" : refuel ? "Step Ashore (Refuel)" : "Step Ashore",
+          title: "+ship/leave",
+          accent: goesAshore,
+          tone: goesAshore ? "ready" : refuel ? "warn" : "default",
+          onTrigger: () => onCmd("+ship/leave"),
+        };
+        if (canLeave && (goesAshore || refuel)) slots.push(ashore);
         const planBlocked = spaceHullWrecked || dockingActive;
         slots.push({
           id: "helm.plan",
@@ -935,7 +940,7 @@
             : dockingActive
               ? "Complete or abort 6-DOF docking first"
               : `+ship/plan ${primaryDestPort}`,
-          accent: !planBlocked && (!padStep || padStep.home),
+          accent: !planBlocked && !goesAshore && (!padStep || padStep.home),
           disabled: planBlocked,
           onTrigger: () => {
             if (planBlocked) return;
@@ -983,6 +988,7 @@
           title: "Open Sailing Plan modal",
           onTrigger: () => handleAction("ui:open_sailing"),
         });
+        if (canLeave && !goesAshore && !refuel) slots.push(ashore);
       } else {
         slots.push({
           id: "helm.orbital_view",
@@ -1401,7 +1407,13 @@
   let torpedoSalvoCount = $state<1 | 2 | 4>(1);
   let spaceHailDraft = $state("");
   let selectedBridgeSeat = $state("command");
+  const AUTOPILOT_PORTS = { ceres: "Ceres", stickney: "Stickney", luna: "Luna", deimos: "Deimos", titan: "Titan" };
   let selectedAutopilotDest = $state("ceres");
+  // Off the lanes the feed still names the port that she was bound for, and the pilot goes on to it.
+  const boundFor = $derived(normalizePortVenueTarget(app.tacsim.trade?.voyage?.destination));
+  $effect(() => {
+    if (boundFor && boundFor in AUTOPILOT_PORTS) selectedAutopilotDest = boundFor;
+  });
   let spaceSlewYawDeg = $state(0);
   let spaceSlewPitchDeg = $state(0);
   let orbitalContactFilter = $state<OrbitalContactFilter>("all");
@@ -3580,11 +3592,9 @@
                   title={autopilotGate.reason}
                   bind:value={selectedAutopilotDest}
                 >
-                  <option value="ceres">Ceres</option>
-                  <option value="stickney">Stickney</option>
-                  <option value="luna">Luna</option>
-                  <option value="deimos">Deimos</option>
-                  <option value="titan">Titan</option>
+                  {#each Object.entries(AUTOPILOT_PORTS) as [port, label] (port)}
+                    <option value={port}>{label}</option>
+                  {/each}
                 </select>
                 {/if}
                 {@render orderButton(

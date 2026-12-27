@@ -10532,7 +10532,6 @@
                 type="button"
                 class="buybtn"
                 onclick={() => {
-                  app.quests.armNextStepChain(npcActive.key, npcActive.turnInId || npc.id);
                   onCmd(npcActive.finishCmd);
                   app.tacsim.closeModal();
                 }}

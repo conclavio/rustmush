@@ -438,7 +438,7 @@
           <h3>Objectives</h3>
           <ul class="steps">
             {#each selectedActive.checkpoints as cp (cp.id)}
-              {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
+              {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage, currentPort)}
               <li
                 class="step"
                 class:done={cp.checked}
@@ -533,10 +533,7 @@
             <button
               type="button"
               class="btn complete"
-              onclick={() => {
-                q.armNextStepChain(selectedActive.key, q.dialogNpcId || selectedActive.turnInId);
-                runAndReset(selectedActive.finishCmd, true, true);
-              }}
+              onclick={() => runAndReset(selectedActive.finishCmd, true, true)}
             >
               Complete Quest
             </button>
@@ -882,7 +879,7 @@
                 <p class="next-line">Next: {item.nextStep}{#if item.nextRoomName && !item.nextStep.includes(item.nextRoomName)} · <em>{item.nextRoomName}</em>{/if}</p>
                 <div class="qcard-steps">
                   {#each item.checkpoints as cp (cp.id)}
-                    {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
+                    {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage, currentPort)}
                     <span
                       class="mini-step"
                       class:done={cp.checked}
@@ -1018,7 +1015,7 @@
                 Jobs Board (+market/jobs)
               </button>
             </div>
-          {:else if nextOffer && q.active.length === 0}
+          {:else if nextOffer}
             <article class="qcard" aria-label="Next guided step from completed log">
               <div class="qcard-top">
                 <strong>

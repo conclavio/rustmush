@@ -2901,15 +2901,18 @@ export function contextualQuickActions(
       });
     } else if (questCtx?.stepAshoreReason) {
       actions.push(stepAshoreQuickAction(questCtx.stepAshoreReason));
-    } else if (questCtx?.oreHoldReady || questCtx?.wantsSailing) {
-      actions.push({
-        label: questCtx.oreHoldReady ? "[Q] Sailing Plan" : "Undock",
-        action: "ui:open_sailing",
-        accent: true,
-        tone: questCtx.oreHoldReady ? "ready" : "quest",
-      });
     } else {
-      actions.push({ label: "Undock", action: "ui:open_sailing" });
+      // The way out is on the bar wherever she can be left.
+      if (questCtx?.dockedAtStationPort) {
+        actions.push(dockedCommercialStepAshoreAction(questCtx) ?? { label: "Step Ashore", action: "+ship/leave" });
+      }
+      actions.push({
+        label: questCtx?.oreHoldReady ? "[Q] Sailing Plan" : "Undock",
+        action: "ui:open_sailing",
+        ...(questCtx?.oreHoldReady || questCtx?.wantsSailing
+          ? { accent: true, tone: questCtx.oreHoldReady ? ("ready" as const) : ("quest" as const) }
+          : {}),
+      });
     }
     // Docks at the resolved orbital site / sailing destination (48e L8, clients:G7), not always Ceres.
     actions.push(
