@@ -109,6 +109,8 @@ pub const SCROLLBACK_CAP: usize = 5000;
 pub const SCROLLBACK_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum characters echoed back from an unknown `/...` local command (HIGH-12).
 const UNKNOWN_LOCAL_CMD_MAX_CHARS: usize = 64;
+/// What the tracker shows between two steps of the tour.
+const NEXT_TOUR_STEP: &str = "the next step of the tour";
 /// The `resolution.outcome` commits remembered to print a receipt once
 /// (matches the web client).
 pub const SEEN_COMMITS: usize = 1024;
@@ -3179,12 +3181,14 @@ impl TuiApp {
                         let ship = std::mem::take(&mut self.quests_snap.ship);
                         let marks = std::mem::take(&mut self.quests_snap.room_markers);
                         self.offers.observe_quests(data);
-                        self.quests_snap = parse_quests_frame(data);
+                        let before =
+                            std::mem::replace(&mut self.quests_snap, parse_quests_frame(data));
                         self.quests_snap.room_markers = marks;
                         self.quests_snap.set_ship(ship);
                         queries.extend(self.pad_map_ask(false));
                         self.quests_overlay.clamp_selection(&self.quests_snap);
-                        self.quests_overlay.sync_tracked_for(&self.quests_snap);
+                        self.quests_overlay
+                            .sync_tracked_for(&before, &self.quests_snap);
                         self.sync_port_walk_quest_state();
                         let stowage = self.port_walk.quest_stowage_telemetry();
                         let milestones = self
@@ -7460,28 +7464,6 @@ impl TuiApp {
                     }
                 }
             }
-
-            if self.quests_snap.active.len() > 1 {
-                let cur_idx = self
-                    .quests_snap
-                    .active
-                    .iter()
-                    .position(|item| item.key == tq.key)
-                    .unwrap_or(0);
-                let next_q =
-                    &self.quests_snap.active[(cur_idx + 1) % self.quests_snap.active.len()];
-                let search = format!("cycle switch tracked quest {}", next_q.title);
-                consider(&search, &|| PaletteEntry {
-                    insert: "/quests".to_string(),
-                    label: format!(
-                        "[~] Cycle Tracked Quest ({}/{})",
-                        cur_idx + 1,
-                        self.quests_snap.active.len()
-                    ),
-                    detail: format!("Switch tracker to {}", next_q.title),
-                    quest_action: Some(PaletteQuestAction::CycleTracked),
-                });
-            }
         } else if let Some(next_guided) = self.quests_snap.next_guided_offer() {
             let next_step_badge = guided_step_badge(next_guided.key);
             if let Some(hop) = self.port_walk.next_quest_hop() {
@@ -7615,6 +7597,21 @@ impl TuiApp {
                 label: label.clone(),
                 detail: detail.clone(),
                 quest_action: Some(PaletteQuestAction::PrefillCommand),
+            });
+        }
+
+        let trackable = self.quests_snap.trackable();
+        if trackable.len() > 1 {
+            let at = self.quests_snap.tracked_place(tracked_key);
+            let next = trackable[(at + 1) % trackable.len()];
+            let next = next.map_or(NEXT_TOUR_STEP, |q| &q.title);
+            consider(&format!("cycle switch tracked quest {next}"), &|| {
+                PaletteEntry {
+                    insert: "/quests".to_string(),
+                    label: format!("[~] Cycle Tracked Quest ({}/{})", at + 1, trackable.len()),
+                    detail: format!("Switch tracker to {next}"),
+                    quest_action: Some(PaletteQuestAction::CycleTracked),
+                }
             });
         }
 
@@ -8172,15 +8169,11 @@ impl TuiApp {
                     self.leave_input(false);
                     self.quests_overlay.cycle_tracked(&self.quests_snap);
                     self.sync_port_walk_quest_state();
-                    if let Some(tq) = self
-                        .quests_snap
-                        .ordered_active(self.quests_overlay.tracked_key.as_deref())
-                        .into_iter()
-                        .next()
-                    {
-                        let title = sanitize(&tq.title);
-                        self.push_local_line(&format!("[QUEST] Now tracking: {title}"));
-                    }
+                    let tracked = self.quests_overlay.tracked_key.as_deref();
+                    let active = self.quests_snap.ordered_active(tracked);
+                    let title = active.first().map_or(NEXT_TOUR_STEP, |q| &q.title);
+                    let title = sanitize(title);
+                    self.push_local_line(&format!("[QUEST] Now tracking: {title}"));
                     return true;
                 }
                 PaletteQuestAction::Local(local) => {

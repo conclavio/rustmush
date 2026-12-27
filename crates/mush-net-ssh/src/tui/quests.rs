@@ -3115,12 +3115,12 @@ impl QuestOverlayState {
     pub fn open_for(&mut self, snap: &QuestsSnapshot) {
         self.open = true;
         self.twice.disarm();
-        self.tab = if !snap.available.is_empty() && snap.active.is_empty() {
+        // With no quest to follow, the tracker names the offer and its key.
+        let follows = !snap.ordered_active(self.tracked_key.as_deref()).is_empty();
+        self.tab = if !snap.available.is_empty() && !follows {
             QuestTab::Available
         } else if !snap.active.is_empty() {
             QuestTab::Active
-        } else if !snap.available.is_empty() {
-            QuestTab::Available
         } else {
             QuestTab::Completed
         };
@@ -3273,9 +3273,10 @@ impl QuestOverlayState {
         self.twice.disarm();
     }
 
-    /// Ensure `tracked_key` points at an active quest. Whoever accepts a step of the tour, or turns
-    /// one in, goes on with the tour. Else what the player picked stays.
-    pub fn sync_tracked_for(&mut self, snap: &QuestsSnapshot) {
+    /// Ensure `tracked_key` points at an active quest. Whoever turns a step of the tour in goes on with
+    /// the tour. Else what the player picked stays, and an offer that they accepted since `before`, from
+    /// whichever window, is such a pick.
+    pub fn sync_tracked_for(&mut self, before: &QuestsSnapshot, snap: &QuestsSnapshot) {
         let tour_key = snap.guided_key().map(ToOwned::to_owned);
         let moved = self.tour_key != tour_key;
         self.tour_key = tour_key;
@@ -3283,23 +3284,21 @@ impl QuestOverlayState {
             .tracked_key
             .as_deref()
             .is_some_and(|k| snap.active.iter().any(|q| q.key == k));
-        if moved || !still_active {
+        let is_active = |snap: &QuestsSnapshot, key: &str| snap.active.iter().any(|q| q.key == key);
+        let mut offers = before.available.iter();
+        let accepted = offers.find(|o| is_active(snap, &o.key) && !is_active(before, &o.key));
+        if let Some(offer) = accepted {
+            self.tracked_key = Some(offer.key.clone());
+        } else if moved || !still_active {
             self.tracked_key = snap.default_tracked_key().map(ToOwned::to_owned);
         }
     }
 
-    /// Cycle the HUD-tracked active quest across `snap.active` in a single action.
+    /// Goes to the next one that the tracker can follow.
     pub fn cycle_tracked(&mut self, snap: &QuestsSnapshot) -> Option<&str> {
-        let at = |k: &str| snap.active.iter().position(|q| q.key == k);
-        let shown = self.tracked_key.as_deref();
-        let shown = shown.or_else(|| snap.default_tracked_key());
-        let next = shown.and_then(at).map_or(0, |i| i + 1);
-        // After the last one comes the next step of the tour, when it is none of them.
-        let first = snap
-            .active
-            .first()
-            .filter(|_| snap.next_tour_step().is_none());
-        let next = snap.active.get(next).or(first);
+        let all = snap.trackable();
+        let next = (snap.tracked_place(self.tracked_key.as_deref()) + 1) % all.len().max(1);
+        let next = all.get(next).copied().flatten();
         self.tracked_key = next.map(|q| q.key.clone());
         self.tracked_key.as_deref()
     }
@@ -3381,7 +3380,6 @@ impl QuestOverlayState {
                     && !offer.accept_cmd.is_empty()
                 {
                     let cmd = offer.accept_cmd.clone();
-                    self.tracked_key = Some(offer.key.clone());
                     self.tab = QuestTab::Active;
                     self.selected = 0;
                     return QuestOverlayAction::Submit(cmd);
@@ -4160,13 +4158,13 @@ pub fn render_quest_sheet_lines_full(
                     departure_style(&pf_line),
                 )));
             }
+            // In the window of an offer or of another quest the key does something else.
+            let is_alone = snap.active.is_empty() && snap.available.is_empty();
+            let key = if is_alone { " [F11 -> p]" } else { "" };
             lines.push(Line::from(vec![
                 Span::styled("  Sail: ", Style::default().fg(Color::Cyan)),
                 Span::styled(
-                    format!(
-                        "+ship/plan {} ({}) [F11 -> p]",
-                        dest.port_id, dest.port_label
-                    ),
+                    format!("+ship/plan {} ({}){key}", dest.port_id, dest.port_label),
                     Style::default().fg(Color::LightCyan),
                 ),
             ]));
@@ -6469,7 +6467,7 @@ mod tests {
         }));
 
         let mut overlay = QuestOverlayState::default();
-        overlay.sync_tracked_for(&snap);
+        overlay.sync_tracked_for(&QuestsSnapshot::default(), &snap);
         assert_eq!(overlay.tracked_key.as_deref(), Some(GUIDED_TOUR_KEYS[3]));
         // Tracking Step 3 on settled pad -> Vehicle Bay
         assert_eq!(

@@ -43,6 +43,24 @@ impl QuestsSnapshot {
             .cloned()
     }
 
+    /// What the tracker can go through: the active quests, and `None` for the next step of the tour when it
+    /// is none of them.
+    #[must_use]
+    pub fn trackable(&self) -> Vec<Option<&ActiveQuest>> {
+        let waits = !self.active.is_empty() && self.next_tour_step().is_some();
+        let active = self.active.iter().map(Some);
+        active.chain(waits.then_some(None)).collect()
+    }
+
+    /// The place among [`Self::trackable`] of what the tracker shows.
+    #[must_use]
+    pub fn tracked_place(&self, tracked_key: Option<&str>) -> usize {
+        let shown = self.ordered_active(tracked_key).first().map(|q| &q.key);
+        let all = self.trackable();
+        let place = all.iter().position(|q| q.map(|q| &q.key) == shown);
+        place.unwrap_or(0)
+    }
+
     /// Compute guided onboarding progress across active, available, and completed quests.
     #[must_use]
     pub fn guided_tour_progress(&self) -> Option<GuidedTourProgress> {

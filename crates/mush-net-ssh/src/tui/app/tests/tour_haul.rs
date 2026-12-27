@@ -6,7 +6,7 @@
 use super::*;
 use crate::tui::action_bar::ActionSlotCommand;
 use crate::tui::frame_text;
-use crate::tui::quests::GUIDED_TOUR_KEYS;
+use crate::tui::quests::{GUIDED_TOUR_KEYS, render_quest_sheet_lines_full};
 use serde_json::json;
 
 const FIRST_READINGS: &str = "quest.qureshi_first_readings";
@@ -139,6 +139,83 @@ fn the_next_step_of_the_tour_comes_before_an_optional_quest() {
         quests(&mut app, &[first_readings()], &[], done);
         assert!(rail(&app).contains("ordinary surface scan"), "{done}");
     }
+}
+
+/// F11 opens the window with what the rail names, so that the key that it names works.
+#[test]
+fn the_keys_of_the_rail_accept_the_next_step_beside_an_optional_quest() {
+    let mut app = app();
+    quests(&mut app, &[first_readings()], &[return_load()], 7);
+    let text = rail(&app);
+    assert!(text.contains("F11 -> a: Accept Quest"), "{text}");
+    app.feed_input(b"\x1b[23~");
+    assert_eq!(app.feed_input(b"a").submit, ["+quest/accept #331=tok"]);
+    app.feed_input(b"\x1b");
+
+    // Whoever follows the other quest finds that one.
+    app.quests_overlay.cycle_tracked(&app.quests_snap);
+    app.quests_overlay.open_for(&app.quests_snap);
+    assert_eq!(app.quests_overlay.tab, QuestTab::Active);
+}
+
+/// The sheet names the key only where the window has no other quest for it.
+#[test]
+fn the_sheet_gives_no_key_that_does_something_else() {
+    let mut app = app();
+    let sheet = |app: &TuiApp| {
+        let lines = render_quest_sheet_lines_full(&app.quests_snap, None, None, Some("ceres"));
+        let lines: Vec<_> = lines.iter().map(ToString::to_string).collect();
+        lines.join("\n")
+    };
+    let errand = json!({ "key": "side.errand", "title": "An Errand", "giver_name": "Wren" });
+    for (active, offered, named) in [
+        (vec![], vec![], true),
+        (vec![first_readings()], vec![], false),
+        (vec![], vec![errand], false),
+    ] {
+        quests(&mut app, &active, &offered, 7);
+        let text = sheet(&app);
+        assert!(text.contains("Sail: +ship/plan stickney"), "{text}");
+        assert_eq!(text.contains("[F11 -> p]"), named, "{text}");
+    }
+}
+
+#[test]
+fn the_palette_goes_from_the_other_quest_back_to_the_tour() {
+    let mut app = app();
+    quests(&mut app, &[first_readings()], &[], 7);
+    for (says, place, tracked) in [
+        ("Wide first, then close", "2/2", Some(FIRST_READINGS)),
+        ("the next step of the tour", "1/2", None),
+    ] {
+        app.feed_input(b"\x0bcycle");
+        let text = frame_text(&mut app, 160, 40);
+        assert!(text.contains(&format!("Quest ({place})")), "{text}");
+        assert!(
+            text.contains(&format!("Switch tracker to {says}")),
+            "{text}"
+        );
+        app.feed_input(b"\r");
+        assert_eq!(app.quests_overlay.tracked_key.as_deref(), tracked);
+        let text = frame_text(&mut app, 160, 40);
+        assert!(text.contains(&format!("Now tracking: {says}")), "{text}");
+    }
+    // With nothing else to follow there is no such entry.
+    quests(&mut app, &[first_readings()], &[], 8);
+    app.feed_input(b"\x0bcycle");
+    let text = frame_text(&mut app, 160, 40);
+    assert!(!text.contains("Cycle Tracked"), "{text}");
+}
+
+#[test]
+fn a_quest_that_is_accepted_from_any_window_is_the_one_that_the_player_picked() {
+    let mut app = app();
+    quests(&mut app, &[], &[first_readings()], 7);
+    // The next frame can be about something else.
+    quests(&mut app, &[], &[first_readings()], 7);
+    quests(&mut app, &[first_readings()], &[], 7);
+    let text = rail(&app);
+    assert!(text.contains("ordinary surface scan"), "{text}");
 }
 
 #[test]
