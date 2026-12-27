@@ -7,6 +7,7 @@ use crate::port::executor::held_for_hauls;
 use crate::port::ship::{Berth, berth_of, hold_vault, hull_view};
 use crate::port::{coop, families::PortHandles};
 use crate::port_tick::{Reads, read_held};
+use crate::services::venue_name;
 use crate::surface::excursion::{Act, ActKind};
 use crate::surface::survey::SurveyRecord;
 use mush_core::{
@@ -2431,6 +2432,21 @@ pub(crate) fn checkpoint_live_ready(
     }
 }
 
+/// So much of a good, as a player reads it: `6 t of carbon ore`.
+fn goods_text(w: &World, quantity: u64, good: &str) -> String {
+    let goods = w
+        .module_state::<crate::store::TacsimStore>()
+        .and_then(crate::store::TacsimStore::goods);
+    let Some((goods, id)) = goods.zip(CanonicalId::new(good).ok()) else {
+        return format!("{quantity} {good}");
+    };
+    let label = crate::port::board::label_of(goods, &id);
+    // The label goes on with how the good is packed: `carbon ore, run-of-mine`.
+    let name = label.split(',').next().unwrap_or(good);
+    let unit = crate::port::board::unit_of(goods, &id);
+    format!("{quantity} {unit} of {name}")
+}
+
 /// What the receipts of a proof add up to.
 fn total(first: &TradeReceipt, more: &[TradeReceipt]) -> u64 {
     let lots = std::iter::once(first).chain(more);
@@ -2492,8 +2508,10 @@ pub(crate) fn capture(
                 } else {
                     ""
                 };
+                let wanted = goods_text(w, *quantity, commodity);
+                let market = venue_name(w, market);
                 format!(
-                    "Buy at least {quantity} {commodity} at {market} after accepting this quest and wait for payment to settle.{aboard}"
+                    "Buy at least {wanted} at {market} after accepting this quest and wait for payment to settle.{aboard}"
                 )
             })?)
         }
@@ -2502,8 +2520,10 @@ pub(crate) fn capture(
             commodity,
             quantity,
         } => Some(market_sale_proof(w, row, checkpoint).ok_or_else(|| {
+            let wanted = goods_text(w, *quantity, commodity);
+            let market = venue_name(w, market);
             format!(
-                "Sell at least {quantity} {commodity} at {market} after accepting this quest and wait for payment to settle."
+                "Sell at least {wanted} at {market} after accepting this quest and wait for payment to settle."
             )
         })?),
         Objective::ShipRefit { unit } => Some(ship_refit_proof(w, row.actor, unit).ok_or(
@@ -2536,6 +2556,7 @@ pub(crate) fn capture(
             commodity,
             quantity,
         } => {
+            let wanted = goods_text(w, *quantity, commodity);
             let handles = w
                 .module_state::<PortHandles>()
                 .ok_or("mining evidence unavailable")?;
@@ -2544,7 +2565,7 @@ pub(crate) fn capture(
                 .map_err(|_| "mining evidence unreadable")?
                 .ok_or_else(|| {
                     format!(
-                        "Mine at least {quantity} tonne of {commodity} at a surface landing site after accepting this quest."
+                        "Mine at least {wanted} at a surface landing site after accepting this quest."
                     )
                 })?;
             book.check()?;
@@ -2554,7 +2575,7 @@ pub(crate) fn capture(
             Some(ObjectiveProof::SurfaceMine {
                 receipt: book.mined(commodity).cloned().ok_or_else(|| {
                     format!(
-                        "Mine at least {quantity} tonne of {commodity} at a surface landing site after accepting this quest."
+                        "Mine at least {wanted} at a surface landing site after accepting this quest."
                     )
                 })?,
             })
@@ -2592,22 +2613,20 @@ pub(crate) fn capture(
             sale,
             extra_sales,
         }) => format!(
-            "Paid purchase of {} {} at {}, followed by a paid delivery sale of {} at {} from the same hold.",
-            total(purchase, extra_purchases),
-            purchase.commodity,
-            purchase.market,
-            total(sale, extra_sales),
-            sale.market
+            "Paid purchase of {} at {}, followed by a paid delivery sale of {} at {} from the same hold.",
+            goods_text(w, total(purchase, extra_purchases), &purchase.commodity),
+            venue_name(w, &purchase.market),
+            goods_text(w, total(sale, extra_sales), &sale.commodity),
+            venue_name(w, &sale.market)
         ),
         Some(ObjectiveProof::MarketPurchase {
             purchase,
             extra_purchases,
         }) => {
             format!(
-                "Paid purchase of {} {} at {} settled.",
-                total(purchase, extra_purchases),
-                purchase.commodity,
-                purchase.market
+                "Paid purchase of {} at {} settled.",
+                goods_text(w, total(purchase, extra_purchases), &purchase.commodity),
+                venue_name(w, &purchase.market)
             )
         }
         Some(ObjectiveProof::Stocked {
@@ -2615,13 +2634,16 @@ pub(crate) fn capture(
             commodity,
             quantity,
             ..
-        }) => format!("Your ship at {market} has {quantity} {commodity} aboard."),
+        }) => format!(
+            "Your ship at {} has {} aboard.",
+            venue_name(w, market),
+            goods_text(w, *quantity, commodity)
+        ),
         Some(ObjectiveProof::MarketSale { sale, extra_sales }) => {
             format!(
-                "Paid sale of {} {} at {} settled.",
-                total(sale, extra_sales),
-                sale.commodity,
-                sale.market
+                "Paid sale of {} at {} settled.",
+                goods_text(w, total(sale, extra_sales), &sale.commodity),
+                venue_name(w, &sale.market)
             )
         }
         Some(ObjectiveProof::ShipRefit { unit, .. }) => {
@@ -2638,8 +2660,9 @@ pub(crate) fn capture(
             receipt.mode, receipt.site
         ),
         Some(ObjectiveProof::SurfaceMine { receipt }) => format!(
-            "Your rig mined {} tonne of {} at {} after this quest was accepted.",
-            receipt.quantity, receipt.commodity, receipt.site
+            "Your rig mined {} at {} after this quest was accepted.",
+            goods_text(w, receipt.quantity, &receipt.commodity),
+            receipt.site
         ),
         Some(ObjectiveProof::Contact { name, .. }) => {
             format!("You acknowledged meeting {name} in person at the named place.")

@@ -286,6 +286,7 @@ pub(crate) fn locker_cmd(ctx: &mut Ctx<'_>) -> Result<(), mush_core::CmdError> {
         .and_then(|o| o.location)
         .and_then(|room| mush_market::venue_gate(ctx.w)?.venue_of_room(ctx.w, room))
         .ok_or_else(|| mush_core::CmdError::msg(LOCKER_NO_VENUE))?;
+    let place = crate::services::venue_name(ctx.w, venue.as_str());
     let line = if ctx.switches.has("open") {
         let opened = open(ctx, actor, &venue).map_err(mush_core::CmdError::msg)?;
         let line = if opened {
@@ -293,7 +294,7 @@ pub(crate) fn locker_cmd(ctx: &mut Ctx<'_>) -> Result<(), mush_core::CmdError> {
         } else {
             LOCKER_ALREADY
         };
-        line.replace("{venue}", venue.as_str())
+        line.replace("{venue}", &place)
     } else if let Some(record) = locker_of(ctx.w, actor, &venue).cloned() {
         let held = held_kg(ctx, VaultId(record.vault));
         let ns = crate::port::berth::locker_namespace(venue.as_str(), actor);
@@ -301,12 +302,12 @@ pub(crate) fn locker_cmd(ctx: &mut Ctx<'_>) -> Result<(), mush_core::CmdError> {
         let money =
             |minor: i64| crate::port::board::money(ctx.w, mush_economy::Amount::from_minor(minor));
         LOCKER_SHOW
-            .replace("{venue}", venue.as_str())
+            .replace("{venue}", &place)
             .replace("{tonnes}", &crate::port::gauges::part_tonnes(held))
             .replace("{rate}", &money(daily_rent_minor(held)))
             .replace("{owed}", &money(owed))
     } else {
-        LOCKER_NONE.replace("{venue}", venue.as_str())
+        LOCKER_NONE.replace("{venue}", &place)
     };
     ctx.out.sys_to_actor(actor, "tacsim", line);
     Ok(())
