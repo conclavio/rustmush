@@ -7,6 +7,8 @@ use crate::port::executor::held_for_hauls;
 use crate::port::ship::{Berth, berth_of, hold_vault, hull_view};
 use crate::port::{coop, families::PortHandles};
 use crate::port_tick::{Reads, read_held};
+use crate::services::venue_name;
+use crate::surface::act::site_name;
 use crate::surface::excursion::{Act, ActKind};
 use crate::surface::survey::SurveyRecord;
 use mush_core::{
@@ -26,7 +28,6 @@ const SURVEY_FAMILY: &str = "tacsim.quest_survey_evidence";
 const TRADE_PREFIX: &str = "tacsim:quest_trade:";
 const MAX_WATCHES: usize = 128;
 const MAX_TRADE_BOOKS: usize = 8_192;
-const MAX_PURCHASE_HOLDS: usize = 8;
 const MAX_CUMULATIVE_RECEIPTS: usize = 32;
 const MAX_TRADE_BYTES: usize = 256 * 1024;
 
@@ -161,6 +162,12 @@ impl TradeReceipt {
         }
         Ok(())
     }
+    /// The same deal, or a part of it: it counts once.
+    fn same_as(&self, other: &Self) -> bool {
+        self.quote == other.quote
+            || self.contract == other.contract
+            || self.transaction == other.transaction
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,7 +182,11 @@ pub enum ObjectiveProof {
     },
     Trade {
         purchase: TradeReceipt,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        extra_purchases: Vec<TradeReceipt>,
         sale: TradeReceipt,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        extra_sales: Vec<TradeReceipt>,
     },
     MarketPurchase {
         purchase: TradeReceipt,
@@ -248,7 +259,12 @@ impl ObjectiveProof {
                 actor.0 != 0 && hull.0 != 0
             }
             (
-                Self::Trade { purchase, sale },
+                Self::Trade {
+                    purchase,
+                    extra_purchases,
+                    sale,
+                    extra_sales,
+                },
                 Objective::Trade {
                     origin,
                     destination,
@@ -256,22 +272,29 @@ impl ObjectiveProof {
                     quantity,
                 },
             ) => {
-                purchase.check()?;
-                sale.check()?;
-                purchase.purchase
-                    && !sale.purchase
-                    && purchase.actor == sale.actor
-                    && purchase.hold == sale.hold
-                    && purchase.quote != sale.quote
-                    && purchase.contract != sale.contract
-                    && purchase.transaction != sale.transaction
-                    && purchase.market == *origin
-                    && sale.market == *destination
-                    && purchase.commodity == *commodity
-                    && sale.commodity == *commodity
-                    && purchase.quantity >= *quantity
-                    && sale.quantity >= *quantity
-                    && purchase.settled_at <= sale.accepted_at
+                let bought = [std::slice::from_ref(purchase), extra_purchases].concat();
+                let sold = [std::slice::from_ref(sale), extra_sales].concat();
+                check_cumulative_market_receipts(
+                    purchase,
+                    extra_purchases,
+                    true,
+                    origin,
+                    commodity,
+                    *quantity,
+                )? && check_cumulative_market_receipts(
+                    sale,
+                    extra_sales,
+                    false,
+                    destination,
+                    commodity,
+                    *quantity,
+                )? && purchase.actor == sale.actor
+                    && bought
+                        .iter()
+                        .chain(&sold)
+                        .all(|lot| lot.hold == purchase.hold)
+                    && !bought.iter().any(|lot| sold.iter().any(|s| s.same_as(lot)))
+                    && delivered(&bought, &sold, destination, *quantity).is_some()
             }
             (
                 Self::MarketPurchase {
@@ -455,10 +478,19 @@ impl ObjectiveProof {
                 | Self::Contact { actor: who, .. }
                 | Self::ProspectingLicense { actor: who }
                 | Self::RigAboard { actor: who, .. } => *who == actor,
-                Self::Trade { purchase, sale } => {
+                Self::Trade {
+                    purchase,
+                    extra_purchases,
+                    sale,
+                    extra_sales,
+                } => {
                     purchase.actor == actor
-                        && purchase.accepted_at >= accepted.at_utc
-                        && sale.settled_at <= checked.at_utc
+                        && std::iter::once(purchase)
+                            .chain(extra_purchases)
+                            .all(|lot| lot.accepted_at >= accepted.at_utc)
+                        && std::iter::once(sale)
+                            .chain(extra_sales)
+                            .all(|lot| lot.settled_at <= checked.at_utc)
                 }
                 Self::MarketPurchase {
                     purchase,
@@ -743,6 +775,64 @@ fn check_cumulative_market_receipts(
     Ok(total >= quantity)
 }
 
+/// **What finishes a trade of one hold**: the purchases, and the sales at `destination` that took
+/// `quantity` of what those purchases had brought aboard by then. Each unit counts once, so a sale never
+/// counts for more than was bought and paid before it. A sale anywhere else, as back at the origin, takes
+/// away from what is aboard and delivers nothing. `None` while the sales do not reach `quantity`.
+fn delivered(
+    purchases: &[TradeReceipt],
+    sales: &[TradeReceipt],
+    destination: &str,
+    quantity: u64,
+) -> Option<(Vec<TradeReceipt>, Vec<TradeReceipt>)> {
+    let mut lots: Vec<&TradeReceipt> = purchases.iter().chain(sales).collect();
+    // A purchase counts from its payment and a sale from its agreement, the purchase first.
+    lots.sort_by_key(|lot| {
+        if lot.purchase {
+            (lot.settled_at, 0, lot.quote)
+        } else {
+            (lot.accepted_at, 1, lot.quote)
+        }
+    });
+    let (mut bought, mut sold) = (Vec::new(), Vec::new());
+    let (mut aboard, mut total) = (0u64, 0u64);
+    for lot in lots {
+        if lot.purchase {
+            aboard = aboard.saturating_add(lot.quantity);
+            bought.push(lot.clone());
+            continue;
+        }
+        let taken = lot.quantity.min(aboard);
+        aboard -= taken;
+        if taken > 0 && lot.market == destination {
+            total = total.saturating_add(taken);
+            sold.push(lot.clone());
+            if total >= quantity {
+                return Some((bought, sold));
+            }
+        }
+    }
+    None
+}
+
+/// Keeps `lot` among `lots`, once. Of more lots than a record holds, the smallest gives way.
+fn keep_lot(lots: &mut Vec<TradeReceipt>, lot: TradeReceipt) -> bool {
+    if lots.iter().any(|old| old.same_as(&lot)) {
+        return false;
+    }
+    if lots.len() >= MAX_CUMULATIVE_RECEIPTS {
+        let size = |r: &TradeReceipt| (r.quantity, r.accepted_at, r.settled_at, r.quote);
+        let smallest = lots.iter().enumerate().min_by_key(|(_, old)| size(old));
+        let Some(at) = smallest.and_then(|(at, old)| (size(old) < size(&lot)).then_some(at)) else {
+            return false;
+        };
+        lots.remove(at);
+    }
+    lots.push(lot);
+    lots.sort_by_key(|r| (r.accepted_at, r.settled_at, r.quote, r.contract));
+    true
+}
+
 fn is_market_objective(objective: &Objective) -> bool {
     matches!(
         objective,
@@ -757,13 +847,19 @@ struct TradeWatch {
     checkpoint: String,
     accepted: Stamp,
     objective: Objective,
-    /// Unmatched purchases are candidates, never acknowledged quest progress.
-    /// Keep a bounded latest purchase per hold so replacing a ship does not
-    /// strand the lesson or erase another still-usable hold's evidence.
+    /// The lots that add up to a purchase or a sale. Of a trade, the purchases of every hold: they are
+    /// no acknowledged progress until sales of the same hold finish it.
     #[serde(default)]
     candidates: Vec<TradeReceipt>,
+    /// The sales at both ends of a trade that is not finished.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sales: Vec<TradeReceipt>,
     purchase: Option<TradeReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra_purchases: Vec<TradeReceipt>,
     sale: Option<TradeReceipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra_sales: Vec<TradeReceipt>,
 }
 impl TradeWatch {
     fn is_satisfied(&self) -> bool {
@@ -829,109 +925,117 @@ impl TradeWatch {
             Objective::MarketSale { .. } if self.sale.is_some() => return false,
             _ => {}
         }
-        if self.candidates.iter().any(|existing| {
-            existing.contract == receipt.contract
-                || existing.quote == receipt.quote
-                || existing.transaction == receipt.transaction
-        }) {
-            return false;
-        }
-        if self.candidates.len() >= MAX_CUMULATIVE_RECEIPTS {
-            return false;
-        }
-        self.candidates.push(receipt);
-        self.candidates
-            .sort_by_key(|r| (r.accepted_at, r.settled_at, r.quote, r.contract));
-        true
+        keep_lot(&mut self.candidates, receipt)
     }
-    fn matches_purchase(&self, receipt: &TradeReceipt) -> bool {
+    /// A purchase at the trade's origin, or a sale at either end.
+    fn matches_trade_lot(&self, receipt: &TradeReceipt) -> bool {
         let Objective::Trade {
             origin,
+            destination,
             commodity,
+            ..
+        } = &self.objective
+        else {
+            return false;
+        };
+        receipt.commodity == *commodity
+            && receipt.accepted_at >= self.accepted.at_utc
+            && (receipt.market == *origin || !receipt.purchase && receipt.market == *destination)
+    }
+    fn remember_trade_lot(&mut self, receipt: TradeReceipt) -> bool {
+        if self.is_satisfied() || !self.matches_trade_lot(&receipt) {
+            return false;
+        }
+        let lots = if receipt.purchase {
+            &mut self.candidates
+        } else {
+            &mut self.sales
+        };
+        keep_lot(lots, receipt)
+    }
+    /// Finishes the trade with the lots of one hold that do it, of those that are `paid`.
+    fn finish_trade(&mut self, paid: impl Fn(&TradeReceipt) -> bool) -> bool {
+        let Objective::Trade {
+            destination,
             quantity,
             ..
         } = &self.objective
         else {
             return false;
         };
-        receipt.purchase
-            && receipt.market == *origin
-            && receipt.commodity == *commodity
-            && receipt.quantity >= *quantity
-            && receipt.accepted_at >= self.accepted.at_utc
-    }
-    fn remember_purchase(&mut self, receipt: TradeReceipt) -> bool {
-        if self.sale.is_some() || !self.matches_purchase(&receipt) {
+        if self.sales.is_empty() || self.is_satisfied() {
             return false;
         }
-        let order = |r: &TradeReceipt| (r.accepted_at, r.settled_at, r.quote);
-        if let Some(old) = self
-            .candidates
-            .iter_mut()
-            .find(|old| old.hold == receipt.hold)
-        {
-            if order(old) < order(&receipt) {
-                *old = receipt;
-            } else {
-                return false;
-            }
-        } else {
-            if self.candidates.len() == MAX_PURCHASE_HOLDS
-                && let Some((oldest, _)) = self
-                    .candidates
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, r)| order(r))
-            {
-                if self
-                    .candidates
-                    .get(oldest)
-                    .is_some_and(|old| order(&receipt) <= order(old))
-                {
-                    return false;
-                }
-                self.candidates.remove(oldest);
-            }
-            self.candidates.push(receipt);
-        }
-        self.candidates.sort_by_key(|r| r.hold);
-        true
-    }
-    fn select_pair(&mut self, sale: &TradeReceipt, paid: impl Fn(&TradeReceipt) -> bool) -> bool {
-        if self.sale.is_some() || sale.purchase {
-            return false;
-        }
-        let Some(purchase) = self
-            .candidates
-            .iter()
-            .find(|purchase| {
-                purchase.hold == sale.hold
-                    && paid(purchase)
-                    && ObjectiveProof::Trade {
-                        purchase: (*purchase).clone(),
-                        sale: sale.clone(),
-                    }
-                    .check(&self.objective)
-                    .is_ok()
-            })
-            .cloned()
-        else {
+        let holds: BTreeSet<u64> = self.candidates.iter().map(|lot| lot.hold).collect();
+        let Some((mut bought, mut sold)) = holds.into_iter().find_map(|hold| {
+            let of_hold = |lots: &[TradeReceipt]| -> Vec<TradeReceipt> {
+                let lots = lots.iter().filter(|lot| lot.hold == hold && paid(lot));
+                lots.cloned().collect()
+            };
+            delivered(
+                &of_hold(&self.candidates),
+                &of_hold(&self.sales),
+                destination,
+                *quantity,
+            )
+        }) else {
             return false;
         };
-        self.purchase = Some(purchase);
-        self.sale = Some(sale.clone());
+        self.purchase = Some(bought.remove(0));
+        self.extra_purchases = bought;
+        self.sale = Some(sold.remove(0));
+        self.extra_sales = sold;
         self.candidates.clear();
+        self.sales.clear();
         true
     }
-    fn migrate_unmatched(&mut self) -> bool {
-        if matches!(self.objective, Objective::Trade { .. })
-            && self.sale.is_none()
-            && let Some(purchase) = self.purchase.take()
-        {
-            self.remember_purchase(purchase);
-            return true;
+    /// Every receipt that the watch holds.
+    fn receipts(&self) -> impl Iterator<Item = &TradeReceipt> {
+        self.purchase
+            .iter()
+            .chain(&self.extra_purchases)
+            .chain(&self.sale)
+            .chain(&self.extra_sales)
+            .chain(&self.candidates)
+            .chain(&self.sales)
+    }
+    /// Puts the receipts of a trade that is not finished back among its lots. An old record keeps a
+    /// lone purchase in the place of a finished one.
+    fn reopen(&mut self) -> bool {
+        if !matches!(self.objective, Objective::Trade { .. }) {
+            return false;
         }
-        false
+        let mut lots = std::mem::take(&mut self.extra_purchases);
+        lots.extend(self.purchase.take());
+        lots.extend(self.sale.take());
+        lots.append(&mut self.extra_sales);
+        let changed = !lots.is_empty();
+        for lot in lots {
+            self.remember_trade_lot(lot);
+        }
+        changed
+    }
+    /// Drops the receipts of payments that were taken back.
+    fn drop_reversed(&mut self, reversed: &BTreeSet<u64>) -> bool {
+        let stands = |receipt: &TradeReceipt| !reversed.contains(&receipt.transaction);
+        if self.receipts().all(stands) {
+            return false;
+        }
+        for one in [&mut self.purchase, &mut self.sale] {
+            if one.as_ref().is_some_and(|receipt| !stands(receipt)) {
+                *one = None;
+            }
+        }
+        for lots in [
+            &mut self.extra_purchases,
+            &mut self.extra_sales,
+            &mut self.candidates,
+            &mut self.sales,
+        ] {
+            lots.retain(stands);
+        }
+        self.reopen();
+        true
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -954,15 +1058,12 @@ impl TradeBook {
         for watch in &self.watches {
             watch.key.check()?;
             watch.objective.check()?;
-            let max_candidates = match &watch.objective {
-                Objective::Trade { .. } => MAX_PURCHASE_HOLDS,
-                Objective::MarketPurchase { .. } | Objective::MarketSale { .. } => {
-                    MAX_CUMULATIVE_RECEIPTS
-                }
-                _ => 0,
-            };
+            let trade = matches!(watch.objective, Objective::Trade { .. });
+            let trade_lots = [&watch.sales, &watch.extra_purchases, &watch.extra_sales];
             if !is_market_objective(&watch.objective)
-                || watch.candidates.len() > max_candidates
+                || watch.candidates.len() > MAX_CUMULATIVE_RECEIPTS
+                || watch.sales.len() > MAX_CUMULATIVE_RECEIPTS
+                || (!trade && trade_lots.iter().any(|lots| !lots.is_empty()))
                 || watch.checkpoint.len() > 64
                 || CanonicalId::new(&watch.checkpoint).is_err()
                 || !seen.insert((watch.key.clone(), watch.checkpoint.clone()))
@@ -971,15 +1072,18 @@ impl TradeBook {
             }
             match &watch.objective {
                 Objective::Trade { .. } => {
-                    let mut holds = BTreeSet::new();
-                    for candidate in &watch.candidates {
-                        candidate.check()?;
-                        if candidate.actor != self.actor
-                            || !watch.matches_purchase(candidate)
-                            || !holds.insert(candidate.hold)
-                            || watch.sale.is_some()
-                        {
-                            return Err("invalid unmatched quest purchase".into());
+                    let mut contracts = BTreeSet::new();
+                    for (lots, purchase) in [(&watch.candidates, true), (&watch.sales, false)] {
+                        for lot in lots {
+                            lot.check()?;
+                            if lot.actor != self.actor
+                                || lot.purchase != purchase
+                                || !watch.matches_trade_lot(lot)
+                                || !contracts.insert(lot.contract)
+                                || watch.sale.is_some()
+                            {
+                                return Err("invalid unmatched quest trade".into());
+                            }
                         }
                     }
                     if let Some(purchase) = &watch.purchase {
@@ -992,12 +1096,15 @@ impl TradeBook {
                         }
                     }
                     if let Some(sale) = &watch.sale {
-                        let purchase = watch.purchase.clone().ok_or("sale without purchase")?;
                         ObjectiveProof::Trade {
-                            purchase,
+                            purchase: watch.purchase.clone().ok_or("sale without purchase")?,
+                            extra_purchases: watch.extra_purchases.clone(),
                             sale: sale.clone(),
+                            extra_sales: watch.extra_sales.clone(),
                         }
                         .check(&watch.objective)?;
+                    } else if !watch.extra_purchases.is_empty() || !watch.extra_sales.is_empty() {
+                        return Err("lots without a finished quest trade".into());
                     }
                 }
                 Objective::MarketPurchase { .. } => {
@@ -1063,6 +1170,26 @@ impl TradeBook {
         }
         Ok(())
     }
+    /// The saved book of `actor`. `None` when it cannot be read.
+    fn read(value: &Value, actor: ObjId) -> Option<Self> {
+        let mut book: Self = serde_json::from_value(value.clone()).ok()?;
+        if book.actor != actor || book.check().is_err() {
+            return None;
+        }
+        book.share_receipts();
+        Some(book)
+    }
+    /// **Gives each open trade the receipts of this pilot that another watch kept.** A trade of an
+    /// older record refused every lot smaller than itself, and the market may have forgotten it.
+    fn share_receipts(&mut self) {
+        let kept = self.watches.iter().flat_map(TradeWatch::receipts);
+        let kept: Vec<TradeReceipt> = kept.cloned().collect();
+        for watch in &mut self.watches {
+            for receipt in &kept {
+                watch.remember_trade_lot(receipt.clone());
+            }
+        }
+    }
 }
 
 /// Owner documents, not a UI projection. Unreadable keys remain claimed.
@@ -1087,10 +1214,7 @@ pub(crate) fn boot(ctx: &mut ModuleCtx<'_>, data: &ModuleBootData) -> Result<(),
         if raw == 0 || raw.to_string() != id {
             continue;
         }
-        let book = serde_json::from_value::<TradeBook>(value.clone())
-            .ok()
-            .filter(|book| book.actor == actor && book.check().is_ok());
-        if let Some(book) = book {
+        if let Some(book) = TradeBook::read(value, actor) {
             if !book.watches.is_empty() {
                 if book.watches.iter().any(|w| !w.is_satisfied()) {
                     loaded.needs_backfill.insert(actor);
@@ -1224,8 +1348,11 @@ pub(crate) fn watch(ctx: &mut Ctx<'_>, row: &QuestRecord) -> Result<(), String> 
             accepted: row.accepted.clone(),
             objective: checkpoint.objective.clone(),
             candidates: Vec::new(),
+            sales: Vec::new(),
             purchase: None,
+            extra_purchases: Vec::new(),
             sale: None,
+            extra_sales: Vec::new(),
         };
         if let Some(existing) = book
             .watches
@@ -1373,6 +1500,9 @@ fn paid_transaction(w: &World, contract: u64, transaction: u64, at: i64) -> bool
                 c.pending.is_none() && c.state == ContractState::Settled { transaction }
             })
 }
+fn paid(w: &World, receipt: &TradeReceipt) -> bool {
+    paid_transaction(w, receipt.contract, receipt.transaction, receipt.settled_at)
+}
 fn quote_actor(q: &Quote) -> Option<ObjId> {
     let lot = q.lot.as_ref()?;
     match (&q.buyer, &q.seller, lot.kind) {
@@ -1425,75 +1555,46 @@ fn from_quote(w: &World, q: &Quote) -> Option<TradeReceipt> {
     receipt.check().ok()?;
     Some(receipt)
 }
-fn apply_receipt_in_place(
-    book: &mut TradeBook,
-    receipt: &TradeReceipt,
-    paid_purchases: &BTreeSet<(u64, u64, i64)>,
-) -> bool {
+fn apply_receipt_in_place(book: &mut TradeBook, receipt: &TradeReceipt) -> bool {
     let mut changed = false;
     for watch in &mut book.watches {
-        if watch.migrate_unmatched() {
-            changed = true;
-        }
-        if watch.is_satisfied() || receipt.accepted_at < watch.accepted.at_utc {
-            continue;
-        }
-        match &watch.objective {
-            Objective::Trade {
-                destination,
-                commodity,
-                quantity,
-                ..
-            } => {
-                if receipt.quantity < *quantity || receipt.commodity != *commodity {
-                    continue;
-                }
-                if receipt.purchase {
-                    if watch.remember_purchase(receipt.clone()) {
-                        changed = true;
-                    }
-                } else if receipt.market == *destination
-                    && watch.select_pair(receipt, |purchase| {
-                        paid_purchases.contains(&(
-                            purchase.contract,
-                            purchase.transaction,
-                            purchase.settled_at,
-                        ))
-                    })
-                {
-                    changed = true;
-                }
-            }
-            Objective::MarketPurchase { .. } | Objective::MarketSale { .. } => {
-                changed |= watch.remember_market_lot(receipt.clone());
-            }
-            _ => {}
-        }
-    }
-    changed
-}
-fn precheck_paid_candidates(w: &World, book: &TradeBook) -> BTreeSet<(u64, u64, i64)> {
-    let mut paid = BTreeSet::new();
-    for watch in &book.watches {
         if watch.is_satisfied() {
             continue;
         }
-        for candidate in watch.candidates.iter().chain(watch.purchase.iter()) {
-            if paid_transaction(
-                w,
-                candidate.contract,
-                candidate.transaction,
-                candidate.settled_at,
-            ) {
-                paid.insert((
-                    candidate.contract,
-                    candidate.transaction,
-                    candidate.settled_at,
-                ));
-            }
-        }
+        changed |= watch.reopen();
+        changed |= match &watch.objective {
+            Objective::Trade { .. } => watch.remember_trade_lot(receipt.clone()),
+            _ => watch.remember_market_lot(receipt.clone()),
+        };
     }
-    paid
+    changed
+}
+/// Finishes the open trades of `actor` that their paid lots finish now.
+fn finish_trades(w: &mut World, actor: ObjId) -> bool {
+    let paid: BTreeSet<u64> = w
+        .module_state::<TradeEvidenceStore>()
+        .and_then(|store| store.books.get(&actor))
+        .into_iter()
+        .flat_map(|book| &book.watches)
+        .filter(|watch| !watch.sales.is_empty())
+        .flat_map(TradeWatch::receipts)
+        .filter(|receipt| paid(w, receipt))
+        .map(|receipt| receipt.contract)
+        .collect();
+    if paid.is_empty() {
+        return false;
+    }
+    let Some(book) = w
+        .module_state_mut::<TradeEvidenceStore>()
+        .and_then(|store| store.books.get_mut(&actor))
+    else {
+        return false;
+    };
+    let mut changed = false;
+    for watch in &mut book.watches {
+        changed |= watch.finish_trade(|receipt| paid.contains(&receipt.contract));
+    }
+    changed
 }
 fn record_quote(ctx: &mut Ctx<'_>, q: &Quote) {
     let Some(actor) = quote_actor(q) else {
@@ -1510,25 +1611,25 @@ fn record_quote(ctx: &mut Ctx<'_>, q: &Quote) {
     let Some(receipt) = from_quote(ctx.w, q) else {
         return;
     };
-    let paid_purchases = if !receipt.purchase {
-        ctx.w
-            .module_state::<TradeEvidenceStore>()
-            .and_then(|s| s.books.get(&actor))
-            .map(|book| precheck_paid_candidates(ctx.w, book))
-            .unwrap_or_default()
-    } else {
-        BTreeSet::new()
-    };
-    let Some(store) = ctx.w.module_state_mut::<TradeEvidenceStore>() else {
-        return;
-    };
-    let Some(book) = store.books.get_mut(&actor) else {
-        return;
-    };
-    if apply_receipt_in_place(book, &receipt, &paid_purchases)
+    let kept = ctx
+        .w
+        .module_state_mut::<TradeEvidenceStore>()
+        .and_then(|store| store.books.get_mut(&actor))
+        .is_some_and(|book| apply_receipt_in_place(book, &receipt));
+    if kept {
+        finish_trades(ctx.w, actor);
+        write_book(ctx, actor);
+    }
+}
+/// Writes the book of `actor` after a change.
+fn write_book(ctx: &mut Ctx<'_>, actor: ObjId) {
+    if let Some(book) = ctx
+        .w
+        .module_state::<TradeEvidenceStore>()
+        .and_then(|store| store.books.get(&actor))
         && let Err(error) = emit_book_write(ctx.out, book)
     {
-        tracing::warn!(%error, "quest trade receipt could not be retained");
+        tracing::warn!(%error, actor = actor.0, "quest trade receipts could not be retained");
     }
 }
 pub(crate) fn on_economic_event(ctx: &mut Ctx<'_>, event: &EconomicEvent) {
@@ -1571,11 +1672,7 @@ pub(crate) fn reconcile(ctx: &mut Ctx<'_>) {
                 {
                     needs_repair = true;
                 }
-                for receipt in [&watch.purchase, &watch.sale]
-                    .into_iter()
-                    .flatten()
-                    .chain(watch.candidates.iter())
-                {
+                for receipt in watch.receipts() {
                     if let Some(econ) = economy {
                         let key = mush_economy::settle_key(ContractId(receipt.contract));
                         if econ.snapshot().idempotency(&key).is_none()
@@ -1610,31 +1707,9 @@ pub(crate) fn reconcile(ctx: &mut Ctx<'_>) {
             };
             let mut changed = false;
             for watch in &mut book.watches {
-                if watch
-                    .purchase
-                    .as_ref()
-                    .is_some_and(|r| reversed_txs.contains(&r.transaction))
-                {
-                    watch.purchase = None;
-                    watch.sale = None;
-                    changed = true;
-                } else if watch
-                    .sale
-                    .as_ref()
-                    .is_some_and(|r| reversed_txs.contains(&r.transaction))
-                {
-                    watch.sale = None;
-                    changed = true;
-                }
-                let before_len = watch.candidates.len();
-                watch
-                    .candidates
-                    .retain(|r| !reversed_txs.contains(&r.transaction));
-                if watch.candidates.len() != before_len {
-                    changed = true;
-                }
-                if watch.migrate_unmatched() {
-                    changed = true;
+                changed |= watch.drop_reversed(&reversed_txs);
+                if !watch.is_satisfied() {
+                    changed |= watch.reopen();
                 }
             }
             if changed && let Err(error) = emit_book_write(ctx.out, book) {
@@ -1668,6 +1743,7 @@ pub(crate) fn reconcile(ctx: &mut Ctx<'_>) {
     };
     if !unmatched_actors.is_empty() {
         let mut matched_receipts = Vec::new();
+        let mut changed_actors = BTreeSet::new();
         let mut max_settled: u64 = high_water;
         let mut min_active_unsettled: Option<u64> = None;
         if let Some(market) = ctx.w.module_state::<MarketStore>() {
@@ -1703,19 +1779,6 @@ pub(crate) fn reconcile(ctx: &mut Ctx<'_>) {
                 }
             }
         }
-        let mut paid_by_actor: BTreeMap<ObjId, BTreeSet<(u64, u64, i64)>> = BTreeMap::new();
-        if matched_receipts.iter().any(|r| !r.purchase)
-            && let Some(store) = ctx.w.module_state::<TradeEvidenceStore>()
-        {
-            for receipt in &matched_receipts {
-                if !receipt.purchase
-                    && !paid_by_actor.contains_key(&receipt.actor)
-                    && let Some(book) = store.books.get(&receipt.actor)
-                {
-                    paid_by_actor.insert(receipt.actor, precheck_paid_candidates(ctx.w, book));
-                }
-            }
-        }
         let safe_hw = match min_active_unsettled {
             Some(open_id) => max_settled.min(open_id.saturating_sub(1)),
             None => max_settled,
@@ -1725,23 +1788,22 @@ pub(crate) fn reconcile(ctx: &mut Ctx<'_>) {
             for actor in &backfill {
                 store.needs_backfill.remove(actor);
             }
-            let empty = BTreeSet::new();
-            let mut changed_actors = BTreeSet::new();
             for receipt in &matched_receipts {
-                if let Some(book) = store.books.get_mut(&receipt.actor) {
-                    let paid = paid_by_actor.get(&receipt.actor).unwrap_or(&empty);
-                    if apply_receipt_in_place(book, receipt, paid) {
-                        changed_actors.insert(receipt.actor);
-                    }
-                }
-            }
-            for actor in changed_actors {
-                if let Some(book) = store.books.get(&actor)
-                    && let Err(error) = emit_book_write(ctx.out, book)
+                if let Some(book) = store.books.get_mut(&receipt.actor)
+                    && apply_receipt_in_place(book, receipt)
                 {
-                    tracing::warn!(%error, "quest reconciled trade receipt could not be retained");
+                    changed_actors.insert(receipt.actor);
                 }
             }
+        }
+        // A receipt that was cold when its sale came is read by now, so every open trade is tried.
+        for actor in unmatched_actors {
+            if finish_trades(ctx.w, actor) {
+                changed_actors.insert(actor);
+            }
+        }
+        for actor in changed_actors {
+            write_book(ctx, actor);
         }
     }
     // 3. Prefetch unresolved Co-op stake keys only for connected active pilots.
@@ -2047,18 +2109,15 @@ fn watch_of<'w>(
 
 fn trade_proof(w: &World, row: &QuestRecord, checkpoint: &Checkpoint) -> Option<ObjectiveProof> {
     let watch = watch_of(w, row, checkpoint)?;
-    let purchase = watch.purchase.clone()?;
-    let sale = watch.sale.clone()?;
-    if !paid_transaction(
-        w,
-        purchase.contract,
-        purchase.transaction,
-        purchase.settled_at,
-    ) || !paid_transaction(w, sale.contract, sale.transaction, sale.settled_at)
-    {
+    if !watch.receipts().all(|receipt| paid(w, receipt)) {
         return None;
     }
-    Some(ObjectiveProof::Trade { purchase, sale })
+    Some(ObjectiveProof::Trade {
+        purchase: watch.purchase.clone()?,
+        extra_purchases: watch.extra_purchases.clone(),
+        sale: watch.sale.clone()?,
+        extra_sales: watch.extra_sales.clone(),
+    })
 }
 
 fn collect_cumulative_market_lots(
@@ -2078,7 +2137,7 @@ fn collect_cumulative_market_lots(
             &watch.sale
         };
         if let Some(primary) = primary_slot.clone()
-            && paid_transaction(w, primary.contract, primary.transaction, primary.settled_at)
+            && paid(w, &primary)
         {
             return Some((primary, Vec::new()));
         }
@@ -2088,12 +2147,7 @@ fn collect_cumulative_market_lots(
                 && candidate.market == market
                 && candidate.commodity == commodity
                 && candidate.accepted_at >= row.accepted.at_utc
-                && paid_transaction(
-                    w,
-                    candidate.contract,
-                    candidate.transaction,
-                    candidate.settled_at,
-                )
+                && paid(w, candidate)
             {
                 receipts_by_contract.insert(candidate.contract, candidate.clone());
             }
@@ -2142,14 +2196,6 @@ fn collect_cumulative_market_lots(
     None
 }
 
-/// The trade of `row` that starts with buying this good at this market.
-fn trade_from<'r>(row: &'r QuestRecord, at: &str, good: &str) -> Option<&'r Checkpoint> {
-    row.definition.checkpoints.iter().find(|checkpoint| {
-        matches!(&checkpoint.objective, Objective::Trade { origin, commodity, .. }
-            if origin == at && commodity == good)
-    })
-}
-
 fn market_purchase_proof(
     w: &World,
     row: &QuestRecord,
@@ -2163,18 +2209,6 @@ fn market_purchase_proof(
     else {
         return None;
     };
-    if let Some(trade) = trade_from(row, market, commodity) {
-        // Only a lot that the trade itself takes is progress on the way to its sale.
-        let watch = watch_of(w, row, trade)?;
-        let purchase = watch.purchase.iter().chain(&watch.candidates).find(|lot| {
-            lot.quantity >= *quantity
-                && paid_transaction(w, lot.contract, lot.transaction, lot.settled_at)
-        })?;
-        return Some(ObjectiveProof::MarketPurchase {
-            purchase: purchase.clone(),
-            extra_purchases: Vec::new(),
-        });
-    }
     let (purchase, extra_purchases) =
         collect_cumulative_market_lots(w, row, checkpoint, true, market, commodity, *quantity)?;
     Some(ObjectiveProof::MarketPurchase {
@@ -2399,6 +2433,27 @@ pub(crate) fn checkpoint_live_ready(
     }
 }
 
+/// So much of a good, as a player reads it: `6 t of carbon ore`.
+fn goods_text(w: &World, quantity: u64, good: &str) -> String {
+    let goods = w
+        .module_state::<crate::store::TacsimStore>()
+        .and_then(crate::store::TacsimStore::goods);
+    let Some((goods, id)) = goods.zip(CanonicalId::new(good).ok()) else {
+        return format!("{quantity} {good}");
+    };
+    let label = crate::port::board::label_of(goods, &id);
+    // The label goes on with how the good is packed: `carbon ore, run-of-mine`.
+    let name = label.split(',').next().unwrap_or(good);
+    let unit = crate::port::board::unit_of(goods, &id);
+    format!("{quantity} {unit} of {name}")
+}
+
+/// What the receipts of a proof add up to.
+fn total(first: &TradeReceipt, more: &[TradeReceipt]) -> u64 {
+    let lots = std::iter::once(first).chain(more);
+    lots.map(|lot| lot.quantity).fold(0, u64::saturating_add)
+}
+
 /// What a check of `checkpoint` records for the row's own character now.
 ///
 /// # Errors
@@ -2449,14 +2504,15 @@ pub(crate) fn capture(
             let proof = market_purchase_proof(w, row, checkpoint)
                 .or_else(|| stocked_proof(&aboard, &checkpoint.objective));
             Some(proof.ok_or_else(|| {
-                let lot = trade_from(row, market, commodity).map_or("", |_| " in one purchase");
                 let aboard = if stores(w).any(|good| good.as_str() == commodity) {
                     " What your ship already holds in a dock there counts."
                 } else {
                     ""
                 };
+                let wanted = goods_text(w, *quantity, commodity);
+                let market = venue_name(w, market);
                 format!(
-                    "Buy at least {quantity} {commodity} at {market}{lot} after accepting this quest and wait for payment to settle.{aboard}"
+                    "Buy at least {wanted} at {market} after accepting this quest and wait for payment to settle.{aboard}"
                 )
             })?)
         }
@@ -2465,8 +2521,10 @@ pub(crate) fn capture(
             commodity,
             quantity,
         } => Some(market_sale_proof(w, row, checkpoint).ok_or_else(|| {
+            let wanted = goods_text(w, *quantity, commodity);
+            let market = venue_name(w, market);
             format!(
-                "Sell at least {quantity} {commodity} at {market} after accepting this quest and wait for payment to settle."
+                "Sell at least {wanted} at {market} after accepting this quest and wait for payment to settle."
             )
         })?),
         Objective::ShipRefit { unit } => Some(ship_refit_proof(w, row.actor, unit).ok_or(
@@ -2499,6 +2557,7 @@ pub(crate) fn capture(
             commodity,
             quantity,
         } => {
+            let wanted = goods_text(w, *quantity, commodity);
             let handles = w
                 .module_state::<PortHandles>()
                 .ok_or("mining evidence unavailable")?;
@@ -2507,7 +2566,7 @@ pub(crate) fn capture(
                 .map_err(|_| "mining evidence unreadable")?
                 .ok_or_else(|| {
                     format!(
-                        "Mine at least {quantity} tonne of {commodity} at a surface landing site after accepting this quest."
+                        "Mine at least {wanted} at a surface landing site after accepting this quest."
                     )
                 })?;
             book.check()?;
@@ -2517,7 +2576,7 @@ pub(crate) fn capture(
             Some(ObjectiveProof::SurfaceMine {
                 receipt: book.mined(commodity).cloned().ok_or_else(|| {
                     format!(
-                        "Mine at least {quantity} tonne of {commodity} at a surface landing site after accepting this quest."
+                        "Mine at least {wanted} at a surface landing site after accepting this quest."
                     )
                 })?,
             })
@@ -2547,23 +2606,29 @@ pub(crate) fn capture(
                 Some(_) => "You agreed a passage with the traveler.",
                 None => "You met the traveler in person.",
             };
+            let (origin, destination) = (venue_name(w, origin), venue_name(w, destination));
             format!("{met} Their public route is {origin} to {destination}.")
         }
-        Some(ObjectiveProof::Trade { purchase, sale }) => format!(
-            "Paid purchase of {} {} at {}, followed by a paid delivery sale of {} at {} from the same hold.",
-            purchase.quantity, purchase.commodity, purchase.market, sale.quantity, sale.market
+        Some(ObjectiveProof::Trade {
+            purchase,
+            extra_purchases,
+            sale,
+            extra_sales,
+        }) => format!(
+            "Paid purchase of {} at {}, followed by a paid delivery sale of {} at {} from the same hold.",
+            goods_text(w, total(purchase, extra_purchases), &purchase.commodity),
+            venue_name(w, &purchase.market),
+            goods_text(w, total(sale, extra_sales), &sale.commodity),
+            venue_name(w, &sale.market)
         ),
         Some(ObjectiveProof::MarketPurchase {
             purchase,
             extra_purchases,
         }) => {
-            let total = std::iter::once(purchase)
-                .chain(extra_purchases.iter())
-                .map(|r| r.quantity)
-                .fold(0u64, u64::saturating_add);
             format!(
-                "Paid purchase of {} {} at {} settled.",
-                total, purchase.commodity, purchase.market
+                "Paid purchase of {} at {} settled.",
+                goods_text(w, total(purchase, extra_purchases), &purchase.commodity),
+                venue_name(w, &purchase.market)
             )
         }
         Some(ObjectiveProof::Stocked {
@@ -2571,15 +2636,16 @@ pub(crate) fn capture(
             commodity,
             quantity,
             ..
-        }) => format!("Your ship at {market} has {quantity} {commodity} aboard."),
+        }) => format!(
+            "Your ship at {} has {} aboard.",
+            venue_name(w, market),
+            goods_text(w, *quantity, commodity)
+        ),
         Some(ObjectiveProof::MarketSale { sale, extra_sales }) => {
-            let total = std::iter::once(sale)
-                .chain(extra_sales.iter())
-                .map(|r| r.quantity)
-                .fold(0u64, u64::saturating_add);
             format!(
-                "Paid sale of {} {} at {} settled.",
-                total, sale.commodity, sale.market
+                "Paid sale of {} at {} settled.",
+                goods_text(w, total(sale, extra_sales), &sale.commodity),
+                venue_name(w, &sale.market)
             )
         }
         Some(ObjectiveProof::ShipRefit { unit, .. }) => {
@@ -2593,11 +2659,13 @@ pub(crate) fn capture(
         }
         Some(ObjectiveProof::Survey { receipt }) => format!(
             "Your rig completed a {} at {} after this lesson was accepted.",
-            receipt.mode, receipt.site
+            receipt.mode,
+            site_name(w, &receipt.site)
         ),
         Some(ObjectiveProof::SurfaceMine { receipt }) => format!(
-            "Your rig mined {} tonne of {} at {} after this quest was accepted.",
-            receipt.quantity, receipt.commodity, receipt.site
+            "Your rig mined {} at {} after this quest was accepted.",
+            goods_text(w, receipt.quantity, &receipt.commodity),
+            site_name(w, &receipt.site)
         ),
         Some(ObjectiveProof::Contact { name, .. }) => {
             format!("You acknowledged meeting {name} in person at the named place.")
@@ -2608,7 +2676,8 @@ pub(crate) fn capture(
         ),
         Some(ObjectiveProof::PaidPassage { booking, .. }) => format!(
             "Your agreed passage carried the named traveler from {} to {} after this quest was accepted, and its fare was paid.",
-            booking.origin, booking.destination
+            venue_name(w, &booking.origin),
+            venue_name(w, &booking.destination)
         ),
     };
     Ok(CheckEvidence {
@@ -2691,23 +2760,25 @@ pub(crate) fn completion_ready(w: &World, row: &QuestRecord) -> bool {
     row.checks.iter().all(|evidence| match &evidence.proof {
         Some(proof @ ObjectiveProof::PaidPassage { .. }) => paid_passage_current(w, proof),
         Some(proof @ ObjectiveProof::SurveyCommission { .. }) => commission_current(w, proof),
-        Some(ObjectiveProof::Trade { purchase, sale }) => {
-            paid_transaction(
-                w,
-                purchase.contract,
-                purchase.transaction,
-                purchase.settled_at,
-            ) && paid_transaction(w, sale.contract, sale.transaction, sale.settled_at)
-        }
+        Some(ObjectiveProof::Trade {
+            purchase,
+            extra_purchases,
+            sale,
+            extra_sales,
+        }) => [purchase, sale]
+            .into_iter()
+            .chain(extra_purchases)
+            .chain(extra_sales)
+            .all(|r| paid(w, r)),
         Some(ObjectiveProof::MarketPurchase {
             purchase,
             extra_purchases,
         }) => std::iter::once(purchase)
             .chain(extra_purchases.iter())
-            .all(|r| paid_transaction(w, r.contract, r.transaction, r.settled_at)),
+            .all(|r| paid(w, r)),
         Some(ObjectiveProof::MarketSale { sale, extra_sales }) => std::iter::once(sale)
             .chain(extra_sales.iter())
-            .all(|r| paid_transaction(w, r.contract, r.transaction, r.settled_at)),
+            .all(|r| paid(w, r)),
         _ => true,
     })
 }
@@ -3174,8 +3245,11 @@ mod tests {
             },
             objective: objective(),
             candidates: Vec::new(),
+            sales: Vec::new(),
             purchase: None,
+            extra_purchases: Vec::new(),
             sale: None,
+            extra_sales: Vec::new(),
         }
     }
 
@@ -3192,15 +3266,17 @@ mod tests {
             ..trade(true)
         };
         let mut watch = trade_watch();
-        watch.remember_purchase(old_hull.clone());
-        watch.remember_purchase(replacement_hull.clone());
+        watch.remember_trade_lot(old_hull.clone());
+        watch.remember_trade_lot(replacement_hull.clone());
         assert_eq!(watch.candidates.len(), 2);
+        assert!(!watch.finish_trade(|_| true), "nothing is sold");
         assert!(watch.purchase.is_none());
 
         let mut using_original = watch.clone();
-        using_original.select_pair(&trade(false), |_| true);
+        using_original.remember_trade_lot(trade(false));
+        assert!(using_original.finish_trade(|_| true));
         assert_eq!(using_original.purchase, Some(old_hull));
-        assert!(using_original.candidates.is_empty());
+        assert!(using_original.candidates.is_empty() && using_original.sales.is_empty());
 
         let sale = TradeReceipt {
             hold: 5,
@@ -3209,63 +3285,216 @@ mod tests {
             transaction: 3,
             ..trade(false)
         };
-        watch.select_pair(&sale, |_| false);
+        watch.remember_trade_lot(sale.clone());
         assert!(
-            watch.sale.is_none(),
+            !watch.finish_trade(|_| false),
             "an unpaid or reversed candidate cannot complete the pair"
         );
-        watch.select_pair(&sale, |_| true);
+        assert!(watch.finish_trade(|_| true));
         assert_eq!(watch.purchase, Some(replacement_hull));
         assert_eq!(watch.sale, Some(sale));
         let frozen = watch.clone();
-        watch.remember_purchase(TradeReceipt {
+        watch.remember_trade_lot(TradeReceipt {
             hold: 99,
             quote: 99,
+            contract: 99,
+            transaction: 99,
             ..trade(true)
         });
-        watch.select_pair(&trade(false), |_| true);
+        watch.remember_trade_lot(trade(false));
+        watch.finish_trade(|_| true);
         assert_eq!(watch, frozen, "the first completed pair is permanent");
     }
 
-    #[test]
-    fn unmatched_candidates_are_bounded_and_keep_only_latest_purchase_per_hold() {
-        let mut watch = trade_watch();
-        for id in 0..10 {
-            watch.remember_purchase(TradeReceipt {
-                hold: id,
-                quote: id,
-                contract: id,
-                transaction: id,
-                accepted_at: 20 + id as i64,
-                settled_at: 30 + id as i64,
-                ..trade(true)
-            });
+    fn lot(id: u64, purchase: bool, market: &str, quantity: u64, at: i64) -> TradeReceipt {
+        TradeReceipt {
+            quote: id,
+            contract: id,
+            transaction: id,
+            market: market.into(),
+            quantity,
+            accepted_at: at,
+            settled_at: at + 1,
+            ..trade(purchase)
         }
-        assert_eq!(watch.candidates.len(), MAX_PURCHASE_HOLDS);
-        assert!(watch.candidates.iter().all(|r| r.hold >= 2));
-        watch.remember_purchase(trade(true));
-        assert!(
-            watch.candidates.iter().all(|r| r.hold >= 2),
-            "replayed old quotes cannot evict newer holds"
-        );
-        let newer = TradeReceipt {
-            hold: 2,
-            quote: 20,
-            contract: 20,
-            transaction: 20,
-            accepted_at: 40,
-            settled_at: 50,
-            ..trade(true)
-        };
-        watch.remember_purchase(newer.clone());
-        assert_eq!(watch.candidates.len(), MAX_PURCHASE_HOLDS);
-        assert_eq!(watch.candidates.iter().find(|r| r.hold == 2), Some(&newer));
+    }
+
+    #[test]
+    fn of_too_many_lots_the_smallest_gives_way() {
+        let mut watch = trade_watch();
+        for id in 0..40 {
+            watch.remember_trade_lot(lot(id, true, "stickney", id + 1, 20));
+        }
+        assert_eq!(watch.candidates.len(), MAX_CUMULATIVE_RECEIPTS);
+        assert!(watch.candidates.iter().all(|r| r.quantity > 8));
+        assert!(!watch.remember_trade_lot(lot(0, true, "stickney", 1, 20)));
         let book = TradeBook {
             schema: 1,
             actor: ObjId(7),
             watches: vec![watch],
         };
         assert!(book.check().is_ok());
+    }
+
+    /// **A trade adds up**: any purchases at the origin, any later sales at the destination, of one hold.
+    /// Each unit sold was bought and paid before, and counts once.
+    #[test]
+    fn a_trade_adds_up_only_what_was_bought_before_it_was_sold() {
+        let buy = |id, quantity, at| lot(id, true, "stickney", quantity, at);
+        let sell = |id, quantity, at| lot(id, false, "ceres", quantity, at);
+        let finished = |lots: &[TradeReceipt]| {
+            let mut watch = trade_watch();
+            if let Objective::Trade { quantity, .. } = &mut watch.objective {
+                *quantity = 60;
+            }
+            for lot in lots {
+                watch.remember_trade_lot(lot.clone());
+            }
+            let done = watch.finish_trade(|_| true);
+            let book = TradeBook {
+                schema: 1,
+                actor: ObjId(7),
+                watches: vec![watch.clone()],
+            };
+            book.check().unwrap();
+            if done {
+                let proof = ObjectiveProof::Trade {
+                    purchase: watch.purchase.clone().unwrap(),
+                    extra_purchases: watch.extra_purchases.clone(),
+                    sale: watch.sale.clone().unwrap(),
+                    extra_sales: watch.extra_sales.clone(),
+                };
+                let at = |at| Stamp {
+                    at_ic: at,
+                    at_utc: at,
+                };
+                let valid = |accepted, checked| {
+                    let (from, to) = (at(accepted), at(checked));
+                    proof.check_for(&watch.objective, ObjId(7), &from, &to)
+                };
+                assert!(valid(20, 90).is_ok());
+                assert!(valid(21, 90).is_err(), "a lot from before the quest");
+                assert!(valid(20, 45).is_err(), "a sale after the check");
+            }
+            done
+        };
+        let (first, second) = (buy(1, 35, 20), buy(2, 25, 30));
+        let pair = [first.clone(), second.clone()];
+        assert!(finished(&[&pair[..], &[sell(3, 60, 50)]].concat()));
+        assert!(finished(
+            &[&pair[..], &[sell(3, 40, 50), sell(4, 20, 60)]].concat()
+        ));
+        // Two trips count too.
+        assert!(finished(&[
+            first.clone(),
+            sell(3, 35, 25),
+            second.clone(),
+            sell(4, 25, 50)
+        ]));
+
+        for (why, sales) in [
+            ("too little sold", vec![sell(3, 40, 50)]),
+            ("sold before enough was bought", vec![sell(3, 60, 25)]),
+            (
+                "one sale counted twice",
+                vec![sell(3, 30, 50), sell(3, 30, 50)],
+            ),
+            (
+                "sold from another ship",
+                vec![TradeReceipt {
+                    hold: 4,
+                    ..sell(3, 60, 50)
+                }],
+            ),
+            (
+                "sold back at the origin",
+                vec![lot(3, false, "stickney", 60, 50)],
+            ),
+            (
+                "other goods after a sale back at the origin",
+                vec![lot(3, false, "stickney", 10, 40), sell(4, 60, 50)],
+            ),
+        ] {
+            assert!(!finished(&[&pair[..], &sales].concat()), "{why}");
+        }
+        let other_ship = TradeReceipt { hold: 4, ..second };
+        assert!(
+            !finished(&[first.clone(), other_ship, sell(3, 60, 50)]),
+            "bought into two ships"
+        );
+        assert!(!finished(&[first.clone(), first, sell(3, 60, 50)]));
+    }
+
+    /// **A stored pair of the older rule goes on**: the delivery refused the 35 t that the step to buy
+    /// kept. The rest is bought and all of it sold, in one sale or in two.
+    #[test]
+    fn a_stored_trade_that_refused_a_small_purchase_can_be_finished() {
+        let accepted = serde_json::json!({"at_utc": 1_000, "at_ic": 5_000});
+        let key = serde_json::json!({
+            "source": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+            "booking": null,
+            "actor": 7
+        });
+        let receipt = |id: u64, purchase: bool, quantity: u64, at: i64| {
+            serde_json::json!({
+                "actor": 7, "quote": id, "contract": id, "transaction": id,
+                "market": if purchase { "ceres" } else { "stickney" },
+                "commodity": "metals", "quantity": quantity, "hold": 3, "purchase": purchase,
+                "accepted_at": at, "settled_at": at + 5
+            })
+        };
+        let saved = serde_json::json!({
+            "schema": 1,
+            "actor": 7,
+            "watches": [
+                {
+                    "key": key, "checkpoint": "buy_metals", "accepted": accepted,
+                    "objective": {
+                        "kind": "market_purchase", "market": "ceres", "commodity": "metals",
+                        "quantity": 60
+                    },
+                    "candidates": [receipt(11, true, 35, 1_100)], "purchase": null, "sale": null
+                },
+                {
+                    "key": key, "checkpoint": "deliver_metals", "accepted": accepted,
+                    "objective": {
+                        "kind": "trade", "origin": "ceres", "destination": "stickney",
+                        "commodity": "metals", "quantity": 60
+                    },
+                    "candidates": [], "purchase": null, "sale": null
+                }
+            ]
+        });
+        let apply = |book: &mut TradeBook, lot: Value| {
+            let lot: TradeReceipt = serde_json::from_value(lot).unwrap();
+            assert!(apply_receipt_in_place(book, &lot));
+            for watch in &mut book.watches {
+                watch.finish_trade(|_| true);
+            }
+        };
+        assert!(TradeBook::read(&saved, ObjId(8)).is_none());
+        for sales in [&[60][..], &[40, 20]] {
+            let mut book = TradeBook::read(&saved, ObjId(7)).expect("still readable");
+            assert!(!book.watches[0].is_satisfied());
+            apply(&mut book, receipt(12, true, 25, 1_200));
+            assert!(book.watches[0].is_satisfied(), "60 t are bought");
+            assert!(!book.watches[1].is_satisfied(), "and none sold");
+            for (id, quantity) in (13..).zip(sales) {
+                apply(&mut book, receipt(id, false, *quantity, 1_300));
+            }
+            assert!(book.watches[1].is_satisfied(), "sold as {sales:?}");
+            let kept = serde_json::to_value(&book).unwrap();
+            assert_eq!(TradeBook::read(&kept, ObjId(7)), Some(book));
+        }
+        // Whoever took the money back takes the lot back, and the rest stays.
+        let mut book = TradeBook::read(&saved, ObjId(7)).unwrap();
+        apply(&mut book, receipt(12, true, 25, 1_200));
+        apply(&mut book, receipt(13, false, 60, 1_300));
+        let delivery = &mut book.watches[1];
+        assert!(!delivery.drop_reversed(&BTreeSet::from([99])));
+        assert!(delivery.drop_reversed(&BTreeSet::from([12])));
+        assert!(!delivery.is_satisfied() && !delivery.finish_trade(|_| true));
+        assert_eq!((delivery.candidates.len(), delivery.sales.len()), (1, 1));
     }
 
     #[test]
@@ -3369,8 +3598,15 @@ mod tests {
         let sale = trade(false);
         let proof = ObjectiveProof::Trade {
             purchase: purchase.clone(),
+            extra_purchases: Vec::new(),
             sale: sale.clone(),
+            extra_sales: Vec::new(),
         };
+        // An old proof has the two receipts alone.
+        assert_eq!(
+            serde_json::to_value(&proof).unwrap(),
+            serde_json::json!({"kind": "trade", "purchase": purchase, "sale": sale})
+        );
         // Contract, transaction and vault zero are legitimate owner identities.
         assert!(
             proof
@@ -3413,7 +3649,9 @@ mod tests {
             assert!(
                 ObjectiveProof::Trade {
                     purchase: purchase.clone(),
-                    sale: wrong
+                    extra_purchases: Vec::new(),
+                    sale: wrong,
+                    extra_sales: Vec::new(),
                 }
                 .check(&objective())
                 .is_err()
@@ -3462,8 +3700,11 @@ mod tests {
                 },
                 objective,
                 candidates: Vec::new(),
+                sales: Vec::new(),
                 purchase: None,
+                extra_purchases: Vec::new(),
                 sale: None,
+                extra_sales: Vec::new(),
             }],
         };
         let purchase = TradeReceipt {
@@ -3492,17 +3733,16 @@ mod tests {
             accepted_at: 15,
             settled_at: 16,
         };
-        let empty = BTreeSet::new();
-        assert!(apply_receipt_in_place(&mut book, &purchase, &empty));
+        assert!(apply_receipt_in_place(&mut book, &purchase));
         assert!(
-            !apply_receipt_in_place(&mut book, &purchase, &empty),
+            !apply_receipt_in_place(&mut book, &purchase),
             "reapplying identical purchase must be a no-op"
         );
-        let paid = BTreeSet::from([(purchase.contract, purchase.transaction, purchase.settled_at)]);
-        assert!(apply_receipt_in_place(&mut book, &sale, &paid));
+        assert!(apply_receipt_in_place(&mut book, &sale));
+        assert!(book.watches[0].finish_trade(|_| true));
         assert!(book.watches[0].sale.is_some());
         assert!(
-            !apply_receipt_in_place(&mut book, &sale, &paid),
+            !apply_receipt_in_place(&mut book, &sale),
             "reapplying sale after watch matched must be a no-op"
         );
     }
@@ -3535,8 +3775,11 @@ mod tests {
                 quantity: 2,
             },
             candidates: Vec::new(),
+            sales: Vec::new(),
             purchase: None,
+            extra_purchases: Vec::new(),
             sale: None,
+            extra_sales: Vec::new(),
         };
         let mut store = TradeEvidenceStore::default();
         store.books.insert(
@@ -3645,8 +3888,11 @@ mod tests {
             accepted: accepted.clone(),
             objective: objective.clone(),
             candidates: Vec::new(),
+            sales: Vec::new(),
             purchase: None,
+            extra_purchases: Vec::new(),
             sale: None,
+            extra_sales: Vec::new(),
         };
         for lot in &lots[..6] {
             assert!(watch.remember_market_lot(lot.clone()));

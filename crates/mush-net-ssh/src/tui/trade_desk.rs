@@ -13,6 +13,7 @@ use ratatui::layout::Rect;
 use serde_json::Value;
 
 use super::backend::sanitize_control_sequences as sanitize;
+use super::full_hold::BidHere;
 
 /// Quick filter chips for the Exchange Trade drawer (Wave LU).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -123,6 +124,8 @@ pub struct StowageItemDetail {
     pub avg_cost_text: Option<String>,
     pub total_cost_minor: Option<i64>,
     pub cost_source: String,
+    /// The best bid of this port for it that the player may sell into.
+    pub bid_here: Option<BidHere>,
 }
 
 impl StowageItemDetail {
@@ -215,6 +218,7 @@ impl StowageItemDetail {
                 .and_then(Value::as_str)
                 .map(sanitize)
                 .unwrap_or_else(|| "unknown".to_string()),
+            bid_here: obj.get("bid_here").and_then(BidHere::decode),
         })
     }
 }
@@ -521,56 +525,6 @@ pub fn evaluate_bid_profit_loss(
         is_loss: delta_unit < 0,
         badge_text,
     })
-}
-
-/// Live Ask affordability & hold-fit preview (Wave LU).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AskAffordability {
-    pub affordable_qty: i64,
-    pub hold_fit_qty: i64,
-    pub max_buy_qty: i64,
-    pub shortfall_minor: i64,
-    pub badge_text: String,
-}
-
-/// Compute how many units of an Ask listing the player can afford and fit in their hold/tanks.
-#[must_use]
-pub fn evaluate_ask_affordability(
-    unit_price_minor: i64,
-    listing_qty: i64,
-    want_qty: i64,
-    credits_minor: i64,
-    hold_fit_qty: Option<i64>,
-) -> AskAffordability {
-    let stock = listing_qty.max(0);
-    let affordable_qty = if unit_price_minor <= 0 {
-        stock
-    } else {
-        (credits_minor.max(0) / unit_price_minor).min(stock)
-    };
-    let fit = hold_fit_qty.map_or(stock, |f| f.max(0).min(stock));
-    let max_buy_qty = affordable_qty.min(fit).min(stock);
-    let req_qty = want_qty.max(1);
-    let total_cost = unit_price_minor.saturating_mul(req_qty);
-    let shortfall_minor = total_cost.saturating_sub(credits_minor.max(0)).max(0);
-    let badge_text = if shortfall_minor > 0 {
-        format!("Short {}", format_minor_credits(shortfall_minor))
-    } else if let Some(f) = hold_fit_qty {
-        if f < req_qty {
-            format!("Fits {f}")
-        } else {
-            format!("Fit:{f}")
-        }
-    } else {
-        format!("Afford:{affordable_qty}")
-    };
-    AskAffordability {
-        affordable_qty,
-        hold_fit_qty: fit,
-        max_buy_qty,
-        shortfall_minor,
-        badge_text,
-    }
 }
 
 /// Exact Max-Sell clamp (`min(bid_wanted, held_qty)`, Wave LU).
@@ -999,7 +953,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn bid_profit_loss_and_ask_affordability_match_wave_lu_rules() {
+    fn bid_profit_loss_matches_wave_lu_rules() {
         let purchased = StowageItemDetail {
             good: "metals".into(),
             label: "Refined Metals".into(),
@@ -1027,11 +981,6 @@ mod tests {
         assert!(mined_pl.is_profitable);
         assert!(mined_pl.badge_text.contains("Mined +150cr"));
 
-        let aff = evaluate_ask_affordability(10_000, 20, 5, 35_000, Some(8));
-        assert_eq!(aff.affordable_qty, 3);
-        assert_eq!(aff.max_buy_qty, 3);
-        assert_eq!(aff.shortfall_minor, 15_000);
-        assert!(aff.badge_text.contains("Short 150cr"));
         assert_eq!(clamp_max_sell_qty(15, 7), 7);
     }
 

@@ -8,6 +8,7 @@
     GUIDED_TOUR_KEYS,
     evaluateCheckpointLiveBadge,
     departureCheck,
+    extractActiveTradeNeeds,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
@@ -16,6 +17,7 @@
     inferStationPortFromRoomEntry,
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
+    resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
@@ -31,7 +33,9 @@
     roomsAway,
   } from "$lib/tacsim/spatial";
   import { passageFor, showPassages } from "$lib/tacsim/passage";
-  import { estimateDestinationCargoPayout } from "$lib/tacsim/trade";
+  import { inTheWay } from "$lib/tacsim/fullHold";
+  import { buysAt, holdSoldHere, questPurchase } from "$lib/tacsim/questPurchase";
+  import { estimateDestinationCargoPayout, PORT_TRADE_FEED } from "$lib/tacsim/trade";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
 
   import PassageCheck from "./PassageCheck.svelte";
@@ -65,14 +69,12 @@
       (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
   );
   const otherReadyHere = $derived(
-    tracked
-      ? q.active.filter(
-          (item) =>
-            item.key !== tracked.key &&
-            item.canFinishNow &&
-            formatQuestHoldReadinessSummary(item, liveStowage)?.tag !== "[RECOVER RIG FIRST]",
-        )
-      : [],
+    q.active.filter(
+      (item) =>
+        item.key !== tracked?.key &&
+        item.canFinishNow &&
+        formatQuestHoldReadinessSummary(item, liveStowage)?.tag !== "[RECOVER RIG FIRST]",
+    ),
   );
   const nextOffer = $derived(q.nextGuidedOffer);
   const currentPort = $derived(
@@ -84,7 +86,7 @@
       ),
   );
   const nextOfferDest = $derived(
-    !tracked && !firstOffer && nextOffer && (currentPort || app.tacsim?.isAboardShip)
+    nextOffer && (currentPort || app.tacsim?.isAboardShip)
       ? resolveNextGuidedOfferDestination(nextOffer, currentPort)
       : null,
   );
@@ -148,6 +150,22 @@
     tracked ? Math.max(0, q.active.findIndex((item) => item.key === tracked.key)) : 0,
   );
   const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage, currentPort));
+  const tradeNeed = $derived(
+    tracked && app.tacsim?.trade
+      ? resolveContextualTradeNeed(
+          extractActiveTradeNeeds([tracked], tracked.key), liveStowage, app.tacsim.trade.asks, app.tacsim.trade.bids,
+        )
+      : null,
+  );
+  const purchase = $derived(
+    tradeNeed && questPurchase(tradeNeed, liveStowage, app.tacsim.trade, app.tacsim.goodsById, currentPort),
+  );
+  const buysHere = $derived(
+    Boolean(currentPort) && !onPad && !aboardUnderWay && (purchase !== null || (!liveStowage && buysAt(tradeNeed, currentPort))),
+  );
+  // What lies in the hold and sells here, and what the purchase costs: the first page of the board, and the bulletin for the rest.
+  $effect(() => (buysHere ? app.portFeeds.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship"]) : undefined));
+  const blocked = $derived(purchase && inTheWay(purchase, holdSoldHere(tradeNeed, app.tacsim.trade, currentPort)));
   const holdReadiness = $derived(
     tracked ? formatQuestHoldReadinessSummary(tracked, liveStowage) : null,
   );
@@ -188,13 +206,15 @@
       ? extractSurfaceMiningPrepActions(trackedMining)
       : [],
   );
+  /** Whoever sits at the helm is where the way to the bridge ends, and is shown the way out alone. */
+  const isWayFromHelm = (to: string | null): boolean => to === "airlock" || !app.tacsim?.seatedAtBridgeHelm;
   const routeCrumb = $derived.by(() => {
     const tacsim = app.tacsim;
     if (!tacsim) return null;
     if (!tracked) {
-      if (firstOffer || !nextOffer) return null;
+      if (!nextOffer) return null;
       if (tacsim.isAboardShip) {
-        if (tacsim.seatedAtBridgeHelm || aboardDockingActive || aboardHullWrecked) return null;
+        if (aboardDockingActive || aboardHullWrecked) return null;
         const settledPad = Boolean(tacsim.ambient?.settledPad);
         const dockedPortId =
           tacsim.ambient?.docked && !settledPad
@@ -208,6 +228,7 @@
           nextOffer,
           liveStowage,
         );
+        if (!isWayFromHelm(targetComp)) return null;
         const currentComp =
           (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
         const crumb = computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
@@ -223,7 +244,7 @@
       );
     }
     if (tacsim.isAboardShip) {
-      if (tacsim.seatedAtBridgeHelm || aboardDockingActive || aboardHullWrecked) return null;
+      if (aboardDockingActive || aboardHullWrecked) return null;
       const settledPad = Boolean(tacsim.ambient?.settledPad);
       const dockedPortId =
         tacsim.ambient?.docked && !settledPad
@@ -237,6 +258,7 @@
         null,
         liveStowage,
       );
+      if (!isWayFromHelm(targetComp)) return null;
       const currentComp =
         (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
       const crumb = computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
@@ -267,6 +289,55 @@
   });
 </script>
 
+{#snippet readyHere()}
+  {#if otherReadyHere.length > 0}
+    <button
+      type="button"
+      class="ready-here-pill"
+      onclick={() => {
+        const target = otherReadyHere[0]!;
+        if (otherReadyHere.length === 1 && target.finishCmd) {
+          onCmd(target.finishCmd);
+        } else if (otherReadyHere.length === 1) {
+          q.track(target.key);
+          q.openQuestDialog(target.key);
+        } else {
+          q.openLog("active");
+        }
+      }}
+      title={otherReadyHere.length === 1
+        ? `Complete ${otherReadyHere[0]!.title} in this room`
+        : `${otherReadyHere.length} other quests ready to turn in here`}
+    >
+      [?] {otherReadyHere.length === 1
+        ? `Turn In: ${otherReadyHere[0]!.title}`
+        : `${otherReadyHere.length} ready to turn in`}
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet questLog(tab: "active" | "completed")}
+  <button type="button" class="tbtn" onclick={() => q.openLog(tab)}>
+    Quest Log ({q[tab].length})
+  </button>
+{/snippet}
+
+{#snippet offersHere()}
+  {#if firstOffer}
+    <button
+      type="button"
+      class="offer-pill"
+      onclick={() =>
+        q.available.length === 1 && firstOffer.giverId
+          ? q.openNpcDialog(firstOffer.giverId)
+          : q.openLog("available")}
+      title="Available quest offers in this room"
+    >
+      [!] {q.available.length === 1 ? "1 offer here" : `${q.available.length} offers here`}
+    </button>
+  {/if}
+{/snippet}
+
 {#if tracked}
   <section class="tracker" aria-label="Quest tracker">
     <div class="tracker-bar">
@@ -292,14 +363,14 @@
       <span class="progress">
         ({doneCount}/{tracked.checkpoints.length})
       </span>
-      {#if q.active.length > 1}
+      {#if q.trackable.length > 1}
         <button
           type="button"
           class="cycle-pill"
           onclick={() => q.cycleTracked()}
           title="Cycle tracked active quest"
         >
-          {trackedIndex + 1}/{q.active.length} ▸
+          {trackedIndex + 1}/{q.trackable.length} ▸
         </button>
       {/if}
       {#if tour}
@@ -313,49 +384,16 @@
           {tour.allDone ? `Corridor Captain ${tour.completed}/${tour.total}` : `Tour ${tour.completed}/${tour.total}`}
         </button>
       {/if}
-      {#if otherReadyHere.length > 0}
-        <button
-          type="button"
-          class="ready-here-pill"
-          onclick={() => {
-            const target = otherReadyHere[0]!;
-            if (otherReadyHere.length === 1 && target.finishCmd) {
-              onCmd(target.finishCmd);
-            } else if (otherReadyHere.length === 1) {
-              q.track(target.key);
-              q.openQuestDialog(target.key);
-            } else {
-              q.openLog("active");
-            }
-          }}
-          title={otherReadyHere.length === 1
-            ? `Complete ${otherReadyHere[0]!.title} in this room`
-            : `${otherReadyHere.length} other quests ready to turn in here`}
-        >
-          [?] {otherReadyHere.length === 1
-            ? `Turn In: ${otherReadyHere[0]!.title}`
-            : `${otherReadyHere.length} ready to turn in`}
-        </button>
-      {/if}
-      {#if firstOffer}
-        <button
-          type="button"
-          class="offer-pill"
-          onclick={() =>
-            q.available.length === 1 && firstOffer.giverId
-              ? q.openNpcDialog(firstOffer.giverId)
-              : q.openLog("available")}
-          title="Available quest offers in this room"
-        >
-          [!] {q.available.length === 1 ? "1 offer here" : `${q.available.length} offers here`}
-        </button>
-      {/if}
+      {@render readyHere()}
+      {@render offersHere()}
       {#if q.trackerCollapsed}
         <span class="inline-next">{tracked.nextStep}</span>
+        {#if blocked}
+          <span class="hold-pill" role="status" aria-label="What is in the way">{blocked}</span>
+        {/if}
         {#if holdReadiness}
           <span
             class="hold-pill"
-            class:ready={holdReadiness.ready}
             class:recover={needsRigRecovery}
             aria-label="Tracked quest hold readiness"
           >
@@ -420,21 +458,19 @@
       {#if q.padStep?.line}
         <span class="inline-next" role="status" aria-label="rig on the pad">{q.padStep.line}</span>
       {/if}
-      <button type="button" class="tbtn" onclick={() => q.openLog("active")}>
-        Quest Log ({q.active.length})
-      </button>
+      {@render questLog("active")}
     </div>
 
     {#if !q.trackerCollapsed}
       <div class="tracker-body">
         <ul class="obj-list">
           {#each tracked.checkpoints as cp (cp.id)}
-            {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
+            {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage, currentPort)}
             <li
               class:done={cp.checked}
-              class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+              class:ready={!cp.checked && cp.liveReady}
             >
-              <span class="icon">{cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"}</span>
+              <span class="icon">{cp.checked ? "✓" : cp.liveReady ? "◆" : "○"}</span>
               <span class="label">{cp.title}</span>
               {#if liveBadge}
                 <span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>
@@ -448,7 +484,6 @@
         {#if holdReadiness}
           <div
             class="hold-strip"
-            class:ready={holdReadiness.ready}
             class:recover={needsRigRecovery}
             aria-label="Tracked quest hold readiness"
           >
@@ -482,6 +517,7 @@
         <div class="next-row">
           <span class="next-text">
             <strong>Next:</strong> {tracked.nextStep}
+            {#if blocked}{" "}<strong role="status" aria-label="What is in the way">{blocked}</strong>{/if}
             {#if needsRigRecovery && q.padStep?.command !== null}
               {" "}— recover rig in Vehicle Bay ({app.quests.recoverRigCommand})
             {:else if tracked.readyToFinish}
@@ -495,7 +531,7 @@
       </div>
     {/if}
   </section>
-{:else if firstOffer}
+{:else if firstOffer && !nextOffer}
   <section class="tracker offer-hint" aria-label="Available quest">
     <div class="tracker-bar">
       <span class="qmark" data-marker="available">!</span>
@@ -511,6 +547,7 @@
         </span>
       {/if}
       <span class="grow"></span>
+      {@render readyHere()}
       {#if firstOffer.acceptCmd}
         <button type="button" class="tbtn primary" onclick={() => onCmd(firstOffer.acceptCmd)}>
           Accept Quest
@@ -524,7 +561,9 @@
           All Offers ({q.available.length})
         </button>
       {/if}
-      {#if q.completed.length > 0}
+      {#if q.active.length > 0}
+        {@render questLog("active")}
+      {:else if q.completed.length > 0}
         <button type="button" class="tbtn" onclick={() => q.openLog("completed")}>
           Completed ({q.completed.length})
         </button>
@@ -557,6 +596,8 @@
         </button>
       {/if}
       <span class="grow"></span>
+      {@render readyHere()}
+      {@render offersHere()}
       {#if routeCrumb}
         <button
           type="button"
@@ -592,9 +633,7 @@
           Sail → {nextOfferDest.portLabel}
         </button>
       {/if}
-      <button type="button" class="tbtn" onclick={() => q.openLog("completed")}>
-        Quest Log ({q.completed.length})
-      </button>
+      {@render questLog(q.active.length > 0 ? "active" : "completed")}
     </div>
   </section>
 {:else if tour?.allDone}
@@ -883,12 +922,6 @@
     font-size: 0.72rem;
     align-self: flex-start;
   }
-  .hold-strip.ready,
-  .hold-pill.ready {
-    border-color: rgba(52, 211, 153, 0.6);
-    background: rgba(16, 74, 52, 0.38);
-    color: #a7f3d0;
-  }
   .hold-strip.recover,
   .hold-pill.recover {
     border-color: rgba(248, 113, 113, 0.72);
@@ -899,9 +932,6 @@
     font-family: var(--mono, monospace);
     font-weight: 700;
     color: #fbbf24;
-  }
-  .hold-strip.ready .hold-tag {
-    color: #6ee7b7;
   }
   .hold-strip.recover .hold-tag {
     color: #f87171;
@@ -952,11 +982,6 @@
     border: 1px solid rgba(251, 191, 36, 0.5);
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
-  }
-  .cp-live-badge[data-kind="ready"] {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.5);
-    color: #6ee7b7;
   }
   .cp-live-badge[data-kind="blocked"] {
     border-color: rgba(248, 113, 113, 0.55);

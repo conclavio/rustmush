@@ -402,7 +402,7 @@
             },
             {
               "at": "/entries/quest.guide_03_metals_delivery/def/checkpoints/0/title",
-              "value": "Buy 60 tonnes of metals in one purchase at Ceres Exchange Hall again"
+              "value": "Buy 60 tonnes of metals at Ceres Exchange Hall again"
             },
             {
               "at": "/entries/quest.guide_04_return_haul/def/title",
@@ -410,7 +410,7 @@
             },
             {
               "at": "/entries/quest.guide_04_return_haul/def/checkpoints/0/title",
-              "value": "Haul 20 tonnes of industrial parts from Stickney back to Ceres again"
+              "value": "Haul 20 tonnes of yard fittings (industrial parts) from Stickney back to Ceres again"
             }
           ]
         },

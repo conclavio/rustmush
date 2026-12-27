@@ -631,6 +631,8 @@ export function decodePortTradeFeed(
   goodsById: ReadonlyMap<string, GoodItemDef>,
   previous: PortTradeSnapshot,
   appendPage = false,
+  /** The board is open and reads its further pages again, so their rows stay until then (plan PT7). */
+  keepsRows = false,
 ): PortTradeSnapshot {
   const root = asObj(data);
   if (!root) return previous;
@@ -690,8 +692,13 @@ export function decodePortTradeFeed(
     venueId === previous.venueId
       ? previous
       : { asks: [], bids: [], hasMore: false, nextAfterId: null, locker: null };
-  const asks: PortListingRow[] = appendPage || !hasListingsField ? [...held.asks] : [];
-  const bids: PortListingRow[] = appendPage || !hasListingsField ? [...held.bids] : [];
+  // A page goes from its `after` down to its `next_after`, and says all that is on the board there.
+  const from = appendPage ? asNum(asObj(root["params"])?.["after"], 0) : Number.POSITIVE_INFINITY;
+  const to = asNum(root["next_after"], 0);
+  const above = ({ listingId }: PortListingRow): boolean => !hasListingsField || listingId >= from;
+  const below = ({ listingId }: PortListingRow): boolean => hasListingsField && (appendPage || keepsRows) && listingId < to;
+  const asks: PortListingRow[] = held.asks.filter(above);
+  const bids: PortListingRow[] = held.bids.filter(above);
   const seenIds = new Set<number>([...asks.map((a) => a.listingId), ...bids.map((b) => b.listingId)]);
 
   for (const item of asArr(root["listings"]) ?? []) {
@@ -714,6 +721,12 @@ export function decodePortTradeFeed(
       seenIds.add(parsed.listingId);
       bids.push(parsed);
     }
+  }
+
+  // The pages behind this one are read again next. Where the board reads no further by itself, their rows would stay old.
+  if (asks.length + bids.length < BOARD_READS) {
+    asks.push(...held.asks.filter(below));
+    bids.push(...held.bids.filter(below));
   }
 
   const hullObj = asObj(root["ship"]) ?? asObj(root["hull"]);
@@ -870,7 +883,7 @@ export function decodePortTradeFeed(
     ({ hasMore, nextAfterId } = held);
   } else if ("next_after" in root) {
     const na = root["next_after"];
-    if (typeof na === "number" && Number.isFinite(na) && na > 0) {
+    if (typeof na === "number" && Number.isFinite(na) && na > 0 && na < from) {
       hasMore = true;
       nextAfterId = Math.trunc(na);
     } else {
@@ -1070,11 +1083,21 @@ export function decodePortTradeFeed(
   };
 }
 
+/** How many listings the board reads by itself while it is open. More come with a press. */
+export const BOARD_READS = 100;
+
+/** Whether the open board reads its next page now, one after another. The rows behind a changed page do not count. */
+export function readsOn(trade: Pick<PortTradeSnapshot, "asks" | "bids" | "hasMore" | "nextAfterId">): boolean {
+  const next = trade.nextAfterId;
+  if (!trade.hasMore || next === null) return false;
+  return [...trade.asks, ...trade.bids].filter((row) => row.listingId >= next).length < BOARD_READS;
+}
+
 /**
  * Computes exact remaining hold/tank/locker capacity in units for a listing (may be 0 when full).
  */
 export function computeRemainingFitUnits(
-  row: PortListingRow,
+  row: Pick<PortListingRow, "goodId">,
   goodsById: ReadonlyMap<string, GoodItemDef>,
   stowage: StowageSnapshot,
 ): number | null {
@@ -3039,6 +3062,16 @@ export function resolveSurfaceReadingOreMarket(
  */
 export function resolveCanonicalVenuePortId(raw: string | null | undefined): string {
   return venueNamed(raw)?.id ?? (raw ?? "").trim().toLowerCase();
+}
+
+/** Whether the feed's ship is docked at this port, so that a sale or a delivery takes from its hold. */
+export function shipDockedHere(
+  trade: { hullDocked?: boolean; hullPort?: string | null; venueId?: string | null } | null | undefined,
+): boolean {
+  return (
+    Boolean(trade?.hullDocked) &&
+    resolveCanonicalVenuePortId(trade?.hullPort) === resolveCanonicalVenuePortId(trade?.venueId)
+  );
 }
 
 /** A price, and the units that trade at it. */

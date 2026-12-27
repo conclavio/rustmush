@@ -1095,8 +1095,8 @@ pub mod venue {
     /// `tacsim::port::market::MOVE_NOT_AT_VENUE` (doc 48e): a move from outside any port.
     pub const MOVE_NOT_AT_VENUE: &str =
         "You move goods between your stores only where you stand in a port.";
-    /// `tacsim::port::market::MOVE_CHARTER_CARGO`'s middle (doc 48e): charter cargo stays aboard.
-    pub const MOVE_CHARTER_CARGO: &str = "chartered hold is sold from there";
+    /// `tacsim::port::market::MOVE_CHARTER_CARGO`'s head (doc 48e): charter cargo stays aboard.
+    pub const MOVE_CHARTER_CARGO: &str = "Cargo on a Co-op charter is sold from the ship";
     /// `tacsim::port::market::MOVE_HULL_ON_SALE`'s tail (doc 48e): a listed hull takes nothing.
     pub const MOVE_HULL_ON_SALE: &str = " is for sale, so nothing goes into her hold.";
     /// `tacsim::port::proceeds::CHARTER_ASK_AS_ORG`'s tail (doc 48e): charter cargo is listed by

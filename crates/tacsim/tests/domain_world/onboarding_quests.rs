@@ -205,7 +205,7 @@ fn bar_introduction_records_a_real_person_without_booking_or_moving_them() {
         row["checks"][0]["detail_text"]
             .as_str()
             .unwrap()
-            .contains("stickney")
+            .contains("to Stickney Yards")
     );
     let before = relationship(&rig.tw, ma, actor);
     rig = reboot(rig, &[actor]);

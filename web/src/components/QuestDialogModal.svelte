@@ -438,14 +438,14 @@
           <h3>Objectives</h3>
           <ul class="steps">
             {#each selectedActive.checkpoints as cp (cp.id)}
-              {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
+              {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage, currentPort)}
               <li
                 class="step"
                 class:done={cp.checked}
-                class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+                class:ready={!cp.checked && cp.liveReady}
               >
                 <div class="step-head">
-                  <span class="step-icon">{cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"}</span>
+                  <span class="step-icon">{cp.checked ? "✓" : cp.liveReady ? "◆" : "○"}</span>
                   <strong>{cp.title}</strong>
                   {#if liveBadge}
                     <span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>
@@ -462,11 +462,11 @@
           </ul>
 
           {#if activeHoldSummary?.kind === "refit" && activeHoldSummary.refit}
-            <div class="prep-strip" class:ready={activeHoldSummary.ready} aria-label="refit hold readiness">
+            <div class="prep-strip" aria-label="refit hold readiness">
               <span class="prep-tag">{activeHoldSummary.tag}</span>
-              <span class:ok={activeHoldSummary.refit.cargoEmpty}>
+              <span>
                 {activeHoldSummary.refit.cargoEmpty
-                  ? "✓ Cargo empty"
+                  ? "Cargo empty"
                   : `✗ Cargo ${(activeHoldSummary.refit.cargoKg / 1000).toFixed(1)}t`}
               </span>
               <span class="muted">Stores {activeHoldSummary.refit.provisionsCrewDays}d OK</span>
@@ -475,19 +475,18 @@
           {:else if activeHoldSummary?.kind === "trade" && activeHoldSummary.primary}
             <div
               class="prep-strip"
-              class:ready={activeHoldSummary.ready}
               class:recover={activeHoldSummary.tag === "[RECOVER RIG FIRST]"}
               aria-label="quest hold progress"
             >
               <span class="prep-tag">{activeHoldSummary.tag}</span>
-              <span class:ok={activeHoldSummary.primary.ready}>
-                {activeHoldSummary.primary.ready ? "✓" : "○"} {activeHoldSummary.primary.label}: {activeHoldSummary.primary.currentQty}/{activeHoldSummary.primary.targetQty} {activeHoldSummary.primary.unit}
+              <span>
+                {activeHoldSummary.primary.label}: {activeHoldSummary.primary.currentQty}/{activeHoldSummary.primary.targetQty} {activeHoldSummary.primary.unit}
               </span>
               {#if activeHoldSummary.tag === "[RECOVER RIG FIRST]"}
                 <span class="muted">· recover rig ({app.quests.recoverRigCommand})</span>
               {/if}
               {#each activeHoldSummary.secondary ?? [] as extra (extra.commoditySlug)}
-                <span class="muted" class:ok={extra.ready}>
+                <span class="muted">
                   | {extra.label} {extra.currentQty}/{extra.targetQty}{extra.unit}{extra.ready ? " OK" : ""}
                 </span>
               {/each}
@@ -533,10 +532,7 @@
             <button
               type="button"
               class="btn complete"
-              onclick={() => {
-                q.armNextStepChain(selectedActive.key, q.dialogNpcId || selectedActive.turnInId);
-                runAndReset(selectedActive.finishCmd, true, true);
-              }}
+              onclick={() => runAndReset(selectedActive.finishCmd, true, true)}
             >
               Complete Quest
             </button>
@@ -882,22 +878,22 @@
                 <p class="next-line">Next: {item.nextStep}{#if item.nextRoomName && !item.nextStep.includes(item.nextRoomName)} · <em>{item.nextRoomName}</em>{/if}</p>
                 <div class="qcard-steps">
                   {#each item.checkpoints as cp (cp.id)}
-                    {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
+                    {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage, currentPort)}
                     <span
                       class="mini-step"
                       class:done={cp.checked}
-                      class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+                      class:ready={!cp.checked && cp.liveReady}
                     >
-                      {cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"} {cp.title}{#if liveBadge}{" "}<span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>{/if}
+                      {cp.checked ? "✓" : cp.liveReady ? "◆" : "○"} {cp.title}{#if liveBadge}{" "}<span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>{/if}
                     </span>
                   {/each}
                 </div>
                 {#if itemHoldSummary?.kind === "refit" && itemHoldSummary.refit}
-                  <div class="prep-strip" class:ready={itemHoldSummary.ready} aria-label="refit hold readiness">
+                  <div class="prep-strip" aria-label="refit hold readiness">
                     <span class="prep-tag">{itemHoldSummary.tag}</span>
-                    <span class:ok={itemHoldSummary.refit.cargoEmpty}>
+                    <span>
                       {itemHoldSummary.refit.cargoEmpty
-                        ? "✓ Cargo empty"
+                        ? "Cargo empty"
                         : `✗ Cargo ${(itemHoldSummary.refit.cargoKg / 1000).toFixed(1)}t`}
                     </span>
                     <span class="muted">Stores {itemHoldSummary.refit.provisionsCrewDays}d OK</span>
@@ -906,19 +902,18 @@
                 {:else if itemHoldSummary?.kind === "trade" && itemHoldSummary.primary}
                   <div
                     class="prep-strip"
-                    class:ready={itemHoldSummary.ready}
                     class:recover={itemHoldSummary.tag === "[RECOVER RIG FIRST]"}
                     aria-label="quest hold progress"
                   >
                     <span class="prep-tag">{itemHoldSummary.tag}</span>
-                    <span class:ok={itemHoldSummary.primary.ready}>
-                      {itemHoldSummary.primary.ready ? "✓" : "○"} {itemHoldSummary.primary.label}: {itemHoldSummary.primary.currentQty}/{itemHoldSummary.primary.targetQty} {itemHoldSummary.primary.unit}
+                    <span>
+                      {itemHoldSummary.primary.label}: {itemHoldSummary.primary.currentQty}/{itemHoldSummary.primary.targetQty} {itemHoldSummary.primary.unit}
                     </span>
                     {#if itemHoldSummary.tag === "[RECOVER RIG FIRST]"}
                       <span class="muted">· recover rig ({app.quests.recoverRigCommand})</span>
                     {/if}
                     {#each itemHoldSummary.secondary ?? [] as extra (extra.commoditySlug)}
-                      <span class="muted" class:ok={extra.ready}>
+                      <span class="muted">
                         | {extra.label} {extra.currentQty}/{extra.targetQty}{extra.unit}{extra.ready ? " OK" : ""}
                       </span>
                     {/each}
@@ -1018,7 +1013,7 @@
                 Jobs Board (+market/jobs)
               </button>
             </div>
-          {:else if nextOffer && q.active.length === 0}
+          {:else if nextOffer}
             <article class="qcard" aria-label="Next guided step from completed log">
               <div class="qcard-top">
                 <strong>
@@ -1550,11 +1545,6 @@
     font-size: 0.76rem;
     color: #fde68a;
   }
-  .prep-strip.ready {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.42);
-    color: #a7f3d0;
-  }
   .prep-strip.recover {
     border-color: rgba(248, 113, 113, 0.72);
     background: rgba(127, 29, 29, 0.44);
@@ -1564,10 +1554,6 @@
     font-family: var(--mono, monospace);
     font-weight: 700;
     color: #fbbf24;
-  }
-  .prep-strip.ready .prep-tag,
-  .prep-strip .ok {
-    color: #6ee7b7;
   }
   .prep-strip.recover .prep-tag {
     color: #f87171;
@@ -1613,11 +1599,6 @@
     border: 1px solid rgba(251, 191, 36, 0.5);
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
-  }
-  .cp-live-badge[data-kind="ready"] {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.5);
-    color: #6ee7b7;
   }
   .cp-live-badge[data-kind="blocked"] {
     border-color: rgba(248, 113, 113, 0.55);

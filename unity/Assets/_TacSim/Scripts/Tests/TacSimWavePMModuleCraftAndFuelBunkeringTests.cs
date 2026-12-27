@@ -81,6 +81,8 @@ namespace TacSim.Tests
         public void BuildFuelBunkeringAdvisor_FlagsHighLocalMarkupAndRecommendsTransitMinimum()
         {
             var trade = BuildWavePMTradeFixture();
+            PassageFeed.Need("ceres", 51, 1);
+            PassageFeed.NeedOnceFilled("ceres", 55);
             var fuel = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(trade);
 
             Assert.AreEqual(60, fuel.FuelMissingT);
@@ -88,9 +90,27 @@ namespace TacSim.Tests
             Assert.AreEqual(50, fuel.LocalFuelMarkupPct);
             Assert.AreEqual(120000L, fuel.FuelFillSavingsMinor);
             Assert.AreEqual("buy_minimum_only", fuel.Verdict);
-            Assert.AreEqual("+market/buy propellant 20", fuel.BuyFuelCommand);
+            Assert.AreEqual("+market/buy propellant 35", fuel.BuyFuelCommand);
+            StringAssert.Contains("For Ceres Freeport she is 35t short: buy that here.", fuel.AdvisoryNote);
             Assert.AreEqual("+market/buy provisions 60", fuel.BuyStoresCommand);
             Assert.AreEqual("+ship/plan ceres", fuel.PlanCheapestFuelPortCommand);
+        }
+
+        /// <summary>The card said "20t transit minimum" with 6 t in the tank, when the voyage home took 64.</summary>
+        [Test]
+        public void TheFuelCardNamesNoLeastAmountWithoutTheVoyage()
+        {
+            var trade = BuildWavePMTradeFixture();
+            PassageFeed.Refuse("ceres", "The sky is dark.");
+            var unread = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(trade);
+            Assert.AreEqual(("buy_minimum_only", "Markup +50%", string.Empty), (unread.Verdict, unread.VerdictLabel, unread.BuyFuelCommand));
+            StringAssert.Contains("the sailing plan says how much", unread.AdvisoryNote);
+
+            PassageFeed.Reset();
+            PassageFeed.Need("ceres", 15, 1);
+            var enough = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(BuildWavePMTradeFixture());
+            Assert.AreEqual(("buy_minimum_only", string.Empty), (enough.Verdict, enough.BuyFuelCommand));
+            StringAssert.Contains("For Ceres Freeport she has enough.", enough.AdvisoryNote);
         }
 
         [Test]
@@ -108,6 +128,8 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
+                PassageFeed.Need("ceres", 38, 1);
+                PassageFeed.NeedOnceFilled("ceres", 40);
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestModuleCraftVsBuy);

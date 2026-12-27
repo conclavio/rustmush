@@ -515,7 +515,8 @@ namespace TacSim.Tests
             Assert.AreEqual(
                 "Of the 60t missing, only 31t is sold here. One order takes 30t (1,500cr, the most that one seller here has). ceres asks 40cr/t.",
                 part.AdvisoryNote, "B-041");
-            // A dear price is named first, also where the port is a tonne short of the need.
+            // A dear price is named first, also where the port is a tonne short of the need. She is 20 t short for Ceres.
+            PassageFeed.Need("ceres", 40, 1);
             foreach (int onSale in new[] { 59, 60 })
             {
                 var dear = Fuel(Listing(1, "ask", "propellant", onSale, 12000L), AskAt("ceres", 4000L, 500));
@@ -549,6 +550,7 @@ namespace TacSim.Tests
                 (fuel.Verdict, fuel.VerdictLabel, fuel.BuyFuelCommand, fuel.PlanCheapestFuelPortCommand), "B-041");
             StringAssert.Contains("The bulletin has 1t here at 1cr/t, its best price. What dearer sellers have is not read.", fuel.AdvisoryNote, "B-041");
             // Ceres is cheaper than the best price here, and so than every price here.
+            PassageFeed.Need("ceres", 40, 1);
             var dear = TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Aboard("propellant", 12000L));
             Assert.AreEqual(("not_read", "+ship/plan ceres"), (dear.Verdict, dear.PlanCheapestFuelPortCommand), "B-041");
             StringAssert.Contains("(1cr for 1, all that the bulletin prices here)", TacSimEconomyParsers.BuildFuelBunkeringAdvisor(Aboard("provisions")).AdvisoryNote, "B-041");

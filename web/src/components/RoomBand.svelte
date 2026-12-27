@@ -87,11 +87,7 @@
     ),
   );
 
-  const trackedQuest = $derived(
-    app.quests
-      ? (app.quests.active.find((q) => q.key === app.quests.trackedKey) ?? app.quests.active[0] ?? null)
-      : null,
-  );
+  const trackedQuest = $derived(app.quests?.trackedQuest ?? null);
   const liveStowage = $derived(
     app.tacsim?.ambient?.ownStowage ??
       app.tacsim?.ambient?.stowage ??
@@ -112,7 +108,7 @@
     const tracked = trackedQuest;
     const nextOffer = !tracked ? quests.nextGuidedOffer : null;
     if (tacsim.isAboardShip) {
-      if (tacsim.seatedAtBridgeHelm || aboardDockingActive) return null;
+      if (aboardDockingActive) return null;
       const settledPad = Boolean(tacsim.ambient?.settledPad);
       const dockedPortId =
         tacsim.ambient?.docked && !settledPad
@@ -130,6 +126,8 @@
         const targetPort = inferStationPortFromRoomEntry(nextOffer.giverRoomEntry);
         targetComp = dockedPortId && targetPort && dockedPortId === targetPort ? "airlock" : "bridge";
       }
+      // From the helm only the way out is shown.
+      if (tacsim.seatedAtBridgeHelm && targetComp !== "airlock") return null;
       const currentComp =
         (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
       return computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
@@ -266,34 +264,32 @@
         {/if}
       </button>
     {/each}
-    {#if !sortedRoomMarkers.some(isQuestMark) && (app.quests?.active?.length ?? 0) === 0}
-      {#if app.quests?.nextGuidedOffer}
-        {@const nextOffer = app.quests.nextGuidedOffer}
-        <button
-          type="button"
-          class="qmarker"
-          data-marker="available"
-          aria-label="next guided quest step"
-          title="Next Guided Step ({nextOffer.step}/{GUIDED_TOUR_KEYS.length}): Speak with {nextOffer.giverLabel} in {nextOffer.giverRoomName}"
-          onclick={() => app.quests?.openLog("completed")}
-        >
-          <span class="qsym" aria-hidden="true">!</span>Next: {nextOffer.giverLabel}
-          <span class="qrole">{nextOffer.giverRoomName}</span>
-          <span class="qstep">Step {nextOffer.step}/{GUIDED_TOUR_KEYS.length}</span>
-        </button>
-      {:else if app.quests?.guidedTourProgress?.allDone}
-        <button
-          type="button"
-          class="qmarker qmaster"
-          data-marker="mastered"
-          aria-label="guided tour mastered"
-          title="Guided Corridor Tour Complete ({GUIDED_TOUR_KEYS.length}/{GUIDED_TOUR_KEYS.length}) — Open Quest Log"
-          onclick={() => app.quests?.openLog("completed")}
-        >
-          <span class="qsym" aria-hidden="true">★</span>Corridor Captain
-          <span class="qstep">{GUIDED_TOUR_KEYS.length}/{GUIDED_TOUR_KEYS.length}</span>
-        </button>
-      {/if}
+    {#if app.quests?.nextGuidedOffer}
+      {@const nextOffer = app.quests.nextGuidedOffer}
+      <button
+        type="button"
+        class="qmarker"
+        data-marker="available"
+        aria-label="next guided quest step"
+        title="Next Guided Step ({nextOffer.step}/{GUIDED_TOUR_KEYS.length}): Speak with {nextOffer.giverLabel} in {nextOffer.giverRoomName}"
+        onclick={() => app.quests?.openLog("completed")}
+      >
+        <span class="qsym" aria-hidden="true">!</span>Next: {nextOffer.giverLabel}
+        <span class="qrole">{nextOffer.giverRoomName}</span>
+        <span class="qstep">Step {nextOffer.step}/{GUIDED_TOUR_KEYS.length}</span>
+      </button>
+    {:else if !sortedRoomMarkers.some(isQuestMark) && (app.quests?.active?.length ?? 0) === 0 && app.quests?.guidedTourProgress?.allDone}
+      <button
+        type="button"
+        class="qmarker qmaster"
+        data-marker="mastered"
+        aria-label="guided tour mastered"
+        title="Guided Corridor Tour Complete ({GUIDED_TOUR_KEYS.length}/{GUIDED_TOUR_KEYS.length}) — Open Quest Log"
+        onclick={() => app.quests?.openLog("completed")}
+      >
+        <span class="qsym" aria-hidden="true">★</span>Corridor Captain
+        <span class="qstep">{GUIDED_TOUR_KEYS.length}/{GUIDED_TOUR_KEYS.length}</span>
+      </button>
     {/if}
     {#if app.nextRoomsLine}
       <span class="muted">{app.nextRoomsLine}</span>

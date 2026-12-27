@@ -6176,7 +6176,9 @@ namespace TacSim.UI
             int buyFuelQty = fuelBuy?.Quantity ?? 0;
             string orderT = $"{buyFuelQty}t ({FormatMinorCreditsCompact(buyFuelQty * (fuelHere ?? 0L))}{(buyFuelQty < fuelOnSaleT ? ", the most that one seller here has" : string.Empty)})";
             var fuelPort = cheaper;
-            int transitMinT = Math.Min(fuelMissT, Math.Min(20, (int)Math.Ceiling(fuelMaxT * 0.25)));
+            // The least that dear fuel is bought for: what she is short of for the voyage on the sailing desk. Null while nobody has said.
+            var voyage = trade?.Passages.To(trade.Passages.Next(trade.SelectedDestinationPort));
+            int? shortT = voyage?.TankShortT > 0 ? trade.FuelForVoyage(voyage) - trade.TankTonnes : voyage?.TankShortT;
             if (fuelMissT == 0)
             {
                 fuelPort = null;
@@ -6197,12 +6199,15 @@ namespace TacSim.UI
                 verdictLabel = "No Fuel Here";
                 fuelNote = NotHere("No fuel is sold here.", fuelPort, "t");
             }
-            else if (markupPct > 25 && fuelOnSaleT >= transitMinT && CorridorVenueWordSet.Contains(cheaper.PortId))
+            else if (markupPct > 25 && fuelOnSaleT >= (shortT ?? fuelMissT) && CorridorVenueWordSet.Contains(cheaper.PortId))
             {
                 verdict = "buy_minimum_only";
-                verdictLabel = $"Markup +{markupPct}% — Buy Min";
-                buyFuelQty = Math.Min(buyFuelQty, transitMinT);
-                fuelNote = $"Local fuel ({FormatMinorCreditsCompact(fuelHere.Value)}/t) is +{markupPct}% above {cheaper.PortName} ({FormatMinorCreditsCompact(cheaper.Ask.UnitMinor)}/t) — buy {buyFuelQty}t transit minimum here and save {FormatMinorCreditsCompact(savings)} bunkering at {cheaper.PortName}.";
+                verdictLabel = $"Markup +{markupPct}%{(shortT == null ? string.Empty : " — Buy Min")}";
+                buyFuelQty = Math.Min(buyFuelQty, shortT ?? 0);
+                string least = shortT == null
+                    ? "Buy here only what your next voyage takes: the sailing plan says how much."
+                    : $"For {voyage.ToName} she {(shortT == 0 ? "has enough" : $"is {shortT}t short: buy that here")}.";
+                fuelNote = $"Local fuel ({FormatMinorCreditsCompact(fuelHere.Value)}/t) is +{markupPct}% above {cheaper.PortName} ({FormatMinorCreditsCompact(cheaper.Ask.UnitMinor)}/t). {least} A full tank costs {FormatMinorCreditsCompact(savings)} less there.";
             }
             else if (fuelOnSaleT < fuelMissT && !atExchange)
             {

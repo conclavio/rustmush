@@ -1163,14 +1163,14 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pillRec.classList.contains("recover")).toBe(true);
     r6RecCol.unmount();
 
-    // 3. Step 3 post-mine with 1t carbon_ore stowed -> flips to emerald .ready & turn_in marker, shows [READY TO LEAVE] -> Ceres Freeport and hides [PREP]
+    // 3. Step 3 post-mine with 1t carbon_ore stowed -> flips to the turn_in marker, shows [READY TO LEAVE] -> Ceres Freeport and hides [PREP]
     quests.trackerCollapsed = false;
     const r6Ready = render(QuestTrackerPanel, {
       props: { app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]), onCmd: vi.fn() },
     });
     const holdOk = screen.getByLabelText("Tracked quest hold readiness");
     expect(holdOk.textContent).toContain("[ORE HOLD READY]");
-    expect(holdOk.classList.contains("ready")).toBe(true);
+    expect(holdOk.classList.contains("ready")).toBe(false);
     expect(holdOk.classList.contains("recover")).toBe(false);
     expect(r6Ready.container.querySelector(".qmark")?.getAttribute("data-marker")).toBe("turn_in");
     expect(r6Ready.container.textContent).toContain("speak with Rosalind Qureshi-Mbeki");

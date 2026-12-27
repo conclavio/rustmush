@@ -117,6 +117,10 @@ pub struct ActionBarInput<'a> {
     pub rig_slot: u8,
     /// The ship stands on the pad of a landing site, where nobody steps out.
     pub on_pad: bool,
+    /// She lies at the berth of a station.
+    pub docked: bool,
+    /// The quest goes on ashore there.
+    pub goes_ashore: bool,
     /// The next act of the mining quest there.
     pub pad: Option<&'a PadStep>,
     pub under_way: bool,
@@ -688,19 +692,21 @@ impl ContextActionBar {
                     1,
                     if input.under_way {
                         "Orders".to_string()
+                    } else if input.goes_ashore {
+                        "Step Ashore".to_string()
                     } else if input.low_supplies {
                         "Refuel Ashore".to_string()
                     } else {
                         format!("Plan {dest_lbl}")
                     },
-                    if input.low_supplies && !input.under_way {
+                    if input.low_supplies && !input.under_way && !input.goes_ashore {
                         ActionSlotTone::Warn
                     } else {
                         ActionSlotTone::Ready
                     },
                     if input.under_way {
                         ActionSlotCommand::Prefill("+ship/orders".to_string())
-                    } else if input.low_supplies {
+                    } else if input.goes_ashore || input.low_supplies {
                         ActionSlotCommand::Prefill("+ship/leave".to_string())
                     } else {
                         ActionSlotCommand::Prefill(format!("+ship/plan {dest}"))
@@ -724,12 +730,22 @@ impl ContextActionBar {
                         ActionSlotCommand::Prefill(format!("+ship/undock {dest}"))
                     },
                 ),
-                slot(
-                    3,
-                    "Dock",
-                    ActionSlotTone::Default,
-                    ActionSlotCommand::Prefill(format!("+helm/dock {dest}")),
-                ),
+                // The way out is on the bar wherever she can be left.
+                if input.docked {
+                    slot(
+                        3,
+                        "Ashore",
+                        ActionSlotTone::Default,
+                        ActionSlotCommand::Prefill("+ship/leave".to_string()),
+                    )
+                } else {
+                    slot(
+                        3,
+                        "Dock",
+                        ActionSlotTone::Default,
+                        ActionSlotCommand::Prefill(format!("+helm/dock {dest}")),
+                    )
+                },
                 slot(
                     4,
                     "Scan",

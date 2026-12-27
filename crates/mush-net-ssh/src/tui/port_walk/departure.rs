@@ -93,6 +93,18 @@ impl PortWalkState {
         departure_line(&self.passages().to(port), self.aboard(), "", label, "")
     }
 
+    /// How much of the stores or the fuel that the voyage needs is not aboard yet.
+    pub(super) fn restock_qty(&self, slug: &str) -> i64 {
+        let passage = self.quest_departure().map(|quest| quest.passage);
+        let passage = passage.unwrap_or_default();
+        let (tank, stores) = self.aboard();
+        let (needed, least, has) = match slug {
+            "propellant" => (passage.tank_needed, 5, tank),
+            _ => (passage.stores_needed, 10, stores),
+        };
+        (needed.unwrap_or(0).max(least) - has).max(1)
+    }
+
     /// The check of the departure that the tracked quest asks for.
     #[must_use]
     pub fn quest_departure(&self) -> Option<QuestDeparture> {
@@ -281,9 +293,13 @@ impl PortWalkState {
         self.asks_key.press(now);
         let asks = format!("[Confirm] Press {key} again to run {command} (any other key cancels).");
         for text in [figures.to_owned(), asks] {
-            for row in wrap_spans(&[Span::raw(text)], LOG_WIDTH) {
-                self.push_drawer_log(row.iter().map(|span| span.content.as_ref()).collect());
-            }
+            self.push_wrapped_log(text);
+        }
+    }
+
+    pub(super) fn push_wrapped_log(&mut self, text: String) {
+        for row in wrap_spans(&[Span::raw(text)], LOG_WIDTH) {
+            self.push_drawer_log(row.iter().map(|span| span.content.as_ref()).collect());
         }
     }
 

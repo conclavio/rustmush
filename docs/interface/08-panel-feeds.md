@@ -235,7 +235,7 @@ with the data. These sections have a number:
 | --- | --- |
 | `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. Also when the account is opened, closed or frozen. The header of every answer of `port.trade` holds the balance |
 | `port.trade/open_quotes` | As `port.finance/my_orders`, which has the open quotes too |
-| `port.trade/ship` | The voyage of the ship changes: she is cleared, her launch is held, she leaves, passes a waypoint, is stopped, goes on again or docks, in tow too, or staff place her somewhere else or take her away. For those who may read her hold, also when goods come aboard, leave or are set aside |
+| `port.trade/ship` | The voyage of the ship changes: she is cleared, her launch is held, she leaves, passes a waypoint, is stopped, goes on again or docks, in tow too, or staff place her somewhere else or take her away. For those who may read her hold, also when goods come aboard, leave or are set aside, and, while she is docked where they stand, when a bid of that port that they may see is posted, sold into, refilled or taken down |
 | `port.trade/locker` | The player opens the locker of the port where they stand, or goods come into it, leave or are set aside |
 | `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer, or staff take her from a berth, and so she is no longer theirs to take out, or when she is theirs again, wherever she is |
 | `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
@@ -2460,6 +2460,18 @@ used to read out of them:
   `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is
   all that the buyer asks for, and null on an ask. `net_unit_minor` is what a unit is worth to the seller,
   as in the order book, and null on an ask.
+- **What a hold row sells for here.** `bid_here` of a row in `items` of the ship's `stowage` is the bid at the
+  port where the player stands that pays them most for that good now, and null when they can sell it into
+  none: `listing` for `+market/sell <listing>=all`, `unit_price_minor`, `price_text`, `net_unit_minor` as in
+  `listings`, and `qty`, what one sale into the bid can still take: 1 for a part, because parts sell one at a
+  time, and `=all` sells one. It does not go by the page of `listings`, so it is there when
+  the bid is on a later one. It counts only bids that they may see and sell into from that hold: not their own, not
+  one offered to somebody else, not one that the law of the port refuses them, and not one that takes nothing of
+  what lies there free to sell (a port's own bid takes no worn part). Aboard the ship it is null, because
+  nobody trades from there. How much a buyer can still pay for can change without a hint, and so can
+  the law, and which parts are held for another sale.
+- **`stays_aboard`** in `stowage` is why the cargo cannot go into a locker, in the words that `@inv/move` refuses it
+  with, and null when it can. `charter_locked` is true with it.
 - **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her
   `berth_state`, and `arrival_ic` and `is_held` of her `voyage`, are those of `port.fleet`
   ([above](#a-ship-and-her-crew)). In free flight her `voyage` is still the passage that she left, with a

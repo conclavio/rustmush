@@ -52,7 +52,7 @@
 
   const sheet = $derived(app.sheet);
   const trackedQuest = $derived(
-    app.quests?.active.find((q) => q.key === app.quests?.trackedKey) ?? app.quests?.active[0] ?? null,
+    app.quests?.trackedQuest ?? null,
   );
   const completedQuestsCount = $derived(app.quests?.completed.length ?? 0);
   const availableQuestsCount = $derived(app.quests?.available.length ?? 0);
@@ -521,7 +521,6 @@
             {#if holdReadiness}
               <div
                 class="qsum-readiness"
-                class:ready={holdReadiness.ready}
                 class:recover={holdReadiness.tag === "[RECOVER RIG FIRST]"}
                 aria-label="sheet quest hold readiness"
               >
@@ -608,7 +607,7 @@
                 {/if}
               </div>
             {/if}
-          {:else if topOffer}
+          {:else if topOffer && !nextGuidedOffer}
             <div class="qsum-actions">
               <button
                 type="button"
@@ -1134,12 +1133,6 @@
     color: #fde68a;
     font-family: var(--font-mono);
     font-size: 0.72rem;
-  }
-
-  .qsum-readiness.ready {
-    border-color: rgba(52, 211, 153, 0.55);
-    background: rgba(16, 185, 129, 0.14);
-    color: #a7f3d0;
   }
 
   .qsum-readiness.recover {

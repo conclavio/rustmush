@@ -78,11 +78,18 @@ namespace TacSim.World
         public int? TankT, TankNeededT, TankShortT, StoresDays, StoresNeededDays, StoresShortDays;
         /// <summary>The leg itself, for its cost and its length.</summary>
         public int? BurnT, CrewDays;
+        /// <summary>All that she carries now, the fuel too.</summary>
+        public int? PayloadKg;
         public long? IcSecs;
         public string DutyText = string.Empty;
         public string ToName = string.Empty;
 
         public bool IsShort => TankShortT > 0 || StoresShortDays > 0;
+        /// <summary>
+        /// The need is the burn at the load that she has now. The fuel that is still to be bought makes her heavier, so that much is
+        /// too little once it is aboard. A server that counts it gives a need above that burn.
+        /// </summary>
+        public bool LeavesOutFuelToBuy { get; private set; }
         /// <summary>The reason and the advice in one line, or nothing.</summary>
         public string Why => string.Join(" ", new[] { Reason, Advice }.Where(line => line.Length > 0));
 
@@ -136,11 +143,13 @@ namespace TacSim.World
                 StoresNeededDays = Number(row, "stores_needed_crew_days"),
                 StoresShortDays = Number(row, "stores_short_crew_days"),
                 BurnT = Number(row, "burn_t"),
+                PayloadKg = Number(row, "payload_kg"),
                 CrewDays = Number(row, "crew_days"),
                 CanDepart = row.ContainsKey("can_depart") && !row["can_depart"].IsNull ? row.Bool("can_depart") : (bool?)null,
                 DutyText = row.Str("duty_estimate_text") ?? string.Empty,
                 ToName = row["to"].Str("port_name") ?? string.Empty
             };
+            it.LeavesOutFuelToBuy = it.TankShortT > 0 && it.TankNeededT <= it.BurnT + (Number(row["home_leg"], "burn_t") ?? 0);
             if (it.CanDepart != true) it.Reason = Text(row, "plan_blocked_text") ?? Text(row, "depart_blocked_text") ?? string.Empty;
             it.Tag = TagOf(it);
             if (it.TankNeededT.HasValue || it.StoresNeededDays.HasValue)

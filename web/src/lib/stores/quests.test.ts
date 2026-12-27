@@ -1613,7 +1613,7 @@ describe("QuestsStore", () => {
 
     // Already docked at destination Stickney -> NEVER interrupts selling even if stores hit 0d on arrival
     expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, oreOnly, "stickney")).toBeNull();
-    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, oreOnly, "stickney")).toBeNull();
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, oreOnly, "stickney")).toBe("room.p11_service");
 
     // Step 7 at Stickney with 2t industrial_parts stowed & 0d provisions -> routes to Yard Commissary (room.p09_commissary)
     store.applyFrame({

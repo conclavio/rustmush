@@ -51,6 +51,8 @@ pub struct RecordedServer {
     pub frames: BTreeMap<String, Value>,
     /// What a request answers with when it has this parameter, such as `faction`.
     pub named: BTreeMap<&'static str, Value>,
+    /// The listings of the board that are not on its first page, the newest first. The page after a listing has them.
+    pub behind: Vec<Value>,
     pub latency: Duration,
     /// Leave requests without an answer.
     pub silent: bool,
@@ -119,6 +121,7 @@ impl RecordedServer {
                 ("ticket_id", sample("port_operations_ticket.json")),
                 ("proposal_id", sample("build.json")),
             ]),
+            behind: Vec::new(),
             latency: LATENCY,
             silent: false,
             refusal: None,
@@ -248,6 +251,20 @@ impl RecordedServer {
             .filter(|(key, _)| !known.contains(key) || asked.contains(key))
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
+        if let Some(after) = request.params["after"].as_i64() {
+            let rows = self
+                .behind
+                .iter()
+                .filter(|row| row["id"].as_i64() < Some(after));
+            let rows: Vec<_> = rows.collect();
+            let page = rows.get(..20).unwrap_or(&rows);
+            let more = page.last().filter(|_| rows.len() > 20);
+            data.insert(
+                "next_after".to_owned(),
+                more.map_or(Value::Null, |row| row["id"].clone()),
+            );
+            data.insert("listings".to_owned(), json!(page));
+        }
         data.insert("params".to_owned(), request.params.clone());
         data.remove("revisions");
         data.remove("started_utc");

@@ -77,7 +77,7 @@ function makeApp(destination = "stickney", clears: readonly string[] = ["stickne
           cargoLines: [],
         },
         asks: [
-          { listingId: 1, side: "ask", goodId: "metals", itemName: "Metals", quantity: 25, unitPriceMinor: 20_000, funded: true },
+          { listingId: 1, side: "ask", goodId: "metals", itemName: "Metals", quantity: 25, unit: "t", unitPriceMinor: 20_000, funded: true },
         ],
         bids: [],
         marketBulletins: {

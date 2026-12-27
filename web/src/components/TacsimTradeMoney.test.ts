@@ -23,7 +23,10 @@ function open(modal: "trade" | "inventory", change: (frame: Json) => void = () =
   const stowage = (frame["ship"] as Json)["stowage"] as Json;
   const metals = (stowage["items"] as Json[])[0]!;
   const unknown = { avg_cost_minor: null, avg_cost_text: null, total_cost_minor: null, total_cost_text: null, cost_source: "unknown" };
+  // The sample's ship is on a Co-op charter. Here she is the player's own, and what sells is read from the listings below.
   stowage["charter_locked"] = false;
+  stowage["stays_aboard"] = null;
+  delete metals["bid_here"];
   stowage["items"] = [
     { ...metals, qty: 5, movable_qty: 2, ...unknown },
     { ...metals, good: "tacsim.part.plant.light_mk1", label: "light plant", qty: 1, movable_qty: 0, ...unknown },

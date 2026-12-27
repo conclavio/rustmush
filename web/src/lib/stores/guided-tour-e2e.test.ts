@@ -401,7 +401,7 @@ describe("Canonical 8-step Guided Onboarding Walkthrough (guided_onboarding.json
 
     expect(extractActiveTradeNeed(store.active, store.trackedKey)).toMatchObject({ wantsBuy: true, wantsSell: false, targetQuantity: 60 });
     expect(extractQuestSuggestedAction(store.trackedQuest, emptyHold, "ceres")?.label).toBe("Buy Cargo (+market/list)");
-    expect(formatQuestHoldReadinessSummary(store.trackedQuest!, emptyHold)?.text).toBe("○ METALS: 0/60 u");
+    expect(formatQuestHoldReadinessSummary(store.trackedQuest!, emptyHold)?.text).toBe("METALS: 0/60 u");
 
     // The purchase is an objective of its own; then the delivery is left.
     const s3Bought = makeActivePayload(packId, questEntryNames[6], defs[6]!, {

@@ -67,11 +67,15 @@ It starts with Maren Halvorsen in Port Watch Arrivals at Ceres
    provisions and 5 t of propellant. What you already have counts.
 4. Scan, sound and mine carbon ore. A site on Ceres is a few minutes away. You
    work the rig from aboard: the lock stays sealed on a pad.
-5. Sell some of the ore at the Ceres Exchange, and hand the rig back for its
-   deposit (`+tv/1 lease return go`).
+5. Sell all your ore at the Ceres Exchange, which buys metal ore, ice ore and
+   carbon ore: the next cargo needs the room. Hand the rig back for its deposit
+   (`+tv/1 lease return go`).
 6. Fill the locker and the tank for the long haul.
 7. Buy 60 t of metal concentrate and carry it to Stickney.
 8. Bring 20 t of crated fittings home.
+
+In the last two, purchases add up and so do sales. What you sell counts as far
+as you bought it before, after you took the quest, into the same ship.
 
 The first six keep you at Ceres. The last two are long hauls, about 3 to 6 real
 hours each: `+ship/plan` gives today's figure. File the run aboard, for example
@@ -333,8 +337,11 @@ local meeting with the real traveler, or the player's own passage with them
 that was not canceled.
 A `market_purchase` objective adds up purchases. Reaction mass and provisions
 also count when they are already aboard a ship that the player has docked at that
-market. When the same quest has a `trade` that starts with the same good at the
-same market, the purchase is one lot of the full amount, as the trade needs it.
+market.
+A `trade` objective adds up purchases at the origin and later sales at the
+destination, all of one hold. A sale counts only as far as the goods were bought
+and paid for before it. A sale back at the origin takes away from what was
+bought.
 A `prospecting_license` objective is met while the player's own license is in
 force or in its grace. A `rig_aboard` objective is met by a leased or owned rig
 in the bay of the player's own ship. It must carry a scanner and a drill, its

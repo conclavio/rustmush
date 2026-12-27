@@ -53,6 +53,10 @@ namespace TacSim.UI
                 : "There are more, which are not shown.";
         }
 
+        /// <summary>The unit of a good in words. The code of a unit is never shown.</summary>
+        public static string UnitWord(string unit) =>
+            string.IsNullOrWhiteSpace(unit) ? "t" : unit == "crew_day" ? "crew-days" : unit.Replace('_', ' ');
+
         /// <summary>How long ago, as the server says it: 42s, 5m, 3h, 2d.</summary>
         public static string Ago(JsonNode at, long nowUtc)
         {

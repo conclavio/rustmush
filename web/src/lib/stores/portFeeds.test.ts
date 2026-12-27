@@ -728,8 +728,17 @@ describe("a desk that has moved", () => {
       ],
       [],
     ],
-    // What the passage takes is asked for once the ports are known that she can clear for.
-    ["trade", [], [exchange, passage(), hulls, finance(["my_listings", "my_orders", "my_sales"]), passage("ceres")], []],
+    // What the passage takes is asked for once the ports are known that she can clear for, and the next page of the board
+    // once its first is there.
+    [
+      "trade",
+      [],
+      [
+        exchange, passage(), hulls, finance(["my_listings", "my_orders", "my_sales"]),
+        passage("ceres"), { feed: "port.trade", params: { after: 9, sections: ["listings"] } },
+      ],
+      [],
+    ],
     ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
     [
       "coop",

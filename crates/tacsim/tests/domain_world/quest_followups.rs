@@ -1164,38 +1164,46 @@ fn a_paid_step_of_the_tour_is_recorded_where_it_was_bought() {
     no_refused_writes(&rig.tw);
 }
 
+/// The trade receipts of `actor` as a server before 2026-12-27 kept them: a delivery refused every
+/// purchase that was smaller than itself.
+fn as_an_older_server_kept_it(rig: &mut Rig, actor: ObjId) {
+    fold_module_ops_into(&mut rig.store, rig.tw.take_module_ops());
+    let at = format!("tacsim:quest_trade:{}", actor.0);
+    let mut books = rig.store.values_mut().flat_map(|data| &mut data.kv);
+    let (_, book) = books.find(|(key, _)| *key == at).expect("their receipts");
+    let watches = book["watches"].as_array_mut().unwrap();
+    assert_eq!(watches[0]["candidates"], watches[1]["candidates"]);
+    assert_eq!(watches[0]["candidates"][0]["quantity"], 35);
+    watches[1]["candidates"] = json!([]);
+}
+
 /// **The metals run of the tour, with the pilot logged off** (playtests 12 and 31 of 2026-12-25). The
-/// purchase shows as progress of its own as soon as it is one lot that the delivery takes; smaller
-/// lots that add up to the amount do not. The filed plan then sails, docks and sells with nobody
-/// connected, and that sale ends the step.
+/// purchases add up (playtest of 2026-12-27: a hold with ore in it had room for 35 of the 60 t), over an
+/// update of the server too, and show as progress of their own. The filed plan then sails, docks and
+/// sells with nobody connected, and that sale ends the step.
 #[test]
 fn the_metals_run_shows_the_purchase_and_ends_while_the_pilot_is_away() {
     const METALS: &str = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
     let (mut rig, actor, hull, ilse) = enrolled("NightHauler", 839, METALS);
-    // Twice this fits in the hold, which the whole amount does not.
-    let tonnes = 40;
-    amend(&mut rig, ilse, METALS, |terms| {
-        for checkpoint in terms["checkpoints"].as_array_mut().unwrap() {
-            checkpoint["objective"]["quantity"] = tonnes.into();
-        }
-    });
     accept(&mut rig, actor, ilse, METALS);
     let buy = |rig: &mut Rig, vendor: &str, good: &str, quantity| {
         onboarding_trade::buy_quantity(rig, actor, "ceres_port", vendor, good, quantity);
     };
-    for _ in 0..2 {
-        buy(&mut rig, "freeport_exchange", "metals", tonnes / 2);
-    }
+    buy(&mut rig, "freeport_exchange", "metals", 35);
+    as_an_older_server_kept_it(&mut rig, actor);
+    rig = reboot(rig, &[actor]);
+    pump(&mut rig);
     let check = format!("+quest/check #{}={METALS}", ilse.0);
     let shown = shown_to(&mut rig, actor);
     assert_eq!(shown["checkpoints"][0]["live_ready"], false, "{shown}");
     let (out, queued) = command(&mut rig, actor, &check);
     assert!(
-        queued.is_empty() && out.contains("in one purchase"),
+        queued.is_empty()
+            && out.contains("Buy at least 60 t of metal concentrate at Ceres Freeport"),
         "{out}"
     );
 
-    buy(&mut rig, "freeport_exchange", "metals", tonnes);
+    buy(&mut rig, "freeport_exchange", "metals", 25);
     let shown = shown_to(&mut rig, actor);
     assert_eq!(shown["checkpoints"][0]["live_ready"], true, "{shown}");
     assert_eq!(shown["checkpoints"][1]["live_ready"], false, "{shown}");
@@ -1258,5 +1266,9 @@ fn the_metals_run_shows_the_purchase_and_ends_while_the_pilot_is_away() {
     step(&mut rig, actor, jonas, METALS, "finish");
     let row = progress(&mut rig, METALS, actor, None).unwrap();
     assert!(row["completed"].is_object());
+    assert_eq!(
+        row["checks"][0]["detail_text"],
+        "Paid purchase of 60 t of metal concentrate at Ceres Freeport settled."
+    );
     no_refused_writes(&rig.tw);
 }

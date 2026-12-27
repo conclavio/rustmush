@@ -255,13 +255,14 @@ pub fn departure_line(
     } else {
         "[CARGO MISSING]"
     };
+    // What is missing comes right behind the tag, where no bar cuts it off.
     let cargo = if cargo.is_empty() {
         String::new()
     } else {
-        format!(" · ✗ {cargo}")
+        format!("✗ {cargo} · ")
     };
     let head = format!(
-        "{tag} {}{cargo} → {dest}",
+        "{tag} {cargo}{} → {dest}",
         supplies.map_or("", String::as_str)
     );
     let parts = [head.as_str(), &passage.time, desk];

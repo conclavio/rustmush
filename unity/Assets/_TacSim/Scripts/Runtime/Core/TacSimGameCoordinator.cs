@@ -3987,7 +3987,7 @@ namespace TacSim.Core
                         {
                             string questPort = Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveDestinationPort(out var qDestForVendor) ? qDestForVendor.PortId : null;
                             var voyage = TradeState.Passages.To(TradeState.Passages.Bound(questPort));
-                            routeNeedFuelT = voyage.TankNeededT ?? 0;
+                            routeNeedFuelT = TradeState.FuelForVoyage(voyage) ?? 0;
                             routeNeedStoresD = voyage.StoresNeededDays ?? 0;
                         }
                         long vendorFuelReserveMinor = TradeState.EstimateRouteSupplyReserveMinor(routeNeedFuelT, routeNeedStoresD);
@@ -4593,7 +4593,7 @@ namespace TacSim.Core
         {
             if (_ws == null || Hud == null || TradeState == null) return;
             var feeds = _ws.PortFeeds;
-            TradeState.FollowFeed(feeds, Hud.ShowsPrices, InBerthGallery);
+            TradeState.FollowFeed(feeds, Hud.ShowsPrices, InBerthGallery, Hud.IsTradePanelOpen && Hud.ActiveTradeTab == TradeTerminalTab.Exchange);
             _simulatorFeed.Follow(InSimulatorLobby, feeds);
             Hud.FollowPortFeeds(feeds);
             SettleTrades();
@@ -5298,6 +5298,7 @@ namespace TacSim.Core
 
             if (cmd.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && cmd.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) _walkedFromTheGround = false;
             OnCommandDispatched?.Invoke(cmd);
+            Hud.QuestJournal?.NoteSent(cmd);
 
             if (_ws != null && _ws.IsConnected)
             {

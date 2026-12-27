@@ -898,6 +898,10 @@ namespace TacSim.UI
         private string _exchangeTurnInCmd = string.Empty;
         private string _exchangeWayfinderRoomEntry = string.Empty;
         private RectTransform _listingsViewportRect;
+        private GameObject _exchangeHiddenBanner;
+        private Text _exchangeHiddenText;
+        /// <summary>The port whose board the filter was set for.</summary>
+        private string _filteredVenue = string.Empty;
         private GameObject _sailingQuestBanner;
         private Image _sailingQuestBannerImg;
         private Image _sailingQuestAccentImg;
@@ -1289,6 +1293,14 @@ namespace TacSim.UI
             return null;
         }
 
+        /// <summary>
+        /// Where AUTOPILOT takes her: the port of the passage that she is on or has left, which is not the one behind her. Without
+        /// one, the port where the player was last.
+        /// </summary>
+        private string AutopilotPort =>
+            _boundTradeState != null && TacSimTradeAndShipState.VenueNamed(_boundTradeState.VoyageDestination, out _) is { Length: > 0 } bound ? bound
+            : string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint;
+
         public string ResolveDockTarget()
         {
             if (_boundTradeState != null)
@@ -1482,6 +1494,7 @@ namespace TacSim.UI
 
             InventoryModal = gameObject.GetComponent<TacSimInventoryModal>() ?? gameObject.AddComponent<TacSimInventoryModal>();
             InventoryModal.BuildModal(_hudRoot.transform, _uiFont);
+            InventoryModal.OnSellRequested += Sell;
 
             OpsDirectory = gameObject.GetComponent<TacSimOpsDirectory>() ?? gameObject.AddComponent<TacSimOpsDirectory>();
             OpsDirectory.BuildUi(_hudRoot.transform, _uiFont);
@@ -2157,7 +2170,7 @@ namespace TacSim.UI
             var holoBtn = AddOpsCtrlBtn(controlsRowBot.transform, "HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.10f);
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
             _helmDecoupleBtn = AddOpsCtrlBtn(controlsRowBot.transform, "DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 1.00f);
-            _helmAutopilotBtn = AddOpsCtrlBtn(controlsRowBot.transform, "AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.04f);
+            _helmAutopilotBtn = AddOpsCtrlBtn(controlsRowBot.transform, "AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(AutopilotPort)), 1.04f);
             _helmRunPicketBtn = AddOpsCtrlBtn(controlsRowBot.transform, "RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () =>
             {
                 if (_twice.Press("+helm/run", string.Empty, _helmRunPicketBtn, "RUN PICKET", "CONFIRM RUN"))
@@ -2264,6 +2277,16 @@ namespace TacSim.UI
             if (_helmControlsRow != null) _helmControlsRow.SetActive(opsOpen);
             if (_helmOpsToggleLbl != null)
                 _helmOpsToggleLbl.text = opsOpen ? "HIDE OPS ▾" : "OPS / TAC ▸";
+        }
+
+        /// <summary>What the arrival card says, at the helm and on foot. Empty when she has not just come in.</summary>
+        private static string ArrivalMarkup(TacSimTradeAndShipState trade)
+        {
+            if (string.IsNullOrEmpty(trade?.RecentArrivalPort)) return string.Empty;
+            string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
+                ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
+                : "Step ashore to trade or turn in";
+            return $"<color=#55FFAA><b>ARRIVED</b></color>  ·  Docked at {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort)}  ·  {arrivalSub}";
         }
 
         public void UpdateVoyageTransitBar(TacSimTradeAndShipState trade, bool isOrbitalCamera, float unscaledTimeS, SpaceFlightController space = null)
@@ -2390,10 +2413,7 @@ namespace TacSim.UI
                     }
                     else if (hasRecentArrival)
                     {
-                        string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
-                            ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
-                            : "Step ashore to trade or turn in";
-                        _helmPrimarySummaryText.text = $"<color=#55FFAA><b>ARRIVED</b></color>  ·  Docked at {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort)}  ·  {arrivalSub}";
+                        _helmPrimarySummaryText.text = ArrivalMarkup(trade);
                     }
                     else if (trade != null && trade.IsOnPad && QuestJournal != null && QuestJournal.TryGetPadAct(out var padAct) && padAct.Words.Length > 0)
                     {
@@ -2610,6 +2630,9 @@ namespace TacSim.UI
             _exchangeQuestBannerImg = _exchangeQuestBanner.GetComponent<Image>();
             _exchangeQuestBannerText = CreateText(_exchangeQuestBanner.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.88f, 0.44f));
             _exchangeQuestBannerText.supportRichText = true;
+            _exchangeQuestBannerText.resizeTextForBestFit = true;
+            _exchangeQuestBannerText.resizeTextMinSize = 9;
+            _exchangeQuestBannerText.resizeTextMaxSize = 12;
             SetRect(_exchangeQuestBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-176f, 0f));
             _exchangeSailJumpBtn = CreateButton(_exchangeQuestBanner.transform, "SAIL TO BUYER", new Color(0.14f, 0.50f, 0.32f), () =>
             {
@@ -2712,6 +2735,13 @@ namespace TacSim.UI
             _exchangeProfitLoadBtnLbl = _exchangeProfitLoadBtn.GetComponentInChildren<Text>();
             ConfigureTopStripButtonLabel(_exchangeProfitLoadBtn);
             _exchangeProfitLoadBanner.SetActive(false);
+
+            _exchangeHiddenBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeHiddenBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
+            _exchangeHiddenText = CreateText(_exchangeHiddenBanner.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.88f, 0.44f));
+            SetRect(_exchangeHiddenText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-176f, 0f));
+            var showAllBtn = CreateButton(_exchangeHiddenBanner.transform, "SHOW ALL", new Color(0.64f, 0.46f, 0.12f), () => ShowBoard(ExchangeListingFilter.All));
+            SetRect(showAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-168f, 3f), new Vector2(-6f, -3f));
+            _exchangeHiddenBanner.SetActive(false);
 
             // Split-Pane Vendor Shop: Left Pane = Vendor Stock Listings (`ListingsViewport`, kept as direct child of ExchangeTabBody)
             var listViewport = CreatePanel(_exchangeTabBody.transform, "ListingsViewport", new Vector2(0f, 0f), new Vector2(0.655f, 1f), new Vector2(0f, 0f), new Vector2(-4f, -78f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
@@ -4146,7 +4176,7 @@ namespace TacSim.UI
                 return;
             if (!string.IsNullOrEmpty(_roomQuestBannerKey))
                 QuestJournal.OpenQuestDialogByKey(_roomQuestBannerKey);
-            else if (QuestJournal.ActiveQuestCount == 0 && QuestJournal.TryGetNextGuidedOffer(out _))
+            else if (QuestJournal.TryGetNextGuidedOffer(out _))
             {
                 QuestJournal.SetOpen(true);
                 QuestJournal.SelectQuestSubTab("completed");
@@ -4238,7 +4268,7 @@ namespace TacSim.UI
                     _roomQuestBannerBtn.gameObject.SetActive(!_isCinematicHudActive);
                 }
             }
-            else if (activeCount == 0 && QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
+            else if (QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
             {
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
@@ -5460,7 +5490,9 @@ namespace TacSim.UI
         private bool? _lastQuickActionDockedBeforeSurface;
         private DockedStepAshoreReason _lastQuickActionStepAshoreReason;
         private string _lastQuickActionSecondaryTurnInKey;
+        private string _lastQuickActionArrival = string.Empty;
         private bool _lastQuickActionOnPad;
+        private bool _lastQuickActionAtPort;
         private bool? _lastQuickActionBerthLowSupplies;
         private bool? _lastQuickActionBerthLowFuel;
         private bool? _lastQuickActionBerthReady;
@@ -5847,6 +5879,7 @@ namespace TacSim.UI
             _lastAnnouncedActionBarContext = stance;
 
             string detail;
+            string arrival = string.Empty;
             if (!string.IsNullOrWhiteSpace(explicitFocusLabel))
             {
                 detail = explicitFocusLabel.Trim();
@@ -5876,9 +5909,10 @@ namespace TacSim.UI
             {
                 string port = _boundTradeState != null && _boundTradeState.IsOnPad ? $"On the pad at {_boundTradeState.ShipPortName}"
                     : !string.IsNullOrWhiteSpace(_activePortHint) ? _activePortHint.ToUpperInvariant() : "DOCKED";
+                arrival = ArrivalMarkup(_boundTradeState);
                 detail = _boundTradeState != null && _boundTradeState.HasActiveVoyage
                     ? "Ship Deck · Under Way"
-                    : $"Ship Deck · {port}";
+                    : arrival.Length > 0 ? arrival : $"Ship Deck · {port}";
             }
             else
             {
@@ -5892,6 +5926,8 @@ namespace TacSim.UI
 
             if (_contextFocusStripText != null)
             {
+                // Only the line of the arrival is markup. The others hold names as they come.
+                _contextFocusStripText.supportRichText = arrival.Length > 0;
                 _contextFocusStripText.text = $"{stance} | {detail}";
             }
         }
@@ -5943,6 +5979,7 @@ namespace TacSim.UI
             bool onPadNow = _boundTradeState != null && _boundTradeState.IsOnPad;
             bool ashoreBlockedNow = hullWreckedNow || dockingActiveNow || isUnderWayNow || onPadNow;
             bool sailBlockedNow = hullWreckedNow || dockingActiveNow;
+            bool atPortNow = !ashoreBlockedNow && _boundTradeState != null && _boundTradeState.AtBerth && _boundTradeState.ShipDockedPort.Length > 0;
             bool refitHoldBlockedNow = ComputeRegistryRefitHoldBlocked();
             ComputeStep6MiningReadiness(out bool needsRigRecoveryNow, out bool oreHoldReadyNow);
             ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow, out var stepAshoreReasonNow);
@@ -5971,10 +6008,13 @@ namespace TacSim.UI
             }
             BerthBoardingSummarySnapshot = berthSummaryNow;
             IsBerthLowSuppliesWarning = berthLowSuppliesNow;
+            string arrivalNow = atPortNow && !isSeatedAtHelm ? ArrivalMarkup(_boundTradeState) : string.Empty;
             if (_lastQuickActionKey == normalizedKey &&
+                _lastQuickActionArrival == arrivalNow &&
                 _lastQuickActionSeated == isSeatedAtHelm &&
                 _lastQuickActionUnderWay == isUnderWayNow &&
                 _lastQuickActionOnPad == onPadNow &&
+                _lastQuickActionAtPort == atPortNow &&
                 _lastQuickActionHullWrecked == hullWreckedNow &&
                 _lastQuickActionDockingActive == dockingActiveNow &&
                 _lastQuickActionRefitBlocked == refitHoldBlockedNow &&
@@ -6002,6 +6042,7 @@ namespace TacSim.UI
             _lastQuickActionSeated = isSeatedAtHelm;
             _lastQuickActionUnderWay = isUnderWayNow;
             _lastQuickActionOnPad = onPadNow;
+            _lastQuickActionAtPort = atPortNow;
             _lastQuickActionHullWrecked = hullWreckedNow;
             _lastQuickActionDockingActive = dockingActiveNow;
             _lastQuickActionRefitBlocked = refitHoldBlockedNow;
@@ -6011,6 +6052,7 @@ namespace TacSim.UI
             _lastQuickActionDockedBeforeSurface = dockedStationBeforeSurfaceNow;
             _lastQuickActionStepAshoreReason = stepAshoreReasonNow;
             _lastQuickActionSecondaryTurnInKey = secondaryKeyNow;
+            _lastQuickActionArrival = arrivalNow;
             _lastQuickActionBerthLowSupplies = berthLowSuppliesNow;
             _lastQuickActionBerthLowFuel = berthLowFuelNow;
             _lastQuickActionBerthReady = berthReadyNow;
@@ -6051,7 +6093,8 @@ namespace TacSim.UI
                 (!string.Equals(questPort.PortId, TacSimQuestJournal.InferStationPortFromRoomEntry(roomOrModeKey), StringComparison.OrdinalIgnoreCase) ||
                  (QuestJournal.TryGetActiveTradeNeed(out var questGoods) && questGoods.WantsSell && questGoods.QuestTitle == questPort.QuestTitle &&
                   (_boundTradeState?.GetHoldCommodityQuantity(questGoods.CommoditySlug) ?? 0) < questGoods.TargetQuantity));
-            bool questWantsMining = QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var activeMining) && !activeMining.MineDone;
+            // Not while the next step of the tour waits elsewhere.
+            bool questWantsMining = activeQuest != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var activeMining) && !activeMining.MineDone;
 
             if (isSeatedAtHelm)
             {
@@ -6075,6 +6118,9 @@ namespace TacSim.UI
                     AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                 else if (hasStepAshoreNow)
                     AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
+                else if (atPortNow)
+                    AddQuickBtn(interiorSellCrNow > 0 ? $"Step Ashore — Sell ~{interiorSellCrNow}cr" : "Step Ashore",
+                        () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: interiorSellCrNow > 0 ? QuickActionTone.Ready : QuickActionTone.Default);
                 if (!isUnderWay)
                 {
                     AddQuickBtn(
@@ -6396,6 +6442,8 @@ namespace TacSim.UI
                     AddQuickBtn("OOC Portal (ooc)", () => OnCommandSubmitted?.Invoke("ooc"));
                     break;
             }
+            if (isShipDeck && arrivalNow.Length > 0 && !_quickSlotLabels.Exists(label => label.Contains("Ashore")))
+                AddQuickBtn("Step Ashore", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
             bool questAtDesk = !isShipDeck &&
                 _quickSlotLabels.FindIndex(firstRoomSlot, l => l.StartsWith("[Q]", StringComparison.Ordinal)) >= 0;
             SetQuestDeskRoom(questAtDesk ? roomOrModeKey : string.Empty);
@@ -6642,13 +6690,13 @@ namespace TacSim.UI
             _tradePanel.transform.SetAsLastSibling();
             if (_tradeHeaderText != null && !string.IsNullOrEmpty(header))
                 _tradeHeaderText.text = header;
-            _lastListingsSignature = null;
+            ShowBoard(ExchangeListingFilter.All);
             _presetPressedFor = null;
             if (!openSailingTab && _boundTradeState != null && QuestJournal != null &&
                 QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var qNeed, out _) &&
                 qNeed.WantsBuy && qNeed.TargetQuantity > 0)
             {
-                SelectCustomTradeQuantity(QuestQuantityHere(qNeed));
+                SelectCustomTradeQuantity(Mathf.Max(1, QuestQuantityHere(qNeed)));
             }
             SwitchTradeTab(openSailingTab);
             RefreshTradeTerminal();
@@ -6668,12 +6716,10 @@ namespace TacSim.UI
             _tradePanel.transform.SetAsLastSibling();
             if (_tradeHeaderText != null && !string.IsNullOrEmpty(vendorHeader))
                 _tradeHeaderText.text = vendorHeader;
-            _lastListingsSignature = null;
             _presetPressedFor = null;
             if (suggestedQty > 0)
                 SelectCustomTradeQuantity(suggestedQty);
-            ResetExchangeSearchFilters(rebuild: false);
-            SelectExchangeListingFilter(defaultFilter);
+            ShowBoard(defaultFilter);
             SwitchTradeTab(sailingTab: false);
             RefreshTradeTerminal();
             if (_listingsScrollRect != null)
@@ -6852,9 +6898,17 @@ namespace TacSim.UI
                 _listingsScrollRect.verticalNormalizedPosition = 1f;
         }
 
+        /// <summary>The board as it opens: one side of it or all, and nothing of an earlier search.</summary>
+        private void ShowBoard(ExchangeListingFilter side)
+        {
+            ResetExchangeSearchFilters(rebuild: false);
+            SelectExchangeListingFilter(side);
+        }
+
         public void SelectExchangeListingFilter(ExchangeListingFilter filter)
         {
             _exchangeListingFilter = filter;
+            if (!string.IsNullOrEmpty(_boundTradeState?.ActiveVenue)) _filteredVenue = _boundTradeState.ActiveVenue;
             RefreshExchangeFilterVisuals();
             _lastListingsSignature = null;
             if (_tradePanel != null && _tradePanel.activeSelf)
@@ -6990,9 +7044,26 @@ namespace TacSim.UI
                     : new Color(0.11f, 0.21f, 0.31f, 0.92f);
         }
 
-        private bool MatchesExchangeSearchAndQuickFilters(MarketListingRow row)
+        /// <summary>What the filter shows and what it hides, in words.</summary>
+        private string HiddenByFilterText(int asks, int bids)
         {
-            if (row == null || _boundTradeState == null) return false;
+            var only = new List<string>(3);
+            if (_exchangeListingFilter == ExchangeListingFilter.BuyAsks) only.Add("offers to buy");
+            if (_exchangeListingFilter == ExchangeListingFilter.SellBids) only.Add("bids you can sell to");
+            if (_exchangeOnlyInHold) only.Add("what is in your hold");
+            if (_exchangeOnlyProfitable) only.Add("what pays a profit");
+            if (_exchangeSearchQuery.Length > 0) only.Add($"what matches \"{_exchangeSearchQuery}\"");
+            var hidden = new List<string>(2);
+            if (asks > 0) hidden.Add($"{asks} {(asks == 1 ? "offer" : "offers")} to buy");
+            if (bids > 0) hidden.Add($"{bids} {(bids == 1 ? "bid" : "bids")} to sell to");
+            return $"Showing only {string.Join(" and ", only)}. {string.Join(" and ", hidden)} {(asks + bids == 1 ? "is" : "are")} hidden.";
+        }
+
+        /// <param name="ofTheQuest">Whether the open step of the quest trades this row. Then only a search and IN HOLD hide it.</param>
+        private bool PassesExchangeFilter(MarketListingRow row, bool ofTheQuest)
+        {
+            if (!ofTheQuest && _exchangeListingFilter != ExchangeListingFilter.All && row.IsWantedBid != (_exchangeListingFilter == ExchangeListingFilter.SellBids))
+                return false;
             if (!string.IsNullOrEmpty(_exchangeSearchQuery))
             {
                 string q = _exchangeSearchQuery;
@@ -7013,7 +7084,7 @@ namespace TacSim.UI
                     _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
                 if (held <= 0) return false;
             }
-            if (_exchangeOnlyProfitable)
+            if (_exchangeOnlyProfitable && !ofTheQuest)
             {
                 if (!row.IsWantedBid)
                 {
@@ -7058,9 +7129,11 @@ namespace TacSim.UI
         {
             if (_exchangeFilterLabels.Count >= 3)
             {
-                if (_exchangeFilterLabels[0] != null) _exchangeFilterLabels[0].text = $"ALL ({totalCount})";
-                if (_exchangeFilterLabels[1] != null) _exchangeFilterLabels[1].text = $"BUY ({askCount})";
-                if (_exchangeFilterLabels[2] != null) _exchangeFilterLabels[2].text = $"SELL ({bidCount})";
+                // There are pages that were not read.
+                string more = _boundTradeState.NextAfterListingId.HasValue ? "+" : string.Empty;
+                if (_exchangeFilterLabels[0] != null) _exchangeFilterLabels[0].text = $"ALL ({totalCount}{more})";
+                if (_exchangeFilterLabels[1] != null) _exchangeFilterLabels[1].text = $"BUY ({askCount}{more})";
+                if (_exchangeFilterLabels[2] != null) _exchangeFilterLabels[2].text = $"SELL ({bidCount}{more})";
             }
             if (_exchangeFilterLabels.Count >= 4 && _exchangeFilterLabels[3] != null)
             {
@@ -7725,25 +7798,30 @@ namespace TacSim.UI
                 _tradeCreditsText.text = $"CREDITS: {_boundTradeState.CreditsText}";
 
             QuestTradeNeed qNeed = default;
-            bool hasQuestNeed = QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out qNeed, out _);
+            List<QuestTradeNeed> qNeeds = null;
+            bool hasQuestNeed = QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out qNeed, out qNeeds);
             string qGaugeKind = string.Empty;
             int qCurQty = 0;
             int qTargetQty = 1;
             bool qReady = false;
+            string qTagShort = " [Q]";
             if (hasQuestNeed)
             {
                 qTargetQty = Mathf.Max(1, qNeed.TargetQuantity);
                 qCurQty = _boundTradeState.GetHoldCommodityQuantity(qNeed.CommoditySlug);
-                qReady = qCurQty >= qTargetQty;
+                bool qAboard = qCurQty >= qTargetQty;
+                bool qUnrecorded = qAboard && qNeed.IsPurchaseOpenIn(qNeeds);
+                qReady = qAboard && !qUnrecorded;
+                if (qAboard) qTagShort = qReady ? " [READY]" : " [ABOARD]";
                 qGaugeKind = string.Equals(qNeed.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase)
                     ? "propellant"
                     : (string.Equals(qNeed.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase)
                         ? "provisions"
                         : "cargo");
                 string unit = qGaugeKind == "propellant" ? "t" : (qGaugeKind == "provisions" ? "d" : "u");
-                string tag = qReady ? "[READY]" : "[QUEST]";
+                string tag = qReady ? "[READY]" : qUnrecorded ? "[ABOARD]" : "[QUEST]";
                 string itemLabel = qNeed.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
-                TradeStowageQuestSummarySnapshot = $"{tag} {itemLabel}: {qCurQty}/{qTargetQty} {unit}";
+                TradeStowageQuestSummarySnapshot = $"{tag} {itemLabel}: {qCurQty}/{qTargetQty} {unit}{(qUnrecorded ? ", not recorded yet" : string.Empty)}";
             }
             else
             {
@@ -7751,7 +7829,6 @@ namespace TacSim.UI
             }
 
             Color qHighlight = qReady ? new Color(0.26f, 0.90f, 0.58f) : new Color(0.98f, 0.80f, 0.22f);
-            string qTagShort = qReady ? " [READY]" : " [Q]";
 
             string massText = _boundTradeState.HoldMassText +
                 (qGaugeKind == "cargo" ? $"{qTagShort} {qCurQty}/{qTargetQty}" : string.Empty);
@@ -7801,22 +7878,15 @@ namespace TacSim.UI
             if (label != null) label.text = text;
         }
 
-        private int ComputeFreeUnitsForGood(GoodItemDef good)
+        /// <summary>Why a purchase of so many units cannot work, or nothing.</summary>
+        private string WhyNoPurchase(MarketListingRow ask, int quantity, long unitMinor)
         {
-            if (_boundTradeState == null) return 0;
-            if (good == null) return Mathf.Max(0, _boundTradeState.SelectedTradeQuantity);
-
-            if (good.Stowage == "stow.propellant")
-                return Mathf.Max(0, _boundTradeState.TankLimitTonnes - _boundTradeState.TankTonnes);
-            if (good.Stowage == "stow.provisions")
-                return Mathf.Max(0, _boundTradeState.StoresLimitCrewDays - _boundTradeState.StoresCrewDays);
-
-            int freeKg = Mathf.Max(0, (_boundTradeState.HoldMassLimitTonnes - _boundTradeState.HoldMassTonnes) * 1000);
-            int freeL = Mathf.Max(0, Mathf.RoundToInt((_boundTradeState.HoldVolumeLimitM3 - _boundTradeState.HoldVolumeM3) * 1000f));
-
-            int byMass = good.MassKgPerUnit > 0 ? freeKg / good.MassKgPerUnit : 999;
-            int byVol = good.VolumeLPerUnit > 0 ? freeL / good.VolumeLPerUnit : 999;
-            return Mathf.Max(0, Mathf.Min(byMass, byVol));
+            int? room = _boundTradeState.RoomFor(ask.GoodCode);
+            if (!(room < quantity)) return _boundTradeState.ShortText(unitMinor * quantity);
+            var good = _boundTradeState.FindGoodByNameOrCode(ask.GoodCode);
+            return room == 0 && good?.Stowage != "stow.propellant" && good?.Stowage != "stow.provisions"
+                ? "HOLD FULL"
+                : $"Room for {room} {TacSimFeedWords.UnitWord(good?.LedgerUnit)}";
         }
 
         private bool TriggerExchangeProfitLoadBuy()
@@ -7837,7 +7907,7 @@ namespace TacSim.UI
         /// <summary>Call it after the command, which asks for the board again.</summary>
         private void NoteTradeSent(string sends) => _boundTradeState?.NoteTradeSent(sends);
 
-        /// <summary>A sale goes out on one press, and once: until the board has been read again its button does nothing.</summary>
+        /// <summary>A sale goes out on one press, and once: until the board has been read again its button does nothing. The cargo window sells here too.</summary>
         private void Sell(MarketListingRow bid, int quantity, bool sellAll)
         {
             string sends = TacSimTradeAndShipState.SellCommandFor(bid, quantity, sellAll);
@@ -8024,7 +8094,7 @@ namespace TacSim.UI
             destCode = BoundPort ?? string.Empty;
             destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
             var passage = _boundTradeState?.Passages.To(destCode);
-            needFuelT = passage?.TankNeededT ?? 0;
+            needFuelT = passage != null ? _boundTradeState.FuelForVoyage(passage) ?? 0 : 0;
             needStoresD = passage?.StoresNeededDays ?? 0;
         }
 
@@ -8145,7 +8215,7 @@ namespace TacSim.UI
                 var tracked = QuestJournal.GetTrackedActiveQuest();
                 hasNeed = QuestJournal.TryGetOriginPortRestockNeed(tracked, out need);
             }
-            if (!hasNeed)
+            if (!hasNeed || QuestQuantityHere(need) <= 0)
                 return false;
             _listingRowQuantities.Clear();
             _presetPressedFor = null;
@@ -8210,8 +8280,10 @@ namespace TacSim.UI
                 var lot = _boundTradeState.CargoLots[cIdx];
                 if (lot == null) continue;
                 sb.Append("|H:").Append(lot.GoodId).Append('=').Append(lot.Quantity)
-                  .Append(':').Append(lot.UnitCostMinor ?? -1L);
+                  .Append(':').Append(lot.KnowsBidHere).Append(lot.BidHere?.ListingId).Append('/').Append(lot.BidHere?.UnitPriceMinor).Append('/').Append(lot.BidHere?.Quantity);
             }
+            foreach (var lot in _boundTradeState.CargoLots.Concat(_boundTradeState.SupplyLots))
+                sb.Append("|C:").Append(lot.GoodId).Append('=').Append(lot.UnitCostMinor?.ToString(CultureInfo.InvariantCulture) ?? _boundTradeState.NoCostWords(lot));
             sb.Append(_boundTradeState.IsShipDockedHere ? "|HERE" : "|AWAY");
             foreach (var lot in _boundTradeState.DeskStock)
                 if (lot != null) sb.Append("|D:").Append(lot.GoodId).Append('=').Append(lot.SellableQuantity);
@@ -8284,18 +8356,33 @@ namespace TacSim.UI
         {
             if (row == null || !need.MatchesListing(row) || _presetPressedFor == NeedKey(need)) return 0;
             if (row.IsWantedBid) return Mathf.Min(need.TargetQuantity, ComputeMaxStepperQuantity(row));
-            int free = ComputeFreeUnitsForGood(_boundTradeState.FindGoodByNameOrCode(row.GoodCode));
-            return Mathf.Min(need.StillNeeded(_boundTradeState), Mathf.Min(row.Quantity, free));
+            return Mathf.Min(need.StillNeeded(_boundTradeState), Mathf.Min(row.Quantity, _boundTradeState.RoomFor(row.GoodCode) ?? row.Quantity));
         }
 
         private static string NeedKey(QuestTradeNeed need) => $"{need.QuestTitle}|{need.CheckpointTitle}|{need.CommoditySlug}";
 
-        /// <summary>The quest's quantity on this board: what is still to be bought, or where only bids match, what is to be sold.</summary>
+        /// <summary>
+        /// The quest's quantity on this board: what is still to be bought, as far as there is room for it, or where only bids
+        /// match, what is to be sold. 0 when nothing fits, and when there is nothing to buy or sell for it here.
+        /// </summary>
         private int QuestQuantityHere(QuestTradeNeed need)
         {
             var rows = _boundTradeState.Listings.FindAll(need.MatchesListing);
             bool sells = rows.Count > 0 && rows.TrueForAll(row => row.IsWantedBid);
-            return Mathf.Max(1, sells ? need.TargetQuantity : need.StillNeeded(_boundTradeState));
+            if (sells) return need.TargetQuantity;
+            int left = LeftToBuy(need);
+            return Mathf.Min(left, _boundTradeState.RoomFor(need.CommoditySlug) ?? left);
+        }
+
+        private int LeftToBuy(QuestTradeNeed need) => need.WantsBuy ? need.StillNeeded(_boundTradeState) : 0;
+
+        private void DrawQuestQuantityButton(QuestTradeNeed need)
+        {
+            int quantity = QuestQuantityHere(need);
+            if (_exchangeQuestQtyBtnLbl != null) _exchangeQuestQtyBtnLbl.text = quantity > 0 ? $"SET QUEST QTY ({quantity})" : "NO ROOM";
+            if (_exchangeQuestQtyBtn == null) return;
+            _exchangeQuestQtyBtn.gameObject.SetActive(quantity > 0 || LeftToBuy(need) > 0);
+            _exchangeQuestQtyBtn.interactable = quantity > 0;
         }
 
         public void StepListingQuantityForTests(ulong listingId, int delta)
@@ -8325,10 +8412,8 @@ namespace TacSim.UI
             if (row == null || _boundTradeState == null) return 1;
             if (!row.IsWantedBid)
             {
-                var good = _boundTradeState.FindGoodByNameOrCode(row.GoodCode);
                 int maxUnits = row.Quantity > 0 ? row.Quantity : 1;
-                int freeUnits = ComputeFreeUnitsForGood(good);
-                if (freeUnits > 0) maxUnits = Mathf.Min(maxUnits, freeUnits);
+                if (_boundTradeState.RoomFor(row.GoodCode) is int room && room > 0) maxUnits = Mathf.Min(maxUnits, room);
                 long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
                 // Review B-199: 0 credits with a known balance clamps stepper max to 1 instead of full listing stock.
                 if (_boundTradeState.HasCreditBalance && unitMinor > 0)
@@ -8509,23 +8594,10 @@ namespace TacSim.UI
                 string unitWord = string.Equals(lot.Unit, "crew_day", StringComparison.OrdinalIgnoreCase) ? "d" : (string.IsNullOrEmpty(lot.Unit) ? "t" : lot.Unit);
                 string safeName = MushProtocol.EscapeUnityRichText((lot.Label ?? lot.GoodId).ToUpperInvariant());
                 string paidPart = !lot.UnitCostMinor.HasValue
-                    ? $"{lot.TotalMassKg / 1000.0:0.0}t · cost unknown"
+                    ? $"{lot.TotalMassKg / 1000.0:0.0}t · cost {_boundTradeState.NoCostWords(lot)}"
                     : lot.CostSource == "mined" ? "Mined" : $"Paid {lot.UnitCostMinor.Value / 100.0:0}cr";
 
-                // Find best funded local bid at this vendor/port so player can sell straight from their hold!
-                MarketListingRow matchingBid = null;
-                string wantCanon = TacSimTradeAndShipState.CanonicalGoodSlug(lot.GoodId);
-                for (int b = 0; b < _boundTradeState.Listings.Count; b++)
-                {
-                    var cand = _boundTradeState.Listings[b];
-                    if (cand == null || !cand.IsWantedBid || !cand.IsFunded || cand.Quantity <= 0) continue;
-                    string candCanon = TacSimTradeAndShipState.CanonicalGoodSlug(cand.GoodCode);
-                    if (string.IsNullOrEmpty(candCanon)) candCanon = TacSimTradeAndShipState.CanonicalGoodSlug(cand.ItemName);
-                    if (candCanon != wantCanon) continue;
-                    if (matchingBid == null || cand.UnitPriceMinor > matchingBid.UnitPriceMinor)
-                        matchingBid = cand;
-                }
-
+                var matchingBid = _boundTradeState.BestBidHere(lot);
                 string bidSuffix;
                 if (matchingBid != null)
                 {
@@ -8540,9 +8612,9 @@ namespace TacSim.UI
                         else if (netMinor < 0)
                             pnlPart = $" <color=#FF8877>(-{Math.Abs(netMinor) / 100.0:0}cr)</color>";
                     }
-                    bidSuffix = $" · <color=#FFCC66>Bid {matchingBid.UnitPriceMinor / 100.0:0}cr</color>{pnlPart}";
+                    bidSuffix = $" · <color=#FFCC66>Sells here: {MushProtocol.EscapeUnityRichText(matchingBid.UnitPriceText)}/{MushProtocol.EscapeUnityRichText(unitWord)}</color>{pnlPart}";
                 }
-                else if (!lot.IsSupply && _boundTradeState.TryGetBestBulletinBid(lot.GoodId, out var bestRemote, excludeCurrentPort: true, qty: lot.Quantity) &&
+                else if (!lot.IsSupply && _boundTradeState.TryGetBestBulletinBid(lot.GoodId, out var bestRemote, qty: lot.Quantity) &&
                          bestRemote.BestBidMinor.HasValue && bestRemote.BestBidMinor.Value > 0)
                 {
                     long remoteBidMinor = bestRemote.BestBidMinor.Value;
@@ -8565,24 +8637,26 @@ namespace TacSim.UI
                 if (sumSb.Length > 0) sumSb.Append(", ");
                 sumSb.Append(lot.GoodId).Append('=').Append(lot.Quantity);
 
-                if (matchingBid != null && _boundTradeState.IsShipDockedHere && !lot.IsSupply && lot.SellableQuantity > 0)
+                bool sells = matchingBid != null && _boundTradeState.IsShipDockedHere && !lot.IsSupply && lot.SellableQuantity > 0;
+                // Beside the buttons the words need more lines.
+                var height = slot.Root.GetComponent<LayoutElement>();
+                height.minHeight = height.preferredHeight = sells ? 68f : 52f;
+                if (sells)
                 {
                     SetRect(slot.InfoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(48f, 2f), new Vector2(-104f, -2f));
                     slot.SellOneButton.gameObject.SetActive(true);
                     slot.SellAllButton.gameObject.SetActive(true);
                     var capturedBid = matchingBid;
                     int sellAllQty = Mathf.Min(lot.SellableQuantity, matchingBid.Quantity);
-                    bool sellAllExact = sellAllQty >= lot.Quantity;
                     long sellAllGrossMinor = matchingBid.UnitPriceMinor * sellAllQty;
                     slot.SellOneLabel.text = $"SELL 1 (+{matchingBid.UnitPriceMinor / 100.0:0}cr)";
                     if (slot.SellAllLabel != null)
-                        slot.SellAllLabel.text = sellAllGrossMinor > 0
-                            ? $"SELL ALL (+{sellAllGrossMinor / 100.0:0}cr)"
-                            : "SELL ALL";
+                        slot.SellAllLabel.text = $"SELL {(sellAllQty >= lot.Quantity ? "ALL" : sellAllQty.ToString(CultureInfo.InvariantCulture))}{(sellAllGrossMinor > 0 ? $" (+{sellAllGrossMinor / 100.0:0}cr)" : string.Empty)}";
                     if (IsTradeOut(TacSimTradeAndShipState.SellCommandFor(capturedBid, 1, false))) slot.SellOneLabel.text = SentLabel;
-                    if (slot.SellAllLabel != null && IsTradeOut(TacSimTradeAndShipState.SellCommandFor(capturedBid, sellAllQty, sellAllExact))) slot.SellAllLabel.text = SentLabel;
+                    if (slot.SellAllLabel != null && IsTradeOut(TacSimTradeAndShipState.SellCommandFor(capturedBid, sellAllQty, true))) slot.SellAllLabel.text = SentLabel;
                     slot.OnSellOne = () => Sell(capturedBid, 1, false);
-                    slot.OnSellAll = () => Sell(capturedBid, sellAllQty, sellAllExact);
+                    // `=all` is all that the bid takes.
+                    slot.OnSellAll = () => Sell(capturedBid, sellAllQty, true);
                 }
                 else
                 {
@@ -8648,9 +8722,21 @@ namespace TacSim.UI
             btn.colors = colors;
         }
 
+        private bool IsBidForTheHold(MarketListingRow row) =>
+            row.IsWantedBid && row.IsFunded && row.Quantity > 0 &&
+            TacSimTradeAndShipState.UnitsOf(_boundTradeState.CargoLots, !string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName, lot => lot.Quantity) > 0;
+
         private void RebuildListingCards()
         {
             if (_listingsContentRoot == null || _boundTradeState == null) return;
+            // A filter is for the board where it was set.
+            string venue = _boundTradeState.ActiveVenue;
+            if (venue.Length > 0 && venue != _filteredVenue)
+            {
+                bool isOther = _filteredVenue.Length > 0;
+                _filteredVenue = venue;
+                if (isOther) ShowBoard(ExchangeListingFilter.All);
+            }
             string sig = BuildListingsSignature();
             if (sig == _lastListingsSignature)
                 return;
@@ -8672,6 +8758,15 @@ namespace TacSim.UI
                 !exPreQm.MineDone &&
                 QuestJournal.TryGetOriginPortRestockNeed(trackedExchangeQuest, out preExpRestock);
             bool allowRestockAsks = showSailJump || hasPreExpRestock;
+            bool IsOfTheQuest(MarketListingRow row) =>
+                hasQuestNeed ? questNeed.MatchesListing(row) || IsRestockAsk(row, showSailJump)
+                : hasRefitPrep ? !refitReadiness.Ready && IsRefitClearBid(row, refitReadiness)
+                : hasPreExpRestock && IsRestockAsk(row, true);
+            // A load for another port is not traded here, and a run that is sold as well as bought is bought where it is for sale.
+            bool questTradesHere = hasQuestNeed && !showSailJump && _boundTradeState.Listings.Exists(questNeed.MatchesListing);
+            bool questBuysHere = questTradesHere && _boundTradeState.Listings.Exists(row => !row.IsWantedBid && questNeed.MatchesListing(row));
+            bool IsShown(MarketListingRow row) =>
+                PassesExchangeFilter(row, IsOfTheQuest(row) && !(row.IsWantedBid && (showSailJump || questBuysHere)));
             bool hasRestockAskHere = false;
             if (allowRestockAsks)
             {
@@ -8719,8 +8814,6 @@ namespace TacSim.UI
                 _exchangeQuestBanner.SetActive(showBanner);
                 if (hasQuestNeed)
                 {
-                    if (_exchangeQuestQtyBtn != null)
-                        _exchangeQuestQtyBtn.gameObject.SetActive(true);
                     string verb = questNeed.WantsBuy && questNeed.WantsSell
                         ? "BUY / SELL"
                         : (questNeed.WantsSell ? "SELL" : "BUY");
@@ -8750,7 +8843,7 @@ namespace TacSim.UI
                                 extraPart = esb.ToString();
                             }
                         }
-                        if (showSailJump || TradeStowageQuestSummarySnapshot.StartsWith("[READY]", StringComparison.Ordinal))
+                        if ((showSailJump && !questNeed.IsPurchaseOpenIn(allQuestNeeds)) || TradeStowageQuestSummarySnapshot.StartsWith("[READY]", StringComparison.Ordinal))
                             exchangeBannerBg = new Color(0.06f, 0.24f, 0.16f, 0.96f);
                         bool hasListingMatch = false;
                         for (int mIdx = 0; mIdx < _boundTradeState.Listings.Count; mIdx++)
@@ -8819,10 +8912,14 @@ namespace TacSim.UI
                         string secPart = secondaryReadyQuest != null
                             ? $"  |  <color=#55EE99><b>[? READY HERE]</b> {MushProtocol.EscapeUnityRichText(secondaryReadyQuest.Title)}</color>"
                             : string.Empty;
-                        _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> {verb} <b>{questNeed.TargetQuantity}</b> × <b>{MushProtocol.EscapeUnityRichText(itemLabel)}</b>  <color=#BBD4E6>— {MushProtocol.EscapeUnityRichText(questNeed.QuestTitle)}</color>{holdPart}{extraPart}{haulPart}{stepSuffix}{secPart}";
+                        // What is in the way of the purchase takes the place of the rest: the strip has two lines.
+                        string inTheWay = questNeed.InTheWay(_boundTradeState);
+                        string rest = inTheWay.Length > 0
+                            ? $"  |  <color=#FFAA55>{MushProtocol.EscapeUnityRichText(inTheWay)}</color>"
+                            : $"  <color=#BBD4E6>— {MushProtocol.EscapeUnityRichText(questNeed.QuestTitle)}</color>{holdPart}{extraPart}{haulPart}{stepSuffix}{secPart}";
+                        _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> {verb} <b>{questNeed.TargetQuantity}</b> × <b>{MushProtocol.EscapeUnityRichText(itemLabel)}</b>{rest}";
                     }
-                    if (_exchangeQuestQtyBtnLbl != null)
-                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({QuestQuantityHere(questNeed)})";
+                    DrawQuestQuantityButton(questNeed);
                 }
                 else if (hasRefitPrep)
                 {
@@ -8879,10 +8976,7 @@ namespace TacSim.UI
                 }
                 else if (hasPreExpRestock)
                 {
-                    if (_exchangeQuestQtyBtn != null)
-                        _exchangeQuestQtyBtn.gameObject.SetActive(true);
-                    if (_exchangeQuestQtyBtnLbl != null)
-                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({QuestQuantityHere(preExpRestock)})";
+                    DrawQuestQuantityButton(preExpRestock);
                     if (_exchangeSailJumpBtn != null)
                         _exchangeSailJumpBtn.gameObject.SetActive(false);
                     if (_exchangeQuestBannerText != null)
@@ -9199,10 +9293,11 @@ namespace TacSim.UI
             if (_exchangeSellCargoBanner != null)
                 _exchangeSellCargoBanner.SetActive(_hasExchangeSellCargoOffer);
 
-            // Wave 171: Update fuel-safe profitable corridor cargo loader banner (suppressed during Step 2 Refit hold-clearing)
+            // Wave 171: Update fuel-safe profitable corridor cargo loader banner (suppressed during Step 2 Refit hold-clearing,
+            // and while the quest needs the hold for what it trades here)
             _hasExchangeProfitLoadPlan = false;
             _exchangeProfitLoadPlan = default;
-            if (!hasRefitPrep && _boundTradeState != null && _exchangeProfitLoadBanner != null)
+            if (!hasRefitPrep && !questTradesHere && _boundTradeState != null && _exchangeProfitLoadBanner != null)
             {
                 long reserveMinor = _boundTradeState.EstimateRouteSupplyReserveMinor(needFuelT, needStoresD);
 
@@ -9251,6 +9346,23 @@ namespace TacSim.UI
                 _exchangeProfitLoadBanner.SetActive(_hasExchangeProfitLoadPlan);
             if (_exchangeProfitLoopBtn != null)
                 _exchangeProfitLoopBtn.gameObject.SetActive(_hasExchangeProfitLoadPlan && _boundTradeState.Passages.CanClearFor(_exchangeProfitLoadPlan.DestinationPortId));
+
+            int hiddenAsks = 0;
+            int hiddenBids = 0;
+            if (_exchangeListingFilter != ExchangeListingFilter.Spreads)
+            {
+                hiddenAsks = _boundTradeState.Listings.Count(row => !row.IsWantedBid && !IsShown(row));
+                hiddenBids = _boundTradeState.Listings.Count(row => row.IsWantedBid && !IsShown(row));
+            }
+            _exchangeHiddenBanner.SetActive(hiddenAsks + hiddenBids > 0);
+            if (hiddenAsks + hiddenBids > 0)
+            {
+                _exchangeHiddenText.text = MushProtocol.EscapeUnityRichText(HiddenByFilterText(hiddenAsks, hiddenBids));
+                var hiddenRt = _exchangeHiddenBanner.GetComponent<RectTransform>();
+                hiddenRt.offsetMax = new Vector2(0f, bannerCursorTop);
+                hiddenRt.offsetMin = new Vector2(0f, bannerCursorTop - 32f);
+                bannerCursorTop -= 36f;
+            }
 
             if (_listingsViewportRect != null)
             {
@@ -9514,67 +9626,11 @@ namespace TacSim.UI
             }
 
             int count = totalListingCount;
-            List<MarketListingRow> orderedListings;
-            if (hasQuestNeed)
-            {
-                orderedListings = new List<MarketListingRow>(count);
-                var restListings = new List<MarketListingRow>(count);
-                for (int i = 0; i < count; i++)
-                {
-                    var candidate = _boundTradeState.Listings[i];
-                    if (questNeed.MatchesListing(candidate) || IsRestockAsk(candidate, showSailJump)) orderedListings.Add(candidate);
-                    else restListings.Add(candidate);
-                }
-                orderedListings.AddRange(restListings);
-            }
-            else if (hasRefitPrep && !refitReadiness.Ready)
-            {
-                orderedListings = new List<MarketListingRow>(count);
-                var restListings = new List<MarketListingRow>(count);
-                for (int i = 0; i < count; i++)
-                {
-                    var candidate = _boundTradeState.Listings[i];
-                    if (IsRefitClearBid(candidate, refitReadiness)) orderedListings.Add(candidate);
-                    else restListings.Add(candidate);
-                }
-                orderedListings.AddRange(restListings);
-            }
-            else if (hasPreExpRestock)
-            {
-                orderedListings = new List<MarketListingRow>(count);
-                var restListings = new List<MarketListingRow>(count);
-                for (int i = 0; i < count; i++)
-                {
-                    var candidate = _boundTradeState.Listings[i];
-                    if (IsRestockAsk(candidate, true)) orderedListings.Add(candidate);
-                    else restListings.Add(candidate);
-                }
-                orderedListings.AddRange(restListings);
-            }
-            else
-            {
-                orderedListings = _boundTradeState.Listings;
-            }
-
-            bool hasSearchOrQuickFilter = !string.IsNullOrEmpty(_exchangeSearchQuery) || _exchangeOnlyInHold || _exchangeOnlyProfitable;
-            List<MarketListingRow> visibleListings;
-            if (_exchangeListingFilter == ExchangeListingFilter.All && !hasSearchOrQuickFilter)
-            {
-                visibleListings = orderedListings;
-            }
-            else
-            {
-                bool filterBySide = _exchangeListingFilter != ExchangeListingFilter.All;
-                bool wantBids = _exchangeListingFilter == ExchangeListingFilter.SellBids;
-                visibleListings = new List<MarketListingRow>(orderedListings.Count);
-                for (int i = 0; i < orderedListings.Count; i++)
-                {
-                    var cand = orderedListings[i];
-                    if (filterBySide && cand.IsWantedBid != wantBids) continue;
-                    if (hasSearchOrQuickFilter && !MatchesExchangeSearchAndQuickFilters(cand)) continue;
-                    visibleListings.Add(cand);
-                }
-            }
+            // First the rows of the quest, then the bids for what is in the hold, and then the rest as the server sent it.
+            var visibleListings = _boundTradeState.Listings
+                .Where(IsShown)
+                .OrderBy(row => IsOfTheQuest(row) ? 0 : IsBidForTheHold(row) ? 1 : 2)
+                .ToList();
 
             int visibleCount = visibleListings.Count;
             VisibleExchangeListingCardCount = visibleCount;
@@ -9583,7 +9639,7 @@ namespace TacSim.UI
                 for (int i = 0; i < _listingCardPool.Count; i++)
                     _listingCardPool[i].Root.SetActive(false);
                 _loadMoreListingsRow.SetActive(false);
-                if (hasSearchOrQuickFilter)
+                if (_exchangeSearchQuery.Length > 0 || _exchangeOnlyInHold || _exchangeOnlyProfitable)
                 {
                     _emptyListingsText.text = $"No listings match the current search/filter ({totalListingCount} total at this desk) — clear the filter bar to show all.";
                 }
@@ -9639,9 +9695,9 @@ namespace TacSim.UI
                     _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
                     _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
 
-                int freeUnits = !row.IsWantedBid ? ComputeFreeUnitsForGood(good) : 0;
+                int? room = !row.IsWantedBid ? _boundTradeState.RoomFor(row.GoodCode) : null;
                 int buyQty = !row.IsWantedBid
-                    ? (useMaxMode ? Mathf.Min(row.Quantity, freeUnits) : Mathf.Min(row.Quantity, desiredQty))
+                    ? Mathf.Min(row.Quantity, useMaxMode ? room ?? row.Quantity : desiredQty)
                     : 0;
                 bool sellAll = row.IsWantedBid && useMaxMode;
                 int maxSellQty = row.IsWantedBid ? ComputeMaxStepperQuantity(row) : 0;
@@ -9687,14 +9743,11 @@ namespace TacSim.UI
                         askGuidance += $"  <color=#66EEAA>{MushProtocol.EscapeUnityRichText(marginHint)}</color>";
                     if (buyQty > 1 && _boundTradeState.TryComputeAskResaleProfit(venueForHint, row, buyQty, out long projProfitMinor, out _) && projProfitMinor > 0)
                         askGuidance += $"  <color=#66EEAA>[Est. +{projProfitMinor / 100.0:0}cr total]</color>";
-                    if (!string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                    if (room.HasValue)
                     {
-                        if (freeUnits >= 0)
-                        {
-                            askGuidance += buyQty > freeUnits
-                                ? $"  <color=#FFAA55>(Fits: {freeUnits} · Tight)</color>"
-                                : $"  <color=#88CCDD>(Fits: {freeUnits})</color>";
-                        }
+                        askGuidance += buyQty > room
+                            ? $"  <color=#FFAA55>(Fits: {room} · Tight)</color>"
+                            : $"  <color=#88CCDD>(Fits: {room})</color>";
                     }
                     if (unitMinor > 0 && buyQty > 0 && _boundTradeState.CreditsMinor >= 0 &&
                         !string.Equals(_boundTradeState.CreditsText, "— cr", StringComparison.Ordinal))
@@ -9739,7 +9792,9 @@ namespace TacSim.UI
 
                 if (!row.IsWantedBid)
                 {
-                    bool canBuy = row.Quantity > 0 && (!useMaxMode || freeUnits > 0) && buyQty > 0 && unitMinor > 0;
+                    bool canBuy = row.Quantity > 0 && buyQty > 0 && unitMinor > 0;
+                    string whyNot = canBuy ? WhyNoPurchase(row, buyQty, unitMinor) : string.Empty;
+                    if (whyNot.Length > 0) canBuy = false;
                     var capturedRow = row;
                     int capturedQty = buyQty;
                     bool capturedMaxFit = useMaxMode;
@@ -9750,7 +9805,7 @@ namespace TacSim.UI
                     string costSuffix = unitMinor > 0 ? $"\n({(unitMinor * (long)buyQty / 100.0):0}cr)" : string.Empty;
 
                     slot.ActionButtonLabel.text = !canBuy
-                        ? (row.QuantityUnknown || unitMinor <= 0 ? "UNKNOWN" : row.Quantity <= 0 ? "SOLD OUT" : "HOLD FULL")
+                        ? whyNot.Length > 0 ? whyNot : (row.QuantityUnknown || unitMinor <= 0 ? "UNKNOWN" : row.Quantity <= 0 ? "SOLD OUT" : "HOLD FULL")
                         : $"BUY {buyQty}{costSuffix}";
                     ApplyButtonNormalColor(slot.ActionButton, canBuy ? new Color(0.14f, 0.52f, 0.36f) : new Color(0.25f, 0.25f, 0.28f));
                     string buyCmd = canBuy ? _boundTradeState.FormatOneClickAtomicBuyCommand(row.ListingId, buyQty, unitMinor) : null;
@@ -10140,7 +10195,7 @@ namespace TacSim.UI
                             MushProtocol.EscapeUnityRichText(sailingUndockBlockedLabel));
                     }
                 }
-                else if (_boundTradeState.TryComputeRouteSupplyTopUps(passage.TankNeededT ?? 0, passage.StoresNeededDays ?? 0, destCode, out var sailTopUp))
+                else if (_boundTradeState.TryComputeRouteSupplyTopUps(_boundTradeState.FuelForVoyage(passage) ?? 0, passage.StoresNeededDays ?? 0, destCode, out var sailTopUp))
                 {
                     _hasSailingQuickTopUpPlan = true;
                     _sailingQuickTopUpPlan = sailTopUp;

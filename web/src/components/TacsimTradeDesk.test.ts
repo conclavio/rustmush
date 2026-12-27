@@ -269,21 +269,6 @@ it("opens the desk, the locker and the debts from the buttons of the exchange, a
   expect(server.commands).toEqual([]);
 });
 
-it("puts the next page under the first when it is asked for", async () => {
-  await open("trade");
-  const [listings, next] = [trade()["listings"] as Json[], trade()["next_after"]];
-  const count = listings.length;
-  const last = { ...listings[0]!, id: 3, vendor_name: "The last page" };
-  Object.assign(trade(), { listings: [last], next_after: null });
-  await press("Load More Listings");
-  await pass();
-  expect(server.asked).toEqual([{ feed: "port.trade", params: { after: next, sections: ["listings"] } }]);
-  const { asks, bids } = server.app.tacsim.trade;
-  expect(asks.length + bids.length).toBe(count + 1);
-  expect(text()).toContain("The last page");
-  expect(screen.queryByRole("button", { name: "Load More Listings" })).toBeNull();
-});
-
 it("asks for the berths while the player stands in the gallery, and for them again when a ship comes", async () => {
   server.deliver("hello", { proto: 1, server: "test", features: [], panels: ["port.trade"] });
   const atlas = { pack: "neighborhood.ceres_freeport", entry: "room.c05_berth_gallery", surface: "station" };
@@ -307,6 +292,8 @@ const sectionsAsked = (feed: string) =>
 
 it("shows a locker as open after it was opened, though no hint tells of it", async () => {
   finance()["my_listings"] = { ...list(ownListing({ id: 5 })), open_listing_count: 1, max_listings: 32 };
+  // The cargo of a ship on a Co-op charter stays aboard, and then this button is not here.
+  ((trade()["ship"] as Json)["stowage"] as Json)["stays_aboard"] = null;
   await open("trade");
   Object.assign(locker(), { open: true, vault_id: 77 });
   await press("Open Locker");
@@ -606,9 +593,6 @@ it("takes the fuel off the sky chart when the money for it is gone", async () =>
 it("reads the board of the port for the sky chart, and keeps none of another port", async () => {
   await open("trade");
   expect(server.app.tacsim.trade.asks.length).toBeGreaterThan(0);
-  await press("Load More Listings");
-  await pass();
-  expect(server.app.tacsim.tradePage).not.toBeNull();
   Object.assign(trade(), { venue: "stickney", port_name: "Stickney Yards", listings: [] });
   server.change("port.trade/ship");
   await pass();
