@@ -27,6 +27,7 @@ pub mod desk;
 mod detachment;
 pub mod exchange_desk;
 mod fit;
+mod full_hold;
 pub mod ground_tactics;
 pub mod helm;
 mod key_help;

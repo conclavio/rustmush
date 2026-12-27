@@ -2792,6 +2792,7 @@ impl TuiApp {
             self.port_feeds.show("Quarry", quarry.unwrap_or_default());
             self.port_feeds
                 .show("Drawer", self.port_walk.drawer_shows());
+            self.port_feeds.show("Quest", self.port_walk.quest_shows());
             self.port_feeds
                 .show("Voyage", self.port_walk.voyage_shows());
             let ports = self.passage_ports();
@@ -10686,13 +10687,23 @@ impl TuiApp {
                     })
             })
         });
-        render_quest_tracker_lines_full(
+        let mut lines = render_quest_tracker_lines_full(
             &self.quests_snap,
             self.quests_overlay.tracked_key.as_deref(),
             route_hop.as_ref(),
             stowage.as_ref(),
             cur_port,
-        )
+        );
+        // What stands in the way of the next step comes right behind it.
+        if let Some(words) = self.port_walk.quest_in_the_way() {
+            let next = lines
+                .iter()
+                .position(|line| line.to_string().starts_with("Next: "));
+            let bold = Style::new().add_modifier(Modifier::BOLD);
+            let words = Line::styled(words, bold.fg(Color::LightYellow));
+            lines.insert(next.map_or(0, |at| at + 1), words);
+        }
+        lines
     }
 
     fn pane_block(&self, spec: PaneSpec, focused: bool) -> Block<'static> {

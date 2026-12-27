@@ -521,11 +521,16 @@ fn an_act_in_the_desk_asks_for_the_board_behind_it_too() {
         let sections: Vec<Value> = trade.map(|r| r.params["sections"].clone()).collect();
         sections
     };
+    // The board behind it has a second page.
+    server.pass(ANSWERED);
+    board(&mut server);
     server.press(b"\r");
     server.pass(ANSWERED);
     assert_eq!(board(&mut server), [Value::Null; 0], "it is only armed");
     server.press(b"\r");
-    server.frames.get_mut("port.trade").unwrap()["listings"] = json!([]);
+    let trade = server.frames.get_mut("port.trade").unwrap();
+    trade["listings"] = json!([]);
+    trade["next_after"] = Value::Null;
     server.pass(ANSWERED);
     let shown = json!(["listings", "ship", "open_quotes"]);
     assert_eq!(board(&mut server), [shown]);

@@ -14,6 +14,8 @@ fn trade_tab(server: &mut RecordedServer) {
     server.press(CTRL_T);
     server.press(SHIFT_TAB);
     server.pass(ANSWERED);
+    // The board has a second page.
+    server.pass(ANSWERED);
     server.commands.clear();
     server.asked.clear();
 }
@@ -134,28 +136,31 @@ fn a_price_is_taken_up_when_it_comes_also_behind_another_tab() {
 #[test]
 fn the_next_page_goes_under_the_first_and_a_refresh_begins_anew() {
     let mut server = RecordedServer::new();
-    trade_tab(&mut server);
-    let first = frame(&mut server)["listings"].clone();
-    let mut row = first[0].clone();
+    let mut row = frame(&mut server)["listings"][0].clone();
     row["id"] = json!(3);
     row["good_label"] = json!("tungsten");
-    let trade = frame(&mut server);
-    trade["listings"] = json!([row]);
-    trade["next_after"] = Value::Null;
-    server.press(b">");
+    server.behind.push(row);
+    server.press(CTRL_T);
+    server.press(SHIFT_TAB);
     server.pass(ANSWERED);
-    assert_eq!(
-        asked(&mut server),
-        [json!({ "sections": ["listings"], "after": 9 })]
-    );
+    // The next page is on its way, and the rows stay where they are.
+    shows(&mut server, &["strategic ore", "/10+]"]);
+    hides(&mut server, &["(loading...)"]);
+    server.pass(ANSWERED);
+    server.asked.clear();
     server.press(b"kjjjjjjjjjj");
     shows(&mut server, &["tungsten", "[11/11]"]);
+    hides(&mut server, &[">:more"]);
 
-    frame(&mut server)["listings"] = first;
+    server.behind.clear();
     server.press(b"r");
     server.pass(ANSWERED);
+    shows(&mut server, &["tungsten"]);
+    server.pass(ANSWERED);
     let every = json!({ "sections": ["listings", "ship", "open_quotes"] });
-    assert_eq!(asked(&mut server), [every]);
+    let next = json!({ "sections": ["listings"], "after": 9 });
+    assert_eq!(asked(&mut server), [every, next]);
+    hides(&mut server, &["tungsten"]);
     shows(&mut server, &["/10]"]);
 }
 
@@ -182,6 +187,7 @@ fn another_room_asks_again_for_what_is_on_the_screen() {
     let trade = frame(&mut server);
     trade["venue"] = json!("stickney");
     trade["listings"] = json!([]);
+    trade["next_after"] = Value::Null;
     server.deliver(&room("#2"));
     server.pass(ANSWERED);
     assert_eq!(asked(&mut server).len(), 1);

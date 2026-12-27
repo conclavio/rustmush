@@ -1,0 +1,320 @@
+//! A pilot with a full hold of ore, on a charter, whose quest asks for sixty tonnes of metals (plan PT7).
+
+#![cfg(test)]
+
+use serde_json::{Value, json};
+
+use super::super::super::recorded_server::{ANSWERED, RecordedServer, sample};
+use super::*;
+
+const STAYS: &str = "Cargo on a Co-op charter is sold from the ship, so the Co-op gets its share. It cannot go into a locker.";
+const IN_THE_WAY: &str =
+    "No room: 25 t more to buy, 14 t free. Sell 51 t of metal ore here first (70.00cr/t).";
+
+fn need(sells: bool, room_entry: &str) -> QuestTradeNeed {
+    QuestTradeNeed {
+        quest_title: "Metals Down the Corridor".into(),
+        checkpoint_title: String::new(),
+        commodity_slug: "metals".into(),
+        target_quantity: 60,
+        wants_buy: true,
+        wants_sell: sells,
+        room_entry: room_entry.into(),
+        room_name: String::new(),
+    }
+}
+
+/// The real frame, with the hold of the plan: 35 t of metals and 51 t of ore.
+fn frame() -> Value {
+    let mut frame = sample("port_trade.json");
+    let hold = &mut frame["ship"]["stowage"];
+    let row = |good: &str, label: &str, qty: i64, bid: Value| {
+        let mut row = hold["items"][0].clone();
+        row["good"] = good.into();
+        row["label"] = label.into();
+        row["qty"] = qty.into();
+        row["movable_qty"] = qty.into();
+        row["total_mass_kg"] = (qty * 1_000).into();
+        row["bid_here"] = bid;
+        row
+    };
+    let bid = json!({ "listing": 1, "qty": 240, "unit_price_minor": 7_000, "net_unit_minor": 7_000, "price_text": "70.00cr" });
+    let items = json!([
+        row("metals", "metal concentrate", 35, Value::Null),
+        row("metal_ore", "metal ore, run-of-mine", 51, bid),
+    ]);
+    hold["items"] = items;
+    hold["cargo_kg"] = 86_000.into();
+    hold["cargo_l"] = 34_400.into();
+    hold["stays_aboard"] = STAYS.into();
+    frame
+}
+
+fn at_ceres(frame: &Value) -> PortWalkState {
+    let mut st = PortWalkState::new();
+    let _ = st.observe_port_trade(frame, Instant::now());
+    st.observe_quest_trade_needs(vec![need(false, "room.c07_exchange")]);
+    st
+}
+
+fn press(st: &mut PortWalkState, key: char) -> WalkKeyOutcome {
+    st.handle_key(Key::Char(key), false, false, &[], Instant::now())
+}
+
+fn drawn(st: &PortWalkState) -> String {
+    let backend = ratatui::backend::TestBackend::new(120, 34);
+    let mut term = ratatui::Terminal::new(backend).expect("terminal");
+    term.draw(|f| st.draw_modal_overlay(f, f.area(), true))
+        .expect("draw");
+    let buf = term.backend().buffer();
+    let row = |y| -> String { (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect() };
+    (0..buf.area.height).map(|y| row(y) + "\n").collect()
+}
+
+/// A page of listings: the ids that are a multiple of ten are bids for the ore, and the rest sell carbon ore.
+fn page(after: Option<i64>, ids: impl IntoIterator<Item = i64>, next: Option<i64>) -> Value {
+    let mut page =
+        json!({ "params": { "sections": ["listings"] }, "venue": "ceres", "next_after": next });
+    if let Some(after) = after {
+        page["params"]["after"] = after.into();
+    }
+    let row = |id: i64| {
+        let (side, good) = if id % 10 == 0 {
+            ("bid", "metal_ore")
+        } else {
+            ("ask", "carbon_ore")
+        };
+        json!({ "id": id, "side": side, "good": good, "good_label": good, "available_qty": 9, "funded": true, "unit_price_minor": 100 })
+    };
+    page["listings"] = ids.into_iter().map(row).collect();
+    page
+}
+
+fn ids(st: &PortWalkState) -> Vec<i64> {
+    let asks = st.asks.iter().map(|ask| ask.listing_id);
+    let mut ids: Vec<_> = asks
+        .chain(st.bids.iter().map(|bid| bid.listing_id))
+        .collect();
+    ids.sort_by_key(|id| std::cmp::Reverse(*id));
+    ids
+}
+
+#[test]
+fn the_open_board_reads_page_after_page_and_keeps_the_old_rows_until_then() {
+    let now = Instant::now();
+    let mut st = at_ceres(&frame());
+    let _ = st.observe_port_trade(&page(None, 180..=199, Some(180)), now);
+    assert_eq!(st.trade_page, None, "nobody looks at the board");
+    st.open_trade_subtab(0, &[], &mut Vec::new());
+    let mut see = |frame: Value| {
+        let _ = st.observe_port_trade(&frame, now);
+        (ids(&st), st.trade_page)
+    };
+    assert_eq!(see(page(None, 180..=199, Some(180))).1, Some(180));
+    assert_eq!(see(page(Some(180), 160..=179, Some(160))).1, Some(160));
+    let (whole, next) = see(page(Some(160), 150..=159, None));
+    assert_eq!((whole.len(), next), (50, None));
+
+    // A new first page: what is behind it is read again, one page after another, and 170 is sold.
+    let (ids, next) = see(page(None, 181..=200, Some(181)));
+    assert_eq!((ids.len(), next), (51, Some(181)));
+    let (ids, next) = see(page(
+        Some(181),
+        (161..=180).filter(|id| *id != 170),
+        Some(161),
+    ));
+    assert_eq!((ids.len(), next), (50, Some(161)));
+    assert!(!ids.contains(&170) && ids.contains(&150));
+}
+
+#[test]
+fn the_board_reads_a_hundred_by_itself_and_says_that_there_are_more() {
+    let now = Instant::now();
+    let mut st = at_ceres(&frame());
+    let _ = st.observe_port_trade(&page(None, [], None), now);
+    st.open_trade_subtab(0, &[], &mut Vec::new());
+    let _ = st.observe_port_trade(&page(None, 901..=999, Some(901)), now);
+    assert_eq!(st.trade_page, Some(901));
+    assert!(drawn(&st).contains("/90+]"), "{}", drawn(&st));
+    assert!(!drawn(&st).contains(">:more"), "it reads on");
+    let _ = st.observe_port_trade(&page(Some(901), 881..=900, Some(881)), now);
+    assert_eq!(st.trade_page, None);
+    assert!(drawn(&st).contains(">:more"));
+    let _ = press(&mut st, '>');
+    assert_eq!(st.trade_page, Some(881));
+    // No row stays old behind the hundred.
+    let _ = st.observe_port_trade(&page(None, 900..=999, Some(900)), now);
+    assert_eq!(ids(&st).len(), BOARD_READS);
+}
+
+#[test]
+fn bids_for_what_is_aboard_stand_first_and_the_cursor_stays_on_its_listing() {
+    let now = Instant::now();
+    let mut st = at_ceres(&frame());
+    st.open_trade_subtab(1, &[], &mut Vec::new());
+    let mut first = page(None, [40, 30, 20], Some(20));
+    for (row, good) in [(0, "volatiles"), (1, "propellant"), (2, "metal_ore")] {
+        first["listings"][row]["good"] = good.into();
+    }
+    let _ = st.observe_port_trade(&first, now);
+    assert_eq!(st.bids[0].listing_id, 20);
+    st.cursor_row = 1;
+    assert_eq!(st.bids[1].listing_id, 40);
+    let _ = st.observe_port_trade(&page(Some(20), [10], None), now);
+    let order: Vec<_> = st.bids.iter().map(|bid| bid.listing_id).collect();
+    assert_eq!(order, [20, 10, 40, 30]);
+    assert_eq!(st.cursor_row, 2, "still on 40");
+}
+
+#[test]
+fn a_purchase_that_cannot_work_is_not_sent_and_says_why() {
+    let mut st = at_ceres(&frame());
+    st.open_trade_subtab(0, &[], &mut Vec::new());
+    assert_eq!(st.asks[0].good_id, "metals", "the quest's row");
+    // The quest's key sets what fits.
+    let _ = press(&mut st, 'g');
+    assert_eq!(st.active_trade_qty_setting(), 14);
+    assert!(drawn(&st).contains(IN_THE_WAY), "{}", drawn(&st));
+    st.custom_trade_qty = Some(15);
+    assert!(drawn(&st).contains("Room for 14 t"), "{}", drawn(&st));
+    let _ = press(&mut st, 'b');
+    assert!(press(&mut st, 'b').commands.is_empty());
+    assert_eq!(
+        st.drawer_log.back().map(String::as_str),
+        Some("[BUY] Room for 14 t.")
+    );
+
+    // Fourteen fit, and the money pays for ten.
+    let mut poor = frame();
+    poor["balance_minor"] = 200_000.into();
+    let _ = st.observe_port_trade(&poor, Instant::now());
+    let _ = press(&mut st, 'g');
+    assert_eq!(st.active_trade_qty_setting(), 10);
+    st.custom_trade_qty = Some(14);
+    let _ = press(&mut st, 'b');
+    assert_eq!(
+        st.drawer_log.back().map(String::as_str),
+        Some("[BUY] Short 800 cr.")
+    );
+
+    // Fuel goes into the tank, however full the hold is.
+    let fuel = st.asks.iter().find(|ask| ask.good_id == "propellant");
+    let fuel = fuel.expect("the board sells fuel").clone();
+    assert_eq!(st.max_fit_for_ask(&fuel), Some(50));
+    assert_eq!(st.purchase_of(&fuel, 50).block(), None);
+}
+
+#[test]
+fn the_ore_sells_from_the_hold_and_the_locker_is_out_of_the_way() {
+    let mut st = at_ceres(&frame());
+    st.open_trade_subtab(2, &[], &mut Vec::new());
+    let text = drawn(&st);
+    assert!(text.contains("Sells here: 70.00cr/t"), "{text}");
+    assert!(
+        text.contains("Cargo on a Co-op charter is sold from the ship"),
+        "{text}"
+    );
+    assert!(!text.contains("+locker/open"), "{text}");
+    // The metals have no bid here, so nothing is sent, and the server's words say why they stay.
+    let _ = st.handle_key(Key::Enter, false, false, &[], Instant::now());
+    let said = st.drawer_log.back().cloned().unwrap_or_default();
+    assert_eq!(said, format!("[Locker] {STAYS}"));
+    st.cursor_row = 1;
+    assert_eq!(press(&mut st, 's').commands, ["+market/sell 1=all"]);
+    let entered = st.handle_key(Key::Enter, false, false, &[], Instant::now());
+    assert_eq!(entered.commands, ["+market/sell 1=all"]);
+
+    // An older server says neither.
+    let mut old = frame();
+    let hold = old["ship"]["stowage"].as_object_mut().expect("the hold");
+    hold.remove("stays_aboard");
+    for item in hold["items"].as_array_mut().expect("items") {
+        item.as_object_mut().expect("a row").remove("bid_here");
+    }
+    let mut st = at_ceres(&old);
+    st.open_trade_subtab(2, &[], &mut Vec::new());
+    let text = drawn(&st);
+    assert!(
+        text.contains("[Charter Locked]") && text.contains("Enter:move"),
+        "{text}"
+    );
+    assert!(press(&mut st, 's').commands.is_empty());
+    assert_eq!(st.trade_subtab, 1, "the key leads to the bids");
+}
+
+#[test]
+fn the_quest_tells_what_is_in_the_way_only_where_it_buys() {
+    let mut st = at_ceres(&frame());
+    let words = PortWalkState::quest_in_the_way;
+    assert_eq!(words(&st).as_deref(), Some(IN_THE_WAY));
+    assert_eq!(st.quest_shows().len(), 1);
+    // The delivery alone is left, and a part of it is sold.
+    let sold = |venue: &str, name: &str| {
+        let mut frame = frame();
+        frame["venue"] = venue.into();
+        frame["port_name"] = name.into();
+        frame["ship"]["port_name"] = name.into();
+        frame["ship"]["stowage"]["items"][0]["qty"] = 20.into();
+        frame["ship"]["stowage"]["cargo_kg"] = 99_000.into();
+        frame
+    };
+    st.observe_quest_trade_needs(vec![need(true, "room.p07_receiving")]);
+    let _ = st.observe_port_trade(&sold("ceres", "Ceres Freeport"), Instant::now());
+    assert!(
+        words(&st).is_some_and(|words| words.starts_with("No room: 40 t more to buy, 1 t free."))
+    );
+    let _ = st.observe_port_trade(&sold("stickney", "Stickney Yards"), Instant::now());
+    assert_eq!(words(&st), None);
+    assert_eq!(st.quest_shows().len(), 0);
+}
+
+/// The tracker asks for the hold and the board by itself, and says what is in the way behind the next step.
+#[test]
+fn the_quest_rail_says_what_is_in_the_way() {
+    let mut server = RecordedServer::new();
+    server.frames.insert(PORT_TRADE_FEED.to_owned(), {
+        let mut full = frame();
+        full["params"] = server.frames[PORT_TRADE_FEED]["params"].clone();
+        full
+    });
+    let step = json!({
+        "id": "buy_metals", "title": "Buy 60 tonnes of metals", "instructions": "", "room_entry": "room.c07_exchange",
+        "room_name": "Exchange Hall", "checked": false, "live_ready": false,
+        "objective": { "kind": "market_purchase", "mode": "", "commodity": "metals", "quantity": 60 },
+    });
+    let quest = json!({
+        "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", "title": "Metals Down the Corridor",
+        "next_step": "Buy metals", "checkpoints": [step],
+    });
+    let atlas = json!({ "pack": "neighborhood.ceres_freeport", "entry": "room.c07_exchange" });
+    server.deliver(&mush_proto::OutputEvent::Room(RoomView {
+        id: "#1".into(),
+        name: "Exchange Hall".to_owned(),
+        zone: None,
+        desc: "The trading floor.".into(),
+        contents: Vec::new(),
+        exits: Vec::new(),
+        ambient: [("atlas".into(), atlas)].into(),
+    }));
+    server.deliver(&mush_proto::OutputEvent::Panel {
+        feed: "tacsim.quests".into(),
+        kind: mush_proto::PanelFrameKind::Keyframe,
+        data: json!({ "schema": 1, "active": [quest], "available": [], "completed": [] }),
+    });
+    server.pass(ANSWERED);
+    server.pass(ANSWERED);
+    let screen = server.screen();
+    let (next, blocked) = (
+        screen.find("Next: Buy metals"),
+        screen.find("No room: 25 t"),
+    );
+    assert!(next.is_some() && next < blocked, "{screen}");
+    assert_eq!(
+        server
+            .asked
+            .iter()
+            .filter(|it| it.feed == PORT_TRADE_FEED)
+            .count(),
+        1
+    );
+}

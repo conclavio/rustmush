@@ -181,7 +181,12 @@ impl PortWalkState {
             _ => ("market_bulletins", self.bulletins.is_some()),
         };
         let page = self.trade_page.map(page_after);
-        let page = page.filter(|_| section == "listings");
+        // The open board reads on by itself, and says so only when a page does not come.
+        let comes = |page: &Params| {
+            let view = feeds.view(PORT_TRADE_FEED, section, page);
+            self.reads_on() && matches!(view, SectionView::Loading)
+        };
+        let page = page.filter(|page| section == "listings" && !comes(page));
         let views = [Some(&whole), page.as_ref()];
         let mut views = views
             .into_iter()
