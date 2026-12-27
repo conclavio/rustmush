@@ -5009,6 +5009,66 @@ fn one_bad_order_leaves_the_plan_as_it_was() {
     assert_eq!(orders(&rig.tw, hull), after);
 }
 
+/// **A plan whose first departure lacks fuel or stores says so** (tour of 2026-12-27), when it is checked
+/// and when it is filed, with the orders that would do. It is filed all the same. The line that it prints
+/// then sails. A ship that has enough hears nothing of it.
+#[test]
+fn a_plan_that_cannot_start_says_so_with_the_line_that_would() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    board(&mut rig, pilot, "Salt Moth");
+    const LACKS: &str = "As things stand she cannot leave for Stickney Yards: she lacks ";
+    const FILLS: &str = "buy propellant fill; buy provisions fill; ";
+    let (_, said) = draft(&mut rig, pilot, "check depart stickney; sell metals all");
+    assert!(said.contains("These can be filed together (2):"), "{said}");
+    assert!(said.contains(LACKS), "{said}");
+    let good = format!("{FILLS}depart stickney; sell metals all");
+    let line = format!("This buys it first: +ship/order file {good}");
+    assert!(said.contains(&line), "{said}");
+    // The fills go before the cargo, behind a sale that pays for them, and in the place of a buy that
+    // is too small.
+    let small =
+        "sell metals all; buy propellant 1; buy volatiles 4; depart stickney; sell volatiles all";
+    let (_, said) = draft(&mut rig, pilot, &format!("check {small}"));
+    let line = format!(
+        "+ship/order file sell metals all; {FILLS}buy volatiles 4; depart stickney; sell volatiles all"
+    );
+    assert!(said.contains(&line), "{said}");
+
+    let (frame, said) = draft(&mut rig, pilot, "file depart stickney; sell metals all");
+    assert_eq!(frame["filed"], true, "{frame}");
+    assert!(said.contains(LACKS), "{said}");
+    assert!(!said.contains("fires on the next tick"), "{said}");
+    let line = format!("To buy it first: +ship/order clear, then +ship/order file {good}");
+    assert!(said.contains(&line), "{said}");
+    // Behind other orders there is no such line: a clear would strike them too.
+    let _ = order(&mut rig, pilot, "clear");
+    let _ = order(&mut rig, pilot, "sell volatiles all");
+    let (_, said) = draft(&mut rig, pilot, "file depart stickney");
+    assert!(
+        said.contains(LACKS) && !said.contains("To buy it first"),
+        "{said}"
+    );
+
+    let _ = order(&mut rig, pilot, "clear");
+    let (_, said) = draft(&mut rig, pilot, &format!("file {good}"));
+    assert!(!said.contains("As things stand"), "{said}");
+    assert!(said.contains("fires on the next tick"), "{said}");
+    let filed = orders(&rig.tw, hull);
+    let depart = filed.orders[filed.orders.len() - 2].id;
+    disconnect(&mut rig.tw, pilot);
+    let _ = drive_until(&mut rig, 60, |rig| {
+        order_state(&rig.tw, hull, depart) == Some(OrderState::Done)
+    });
+    never_short(&rig, hull);
+
+    let (other, row) = chartered(&mut rig, "Other", 2, "Grey Tern");
+    provision(&mut rig, other, &row, "stickney", 930);
+    let (_, said) = draft(&mut rig, other, "check depart stickney");
+    assert!(!said.contains("As things stand"), "{said}");
+}
+
 /// A plan names the revision that it was made for, so a second press files nothing more.
 #[test]
 fn a_plan_is_not_filed_twice() {

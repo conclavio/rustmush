@@ -146,7 +146,8 @@ fn the_passage_query_agrees_with_the_departure() {
         let passage = feed_passage(&mut rig, pilot, ask)["passage"].clone();
         let short = passage["tank_short_t"].as_u64().expect("a figure");
         let burn = passage["burn_t"].as_u64().expect("a figure");
-        assert_eq!(short, burn.saturating_sub(tank), "{passage}");
+        assert_eq!(short > 0, burn > tank, "{passage}");
+        assert!(short >= burn.saturating_sub(tank), "{passage}");
         let fits = &passage["throttle_that_fits"]["throttle_permille"];
         assert_eq!(fits.is_u64(), who == "Short", "{passage}");
         if let Some(fits) = fits.as_u64() {
@@ -177,6 +178,44 @@ fn the_passage_query_agrees_with_the_departure() {
             held.contains(&(who, taken)),
             "{who} was never {taken}: {held:?}"
         );
+    }
+}
+
+/// **The fuel that she is short of is enough once it is aboard** (tour of 2026-12-27): it weighs too, so
+/// it is more than the burn is over the tank. A tonne less is refused. `+ship/plan` says the same.
+#[test]
+fn the_fuel_short_is_enough_when_it_is_bought() {
+    for (seed, throttle) in [(1, None), (2, Some(500))] {
+        let mut rig = stocked();
+        let (pilot, row) = chartered(&mut rig, "Pilot", seed);
+        let hold = hold_vault(&rig.tw, &row);
+        for (lot, good, qty) in [
+            (901, "industrial_parts", 20),
+            (902, "propellant", 6),
+            (903, "provisions", 111),
+        ] {
+            seed_pool(&mut rig, hold, good, qty, LotId(lot));
+        }
+        board(&mut rig, pilot);
+        let ask = serde_json::json!({ "to": "stickney", "throttle": throttle });
+        let typed = throttle.map_or_else(String::new, |t: u32| format!(" throttle={t}"));
+        let passage = feed_passage(&mut rig, pilot, ask.clone())["passage"].clone();
+        let figure = |key: &str| passage[key].as_u64().expect(key);
+        let short = figure("tank_short_t");
+        assert_eq!(figure("tank_needed_t"), 6 + short, "{passage}");
+        assert!(short > figure("burn_t") - 6, "{passage}");
+        let plan = run(&mut rig.tw, pilot, &format!("+ship/plan stickney{typed}"));
+        let said = format!("(tank 6 t; {short} t short, the weight of that fuel counted)");
+        assert!(plan.contains(&said), "{said}: {plan}");
+
+        seed_pool(&mut rig, hold, "propellant", short - 1, LotId(904));
+        let nearly = feed_passage(&mut rig, pilot, ask.clone())["passage"].clone();
+        assert_eq!(nearly["can_depart"], false, "{nearly}");
+        assert_eq!(nearly["tank_short_t"], 1, "{nearly}");
+        seed_pool(&mut rig, hold, "propellant", 1, LotId(905));
+        let enough = feed_passage(&mut rig, pilot, ask)["passage"].clone();
+        assert_eq!(enough["can_depart"], true, "{enough}");
+        assert_eq!(enough["tank_short_t"], 0, "{enough}");
     }
 }
 

@@ -19,6 +19,7 @@ use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::pack::RulesPack;
 use crate::port::board::{label_of, money};
 use crate::port::bulletin;
 use crate::port::chart::{CHART_RATE_LIMITED, ChartRateLimiter, PLAN_WINDOW_DAYS};
@@ -37,6 +38,7 @@ use crate::port_feed_wire::{
     Sections, disabled_frame, enabled_store, merged, open_port_frame, panel_reply,
     port_of_venue_word,
 };
+use crate::sky::Sky;
 use crate::space::duty;
 use crate::store::TacsimStore;
 use mush_core::panel_wire::decode_closed_params;
@@ -386,8 +388,17 @@ impl<'a> Voyage<'a> {
         };
         let burn = plan.map(|plan| plan.burn_t);
         let days = plan.map(|plan| u64::from(plan.crew_days));
-        let tank = needs(burn, home.map(|(_, home)| home.burn_t));
+        let as_loaded = needs(burn, home.map(|(_, home)| home.burn_t));
         let locker = needs(days, home.map(|(_, home)| u64::from(home.crew_days)));
+        // Fuel that is still to be bought weighs too, so buying `tank_short_t` is enough.
+        let tank = as_loaded.zip(locker).map(|needs| {
+            let readings = readings_of(self.ctx, self.view).unwrap_or_default();
+            let site = home.map(|(site, _)| (*site, &self.def.venue));
+            let plan = |lane: (&Sky, &RulesPack), basis: &Basis| {
+                voyage::plan_bound_on_sky(w, lane, basis, self.def, &self.bound)
+            };
+            voyage::tank_to_fill(w, &basis, &readings, plan, site, needs).unwrap_or(needs.0)
+        });
         let short = |needed: Option<u64>, aboard: u64| needed.map(|n| n.saturating_sub(aboard));
         let duty = plan.and_then(|plan| {
             let terms = duty::live_terms(w)?;

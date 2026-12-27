@@ -1668,6 +1668,8 @@ pub(crate) struct Basis {
     pub(crate) carried: Vec<crate::port::passage::CarriedRig>,
     /// The propellant pool, tonnes.
     pub(crate) tank: u64,
+    /// What of it is held for a haul aboard (doc 50b item 7).
+    pub(crate) held: u64,
     /// The provisions pool, crew-days.
     pub(crate) locker: u64,
     /// The IC second the plan departs at.
@@ -1800,6 +1802,9 @@ pub(crate) fn basis_with(
         payload,
         carried,
         tank: pool_of(Consumable::Propellant)?,
+        held: consumable_good(goods, Consumable::Propellant).map_or(0, |good| {
+            crate::port::executor::held_for_hauls(w, view.hull(), &good)
+        }),
         locker: pool_of(Consumable::Provisions)?,
         depart_ic: w.world_ic_now().at,
         policy: RoutePolicy::default(),
@@ -2063,6 +2068,84 @@ pub(crate) fn site_reserve(
     )
 }
 
+/// The site's routes for `from_venue` if it lists it, else its first listed routes key.
+fn home_routes<'s>(
+    site: &'s PortDef,
+    from_venue: &CanonicalId,
+) -> Result<&'s [CanonicalId], PlanError> {
+    site.routes
+        .get(from_venue)
+        .or_else(|| site.routes.values().next())
+        .map(Vec::as_slice)
+        .ok_or_else(|| PlanError::UnknownRoute {
+            route: "(none listed)".to_owned(),
+        })
+}
+
+/// **The tank that a passage takes when more fuel is to be bought for it**, and with `site` the leg home
+/// that is held back: what is bought weighs as well, so the figure is that of an order's `fill`
+/// ([`passage_targets`](crate::port::executor::passage_targets)). It can be more than the tank takes.
+/// `needs` is the burn and the crew-days for the ship as she is loaded: `None` when she has both, and
+/// when no `fill` can be worked out.
+pub(crate) fn tank_to_fill(
+    w: &World,
+    basis: &Basis,
+    readings: &[gauges::Reading],
+    plan: impl Fn((&Sky, &crate::pack::RulesPack), &Basis) -> Result<PassagePlan, PlanError>,
+    site: Option<(&PortDef, &CanonicalId)>,
+    needs: (u64, u64),
+) -> Option<u64> {
+    use crate::port::executor::{FillError, passage_targets};
+    if needs.0 <= basis.tank && needs.1 <= basis.locker {
+        return None;
+    }
+    let goods = w.module_state::<TacsimStore>()?.goods()?;
+    let pools_kg = basis
+        .tank
+        .checked_mul(consumable_kg(goods, Consumable::Propellant)?)?
+        .checked_add(
+            basis
+                .locker
+                .checked_mul(consumable_kg(goods, Consumable::Provisions)?)?,
+        )?;
+    let (sky, pack) = lane_sky_of(w, basis.version).ok()?;
+    let plan = |payload| {
+        let mut loaded = basis.clone();
+        loaded.payload = payload;
+        plan((&sky, pack), &loaded)
+    };
+    let home = |out: &PassagePlan, left_kg: u64| {
+        let (site, from) = site.ok_or(PlanError::Overflow)?;
+        crate::port::passage::home_reserve(
+            &sky,
+            pack,
+            home_routes(site, from)?,
+            &basis.spec.drive,
+            basis.spec.dry_kg,
+            left_kg,
+            basis.occupants,
+            basis.depart_ic.saturating_add(out.total_s),
+            PLAN_WINDOW_DAYS,
+        )
+    };
+    let filled = passage_targets(
+        goods,
+        readings,
+        // The cargo, the rigs and the souls: all of her load but the two pools.
+        (&BTreeMap::new(), basis.payload.checked_sub(pools_kg)?),
+        basis.held,
+        (0, 0),
+        plan,
+        site.is_some().then_some(&home),
+    );
+    let tank = match filled {
+        Ok(targets) => Some(targets.tank),
+        Err(FillError::TankTooSmall { need, .. }) => basis.tank.checked_add(need),
+        Err(_) => None,
+    };
+    tank.filter(|tank| *tank > basis.tank)
+}
+
 /// [`site_reserve`] over a sky and lane the caller built once ([`lane_sky_of`]; the SM.2
 /// fixer, SM2-FX-2): `lane` is `(sky, pack)` for the basis's latched version. `cargo_kg` is
 /// ore the leg home carries beyond what is aboard at the departure: 0 for the reserve the
@@ -2083,13 +2166,7 @@ pub(crate) fn site_reserve_on(
     cargo_kg: u64,
 ) -> Result<Reserve, PlanError> {
     let (sky, pack) = lane;
-    let routes = site
-        .routes
-        .get(from_venue)
-        .or_else(|| site.routes.values().next())
-        .ok_or_else(|| PlanError::UnknownRoute {
-            route: "(none listed)".to_owned(),
-        })?;
+    let routes = home_routes(site, from_venue)?;
     let goods = w
         .module_state::<TacsimStore>()
         .and_then(TacsimStore::goods)
@@ -2671,10 +2748,30 @@ fn plan_block(
             None => "Flip and burn.".to_owned(),
         },
     };
+    // The site that she is bound for, with the berth that she leaves from. Its leg home is held back.
+    let site = site_dest.as_ref().map(|(_, site)| (*site, &def.venue));
+    let reserve =
+        site.map(|(site, from)| site_reserve(w, basis, &plan, site, from, PLAN_WINDOW_DAYS));
+    let held_back = reserve.as_ref().and_then(|reserve| reserve.as_ref().ok());
+    let (home_t, home_days) = held_back.map_or((0, 0), |home| (home.burn_t, home.crew_days));
+    let needs = (
+        plan.burn_t.saturating_add(home_t),
+        u64::from(plan.crew_days).saturating_add(u64::from(home_days)),
+    );
+    let planned = |lane: (&Sky, &crate::pack::RulesPack), basis: &Basis| {
+        plan_on_sky(lane, basis, &dest.routes)
+    };
     let tank = if basis.tank >= plan.burn_t {
         format!("{} t left", basis.tank - plan.burn_t)
     } else {
-        format!("{} t short", plan.burn_t - basis.tank)
+        let home = held_back.map_or("", |_| " with the leg home");
+        match tank_to_fill(w, basis, &readings, planned, site, needs) {
+            Some(tank) => format!(
+                "{} t short{home}, the weight of that fuel counted",
+                tank.saturating_sub(basis.tank)
+            ),
+            None => format!("{} t short", plan.burn_t - basis.tank),
+        }
     };
     lines.push(format!(
         "Burn {} t (tank {} t; {tank}). {law_line}",
@@ -2697,8 +2794,7 @@ fn plan_block(
         matches!(berth_of(w, view.hull()), Berth::Docked { def, .. } if def.site.is_some());
     // The SM.2 fixer (the lead's item 2): for a site destination the hint counts the leg
     // home the filing holds back.
-    let site_hint = site_dest.as_ref().map(|(_, site)| (*site, &def.venue));
-    if let Some(hint) = throttle_hint(w, goods, basis, &readings, &dest.routes, on_pad, site_hint) {
+    if let Some(hint) = throttle_hint(w, goods, basis, &readings, &dest.routes, on_pad, site) {
         lines.push(hint);
     }
     // Doc 20 cut SM.2 (§1 beat 3): on a pad, the effective stores — the leg's own
@@ -2721,10 +2817,8 @@ fn plan_block(
     // holds back. A reserve that cannot be read costs this block its one line, never the
     // block: the Burn and Stores lines above stand (a refused lift reads as the filing
     // would refuse it).
-    if let Some((_, site)) = &site_dest
-        && let Berth::Docked { def: here, .. } = berth_of(w, view.hull())
-    {
-        match site_reserve(w, basis, &plan, site, &here.venue, PLAN_WINDOW_DAYS) {
+    if let Some(((site, from), reserve)) = site.zip(reserve) {
+        match reserve {
             Ok(reserve) => {
                 lines.push(
                     SITE_HOME
@@ -2733,8 +2827,7 @@ fn plan_block(
                         .replace("{days}", &reserve.crew_days.to_string())
                         .replace("{throttle}", &reserve.throttle.to_string()),
                 );
-                if let Some(line) =
-                    laden_home_line(ctx, view, basis, &plan, site, &here.venue, &dest.port)
+                if let Some(line) = laden_home_line(ctx, view, basis, &plan, site, from, &dest.port)
                 {
                     lines.push(line);
                 }
@@ -2860,7 +2953,7 @@ pub(crate) fn throttle_hint(
         ThrottleFit::Never(least, nearest) => match site {
             Some(_) if on_pad || !aboard => THROTTLE_NONE_SITE.to_owned(),
             None if !aboard => THROTTLE_NONE.to_owned(),
-            Some(_) | None => none_aboard(basis, site.is_some(), &nearest),
+            Some(_) | None => none_aboard(w, basis, readings, routes, site, &nearest),
         }
         .replace("{min}", &least.to_string())
         .replace("{pools}", pools)
@@ -2870,18 +2963,30 @@ pub(crate) fn throttle_hint(
 }
 
 /// [`THROTTLE_NONE_ABOARD`] but for its `{min}`: what the `nearest` reading needs and `basis` lacks.
-fn none_aboard(basis: &Basis, site: bool, (throttle, reading): &(u32, HintReading)) -> String {
-    let (burn, days) = reading_needs(reading);
+fn none_aboard(
+    w: &World,
+    basis: &Basis,
+    readings: &[gauges::Reading],
+    routes: &[CanonicalId],
+    site: Option<(&PortDef, &CanonicalId)>,
+    (throttle, reading): &(u32, HintReading),
+) -> String {
+    let needs = reading_needs(reading);
+    let mut at_it = basis.clone();
+    at_it.spec.drive.throttle_permille = *throttle;
+    let planned =
+        |lane: (&Sky, &crate::pack::RulesPack), basis: &Basis| plan_on_sky(lane, basis, routes);
+    let tank = tank_to_fill(w, &at_it, readings, planned, site, needs).unwrap_or(needs.0);
     let short = [
-        (burn.saturating_sub(basis.tank), "t of reaction mass"),
-        (days.saturating_sub(basis.locker), "crew-days of stores"),
+        (tank.saturating_sub(basis.tank), "t of reaction mass"),
+        (needs.1.saturating_sub(basis.locker), "crew-days of stores"),
     ];
     let missing: Vec<String> = short
         .iter()
         .filter(|(n, _)| *n > 0)
         .map(|(n, unit)| format!("{n} {unit}"))
         .collect();
-    let what = if site {
+    let what = if site.is_some() {
         "the passage and the leg home"
     } else {
         "this load"
@@ -3970,6 +4075,28 @@ pub(crate) fn bound_for(w: &World, def: &PortDef, word: &str) -> Result<Bound, D
     })
 }
 
+/// [`plan_bound`] over a sky and lane the caller built once ([`lane_sky_of`]).
+///
+/// # Errors
+///
+/// Any planner refusal.
+pub(crate) fn plan_bound_on_sky(
+    w: &World,
+    lane: (&Sky, &crate::pack::RulesPack),
+    basis: &Basis,
+    def: &PortDef,
+    bound: &Bound,
+) -> Result<PassagePlan, PlanError> {
+    let routes = &bound.dest.routes;
+    match &bound.body {
+        Some(body) => {
+            let asked = basis.spec.drive.throttle_permille != DEFAULT_THROTTLE_PERMILLE;
+            plan_space_undock_on(w, basis, &def.location, body, routes, asked)
+        }
+        None => plan_on_sky(lane, basis, routes),
+    }
+}
+
 /// **The passage to `bound` from `def`**, on `basis` with the captain's options applied.
 ///
 /// # Errors
@@ -3982,14 +4109,8 @@ pub(crate) fn plan_bound(
     def: &PortDef,
     bound: &Bound,
 ) -> Result<PassagePlan, DepartRefusal> {
-    let routes = &bound.dest.routes;
-    let plan = match &bound.body {
-        Some(body) => {
-            let asked = basis.spec.drive.throttle_permille != DEFAULT_THROTTLE_PERMILLE;
-            plan_space_undock_on(w, basis, &def.location, body, routes, asked)
-        }
-        None => plan_on(w, basis, routes),
-    };
+    let lane = lane_sky_of(w, basis.version);
+    let plan = lane.and_then(|(sky, pack)| plan_bound_on_sky(w, (&sky, pack), basis, def, bound));
     plan.map_err(|error| {
         let name = name_of(w, hull);
         plan_refusal(w, &name, error).unwrap_or_else(|error| {

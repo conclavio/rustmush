@@ -4689,3 +4689,30 @@ fn rounds_g11_a_check_in_with_no_marker_keeps_the_bubble_damage() {
         armour(&rig.tw)
     );
 }
+
+/// **A `fill` before a departure for a site needs what `+ship/plan` says she is short of**, with a rig
+/// in the bay: it weighs on the leg home too.
+#[test]
+fn a_fill_for_a_site_weighs_the_rig_on_the_leg_home() {
+    let mut rig = stocked();
+    let (pilot, row) = prospector(&mut rig, "Ann", 1, "Salt Moth");
+    let _ = lease_one(&mut rig, pilot);
+    load(&mut rig, &row, 0, 5, 120, 9_500);
+    board(&mut rig, pilot);
+    for order in ["buy propellant fill", "depart rheasilvia"] {
+        let _ = run(&mut rig.tw, pilot, &format!("+ship/order {order}"));
+    }
+    let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
+    let figure = |before: &str| -> u64 {
+        let rest = plan.split_once(before).expect(&plan).1;
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().expect(&plan)
+    };
+    let short = figure("(tank 5 t; ");
+    assert!(plan.contains(" t short with the leg home, "), "{plan}");
+    assert_eq!(
+        figure("would leave the passage to Rheasilvia Commons short; it needs "),
+        5 + short,
+        "{plan}"
+    );
+}

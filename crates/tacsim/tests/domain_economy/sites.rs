@@ -2129,9 +2129,9 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
     let lines: Vec<&str> = plan.lines().collect();
     assert!(
-        lines
-            .iter()
-            .any(|l| l.starts_with("Burn 1 t (tank 0 t; 1 t short). ")),
+        lines.iter().any(|l| l.starts_with(
+            "Burn 1 t (tank 0 t; 2 t short with the leg home, the weight of that fuel counted). "
+        )),
         "{plan}"
     );
     let home = SITE_HOME
@@ -2215,6 +2215,47 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
     let (out, queued) = command(&mut rig, pilot, "+ship/undock ahuna");
     assert!(out.contains("Clearance filed for Ahuna Flank"), "{out}");
     assert_eq!(queued.len(), 1);
+}
+
+/// **What `+ship/plan` says that she is short of is enough for the leg home too** (tour of 2026-12-27):
+/// a tonne less is refused, and that much leaves. The fuel to be bought weighs, so it is more than the
+/// two burns are over the tank.
+#[test]
+fn the_fuel_short_for_a_site_is_enough_when_it_is_bought() {
+    let mut rig = stocked_on(Roster::moving_sky());
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1);
+    load(&mut rig, &row, 0, 5, 120, 9_500);
+    board(&mut rig, pilot);
+    let vault = hold_vault(&rig.tw, &row);
+    // From where she lies the far site fits at its season, half a year on.
+    set_rate(&mut rig.tw, 1_000);
+    let start = ic_now(&rig.tw);
+    let _ = to_ic(&mut rig, start + 180 * 86_400);
+    let line = "rheasilvia throttle=457";
+    let plan = run(&mut rig.tw, pilot, &format!("+ship/plan {line}"));
+    let figure = |before: &str| -> u64 {
+        let rest = plan.split_once(before).expect(&plan).1;
+        rest.split(' ')
+            .next()
+            .and_then(|n| n.parse().ok())
+            .expect(&plan)
+    };
+    assert!(
+        plan.contains("t short with the leg home, the weight"),
+        "{plan}"
+    );
+    let (out, home) = (
+        figure("Burn "),
+        figure("Leg home from Rheasilvia Commons: burn "),
+    );
+    let short = figure("(tank 5 t; ");
+    assert!(short > out + home - 5, "{plan}");
+    seed_pool(&mut rig, vault, "propellant", short - 1, LotId(9_300));
+    let (said, queued) = command(&mut rig, pilot, &format!("+ship/undock {line}"));
+    assert!(queued.is_empty(), "{said}");
+    seed_pool(&mut rig, vault, "propellant", 1, LotId(9_301));
+    let (said, queued) = command(&mut rig, pilot, &format!("+ship/undock {line}"));
+    assert_eq!(queued.len(), 1, "{said}\n{plan}");
 }
 
 /// **The landing refusal's player sentence** (D-20-3; reviewer T8): at Ceres with a full tank
@@ -2359,7 +2400,7 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn ") && l.contains(" t short). ")),
+            .any(|l| l.starts_with("Burn ") && l.contains(" t short, ")),
         "{plan}"
     );
     let hint = lines

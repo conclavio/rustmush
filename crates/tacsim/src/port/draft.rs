@@ -25,10 +25,10 @@ use smol_str::SmolStr;
 
 use crate::definitions::GoodsTable;
 use crate::port::apply::{credit_scale, minor_of};
-use crate::port::board::{label_of, money};
+use crate::port::board::{label_of, money, unit_of};
 use crate::port::capacity::{self, Compartment};
 use crate::port::coop::{helm_of, name_of};
-use crate::port::executor::{self, HELD_NO_DEPART, Trade};
+use crate::port::executor::{self, DepartShort, HELD_NO_DEPART, Trade};
 use crate::port::orders::{
     self, MAX_ORDERS, ORDER_FIRES_NEXT, ORDERS_DARK, Orders, Qty, RunsAt, What,
 };
@@ -76,6 +76,16 @@ pub const DRAFT_SPENDS_MORE: &str =
     "The buys with a max= spend {most} at most. {n} without one pay what the board asks.";
 /// None has.
 pub const DRAFT_SPENDS_OPEN: &str = "The buys have no max=, so they pay what the board asks.";
+
+/// The first departure cannot leave as things stand: `{port}`, `{lacks}`.
+pub const DRAFT_SHORT: &str = "As things stand she cannot leave for {port}: she lacks {lacks}. The plan waits there until she has it.";
+/// It never can, at this load: `{port}`, `{why}`.
+pub const DRAFT_NEVER: &str = "As things stand she cannot leave for {port}: {why} +ship/plan says whether a lower throttle would do.";
+/// The same orders with the stores bought first: `{line}`.
+pub const DRAFT_WITH_FILL: &str = "This buys it first: +ship/order file {line}";
+/// The same, once the orders are filed: `{line}`.
+pub const DRAFT_WITH_FILL_AGAIN: &str =
+    "To buy it first: +ship/order clear, then +ship/order file {line}";
 
 /// A plan as it was typed.
 pub(crate) struct Asked<'a> {
@@ -493,6 +503,62 @@ fn send(ctx: &mut Ctx<'_>, data: Value, refused: bool) {
     );
 }
 
+/// **What the player is told when the plan's first departure is among `rows` and cannot leave as things
+/// stand**: what she lacks, and the same orders with it bought first. That line is left out where the
+/// port does not sell it, and for `filed` orders that others stand before.
+fn short_lines(
+    w: &World,
+    short: &DepartShort,
+    (rows, plan): (&[Row<'_>], &Orders),
+    filed: bool,
+) -> Vec<String> {
+    let of_port = |line: &str| line.replace("{port}", &short.port);
+    let lacks = match &short.lacks {
+        Ok(lacks) => lacks,
+        Err(why) => return vec![of_port(DRAFT_NEVER).replace("{why}", why)],
+    };
+    let (Some(goods), Some(depart)) = (
+        orders::goods_of(w),
+        rows.iter().position(|row| row.id == Some(short.id)),
+    ) else {
+        return Vec::new();
+    };
+    let told: Vec<String> = lacks
+        .iter()
+        .map(|(good, n)| format!("{n} {} of {}", unit_of(goods, good), label_of(goods, good)))
+        .collect();
+    let mut lines = vec![of_port(DRAFT_SHORT).replace("{lacks}", &told.join(" and "))];
+    let open = plan.orders.iter().filter(|o| orders::unfinished(o.state));
+    if !short.sold_here || filed && open.count() > rows.len() {
+        return lines;
+    }
+    // Before the first cargo, so that the port keeps the money back for it, and in the place of any buy
+    // that is too small.
+    let is_lacked = |good: &CanonicalId| lacks.iter().any(|(lacked, _)| lacked == good);
+    let mut line: Vec<String> = Vec::new();
+    let mut filled = false;
+    for (at, row) in rows.iter().enumerate() {
+        let bought = match &row.what {
+            Ok(What::Buy { good, .. }) => Some(good),
+            _ => None,
+        };
+        if !filled && (bought.is_some() || at == depart) {
+            line.extend(lacks.iter().map(|(good, _)| format!("buy {good} fill")));
+            filled = true;
+        }
+        if at > depart || !bought.is_some_and(is_lacked) {
+            line.push(row.text.to_owned());
+        }
+    }
+    let with_fill = if filed {
+        DRAFT_WITH_FILL_AGAIN
+    } else {
+        DRAFT_WITH_FILL
+    };
+    lines.push(with_fill.replace("{line}", &line.join("; ")));
+    lines
+}
+
 /// `order 4`, or `orders 4 to 9`: they are numbered without a gap.
 fn ids_text(rows: &[Row<'_>]) -> String {
     let id = |row: Option<&Row<'_>>| row.and_then(|row| row.id).unwrap_or_default();
@@ -571,10 +637,20 @@ pub(crate) fn draft_cmd(ctx: &mut Ctx<'_>, asked: &Asked<'_>) -> Result<(), CmdE
             }
         }
         said.extend(spend.line(ctx.w));
+        let short = hull_view(ctx.w, plan.hull)
+            .and_then(|view| executor::first_departure_short(ctx, &view, plan))
+            .filter(|short| draft.rows.iter().any(|row| row.id == Some(short.id)));
+        if let Some(short) = &short {
+            said.extend(short_lines(ctx.w, short, (&draft.rows, plan), asked.files));
+        }
+        let fires = |id: &u32| {
+            short.as_ref().is_none_or(|short| short.id != *id)
+                && orders::fires_next(ctx.w, plan, *id)
+        };
         let first = draft.rows.first().and_then(|row| row.id);
         if !asked.files {
             said.push(NOTHING_WRITTEN.to_owned());
-        } else if let Some(id) = first.filter(|id| orders::fires_next(ctx.w, plan, *id)) {
+        } else if let Some(id) = first.filter(fires) {
             said.push(ORDER_FIRES_NEXT.replace("{n}", &id.to_string()));
         }
     }
