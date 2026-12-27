@@ -19,7 +19,8 @@ public sealed record CompletedShot(
     string FilePath,
     MetaChunk Meta,
     SessionShotEntry Entry,
-    long TotalMs);
+    long TotalMs,
+    string? PictureWarning = null);
 
 /// <summary>
 /// End-to-end screenshot capture pipeline:
@@ -52,6 +53,7 @@ public static class CaptureOrchestrator
         await Task.WhenAll(memTask, visTask);
         var mem = memTask.Result;
         var vis = visTask.Result;
+        if (capture.Warning != null) mem.Warnings.Add(capture.Warning);
 
         int seq = store.ReserveNextSequence();
         var naming = ScreenshotNamer.Infer(seq, mem.Hud, vis.Vision);
@@ -142,9 +144,6 @@ public static class CaptureOrchestrator
         }
 
         byte[] annotatedPng = PngMetadataCodec.InjectItxtChunks(rawPng, chunksToWrite);
-        string outPath = Path.Combine(store.OutputDirectory, naming.FileName);
-        File.WriteAllBytes(outPath, annotatedPng);
-
         var entry = new SessionShotEntry
         {
             Sequence = seq,
@@ -166,9 +165,9 @@ public static class CaptureOrchestrator
             ChunksPresent = chunkNames
         };
 
-        store.RecordShot(entry);
+        string outPath = store.SaveShot(entry, annotatedPng);
         totalSw.Stop();
 
-        return new CompletedShot(outPath, metaChunk, entry, totalSw.ElapsedMilliseconds);
+        return new CompletedShot(outPath, metaChunk, entry, totalSw.ElapsedMilliseconds, capture.Warning);
     }
 }

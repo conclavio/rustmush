@@ -13,6 +13,9 @@ public sealed class WindowCaptureResult : IDisposable
     public required WindowCaptureInfo Info { get; init; }
     public required long ElapsedMs { get; init; }
 
+    /// <summary>What is not as usual about the picture, or null.</summary>
+    public string? Warning { get; init; }
+
     public void Dispose() => Bitmap.Dispose();
 }
 
@@ -48,22 +51,61 @@ public static class WindowCapture
         string WindowClass,
         string? ExecutablePath);
 
+    private const string ToolProcessName = "tacsim-shot";
+
+    /// <summary>
+    /// The game is the process with the configured name, or a window with the configured title (a
+    /// renamed build). This tool is never the game, although its name has "TacSim" in it.
+    /// </summary>
+    public static bool IsGame(int processId, string processName, string windowTitle, string processNameFilter, string titleFilter) =>
+        !IsThisTool(processId, processName) &&
+        (IsGameProcess(processName, processNameFilter) ||
+         (!string.IsNullOrEmpty(titleFilter) && windowTitle.Contains(titleFilter, StringComparison.OrdinalIgnoreCase)));
+
+    private static bool IsThisTool(int processId, string processName) =>
+        processId == Environment.ProcessId || processName.Equals(ToolProcessName, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsGameProcess(string processName, string filter)
+    {
+        filter = filter.Trim();
+        if (filter.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) filter = filter[..^4];
+        return processName.Equals(filter, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>True while the game or a window of this process is in front.</summary>
+    public static bool IsGameOrThisToolInFront(string processNameFilter, string titleFilter)
+    {
+        IntPtr hwnd = GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == Environment.ProcessId) return true;
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            return IsGame((int)pid, p.ProcessName, GetWindowTextString(hwnd), processNameFilter, titleFilter);
+        }
+        catch
+        {
+            return false; // The process ended meanwhile
+        }
+    }
+
     public static FoundTacSimWindow? FindTacSimWindow(string processNameFilter = "RustMUSH_TacSim", string titleFilter = "TacSim 3D")
     {
         EnsurePerMonitorDpiAwareness();
 
         var candidates = new List<(FoundTacSimWindow win, int score, long area)>();
         var matchingPids = new HashSet<int>();
+        var toolPids = new HashSet<int>();
 
         foreach (var proc in Process.GetProcesses())
         {
             try
             {
-                if (proc.ProcessName.Equals(processNameFilter, StringComparison.OrdinalIgnoreCase) ||
-                    proc.ProcessName.Contains("TacSim", StringComparison.OrdinalIgnoreCase))
-                {
+                if (IsThisTool(proc.Id, proc.ProcessName))
+                    toolPids.Add(proc.Id);
+                else if (IsGameProcess(proc.ProcessName, processNameFilter))
                     matchingPids.Add(proc.Id);
-                }
             }
             catch
             {
@@ -81,6 +123,8 @@ public static class WindowCapture
                 return true;
 
             GetWindowThreadProcessId(hwnd, out uint pid);
+            if (toolPids.Contains((int)pid))
+                return true;
             string title = GetWindowTextString(hwnd);
             string cls = GetClassNameString(hwnd);
 
@@ -162,13 +206,15 @@ public static class WindowCapture
         try { dpi = GetDpiForWindow(target.Handle); } catch { }
 
         string method = "PrintWindow";
+        string? warning = null;
         Bitmap? clientBmp = TryCaptureWithPrintWindow(target.Handle, ww, wh, ox, oy, cropW, cropH);
 
         if (clientBmp == null || IsNearlyAllBlack(clientBmp))
         {
-            clientBmp?.Dispose();
-            clientBmp = CaptureFromScreenDc(clientOrigin.X, clientOrigin.Y, cw, ch);
-            method = "ScreenBitBlt";
+            (clientBmp, method, warning) = ChooseFallback(
+                clientBmp,
+                gameInFront: GetForegroundWindow() == target.Handle,
+                () => CaptureFromScreenDc(clientOrigin.X, clientOrigin.Y, cw, ch));
         }
 
         sw.Stop();
@@ -176,6 +222,7 @@ public static class WindowCapture
         {
             Bitmap = clientBmp,
             ElapsedMs = sw.ElapsedMilliseconds,
+            Warning = warning,
             Info = new WindowCaptureInfo
             {
                 ProcessId = target.ProcessId,
@@ -189,6 +236,24 @@ public static class WindowCapture
                 ExecutablePath = target.ExecutablePath
             }
         };
+    }
+
+    /// <summary>
+    /// What to do when PrintWindow gave no picture or a black one. The screen is copied only while the
+    /// game is in front: otherwise the copy would show another program under the name of the game.
+    /// </summary>
+    public static (Bitmap Picture, string Method, string? Warning) ChooseFallback(Bitmap? printed, bool gameInFront, Func<Bitmap?> copyScreen)
+    {
+        if (gameInFront && copyScreen() is { } copy)
+        {
+            printed?.Dispose();
+            return (copy, "ScreenBitBlt", "The picture is a copy of the screen, because the window gave none or a black one. Windows on top of the game are in it.");
+        }
+        if (printed != null)
+            return (printed, "PrintWindow", "The picture is nearly black.");
+        throw new InvalidOperationException(gameInFront
+            ? "Windows gave no picture of the game window. Try again."
+            : "Windows gave no picture of the game window. Bring the game to the front and try again.");
     }
 
     private static Bitmap? TryCaptureWithPrintWindow(IntPtr hwnd, int ww, int wh, int ox, int oy, int cropW, int cropH)
@@ -216,22 +281,25 @@ public static class WindowCapture
         return cropped;
     }
 
-    private static Bitmap CaptureFromScreenDc(int screenX, int screenY, int width, int height)
+    private static Bitmap? CaptureFromScreenDc(int screenX, int screenY, int width, int height)
     {
         var bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        bool copied;
         using var g = Graphics.FromImage(bmp);
         IntPtr destHdc = g.GetHdc();
         IntPtr srcHdc = GetDC(IntPtr.Zero);
         try
         {
-            BitBlt(destHdc, 0, 0, width, height, srcHdc, screenX, screenY, SRCCOPY | CAPTUREBLT);
+            copied = BitBlt(destHdc, 0, 0, width, height, srcHdc, screenX, screenY, SRCCOPY | CAPTUREBLT);
         }
         finally
         {
             ReleaseDC(IntPtr.Zero, srcHdc);
             g.ReleaseHdc(destHdc);
         }
-        return bmp;
+        if (copied) return bmp;
+        bmp.Dispose();
+        return null;
     }
 
     private static unsafe bool IsNearlyAllBlack(Bitmap bmp)
@@ -291,6 +359,7 @@ public static class WindowCapture
 
     [DllImport("user32.dll")] private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
