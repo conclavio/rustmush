@@ -644,12 +644,40 @@ namespace TacSim.Tests
             return lot;
         }
 
+        /// <summary>The player's order of metals is in this state, and the hint of the orders says so.</summary>
+        private void OrderOfMetalsIs(string state)
+        {
+            Rows("my_orders", BookFeed.Order(30, state, 41, "metal concentrate", 820_000));
+            _server.Change("port.finance/my_orders");
+            Follow();
+        }
+
+        /// <summary>The purchase settles, and the server books what the metals cost a little later. Only the orders are told of.</summary>
+        private void MetalsSettle(int tonnes)
+        {
+            _server.Asked.Clear();
+            OrderOfMetalsIs("settled");
+            Frames(3);
+            Assert.IsFalse(_server.Asked.Any(ask => ask.Contains("ship")), "the cost is not booked yet: " + string.Join("\n", _server.Asked));
+            FullHoldFeed.Load(TradeFrame, 86, Mixed("metals", tonnes, tonnes * 20_000L));
+            TradeFrame["ship"]["stowage"]["items"][0]["cost_source"] = JsonNode.FromString("purchased");
+            Time.unscaledTime += 11f;
+            Frames(2);
+            StringAssert.Contains("Paid 200cr", Words("VendorHold_metals"));
+            _server.Asked.Clear();
+            Time.unscaledTime += 11f;
+            Frames(2);
+            CollectionAssert.IsEmpty(_server.Asked, "the cost is known");
+        }
+
         [Test]
         public void TheCostOfAPartOfTheGoodsIsNotTheirCost()
         {
+            Rows("my_orders", BookFeed.Order(30, "paid", 41, "metal concentrate", 820_000));
             OpenFullHold();
             // 35 t for 200 cr each are in the books, and 41 t came aboard since.
             Loads(86, Mixed("metals", 76, 700_000));
+            Frames(2);
             string row = Words("VendorHold_metals");
             StringAssert.Contains("cost not known yet", row);
             StringAssert.DoesNotContain("Paid", row);
@@ -663,21 +691,59 @@ namespace TacSim.Tests
             // As many as before came aboard: the sum divides evenly, and is as wrong.
             Loads(86, Mixed("metals", 70, 700_000));
             StringAssert.Contains("cost not known yet", Words("VendorHold_metals"));
+            MetalsSettle(70);
+        }
 
-            // Nothing tells that the purchase has settled, so the hold is read again after a while, and not all the time.
+        [Test]
+        public void TheCostOfAFirstPurchaseComesWhenItHasSettled()
+        {
+            OpenFullHold();
+            Loads(86, Metals(60));
             Frames(2);
+            StringAssert.Contains("cost unknown", Words("VendorHold_metals"));
+            OrderOfMetalsIs("paid");
+            Frames(1);
+            StringAssert.Contains("cost not known yet", Words("VendorHold_metals"));
+            // However long it takes, the hold is not read over and over.
             _server.Asked.Clear();
+            Time.unscaledTime += 300f;
             Frames(3);
             CollectionAssert.IsEmpty(_server.Asked);
-            FullHoldFeed.Load(TradeFrame, 86, Mixed("metals", 70, 1_400_000));
+            MetalsSettle(60);
+        }
+
+        [Test]
+        public void APurchaseThatSettledBehindAClosedWindowHasItsCostInTheNextOne()
+        {
+            OpenFullHold();
+            Loads(86, Metals(60));
+            CloseTrade();
+            FullHoldFeed.Load(TradeFrame, 86, Mixed("metals", 60, 1_200_000));
             TradeFrame["ship"]["stowage"]["items"][0]["cost_source"] = JsonNode.FromString("purchased");
-            Time.unscaledTime += 61f;
+            OpensPlainly();
             Frames(2);
-            Assert.AreEqual(1, _server.Asked.Count, string.Join("\n", _server.Asked));
             StringAssert.Contains("Paid 200cr", Words("VendorHold_metals"));
-            Time.unscaledTime += 61f;
+        }
+
+        [Test]
+        public void GoodsThatCameAnotherWayPromiseNoCost()
+        {
+            OpenFullHold();
+            // The stores of the last captain, and 10 days that were bought.
+            var supplies = JsonNode.NewArray();
+            supplies.Add(Mixed("provisions", 117, 5_000));
+            TradeFrame["ship"]["stowage"]["supplies"] = supplies;
+            Loads(86, Mixed("metals", 76, 700_000));
             Frames(2);
-            Assert.AreEqual(1, _server.Asked.Count, "the cost is known");
+            StringAssert.Contains("cost of a part unknown", Words("VendorHold_metals"));
+            StringAssert.Contains("cost of a part unknown", Words("VendorHold_provisions"));
+            _server.Asked.Clear();
+            for (int minute = 0; minute < 3; minute++)
+            {
+                Time.unscaledTime += 61f;
+                Frames(2);
+            }
+            CollectionAssert.IsEmpty(_server.Asked);
         }
 
         [Test]
@@ -687,7 +753,7 @@ namespace TacSim.Tests
             Loads(86, Mixed("metal_ore", 20, 60_000));
             StringAssert.Contains("Paid 30cr", Words("VendorHold_metal_ore"));
             Loads(86, Mixed("metal_ore", 21, 60_000));
-            StringAssert.Contains("cost not known yet", Words("VendorHold_metal_ore"));
+            StringAssert.Contains("cost of a part unknown", Words("VendorHold_metal_ore"));
         }
     }
 }

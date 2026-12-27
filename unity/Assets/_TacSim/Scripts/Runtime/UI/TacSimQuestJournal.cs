@@ -1464,7 +1464,7 @@ namespace TacSim.UI
                 ? "t"
                 : (need.CommoditySlug == "provisions" ? "d" : "u");
             // The goods come aboard before the payment settles, and the step is met only after that.
-            if (have >= target && need.WantsBuy && !need.WantsSell && IsSettling(need.CommoditySlug))
+            if (have >= target && need.WantsBuy && !need.WantsSell && TacSimMarketBooks.SettlingGoods(_orders.Data).Contains(need.CommoditySlug))
             {
                 badge = "Paid, settling...";
                 return true;
@@ -1503,9 +1503,6 @@ namespace TacSim.UI
             _orders = view;
             HandleBoundTradeStateChanged();
         }
-
-        private bool IsSettling(string good) => TacSimFeedWords.Rows(_orders.Data).Any(row =>
-            row.Str("state") == "paid" && QuestTradeNeed.NormalizeGoodSlug(row.Str("good")) == good);
 
         public static string InferStationPortFromRoomEntry(string roomEntry)
         {

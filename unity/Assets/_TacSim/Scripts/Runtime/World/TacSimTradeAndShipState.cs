@@ -69,16 +69,13 @@ namespace TacSim.World
         public bool KnowsBidHere;
 
         /// <summary>
-        /// Whether the cost is that of a part of these goods. A purchase is aboard some minutes before it settles, and until then
-        /// the server spreads what the older goods cost over all of them. It calls that `mixed`, as it does ore that was partly
-        /// bought and partly mined, whose average is right. There the total is the average times all.
+        /// Whether the cost is that of a part of these goods. The server spreads it over all of them while a purchase has yet to
+        /// settle, and for good when the rest came another way. It calls that `mixed`, as it does ore that was partly bought and
+        /// partly mined, whose average is right. There the total is the average times all.
         /// </summary>
         public bool IsCostOfPart =>
             CostSource == "mixed" &&
             !(QuestTradeNeed.NormalizeGoodSlug(GoodId).EndsWith("_ore", StringComparison.Ordinal) && TotalCostMinor == AvgCostMinor * Quantity);
-
-        /// <summary>What the client says for a cost that it has not: `unknown` or `not known yet`.</summary>
-        public string NoCostWords => IsCostOfPart ? "not known yet" : "unknown";
 
         /// <summary>
         /// What one unit cost its owner, as the server says it: 0 when they mined it, and null when the
@@ -5616,8 +5613,11 @@ namespace TacSim.World
         private bool _hasHydratedPortTradeBaseline;
         private bool _hasShipBaseline;
         private bool _askedAtArrival;
-        private const float CostsAgainSeconds = 60f;
-        private float _askCostsAt;
+        /// <summary>The server books the cost of a purchase within 5 seconds after it has settled.</summary>
+        private const float CostBookedSeconds = 10f;
+        /// <summary>The goods whose purchase settles, and when their cost can be read.</summary>
+        private readonly Dictionary<string, float> _costsDue = new Dictionary<string, float>(StringComparer.Ordinal);
+        private readonly PortFeedPane _ordersFeed = new PortFeedPane(TacSimMarketBooks.Feed, "my_orders");
 
         // The bars at the top and the buttons of a room show the money, the hold, and what a cargo brings here and at the
         // port that the ship is bound for. They are on every screen.
@@ -5718,6 +5718,7 @@ namespace TacSim.World
             _hasShipBaseline = false;
             _lastTradeDeltas.Clear();
             _feedRead.Clear();
+            _costsDue.Clear();
             _boardRead.Clear();
             _portRead = null;
             _knowsHoldMass = _knowsHoldVolume = _knowsTank = _knowsStores = false;
@@ -5734,6 +5735,7 @@ namespace TacSim.World
         {
             _feedStore = store;
             _barFeed.Follow(true, store);
+            AwaitCosts(store, desks);
             _deskFeed.Follow(desks, store);
             _berthFeed.Follow(gallery, store);
             Passages.Follow(store);
@@ -5744,17 +5746,43 @@ namespace TacSim.World
                 _askedAtArrival = true;
                 store?.Refresh("port.trade", "ship");
             }
-            // Nor does anything tell that a purchase has settled and its cost is known. So the hold is read again while it is looked at.
-            if (desks && Time.unscaledTime >= _askCostsAt && CargoLots.Exists(lot => lot.IsCostOfPart))
-            {
-                _askCostsAt = Time.unscaledTime + CostsAgainSeconds;
-                store?.Refresh("port.trade", "ship");
-            }
             if (board) ReadFurtherPages();
             if (desks) return;
             foreach (var page in _pages) page.Feed.Close();
             _pages.Clear();
         }
+
+        /// <summary>
+        /// A purchase is aboard some minutes before it settles and its cost is booked. The orders tell that it settles, and
+        /// nothing tells of the cost. So while a window shows goods without one, the hold is read again after that.
+        /// </summary>
+        private void AwaitCosts(PortFeedStore store, bool desks)
+        {
+            bool lacking = desks && (CargoLots.Exists(lot => !lot.UnitCostMinor.HasValue) || SupplyLots.Exists(lot => !lot.UnitCostMinor.HasValue));
+            // The purchase may have settled while no window was open.
+            if (lacking && !_deskFeed.IsShown) store?.Refresh("port.trade", "ship");
+            _ordersFeed.Follow(lacking, store);
+            bool news = false;
+            if (_ordersFeed.IsShown)
+            {
+                foreach (string good in TacSimMarketBooks.SettlingGoods(_ordersFeed.View("my_orders").Data))
+                {
+                    news |= !_costsDue.ContainsKey(good);
+                    _costsDue[good] = Time.unscaledTime + CostBookedSeconds;
+                }
+            }
+            if (_costsDue.Count == 0) return;
+            var booked = _costsDue.Where(due => Time.unscaledTime >= due.Value).Select(due => due.Key).ToList();
+            foreach (string good in booked) _costsDue.Remove(good);
+            if (booked.Count > 0) store?.Refresh("port.trade", "ship");
+            if (news) OnStateChanged?.Invoke();
+        }
+
+        /// <summary>What the client says for a cost that it has not. It says `yet` only when the cost will come.</summary>
+        public string NoCostWords(HoldCargoLot lot) =>
+            _costsDue.ContainsKey(QuestTradeNeed.NormalizeGoodSlug(lot.GoodId)) ? "not known yet"
+            : lot.IsCostOfPart ? "of a part unknown"
+            : "unknown";
 
         /// <summary>The client reads the board on by itself up to so many listings. After that the player asks for more.</summary>
         public const int BoardReadsUpTo = 100;

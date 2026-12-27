@@ -8243,9 +8243,10 @@ namespace TacSim.UI
                 var lot = _boundTradeState.CargoLots[cIdx];
                 if (lot == null) continue;
                 sb.Append("|H:").Append(lot.GoodId).Append('=').Append(lot.Quantity)
-                  .Append(':').Append(lot.UnitCostMinor ?? -1L)
                   .Append(':').Append(lot.KnowsBidHere).Append(lot.BidHere?.ListingId).Append('/').Append(lot.BidHere?.UnitPriceMinor).Append('/').Append(lot.BidHere?.Quantity);
             }
+            foreach (var lot in _boundTradeState.CargoLots.Concat(_boundTradeState.SupplyLots))
+                sb.Append("|C:").Append(lot.GoodId).Append('=').Append(lot.UnitCostMinor?.ToString(CultureInfo.InvariantCulture) ?? _boundTradeState.NoCostWords(lot));
             sb.Append(_boundTradeState.IsShipDockedHere ? "|HERE" : "|AWAY");
             foreach (var lot in _boundTradeState.DeskStock)
                 if (lot != null) sb.Append("|D:").Append(lot.GoodId).Append('=').Append(lot.SellableQuantity);
@@ -8556,7 +8557,7 @@ namespace TacSim.UI
                 string unitWord = string.Equals(lot.Unit, "crew_day", StringComparison.OrdinalIgnoreCase) ? "d" : (string.IsNullOrEmpty(lot.Unit) ? "t" : lot.Unit);
                 string safeName = MushProtocol.EscapeUnityRichText((lot.Label ?? lot.GoodId).ToUpperInvariant());
                 string paidPart = !lot.UnitCostMinor.HasValue
-                    ? $"{lot.TotalMassKg / 1000.0:0.0}t · cost {lot.NoCostWords}"
+                    ? $"{lot.TotalMassKg / 1000.0:0.0}t · cost {_boundTradeState.NoCostWords(lot)}"
                     : lot.CostSource == "mined" ? "Mined" : $"Paid {lot.UnitCostMinor.Value / 100.0:0}cr";
 
                 var matchingBid = _boundTradeState.BestBidHere(lot);
