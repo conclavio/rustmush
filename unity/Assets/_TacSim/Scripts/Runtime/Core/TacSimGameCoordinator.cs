@@ -5298,6 +5298,7 @@ namespace TacSim.Core
 
             if (cmd.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && cmd.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) _walkedFromTheGround = false;
             OnCommandDispatched?.Invoke(cmd);
+            Hud.QuestJournal?.NoteSent(cmd);
 
             if (_ws != null && _ws.IsConnected)
             {

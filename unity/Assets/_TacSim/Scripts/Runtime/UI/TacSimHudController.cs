@@ -4154,7 +4154,7 @@ namespace TacSim.UI
                 return;
             if (!string.IsNullOrEmpty(_roomQuestBannerKey))
                 QuestJournal.OpenQuestDialogByKey(_roomQuestBannerKey);
-            else if (QuestJournal.ActiveQuestCount == 0 && QuestJournal.TryGetNextGuidedOffer(out _))
+            else if (QuestJournal.TryGetNextGuidedOffer(out _))
             {
                 QuestJournal.SetOpen(true);
                 QuestJournal.SelectQuestSubTab("completed");
@@ -4246,7 +4246,7 @@ namespace TacSim.UI
                     _roomQuestBannerBtn.gameObject.SetActive(!_isCinematicHudActive);
                 }
             }
-            else if (activeCount == 0 && QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
+            else if (QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
             {
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
@@ -6063,7 +6063,8 @@ namespace TacSim.UI
                 (!string.Equals(questPort.PortId, TacSimQuestJournal.InferStationPortFromRoomEntry(roomOrModeKey), StringComparison.OrdinalIgnoreCase) ||
                  (QuestJournal.TryGetActiveTradeNeed(out var questGoods) && questGoods.WantsSell && questGoods.QuestTitle == questPort.QuestTitle &&
                   (_boundTradeState?.GetHoldCommodityQuantity(questGoods.CommoditySlug) ?? 0) < questGoods.TargetQuantity));
-            bool questWantsMining = QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var activeMining) && !activeMining.MineDone;
+            // Not while the next step of the tour waits elsewhere.
+            bool questWantsMining = activeQuest != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var activeMining) && !activeMining.MineDone;
 
             if (isSeatedAtHelm)
             {
@@ -6087,10 +6088,10 @@ namespace TacSim.UI
                     AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                 else if (hasStepAshoreNow)
                     AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
-                if (!isUnderWay)
                 else if (atPortNow)
                     AddQuickBtn(interiorSellCrNow > 0 ? $"Step Ashore — Sell ~{interiorSellCrNow}cr" : "Step Ashore",
                         () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: interiorSellCrNow > 0 ? QuickActionTone.Ready : QuickActionTone.Default);
+                if (!isUnderWay)
                 {
                     AddQuickBtn(
                         sailQ ? "[Q] Sailing Plan" : "Sailing Plan",
