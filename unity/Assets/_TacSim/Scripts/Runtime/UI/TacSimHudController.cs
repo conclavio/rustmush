@@ -7765,25 +7765,30 @@ namespace TacSim.UI
                 _tradeCreditsText.text = $"CREDITS: {_boundTradeState.CreditsText}";
 
             QuestTradeNeed qNeed = default;
-            bool hasQuestNeed = QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out qNeed, out _);
+            List<QuestTradeNeed> qNeeds = null;
+            bool hasQuestNeed = QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out qNeed, out qNeeds);
             string qGaugeKind = string.Empty;
             int qCurQty = 0;
             int qTargetQty = 1;
             bool qReady = false;
+            string qTagShort = " [Q]";
             if (hasQuestNeed)
             {
                 qTargetQty = Mathf.Max(1, qNeed.TargetQuantity);
                 qCurQty = _boundTradeState.GetHoldCommodityQuantity(qNeed.CommoditySlug);
-                qReady = qCurQty >= qTargetQty;
+                bool qAboard = qCurQty >= qTargetQty;
+                bool qUnrecorded = qAboard && qNeed.IsPurchaseOpenIn(qNeeds);
+                qReady = qAboard && !qUnrecorded;
+                if (qAboard) qTagShort = qReady ? " [READY]" : " [ABOARD]";
                 qGaugeKind = string.Equals(qNeed.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase)
                     ? "propellant"
                     : (string.Equals(qNeed.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase)
                         ? "provisions"
                         : "cargo");
                 string unit = qGaugeKind == "propellant" ? "t" : (qGaugeKind == "provisions" ? "d" : "u");
-                string tag = qReady ? "[READY]" : "[QUEST]";
+                string tag = qReady ? "[READY]" : qUnrecorded ? "[ABOARD]" : "[QUEST]";
                 string itemLabel = qNeed.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
-                TradeStowageQuestSummarySnapshot = $"{tag} {itemLabel}: {qCurQty}/{qTargetQty} {unit}";
+                TradeStowageQuestSummarySnapshot = $"{tag} {itemLabel}: {qCurQty}/{qTargetQty} {unit}{(qUnrecorded ? ", not recorded yet" : string.Empty)}";
             }
             else
             {
@@ -7791,7 +7796,6 @@ namespace TacSim.UI
             }
 
             Color qHighlight = qReady ? new Color(0.26f, 0.90f, 0.58f) : new Color(0.98f, 0.80f, 0.22f);
-            string qTagShort = qReady ? " [READY]" : " [Q]";
 
             string massText = _boundTradeState.HoldMassText +
                 (qGaugeKind == "cargo" ? $"{qTagShort} {qCurQty}/{qTargetQty}" : string.Empty);
@@ -8806,7 +8810,7 @@ namespace TacSim.UI
                                 extraPart = esb.ToString();
                             }
                         }
-                        if (showSailJump || TradeStowageQuestSummarySnapshot.StartsWith("[READY]", StringComparison.Ordinal))
+                        if ((showSailJump && !questNeed.IsPurchaseOpenIn(allQuestNeeds)) || TradeStowageQuestSummarySnapshot.StartsWith("[READY]", StringComparison.Ordinal))
                             exchangeBannerBg = new Color(0.06f, 0.24f, 0.16f, 0.96f);
                         bool hasListingMatch = false;
                         for (int mIdx = 0; mIdx < _boundTradeState.Listings.Count; mIdx++)

@@ -43,6 +43,16 @@ namespace TacSim.UI
             RoomName = roomName ?? string.Empty;
         }
 
+        /// <summary>
+        /// Whether the server has yet to record the purchase of this good, for which there is a step of its own among the open
+        /// ones. Until then the goods aboard never look like a step that is done.
+        /// </summary>
+        public bool IsPurchaseOpenIn(List<QuestTradeNeed> open)
+        {
+            string good = CommoditySlug;
+            return open.Exists(need => need.WantsBuy && !need.WantsSell && need.CommoditySlug == good);
+        }
+
         /// <summary>How much is left to buy, for purchases add up. Of a need that only sells, all of it.</summary>
         public int StillNeeded(TacSimTradeAndShipState trade) =>
             WantsBuy ? Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug)) : TargetQuantity;
@@ -281,7 +291,7 @@ namespace TacSim.UI
         public string FormatInlineSummary()
         {
             string supplies = Passage.Supplies.Length > 0 ? Passage.Supplies : $"Fuel {PropellantTonnes} t · Provisions {ProvisionsDays} d";
-            string cargo = $"{(CargoOk ? "✓" : "✗")} {CargoLabel} {CargoQty}/{CargoTarget}";
+            string cargo = $"{(CargoOk ? string.Empty : "✗ ")}{CargoLabel} {CargoQty}/{CargoTarget}";
             string load = !CargoRequired ? supplies : CargoOk ? $"{supplies} · {cargo}" : MissingWords(cargo, Passage);
             string time = Passage.Time.Length > 0 ? $" · {Passage.Time}" : string.Empty;
             return $"{Tag} {load}{time}{(Passage.Why.Length > 0 ? $" {Passage.Why}" : string.Empty)}";
@@ -1200,8 +1210,9 @@ namespace TacSim.UI
                     ? "d"
                     : "u";
             string label = need.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
-            ready = current >= target;
-            string holdTag = ready ? "[HOLD READY]" : "[HOLD]";
+            bool unrecorded = current >= target && need.IsPurchaseOpenIn(qNeeds);
+            ready = current >= target && !unrecorded;
+            string holdTag = ready ? "[HOLD READY]" : unrecorded ? "[ABOARD]" : "[HOLD]";
             var sb = new StringBuilder(96);
             sb.Append($"{holdTag} {label}: {current}/{target} {unit}");
             if (qNeeds.Count > 1)

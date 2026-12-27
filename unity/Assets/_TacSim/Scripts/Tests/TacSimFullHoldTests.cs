@@ -618,6 +618,19 @@ namespace TacSim.Tests
                     StringAssert.DoesNotContain("#55EE99", line);
             }
             LooksOpen(Journal.TrackerDetailSnapshot, 2);
+            // Nor do the lines about the ship, and what the board says of it.
+            StringAssert.Contains("<color=#FFDD44>[ABOARD] METALS: 76/60 u</color>", Journal.TrackerDetailSnapshot);
+            StringAssert.DoesNotContain("✓", Journal.TrackerDetailSnapshot);
+            Assert.IsTrue(Journal.TryGetSailingPreflightReadiness(Trade, out var sailing));
+            Assert.IsTrue(sailing.CargoRequired && sailing.CargoOk);
+            StringAssert.DoesNotContain("✓", sailing.FormatInlineSummary());
+            var amber = new Color(0.24f, 0.18f, 0.05f, 0.96f);
+            Color Strip() => Card("ExchangeQuestNeedBanner").GetComponent<Image>().color;
+            StringAssert.Contains("<color=#FFDD44>[ABOARD] METALS: 76/60 u, not recorded yet</color>", Words("ExchangeQuestNeedBanner"));
+            Assert.AreEqual(amber, Strip());
+            string Gauge() => _coord.Hud.GetComponentsInChildren<Text>(true).Select(text => text.text).Single(text => text != null && text.EndsWith("] 76/60"));
+            StringAssert.EndsWith(" [ABOARD] 76/60", Gauge());
+
             Journal.OpenQuestDialogByKey(Journal.LatestPanel.Active[0].Key);
             LooksOpen(Journal.DialogBodySnapshot, 2);
             Journal.SetOpen(true);
@@ -629,6 +642,11 @@ namespace TacSim.Tests
             quest["active"][0]["checkpoints"][0]["checked"] = JsonNode.FromBool(true);
             Journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(quest));
             StringAssert.Contains("<color=#55EE99>[✓]</color> Buy 60 tonnes", Journal.TrackerDetailSnapshot);
+            StringAssert.Contains("<color=#55EE99>[HOLD READY] METALS: 76/60 u</color>", Journal.TrackerDetailSnapshot);
+            _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
+            StringAssert.Contains("<color=#55EE99>[READY] METALS: 76/60 u</color>", Words("ExchangeQuestNeedBanner"));
+            Assert.AreNotEqual(amber, Strip());
+            StringAssert.EndsWith(" [READY] 76/60", Gauge());
             quest["active"][0]["checkpoints"][0]["checked"] = JsonNode.FromBool(false);
             quest["active"][0]["checkpoints"][0]["live_ready"] = JsonNode.FromBool(true);
             Journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(quest));

@@ -12258,7 +12258,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[READY TO LEAVE]", hud.SailingPreflightSummarySnapshot);
                 StringAssert.Contains("Fuel 14/1 t", hud.SailingPreflightSummarySnapshot);
                 StringAssert.Contains("Provisions 12/1 d", hud.SailingPreflightSummarySnapshot);
-                StringAssert.Contains("✓ metals 5/5", hud.SailingPreflightSummarySnapshot);
+                StringAssert.Contains(" · metals 5/5", hud.SailingPreflightSummarySnapshot);
             }
             finally
             {
@@ -13566,7 +13566,7 @@ namespace TacSim.Tests
                 }"));
                 StringAssert.Contains("[HOLD] PROPELLANT: 2/5 t | PROVISIONS 10/10d OK", hud.QuestJournal.TrackerDetailSnapshot);
 
-                // 2. Top off propellant to 5t -> reactively flips to [HOLD READY] without re-applying quest panel
+                // 2. Top off propellant to 5t -> reactively flips to [ABOARD] without re-applying quest panel
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -13580,7 +13580,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[HOLD READY]", hud.QuestJournal.TrackerDetailSnapshot);
+                StringAssert.Contains("[ABOARD]", hud.QuestJournal.TrackerDetailSnapshot);
                 StringAssert.Contains("PROPELLANT 5/5t OK", hud.QuestJournal.TrackerDetailSnapshot);
 
                 // 3. Switch tracked quest to Step 2 refit with stores still loaded -> [READY] (stores & tank stay aboard); with cargo -> [REFIT CHECK]
