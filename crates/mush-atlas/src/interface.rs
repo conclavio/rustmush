@@ -4,8 +4,8 @@
 //! for the asker exactly as their own command would be.
 
 use mush_core::{
-    AbilityCall, Ctx, InterfaceAbility, InterfaceAbilityProvider, InterfaceError, InterfaceReply,
-    ObjId, World,
+    AbilityCall, Ctx, Flags, InterfaceAbility, InterfaceAbilityProvider, InterfaceError,
+    InterfaceReply, ObjId, World,
 };
 use serde_json::{Value, json};
 use smol_str::SmolStr;
@@ -54,6 +54,21 @@ fn state<'a>(ctx: &'a Ctx<'_>) -> Result<&'a AtlasState, InterfaceError> {
 
 fn here_of(w: &World, who: ObjId) -> Option<ObjId> {
     w.get(who).and_then(|o| o.location)
+}
+
+/// Whether `who` is hidden from nobody who stands with `asker`: neither they nor their room is dark,
+/// no hook says that they hide, and the room is not opaque, seen from another one.
+fn in_plain_sight(ctx: &Ctx<'_>, asker: ObjId, who: ObjId) -> bool {
+    let dark = |id: ObjId, flags: Flags| ctx.w.get(id).is_none_or(|o| o.flags.intersects(flags));
+    let Some(room) = here_of(ctx.w, who) else {
+        return false;
+    };
+    let shut = if here_of(ctx.w, asker) == Some(room) {
+        Flags::DARK
+    } else {
+        Flags::DARK | Flags::OPAQUE
+    };
+    !dark(who, Flags::DARK) && !dark(room, shut) && !ctx.is_concealed(who)
 }
 
 /// The receptionist: the lot's layout and who is around.
@@ -127,7 +142,12 @@ impl InterfaceAbilityProvider for AtlasInterface {
                         None => "You are nowhere the atlas knows.".to_string(),
                     }));
                 };
-                let lines = prose_lines(crate::view::neighborhood(st, ctx.w, asker, nb, staff));
+                // A player's answer is said aloud, so it names nobody whom a listener may not see.
+                let shown = |who: ObjId| {
+                    ctx.can_perceive(asker, who) && (staff || in_plain_sight(ctx, asker, who))
+                };
+                let lines = crate::view::neighborhood(st, ctx.w, asker, nb, staff, &shown);
+                let lines = prose_lines(lines);
                 let lines: Vec<String> = lines.into_iter().take(MAX_DESCRIBE_LINES).collect();
                 if staff {
                     // Staff views may include restricted rooms and hidden connections;
@@ -142,7 +162,8 @@ impl InterfaceAbilityProvider for AtlasInterface {
                 let Some(room) = here_of(ctx.w, asker) else {
                     return Err(InterfaceError::Refused("You are nowhere.".to_string()));
                 };
-                let names = crate::view::occupants(ctx.w, room, asker);
+                let names =
+                    crate::view::occupants(ctx.w, room, asker, |who| ctx.can_perceive(asker, who));
                 let others: Vec<String> = names
                     .into_iter()
                     .filter(|n| !n.ends_with("(you)"))
