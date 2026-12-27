@@ -1,0 +1,584 @@
+using System.Drawing;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using TacSimShot.Models;
+using TacSimShot.Png;
+
+namespace TacSimShot.App;
+
+/// <summary>
+/// Right-hand dark-mode tabbed metadata inspector reading live embedded PNG iTXt chunks:
+/// Overview (with editable Title &amp; Design Note persisted directly into the PNG),
+/// Client Panels browser (tacsim.panels), HUD State (tacsim.hud), Vision &amp; OCR (tacsim.vision),
+/// and Raw PNG Chunks (with export).
+/// </summary>
+public sealed class MetadataInspectorControl : UserControl
+{
+    private readonly List<Button> _tabButtons = new();
+    private readonly List<Panel> _tabPages = new();
+    private int _activeTabIndex;
+
+    // Overview controls
+    private readonly TextBox _txtTitle;
+    private readonly TextBox _txtDesignNote;
+    private readonly Button _btnSaveNote;
+    private readonly Label _lblSaveStatus;
+    private readonly RichTextBox _rtbOverview;
+
+    // Panels browser controls
+    private readonly TextBox _txtPanelFilter;
+    private readonly ListBox _lstPanelKeys;
+    private readonly RichTextBox _rtbPanelJson;
+    private readonly Button _btnCopyPanel;
+
+    // HUD, Vision, Raw Chunks controls
+    private readonly RichTextBox _rtbHud;
+    private readonly RichTextBox _rtbVision;
+    private readonly ListBox _lstChunks;
+    private readonly RichTextBox _rtbRawChunk;
+    private readonly Button _btnExportChunks;
+
+    private string? _currentPngPath;
+    private SessionShotEntry? _currentEntry;
+    private Dictionary<string, PngTextChunk> _chunks = new();
+    private readonly List<(string Key, string Label, string JsonText)> _panelEntries = new();
+
+    public event Action<int, string, string?>? AnnotationSaveRequested;
+    public event Action<string>? ExportChunksRequested;
+
+    public MetadataInspectorControl()
+    {
+        BackColor = DarkTheme.Surface;
+        ForeColor = DarkTheme.Text;
+        Font = DarkTheme.UiFont;
+        Dock = DockStyle.Fill;
+
+        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        // Sleek dark-mode segmented tab header (no white WinForms TabControl chrome!)
+        var tabBar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 5,
+            RowCount = 1,
+            BackColor = DarkTheme.Bg,
+            Padding = new Padding(6, 6, 6, 6)
+        };
+        for (int i = 0; i < 5; i++)
+            tabBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
+
+        string[] tabLabels = ["Overview", "Panels", "HUD", "Vision", "Chunks"];
+        for (int i = 0; i < tabLabels.Length; i++)
+        {
+            int idx = i;
+            var btn = new Button
+            {
+                Text = tabLabels[i],
+                UseMnemonic = false,
+                Dock = DockStyle.Fill,
+                FlatStyle = FlatStyle.Flat,
+                Font = DarkTheme.SmallBold,
+                Height = 32,
+                Margin = new Padding(2, 0, 2, 0),
+                Cursor = Cursors.Hand
+            };
+            btn.FlatAppearance.BorderSize = 1;
+            btn.Click += (_, _) => SelectTab(idx);
+            _tabButtons.Add(btn);
+            tabBar.Controls.Add(btn, i, 0);
+        }
+
+        var pageHost = new Panel { Dock = DockStyle.Fill, BackColor = DarkTheme.Surface };
+
+        // --- TAB 0: Overview ---
+        var tabOverview = CreatePagePanel();
+        var ovLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+        ovLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        ovLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        ovLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        ovLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        ovLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var lblTitleHdr = new Label { Text = "SHOT TITLE", ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
+        _txtTitle = DarkTheme.MakeTextBox("Inferred screenshot title");
+        _txtTitle.Dock = DockStyle.Fill;
+        _txtTitle.Margin = new Padding(0, 0, 0, 10);
+
+        var noteHeaderRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 4) };
+        noteHeaderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        noteHeaderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var lblNoteHdr = new Label { Text = "DESIGN NOTE (saved in PNG tacsim.meta)", ForeColor = DarkTheme.Accent, Font = DarkTheme.SmallBold, AutoSize = true, Anchor = AnchorStyles.Left };
+        _lblSaveStatus = new Label { Text = string.Empty, ForeColor = DarkTheme.Success, Font = DarkTheme.SmallBold, AutoSize = true, Anchor = AnchorStyles.Right };
+        noteHeaderRow.Controls.Add(lblNoteHdr, 0, 0);
+        noteHeaderRow.Controls.Add(_lblSaveStatus, 1, 0);
+
+        var noteBoxRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 0, 0, 10) };
+        _txtDesignNote = DarkTheme.MakeTextBox("Jot design critique, clutter notes, or redesign goals...");
+        _txtDesignNote.Multiline = true;
+        _txtDesignNote.Height = 76;
+        _txtDesignNote.Dock = DockStyle.Fill;
+        _txtDesignNote.ScrollBars = ScrollBars.Vertical;
+
+        var saveBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+        _btnSaveNote = DarkTheme.MakeButton("Save Title & Note to PNG", primary: true);
+        _btnSaveNote.Enabled = false;
+        _btnSaveNote.Click += (_, _) =>
+        {
+            if (_currentEntry == null) return;
+            AnnotationSaveRequested?.Invoke(_currentEntry.Sequence, _txtTitle.Text.Trim(), _txtDesignNote.Text.Trim());
+            _lblSaveStatus.Text = "Saved!";
+        };
+        saveBar.Controls.Add(_btnSaveNote);
+        noteBoxRow.Controls.Add(_txtDesignNote, 0, 0);
+        noteBoxRow.Controls.Add(saveBar, 0, 1);
+
+        _rtbOverview = MakeCodeBox(DarkTheme.UiFont, wordWrap: true);
+
+        ovLayout.Controls.Add(lblTitleHdr, 0, 0);
+        ovLayout.Controls.Add(_txtTitle, 0, 1);
+        ovLayout.Controls.Add(noteHeaderRow, 0, 2);
+        ovLayout.Controls.Add(noteBoxRow, 0, 3);
+        ovLayout.Controls.Add(_rtbOverview, 0, 4);
+        tabOverview.Controls.Add(ovLayout);
+
+        // --- TAB 1: Client Panels (tacsim.panels) ---
+        var tabPanels = CreatePagePanel();
+        var panelSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            BackColor = DarkTheme.Border
+        };
+        panelSplit.Panel1.BackColor = DarkTheme.Surface;
+        panelSplit.Panel2.BackColor = DarkTheme.Surface;
+        bool panelSplitSized = false;
+        panelSplit.Layout += (_, _) =>
+        {
+            if (!panelSplitSized && panelSplit.Height > 200)
+            {
+                panelSplitSized = true;
+                panelSplit.SplitterDistance = Math.Clamp(230, 90, panelSplit.Height - 100);
+            }
+        };
+
+        var panelTop = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
+        panelTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        panelTop.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        panelTop.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panelTop.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        _txtPanelFilter = DarkTheme.MakeTextBox("Filter panels (quests, room, trade, sky, marks)...");
+        _txtPanelFilter.Dock = DockStyle.Fill;
+        _txtPanelFilter.Margin = new Padding(0, 2, 6, 6);
+        _txtPanelFilter.TextChanged += (_, _) => PopulatePanelList();
+
+        _btnCopyPanel = DarkTheme.MakeButton("Copy JSON");
+        _btnCopyPanel.Margin = new Padding(0, 0, 0, 6);
+        _btnCopyPanel.Click += (_, _) =>
+        {
+            if (_rtbPanelJson != null && !string.IsNullOrEmpty(_rtbPanelJson.Text))
+                Clipboard.SetText(_rtbPanelJson.Text);
+        };
+
+        _lstPanelKeys = new ListBox
+        {
+            Dock = DockStyle.Fill,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = DarkTheme.MonoFont,
+            IntegralHeight = false
+        };
+        _lstPanelKeys.SelectedIndexChanged += (_, _) => ShowSelectedPanelJson();
+
+        panelTop.Controls.Add(_txtPanelFilter, 0, 0);
+        panelTop.Controls.Add(_btnCopyPanel, 1, 0);
+        panelTop.Controls.Add(_lstPanelKeys, 0, 1);
+        panelTop.SetColumnSpan(_lstPanelKeys, 2);
+        panelSplit.Panel1.Controls.Add(panelTop);
+
+        _rtbPanelJson = MakeCodeBox(DarkTheme.MonoFont, wordWrap: false);
+        panelSplit.Panel2.Controls.Add(_rtbPanelJson);
+        tabPanels.Controls.Add(panelSplit);
+
+        // --- TAB 2: HUD State ---
+        var tabHud = CreatePagePanel();
+        _rtbHud = MakeCodeBox(DarkTheme.MonoFont, wordWrap: false);
+        tabHud.Controls.Add(_rtbHud);
+
+        // --- TAB 3: Vision & OCR ---
+        var tabVision = CreatePagePanel();
+        _rtbVision = MakeCodeBox(DarkTheme.MonoFont, wordWrap: true);
+        tabVision.Controls.Add(_rtbVision);
+
+        // --- TAB 4: Raw PNG Chunks ---
+        var tabChunks = CreatePagePanel();
+        var chunkSplit = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            BackColor = DarkTheme.Border
+        };
+        chunkSplit.Panel1.BackColor = DarkTheme.Surface;
+        chunkSplit.Panel2.BackColor = DarkTheme.Surface;
+        bool chunkSplitSized = false;
+        chunkSplit.Layout += (_, _) =>
+        {
+            if (!chunkSplitSized && chunkSplit.Height > 200)
+            {
+                chunkSplitSized = true;
+                chunkSplit.SplitterDistance = Math.Clamp(175, 90, chunkSplit.Height - 100);
+            }
+        };
+
+        var chunkTop = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        chunkTop.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        chunkTop.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var chunkBtnRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 0, 0, 6) };
+        _btnExportChunks = DarkTheme.MakeButton("Export All Chunks to .json...");
+        _btnExportChunks.Enabled = false;
+        _btnExportChunks.Click += (_, _) =>
+        {
+            if (!string.IsNullOrEmpty(_currentPngPath))
+                ExportChunksRequested?.Invoke(_currentPngPath);
+        };
+        chunkBtnRow.Controls.Add(_btnExportChunks);
+
+        _lstChunks = new ListBox
+        {
+            Dock = DockStyle.Fill,
+            BackColor = DarkTheme.InputBg,
+            ForeColor = DarkTheme.Text,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = DarkTheme.MonoFont,
+            IntegralHeight = false
+        };
+        _lstChunks.SelectedIndexChanged += (_, _) => ShowSelectedRawChunk();
+
+        chunkTop.Controls.Add(chunkBtnRow, 0, 0);
+        chunkTop.Controls.Add(_lstChunks, 0, 1);
+        chunkSplit.Panel1.Controls.Add(chunkTop);
+
+        _rtbRawChunk = MakeCodeBox(DarkTheme.MonoFont, wordWrap: false);
+        chunkSplit.Panel2.Controls.Add(_rtbRawChunk);
+        tabChunks.Controls.Add(chunkSplit);
+
+        _tabPages.AddRange([tabOverview, tabPanels, tabHud, tabVision, tabChunks]);
+        foreach (var page in _tabPages)
+            pageHost.Controls.Add(page);
+
+        shell.Controls.Add(tabBar, 0, 0);
+        shell.Controls.Add(pageHost, 0, 1);
+        Controls.Add(shell);
+
+        SelectTab(0);
+    }
+
+    private void SelectTab(int index)
+    {
+        _activeTabIndex = Math.Clamp(index, 0, _tabPages.Count - 1);
+        for (int i = 0; i < _tabPages.Count; i++)
+        {
+            bool active = i == _activeTabIndex;
+            _tabPages[i].Visible = active;
+            var btn = _tabButtons[i];
+            btn.BackColor = active ? DarkTheme.Selection : DarkTheme.Surface;
+            btn.ForeColor = active ? DarkTheme.Text : DarkTheme.Muted;
+            btn.FlatAppearance.BorderColor = active ? DarkTheme.Accent : DarkTheme.Border;
+        }
+    }
+
+    private static Panel CreatePagePanel() => new()
+    {
+        Dock = DockStyle.Fill,
+        BackColor = DarkTheme.Surface,
+        Padding = new Padding(10),
+        Visible = false
+    };
+
+    public void ClearSelection()
+    {
+        _currentPngPath = null;
+        _currentEntry = null;
+        _chunks.Clear();
+        _panelEntries.Clear();
+        _txtTitle.Text = string.Empty;
+        _txtDesignNote.Text = string.Empty;
+        _lblSaveStatus.Text = string.Empty;
+        _btnSaveNote.Enabled = false;
+        _btnExportChunks.Enabled = false;
+        _rtbOverview.Text = "Select a screenshot from the timeline on the left to inspect its embedded HUD, client panels, and vision metadata.";
+        _lstPanelKeys.Items.Clear();
+        _rtbPanelJson.Text = string.Empty;
+        _rtbHud.Text = string.Empty;
+        _rtbVision.Text = string.Empty;
+        _lstChunks.Items.Clear();
+        _rtbRawChunk.Text = string.Empty;
+    }
+
+    public VisionChunk? LoadScreenshot(string pngPath, SessionShotEntry entry)
+    {
+        _currentPngPath = pngPath;
+        _currentEntry = entry;
+        _lblSaveStatus.Text = string.Empty;
+        _txtTitle.Text = entry.InferredTitle;
+        _txtDesignNote.Text = entry.DesignNote ?? string.Empty;
+        _btnSaveNote.Enabled = true;
+        _btnExportChunks.Enabled = File.Exists(pngPath);
+
+        _chunks = new Dictionary<string, PngTextChunk>();
+        if (File.Exists(pngPath))
+        {
+            try
+            {
+                _chunks = PngMetadataCodec.ReadTextChunksFromFile(pngPath);
+            }
+            catch (Exception ex)
+            {
+                _rtbOverview.Text = $"Failed to read PNG chunks: {ex.Message}";
+            }
+        }
+
+        MetaChunk? meta = TryDeserialize<MetaChunk>(PngChunkKeywords.Meta);
+        HudChunk? hud = TryDeserialize<HudChunk>(PngChunkKeywords.Hud);
+        VisionChunk? vision = TryDeserialize<VisionChunk>(PngChunkKeywords.Vision);
+
+        RenderOverview(entry, meta, hud, vision);
+        RenderPanelsTab();
+        RenderHudTab(hud);
+        RenderVisionTab(vision);
+        RenderRawChunksTab();
+
+        return vision;
+    }
+
+    private void RenderOverview(SessionShotEntry entry, MetaChunk? meta, HudChunk? hud, VisionChunk? vision)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"Sequence   : #{entry.Sequence:D3}");
+        sb.AppendLine($"File       : {entry.FileName}");
+        sb.AppendLine($"Captured   : {entry.CapturedAtUtc}");
+        sb.AppendLine($"Location   : {entry.Location}");
+        if (!string.IsNullOrEmpty(entry.RoomId)) sb.AppendLine($"Room ID    : {entry.RoomId}");
+        if (!string.IsNullOrEmpty(entry.Stage)) sb.AppendLine($"Stage      : {entry.Stage}");
+        if (!string.IsNullOrEmpty(entry.ActiveScreen)) sb.AppendLine($"Screen     : {entry.ActiveScreen}");
+        sb.AppendLine($"Resolution : {entry.Width} × {entry.Height}" + (meta != null ? $" @ {meta.Window.Dpi} DPI ({meta.Window.CaptureMethod})" : ""));
+        sb.AppendLine($"File Size  : {entry.FileSizeBytes / 1024.0:N1} KB ({entry.ChunksPresent.Count} embedded iTXt chunks)");
+        sb.AppendLine();
+
+        sb.AppendLine("OPEN MODALS & ACTIVE TABS");
+        if (entry.OpenModals.Count == 0)
+        {
+            sb.AppendLine("  (none — main HUD viewport)");
+        }
+        else
+        {
+            foreach (string m in entry.OpenModals)
+            {
+                string tab = entry.ActiveTabs.TryGetValue(m, out string? t) ? $" [tab: {t}]" : string.Empty;
+                sb.AppendLine($"  • {m}{tab}");
+            }
+        }
+        sb.AppendLine();
+
+        if (entry.Tags.Count > 0)
+        {
+            sb.AppendLine($"Tags       : {string.Join(", ", entry.Tags)}");
+            sb.AppendLine();
+        }
+
+        if (hud != null)
+        {
+            sb.AppendLine("ACTIVE HUD ELEMENTS");
+            if (!string.IsNullOrEmpty(hud.ShipAndClockText)) sb.AppendLine($"  Status Bar   : {hud.ShipAndClockText}");
+            if (hud.IsArrivalWelcomeVisible) sb.AppendLine($"  Welcome Card : VISIBLE ({hud.ArrivalWelcomeQuestKey})");
+            if (hud.IsRoomQuestBannerVisible) sb.AppendLine($"  Quest Banner : {hud.RoomQuestBannerText}");
+            if (hud.IsInteractBannerVisible) sb.AppendLine($"  Interact     : {hud.InteractTitle}");
+            if (hud.IsHelmFlightBarVisible) sb.AppendLine($"  Helm Bar     : {hud.HelmStatus}");
+            if (hud.IsDockingHudVisible) sb.AppendLine($"  Docking HUD  : {hud.DockingTelemetry}");
+            if (hud.QuickActionSlots.Count > 0) sb.AppendLine($"  Quick Slots  : {string.Join(" | ", hud.QuickActionSlots)}");
+            if (hud.RoomNpcNames.Count > 0) sb.AppendLine($"  Room NPCs    : {string.Join(", ", hud.RoomNpcNames)}");
+            sb.AppendLine();
+        }
+
+        if (meta != null)
+        {
+            sb.AppendLine("DIAGNOSTICS & BUILD");
+            sb.AppendLine($"  Memory     : {(meta.Diagnostics.MemoryAttached ? $"Attached ({meta.PanelFeedKeys.Count} live feeds / {meta.AdvertisedPanelCount} advertised, {meta.Diagnostics.MemoryReadMs} ms)" : meta.Diagnostics.MemoryStatus)}");
+            sb.AppendLine($"  Vision/OCR : {meta.Diagnostics.OcrLineCount} OCR lines, UI coverage {meta.Diagnostics.UiCoverageRatio:P1} ({meta.Diagnostics.VisionMs} ms)");
+            sb.AppendLine($"  Naming     : {meta.NamingSource}");
+            if (meta.Build != null)
+                sb.AppendLine($"  Build      : {meta.Build.ShortCommit} (Unity {meta.Build.UnityVersion}, {meta.Build.BuiltAtUtc})");
+        }
+
+        _rtbOverview.Text = sb.ToString();
+    }
+
+    private void RenderPanelsTab()
+    {
+        _panelEntries.Clear();
+        _rtbPanelJson.Text = string.Empty;
+
+        if (!_chunks.TryGetValue(PngChunkKeywords.Panels, out var pChunk))
+        {
+            _lstPanelKeys.Items.Clear();
+            _rtbPanelJson.Text = "(No tacsim.panels chunk in this screenshot — captured with --no-memory or Mono unavailable.)";
+            return;
+        }
+
+        try
+        {
+            var root = JsonNode.Parse(pChunk.Text)?.AsObject();
+            if (root == null) return;
+
+            AddPanelNode("connection", "connection (server & character)", root["connection"]);
+            AddPanelNode("roomView", "roomView (MushRoomView)", root["roomView"]);
+            AddPanelNode("questsPanel", "questsPanel (MushQuestsPanel)", root["questsPanel"]);
+            AddPanelNode("tradeAndShipState", "tradeAndShipState (market, cargo, ship)", root["tradeAndShipState"]);
+            AddPanelNode("advertisedPanels", "advertisedPanels (server registry)", root["advertisedPanels"]);
+
+            if (root["panelFeeds"] is JsonObject feeds)
+            {
+                foreach (var kv in feeds.OrderBy(k => k.Key, StringComparer.Ordinal))
+                    AddPanelNode($"feed:{kv.Key}", $"panelFeeds.{kv.Key}", kv.Value);
+            }
+        }
+        catch (Exception ex)
+        {
+            _rtbPanelJson.Text = $"Failed to parse tacsim.panels JSON: {ex.Message}";
+        }
+
+        PopulatePanelList();
+    }
+
+    private void AddPanelNode(string key, string label, JsonNode? node)
+    {
+        if (node == null) return;
+        string pretty = node.ToJsonString(TacSimJsonOptions.Pretty);
+        string sizeLabel = pretty.Length >= 1024 ? $"{pretty.Length / 1024.0:0.0} KB" : $"{pretty.Length} B";
+        _panelEntries.Add((key, $"{label}  [{sizeLabel}]", pretty));
+    }
+
+    private void PopulatePanelList()
+    {
+        string q = _txtPanelFilter.Text.Trim();
+        _lstPanelKeys.BeginUpdate();
+        _lstPanelKeys.Items.Clear();
+        foreach (var item in _panelEntries)
+        {
+            if (string.IsNullOrEmpty(q) ||
+                item.Label.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                item.Key.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                _lstPanelKeys.Items.Add(item.Label);
+            }
+        }
+        _lstPanelKeys.EndUpdate();
+        if (_lstPanelKeys.Items.Count > 0)
+            _lstPanelKeys.SelectedIndex = 0;
+        else
+            _rtbPanelJson.Text = "(No panels match filter.)";
+    }
+
+    private void ShowSelectedPanelJson()
+    {
+        if (_lstPanelKeys.SelectedItem is not string label) return;
+        var match = _panelEntries.FirstOrDefault(p => p.Label == label);
+        _rtbPanelJson.Text = match.JsonText ?? string.Empty;
+    }
+
+    private void RenderHudTab(HudChunk? hud)
+    {
+        if (hud == null)
+        {
+            _rtbHud.Text = "(No tacsim.hud chunk embedded in this screenshot.)";
+            return;
+        }
+        _rtbHud.Text = JsonSerializer.Serialize(hud, TacSimJsonOptions.Pretty);
+    }
+
+    private void RenderVisionTab(VisionChunk? vision)
+    {
+        if (vision == null)
+        {
+            _rtbVision.Text = "(No tacsim.vision chunk embedded in this screenshot.)";
+            return;
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"Image Size     : {vision.ImageWidth} × {vision.ImageHeight}");
+        sb.AppendLine($"OCR Engine     : {(vision.OcrAvailable ? vision.OcrLanguage : "Unavailable")}");
+        sb.AppendLine($"UI Coverage    : {vision.UiCoverageRatio:P1} ({vision.DetectedUiRegions.Count} detected UI panel regions)");
+        sb.AppendLine($"Modal Overlay  : {(vision.HasVisualModalOverlay ? $"YES ({vision.InferredModalTitleOcr ?? "untitled"})" : "No")}");
+        sb.AppendLine($"Location (OCR) : {vision.InferredLocationOcr ?? "(none)"}");
+        sb.AppendLine($"Context (OCR)  : {vision.InferredContextStripOcr ?? "(none)"}");
+        sb.AppendLine();
+        sb.AppendLine($"OCR LINES BY HUD ZONE ({vision.OcrLines.Count} total)");
+        foreach (var grp in vision.OcrLines.GroupBy(l => l.Zone).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            sb.AppendLine($"[{grp.Key}]");
+            foreach (var l in grp)
+                sb.AppendLine($"  ({l.NormalizedBounds.X:0.00},{l.NormalizedBounds.Y:0.00}) {l.Text}");
+        }
+        _rtbVision.Text = sb.ToString();
+    }
+
+    private void RenderRawChunksTab()
+    {
+        _lstChunks.BeginUpdate();
+        _lstChunks.Items.Clear();
+        foreach (var kv in _chunks)
+        {
+            string mode = kv.Value.Compressed ? "iTXt+zlib" : "iTXt raw ";
+            _lstChunks.Items.Add($"{kv.Key,-16} | {mode} | {kv.Value.Text.Length,8:N0} chars");
+        }
+        _lstChunks.EndUpdate();
+
+        if (_lstChunks.Items.Count > 0)
+            _lstChunks.SelectedIndex = 0;
+        else
+            _rtbRawChunk.Text = "(No PNG iTXt chunks found.)";
+    }
+
+    private void ShowSelectedRawChunk()
+    {
+        if (_lstChunks.SelectedIndex < 0) return;
+        var kv = _chunks.ElementAtOrDefault(_lstChunks.SelectedIndex);
+        if (string.IsNullOrEmpty(kv.Key)) return;
+
+        string raw = kv.Value.Text;
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            _rtbRawChunk.Text = JsonSerializer.Serialize(doc.RootElement, TacSimJsonOptions.Pretty);
+        }
+        catch
+        {
+            _rtbRawChunk.Text = raw;
+        }
+    }
+
+    private T? TryDeserialize<T>(string chunkKeyword) where T : class
+    {
+        if (!_chunks.TryGetValue(chunkKeyword, out var c)) return null;
+        try { return JsonSerializer.Deserialize<T>(c.Text, TacSimJsonOptions.Pretty); }
+        catch { return null; }
+    }
+
+    private static RichTextBox MakeCodeBox(Font font, bool wordWrap) => new()
+    {
+        Dock = DockStyle.Fill,
+        ReadOnly = true,
+        BackColor = DarkTheme.InputBg,
+        ForeColor = DarkTheme.Text,
+        BorderStyle = BorderStyle.FixedSingle,
+        Font = font,
+        WordWrap = wordWrap,
+        ScrollBars = wordWrap ? RichTextBoxScrollBars.Vertical : RichTextBoxScrollBars.Both
+    };
+}
