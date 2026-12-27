@@ -278,7 +278,7 @@ pub(crate) fn transition_allowed(
                     && available(w, &next.definition);
             }
             if !old.is_active()
-                || old.revision.checked_add(1) != Some(next.revision)
+                || !store::progress_valid(Some(old), next)
                 || old.key != next.key
                 || old.actor != next.actor
                 || old.npc != next.npc
@@ -302,45 +302,51 @@ pub(crate) fn transition_allowed(
                         next.definition.effective_turn_in_destination(),
                     );
             }
-            if next.checks.len() != old.checks.len() + 1 || !next.checks.starts_with(&old.checks) {
-                return false;
-            }
-            let Some(checkpoint) = old.definition.checkpoints.get(old.checks.len()) else {
-                return false;
-            };
-            let Some(evidence) = next.checks.last() else {
-                return false;
-            };
-            if !w.get(checkpoint.room).is_some_and(|room| {
-                room.kind == ObjKind::Room && !room.flags.contains(Flags::GOING)
-            }) {
-                return false;
-            }
-            if !matches!(checkpoint.objective, Objective::Observation) {
-                let at_checkpoint = w.get(next.actor).is_some_and(|p| {
-                    p.location == Some(checkpoint.room) && !p.flags.contains(Flags::GOING)
-                });
-                let anywhere = matches!(
-                    evidence.proof,
-                    Some(evidence::ObjectiveProof::Passenger {
-                        booking: Some(_),
-                        ..
-                    })
-                ) || checked_anywhere(old, checkpoint, &[]);
-                return (at_checkpoint || anywhere)
-                    && !mush_sim::deployed::is_custodied(w, next.actor)
-                    && evidence::guard(w, old, evidence);
-            }
-            w.get(next.actor).is_some_and(|p| {
-                p.location == Some(checkpoint.room) && !p.flags.contains(Flags::GOING)
-            }) && !mush_sim::deployed::is_custodied(w, next.actor)
-                && evidence.room == checkpoint.room
-                && evidence.checkpoint == checkpoint.id
-                && detail(w, checkpoint).as_deref() == Some(evidence.detail_text.as_str())
-                && model::detail_hash(&evidence.detail_text).ok().as_deref()
-                    == Some(evidence.detail_hash.as_str())
+            store::added_checks(old, next).is_some_and(|added| {
+                let open = old.definition.checkpoints.iter().skip(old.checks.len());
+                open.zip(added)
+                    .all(|(checkpoint, evidence)| check_stands(w, old, checkpoint, evidence))
+            })
         }
     }
+}
+
+/// Whether `evidence` still records `checkpoint` of `old` as the world is now.
+fn check_stands(
+    w: &World,
+    old: &QuestRecord,
+    checkpoint: &Checkpoint,
+    evidence: &model::CheckEvidence,
+) -> bool {
+    if !w
+        .get(checkpoint.room)
+        .is_some_and(|room| room.kind == ObjKind::Room && !room.flags.contains(Flags::GOING))
+    {
+        return false;
+    }
+    if !matches!(checkpoint.objective, Objective::Observation) {
+        let at_checkpoint = w.get(old.actor).is_some_and(|p| {
+            p.location == Some(checkpoint.room) && !p.flags.contains(Flags::GOING)
+        });
+        let anywhere = matches!(
+            evidence.proof,
+            Some(evidence::ObjectiveProof::Passenger {
+                booking: Some(_),
+                ..
+            })
+        ) || checked_anywhere(old, checkpoint, &[]);
+        return (at_checkpoint || anywhere)
+            && !mush_sim::deployed::is_custodied(w, old.actor)
+            && evidence::guard(w, old, evidence);
+    }
+    w.get(old.actor)
+        .is_some_and(|p| p.location == Some(checkpoint.room) && !p.flags.contains(Flags::GOING))
+        && !mush_sim::deployed::is_custodied(w, old.actor)
+        && evidence.room == checkpoint.room
+        && evidence.checkpoint == checkpoint.id
+        && detail(w, checkpoint).as_deref() == Some(evidence.detail_text.as_str())
+        && model::detail_hash(&evidence.detail_text).ok().as_deref()
+            == Some(evidence.detail_hash.as_str())
 }
 
 /// A durable completed record is the receipt. The NPC owner deduplicates its

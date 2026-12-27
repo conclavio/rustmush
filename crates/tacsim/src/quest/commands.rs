@@ -26,7 +26,7 @@ const UNAVAILABLE: &str = "No optional quest is available for you here right now
 const NO_ERRAND: &str = "I have no errand for you right now";
 pub(super) const OFFER_SECONDS: i64 = 600;
 const MAX_SHOWN_OFFER_PAIRS: usize = 256;
-const HELP: &str = "+quest [<giver>[=<quest-key>]] -- your private quest journal.\n+quest/offer <giver>[=<quest-key>] -- ask a present acquaintance about available favors.\n+quest/accept <giver>[=<token|quest-key>] -- explicitly accept the offered favor/path shown to you.\n+quest/decline <giver>[=<token|quest-key>] -- permanently decline that offer, without a penalty or reward.\n+quest/check <giver>[=<quest-key>] -- verify the next objective at its named location. A step of the guided series that a receipt proves is verified from anywhere.\n+quest/finish <giver>[=<quest-key>] -- return to the giver to compare notes.\n+quest/abandon <giver>[=<quest-key>] -- close an accepted quest from anywhere, without a penalty or reward.\nUse the quest-key shown in your journal when a giver has several active favors. Declined and abandoned quests cannot be restarted; accepting a path keeps that choice even if abandoned. Conversation can explain an offer; only these commands advance your journal. Offers expire after ten minutes.";
+const HELP: &str = "+quest [<giver>[=<quest-key>]] -- your private quest journal.\n+quest/offer <giver>[=<quest-key>] -- ask a present acquaintance about available favors.\n+quest/accept <giver>[=<token|quest-key>] -- explicitly accept the offered favor/path shown to you.\n+quest/decline <giver>[=<token|quest-key>] -- permanently decline that offer, without a penalty or reward.\n+quest/check <giver>[=<quest-key>] -- verify the next objective at its named location, and those after it that are met. A step of the guided series that a receipt proves is verified from anywhere.\n+quest/finish <giver>[=<quest-key>] -- return to the giver to compare notes.\n+quest/abandon <giver>[=<quest-key>] -- close an accepted quest from anywhere, without a penalty or reward.\nUse the quest-key shown in your journal when a giver has several active favors. Declined and abandoned quests cannot be restarted; accepting a path keeps that choice even if abandoned. Conversation can explain an offer; only these commands advance your journal. Offers expire after ten minutes.";
 
 /// Last quest offers shown to `(actor, npc)` in RAM (mirrors crew hiring's
 /// `ShownOffers`). Allows short `+quest/accept #<npc>` (or `=<quest-key>`)
@@ -648,11 +648,8 @@ fn journal(ctx: &Ctx<'_>, row: &QuestRecord) -> String {
         Some(first) => {
             let record = super::panel::next_objective(ctx, row).map_or_else(
                 || "Record this step".to_owned(),
-                |to_do| {
-                    format!(
-                        "{}. {}\nRecord what you have done",
-                        to_do.title, to_do.instructions
-                    )
+                |(to_do, instructions)| {
+                    format!("{}. {instructions}\nRecord what you have done", to_do.title)
                 },
             );
             format!(
@@ -859,24 +856,30 @@ fn check_gate(ctx: &impl QuestReads, row: &QuestRecord) -> Result<CheckEvidence,
 
 fn check(ctx: &mut Ctx<'_>, npc: ObjId, selector: Option<&str>) -> Result<String, String> {
     let row = selected(ctx, npc, selector, "check")?;
-    let evidence = check_gate(ctx, &row)?;
-    let text = evidence.detail_text.clone();
-    let observed = row
-        .definition
-        .checkpoints
-        .get(row.checks.len())
-        .filter(|checkpoint| checkpoint.objective == Objective::Observation);
-    let said = match observed {
-        Some(checkpoint) => format!(
-            "You check the {}: {text}\nObservation submitted; use +quest for the next step.",
-            checkpoint.detail
-        ),
-        None => {
-            format!("Verified: {text}\nObjective submitted; use +quest for the next step.")
-        }
+    let mut checked = row.clone();
+    checked.checks.push(check_gate(ctx, &row)?);
+    // Those after it that are met as well.
+    while let Ok(evidence) = check_gate(ctx, &checked) {
+        checked.checks.push(evidence);
+    }
+    let recorded = checked.checks.split_off(row.checks.len());
+    let open = row.definition.checkpoints.iter().skip(row.checks.len());
+    let mut said: Vec<String> = Vec::new();
+    for (checkpoint, evidence) in open.zip(&recorded) {
+        let text = &evidence.detail_text;
+        said.push(match checkpoint.objective {
+            Objective::Observation => format!("You check the {}: {text}", checkpoint.detail),
+            _ => format!("Verified: {text}"),
+        });
+    }
+    let what = match (recorded.as_slice(), said.len()) {
+        ([only], _) if only.proof.is_none() => "Observation".to_owned(),
+        (_, 1) => "Objective".to_owned(),
+        (_, n) => format!("{n} objectives"),
     };
-    store::stage_check(ctx, &row, evidence)?;
-    Ok(said)
+    said.push(format!("{what} submitted; use +quest for the next step."));
+    store::stage_check(ctx, &row, recorded)?;
+    Ok(said.join("\n"))
 }
 
 /// **Whether `+quest/finish` hands `row` in to `npc` now**: `false` when it was done before.

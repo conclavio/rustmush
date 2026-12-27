@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 use super::evidence::{ObjectiveProof, SurveyEvidenceBook, checkpoint_live_ready};
-use super::model::{Checkpoint, Objective, QuestDef, QuestIndexKey, QuestRecord};
+use super::model::{Checkpoint, Objective, QuestDef, QuestIndexKey, QuestKey, QuestRecord};
 use super::{QuestReads, check_place, checked_anywhere, close_world, commands, evidence, store};
 use crate::port::families::PortHandles;
 use crate::port::passenger::store::{Booking, BookingKey};
@@ -65,6 +65,33 @@ struct QuestSnapshot {
     commissions: Vec<SurveyRecord>,
     /// What the reader's docked ships hold for their own use, when a quest under way asks to buy.
     aboard: Vec<ObjectiveProof>,
+    /// What the step to do says of goods that were bought too early for it, by the quest and the step.
+    early: Vec<(QuestKey, String, String)>,
+}
+
+/// The notes on goods aboard that a quest under way does not count ([`evidence::bought_too_early`]).
+fn early_for(ctx: &impl QuestReads, rows: &[QuestRecord]) -> Vec<(QuestKey, String, String)> {
+    let mut notes = Vec::new();
+    for row in rows.iter().filter(|row| row.is_active()) {
+        for step in row.definition.checkpoints.iter().skip(row.checks.len()) {
+            if let Some(note) = evidence::bought_too_early(ctx, row, step, false) {
+                notes.push((row.key.clone(), step.id.clone(), note));
+            }
+        }
+    }
+    notes
+}
+
+impl QuestSnapshot {
+    /// What `step` of `row` tells the player to do, with what does not count for it first.
+    fn instructions(&self, row: &QuestRecord, step: &Checkpoint) -> String {
+        let of_step =
+            |(key, id, _): &&(QuestKey, String, String)| *key == row.key && *id == step.id;
+        match self.early.iter().find(of_step) {
+            Some((_, _, note)) => format!("{note} {}", step.instructions),
+            None => step.instructions.clone(),
+        }
+    }
 }
 
 fn aboard_for(ctx: &impl QuestReads, actor: ObjId, rows: &[QuestRecord]) -> Vec<ObjectiveProof> {
@@ -133,6 +160,7 @@ fn read_snapshot_from_hook(ctx: &HookReadContext<'_>, actor: ObjId) -> QuestSnap
     }
     QuestSnapshot {
         aboard: aboard_for(ctx, actor, &own_rows),
+        early: early_for(ctx, &own_rows),
         own_rows,
         survey_book,
         bookings,
@@ -158,6 +186,7 @@ fn read_snapshot_from_ctx(ctx: &Ctx<'_>, actor: ObjId) -> QuestSnapshot {
     });
     QuestSnapshot {
         aboard: aboard_for(ctx, actor, &own_rows),
+        early: early_for(ctx, &own_rows),
         own_rows,
         survey_book,
         bookings,
@@ -180,6 +209,7 @@ fn fallback_snapshot(w: &World, actor: ObjId) -> QuestSnapshot {
         bookings,
         commissions,
         aboard: Vec::new(),
+        early: Vec::new(),
     }
 }
 
@@ -231,10 +261,14 @@ fn objective_to_do<'a>(row: &'a QuestRecord, met: &[bool]) -> Option<&'a Checkpo
     (!first.objective.in_person() && !next.objective.in_person()).then_some(next)
 }
 
-/// [`objective_to_do`] of the reader's own quest, for the journal.
-pub(super) fn next_objective<'a>(ctx: &Ctx<'_>, row: &'a QuestRecord) -> Option<&'a Checkpoint> {
+/// [`objective_to_do`] of the reader's own quest and what it tells them to do, for the journal.
+pub(super) fn next_objective<'a>(
+    ctx: &Ctx<'_>,
+    row: &'a QuestRecord,
+) -> Option<(&'a Checkpoint, String)> {
     let snap = read_snapshot_from_ctx(ctx, row.actor);
-    objective_to_do(row, &objectives_met(ctx.w, row, &snap))
+    let step = objective_to_do(row, &objectives_met(ctx.w, row, &snap))?;
+    Some((step, snap.instructions(row, step)))
 }
 
 pub(super) fn category_label(def: &QuestDef) -> &str {
@@ -372,7 +406,7 @@ fn build_quests_payload(
                 next_room_name = crate::port::coop::name_of(w, next.room);
                 if to_do.is_some() {
                     next_step.clone_from(&next.title);
-                    next_instructions.clone_from(&next.instructions);
+                    next_instructions = snap.instructions(row, next);
                 } else {
                     let place = check_place(w, cp, anywhere);
                     next_step = format!("Record this step {place} (+quest/check)");
@@ -386,7 +420,7 @@ fn build_quests_payload(
             checkpoints_json.push(json!({
                 "id": cp.id,
                 "title": cp.title,
-                "instructions": cp.instructions,
+                "instructions": snap.instructions(row, cp),
                 "objective": objective_json(&cp.objective),
                 "room_entry": cp.room_entry,
                 "room_name": cp_room_name,
@@ -419,6 +453,7 @@ fn build_quests_payload(
         row.key.source.hash(&mut fp_hasher);
         row.revision.hash(&mut fp_hasher);
         next_step.hash(&mut fp_hasher);
+        next_instructions.hash(&mut fp_hasher);
         // Every objective: one that is met out of order moves no other field.
         met.hash(&mut fp_hasher);
         can_check_now.hash(&mut fp_hasher);
@@ -1182,6 +1217,7 @@ mod tests {
             bookings: Vec::new(),
             commissions: Vec::new(),
             aboard: Vec::new(),
+            early: Vec::new(),
         };
         let (payload, _) = build_quests_payload(&w, player, &snap_before, Vec::new());
         let cps = payload["active"][0]["checkpoints"].as_array().unwrap();
@@ -1206,6 +1242,7 @@ mod tests {
             bookings: Vec::new(),
             commissions: Vec::new(),
             aboard: Vec::new(),
+            early: Vec::new(),
         };
         let (payload, _) = build_quests_payload(&w, player, &snap_after, Vec::new());
         let cps = payload["active"][0]["checkpoints"].as_array().unwrap();

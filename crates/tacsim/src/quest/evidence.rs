@@ -3,6 +3,7 @@
 //! trade receipts are copied before the market's bounded history can be pruned.
 use super::QuestReads;
 use super::model::{CheckEvidence, Checkpoint, Objective, QuestKey, QuestRecord, Stamp};
+use crate::port::board::{label_of, unit_of};
 use crate::port::executor::held_for_hauls;
 use crate::port::ship::{Berth, berth_of, hold_vault, hull_view};
 use crate::port::{coop, families::PortHandles};
@@ -1512,16 +1513,15 @@ fn quote_actor(q: &Quote) -> Option<ObjId> {
     }
 }
 fn from_quote(w: &World, q: &Quote) -> Option<TradeReceipt> {
+    receipt_of(q).filter(|receipt| paid(w, receipt))
+}
+/// The receipt that a settled quote states, whether or not its payment can be read now.
+fn receipt_of(q: &Quote) -> Option<TradeReceipt> {
     let lot = q.lot.as_ref()?;
     lot.check().ok()?;
     let settled = q.settled?;
     let contract = q.contract?;
-    if !q.activated
-        || q.self_dealt
-        || q.quantity == 0
-        || q.price.minor() <= 0
-        || !paid_transaction(w, contract.0, settled.transaction.0, settled.at)
-    {
+    if !q.activated || q.self_dealt || q.quantity == 0 || q.price.minor() <= 0 {
         return None;
     }
     let (actor, hold, purchase) = match (&q.buyer, &q.seller, lot.kind) {
@@ -2118,6 +2118,86 @@ fn trade_proof(w: &World, row: &QuestRecord, checkpoint: &Checkpoint) -> Option<
     })
 }
 
+/// **Why goods that `row`'s player bought for `checkpoint` do not count**: they were bought before the
+/// quest was accepted. `None` for what a step counts from before, and once enough is bought since. With
+/// `sold_too` also for goods that were sold since; without it only while they are in a hold.
+pub(crate) fn bought_too_early(
+    ctx: &impl Reads,
+    row: &QuestRecord,
+    checkpoint: &Checkpoint,
+    sold_too: bool,
+) -> Option<String> {
+    let w = ctx.world();
+    let (market, commodity, quantity) = match &checkpoint.objective {
+        Objective::Trade {
+            origin,
+            commodity,
+            quantity,
+            ..
+        } => (origin, commodity, *quantity),
+        Objective::MarketPurchase {
+            market,
+            commodity,
+            quantity,
+        } if !stores(w).any(|good| good.as_str() == commodity) => (market, commodity, *quantity),
+        _ => return None,
+    };
+    let sum = |lots: &mut dyn Iterator<Item = &TradeReceipt>| -> u64 {
+        lots.map(|lot| lot.quantity).fold(0, u64::saturating_add)
+    };
+    let early: Vec<TradeReceipt> = w
+        .module_state::<MarketStore>()?
+        .quotes()
+        .filter_map(receipt_of)
+        .filter(|lot| {
+            lot.actor == row.actor
+                && lot.purchase
+                && lot.market == *market
+                && lot.commodity == *commodity
+                && lot.accepted_at < row.accepted.at_utc
+        })
+        .collect();
+    if early.is_empty() {
+        return None;
+    }
+    let since: Vec<&TradeReceipt> = watch_of(w, row, checkpoint)?.receipts().collect();
+    let bought = sum(&mut since.iter().filter(|lot| lot.purchase).copied());
+    if bought >= quantity {
+        return None;
+    }
+    let good = CanonicalId::new(commodity.as_str()).ok()?;
+    let units: u64 = hulls_of(w, row.actor)
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|hull| hold_vault(w, &hull_view(w, hull)?))
+        .map(|vault| {
+            let of_hold = |purchase: bool| {
+                let lots = since.iter().copied();
+                sum(&mut lots.filter(|lot| lot.hold == vault.0 && lot.purchase == purchase))
+            };
+            let aboard = read_held(ctx, EndpointRef(vault), &good).unwrap_or(0);
+            let sold = if sold_too { of_hold(false) } else { 0 };
+            // What is left when the goods bought since are taken away.
+            let before = aboard.saturating_add(sold).saturating_sub(of_hold(true));
+            before.min(sum(&mut early.iter().filter(|lot| lot.hold == vault.0)))
+        })
+        .fold(0, u64::saturating_add);
+    let goods = w
+        .module_state::<crate::store::TacsimStore>()
+        .and_then(crate::store::TacsimStore::goods)?;
+    let port = CanonicalId::new(market.as_str()).ok()?;
+    let unit = unit_of(goods, &good);
+    (units > 0).then(|| {
+        format!(
+            "Your {units} {unit} of {} do not count: you bought them before you took this job. Buy {} {unit} again at {}.",
+            label_of(goods, &good),
+            quantity.saturating_sub(bought),
+            crate::port::voyage::venue_name(w, &port)
+        )
+    })
+}
+
 fn collect_cumulative_market_lots(
     w: &World,
     row: &QuestRecord,
@@ -2475,9 +2555,12 @@ pub(crate) fn capture(
         }
         Objective::PaidPassage { .. } => Some(paid_passage_proof(ctx, row, checkpoint)?),
         Objective::SurveyCommission => Some(commission_proof(ctx, row)?),
-        Objective::Trade { .. } => Some(trade_proof(w, row, checkpoint).ok_or(
-            "Complete the paid purchase and later delivery sale after accepting this lesson.",
-        )?),
+        Objective::Trade { .. } => Some(trade_proof(w, row, checkpoint).ok_or_else(|| {
+            bought_too_early(ctx, row, checkpoint, true).unwrap_or_else(|| {
+                "Complete the paid purchase and later delivery sale after accepting this lesson."
+                    .into()
+            })
+        })?),
         Objective::MarketPurchase {
             market,
             commodity,
@@ -2487,6 +2570,9 @@ pub(crate) fn capture(
             let proof = market_purchase_proof(w, row, checkpoint)
                 .or_else(|| stocked_proof(&aboard, &checkpoint.objective));
             Some(proof.ok_or_else(|| {
+                if let Some(early) = bought_too_early(ctx, row, checkpoint, false) {
+                    return early;
+                }
                 let aboard = if stores(w).any(|good| good.as_str() == commodity) {
                     " What your ship already holds in a dock there counts."
                 } else {

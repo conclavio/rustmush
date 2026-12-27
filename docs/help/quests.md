@@ -18,8 +18,11 @@ available without accepting a quest.
 Acceptance and finishing require the giver to be present and mutually
 perceivable. A check requires you to be in the objective's named room. In the
 guided series a step that a receipt proves, such as a purchase, is checked from
-anywhere, as soon as the payment settles. The service verifies the actual work:
-saying you did it does not record a check.
+anywhere, as soon as the payment settles. One check records every objective in the
+journal's order that is met there. The service verifies the actual work:
+saying you did it does not record a check. Goods that you bought before you took
+the job do not count for a step that buys or carries them: the check and the
+journal say so, and you buy them again.
 `+quest` and the quest trackers name what you have to do next. When that is done
 and only the record is missing, they name the place where `+quest/check` works.
 Your progress and service answers are private to you. Use the acceptance command
@@ -128,9 +131,9 @@ explains the license, refit and rig lease; choose a real site with
 `+chart/ground`. Preview and submit the actual rig operations with `+tv/1 scan`,
 `+tv/1 scan go`, `+tv/1 sound` and `+tv/1 sound go`. Successful manual or planned
 operations count; quiet soundings also count. Both readings can be taken on the
-same trip. Return to the Exchange and use `+quest/check Rosalind` twice, in the
-journal's order, then `+quest/finish Rosalind`. Your chart stays private. This
-practice needs no paid survey commission or finite commission-board slot.
+same trip. Return to the Exchange and use `+quest/check Rosalind`, which records
+both, then `+quest/finish Rosalind`. Your chart stays private. This practice
+needs no paid survey commission or finite commission-board slot.
 
 After any invitation's checks, return to its giver and use `+quest/finish`.
 
