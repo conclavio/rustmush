@@ -8,6 +8,7 @@ use crate::port::ship::{Berth, berth_of, hold_vault, hull_view};
 use crate::port::{coop, families::PortHandles};
 use crate::port_tick::{Reads, read_held};
 use crate::services::venue_name;
+use crate::surface::act::site_name;
 use crate::surface::excursion::{Act, ActKind};
 use crate::surface::survey::SurveyRecord;
 use mush_core::{
@@ -2605,6 +2606,7 @@ pub(crate) fn capture(
                 Some(_) => "You agreed a passage with the traveler.",
                 None => "You met the traveler in person.",
             };
+            let (origin, destination) = (venue_name(w, origin), venue_name(w, destination));
             format!("{met} Their public route is {origin} to {destination}.")
         }
         Some(ObjectiveProof::Trade {
@@ -2657,12 +2659,13 @@ pub(crate) fn capture(
         }
         Some(ObjectiveProof::Survey { receipt }) => format!(
             "Your rig completed a {} at {} after this lesson was accepted.",
-            receipt.mode, receipt.site
+            receipt.mode,
+            site_name(w, &receipt.site)
         ),
         Some(ObjectiveProof::SurfaceMine { receipt }) => format!(
             "Your rig mined {} at {} after this quest was accepted.",
             goods_text(w, receipt.quantity, &receipt.commodity),
-            receipt.site
+            site_name(w, &receipt.site)
         ),
         Some(ObjectiveProof::Contact { name, .. }) => {
             format!("You acknowledged meeting {name} in person at the named place.")
@@ -2673,7 +2676,8 @@ pub(crate) fn capture(
         ),
         Some(ObjectiveProof::PaidPassage { booking, .. }) => format!(
             "Your agreed passage carried the named traveler from {} to {} after this quest was accepted, and its fare was paid.",
-            booking.origin, booking.destination
+            venue_name(w, &booking.origin),
+            venue_name(w, &booking.destination)
         ),
     };
     Ok(CheckEvidence {
