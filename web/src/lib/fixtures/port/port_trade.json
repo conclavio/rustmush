@@ -1691,6 +1691,7 @@
         {
           "avg_cost_minor": 20000,
           "avg_cost_text": "200.00cr",
+          "bid_here": null,
           "category": "metals",
           "cost_source": "purchased",
           "good": "metals",
@@ -1709,6 +1710,7 @@
           "unit_volume_l": 400
         }
       ],
+      "stays_aboard": "Cargo on a Co-op charter is sold from the ship, so the Co-op gets its share. It cannot go into a locker.",
       "stores_days": 0,
       "stores_limit_days": 120,
       "supplies": [],
