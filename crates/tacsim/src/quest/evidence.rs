@@ -3403,10 +3403,9 @@ mod tests {
         let sell = |id, quantity, at| lot(id, false, "ceres", quantity, at);
         let finished = |lots: &[TradeReceipt]| {
             let mut watch = trade_watch();
-            let Objective::Trade { quantity, .. } = &mut watch.objective else {
-                unreachable!()
-            };
-            *quantity = 60;
+            if let Objective::Trade { quantity, .. } = &mut watch.objective {
+                *quantity = 60;
+            }
             for lot in lots {
                 watch.remember_trade_lot(lot.clone());
             }

@@ -598,6 +598,9 @@ pub(crate) fn fill_targets_holding(
     })
 }
 
+/// The leg home after a passage out, for the payload that is left then, in kilograms.
+type LegHome<'a> = dyn Fn(&PassagePlan, u64) -> Result<HomeReserve, PlanError> + 'a;
+
 /// **What must be aboard for a passage**: [`fill_targets`], where what is still to be bought weighs
 /// with the rest, for `plan` and, with `home`, for the leg home that she holds back: the home reserve
 /// over the payload left after the passage out, its mass carried out as extra payload, to a fixed
@@ -615,7 +618,7 @@ pub(crate) fn passage_targets(
     held: u64,
     (occupants, allowance_kg): (u32, u32),
     plan: impl Fn(u64) -> Result<PassagePlan, PlanError>,
-    home: Option<&dyn Fn(&PassagePlan, u64) -> Result<HomeReserve, PlanError>>,
+    home: Option<&LegHome<'_>>,
 ) -> Result<FillTargets, FillError> {
     let stores = stores(goods, readings).map_err(FillError::Core)?;
     let aboard = |comp: &Compartment, good: &CanonicalId| {

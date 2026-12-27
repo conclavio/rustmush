@@ -1178,7 +1178,7 @@ fn goods_bought_before_the_job_say_why_they_do_not_count() {
     pump(&mut rig);
     rig = reboot(rig, &[actor]);
     let check = format!("+quest/check #{}={METALS}", ilse.0);
-    let mut told = |rig: &mut Rig, again: u64| {
+    let told = |rig: &mut Rig, again: u64| {
         let why = format!(
             "Your 20 t of metal concentrate do not count: you bought them before you took this job. Buy {again} t again at Ceres Freeport."
         );
