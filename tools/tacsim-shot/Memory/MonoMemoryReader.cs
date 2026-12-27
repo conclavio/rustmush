@@ -106,6 +106,9 @@ public sealed class MonoMemoryReader : IDisposable
     /// <summary>"Class.field" of each name that was asked for and that this client does not have.</summary>
     public SortedSet<string> MissingFields { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>How many reads of an address that looked good failed. The value of such a read is 0.</summary>
+    public int FailedReads { get; private set; }
+
     /// <summary>Fills the buffer from an address of the game. Tests give a memory of their own.</summary>
     internal MonoMemoryReader(Func<ulong, byte[], bool> readMemory) => _readMemory = readMemory;
 
@@ -1322,7 +1325,10 @@ public sealed class MonoMemoryReader : IDisposable
 
     public bool ReadBytes(ulong addr, byte[] buffer)
     {
-        return IsValidPtr(addr) && _readMemory(addr, buffer);
+        if (!IsValidPtr(addr)) return false;
+        if (_readMemory(addr, buffer)) return true;
+        FailedReads++;
+        return false;
     }
 
     public byte ReadU8(ulong addr) { var b = new byte[1]; return ReadBytes(addr, b) ? b[0] : (byte)0; }

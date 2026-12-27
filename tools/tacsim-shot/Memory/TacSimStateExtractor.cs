@@ -115,8 +115,41 @@ public static partial class TacSimStateExtractor
         return result;
     }
 
-    /// <summary>Reads all state from the client's root objects, and says in the warnings what it could not read.</summary>
+    /// <summary>
+    /// Reads all state from the client's root objects, and says in the warnings what it could not read. The game runs on
+    /// meanwhile, so when a frame of the server came in between, it reads once more.
+    /// </summary>
     internal static void ReadState(
+        MonoMemoryReader reader,
+        ulong hudInst,
+        ulong wsInst,
+        ulong mindInst,
+        ulong studioInst,
+        MemoryExtractionResult result)
+    {
+        for (bool isLast = false; ; isLast = true)
+        {
+            int warned = result.Warnings.Count, failed = reader.FailedReads;
+            ulong? before = reader.ReadUInt64Field(wsInst, "_lastSeq");
+            ReadStateOnce(reader, hudInst, wsInst, mindInst, studioInst, result);
+            ulong? after = reader.ReadUInt64Field(wsInst, "_lastSeq");
+            if (before != after && !isLast)
+            {
+                result.Warnings.RemoveRange(warned, result.Warnings.Count - warned);
+                continue;
+            }
+            if (before != after)
+                result.Warnings.Add($"The state changed while it was read (seq {before} to {after}).");
+            if (reader.FailedReads > failed)
+                result.Warnings.Add($"Reads of the game's memory that failed: {reader.FailedReads - failed}. A value can be 0, empty or missing.");
+            break;
+        }
+
+        foreach (string field in reader.MissingFields)
+            result.Warnings.Add($"This client has no {field}, so it was not read.");
+    }
+
+    private static void ReadStateOnce(
         MonoMemoryReader reader,
         ulong hudInst,
         ulong wsInst,
@@ -148,9 +181,6 @@ public static partial class TacSimStateExtractor
         {
             result.Warnings.Add($"Memory extraction warning: {ex.Message}");
         }
-
-        foreach (string field in reader.MissingFields)
-            result.Warnings.Add($"This client has no {field}, so it was not read.");
     }
 
     private static ulong ReadStaticPtr(MonoMemoryReader reader, ulong cls, string fieldName)

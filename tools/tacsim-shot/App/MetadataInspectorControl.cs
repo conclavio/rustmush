@@ -357,7 +357,10 @@ public sealed class MetadataInspectorControl : UserControl
         return vision;
     }
 
-    private void RenderOverview(SessionShotEntry entry, MetaChunk? meta, HudChunk? hud, VisionChunk? vision)
+    private void RenderOverview(SessionShotEntry entry, MetaChunk? meta, HudChunk? hud, VisionChunk? vision) =>
+        _rtbOverview.Text = BuildOverviewText(entry, meta, hud);
+
+    internal static string BuildOverviewText(SessionShotEntry entry, MetaChunk? meta, HudChunk? hud)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"Sequence   : #{entry.Sequence:D3}");
@@ -370,6 +373,13 @@ public sealed class MetadataInspectorControl : UserControl
         sb.AppendLine($"Resolution : {entry.Width} × {entry.Height}" + (meta != null ? $" @ {meta.Window.Dpi} DPI ({meta.Window.CaptureMethod})" : ""));
         sb.AppendLine($"File Size  : {entry.FileSizeBytes / 1024.0:N1} KB ({entry.ChunksPresent.Count} embedded iTXt chunks)");
         sb.AppendLine();
+
+        if (meta?.Diagnostics.Warnings is { Count: > 0 } warnings)
+        {
+            sb.AppendLine($"WARNINGS ({warnings.Count})");
+            foreach (string warning in warnings) sb.AppendLine($"  ! {warning}");
+            sb.AppendLine();
+        }
 
         sb.AppendLine("OPEN MODALS & ACTIVE TABS");
         if (entry.OpenModals.Count == 0)
@@ -416,7 +426,7 @@ public sealed class MetadataInspectorControl : UserControl
                 sb.AppendLine($"  Build      : {meta.Build.ShortCommit} (Unity {meta.Build.UnityVersion}, {meta.Build.BuiltAtUtc})");
         }
 
-        _rtbOverview.Text = sb.ToString();
+        return sb.ToString();
     }
 
     private void RenderPanelsTab()

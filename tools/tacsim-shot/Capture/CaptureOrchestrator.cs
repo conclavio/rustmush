@@ -162,6 +162,7 @@ public static class CaptureOrchestrator
             Height = capture.Info.Height,
             FileSizeBytes = annotatedPng.LongLength,
             MemoryAttached = mem.Attached,
+            WarningCount = mem.Warnings.Count,
             PanelFeedKeys = panelFeedKeys,
             ChunksPresent = chunkNames
         };

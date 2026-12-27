@@ -300,6 +300,8 @@ public sealed class SessionShotEntry
     public int Height { get; set; }
     public long FileSizeBytes { get; set; }
     public bool MemoryAttached { get; set; }
+    /// <summary>How many warnings the capture has in its diagnostics.</summary>
+    public int WarningCount { get; set; }
     public List<string> PanelFeedKeys { get; set; } = new();
     public List<string> ChunksPresent { get; set; } = new();
 }

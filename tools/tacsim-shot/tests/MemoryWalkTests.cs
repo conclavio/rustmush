@@ -94,6 +94,46 @@ public sealed class MemoryWalkTests
         Assert.That(reader.ReadStaticInt32Field(options, density), Is.EqualTo(2));
     }
 
+    [TestCase(1, false)]
+    [TestCase(int.MaxValue, true)]
+    public void StateThatChangesDuringTheRead_IsReadOnceMoreAndThenAWarning(int changes, bool warns)
+    {
+        var heap = new FakeMonoHeap();
+        var ws = new MushWsClient { _lastSeq = 40 };
+        heap.Put(ws);
+        ulong seq = heap.AddressOf(ws, "_lastSeq"), feeds = heap.AddressOf(ws, "_panelFeeds");
+        int walks = 0;
+        heap.OnRead = addr =>
+        {
+            if (addr == feeds && ++walks <= changes) heap.U64(seq, 40 + (ulong)walks);
+        };
+        var result = Read(heap, ws: ws);
+        Assert.That(walks, Is.EqualTo(2));
+        Assert.That(result.Warnings.Where(w => w.Contains("changed")),
+            Is.EqualTo(warns ? new[] { "The state changed while it was read (seq 41 to 42)." } : []));
+        Assert.That(result.Warnings, Is.Unique);
+    }
+
+    [Test]
+    public void AReadThatFails_IsAWarning()
+    {
+        var heap = new FakeMonoHeap();
+        var ws = new MushWsClient();
+        heap.Put(ws);
+        Assert.That(Read(heap, ws: ws).Warnings, Has.None.Contains("failed"));
+        heap.MakeUnreadable(heap.AddressOf(ws, "_panelFeeds"));
+        Assert.That(Read(heap, ws: ws).Warnings, Has.Some.StartsWith("Reads of the game's memory that failed: 1."));
+    }
+
+    [Test]
+    public void TheOverview_ShowsTheWarnings()
+    {
+        var meta = new MetaChunk { Diagnostics = new CaptureDiagnostics { Warnings = ["This client has no A._b, so it was not read."] } };
+        Assert.That(MetadataInspectorControl.BuildOverviewText(new SessionShotEntry(), meta, null),
+            Does.Contain("WARNINGS (1)").And.Contain("! This client has no A._b"));
+        Assert.That(MetadataInspectorControl.BuildOverviewText(new SessionShotEntry(), new MetaChunk(), null), Does.Not.Contain("WARNINGS"));
+    }
+
     private static PortFeedStore.Slot Slot(string feed, string section, PortSectionView view, int shown = 1, string queryParams = "{}") =>
         new() { Feed = feed, Section = section, View = view, Shown = shown, Params = JsonNode.Parse(queryParams) };
 

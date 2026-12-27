@@ -1242,7 +1242,7 @@ public sealed class MainStudioForm : Form
             if (!string.IsNullOrWhiteSpace(shot.DesignNote))
                 badge += " · Note";
 
-            Color badgeColor = shot.MemoryAttached ? DarkTheme.Success : DarkTheme.Warning;
+            Color badgeColor = shot.MemoryAttached && shot.WarningCount == 0 ? DarkTheme.Success : DarkTheme.Warning;
             using (var bBrush = new SolidBrush(badgeColor))
                 g.DrawString(badge, DarkTheme.SmallFont, bBrush, new RectangleF(tx, cardRect.Y + 4 + rowH * 2, tw, rowH), fmt);
         }
