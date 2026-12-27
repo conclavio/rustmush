@@ -2147,7 +2147,7 @@
     buildModuleCraftVsBuyAdvisor(app.tacsim.trade),
   );
   const liveFuelBunkering = $derived(
-    buildFuelBunkeringAdvisor(app.tacsim.trade),
+    buildFuelBunkeringAdvisor(app.tacsim.trade, supplyPassage),
   );
   const liveRigBatteryEndurance = $derived(
     buildRigBatteryEndurancePlanner(app.tacsim.trade, 1),
