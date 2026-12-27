@@ -310,6 +310,33 @@ fn a_quest_that_wants_a_sale_gets_the_bid_for_it_when_the_board_comes() {
 }
 
 #[test]
+fn the_bid_for_a_quest_is_found_on_a_later_page_until_the_player_presses_a_key() {
+    for pressed in [false, true] {
+        let mut server = seller();
+        let trade = frame(&mut server);
+        let mut metals = trade["listings"].as_array_mut().unwrap().pop().unwrap();
+        metals["id"] = json!(8);
+        server.behind.push(metals);
+        sells_metals(&mut server);
+        server.press(CTRL_T);
+        sells_metals(&mut server);
+        server.pass(ANSWERED);
+        let picked = |server: &RecordedServer| {
+            let walk = &server.app.port_walk;
+            assert_eq!(walk.trade_subtab, 1);
+            walk.bids[walk.cursor_row].listing_id
+        };
+        assert_eq!(picked(&server), 18, "the quest's bid has yet to come");
+        if pressed {
+            server.press(b"k");
+        }
+        sells_metals(&mut server);
+        server.pass(ANSWERED);
+        assert_eq!(picked(&server), if pressed { 18 } else { 8 });
+    }
+}
+
+#[test]
 fn a_player_who_has_pressed_a_key_stays_where_they_are_when_the_board_comes() {
     let mut server = seller();
     sells_metals(&mut server);

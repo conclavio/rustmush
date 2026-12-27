@@ -247,7 +247,11 @@ fn the_quest_tells_what_is_in_the_way_only_where_it_buys() {
     let mut st = at_ceres(&frame());
     let words = PortWalkState::quest_in_the_way;
     assert_eq!(words(&st).as_deref(), Some(IN_THE_WAY));
-    assert_eq!(st.quest_shows().len(), 1);
+    let sections = &["listings", "market_bulletins", "ship"];
+    assert_eq!(
+        st.quest_shows(),
+        [PortSections::new(PORT_TRADE_FEED, sections)]
+    );
     // The delivery alone is left, and a part of it is sold.
     let sold = |venue: &str, name: &str| {
         let mut frame = frame();
@@ -266,6 +270,36 @@ fn the_quest_tells_what_is_in_the_way_only_where_it_buys() {
     let _ = st.observe_port_trade(&sold("stickney", "Stickney Yards"), Instant::now());
     assert_eq!(words(&st), None);
     assert_eq!(st.quest_shows().len(), 0);
+}
+
+#[test]
+fn the_quest_never_says_to_sell_what_it_has_the_player_buy() {
+    let mut full = frame();
+    let items = &mut full["ship"]["stowage"]["items"];
+    for (row, qty) in [(0, 45), (1, 41)] {
+        items[row]["qty"] = qty.into();
+        items[row]["total_mass_kg"] = (qty * 1_000).into();
+    }
+    items[0]["bid_here"] = items[1]["bid_here"].clone();
+    let words =
+        "No room: 15 t more to buy, 14 t free. Sell 41 t of metal ore here first (70.00cr/t).";
+    assert_eq!(at_ceres(&full).quest_in_the_way().as_deref(), Some(words));
+}
+
+#[test]
+fn the_money_is_short_also_when_the_ask_is_not_on_the_first_page() {
+    let mut poor = frame();
+    let rows = poor["listings"].as_array_mut().expect("listings");
+    rows.retain(|row| row["good"] != "metals");
+    poor["balance_minor"] = 200_000.into();
+    let hold = &mut poor["ship"]["stowage"];
+    hold["cargo_kg"] = 35_000.into();
+    hold["items"].as_array_mut().expect("items").truncate(1);
+    let words = |frame: &Value| at_ceres(frame).quest_in_the_way();
+    assert_eq!(words(&poor).as_deref(), Some("Short 3,000 cr."));
+    // Where the whole board has been read, only the board says what is for sale.
+    poor["next_after"] = Value::Null;
+    assert_eq!(words(&poor), None);
 }
 
 /// The tracker asks for the hold and the board by itself, and says what is in the way behind the next step.

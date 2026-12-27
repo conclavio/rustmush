@@ -188,14 +188,24 @@ impl PortWalkState {
             .effective_quest_trade_need()
             .filter(|need| self.buys_here(need))?;
         let has = self.stowage_readiness_for(&need).filter(|has| !has.ready)?;
-        let price_minor = self
+        let slug = &need.commodity_slug;
+        let asks = self
             .asks
             .iter()
             .filter(|ask| need.matches_listing(&ask.good_id, &ask.good_name, false))
             .filter(|ask| ask.quantity.is_some_and(|stock| stock > 0))
-            .filter_map(|ask| ask.unit_price_minor)
-            .min();
-        let slug = &need.commodity_slug;
+            .filter_map(|ask| ask.unit_price_minor);
+        // The bulletin of the day has the price of an ask on a page that nobody has read.
+        let bulletins = self.bulletins.as_ref();
+        let quotes = bulletins
+            .filter(|_| self.trade_next_after.is_some())
+            .and_then(|bulletins| bulletins.by_good.get(slug));
+        let quoted = quotes
+            .into_iter()
+            .flatten()
+            .filter(|quote| Some(&quote.venue) == self.current_venue.as_ref())
+            .filter_map(|quote| quote.best_ask_minor);
+        let price_minor = asks.chain(quoted).filter(|&price| price > 0).min();
         Some(Purchase {
             qty: has.target_qty - has.current_qty,
             unit: self.unit_of(slug),
@@ -210,8 +220,13 @@ impl PortWalkState {
     /// What stands in the way of that purchase, in words.
     #[must_use]
     pub fn quest_in_the_way(&self) -> Option<String> {
+        let need = self.effective_quest_trade_need()?;
         let here = self.hold_lies_here();
-        let rows = self.stowage_details.iter().filter(|_| here);
+        // Never what the quest has the player buy.
+        let is_sold = |item: &&StowageItemDetail| {
+            here && !need.matches_listing(&item.good, &item.label, false)
+        };
+        let rows = self.stowage_details.iter().filter(is_sold);
         let hold: Vec<_> = rows
             .filter_map(|item| {
                 Some(SoldHere {
@@ -227,14 +242,15 @@ impl PortWalkState {
     }
 
     /// The sections that the quest tracker goes by, while its quest has the player buy something at this port: what lies in
-    /// the hold and sells here, and what the purchase costs.
+    /// the hold and sells here, and what the purchase costs: the first page of the board, and the bulletin for the rest.
     #[must_use]
     pub fn quest_shows(&self) -> Vec<PortSections> {
         let need = self.effective_quest_trade_need();
         let buys = need.is_some_and(|need| self.buys_here(&need));
         let is_at_port = self.current_port_slug().is_some() && !self.settled_pad;
         if buys && is_at_port && (!self.stowage_loaded || self.quest_purchase().is_some()) {
-            vec![PortSections::new(PORT_TRADE_FEED, &["listings", "ship"])]
+            let sections = &["listings", "market_bulletins", "ship"];
+            vec![PortSections::new(PORT_TRADE_FEED, sections)]
         } else {
             Vec::new()
         }

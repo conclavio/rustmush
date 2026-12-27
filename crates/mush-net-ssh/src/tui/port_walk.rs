@@ -4305,7 +4305,7 @@ impl PortWalkState {
         self.sort_trade_listings(picked);
         if self.quest_bid_due && obj.contains_key("listings") {
             self.show_quest_bid();
-            self.quest_bid_due = false;
+            self.quest_bid_due &= self.reads_on();
         }
         // A shorter list keeps the cursor on its last row, where it is drawn.
         if self.drawer == Some(PortDrawerKind::Trade) {
