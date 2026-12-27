@@ -2274,6 +2274,16 @@ namespace TacSim.UI
                 _helmOpsToggleLbl.text = opsOpen ? "HIDE OPS ▾" : "OPS / TAC ▸";
         }
 
+        /// <summary>What the arrival card says, at the helm and on foot. Empty when she has not just come in.</summary>
+        private static string ArrivalMarkup(TacSimTradeAndShipState trade)
+        {
+            if (string.IsNullOrEmpty(trade?.RecentArrivalPort)) return string.Empty;
+            string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
+                ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
+                : "Step ashore to trade or turn in";
+            return $"<color=#55FFAA><b>ARRIVED</b></color>  ·  Docked at {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort)}  ·  {arrivalSub}";
+        }
+
         public void UpdateVoyageTransitBar(TacSimTradeAndShipState trade, bool isOrbitalCamera, float unscaledTimeS, SpaceFlightController space = null)
         {
             _helmShowingOrbitalCam = isOrbitalCamera;
@@ -2398,10 +2408,7 @@ namespace TacSim.UI
                     }
                     else if (hasRecentArrival)
                     {
-                        string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
-                            ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
-                            : "Step ashore to trade or turn in";
-                        _helmPrimarySummaryText.text = $"<color=#55FFAA><b>ARRIVED</b></color>  ·  Docked at {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort)}  ·  {arrivalSub}";
+                        _helmPrimarySummaryText.text = ArrivalMarkup(trade);
                     }
                     else if (trade != null && trade.IsOnPad && QuestJournal != null && QuestJournal.TryGetPadAct(out var padAct) && padAct.Words.Length > 0)
                     {
@@ -5468,6 +5475,7 @@ namespace TacSim.UI
         private bool? _lastQuickActionDockedBeforeSurface;
         private DockedStepAshoreReason _lastQuickActionStepAshoreReason;
         private string _lastQuickActionSecondaryTurnInKey;
+        private string _lastQuickActionArrival = string.Empty;
         private bool _lastQuickActionOnPad;
         private bool _lastQuickActionAtPort;
         private bool? _lastQuickActionBerthLowSupplies;
@@ -5856,6 +5864,7 @@ namespace TacSim.UI
             _lastAnnouncedActionBarContext = stance;
 
             string detail;
+            string arrival = string.Empty;
             if (!string.IsNullOrWhiteSpace(explicitFocusLabel))
             {
                 detail = explicitFocusLabel.Trim();
@@ -5885,9 +5894,10 @@ namespace TacSim.UI
             {
                 string port = _boundTradeState != null && _boundTradeState.IsOnPad ? $"On the pad at {_boundTradeState.ShipPortName}"
                     : !string.IsNullOrWhiteSpace(_activePortHint) ? _activePortHint.ToUpperInvariant() : "DOCKED";
+                arrival = ArrivalMarkup(_boundTradeState);
                 detail = _boundTradeState != null && _boundTradeState.HasActiveVoyage
                     ? "Ship Deck · Under Way"
-                    : $"Ship Deck · {port}";
+                    : arrival.Length > 0 ? arrival : $"Ship Deck · {port}";
             }
             else
             {
@@ -5901,6 +5911,8 @@ namespace TacSim.UI
 
             if (_contextFocusStripText != null)
             {
+                // Only the line of the arrival is markup. The others hold names as they come.
+                _contextFocusStripText.supportRichText = arrival.Length > 0;
                 _contextFocusStripText.text = $"{stance} | {detail}";
             }
         }
@@ -5981,7 +5993,9 @@ namespace TacSim.UI
             }
             BerthBoardingSummarySnapshot = berthSummaryNow;
             IsBerthLowSuppliesWarning = berthLowSuppliesNow;
+            string arrivalNow = atPortNow && !isSeatedAtHelm ? ArrivalMarkup(_boundTradeState) : string.Empty;
             if (_lastQuickActionKey == normalizedKey &&
+                _lastQuickActionArrival == arrivalNow &&
                 _lastQuickActionSeated == isSeatedAtHelm &&
                 _lastQuickActionUnderWay == isUnderWayNow &&
                 _lastQuickActionOnPad == onPadNow &&
@@ -6023,6 +6037,7 @@ namespace TacSim.UI
             _lastQuickActionDockedBeforeSurface = dockedStationBeforeSurfaceNow;
             _lastQuickActionStepAshoreReason = stepAshoreReasonNow;
             _lastQuickActionSecondaryTurnInKey = secondaryKeyNow;
+            _lastQuickActionArrival = arrivalNow;
             _lastQuickActionBerthLowSupplies = berthLowSuppliesNow;
             _lastQuickActionBerthLowFuel = berthLowFuelNow;
             _lastQuickActionBerthReady = berthReadyNow;
@@ -6412,6 +6427,8 @@ namespace TacSim.UI
                     AddQuickBtn("OOC Portal (ooc)", () => OnCommandSubmitted?.Invoke("ooc"));
                     break;
             }
+            if (isShipDeck && arrivalNow.Length > 0 && !_quickSlotLabels.Exists(label => label.Contains("Ashore")))
+                AddQuickBtn("Step Ashore", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
             bool questAtDesk = !isShipDeck &&
                 _quickSlotLabels.FindIndex(firstRoomSlot, l => l.StartsWith("[Q]", StringComparison.Ordinal)) >= 0;
             SetQuestDeskRoom(questAtDesk ? roomOrModeKey : string.Empty);

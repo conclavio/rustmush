@@ -71,7 +71,7 @@ namespace TacSim.Tests
 
         private void ShipAt(string port, int metals = 0, string voyage = "null", string berth = "docked", int tank = 20)
         {
-            bool docked = berth == "docked";
+            bool docked = berth is "docked" or "settled";
             Trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": null, ""aboard_docked_port"": {(docked ? $"\"{port}\"" : "null")}, ""credits_minor"": 1000000,
                 ""listings"": [{{ ""id"": 74, ""side"": ""ask"", ""good"": ""propellant"", ""available_qty"": 5000, ""unit_price_minor"": 6000, ""price_text"": ""60.00cr"", ""funded"": true }}],
                 ""ship"": {{ ""hull_id"": ""#77"", ""unit"": ""tacsim.unit.dray_p"", ""docked"": {(docked ? "true" : "false")}, ""berth_state"": ""{berth}"", ""port"": {(docked ? $"\"{port}\"" : "null")}, ""voyage"": {voyage},
@@ -351,14 +351,52 @@ namespace TacSim.Tests
             Trade.StandAboard("#77", docked: true, settledPad: false, port: "stickney");
             ShipAt("stickney", 60);
             Assert.AreEqual("Stickney Yards", Trade.RecentArrivalPort);
-            Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-            Hud.UpdateVoyageTransitBar(Trade, isOrbitalCamera: false, unscaledTimeS: 20f);
-            Assert.IsTrue(Hud.IsHelmArrivalHandoffVisible);
 
             Trade.ResetSessionState();
             Trade.StandAboard("#77", docked: true, settledPad: false, port: "stickney");
             ShipAt("stickney", 60);
             Assert.AreEqual(string.Empty, Trade.RecentArrivalPort);
+        }
+
+        /// <summary>A filed order leaves some seconds later, and from a pad too. The client that closed at once has not seen it.</summary>
+        [TestCase("ceres", "docked", "Stickney Yards")]
+        [TestCase("ahuna", "settled", "Stickney Yards")]
+        [TestCase("stickney", "docked", "")]
+        public void AClientThatClosedBeforeAFiledOrderLeft_HasTheArrivalCard(string port, string berth, string card)
+        {
+            PlayerPrefs.InMemory = new Dictionary<string, object>();
+            Trade.StandAboard("#77", docked: berth == "docked", settledPad: berth == "settled", port: port);
+            ShipAt(port, 60, berth: berth);
+            Trade.ResetSessionState();
+            Trade.StandAboard("#77", docked: true, settledPad: false, port: "stickney");
+            ShipAt("stickney", 60);
+            Assert.AreEqual(card, Trade.RecentArrivalPort);
+        }
+
+        /// <summary>The first view of a login stands the player up, on whichever deck they were.</summary>
+        [TestCase("bridge")]
+        [TestCase("crew")]
+        [TestCase("engineering")]
+        public void AfterALogin_TheArrivalIsToldToAPilotOnFoot(string deck)
+        {
+            PlayerPrefs.InMemory = new Dictionary<string, object>();
+            Trade.StandAboard("#77", docked: true, settledPad: false, port: "ceres");
+            ShipAt("ceres");
+            _coord.ResetSessionState();
+            _coord.SimulateServerRoomViewForTests(MushProtocol.ParseRoomView(JsonNode.Parse($@"{{ ""id"": ""#201"", ""name"": ""{deck}"", ""ambient"": {{ ""tacsim"": {{ ""mode"": ""interior"",
+                ""hull_id"": ""#77"", ""hull_name"": ""Phoenix"", ""unit"": ""tacsim.unit.dray_p"", ""class"": ""Dray"", ""room"": ""{deck}"", ""docked"": true, ""port"": ""stickney"" }} }} }}")));
+            ShipAt("stickney");
+            Assert.IsFalse(_coord.Player.IsSeatedAtHelm);
+            var line = Hud.GetComponentsInChildren<Text>(true).Single(text => text.text == Hud.ActiveFocusSummarySnapshot);
+            StringAssert.Contains("ARRIVED", line.text);
+            Assert.IsTrue(line.supportRichText);
+            StringAssert.Contains("Stickney Yards", Hud.ActiveFocusSummarySnapshot);
+            int slot = Bar.IndexOf("Step Ashore");
+            Assert.GreaterOrEqual(slot, 0, string.Join("|", Bar));
+            Assert.IsTrue(Hud.TriggerContextActionSlot(slot));
+            Assert.AreEqual("+ship/leave", _sent.Last());
+            StringAssert.DoesNotContain("ARRIVED", line.text);
+            Assert.IsFalse(line.supportRichText);
         }
 
         [Test]

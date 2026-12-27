@@ -5593,40 +5593,29 @@ namespace TacSim.World
         /// <summary>The arrival card. A pad is no port to trade in, and a ship that stopped on the way has not arrived.</summary>
         private void NoteArrival()
         {
-            ForgetAway();
             if (BerthState == "settled") return;
             RecentArrivalPort = ShipPortName.Length > 0 ? ShipPortName : FormatArrivalPortDisplayName(ShipDockedPort);
         }
 
         /// <summary>
-        /// This computer keeps that the player was aboard this ship while she was away from a port, until it sees them at one. A
-        /// client that starts after she came in has the arrival card by it.
+        /// This computer keeps the port where it last saw the player aboard this ship, or that she was at none, until it sees them
+        /// ashore. By it a client that starts after she came in has the arrival card, also when it closed before a filed order took
+        /// her out.
         /// </summary>
-        private string AwayKey => $"TacSim_Away_{ShipHullId}";
-        private static bool KeepsAway => Application.isPlaying || PlayerPrefs.InMemory != null;
-
-        private void NoteAway()
-        {
-            if (!KeepsAway || PlayerPrefs.HasKey(AwayKey)) return;
-            PlayerPrefs.SetInt(AwayKey, 1);
-            PlayerPrefs.Save();
-        }
-
-        /// <summary>True when it was kept.</summary>
-        private bool ForgetAway()
-        {
-            if (!KeepsAway || !PlayerPrefs.HasKey(AwayKey)) return false;
-            PlayerPrefs.DeleteKey(AwayKey);
-            PlayerPrefs.Save();
-            return true;
-        }
-
         private void NoteUnseenArrival()
         {
-            if (ShipHullId.Length == 0 || IsOfOtherShip) return;
-            if (!AtBerth) { if (IsAboard) NoteAway(); }
-            else if (IsAboard) { if (ForgetAway()) NoteArrival(); }
-            else if (AboardDockedPortHint.Length == 0) ForgetAway();
+            if (ShipHullId.Length == 0 || IsOfOtherShip || !(Application.isPlaying || PlayerPrefs.InMemory != null)) return;
+            string key = $"TacSim_AboardAt_{ShipHullId}";
+            string last = PlayerPrefs.GetString(key, string.Empty);
+            string now;
+            if (IsAboard) now = !AtBerth || BerthState == "settled" ? "away" : ResolveCanonicalVenuePortId(ShipDockedPort);
+            else if (AtBerth && AboardDockedPortHint.Length == 0) now = string.Empty;
+            else return;
+            if (now == last || (IsAboard && now.Length == 0)) return;
+            if (last.Length > 0 && AtBerth && IsAboard) NoteArrival();
+            if (now.Length > 0) PlayerPrefs.SetString(key, now);
+            else PlayerPrefs.DeleteKey(key);
+            PlayerPrefs.Save();
         }
 
         private bool _hasHydratedPortTradeBaseline;
