@@ -178,8 +178,6 @@ public sealed class PanelsChunk
     public JsonNode? Social { get; set; }
     /// <summary>The mind workshop: the library, the loaded draft, the diagnostics and the reports.</summary>
     public JsonNode? MindWorkshop { get; set; }
-    /// <summary>The characters of the login screen.</summary>
-    public JsonNode? LoginCharacters { get; set; }
 
     /// <summary>The feeds with data in this capture: each panel feed, and `feed/section` of the port feeds.</summary>
     public List<string> FeedKeys() =>

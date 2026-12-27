@@ -83,17 +83,10 @@ namespace TacSim.Net
         public HashSet<string> _dismissed = [];
     }
 
-    internal sealed class MushCharacterSlot
-    {
-        public string? Key;
-        public string? Name;
-    }
-
     internal sealed class MushAuthSession
     {
         public string? BaseHttpUrl;
         public string? Token;
-        public List<MushCharacterSlot> Characters = [];
     }
 
     internal sealed class MushRoomView

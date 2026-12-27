@@ -455,7 +455,6 @@ public sealed class MetadataInspectorControl : UserControl
             AddPanelNode("serverRequest", "serverRequest (question of the server)", root["serverRequest"]);
             AddPanelNode("social", "social (who, mail folder, channel)", root["social"]);
             AddPanelNode("mindWorkshop", "mindWorkshop (library, draft, reports)", root["mindWorkshop"]);
-            AddPanelNode("loginCharacters", "loginCharacters", root["loginCharacters"]);
             AddPanelNode("advertisedPanels", "advertisedPanels (server registry)", root["advertisedPanels"]);
 
             if (root["panelFeeds"] is JsonObject feeds)

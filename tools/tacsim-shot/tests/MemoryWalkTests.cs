@@ -175,7 +175,7 @@ public sealed class MemoryWalkTests
     {
         var ws = new MushWsClient
         {
-            _activeAuth = new MushAuthSession { Token = "never-in-a-capture", Characters = [new MushCharacterSlot { Key = "#7", Name = "Ada" }] }
+            _activeAuth = new MushAuthSession { Token = "never-in-a-capture" }
         };
         ws.Offers._offers.Add(JsonNode.Parse("""{"id":"party:3"}"""));
         ws.Offers._dismissed.Add("party:2");
@@ -198,7 +198,6 @@ public sealed class MemoryWalkTests
         Assert.Multiple(() =>
         {
             Assert.That(Compact(panels.Offers), Is.EqualTo("""{"offers":[{"id":"party:3"}],"dismissed":["party:2"]}"""));
-            Assert.That(Compact(panels.LoginCharacters), Is.EqualTo("""[{"key":"#7","name":"Ada"}]"""));
             Assert.That(Compact(panels.ServerRequest), Is.EqualTo("""{"prompt":"Leave?"}"""));
             Assert.That(Compact(panels.PlanDraft), Is.EqualTo(
                 """{"label":"Ore run","orders":[{"text":"buy metals 20","limit":"210"}],"answer":{"good":true,"rows":[{"item1":"1. Buy","item2":"It fits.","item3":false}],"rev":null},"state":"Checked"}"""));

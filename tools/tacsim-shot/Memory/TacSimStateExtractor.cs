@@ -650,9 +650,6 @@ public static partial class TacSimStateExtractor
                 };
             }
 
-            // Only the characters: the same object holds the token of the session.
-            panels.LoginCharacters = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(activeAuth, "Characters"));
-
             panels.Connection = new ConnectionSnapshot
             {
                 ConnectedServer = NullIfBlank(reader.ReadStringField(wsInst, "<ConnectedServer>k__BackingField")),

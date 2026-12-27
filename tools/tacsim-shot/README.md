@@ -47,7 +47,7 @@ From the repository root:
    - Dynamically discovers Mono runtime offsets from `mono-2.0-bdwgc.dll` exports and resolves C# fields by name from live `MonoClassField` metadata.
    - Extracts live HUD chrome, all 18+ modal/overlay states & active tabs, `MushWsClient._panelFeeds` (all server panel JSON payloads), `_advertisedPanels`, `MushRoomView`, `MushQuestsPanel`, and `TacSimTradeAndShipState`.
    - Extracts the sections of the port feeds from the client's `PortFeedStore`: the data of the trade desks, the mail reader, the scenes and more. The client never puts these into `_panelFeeds`.
-   - Extracts what comes in no panel frame: the offers, the sailing plan that is about to be filed, the question of the server, who is online, the mind workshop, and the characters of the login screen. The session token is never read.
+   - Extracts what comes in no panel frame: the offers, the sailing plan that is about to be filed, the question of the server, who is online and the mind workshop. The session token is never read. The characters of the login screen are only in the OCR lines, because the client keeps them in no named field while that screen is open.
    - Says in `diagnostics.warnings` what it could not read: a field that this client does not have, a read that failed, or a state that changed meanwhile. The overview shows the warnings, and the badge of the shot is amber.
 3. **Offline Computer Vision + Windows OCR (`Vision/ScreenVisionAnalyzer.cs`)**
    - Runs Windows built-in WinRT OCR (`Windows.Media.Ocr`) on the full frame plus 2x-upscaled crops of the upper-left location header and bottom context strip.
@@ -61,7 +61,7 @@ From the repository root:
 | `tacsim.schema` | Raw UTF-8 | Schema version (`1`) and list of chunks embedded in this PNG |
 | `tacsim.meta` | Raw UTF-8 | Sequence number, inferred title/slug, location, room ID, stage, open modals, active tabs, tags, window/DPI/build info, diagnostics |
 | `tacsim.hud` | `iTXt` zlib | Live HUD chrome text, banners, quick-action slots, room NPCs, all modal/tab states, recent chat log |
-| `tacsim.panels` | `iTXt` zlib | `connection`, `advertisedPanels`, all `panelFeeds` (`MushWsClient._panelFeeds`), `portFeeds`, `portFeedAnswers`, `roomView`, `questsPanel`, `tradeAndShipState`, `offers`, `planDraft`, `serverRequest`, `social`, `mindWorkshop`, `loginCharacters` |
+| `tacsim.panels` | `iTXt` zlib | `connection`, `advertisedPanels`, all `panelFeeds` (`MushWsClient._panelFeeds`), `portFeeds`, `portFeedAnswers`, `roomView`, `questsPanel`, `tradeAndShipState`, `offers`, `planDraft`, `serverRequest`, `social`, `mindWorkshop` |
 | `tacsim.vision` | `iTXt` zlib | WinRT OCR lines with pixel + normalized bounding boxes, HUD zones, CV-detected UI panel boxes, UI coverage ratio |
 
 **`portFeeds`** has one row for each section that the client holds: `feed`, `section`, `params`, `shown` (how many windows show it), `state` (`Loading`, `NoAnswer`, `Refused`, `NotHere` or `Data`), `old`, `trouble` and `data`. The rows that a window shows come first. `answer` is the key of the header of the answer in `portFeedAnswers`, with `now_utc`, the port and the balance.
