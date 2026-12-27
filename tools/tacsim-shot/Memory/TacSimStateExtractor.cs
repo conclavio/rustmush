@@ -1,8 +1,11 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using TacSimShot.Models;
+
+[assembly: InternalsVisibleTo("TacSimShot.Tests")]
 
 namespace TacSimShot.Memory;
 
@@ -23,23 +26,23 @@ public sealed class MemoryExtractionResult
 /// </summary>
 public static partial class TacSimStateExtractor
 {
-    private static readonly string[] ChatLogTabNames = ["All", "Local", "Comms", "Combat", "System"];
-    private static readonly string[] TradeTerminalTabNames = ["Exchange", "History", "Jobs", "Industry", "Sailing"];
-    private static readonly string[] CharacterSheetTabNames = ["Pilot", "ShipCargo", "SpaceFit", "GroundArena", "RulesetAndUnit"];
-    private static readonly string[] QuestJournalTabNames = ["Quests", "Passages", "Surveys", "Claims"];
-    private static readonly string[] OpsDirectoryTabNames = ["DeckDirectory", "RoomPresence", "ActiveOps"];
-    private static readonly string[] SocialModalTabNames = ["OnlineWho", "Mail", "Channels", "PartySquad", "LogAndLaw", "QuartersRelay", "TravelWatch", "SeatsOrders"];
-    private static readonly string[] SceneIntelTabNames = ["RpScene", "SignalContacts", "FactionsClocks", "TerritoryChronicle", "RecordTickets", "NpcIntel", "FieldRigs", "SiteBuilder"];
-    private static readonly string[] DisplayOptionsTabNames = ["Display", "Audio", "CameraAndHud"];
-    private static readonly string[] MindTerminalTabNames = ["Market", "HoldingsAndSealing", "Workshop", "LiveTrace"];
-    private static readonly string[] ContentStudioTabNames = ["Stations", "Units", "Looks", "Components", "Quests", "Npcs", "Corridor", "Packages", "Audit"];
-    private static readonly string[] ConnectionStateNames = ["Disconnected", "Connecting", "Connected", "Reconnecting", "AuthFailed"];
-    private static readonly string[] InventoryFilterNames = ["All", "Cargo", "Supplies", "Ores", "PartsAmmo"];
-    private static readonly string[] InventorySortNames = ["Default", "Value", "Profit", "Mass", "Name"];
-    private static readonly string[] OrbitalZoneFilterNames = ["All", "Core", "Frontier"];
-    private static readonly string[] GroundSiteFilterNames = ["All", "Open", "Rich", "MyClaims"];
-    private static readonly string[] DisplayModeNames = ["Windowed", "BorderlessFullscreen", "ExclusiveFullscreen"];
-    private static readonly string[] HudDensityNames = ["Standard", "Compact", "Cinematic"];
+    // The words of the client's enums, by value. tests/ClientSourceTests.cs compares them with the client's source.
+    internal static readonly string[] ChatLogTabNames = ["All", "Local", "Comms", "Combat", "System"];
+    internal static readonly string[] TradeTerminalTabNames = ["Exchange", "History", "Jobs", "Industry", "Sailing"];
+    internal static readonly string[] CharacterSheetTabNames = ["Pilot", "ShipCargo", "SpaceFit", "GroundArena", "RulesetAndUnit"];
+    internal static readonly string[] OpsDirectoryTabNames = ["DeckDirectory", "RoomPresence", "ActiveOps"];
+    internal static readonly string[] SocialModalTabNames = ["OnlineWho", "Mail", "Channels", "PartySquad", "LogAndLaw", "QuartersRelay", "TravelWatch", "SeatsOrders"];
+    internal static readonly string[] SceneIntelTabNames = ["RpScene", "SignalContacts", "FactionsClocks", "TerritoryChronicle", "RecordTickets", "NpcIntel", "FieldRigs", "SiteBuilder"];
+    internal static readonly string[] DisplayOptionsTabNames = ["Display", "Audio", "CameraAndHud"];
+    internal static readonly string[] MindTerminalTabNames = ["Market", "HoldingsAndSealing", "Workshop", "LiveTrace"];
+    internal static readonly string[] ContentStudioTabNames = ["Stations", "Npcs", "Quests", "Units", "Looks", "Components", "Corridor", "Workspace"];
+    internal static readonly string[] ConnectionStateNames = ["Disconnected", "Connecting", "Online", "Reconnecting", "SessionEnded"];
+    internal static readonly string[] InventoryFilterNames = ["All", "Cargo", "Supplies", "Ores", "PartsAmmo"];
+    internal static readonly string[] InventorySortNames = ["Default", "Value", "Profit", "Mass", "Name"];
+    internal static readonly string[] OrbitalZoneFilterNames = ["All", "Core", "Frontier"];
+    internal static readonly string[] GroundSiteFilterNames = ["All", "Open", "Rich", "MyClaims"];
+    internal static readonly string[] DisplayModeNames = ["Windowed", "BorderlessFullscreen", "ExclusiveFullscreen"];
+    internal static readonly string[] HudDensityNames = ["Standard", "Compact", "Cinematic"];
 
     private static readonly HashSet<string> TradeStateSkipFields = new(StringComparer.Ordinal)
     {
@@ -308,15 +311,11 @@ public static partial class TacSimStateExtractor
     {
         ulong qj = reader.ReadObjectFieldPtr(hudInst, "<QuestJournal>k__BackingField");
         bool open = MonoMemoryReader.IsValidPtr(qj) && reader.IsUnityGameObjectFieldActive(qj, "_modalRoot");
-        string? tab = MonoMemoryReader.IsValidPtr(qj)
-            ? EnumName(QuestJournalTabNames, reader.ReadInt32Field(qj, "<ActiveTab>k__BackingField"))
-            : null;
         return new ModalSnapshot
         {
             Id = "quest_journal",
             DisplayName = "Quest Journal",
             IsOpen = open,
-            ActiveTab = tab,
             SecondaryHeader = MonoMemoryReader.IsValidPtr(qj) ? CleanUiText(reader.ReadUnityUiTextField(qj, "_trackerHeaderText")) : null
         };
     }
