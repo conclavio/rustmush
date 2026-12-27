@@ -1017,6 +1017,20 @@ namespace TacSim.World
         }
 
         /// <summary>
+        /// The fuel that has to be in the tank for a voyage, so that one purchase is enough. When the server's need leaves out what
+        /// the bought fuel weighs, that is added here: at most the share of her mass that the voyage burns. Null without figures.
+        /// </summary>
+        public int? FuelForVoyage(TacSimPassage voyage)
+        {
+            double massKg = Ref.At("units")[TacSimEconomyParsers.ShipUnitKey(this)]["dry_mass_kg"].AsInt(0);
+            if (!voyage.LeavesOutFuelToBuy || voyage.PayloadKg == null || massKg <= 0.0) return voyage.TankNeededT;
+            int need = voyage.TankNeededT.Value;
+            double share = need * 1000.0 / (massKg + voyage.PayloadKg.Value);
+            int enough = share < 1.0 ? TankTonnes + (int)Math.Ceiling((need - TankTonnes) / (1.0 - share)) : TankLimitTonnes;
+            return Math.Max(need, Math.Min(TankLimitTonnes, enough));
+        }
+
+        /// <summary>
         /// Wave 174: Computes exact route propellant &amp; provisions top-up recommendations against
         /// live `sky.chart` burn/crew-day requirements, picking the cheapest in-stock port ask for
         /// each consumable and flagging `CanBuyAll` when both are needed and affordable together.
@@ -5571,6 +5585,7 @@ namespace TacSim.World
                 if (atBerth && IsVoyageUnderWay) ClearVoyageState();
                 if (arrived) NoteArrival();
             }
+            NoteUnseenArrival();
             OnStateChanged?.Invoke();
             return wasAboard;
         }
@@ -5599,6 +5614,27 @@ namespace TacSim.World
         {
             if (BerthState == "settled") return;
             RecentArrivalPort = ShipPortName.Length > 0 ? ShipPortName : FormatArrivalPortDisplayName(ShipDockedPort);
+        }
+
+        /// <summary>
+        /// This computer keeps the port where it last saw the player aboard this ship, or that she was at none, until it sees them
+        /// ashore. By it a client that starts after she came in has the arrival card, also when it closed before a filed order took
+        /// her out.
+        /// </summary>
+        private void NoteUnseenArrival()
+        {
+            if (ShipHullId.Length == 0 || IsOfOtherShip || !(Application.isPlaying || PlayerPrefs.InMemory != null)) return;
+            string key = $"TacSim_AboardAt_{ShipHullId}";
+            string last = PlayerPrefs.GetString(key, string.Empty);
+            string now;
+            if (IsAboard) now = !AtBerth || BerthState == "settled" ? "away" : ResolveCanonicalVenuePortId(ShipDockedPort);
+            else if (AtBerth && AboardDockedPortHint.Length == 0) now = string.Empty;
+            else return;
+            if (now == last || (IsAboard && now.Length == 0)) return;
+            if (last.Length > 0 && AtBerth && IsAboard) NoteArrival();
+            if (now.Length > 0) PlayerPrefs.SetString(key, now);
+            else PlayerPrefs.DeleteKey(key);
+            PlayerPrefs.Save();
         }
 
         private bool _hasHydratedPortTradeBaseline;
@@ -6388,6 +6424,7 @@ namespace TacSim.World
             }
             if (!AtBerth) RecentArrivalPort = string.Empty;
             else if (IsAboard && !wasAtBerth) NoteArrival();
+            NoteUnseenArrival();
             if (shipObj.IsObject && shipObj["stowage"].IsObject)
             {
                 var st = shipObj["stowage"];

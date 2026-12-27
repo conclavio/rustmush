@@ -1610,7 +1610,7 @@ namespace TacSim.UI
             }
 
             var plan = _boundTradeState.ComputeDockedTurnaroundPlan(
-                targetFuelTonnes: PreflightFuelReady ? -1 : passage.TankNeededT.Value,
+                targetFuelTonnes: PreflightFuelReady ? -1 : _boundTradeState.FuelForVoyage(passage).Value,
                 targetStoresDays: PreflightStoresReady ? -1 : passage.StoresNeededDays.Value);
 
             if (!PreflightFuelReady && plan.HasFuelBuy && !string.IsNullOrEmpty(plan.FuelBuyCommand))

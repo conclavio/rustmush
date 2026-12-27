@@ -919,12 +919,8 @@ namespace TacSim.UI
             for (int i = 0; i < panel.Available.Count; i++)
             {
                 var av = panel.Available[i];
-                if (av != null &&
-                    (string.Equals(av.Category, "guided", StringComparison.OrdinalIgnoreCase) ||
-                     GuidedStepNumber(av.Key) > 0))
-                {
+                if (av != null && IsOfTour(av.Category, av.Key))
                     return av;
-                }
             }
             return panel.Available[0];
         }
@@ -1097,13 +1093,46 @@ namespace TacSim.UI
             if (tracked == null || tracked.ReadyToFinish || tracked.CanFinishNow) return false;
             QuestTradeNeed need = default;
             if (!TryGetFirstTradeNeedForQuest(tracked, out need)) return false;
-            if (!need.WantsBuy) return false;
+            if (!need.WantsBuy || TryGetSaleHere(tracked, out _)) return false;
             if (string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
             return trade.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity);
+        }
+
+        /// <summary>Whether the ship lies at the port where this step sells its goods, and some of them are aboard.</summary>
+        private bool SellsHere(MushQuestCheckpoint step, QuestTradeNeed need)
+        {
+            var trade = _boundTradeState;
+            if (!need.WantsSell || trade == null || !trade.AtBerth || trade.IsOnPad || trade.HasPassage || trade.GetHoldCommodityQuantity(need.CommoditySlug) <= 0) return false;
+            string here = TacSimTradeAndShipState.VenueNamed(trade.ShipDockedPort, out _);
+            string sold = !string.IsNullOrEmpty(step.Objective?.SalePort) ? step.Objective.SalePort : InferStationPortFromRoomEntry(step.RoomEntry);
+            return here.Length > 0 && here == sold && (trade.ActiveVenue.Length == 0 || TacSimTradeAndShipState.VenueNamed(trade.ActiveVenue, out _) == here);
+        }
+
+        /// <summary>
+        /// The step of the quest that sells what is aboard at the port where she lies. The purchase before it may still be open: here
+        /// it cannot be made up for, and the goods are aboard.
+        /// </summary>
+        private bool TryGetSaleHere(MushActiveQuest quest, out MushQuestCheckpoint sale)
+        {
+            sale = null;
+            if (quest == null || quest.ReadyToFinish || quest.CanFinishNow) return false;
+            string bought = null;
+            foreach (var step in quest.Checkpoints.Where(cp => !cp.Checked && !cp.LiveReady))
+            {
+                if (!TryExtractTradeNeedFromCheckpoint(quest.Title, step, out var need) || (bought != null && need.CommoditySlug != bought)) return false;
+                if (SellsHere(step, need))
+                {
+                    sale = step;
+                    return true;
+                }
+                if (need.WantsSell) return false;
+                bought = need.CommoditySlug;
+            }
+            return false;
         }
 
         private static bool TryGetFirstTradeNeedForQuest(MushActiveQuest q, out QuestTradeNeed need)
@@ -1472,9 +1501,10 @@ namespace TacSim.UI
                 badge = "Paid, settling...";
                 return true;
             }
-            if (have >= target)
+            bool sellsHere = SellsHere(cp, need);
+            if (have >= target || sellsHere)
             {
-                badge = need.WantsBuy && need.WantsSell ? "[LOADED -> SAIL]" : "[STOWED]";
+                badge = sellsHere ? "[SELL HERE]" : need.WantsBuy && need.WantsSell ? "[LOADED -> SAIL]" : "[STOWED]";
                 colorHex = "#55EE99";
                 isReady = true;
                 return true;
@@ -1686,7 +1716,7 @@ namespace TacSim.UI
                 targetCompartment = "bridge";
                 return true;
             }
-            if ((LatestPanel == null || LatestPanel.Active.Count == 0) && TryGetNextGuidedOffer(out var nextOffer))
+            if (active == null && TryGetNextGuidedOffer(out var nextOffer))
             {
                 string nextPort = InferStationPortFromRoomEntry(nextOffer.GiverRoomEntry);
                 if (!string.IsNullOrWhiteSpace(dockedStation) &&
@@ -2089,24 +2119,11 @@ namespace TacSim.UI
                     _seenCompletedKeys.Add(panel.Completed[i].Key);
             }
 
-            // Keep TrackedQuestKey valid or auto-track the first active quest
-            if (!string.IsNullOrEmpty(TrackedQuestKey))
-            {
-                bool stillActive = false;
-                for (int i = 0; i < panel.Active.Count; i++)
-                {
-                    if (panel.Active[i].Key == TrackedQuestKey)
-                    {
-                        stillActive = true;
-                        break;
-                    }
-                }
-                if (!stillActive) TrackedQuestKey = string.Empty;
-            }
-            if (string.IsNullOrEmpty(TrackedQuestKey) && panel.Active.Count > 0)
-            {
-                TrackedQuestKey = PickDefaultTrackedKey(panel.Active);
-            }
+            // A quest that the player picked stays in the tracker until it is over. Without one it is the next step of the tour.
+            _tourStepWaits = !panel.Active.Exists(quest => IsOfTour(quest.Category, quest.Key)) &&
+                (panel.Available.Exists(offer => IsOfTour(offer.Category, offer.Key)) || TryGetUpcomingTourStep(out _));
+            if (FindActiveByKey(TrackedQuestKey) == null || (_tourStepWaits && !_trackedByHand)) TrackByHand(string.Empty);
+            if (TrackedQuestKey.Length == 0 && !_tourStepWaits) TrackedQuestKey = PickDefaultTrackedKey(panel.Active);
 
             SyncStructuredTrackerCard();
             RefreshJournalBody();
@@ -2217,29 +2234,35 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke(chainedAutoCmd);
         }
 
-        private static string PickDefaultTrackedKey(List<MushActiveQuest> active)
+        private static bool IsOfTour(string category, string key) =>
+            string.Equals(category, "guided", StringComparison.OrdinalIgnoreCase) || GuidedStepNumber(key) > 0;
+
+        /// <summary>
+        /// No step of the tour is under way, and the next one is offered here or further off. It comes before an optional quest that
+        /// is open, unless the player picked that one.
+        /// </summary>
+        private bool _tourStepWaits;
+        private bool _trackedByHand;
+        /// <summary>On a landing pad there is only the work of the quest that brought her there.</summary>
+        private bool TourLeads => _tourStepWaits && (_boundTradeState == null || !_boundTradeState.IsOnPad);
+        private bool HasOtherToTrack => LatestPanel != null && LatestPanel.Active.Count + (_tourStepWaits ? 1 : 0) > 1;
+
+        /// <summary>The player picked this quest, or with an empty key none.</summary>
+        private void TrackByHand(string questKey)
         {
-            if (active == null || active.Count == 0) return string.Empty;
-            for (int i = 0; i < active.Count; i++)
-            {
-                var q = active[i];
-                if (q == null) continue;
-                if (string.Equals(q.Category, "guided", StringComparison.OrdinalIgnoreCase) ||
-                    GuidedStepNumber(q.Key) > 0)
-                {
-                    return q.Key;
-                }
-            }
-            return active[0]?.Key ?? string.Empty;
+            TrackedQuestKey = questKey ?? string.Empty;
+            _trackedByHand = TrackedQuestKey.Length > 0;
         }
 
+        private static string PickDefaultTrackedKey(List<MushActiveQuest> active) =>
+            (active.Find(quest => IsOfTour(quest.Category, quest.Key)) ?? active.FirstOrDefault())?.Key ?? string.Empty;
+
+        /// <summary>The quest that the tracker, the way and the gold buttons go by. Null while the next step of the tour waits.</summary>
         public MushActiveQuest GetTrackedActiveQuest()
         {
             if (LatestPanel == null) return null;
             var found = FindActiveByKey(TrackedQuestKey);
-            if (found != null) return found;
-            string defKey = PickDefaultTrackedKey(LatestPanel.Active);
-            return FindActiveByKey(defKey) ?? (LatestPanel.Active.Count > 0 ? LatestPanel.Active[0] : null);
+            return found != null || TourLeads ? found : FindActiveByKey(PickDefaultTrackedKey(LatestPanel.Active));
         }
 
         /// <summary>
@@ -2249,8 +2272,7 @@ namespace TacSim.UI
         /// </summary>
         public MushActiveQuest FindSecondaryReadyTurnInQuest()
         {
-            if (LatestPanel == null || LatestPanel.Active == null || LatestPanel.Active.Count <= 1)
-                return null;
+            if (LatestPanel == null) return null;
             var tracked = GetTrackedActiveQuest();
             string trackedKey = tracked?.Key ?? string.Empty;
             for (int i = 0; i < LatestPanel.Active.Count; i++)
@@ -2285,7 +2307,9 @@ namespace TacSim.UI
 
             var ordered = new List<MushActiveQuest>(LatestPanel.Active.Count);
             var tracked = GetTrackedActiveQuest();
-            if (tracked != null) ordered.Add(tracked);
+            // The next step of the tour has no use for what an optional quest buys.
+            if (tracked == null) return result;
+            ordered.Add(tracked);
             for (int i = 0; i < LatestPanel.Active.Count; i++)
             {
                 if (LatestPanel.Active[i] != tracked)
@@ -2624,7 +2648,9 @@ namespace TacSim.UI
 
             var ordered = new List<MushActiveQuest>(LatestPanel.Active.Count);
             var tracked = GetTrackedActiveQuest();
-            if (tracked != null) ordered.Add(tracked);
+            // The next step of the tour is not where an optional quest goes.
+            if (tracked == null) return false;
+            ordered.Add(tracked);
             for (int i = 0; i < LatestPanel.Active.Count; i++)
             {
                 if (LatestPanel.Active[i] != tracked)
@@ -2931,7 +2957,7 @@ namespace TacSim.UI
 
             if (active == null)
             {
-                if (ActiveQuestCount > 0 || !TryGetNextGuidedOfferDestination(portSlug, out var nextDest))
+                if (GetTrackedActiveQuest() != null || !TryGetNextGuidedOfferDestination(portSlug, out var nextDest))
                     return false;
                 // What the voyage is short of is bought first.
                 var offered = _boundTradeState.Passages.To(nextDest.PortId);
@@ -2954,7 +2980,7 @@ namespace TacSim.UI
                         nextDest.QuestTitle,
                         "Stock propellant before undocking",
                         "propellant",
-                        Mathf.Max(5, offered.TankNeededT ?? 0),
+                        Mathf.Max(5, _boundTradeState.FuelForVoyage(offered) ?? 0),
                         wantsBuy: true,
                         wantsSell: false,
                         roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",
@@ -3006,7 +3032,7 @@ namespace TacSim.UI
                     active.Title,
                     "Stock propellant before undocking",
                     "propellant",
-                    Mathf.Max(5, passage.TankNeededT ?? 0),
+                    Mathf.Max(5, _boundTradeState.FuelForVoyage(passage) ?? 0),
                     wantsBuy: true,
                     wantsSell: false,
                     roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",
@@ -3023,6 +3049,11 @@ namespace TacSim.UI
             roomEntry = string.Empty;
             if (active == null || active.ReadyToFinish || active.CanFinishNow) return false;
             if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
+            if (TryGetSaleHere(active, out var sale) && !string.IsNullOrEmpty(sale.RoomEntry))
+            {
+                roomEntry = sale.RoomEntry;
+                return true;
+            }
 
             var needs = new List<QuestTradeNeed>(4);
             for (int i = 0; i < active.Checkpoints.Count; i++)
@@ -3106,7 +3137,7 @@ namespace TacSim.UI
                 }
                 return !string.IsNullOrEmpty(roomEntry) || currentRoomHasOffer;
             }
-            if (!currentRoomHasOffer && TryGetNextGuidedOffer(out var nextOffer) && !string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
+            if (TryGetNextGuidedOffer(out var nextOffer) && !string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
             {
                 if (TryGetOriginPortRestockNeed(null, out var nextRestock) && !string.IsNullOrEmpty(nextRestock.RoomEntry))
                 {
@@ -3242,7 +3273,7 @@ namespace TacSim.UI
 
         public void TrackQuest(string questKey)
         {
-            TrackedQuestKey = questKey ?? string.Empty;
+            TrackByHand(questKey);
             _manualPinActive = false;
             SyncStructuredTrackerCard();
             OnQuestsPanelUpdated?.Invoke();
@@ -3250,28 +3281,14 @@ namespace TacSim.UI
 
         public string CycleTrackedQuest()
         {
-            if (LatestPanel == null || LatestPanel.Active.Count == 0)
+            var stops = LatestPanel == null ? new List<string>() : LatestPanel.Active.Select(quest => quest.Key).ToList();
+            if (_tourStepWaits) stops.Add(string.Empty);
+            if (stops.Count == 0)
             {
-                TrackedQuestKey = string.Empty;
+                TrackByHand(string.Empty);
                 return string.Empty;
             }
-            if (LatestPanel.Active.Count == 1)
-            {
-                TrackedQuestKey = LatestPanel.Active[0].Key;
-                SyncStructuredTrackerCard();
-                return TrackedQuestKey;
-            }
-            int curIdx = -1;
-            for (int i = 0; i < LatestPanel.Active.Count; i++)
-            {
-                if (LatestPanel.Active[i].Key == TrackedQuestKey)
-                {
-                    curIdx = i;
-                    break;
-                }
-            }
-            int nextIdx = curIdx >= 0 ? (curIdx + 1) % LatestPanel.Active.Count : 1;
-            TrackedQuestKey = LatestPanel.Active[nextIdx].Key;
+            TrackByHand(stops[(Math.Max(0, stops.IndexOf(TrackedQuestKey)) + 1) % stops.Count]);
             _manualPinActive = false;
             SyncStructuredTrackerCard();
             OnQuestsPanelUpdated?.Invoke();
@@ -3299,6 +3316,7 @@ namespace TacSim.UI
             _waitsForRig = false;
             TacSimRecoverRig.Slot = null;
             LatestPanel = null;
+            _tourStepWaits = _trackedByHand = false;
             _buysForQuest = false;
             RoomMarkers = _marks = Array.Empty<MushNpcQuestMarker>();
             _marksRoomId = string.Empty;
@@ -3429,6 +3447,26 @@ namespace TacSim.UI
             return fallback;
         }
 
+        /// <summary>
+        /// A command goes out, from whichever window has the button. The quest that it accepts is one that the player picked. When it
+        /// turns a quest in and the same person has another quest after it, that offer opens by itself.
+        /// </summary>
+        public void NoteSent(string command)
+        {
+            var offer = LatestPanel?.Available.Find(available => available.AcceptCmd.Length > 0 && available.AcceptCmd == command);
+            if (offer != null) TrackByHand(offer.Key);
+            var quest = LatestPanel?.Active.Find(active => active.FinishCmd.Length > 0 && active.FinishCmd == command);
+            if (quest != null && quest.Key != _pendingChainCompletedQuestKey) ChainAfter(quest, quest.TurnInId);
+        }
+
+        private void ChainAfter(MushActiveQuest quest, string npcId)
+        {
+            _pendingAutoFinishQuestKey = string.Empty;
+            _pendingAutoFinishStepsRemaining = 0;
+            _pendingChainNpcId = npcId ?? string.Empty;
+            _pendingChainCompletedQuestKey = quest.Key ?? string.Empty;
+        }
+
         public bool TriggerPrimaryDialogAction()
         {
             if (LatestPanel == null) return false;
@@ -3443,10 +3481,7 @@ namespace TacSim.UI
                 }
                 if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                 {
-                    _pendingAutoFinishQuestKey = string.Empty;
-                    _pendingAutoFinishStepsRemaining = 0;
-                    _pendingChainNpcId = !string.IsNullOrEmpty(DialogNpcId) ? DialogNpcId : (active.TurnInId ?? string.Empty);
-                    _pendingChainCompletedQuestKey = active.Key ?? string.Empty;
+                    ChainAfter(active, !string.IsNullOrEmpty(DialogNpcId) ? DialogNpcId : active.TurnInId);
                     OnCommandRequested?.Invoke(active.FinishCmd);
                     CloseQuestDialogInternal(preserveChainState: true);
                     return true;
@@ -3467,7 +3502,6 @@ namespace TacSim.UI
             var offer = FindAvailableByKey(DialogQuestKey);
             if (offer != null && !string.IsNullOrEmpty(offer.AcceptCmd))
             {
-                TrackedQuestKey = offer.Key;
                 _manualPinActive = false;
                 OnCommandRequested?.Invoke(offer.AcceptCmd);
                 CloseQuestDialog();
@@ -3578,18 +3612,43 @@ namespace TacSim.UI
             return $"Ship Hold: {cargoT}t cargo | {tankT}t propellant | {provD}d provisions";
         }
 
+        /// <summary>The card cuts off what does not fit, so this stands at its top.</summary>
+        private void AppendOffersHere(StringBuilder sb)
+        {
+            int offers = LatestPanel.Available.Count;
+            if (offers > 0) sb.Append($"<color=#FFDD44><b>[!] {offers} {(offers == 1 ? "offer" : "offers")} here</b></color>\n");
+        }
+
+        /// <summary>The quests besides the tracked one that can be turned in to a person in this room.</summary>
+        private void AppendReadyHere(StringBuilder sb, MushActiveQuest tracked)
+        {
+            var ready = LatestPanel.Active.FindAll(quest => quest != tracked && quest.CanFinishNow && !QuestNeedsRigRecovery(quest));
+            if (ready.Count == 0) return;
+            string words = ready.Count == 1 ? $"Ready here: {MushProtocol.EscapeUnityRichText(ready[0].Title)}" : $"{ready.Count} ready to turn in here";
+            sb.Append($"<color=#55EE99><b>[?] {words}</b></color>\n");
+        }
+
+        /// <summary>The offer in this room that the tracker shows without a quest to track. The next step of the tour comes before any other.</summary>
+        private MushAvailableQuest GetOfferToTrack()
+        {
+            var offer = GetPrioritizedAvailableOffer(LatestPanel);
+            return offer != null && !IsOfTour(offer.Category, offer.Key) && TryGetNextGuidedOffer(out _) ? null : offer;
+        }
+
         private void SyncStructuredTrackerCard()
         {
             _waitsForRig = false;
             if (_manualPinActive || LatestPanel == null) return;
             bool hasTour = TryGetGuidedTourProgress(out int tourDone, out int tourTotal, out _, out bool tourAllDone);
-            var active = FindActiveByKey(TrackedQuestKey) ?? (LatestPanel.Active.Count > 0 ? LatestPanel.Active[0] : null);
+            var active = GetTrackedActiveQuest();
+            if (_trackerCycleBtn != null) _trackerCycleBtn.gameObject.SetActive(HasOtherToTrack);
             if (active != null)
             {
                 int done = 0;
                 var sb = new StringBuilder(192);
                 string inTheWay = OpenStepIsBlockedBy(active);
                 string nextStep = inTheWay.Length > 0 ? inTheWay : active.NextStep;
+                AppendOffersHere(sb);
                 for (int i = 0; i < active.Checkpoints.Count; i++)
                 {
                     var cp = active.Checkpoints[i];
@@ -3648,36 +3707,7 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(FormatTrackerRouteText(_trackerRouteRoomName, _trackerRouteCommand, _trackerRouteHops)))
                       .Append('\n');
                 }
-                int otherReadyCount = 0;
-                MushActiveQuest firstOtherReady = null;
-                for (int i = 0; i < LatestPanel.Active.Count; i++)
-                {
-                    var otherQ = LatestPanel.Active[i];
-                    if (otherQ != null &&
-                        !string.Equals(otherQ.Key, active.Key, StringComparison.Ordinal) &&
-                        otherQ.CanFinishNow &&
-                        !QuestNeedsRigRecovery(otherQ))
-                    {
-                        if (firstOtherReady == null) firstOtherReady = otherQ;
-                        otherReadyCount++;
-                    }
-                }
-                if (otherReadyCount > 0)
-                {
-                    sb.Append("<color=#55EE99><b>[?] ");
-                    if (otherReadyCount == 1)
-                        sb.Append("Ready here: ").Append(MushProtocol.EscapeUnityRichText(firstOtherReady.Title));
-                    else
-                        sb.Append(otherReadyCount).Append(" ready to turn in here");
-                    sb.Append("</b></color>\n");
-                }
-                if (LatestPanel.Available.Count > 0)
-                {
-                    int availCount = LatestPanel.Available.Count;
-                    sb.Append("<color=#FFDD44><b>[!] ").Append(availCount)
-                      .Append(availCount == 1 ? " offer here" : " offers here")
-                      .Append("</b></color>");
-                }
+                AppendReadyHere(sb, active);
 
                 string multiPrefix = string.Empty;
                 if (LatestPanel.Active.Count > 1)
@@ -3689,9 +3719,6 @@ namespace TacSim.UI
                     }
                     multiPrefix = $"[{activeIdx + 1}/{LatestPanel.Active.Count}] ";
                 }
-                if (_trackerCycleBtn != null)
-                    _trackerCycleBtn.gameObject.SetActive(LatestPanel.Active.Count > 1);
-
                 int activeStepNo = GuidedStepNumber(active.Key);
                 string tourSuffix = hasTour && activeStepNo > 0 ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
                 string activeStepSuffix = StepSuffix(activeStepNo);
@@ -3735,9 +3762,7 @@ namespace TacSim.UI
                 return;
             }
 
-            if (_trackerCycleBtn != null) _trackerCycleBtn.gameObject.SetActive(false);
-
-            var topOffer = GetPrioritizedAvailableOffer(LatestPanel);
+            var topOffer = GetOfferToTrack();
             if (topOffer != null)
             {
                 int extraOffers = Mathf.Max(0, LatestPanel.Available.Count - 1);
@@ -3753,7 +3778,11 @@ namespace TacSim.UI
                 if (_trackerDetailText != null)
                 {
                     string kindWord = isGuided ? "guided" : "optional";
-                    _trackerDetailText.text = $"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(topOffer.Title)}{extraSuffix}{offerStepSuffix}</color></b>\n{MushProtocol.EscapeUnityRichText(topOffer.GiverName)} has a {kindWord} quest.";
+                    var sb = new StringBuilder(160);
+                    sb.Append($"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(topOffer.Title)}{extraSuffix}{offerStepSuffix}</color></b>\n");
+                    AppendReadyHere(sb, null);
+                    sb.Append($"{MushProtocol.EscapeUnityRichText(topOffer.GiverName)} has a {kindWord} quest.");
+                    _trackerDetailText.text = sb.ToString();
                 }
                 if (_trackerActionBtn != null)
                 {
@@ -3789,6 +3818,8 @@ namespace TacSim.UI
                 {
                     var sb = new StringBuilder(160);
                     sb.Append($"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel)}</color></b>\n");
+                    AppendReadyHere(sb, null);
+                    AppendOffersHere(sb);
                     sb.Append($"<color=#77DDFF>Speak:</color> {MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel)} ({MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName)})");
                     if (showNextRoute)
                     {
@@ -3883,7 +3914,7 @@ namespace TacSim.UI
         public void TriggerTrackerQuickAction()
         {
             if (LatestPanel == null) return;
-            var active = FindActiveByKey(TrackedQuestKey) ?? (LatestPanel.Active.Count > 0 ? LatestPanel.Active[0] : null);
+            var active = GetTrackedActiveQuest();
             if (active != null)
             {
                 bool needsRigRecovery = QuestNeedsRigRecovery(active);
@@ -3903,10 +3934,7 @@ namespace TacSim.UI
                 }
                 if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                 {
-                    _pendingAutoFinishQuestKey = string.Empty;
-                    _pendingAutoFinishStepsRemaining = 0;
-                    _pendingChainNpcId = active.TurnInId ?? string.Empty;
-                    _pendingChainCompletedQuestKey = active.Key ?? string.Empty;
+                    ChainAfter(active, active.TurnInId);
                     OnCommandRequested?.Invoke(active.FinishCmd);
                     return;
                 }
@@ -3937,12 +3965,11 @@ namespace TacSim.UI
                 OpenQuestDialogByKey(active.Key);
                 return;
             }
-            var topOffer = GetPrioritizedAvailableOffer(LatestPanel);
+            var topOffer = GetOfferToTrack();
             if (topOffer != null)
             {
                 if (!string.IsNullOrEmpty(topOffer.AcceptCmd))
                 {
-                    TrackedQuestKey = topOffer.Key;
                     _manualPinActive = false;
                     OnCommandRequested?.Invoke(topOffer.AcceptCmd);
                     return;
@@ -4126,11 +4153,17 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>The next step of the tour, when nobody offers it in this room and the player tracks no quest.</summary>
         public bool TryGetNextGuidedOffer(out GuidedTourRoadmapStep nextOffer)
         {
             nextOffer = default;
-            if (LatestPanel == null || LatestPanel.Active.Count > 0 || LatestPanel.Available.Count > 0)
-                return false;
+            return LatestPanel != null && GetTrackedActiveQuest() == null &&
+                !LatestPanel.Available.Exists(offer => IsOfTour(offer.Category, offer.Key)) && TryGetUpcomingTourStep(out nextOffer);
+        }
+
+        private bool TryGetUpcomingTourStep(out GuidedTourRoadmapStep nextOffer)
+        {
+            nextOffer = default;
             var steps = new List<GuidedTourRoadmapStep>(GuidedTourRoadmapMeta.Length);
             if (!TryGetGuidedTourRoadmap(steps))
                 return false;
@@ -4742,7 +4775,6 @@ namespace TacSim.UI
                 var offer = LatestPanel.Available[_selectedQuestIndex % LatestPanel.Available.Count];
                 if (!string.IsNullOrEmpty(offer.AcceptCmd))
                 {
-                    TrackedQuestKey = offer.Key;
                     _manualPinActive = false;
                     OnCommandRequested?.Invoke(offer.AcceptCmd);
                 }
@@ -5091,7 +5123,7 @@ namespace TacSim.UI
                         showCompPrefill = true;
                         if (_qPrefillLbl != null) _qPrefillLbl.text = "JOBS BOARD";
                     }
-                    else if (LatestPanel.Active.Count == 0 && TryGetNextGuidedOffer(out var nextOffer))
+                    else if (TryGetNextGuidedOffer(out var nextOffer))
                     {
                         sb.Append($"<color=#FFDD44><b>[!] Next Guided Step ({StepOf(nextOffer.Step)}): {MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel)}</b></color> — speak with <b>{MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel)}</b> in <color=#77DDFF>{MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName)}</color> ({MushProtocol.EscapeUnityRichText(nextOffer.LocationLabel)})\n");
                         showCompWayfinder = !string.IsNullOrEmpty(nextOffer.GiverRoomEntry);

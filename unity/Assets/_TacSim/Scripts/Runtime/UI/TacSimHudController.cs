@@ -1289,6 +1289,14 @@ namespace TacSim.UI
             return null;
         }
 
+        /// <summary>
+        /// Where AUTOPILOT takes her: the port of the passage that she is on or has left, which is not the one behind her. Without
+        /// one, the port where the player was last.
+        /// </summary>
+        private string AutopilotPort =>
+            _boundTradeState != null && TacSimTradeAndShipState.VenueNamed(_boundTradeState.VoyageDestination, out _) is { Length: > 0 } bound ? bound
+            : string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint;
+
         public string ResolveDockTarget()
         {
             if (_boundTradeState != null)
@@ -2158,7 +2166,7 @@ namespace TacSim.UI
             var holoBtn = AddOpsCtrlBtn(controlsRowBot.transform, "HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.10f);
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
             _helmDecoupleBtn = AddOpsCtrlBtn(controlsRowBot.transform, "DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 1.00f);
-            _helmAutopilotBtn = AddOpsCtrlBtn(controlsRowBot.transform, "AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.04f);
+            _helmAutopilotBtn = AddOpsCtrlBtn(controlsRowBot.transform, "AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(AutopilotPort)), 1.04f);
             _helmRunPicketBtn = AddOpsCtrlBtn(controlsRowBot.transform, "RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () =>
             {
                 if (_twice.Press("+helm/run", string.Empty, _helmRunPicketBtn, "RUN PICKET", "CONFIRM RUN"))
@@ -2265,6 +2273,16 @@ namespace TacSim.UI
             if (_helmControlsRow != null) _helmControlsRow.SetActive(opsOpen);
             if (_helmOpsToggleLbl != null)
                 _helmOpsToggleLbl.text = opsOpen ? "HIDE OPS ▾" : "OPS / TAC ▸";
+        }
+
+        /// <summary>What the arrival card says, at the helm and on foot. Empty when she has not just come in.</summary>
+        private static string ArrivalMarkup(TacSimTradeAndShipState trade)
+        {
+            if (string.IsNullOrEmpty(trade?.RecentArrivalPort)) return string.Empty;
+            string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
+                ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
+                : "Step ashore to trade or turn in";
+            return $"<color=#55FFAA><b>ARRIVED</b></color>  ·  Docked at {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort)}  ·  {arrivalSub}";
         }
 
         public void UpdateVoyageTransitBar(TacSimTradeAndShipState trade, bool isOrbitalCamera, float unscaledTimeS, SpaceFlightController space = null)
@@ -2391,10 +2409,7 @@ namespace TacSim.UI
                     }
                     else if (hasRecentArrival)
                     {
-                        string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
-                            ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
-                            : "Step ashore to trade or turn in";
-                        _helmPrimarySummaryText.text = $"<color=#55FFAA><b>ARRIVED</b></color>  ·  Docked at {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort)}  ·  {arrivalSub}";
+                        _helmPrimarySummaryText.text = ArrivalMarkup(trade);
                     }
                     else if (trade != null && trade.IsOnPad && QuestJournal != null && QuestJournal.TryGetPadAct(out var padAct) && padAct.Words.Length > 0)
                     {
@@ -4150,7 +4165,7 @@ namespace TacSim.UI
                 return;
             if (!string.IsNullOrEmpty(_roomQuestBannerKey))
                 QuestJournal.OpenQuestDialogByKey(_roomQuestBannerKey);
-            else if (QuestJournal.ActiveQuestCount == 0 && QuestJournal.TryGetNextGuidedOffer(out _))
+            else if (QuestJournal.TryGetNextGuidedOffer(out _))
             {
                 QuestJournal.SetOpen(true);
                 QuestJournal.SelectQuestSubTab("completed");
@@ -4242,7 +4257,7 @@ namespace TacSim.UI
                     _roomQuestBannerBtn.gameObject.SetActive(!_isCinematicHudActive);
                 }
             }
-            else if (activeCount == 0 && QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
+            else if (QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
             {
                 _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
@@ -5464,7 +5479,9 @@ namespace TacSim.UI
         private bool? _lastQuickActionDockedBeforeSurface;
         private DockedStepAshoreReason _lastQuickActionStepAshoreReason;
         private string _lastQuickActionSecondaryTurnInKey;
+        private string _lastQuickActionArrival = string.Empty;
         private bool _lastQuickActionOnPad;
+        private bool _lastQuickActionAtPort;
         private bool? _lastQuickActionBerthLowSupplies;
         private bool? _lastQuickActionBerthLowFuel;
         private bool? _lastQuickActionBerthReady;
@@ -5851,6 +5868,7 @@ namespace TacSim.UI
             _lastAnnouncedActionBarContext = stance;
 
             string detail;
+            string arrival = string.Empty;
             if (!string.IsNullOrWhiteSpace(explicitFocusLabel))
             {
                 detail = explicitFocusLabel.Trim();
@@ -5880,9 +5898,10 @@ namespace TacSim.UI
             {
                 string port = _boundTradeState != null && _boundTradeState.IsOnPad ? $"On the pad at {_boundTradeState.ShipPortName}"
                     : !string.IsNullOrWhiteSpace(_activePortHint) ? _activePortHint.ToUpperInvariant() : "DOCKED";
+                arrival = ArrivalMarkup(_boundTradeState);
                 detail = _boundTradeState != null && _boundTradeState.HasActiveVoyage
                     ? "Ship Deck · Under Way"
-                    : $"Ship Deck · {port}";
+                    : arrival.Length > 0 ? arrival : $"Ship Deck · {port}";
             }
             else
             {
@@ -5896,6 +5915,8 @@ namespace TacSim.UI
 
             if (_contextFocusStripText != null)
             {
+                // Only the line of the arrival is markup. The others hold names as they come.
+                _contextFocusStripText.supportRichText = arrival.Length > 0;
                 _contextFocusStripText.text = $"{stance} | {detail}";
             }
         }
@@ -5947,6 +5968,7 @@ namespace TacSim.UI
             bool onPadNow = _boundTradeState != null && _boundTradeState.IsOnPad;
             bool ashoreBlockedNow = hullWreckedNow || dockingActiveNow || isUnderWayNow || onPadNow;
             bool sailBlockedNow = hullWreckedNow || dockingActiveNow;
+            bool atPortNow = !ashoreBlockedNow && _boundTradeState != null && _boundTradeState.AtBerth && _boundTradeState.ShipDockedPort.Length > 0;
             bool refitHoldBlockedNow = ComputeRegistryRefitHoldBlocked();
             ComputeStep6MiningReadiness(out bool needsRigRecoveryNow, out bool oreHoldReadyNow);
             ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow, out var stepAshoreReasonNow);
@@ -5975,10 +5997,13 @@ namespace TacSim.UI
             }
             BerthBoardingSummarySnapshot = berthSummaryNow;
             IsBerthLowSuppliesWarning = berthLowSuppliesNow;
+            string arrivalNow = atPortNow && !isSeatedAtHelm ? ArrivalMarkup(_boundTradeState) : string.Empty;
             if (_lastQuickActionKey == normalizedKey &&
+                _lastQuickActionArrival == arrivalNow &&
                 _lastQuickActionSeated == isSeatedAtHelm &&
                 _lastQuickActionUnderWay == isUnderWayNow &&
                 _lastQuickActionOnPad == onPadNow &&
+                _lastQuickActionAtPort == atPortNow &&
                 _lastQuickActionHullWrecked == hullWreckedNow &&
                 _lastQuickActionDockingActive == dockingActiveNow &&
                 _lastQuickActionRefitBlocked == refitHoldBlockedNow &&
@@ -6006,6 +6031,7 @@ namespace TacSim.UI
             _lastQuickActionSeated = isSeatedAtHelm;
             _lastQuickActionUnderWay = isUnderWayNow;
             _lastQuickActionOnPad = onPadNow;
+            _lastQuickActionAtPort = atPortNow;
             _lastQuickActionHullWrecked = hullWreckedNow;
             _lastQuickActionDockingActive = dockingActiveNow;
             _lastQuickActionRefitBlocked = refitHoldBlockedNow;
@@ -6015,6 +6041,7 @@ namespace TacSim.UI
             _lastQuickActionDockedBeforeSurface = dockedStationBeforeSurfaceNow;
             _lastQuickActionStepAshoreReason = stepAshoreReasonNow;
             _lastQuickActionSecondaryTurnInKey = secondaryKeyNow;
+            _lastQuickActionArrival = arrivalNow;
             _lastQuickActionBerthLowSupplies = berthLowSuppliesNow;
             _lastQuickActionBerthLowFuel = berthLowFuelNow;
             _lastQuickActionBerthReady = berthReadyNow;
@@ -6055,7 +6082,8 @@ namespace TacSim.UI
                 (!string.Equals(questPort.PortId, TacSimQuestJournal.InferStationPortFromRoomEntry(roomOrModeKey), StringComparison.OrdinalIgnoreCase) ||
                  (QuestJournal.TryGetActiveTradeNeed(out var questGoods) && questGoods.WantsSell && questGoods.QuestTitle == questPort.QuestTitle &&
                   (_boundTradeState?.GetHoldCommodityQuantity(questGoods.CommoditySlug) ?? 0) < questGoods.TargetQuantity));
-            bool questWantsMining = QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var activeMining) && !activeMining.MineDone;
+            // Not while the next step of the tour waits elsewhere.
+            bool questWantsMining = activeQuest != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var activeMining) && !activeMining.MineDone;
 
             if (isSeatedAtHelm)
             {
@@ -6079,6 +6107,9 @@ namespace TacSim.UI
                     AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                 else if (hasStepAshoreNow)
                     AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
+                else if (atPortNow)
+                    AddQuickBtn(interiorSellCrNow > 0 ? $"Step Ashore — Sell ~{interiorSellCrNow}cr" : "Step Ashore",
+                        () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: interiorSellCrNow > 0 ? QuickActionTone.Ready : QuickActionTone.Default);
                 if (!isUnderWay)
                 {
                     AddQuickBtn(
@@ -6400,6 +6431,8 @@ namespace TacSim.UI
                     AddQuickBtn("OOC Portal (ooc)", () => OnCommandSubmitted?.Invoke("ooc"));
                     break;
             }
+            if (isShipDeck && arrivalNow.Length > 0 && !_quickSlotLabels.Exists(label => label.Contains("Ashore")))
+                AddQuickBtn("Step Ashore", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
             bool questAtDesk = !isShipDeck &&
                 _quickSlotLabels.FindIndex(firstRoomSlot, l => l.StartsWith("[Q]", StringComparison.Ordinal)) >= 0;
             SetQuestDeskRoom(questAtDesk ? roomOrModeKey : string.Empty);
@@ -8023,7 +8056,7 @@ namespace TacSim.UI
             destCode = BoundPort ?? string.Empty;
             destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
             var passage = _boundTradeState?.Passages.To(destCode);
-            needFuelT = passage?.TankNeededT ?? 0;
+            needFuelT = passage != null ? _boundTradeState.FuelForVoyage(passage) ?? 0 : 0;
             needStoresD = passage?.StoresNeededDays ?? 0;
         }
 
@@ -10111,7 +10144,7 @@ namespace TacSim.UI
                             MushProtocol.EscapeUnityRichText(sailingUndockBlockedLabel));
                     }
                 }
-                else if (_boundTradeState.TryComputeRouteSupplyTopUps(passage.TankNeededT ?? 0, passage.StoresNeededDays ?? 0, destCode, out var sailTopUp))
+                else if (_boundTradeState.TryComputeRouteSupplyTopUps(_boundTradeState.FuelForVoyage(passage) ?? 0, passage.StoresNeededDays ?? 0, destCode, out var sailTopUp))
                 {
                     _hasSailingQuickTopUpPlan = true;
                     _sailingQuickTopUpPlan = sailTopUp;
