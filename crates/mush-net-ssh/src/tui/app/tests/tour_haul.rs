@@ -158,6 +158,42 @@ fn the_keys_of_the_rail_accept_the_next_step_beside_an_optional_quest() {
     assert_eq!(app.quests_overlay.tab, QuestTab::Active);
 }
 
+/// What can be turned in here goes first, as the badge and the first line of the rail say.
+#[test]
+fn a_quest_that_can_be_turned_in_comes_before_an_offer() {
+    let mut ready = first_readings();
+    ready["can_finish_now"] = json!(true);
+    ready["finish_cmd"] = json!("+quest/finish #330=tok");
+    let errand = json!({
+        "key": "side.errand", "title": "An Errand", "giver_name": "Wren", "accept_cmd": "+quest/accept #332=tok",
+    });
+    for (offered, says, accept) in [
+        (
+            vec![errand.clone(), return_load()],
+            "F11 -> Tab -> a: Accept Quest",
+            "+quest/accept #331=tok",
+        ),
+        (
+            vec![errand],
+            "[!] 1 offer here (F11 -> Tab -> a)",
+            "+quest/accept #332=tok",
+        ),
+    ] {
+        let mut app = app();
+        quests(&mut app, &[ready.clone()], &offered, 7);
+        let text = rail(&app);
+        let first = "[?] Ready here: Wide first, then close (F11)";
+        assert!(text.starts_with(first), "{text}");
+        assert!(text.contains(says), "{text}");
+        app.feed_input(b"\x1b[23~");
+        assert_eq!(app.feed_input(b"\r").submit, ["+quest/finish #330=tok"]);
+        app.feed_input(b"\x1b");
+        app.feed_input(b"\x1b[23~");
+        app.feed_input(b"\t");
+        assert_eq!(app.feed_input(b"a").submit, [accept]);
+    }
+}
+
 /// The sheet names the key only where the window has no other quest for it.
 #[test]
 fn the_sheet_gives_no_key_that_does_something_else() {

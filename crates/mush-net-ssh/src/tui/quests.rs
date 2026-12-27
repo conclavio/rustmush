@@ -3115,16 +3115,13 @@ impl QuestOverlayState {
     pub fn open_for(&mut self, snap: &QuestsSnapshot) {
         self.open = true;
         self.twice.disarm();
-        // With no quest to follow, the tracker names the offer and its key.
-        let follows = !snap.ordered_active(self.tracked_key.as_deref()).is_empty();
-        self.tab = if !snap.available.is_empty() && !follows {
-            QuestTab::Available
-        } else if !snap.active.is_empty() {
-            QuestTab::Active
-        } else {
-            QuestTab::Completed
-        };
-        self.selected = match self.tab {
+        self.turn_to(snap.opens_on(self.tracked_key.as_deref()), snap);
+    }
+
+    /// Shows `tab` with what matters most in it selected.
+    fn turn_to(&mut self, tab: QuestTab, snap: &QuestsSnapshot) {
+        self.tab = tab;
+        self.selected = match tab {
             QuestTab::Active => snap
                 .active
                 .iter()
@@ -3355,13 +3352,11 @@ impl QuestOverlayState {
                 QuestOverlayAction::Close
             }
             Key::Tab | Key::Right => {
-                self.tab = self.tab.next();
-                self.selected = 0;
+                self.turn_to(self.tab.next(), snap);
                 QuestOverlayAction::None
             }
             Key::BackTab | Key::Left => {
-                self.tab = self.tab.prev();
-                self.selected = 0;
+                self.turn_to(self.tab.prev(), snap);
                 QuestOverlayAction::None
             }
             Key::Up | Key::Char('k') => {
@@ -3505,11 +3500,12 @@ fn ready_here_line(
     Some(Line::styled(text, bold.fg(Color::Green)))
 }
 
-fn offers_here_line(snap: &QuestsSnapshot) -> Option<Line<'static>> {
+fn offers_here_line(snap: &QuestsSnapshot, tracked_key: Option<&str>) -> Option<Line<'static>> {
+    let keys = snap.offer_keys(tracked_key);
     let text = match snap.available.len() {
         0 => return None,
-        1 => "[!] 1 offer here (F11 -> a)".to_string(),
-        more => format!("[!] {more} offers here (F11 -> a)"),
+        1 => format!("[!] 1 offer here ({keys})"),
+        more => format!("[!] {more} offers here ({keys})"),
     };
     let bold = Style::new().add_modifier(Modifier::BOLD);
     Some(Line::styled(text, bold.fg(Color::Yellow)))
@@ -3684,7 +3680,7 @@ pub fn render_quest_tracker_lines_full(
             ]));
         }
         lines.extend(ready_here_line(snap, &q.key, stowage));
-        if let Some(offers) = offers_here_line(snap) {
+        if let Some(offers) = offers_here_line(snap, tracked_key) {
             // The rail cuts its last lines, and the next step of the tour is not to be missed.
             let is_tour = snap
                 .prioritized_available_offer()
@@ -3767,7 +3763,7 @@ pub fn render_quest_tracker_lines_full(
         };
         lines.push(Line::from(offer_title));
         lines.push(Line::from(Span::styled(
-            "F11 -> a: Accept Quest",
+            format!("{}: Accept Quest", snap.offer_keys(tracked_key)),
             Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
@@ -3837,7 +3833,7 @@ pub fn render_quest_tracker_lines_full(
                 ),
             ]));
         }
-        lines.extend(offers_here_line(snap));
+        lines.extend(offers_here_line(snap, tracked_key));
     } else if let Some(t) = tour
         && t.all_done
     {
@@ -4101,18 +4097,9 @@ pub fn render_quest_sheet_lines_full(
                     .add_modifier(Modifier::BOLD),
             )));
         }
-        if !snap.available.is_empty() {
-            let offer_txt = if snap.available.len() == 1 {
-                "  [!] 1 offer here (F11 -> a)".to_string()
-            } else {
-                format!("  [!] {} offers here (F11 -> a)", snap.available.len())
-            };
-            lines.push(Line::from(Span::styled(
-                offer_txt,
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            )));
+        if let Some(mut offers) = offers_here_line(snap, tracked_key) {
+            offers.spans.insert(0, Span::raw("  "));
+            lines.push(offers);
         }
     } else if let Some(offer) = snap
         .prioritized_available_offer()
@@ -5725,7 +5712,7 @@ mod tests {
             "{first_txt}"
         );
         assert!(
-            first_txt.contains("[!] 1 offer here (F11 -> a)"),
+            first_txt.contains("[!] 1 offer here (F11 -> Tab -> a)"),
             "{first_txt}"
         );
 
@@ -7035,7 +7022,7 @@ mod tests {
             "expected secondary ready turn-in on sheet:\n{active_txt}"
         );
         assert!(
-            active_txt.contains("[!] 2 offers here (F11 -> a)"),
+            active_txt.contains("[!] 2 offers here (F11 -> Tab -> a)"),
             "expected room offers alert on sheet:\n{active_txt}"
         );
 

@@ -61,6 +61,30 @@ impl QuestsSnapshot {
         place.unwrap_or(0)
     }
 
+    /// The tab that F11 opens. As on the badge, what can be turned in here comes before an offer, and an offer
+    /// comes before quests that the tracker does not follow.
+    #[must_use]
+    pub fn opens_on(&self, tracked_key: Option<&str>) -> QuestTab {
+        let follows = !self.ordered_active(tracked_key).is_empty();
+        if follows || self.active.iter().any(|q| q.can_finish_now) {
+            QuestTab::Active
+        } else if !self.available.is_empty() {
+            QuestTab::Available
+        } else if !self.active.is_empty() {
+            QuestTab::Active
+        } else {
+            QuestTab::Completed
+        }
+    }
+
+    /// The keys that accept the offer that the tracker names.
+    pub(super) fn offer_keys(&self, tracked_key: Option<&str>) -> &'static str {
+        match self.opens_on(tracked_key) {
+            QuestTab::Available => "F11 -> a",
+            _ => "F11 -> Tab -> a",
+        }
+    }
+
     /// Compute guided onboarding progress across active, available, and completed quests.
     #[must_use]
     pub fn guided_tour_progress(&self) -> Option<GuidedTourProgress> {
