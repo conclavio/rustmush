@@ -1653,7 +1653,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    csb.Append("Avg Paid: <color=#AABBCC>Cost unknown</color>\n");
+                    csb.Append($"Avg Paid: <color=#AABBCC>Cost {_trade.NoCostWords(lot)}</color>\n");
                     if (lot.ReferenceMinor > 0)
                         csb.AppendFormat("Ref Value: <color=#AABBCC>~{0}/{1}</color>\n", FormatCredits(lot.ReferenceMinor), MushProtocol.EscapeUnityRichText(unitWord));
                 }
@@ -1907,7 +1907,7 @@ namespace TacSim.UI
                 string avgStr = !string.IsNullOrEmpty(lot.AvgCostText) ? lot.AvgCostText : FormatCredits(lot.AvgCostMinor.Value);
                 return $"<color=#A8E8C8>Paid {MushProtocol.EscapeUnityRichText(avgStr)}/{MushProtocol.EscapeUnityRichText(ShortUnit(lot.Unit))}</color>";
             }
-            return "<color=#8096A8>Cost unknown</color>";
+            return $"<color=#8096A8>Cost {_trade.NoCostWords(lot)}</color>";
         }
 
         private string FormatCompactBestSpread(HoldCargoLot lot)

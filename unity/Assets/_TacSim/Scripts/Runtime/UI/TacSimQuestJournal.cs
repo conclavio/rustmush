@@ -43,6 +43,16 @@ namespace TacSim.UI
             RoomName = roomName ?? string.Empty;
         }
 
+        /// <summary>
+        /// Whether the server has yet to record the purchase of this good, for which there is a step of its own among the open
+        /// ones. Until then the goods aboard never look like a step that is done.
+        /// </summary>
+        public bool IsPurchaseOpenIn(List<QuestTradeNeed> open)
+        {
+            string good = CommoditySlug;
+            return open.Exists(need => need.WantsBuy && !need.WantsSell && need.CommoditySlug == good);
+        }
+
         /// <summary>How much is left to buy, for purchases add up. Of a need that only sells, all of it.</summary>
         public int StillNeeded(TacSimTradeAndShipState trade) =>
             WantsBuy ? Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug)) : TargetQuantity;
@@ -281,7 +291,7 @@ namespace TacSim.UI
         public string FormatInlineSummary()
         {
             string supplies = Passage.Supplies.Length > 0 ? Passage.Supplies : $"Fuel {PropellantTonnes} t · Provisions {ProvisionsDays} d";
-            string cargo = $"{(CargoOk ? "✓" : "✗")} {CargoLabel} {CargoQty}/{CargoTarget}";
+            string cargo = $"{(CargoOk ? string.Empty : "✗ ")}{CargoLabel} {CargoQty}/{CargoTarget}";
             string load = !CargoRequired ? supplies : CargoOk ? $"{supplies} · {cargo}" : MissingWords(cargo, Passage);
             string time = Passage.Time.Length > 0 ? $" · {Passage.Time}" : string.Empty;
             return $"{Tag} {load}{time}{(Passage.Why.Length > 0 ? $" {Passage.Why}" : string.Empty)}";
@@ -1229,8 +1239,9 @@ namespace TacSim.UI
                     ? "d"
                     : "u";
             string label = need.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
-            ready = current >= target;
-            string holdTag = ready ? "[HOLD READY]" : "[HOLD]";
+            bool unrecorded = current >= target && need.IsPurchaseOpenIn(qNeeds);
+            ready = current >= target && !unrecorded;
+            string holdTag = ready ? "[HOLD READY]" : unrecorded ? "[ABOARD]" : "[HOLD]";
             var sb = new StringBuilder(96);
             sb.Append($"{holdTag} {label}: {current}/{target} {unit}");
             if (qNeeds.Count > 1)
@@ -1417,15 +1428,17 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>
+        /// What the client sees aboard for a step that the server has not recorded. It never has the mark or the green of one that
+        /// is done.
+        /// </summary>
         public bool TryGetCheckpointLiveBadge(
             MushQuestCheckpoint cp,
             out string badge,
-            out string colorHex,
-            out bool isReady)
+            out string colorHex)
         {
             badge = string.Empty;
             colorHex = "#FFDD55";
-            isReady = false;
             if (cp == null || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId) || cp.Checked || cp.LiveReady)
                 return false;
 
@@ -1452,14 +1465,11 @@ namespace TacSim.UI
                 if (cargoEmpty)
                 {
                     badge = "[HOLD CLEAR]";
-                    colorHex = "#55EE99";
-                    isReady = true;
                 }
                 else
                 {
                     badge = "[CLEAR HOLD]";
                     colorHex = "#FF7777";
-                    isReady = false;
                 }
                 return true;
             }
@@ -1481,8 +1491,6 @@ namespace TacSim.UI
                 if (haveOre >= targetOre)
                 {
                     badge = "[STOWED]";
-                    colorHex = "#55EE99";
-                    isReady = true;
                     return true;
                 }
                 return false;
@@ -1496,7 +1504,7 @@ namespace TacSim.UI
                 ? "t"
                 : (need.CommoditySlug == "provisions" ? "d" : "u");
             // The goods come aboard before the payment settles, and the step is met only after that.
-            if (have >= target && need.WantsBuy && !need.WantsSell && IsSettling(need.CommoditySlug))
+            if (have >= target && need.WantsBuy && !need.WantsSell && TacSimMarketBooks.SettlingGoods(_orders.Data).Contains(need.CommoditySlug))
             {
                 badge = "Paid, settling...";
                 return true;
@@ -1505,15 +1513,11 @@ namespace TacSim.UI
             if (have >= target || sellsHere)
             {
                 badge = sellsHere ? "[SELL HERE]" : need.WantsBuy && need.WantsSell ? "[LOADED -> SAIL]" : "[STOWED]";
-                colorHex = "#55EE99";
-                isReady = true;
                 return true;
             }
             if (have > 0)
             {
                 badge = $"[{have}/{target}{unit}]";
-                colorHex = "#FFDD55";
-                isReady = false;
                 return true;
             }
             return false;
@@ -1540,9 +1544,6 @@ namespace TacSim.UI
             _orders = view;
             HandleBoundTradeStateChanged();
         }
-
-        private bool IsSettling(string good) => TacSimFeedWords.Rows(_orders.Data).Any(row =>
-            row.Str("state") == "paid" && QuestTradeNeed.NormalizeGoodSlug(row.Str("good")) == good);
 
         public static string InferStationPortFromRoomEntry(string roomEntry)
         {
@@ -3653,8 +3654,8 @@ namespace TacSim.UI
                 {
                     var cp = active.Checkpoints[i];
                     if (cp.Checked) done++;
-                    bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol, out bool liveReady);
-                    string sym = cp.Checked ? "<color=#55EE99>[✓]</color>" : ((cp.LiveReady || liveReady) ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
+                    bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol);
+                    string sym = cp.Checked ? "<color=#55EE99>[✓]</color>" : (cp.LiveReady ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
                     sb.Append(sym).Append(' ').Append(MushProtocol.EscapeUnityRichText(cp.Title));
                     if (hasLiveBadge)
                         sb.Append(" <color=").Append(liveCol).Append("><b>").Append(MushProtocol.EscapeUnityRichText(liveBadge)).Append("</b></color>");
@@ -4693,8 +4694,8 @@ namespace TacSim.UI
                     for (int i = 0; i < active.Checkpoints.Count; i++)
                     {
                         var cp = active.Checkpoints[i];
-                        bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol, out bool liveReady);
-                        string mark = cp.Checked ? "<color=#55EE99>[✓]</color>" : ((cp.LiveReady || liveReady) ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
+                        bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol);
+                        string mark = cp.Checked ? "<color=#55EE99>[✓]</color>" : (cp.LiveReady ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
                         sb.Append(mark).Append(" <b>").Append(MushProtocol.EscapeUnityRichText(cp.Title)).Append("</b>");
                         if (hasLiveBadge)
                             sb.Append(" <color=").Append(liveCol).Append("><b>").Append(MushProtocol.EscapeUnityRichText(liveBadge)).Append("</b></color>");
@@ -5015,8 +5016,8 @@ namespace TacSim.UI
                         for (int i = 0; i < q.Checkpoints.Count; i++)
                         {
                             var cp = q.Checkpoints[i];
-                            bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol, out bool liveReady);
-                            string mark = cp.Checked ? "<color=#55EE99>[✓]</color>" : ((cp.LiveReady || liveReady) ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
+                            bool hasLiveBadge = TryGetCheckpointLiveBadge(cp, out string liveBadge, out string liveCol);
+                            string mark = cp.Checked ? "<color=#55EE99>[✓]</color>" : (cp.LiveReady ? "<color=#FFDD55>[◆]</color>" : "<color=#99BBCC>[ ]</color>");
                             sb.Append($"{mark} <b>{MushProtocol.EscapeUnityRichText(cp.Title)}</b>");
                             if (hasLiveBadge)
                                 sb.Append($" <color={liveCol}><b>{MushProtocol.EscapeUnityRichText(liveBadge)}</b></color>");
