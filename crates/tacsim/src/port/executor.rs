@@ -339,13 +339,16 @@ pub fn room_for(
 
 // ---- the projection and fill (D-18-41) ---------------------------------------------
 
+/// Tonnes of the propellant and crew-days of the provisions.
+type Pools = (u64, u64);
+
 /// **The cargo a run of orders would load** (D-18-41): from the hold's live contents,
 /// in queue order — a sale of all empties that good, a sale of `n` takes `n` off, a
 /// cargo buy adds what fits by both limits against the projected contents, an explicit
-/// consumable buy adds what its compartment fits as extra payload kilograms; `fill`,
-/// departs and stops add nothing. **No funds term and no listing term**: cash and
-/// stock can only make the load lighter, so the fuel sized on it is always enough.
-/// Returns the projected cargo (every non-consumable good) and the extra kilograms.
+/// consumable buy adds what its compartment fits; `fill`, departs and stops add nothing.
+/// **No funds term and no listing term**: cash and stock can only make the load lighter,
+/// so the fuel sized on it is always enough. Returns the projected cargo (every
+/// non-consumable good), and the reaction mass and the provisions that are bought.
 ///
 /// # Errors
 ///
@@ -354,14 +357,14 @@ pub fn project_cargo(
     goods: &GoodsTable,
     readings: &[Reading],
     orders: &[&What],
-) -> Result<(BTreeMap<CanonicalId, u64>, u64), CoreError> {
+) -> Result<(BTreeMap<CanonicalId, u64>, Pools), CoreError> {
     let _ = stores(goods, readings)?;
     let comps: Vec<Compartment> = readings.iter().map(|(_, comp, _)| comp.clone()).collect();
     let mut projected: BTreeMap<CanonicalId, BTreeMap<CanonicalId, u64>> = readings
         .iter()
         .map(|(id, _, contents)| (id.clone(), contents.clone()))
         .collect();
-    let mut extra_kg: u64 = 0;
+    let mut bought: Pools = (0, 0);
     for what in orders {
         match what {
             What::Sell { good, qty, .. } => {
@@ -395,12 +398,12 @@ pub fn project_cargo(
                 let (more, _) = capacity::max_more(goods, &comp, slot, good)
                     .map_err(|e| CoreError::Capacity(e.to_string()))?;
                 let add = (*n).min(more);
-                if def.consumable.is_some() {
-                    let kg = def
-                        .mass_kg_per_unit()
-                        .and_then(|mass| add.checked_mul(mass))
-                        .ok_or(CoreError::Overflow)?;
-                    extra_kg = extra_kg.checked_add(kg).ok_or(CoreError::Overflow)?;
+                if let Some(kind) = def.consumable {
+                    let units = match kind {
+                        Consumable::Propellant => &mut bought.0,
+                        Consumable::Provisions => &mut bought.1,
+                    };
+                    *units = units.checked_add(add).ok_or(CoreError::Overflow)?;
                 }
                 let held = slot.entry(good.clone()).or_insert(0);
                 *held = held.checked_add(add).ok_or(CoreError::Overflow)?;
@@ -417,7 +420,7 @@ pub fn project_cargo(
             }
         }
     }
-    Ok((cargo, extra_kg))
+    Ok((cargo, bought))
 }
 
 /// **What `fill` buys to** (D-18-41): the tank and locker targets, the projected cargo
@@ -497,39 +500,41 @@ pub fn fill_targets(
     allowance_kg: u32,
     plan: impl FnMut(u64) -> Result<PassagePlan, PlanError>,
 ) -> Result<FillTargets, FillError> {
-    fill_targets_holding(
+    let stores = stores(goods, readings).map_err(FillError::Core)?;
+    let needs = settle(
         goods,
-        readings,
-        cargo,
-        extra_kg,
-        (tank, 0),
-        locker,
-        occupants,
-        allowance_kg,
+        &stores,
+        (cargo, extra_kg),
+        (tank, locker),
+        (0, 0),
+        (occupants, allowance_kg),
         plan,
-    )
+    )?;
+    let targets = FillTargets {
+        tank: needs.tank.max(tank),
+        locker: needs.locker.max(locker),
+        ..needs
+    };
+    let more = (
+        targets.tank.saturating_sub(tank),
+        targets.locker.saturating_sub(locker),
+    );
+    must_fit(goods, readings, &stores, more, more)?;
+    Ok(targets)
 }
 
-/// [`fill_targets`] with `held` of the tank's `tank` units held for a haul aboard (doc 50b item
-/// 7): they weigh, but the burn spends only free units, so the tank's target is the burn over
-/// them, `max(tank, burn + held)`.
-///
-/// # Errors
-///
-/// As [`fill_targets`].
-#[allow(clippy::too_many_arguments)] // fill_targets' signature, the held units beside the tank
-pub(crate) fn fill_targets_holding(
+/// The stores that a passage needs, by the fixed point of [`fill_targets`] over a `load`, or over the need
+/// where that is more: each unit weighs once. `kept` of each is not for this passage to spend, so the
+/// need is the burn and the crew-days over it.
+fn settle(
     goods: &GoodsTable,
-    readings: &[Reading],
-    cargo: &BTreeMap<CanonicalId, u64>,
-    extra_kg: u64,
-    (tank, held): (u64, u64),
-    locker: u64,
-    occupants: u32,
-    allowance_kg: u32,
+    stores: &Stores,
+    (cargo, extra_kg): (&BTreeMap<CanonicalId, u64>, u64),
+    load: Pools,
+    kept: Pools,
+    (occupants, allowance_kg): (u32, u32),
     mut plan: impl FnMut(u64) -> Result<PassagePlan, PlanError>,
 ) -> Result<FillTargets, FillError> {
-    let stores = stores(goods, readings).map_err(FillError::Core)?;
     let mass_p = mass_of(goods, &stores.propellant).map_err(FillError::Core)?;
     let mass_v = mass_of(goods, &stores.provisions).map_err(FillError::Core)?;
     let mut cargo_kg: u64 = 0;
@@ -545,57 +550,64 @@ pub(crate) fn fill_targets_holding(
         .checked_add(extra_kg)
         .and_then(|kg| kg.checked_add(u64::from(occupants).checked_mul(u64::from(allowance_kg))?))
         .ok_or(FillError::Core(CoreError::Overflow))?;
-    let (mut t, mut p) = (tank, locker);
-    let mut found: Option<(u64, PassagePlan, u32)> = None;
+    // What is kept is part of any need, so the least fixed point is not under it.
+    let (mut t, mut p) = (load.0.max(kept.0), load.1.max(kept.1));
     for iteration in 1..=FILL_ITERATIONS {
-        let payload = t
+        let payload_kg = t
             .checked_mul(mass_p)
             .and_then(|kg| kg.checked_add(p.checked_mul(mass_v)?))
             .and_then(|kg| kg.checked_add(fixed))
             .ok_or(FillError::Core(CoreError::Overflow))?;
-        let planned = plan(payload).map_err(FillError::Plan)?;
-        let next = (
-            tank.max(planned.burn_t.saturating_add(held)),
-            locker.max(u64::from(planned.crew_days)),
+        let planned = plan(payload_kg).map_err(FillError::Plan)?;
+        let (tank, locker) = (
+            planned.burn_t.saturating_add(kept.0),
+            u64::from(planned.crew_days).saturating_add(kept.1),
         );
+        let next = (load.0.max(tank), load.1.max(locker));
         if next == (t, p) {
-            found = Some((payload, planned, iteration));
-            break;
+            return Ok(FillTargets {
+                tank,
+                locker,
+                cargo_t: cargo_kg / 1_000,
+                payload_kg,
+                plan: planned,
+                iterations: iteration,
+            });
         }
         (t, p) = next;
     }
-    let Some((payload_kg, planned, iterations)) = found else {
-        return Err(FillError::NoFixedPoint);
-    };
+    Err(FillError::NoFixedPoint)
+}
+
+/// Whether `more` of the propellant and the provisions fits in what is free of the tank and the locker.
+/// The refusal names `need`.
+fn must_fit(
+    goods: &GoodsTable,
+    readings: &[Reading],
+    stores: &Stores,
+    more: Pools,
+    need: Pools,
+) -> Result<(), FillError> {
     let room = |comp: &Compartment, good: &CanonicalId| {
         capacity::max_more(goods, comp, &contents_of(readings, &comp.id), good)
             .map(|(more, _)| more)
             .map_err(|e| FillError::Core(CoreError::Capacity(e.to_string())))
     };
     let tank_room = room(&stores.tank, &stores.propellant)?;
-    let need = t.saturating_sub(tank);
-    if need > tank_room {
+    if more.0 > tank_room {
         return Err(FillError::TankTooSmall {
-            need,
+            need: need.0,
             room: tank_room,
         });
     }
     let locker_room = room(&stores.locker, &stores.provisions)?;
-    let need = p.saturating_sub(locker);
-    if need > locker_room {
+    if more.1 > locker_room {
         return Err(FillError::LockerTooSmall {
-            need,
+            need: need.1,
             room: locker_room,
         });
     }
-    Ok(FillTargets {
-        tank: t,
-        locker: p,
-        cargo_t: cargo_kg / 1_000,
-        payload_kg,
-        plan: planned,
-        iterations,
-    })
+    Ok(())
 }
 
 /// The leg home after a passage out, for the payload that is left then, in kilograms.
@@ -603,20 +615,22 @@ type LegHome<'a> = dyn Fn(&PassagePlan, u64) -> Result<HomeReserve, PlanError> +
 
 /// **What must be aboard for a passage**: [`fill_targets`], where what is still to be bought weighs
 /// with the rest, for `plan` and, with `home`, for the leg home that she holds back: the home reserve
-/// over the payload left after the passage out, its mass carried out as extra payload, to a fixed
-/// point (the reserve aboard raises the burn out). A `fill`, `+ship/plan` and `port.passage` ask it.
+/// over the payload left after the passage out, to a fixed point (the reserve aboard raises the burn
+/// out). A `fill`, `+ship/plan` and `port.passage` ask it.
 ///
-/// `held` of the tank is held for a haul aboard: it weighs, and the burn cannot spend it.
+/// The orders before the passage buy `bought` of the propellant and the provisions ([`project_cargo`]).
+/// It weighs as if it were aboard, and a target does not count it as aboard. `held` of the tank is held
+/// for a haul aboard: it weighs, and the burn cannot spend it.
 ///
 /// # Errors
 ///
-/// As [`fill_targets`].
+/// As [`fill_targets`], of the passage out: a target with the leg home can be more than she can hold.
 pub(crate) fn passage_targets(
     goods: &GoodsTable,
     readings: &[Reading],
-    (cargo, extra_kg): (&BTreeMap<CanonicalId, u64>, u64),
-    held: u64,
-    (occupants, allowance_kg): (u32, u32),
+    load: (&BTreeMap<CanonicalId, u64>, u64),
+    (bought, held): (Pools, u64),
+    souls: (u32, u32),
     plan: impl Fn(u64) -> Result<PassagePlan, PlanError>,
     home: Option<&LegHome<'_>>,
 ) -> Result<FillTargets, FillError> {
@@ -628,59 +642,46 @@ pub(crate) fn passage_targets(
     let tank = aboard(&stores.tank, &stores.propellant);
     let locker = aboard(&stores.locker, &stores.provisions);
     let held = held.min(tank);
-    let fill = |extra_kg: u64| {
-        fill_targets_holding(
-            goods,
-            readings,
-            cargo,
-            extra_kg,
-            (tank, held),
-            locker,
-            occupants,
-            allowance_kg,
-            &plan,
-        )
-    };
-    let mut targets = fill(extra_kg)?;
-    let Some(home) = home else {
-        return Ok(targets);
-    };
-    let mass_p = mass_of(goods, &stores.propellant).map_err(FillError::Core)?;
-    let mass_v = mass_of(goods, &stores.provisions).map_err(FillError::Core)?;
-    // Her own fuel for the way home weighs on it, so the first reserve is never the last.
-    let mut carried_out_kg = 0;
-    for _ in 0..FILL_ITERATIONS {
-        let left = targets
-            .payload_kg
-            .saturating_sub(targets.plan.burn_t.saturating_mul(mass_p))
-            .saturating_sub(u64::from(targets.plan.crew_days).saturating_mul(mass_v));
-        let home = home(&targets.plan, left).map_err(FillError::Plan)?;
-        let reserve_kg = home
-            .burn_t
-            .saturating_mul(mass_p)
-            .saturating_add(u64::from(home.crew_days).saturating_mul(mass_v));
-        let next = fill(extra_kg.saturating_add(reserve_kg))?;
-        let (want_tank, want_locker) = (
-            next.tank.max(
-                next.plan
-                    .burn_t
-                    .saturating_add(home.burn_t)
-                    .saturating_add(held),
-            ),
-            next.locker
-                .max(u64::from(next.plan.crew_days).saturating_add(u64::from(home.crew_days))),
-        );
-        let settled = next.plan.burn_t == targets.plan.burn_t && reserve_kg == carried_out_kg;
-        carried_out_kg = reserve_kg;
-        targets = FillTargets {
-            tank: want_tank,
-            locker: want_locker,
-            ..next
-        };
-        if settled {
-            break;
+    let pools = (
+        tank.saturating_add(bought.0),
+        locker.saturating_add(bought.1),
+    );
+    let size = |kept: Pools| settle(goods, &stores, load, pools, kept, souls, &plan);
+    let mut kept = (held, 0);
+    let mut needs = size(kept)?;
+    if let Some(home) = home {
+        let mass_p = mass_of(goods, &stores.propellant).map_err(FillError::Core)?;
+        let mass_v = mass_of(goods, &stores.provisions).map_err(FillError::Core)?;
+        // Her own fuel for the way home weighs on it, so the first reserve is never the last.
+        for _ in 0..FILL_ITERATIONS {
+            let left = needs
+                .payload_kg
+                .saturating_sub(needs.plan.burn_t.saturating_mul(mass_p))
+                .saturating_sub(u64::from(needs.plan.crew_days).saturating_mul(mass_v));
+            let home = home(&needs.plan, left).map_err(FillError::Plan)?;
+            let next = (held.saturating_add(home.burn_t), u64::from(home.crew_days));
+            if next == kept {
+                break;
+            }
+            kept = next;
+            needs = size(kept)?;
         }
     }
+    let targets = FillTargets {
+        tank: needs.tank.max(tank),
+        locker: needs.locker.max(locker),
+        ..needs
+    };
+    let out = (
+        targets.plan.burn_t.saturating_add(held),
+        u64::from(targets.plan.crew_days),
+    );
+    let more = (out.0.saturating_sub(tank), out.1.saturating_sub(locker));
+    let need = (
+        targets.tank.saturating_sub(tank),
+        targets.locker.saturating_sub(locker),
+    );
+    must_fit(goods, readings, &stores, more, need)?;
     Ok(targets)
 }
 
@@ -1234,7 +1235,7 @@ pub(crate) fn next_depart_targets(
         .filter(|order| open(order.state))
         .map(|order| &order.what)
         .collect();
-    let (cargo, extra) = project_cargo(planner.goods, readings, &between)
+    let (cargo, bought) = project_cargo(planner.goods, readings, &between)
         .map_err(|e| TargetError::Fill(FillError::Core(e), port.clone()))?;
     let stores = stores(planner.goods, readings)
         .map_err(|e| TargetError::Fill(FillError::Core(e), port.clone()))?;
@@ -1273,9 +1274,9 @@ pub(crate) fn next_depart_targets(
     let targets = passage_targets(
         planner.goods,
         readings,
-        (&cargo, extra),
+        (&cargo, 0),
         // Doc 50b item 7: reaction mass held for a haul aboard weighs but never burns.
-        held_for_hauls(w, orders.hull, &stores.propellant),
+        (bought, held_for_hauls(w, orders.hull, &stores.propellant)),
         (occupants.max(1), planner.spec.allowance_kg),
         |payload| planner.plan(&routes, payload, occupants.max(1), depart_ic, &options),
         home_routes.is_some().then_some(&home),
@@ -4511,7 +4512,8 @@ mod tests {
         ];
         let refs: Vec<&What> = return_orders.iter().collect();
         let aboard = readings(&[("propellant", 1)]);
-        let (projected, extra) = project_cargo(&goods, &aboard, &refs).unwrap();
+        let (projected, bought) = project_cargo(&goods, &aboard, &refs).unwrap();
+        assert_eq!(bought, (0, 0));
         assert_eq!(projected.values().sum::<u64>(), 73);
         let pack = crate::pack::load_pack(crate::definitions::content::LANE_JSON).expect("lane");
         let sky = Sky::from_pack(&pack, &crate::EphemerisConfig::default());
@@ -4523,7 +4525,7 @@ mod tests {
             &goods,
             &aboard,
             &projected,
-            extra,
+            0,
             1,
             0,
             1,
@@ -4629,7 +4631,7 @@ mod tests {
             },
         ];
         let refs: Vec<&What> = orders.iter().collect();
-        let (cargo, extra) = project_cargo(&goods, &aboard, &refs).unwrap();
+        let (cargo, bought) = project_cargo(&goods, &aboard, &refs).unwrap();
         assert_eq!(cargo.get(&cid("metals")), None);
         assert_eq!(cargo.get(&cid("volatiles")), Some(&50));
         // 50 t of ice is 70 m³; 49 t of fittings would be 112.7 m³: they clamp to what
@@ -4660,7 +4662,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cargo.get(&cid("structural_alloys")), Some(&alloys.min(55)));
-        assert_eq!(extra, 40, "10 crew-days at 4 kg weigh as payload");
+        assert_eq!(bought, (0, 10), "the stores that are bought are no cargo");
     }
 
     #[test]

@@ -2133,7 +2133,7 @@ pub(crate) fn tank_to_fill(
         readings,
         // The cargo, the rigs and the souls: all of her load but the two pools.
         (&BTreeMap::new(), basis.payload.checked_sub(pools_kg)?),
-        basis.held,
+        ((0, 0), basis.held),
         (0, 0),
         plan,
         site.is_some().then_some(&home),
@@ -2761,7 +2761,7 @@ fn plan_block(
     let planned = |lane: (&Sky, &crate::pack::RulesPack), basis: &Basis| {
         plan_on_sky(lane, basis, &dest.routes)
     };
-    let tank = if basis.tank >= plan.burn_t {
+    let tank = if basis.tank >= needs.0 {
         format!("{} t left", basis.tank - plan.burn_t)
     } else {
         let home = held_back.map_or("", |_| " with the leg home");
@@ -2770,7 +2770,7 @@ fn plan_block(
                 "{} t short{home}, the weight of that fuel counted",
                 tank.saturating_sub(basis.tank)
             ),
-            None => format!("{} t short", plan.burn_t - basis.tank),
+            None => format!("{} t short{home}", needs.0 - basis.tank),
         }
     };
     lines.push(format!(
