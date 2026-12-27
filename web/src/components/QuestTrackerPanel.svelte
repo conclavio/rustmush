@@ -165,9 +165,9 @@
   const buysHere = $derived(
     Boolean(currentPort) && !onPad && !aboardUnderWay && (purchase !== null || (!liveStowage && buysAt(tradeNeed, currentPort))),
   );
-  // What lies in the hold and sells here, and what the purchase costs, is on the board of the port.
-  $effect(() => (buysHere ? app.portFeeds.show(PORT_TRADE_FEED, ["listings", "ship"]) : undefined));
-  const blocked = $derived(purchase && inTheWay(purchase, holdSoldHere(app.tacsim.trade, currentPort)));
+  // What lies in the hold and sells here, and what the purchase costs: the first page of the board, and the bulletin for the rest.
+  $effect(() => (buysHere ? app.portFeeds.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship"]) : undefined));
+  const blocked = $derived(purchase && inTheWay(purchase, holdSoldHere(tradeNeed, app.tacsim.trade, currentPort)));
   const holdReadiness = $derived(
     tracked ? formatQuestHoldReadinessSummary(tracked, liveStowage) : null,
   );

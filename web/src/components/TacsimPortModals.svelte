@@ -1689,7 +1689,7 @@
   );
   const stowageReadiness = $derived(evaluateQuestStowageReadiness(questTradeNeed, st));
   const purchase = $derived(questPurchase(questTradeNeed, noHold === null ? st : null, trade, app.tacsim.goodsById, currentVenueId));
-  const purchaseBlocked = $derived(purchase && inTheWay(purchase, holdSoldHere(trade, currentVenueId)));
+  const purchaseBlocked = $derived(purchase && inTheWay(purchase, holdSoldHere(questTradeNeed, trade, currentVenueId)));
   /** What the quest's button sets: what is left to buy and can be bought, or all that is to be sold. */
   const questQty = $derived(purchase ? questBuyQuantity(purchase) : (questTradeNeed?.targetQuantity ?? 0));
   /** Why this purchase cannot work now, or null. The goods go into the hold that lies here. */

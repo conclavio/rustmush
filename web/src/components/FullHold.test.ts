@@ -210,3 +210,35 @@ it("tells in the quest tracker what is in the way, until it is sold", async () =
   await pass(2);
   expect(screen.queryByLabelText("What is in the way")).toBeNull();
 });
+
+/** The tracker in the exchange hall, with no board open. */
+async function track() {
+  const ambient = { atlas: { pack: "neighborhood.ceres_freeport", entry: "room.c07_exchange", surface: "station" } };
+  server.deliver("room", { id: "#105", name: "A room", desc: [], contents: [], exits: [], ambient });
+  render(QuestTrackerPanel, { props: { app: server.app, onCmd: () => {} } });
+  await pass(2);
+  return screen.getByLabelText("What is in the way").textContent;
+}
+
+it("never says to sell what the quest has the player buy", async () => {
+  const [metals, ore] = stowage()["items"] as Json[];
+  Object.assign(metals!, { qty: 45, movable_qty: 45, total_mass_kg: 45_000, bid_here: { ...(ore!["bid_here"] as Json), listing: 2 } });
+  Object.assign(ore!, { qty: 41, movable_qty: 41, total_mass_kg: 41_000 });
+  expect(await track()).toBe("No room: 15 t more to buy, 14 t free. Sell 41 t of metal ore here first (70.00cr/t).");
+});
+
+it("tells in the tracker how much money is short, also when the offer is not on the first page", async () => {
+  const rows = trade()["listings"] as Json[];
+  trade()["listings"] = rows.filter((row) => row["good"] !== "metals");
+  Object.assign(trade(), { balance_minor: 200_000, balance_text: "2000.00cr" });
+  Object.assign(stowage(), { cargo_kg: 35_000, items: [(stowage()["items"] as Json[])[0]] });
+  expect(await track()).toBe("Short 3,000 cr.");
+  expect(pages()).toEqual([]);
+  // Where the whole board has been read, only the board says what is for sale.
+  const { trade: read, goodsById } = server.app.tacsim;
+  const need = {
+    questTitle: "", checkpointTitle: "", commoditySlug: "metals", targetQuantity: 60, wantsBuy: true, wantsSell: false, roomEntry: "room.c07_exchange",
+  };
+  expect(questPurchase(need, read.stowage, read, goodsById, "ceres")?.priceMinor).toBe(20_000);
+  expect(questPurchase(need, read.stowage, { ...read, hasMore: false }, goodsById, "ceres")?.priceMinor).toBeNull();
+});

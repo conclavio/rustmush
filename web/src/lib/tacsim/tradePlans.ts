@@ -774,12 +774,9 @@ export function computeVendorQuickBuyPlan(params: {
       desiredQty = Math.max(30, needStoresD);
     }
   } else {
-    // A trade run takes one lot, so what is aboard already does not shorten the purchase.
     desiredQty =
       isQuestTarget && questTargetQty > 0
-        ? haveQty < questTargetQty
-          ? questTargetQty
-          : 1
+        ? Math.max(1, questTargetQty - haveQty)
         : slug === "metals"
           ? 60
           : slug === "industrial_parts"
