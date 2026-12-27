@@ -8555,7 +8555,7 @@ namespace TacSim.UI
                 string unitWord = string.Equals(lot.Unit, "crew_day", StringComparison.OrdinalIgnoreCase) ? "d" : (string.IsNullOrEmpty(lot.Unit) ? "t" : lot.Unit);
                 string safeName = MushProtocol.EscapeUnityRichText((lot.Label ?? lot.GoodId).ToUpperInvariant());
                 string paidPart = !lot.UnitCostMinor.HasValue
-                    ? $"{lot.TotalMassKg / 1000.0:0.0}t · cost unknown"
+                    ? $"{lot.TotalMassKg / 1000.0:0.0}t · cost {lot.NoCostWords}"
                     : lot.CostSource == "mined" ? "Mined" : $"Paid {lot.UnitCostMinor.Value / 100.0:0}cr";
 
                 var matchingBid = _boundTradeState.BestBidHere(lot);

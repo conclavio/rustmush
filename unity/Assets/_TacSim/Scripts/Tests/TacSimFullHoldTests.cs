@@ -617,5 +617,60 @@ namespace TacSim.Tests
             Journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(quest));
             StringAssert.Contains("[◆]</color> Buy 60 tonnes", Journal.TrackerDetailSnapshot);
         }
+
+        /// <summary>A good whose cost is `mixed`, as the server sends it: so much in all, spread over all that is aboard.</summary>
+        private static JsonNode Mixed(string good, int tonnes, long totalMinor)
+        {
+            var lot = FullHoldFeed.Lot(good, good, tonnes, "mixed", null);
+            lot["avg_cost_minor"] = JsonNode.FromLong(totalMinor / tonnes);
+            lot["total_cost_minor"] = JsonNode.FromLong(totalMinor);
+            return lot;
+        }
+
+        [Test]
+        public void TheCostOfAPartOfTheGoodsIsNotTheirCost()
+        {
+            OpenFullHold();
+            // 35 t for 200 cr each are in the books, and 41 t came aboard since.
+            Loads(86, Mixed("metals", 76, 700_000));
+            string row = Words("VendorHold_metals");
+            StringAssert.Contains("cost not known yet", row);
+            StringAssert.DoesNotContain("Paid", row);
+            StringAssert.DoesNotContain("(+", row.Split('\n').Single(line => line.Contains("cost ")));
+            Assert.IsNull(Trade.EstimateCargoLotNetProfitMinor(Trade.CargoLots[0]));
+            _coord.Hud.InventoryModal.SetOpen(true);
+            _coord.Hud.InventoryModal.SelectItemByGoodId("metals");
+            StringAssert.Contains("Cost not known yet", Words("InventoryItem_metals"));
+            _coord.Hud.InventoryModal.SetOpen(false);
+            OpensPlainly();
+            // As many as before came aboard: the sum divides evenly, and is as wrong.
+            Loads(86, Mixed("metals", 70, 700_000));
+            StringAssert.Contains("cost not known yet", Words("VendorHold_metals"));
+
+            // Nothing tells that the purchase has settled, so the hold is read again after a while, and not all the time.
+            Frames(2);
+            _server.Asked.Clear();
+            Frames(3);
+            CollectionAssert.IsEmpty(_server.Asked);
+            FullHoldFeed.Load(TradeFrame, 86, Mixed("metals", 70, 1_400_000));
+            TradeFrame["ship"]["stowage"]["items"][0]["cost_source"] = JsonNode.FromString("purchased");
+            Time.unscaledTime += 61f;
+            Frames(2);
+            Assert.AreEqual(1, _server.Asked.Count, string.Join("\n", _server.Asked));
+            StringAssert.Contains("Paid 200cr", Words("VendorHold_metals"));
+            Time.unscaledTime += 61f;
+            Frames(2);
+            Assert.AreEqual(1, _server.Asked.Count, "the cost is known");
+        }
+
+        [Test]
+        public void OreThatWasPartlyBoughtHasAnAverageOfAll()
+        {
+            OpenFullHold();
+            Loads(86, Mixed("metal_ore", 20, 60_000));
+            StringAssert.Contains("Paid 30cr", Words("VendorHold_metal_ore"));
+            Loads(86, Mixed("metal_ore", 21, 60_000));
+            StringAssert.Contains("cost not known yet", Words("VendorHold_metal_ore"));
+        }
     }
 }

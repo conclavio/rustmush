@@ -69,11 +69,23 @@ namespace TacSim.World
         public bool KnowsBidHere;
 
         /// <summary>
+        /// Whether the cost is that of a part of these goods. A purchase is aboard some minutes before it settles, and until then
+        /// the server spreads what the older goods cost over all of them. It calls that `mixed`, as it does ore that was partly
+        /// bought and partly mined, whose average is right. There the total is the average times all.
+        /// </summary>
+        public bool IsCostOfPart =>
+            CostSource == "mixed" &&
+            !(QuestTradeNeed.NormalizeGoodSlug(GoodId).EndsWith("_ore", StringComparison.Ordinal) && TotalCostMinor == AvgCostMinor * Quantity);
+
+        /// <summary>What the client says for a cost that it has not: `unknown` or `not known yet`.</summary>
+        public string NoCostWords => IsCostOfPart ? "not known yet" : "unknown";
+
+        /// <summary>
         /// What one unit cost its owner, as the server says it: 0 when they mined it, and null when the
         /// cost is unknown. No profit can be worked out from an unknown cost (B-040).
         /// </summary>
         public long? UnitCostMinor =>
-            CostSource == "unknown" ? null
+            CostSource == "unknown" || IsCostOfPart ? null
             : CostSource == "mined" ? 0L
             : AvgCostMinor;
 
@@ -5604,6 +5616,8 @@ namespace TacSim.World
         private bool _hasHydratedPortTradeBaseline;
         private bool _hasShipBaseline;
         private bool _askedAtArrival;
+        private const float CostsAgainSeconds = 60f;
+        private float _askCostsAt;
 
         // The bars at the top and the buttons of a room show the money, the hold, and what a cargo brings here and at the
         // port that the ship is bound for. They are on every screen.
@@ -5728,6 +5742,12 @@ namespace TacSim.World
                 Time.unscaledTime > VoyageCapturedAtUnscaledTime + VoyageEtaRealSeconds + 1f)
             {
                 _askedAtArrival = true;
+                store?.Refresh("port.trade", "ship");
+            }
+            // Nor does anything tell that a purchase has settled and its cost is known. So the hold is read again while it is looked at.
+            if (desks && Time.unscaledTime >= _askCostsAt && CargoLots.Exists(lot => lot.IsCostOfPart))
+            {
+                _askCostsAt = Time.unscaledTime + CostsAgainSeconds;
                 store?.Refresh("port.trade", "ship");
             }
             if (board) ReadFurtherPages();
