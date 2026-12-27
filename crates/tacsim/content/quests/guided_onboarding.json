@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.quests.guided_onboarding",
-    "version": 7,
+    "version": 8,
     "kind": "campaign_seed",
-    "digest": "bd4726c9cec0d3d94465558527318dae20716fd92fc906427ec55ecbf659e8a6",
+    "digest": "eaf86e83f2c337cf8cd668531c348f9e054f9c3655be2a1bb8a25c5e573c5beb",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 5 }
@@ -252,7 +252,7 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 5/8 + First sale on the Exchange (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "Deliver Your Mined Ore to Market",
-        "introduction": "Ore is worth nothing in the hold. The Exchange here at Ceres buys carbon ore at about 50 cr a tonne. Accept this first, then sell at least 1 tonne of your mined carbon_ore, and take the news to Ilse Oduya-Brandt at the Registry & Co-op Desk.",
+        "introduction": "Ore is worth nothing in the hold. The Exchange here at Ceres buys metal ore at about 70 cr a tonne, carbon ore at about 50 cr and ice ore at about 35 cr. Accept this first, then sell ALL that you dug: 1 tonne of carbon ore is enough for this job, but your next cargo needs the room. Then take the news to Ilse Oduya-Brandt at the Registry & Co-op Desk.",
         "destination": "ceres",
         "checkpoints": [
           {
@@ -260,7 +260,7 @@
             "title": "Sell at least 1 tonne of carbon ore at the Ceres Exchange",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c07_exchange",
-            "instructions": "Confirm your carbon_ore is in your ship's cargo hold (+ship), with the ship docked at Ceres Freeport. In the Exchange Hall (room.c07_exchange), interact with the Exchange vendor or terminal to sell at least 1 tonne of carbon_ore in one click (+market/sell). Verify with +quest/check Rosalind, then turn in to Ilse at the Registry & Co-op Desk with +quest/finish Ilse.",
+            "instructions": "With your ship docked at Ceres Freeport, see what ore is in her hold (+ship). In the Exchange Hall (room.c07_exchange), interact with the Exchange vendor or terminal to sell your carbon ore in one click (+market/sell). At least 1 tonne of it counts. Then sell the metal ore and the ice ore the same way: the Exchange buys all three, and you need the room next. Verify with +quest/check Rosalind, then turn in to Ilse at the Registry & Co-op Desk with +quest/finish Ilse.",
             "objective": {
               "kind": "market_sale",
               "market": "ceres",
@@ -286,7 +286,7 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 6/8 + Corridor readiness (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "Fill Up for the Long Haul",
-        "introduction": "Your hops to the surface took little. The next haul is far longer, and your ship cannot leave without stores and fuel for all of it. If a rig is still in your bay, hand it back in the Exchange Hall first (+tv/1 lease return go) for its 5,000 cr deposit. Then top up: 30 days of provisions from Dov Akintola in the Co-op Chandlery (at most 300 cr), and at least 74 tonnes of propellant in the Exchange Hall (at most 2,960 cr). That is enough for the next load at any time of the year. What is left aboard from your hops counts.",
+        "introduction": "Your hops to the surface took little. The next haul is far longer, and your ship cannot leave without stores and fuel for all of it. If a rig is still in your bay, hand it back in the Exchange Hall first (+tv/1 lease return go) for its 5,000 cr deposit. Then top up: 30 days of provisions from Dov Akintola in the Co-op Chandlery (at most 300 cr), and at least 74 tonnes of propellant in the Exchange Hall (at most 2,960 cr). That is enough for the next load at any time of the year. Buy no more than that now: your first cargo costs 12,000 cr. What is left aboard from your hops counts.",
         "destination": "ceres",
         "checkpoints": [
           {
@@ -336,15 +336,15 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 7/8 + Stickney trade contact (+10 trust, +5 disposition with Jonas Achterberg-Nkemelu)",
         "title": "Metals Down the Corridor",
-        "introduction": "Time to fly your first profitable freight haul. Buy 60 tonnes of metals at Ceres Exchange Hall (12,000 cr; they sell at Stickney for about 16,800 cr, so you clear a profit after fuel and the Co-op lay), carry them to Stickney Yards, sell them to Kasei's bid at the Receiving Counter, and report to Jonas Achterberg-Nkemelu. This is a long haul: about 3 to 6 real hours, depending on where Mars is. Aboard your Dray, +ship/plan stickney gives today's figure. File your plan, then log off. The ship flies by herself and is there when you return.",
+        "introduction": "Time to fly your first profitable freight haul. Buy 60 tonnes of metals at Ceres Exchange Hall (12,000 cr; they sell at Stickney for about 16,800 cr, so you clear a profit after fuel and the Co-op lay), carry them to Stickney Yards, sell them to Kasei's bid at the Receiving Counter, and report to Jonas Achterberg-Nkemelu. Your hold must have 60 tonnes free, so sell all your ore here first. Purchases add up, and so do sales. This is a long haul: about 3 to 6 real hours, depending on where Mars is. Aboard your Dray, +ship/plan stickney gives today's figure. File your plan, then log off. The ship flies by herself and is there when you return.",
         "destination": "ceres",
         "checkpoints": [
           {
             "id": "buy_metals",
-            "title": "Buy 60 tonnes of metals in one purchase at Ceres Exchange Hall",
+            "title": "Buy 60 tonnes of metals at Ceres Exchange Hall",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c07_exchange",
-            "instructions": "At Ceres Exchange Hall, interact with the Exchange vendor or terminal to buy at least 60 tonnes of metals in one purchase (or run +market/buy metals 60 go). Two smaller purchases do not count. Record it from anywhere with +quest/check Ilse, now or together with the delivery.",
+            "instructions": "At Ceres Exchange Hall, interact with the Exchange vendor or terminal to buy at least 60 tonnes of metals (or run +market/buy metals 60 go). Purchases add up, so you can buy what fits now and the rest later, into the same ship. If the hold does not have 60 tonnes free, sell your ore to the Exchange first. Record it from anywhere with +quest/check Ilse, now or together with the delivery.",
             "objective": {
               "kind": "market_purchase",
               "market": "ceres",
@@ -357,7 +357,7 @@
             "title": "Deliver 60 tonnes of metals to Stickney Yards and sell them",
             "room_pack": "neighborhood.stickney_yards",
             "room_entry": "room.p07_receiving",
-            "instructions": "Board your ship at the Berth Gallery and sit at the Bridge Helm. +ship/plan stickney shows the route and how long it takes today. Then file the whole run: +ship/order file depart stickney; sell metals all. Stay aboard and log off. The ship departs, docks at Stickney Yards and sells the metals in your name while you are away. To do it by hand, launch with +ship/undock stickney, and after docking sell the 60 tonnes in one sale at the Receiving Counter (room.p07_receiving, +market/sell). When you are back, go ashore (+ship/leave), verify with +quest/check Jonas, and turn in at the Receiving Counter with +quest/finish Jonas.",
+            "instructions": "Board your ship at the Berth Gallery and sit at the Bridge Helm. +ship/plan stickney shows the route and how long it takes today. Then file the whole run: +ship/order file depart stickney; sell metals all. Stay aboard and log off. The ship departs, docks at Stickney Yards and sells the metals in your name while you are away. To do it by hand, launch with +ship/undock stickney, and after docking sell the 60 tonnes at the Receiving Counter (room.p07_receiving, +market/sell). Sales add up. Only metals count that you bought for this job and sell from the ship that they went into. When you are back, go ashore (+ship/leave), verify with +quest/check Jonas, and turn in at the Receiving Counter with +quest/finish Jonas.",
             "objective": {
               "kind": "trade",
               "origin": "ceres",
@@ -387,7 +387,7 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Complete (8/8) + Full Corridor Captain recognition (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "A Return Load for Ceres",
-        "introduction": "Never fly home with an empty hold. Stickney Yards sells crated industrial parts (520 cr/t, 2.3 m³/t) that the Co-op Chandlery back on Ceres bids 600 cr/t for. Buy 20 tonnes of industrial_parts here at Stickney (10,400 cr, 46 m³), which leaves you the cash for the fuel home, haul them to Ceres Freeport, sell them to Dov Akintola at the Co-op Chandlery, and check in with Ilse Oduya-Brandt. So small a load pays for part of its fuel only; carry more when you have the cash. The way back is as long as the way out: file it and log off.",
+        "introduction": "Never fly home with an empty hold. Stickney Yards sells crated industrial parts (520 cr/t, 2.3 m³/t) that the Co-op Chandlery back on Ceres bids 600 cr/t for. Buy 20 tonnes of industrial parts here at Stickney (10,400 cr, 46 m³), which leaves you the cash for the fuel home, haul them to Ceres Freeport, sell them to Dov Akintola at the Co-op Chandlery, and check in with Ilse Oduya-Brandt. So small a load pays for part of its fuel only; carry more when you have the cash. The way back is as long as the way out: file it and log off.",
         "destination": "stickney",
         "checkpoints": [
           {
@@ -395,7 +395,7 @@
             "title": "Haul 20 tonnes of industrial parts from Stickney back to Ceres",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "At Stickney's Service Counter or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to buy 20 tonnes of industrial_parts in one purchase (or run +market/buy industrial_parts 20 go). Read +ship/plan ceres and top up propellant and provisions to its figures. Board your ship and depart with +ship/undock ceres, or file +ship/order file depart ceres; sell industrial_parts all, then log off aboard. By hand, sell your 20 tonnes of industrial_parts in one sale to Dov Akintola at the Co-op Chandlery (room.c08_chandlery, +market/sell). Go ashore (+ship/leave), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
+            "instructions": "At Stickney's Service Counter or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to buy 20 tonnes of industrial parts (or run +market/buy industrial_parts 20 go). Purchases add up, and so do sales, from the one ship. Read +ship/plan ceres and top up propellant and provisions to its figures. Board your ship and depart with +ship/undock ceres, or file +ship/order file depart ceres; sell industrial_parts all, then log off aboard. By hand, sell your 20 tonnes of industrial parts to Dov Akintola at the Co-op Chandlery (room.c08_chandlery, +market/sell). Go ashore (+ship/leave), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
             "objective": {
               "kind": "trade",
               "origin": "stickney",

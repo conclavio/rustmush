@@ -384,6 +384,20 @@ mod tests {
         }
     }
 
+    /// **Purchases and sales add up**, and the text of a step says nothing else.
+    #[test]
+    fn no_step_of_the_tour_asks_for_one_purchase_or_one_sale() {
+        for words in [
+            "one purchase",
+            "one sale",
+            "do not count",
+            "carbon_ore ",
+            "carbon_ore,",
+        ] {
+            assert!(!GUIDED_ONBOARDING_JSON.contains(words), "{words}");
+        }
+    }
+
     /// **The tour can be paid and flown to its end** by a pilot who does what its text says, with
     /// the rig handed back and with the rig kept: at the prices, fees and holds of the content, on
     /// every tenth day of the sky table.
@@ -562,9 +576,14 @@ mod tests {
             }
             // Dearest: nothing of the first fuel is left.
             pay(&mut cash, supplies(ceres, fuel, stores), "stores and fuel");
-            pay(&mut cash, metals * sells(ceres, "metals"), "the metals");
+            // Who buys what each step asks for and no more has the money for the first cargo.
+            assert_eq!(cash, if kept { 12_555 } else { 17_555 }, "rig kept: {kept}");
+            let cost = metals * sells(ceres, "metals");
+            assert_eq!(cost, 12_000);
+            pay(&mut cash, cost, "the metals");
             let bid = buys(stickney, "metals");
-            cash += metals * bid - share("metals", bid, metals);
+            let paid = metals * bid - share("metals", bid, metals);
+            cash += paid;
             let after_parts = cash
                 .checked_sub(parts * sells(stickney, "industrial_parts"))
                 .expect("the parts");
@@ -572,6 +591,7 @@ mod tests {
             let mut day = first;
             while day < last {
                 let there = fly(&out, day, fuel, metals + unsold, kept);
+                assert!(paid > cost + supplies(ceres, there.burn_t, there.crew_days.into()));
                 quickest = quickest.min(there.total_s);
                 slowest = slowest.max(there.total_s);
                 // Home on a full tank: the most that the way back can burn.
@@ -583,6 +603,11 @@ mod tests {
                 day += 10 * 86_400;
             }
         }
+        tells(
+            "quest.guide_02_provisions_fuel",
+            "first cargo costs 12,000 cr",
+        );
+        tells("quest.guide_03_metals_delivery", "60 tonnes free");
         // What the text says of the long haul, at the 24 game seconds of a real second.
         let hours = |ic: i64| ic / 24 / 360;
         tells("quest.guide_03_metals_delivery", "about 3 to 6 real hours");
