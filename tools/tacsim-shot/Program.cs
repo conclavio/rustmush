@@ -399,7 +399,7 @@ OPTIONS:
                          else %USERPROFILE%\Pictures\tacsim_shots)
   --session <name>       Open or create a named session subfolder under --out
   --process <name>       Target process name (default: RustMUSH_TacSim)
-  --title <substring>    Fallback window title match (default: TacSim 3D)
+  --title <substring>    Fallback title match, for Unity windows only (default: TacSim 3D)
   --no-memory            Disable read-only Mono memory interrogation (OCR + CV only)
   --no-ocr               Disable Windows WinRT OCR (pixel CV + memory only)
   --no-toast             Disable floating confirmation toast overlay

@@ -52,15 +52,20 @@ public static class WindowCapture
         string? ExecutablePath);
 
     private const string ToolProcessName = "tacsim-shot";
+    private const string UnityWindowClass = "UnityWndClass";
 
     /// <summary>
-    /// The game is the process with the configured name, or a window with the configured title (a
-    /// renamed build). This tool is never the game, although its name has "TacSim" in it.
+    /// The game is the process with the configured name, or a Unity window with the configured title
+    /// (a renamed build). The title alone does not count: a browser tab or an editor can have it too.
+    /// This tool is never the game, although its name has "TacSim" in it.
     /// </summary>
-    public static bool IsGame(int processId, string processName, string windowTitle, string processNameFilter, string titleFilter) =>
+    public static bool IsGame(int processId, string processName, string windowTitle, string windowClass, string processNameFilter, string titleFilter) =>
         !IsThisTool(processId, processName) &&
-        (IsGameProcess(processName, processNameFilter) ||
-         (!string.IsNullOrEmpty(titleFilter) && windowTitle.Contains(titleFilter, StringComparison.OrdinalIgnoreCase)));
+        (IsGameProcess(processName, processNameFilter) || IsUnityWindowWithTitle(windowTitle, windowClass, titleFilter));
+
+    private static bool IsUnityWindowWithTitle(string windowTitle, string windowClass, string titleFilter) =>
+        windowClass.Equals(UnityWindowClass, StringComparison.OrdinalIgnoreCase) &&
+        !string.IsNullOrEmpty(titleFilter) && windowTitle.Contains(titleFilter, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsThisTool(int processId, string processName) =>
         processId == Environment.ProcessId || processName.Equals(ToolProcessName, StringComparison.OrdinalIgnoreCase);
@@ -82,7 +87,7 @@ public static class WindowCapture
         try
         {
             using var p = Process.GetProcessById((int)pid);
-            return IsGame((int)pid, p.ProcessName, GetWindowTextString(hwnd), processNameFilter, titleFilter);
+            return IsGame((int)pid, p.ProcessName, GetWindowTextString(hwnd), GetClassNameString(hwnd), processNameFilter, titleFilter);
         }
         catch
         {
@@ -129,8 +134,7 @@ public static class WindowCapture
             string cls = GetClassNameString(hwnd);
 
             bool pidMatch = matchingPids.Contains((int)pid);
-            bool titleMatch = !string.IsNullOrEmpty(titleFilter) &&
-                              title.Contains(titleFilter, StringComparison.OrdinalIgnoreCase);
+            bool titleMatch = IsUnityWindowWithTitle(title, cls, titleFilter);
 
             if (!pidMatch && !titleMatch)
                 return true;
@@ -141,7 +145,7 @@ public static class WindowCapture
             long area = (long)Math.Max(0, cr.Right - cr.Left) * Math.Max(0, cr.Bottom - cr.Top);
             int score = 0;
             if (pidMatch) score += 100;
-            if (cls.Equals("UnityWndClass", StringComparison.OrdinalIgnoreCase)) score += 50;
+            if (cls.Equals(UnityWindowClass, StringComparison.OrdinalIgnoreCase)) score += 50;
             if (titleMatch) score += 30;
             if (area > 0) score += 20;
 

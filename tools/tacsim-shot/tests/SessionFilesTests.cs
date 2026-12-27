@@ -432,8 +432,8 @@ public sealed class SessionFilesTests
     [Test]
     public void IsGame_NeverTakesTheToolForTheGame()
     {
-        static bool IsGame(string process, string title, int pid = -1) =>
-            WindowCapture.IsGame(pid, process, title, "RustMUSH_TacSim", "TacSim 3D");
+        static bool IsGame(string process, string title, int pid = -1, string windowClass = "UnityWndClass") =>
+            WindowCapture.IsGame(pid, process, title, windowClass, "RustMUSH_TacSim", "TacSim 3D");
 
         Assert.That(IsGame("RustMUSH_TacSim", ""), Is.True);
         Assert.That(IsGame("renamed-build", "TacSim 3D"), Is.True);
@@ -441,7 +441,12 @@ public sealed class SessionFilesTests
         Assert.That(IsGame("tacsim-shot", "TacSim 3D"), Is.False);
         Assert.That(IsGame("RustMUSH_TacSim", "TacSim 3D", Environment.ProcessId), Is.False);
         Assert.That(IsGame("TacSimShot.Tests", "x"), Is.False);
-        Assert.That(WindowCapture.IsGame(-1, "RustMUSH_TacSim", "", "RustMUSH_TacSim.exe", ""), Is.True);
+        Assert.That(WindowCapture.IsGame(-1, "RustMUSH_TacSim", "", "", "RustMUSH_TacSim.exe", ""), Is.True);
+
+        // The title alone is not enough
+        Assert.That(IsGame("chrome", "Add TacSim 3D screenshot tool - Pull Request", windowClass: "Chrome_WidgetWin_1"), Is.False);
+        Assert.That(IsGame("notepad", "TacSim 3D.txt", windowClass: "Notepad"), Is.False);
+        Assert.That(IsGame("RustMUSH_TacSim", "TacSim 3D", windowClass: "SomeOtherClass"), Is.True);
     }
 
     [Test]
