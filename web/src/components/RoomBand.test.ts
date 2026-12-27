@@ -146,6 +146,9 @@ describe("room band exit buttons submit safe goto commands", () => {
       quests: {
         roomMarkers: [],
         trackedKey: "q.walk",
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "q.walk",
@@ -197,6 +200,9 @@ describe("room band exit buttons submit safe goto commands", () => {
       quests: {
         roomMarkers: [],
         trackedKey: "q.stickney",
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "q.stickney",
@@ -341,6 +347,9 @@ describe("room band exit buttons submit safe goto commands", () => {
             questCount: 1,
           },
         ],
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
@@ -419,6 +428,9 @@ describe("room band exit buttons submit safe goto commands", () => {
       presence: { prune: vi.fn(), thinking: [], composing: [] },
       quests: {
         roomMarkers: [],
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
@@ -578,7 +590,7 @@ describe("room band exit buttons submit safe goto commands", () => {
     expect(openLog).toHaveBeenCalledWith("completed");
     first.unmount();
 
-    // B-340: a passenger or a hand for hire in the room is no quest, so the next step still shows.
+    // B-340: a passenger or a hand for hire in the room is no quest, and the tour comes before another offer.
     const marked = (marker: string, symbol: string) =>
       ({
         ...betweenApp,
@@ -587,13 +599,13 @@ describe("room band exit buttons submit safe goto commands", () => {
           roomMarkers: [{ npcId: "#31", npcName: "Leila", marker, symbol, questKey: "", questTitle: "", category: "service", questCount: 1 }],
         },
       }) as unknown as GameApp;
-    for (const [marker, symbol, shown] of [
-      ["passenger", "$", true],
-      ["crew_hire", "#", true],
-      ["available", "!", false],
+    for (const [marker, symbol] of [
+      ["passenger", "$"],
+      ["crew_hire", "#"],
+      ["available", "!"],
     ] as const) {
       const room = render(RoomBand, { props: { app: marked(marker, symbol), onCmd: vi.fn() } });
-      expect(screen.queryByRole("button", { name: "next guided quest step" }) !== null, marker).toBe(shown);
+      expect(screen.queryByRole("button", { name: "next guided quest step" }), marker).not.toBeNull();
       room.unmount();
     }
 
@@ -733,6 +745,9 @@ describe("RoomBand Step 3 rig-recovery guard", () => {
             questCount: 1,
           },
         ],
+        get trackedQuest() {
+          return this.active[0] ?? null;
+        },
         active: [
           {
             key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
@@ -818,6 +833,9 @@ describe("RoomBand Step 3 rig-recovery guard", () => {
         },
         quests: {
           roomMarkers: [],
+          get trackedQuest() {
+            return this.active[0] ?? null;
+          },
           active: [
             {
               key: "tacsim.quests.guided_onboarding/quest.guide_01_first_berth",

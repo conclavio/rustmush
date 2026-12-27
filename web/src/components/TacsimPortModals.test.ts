@@ -2801,6 +2801,22 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
   });
 
+  it("has the turn-in of an optional quest on the trade board while the next step of the tour waits", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [{ key: "side.assay", title: "Assay Receipt", can_finish_now: true, finish_cmd: "+quest/finish side.assay", checkpoints: [] }],
+      available: [{ key: GUIDED_TOUR_KEYS[7], title: "A Return Load for Ceres", category: "guided", checkpoints: [] }],
+      completed: GUIDED_TOUR_KEYS.slice(0, 7).map((key) => ({ key, title: key })),
+    });
+    expect(quests.trackedQuest).toBeNull();
+    const onCmd = vi.fn();
+    render(TacsimPortModals, { props: { app: makeApp(quests, "trade"), onCmd } });
+    expect(screen.getByRole("status", { name: "active quest ready to turn in" }).textContent).toContain("Assay Receipt");
+    await fireEvent.click(screen.getByRole("button", { name: /Turn In Now \(\?\)/i }));
+    expect(onCmd).toHaveBeenCalledWith("+quest/finish side.assay");
+  });
+
   it("surfaces a non-tracked in-room ready turn-in across Exchange and Co-op modals without dropping the tracked quest banner", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({

@@ -2182,7 +2182,7 @@
     buildModuleCraftVsBuyAdvisor(app.tacsim.trade),
   );
   const liveFuelBunkering = $derived(
-    buildFuelBunkeringAdvisor(app.tacsim.trade),
+    buildFuelBunkeringAdvisor(app.tacsim.trade, supplyPassage),
   );
   const liveRigBatteryEndurance = $derived(
     buildRigBatteryEndurancePlanner(app.tacsim.trade, 1),
@@ -10575,7 +10575,6 @@
                 type="button"
                 class="buybtn"
                 onclick={() => {
-                  app.quests.armNextStepChain(npcActive.key, npcActive.turnInId || npc.id);
                   onCmd(npcActive.finishCmd);
                   app.tacsim.closeModal();
                 }}

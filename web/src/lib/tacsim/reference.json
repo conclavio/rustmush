@@ -197,6 +197,13 @@
       "words": ""
     },
     {
+      "command": "+helm/decouple",
+      "ends": "",
+      "kind": "ending",
+      "says": "takes her off her passage, and the course must be set again",
+      "words": ""
+    },
+    {
       "command": "+helm/run",
       "ends": "",
       "kind": "ending",

@@ -2252,13 +2252,20 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mods.topCraftableNow?.stowedCraftableBatches).toBe(5);
     expect(mods.topCraftableNow?.quoteCommand).toBe("+works/quote mount_mg 1");
 
-    const fuel = buildFuelBunkeringAdvisor(trade);
+    const fuel = buildFuelBunkeringAdvisor(trade, { tankShortT: 38, toName: "Ceres Freeport" });
     expect(fuel.fuelMissingT).toBe(60);
     expect(fuel.storesMissingDays).toBe(60);
     expect(fuel.localFuelMarkupPct).toBe(50);
     expect(fuel.fuelFillSavingsMinor).toBe(120_000); // 60t * 20cr = 1,200cr saved bunkering at Ceres!
     expect(fuel.verdict).toBe("buy_minimum_only");
-    expect(fuel.buyFuelCommand).toBe("+market/buy propellant 20"); // 25% of 80t cap = 20t transit minimum
+    expect(fuel.buyFuelCommand).toBe("+market/buy propellant 38");
+    expect(fuel.advisoryNote).toContain("For Ceres Freeport she is 38t short: buy that here.");
+    // Nobody has read what the voyage takes, or it takes no more than is in the tank.
+    expect(buildFuelBunkeringAdvisor(trade)).toMatchObject({ verdictLabel: "Markup +50%", buyFuelCommand: null });
+    expect(buildFuelBunkeringAdvisor(trade).advisoryNote).not.toMatch(/buy \d|minimum/i);
+    const enough = buildFuelBunkeringAdvisor(trade, { tankShortT: 0, toName: "Ceres Freeport" });
+    expect(enough).toMatchObject({ verdictLabel: "Markup +50% — Buy Min", buyFuelCommand: null });
+    expect(enough.advisoryNote).toContain("For Ceres Freeport she has enough.");
     expect(fuel.buyStoresCommand).toBe("+market/buy provisions 60");
     expect(fuel.planCheapestFuelPortCommand).toBe("+ship/plan ceres");
   });

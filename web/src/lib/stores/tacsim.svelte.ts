@@ -150,6 +150,8 @@ export class TacsimPortStore {
   departureStartedAtMs = $state<number | null>(null);
   /** The port that the ship came to, until the player dismisses it. */
   recentArrivalPort = $state<string | null>(null);
+  /** The port where the player was aboard at the login. She may have come there while they were away. */
+  berthAtLogin = $state<string | null>(null);
 
   /** Active diegetic modal over the Scene screen. */
   activeModal = $state<TacsimModalKind>(null);
@@ -439,7 +441,7 @@ export class TacsimPortStore {
     this.actorSpeech = {};
     this.actorComposing = {};
     this.focusedPrompt = null;
-    this.recentArrivalPort = null;
+    this.dismissRecentArrival();
     this.#activeSessionScopeKey = null;
     this.tradePage = null;
     this.#chart = null;
@@ -552,6 +554,7 @@ export class TacsimPortStore {
         };
       }
       this.#followShip(wasDocked, wasAboard);
+      if (prevRoomId === null && dec.docked && !dec.settledPad) this.berthAtLogin = formatArrivalPortDisplayName(dec.port);
       return;
     }
 
@@ -561,7 +564,7 @@ export class TacsimPortStore {
     this.seatedAtBridgeHelm = false;
     this.orbitalCruiseView = false;
     this.departureStartedAtMs = null;
-    this.recentArrivalPort = null;
+    this.dismissRecentArrival();
     this.#playerChoseBridgeInterior = false;
     this.serverShipCompartment = null;
 
@@ -1124,6 +1127,14 @@ export class TacsimPortStore {
 
   dismissRecentArrival(): void {
     this.recentArrivalPort = null;
+    this.berthAtLogin = null;
+  }
+
+  /** The lines for `line`. The lock lets out only who stands in it, so `+ship/leave` has the way there in front. */
+  wayOut(line: string): string[] {
+    const from = this.isAboardShip ? this.serverShipCompartment : null;
+    if (!from || line.trim().toLowerCase() !== "+ship/leave") return [line];
+    return [...findShipExitPath(this.shipTemplate, from, "airlock").map((hop) => hop.command), line];
   }
 
   dismissTradeDelta(id: string): void {
@@ -1179,7 +1190,7 @@ export class TacsimPortStore {
       this.departureStartedAtMs = Date.now();
       this.orbitalCruiseView = true;
       this.seatedAtBridgeHelm = false;
-      this.recentArrivalPort = null;
+      this.dismissRecentArrival();
     } else if (
       !hullDocked &&
       voyage !== null &&

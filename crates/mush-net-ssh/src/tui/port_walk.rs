@@ -2665,9 +2665,6 @@ impl PortWalkState {
     pub fn next_quest_hop(&self) -> Option<QuestExitBreadcrumb> {
         let mut extra_step_label: Option<&'static str> = None;
         let (target_id, portals): (String, &[PortalGeom]) = if self.aboard_ship {
-            if self.seated_at_helm {
-                return None;
-            }
             let docked_at_station = self.docked_port_slug().is_some();
             let docked_at_objective_port = self
                 .docked_port_slug()
@@ -2707,6 +2704,10 @@ impl PortWalkState {
                     .as_deref()
                     .or_else(|| self.quest_dest_port.as_ref().map(|_| "bridge"))?
             };
+            // Whoever sits at the helm is where the way to the bridge ends, and is shown the way out alone.
+            if self.seated_at_helm && raw_target != "airlock" {
+                return None;
+            }
             if raw_target == "airlock" && self.active_location_key == "airlock" {
                 return Some(QuestExitBreadcrumb {
                     next_room_entry: "ashore".into(),
@@ -5118,7 +5119,7 @@ impl PortWalkState {
                 self.open_drawer(PortDrawerKind::Coop, manifest_panels, &mut out.queries);
             }
             Key::Char('f' | 'F') => {
-                self.trigger_walk_quest_quick_action(manifest_panels, &mut out);
+                self.trigger_walk_quest_quick_action(manifest_panels, now, &mut out);
             }
             // Held releases under Kitty keyboard protocol (`CSI > 15 u`)
             Key::Release(Arrow::Up) | Key::CharRelease('w' | 'W') => {
@@ -5261,9 +5262,6 @@ impl PortWalkState {
 
     fn resolved_feed_quest_target(&self) -> Option<String> {
         if self.aboard_ship {
-            if self.seated_at_helm {
-                return None;
-            }
             let docked_at_station = self.docked_port_slug().is_some();
             let docked_at_objective_port = self
                 .docked_port_slug()
@@ -5303,7 +5301,9 @@ impl PortWalkState {
                     .as_deref()
                     .or_else(|| self.quest_dest_port.as_ref().map(|_| "bridge"))?
             };
-            if self.ship_rooms.iter().any(|r| r.entry_id == raw_target) {
+            if self.seated_at_helm && raw_target != "airlock" {
+                None
+            } else if self.ship_rooms.iter().any(|r| r.entry_id == raw_target) {
                 Some(raw_target.to_string())
             } else if raw_target == "bay" && self.ship_rooms.iter().any(|r| r.entry_id == "hold") {
                 Some("hold".to_string())
@@ -5663,6 +5663,12 @@ impl PortWalkState {
         has_north_door && !has_south_door
     }
 
+    /// Whether the quest goes on ashore at the station where she lies.
+    #[must_use]
+    pub fn goes_ashore(&self) -> bool {
+        self.docked_step_ashore_reason().is_some()
+    }
+
     fn docked_step_ashore_reason(&self) -> Option<&'static str> {
         if !self.is_docked_at_station_port()
             || self.quest_mining_ore_stowed() == Some(false)
@@ -5787,6 +5793,7 @@ impl PortWalkState {
     fn trigger_walk_quest_quick_action(
         &mut self,
         manifest_panels: &[String],
+        now: Instant,
         out: &mut WalkKeyOutcome,
     ) {
         if let Some(step) = self.pad_step() {
@@ -5819,7 +5826,7 @@ impl PortWalkState {
             && (self.origin_port_restock_desk().is_some()
                 || self.docked_step_ashore_reason().is_some())
         {
-            out.commands.push("+ship/leave".to_string());
+            self.step_ashore(now, out);
             return;
         }
         if self.aboard_ship
@@ -6582,7 +6589,7 @@ impl PortWalkState {
                     } else if self.aboard_ship
                         && (self.quest_arrived_at_destination() || preflight_blocked)
                     {
-                        out.commands.push("+ship/leave".to_string());
+                        self.step_ashore(now, &mut out);
                         self.push_drawer_log("> +ship/leave".to_string());
                         self.drawer = None;
                     }
@@ -7299,6 +7306,30 @@ impl PortWalkState {
                 out.enter_helm_cockpit = true;
             }
         }
+    }
+
+    /// The lock lets out only who stands in it. From another deck this gives the first step there, and
+    /// `+ship/leave` follows when they have come to it. `None` where there is no way to walk.
+    pub fn walk_ashore(&mut self, now: Instant) -> Option<Vec<String>> {
+        let (from, lock) = (self.server_location_key.clone(), "airlock");
+        if !self.aboard_ship || self.first_bfs_step(&from, lock).is_none() {
+            return None;
+        }
+        let mut first = Vec::new();
+        self.try_send_single_move_hop(&from, lock, now, &mut first);
+        self.pending_interaction = Some(PendingInteraction {
+            action: InteractAction::Command("+ship/leave"),
+            target_room: lock.to_owned(),
+            manifest_panels: Vec::new(),
+            created_at: now,
+        });
+        Some(first)
+    }
+
+    fn step_ashore(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
+        let way = self.walk_ashore(now);
+        out.commands
+            .extend(way.unwrap_or_else(|| vec!["+ship/leave".to_owned()]));
     }
 
     fn try_send_single_move_hop(
@@ -17318,7 +17349,8 @@ mod tests {
             "expected Step 3 Sailing Drawer Step Ashore cue:\n{sail_txt}"
         );
         let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
-        assert_eq!(out.commands, vec!["+ship/leave"]);
+        // The lock lets out only who stands in it, so they walk there from the bridge first.
+        assert_eq!(out.commands, vec!["goto passage"]);
         assert!(st.drawer.is_none());
 
         // 3. Provisions stocked -> flips cleanly to bridge (aboard) and Berth Gallery boarding (ashore)
@@ -17402,7 +17434,7 @@ mod tests {
             Some("[!] f:Step Ashore to Restock (+ship/leave)")
         );
         let mut out_restock = WalkKeyOutcome::default();
-        st.trigger_walk_quest_quick_action(&[], &mut out_restock);
+        st.trigger_walk_quest_quick_action(&[], Instant::now(), &mut out_restock);
         assert_eq!(out_restock.commands, vec!["+ship/leave"]);
         let (bay_blocked_top, _) = st.hud_lines("kitty");
         assert!(
@@ -17434,7 +17466,7 @@ mod tests {
             Some("[Q] f:Plan Freeport Commons (+ship/plan commons)")
         );
         let mut out_plan = WalkKeyOutcome::default();
-        st.trigger_walk_quest_quick_action(&[], &mut out_plan);
+        st.trigger_walk_quest_quick_action(&[], Instant::now(), &mut out_plan);
         assert_eq!(out_plan.commands, vec!["+ship/plan commons"]);
         let (bay_ready_top, _) = st.hud_lines("kitty");
         assert!(

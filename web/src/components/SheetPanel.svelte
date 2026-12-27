@@ -52,7 +52,7 @@
 
   const sheet = $derived(app.sheet);
   const trackedQuest = $derived(
-    app.quests?.active.find((q) => q.key === app.quests?.trackedKey) ?? app.quests?.active[0] ?? null,
+    app.quests?.trackedQuest ?? null,
   );
   const completedQuestsCount = $derived(app.quests?.completed.length ?? 0);
   const availableQuestsCount = $derived(app.quests?.available.length ?? 0);
@@ -608,7 +608,7 @@
                 {/if}
               </div>
             {/if}
-          {:else if topOffer}
+          {:else if topOffer && !nextGuidedOffer}
             <div class="qsum-actions">
               <button
                 type="button"

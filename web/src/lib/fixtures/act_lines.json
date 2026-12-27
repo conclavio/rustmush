@@ -31,7 +31,7 @@
   { "line": "+ship/undock ceres via=kirkwood_depot throttle=750", "says": "takes her out now, and nobody can call her back" },
   { "line": "+SHIP/LIFT ceres", "says": "takes her out now, and nobody can call her back" },
   { "line": "+helm/autopilot ceres", "says": "sets out on the passage, and takes its fuel and stores now" },
-  { "line": "+helm/decouple", "says": null },
+  { "line": "+helm/decouple", "says": "takes her off her passage, and the course must be set again" },
   { "line": "+ship/plan ceres", "says": null },
   { "line": "+ship/orders", "says": null },
   { "line": "+ship/order pause", "says": null },

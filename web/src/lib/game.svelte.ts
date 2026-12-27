@@ -2569,7 +2569,7 @@ export class GameApp {
       let palettePort: string | null =
         this.tacsim.ambient?.port ?? this.tacsim.trade?.hullPort ?? null;
       if (this.tacsim.isAboardShip) {
-        if (!this.tacsim.seatedAtBridgeHelm && !paletteSpaceHullWrecked && !paletteDockingActive) {
+        if (!paletteSpaceHullWrecked && !paletteDockingActive) {
           const settledPad = Boolean(this.tacsim.ambient?.settledPad);
           const dockedPortId =
             this.tacsim.ambient?.docked && !settledPad
@@ -2586,7 +2586,10 @@ export class GameApp {
           const currentComp =
             (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
             this.tacsim.serverShipCompartment;
-          routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
+          // From the helm only the way out is shown.
+          if (targetComp === "airlock" || !this.tacsim.seatedAtBridgeHelm) {
+            routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
+          }
         }
       } else {
         const currentEntry =
@@ -2735,17 +2738,15 @@ export class GameApp {
         }
       }
 
-      if (this.quests.active.length > 1) {
-        const idx = Math.max(
-          0,
-          this.quests.active.findIndex((item) => item.key === tracked.key),
-        );
-        const nextQuest = this.quests.active[(idx + 1) % this.quests.active.length];
+      const keys = this.quests.trackable;
+      if (keys.length > 1) {
+        const idx = Math.max(0, keys.indexOf(tracked.key));
+        const nextQuest = this.quests.active.find((item) => item.key === keys[(idx + 1) % keys.length]);
         questItems.push({
           kind: "cycle",
           key: tracked.key,
-          title: `Cycle Tracked Quest (${idx + 1}/${this.quests.active.length})`,
-          detail: nextQuest ? `Switch tracker to ${nextQuest.title}` : "Switch active quest tracker",
+          title: `Cycle Tracked Quest (${idx + 1}/${keys.length})`,
+          detail: `Switch tracker to ${nextQuest?.title ?? "the next step of the tour"}`,
         });
       }
     } else if (this.quests.nextGuidedOffer) {
@@ -2776,7 +2777,7 @@ export class GameApp {
           ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided, nextPreflight.passage)
           : null;
       if (this.tacsim.isAboardShip) {
-        if (!this.tacsim.seatedAtBridgeHelm && !paletteSpaceHullWrecked && !paletteDockingActive) {
+        if (!paletteSpaceHullWrecked && !paletteDockingActive) {
           const targetComp = resolveQuestShipTargetCompartment(
             this.quests.active,
             this.quests.trackedKey,
@@ -2788,7 +2789,10 @@ export class GameApp {
           const currentComp =
             (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
             this.tacsim.serverShipCompartment;
-          routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
+          // From the helm only the way out is shown.
+          if (targetComp === "airlock" || !this.tacsim.seatedAtBridgeHelm) {
+            routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
+          }
         }
       } else {
         const currentEntry =
@@ -3658,7 +3662,8 @@ export class GameApp {
   press(line: string, names = actOf(line)?.says): void {
     const asked = actOf(line) !== null && mayGo(line);
     if (names !== undefined && !asked && !(this.twice.press(line, names) && mayGo(line))) return;
-    this.submit(line);
+    this.quests.chainTurnIn(line);
+    for (const step of this.tacsim.wayOut(line)) this.submit(step);
   }
 
   /** The offer near the chat that was pressed last. */

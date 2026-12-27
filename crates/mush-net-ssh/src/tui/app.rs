@@ -109,6 +109,8 @@ pub const SCROLLBACK_CAP: usize = 5000;
 pub const SCROLLBACK_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum characters echoed back from an unknown `/...` local command (HIGH-12).
 const UNKNOWN_LOCAL_CMD_MAX_CHARS: usize = 64;
+/// What the tracker shows between two steps of the tour.
+const NEXT_TOUR_STEP: &str = "the next step of the tour";
 /// The `resolution.outcome` commits remembered to print a receipt once
 /// (matches the web client).
 pub const SEEN_COMMITS: usize = 1024;
@@ -3055,8 +3057,9 @@ impl TuiApp {
                         .and_then(|a| a.get("entry"))
                         .and_then(Value::as_str)
                     {
-                        if self.quests_snap.active.is_empty()
-                            && let Some(next_offer) = self.quests_snap.next_guided_offer()
+                        if let Some(next_offer) = self
+                            .quests_snap
+                            .next_guided_offer_after(self.quests_overlay.tracked_key.as_deref())
                             && atlas_entry.eq_ignore_ascii_case(next_offer.giver_room_entry)
                         {
                             let notice = format!(
@@ -3071,6 +3074,7 @@ impl TuiApp {
                             self.quests_snap.active_objective_room_with_stowage(
                                 self.quests_overlay.tracked_key.as_deref(),
                                 stowage.as_ref(),
+                                self.port_walk.current_port_slug(),
                             )
                             && atlas_entry.eq_ignore_ascii_case(&obj_room)
                         {
@@ -3178,12 +3182,14 @@ impl TuiApp {
                         let ship = std::mem::take(&mut self.quests_snap.ship);
                         let marks = std::mem::take(&mut self.quests_snap.room_markers);
                         self.offers.observe_quests(data);
-                        self.quests_snap = parse_quests_frame(data);
+                        let before =
+                            std::mem::replace(&mut self.quests_snap, parse_quests_frame(data));
                         self.quests_snap.room_markers = marks;
                         self.quests_snap.set_ship(ship);
                         queries.extend(self.pad_map_ask(false));
                         self.quests_overlay.clamp_selection(&self.quests_snap);
-                        self.quests_overlay.sync_tracked_for(&self.quests_snap);
+                        self.quests_overlay
+                            .sync_tracked_for(&before, &self.quests_snap);
                         self.sync_port_walk_quest_state();
                         let stowage = self.port_walk.quest_stowage_telemetry();
                         let milestones = self
@@ -4155,7 +4161,7 @@ impl TuiApp {
         {
             self.port_walk.stop_motion();
         }
-        r.extend_submits(self.pixel.take_orders());
+        self.send_picture_orders(r);
         if r.submit.len() > said {
             self.void_offer.command_sent(&mut self.port_feeds);
         }
@@ -4302,7 +4308,7 @@ impl TuiApp {
                 if opened && self.mode == Mode::Input {
                     self.leave_input(true);
                 }
-                r.extend_submits(self.pixel.take_orders());
+                self.send_picture_orders(r);
                 r.extend_submits(self.port_walk.take_orders());
                 self.pixel_chart_ask_burst(r);
                 return;
@@ -4733,7 +4739,7 @@ impl TuiApp {
         if key == Key::Enter {
             self.port_walk.stop_motion();
             self.pixel.chat_opened(Instant::now());
-            r.extend_submits(self.pixel.take_orders());
+            self.send_picture_orders(r);
             r.extend_submits(self.port_walk.take_orders());
             self.mode = Mode::Input;
             match self.draft.take() {
@@ -4828,14 +4834,14 @@ impl TuiApp {
             }
         }
         let used = self.pixel.key(key, Instant::now());
-        r.extend_submits(self.pixel.take_orders());
+        self.send_picture_orders(r);
         self.pixel_chart_ask_burst(r);
         match used {
             KeyUse::Used => true,
             KeyUse::Passed => false,
             KeyUse::Prefill(line) => {
                 self.pixel.chat_opened(Instant::now());
-                r.extend_submits(self.pixel.take_orders());
+                self.send_picture_orders(r);
                 self.enter_input(Some(line));
                 self.order_prefill = true;
                 true
@@ -5031,7 +5037,7 @@ impl TuiApp {
     fn docking_order(&mut self, key: char, order: &str, r: &mut InputResult) {
         if self.pixel.is_active() && self.pixel.kind() == PictureKind::Docking {
             let _ = self.pixel.key(Key::Char(key), Instant::now());
-            r.extend_submits(self.pixel.take_orders());
+            self.send_picture_orders(r);
         } else {
             self.submit_ui_command(format!("+helm/dock {order}"), r);
         }
@@ -5430,6 +5436,8 @@ impl TuiApp {
         ContextActionBar::build(&ActionBarInput {
             context: Some(context),
             on_pad: self.port_walk.settled_pad(),
+            docked: self.port_walk.docked_port_slug().is_some(),
+            goes_ashore: self.port_walk.goes_ashore(),
             pad: qm.as_ref().and_then(|m| m.pad.as_ref()),
             dest_port,
             dest_label,
@@ -5500,10 +5508,19 @@ impl TuiApp {
                     self.push_local_line(&why);
                     return true;
                 }
+                if cmd == "+ship/leave"
+                    && let Some(way) = self.port_walk.walk_ashore(Instant::now())
+                {
+                    if self.port_walk.seated_at_helm() {
+                        self.leave_the_seat(r);
+                    }
+                    r.extend_submits(way);
+                    return true;
+                }
                 if self.pixel.shown().is_some() {
                     self.port_walk.stop_motion();
                     self.pixel.chat_opened(Instant::now());
-                    r.extend_submits(self.pixel.take_orders());
+                    self.send_picture_orders(r);
                     r.extend_submits(self.port_walk.take_orders());
                 }
                 self.enter_input(Some(cmd));
@@ -5529,10 +5546,7 @@ impl TuiApp {
                 true
             }
             ActionSlotCommand::StandFromHelm => {
-                self.stand_from_helm(r);
-                if self.pixel.shown().is_some() {
-                    self.pixel.switch_kind_live(PictureKind::StationWalk);
-                }
+                self.leave_the_seat(r);
                 true
             }
             ActionSlotCommand::ToggleQuarryGround => {
@@ -5545,6 +5559,14 @@ impl TuiApp {
                 self.panels.set_quarry(view);
                 true
             }
+        }
+    }
+
+    /// Stands up from the helm, and shows the deck again.
+    fn leave_the_seat(&mut self, r: &mut InputResult) {
+        self.stand_from_helm(r);
+        if self.pixel.shown().is_some() {
+            self.pixel.switch_kind_live(PictureKind::StationWalk);
         }
     }
 
@@ -5886,7 +5908,7 @@ impl TuiApp {
                         self.leave_input(true);
                     }
                 }
-                r.extend_submits(self.pixel.take_orders());
+                self.send_picture_orders(r);
                 self.pixel_chart_ask_burst(r);
             }
             LocalAction::QuarryLayer => {
@@ -6649,7 +6671,10 @@ impl TuiApp {
         let dest_port = tracked_snap
             .as_ref()
             .and_then(|s| s.active_destination_port(tracked))
-            .or_else(|| self.quests_snap.next_guided_offer_destination(cur_port));
+            .or_else(|| {
+                self.quests_snap
+                    .next_guided_destination_after(tracked, cur_port)
+            });
         let trade_needs = tracked_snap
             .as_ref()
             .map(|s| s.active_trade_needs(tracked))
@@ -6659,8 +6684,11 @@ impl TuiApp {
         self.port_walk.observe_quest_trade_needs(trade_needs);
         let stowage = self.port_walk.quest_stowage_telemetry();
         self.port_walk.observe_quest_objective_room(
-            self.quests_snap
-                .active_objective_room_with_stowage(tracked, stowage.as_ref()),
+            self.quests_snap.active_objective_room_with_stowage(
+                tracked,
+                stowage.as_ref(),
+                self.port_walk.current_port_slug(),
+            ),
         );
         self.port_walk.observe_quest_ship_target(
             self.quests_snap
@@ -6701,7 +6729,7 @@ impl TuiApp {
             })
             .or_else(|| {
                 self.quests_snap
-                    .next_guided_offer()
+                    .next_guided_offer_after(tracked)
                     .map(|o| guided_step_badge(o.key))
             })
             .unwrap_or_default();
@@ -6730,9 +6758,7 @@ impl TuiApp {
             .active
             .iter()
             .find(|q| {
-                tracked_key.is_some_and(|tk| q.key != tk)
-                    && q.can_finish_now
-                    && !q.finish_cmd.is_empty()
+                Some(q.key.as_str()) != tracked_key && q.can_finish_now && !q.finish_cmd.is_empty()
             })
             .map(|q| super::port_walk::QuestReadyTurnIn {
                 quest_title: q.title.clone(),
@@ -7439,28 +7465,6 @@ impl TuiApp {
                     }
                 }
             }
-
-            if self.quests_snap.active.len() > 1 {
-                let cur_idx = self
-                    .quests_snap
-                    .active
-                    .iter()
-                    .position(|item| item.key == tq.key)
-                    .unwrap_or(0);
-                let next_q =
-                    &self.quests_snap.active[(cur_idx + 1) % self.quests_snap.active.len()];
-                let search = format!("cycle switch tracked quest {}", next_q.title);
-                consider(&search, &|| PaletteEntry {
-                    insert: "/quests".to_string(),
-                    label: format!(
-                        "[~] Cycle Tracked Quest ({}/{})",
-                        cur_idx + 1,
-                        self.quests_snap.active.len()
-                    ),
-                    detail: format!("Switch tracker to {}", next_q.title),
-                    quest_action: Some(PaletteQuestAction::CycleTracked),
-                });
-            }
         } else if let Some(next_guided) = self.quests_snap.next_guided_offer() {
             let next_step_badge = guided_step_badge(next_guided.key);
             if let Some(hop) = self.port_walk.next_quest_hop() {
@@ -7594,6 +7598,21 @@ impl TuiApp {
                 label: label.clone(),
                 detail: detail.clone(),
                 quest_action: Some(PaletteQuestAction::PrefillCommand),
+            });
+        }
+
+        let trackable = self.quests_snap.trackable();
+        if trackable.len() > 1 {
+            let at = self.quests_snap.tracked_place(tracked_key);
+            let next = trackable[(at + 1) % trackable.len()];
+            let next = next.map_or(NEXT_TOUR_STEP, |q| &q.title);
+            consider(&format!("cycle switch tracked quest {next}"), &|| {
+                PaletteEntry {
+                    insert: "/quests".to_string(),
+                    label: format!("[~] Cycle Tracked Quest ({}/{})", at + 1, trackable.len()),
+                    detail: format!("Switch tracker to {next}"),
+                    quest_action: Some(PaletteQuestAction::CycleTracked),
+                }
             });
         }
 
@@ -8151,15 +8170,11 @@ impl TuiApp {
                     self.leave_input(false);
                     self.quests_overlay.cycle_tracked(&self.quests_snap);
                     self.sync_port_walk_quest_state();
-                    if let Some(tq) = self
-                        .quests_snap
-                        .ordered_active(self.quests_overlay.tracked_key.as_deref())
-                        .into_iter()
-                        .next()
-                    {
-                        let title = sanitize(&tq.title);
-                        self.push_local_line(&format!("[QUEST] Now tracking: {title}"));
-                    }
+                    let tracked = self.quests_overlay.tracked_key.as_deref();
+                    let active = self.quests_snap.ordered_active(tracked);
+                    let title = active.first().map_or(NEXT_TOUR_STEP, |q| &q.title);
+                    let title = sanitize(title);
+                    self.push_local_line(&format!("[QUEST] Now tracking: {title}"));
                     return true;
                 }
                 PaletteQuestAction::Local(local) => {
@@ -8971,7 +8986,10 @@ impl TuiApp {
                         }
                     })
                 })
-                .or_else(|| self.quests_snap.next_guided_offer_destination(cur_port));
+                .or_else(|| {
+                    self.quests_snap
+                        .next_guided_destination_after(tracked, cur_port)
+                });
             let step6_ore_stowed = qm_raw.as_ref().and_then(|m| {
                 let st = self.port_walk.quest_stowage_telemetry()?;
                 m.ore_stowed(st.commodity_qty(&m.target_ore_slug))
@@ -9419,7 +9437,7 @@ impl TuiApp {
                 .filter(|b| !b.is_empty())
                 .or_else(|| {
                     self.quests_snap
-                        .next_guided_offer()
+                        .next_guided_offer_after(tracked_key)
                         .map(|o| guided_step_badge(o.key))
                 })
                 .unwrap_or_default();
@@ -9902,6 +9920,15 @@ impl TuiApp {
         }
     }
 
+    /// Sends what the keys of a picture ordered. An act that ends something asks first, as from a button.
+    fn send_picture_orders(&mut self, r: &mut InputResult) {
+        for line in self.pixel.take_orders() {
+            if self.goes_out(&line, false) {
+                r.push_submit(line);
+            }
+        }
+    }
+
     /// Whether this press of `cmd` is the second one. A first one tells what the line does, in the words of `says`.
     fn is_second_press(&mut self, cmd: &str, says: &str) -> bool {
         let (press, now) = ((cmd.to_owned(), says.to_owned()), Instant::now());
@@ -10013,7 +10040,10 @@ impl TuiApp {
                     port_label: lbl.to_string(),
                 })
             })
-            .or_else(|| self.quests_snap.next_guided_offer_destination(cur_port));
+            .or_else(|| {
+                self.quests_snap
+                    .next_guided_destination_after(tracked, cur_port)
+            });
         let step_badge = tracked_q
             .map(|q| guided_step_badge(&q.key))
             .unwrap_or_default();
@@ -11272,6 +11302,7 @@ mod tests {
     mod recover_rig;
     mod rig_bars;
     mod sticky_prefill;
+    mod tour_haul;
 
     use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -17367,6 +17398,10 @@ mod tests {
                 }]
             }),
         });
+        // The tour comes first, until the player picks the side quest.
+        let rail = painted(&mut app, 120, 40);
+        assert!(find_in(&rail, "Next: Record this step", 90).is_none());
+        app.quests_overlay.cycle_tracked(&app.quests_snap);
         let rail = painted(&mut app, 120, 40);
         assert!(find_in(&rail, "Tour [", 90).is_none(), "a side quest");
         let (_, first) =

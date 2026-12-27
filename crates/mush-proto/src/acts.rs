@@ -11,7 +11,8 @@
 //! Not here, because the line alone does not tell: an act that spends or ends something only at times,
 //! such as `+seat/activate` while another seat is held, or a sailing plan filed whole that buys or departs.
 //! The desk that shows it knows, and asks. Not here either: what a pilot does in a fight or at the helm,
-//! which acts at once. Only `+helm/autopilot` is, because it begins a passage.
+//! which acts at once. Only `+helm/autopilot` is, because it begins a passage, and `+helm/decouple`, because
+//! it ends one: off a passage the server refuses it, so nobody is asked in free flight or in a fight.
 
 use serde::Serialize;
 
@@ -159,6 +160,10 @@ pub const ACTS: &[Act] = &[
     gives_up(
         "+helm/autopilot",
         "sets out on the passage, and takes its fuel and stores now",
+    ),
+    gives_up(
+        "+helm/decouple",
+        "takes her off her passage, and the course must be set again",
     ),
     gives_up("+helm/run", "runs from the picket, which is an offense"),
     gives_up("+helm/tow", "lets the tow go").with("release"),
