@@ -2386,7 +2386,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("highlights Step 3 pre-expedition [RESTOCK] banner, gauges, and asks when stores are empty at Ceres", () => {
+  it("highlights Step 3 pre-expedition [RESTOCK] banner, gauges, and asks when stores are short at Ceres", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -2414,10 +2414,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       cargoMaxL: 120_000,
       propellantKg: 12_000,
       propellantMaxKg: 80_000,
-      provisionsCrewDays: 0,
+      provisionsCrewDays: 4,
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     });
+    Object.assign(app, { needs: { commons: { burn_t: 1, crew_days: 12 } } });
     app.tacsim.trade.asks = [
       {
         listingId: 201,
@@ -2450,6 +2451,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const banner = screen.getByRole("status", { name: "active quest expedition restock" });
     expect(banner.textContent).toContain("[RESTOCK] Step 4/8");
     expect(banner.textContent).toContain("BUY PROVISIONS");
+    // Twelve crew-days are needed, and four are aboard.
+    expect(banner.textContent).toContain("Set Quest Qty (8)");
     expect(document.body.textContent).toContain("[RESTOCK] Crew Stores");
     const firstAskRow = container.querySelector(".tcol .rows .lrow");
     expect(firstAskRow?.classList.contains("quest-match")).toBe(true);

@@ -212,10 +212,14 @@ it("tells in the quest tracker what is in the way, until it is sold", async () =
 });
 
 /** The tracker in the exchange hall, with no board open. */
-async function track() {
+function renderTracker() {
   const ambient = { atlas: { pack: "neighborhood.ceres_freeport", entry: "room.c07_exchange", surface: "station" } };
   server.deliver("room", { id: "#105", name: "A room", desc: [], contents: [], exits: [], ambient });
   render(QuestTrackerPanel, { props: { app: server.app, onCmd: () => {} } });
+}
+
+async function track() {
+  renderTracker();
   await pass(2);
   return screen.getByLabelText("What is in the way").textContent;
 }
@@ -241,4 +245,100 @@ it("tells in the tracker how much money is short, also when the offer is not on 
   };
   expect(questPurchase(need, read.stowage, read, goodsById, "ceres")?.priceMinor).toBe(20_000);
   expect(questPurchase(need, read.stowage, { ...read, hasMore: false }, goodsById, "ceres")?.priceMinor).toBeNull();
+});
+
+const search = () => screen.getByLabelText<HTMLInputElement>("filter exchange listings");
+const isOn = (name: string) => screen.getAllByRole("button", { name }).some((it) => it.getAttribute("aria-pressed") === "true");
+const hidden = () => screen.queryByLabelText("rows that the filter hides")?.textContent?.replace(/\s+/g, " ").trim();
+async function press(name: string | RegExp) {
+  button(name).click();
+  await tick();
+}
+async function type(words: string) {
+  search().value = words;
+  search().dispatchEvent(new Event("input", { bubbles: true }));
+  await tick();
+}
+
+it("says what a filter hides, and shows it again with one press", async () => {
+  await open("trade");
+  const rows = () => document.querySelectorAll(".lrow").length;
+  const all = rows();
+  expect(hidden()).toBeUndefined();
+  await press("In Hold");
+  const [asks, bids] = hidden()!.match(/\d+/g)!.map(Number);
+  expect(hidden()).toBe(`Showing only what is in your hold. ${asks} offers to buy and ${bids} bids to sell to are hidden. Show All`);
+  expect(rows() + asks! + bids!).toBe(all);
+  await type("concentrate");
+  expect(hidden()).toContain('Showing only what is in your hold and what matches "concentrate".');
+  await press("Show All");
+  expect([rows(), isOn("All"), search().value, hidden()]).toEqual([all, true, "", undefined]);
+  // The quest's row stands first, also where nobody buys the good for more.
+  trade()["market_bulletins"] = { ...(trade()["market_bulletins"] as Json), by_good: {} };
+  server.change("port.trade/market_bulletins");
+  await pass();
+  await press("Profitable");
+  expect(hidden()).toContain("Showing only what pays a profit.");
+  expect(document.querySelector(".tcol .lrow")!.textContent).toContain("[QUEST] metal concentrate");
+});
+
+it("keeps a filter neither for the next opening, nor for another tab or port", async () => {
+  await open("trade");
+  const filter = async () => {
+    await press("In Hold");
+    await type("metal");
+  };
+  const isWhole = () => [isOn("All"), search().value, hidden()];
+  await filter();
+  await press("24-Week History");
+  await press("Commodity Exchange");
+  expect(isWhole()).toEqual([true, "", undefined]);
+
+  await filter();
+  server.app.tacsim.closeModal();
+  await tick();
+  server.app.tacsim.openModal("trade");
+  await tick();
+  expect(isWhole()).toEqual([true, "", undefined]);
+
+  await filter();
+  Object.assign(trade(), { venue: "stickney", port_name: "Stickney Yards" });
+  server.app.tacsim.requestPortTrade();
+  await pass(3);
+  expect(server.app.tacsim.trade.venueId).toBe("stickney");
+  expect(isWhole()).toEqual([true, "", undefined]);
+});
+
+it("opens the cargo window with every row, also after Sell Here", async () => {
+  await open("inventory");
+  await press(/^Sell Here/);
+  expect(isOn("Sell Here (1)")).toBe(true);
+  server.app.tacsim.closeModal();
+  await tick();
+  server.app.tacsim.openModal("inventory");
+  await tick();
+  expect(isOn("Sell Here (1)")).toBe(false);
+});
+
+/** Only metals are aboard, and Titan pays well for what this board sells. */
+function holdOnly(metals: number) {
+  const [row] = stowage()["items"] as Json[];
+  const items = [{ ...row, qty: metals, movable_qty: metals, total_mass_kg: metals * 1_000 }];
+  Object.assign(stowage(), { cargo_kg: metals * 1_000, cargo_l: metals * 400, items });
+  const quote = { venue: "titan", port_id: "titan", port_name: "Titan", best_bid_minor: 90_000, best_bid_text: "900cr", best_bid_qty: 90, is_current_port: false };
+  trade()["market_bulletins"] = { ...(trade()["market_bulletins"] as Json), by_good: { carbon_ore: [quote] } };
+}
+
+it("sets what is still missing, and offers no other cargo for the room that the quest needs", async () => {
+  holdOnly(35);
+  await open("trade");
+  expect(button("Set Quest Qty (25)").disabled).toBe(false);
+  const run = () => screen.queryByRole("status", { name: "profitable corridor cargo loader" });
+  expect(run()).toBeNull();
+  // All of it is aboard: nothing is left to buy, and the rest of the hold is free for another cargo.
+  holdOnly(60);
+  server.change("port.trade/ship");
+  await pass(2);
+  expect(button("Set Quest Qty (0)").disabled).toBe(true);
+  expect(run()!.textContent).toContain("carbon ore");
 });

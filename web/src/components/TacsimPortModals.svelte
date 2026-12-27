@@ -221,7 +221,7 @@
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
   import { amount, type BidHere, buyBlock, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
-  import { holdSoldHere, questBuyQuantity, questPurchase } from "$lib/tacsim/questPurchase";
+  import { holdSoldHere, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
   import {
     buildSimAiClassCommand,
     buildSimMindProfileCommand,
@@ -729,10 +729,28 @@
 
   let lastAutoSailingPort = "";
 
+  /** The board as it opens: no filter hides a row. */
+  function showWholeBoard(): void {
+    exchangeSearchQuery = "";
+    exchangeQuickFilter = "all";
+    exchangeShowSpreads = false;
+    exchangeSpreadsFromHere = false;
+  }
+  // A filter is for the board where it was set.
+  let boardAt: string | null = null;
+  $effect(() => {
+    const here = currentVenueId;
+    untrack(() => {
+      if (here && boardAt && here !== boardAt) showWholeBoard();
+      boardAt = here ?? boardAt;
+    });
+  });
+
   /** The tab that the button which opens the trade dialog asked for. */
   let wantedTradeView: TradeSubView | null = null;
   function openTrade(view: TradeSubView = "book"): void {
     if (app.tacsim.activeModal !== "trade") wantedTradeView = view;
+    else if (view === "book" && tradeSubView !== "book") showWholeBoard();
     app.tacsim.activeModal = "trade";
     tradeSubView = view;
   }
@@ -752,15 +770,13 @@
       } else if (opened === "trade") {
         tradeSubView = wantedTradeView ?? "book";
         rowQtyOverrides = {};
-        exchangeSearchQuery = "";
-        exchangeQuickFilter = "all";
-        exchangeShowSpreads = false;
-        exchangeSpreadsFromHere = false;
+        showWholeBoard();
         if (app.tacsim.wantsYard) void showYard();
         app.tacsim.wantsYard = false;
       } else if (opened === "inventory") {
         selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
         invCategory = "all";
+        invSellHereOnly = false;
         invSearchQuery = "";
         invSortMode = "default";
         invSubView = wantsLocker ? "locker" : "hold";
@@ -1688,10 +1704,16 @@
     ),
   );
   const stowageReadiness = $derived(evaluateQuestStowageReadiness(questTradeNeed, st));
-  const purchase = $derived(questPurchase(questTradeNeed, noHold === null ? st : null, trade, app.tacsim.goodsById, currentVenueId));
+  const purchaseFor = (need: typeof questTradeNeed) =>
+    questPurchase(need, noHold === null ? st : null, trade, app.tacsim.goodsById, currentVenueId);
+  const purchase = $derived(purchaseFor(questTradeNeed));
   const purchaseBlocked = $derived(purchase && inTheWay(purchase, holdSoldHere(questTradeNeed, trade, currentVenueId)));
-  /** What the quest's button sets: what is left to buy and can be bought, or all that is to be sold. */
-  const questQty = $derived(purchase ? questBuyQuantity(purchase) : (questTradeNeed?.targetQuantity ?? 0));
+  /** What the quest's button sets: what is left to buy and can be bought, or all that is to be sold here. */
+  const questQty = $derived.by(() => {
+    if (purchase) return questBuyQuantity(purchase);
+    if (!questTradeNeed || (questTradeNeed.wantsBuy ? stowageReadiness?.ready : sellsElsewhere(questTradeNeed, currentVenueId))) return 0;
+    return questTradeNeed.targetQuantity;
+  });
   /** Why this purchase cannot work now, or null. The goods go into the hold that lies here. */
   const whyNoBuy = (row: PortListingRow, qty: number): string | null =>
     buyBlock({
@@ -1731,6 +1753,10 @@
         )
       : null,
   );
+  const restockQty = $derived.by(() => {
+    const restock = purchaseFor(originRestockNeed);
+    return restock ? questBuyQuantity(restock) : (originRestockNeed?.targetQuantity ?? 0);
+  });
   const sailingRestockNeed = $derived(
     !portAshoreBlocked && sailingPreflight && !sailingPreflight.stocked && !questArrivedAtDest
       ? resolveOriginPortRestockNeed(
@@ -1819,16 +1845,14 @@
         ]
       : trade.asks,
   );
+  /** Whether this board has what the open step of the quest buys or sells. */
+  const questOnBoard = $derived(
+    trade.asks.some((r) => matchesQuestTradeRow(questTradeNeed, r, false)) ||
+      trade.bids.some((r) => matchesQuestTradeRow(questTradeNeed, r, true)),
+  );
   const questTradeMissingDeskHint = $derived.by((): string | null => {
-    if (!questTradeNeed || questTradeReadyToSail) return null;
+    if (!questTradeNeed || questTradeReadyToSail || questOnBoard) return null;
     if (trade.asks.length + trade.bids.length === 0) return null;
-    const hasAskMatch =
-      questTradeNeed.wantsBuy &&
-      trade.asks.some((r) => matchesQuestTradeRow(questTradeNeed, r, false));
-    const hasBidMatch =
-      questTradeNeed.wantsSell &&
-      trade.bids.some((r) => matchesQuestTradeRow(questTradeNeed, r, true));
-    if (hasAskMatch || hasBidMatch) return null;
     return formatTradeNeedVenueHint(questTradeNeed);
   });
   const questCoopAction = $derived.by(() => {
@@ -1970,34 +1994,34 @@
   );
   /** Behind a count of the board: there are more rows than were read. */
   const moreOnBoard = $derived(trade.hasMore ? "+" : "");
-  const filteredAsks = $derived(
-    hasExchangeFilterActive
-      ? orderedAsks.filter((r) =>
-          matchesExchangeSearchAndFilter(
-            r,
-            exchangeSearchQuery,
-            exchangeQuickFilter,
-            st,
-            trade,
-            currentVenueId || trade.venueId || trade.venueLabel,
-          ),
-        )
-      : orderedAsks,
-  );
-  const filteredBids = $derived(
-    hasExchangeFilterActive
-      ? orderedBids.filter((r) =>
-          matchesExchangeSearchAndFilter(
-            r,
-            exchangeSearchQuery,
-            exchangeQuickFilter,
-            sellStock,
-            trade,
-            currentVenueId || trade.venueId || trade.venueLabel,
-          ),
-        )
-      : orderedBids,
-  );
+  /** Whether the filter lets a row through. The quest's row shows also where it pays no profit. */
+  const passesFilter = (row: PortListingRow, stock: typeof st, isBid: boolean): boolean =>
+    matchesExchangeSearchAndFilter(
+      row,
+      exchangeSearchQuery,
+      exchangeQuickFilter === "profitable" && matchesQuestTradeRow(questTradeNeed, row, isBid) ? "all" : exchangeQuickFilter,
+      stock,
+      trade,
+      currentVenueId || trade.venueId || trade.venueLabel,
+    );
+  const filteredAsks = $derived(orderedAsks.filter((r) => passesFilter(r, st, false)));
+  const filteredBids = $derived(orderedBids.filter((r) => passesFilter(r, sellStock, true)));
+  /** What the filter hides, in words, or null. */
+  const hiddenByFilter = $derived.by((): string | null => {
+    const asks = orderedAsks.length - filteredAsks.length;
+    const bids = orderedBids.length - filteredBids.length;
+    if (asks + bids === 0) return null;
+    const search = exchangeSearchQuery.trim();
+    const only = [
+      ...(exchangeQuickFilter === "in_hold" ? ["what is in your hold"] : exchangeQuickFilter === "profitable" ? ["what pays a profit"] : []),
+      ...(search ? [`what matches "${search}"`] : []),
+    ].join(" and ");
+    const hidden = [
+      ...(asks > 0 ? [`${asks} ${asks === 1 ? "offer" : "offers"} to buy`] : []),
+      ...(bids > 0 ? [`${bids} ${bids === 1 ? "bid" : "bids"} to sell to`] : []),
+    ].join(" and ");
+    return `Showing only ${only}. ${hidden} ${asks + bids === 1 ? "is" : "are"} hidden.`;
+  });
   const spreadRows = (passages: PassagesHere | null, searchQuery = "", onlyFromCurrentPort = false): BulletinCommoditySpreadRow[] =>
     computeBulletinSpreadMatrix({
       marketBulletins: trade.marketBulletins,
@@ -2095,9 +2119,10 @@
   const routeSupplyTopUps = $derived(routeSupplyTopUpPlan?.items ?? []);
 
   // Wave 171 + Wave E: Live Daily Bulletin Cross-Port Arbitrage / Trade Runs Planner
-  // (reserves credits for missing route fuel/stores, suppressed during Step 2 refit).
+  // (reserves credits for missing route fuel/stores, suppressed during Step 2 refit, and while the quest needs the hold
+  // for what it trades here).
   const bulletinArbitrageOpportunities = $derived.by(() => {
-    if (refitHoldReadiness && questCoopAction?.kind === "refit") return [];
+    if (questOnBoard || (refitHoldReadiness && questCoopAction?.kind === "refit")) return [];
     const reserveMinor = routeSupplyTopUps.reduce(
       (sum, tu) => sum + Math.max(0, tu.ask.unitPriceMinor * tu.qty),
       0,
@@ -3170,9 +3195,10 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => applyGlobalQtyPreset(originRestockNeed.targetQuantity)}
+                  disabled={restockQty <= 0}
+                  onclick={() => applyGlobalQtyPreset(restockQty)}
                 >
-                  Set Quest Qty ({originRestockNeed.targetQuantity})
+                  Set Quest Qty ({restockQty})
                 </button>
               </div>
             </div>
@@ -4305,6 +4331,13 @@
             </section>
           {/if}
 
+          {#if hiddenByFilter}
+            <p class="act-row" role="status" aria-label="rows that the filter hides">
+              {hiddenByFilter}
+              <button type="button" class="ghost sm" onclick={showWholeBoard}>Show All</button>
+            </p>
+          {/if}
+
           <div class="vendor-split">
             <div class="tables">
               <section class="tcol">
@@ -4313,19 +4346,7 @@
                 </h3>
                 {#if filteredAsks.length === 0}
                   {#if hasExchangeFilterActive && orderedAsks.length > 0}
-                    <p class="muted">
-                      No asks match current filter.
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => {
-                          exchangeSearchQuery = "";
-                          exchangeQuickFilter = "all";
-                        }}
-                      >
-                        Reset Filter
-                      </button>
-                    </p>
+                    <p class="muted">No asks match current filter.</p>
                   {:else}
                     <p class="muted">{boardRead ? "No active vendor asks at this port venue." : "The board has not been read yet."}</p>
                   {/if}
@@ -4495,19 +4516,7 @@
                 {/if}
                 {#if filteredBids.length === 0}
                   {#if hasExchangeFilterActive && orderedBids.length > 0}
-                    <p class="muted">
-                      No standing bids match current filter.
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => {
-                          exchangeSearchQuery = "";
-                          exchangeQuickFilter = "all";
-                        }}
-                      >
-                        Reset Filter
-                      </button>
-                    </p>
+                    <p class="muted">No standing bids match current filter.</p>
                   {:else}
                     <p class="muted">{boardRead ? "No standing buyer bids at this port venue." : "The board has not been read yet."}</p>
                   {/if}
@@ -5645,9 +5654,7 @@
                     <button
                       type="button"
                       class="qbtn-gold"
-                      onclick={() => {
-                        tradeSubView = "book";
-                      }}
+                      onclick={() => openTrade()}
                     >
                       Clear Hold at Exchange
                     </button>

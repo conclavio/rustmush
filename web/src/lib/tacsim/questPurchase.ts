@@ -17,10 +17,18 @@ import {
   shipDockedHere,
 } from "./trade";
 
+/** The port where the quest sells: that of the step's room. */
+const salePort = (need: QuestTradeNeed): string | null => (need.wantsSell ? inferStationPortFromRoomEntry(need.roomEntry) : null);
+
 /** Whether the player buys at `port` what the quest asks for: a quest that trades sells at the port of its room. */
 export function buysAt(need: QuestTradeNeed | null | undefined, port: string | null | undefined): boolean {
-  const isSale = need?.wantsSell && inferStationPortFromRoomEntry(need.roomEntry) === resolveCanonicalVenuePortId(port);
-  return Boolean(need?.wantsBuy && !isSale);
+  return Boolean(need?.wantsBuy && salePort(need) !== resolveCanonicalVenuePortId(port));
+}
+
+/** Whether the quest sells at another port than `port`. */
+export function sellsElsewhere(need: QuestTradeNeed, port: string | null | undefined): boolean {
+  const at = salePort(need);
+  return at !== null && at !== resolveCanonicalVenuePortId(port);
 }
 
 /**
