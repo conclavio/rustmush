@@ -1001,6 +1001,20 @@ namespace TacSim.World
         }
 
         /// <summary>
+        /// The fuel that has to be in the tank for a voyage, so that one purchase is enough. When the server's need leaves out what
+        /// the bought fuel weighs, that is added here: at most the share of her mass that the voyage burns. Null without figures.
+        /// </summary>
+        public int? FuelForVoyage(TacSimPassage voyage)
+        {
+            double massKg = Ref.At("units")[TacSimEconomyParsers.ShipUnitKey(this)]["dry_mass_kg"].AsInt(0);
+            if (!voyage.LeavesOutFuelToBuy || voyage.PayloadKg == null || massKg <= 0.0) return voyage.TankNeededT;
+            int need = voyage.TankNeededT.Value;
+            double share = need * 1000.0 / (massKg + voyage.PayloadKg.Value);
+            int enough = share < 1.0 ? TankTonnes + (int)Math.Ceiling((need - TankTonnes) / (1.0 - share)) : TankLimitTonnes;
+            return Math.Max(need, Math.Min(TankLimitTonnes, enough));
+        }
+
+        /// <summary>
         /// Wave 174: Computes exact route propellant &amp; provisions top-up recommendations against
         /// live `sky.chart` burn/crew-day requirements, picking the cheapest in-stock port ask for
         /// each consumable and flagging `CanBuyAll` when both are needed and affordable together.

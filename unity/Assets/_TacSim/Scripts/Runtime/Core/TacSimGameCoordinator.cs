@@ -3987,7 +3987,7 @@ namespace TacSim.Core
                         {
                             string questPort = Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveDestinationPort(out var qDestForVendor) ? qDestForVendor.PortId : null;
                             var voyage = TradeState.Passages.To(TradeState.Passages.Bound(questPort));
-                            routeNeedFuelT = voyage.TankNeededT ?? 0;
+                            routeNeedFuelT = TradeState.FuelForVoyage(voyage) ?? 0;
                             routeNeedStoresD = voyage.StoresNeededDays ?? 0;
                         }
                         long vendorFuelReserveMinor = TradeState.EstimateRouteSupplyReserveMinor(routeNeedFuelT, routeNeedStoresD);

@@ -8024,7 +8024,7 @@ namespace TacSim.UI
             destCode = BoundPort ?? string.Empty;
             destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
             var passage = _boundTradeState?.Passages.To(destCode);
-            needFuelT = passage?.TankNeededT ?? 0;
+            needFuelT = passage != null ? _boundTradeState.FuelForVoyage(passage) ?? 0 : 0;
             needStoresD = passage?.StoresNeededDays ?? 0;
         }
 
@@ -10140,7 +10140,7 @@ namespace TacSim.UI
                             MushProtocol.EscapeUnityRichText(sailingUndockBlockedLabel));
                     }
                 }
-                else if (_boundTradeState.TryComputeRouteSupplyTopUps(passage.TankNeededT ?? 0, passage.StoresNeededDays ?? 0, destCode, out var sailTopUp))
+                else if (_boundTradeState.TryComputeRouteSupplyTopUps(_boundTradeState.FuelForVoyage(passage) ?? 0, passage.StoresNeededDays ?? 0, destCode, out var sailTopUp))
                 {
                     _hasSailingQuickTopUpPlan = true;
                     _sailingQuickTopUpPlan = sailTopUp;
