@@ -1,0 +1,212 @@
+// @vitest-environment jsdom
+// A pilot with a full hold of ore, on a charter, whose quest asks for sixty tonnes of metals (plan PT7).
+
+import { render, screen, within } from "@testing-library/svelte";
+import { tick } from "svelte";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
+import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
+import { questPurchase } from "$lib/tacsim/questPurchase";
+import QuestTrackerPanel from "./QuestTrackerPanel.svelte";
+import TacsimPortModals from "./TacsimPortModals.svelte";
+
+type Json = Record<string, unknown>;
+
+const STAYS = "Cargo on a Co-op charter is sold from the ship, so the Co-op gets its share. It cannot go into a locker.";
+const IN_THE_WAY = "No room: 25 t more to buy, 14 t free. Sell 51 t of metal ore here first (70.00cr/t).";
+
+let server: RecordedServer;
+beforeEach(() => {
+  vi.useFakeTimers();
+  server = new RecordedServer();
+  const [metals] = stowage()["items"] as Json[];
+  const item = (good: string, label: string, qty: number, bid_here: Json | null) => ({
+    ...metals, good, label, qty, movable_qty: qty, total_mass_kg: qty * 1_000, total_volume_l: qty * 400, cost_source: "mined", bid_here,
+  });
+  const bid = (listing: number, minor: number, qty: number) => ({
+    listing, qty, unit_price_minor: minor, net_unit_minor: minor, price_text: `${minor / 100}.00cr`,
+  });
+  Object.assign(stowage(), {
+    cargo_kg: 86_000,
+    cargo_l: 34_400,
+    stays_aboard: STAYS,
+    items: [
+      { ...item("metals", "metal concentrate", 35, null), cost_source: "purchased" },
+      item("metal_ore", "metal ore, run-of-mine", 51, bid(1, 7_000, 240)),
+    ],
+  });
+  // The bid for the ore is the oldest of the board, behind three further pages.
+  const [row] = trade()["listings"] as Json[];
+  server.behind = Array.from({ length: 50 }, (_, i) => ({ ...row, id: 8 - i / 100, good: "carbon_ore", good_label: "carbon ore" }));
+  server.behind = server.behind.map((old, i) => ({ ...old, id: i + 1 }));
+  for (const listing of trade()["listings"] as Json[]) listing["id"] = (listing["id"] as number) + 100;
+  trade()["next_after"] = 109;
+  Object.assign(server.behind[0]!, {
+    side: "bid", good: "metal_ore", good_label: "metal ore, run-of-mine", available_qty: 240, wanted_qty: 240, unit_price_minor: 7_000,
+    price_text: "70.00cr",
+  });
+  const step = (id: string, kind: string, room_entry: string) => ({
+    id, title: `${id} 60 metals`, instructions: "", room_entry, room_name: "", checked: false, live_ready: false,
+    objective: { kind, mode: "", commodity: "metals", quantity: 60 },
+  });
+  server.app.quests.applyFrame({
+    active: [
+      {
+        key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", title: "Metals Down the Corridor", next_step: "Buy metals",
+        checkpoints: [step("buy_metals", "market_purchase", "room.c07_exchange"), step("deliver_metals", "trade", "room.p07_receiving")],
+      },
+    ],
+  });
+});
+afterEach(() => vi.useRealTimers());
+
+const trade = () => server.frames["port.trade"]!;
+const stowage = () => (trade()["ship"] as Json)["stowage"] as Json;
+const pass = async (times = 1) => {
+  for (let i = 0; i < times; i += 1) {
+    await tick();
+    vi.advanceTimersByTime(GATHER_MS + LATENCY_MS);
+    await tick();
+  }
+};
+const text = () => document.body.textContent!.replace(/\s+/g, " ");
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const pages = () => server.asked.filter(({ feed, params }) => feed === "port.trade" && "after" in params).map(({ params }) => params["after"]);
+
+async function open(kind: "trade" | "inventory") {
+  server.app.tacsim.openModal(kind);
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
+  await pass(6);
+}
+
+it("reads the whole board one page after another, and puts the bids for what is aboard first", async () => {
+  await open("trade");
+  expect(pages()).toEqual([109, 31, 11]);
+  expect(screen.queryByRole("button", { name: "Load More Listings" })).toBeNull();
+  const bids = [...document.querySelectorAll(".tcol")][1]!;
+  expect(bids.querySelector(".lrow")!.textContent).toContain("metal ore");
+
+  // A change begins again with the first page, and asks for no page twice.
+  server.asked.length = 0;
+  server.change("port.trade/listings");
+  await pass(6);
+  expect(pages()).toEqual([109, 31, 11]);
+});
+
+it("reads no more than a hundred by itself, and says that there are more", async () => {
+  server.behind = Array.from({ length: 150 }, (_, i) => ({ ...server.behind[1]!, id: i + 1 }));
+  trade()["next_after"] = 151;
+  for (const listing of trade()["listings"] as Json[]) listing["id"] = (listing["id"] as number) + 100;
+  await open("trade");
+  const count = () => server.app.tacsim.trade.asks.length + server.app.tacsim.trade.bids.length;
+  const read = count();
+  expect(read).toBe((trade()["listings"] as Json[]).length + 80);
+  button("In Hold").click();
+  await tick();
+  expect(text()).toMatch(/Port Asks \(Buy Into Hold\) \(\d+\/\d+\+\)/);
+  button("Load More Listings").click();
+  await pass(3);
+  expect(count()).toBe(read + 20);
+});
+
+it("sells the ore from the hold into the bid of this port, whatever page it is on", async () => {
+  server.behind = [];
+  await open("trade");
+  const hold = screen.getByLabelText("your hold and credits");
+  expect(hold.textContent).toContain("Sells here: 70.00cr/t");
+  within(hold).getByRole("button", { name: /^Sell All/ }).click();
+  expect(server.commands).toEqual(["+market/sell 1=all"]);
+});
+
+it("does not sell a good that the server says no bid takes, though an old board has one", async () => {
+  (stowage()["items"] as Json[])[1]!["bid_here"] = null;
+  await open("trade");
+  const hold = screen.getByLabelText("your hold and credits");
+  expect(within(hold).queryByRole("button", { name: /^Sell/ })).toBeNull();
+  // The best price can be that of this port.
+  const quote = (venue: string, minor: number, is_current_port: boolean) => ({
+    venue, port_id: venue, port_name: venue, best_bid_minor: minor, best_bid_text: `${minor / 100}cr`, best_bid_qty: 90, is_current_port,
+  });
+  const by_good = { metal_ore: [quote("ceres", 3_200, true), quote("titan", 1_200, false)] };
+  trade()["market_bulletins"] = { ...(trade()["market_bulletins"] as Json), by_good };
+  server.change("port.trade/market_bulletins");
+  await pass();
+  expect(hold.textContent).toContain("Best port bid: ceres 32cr");
+});
+
+it("says why a purchase cannot work, and sets what can be bought", async () => {
+  await open("trade");
+  expect(screen.getByLabelText("active quest trade guidance").textContent).toContain(IN_THE_WAY);
+  button("Set Quest Qty (14)").click();
+  await tick();
+  const metals = () => [...document.querySelectorAll<HTMLElement>(".lrow")].find((row) => row.textContent!.includes("metal concentrate"))!;
+  const buy = () => within(metals()).getByRole<HTMLButtonElement>("button", { name: /^Buy \d+ t$/ });
+  expect(buy().disabled).toBe(false);
+  within(metals()).getByRole("button", { name: /^Increase/ }).click();
+  await tick();
+  expect(buy().disabled).toBe(true);
+  expect(metals().textContent).toContain("Room for 14 t");
+  // Fourteen fit, and the money pays for ten.
+  Object.assign(trade(), { balance_minor: 200_000, balance_text: "2000.00cr" });
+  server.change("port.trade/balance");
+  await pass(2);
+  button("Set Quest Qty (10)").click();
+  await tick();
+  expect(buy().disabled).toBe(false);
+  within(metals()).getByRole("button", { name: /^Increase/ }).click();
+  await tick();
+  expect(metals().textContent).toContain("Short 200 cr");
+});
+
+it("shows why the cargo of a charter stays aboard, with the sale in place of the locker", async () => {
+  await open("inventory");
+  expect(text()).toContain("Sells here: 70.00cr/t");
+  expect(text()).not.toContain("metal_ore");
+  button("Sell 51 t").click();
+  expect(server.commands).toEqual(["+market/sell 1=all"]);
+
+  const locker = trade()["locker"] as Json;
+  Object.assign(locker, { open: true, vault_id: 77, items: [{ ...(stowage()["items"] as Json[])[0]!, qty: 4, movable_qty: 4 }] });
+  server.change("port.trade/ship");
+  server.app.tacsim.requestPortTrade();
+  await pass(2);
+  button(/^Port Locker/).click();
+  await tick();
+  expect(text()).toContain(STAYS);
+  expect(screen.queryByRole("button", { name: /^Store|^Stow|Charter Locked/ })).toBeNull();
+  expect(button("Sell 51 t").disabled).toBe(false);
+  // What is in the locker still comes into the hold.
+  expect(button(/Load 1/).disabled).toBe(false);
+
+  Object.assign(locker, { open: false, vault_id: null, items: [] });
+  server.app.tacsim.requestPortTrade();
+  await pass(2);
+  expect(text()).toContain(STAYS);
+  expect(button("Open Port Locker").className).toContain("ghost");
+});
+
+it("asks for no purchase at the port where the quest sells", () => {
+  const need = {
+    questTitle: "", checkpointTitle: "", commoditySlug: "metals", targetQuantity: 60, wantsBuy: true, wantsSell: true, roomEntry: "room.p07_receiving",
+  };
+  const { trade, goodsById } = server.app.tacsim;
+  // Forty of the sixty are sold.
+  const hold = { ...trade.stowage, cargoLines: [{ good: "metals", label: "metal concentrate", qty: 20, unit: "t", massKg: 20_000 }] };
+  expect(questPurchase(need, hold, trade, goodsById, "stickney")).toBeNull();
+  expect(questPurchase(need, hold, trade, goodsById, "ceres")).toMatchObject({ qty: 40, unit: "t" });
+});
+
+it("tells in the quest tracker what is in the way, until it is sold", async () => {
+  const atlas = (entry: string) => ({ atlas: { pack: "neighborhood.ceres_freeport", entry, surface: "station" } });
+  const room = (id: string, entry: string) => server.deliver("room", { id, name: "A room", desc: [], contents: [], exits: [], ambient: atlas(entry) });
+  room("#105", "room.c07_exchange");
+  render(QuestTrackerPanel, { props: { app: server.app, onCmd: () => {} } });
+  // Nobody has said what is in the hold, so the tracker asks.
+  await pass(2);
+  expect(screen.getByLabelText("What is in the way").textContent).toBe(IN_THE_WAY);
+  Object.assign(stowage(), { cargo_kg: 35_000, items: [(stowage()["items"] as Json[])[0]] });
+  server.change("port.trade/ship");
+  await pass(2);
+  expect(screen.queryByLabelText("What is in the way")).toBeNull();
+});

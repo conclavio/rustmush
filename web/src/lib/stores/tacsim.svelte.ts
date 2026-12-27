@@ -66,6 +66,7 @@ import {
   type TradeStateDelta,
 } from "../tacsim/trade";
 import { voyageLine } from "../tacsim/voyageStrip";
+import { amount } from "../tacsim/fullHold";
 import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
@@ -731,9 +732,10 @@ export class TacsimPortStore {
     const append = typeof after === "number";
     // A further page goes under the ones before it. When the first one was read again meanwhile, it can leave a gap.
     if (append && after !== prevTrade.nextAfterId) return;
-    const updated = this.#withClearedVenues(this.#ofShipAboard(decodePortTradeFeed(data, this.goodsById, prevTrade, append)));
-    // The first page begins at the newest listing again, so the further ones go. So do those of another port.
-    if ((!append && frame !== null && "listings" in frame) || updated.venueId !== prevTrade.venueId) this.tradePage = null;
+    const updated = this.#withClearedVenues(this.#ofShipAboard(decodePortTradeFeed(data, this.goodsById, prevTrade, append, this.activeModal === "trade")));
+    // The first page begins at the newest listing again, so the further ones are asked for again. A page that has come
+    // is not asked for with a changed first page. Those of another port go.
+    if ((frame !== null && "listings" in frame) || updated.venueId !== prevTrade.venueId) this.tradePage = null;
     this.trade = updated;
     if (this.isAboardShip && updated.berthState && asObj(frame?.["ship"])) this.#berthInRoom(updated);
 
@@ -1060,7 +1062,7 @@ export class TacsimPortStore {
       lines.push("", "Stowed Cargo Lots:");
       for (const lot of s.cargoLines.slice(0, 8)) {
         const massT = (lot.massKg / 1000).toFixed(1);
-        lines.push(`• ${lot.label || lot.good}: ${lot.qty} ${lot.unit} (${massT} t)`);
+        lines.push(`• ${lot.label || lot.good}: ${amount(lot.qty, lot.unit)} (${massT} t)`);
       }
     } else {
       lines.push("", "Cargo hold is currently empty.");

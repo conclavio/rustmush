@@ -8,6 +8,7 @@
     GUIDED_TOUR_KEYS,
     evaluateCheckpointLiveBadge,
     departureCheck,
+    extractActiveTradeNeeds,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
@@ -16,6 +17,7 @@
     inferStationPortFromRoomEntry,
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
+    resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
@@ -31,7 +33,9 @@
     roomsAway,
   } from "$lib/tacsim/spatial";
   import { passageFor, showPassages } from "$lib/tacsim/passage";
-  import { estimateDestinationCargoPayout } from "$lib/tacsim/trade";
+  import { inTheWay } from "$lib/tacsim/fullHold";
+  import { buysAt, holdSoldHere, questPurchase } from "$lib/tacsim/questPurchase";
+  import { estimateDestinationCargoPayout, PORT_TRADE_FEED } from "$lib/tacsim/trade";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
 
   import PassageCheck from "./PassageCheck.svelte";
@@ -148,6 +152,22 @@
     tracked ? Math.max(0, q.active.findIndex((item) => item.key === tracked.key)) : 0,
   );
   const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage, currentPort));
+  const tradeNeed = $derived(
+    tracked && app.tacsim?.trade
+      ? resolveContextualTradeNeed(
+          extractActiveTradeNeeds([tracked], tracked.key), liveStowage, app.tacsim.trade.asks, app.tacsim.trade.bids,
+        )
+      : null,
+  );
+  const purchase = $derived(
+    tradeNeed && questPurchase(tradeNeed, liveStowage, app.tacsim.trade, app.tacsim.goodsById, currentPort),
+  );
+  const buysHere = $derived(
+    Boolean(currentPort) && !onPad && !aboardUnderWay && (purchase !== null || (!liveStowage && buysAt(tradeNeed, currentPort))),
+  );
+  // What lies in the hold and sells here, and what the purchase costs, is on the board of the port.
+  $effect(() => (buysHere ? app.portFeeds.show(PORT_TRADE_FEED, ["listings", "ship"]) : undefined));
+  const blocked = $derived(purchase && inTheWay(purchase, holdSoldHere(app.tacsim.trade, currentPort)));
   const holdReadiness = $derived(
     tracked ? formatQuestHoldReadinessSummary(tracked, liveStowage) : null,
   );
@@ -352,6 +372,9 @@
       {/if}
       {#if q.trackerCollapsed}
         <span class="inline-next">{tracked.nextStep}</span>
+        {#if blocked}
+          <span class="hold-pill" role="status" aria-label="What is in the way">{blocked}</span>
+        {/if}
         {#if holdReadiness}
           <span
             class="hold-pill"
@@ -482,6 +505,7 @@
         <div class="next-row">
           <span class="next-text">
             <strong>Next:</strong> {tracked.nextStep}
+            {#if blocked}{" "}<strong role="status" aria-label="What is in the way">{blocked}</strong>{/if}
             {#if needsRigRecovery && q.padStep?.command !== null}
               {" "}— recover rig in Vehicle Bay ({app.quests.recoverRigCommand})
             {:else if tracked.readyToFinish}

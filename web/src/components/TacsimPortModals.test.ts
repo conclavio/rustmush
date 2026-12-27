@@ -5316,7 +5316,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(incMetals);
     await fireEvent.click(incMetals);
     expect(document.body.textContent).toContain("Est. +240.00 Cr total at Stickney Yards");
-    expect(document.body.textContent).toContain("Short 100.00 Cr");
+    expect(document.body.textContent).toContain("Short 100 cr");
 
     // 2. Standing Bids show live line revenue, P/L vs cost basis (profit, mined, loss), (none in hold), and Max sell stepper
     expect(document.body.textContent).toContain("Est. +150.00 Cr profit");
@@ -5907,9 +5907,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Post Listing" }));
 
-    // 1. Click hold price-ref chip Metals (10t) -> seeds undercut price 247cr WITHOUT putting bare slug into target input (Review B-58)
+    // 1. Click hold price-ref chip Metals (10 t) -> seeds undercut price 247cr WITHOUT putting bare slug into target input (Review B-58)
     const assistant = screen.getByRole("status", { name: "personal listing pricing assistant" });
-    await fireEvent.click(within(assistant).getByRole("button", { name: "Metals (10t)" }));
+    await fireEvent.click(within(assistant).getByRole("button", { name: "Metals (10 t)" }));
 
     expect(assistant.textContent).toContain("Best Ask 250.00 Cr");
     expect(assistant.textContent).toContain("Best Bid 210.00 Cr");
@@ -7245,7 +7245,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade");
-    app.tacsim.trade = decoded!;
+    app.tacsim.trade = { ...decoded!, hasMore: false, nextAfterId: null };
     const r = render(TacsimPortModals, { props: { app, onCmd } });
     // Blessed fixture hydrates Exchange listings cleanly
     expect(screen.getAllByText(/Exchange/i).length).toBeGreaterThan(0);

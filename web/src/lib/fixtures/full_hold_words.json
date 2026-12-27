@@ -1,0 +1,67 @@
+{
+  "amounts": [
+    { "qty": 51, "unit": "t", "says": "51 t" },
+    { "qty": 117, "unit": "crew_day", "says": "117 crew-days" },
+    { "qty": 1, "unit": "crew_day", "says": "1 crew-day" },
+    { "qty": 2, "unit": "box", "says": "2 boxes" },
+    { "qty": 3, "unit": "each", "says": "3 each" }
+  ],
+  "sells_here": [
+    { "price_text": "70.00cr", "unit": "t", "says": "Sells here: 70.00cr/t" },
+    { "price_text": "9.50cr", "unit": "crew_day", "says": "Sells here: 9.50cr/crew-day" }
+  ],
+  "buys": [
+    { "name": "it fits and is paid for", "qty": 35, "unit": "t", "room": 35, "price_minor": 20000, "credits_minor": 700000, "says": null },
+    { "name": "one too many", "qty": 36, "unit": "t", "room": 35, "price_minor": 20000, "credits_minor": 7000000, "says": "Room for 35 t" },
+    { "name": "a full hold, and too little money", "qty": 60, "unit": "t", "room": 0, "price_minor": 20000, "credits_minor": 523100, "says": "Room for 0 t" },
+    { "name": "too little money", "qty": 60, "unit": "t", "room": 60, "price_minor": 20000, "credits_minor": 523100, "says": "Short 6,769 cr" },
+    { "name": "cents", "qty": 1, "unit": "t", "room": 60, "price_minor": 20000, "credits_minor": 19950, "says": "Short 0.50 cr" },
+    { "name": "stores", "qty": 10, "unit": "crew_day", "room": 3, "price_minor": 1000, "credits_minor": 523100, "says": "Room for 3 crew-days" },
+    { "name": "nobody said the room or the money", "qty": 60, "unit": "t", "room": null, "price_minor": 20000, "credits_minor": null, "says": null }
+  ],
+  "in_the_way": [
+    {
+      "name": "a full hold with ore that sells here",
+      "more": 25, "unit": "t", "room": 0, "price_minor": 20000, "credits_minor": 900000,
+      "hold": [
+        { "label": "ice ore, run-of-mine", "unit": "t", "qty": 11, "mass_kg": 11000, "bid_here": { "qty": 500, "price_text": "32.00cr" } },
+        { "label": "metal ore, run-of-mine", "unit": "t", "qty": 51, "mass_kg": 51000, "bid_here": { "qty": 240, "price_text": "70.00cr" } },
+        { "label": "metal concentrate", "unit": "t", "qty": 38, "mass_kg": 38000, "bid_here": null }
+      ],
+      "says": "No room: 25 t more to buy, 0 t free. Sell 51 t of metal ore here first (70.00cr/t)."
+    },
+    {
+      "name": "the bid takes a part",
+      "more": 25, "unit": "t", "room": 10, "price_minor": 20000, "credits_minor": 900000,
+      "hold": [{ "label": "metal ore, run-of-mine", "unit": "t", "qty": 51, "mass_kg": 51000, "bid_here": { "qty": 40, "price_text": "70.00cr" } }],
+      "says": "No room: 25 t more to buy, 10 t free. Sell 40 t of metal ore here first (70.00cr/t)."
+    },
+    {
+      "name": "nothing in the hold sells here",
+      "more": 25, "unit": "t", "room": 0, "price_minor": 20000, "credits_minor": 900000,
+      "hold": [{ "label": "metal ore, run-of-mine", "unit": "t", "qty": 51, "mass_kg": 51000, "bid_here": null }],
+      "says": "No room: 25 t more to buy, 0 t free."
+    },
+    {
+      "name": "too little money",
+      "more": 60, "unit": "t", "room": 60, "price_minor": 20000, "credits_minor": 523100,
+      "hold": [{ "label": "metal ore, run-of-mine", "unit": "t", "qty": 20, "mass_kg": 20000, "bid_here": { "qty": 240, "price_text": "70.00cr" } }],
+      "says": "Short 6,769 cr. Sell 20 t of metal ore here first (70.00cr/t)."
+    },
+    {
+      "name": "neither room nor money",
+      "more": 60, "unit": "t", "room": 24, "price_minor": 20000, "credits_minor": 523100, "hold": [],
+      "says": "No room: 60 t more to buy, 24 t free. Short 6,769 cr."
+    },
+    {
+      "name": "nobody said the price, the room or the money",
+      "more": 60, "unit": "t", "room": null, "price_minor": null, "credits_minor": null, "hold": [],
+      "says": null
+    },
+    {
+      "name": "all is bought",
+      "more": 0, "unit": "t", "room": 0, "price_minor": 20000, "credits_minor": 0, "hold": [],
+      "says": null
+    }
+  ]
+}

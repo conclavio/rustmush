@@ -21,12 +21,13 @@
     aboard?: boolean;
   } = $props();
 
+  // What is missing comes first, right behind the tag that says so.
   const cargo = $derived(
     check.cargoRequired ? [`${check.cargoOk ? "✓" : "✗"} ${check.cargoLabel} ${check.cargoQty}/${check.cargoTarget}`] : [],
   );
   const line = $derived(
     [
-      `${[check.supplies, ...cargo].join(" · ")} → ${dest}`,
+      `${(check.cargoOk ? [check.supplies, ...cargo] : [...cargo, check.supplies]).join(" · ")} → ${dest}`,
       ...(check.passage.time ? [check.passage.time] : []),
       ...(payoutMinor === null ? [] : [`Cargo ~${Math.floor(payoutMinor / 100)}cr`]),
       ...(restock === null

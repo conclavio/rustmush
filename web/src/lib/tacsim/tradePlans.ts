@@ -1282,7 +1282,6 @@ export function computeBidProfitPreview(
 
 export interface AskTradePreview {
   lineTotalMinor: number;
-  creditShortfallMinor: number;
   fitsNow: number | null;
   exceedsHold: boolean;
   bestRemoteBidMinor: number | null;
@@ -1301,10 +1300,6 @@ export function computeAskTradePreview(
 ): AskTradePreview {
   const safeQty = Math.max(1, Math.trunc(qty || 1));
   const lineTotalMinor = row.unitPriceMinor > 0 ? row.unitPriceMinor * safeQty : 0;
-  const creditShortfallMinor =
-    lineTotalMinor > 0 && trade.creditsMinor >= 0 && lineTotalMinor > trade.creditsMinor
-      ? lineTotalMinor - trade.creditsMinor
-      : 0;
   const fitsNow = hasActiveHull ? computeRemainingFitUnits(row, goodsById, stowage) : null;
   const exceedsHold = fitsNow !== null && safeQty > fitsNow;
 
@@ -1332,7 +1327,6 @@ export function computeAskTradePreview(
 
   return {
     lineTotalMinor,
-    creditShortfallMinor,
     fitsNow,
     exceedsHold,
     bestRemoteBidMinor,

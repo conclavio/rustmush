@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RoomView } from "../proto";
+import { BOARD_READS, readsOn } from "../tacsim/trade";
 import { TacsimPortStore } from "./tacsim.svelte";
 
 type Call = [string, Record<string, unknown> | undefined];
@@ -59,6 +60,31 @@ describe("further market pages (B-475)", () => {
     expect(store.tradePage).toBeNull();
     page(21, null, 11, 10);
     expect(listed()).toEqual([61, 51, 40]);
+  });
+
+  it("keeps the rows behind a changed page on the open board until each page was read again", () => {
+    store.activeModal = "trade";
+    page(null, 40, 61, 51, 40);
+    page(40, 21, 30, 21);
+    page(21, null, 11, 10);
+    page(null, 51, 71, 61, 51);
+    expect(listed()).toEqual([71, 61, 51, 40, 30, 21, 11, 10]);
+    expect(store.trade).toMatchObject({ hasMore: true, nextAfterId: 51 });
+    // 40 and 21 are sold.
+    page(51, 11, 30, 11);
+    expect(listed()).toEqual([71, 61, 51, 30, 11, 10]);
+    page(11, null);
+    expect(listed()).toEqual([71, 61, 51, 30, 11]);
+  });
+
+  it("keeps no old rows behind the hundred that the open board reads by itself", () => {
+    store.activeModal = "trade";
+    const hundred = Array.from({ length: BOARD_READS }, (_, i) => 1_000 - i);
+    page(null, 901, ...hundred);
+    page(901, null, 900, 899);
+    page(null, 902, 1_001, ...hundred.slice(0, 99));
+    expect(listed()).toHaveLength(BOARD_READS);
+    expect(readsOn(store.trade)).toBe(false);
   });
 });
 
