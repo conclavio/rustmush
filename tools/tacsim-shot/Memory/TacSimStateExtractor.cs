@@ -95,17 +95,7 @@ public static partial class TacSimStateExtractor
             if (!MonoMemoryReader.IsValidPtr(wsInst) && MonoMemoryReader.IsValidPtr(hudInst))
                 wsInst = reader.ReadObjectFieldPtr(hudInst, "_boundWs");
 
-            if (MonoMemoryReader.IsValidPtr(hudInst))
-            {
-                CalibrateHudGameObjects(reader, hudInst);
-                result.Hud = ExtractHud(reader, hudInst, mindInst, studioInst, result.Warnings);
-            }
-            else
-            {
-                result.Warnings.Add("TacSimHudController.ActiveInstance is null.");
-            }
-
-            result.Panels = ExtractPanels(reader, wsInst, hudInst, result.Warnings);
+            ReadState(reader, hudInst, wsInst, mindInst, studioInst, result);
         }
         catch (Exception ex)
         {
@@ -117,13 +107,52 @@ public static partial class TacSimStateExtractor
         return result;
     }
 
+    /// <summary>Reads all state from the client's root objects, and says in the warnings what it could not read.</summary>
+    internal static void ReadState(
+        MonoMemoryReader reader,
+        ulong hudInst,
+        ulong wsInst,
+        ulong mindInst,
+        ulong studioInst,
+        MemoryExtractionResult result)
+    {
+        try
+        {
+            if (MonoMemoryReader.IsValidPtr(hudInst))
+            {
+                CalibrateHudGameObjects(reader, hudInst);
+                result.Hud = ExtractHud(reader, hudInst, mindInst, studioInst, result.Warnings);
+            }
+            else
+            {
+                result.Warnings.Add("TacSimHudController.ActiveInstance is null.");
+            }
+
+            // The client makes both of these when it starts.
+            if (!MonoMemoryReader.IsValidPtr(mindInst))
+                result.Warnings.Add("TacSimMindTerminal was not found, so its window reads as closed.");
+            if (!MonoMemoryReader.IsValidPtr(studioInst))
+                result.Warnings.Add("TacSimContentStudioModal was not found, so its window reads as closed.");
+
+            result.Panels = ExtractPanels(reader, wsInst, hudInst, result.Warnings);
+        }
+        catch (Exception ex)
+        {
+            result.Warnings.Add($"Memory extraction warning: {ex.Message}");
+        }
+
+        foreach (string field in reader.MissingFields)
+            result.Warnings.Add($"This client has no {field}, so it was not read.");
+    }
+
     private static ulong ReadStaticPtr(MonoMemoryReader reader, ulong cls, string fieldName)
     {
         if (!MonoMemoryReader.IsValidPtr(cls)) return 0;
         ulong staticData = reader.GetStaticFieldData(cls);
         if (!MonoMemoryReader.IsValidPtr(staticData)) return 0;
-        var fields = reader.GetFields(cls);
-        return fields.TryGetValue(fieldName, out var f) ? reader.ReadU64(staticData + f.Offset) : 0;
+        if (reader.GetFields(cls).TryGetValue(fieldName, out var f)) return reader.ReadU64(staticData + f.Offset);
+        reader.MissingFields.Add($"{reader.GetClassName(cls)}.{fieldName}");
+        return 0;
     }
 
     private static void CalibrateHudGameObjects(MonoMemoryReader reader, ulong hudInst)
@@ -275,7 +304,6 @@ public static partial class TacSimStateExtractor
             var openSubs = new List<string>();
             if (reader.IsUnityGameObjectFieldActive(econ, "_lotInspectorPanel")) openSubs.Add("LotInspector");
             if (reader.IsUnityGameObjectFieldActive(econ, "_treasuryDeskPanel")) openSubs.Add("TreasuryDesk");
-            if (reader.IsUnityGameObjectFieldActive(econ, "_fleetCustodyPanel")) openSubs.Add("FleetCustody");
             if (reader.IsUnityGameObjectFieldActive(econ, "_postBidPanel")) openSubs.Add("PostBid");
             if (reader.IsUnityGameObjectFieldActive(econ, "_postAskPanel")) openSubs.Add("PostAsk");
             if (openSubs.Count > 0)
@@ -344,7 +372,7 @@ public static partial class TacSimStateExtractor
         {
             extra = new Dictionary<string, object?>
             {
-                ["categoryFilter"] = EnumName(InventoryFilterNames, reader.ReadInt32Field(inv, "_categoryFilter")),
+                ["categoryFilter"] = EnumName(InventoryFilterNames, reader.ReadInt32Field(inv, "_activeFilter")),
                 ["sortMode"] = EnumName(InventorySortNames, reader.ReadInt32Field(inv, "_sortMode")),
                 ["inspectorTitle"] = CleanUiText(reader.ReadUnityUiTextField(inv, "_inspectorTitleText")),
                 ["inspectorSubtitle"] = CleanUiText(reader.ReadUnityUiTextField(inv, "_inspectorSubtitleText"))
@@ -412,7 +440,7 @@ public static partial class TacSimStateExtractor
             Id = "solar_map",
             DisplayName = "Solar System Map",
             IsOpen = open,
-            Extra = open ? new Dictionary<string, object?> { ["zoneFilter"] = EnumName(OrbitalZoneFilterNames, reader.ReadInt32Field(map, "_zoneFilter")) } : null
+            Extra = open ? new Dictionary<string, object?> { ["zoneFilter"] = EnumName(OrbitalZoneFilterNames, reader.ReadInt32Field(map, "<ClusterZoneFilter>k__BackingField")) } : null
         };
     }
 
@@ -438,11 +466,11 @@ public static partial class TacSimStateExtractor
             Id = "display_options",
             DisplayName = "Display & Options",
             IsOpen = open,
-            ActiveTab = MonoMemoryReader.IsValidPtr(opt) ? EnumName(DisplayOptionsTabNames, reader.ReadInt32Field(opt, "_activeTab")) : null,
+            ActiveTab = MonoMemoryReader.IsValidPtr(opt) ? EnumName(DisplayOptionsTabNames, reader.ReadInt32Field(opt, "<ActiveTab>k__BackingField")) : null,
             Extra = open ? new Dictionary<string, object?>
             {
-                ["displayMode"] = EnumName(DisplayModeNames, reader.ReadInt32Field(opt, "<CurrentDisplayMode>k__BackingField")),
-                ["hudDensity"] = EnumName(HudDensityNames, reader.ReadInt32Field(opt, "<CurrentHudDensity>k__BackingField"))
+                ["displayMode"] = EnumName(DisplayModeNames, reader.ReadInt32Field(opt, "_selectedMode")),
+                ["hudDensity"] = EnumName(HudDensityNames, reader.ReadStaticInt32Field(opt, "<CurrentHudDensity>k__BackingField"))
             } : null
         };
     }

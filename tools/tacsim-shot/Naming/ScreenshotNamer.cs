@@ -220,14 +220,14 @@ public static partial class ScreenshotNamer
                 }
             case "trade_terminal":
                 {
-                    string tab = m.ActiveTab ?? "Exchange";
                     string subSuffix = "";
                     if (m.Extra != null && m.Extra.TryGetValue("openSubPanels", out object? subObj) &&
                         subObj is List<string> subs && subs.Count > 0)
                     {
                         subSuffix = "-" + Slugify(subs[0], 18);
                     }
-                    return ($"trade-{Slugify(tab, 20)}{subSuffix}", $"Trade Terminal ({tab})");
+                    var (slug, title) = WithTab("trade", "Trade Terminal", m.ActiveTab);
+                    return (slug + subSuffix, title);
                 }
             case "quest_dialog":
                 {
@@ -246,56 +246,29 @@ public static partial class ScreenshotNamer
                     return (slug, title);
                 }
             case "character_sheet":
-                {
-                    string tab = m.ActiveTab ?? "Pilot";
-                    return ($"sheet-{Slugify(tab, 20)}", $"Character Sheet ({tab})");
-                }
+                return WithTab("sheet", "Character Sheet", m.ActiveTab);
             case "quest_journal":
-                {
-                    string tab = m.ActiveTab ?? "Quests";
-                    return ($"journal-{Slugify(tab, 20)}", $"Quest Journal ({tab})");
-                }
+                return WithTab("journal", "Quest Journal", m.ActiveTab);
             case "ops_directory":
-                {
-                    string tab = m.ActiveTab ?? "DeckDirectory";
-                    return ($"nav-{Slugify(tab, 20)}", $"Nav Directory ({tab})");
-                }
+                return WithTab("nav", "Nav Directory", m.ActiveTab);
             case "social_mail":
-                {
-                    string tab = m.ActiveTab ?? "OnlineWho";
-                    return ($"social-{Slugify(tab, 20)}", $"Social & Mail ({tab})");
-                }
+                return WithTab("social", "Social & Mail", m.ActiveTab);
             case "scene_intel":
-                {
-                    string tab = m.ActiveTab ?? "RpScene";
-                    return ($"intel-{Slugify(tab, 20)}", $"Scene & Intel ({tab})");
-                }
+                return WithTab("intel", "Scene & Intel", m.ActiveTab);
             case "display_options":
-                {
-                    string tab = m.ActiveTab ?? "Display";
-                    return ($"options-{Slugify(tab, 20)}", $"Options ({tab})");
-                }
+                return WithTab("options", "Options", m.ActiveTab);
             case "mind_terminal":
-                {
-                    string tab = m.ActiveTab ?? "Market";
-                    return ($"minds-{Slugify(tab, 22)}", $"Minds Terminal ({tab})");
-                }
+                return WithTab("minds", "Minds Terminal", m.ActiveTab);
             case "content_studio":
-                {
-                    string tab = m.ActiveTab ?? "Stations";
-                    return ($"studio-{Slugify(tab, 22)}", $"Content Studio ({tab})");
-                }
+                return WithTab("studio", "Content Studio", m.ActiveTab);
             default:
-                {
-                    string baseSlug = m.Id.Replace('_', '-');
-                    string tabPart = string.IsNullOrWhiteSpace(m.ActiveTab) ? string.Empty : "-" + Slugify(m.ActiveTab, 18);
-                    string title = string.IsNullOrWhiteSpace(m.ActiveTab)
-                        ? m.DisplayName
-                        : $"{m.DisplayName} ({m.ActiveTab})";
-                    return (baseSlug + tabPart, title);
-                }
+                return WithTab(m.Id.Replace('_', '-'), m.DisplayName, m.ActiveTab);
         }
     }
+
+    /// <summary>A tab that was not read is left out, so that no name says a tab that nobody saw.</summary>
+    private static (string slug, string title) WithTab(string slug, string title, string? tab) =>
+        string.IsNullOrWhiteSpace(tab) ? (slug, title) : ($"{slug}-{Slugify(tab, 22)}", $"{title} ({tab})");
 
     private static string ExtractQuestBannerSummary(string banner)
     {

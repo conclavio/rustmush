@@ -84,6 +84,7 @@ public sealed class MonoMemoryReader : IDisposable
     }
 
     private IntPtr _processHandle;
+    private Func<ulong, byte[], bool> _readMemory;
     private ulong _monoBase;
     private readonly MonoOffsets _off = new();
     private readonly Dictionary<ulong, Dictionary<string, MonoFieldInfo>> _fieldCache = new();
@@ -95,6 +96,12 @@ public sealed class MonoMemoryReader : IDisposable
     public bool IsAttached => _processHandle != IntPtr.Zero && _monoBase != 0 && _off.LoadedAssembliesRva != 0;
     public int ProcessId { get; private set; }
     public MonoOffsets Offsets => _off;
+
+    /// <summary>"Class.field" of each name that was asked for and that this client does not have.</summary>
+    public SortedSet<string> MissingFields { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Fills the buffer from an address of the game. Tests give a memory of their own.</summary>
+    internal MonoMemoryReader(Func<ulong, byte[], bool> readMemory) => _readMemory = readMemory;
 
     public static MonoMemoryReader? TryAttach(int pid, out string status)
     {
@@ -133,7 +140,9 @@ public sealed class MonoMemoryReader : IDisposable
             return null;
         }
 
-        var reader = new MonoMemoryReader
+        var reader = new MonoMemoryReader((addr, buffer) =>
+            ReadProcessMemory(hProc, new IntPtr((long)addr), buffer, buffer.Length, out IntPtr read) &&
+            read.ToInt32() == buffer.Length)
         {
             _processHandle = hProc,
             _monoBase = monoBase,
@@ -162,6 +171,7 @@ public sealed class MonoMemoryReader : IDisposable
     {
         if (_processHandle != IntPtr.Zero)
         {
+            _readMemory = (_, _) => false;
             CloseHandle(_processHandle);
             _processHandle = IntPtr.Zero;
         }
@@ -590,13 +600,28 @@ public sealed class MonoMemoryReader : IDisposable
     public int GetInstanceSize(ulong classPtr) =>
         IsValidPtr(classPtr) ? ReadI32(classPtr + (ulong)_off.ClassInstanceSizeOffset) : 0;
 
-    public ulong ReadObjectFieldPtr(ulong objPtr, string fieldName)
+    /// <summary>
+    /// Finds a field by name. A name that is not there, or that is static where an instance field is wanted,
+    /// goes into <see cref="MissingFields"/>: a newer client must not read as a closed window or an empty list.
+    /// </summary>
+    private bool TryFindField(ulong objPtr, string fieldName, bool isStatic, out MonoFieldInfo field)
     {
-        if (!IsValidPtr(objPtr)) return 0;
+        field = null!;
+        if (!IsValidPtr(objPtr)) return false;
         ulong cls = GetObjectClass(objPtr);
         var fields = GetFields(cls);
-        return fields.TryGetValue(fieldName, out var f) ? ReadU64(objPtr + f.Offset) : 0;
+        if (fields.Count == 0) return false;
+        if (fields.TryGetValue(fieldName, out var found) && found.IsStatic == isStatic)
+        {
+            field = found;
+            return true;
+        }
+        MissingFields.Add($"{GetClassName(cls)}.{fieldName}");
+        return false;
     }
+
+    public ulong ReadObjectFieldPtr(ulong objPtr, string fieldName) =>
+        TryFindField(objPtr, fieldName, isStatic: false, out var f) ? ReadU64(objPtr + f.Offset) : 0;
 
     public string? ReadStringField(ulong objPtr, string fieldName)
     {
@@ -604,26 +629,22 @@ public sealed class MonoMemoryReader : IDisposable
         return ReadMonoString(strPtr);
     }
 
-    public int? ReadInt32Field(ulong objPtr, string fieldName)
+    public int? ReadInt32Field(ulong objPtr, string fieldName) =>
+        TryFindField(objPtr, fieldName, isStatic: false, out var f) ? ReadI32(objPtr + f.Offset) : null;
+
+    /// <summary>Reads a static field of the object's class.</summary>
+    public int? ReadStaticInt32Field(ulong objPtr, string fieldName)
     {
-        if (!IsValidPtr(objPtr)) return null;
-        var fields = GetFields(GetObjectClass(objPtr));
-        return fields.TryGetValue(fieldName, out var f) ? ReadI32(objPtr + f.Offset) : null;
+        if (!TryFindField(objPtr, fieldName, isStatic: true, out var f)) return null;
+        ulong staticData = GetStaticFieldData(GetObjectClass(objPtr));
+        return IsValidPtr(staticData) ? ReadI32(staticData + f.Offset) : null;
     }
 
-    public ulong? ReadUInt64Field(ulong objPtr, string fieldName)
-    {
-        if (!IsValidPtr(objPtr)) return null;
-        var fields = GetFields(GetObjectClass(objPtr));
-        return fields.TryGetValue(fieldName, out var f) ? ReadU64(objPtr + f.Offset) : null;
-    }
+    public ulong? ReadUInt64Field(ulong objPtr, string fieldName) =>
+        TryFindField(objPtr, fieldName, isStatic: false, out var f) ? ReadU64(objPtr + f.Offset) : null;
 
-    public bool? ReadBoolField(ulong objPtr, string fieldName)
-    {
-        if (!IsValidPtr(objPtr)) return null;
-        var fields = GetFields(GetObjectClass(objPtr));
-        return fields.TryGetValue(fieldName, out var f) ? ReadU8(objPtr + f.Offset) != 0 : null;
-    }
+    public bool? ReadBoolField(ulong objPtr, string fieldName) =>
+        TryFindField(objPtr, fieldName, isStatic: false, out var f) ? ReadU8(objPtr + f.Offset) != 0 : null;
 
     public string? ReadUnityUiText(ulong textObjPtr)
     {
@@ -1213,9 +1234,7 @@ public sealed class MonoMemoryReader : IDisposable
 
     public bool ReadBytes(ulong addr, byte[] buffer)
     {
-        if (!IsValidPtr(addr) || _processHandle == IntPtr.Zero) return false;
-        return ReadProcessMemory(_processHandle, new IntPtr((long)addr), buffer, buffer.Length, out IntPtr read)
-               && read.ToInt32() == buffer.Length;
+        return IsValidPtr(addr) && _readMemory(addr, buffer);
     }
 
     public byte ReadU8(ulong addr) { var b = new byte[1]; return ReadBytes(addr, b) ? b[0] : (byte)0; }
@@ -1229,13 +1248,16 @@ public sealed class MonoMemoryReader : IDisposable
 
     public string? ReadCString(ulong addr, int maxBytes = 128)
     {
-        if (!IsValidPtr(addr) || _processHandle == IntPtr.Zero) return null;
+        if (!IsValidPtr(addr)) return null;
         var buf = new byte[maxBytes];
-        if (!ReadProcessMemory(_processHandle, new IntPtr((long)addr), buf, maxBytes, out IntPtr read))
-            return null;
+        if (!_readMemory(addr, buf))
+        {
+            // A short name can stand at the very end of the memory that is mapped.
+            buf = new byte[(int)Math.Min((ulong)maxBytes, 0x1000 - addr % 0x1000)];
+            if (!ReadBytes(addr, buf)) return null;
+        }
         int n = Array.IndexOf(buf, (byte)0);
-        if (n < 0) n = read.ToInt32();
-        return Encoding.UTF8.GetString(buf, 0, n);
+        return Encoding.UTF8.GetString(buf, 0, n < 0 ? buf.Length : n);
     }
 
     public string? ReadMonoString(ulong addr)
