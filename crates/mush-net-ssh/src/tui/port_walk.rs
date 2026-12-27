@@ -1706,6 +1706,7 @@ impl PortWalkState {
         if kind == PortDrawerKind::Sailing {
             self.apply_quest_destination_jump();
         } else if kind == PortDrawerKind::Trade {
+            self.show_whole_board();
             self.show_quest_bid();
         }
         self.ensure_queries(manifest_panels, queries);
@@ -2866,6 +2867,13 @@ impl PortWalkState {
         let Some(need) = self.effective_quest_trade_need() else {
             return false;
         };
+        let is_aboard = self
+            .stowage_readiness_for(&need)
+            .is_some_and(|has| has.ready);
+        if self.quest_trade_ready_to_sail_dest().is_some() || (need.wants_buy && is_aboard) {
+            self.push_drawer_log("[QUEST] All that it asks for is aboard.".to_owned());
+            return true;
+        }
         // What is aboard counts. Nothing at all is no quantity here: 0 stands for the most.
         let target_qty = self
             .quest_purchase()
@@ -6366,10 +6374,9 @@ impl PortWalkState {
                         {
                             self.trade_subtab = 0;
                             self.cursor_row = idx;
-                            let target_qty =
-                                self.origin_port_restock_desk().map_or(10, |(slug, _, _)| {
-                                    if slug == "propellant" { 5 } else { 10 }
-                                });
+                            let target_qty = self
+                                .origin_port_restock_desk()
+                                .map_or(10, |(slug, _, _)| self.restock_qty(slug));
                             self.custom_trade_qty = Some(target_qty);
                         } else if !self.apply_quest_trade_jump()
                             && self.quest_refit_hold_readiness().is_some_and(|r| !r.ready)
@@ -6518,8 +6525,8 @@ impl PortWalkState {
                     {
                         if self.quest_refit_hold_readiness().is_some_and(|r| !r.ready) {
                             self.drawer = Some(PortDrawerKind::Trade);
+                            self.show_whole_board();
                             self.trade_subtab = 1;
-                            self.cursor_row = 0;
                             self.push_drawer_log(
                                 "[Refit] Hold not empty — opening Exchange SELL".to_string(),
                             );
@@ -6564,6 +6571,7 @@ impl PortWalkState {
                 }
                 Key::Char('b' | 'B') => {
                     self.drawer = Some(PortDrawerKind::Trade);
+                    self.show_whole_board();
                 }
                 Key::Char('l' | 'L') => {
                     let preflight_blocked = self.docked
@@ -6665,8 +6673,8 @@ impl PortWalkState {
                 Key::Char('p') => {
                     if self.quest_refit_hold_readiness().is_some_and(|r| !r.ready) {
                         self.drawer = Some(PortDrawerKind::Trade);
+                        self.show_whole_board();
                         self.trade_subtab = 1;
-                        self.cursor_row = 0;
                         self.push_drawer_log(
                             "[Refit] Hold not empty — opening Exchange SELL".to_string(),
                         );

@@ -205,6 +205,64 @@ fn a_purchase_that_cannot_work_is_not_sent_and_says_why() {
 }
 
 #[test]
+fn a_board_that_was_left_on_the_bids_opens_on_the_asks_with_no_filter() {
+    let mut st = at_ceres(&frame());
+    let left_on_the_bids = |st: &mut PortWalkState| {
+        st.open_trade_subtab(1, &[], &mut Vec::new());
+        let _ = press(st, 'v');
+        assert!(drawn(st).contains("Flt:In Hold"), "{}", drawn(st));
+    };
+    left_on_the_bids(&mut st);
+    let _ = st.handle_key(Key::Esc, false, false, &[], Instant::now());
+    assert_eq!(st.drawer, None);
+    let _ = press(&mut st, 'm');
+    assert_eq!(st.trade_subtab, 0);
+    assert!(!drawn(&st).contains("Flt:"), "{}", drawn(&st));
+    // The key of the Sailing tab leads to the same board.
+    left_on_the_bids(&mut st);
+    st.open_drawer(PortDrawerKind::Sailing, &[], &mut Vec::new());
+    st.cursor_row = 2;
+    let _ = press(&mut st, 'b');
+    assert_eq!((st.trade_subtab, st.cursor_row), (0, 0));
+    assert!(!drawn(&st).contains("Flt:"), "{}", drawn(&st));
+}
+
+#[test]
+fn the_quests_key_sets_what_is_missing_and_never_the_whole_again() {
+    let hold = |metals: i64| {
+        let mut frame = frame();
+        let hold = &mut frame["ship"]["stowage"];
+        hold["cargo_kg"] = (metals * 1_000).into();
+        hold["cargo_l"] = (metals * 400).into();
+        let items = hold["items"].as_array_mut().expect("items");
+        items.truncate(1);
+        items[0]["qty"] = metals.into();
+        frame
+    };
+    let mut st = at_ceres(&hold(35));
+    st.open_trade_subtab(0, &[], &mut Vec::new());
+    let _ = press(&mut st, 'g');
+    assert_eq!(st.active_trade_qty_setting(), 25);
+    let _ = st.observe_port_trade(&hold(76), Instant::now());
+    st.custom_trade_qty = Some(1);
+    let _ = press(&mut st, 'g');
+    assert_eq!(st.active_trade_qty_setting(), 1);
+
+    // The same for the fuel and the stores of the voyage.
+    st.hops = false;
+    st.stowage.reaction_kg = 42_000;
+    st.stowage.stores_days = 4;
+    st.quest_dest_port = Some(QuestDestinationHint {
+        port_id: "stickney".into(),
+        port_label: "Stickney Yards".into(),
+        quest_title: String::new(),
+    });
+    st.passages = Passages::needing(59, 12, 42_000, 4);
+    assert_eq!(st.restock_qty("propellant"), 17);
+    assert_eq!(st.restock_qty("provisions"), 8);
+}
+
+#[test]
 fn the_ore_sells_from_the_hold_and_the_locker_is_out_of_the_way() {
     let mut st = at_ceres(&frame());
     st.open_trade_subtab(2, &[], &mut Vec::new());

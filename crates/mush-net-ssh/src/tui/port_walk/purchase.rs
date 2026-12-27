@@ -22,6 +22,15 @@ impl PortWalkState {
         self.drawer == Some(PortDrawerKind::Trade) && self.trade_subtab <= 1
     }
 
+    /// The board as it opens: on the asks, with no filter. The tab that a key of another drawer picked is not kept.
+    pub(super) fn show_whole_board(&mut self) {
+        self.trade_subtab = 0;
+        self.trade_filter = super::super::trade_desk::TradeFilterKind::All;
+        self.inv_category = super::super::trade_desk::InventoryCategoryFilter::All;
+        self.locker_pane_right = false;
+        self.cursor_row = 0;
+    }
+
     /// Whether the open board reads its next page by itself. The rows behind a changed page do not count.
     pub(super) fn reads_on(&self) -> bool {
         let asks = self.asks.iter().map(|ask| ask.listing_id);
