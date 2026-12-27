@@ -583,5 +583,39 @@ namespace TacSim.Tests
             Loads(86, Metals(60));
             Assert.IsTrue(_coord.Hud.IsExchangeProfitLoadVisible);
         }
+
+        // ---- What only the server knows ---------------------------------------------------------------------
+
+        [Test]
+        public void GoodsAboardNeverLookLikeAStepThatIsDone()
+        {
+            OpenFullHold();
+            WantsMetals();
+            Loads(86, Metals(76));
+            void LooksOpen(string words, int steps)
+            {
+                StringAssert.Contains("[STOWED]", words);
+                Assert.AreEqual(steps, words.Split(new[] { "<color=#99BBCC>[ ]</color>" }, System.StringSplitOptions.None).Length - 1, words);
+                StringAssert.DoesNotContain("◆", words);
+                foreach (string line in words.Split('\n').Where(line => line.Contains("[STOWED]") || line.Contains("SAIL]")))
+                    StringAssert.DoesNotContain("#55EE99", line);
+            }
+            LooksOpen(Journal.TrackerDetailSnapshot, 2);
+            Journal.OpenQuestDialogByKey(Journal.LatestPanel.Active[0].Key);
+            LooksOpen(Journal.DialogBodySnapshot, 2);
+            Journal.SetOpen(true);
+            Journal.SelectQuestSubTab("active");
+            LooksOpen(Journal.JournalBodySnapshot, 2);
+
+            // The server has it recorded.
+            var quest = FullHoldFeed.Quest();
+            quest["active"][0]["checkpoints"][0]["checked"] = JsonNode.FromBool(true);
+            Journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(quest));
+            StringAssert.Contains("<color=#55EE99>[✓]</color> Buy 60 tonnes", Journal.TrackerDetailSnapshot);
+            quest["active"][0]["checkpoints"][0]["checked"] = JsonNode.FromBool(false);
+            quest["active"][0]["checkpoints"][0]["live_ready"] = JsonNode.FromBool(true);
+            Journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(quest));
+            StringAssert.Contains("[◆]</color> Buy 60 tonnes", Journal.TrackerDetailSnapshot);
+        }
     }
 }
