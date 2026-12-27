@@ -6,7 +6,7 @@
     .\scripts\tacsim-shot.ps1
     .\scripts\tacsim-shot.ps1 --session tutorial-review --hotkey F4
     .\scripts\tacsim-shot.ps1 --once
-    .\scripts\tacsim-shot.ps1 --inspect .\tacsim_shots\001_port-watch-arrivals_welcome-tour.png --chunk tacsim.panels
+    .\scripts\tacsim-shot.ps1 --inspect $HOME\Pictures\tacsim_shots\tutorial-review\001_port-watch-arrivals_welcome-tour.png --chunk tacsim.panels
 #>
 param(
     [Parameter(ValueFromRemainingArguments = $true)]
