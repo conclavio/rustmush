@@ -102,6 +102,8 @@ namespace TacSim.World
         private MeshRenderer _bridgeAlertStripRenderer;
         private MeshRenderer _vistaPlanetRenderer;
         private Transform _vistaPlanetTransform;
+        /// <summary>The body, or the name without one, whose surface that planet has.</summary>
+        private string _vistaBodyShown;
         private float _holoSpinDeg;
         private JsonNode _lastHolotankFeed;
         private TacSimSolarChartFrame _lastSolarChart;
@@ -817,6 +819,7 @@ namespace TacSim.World
             if (pCol != null) { if (Application.isPlaying) Destroy(pCol); else DestroyImmediate(pCol); }
             _vistaPlanetTransform = planetGo.transform;
             _vistaPlanetRenderer = planetGo.GetComponent<MeshRenderer>();
+            _vistaBodyShown = null;
             ApplyVistaPortTheme(ActiveVistaPortSlug);
             ApplyAlertLightingVisuals();
         }
@@ -1304,6 +1307,8 @@ namespace TacSim.World
             }
         }
 
+        private const string StepAshoreLine = "Step out into the Berth Gallery (+ship/leave)";
+
         private void BuildAirlockOuterHatch()
         {
             if (!Template.Compartments.TryGetValue("airlock", out var airlock)) return;
@@ -1331,7 +1336,7 @@ namespace TacSim.World
             _airlockLeaveInteractable = hatchRoot.AddComponent<WorldInteractable>();
             _airlockLeaveInteractable.kind = InteractableKind.AirlockDisembark;
             _airlockLeaveInteractable.promptTitle = "Cycle Outer Lock Ashore";
-            _airlockLeaveInteractable.promptSubtitle = "Step out into the Berth Gallery (+ship/leave)";
+            _airlockLeaveInteractable.promptSubtitle = StepAshoreLine;
             _airlockLeaveInteractable.commandOrKey = "+ship/leave";
             _airlockLeaveInteractable.maxInteractDistance = 3.8f;
             _airlockLeaveInteractable.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
@@ -1721,15 +1726,26 @@ namespace TacSim.World
             ActiveCompartmentId = resolvedComp;
             if (_airlockLeaveInteractable != null)
             {
-                if (rv.TacSim != null)
+                _airlockLeaveInteractable.promptSubtitle = StepAshoreLine;
+                _airlockLeaveInteractable.commandOrKey = "+ship/leave";
+                if (rv.TacSim == null)
+                {
+                    _airlockLeaveInteractable.promptTitle = "Cycle Outer Airlock (+ship/leave)";
+                }
+                else if (rv.TacSim.SettledPad)
+                {
+                    // On a pad the ship is docked too, and nobody steps out.
+                    TacSimTradeAndShipState.VenueNamed(rv.TacSim.Port, out string port);
+                    _airlockLeaveInteractable.promptTitle = "Outer lock sealed";
+                    _airlockLeaveInteractable.promptSubtitle = $"You are on the pad{(port.Length > 0 ? $" at {port}" : string.Empty)}. The crew stays aboard." +
+                        (Template.Compartments.ContainsKey("bay") ? " Work the rig from the vehicle bay." : string.Empty);
+                    _airlockLeaveInteractable.commandOrKey = string.Empty;
+                }
+                else
                 {
                     _airlockLeaveInteractable.promptTitle = rv.TacSim.Docked
                         ? $"Disembark {rv.TacSim.HullName} to {rv.TacSim.Port}"
                         : "Outer Airlock Sealed (Under Way)";
-                }
-                else
-                {
-                    _airlockLeaveInteractable.promptTitle = "Cycle Outer Airlock (+ship/leave)";
                 }
             }
 
@@ -1804,15 +1820,22 @@ namespace TacSim.World
             ActiveVistaPortSlug = low;
             if (_vistaPlanetRenderer == null || _vistaPlanetTransform == null) return;
 
-            _vistaPlanetRenderer.sharedMaterial = VistaBodyMaterial(Catalog, low, out float scale);
+            // Each room view comes here, and each call for a surface makes a new material.
+            string venue = TacSimTradeAndShipState.VenueNamed(low, out _);
+            string body = venue.Length > 0 ? TacSimReference.Text("ports", venue, "body") : low;
+            if (body == _vistaBodyShown) return;
+            _vistaBodyShown = body;
+            _vistaPlanetRenderer.sharedMaterial = VistaBodyMaterial(Catalog, body, out float scale);
             _vistaPlanetTransform.localScale = Vector3.one * scale;
         }
 
         private static bool SeesMars(string low) =>
             low.Contains("stickney") || low.Contains("mars") || low.Contains("phobos") || low.Contains("deimos") || low.Contains("voltaire");
 
+        private static bool SeesTitan(string low) => low.Contains("titan") || low.Contains("ligeia") || low.Contains("saturn");
+
         /// <summary>
-        /// The surface of the body that hangs in the sky of the port <paramref name="low"/> (a name or a pack id in lower case),
+        /// The surface of the body that hangs in the sky of the port <paramref name="low"/> (a body, a name or a pack id in lower case),
         /// and its size outside a bridge. The windows of a station show the same body.
         /// </summary>
         internal static Material VistaBodyMaterial(TacSimAssetCatalog catalog, string low, out float scale)
@@ -1823,7 +1846,7 @@ namespace TacSim.World
                 bodyColor = new Color(0.64f, 0.32f, 0.20f);
                 scale = 22f;
             }
-            else if (low.Contains("titan") || low.Contains("ligeia") || low.Contains("saturn"))
+            else if (SeesTitan(low))
             {
                 bodyColor = new Color(0.76f, 0.62f, 0.32f);
                 scale = 24f;
@@ -1851,7 +1874,8 @@ namespace TacSim.World
                     planetTex = catalog.marsSurfaceTex;
                 else if (low.Contains("luna") || low.Contains("aitken") || low.Contains("earth"))
                     planetTex = catalog.moonSurfaceTex;
-                else
+                // The bought planets have no Titan, which keeps its own color.
+                else if (!SeesTitan(low))
                     planetTex = catalog.ceresSurfaceTex;
             }
             return planetTex != null

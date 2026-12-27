@@ -37,7 +37,7 @@
   const why = $derived([check.passage.reason, check.passage.advice].filter(Boolean).join(" "));
 </script>
 
-<strong>{check.tag}</strong>{" "}<span>{line}</span>{#if why}{" "}<span class="why">{why}</span>{/if}
+<strong>{check.tag}</strong>{" "}<span>{line}</span>{#if why}{" "}<span class="why">{why}</span>{/if}{#if check.noRig}{" "}<strong>{check.noRig}</strong>{/if}
 
 <style>
   .why {

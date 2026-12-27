@@ -365,6 +365,14 @@
               "value": "Refit your Dray into a Dray-P prospector again"
             },
             {
+              "at": "/entries/quest.guide_08_preflight/def/title",
+              "value": "Fit Out for the Surface again"
+            },
+            {
+              "at": "/entries/quest.guide_08_preflight/def/checkpoints/0/title",
+              "value": "Get a prospecting license again"
+            },
+            {
               "at": "/entries/quest.guide_06_surface_mining/def/title",
               "value": "Scan, Sound, and Mine a Landing Site again"
             },
@@ -382,11 +390,11 @@
             },
             {
               "at": "/entries/quest.guide_02_provisions_fuel/def/title",
-              "value": "Stock the Locker and Tanks again"
+              "value": "Fill Up for the Long Haul again"
             },
             {
               "at": "/entries/quest.guide_02_provisions_fuel/def/checkpoints/0/title",
-              "value": "Buy at least 30 provisions at Ceres Co-op Chandlery again"
+              "value": "Have at least 30 provisions aboard again"
             },
             {
               "at": "/entries/quest.guide_03_metals_delivery/def/title",

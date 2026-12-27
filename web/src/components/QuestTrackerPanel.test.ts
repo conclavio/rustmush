@@ -29,7 +29,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       ],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           next_step: "Walk to Exchange to buy provisions",
           next_room_entry: destEntry,
@@ -63,7 +63,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
     render(QuestTrackerPanel, { props: { app, onCmd } });
 
-    expect(screen.getByRole("button", { name: "Tour 1/7" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Tour 2/8" })).toBeTruthy();
     const walkBtn = screen.getByRole("button", { name: /^Walk → / });
     await fireEvent.click(walkBtn);
     expect(onCmd).toHaveBeenCalledTimes(1);
@@ -94,12 +94,12 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     const app = { quests, tacsim: null } as unknown as GameApp;
     render(QuestTrackerPanel, { props: { app, onCmd } });
 
-    expect(screen.getByText("Tour 0/7")).toBeTruthy();
+    expect(screen.getByText("Tour 0/8")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Accept Quest" }));
     expect(onCmd).toHaveBeenCalledWith("+quest/accept #99 tok123");
   });
 
-  it("renders Corridor Captain mastery strip once all 7 guided quests are complete", async () => {
+  it("renders Corridor Captain mastery strip once all 8 guided quests are complete", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -115,8 +115,8 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
     const section = screen.getByLabelText("Guided tour complete");
     expect(section.textContent).toContain("Corridor Captain");
-    expect(section.textContent).toContain("(7/7)");
-    await fireEvent.click(screen.getByRole("button", { name: "Completed (7)" }));
+    expect(section.textContent).toContain("(8/8)");
+    await fireEvent.click(screen.getByRole("button", { name: "Completed (8)" }));
     expect(quests.logOpen).toBe(true);
     expect(quests.logTab).toBe("completed");
   });
@@ -152,7 +152,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       room_name: "M/V Starling - Airlock",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           next_step: "Sail to Stickney Yards (+ship/plan stickney)",
           checkpoints: [
@@ -195,7 +195,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       room_name: "M/V Starling - Cargo Hold",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan and Mine Carbon Ore",
           next_step: "Launch rig and run +tv/1 scan go",
           checkpoints: [
@@ -232,7 +232,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     } as unknown as GameApp;
 
     render(QuestTrackerPanel, { props: { app: appMine, onCmd: onCmdMine } });
-    expect(screen.getByText("Step 3/7")).toBeTruthy();
+    expect(screen.getByText("Step 4/8")).toBeTruthy();
     const bayBtn = screen.getByRole("button", { name: /^Enter Vehicle Bay$/i });
     await fireEvent.click(bayBtn);
     expect(onCmdMine).toHaveBeenCalledWith("+tv/bay in");
@@ -251,7 +251,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       room_name: ceres.rooms.get(otherEntry)!.name,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           next_step: "Sell 5t metals at Stickney Yards",
           next_room_entry: "room.p07_receiving",
@@ -372,7 +372,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
           npc_id: "#42",
           npc_name: "Ilse Oduya-Brandt",
           marker: "available",
-          quest_key: GUIDED_TOUR_KEYS[4],
+          quest_key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
         },
       ] });
@@ -396,7 +396,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       ],
       available: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           giver_id: "#42",
           giver_name: "Ilse Oduya-Brandt",
@@ -451,7 +451,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
     render(QuestTrackerPanel, { props: { app, onCmd } });
 
-    expect(screen.getByText(/Next Guided \(2\/7\):/)).toBeTruthy();
+    expect(screen.getByText(/Next Guided \(2\/8\):/)).toBeTruthy();
     expect(screen.getByText(/Ilse Oduya-Brandt/)).toBeTruthy();
     const walkBtn = screen.getByRole("button", { name: /Walk →/i });
     await fireEvent.click(walkBtn);
@@ -467,7 +467,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       room_name: "Exchange Hall",
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           next_step: "Buy 5t propellant at Exchange",
           checkpoints: [
@@ -569,14 +569,14 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Run Metals to Stickney",
           next_step: "Buy 5t metals at Exchange",
           can_finish_now: false,
           checkpoints: [],
         },
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           next_step: "Turn in to Ilse",
           can_finish_now: true,
@@ -634,7 +634,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     render(QuestTrackerPanel, { props: { app, onCmd } });
 
     const offerBanner = screen.getByLabelText("Available quest");
-    expect(offerBanner.textContent).toContain("Step 1/7");
+    expect(offerBanner.textContent).toContain("Step 1/8");
     expect(offerBanner.textContent).toContain("Maren Halvorsen");
     expect(offerBanner.textContent).toContain("First Papers");
     expect(offerBanner.textContent).toContain("(+1 more)");
@@ -653,7 +653,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#12",
       room_name: "Port Watch Arrivals",
-      completed: GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({
+      completed: GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({
         key,
         title: `Step ${i + 1}`,
       })),
@@ -682,7 +682,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
   });
 
-  it("surfaces Step 4 cross-port pre-flight check and Corridor Captain (7/7) Jobs Board shortcut in HUD Quest Tracker", async () => {
+  it("surfaces Step 4 cross-port pre-flight check and Corridor Captain (8/8) Jobs Board shortcut in HUD Quest Tracker", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -692,7 +692,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[3],
+          key: GUIDED_TOUR_KEYS[4],
           title: "Deliver Your Mined Ore to Market",
           next_step: "Sail to Stickney Yards and sell carbon_ore",
           checkpoints: [
@@ -762,7 +762,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           next_step: "Get license, lease rig, and pick a landing site.",
           checkpoints: [
@@ -807,7 +807,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           next_step: "Mine carbon_ore and recover rig.",
           checkpoints: [
@@ -843,7 +843,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           ready_to_finish: true,
           can_finish_now: true,
@@ -941,7 +941,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           next_room_entry: "room.c08_chandlery",
           next_step: "Buy 10 provisions at Chandlery and 5t propellant at Exchange.",
@@ -1017,7 +1017,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[4],
+          key: GUIDED_TOUR_KEYS[5],
           title: "Stock the Locker and Tanks",
           next_room_entry: "room.c08_chandlery",
           next_step: "Buy provisions and propellant.",
@@ -1078,7 +1078,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           next_room_entry: "room.p07_receiving",
           next_step: "Buy 5t metals and sail to Stickney Yards.",
@@ -1093,7 +1093,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
           ],
         },
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           turn_in_name: "Rosalind Qureshi-Mbeki",
           ready_to_finish: true,
@@ -1130,7 +1130,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       }) as unknown as GameApp;
 
     // 1. Step 6 expanded + collapsed show cargo shortfall (✗ metals 0/5)
-    quests.track(GUIDED_TOUR_KEYS[5]!);
+    quests.track(GUIDED_TOUR_KEYS[6]!);
     quests.trackerCollapsed = false;
     const r3Exp = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd: vi.fn() } });
     expect(screen.getByLabelText("Tracked quest sailing preflight").textContent).toContain("✗ metals 0/5");
@@ -1142,7 +1142,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     r3Col.unmount();
 
     // 2. Step 3 post-mine with 0t ore -> crimson .recover alert, suppresses premature turn_in badge & preflight, keeps [PREP] Recover Rig
-    quests.track(GUIDED_TOUR_KEYS[2]!);
+    quests.track(GUIDED_TOUR_KEYS[3]!);
     quests.trackerCollapsed = false;
     const r6Rec = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd: vi.fn() } });
     const holdRec = screen.getByLabelText("Tracked quest hold readiness");
@@ -1189,7 +1189,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
         schema: 1,
         active: [
           {
-            key: GUIDED_TOUR_KEYS[2],
+            key: GUIDED_TOUR_KEYS[3],
             title: "Scan, Sound, and Mine a Landing Site",
             turn_in_name: "Rosalind Qureshi-Mbeki",
             ready_to_finish: true,
@@ -1244,7 +1244,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           turn_in_name: "Rosalind Qureshi-Mbeki",
           next_room_entry: "room.c07_exchange",
@@ -1293,7 +1293,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       }) as unknown as GameApp;
 
     // 1. Tracked Step 3 with the giver elsewhere & 0t ore stowed -> suppresses Complete, shows crimson Recover Rig (! + .recover)
-    quests.track(GUIDED_TOUR_KEYS[2]!);
+    quests.track(GUIDED_TOUR_KEYS[3]!);
     const rBlocked = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd } });
     expect(screen.queryByRole("button", { name: /^Complete$/ })).toBeNull();
     const qmark = rBlocked.container.querySelector(".qmark");
@@ -1314,7 +1314,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
     // 3. Once 1t carbon_ore is stowed -> Complete button & golden turn_in ? resume
     quests.active[0]!.canFinishNow = true;
-    quests.track(GUIDED_TOUR_KEYS[2]!);
+    quests.track(GUIDED_TOUR_KEYS[3]!);
     const rReady = render(QuestTrackerPanel, {
       props: { app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]), onCmd },
     });
@@ -1331,7 +1331,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       active: [
         {
-          key: GUIDED_TOUR_KEYS[2],
+          key: GUIDED_TOUR_KEYS[3],
           title: "Scan, Sound, and Mine a Landing Site",
           next_room_entry: "room.c07_exchange",
           checkpoints: [
@@ -1369,7 +1369,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     const rDry = render(QuestTrackerPanel, { props: { app: makeApp(0, false), onCmd: vi.fn() } });
     const pfDry = screen.getByLabelText("Tracked quest sailing preflight");
     expect(pfDry.textContent).toContain("[PROVISIONS SHORT]");
-    expect(pfDry.textContent).toContain("→ Ceres Landing Site");
+    expect(pfDry.textContent).toContain("→ Freeport Commons");
     expect(pfDry.textContent).toContain("Restock provisions at Co-op Chandlery");
     rDry.unmount();
 
@@ -1390,7 +1390,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
-      completed: GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      completed: GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `Step ${i + 1}` })),
       active: [],
       available: [],
     });
@@ -1479,7 +1479,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           next_room_entry: "room.p07_receiving",
           next_step: "Sell metals at Stickney Yards.",
@@ -1553,7 +1553,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       active: [],
       available: [],
       completed: [
-        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
     });
     const rBetween = render(QuestTrackerPanel, {
@@ -1677,7 +1677,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       completed: [],
       active: [
         {
-          key: GUIDED_TOUR_KEYS[5],
+          key: GUIDED_TOUR_KEYS[6],
           title: "Metals Down the Corridor",
           next_room_entry: "room.p07_receiving",
           next_step: "Sail to Stickney (+ship/plan stickney).",
@@ -1704,7 +1704,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
           active: [],
           available: [],
           completed: [
-            ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
+            ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
           ],
         });
       }

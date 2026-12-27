@@ -258,6 +258,8 @@ namespace TacSim.Core
 
             Hud.BindTradeState(TradeState);
             Hud.BindSpaceStage(SpaceStage);
+            Hud.QuestJournal?.BindSurface(SurfaceStage, IcNow);
+            Hud.ShipHasBay = () => ShipInterior?.Template == null || ShipInterior.Template.Compartments.ContainsKey("bay");
             if (Hud.Overlays != null)
                 Hud.Overlays.BindControllers(SurfaceStage, ArenaStage, SpaceStage);
             if (Hud.ReplayHud != null)
@@ -1081,6 +1083,13 @@ namespace TacSim.Core
                 Hud.QuestJournal.OnPrefillCommandRequested += cmd => Hud?.PrefillChatInput(cmd);
                 Hud.QuestJournal.OnWayfinderRoomRequested += targetRoom =>
                 {
+                    if (_isAboardShip)
+                    {
+                        // The rooms of a station are not on a route aboard, so the way there begins with the deck that leads to them.
+                        if (ShipInterior != null && TryGetQuestCompartment(out string deck))
+                            PlotShipWayfinderRoute(deck, autoWalk: false, isQuestObjective: true);
+                        return;
+                    }
                     string resolvedRoom = targetRoom;
                     if (StationWorld != null)
                     {
@@ -1184,6 +1193,8 @@ namespace TacSim.Core
             {
                 Hud?.BookedPassenger.LineSent(line);
                 Hud?.SceneIntelModal?.CloseVoidOffer();
+                if (line.StartsWith("+tv", StringComparison.OrdinalIgnoreCase) && line.IndexOf("lease", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    line.EndsWith(" go", StringComparison.OrdinalIgnoreCase)) TradeState?.NoteLease();
             };
             _ws.OnCommandRejected += reason =>
             {
@@ -1434,7 +1445,7 @@ namespace TacSim.Core
                 {
                     string openNpcId = !string.IsNullOrEmpty(qm.NpcId) ? qm.NpcId : wi.actorId;
                     int stepNo = TacSimQuestJournal.GuidedStepNumber(qm.QuestKey);
-                    string stepSuffix = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                    string stepSuffix = TacSimQuestJournal.StepSuffix(stepNo);
                     string moreSuffix = extraQuestCount > 0 ? $" (+{extraQuestCount} more)" : string.Empty;
                     bool isTurnIn = string.Equals(qm.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
                     bool isAvailable = string.Equals(qm.Marker, "available", StringComparison.OrdinalIgnoreCase);
@@ -1442,8 +1453,7 @@ namespace TacSim.Core
                     bool isRecoverRig = isTurnIn &&
                                         IsStep6RigRecoveryRequired() &&
                                         (string.IsNullOrEmpty(qm.QuestKey) ||
-                                         qm.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                         stepNo == 6);
+                                         qm.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0);
 
                     if (isRecoverRig)
                     {
@@ -1770,6 +1780,7 @@ namespace TacSim.Core
                 if (hullWrecked) return "HULL WRECKED — AIRLOCK LOCKED";
                 if (dockingActive) return "6-DOF DOCKING — AIRLOCK LOCKED";
                 if (voyageActive) return "UNDER WAY — AIRLOCK SEALED";
+                if (TradeState != null && TradeState.IsOnPad) return TacSimPadRule.LockReason;
             }
             if (ActiveStage == TacSimActiveStage.ShipInteriorWalk &&
                 (wi.kind == InteractableKind.SimulatorPodBoard ||
@@ -2068,7 +2079,24 @@ namespace TacSim.Core
             int step = tracked != null ? TacSimQuestJournal.GuidedStepNumber(tracked.Key) : 0;
             if (step <= 0 && Hud.QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
                 step = nextOffer.Step;
-            return step > 0 ? $"{step}/7" : string.Empty;
+            return TacSimQuestJournal.StepOf(step);
+        }
+
+        /// <summary>The deck of the ship where the tracked quest goes on.</summary>
+        private bool TryGetQuestCompartment(out string deck)
+        {
+            deck = string.Empty;
+            bool dockingActive = SpaceStage != null && SpaceStage.IsDockingActive;
+            bool hullWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
+            bool underWay = TradeState != null && TradeState.IsVoyageUnderWay;
+            bool settledPad = TradeState != null && TradeState.IsOnPad;
+            string dockedPortSlug = (_hullIsDocked && !settledPad && !dockingActive && !hullWrecked && !underWay)
+                ? (NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.Port)
+                   ?? NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.PortEntry)
+                   ?? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint))
+                : null;
+            return !dockingActive && !hullWrecked && Hud?.QuestJournal != null &&
+                   Hud.QuestJournal.TryGetActiveShipTargetCompartment(dockedPortSlug, out deck, settledPad: settledPad);
         }
 
         private void SyncStationQuestBreadcrumb(string targetRoomEntry)
@@ -2086,20 +2114,9 @@ namespace TacSim.Core
             }
             if (_isAboardShip)
             {
-                bool dockingActive = SpaceStage != null && SpaceStage.IsDockingActive;
-                bool hullWrecked = SpaceStage != null && SpaceStage.IsHullWrecked;
-                bool underWay = TradeState != null && TradeState.IsVoyageUnderWay;
-                bool settledPad = _lastRoomView?.TacSim?.SettledPad == true;
-                string dockedPortSlug = (_hullIsDocked && !settledPad && !dockingActive && !hullWrecked && !underWay)
-                    ? (NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.Port)
-                       ?? NormalizeCorridorPortSlug(_lastRoomView?.TacSim?.PortEntry)
-                       ?? NormalizeCorridorPortSlug(TradeState?.AboardDockedPortHint))
-                    : null;
-                if (dockingActive || hullWrecked ||
-                    (Player != null && Player.IsSeatedAtHelm) ||
+                if ((Player != null && Player.IsSeatedAtHelm) ||
                     ShipInterior == null ||
-                    Hud.QuestJournal == null ||
-                    !Hud.QuestJournal.TryGetActiveShipTargetCompartment(dockedPortSlug, out string shipTarget, settledPad: settledPad))
+                    !TryGetQuestCompartment(out string shipTarget))
                 {
                     Hud.Minimap?.SetQuestShipCompartment(string.Empty, stepTag, recoverRigFirst, oreHoldReady);
                     Hud.SetQuestExitBreadcrumb(string.Empty, string.Empty, 0);
@@ -2190,6 +2207,7 @@ namespace TacSim.Core
                     Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var miningStatus))
                 {
                     SurfaceStage.SetQuestMiningTarget(miningStatus.TargetOreSlug, miningStatus.RecommendedFamily);
+                    if (SurfaceStage.QuestReadings() == null) AskQuestReadings();
                 }
                 else
                 {
@@ -3580,6 +3598,11 @@ namespace TacSim.Core
                 case InteractableKind.AirlockDisembark:
                     {
                         string blockReason = ResolveWorldInteractableBlockReason(wi);
+                        if (blockReason == TacSimPadRule.LockReason)
+                        {
+                            ShowSealedLock();
+                            break;
+                        }
                         if (!string.IsNullOrEmpty(blockReason))
                         {
                             Hud?.FloatingCallouts?.ShowCallout(blockReason, new Color(1f, 0.36f, 0.28f, 1f), 1.6f);
@@ -3632,8 +3655,19 @@ namespace TacSim.Core
                                     retPortLabel = TacSimQuestJournal.FormatPortDisplayName(retPortId);
                                 }
                             }
-                            bayQuestBanner = FormatVehicleBayQuestBannerMarkup(bayMining, holdOre, retPortId, retPortLabel, stepNo) + "\n\n";
-                            if (bayMining.MineDone)
+                            bayQuestBanner = FormatVehicleBayQuestBannerMarkup(bayMining, holdOre, retPortId, retPortLabel, stepNo, Hud.QuestJournal.PrepLine(bayMining)) + "\n\n";
+                            if (Hud.QuestJournal.TryGetPadAct(out var padAct))
+                            {
+                                string padCmd = padAct.AtHelm ? "action:goto_bridge" : padAct.Command;
+                                if (padAct.Command.Length > 0)
+                                    bayActions.Add(($"[Q] {padAct.Label} ({padAct.Command})", () =>
+                                    {
+                                        Hud.CloseDetailModal(cancelServerRequest: false);
+                                        ExecutePlayerCommand(padCmd);
+                                    }));
+                                bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
+                            }
+                            else if (bayMining.MineDone)
                             {
                                 bool oreStowed = holdOre > 0 || !bayMining.RecoverRig;
                                 if (oreStowed)
@@ -3678,26 +3712,28 @@ namespace TacSim.Core
                             }
                             else
                             {
-                                if (TryGetNextSurfaceMiningAction(bayMining, out string nextSurfLabel, out string nextSurfCmd))
-                                {
-                                    string capSurfCmd = nextSurfCmd;
-                                    bayActions.Add((nextSurfLabel, () => ExecutePlayerCommand(capSurfCmd)));
-                                }
-                                if (!bayMining.ScanDone)
-                                {
-                                    bayActions.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
-                                    bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
-                                }
+                                if (Hud.QuestJournal.TryGetStowageAwareSuggestedCommand(trackedBay, out string nextLabel, out string nextCmd))
+                                    bayActions.Add(($"[Q] {nextLabel} ({nextCmd})", () => ExecutePlayerCommand(nextCmd)));
+                                bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                             }
                         }
-                        bayActions.Add(("Launch Down Stern Ramp", () => ExecutePlayerCommand("surface:launch")));
-                        if (!hasBayQuest || bayMining.ScanDone)
+                        // The rig drives out only onto a pad, and a license and a lease are for a station.
+                        bool bayOnPad = TradeState != null && TradeState.IsOnPad;
+                        if (bayOnPad)
+                        {
+                            if (!TradeState.Rigs.NoneAboard) bayActions.Add(("Launch Down Stern Ramp", () => ExecutePlayerCommand("surface:launch")));
+                        }
+                        else if (TradeState == null || !TradeState.IsAwayOrCleared)
+                        {
                             bayActions.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
-                        bayActions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
+                            bayActions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
+                        }
                         bayActions.Add(("Return to Hold", () => ExecutePlayerCommand("+tv/bay out")));
                         Hud.ShowDetailModal(
                             "DRAY-P VEHICLE BAY — PROSPECTOR RIG CRADLE",
-                            $"{bayQuestBanner}Launch your tracked prospecting rig down the stern ramp onto a planetary surface site (`Occator Rim`, `Rheasilvia`, `Ahuna Flank`):",
+                            bayQuestBanner + (bayOnPad
+                                ? $"You are on the pad at <b>{MushProtocol.EscapeUnityRichText(TradeState.ShipPortName)}</b>. Launch your prospecting rig down the stern ramp:"
+                                : "Your prospecting rig drives down the stern ramp at a landing site (`Occator Rim`, `Rheasilvia`, `Ahuna Flank`)."),
                             bayActions);
                     }
                     break;
@@ -4066,6 +4102,8 @@ namespace TacSim.Core
                     bool hasPreMineQuest = Hud?.QuestJournal != null &&
                         Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var qMining) &&
                         !qMining.MineDone;
+                    if (Hud?.QuestJournal != null)
+                        hasPreMineQuest |= Hud.QuestJournal.Wants(TacSimQuestJournal.LicenseStep) || Hud.QuestJournal.Wants(TacSimQuestJournal.RigStep);
                     if (ShouldShowRosalindProspectorPrep(name, hasPreMineQuest, ShipInterior?.LoadedUnitId))
                     {
                         topics.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
@@ -4149,48 +4187,18 @@ namespace TacSim.Core
                    loadedShipUnitId.IndexOf("dray_p", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        public static bool TryGetNextSurfaceMiningAction(
-            QuestSurfaceMiningStatus mining,
-            out string label,
-            out string command)
-        {
-            if (!mining.ScanDone)
-            {
-                label = "[Q] Scan Site (+tv/1 scan go)";
-                command = "+tv/1 scan go";
-                return true;
-            }
-            if (!mining.SoundDone)
-            {
-                label = "[Q] Sound Pocket (+tv/1 sound go)";
-                command = "+tv/1 sound go";
-                return true;
-            }
-            if (!mining.MineDone)
-            {
-                string oreName = string.IsNullOrWhiteSpace(mining.TargetOreSlug)
-                    ? "Ore"
-                    : mining.TargetOreSlug.Replace('_', ' ');
-                label = $"[Q] Mine {oreName} (+tv/1 mine go)";
-                command = "+tv/1 mine go";
-                return true;
-            }
-            label = $"[Q] Recover Rig ({TacSimRecoverRig.Command})";
-            command = TacSimRecoverRig.Command;
-            return true;
-        }
-
         public static string FormatVehicleBayQuestBannerMarkup(
             QuestSurfaceMiningStatus mining,
             int holdOreQty = -1,
             string returnPortId = null,
             string returnPortLabel = null,
-            int guidedStep = 0)
+            int guidedStep = 0,
+            string prepLine = null)
         {
             string scanMark = mining.ScanDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string soundMark = mining.SoundDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string mineMark = mining.MineDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
-            string stepTag = guidedStep > 0 ? $" [Step {guidedStep}/7]" : string.Empty;
+            string stepTag = TacSimQuestJournal.StepSuffix(guidedStep);
             bool needsRigRecovery = mining.RecoverRig && holdOreQty == 0;
             bool oreHoldReady = mining.MineDone && holdOreQty > 0;
             string headerTag;
@@ -4212,7 +4220,7 @@ namespace TacSim.Core
             return $"{headerTag}\n" +
                    $"{scanMark} Scan Site   {soundMark} Sound Pocket   {mineMark} Mine {MushProtocol.EscapeUnityRichText(mining.TargetOreSlug)}" +
                    $"{holdLine}{returnLine}\n" +
-                   $"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(mining.FormatPrepHintLine())}</color>";
+                   $"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(prepLine ?? mining.FormatPrepHintLine())}</color>";
         }
 
         public static string FormatRefitHoldCheckMarkup(QuestRefitHoldReadiness refit)
@@ -4230,7 +4238,7 @@ namespace TacSim.Core
             if (active == null || (!active.CanFinishNow && !active.ReadyToFinish))
                 return string.Empty;
             int step = TacSimQuestJournal.GuidedStepNumber(active.Key);
-            string stepTag = step > 0 ? $" [Step {step}/7]" : string.Empty;
+            string stepTag = TacSimQuestJournal.StepSuffix(step);
             string safeTitle = MushProtocol.EscapeUnityRichText(active.Title);
             if (needsRigRecovery)
             {
@@ -4245,6 +4253,33 @@ namespace TacSim.Core
                 ? string.Empty
                 : $" ({MushProtocol.EscapeUnityRichText(active.NextRoomName)})";
             return $"<color=#FFDD44><b>[QUEST READY]{stepTag} {safeTitle}</b></color> — Return to <b>{safeNpc}</b>{roomPart}\n\n";
+        }
+
+        /// <summary>The lock on a landing pad opens for nobody. It says where the work is instead.</summary>
+        private void ShowSealedLock()
+        {
+            bool hasBay = Hud.ShipHasBay();
+            void Go(string where)
+            {
+                Hud.CloseDetailModal(cancelServerRequest: false);
+                ExecutePlayerCommand(where);
+            }
+            var ways = new List<(string, Action)>();
+            if (hasBay) ways.Add(("Go to Vehicle Bay", () => Go("action:goto_bay")));
+            ways.Add(("Go to Bridge", () => Go("action:goto_bridge")));
+            Hud.ShowDetailModal(TacSimPadRule.LockTitle, MushProtocol.EscapeUnityRichText(TacSimPadRule.LockLine(TradeState.ShipPortName, hasBay)), ways);
+        }
+
+        /// <summary>The license and the lease before a flight to a landing site. Each of the two buttons asks for a second press.</summary>
+        private void ShowFitOut()
+        {
+            var actions = new List<(string, Action)> { (TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()) };
+            if (TradeState?.IsBayEmpty == true || Hud.QuestJournal?.Wants(TacSimQuestJournal.RigStep) == true)
+                actions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
+            Hud.ShowDetailModal(
+                "PROSPECTING LICENSE & RIG LEASE",
+                "You need both to work a landing site. A license can be bought anywhere. A rig is leased in the Exchange Hall, into the bay of your docked ship.",
+                actions);
         }
 
         private void ShowCoopEnrolPrompt()
@@ -4875,6 +4910,12 @@ namespace TacSim.Core
                 Hud?.CoopOffer.Press();
                 return;
             }
+            if (cmd == TacSimQuestJournal.OpenFitOut)
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                ShowFitOut();
+                return;
+            }
             if (cmd == "ui:open_coop_enrol")
             {
                 if (Audio != null) Audio.PlayUiClick();
@@ -5156,9 +5197,10 @@ namespace TacSim.Core
                     return;
                 }
             }
-            if (cmd == "action:goto_bridge")
+            if (cmd == "action:goto_bridge" || cmd == "action:goto_bay")
             {
-                PlotShipWayfinderRoute("bridge", autoWalk: true);
+                if (cmd == "action:goto_bay" && Player != null && Player.IsSeatedAtHelm) StandFromHelm();
+                PlotShipWayfinderRoute(cmd == "action:goto_bay" ? "bay" : "bridge", autoWalk: true);
                 return;
             }
             if (cmd == "action:undock_selected")
@@ -5196,6 +5238,8 @@ namespace TacSim.Core
                 if (wsReadyForAutoLeave &&
                     _isAboardShip &&
                     _hullIsDocked &&
+                    // On a pad she stays shut, and the server says so.
+                    !TradeState.IsOnPad &&
                     ShipInterior != null &&
                     !string.IsNullOrEmpty(_serverShipCompartment) &&
                     !string.Equals(_serverShipCompartment, "airlock", StringComparison.OrdinalIgnoreCase))
@@ -5363,6 +5407,7 @@ namespace TacSim.Core
             if (!_isAboardShip) return;
             bool launched = allowCinematic && wasDocked && !_hullIsDocked && TradeState?.BerthState != "elsewhere";
             bool arrived = !wasDocked && _hullIsDocked;
+            if (wasDocked && !_hullIsDocked) SurfaceStage?.ForgetSite();
 
             if (launched)
             {
@@ -5415,7 +5460,7 @@ namespace TacSim.Core
                 _arrivalTimeUntold = false;
                 SpaceStage?.EndFlight();
                 Hud?.Overlays?.ClearSpaceCombatTally();
-                SpaceStage?.SetOrbitalTransitCruise(false, string.Empty, 0f);
+                SpaceStage?.SetOrbitalTransitCruise(false, TradeState?.ShipDockedPort, 0f);
                 ShipInterior?.ApplyVoyageTransitToHolotank(false, string.Empty, string.Empty, 0f);
                 if (CameraRig != null)
                     CameraRig.AmbientOrbitalDriftEnabled = false;
@@ -5520,12 +5565,14 @@ namespace TacSim.Core
             }
             if (rv != null && Hud?.QuestJournal != null)
             {
-                Hud.QuestJournal.ObserveRoom(rv.Id);
+                Hud.QuestJournal.ObserveRoom(rv.Id, rv.Atlas?.Entry);
+                Hud.QuestJournal.ObserveRoomRigs(rv.TacSim?.Rigs);
                 StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
             }
             _nextMoveStepAllowedAt = Time.time + 0.22f;
             SyncRoomNpcAddressChips(rv);
 
+            if (rv.IcTime != null) _icRead = (rv.IcTime.Unix, Time.unscaledTime);
             if (rv.IcTime != null)
                 _currentClockStr = Marked($"{rv.IcTime.Hour:D2}:{rv.IcTime.Minute:D2} IC", rv.IcTime.TimeOfDay);
 
@@ -6309,6 +6356,9 @@ namespace TacSim.Core
 
             // What another person wrote stays off the walls: it can be a letter.
             if (playerText) return;
+            // The answer to each order of a rig begins so. No `tv.status` says that a scan or a sounding has begun, and the map does.
+            // That answer can come before the act is on the map. `Done.` comes after.
+            if (plainLine != null && (plainLine.StartsWith("Rig ", StringComparison.Ordinal) || plainLine == "Done.")) AskQuestReadings();
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
         }
@@ -6387,6 +6437,11 @@ namespace TacSim.Core
                 }
             }
         }
+
+        /// <summary>The clock of the game as the last room told it, and when that was.</summary>
+        private (long Unix, float At)? _icRead;
+
+        private double? IcNow() => _icRead == null ? (double?)null : _icRead.Value.Unix + (Time.unscaledTime - _icRead.Value.At) * TacSimVoidOffer.IcRate;
 
         private void AskQuests()
         {
@@ -6566,8 +6621,11 @@ namespace TacSim.Core
                         if (rigActiveOnGround)
                             SendSiteMapPull(SurfaceStage != null ? SurfaceStage.ActiveOreFamily : "volatiles");
                     }
+                    if (SurfaceStage != null && (!SurfaceStage.RigOnGround || SurfaceStage.ActiveOreFamily != SurfaceStage.QuestTargetFamily)) AskQuestReadings();
                     break;
                 case "site.map":
+                    if (data != null && data.IsObject) Hud?.QuestJournal?.ObserveSiteRigs(data);
+                    if (SurfaceStage != null && data != null && data.IsObject && SurfaceStage.TakeQuestReadings(data)) break;
                     if (SurfaceStage != null && data != null && data.IsObject && data["rows"].IsArray)
                     {
                         SurfaceStage.ApplySiteMapFrame(data);
@@ -6735,12 +6793,21 @@ namespace TacSim.Core
             }
         }
 
-        private void SendSiteMapPull(string family)
+        /// <summary>Asks what is read at this site of the ore of the quest, whichever ore the player looks at.</summary>
+        private void AskQuestReadings()
         {
-            if (_ws == null || !_ws.IsConnected) return;
+            if (TradeState == null || !TradeState.IsOnPad || SurfaceStage == null || SurfaceStage.QuestTargetFamily.Length == 0) return;
+            // The map is of the ground around a rig, so without one there is none.
+            var slots = TradeState.Rigs.Rigs.Select(rig => rig.Slot).ToList();
+            if (slots.Count > 0) SendSiteMapPull(SurfaceStage.QuestTargetFamily, slots.Contains(SurfaceStage.AddressedRigSlot) ? SurfaceStage.AddressedRigSlot : slots[0]);
+        }
+
+        private void SendSiteMapPull(string family, int? rig = null)
+        {
+            if (_ws == null || !_ws.HasAdvertisedPanel("site.map")) return;
             var q = JsonNode.NewObject();
             q["view"] = JsonNode.FromString("drive");
-            q["rig"] = JsonNode.FromLong(SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1);
+            q["rig"] = JsonNode.FromLong(rig ?? (SurfaceStage != null ? SurfaceStage.AddressedRigSlot : 1));
             if (!string.IsNullOrEmpty(family))
                 q["family"] = JsonNode.FromString(family);
             _ws.SendPanelSubscribe("site.map", q);

@@ -3,6 +3,7 @@
 
 use serde_json::Map;
 
+use super::super::pad::ShipAt;
 use super::super::port_feeds::PortSections;
 use super::super::voyage_strip::{BerthState, ShipPlace};
 use super::*;
@@ -24,6 +25,17 @@ impl PortWalkState {
     #[must_use]
     pub fn is_flying(&self) -> bool {
         self.aboard_ship && !self.docked
+    }
+
+    /// Where the ship lies that the player is aboard, and `None` ashore.
+    #[must_use]
+    pub fn ship_at(&self) -> Option<ShipAt> {
+        let at = match (self.docked, self.settled_pad) {
+            (_, true) => ShipAt::Pad,
+            (true, false) => ShipAt::Station,
+            (false, false) => ShipAt::Way,
+        };
+        self.aboard_ship.then_some(at)
     }
 
     /// Aboard, the ship is asked for on each hint, whatever is on the screen.

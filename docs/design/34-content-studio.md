@@ -324,7 +324,7 @@ The **Port / Station selector** is hydrated from `tacsim.lane.ceres_phobos` (v15
   - If staff attach a quest to a station NPC whose profile lacks `"quest"` in `interfaces`, a warning pill offers a one-click patch to that NPC's card in `cast/<station>.json`.
 - **Checkpoint Editor (1..8 Checkpoints, `MAX_CHECKPOINTS = 8`)**:
   - **Live Room & Detail Picker**: Picking `room_pack` + `room_entry` populates the `detail` dropdown with that room's `details` keywords and verifies against the live world's `atlas:detail:<kw>` attribute on `Check`.
-  - **All 8 `SourceObjective` Forms**:
+  - **Every `SourceObjective` Form**:
     - `observation` (default when `objective` is omitted in JSON; requires non-empty `detail` ≤ 128 B)
     - `coop_enrolment`
     - `survey_commission`
@@ -333,6 +333,10 @@ The **Port / Station selector** is hydrated from `tacsim.lane.ceres_phobos` (v15
     - `contact { npc_pack, npc }`
     - `paid_passage { npc_pack, npc, origin, destination }`
     - `survey { mode: "scan" | "sound" }`
+    - `market_purchase { market, commodity, quantity }` and `market_sale { market, commodity, quantity }`
+    - `ship_refit { unit }`
+    - `surface_mine { commodity, quantity }`
+    - `prospecting_license` and `rig_aboard`, which take no other field
 
 ---
 

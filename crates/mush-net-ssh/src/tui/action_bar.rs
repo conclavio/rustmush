@@ -11,6 +11,7 @@ use ratatui::text::{Line, Span};
 use serde_json::Value;
 
 use super::fit::cut;
+use super::pad::PadStep;
 use super::port_walk::PortDrawerKind;
 
 /// The five unified gameplay contexts shared across TUI, Web, and Unity.
@@ -114,6 +115,10 @@ pub struct ActionBarInput<'a> {
     pub dest_port: &'a str,
     pub dest_label: &'a str,
     pub rig_slot: u8,
+    /// The ship stands on the pad of a landing site, where nobody steps out.
+    pub on_pad: bool,
+    /// The next act of the mining quest there.
+    pub pad: Option<&'a PadStep>,
     pub under_way: bool,
     pub needs_rig_recovery: bool,
     pub ore_stowed: bool,
@@ -252,6 +257,17 @@ impl ContextActionBar {
     #[must_use]
     pub fn build(input: &ActionBarInput<'_>) -> Option<Self> {
         let context = input.context?;
+        let mut input = input.clone();
+        if input.on_pad {
+            // There is no market, and the rule of the pad says what the quest wants.
+            input.low_supplies = false;
+            input.has_local_payday = false;
+        }
+        if input.pad.is_some() {
+            input.needs_rig_recovery = false;
+            input.quest_mining_step = None;
+        }
+        let input = &input;
         let dest = if input.dest_port.trim().is_empty() {
             "stickney"
         } else {
@@ -279,7 +295,7 @@ impl ContextActionBar {
             }
         }
 
-        let slots = match context {
+        let mut slots = match context {
             ActionBarContext::StationWalk => vec![
                 slot(
                     1,
@@ -931,6 +947,26 @@ impl ContextActionBar {
                 ),
             ],
         };
+        if input.on_pad && context != ActionBarContext::GroundCombat {
+            if context == ActionBarContext::ShipDeck {
+                for it in &mut slots {
+                    let plain = ActionSlotTone::Default;
+                    if it.slot == 7 {
+                        let enter = ActionSlotCommand::Prefill("+tv/bay in".to_owned());
+                        *it = slot(7, "Rig Bay", plain, enter);
+                    } else if it.label == "Rig Bay" {
+                        let status = ActionSlotCommand::Prefill("+tv".to_owned());
+                        *it = slot(it.slot, "Rigs", plain, status);
+                    }
+                }
+            }
+            if let Some(pad) = input.pad
+                && let Some(command) = &pad.command
+            {
+                let act = ActionSlotCommand::Prefill(command.clone());
+                slots[0] = slot(1, pad.label.as_str(), ActionSlotTone::Quest, act);
+            }
+        }
 
         Some(Self {
             context,

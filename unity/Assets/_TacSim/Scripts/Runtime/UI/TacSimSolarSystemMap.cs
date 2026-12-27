@@ -252,7 +252,7 @@ namespace TacSim.UI
             CreateButton(toolbar.transform, "ZOOM +", new Color(0.14f, 0.26f, 0.38f), () => AdjustZoom(+0.25f));
             CreateButton(toolbar.transform, "RESET", new Color(0.22f, 0.26f, 0.34f), ResetView);
 
-            // Dedicated quick-jump row so longer quest/ground labels (`GROUND [G]: CARBON`, `QUEST [3/7]: STICKNEY`) never wrap or clip.
+            // Dedicated quick-jump row so longer quest/ground labels (`GROUND [G]: CARBON`, `QUEST [4/8]: AHUNA`) never wrap or clip.
             var quickBar = CreatePanel(leftPane.transform, "OrreryQuickBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -68f), new Vector2(-8f, -40f), Color.clear);
             var qbHlg = quickBar.AddComponent<HorizontalLayoutGroup>();
             qbHlg.spacing = 6f;
@@ -440,7 +440,7 @@ namespace TacSim.UI
             _boundSpaceStage != null && (_boundSpaceStage.IsHullWrecked || _boundSpaceStage.IsDockingActive);
 
         private bool IsAshoreBlocked() =>
-            IsPlanBlocked() || (_boundTradeState != null && _boundTradeState.HasActiveVoyage);
+            IsPlanBlocked() || (_boundTradeState != null && (_boundTradeState.HasActiveVoyage || _boundTradeState.IsOnPad));
 
         private bool IsDepartureBlocked(out string label)
         {
@@ -554,7 +554,7 @@ namespace TacSim.UI
                 {
                     if (_needsRigRecovery)
                     {
-                        _questFocusBtnLbl.text = stepNo > 0 ? $"RECOVER RIG [{stepNo}/7]" : "RECOVER RIG";
+                        _questFocusBtnLbl.text = stepNo > 0 ? $"RECOVER RIG [{TacSimQuestJournal.StepOf(stepNo)}]" : "RECOVER RIG";
                     }
                     else
                     {
@@ -562,7 +562,7 @@ namespace TacSim.UI
                             ? "ARRIVED"
                             : (_oreHoldReady ? "RETURN" : "QUEST");
                         _questFocusBtnLbl.text = stepNo > 0
-                            ? $"{prefix} [{stepNo}/7]: {hint.PortId.ToUpperInvariant()}"
+                            ? $"{prefix} [{TacSimQuestJournal.StepOf(stepNo)}]: {hint.PortId.ToUpperInvariant()}"
                             : $"{prefix}: {hint.PortId.ToUpperInvariant()}";
                     }
                 }
@@ -1312,7 +1312,7 @@ namespace TacSim.UI
                 : CurrentFrame.FindRouteForBodyOrPort(body?.Id);
             string questHeader = string.Empty;
             int stepNo = TacSimQuestJournal.GuidedStepNumber(_questJournal?.GetTrackedActiveQuest()?.Key);
-            string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+            string stepTag = TacSimQuestJournal.StepSuffix(stepNo);
             if (_needsRigRecovery && !string.IsNullOrEmpty(QuestDestinationPortLabel))
             {
                 questHeader = $"<color=#FF7766><b>[RECOVER RIG FIRST] Stow mined ore ({TacSimRecoverRig.Command}) before returning to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
@@ -1350,7 +1350,7 @@ namespace TacSim.UI
                             _questJournal.TryGetSailingPreflightReadiness(_boundTradeState, out mapPf);
                         bool missingMinedOre = hasMapPf && !mapPf.CargoOk && !mapPf.CargoNeedsBuy;
                         bool buyCargoMissing = hasMapPf && !mapPf.CargoOk && mapPf.CargoNeedsBuy;
-                        bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(vantagePort) ||
+                        bool isSurfacePad = (_boundTradeState != null && _boundTradeState.IsOnPad) || TacSimQuestJournal.IsSurfaceLandingPadPort(vantagePort) ||
                             TacSimQuestJournal.IsSurfaceLandingPadPort(_boundTradeState?.ActiveVenue);
                         if (missingMinedOre && !hasRestock)
                         {
@@ -1396,43 +1396,7 @@ namespace TacSim.UI
                 _questJournal.TryGetActiveSurfaceMiningStatus(out var solarMine) &&
                 !solarMine.MineDone)
             {
-                var trackedQ = _questJournal.GetTrackedActiveQuest();
-                string vantagePort = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
-                    ? CurrentFrame.Vantage.Port
-                    : CurrentFrame?.Vantage?.Body;
-                if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
-                {
-                    bool pfStocked = _boundTradeState.TankTonnes > 0 && _boundTradeState.StoresCrewDays > 0 && !_boundTradeState.Passages.To("commons").IsShort;
-                    questHeader += $"<b>{MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b>: {TacSimQuestJournal.DepartureMarkup(_boundTradeState, "commons")}\n";
-                    if (!pfStocked && trackedQ != null)
-                    {
-                        bool aboardBlocked = IsAshoreBlocked();
-                        bool isAboardDocked = !aboardBlocked && !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
-                        QuestTradeNeed restockNeed = default;
-                        bool hasRestock = !aboardBlocked && _questJournal.TryGetOriginPortRestockNeed(trackedQ, out restockNeed, vantagePort);
-                        if (aboardBlocked)
-                        {
-                            string blockNote = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked
-                                ? "Hull wrecked — drive offline."
-                                : (_boundSpaceStage != null && _boundSpaceStage.IsDockingActive
-                                    ? "6-DOF docking active — complete or abort dock first."
-                                    : "Voyage under way — dock first to restock.");
-                            questHeader += $"<color=#FF9977>{blockNote}</color>\n";
-                        }
-                        else if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
-                        {
-                            questHeader += $"<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b>.</color>\n";
-                        }
-                        else if (isAboardDocked)
-                        {
-                            questHeader += "<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock before undocking.</color>\n";
-                        }
-                        else if (hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
-                        {
-                            questHeader += $"<color=#FFD166>Restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b> (<b>+market/list</b>).</color>\n";
-                        }
-                    }
-                }
+                questHeader += $"<b>{MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b>: <color=#77DDFF>{MushProtocol.EscapeUnityRichText(_questJournal.PrepLine(solarMine))}</color>\n";
             }
             // Wave 177: Real wall-clock ETA, live ship fuel/stores readiness, and destination cargo payout
             string liveRouteBlock = string.Empty;

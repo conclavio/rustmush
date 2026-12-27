@@ -112,10 +112,12 @@ const TIER_TOKEN_CAPS: Record<string, number> = {
 
 const OBJECTIVE_MINUTES: Record<string, number> = {
   observation: 1.5,
+  prospecting_license: 1.5,
   contact: 2.0,
   coop_enrolment: 2.5,
   market_purchase: 2.5,
   market_sale: 2.5,
+  rig_aboard: 2.5,
   ship_refit: 3.0,
   trade: 3.5,
   passenger: 4.5,
@@ -792,6 +794,7 @@ function classifyObjectiveActivity(kind: string): QuestActivityBucket {
     case "survey":
     case "survey_commission":
     case "surface_mine":
+    case "rig_aboard":
       return "exploration";
     case "ship_refit":
       return "combat_ops";

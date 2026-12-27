@@ -291,7 +291,7 @@ describe("pack-cloner", () => {
     const id = chain.manifest.id as string;
     const linksOf = (doc: unknown) =>
       strings(doc).filter(([field, value]) => field === "quest" && value.includes("/")).map(([, value]) => value);
-    expect(linksOf(chain)).toHaveLength(6);
+    expect(linksOf(chain)).toHaveLength(7);
     const batch = cloneVariantFamilyBatch(chain, id, rel, parseVariantFamilySpecs("east, west")).combinedWizardResult!;
     const clones = [
       cloneWithFreshEntryIds(chain, id, rel, "outpost").result.primary,
@@ -301,7 +301,7 @@ describe("pack-cloner", () => {
     expect(clones).toHaveLength(3);
     for (const clone of clones) {
       const entries = Object.keys((clone.doc as typeof chain).entries);
-      expect(linksOf(clone.doc)).toHaveLength(6);
+      expect(linksOf(clone.doc)).toHaveLength(7);
       for (const link of linksOf(clone.doc)) {
         const [pack, entry] = link.split("/");
         expect(pack).toBe(clone.id);

@@ -2222,7 +2222,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       title: "Talk to Maren Halvorsen",
       subtitle: "Steward",
     });
-    // Guided tour keys append [Step n/7] across available, turn_in, and in_progress prompts
+    // Guided tour keys append [Step n/8] across available, turn_in, and in_progress prompts
     expect(
       formatActorInteractPrompt("Maren Halvorsen", true, "Steward", {
         npcId: "#42",
@@ -2232,7 +2232,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         questTitle: "First Papers at the Registry",
       }),
     ).toEqual({
-      title: "[!] Maren Halvorsen — Quest Available [Step 1/7]",
+      title: "[!] Maren Halvorsen — Quest Available [Step 1/8]",
       subtitle: "Offer: First Papers at the Registry",
     });
     expect(
@@ -2244,7 +2244,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         questTitle: "First Papers at the Registry",
       }),
     ).toEqual({
-      title: "[?] Ilse Oduya-Brandt — Turn In Quest [Step 1/7]",
+      title: "[?] Ilse Oduya-Brandt — Turn In Quest [Step 1/8]",
       subtitle: "Complete: First Papers at the Registry",
     });
     expect(
@@ -2256,7 +2256,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         questTitle: "Stock the Locker and Tanks",
       }),
     ).toEqual({
-      title: "[?] Talk to Ilse Oduya-Brandt [Step 5/7]",
+      title: "[?] Talk to Ilse Oduya-Brandt [Step 6/8]",
       subtitle: "Active quest: Stock the Locker and Tanks",
     });
     expect(
@@ -2268,7 +2268,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         questTitle: "Scan, Sound, and Mine a Landing Site",
       }),
     ).toEqual({
-      title: "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 3/7]",
+      title: "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 4/8]",
       subtitle: "Recover rig (+tv/1 recover go) before turning in: Scan, Sound, and Mine a Landing Site",
     });
 
@@ -2322,7 +2322,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     expect(stage.getSpawnedActorQuestMarkerForTest("#42")?.marker).toBe("available");
     expect(stage.getSpawnedActorInteractableForTest("#42")?.title).toBe(
-      "[!] Maren Halvorsen — Quest Available [Step 1/7]",
+      "[!] Maren Halvorsen — Quest Available [Step 1/8]",
     );
     expect(stage.getSpawnedActorInteractableForTest("#42")?.npcMeta?.questMarker?.symbol).toBe("!");
 
@@ -2353,7 +2353,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     expect(stage.getSpawnedActorQuestMarkerForTest("#42")?.marker).toBe("turn_in");
     expect(stage.getSpawnedActorInteractableForTest("#42")?.title).toBe(
-      "[?] Maren Halvorsen — Turn In Quest [Step 1/7]",
+      "[?] Maren Halvorsen — Turn In Quest [Step 1/8]",
     );
 
     // Clearing markers reverts NPC prompt cleanly
@@ -2879,7 +2879,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.quests.applyFrame({
       schema: 1,
       completed: [
-        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
       active: [],
       available: [],
@@ -2895,7 +2895,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(destChips[0]!);
     expect(sent).toContain("+ship/plan stickney");
 
-    // Step 3 surface mining active -> visor shows Ground Chart (CARBON) shortcut
+    // Surface mining at a station -> the landing site is the destination
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -2911,6 +2911,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       available: [],
       completed: [],
     });
+    await tick();
+    expect(screen.getAllByRole("button", { name: /\[QUEST\]\s+Dest: Freeport Commons/i }).length).toBeGreaterThanOrEqual(1);
+
+    // Under way there is none, and the visor shows the Ground Chart (CARBON) shortcut
+    app.quests.observeShip(true, { docked: false, settledPad: false, rigs: null });
     await tick();
     const mineChips = screen.getAllByRole("button", { name: /\[QUEST\]\s+Mine carbon_ore · Ground Chart/i });
     expect(mineChips.length).toBeGreaterThanOrEqual(1);
@@ -3041,7 +3046,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(turnInPill.textContent).toContain("?");
     expect(turnInPill.textContent).toContain("First Papers at the Registry");
 
-    // Between Steps 1 and 2 with no markers in room -> 3D HUD renders Next Guided (2/7) pill
+    // Between Steps 1 and 2 with no markers in room -> 3D HUD renders Next Guided (2/8) pill
     app.quests.applyMarks({ room_id: "#10", marks: [] });
     app.quests.applyFrame({
       schema: 1,
@@ -3057,7 +3062,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     await tick();
-    const nextPill = screen.getByRole("button", { name: /Next Guided \(2\/7\): Dray-P Refit/i });
+    const nextPill = screen.getByRole("button", { name: /Next Guided \(2\/8\): Dray-P Refit/i });
     expect(nextPill.textContent).toContain("Ilse Oduya-Brandt");
     await fireEvent.click(nextPill);
     expect(app.quests.logOpen).toBe(true);
@@ -3228,9 +3233,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(approachBanner.textContent).toContain("[QUEST DOCK]");
     expect(approachBanner.textContent).toContain("Stickney Yards");
     expect(approachBanner.textContent).toContain("Metals Down the Corridor");
-    expect(approachBanner.textContent).toContain("[Step 6/7]");
+    expect(approachBanner.textContent).toContain("[Step 7/8]");
 
-    // Post-mine Step 3 transitions Bridge Flight Visor & 60 Hz Docking Approach to Ceres Freeport [Step 3/7]
+    // Post-mine Step 3 transitions Bridge Flight Visor & 60 Hz Docking Approach to Ceres Freeport [Step 4/8]
     sock.deliver(
       {
         t: "panel",
@@ -3276,11 +3281,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const ceresDockBtn = screen.getByRole("button", { name: /\[Q\] 60 Hz Dock \(ceres\)/i });
     expect(ceresDockBtn.classList.contains("quest-dock")).toBe(true);
-    const ceresChips = screen.getAllByRole("button", { name: /\[QUEST\]\s+Dest: Ceres Freeport \[Step 3\/7\]/i });
+    const ceresChips = screen.getAllByRole("button", { name: /\[QUEST\]\s+Dest: Ceres Freeport \[Step 4\/8\]/i });
     expect(ceresChips.length).toBeGreaterThanOrEqual(2);
     const ceresApproach = screen.getByRole("status", { name: "quest docking approach" });
     expect(ceresApproach.textContent).toContain("Ceres Freeport");
-    expect(ceresApproach.textContent).toContain("[Step 3/7]");
+    expect(ceresApproach.textContent).toContain("[Step 4/8]");
 
     // Live stowage surfaces [RECOVER RIG FIRST] while 0t ore is stowed, flipping to [ORE HOLD READY] once recovered
     app.tacsim.trade.hullId = "#99";
@@ -3314,7 +3319,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("shows Step n/7 badge, ship deck compartment cue, extra room offer count, and off-port Sail cue in 3D HUD quest pill", async () => {
+  it("shows Step n/8 badge, ship deck compartment cue, extra room offer count, and off-port Sail cue in 3D HUD quest pill", async () => {
     let sock!: FakeSocket;
     const app = new GameApp({
       url: "ws://test/ws",
@@ -3346,7 +3351,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.ambient.docked = true;
     app.tacsim.ambient.port = "ceres";
 
-    // 1. Active Step 6 metals haul aboard ship in airlock -> shows Step 6/7 & Deck: Go to Bridge
+    // 1. Active Step 6 metals haul aboard ship in airlock -> shows Step 7/8 & Deck: Go to Bridge
     app.quests.applyFrame({
       schema: 1,
       active: [
@@ -3374,7 +3379,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
     const activePill = screen.getByRole("button", { name: /Metals Down the Corridor/i });
-    expect(activePill.textContent).toContain("[Step 6/7]");
+    expect(activePill.textContent).toContain("[Step 7/8]");
     expect(activePill.textContent).toContain("Deck: Go to Bridge");
 
     // 2. Idle in station room with multi-quest NPC marker -> appends (+2 more)
@@ -3407,17 +3412,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       active: [],
       available: [],
       completed: [
-        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
     });
     await tick();
-    const nextPill = screen.getByRole("button", { name: /Next Guided \(7\/7\): Return Load/i });
+    const nextPill = screen.getByRole("button", { name: /Next Guided \(8\/8\): Return Load/i });
     expect(nextPill.textContent).toContain("Sail: +ship/plan stickney");
     await fireEvent.click(nextPill);
     expect(app.quests.logOpen).toBe(true);
     expect(app.quests.logTab).toBe("completed");
 
-    // 4. All 7 Guided Tour steps complete -> renders Corridor Captain (7/7) mastery pill on 3D HUD
+    // 4. All 7 Guided Tour steps complete -> renders Corridor Captain (8/8) mastery pill on 3D HUD
     app.quests.closeModals();
     app.quests.applyFrame({
       schema: 1,
@@ -3434,7 +3439,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     await tick();
-    const masteredPill = screen.getByRole("button", { name: /Corridor Captain \(7\/7\)/i });
+    const masteredPill = screen.getByRole("button", { name: /Corridor Captain \(8\/8\)/i });
     expect(masteredPill.textContent).toContain("Guided Tour Complete");
     await fireEvent.click(masteredPill);
     expect(app.quests.logOpen).toBe(true);
@@ -3516,7 +3521,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
     expect(
-      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 6\/7\] · \[CARGO MISSING\]/i }).length,
+      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 7\/8\] · \[CARGO MISSING\]/i }).length,
     ).toBeGreaterThanOrEqual(2);
 
     app.tacsim.trade.stowage = {
@@ -3526,7 +3531,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     await tick();
     expect(
-      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 6\/7\] · \[READY TO LEAVE\]/i }).length,
+      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 7\/8\] · \[READY TO LEAVE\]/i }).length,
     ).toBeGreaterThanOrEqual(2);
 
     // 2. Arrived & docked at Stickney Yards -> switches to [QUEST ARRIVED] + clicks +ship/leave
@@ -3534,7 +3539,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.trade.hullPort = "stickney";
     await tick();
     const arrivedChips = screen.getAllByRole("button", {
-      name: /\[QUEST ARRIVED\]\s+At Stickney Yards · \+ship\/leave \[Step 6\/7\]/i,
+      name: /\[QUEST ARRIVED\]\s+At Stickney Yards · \+ship\/leave \[Step 7\/8\]/i,
     });
     expect(arrivedChips.length).toBeGreaterThanOrEqual(2);
     await fireEvent.click(arrivedChips[0]!);
@@ -3569,7 +3574,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     const recoverChips = screen.getAllByRole("button", {
-      name: /\[RECOVER RIG FIRST\]\s+Recover Rig \(\+tv\/1 recover go\) \[Step 3\/7\]/i,
+      name: /\[RECOVER RIG FIRST\]\s+Recover Rig \(\+tv\/1 recover go\) \[Step 4\/8\]/i,
     });
     expect(recoverChips.length).toBeGreaterThanOrEqual(2);
     for (const chip of recoverChips) {
@@ -3586,7 +3591,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     await tick();
     const readyChips = screen.getAllByRole("button", {
-      name: /\[ORE HOLD READY\]\s+Dest: Ceres Freeport \[Step 3\/7\]/i,
+      name: /\[ORE HOLD READY\]\s+Dest: Ceres Freeport \[Step 4\/8\]/i,
     });
     expect(readyChips.length).toBeGreaterThanOrEqual(2);
     for (const chip of readyChips) {
@@ -3666,7 +3671,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(pillOre.textContent).toContain("Deck: Go to Bridge");
     expect(pillOre.textContent).toContain("[ORE HOLD READY]");
 
-    // 3. Between steps aboard ship docked at Stickney on bridge -> Deck: Go to Airlock for Jonas (Step 7/7)
+    // 3. Between steps aboard ship docked at Stickney on bridge -> Deck: Go to Airlock for Jonas (Step 8/8)
     app.tacsim.serverShipCompartment = "bridge";
     app.tacsim.ambient = {
       ...decodeTacsimRoomAmbient(null),
@@ -3679,17 +3684,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       active: [],
       available: [],
       completed: [
-        ...GUIDED_TOUR_KEYS.slice(0, 6).map((key, i) => ({ key, title: `S${i + 1}` })),
+        ...GUIDED_TOUR_KEYS.slice(0, 7).map((key, i) => ({ key, title: `S${i + 1}` })),
       ],
     });
     await tick();
     const pillNext = deck.container.querySelector(".quest-hud-pill") as HTMLButtonElement;
-    expect(pillNext.textContent).toContain("Next Guided (7/7)");
+    expect(pillNext.textContent).toContain("Next Guided (8/8)");
     expect(pillNext.textContent).toContain("Deck: Go to Airlock");
 
     // 4. Focused 3D interact-banner sets data-quest-prompt="recover" for Recover Rig First prompts
     app.tacsim.focusedPrompt = {
-      title: "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 3/7]",
+      title: "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 4/8]",
       subtitle: "Recover rig (+tv/1 recover go) before turning in: Scan, Sound, and Mine a Landing Site",
     };
     await tick();
@@ -3849,9 +3854,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       wantsMiningLaunch: true,
       needsOriginRestock: false,
       dockedAtStationPort: true,
+      planSite: { label: "Plan Freeport Commons", command: "+ship/plan commons" },
     });
     expect(bayDockedStocked[0]).toMatchObject({
-      label: "[Q] Plan: Freeport Commons",
+      label: "[Q] Plan Freeport Commons",
       action: "+ship/plan commons",
       tone: "ready",
     });
@@ -3933,6 +3939,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       available: [],
       completed: [],
     });
+    app.quests.observeShip(true, app.tacsim.ambient);
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
     await tick();
@@ -3953,14 +3960,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 10 };
     await tick();
     const stockedBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
-    expect(stockedBtn.textContent?.trim()).toBe("[Q] Plan: Freeport Commons");
+    expect(stockedBtn.textContent?.trim()).toBe("[Q] Plan Freeport Commons");
     expect(stockedBtn.getAttribute("data-tone")).toBe("ready");
 
-    // Settle on Freeport Commons pad -> flips to [Q] Launch Rig 1
-    app.tacsim.ambient = { ...app.tacsim.ambient, settledPad: true, port: "commons" };
+    // Settled on the pad of Freeport Commons -> the rule of the pad
+    app.tacsim.ambient = { ...app.tacsim.ambient, settledPad: true, port: "commons", rigs: [{ slot: 1, state: "bay" }] };
+    app.quests.observeShip(true, app.tacsim.ambient);
     await tick();
     const padBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
-    expect(padBtn.textContent?.trim()).toBe("[Q] Launch Rig 1");
+    expect(padBtn.textContent?.trim()).toBe("[Q] Launch and Scan");
     expect(padBtn.getAttribute("data-tone")).toBe("quest");
     deck.unmount();
   });

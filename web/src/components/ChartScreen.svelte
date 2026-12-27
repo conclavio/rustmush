@@ -42,6 +42,7 @@
     inferStationPortFromRoomEntry,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
+    tourStep,
   } from "$lib/stores/quests.svelte";
   import { passageFor, showPassages } from "$lib/tacsim/passage";
   import PassageCheck from "./PassageCheck.svelte";
@@ -124,7 +125,8 @@
       : { ...gate, label: "Under Way" };
   });
   const chartPlanBlocked = $derived(chartHullWrecked || chartDockingActive);
-  const chartAshoreBlocked = $derived(chartPlanBlocked || chartUnderWay);
+  const chartOnPad = $derived(Boolean(app.tacsim?.isAboardShip && app.tacsim?.ambient?.settledPad));
+  const chartAshoreBlocked = $derived(chartPlanBlocked || chartUnderWay || chartOnPad);
   const chartDepartBlock = $derived.by((): { label: string; reason: string } | null => {
     if (chartHullWrecked) {
       return { label: "Hull Wrecked", reason: "Hull wrecked — drive offline" };
@@ -156,18 +158,14 @@
   });
   const chartDest = $derived.by(() => {
     if (arrivedAtDest || needsRigRecovery) return null;
-    if (questDest) return questDest;
-    if (questMining && !questMining.mineDone && !app.tacsim?.ambient?.settledPad) {
-      return { questTitle: questMining.questTitle, portId: "commons", portLabel: portRef("commons")!.name };
-    }
-    return null;
+    return questDest;
   });
   // The passage of a ship that has left is no news, so nobody asks for it.
   const atBerth = $derived(!app.tacsim?.trade?.voyage && Boolean(liveStowage));
   const chartDestPort = $derived((atBerth && chartDest?.portId) || null);
   const chartPassage = $derived(passageFor(app.portFeeds, chartDestPort ? { to: chartDestPort } : null));
   const chartPreflight = $derived(
-    chartDest && departureCheck(chartDest, questDest ? (app.quests?.activeTradeNeed ?? null) : null, liveStowage, chartPassage),
+    chartDest && departureCheck(chartDest, questDest ? (app.quests?.activeTradeNeed ?? null) : null, liveStowage, chartPassage, app.quests?.rigs),
   );
   const chartCurrentPort = $derived(
     chart?.vantage.port ||
@@ -443,7 +441,7 @@
     const portId = r.venue || r.to;
     const destName = portRef(portId.toLowerCase())?.name ?? r.to;
     const passage = passageFor(app.portFeeds, drawerPort ? { to: drawerPort } : null);
-    const check = drawerPort ? departureCheck({ questTitle: "", portId, portLabel: destName }, null, liveStowage, passage) : null;
+    const check = drawerPort ? departureCheck({ questTitle: "", portId, portLabel: destName }, null, liveStowage, passage, app.quests?.rigs) : null;
     const fuelOk = (passage.tankShortT ?? 0) === 0;
     const storesOk = (passage.storesShortDays ?? 0) === 0;
     const turnaround =
@@ -528,7 +526,7 @@
           class:arrived={!needsRigRecovery && (arrivedAtDest || oreHoldReady)}
           class:recover={needsRigRecovery}
         >
-          {#if needsRigRecovery}[RECOVER RIG FIRST]{:else if arrivedAtDest}[QUEST ARRIVED]{:else if oreHoldReady}[ORE HOLD READY]{:else}[QUEST]{/if}{#if questStepNo !== null}{" "}Step {questStepNo}/7{/if}
+          {#if needsRigRecovery}[RECOVER RIG FIRST]{:else if arrivedAtDest}[QUEST ARRIVED]{:else if oreHoldReady}[ORE HOLD READY]{:else}[QUEST]{/if}{#if questStepNo !== null}{" "}Step {tourStep(questStepNo)}{/if}
         </span>
         {#if needsRigRecovery}
           <strong>Recover Rig First</strong>
@@ -566,7 +564,7 @@
               >
                 Turn In Now (?)
               </button>
-            {:else if app.tacsim?.isAboardShip && !chartHullWrecked && !chartDockingActive && !chartUnderWay}
+            {:else if app.tacsim?.isAboardShip && !chartAshoreBlocked}
               <button
                 type="button"
                 class="qarrived-btn"
@@ -584,7 +582,7 @@
               </button>
             {/if}
           {:else}
-            {#if questMining && !questMining.mineDone}
+            {#if questMining && !questMining.mineDone && !chartOnPad}
               <button type="button" class="qground-btn" onclick={openQuestGroundChart}>
                 Ground Chart ({questMining.recommendedFamily.toUpperCase()})
               </button>

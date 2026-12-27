@@ -36,6 +36,7 @@ pub mod keys;
 mod market;
 mod mind_registry;
 mod mind_workshop;
+pub mod pad;
 pub mod panels;
 mod passage;
 pub mod pixel;

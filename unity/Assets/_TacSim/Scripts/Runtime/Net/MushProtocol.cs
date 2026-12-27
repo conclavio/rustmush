@@ -158,6 +158,8 @@ namespace TacSim.Net
         public string RoomTemplateId; // "airlock" | "passage" | "bridge" | "crew" | "hold" | "engineering" | "bay"
         public bool Docked;
         public bool SettledPad;
+        /// <summary>By slot, and null when the room does not say: only who commands the ship is told.</summary>
+        public List<(int Slot, string State)> Rigs;
         public string Port;
         public string PortEntry;
         public int DockedCount;
@@ -238,6 +240,18 @@ namespace TacSim.Net
         public bool Checked;
         public bool LiveReady;
         public string DetailText = string.Empty;
+        /// <summary>What meets it, or null of a server that does not say.</summary>
+        public MushQuestObjective Objective;
+    }
+
+    /// <summary>What meets a step: its kind, and what that kind goes by.</summary>
+    public sealed class MushQuestObjective
+    {
+        public string Kind = string.Empty;
+        public string Commodity = string.Empty;
+        public int Quantity;
+        /// <summary>Of a survey: `scan` or `sound`.</summary>
+        public string Mode = string.Empty;
     }
 
     public sealed class MushActiveQuest
@@ -830,6 +844,7 @@ namespace TacSim.Net
                         RoomTemplateId = mode == "simulator" ? string.Empty : tac.Str("room", string.Empty),
                         Docked = tac.Bool("docked", false),
                         SettledPad = tac.Bool("settled_pad", false),
+                        Rigs = tac["rigs"].AsArray()?.ConvertAll(rig => (rig.Int("slot", 0), rig.Str("state", string.Empty))),
                         Port = tac.Str("port", string.Empty),
                         PortEntry = tac.Str("port_entry", string.Empty),
                         DockedCount = tac.Int("docked_count", 0),
@@ -1077,7 +1092,14 @@ namespace TacSim.Net
                     RoomName = o.Str("room_name", string.Empty),
                     Checked = o.Bool("checked", false),
                     LiveReady = o.Bool("live_ready", false),
-                    DetailText = o.Str("detail_text", string.Empty)
+                    DetailText = o.Str("detail_text", string.Empty),
+                    Objective = !o["objective"].IsObject ? null : new MushQuestObjective
+                    {
+                        Kind = o["objective"].Str("kind", string.Empty),
+                        Commodity = o["objective"].Str("commodity", string.Empty),
+                        Quantity = o["objective"].Int("quantity", 0),
+                        Mode = o["objective"].Str("mode", string.Empty)
+                    }
                 });
             }
             return outList;

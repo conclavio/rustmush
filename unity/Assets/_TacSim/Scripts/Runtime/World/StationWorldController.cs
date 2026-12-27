@@ -2792,12 +2792,10 @@ namespace TacSim.World
                 if (marker != null && !string.IsNullOrEmpty(marker.Symbol))
                 {
                     _actorQuestMarkerStates[actorId] = marker;
-                    int stepNo = TacSim.UI.TacSimQuestJournal.GuidedStepNumber(marker.QuestKey);
                     bool isRecoverRig = step6RigRecoveryBlocked &&
                                         string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) &&
                                         (string.IsNullOrEmpty(marker.QuestKey) ||
-                                         marker.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                         stepNo == 6);
+                                         marker.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0);
                     if (_actorBillboards.TryGetValue(actorId, out var bb) && bb != null)
                     {
                         if (!_actorQuestMarkers.TryGetValue(actorId, out var tmp) || tmp == null)
@@ -2834,7 +2832,7 @@ namespace TacSim.World
 
                     if (wi != null)
                     {
-                        string stepSuffix = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                        string stepSuffix = TacSim.UI.TacSimQuestJournal.StepSuffix(TacSim.UI.TacSimQuestJournal.GuidedStepNumber(marker.QuestKey));
                         string moreSuffix = extraQuests > 0 ? $" (+{extraQuests} more)" : string.Empty;
                         if (isRecoverRig)
                         {

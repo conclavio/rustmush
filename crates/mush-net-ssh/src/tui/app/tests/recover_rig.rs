@@ -17,7 +17,8 @@ fn mined() -> QuestsSnapshot {
 }
 
 fn tell(snap: &mut QuestsSnapshot, slot: u8, state: &str) {
-    snap.observe_rig_status(&serde_json::json!({ "rig": { "slot": slot, "state": state } }));
+    let data = serde_json::json!({ "rig": { "slot": slot, "state": state } });
+    snap.observe_ship(|it| it.observe_rig_status(&data));
 }
 
 #[test]
@@ -84,7 +85,7 @@ fn aboard_the_ship_the_action_bar_brings_that_rig_home() {
         zone: None,
         ambient: std::collections::BTreeMap::from([(
             "tacsim".into(),
-            serde_json::json!({ "mode": "interior", "unit": "dray", "room": "bay", "docked": false }),
+            serde_json::json!({ "mode": "interior", "unit": "dray", "room": "bay", "docked": false, "rigs": [{ "slot": 2, "state": "out" }] }),
         )]),
     }));
     app.switch_screen(1, &mut InputResult::default());

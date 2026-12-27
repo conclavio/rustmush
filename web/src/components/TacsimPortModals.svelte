@@ -13,6 +13,7 @@
   import PortSection from "./PortSection.svelte";
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
+  import { PAD_LOCK_REASON } from "$lib/tacsim/pad";
   import PassageCheck from "./PassageCheck.svelte";
   import PlanDraftDesk from "./PlanDraftDesk.svelte";
   import SailingPlanDesk from "./SailingPlanDesk.svelte";
@@ -61,10 +62,13 @@
     formatTradeNeedVenueHint,
     matchesQuestTradeRow,
     normalizeGoodSlug,
+    oreStowed,
     resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
+    isMiningSite,
+    tourStep,
   } from "$lib/stores/quests.svelte";
   import { departPorts, FLEET_FEED, planEndsAt, sailingPlan, stoppedText, whyNotFiled } from "$lib/tacsim/sailingPlan";
   import { jobFacts, JOBS_FEED, opensJobs, rosterFacts } from "$lib/tacsim/jobsDesk";
@@ -1584,7 +1588,7 @@
   const questMining = $derived(app.quests?.surfaceMiningStatus ?? null);
   /** The quest's port first. */
   const orderedDestinations = $derived.by(() => {
-    const targetId = questDestPort?.portId ?? (questMining && !questMining.mineDone ? "commons" : null);
+    const targetId = questDestPort?.portId;
     const ports = clearsFor ?? [];
     return [...ports.filter((port) => port.venue === targetId), ...ports.filter((port) => port.venue !== targetId)];
   });
@@ -1608,21 +1612,16 @@
     }
     return null;
   });
-  const questRigNextCmd = $derived.by((): { label: string; command: string } | null => {
-    if (!questMining) return null;
-    if (!questMining.scanDone) return { label: "Scan Site (+tv/1 scan go)", command: "+tv/1 scan go" };
-    if (!questMining.soundDone) return { label: "Sound Pocket (+tv/1 sound go)", command: "+tv/1 sound go" };
-    if (!questMining.mineDone) return { label: "Mine Ore (+tv/1 mine go)", command: "+tv/1 mine go" };
-    if (!questMining.recoverRig) return null;
-    return { label: `Recover Rig (${app.quests.recoverRigCommand})`, command: app.quests.recoverRigCommand };
-  });
+  const padStep = $derived(app.quests?.padStep ?? null);
+  const rigStep = $derived(app.quests?.rigStep ?? null);
+  const onPad = $derived(Boolean(app.tacsim.isAboardShip && app.tacsim.ambient?.settledPad));
   const trackedQuestStep = $derived.by((): number | null => {
     const key = app.quests?.trackedQuest?.key;
     if (!key) return null;
     const idx = GUIDED_TOUR_KEYS.indexOf(key);
     return idx >= 0 ? idx + 1 : null;
   });
-  const questStepTag = $derived(trackedQuestStep !== null ? ` Step ${trackedQuestStep}/7` : "");
+  const questStepTag = $derived(trackedQuestStep !== null ? ` Step ${tourStep(trackedQuestStep)}` : "");
   const questMiningHoldQty = $derived.by((): number => {
     if (!questMining || !st?.cargoLines) return 0;
     const want = normalizeGoodSlug(questMining.targetOreSlug);
@@ -1641,16 +1640,15 @@
     return { portId: inferred, portLabel: portRef(inferred)?.name ?? inferred };
   });
   const questMiningHoldState = $derived.by((): "stowed" | "recover" | null => {
-    if (!questMining?.mineDone) return null;
-    if (questMiningHoldQty > 0) return "stowed";
-    return questMining.recoverRig ? "recover" : null;
+    const stowed = oreStowed(questMining, questMiningHoldQty);
+    return stowed === null ? null : stowed ? "stowed" : "recover";
   });
   const portDockingActive = $derived(
     isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
   );
   const portHullWrecked = $derived(isSpaceHullDisabled(app.tacsim?.spaceFire));
   const portUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
-  const portAshoreBlocked = $derived(portHullWrecked || portDockingActive || portUnderWay);
+  const portAshoreBlocked = $derived(portHullWrecked || portDockingActive || portUnderWay || onPad);
   const portSailBlocked = $derived(portHullWrecked || portDockingActive);
   const sailTo = $derived(nextPort(orderedDestinations, app.tacsim.selectedDestination));
   const sailWays = $derived(orderedDestinations.find((port) => port.venue === sailTo)?.via ?? []);
@@ -1664,12 +1662,10 @@
   const legPorts = $derived(departPorts(plan, portUnderWay, orderedDestinations));
   /** Where the departure of the leg builder goes: the port of the desk, until the player picks another one. */
   const legDest = $derived(legPorts.find((port) => port.venue === legDestDraft)?.venue ?? sailTo ?? "");
-  const sailCheck = $derived(sailTo ? departureCheck({ questTitle: "", portId: sailTo, portLabel: sailName }, null, st, sailPassage) : null);
+  const sailCheck = $derived(sailTo ? departureCheck({ questTitle: "", portId: sailTo, portLabel: sailName }, null, st, sailPassage, app.quests?.rigs) : null);
   /** Where the quest or the player takes her next. The windows that sell fuel go by it. */
   const supplyTo = $derived(portUnderWay ? null : (questDestPort?.portId ?? sailTo));
   const supplyPassage = $derived(passageFor(app.portFeeds, supplyTo ? { to: supplyTo } : null));
-  const expeditionTo = $derived(!portUnderWay && !questDestPort && questMining && !questMining.mineDone ? "commons" : null);
-  const expeditionPassage = $derived(passageFor(app.portFeeds, expeditionTo ? { to: expeditionTo } : null));
   const questArrivedAtDest = $derived(
     Boolean(
       questDestPort &&
@@ -1683,7 +1679,7 @@
   );
   const stowageReadiness = $derived(evaluateQuestStowageReadiness(questTradeNeed, st));
   const sailingPreflight = $derived(
-    departureCheck(questDestPort, questTradeNeed, st, passageFor(app.portFeeds, !portUnderWay && questDestPort ? { to: questDestPort.portId } : null)),
+    departureCheck(questDestPort, questTradeNeed, st, passageFor(app.portFeeds, !portUnderWay && questDestPort ? { to: questDestPort.portId } : null), app.quests?.rigs),
   );
   const questTradeReadyToSail = $derived(
     Boolean(
@@ -1708,7 +1704,7 @@
           st,
           currentVenueId,
           app.quests.nextGuidedOffer,
-          sailingPreflight?.passage ?? expeditionPassage,
+          sailingPreflight?.passage,
         )
       : null,
   );
@@ -1720,27 +1716,14 @@
           st,
           currentVenueId,
           app.quests.nextGuidedOffer,
-          sailingPreflight?.passage ?? expeditionPassage,
+          sailingPreflight?.passage,
         )
       : null,
   );
-  const preExpeditionSailingPreflight = $derived.by(() => {
-    if (questDestPort || !isPreExpeditionMining || !st || app.tacsim.ambient?.settledPad) {
-      return null;
-    }
-    const dest = { questTitle: "", portId: "commons", portLabel: portRef("commons")!.name };
-    const check = departureCheck(dest, null, st, expeditionPassage)!;
-    const restockNeed =
-      !check.stocked && !portAshoreBlocked
-        ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId, null, expeditionPassage)
-        : null;
-    return { ...check, dest: dest.portLabel, restockNeed };
-  });
   const rigDockedPreflight = $derived.by(() => {
-    if (!preExpeditionSailingPreflight) return null;
-    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
+    if (!isPreExpeditionMining || !questDestPort || !sailingPreflight || onPad || !app.tacsim.ambient?.docked) return null;
     if (currentVenueId !== "ceres" && currentVenueId !== "stickney") return null;
-    return preExpeditionSailingPreflight;
+    return { ...sailingPreflight, dest: questDestPort.portLabel, restockNeed: sailingRestockNeed };
   });
   // Wave 189: Live ship vitals, mined ore payout, & pad-return readiness in Dray-P Vehicle Bay
   const rigVitals = $derived.by(() => {
@@ -1871,7 +1854,7 @@
       canFinishNow: true,
       finishCmd: sec.finishCmd,
       isSecondary: true,
-      stepTag: secIdx >= 0 ? ` Step ${secIdx + 1}/7` : "",
+      stepTag: secIdx >= 0 ? ` Step ${tourStep(secIdx + 1)}` : "",
     };
   });
   const refitClearSlugs = $derived.by((): Set<string> => {
@@ -2035,8 +2018,7 @@
   });
   const portsAsked = $derived(
     [
-      ...(asksPassage ? [supplyTo] : []),
-      ...(asksPassage || app.tacsim.activeModal === "rig" ? [expeditionTo] : []),
+      ...(asksPassage || app.tacsim.activeModal === "rig" ? [supplyTo] : []),
       ...(onAdvisor ? [advisorPort] : []),
       ...spreadPorts.split(" "),
     ]
@@ -5180,7 +5162,7 @@
             {:else if app.quests?.guidedTourProgress?.allDone}
               <div class="quest-banner ready" role="status" aria-label="corridor captain jobs board">
                 <div class="qb-text">
-                  <span class="qtag">[★ CORRIDOR CAPTAIN 7/7]</span>
+                  <span class="qtag">[★ CORRIDOR CAPTAIN {tourStep(GUIDED_TOUR_KEYS.length)}]</span>
                   <strong>GUIDED TOUR COMPLETE</strong>
                   <span class="muted">— Open corridor freight &amp; surface survey contracts unlocked.</span>
                 </div>
@@ -9446,6 +9428,9 @@
                 >
                   Select Quest Port ({portRef(questDestPort.portId)?.name ?? questDestPort.portId})
                 </button>
+                {#if isPreExpeditionMining}
+                  <button type="button" class="ghost" onclick={() => onCmd("+chart/ground")}>Ground Chart (+chart/ground)</button>
+                {/if}
               </div>
               {#if sailingPreflight}
                 <div
@@ -9506,64 +9491,20 @@
                 </div>
               {/if}
               {/if}
-            {:else if questMining && !questMining.mineDone}
+            {:else if padStep && !questMining?.mineDone}
               <div class="quest-banner" role="status" aria-label="active quest surface expedition">
                 <div class="qb-text">
                   <span class="qtag">[QUEST]{questStepTag}</span>
-                  <strong>SURFACE EXTRACTION: {questMining.targetOreSlug.replace("_", " ").toUpperCase()}</strong>
-                  <span class="muted">— pick a Ceres landing site or survey Ground Chart</span>
+                  <strong>SURFACE EXTRACTION: {questMining?.targetOreSlug.replace("_", " ").toUpperCase()}</strong>
+                  <span class="muted">— {PAD_LOCK_REASON}</span>
                 </div>
                 <div class="qb-text">
-                  <button
-                    type="button"
-                    class="qbtn-gold"
-                    onclick={() => (app.tacsim.selectedDestination = "commons")}
-                  >
-                    Select Freeport Commons (commons)
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost"
-                    onclick={() => onCmd("+chart/ground")}
-                  >
-                    Ground Chart (+chart/ground)
-                  </button>
+                  {#if padStep.command}
+                    <button type="button" class="qbtn-gold" onclick={() => onCmd(padStep.command!)}>{padStep.label} ({padStep.command})</button>
+                  {/if}
+                  {#if padStep.line}<span role="status" aria-label="rig on the pad">{padStep.line}</span>{/if}
                 </div>
               </div>
-              {#if preExpeditionSailingPreflight}
-                <div
-                  class="refit-check-strip"
-                  aria-label="sailing pre-flight readiness"
-                >
-                  <PassageCheck check={preExpeditionSailingPreflight} dest={preExpeditionSailingPreflight.dest} />
-                  {#if !preExpeditionSailingPreflight.stocked}
-                    {#if preExpeditionSailingPreflight.restockNeed}
-                      <span class="muted">
-                        · Restock {preExpeditionSailingPreflight.restockNeed.commoditySlug} at {preExpeditionSailingPreflight.restockNeed.roomName}
-                      </span>
-                    {/if}
-                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad && !portAshoreBlocked}
-                      <button
-                        type="button"
-                        class="qbtn-gold"
-                        onclick={() => {
-                          onCmd("+ship/leave");
-                          app.tacsim.closeModal();
-                        }}
-                      >
-                        Step Ashore (+ship/leave)
-                      </button>
-                    {/if}
-                    <button
-                      type="button"
-                      class="qbtn-gold"
-                      onclick={() => openTrade()}
-                    >
-                      Open Exchange
-                    </button>
-                  {/if}
-                </div>
-              {/if}
             {:else if questMining && questMining.mineDone && questMiningReturnDest}
               {#if questMiningHoldState === "recover"}
                 <div class="quest-banner recover" role="status" aria-label="active quest rig recovery guard">
@@ -9611,8 +9552,7 @@
             <div class="dest-grid">
               {#each orderedDestinations as port (port.venue)}
                 {@const isQuestDest =
-                  questDestPort?.portId === port.venue ||
-                  (!questDestPort && questMining && !questMining.mineDone && port.venue === "commons")}
+                  questDestPort?.portId === port.venue}
                 <button
                   type="button"
                   class="dest-card"
@@ -10390,7 +10330,7 @@
         )}
         {@const npcPassage = passageFor(
           app.portFeeds,
-          npcActiveDest && [supplyTo, expeditionTo].includes(npcActiveDest.portId) ? { to: npcActiveDest.portId } : null,
+          npcActiveDest && supplyTo === npcActiveDest.portId ? { to: npcActiveDest.portId } : null,
         )}
         {@const npcActivePreflight =
           npcActive && npcActiveDest && !npcAtDestPort
@@ -10414,7 +10354,7 @@
         )}
         {@const npcReadyToSail = Boolean(
           npcActiveDest &&
-            npcActiveDest.portId !== "commons" &&
+            !isMiningSite(npcActiveDest.portId) &&
             npcActivePreflight?.stocked &&
             !npcAtDestPort &&
             !app.tacsim.ambient?.settledPad,
@@ -10549,7 +10489,7 @@
                   npcQuestMarker?.questKey ||
                   ""}
                 {@const turnInStepIdx = turnInKey ? GUIDED_TOUR_KEYS.indexOf(turnInKey) : -1}
-                {@const turnInStepTag = turnInStepIdx >= 0 ? ` [Step ${turnInStepIdx + 1}/7]` : ""}
+                {@const turnInStepTag = turnInStepIdx >= 0 ? ` [Step ${tourStep(turnInStepIdx + 1)}]` : ""}
                 {@const turnInTitle =
                   (npcQuestMarker?.marker === "turn_in" ? npcQuestMarker.questTitle : "") ||
                   npcActive?.title ||
@@ -10559,12 +10499,12 @@
               {:else if npcQuestMarker?.marker === "available" || npcOffer}
                 {@const offerKey = npcQuestMarker?.questKey || npcOffer?.key || ""}
                 {@const offerStepIdx = offerKey ? GUIDED_TOUR_KEYS.indexOf(offerKey) : -1}
-                {@const offerStepTag = offerStepIdx >= 0 ? ` [Step ${offerStepIdx + 1}/7]` : ""}
+                {@const offerStepTag = offerStepIdx >= 0 ? ` [Step ${tourStep(offerStepIdx + 1)}]` : ""}
                 {@const offerTitle = npcQuestMarker?.questTitle || npcOffer?.title || ""}
                 [!] Open Quest Dialog{offerTitle ? `: ${offerTitle}` : ""}{extraNpcQuests > 0 ? ` (+${extraNpcQuests} more)` : ""}{offerStepTag}
               {:else}
                 {@const activeStepIdx = npcActive?.key ? GUIDED_TOUR_KEYS.indexOf(npcActive.key) : -1}
-                {@const activeStepTag = activeStepIdx >= 0 ? ` [Step ${activeStepIdx + 1}/7]` : ""}
+                {@const activeStepTag = activeStepIdx >= 0 ? ` [Step ${tourStep(activeStepIdx + 1)}]` : ""}
                 [?] Open Quest Dialog{npcActive?.title ? `: ${npcActive.title}` : ""}{extraNpcQuests > 0 ? ` (+${extraNpcQuests} more)` : ""}{activeStepTag}
               {/if}
             </button>
@@ -11397,7 +11337,12 @@
               </span>
             </div>
             <div class="act-row">
-              {#if questMiningHoldState === "stowed"}
+              {#if padStep}
+                {#if padStep.command}
+                  <button type="button" class="qbtn-gold" onclick={() => onCmd(padStep.command!)}>{padStep.label} ({padStep.command})</button>
+                {/if}
+                {#if padStep.line}<span role="status" aria-label="rig on the pad">{padStep.line}</span>{/if}
+              {:else if questMiningHoldState === "stowed"}
                 {#if questReadyTurnIn && !questReadyTurnIn.isSecondary && questReadyTurnIn.canFinishNow}
                   <button
                     type="button"
@@ -11475,9 +11420,9 @@
                   <button
                     type="button"
                     class="qbtn-gold"
-                    onclick={() => onCmd("+ship/plan commons")}
+                    onclick={() => onCmd(`+ship/plan ${questDestPort!.portId}`)}
                   >
-                    Plan: Freeport Commons (+ship/plan commons)
+                    Plan: {rigDockedPreflight.dest} (+ship/plan {questDestPort!.portId})
                   </button>
                 {/if}
                 <button
@@ -11488,14 +11433,8 @@
                   Ground Chart (+chart/ground)
                 </button>
               {:else}
-                {#if questRigNextCmd}
-                  <button
-                    type="button"
-                    class="qbtn-gold"
-                    onclick={() => onCmd(questRigNextCmd.command)}
-                  >
-                    {questRigNextCmd.label}
-                  </button>
+                {#if rigStep?.command}
+                  <button type="button" class="qbtn-gold" onclick={() => onCmd(rigStep.command!)}>{rigStep.label} ({rigStep.command})</button>
                 {/if}
                 {#if questMiningReturnDest && !portSailBlocked}
                   <button
@@ -11612,17 +11551,24 @@
           Deploy a tracked Prospector Rig down the stern ramp onto a planetary surface site
           (Occator Rim, Rheasilvia, Ahuna Flank), or switch to the Quarry screen (hotkey <code>q</code>):
         </p>
+        <!-- A rig goes out only on a pad, and Occator leases one only at its counter. -->
         <div class="act-row">
-          <button type="button" class="buybtn" onclick={() => onCmd("+tv/1 launch go")}>
-            Launch Rig 1
-          </button>
-          <LicenseStrip {app} {twice} {onCmd} always />
-          <button type="button" class="ghost" onclick={leaseRig}>
-            {twice.armed(RIG_LEASE) ? "Confirm Lease of" : "Lease"} Surface Rig
-          </button>
-          <button type="button" class="ghost" onclick={() => onCmd("+tv/bay out")}>
-            Return to Hold
-          </button>
+          {#if onPad && !padStep}
+            <button type="button" class="buybtn" onclick={() => onCmd("+tv/1 launch go")}>
+              Launch Rig 1
+            </button>
+          {/if}
+          {#if !onPad}
+            <LicenseStrip {app} {twice} {onCmd} always />
+            <button type="button" class="ghost" onclick={leaseRig}>
+              {twice.armed(RIG_LEASE) ? "Confirm Lease of" : "Lease"} Surface Rig
+            </button>
+          {/if}
+          {#if app.tacsim.isAboardShip}
+            <button type="button" class="ghost" onclick={() => onCmd("+tv/bay out")}>
+              Return to Hold
+            </button>
+          {/if}
         </div>
 
       {:else if modal === "inventory"}
