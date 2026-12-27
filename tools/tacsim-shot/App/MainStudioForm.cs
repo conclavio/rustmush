@@ -767,19 +767,20 @@ public sealed class MainStudioForm : Form
         SetStatus($"Deleted #{shot.Sequence:D3}: {shot.FileName} is now in '{_store.UndoneDirectory}'.");
     }
 
-    private bool SaveAnnotation(int sequence, string newTitle, string? designNote)
+    private bool SaveAnnotation(string pngPath, int sequence, string newTitle, string? designNote)
     {
         try
         {
-            if (!_store.UpdateShotAnnotation(sequence, newTitle, designNote, out bool savedInPng))
+            if (!_store.UpdateShotAnnotation(pngPath, newTitle, designNote, out bool savedInPng))
             {
-                SetStatus($"Note not saved: #{sequence:D3} is no longer in the session.", isError: true);
+                SetStatus($"Note not saved: #{sequence:D3} is not in the open session.", isError: true);
                 return false;
             }
 
             // The filmstrip still holds the entry from before the save
-            var saved = _store.Manifest.Shots.First(s => s.Sequence == sequence);
-            foreach (var shown in _filteredShots.Where(s => s.Sequence == sequence))
+            string fileName = Path.GetFileName(pngPath);
+            var saved = _store.Manifest.Shots.First(s => s.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase));
+            foreach (var shown in _filteredShots.Where(s => s.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
             {
                 shown.InferredTitle = saved.InferredTitle;
                 shown.DesignNote = saved.DesignNote;

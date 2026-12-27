@@ -350,12 +350,21 @@ public sealed partial class SessionStore
     /// <paramref name="savedInPng"/> is false when the file is missing or has no tacsim.meta chunk:
     /// the text is then in the list only.
     /// </summary>
-    public bool UpdateShotAnnotation(int sequence, string? newTitle, string? designNote, out bool savedInPng)
+    public bool UpdateShotAnnotation(int sequence, string? newTitle, string? designNote, out bool savedInPng) =>
+        UpdateShotAnnotation(s => s.Sequence == sequence, newTitle, designNote, out savedInPng);
+
+    /// <summary>The same for the shot with this PNG. A shot of another session is not in this one, whatever its number is.</summary>
+    public bool UpdateShotAnnotation(string pngPath, string? newTitle, string? designNote, out bool savedInPng) =>
+        UpdateShotAnnotation(
+            s => string.Equals(Path.Combine(OutputDirectory, s.FileName), pngPath, StringComparison.OrdinalIgnoreCase),
+            newTitle, designNote, out savedInPng);
+
+    private bool UpdateShotAnnotation(Func<SessionShotEntry, bool> isTheShot, string? newTitle, string? designNote, out bool savedInPng)
     {
         bool inPng = false;
         bool found = Change(manifest =>
         {
-            var entry = manifest.Shots.FirstOrDefault(s => s.Sequence == sequence);
+            var entry = manifest.Shots.FirstOrDefault(isTheShot);
             if (entry == null) return false;
 
             string title = string.IsNullOrWhiteSpace(newTitle) ? entry.InferredTitle : newTitle.Trim();

@@ -50,9 +50,9 @@ public sealed class MetadataInspectorControl : UserControl
     private string _loadedNote = string.Empty;
     private readonly Dictionary<string, (string Title, string Note)> _notSaved = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Saves title and note of a shot, and tells whether that worked.</summary>
+    /// <summary>Saves title and note of the shot with this PNG and number, and tells whether that worked.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public Func<int, string, string?, bool>? AnnotationSaver { get; set; }
+    public Func<string, int, string, string?, bool>? AnnotationSaver { get; set; }
 
     /// <summary>The owner pressed the save button and the text is saved.</summary>
     public event Action? AnnotationSaved;
@@ -328,7 +328,7 @@ public sealed class MetadataInspectorControl : UserControl
     private bool SaveText()
     {
         string title = _txtTitle.Text, note = _txtDesignNote.Text;
-        if (AnnotationSaver?.Invoke(_currentEntry!.Sequence, title.Trim(), note.Trim()) != true)
+        if (AnnotationSaver?.Invoke(_currentPngPath!, _currentEntry!.Sequence, title.Trim(), note.Trim()) != true)
         {
             _notSaved[_currentPngPath!] = (title, note);
             return false;

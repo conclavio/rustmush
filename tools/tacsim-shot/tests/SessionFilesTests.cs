@@ -268,7 +268,7 @@ public sealed class SessionFilesTests
         TextBox note = AllControls(inspector).OfType<TextBox>().Single(t => t.Multiline);
         var saves = new List<(int Sequence, string? Note)>();
         bool works = true;
-        inspector.AnnotationSaver = (seq, _, text) => { if (works) saves.Add((seq, text)); return works; };
+        inspector.AnnotationSaver = (_, seq, _, text) => { if (works) saves.Add((seq, text)); return works; };
         var one = new SessionShotEntry { Sequence = 1, InferredTitle = "one" };
         var two = new SessionShotEntry { Sequence = 2, InferredTitle = "two", DesignNote = "old" };
         string png1 = Path.Combine(_tmp, "1.png"), png2 = Path.Combine(_tmp, "2.png");
@@ -303,12 +303,50 @@ public sealed class SessionFilesTests
     }
 
     [Test, Apartment(ApartmentState.STA)]
+    public void ANoteThatCouldNotBeSaved_NeverGoesToAShotOfAnotherSession()
+    {
+        var oldSession = new SessionStore(Path.Combine(_tmp, "old"));
+        var newSession = new SessionStore(Path.Combine(_tmp, "new"));
+        var oldShot = AddShot(oldSession, "same"); // The number and the file name are the same in both
+        AddShot(newSession, "same");
+        newSession.UpdateShotAnnotation(1, "Mine", "note of the new session");
+        string oldPng = Path.Combine(oldSession.OutputDirectory, oldShot.FileName);
+        string newPng = Path.Combine(newSession.OutputDirectory, oldShot.FileName);
+        byte[] before = File.ReadAllBytes(newPng);
+
+        using var inspector = new MetadataInspectorControl();
+        TextBox note = AllControls(inspector).OfType<TextBox>().Single(t => t.Multiline);
+        var store = oldSession;
+        bool works = false;
+        inspector.AnnotationSaver = (png, _, title, text) => works && store.UpdateShotAnnotation(png, title, text, out bool _);
+        inspector.LoadScreenshot(oldPng, oldShot);
+        note.Text = "note of the old session";
+
+        // As the studio does when it goes to another session, with a save that fails only at first
+        Assert.That(inspector.SaveUnsavedText(), Is.False);
+        works = true;
+        store = newSession;
+        inspector.ClearSelection();
+        Assert.That(File.ReadAllBytes(newPng), Is.EqualTo(before));
+        Assert.That(new SessionStore(newSession.OutputDirectory).Manifest.Shots[0].DesignNote, Is.EqualTo("note of the new session"));
+        Assert.That(inspector.HasNotSaved, Is.True);
+
+        // Back in the old session the text is there again and is saved
+        store = oldSession;
+        inspector.LoadScreenshot(oldPng, oldShot);
+        Assert.That(note.Text, Is.EqualTo("note of the old session"));
+        inspector.ClearSelection();
+        Assert.That(oldSession.Manifest.Shots[0].DesignNote, Is.EqualTo("note of the old session"));
+        Assert.That(inspector.HasNotSaved, Is.False);
+    }
+
+    [Test, Apartment(ApartmentState.STA)]
     public void Inspector_SaysSavedOnlyWhenItIs()
     {
         using var inspector = new MetadataInspectorControl();
         var button = AllControls(inspector).OfType<Button>().Single(b => b.Text.StartsWith("Save Title"));
         bool works = false;
-        inspector.AnnotationSaver = (_, _, _) => works;
+        inspector.AnnotationSaver = (_, _, _, _) => works;
         inspector.LoadScreenshot(Path.Combine(_tmp, "1.png"), new SessionShotEntry { Sequence = 1, InferredTitle = "one" });
 
         void Click() => typeof(Control).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
