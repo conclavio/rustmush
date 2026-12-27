@@ -608,6 +608,19 @@ mod tests {
             "first cargo costs 12,000 cr",
         );
         tells("quest.guide_03_metals_delivery", "60 tonnes free");
+        // The way home needs fuel of its own, and a load that was bought too early does not count. The
+        // board has the parts under the label of the goods table.
+        let haul = quest("quest.guide_04_return_haul");
+        let told = haul["checkpoints"][0]["instructions"].as_str().unwrap();
+        let label = good("industrial_parts").label.as_str();
+        for words in [
+            label,
+            "Accept this quest first",
+            "+ship/order file buy propellant fill; depart ceres; sell industrial_parts all.",
+        ] {
+            assert!(told.contains(words), "{words}: {told}");
+        }
+        tells("quest.guide_04_return_haul", "Accept this first");
         // What the text says of the long haul, at the 24 game seconds of a real second.
         let hours = |ic: i64| ic / 24 / 360;
         tells("quest.guide_03_metals_delivery", "about 3 to 6 real hours");
