@@ -164,6 +164,7 @@ public sealed partial class SessionStore
             Height = meta?.Window?.Height ?? 0,
             FileSizeBytes = png.LongLength,
             MemoryAttached = meta?.Diagnostics?.MemoryAttached ?? false,
+            WarningCount = meta?.Diagnostics?.Warnings?.Count ?? 0,
             PanelFeedKeys = meta?.PanelFeedKeys ?? new(),
             ChunksPresent = chunks.Keys.ToList()
         };

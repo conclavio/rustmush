@@ -511,9 +511,12 @@ public sealed class MonoMemoryReader : IDisposable
 
         // Probe MonoClass.runtime_info (usually +0xD0): runtime_info->domain_vtables[0] points to a MonoVTable
         // whose +0x00 == classPtr and (flags at +0x30) has bit 0x04 (initialized) set and static_data != 0.
+        // A wrong guess may point at nothing. That is no failed read of the game's state.
+        int failed = FailedReads;
         for (int roff = 0xA0; roff <= 0x140; roff += 8)
         {
             ulong sd = TryReadStaticDataAtRuntimeInfoOffset(classPtr, roff, vtableSize);
+            FailedReads = failed;
             if (IsValidPtr(sd))
             {
                 _off.ClassRuntimeInfoOffset = roff;
@@ -559,7 +562,10 @@ public sealed class MonoMemoryReader : IDisposable
                     ulong f = fieldsPtr + (ulong)(i * 0x20);
                     if (ReadU64(f + (ulong)_off.FieldParentOffset) != cur)
                         break;
+                    // What lies behind the last field can look like one more. It has no name, and is no failed read of the state.
+                    int failed = FailedReads;
                     string? name = ReadCString(ReadU64(f + (ulong)_off.FieldNameOffset));
+                    FailedReads = failed;
                     if (string.IsNullOrEmpty(name)) continue;
                     uint offset = ReadU32(f + (ulong)_off.FieldOffsetOffset);
                     ulong typePtr = ReadU64(f);

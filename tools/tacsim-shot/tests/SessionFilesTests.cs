@@ -139,6 +139,15 @@ public sealed class SessionFilesTests
     }
 
     [Test]
+    public void AnEntryMadeFromThePng_KeepsTheNumberOfWarnings()
+    {
+        var meta = new MetaChunk { Sequence = 1, FileName = "001_one.png" };
+        meta.Diagnostics.Warnings.Add("a field is missing");
+        File.WriteAllBytes(Path.Combine(_tmp, "001_one.png"), MakePng(meta));
+        Assert.That(new SessionStore(_tmp).Manifest.Shots.Single().WarningCount, Is.EqualTo(1));
+    }
+
+    [Test]
     public void AManifestThatCannotBeRead_IsAnErrorAndNotAnEmptySession()
     {
         var store = new SessionStore(_tmp);
