@@ -55,6 +55,8 @@ use crate::store::TacsimStore;
 /// The gate's refusal when the asker is not in the venue's port (`{port}`).
 pub const NOT_IN_PORT: &str =
     "That market is {port}'s, and you are not in {port}. Nothing was charged.";
+/// The asker is aboard a ship that is docked in the venue's port.
+pub const STILL_ABOARD: &str = "You are aboard. Step ashore first (+ship/leave).";
 /// The hull is under way (`{name}`, `{port}`).
 pub const HOLD_UNDER_WAY: &str =
     "The {name} is under way, so its hold cannot load in {port}. Nothing was charged.";
@@ -604,10 +606,8 @@ impl VenueGate for PortVenueGate {
         match port {
             Some(def) => {
                 if presence == Presence::Here {
-                    let here = w
-                        .get(actor)
-                        .and_then(|o| o.location)
-                        .and_then(|room| self.venue_of_room(w, room));
+                    let room = w.get(actor).and_then(|o| o.location);
+                    let here = room.and_then(|room| self.venue_of_room(w, room));
                     // Doc 48 cut EX.3 (the lead's ruling): a scrap vault's owner sells from it at
                     // its venue wherever they stand, offline included.
                     let scrap_owner = endpoint.is_some_and(|endpoint| {
@@ -621,7 +621,14 @@ impl VenueGate for PortVenueGate {
                         && !agent_admitted(w, actor, def)
                         && !scrap_owner
                     {
-                        return Err(refusal(NOT_IN_PORT.replace("{port}", &port_name(def))));
+                        let aboard = room
+                            .and_then(|room| hull_of_room(w, room))
+                            .is_some_and(|(view, _)| docked_at(w, view.hull(), def));
+                        return Err(refusal(if aboard {
+                            STILL_ABOARD.to_owned()
+                        } else {
+                            NOT_IN_PORT.replace("{port}", &port_name(def))
+                        }));
                     }
                 }
             }
