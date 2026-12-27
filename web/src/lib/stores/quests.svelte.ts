@@ -521,12 +521,10 @@ export function findAllSecondaryReadyTurnIns(
       }
     | null,
 ): ActiveQuestView[] {
-  const ordered = orderedActiveQuests(active, trackedKey ?? null);
-  const tracked = ordered[0] ?? null;
-  if (!tracked) return [];
-  return ordered.filter(
+  const tracked = orderedActiveQuests(active, trackedKey ?? null)[0];
+  return active.filter(
     (item) =>
-      item.key !== tracked.key &&
+      item.key !== tracked?.key &&
       item.canFinishNow &&
       Boolean(item.finishCmd) &&
       formatQuestHoldReadinessSummary(item, stowage)?.tag !== "[RECOVER RIG FIRST]",
@@ -2717,13 +2715,17 @@ export class QuestsStore {
     this.loaded = true;
     this.roomId = asStr(o["room_id"]);
     this.roomName = asStr(o["room_name"]);
+    const accepted = this.available.find((o) => nextActiveKeys.has(o.key) && !this.active.some((q) => q.key === o.key));
     this.active = nextActive;
     this.available = nextAvailable;
     this.completed = nextCompleted;
 
-    // Whoever accepts a step of the tour, or turns one in, goes on with the tour. Else what the player picked stays.
+    // Whoever turns a step of the tour in goes on with the tour. Else what the player picked stays, and an offer that
+    // they accepted, from whichever window, is such a pick.
     const tourKey = guidedOf(this.active)?.key ?? null;
-    if (tourKey !== this.#tourKey || !this.active.some((q) => q.key === this.trackedKey)) {
+    if (accepted) {
+      this.trackedKey = accepted.key;
+    } else if (tourKey !== this.#tourKey || !this.active.some((q) => q.key === this.trackedKey)) {
       this.trackedKey = pickDefaultTrackedKey(this.active, this.available, this.completed);
     }
     this.#tourKey = tourKey;

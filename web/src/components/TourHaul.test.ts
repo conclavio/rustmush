@@ -143,6 +143,17 @@ describe("the next step of the tour comes before an optional quest", () => {
     expect(quests.trackedQuest?.key).toBe(STEP_7);
   });
 
+  it("until the player accepts the other one, from whichever window", () => {
+    const { app } = new RecordedServer();
+    const offer = { ...FIRST_READINGS, ...JONAS, accept_cmd: "+quest/accept #331=readings", checkpoints: [] };
+    app.quests.applyFrame(frame([], { available: [offer], completed: done(7) }));
+    app.press(offer.accept_cmd);
+    // The next frame can be about something else.
+    app.quests.applyFrame(frame([], { available: [offer], completed: done(7) }));
+    app.quests.applyFrame(frame([FIRST_READINGS], { completed: done(7) }));
+    expect(app.quests.trackedQuest?.key).toBe(FIRST_READINGS["key"]);
+  });
+
   it("and not for a player who has not begun the tour", () => {
     const { quests } = new RecordedServer().app;
     quests.applyFrame(frame([FIRST_READINGS], { completed: [] }));
