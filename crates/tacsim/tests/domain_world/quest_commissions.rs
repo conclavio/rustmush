@@ -286,7 +286,6 @@ fn authored_followup_requires_the_starter_then_rewards_real_paid_work_once() {
     finish(&mut rig, tv, actor);
     return_to_qureshi(&mut rig, actor, &hull, tv, npc);
     step(&mut rig, actor, npc, STARTER, "check");
-    step(&mut rig, actor, npc, STARTER, "check");
     step(&mut rig, actor, npc, STARTER, "finish");
     pump(&mut rig);
     assert_eq!(relationship(&rig, npc, actor), (10, 5));

@@ -185,6 +185,12 @@ fn b040_a_move_before_the_deal_settles_keeps_both_costs() {
     let queued = drain(&mut rig.tw);
     land_all(&mut rig, &queued);
     assert_eq!(hold_pool(&mut rig.tw, hold, METALS), 4, "landed");
+    let frame = trade(&mut rig, owner);
+    assert_eq!(
+        cost(row_of(&frame["ship"]["stowage"]["items"], METALS)),
+        ("unknown".into(), None, None),
+        "the price of two is not the price of four"
+    );
     move_goods(&mut rig, owner, hold, locker, METALS, 2);
     assert_eq!(known(&rig, owner, hold, METALS), Some(2), "not settled yet");
     assert_eq!(known(&rig, owner, locker, METALS), None);

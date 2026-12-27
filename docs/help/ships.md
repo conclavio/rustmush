@@ -95,6 +95,9 @@ stores, beginning Throttle:. It names the highest throttle that fits this load
 with both full, and that plan's burn, crew-days and passage — or it says that no
 throttle from 250 fits. Titan's lanes fit the tank only throttled (`help trade`).
 
+The line of the burn says how much fuel is short. The fuel that you still have to buy
+weighs too and is counted, so buying that much is enough.
+
 When full ones would do and what is aboard does not, the same line is about what
 is aboard: the highest throttle that needs no more, or, when there is none, how
 many tonnes and crew-days are missing at the throttle that comes nearest. So a

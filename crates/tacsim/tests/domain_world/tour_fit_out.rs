@@ -142,9 +142,7 @@ fn the_fit_out_is_met_in_any_order_and_leads_to_the_mining_step() {
     teleport(&mut rig.tw, actor, chandlery);
     let stores = "+market/buy provisions 10 go";
     assert_eq!(do_step(&mut rig, actor, stores, 2), [true; 4]);
-    for _ in 1..4 {
-        step(&mut rig, actor, npc, PREFLIGHT, "check");
-    }
+    step(&mut rig, actor, npc, PREFLIGHT, "check");
     visit(&mut rig, actor, npc);
     let (out, _) = command(&mut rig, actor, "+tv/1 lease return go");
     assert!(rigs_of(&rig.tw, actor).is_empty(), "{out}");
@@ -173,7 +171,8 @@ fn the_fit_out_is_met_in_any_order_and_leads_to_the_mining_step() {
     no_refused_writes(&rig.tw);
 }
 
-/// **What a pilot has counts**: a ship with everything aboard meets the four steps at once.
+/// **What a pilot has counts**: a ship with everything aboard meets the four steps at once, and one
+/// check records them all (tour of 2026-12-27), each as a step of the receipt.
 #[test]
 fn a_ship_that_has_everything_meets_the_fit_out_at_once() {
     let mut rig = stocked();
@@ -185,12 +184,19 @@ fn a_ship_that_has_everything_meets_the_fit_out_at_once() {
     pump(&mut rig);
     let quest = shown(&mut rig, actor)["active"][0].clone();
     assert_eq!(met(&quest), [true; 4], "{quest}");
-    for _ in 0..4 {
-        step(&mut rig, actor, npc, PREFLIGHT, "check");
-    }
+    let check = format!("+quest/check #{}={PREFLIGHT}", npc.0);
+    let (out, queued) = command(&mut rig, actor, &check);
+    assert_eq!(queued.len(), 1, "one write: {out}");
+    assert_eq!(out.matches("Verified: ").count(), 4, "{out}");
+    assert!(out.contains("4 objectives submitted"), "{out}");
+    land_all(&mut rig, &queued);
+    pump(&mut rig);
+    let row = progress(&mut rig, PREFLIGHT, actor, None).unwrap();
+    assert_eq!(row["revision"], 5);
     step(&mut rig, actor, npc, PREFLIGHT, "finish");
     let row = progress(&mut rig, PREFLIGHT, actor, None).unwrap();
     let checks = row["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 4);
     assert_eq!(
         checks[0]["detail_text"],
         "You hold a prospecting license in force."

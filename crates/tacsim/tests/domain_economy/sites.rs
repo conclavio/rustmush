@@ -2129,9 +2129,9 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
     let lines: Vec<&str> = plan.lines().collect();
     assert!(
-        lines
-            .iter()
-            .any(|l| l.starts_with("Burn 1 t (tank 0 t; 1 t short). ")),
+        lines.iter().any(|l| l.starts_with(
+            "Burn 1 t (tank 0 t; 2 t short with the leg home, the weight of that fuel counted). "
+        )),
         "{plan}"
     );
     let home = SITE_HOME
@@ -2217,6 +2217,92 @@ fn sm2_departure_for_a_site_holds_back_the_leg_home() {
     assert_eq!(queued.len(), 1);
 }
 
+/// A hull at Ceres with an empty hold, `tank` t and 120 crew-days, on a `day` when the far site fits.
+fn in_season(day: i64, tank: u64) -> (Rig, ObjId, HullRow) {
+    let mut rig = stocked_on(Roster::moving_sky());
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1);
+    load(&mut rig, &row, 0, tank, 120, 9_500);
+    board(&mut rig, pilot);
+    set_rate(&mut rig.tw, 1_000);
+    let start = ic_now(&rig.tw);
+    let _ = to_ic(&mut rig, start + day * 86_400);
+    (rig, pilot, row)
+}
+
+/// **What `+ship/plan` says that she is short of is enough for the leg home too** (tour of 2026-12-27):
+/// a tonne less is refused, and that much leaves. The fuel to be bought weighs, so it is more than the
+/// two burns are over the tank. A tank that holds the passage out and not the leg home is short as well,
+/// and what is aboard weighs once. A plan that buys that much is not short, and one that buys a tonne
+/// less is.
+#[test]
+fn the_fuel_short_for_a_site_is_enough_when_it_is_bought() {
+    for tank in [5, 60] {
+        let (mut rig, pilot, row) = in_season(180, tank);
+        let vault = hold_vault(&rig.tw, &row);
+        let line = "rheasilvia throttle=457";
+        let plan = run(&mut rig.tw, pilot, &format!("+ship/plan {line}"));
+        let figure = |before: &str| -> u64 {
+            let rest = plan.split_once(before).expect(&plan).1;
+            rest.split(' ')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .expect(&plan)
+        };
+        assert!(
+            plan.contains("t short with the leg home, the weight"),
+            "{plan}"
+        );
+        let (out, home) = (
+            figure("Burn "),
+            figure("Leg home from Rheasilvia Commons: burn "),
+        );
+        assert_eq!(out < tank, tank == 60, "{plan}");
+        let short = figure(&format!("(tank {tank} t; "));
+        assert!(short > out + home - tank, "{plan}");
+        let mut check = |bought: u64| {
+            let orders = format!("check buy propellant {bought}; depart {line}");
+            run(&mut rig.tw, pilot, &format!("+ship/order {orders}"))
+        };
+        let said = check(short - 1);
+        assert!(
+            said.contains("she lacks 1 t of reaction mass."),
+            "{said}\n{plan}"
+        );
+        let said = check(short);
+        assert!(!said.contains("As things stand"), "{said}\n{plan}");
+        seed_pool(&mut rig, vault, "propellant", short - 1, LotId(9_300));
+        let (said, queued) = command(&mut rig, pilot, &format!("+ship/undock {line}"));
+        assert!(queued.is_empty(), "{said}");
+        seed_pool(&mut rig, vault, "propellant", 1, LotId(9_301));
+        let (said, queued) = command(&mut rig, pilot, &format!("+ship/undock {line}"));
+        assert_eq!(queued.len(), 1, "{said}\n{plan}");
+    }
+}
+
+/// **A ship that can leave for a site is not told that she cannot**: at the throttle that
+/// `+ship/plan` names, a full tank holds both legs and no more, and none of it weighs twice. The order
+/// departs.
+#[test]
+fn a_full_tank_that_covers_both_legs_is_not_called_short() {
+    let (mut rig, pilot, row) = in_season(300, 80);
+    let plan = run(&mut rig.tw, pilot, "+ship/plan rheasilvia");
+    let hint = throttle_line(&plan);
+    let throttle = number_after(hint, "throttle=");
+    assert!(hint.contains("burn 45 t and 35 t held back"), "{hint}");
+    let order = format!("depart rheasilvia throttle={throttle}");
+    let said = run(&mut rig.tw, pilot, &format!("+ship/order check {order}"));
+    assert!(said.contains("These can be filed"), "{said}");
+    assert!(!said.contains("As things stand"), "{said}");
+    let said = run(&mut rig.tw, pilot, &format!("+ship/order file {order}"));
+    assert!(!said.contains("As things stand"), "{said}");
+    assert!(said.contains("fires on the next tick"), "{said}");
+    let hull = ObjId(row.hull);
+    let _ = fire_quietly(&mut rig);
+    let _ = fire_quietly(&mut rig);
+    let filed = ticket(&mut rig.tw, hull, 1).expect("the departure's ticket");
+    assert_eq!(i64::from(filed.plan.throttle_permille), throttle);
+}
+
 /// **The landing refusal's player sentence** (D-20-3; reviewer T8): at Ceres with a full tank
 /// and an empty hold, Ahuna Flank at throttle 300 is under the landing law — thrust-to-weight
 /// 703 permille, printed floored to hundredths as `0.70`, the body by its display name.
@@ -2276,7 +2362,7 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn 65 t (tank 80 t; 15 t left). ")),
+            .any(|l| l.starts_with("Burn 65 t (tank 80 t; 28 t short with the leg home, ")),
         "{plan}"
     );
     assert!(lines.contains(&home_line(37, 9, 365).as_str()), "{plan}");
@@ -2359,7 +2445,7 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn ") && l.contains(" t short). ")),
+            .any(|l| l.starts_with("Burn ") && l.contains(" t short, ")),
         "{plan}"
     );
     let hint = lines

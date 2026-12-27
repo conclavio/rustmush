@@ -1265,7 +1265,7 @@ fn ic9_undock_refusals_move_nothing() {
     );
     // B-575: 52 t against today's 50 t is short. A full tank would do as asked, so the
     // `Throttle:` line is of the 50 t aboard.
-    assert!(out.contains("(tank 50 t; 2 t short)"), "{out}");
+    assert!(out.contains("(tank 50 t; 2 t short, "), "{out}");
     let hint = throttle_lines(&out);
     let [hint] = hint[..] else {
         panic!("one Throttle: line: {out}");

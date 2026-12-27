@@ -463,13 +463,10 @@ fn survey_path_uses_fresh_real_readings_and_keeps_qureshis_starter_independent()
     rig = reboot(rig, &[actor]);
     pump(&mut rig);
     step(&mut rig, actor, npc, SURVEY, "check");
-    step(&mut rig, actor, npc, SURVEY, "check");
     let row = progress(&mut rig, SURVEY, actor, None).unwrap();
     assert_eq!(row["checks"].as_array().unwrap().len(), 2);
     assert_eq!(row["definition"]["choice"]["path"], "survey");
-    for _ in 0..2 {
-        onboarding_quests::step(&mut rig, actor, qureshi, "check");
-    }
+    onboarding_quests::step(&mut rig, actor, qureshi, "check");
     onboarding_quests::step(&mut rig, actor, qureshi, "finish");
     visit(&mut rig, actor, npc);
     step(&mut rig, actor, npc, SURVEY, "finish");
@@ -1162,6 +1159,63 @@ fn a_paid_step_of_the_tour_is_recorded_where_it_was_bought() {
     assert_eq!(row["checks"][1]["proof"]["kind"], "stocked");
     assert_eq!(row["checks"][1]["proof"]["quantity"], fuel);
     no_refused_writes(&rig.tw);
+}
+
+/// **Goods that were bought before the job do not count, and it says so** (tour of 2026-12-27): the
+/// check and the panel name the reason and what to buy again, over a restart too, until enough is
+/// bought. Aboard her docked ship the counter tells the pilot to step ashore.
+#[test]
+fn goods_bought_before_the_job_say_why_they_do_not_count() {
+    const METALS: &str = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
+    let (mut rig, actor, _, ilse) = enrolled("EarlyBuyer", 842, METALS);
+    let buy = |rig: &mut Rig, quantity| {
+        let (port, vendor) = ("ceres_port", "freeport_exchange");
+        onboarding_trade::buy_quantity(rig, actor, port, vendor, "metals", quantity);
+    };
+    buy(&mut rig, 20);
+    visit(&mut rig, actor, ilse);
+    accept(&mut rig, actor, ilse, METALS);
+    pump(&mut rig);
+    rig = reboot(rig, &[actor]);
+    let check = format!("+quest/check #{}={METALS}", ilse.0);
+    let told = |rig: &mut Rig, again: u64| {
+        let why = format!(
+            "Your 20 t of metal concentrate do not count: you bought them before you took this job. Buy {again} t again at Ceres Freeport."
+        );
+        let (out, queued) = command(rig, actor, &check);
+        assert!(queued.is_empty() && out.contains(&why), "{out}");
+        let shown = shown_to(rig, actor);
+        for text in [
+            &shown["next_instructions"],
+            &shown["checkpoints"][0]["instructions"],
+        ] {
+            assert!(text.as_str().unwrap().starts_with(&why), "{shown}");
+        }
+        let journal = run(&mut rig.tw, actor, &format!("+quest #{}={METALS}", ilse.0));
+        assert!(journal.contains(&why), "{journal}");
+    };
+    told(&mut rig, 60);
+    buy(&mut rig, 40);
+    told(&mut rig, 20);
+    buy(&mut rig, 20);
+    let shown = shown_to(&mut rig, actor);
+    assert_eq!(shown["checkpoints"][0]["live_ready"], true, "{shown}");
+    assert!(!shown.to_string().contains("you took this job"), "{shown}");
+
+    let bid = |rig: &Rig, port: &str, vendor: &str, good: &str| {
+        port_map(&rig.tw, port).vendors[&cid(vendor)].bids[&cid(good)].listing
+    };
+    let here = bid(&rig, "ceres_port", "coop", "industrial_parts");
+    let there = bid(&rig, "stickney_port", "kasei", "metals");
+    board(&mut rig, actor);
+    let sell = |rig: &mut Rig, listing| command(rig, actor, &format!("+market/sell {listing}=1")).0;
+    let out = sell(&mut rig, here);
+    assert_eq!(
+        out.trim(),
+        "You are aboard. Step ashore first (+ship/leave)."
+    );
+    let out = sell(&mut rig, there);
+    assert!(out.contains("you are not in Stickney Yards"), "{out}");
 }
 
 /// The trade receipts of `actor` as a server before 2026-12-27 kept them: a delivery refused every

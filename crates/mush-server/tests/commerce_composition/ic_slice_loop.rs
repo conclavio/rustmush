@@ -2918,8 +2918,9 @@ fn stickney_buys(
         .filter(|order| (4..=7).contains(&order.id))
         .map(|order| &order.what)
         .collect();
-    let (projected, extra) =
+    let (projected, bought) =
         tacsim::port::project_cargo(&goods, &readings, &between).expect("the projection");
+    assert_eq!(bought, (0, 0), "the fills are sized, not projected");
     let lane = load_pack(LANE_JSON).expect("the lane verifies");
     let sky = tacsim::Sky::from_pack(
         &lane,
@@ -2952,7 +2953,7 @@ fn stickney_buys(
         &goods,
         &readings,
         &projected,
-        extra,
+        0,
         tank_docked,
         locker_docked,
         1,

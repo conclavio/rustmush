@@ -311,7 +311,6 @@ fn ordinary_scan_and_sounding_complete_the_lesson_without_a_commission() {
         }
     }
     step(&mut rig, actor, npc, "check");
-    step(&mut rig, actor, npc, "check");
     step(&mut rig, actor, npc, "finish");
     let row = progress(&mut rig, actor, npc).unwrap();
     assert_eq!(row["checks"].as_array().unwrap().len(), 2);

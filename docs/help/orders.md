@@ -71,6 +71,11 @@ counts as a full tank). A buy with no `max=` pays what the board asks.
 twice, and `from=` only when the first of the orders would run at that port. The
 buttons of the graphical clients send both.
 
+Both also say when the first departure on the plan is one of these and lacks reaction
+mass or stores as things stand, since she would wait at the berth while you are away.
+They print the same line with the `fill` in it that would do. The plan is filed all
+the same.
+
 The buttons of the clients ask once more before they file a departure. A line that you
 type does not, and nobody is asked when a filed departure falls due.
 

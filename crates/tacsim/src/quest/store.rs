@@ -316,6 +316,15 @@ pub fn list_world(w: &World) -> Vec<QuestRecord> {
         .unwrap_or_default()
 }
 
+/// The checks that `next` records after those of `before`; `None` when it adds none, or changes one.
+pub(crate) fn added_checks<'n>(
+    before: &QuestRecord,
+    next: &'n QuestRecord,
+) -> Option<&'n [CheckEvidence]> {
+    let added = next.checks.strip_prefix(before.checks.as_slice())?;
+    (!added.is_empty()).then_some(added)
+}
+
 /// Pure invariants also checked during prepare; world predicates are additional.
 pub(crate) fn progress_valid(before: Option<&QuestRecord>, next: &QuestRecord) -> bool {
     if next.check().is_err() {
@@ -331,7 +340,8 @@ pub(crate) fn progress_valid(before: Option<&QuestRecord>, next: &QuestRecord) -
                 .as_ref()
                 .is_none_or(|closed| closed.kind == ClosureKind::Declined);
     };
-    if before.check().is_err() || before.revision.checked_add(1) != Some(next.revision) {
+    let steps = added_checks(before, next).map_or(1, <[CheckEvidence]>::len) as u64;
+    if before.check().is_err() || before.revision.checked_add(steps) != Some(next.revision) {
         return false;
     }
     if before.is_restartable_abandoned() && next.is_active() {
@@ -371,7 +381,7 @@ pub(crate) fn progress_valid(before: Option<&QuestRecord>, next: &QuestRecord) -
     } else if next.completed.is_some() {
         next.checks == before.checks && before.checks.len() == before.definition.checkpoints.len()
     } else {
-        next.checks.len() == before.checks.len() + 1 && next.checks.starts_with(&before.checks)
+        added_checks(before, next).is_some()
     }
 }
 fn abandoning(order: &Order) -> bool {
@@ -808,18 +818,23 @@ fn stage(ctx: &mut Ctx<'_>, before: &QuestRecord, next: QuestRecord) -> Result<(
         gates(&order, current.as_ref(), |key| get(ctx, key))?.prerequisite_hash;
     submit(ctx, order)
 }
+/// Records `evidence`, each a step of its own in the revision.
 pub fn stage_check(
     ctx: &mut Ctx<'_>,
     before: &QuestRecord,
-    mut evidence: CheckEvidence,
+    evidence: Vec<CheckEvidence>,
 ) -> Result<(), String> {
     let mut next = before.clone();
-    evidence.at = Stamp::now(ctx.w);
-    next.checks.push(evidence);
+    let at = Stamp::now(ctx.w);
     next.revision = next
         .revision
-        .checked_add(1)
+        .checked_add(evidence.len() as u64)
         .ok_or("quest revision exhausted")?;
+    next.checks
+        .extend(evidence.into_iter().map(|check| CheckEvidence {
+            at: at.clone(),
+            ..check
+        }));
     stage(ctx, before, next)
 }
 pub fn stage_finish(ctx: &mut Ctx<'_>, before: &QuestRecord) -> Result<(), String> {
@@ -895,32 +910,26 @@ fn generation(
     .map_err(|_| error("quest revision invalid"))
 }
 fn proof_current(order: &Order, survey: Option<&SurveyEvidenceBook>) -> bool {
-    let before_len = order.before.as_ref().map_or(0, |row| row.checks.len());
-    if order.next.checks.len() != before_len + 1 {
-        return true;
-    }
-    order
-        .next
-        .checks
-        .last()
-        .and_then(|check| check.proof.as_ref())
-        .is_none_or(|proof| super::evidence::proof_current(survey, order.next.actor, proof))
+    new_checks(order)
+        .iter()
+        .filter_map(|check| check.proof.as_ref())
+        .all(|proof| super::evidence::proof_current(survey, order.next.actor, proof))
+}
+/// What `order` records.
+fn new_checks(order: &Order) -> &[CheckEvidence] {
+    let before = order.before.as_ref();
+    before
+        .and_then(|before| added_checks(before, &order.next))
+        .unwrap_or_default()
 }
 fn needs_survey(order: &Order) -> bool {
-    let before_len = order.before.as_ref().map_or(0, |row| row.checks.len());
-    order.next.checks.len() == before_len + 1
-        && order
-            .next
-            .definition
-            .checkpoints
-            .get(before_len)
-            .is_some_and(|checkpoint| {
-                matches!(
-                    checkpoint.objective,
-                    super::model::Objective::Survey { .. }
-                        | super::model::Objective::SurfaceMine { .. }
-                )
-            })
+    use super::evidence::ObjectiveProof;
+    new_checks(order).iter().any(|check| {
+        matches!(
+            check.proof,
+            Some(ObjectiveProof::Survey { .. } | ObjectiveProof::SurfaceMine { .. })
+        )
+    })
 }
 fn revisions(actor: ObjId, generation: u64) -> Result<RevisionSet, ActionError> {
     RevisionSet::from_stamps([RevisionStamp {
@@ -1446,6 +1455,21 @@ mod tests {
         });
         finished.revision += 1;
         check!(progress_valid(Some(&checked), &finished));
+        // A check of two steps is two revisions, and no fewer.
+        let mut two = before.clone();
+        let mut bench = two.definition.checkpoints[0].clone();
+        bench.id = "second_bench".into();
+        two.definition.checkpoints.push(bench);
+        let first_two = two.clone();
+        two.checks.clone_from(&checked.checks);
+        two.checks.push(CheckEvidence {
+            checkpoint: "second_bench".into(),
+            ..checked.checks[0].clone()
+        });
+        two.revision += 2;
+        check!(progress_valid(Some(&first_two), &two));
+        two.revision -= 1;
+        check!(!progress_valid(Some(&first_two), &two));
         check!(!progress_valid(Some(&before), &finished));
         check!(!progress_valid(Some(&finished), &finished));
         let mut altered = checked.clone();

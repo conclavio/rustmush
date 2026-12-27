@@ -492,7 +492,8 @@ pub struct CostBasisView {
 }
 
 /// **What `actor` paid for the `held_qty` of `good` in `vault`** ([`CostBasisLedger`]). Ore they are
-/// known to have mined is `"mined"` and cost nothing; goods nothing is known of are `"unknown"`.
+/// known to have mined is `"mined"` and cost nothing. When more is held than is known of, all of it is
+/// `"unknown"`.
 #[must_use]
 pub fn resolve_cost_basis(
     store: &TacsimStore,
@@ -506,31 +507,18 @@ pub fn resolve_cost_basis(
         .and_then(|vault| store.cost_basis().get(actor, vault, good))
         .filter(|entry| entry.qty > 0);
     let (cost, total, cost_source) = match bought {
+        // More is held than the row answers for: a purchase that has not settled, or goods of nobody
+        // known. An average over all of them would be no price that anybody paid.
+        Some(entry) if held_qty > entry.qty => (None, None, "unknown"),
         // Mined, and nothing bought with it.
-        Some(entry) if entry.total_cost_minor == 0 => {
-            if held_qty <= entry.qty {
-                (Some(0), Some(0), "mined")
-            } else {
-                (None, None, "unknown")
-            }
-        }
-        Some(entry) if held_qty <= entry.qty => {
+        Some(entry) if entry.total_cost_minor == 0 => (Some(0), Some(0), "mined"),
+        Some(entry) => {
             let avg = entry.avg_unit_minor();
             let total = i128::from(avg).saturating_mul(i128::from(held_qty));
             (
                 Some(avg),
                 Some(i64::try_from(total).unwrap_or(i64::MAX)),
                 if entry.mined { "mixed" } else { "purchased" },
-            )
-        }
-        // More is held than the row answers for.
-        Some(entry) => {
-            let total = entry.total_cost_minor.max(0);
-            let avg = i128::from(total) / i128::from(held_qty);
-            (
-                Some(i64::try_from(avg).unwrap_or(i64::MAX)),
-                Some(total),
-                "mixed",
             )
         }
         None => (None, None, "unknown"),

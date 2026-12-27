@@ -701,7 +701,7 @@ aboard, because fuel is bought there.
 | `route`, `waypoints`, `throttle_permille` | The way she would take, the places that she calls at before the end, and the throttle. For a place in open space the server may choose a lower one than was asked |
 | `burn_t`, `crew_days`, `total_ic_secs`, `arrival_ic` | The fuel, the provisions and the time |
 | `home_leg` | For a mining site: what the departure holds back for the leg home, since nothing is sold there. `laden` in it is that leg with `cargo_t` tonnes of ore, which is not held back. It is null for a ship that takes no ore, and its figures are null when she could not lift with it |
-| `tank_t`, `tank_needed_t`, `tank_short_t` | What is in the tank, what this voyage needs with the leg home, and what is missing |
+| `tank_t`, `tank_needed_t`, `tank_short_t` | What is in the tank, what this voyage needs with the leg home, and what is missing. When something is missing, the weight of the fuel and the stores to be bought is counted, so she can leave once `tank_short_t` is bought, and `tank_needed_t` is more than `burn_t` with the leg home. A need that is more than the tank takes means that she cannot leave at this throttle |
 | `stores_crew_days`, `stores_needed_crew_days`, `stores_short_crew_days` | The same for the locker |
 | `payload_kg`, `max_payload_kg` | Her load and the most she may leave with |
 | `throttle_that_fits` | The highest throttle at which **what is aboard** is enough, with the passage at it. Null when it is enough as asked, when no throttle fits, and for a place in open space |
@@ -2259,7 +2259,12 @@ step asks for, as data. A client takes its buttons and its places from it, and n
 | `prospecting_license`, `rig_aboard`, `coop_enrolment`, `survey_commission`, `observation`, `contact`, `passenger` | None. A person whom the step names is in its words |
 
 The steps can be met in any order. `live_ready` of a row says that it is met now, and the server pushes the
-feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the list.
+feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the
+list: one check records every step up to the first that is not met.
+
+`instructions` of a step, and `next_instructions`, begin with a sentence of the server when the player's ship
+holds goods that they bought for the step before they accepted the quest. Those do not count, and it says how
+many to buy again.
 
 ## The rigs of the player's ship
 
