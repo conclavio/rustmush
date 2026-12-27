@@ -136,3 +136,10 @@ unity/Assets/_TacSim/Resources.meta
 unity/CI~/[Bb]in/
 unity/CI~/[Oo]bj/
 unity/CI~/TestResults/
+
+# Windows TacSim screenshot utility build outputs and captured screenshot sessions
+tools/tacsim-shot/**/[Bb]in/
+tools/tacsim-shot/**/[Oo]bj/
+tools/tacsim-shot/**/TestResults/
+/tacsim_shots/
+

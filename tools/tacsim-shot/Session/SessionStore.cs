@@ -1,0 +1,674 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using TacSimShot.Models;
+using TacSimShot.Png;
+
+namespace TacSimShot.Session;
+
+/// <summary>
+/// Persists sequential tutorial-order screenshot metadata in manifest.json and maintains a
+/// self-contained dark-mode HTML contact sheet (index.html) with built-in PNG iTXt chunk inspection.
+/// </summary>
+public sealed partial class SessionStore
+{
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>Folder of a session (or of the root) that keeps what undo and delete took away.</summary>
+    public const string UndoneFolderName = "undone";
+
+    private readonly object _gate = new();
+    public string OutputDirectory { get; }
+    public string ManifestPath => Path.Combine(OutputDirectory, "manifest.json");
+    public string IndexHtmlPath => Path.Combine(OutputDirectory, "index.html");
+    public string UndoneDirectory => Path.Combine(OutputDirectory, UndoneFolderName);
+    public SessionManifest Manifest { get; private set; }
+
+    /// <summary>What was repaired when the session was opened, or null.</summary>
+    public string? Notice { get; }
+
+    /// <summary>What the last write could not do although the shot itself is safe, or null.</summary>
+    public string? LastWarning { get; private set; }
+
+    [GeneratedRegex(@"^(\d{3,})_(.*)\.png$", RegexOptions.IgnoreCase)]
+    private static partial Regex SeqFileRegex();
+
+    public SessionStore(string outputDirectory, string? sessionName = null, string? description = null)
+    {
+        OutputDirectory = Path.GetFullPath(outputDirectory);
+        Directory.CreateDirectory(OutputDirectory);
+        using var pathLock = PathLock.Take(OutputDirectory, LockTimeout);
+        Manifest = LoadManifest(NewManifest(sessionName ?? Path.GetFileName(OutputDirectory), description), out string? notice);
+        Notice = notice;
+    }
+
+    /// <summary>
+    /// Reads manifest.json as it is on the disk now and adds the PNG files that it does not list.
+    /// A file that cannot be read is an error, never an empty session. A damaged one is kept
+    /// beside the new one, and <paramref name="basis"/> takes its place.
+    /// </summary>
+    private SessionManifest LoadManifest(SessionManifest basis, out string? notice)
+    {
+        var notices = new List<string>();
+        SessionManifest? manifest = null;
+        if (File.Exists(ManifestPath))
+        {
+            string json = AtomicFile.Retry(() => File.ReadAllText(ManifestPath));
+            try
+            {
+                manifest = JsonSerializer.Deserialize<SessionManifest>(json, TacSimJsonOptions.Pretty);
+            }
+            catch (JsonException)
+            {
+                // Damaged; handled below
+            }
+
+            if (manifest?.Shots == null)
+            {
+                manifest = null;
+                string bad = $"{ManifestPath}.bad-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}";
+                AtomicFile.Retry(() => File.Move(ManifestPath, bad));
+                notices.Add($"manifest.json was damaged and is kept as {Path.GetFileName(bad)}.");
+            }
+        }
+
+        manifest ??= new SessionManifest
+        {
+            SchemaVersion = basis.SchemaVersion,
+            SessionName = basis.SessionName,
+            Description = basis.Description,
+            CreatedAtUtc = basis.CreatedAtUtc,
+            UpdatedAtUtc = basis.UpdatedAtUtc,
+            NextSequence = basis.NextSequence,
+            Shots = new List<SessionShotEntry>(basis.Shots)
+        };
+
+        AddUnlistedShots(manifest, notices);
+        notice = notices.Count > 0 ? string.Join(" ", notices) : null;
+        return manifest;
+    }
+
+    private void AddUnlistedShots(SessionManifest manifest, List<string> notices)
+    {
+        var listed = new HashSet<string>(manifest.Shots.Select(s => s.FileName), StringComparer.OrdinalIgnoreCase);
+        var found = new List<SessionShotEntry>();
+        int maxSeq = manifest.Shots.Count > 0 ? manifest.Shots.Max(s => s.Sequence) : 0;
+        int damaged = 0;
+
+        foreach (string file in Directory.EnumerateFiles(OutputDirectory, "*.png").Order(StringComparer.OrdinalIgnoreCase))
+        {
+            string name = Path.GetFileName(file);
+            var m = SeqFileRegex().Match(name);
+            if (!m.Success || !int.TryParse(m.Groups[1].Value, out int n)) continue;
+            maxSeq = Math.Max(maxSeq, n);
+            if (listed.Contains(name)) continue;
+            try
+            {
+                found.Add(ReadEntryFromPng(file, n, m.Groups[2].Value));
+            }
+            catch (InvalidDataException)
+            {
+                damaged++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Held by another program; the next load finds it
+            }
+        }
+
+        // A file whose number is taken (put back by hand after the number was used again) goes to the end
+        var taken = manifest.Shots.Select(s => s.Sequence).ToHashSet();
+        foreach (var entry in found)
+        {
+            if (!taken.Add(entry.Sequence))
+                entry.Sequence = ++maxSeq;
+            manifest.Shots.Add(entry);
+        }
+        manifest.Shots.Sort((a, b) => a.Sequence.CompareTo(b.Sequence));
+
+        // Guarantee NextSequence is strictly greater than any recorded shot or existing NNN_*.png on disk
+        manifest.NextSequence = Math.Max(manifest.NextSequence, maxSeq + 1);
+
+        if (found.Count > 0) notices.Add($"{found.Count} PNG file(s) that the list did not have were added to it.");
+        if (damaged > 0) notices.Add($"{damaged} PNG file(s) are damaged and not in the list.");
+    }
+
+    private static SessionShotEntry ReadEntryFromPng(string path, int sequence, string slug)
+    {
+        byte[] png = File.ReadAllBytes(path);
+        if (png.AsSpan().LastIndexOf("IEND"u8) < 0)
+            throw new InvalidDataException("The PNG file is cut off.");
+        var chunks = PngMetadataCodec.ReadTextChunks(png);
+        MetaChunk? meta = null;
+        if (chunks.TryGetValue(PngChunkKeywords.Meta, out var metaChunk))
+        {
+            try { meta = JsonSerializer.Deserialize<MetaChunk>(metaChunk.Text, TacSimJsonOptions.Pretty); }
+            catch (JsonException) { }
+        }
+
+        return new SessionShotEntry
+        {
+            Sequence = sequence,
+            FileName = Path.GetFileName(path),
+            CapturedAtUtc = meta?.CapturedAtUtc ?? File.GetLastWriteTimeUtc(path).ToString("O"),
+            InferredTitle = string.IsNullOrWhiteSpace(meta?.InferredTitle) ? slug : meta.InferredTitle,
+            DesignNote = meta?.DesignNote,
+            Location = meta?.Location ?? string.Empty,
+            RoomId = meta?.RoomId,
+            Stage = meta?.Stage,
+            ActiveScreen = meta?.ActiveScreen,
+            OpenModals = meta?.OpenModals ?? new(),
+            ActiveTabs = meta?.ActiveTabs ?? new(),
+            Tags = meta?.Tags ?? new(),
+            Width = meta?.Window?.Width ?? 0,
+            Height = meta?.Window?.Height ?? 0,
+            FileSizeBytes = png.LongLength,
+            MemoryAttached = meta?.Diagnostics?.MemoryAttached ?? false,
+            WarningCount = meta?.Diagnostics?.Warnings?.Count ?? 0,
+            PanelFeedKeys = meta?.PanelFeedKeys ?? new(),
+            ChunksPresent = chunks.Keys.ToList()
+        };
+    }
+
+    private static SessionManifest NewManifest(string sessionName, string? description = null)
+    {
+        string now = DateTime.UtcNow.ToString("O");
+        return new SessionManifest
+        {
+            SchemaVersion = 1,
+            SessionName = sessionName,
+            Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+            NextSequence = 1,
+            Shots = new List<SessionShotEntry>()
+        };
+    }
+
+    /// <summary>
+    /// Every write goes through here: the change is made to the manifest as it is on the disk now,
+    /// so that another tacsim-shot on the same session loses nothing.
+    /// </summary>
+    private T Change<T>(Func<SessionManifest, T> change, bool writeIndex = true)
+    {
+        lock (_gate)
+        {
+            using var pathLock = PathLock.Take(OutputDirectory, LockTimeout);
+            LastWarning = null;
+            var manifest = LoadManifest(Manifest, out string? _);
+            T result = change(manifest);
+            SaveManifest(manifest);
+            Manifest = manifest;
+            if (writeIndex) TryWriteIndexHtml();
+            return result;
+        }
+    }
+
+    public int ReserveNextSequence()
+    {
+        lock (_gate)
+        {
+            int Reserve(SessionManifest manifest)
+            {
+                int seq = manifest.NextSequence;
+                // Ensure no existing file starts with this sequence prefix
+                while (Directory.EnumerateFiles(OutputDirectory, $"{seq:D3}_*.png").Any())
+                    seq++;
+                manifest.NextSequence = seq + 1;
+                return seq;
+            }
+
+            try
+            {
+                // Saved at once, so that no other tacsim-shot takes the same number
+                return Change(Reserve, writeIndex: false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Reserve(Manifest); // The picture matters more than the list
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes the PNG and lists it. When only the list fails, the shot counts as taken:
+    /// <see cref="LastWarning"/> tells of it, and the next write or start lists the file.
+    /// </summary>
+    public string SaveShot(SessionShotEntry entry, byte[] png)
+    {
+        string path = Path.Combine(OutputDirectory, entry.FileName);
+        AtomicFile.Write(path, png);
+        try
+        {
+            RecordShot(entry);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            lock (_gate)
+            {
+                AddEntry(Manifest, entry);
+                LastWarning = $"The picture is saved, but manifest.json could not be written: {ex.Message}";
+            }
+        }
+        return path;
+    }
+
+    public void RecordShot(SessionShotEntry entry) => Change(manifest =>
+    {
+        AddEntry(manifest, entry);
+        manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+        return true;
+    });
+
+    private static void AddEntry(SessionManifest manifest, SessionShotEntry entry)
+    {
+        // The load can have added the file already
+        manifest.Shots.RemoveAll(s => s.FileName.Equals(entry.FileName, StringComparison.OrdinalIgnoreCase));
+        manifest.Shots.Add(entry);
+        manifest.Shots.Sort((a, b) => a.Sequence.CompareTo(b.Sequence));
+        manifest.NextSequence = Math.Max(manifest.NextSequence, entry.Sequence + 1);
+    }
+
+    public SessionShotEntry? UndoLastShot() => TakeAway(manifest => manifest.Shots.Count - 1);
+
+    public SessionShotEntry? DeleteShot(int sequence) =>
+        TakeAway(manifest => manifest.Shots.FindIndex(s => s.Sequence == sequence));
+
+    /// <summary>
+    /// Takes a shot out of the list and moves its PNG to the folder "undone", with its manifest
+    /// entry beside it. Nothing is deleted.
+    /// </summary>
+    private SessionShotEntry? TakeAway(Func<SessionManifest, int> find)
+    {
+        Action? putBack = null;
+        try
+        {
+            return Change(manifest =>
+            {
+                int idx = find(manifest);
+                if (idx < 0) return null;
+
+                var removed = manifest.Shots[idx];
+                putBack = MoveToUndone(removed);
+                manifest.Shots.RemoveAt(idx);
+
+                // The number is free again, unless a later one was already given out
+                if (manifest.NextSequence == removed.Sequence + 1)
+                    manifest.NextSequence = manifest.Shots.Count > 0 ? manifest.Shots.Max(s => s.Sequence) + 1 : 1;
+                manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+                return removed;
+            });
+        }
+        catch
+        {
+            putBack?.Invoke();
+            throw;
+        }
+    }
+
+    /// <summary>Returns the action that puts the file back.</summary>
+    private Action MoveToUndone(SessionShotEntry entry)
+    {
+        Directory.CreateDirectory(UndoneDirectory);
+        string stem = Path.GetFileNameWithoutExtension(entry.FileName);
+        string name = stem;
+        for (int i = 2; File.Exists(Path.Combine(UndoneDirectory, name + ".png")) || File.Exists(Path.Combine(UndoneDirectory, name + ".json")); i++)
+            name = $"{stem}-{i}";
+
+        string from = Path.Combine(OutputDirectory, entry.FileName);
+        string png = Path.Combine(UndoneDirectory, name + ".png");
+        string json = Path.Combine(UndoneDirectory, name + ".json");
+        bool hasPng = File.Exists(from);
+
+        void PutBack()
+        {
+            try
+            {
+                if (hasPng && File.Exists(png) && !File.Exists(from)) File.Move(png, from);
+                File.Delete(json);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        AtomicFile.Write(json, JsonSerializer.Serialize(entry, TacSimJsonOptions.Pretty));
+        try
+        {
+            if (hasPng) AtomicFile.Retry(() => File.Move(from, png));
+        }
+        catch
+        {
+            PutBack();
+            throw;
+        }
+        return PutBack;
+    }
+
+    public bool UpdateShotAnnotation(int sequence, string? newTitle, string? designNote) =>
+        UpdateShotAnnotation(sequence, newTitle, designNote, out _);
+
+    /// <summary>
+    /// Saves title and note in the PNG first and then in the list. False when the shot is not in the session.
+    /// <paramref name="savedInPng"/> is false when the file is missing or has no tacsim.meta chunk:
+    /// the text is then in the list only.
+    /// </summary>
+    public bool UpdateShotAnnotation(int sequence, string? newTitle, string? designNote, out bool savedInPng) =>
+        UpdateShotAnnotation(s => s.Sequence == sequence, newTitle, designNote, out savedInPng);
+
+    /// <summary>The same for the shot with this PNG. A shot of another session is not in this one, whatever its number is.</summary>
+    public bool UpdateShotAnnotation(string pngPath, string? newTitle, string? designNote, out bool savedInPng) =>
+        UpdateShotAnnotation(
+            s => string.Equals(Path.Combine(OutputDirectory, s.FileName), pngPath, StringComparison.OrdinalIgnoreCase),
+            newTitle, designNote, out savedInPng);
+
+    private bool UpdateShotAnnotation(Func<SessionShotEntry, bool> isTheShot, string? newTitle, string? designNote, out bool savedInPng)
+    {
+        bool inPng = false;
+        bool found = Change(manifest =>
+        {
+            var entry = manifest.Shots.FirstOrDefault(isTheShot);
+            if (entry == null) return false;
+
+            string title = string.IsNullOrWhiteSpace(newTitle) ? entry.InferredTitle : newTitle.Trim();
+            string? note = string.IsNullOrWhiteSpace(designNote) ? null : designNote.Trim();
+
+            string pngPath = Path.Combine(OutputDirectory, entry.FileName);
+            if (File.Exists(pngPath))
+            {
+                byte[] pngBytes = AtomicFile.Retry(() => File.ReadAllBytes(pngPath));
+                var chunks = PngMetadataCodec.ReadTextChunks(pngBytes);
+                if (chunks.TryGetValue(PngChunkKeywords.Meta, out var metaChunk) &&
+                    JsonNode.Parse(metaChunk.Text) is JsonObject meta)
+                {
+                    // Only these two are changed, so that fields of a newer version stay
+                    meta["inferredTitle"] = title;
+                    if (note == null) meta.Remove("designNote");
+                    else meta["designNote"] = note;
+                    byte[] updatedPng = PngMetadataCodec.InjectItxtChunks(
+                        pngBytes,
+                        [new PngTextChunk(PngChunkKeywords.Meta, meta.ToJsonString(TacSimJsonOptions.Pretty), Compressed: false)]);
+                    AtomicFile.Write(pngPath, updatedPng);
+                    entry.FileSizeBytes = updatedPng.LongLength;
+                    inPng = true;
+                }
+            }
+
+            entry.InferredTitle = title;
+            entry.DesignNote = note;
+            manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+            return true;
+        });
+        savedInPng = inPng;
+        return found;
+    }
+
+    public void UpdateSessionDetails(string newName, string? description) => Change(manifest =>
+    {
+        if (!string.IsNullOrWhiteSpace(newName))
+            manifest.SessionName = newName.Trim();
+        manifest.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+        return true;
+    });
+
+    public void RebuildIndex() => Change(_ => true);
+
+    private void SaveManifest(SessionManifest manifest) =>
+        AtomicFile.Write(ManifestPath, JsonSerializer.Serialize(manifest, TacSimJsonOptions.Pretty));
+
+    private void TryWriteIndexHtml()
+    {
+        try
+        {
+            WriteIndexHtml();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LastWarning = $"index.html could not be written: {ex.Message}";
+        }
+    }
+
+    private void WriteIndexHtml()
+    {
+        string manifestJson = JsonSerializer.Serialize(Manifest, TacSimJsonOptions.Compact)
+            .Replace("</script>", "<\\/script>", StringComparison.OrdinalIgnoreCase);
+
+        string html = $$"""
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>TacSim Design Session — {{System.Net.WebUtility.HtmlEncode(Manifest.SessionName)}}</title>
+<style>
+  :root { --bg:#0b1019; --panel:#131b29; --border:#25334a; --text:#e6edf7; --muted:#8fa3bf; --accent:#4ea8ff; --ok:#3ad29f; --warn:#f7b955; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Inter,Segoe UI,system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  header { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 20px; background:rgba(11,16,25,.94); backdrop-filter:blur(8px); border-bottom:1px solid var(--border); }
+  h1 { margin:0; font-size:18px; letter-spacing:.02em; }
+  .sub { color:var(--muted); font-size:13px; }
+  .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  input[type=search] { background:var(--panel); border:1px solid var(--border); color:var(--text); padding:7px 11px; border-radius:6px; min-width:240px; }
+  .btn { background:#1b2840; color:var(--text); border:1px solid var(--border); padding:7px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
+  .btn:hover { border-color:var(--accent); }
+  main { padding:20px; max-width:1700px; margin:0 auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:16px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; cursor:pointer; transition:border-color .15s,transform .15s; display:flex; flex-direction:column; }
+  .card:hover { border-color:var(--accent); transform:translateY(-2px); }
+  .thumb-wrap { position:relative; aspect-ratio:16/9; background:#05080f; overflow:hidden; }
+  .thumb-wrap img { width:100%; height:100%; object-fit:cover; display:block; }
+  .seq { position:absolute; top:8px; left:8px; background:rgba(11,16,25,.88); border:1px solid var(--accent); color:#fff; font-weight:700; font-size:12px; padding:3px 8px; border-radius:5px; }
+  .mem-pill { position:absolute; top:8px; right:8px; font-size:11px; padding:3px 7px; border-radius:5px; background:rgba(11,16,25,.88); border:1px solid var(--border); }
+  .mem-pill.ok { color:var(--ok); border-color:rgba(58,210,159,.45); }
+  .mem-pill.ocr { color:var(--warn); border-color:rgba(247,185,85,.45); }
+  .body { padding:12px 14px; display:flex; flex-direction:column; gap:6px; }
+  .title { font-weight:600; font-size:14px; line-height:1.35; }
+  .meta { font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:8px; }
+  .tags { display:flex; flex-wrap:wrap; gap:5px; margin-top:2px; }
+  .tag { font-size:11px; padding:2px 7px; border-radius:999px; background:#1a263b; color:#b7d0f2; border:1px solid #293b59; }
+  .modal-bg { position:fixed; inset:0; background:rgba(4,7,12,.9); display:none; z-index:50; padding:20px; }
+  .modal-bg.open { display:flex; gap:18px; }
+  .modal-img-pane { flex:1; display:flex; flex-direction:column; gap:10px; min-width:0; }
+  .modal-img-wrap { flex:1; display:flex; align-items:center; justify-content:center; background:#05080f; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+  .modal-img-wrap img { max-width:100%; max-height:100%; object-fit:contain; }
+  .modal-side { width:460px; max-width:42vw; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px; display:flex; flex-direction:column; gap:10px; overflow:auto; }
+  pre { margin:0; background:#080d16; border:1px solid var(--border); border-radius:6px; padding:10px; font-size:11.5px; line-height:1.45; overflow:auto; max-height:52vh; color:#cfe3ff; }
+  .dropzone { border:1px dashed var(--border); border-radius:8px; padding:10px; font-size:12px; color:var(--muted); text-align:center; }
+  .dropzone.over { border-color:var(--accent); color:var(--text); }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; }
+  .tab { font-size:11.5px; padding:4px 8px; border-radius:5px; background:#0e1624; border:1px solid var(--border); color:var(--muted); cursor:pointer; }
+  .tab.active { color:#fff; border-color:var(--accent); background:#1c2d4a; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>TacSim 3D Design Review — <span id="sessName"></span></h1>
+    <div class="sub" id="summaryLine"></div>
+  </div>
+  <div class="toolbar">
+    <input id="filterInput" type="search" placeholder="Filter by location, modal, tag, room..." />
+    <label class="btn">Inspect PNG Chunks<input id="pngPicker" type="file" accept=".png" style="display:none" /></label>
+  </div>
+</header>
+<main>
+  <div id="grid" class="grid"></div>
+</main>
+<div id="modalBg" class="modal-bg">
+  <div class="modal-img-pane">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <div id="modalTitle" style="font-weight:700;font-size:16px"></div>
+      <div style="display:flex;gap:8px">
+        <button class="btn" id="prevBtn">← Prev</button>
+        <button class="btn" id="nextBtn">Next →</button>
+        <button class="btn" id="closeBtn">Close [Esc]</button>
+      </div>
+    </div>
+    <div class="modal-img-wrap"><img id="modalImg" alt="" /></div>
+  </div>
+  <div class="modal-side">
+    <div id="modalMeta" class="meta"></div>
+    <div id="modalTags" class="tags"></div>
+    <div id="dropzone" class="dropzone">Drop this PNG here (or click "Inspect PNG Chunks" above) to view full embedded <code>tacsim.*</code> PNG iTXt JSON chunks directly in browser.</div>
+    <div id="chunkTabs" class="tabs"></div>
+    <pre id="chunkView"></pre>
+  </div>
+</div>
+<script>
+const MANIFEST = {{manifestJson}};
+document.getElementById('sessName').textContent = MANIFEST.sessionName || 'Session';
+document.getElementById('summaryLine').textContent =
+  `${MANIFEST.shots.length} screenshots in tutorial order · Updated ${MANIFEST.updatedAtUtc}`;
+
+let filtered = MANIFEST.shots.slice();
+let activeIdx = -1;
+let loadedChunks = null;
+
+function renderGrid() {
+  const q = document.getElementById('filterInput').value.trim().toLowerCase();
+  filtered = MANIFEST.shots.filter(s => {
+    if (!q) return true;
+    const hay = [s.fileName, s.inferredTitle, s.location, s.roomId, s.stage, ...(s.openModals||[]), ...(s.tags||[]), ...(s.panelFeedKeys||[])].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  filtered.forEach((s, idx) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.onclick = () => openShot(idx);
+    const pillCls = s.memoryAttached ? 'ok' : 'ocr';
+    const pillTxt = s.memoryAttached ? `${(s.panelFeedKeys||[]).length} panels` : 'OCR only';
+    card.innerHTML = `
+      <div class="thumb-wrap">
+        <img loading="lazy" src="${encodeURI(s.fileName)}" alt="${escapeHtml(s.inferredTitle)}" />
+        <div class="seq">#${String(s.sequence).padStart(3,'0')}</div>
+        <div class="mem-pill ${pillCls}">${pillTxt}</div>
+      </div>
+      <div class="body">
+        <div class="title">${escapeHtml(s.inferredTitle)}</div>
+        <div class="meta">
+          <span>${escapeHtml(s.location)}</span>
+          ${s.roomId ? `<span>${escapeHtml(s.roomId)}</span>` : ''}
+          <span>${s.width}×${s.height}</span>
+        </div>
+        <div class="tags">${(s.tags||[]).map(t => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>
+      </div>`;
+    grid.appendChild(card);
+  });
+}
+
+function openShot(idx) {
+  if (idx < 0 || idx >= filtered.length) return;
+  activeIdx = idx;
+  loadedChunks = null;
+  const s = filtered[idx];
+  document.getElementById('modalTitle').textContent = `#${String(s.sequence).padStart(3,'0')} — ${s.inferredTitle}`;
+  document.getElementById('modalImg').src = encodeURI(s.fileName);
+  document.getElementById('modalMeta').innerHTML =
+    `<span><b>File:</b> ${escapeHtml(s.fileName)}</span>` +
+    `<span><b>Location:</b> ${escapeHtml(s.location)}</span>` +
+    (s.roomId ? `<span><b>Room:</b> ${escapeHtml(s.roomId)}</span>` : '') +
+    (s.stage ? `<span><b>Stage:</b> ${escapeHtml(s.stage)}</span>` : '') +
+    `<span><b>Chunks:</b> ${escapeHtml((s.chunksPresent||[]).join(', '))}</span>`;
+  document.getElementById('modalTags').innerHTML = (s.tags||[]).map(t => `<span class="tag">${escapeHtml(t)}</span>`).join('');
+  document.getElementById('chunkTabs').innerHTML = '';
+  document.getElementById('chunkView').textContent = JSON.stringify(s, null, 2);
+  document.getElementById('modalBg').classList.add('open');
+}
+
+async function parsePngItxtChunks(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(arrayBuffer);
+  const dec = new TextDecoder('utf-8');
+  const out = {};
+  let pos = 8;
+  while (pos + 12 <= bytes.length) {
+    const len = view.getUint32(pos);
+    const type = String.fromCharCode(bytes[pos+4], bytes[pos+5], bytes[pos+6], bytes[pos+7]);
+    const data = bytes.subarray(pos + 8, pos + 8 + len);
+    if (type === 'iTXt') {
+      const kEnd = data.indexOf(0);
+      if (kEnd > 0) {
+        const key = String.fromCharCode(...data.subarray(0, kEnd));
+        const comp = data[kEnd + 1];
+        let p = kEnd + 3;
+        while (p < data.length && data[p] !== 0) p++;
+        p++;
+        while (p < data.length && data[p] !== 0) p++;
+        p++;
+        let payload = data.subarray(p);
+        if (comp === 1 && typeof DecompressionStream !== 'undefined') {
+          const ds = new DecompressionStream('deflate');
+          const writer = ds.writable.getWriter();
+          writer.write(payload);
+          writer.close();
+          const buf = await new Response(ds.readable).arrayBuffer();
+          out[key] = dec.decode(buf);
+        } else {
+          out[key] = dec.decode(payload);
+        }
+      }
+    }
+    pos += 12 + len;
+    if (type === 'IEND') break;
+  }
+  return out;
+}
+
+async function showChunksFromFile(file) {
+  const buf = await file.arrayBuffer();
+  loadedChunks = await parsePngItxtChunks(buf);
+  const keys = Object.keys(loadedChunks);
+  const tabs = document.getElementById('chunkTabs');
+  tabs.innerHTML = '';
+  if (keys.length === 0) {
+    document.getElementById('chunkView').textContent = 'No PNG iTXt chunks found in ' + file.name;
+    return;
+  }
+  if (!document.getElementById('modalBg').classList.contains('open')) {
+    document.getElementById('modalTitle').textContent = file.name;
+    document.getElementById('modalImg').src = URL.createObjectURL(file);
+    document.getElementById('modalBg').classList.add('open');
+  }
+  keys.forEach((k, i) => {
+    const b = document.createElement('button');
+    b.className = 'tab' + (i === 0 ? ' active' : '');
+    b.textContent = k;
+    b.onclick = () => {
+      [...tabs.children].forEach(c => c.classList.remove('active'));
+      b.classList.add('active');
+      try { document.getElementById('chunkView').textContent = JSON.stringify(JSON.parse(loadedChunks[k]), null, 2); }
+      catch { document.getElementById('chunkView').textContent = loadedChunks[k]; }
+    };
+    tabs.appendChild(b);
+  });
+  tabs.firstChild.click();
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.getElementById('filterInput').oninput = renderGrid;
+document.getElementById('closeBtn').onclick = () => document.getElementById('modalBg').classList.remove('open');
+document.getElementById('prevBtn').onclick = () => openShot(activeIdx - 1);
+document.getElementById('nextBtn').onclick = () => openShot(activeIdx + 1);
+document.getElementById('pngPicker').onchange = e => { if (e.target.files[0]) showChunksFromFile(e.target.files[0]); };
+const dz = document.getElementById('dropzone');
+dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); };
+dz.ondragleave = () => dz.classList.remove('over');
+dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files[0]) showChunksFromFile(e.dataTransfer.files[0]); };
+window.addEventListener('keydown', e => {
+  if (!document.getElementById('modalBg').classList.contains('open')) return;
+  if (e.key === 'Escape') document.getElementById('modalBg').classList.remove('open');
+  if (e.key === 'ArrowLeft') openShot(activeIdx - 1);
+  if (e.key === 'ArrowRight') openShot(activeIdx + 1);
+});
+renderGrid();
+</script>
+</body>
+</html>
+""";
+        AtomicFile.Write(IndexHtmlPath, html);
+    }
+}

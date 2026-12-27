@@ -1,0 +1,98 @@
+# `tacsim-shot` — Windows TacSim 3D Screenshot & Client Panel Collector
+
+Windows-only utility for collecting ordered, full client-area screenshots of **TacSim 3D** (`RustMUSH_TacSim.exe`) during UI/UX design sessions.
+
+Each screenshot is automatically named from the in-game location and active UI screen, ordered sequentially in tutorial/capture order (`001_...png`, `002_...png`, ...), and has the client's complete live HUD, modal, panel-feed, room, quest, trade/ship, and CV/OCR layout state embedded directly inside the PNG file as standard RFC 2083 named **`iTXt`** metadata chunks.
+
+## Quick Start
+
+From the repository root:
+
+```powershell
+# Launch the Studio UI (live filmstrip, panel metadata inspector, session switcher, hotkey editor)
+.\scripts\tacsim-shot.ps1
+
+# Launch straight into a named design session
+.\scripts\tacsim-shot.ps1 --session tutorial-pass-1
+
+# Run tray-only headless daemon (no main window)
+.\scripts\tacsim-shot.ps1 --headless --hotkey F4
+
+# Capture one screenshot immediately and exit
+.\scripts\tacsim-shot.ps1 --once
+
+# Inspect embedded PNG metadata chunks on any captured screenshot
+$session = "$HOME\Pictures\tacsim_shots\tutorial-pass-1"
+.\scripts\tacsim-shot.ps1 --inspect $session\001_port-watch-arrivals_welcome-tour.png
+.\scripts\tacsim-shot.ps1 --inspect $session\001_port-watch-arrivals_welcome-tour.png --chunk tacsim.panels
+
+# Extract all embedded PNG chunks into standalone .json files
+.\scripts\tacsim-shot.ps1 --extract $session\001_port-watch-arrivals_welcome-tour.png
+```
+
+## Studio UI Features
+
+- **Sessions**: Group screenshots into named design sessions (subfolders of the root folder), create new sessions with a design goal/description, and switch sessions cleanly from the top toolbar.
+- **Live Filmstrip**: Watch screenshots appear in tutorial order as you press your global hotkey while playing (`Follow latest` toggle, instant search filter, thumbnails, modal & panel badges, right-click delete/reveal/export). Delete and undo move the PNG to the folder `undone` of the session.
+- **Preview & Overlays**: High-res preview with `Fit` / `100% Zoom` (drag-pan), plus toggles to render **OCR text boxes** and **CV-detected UI panel regions** right over the screenshot.
+- **Metadata & Client Panel Inspector**: Browse all embedded PNG `iTXt` chunks (`Overview`, `Client Panels` browser with filter & copy, `HUD State`, `Vision & OCR`, and `PNG Chunks`) and save custom **Titles & Design Notes** right back into the PNG's `tacsim.meta` chunk. A text that you typed but did not save is saved when another shot comes into view.
+- **Options & Hotkeys**: Interactive hotkey recorder boxes that live-rebind global capture and undo hotkeys immediately without restarting, persisted in `tacsim-shot.config.json` in the root folder. The hotkeys work only while the game or the studio is in front; other programs keep their keys.
+- **Command-line switches** such as `--no-memory` hold for one run. Only `--hotkey` is kept.
+
+## Where the Captures Are
+
+- The root folder is `%USERPROFILE%\Pictures\tacsim_shots`. Another folder that you choose in the options is remembered in `%LOCALAPPDATA%\tacsim-shot\settings.json`. `--out <dir>` wins over both, for one run.
+- Older versions kept the sessions in `tacsim_shots` of the git checkout, where a cleanup of the worktree deletes them. At the first start from such a checkout the tool copies them to the new root, compares each file, and goes on in the same session. The old folder stays as it is. A session with a name that is already taken gets a number at the end. When the copy fails, the tool goes on in the old folder and tries again at the next start.
+- One studio or daemon runs for each root folder. A second start brings the first window to the front. `--once` works beside it.
+- **To restore an undone or deleted shot**, move its PNG from `undone` back into the session folder and open the session again, or run `--rebuild-index --session <name>`. Title and note come back from the PNG. If its number was used again meanwhile, the shot goes to the end of the list. The `.json` beside it is its old manifest entry, for reference.
+- A damaged `manifest.json` is kept as `manifest.json.bad-<time>`, and the list is rebuilt from the PNG files.
+
+## How It Works
+
+1. **Full Client-Area Window Capture (`Capture/WindowCapture.cs`)**
+   - Per-Monitor V2 DPI aware so 150%/200% Windows scaling still captures native game pixels (e.g. `2560x1440`) without window borders or titlebars.
+   - Uses `PrintWindow(..., PW_RENDERFULLCONTENT)` with a `ScreenBitBlt` fallback for exclusive fullscreen. The fallback copies the screen, so it is used only while the game is in front, and the shot carries a warning.
+2. **Read-Only Live Memory Interrogation (`Memory/MonoMemoryReader.cs`, `Memory/TacSimStateExtractor.cs`)**
+   - Opens `RustMUSH_TacSim.exe` with **`PROCESS_VM_READ | PROCESS_QUERY_INFORMATION` only** — zero game code changes, zero diagnostic ports, zero DLL injection.
+   - Dynamically discovers Mono runtime offsets from `mono-2.0-bdwgc.dll` exports and resolves C# fields by name from live `MonoClassField` metadata.
+   - Extracts live HUD chrome, all 18+ modal/overlay states & active tabs, `MushWsClient._panelFeeds` (all server panel JSON payloads), `_advertisedPanels`, `MushRoomView`, `MushQuestsPanel`, and `TacSimTradeAndShipState`.
+   - Extracts the sections of the port feeds from the client's `PortFeedStore`: the data of the trade desks, the mail reader, the scenes and more. The client never puts these into `_panelFeeds`.
+   - Extracts what comes in no panel frame: the offers, the sailing plan that is about to be filed, the question of the server, who is online and the mind workshop. The session token is never read. The characters of the login screen are only in the OCR lines, because the client keeps them in no named field while that screen is open.
+   - Says in `diagnostics.warnings` what it could not read: a field that this client does not have, a read that failed, or a state that changed meanwhile. The overview shows the warnings, and the badge of the shot is amber.
+3. **Offline Computer Vision + Windows OCR (`Vision/ScreenVisionAnalyzer.cs`)**
+   - Runs Windows built-in WinRT OCR (`Windows.Media.Ocr`) on the full frame plus 2x-upscaled crops of the upper-left location header and bottom context strip.
+   - Performs pixel-grid CV detection of dark-slate UI panel regions, UI coverage ratio, and visual modal backdrops.
+   - Serves both as screen-space layout telemetry for design tools and as a full fallback if memory interrogation is unavailable or disabled (`--no-memory`).
+4. **Embedded PNG `iTXt` Named Chunks (`Png/PngMetadataCodec.cs`)**
+   - Every captured `.png` remains a 100% standard PNG readable by any viewer/browser/design app, with the following named UTF-8 `iTXt` chunks placed before `IEND`:
+
+| Chunk Keyword | Compression | Contents |
+| --- | --- | --- |
+| `tacsim.schema` | Raw UTF-8 | Schema version (`1`) and list of chunks embedded in this PNG |
+| `tacsim.meta` | Raw UTF-8 | Sequence number, inferred title/slug, location, room ID, stage, open modals, active tabs, tags, window/DPI/build info, diagnostics |
+| `tacsim.hud` | `iTXt` zlib | Live HUD chrome text, banners, quick-action slots, room NPCs, all modal/tab states, recent chat log |
+| `tacsim.panels` | `iTXt` zlib | `connection`, `advertisedPanels`, all `panelFeeds` (`MushWsClient._panelFeeds`), `portFeeds`, `portFeedAnswers`, `roomView`, `questsPanel`, `tradeAndShipState`, `offers`, `planDraft`, `serverRequest`, `social`, `mindWorkshop` |
+| `tacsim.vision` | `iTXt` zlib | WinRT OCR lines with pixel + normalized bounding boxes, HUD zones, CV-detected UI panel boxes, UI coverage ratio |
+
+**`portFeeds`** has one row for each section that the client holds: `feed`, `section`, `params`, `shown` (how many windows show it), `state` (`Loading`, `NoAnswer`, `Refused`, `NotHere` or `Data`), `old`, `trouble` and `data`. The rows that a window shows come first. `answer` is the key of the header of the answer in `portFeedAnswers`, with `now_utc`, the port and the balance.
+
+**Marks in the data**: a null is a value that the client does not know. Where the tool stopped, it writes `<depth>`, `<cycle>`, `<unread: type>` or `<+N more>`. An object that was cut has the count under the key `<more>`. The parts of a C# tuple are `item1`, `item2` and so on, because the runtime does not keep their names.
+
+**Newer clients**: the tool looks fields up by name. `tests/ClientSourceTests.cs` compares its names with the client's source in this checkout, or in the `Scripts/Runtime` folder that `TACSIM_CLIENT_SOURCE` names.
+
+### Reading Embedded Chunks from External Design Tools
+
+In Python (Pillow):
+
+```python
+import json
+from PIL import Image
+
+img = Image.open("tutorial-pass-1/001_port-watch-arrivals_welcome-tour.png")
+meta = json.loads(img.info["tacsim.meta"])
+panels = json.loads(img.info["tacsim.panels"])
+hud = json.loads(img.info["tacsim.hud"])
+vision = json.loads(img.info["tacsim.vision"])
+```
+
+Or use `tacsim-shot --inspect <file.png> --chunk tacsim.panels` / `--extract <file.png>`, or open the auto-generated `index.html` gallery in the output directory and drop any PNG into the inspector.
