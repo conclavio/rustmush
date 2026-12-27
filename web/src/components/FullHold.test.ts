@@ -342,3 +342,12 @@ it("sets what is still missing, and offers no other cargo for the room that the 
   expect(button("Set Quest Qty (0)").disabled).toBe(true);
   expect(run()!.textContent).toContain("carbon ore");
 });
+
+it("shows a step as done only when the server has recorded it", async () => {
+  holdOnly(76);
+  renderTracker();
+  await pass(2);
+  const steps = () => [...document.querySelectorAll(".obj-list li")].map((li) => [li.querySelector(".icon")!.textContent, li.classList.contains("ready")]);
+  expect(text()).toContain("[STOWED]");
+  expect(steps()).toEqual([["○", false], ["○", false]]);
+});

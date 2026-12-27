@@ -455,9 +455,9 @@
             {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
             <li
               class:done={cp.checked}
-              class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+              class:ready={!cp.checked && cp.liveReady}
             >
-              <span class="icon">{cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"}</span>
+              <span class="icon">{cp.checked ? "✓" : cp.liveReady ? "◆" : "○"}</span>
               <span class="label">{cp.title}</span>
               {#if liveBadge}
                 <span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>
@@ -976,11 +976,6 @@
     border: 1px solid rgba(251, 191, 36, 0.5);
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
-  }
-  .cp-live-badge[data-kind="ready"] {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.5);
-    color: #6ee7b7;
   }
   .cp-live-badge[data-kind="blocked"] {
     border-color: rgba(248, 113, 113, 0.55);

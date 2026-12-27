@@ -442,10 +442,10 @@
               <li
                 class="step"
                 class:done={cp.checked}
-                class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+                class:ready={!cp.checked && cp.liveReady}
               >
                 <div class="step-head">
-                  <span class="step-icon">{cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"}</span>
+                  <span class="step-icon">{cp.checked ? "✓" : cp.liveReady ? "◆" : "○"}</span>
                   <strong>{cp.title}</strong>
                   {#if liveBadge}
                     <span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>
@@ -886,9 +886,9 @@
                     <span
                       class="mini-step"
                       class:done={cp.checked}
-                      class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+                      class:ready={!cp.checked && cp.liveReady}
                     >
-                      {cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"} {cp.title}{#if liveBadge}{" "}<span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>{/if}
+                      {cp.checked ? "✓" : cp.liveReady ? "◆" : "○"} {cp.title}{#if liveBadge}{" "}<span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>{/if}
                     </span>
                   {/each}
                 </div>
@@ -1613,11 +1613,6 @@
     border: 1px solid rgba(251, 191, 36, 0.5);
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
-  }
-  .cp-live-badge[data-kind="ready"] {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.5);
-    color: #6ee7b7;
   }
   .cp-live-badge[data-kind="blocked"] {
     border-color: rgba(248, 113, 113, 0.55);
