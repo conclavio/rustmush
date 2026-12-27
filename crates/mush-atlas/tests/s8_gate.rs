@@ -380,7 +380,8 @@ fn the_text_units_are_the_frames() {
     let mut tw = lot();
     let (domain, viewer) = office_and_lobby(&mut tw);
     // The player: one unit on their frame, so no list at all.
-    let frame = mush_atlas::frame::frame_for(tw.world(), atlas(&tw), viewer, domain).unwrap();
+    let frame =
+        mush_atlas::frame::frame_for(tw.world(), atlas(&tw), viewer, domain, &|_| true).unwrap();
     assert_eq!(frame.units.len(), 1);
     let events = tw.run(viewer, "+map");
     assert!(!text(&tw, &events, viewer).contains("On the map:"));
@@ -392,7 +393,8 @@ fn the_text_units_are_the_frames() {
         mush_atlas::window::place_in_room(ctx, domain, GOD, lobby, None)
     })
     .unwrap();
-    let frame = mush_atlas::frame::frame_for(tw.world(), atlas(&tw), GOD, domain).unwrap();
+    let frame =
+        mush_atlas::frame::frame_for(tw.world(), atlas(&tw), GOD, domain, &|_| true).unwrap();
     let unit = frame
         .units
         .iter()

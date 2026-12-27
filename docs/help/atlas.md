@@ -11,6 +11,11 @@ in it or you are staff.
   +atlas <place>     a neighborhood by name
   +atlas/region      the region: neighborhoods, corridors and checkpoints
 
+A room's row names the people you would see if you looked into it from where you
+stand, eight at most, and yourself with `(you)`. Nobody is named in a dark room.
+A room that is closed to view shows its people only from inside. Somebody who is
+hidden from you is not on your map.
+
 Map glyphs: `#` wall, `+` a door or a way through, `@` you, a letter for each
 room (listed below the map), `=` a corridor, `o` a checkpoint on it. A building
 is drawn floor by floor; the ground shows its outline.

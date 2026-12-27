@@ -204,7 +204,20 @@ pub(crate) fn offers_to(ctx: &impl Reads, viewer: ObjId, read: Read) -> (Vec<Hir
     let Some(handles) = world.module_state::<CrewHandles>() else {
         return (Vec::new(), true);
     };
-    let found = offers(world, viewer, |npc| match read {
+    let found = offers_seen(ctx, handles, viewer, read);
+    let dark = found.is_err();
+    (found.unwrap_or_default(), dark)
+}
+
+/// [`offers`] of those whom `viewer` sees: a person whom a `Perceive` hook hides from them has none.
+fn offers_seen(
+    ctx: &impl Reads,
+    handles: &CrewHandles,
+    viewer: ObjId,
+    read: Read,
+) -> Result<Vec<HireOffer>, String> {
+    let world = ctx.world();
+    let mut found = offers(world, viewer, |npc| match read {
         Read::Current => {
             let contract = ctx
                 .record(&handles.contracts, &npc)
@@ -212,9 +225,9 @@ pub(crate) fn offers_to(ctx: &impl Reads, viewer: ObjId, read: Read) -> (Vec<Hir
             runtime::check_contract(npc, contract)
         }
         Read::Conversation => hires::is_hired(world, npc),
-    });
-    let dark = found.is_err();
-    (found.unwrap_or_default(), dark)
+    })?;
+    found.retain(|offer| ctx.perceives(viewer, offer.npc));
+    Ok(found)
 }
 
 /// **Who is for hire where `viewer` stands**, each with the line their `#` mark carries.
