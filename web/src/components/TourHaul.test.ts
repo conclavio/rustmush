@@ -254,6 +254,13 @@ it("the autopilot goes on to the port that she was bound for, until the pilot pi
   const strip = [...view.querySelectorAll("button")].find((node) => /Tactical/.test(node.textContent ?? ""));
   if (strip?.getAttribute("aria-expanded") === "false") strip.click();
   await tick();
+  // Which ended her voyage, so it was asked for twice, by the button and by its key.
+  server.commands.length = 0;
+  screen.getByRole("button", { name: "Decouple" }).click();
+  expect(server.commands).toEqual([]);
+  expect(server.app.twice.waiting?.names).toContain("takes her off her passage");
+  screen.getByRole("button", { name: "Decouple" }).click();
+  expect(server.commands).toEqual(["+helm/decouple"]);
   const picks = screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement;
   expect(picks.value).toBe("stickney");
 });
