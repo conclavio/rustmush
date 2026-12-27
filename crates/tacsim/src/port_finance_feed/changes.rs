@@ -138,6 +138,10 @@ impl MarketWatch for FinanceWatch {
         mark(w, &[|c| &c.my_listings], |w| readers_of(w, seller));
     }
 
+    fn bid_changed(&self, w: &mut World, bid: &mush_market::Listing) {
+        crate::panel_marks::bid_changed(w, bid);
+    }
+
     fn orders_changed(&self, w: &mut World, buyer: &PrincipalId) {
         // `my_orders` has a person's own alone, as `+market/orders` does, and so have the open quotes
         // of `port.trade`.

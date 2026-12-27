@@ -2224,6 +2224,33 @@ fn build_stowage_item_json(
     })
 }
 
+/// **What the port where `actor` stands pays them most for `good` out of `hold` now**
+/// ([`mush_market::best_bid`]), wherever that bid is in the pages of the listings. Null when they can
+/// sell it into none.
+fn bid_here_json(
+    w: &World,
+    actor: ObjId,
+    hold: Option<mush_economy::VaultId>,
+    good: &CanonicalId,
+) -> serde_json::Value {
+    let best = || {
+        let (venue, _) = crate::port_trade_feed::resolve_actor_venue(w, actor);
+        mush_market::best_bid(w, actor, &venue?, EndpointRef(hold?), good)
+    };
+    let Some((bid, units)) = best() else {
+        return serde_json::Value::Null;
+    };
+    let summary = mush_market::summarize_listing(w, bid);
+    let instrument = summary.instrument.as_ref();
+    serde_json::json!({
+        "listing": bid.id.0,
+        "unit_price_minor": summary.price.minor(),
+        "price_text": crate::port_trade_feed::format_price(w, instrument, summary.price),
+        "qty": units,
+        "net_unit_minor": mush_market::fees::bid_net_unit(w, bid).map(|net| net.minor()),
+    })
+}
+
 /// Structured stowage gauges for `view` (cargo mass/volume, reaction mass tankage,
 /// and crew stores), read via the live typed-state snapshot. Returns `None` if
 /// the goods table or any pool cannot be read right now.
@@ -2272,7 +2299,9 @@ pub(crate) fn hull_stowage_json(
                 cargo_l = comp_load.get(&vol_id).copied().unwrap_or(0);
                 cargo_limit_l = comp.limits.get(&vol_id).copied().unwrap_or(0);
                 for (good_id, qty) in contents {
-                    items.push(build_stowage_item_json(&item_ctx, good_id, *qty));
+                    let mut item = build_stowage_item_json(&item_ctx, good_id, *qty);
+                    item["bid_here"] = bid_here_json(w, actor, vault, good_id);
+                    items.push(item);
                 }
             }
             "propellant" => {
@@ -2305,6 +2334,7 @@ pub(crate) fn hull_stowage_json(
     Some(serde_json::json!({
         "vault_id": vault_id,
         "charter_locked": charter_locked,
+        "stays_aboard": charter_locked.then_some(crate::port::market::MOVE_CHARTER_CARGO),
         "cargo_kg": cargo_kg,
         "cargo_limit_kg": cargo_limit_kg,
         "cargo_l": cargo_l,

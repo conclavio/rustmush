@@ -296,6 +296,134 @@ fn b223_a_stowage_row_says_how_much_can_be_moved() {
     );
 }
 
+/// **A hold row says what this port pays for it, on whatever page of the board that bid is** (playtest of
+/// 2026-12-27: the bid for metal ore is the oldest listing of Ceres). It is the best bid that the reader
+/// may sell into: not their own, not one offered to somebody else, not one that the law of the port
+/// refuses them. A change of it is told to those who read it. What stays aboard says why.
+#[test]
+fn a_hold_row_has_the_best_bid_of_the_port_for_its_reader() {
+    let mut rig = stocked();
+    let (miner, charter) = crate::driving_rig::prospector(&mut rig, "Miner", 121, "Full Hold");
+    let (other, theirs, stores) = owner_with_a_locker(&mut rig, "Bidder", 122, "Own Tern");
+    mint(&mut rig, miner, 10_000_000);
+    exchange(&mut rig, miner);
+    for (good, tonnes, lot) in [
+        ("metal_ore", 51, 0xc121),
+        (METALS, 3, 0xc122),
+        ("strategic_ore", 2, 0xc123),
+    ] {
+        seed_hold(&mut rig, &charter, good, tonnes, lot);
+    }
+    seed_hold(&mut rig, &theirs, METALS, 2, 0xc124);
+    let bid_here = |rig: &mut Rig, who: ObjId, good: &str| {
+        let frame = trade(rig, who);
+        let row = row_of(&frame["ship"]["stowage"]["items"], good);
+        let row = row.unwrap_or_else(|| panic!("no {good}: {}", frame["ship"]));
+        row["bid_here"].clone()
+    };
+    let house = bid_here(&mut rig, miner, "metal_ore");
+    let listing = house["listing"].clone();
+    assert_eq!(
+        house,
+        json!({
+            "listing": listing,
+            "unit_price_minor": 7_000,
+            "price_text": "70.00cr",
+            "qty": 240,
+            "net_unit_minor": 7_000,
+        })
+    );
+    let frame = trade(&mut rig, miner);
+    assert!(frame["next_after"].is_u64(), "the board has a second page");
+    let page = frame["listings"].as_array().expect("a page");
+    assert!(
+        page.iter().all(|row| row["id"] != listing),
+        "the bid is on it"
+    );
+    assert_eq!(
+        bid_here(&mut rig, miner, METALS),
+        Value::Null,
+        "none buys it"
+    );
+    let restricted = bid_here(&mut rig, miner, "strategic_ore");
+    assert_eq!(restricted, Value::Null, "the law refuses the sale");
+    let stowage = &frame["ship"]["stowage"];
+    assert_eq!(
+        stowage["stays_aboard"],
+        tacsim::port::market::MOVE_CHARTER_CARGO
+    );
+    let owned = trade(&mut rig, other);
+    assert_eq!(owned["ship"]["stowage"]["stays_aboard"], Value::Null);
+
+    // ---- bids of a person: who may sell into one has it, and hears of it ----
+    let told = |rig: &mut Rig, who: ObjId, line: &str| {
+        let number = |rig: &Rig| {
+            let w = rig.tw.world();
+            mush_core::panel_changes::revision(w, miner, "port.trade/ship")
+        };
+        let before = number(rig);
+        let out = run(&mut rig.tw, who, line);
+        let queued = drain(&mut rig.tw);
+        land_quietly(rig, &queued);
+        (number(rig) > before, out)
+    };
+    let bid = |price: u64, more: &str| {
+        let into = stores.0;
+        format!("+market/bid tacsim:metal_ore qty=5 price={price} into={into}{more}")
+    };
+    let third = crate::driving_rig::pilot(&mut rig, "Third", 123);
+    let secret = told(&mut rig, other, &bid(50_000, &format!(" to=#{}", third.0)));
+    assert!(
+        secret.1.contains("is held from your account"),
+        "{}",
+        secret.1
+    );
+    assert!(!secret.0, "a private bid is not told to others");
+    assert_eq!(bid_here(&mut rig, miner, "metal_ore"), house);
+    let id = secret.1.split_once('#').and_then(|(_, rest)| {
+        let end = rest.find(|c: char| !c.is_ascii_digit())?;
+        rest.get(..end)
+    });
+    let withdraw = format!("+market/withdraw {}", id.expect("its number"));
+    let gone = told(&mut rig, other, &withdraw);
+    assert!(gone.1.contains("Withdrew bid"), "{}", gone.1);
+    assert!(!gone.0, "nor that it is gone");
+    let open = told(&mut rig, other, &bid(9_000, ""));
+    assert!(open.0, "{}", open.1);
+    let best = bid_here(&mut rig, miner, "metal_ore");
+    assert_eq!(
+        (
+            &best["unit_price_minor"],
+            &best["net_unit_minor"],
+            &best["qty"]
+        ),
+        (&json!(9_000), &json!(8_640), &json!(5)),
+        "after the cut and the levy of the port"
+    );
+    let into = stores.0;
+    let metals = format!("+market/bid tacsim:{METALS} qty=5 price=9000 into={into}");
+    let (_, out) = told(&mut rig, other, &metals);
+    assert!(out.contains("is held from your account"), "{out}");
+    assert_eq!(bid_here(&mut rig, miner, METALS)["qty"], 5);
+    let own = bid_here(&mut rig, other, METALS);
+    assert_eq!(own, Value::Null, "never a bid of their own");
+
+    let sold = told(
+        &mut rig,
+        miner,
+        &format!("+market/sell {}=all", best["listing"]),
+    );
+    assert!(sold.0, "{}", sold.1);
+    assert_eq!(
+        bid_here(&mut rig, miner, "metal_ore"),
+        house,
+        "that one is full"
+    );
+    crate::driving_rig::board(&mut rig, miner);
+    let aboard = bid_here(&mut rig, miner, "metal_ore");
+    assert_eq!(aboard, Value::Null, "nobody trades from aboard");
+}
+
 /// One tonne of metals is posted at Ceres far under the house's price, and a new bulletin comes
 /// out. Its seller, a captain at Stickney, and Ceres' metals row as that captain's feed has it.
 fn undercut(rig: &mut Rig) -> (ObjId, ObjId, Value) {

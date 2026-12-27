@@ -598,6 +598,8 @@ pub trait MarketWatch: Send + Sync + std::fmt::Debug {
     /// `seller`'s own listings are not what they were: one was posted, sold from or taken down. A
     /// house's are not told of.
     fn listings_changed(&self, w: &mut mush_core::World, seller: &PrincipalId);
+    /// `bid` was posted, sold into or taken down, a house's too.
+    fn bid_changed(&self, w: &mut mush_core::World, bid: &crate::Listing);
     /// `buyer`'s orders are not what they were: one was quoted, paid, settled or dropped, or what an
     /// open one was quoted on changed.
     fn orders_changed(&self, w: &mut mush_core::World, buyer: &PrincipalId);

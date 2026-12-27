@@ -102,6 +102,7 @@ struct Ear;
 
 impl mush_market::MarketWatch for Ear {
     fn listings_changed(&self, _: &mut mush_core::World, _: &PrincipalId) {}
+    fn bid_changed(&self, _: &mut mush_core::World, _: &mush_market::Listing) {}
     fn orders_changed(&self, _: &mut mush_core::World, buyer: &PrincipalId) {
         HEARD.with_borrow_mut(|heard| heard.push(buyer.clone()));
     }

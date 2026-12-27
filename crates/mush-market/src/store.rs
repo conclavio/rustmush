@@ -891,8 +891,8 @@ pub(crate) fn put_listing(ctx: &mut Ctx<'_>, mut l: Listing) {
 }
 
 /// Tell the composition's [`MarketWatch`](crate::MarketWatch) that a listing was written or
-/// deleted: whose it is, when a person or an organization posted it as their own, and everybody
-/// with an open quote on it, which goes stale with it.
+/// deleted: whose it is, when a person or an organization posted it as their own, everybody with an
+/// open quote on it, which goes stale with it, and of a bid whoever could sell into it.
 fn listing_changed(ctx: &mut Ctx<'_>, l: &Listing) {
     let Some(store) = ctx.w.module_state::<MarketStore>() else {
         return;
@@ -907,6 +907,9 @@ fn listing_changed(ctx: &mut Ctx<'_>, l: &Listing) {
         .collect();
     if l.is_personal() {
         watch.listings_changed(ctx.w, &l.seller);
+    }
+    if l.source.is_wanted() {
+        watch.bid_changed(ctx.w, l);
     }
     for buyer in &quoted {
         watch.orders_changed(ctx.w, buyer);
