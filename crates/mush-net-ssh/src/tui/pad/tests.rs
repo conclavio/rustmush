@@ -402,7 +402,7 @@ fn the_fit_out_has_a_next_act_and_a_room_for_each_step() {
         snap.observe_ship(|ship| ship.observe_room(false, None));
         let act = QuestsSnapshot::suggested_action_for(&snap.active[0]);
         assert_eq!(act.expect("an act").command, command);
-        let to = snap.active_objective_room_with_stowage(None, Some(&empty));
+        let to = snap.active_objective_room_with_stowage(None, Some(&empty), None);
         assert_eq!(to.expect("a room").0, room);
         assert_eq!(snap.surface_mining_status(None), None);
         assert_eq!(snap.active_destination_port(None), None);

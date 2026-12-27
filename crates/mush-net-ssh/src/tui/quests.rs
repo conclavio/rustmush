@@ -24,6 +24,8 @@ use super::port_walk::QuestExitBreadcrumb;
 use super::render::clean;
 use super::second_press::SecondPress;
 
+mod tour;
+
 /// Panel feed id carrying structured quest state.
 pub const QUESTS_FEED: &str = "tacsim.quests";
 
@@ -261,6 +263,14 @@ impl QuestTradeNeed {
         }
         let name = normalize_good_slug(good_name);
         !name.is_empty() && name == self.commodity_slug
+    }
+
+    /// Whether what the quest asks for is sold at `port`: that of the step's own room.
+    fn is_sold_at(&self, port: Option<&str>) -> bool {
+        let here = port.and_then(QuestsSnapshot::normalize_origin_restock_port);
+        self.wants_sell
+            && here.is_some()
+            && infer_station_port_from_room_entry(&self.room_entry) == here
     }
 
     /// Human-readable station desk label when no matching listing appears on the current board.
@@ -1265,17 +1275,6 @@ impl QuestsSnapshot {
         named.unwrap_or("commons")
     }
 
-    /// Whether a step of the tour is done. The fit-out counts as done for a player who is past it.
-    fn tour_step_done(&self, key: &str) -> bool {
-        let done = |key: &str| self.completed.iter().any(|c| c.key == key);
-        let under_way = |key: &str| self.active.iter().any(|q| q.key == key);
-        let mut after = GUIDED_TOUR_KEYS
-            .iter()
-            .skip_while(|it| **it != FIT_OUT_STEP);
-        done(key)
-            || (key == FIT_OUT_STEP && after.any(|it| *it != key && (done(it) || under_way(it))))
-    }
-
     /// The command that brings home the rig that is out.
     #[must_use]
     pub fn recover_command(&self) -> &'static str {
@@ -1290,34 +1289,14 @@ impl QuestsSnapshot {
         self.observe_ship(|ship| ship.observe_rig_status(&rig));
     }
 
-    /// Default tracked quest key: prefers an active Guided Tour quest over unrelated side jobs.
-    #[must_use]
-    pub fn default_tracked_key(&self) -> Option<&str> {
-        self.active
-            .iter()
-            .find(|q| {
-                GUIDED_TOUR_KEYS.contains(&q.key.as_str())
-                    || q.category.eq_ignore_ascii_case("guided")
-            })
-            .or_else(|| self.active.first())
-            .map(|q| q.key.as_str())
-    }
-
+    /// The active quests, the tracked one first. None of them while the next step of the tour comes before them.
     pub(crate) fn ordered_active<'a>(&'a self, tracked_key: Option<&str>) -> Vec<&'a ActiveQuest> {
-        let mut out = Vec::with_capacity(self.active.len());
-        let effective_key = tracked_key
-            .filter(|tk| self.active.iter().any(|q| q.key == *tk))
-            .or_else(|| self.default_tracked_key());
-        if let Some(tk) = effective_key
-            && let Some(found) = self.active.iter().find(|q| q.key == tk)
-        {
-            out.push(found);
-        }
-        for q in &self.active {
-            if !out.iter().any(|existing| existing.key == q.key) {
-                out.push(q);
-            }
-        }
+        let picked = tracked_key.filter(|tk| self.active.iter().any(|q| q.key == *tk));
+        let Some(tracked) = picked.or_else(|| self.default_tracked_key()) else {
+            return Vec::new();
+        };
+        let mut out: Vec<_> = self.active.iter().collect();
+        out.sort_by_key(|q| q.key != tracked);
         out
     }
 
@@ -1569,7 +1548,27 @@ impl QuestsSnapshot {
     /// falling back to the next guided NPC giver room between steps.
     #[must_use]
     pub fn active_objective_room(&self, tracked_key: Option<&str>) -> Option<(String, bool)> {
-        self.active_objective_room_with_stowage(tracked_key, None)
+        self.active_objective_room_with_stowage(tracked_key, None, None)
+    }
+
+    /// The room where the goods aboard are sold at `port` for the quest, also while the server still
+    /// names an earlier step.
+    fn sale_room(
+        q: &ActiveQuest,
+        st: &QuestStowageTelemetry,
+        port: Option<&str>,
+    ) -> Option<String> {
+        if q.ready_to_finish || q.can_finish_now {
+            return None;
+        }
+        let single = Self {
+            active: vec![q.clone()],
+            ..Default::default()
+        };
+        let mut needs = single.active_trade_needs(None).into_iter();
+        needs
+            .find(|need| need.is_sold_at(port) && st.commodity_qty(&need.commodity_slug) > 0)
+            .map(|need| need.room_entry)
     }
 
     /// Stowage-aware variant of [`Self::active_objective_room`]: during Step 2 (`+coop/refit`),
@@ -1582,9 +1581,13 @@ impl QuestsSnapshot {
         &self,
         tracked_key: Option<&str>,
         stowage: Option<&QuestStowageTelemetry>,
+        port: Option<&str>,
     ) -> Option<(String, bool)> {
         if let Some(q) = self.ordered_active(tracked_key).into_iter().next() {
             let is_turn_in = q.ready_to_finish || q.can_finish_now;
+            if let Some(room) = stowage.and_then(|st| Self::sale_room(q, st, port)) {
+                return Some((room, false));
+            }
             if !is_turn_in
                 && let Some(st) = stowage
                 && Self::suggested_action_for(q)
@@ -1751,9 +1754,13 @@ impl QuestsSnapshot {
         {
             let mining_blocking = mining.as_ref().is_some_and(|m| !m.mine_done);
             if !mining_blocking || q.ready_to_finish || q.can_finish_now {
-                let target_port = self
-                    .active_objective_room(tracked_key)
-                    .and_then(|(room_entry, _)| infer_station_port_from_room_entry(&room_entry));
+                let sale = stowage.and_then(|st| Self::sale_room(q, st, docked_station));
+                let target_port = sale
+                    .or_else(|| {
+                        self.active_objective_room(tracked_key)
+                            .map(|(room, _)| room)
+                    })
+                    .and_then(|room| infer_station_port_from_room_entry(&room));
                 if let Some(tp) = target_port
                     && tp.eq_ignore_ascii_case(docked)
                 {
@@ -1837,7 +1844,7 @@ impl QuestsSnapshot {
         {
             return Some("bridge");
         }
-        if self.active.is_empty()
+        if tracked_snap.is_none()
             && let Some(next) = self.next_guided_offer()
         {
             if let Some(docked) = docked_station
@@ -1855,132 +1862,6 @@ impl QuestsSnapshot {
             return Some("bridge");
         }
         None
-    }
-
-    /// Compute guided onboarding progress across active, available, and completed quests.
-    #[must_use]
-    pub fn guided_tour_progress(&self) -> Option<GuidedTourProgress> {
-        let step_of = |key: &str| {
-            GUIDED_TOUR_KEYS
-                .iter()
-                .position(|&k| k == key)
-                .map(|i| i + 1)
-        };
-        let done = GUIDED_TOUR_KEYS
-            .iter()
-            .filter(|key| self.tour_step_done(key));
-        let completed = done.count();
-        let active_step = self.active.iter().find_map(|q| step_of(&q.key));
-        let avail_step = self.available.iter().find_map(|q| step_of(&q.key));
-        if completed == 0 && active_step.is_none() && avail_step.is_none() {
-            return None;
-        }
-        let total = GUIDED_TOUR_KEYS.len();
-        Some(GuidedTourProgress {
-            completed,
-            total,
-            current_step: active_step.or(avail_step),
-            all_done: completed >= total,
-        })
-    }
-
-    /// Build the Guided Corridor Tour roadmap with live completed / active /
-    /// available / upcoming status for each step.
-    #[must_use]
-    pub fn guided_tour_roadmap(&self) -> Vec<GuidedTourRoadmapStep> {
-        GUIDED_TOUR_ROADMAP_META
-            .iter()
-            .enumerate()
-            .map(
-                |(
-                    idx,
-                    &(
-                        key,
-                        short_label,
-                        giver_label,
-                        giver_room_entry,
-                        giver_room_name,
-                        location_label,
-                    ),
-                )| {
-                    let active_match = self.active.iter().find(|q| q.key == key);
-                    let status = if self.tour_step_done(key) {
-                        GuidedTourStepStatus::Completed
-                    } else if active_match.is_some() {
-                        GuidedTourStepStatus::Active
-                    } else if self.available.iter().any(|a| a.key == key) {
-                        GuidedTourStepStatus::Available
-                    } else {
-                        GuidedTourStepStatus::Upcoming
-                    };
-                    GuidedTourRoadmapStep {
-                        step: idx + 1,
-                        key,
-                        short_label,
-                        giver_label,
-                        giver_room_entry,
-                        giver_room_name,
-                        location_label,
-                        status,
-                        ready_to_turn_in: active_match
-                            .is_some_and(|q| q.can_finish_now || q.ready_to_finish),
-                    }
-                },
-            )
-            .collect()
-    }
-
-    /// Between-steps guided tour locator: when at least 1 guided step is complete (and not all),
-    /// with no active quest and no offer in the current room, returns the next upcoming step.
-    #[must_use]
-    pub fn next_guided_offer(&self) -> Option<GuidedTourRoadmapStep> {
-        if !self.active.is_empty() || !self.available.is_empty() {
-            return None;
-        }
-        let roadmap = self.guided_tour_roadmap();
-        let done_count = roadmap
-            .iter()
-            .filter(|s| s.status == GuidedTourStepStatus::Completed)
-            .count();
-        if done_count == 0 || done_count >= roadmap.len() {
-            return None;
-        }
-        roadmap
-            .into_iter()
-            .find(|s| s.status == GuidedTourStepStatus::Upcoming)
-    }
-
-    /// Resolve a corridor destination hint for the between-steps Next Guided Offer when the
-    /// pilot is viewing the Sky Chart from a different station/body than the next giver's port.
-    #[must_use]
-    pub fn next_guided_offer_destination(
-        &self,
-        current_port_or_body: Option<&str>,
-    ) -> Option<QuestDestinationHint> {
-        let next = self.next_guided_offer()?;
-        let port_slug = infer_station_port_from_room_entry(next.giver_room_entry)?;
-        let (id, label, _) = KNOWN_DESTINATIONS
-            .iter()
-            .find(|(id, _, _)| *id == port_slug)?;
-        if let Some(cur) = current_port_or_body {
-            let cur_low = cur.trim().to_ascii_lowercase();
-            let label_low = label.to_ascii_lowercase();
-            if !cur_low.is_empty()
-                && (cur_low == *id || cur_low.contains(id) || cur_low.contains(&label_low))
-            {
-                return None;
-            }
-        }
-        Some(QuestDestinationHint {
-            quest_title: format!(
-                "Next Guided ({}): {} — {}",
-                tour_step(next.step),
-                next.short_label,
-                next.giver_label
-            ),
-            port_id: (*id).to_string(),
-            port_label: (*label).to_string(),
-        })
     }
 
     /// Render a compact, color-coded Guided Corridor Tour roadmap line for the F11 overlay.
@@ -2161,16 +2042,13 @@ impl QuestsSnapshot {
     }
 
     /// Origin-port consumable restock need (`provisions` first, then `propellant`) between guided
-    /// steps (`active.is_empty()`) when the next guided step's giver is at a different corridor port.
+    /// steps when the next guided step's giver is at a different corridor port.
     #[must_use]
     pub fn next_guided_offer_restock_need(
         &self,
         stowage: &QuestStowageTelemetry,
         current_port: &str,
     ) -> Option<QuestTradeNeed> {
-        if !self.active.is_empty() {
-            return None;
-        }
         let port_slug = Self::normalize_origin_restock_port(current_port)?;
         let dest = self.next_guided_offer_destination(Some(port_slug))?;
         let passage = stowage.passages.to(&dest.port_id);
@@ -2219,9 +2097,6 @@ impl QuestsSnapshot {
         stowage: &QuestStowageTelemetry,
         current_port: Option<&str>,
     ) -> Option<(String, bool)> {
-        if !self.active.is_empty() {
-            return None;
-        }
         let dest = self.next_guided_offer_destination(current_port)?;
         let restock = current_port.and_then(|p| self.next_guided_offer_restock_need(stowage, p));
         Some(departure_check(stowage, "", &dest, restock))
@@ -2362,6 +2237,12 @@ impl QuestsSnapshot {
             return Some(QuestSuggestedAction {
                 label: "Recover Rig".into(),
                 command: recover_rig_command(mining.rig_out).into(),
+            });
+        }
+        if stowage.is_some_and(|st| Self::sale_room(q, st, current_port).is_some()) {
+            return Some(QuestSuggestedAction {
+                label: "Sell Cargo (+market/list)".into(),
+                command: "+market/list".into(),
             });
         }
         if let Some(st) = stowage
@@ -2608,9 +2489,8 @@ impl QuestsSnapshot {
         }
         if let Some(dest) = single.active_destination_port(Some(&q.key)) {
             let is_surface_mining = single.surface_mining_status(Some(&q.key)).is_some();
-            let wants_sell = single
-                .active_trade_need(Some(&q.key))
-                .is_some_and(|n| n.wants_sell);
+            let needs = single.active_trade_needs(Some(&q.key));
+            let wants_sell = needs.iter().any(|n| n.wants_sell);
             let at_dest = current_port
                 .and_then(Self::normalize_origin_restock_port)
                 .is_some_and(|p| p == dest.port_id);
@@ -2664,6 +2544,7 @@ impl QuestsSnapshot {
     pub fn checkpoint_live_badge(
         cp: &QuestCheckpoint,
         st: &QuestStowageTelemetry,
+        port: Option<&str>,
     ) -> Option<(String, Color, bool)> {
         if cp.checked || cp.live_ready {
             return None;
@@ -2734,10 +2615,10 @@ impl QuestsSnapshot {
             }
         };
         if have >= target {
-            let lbl = if need.wants_buy && need.wants_sell {
-                "[LOADED -> SAIL]"
-            } else {
-                "[STOWED]"
+            let lbl = match (need.wants_buy && need.wants_sell, need.is_sold_at(port)) {
+                (false, _) => "[STOWED]",
+                (true, true) => "[SELL HERE]",
+                (true, false) => "[LOADED -> SAIL]",
             };
             Some((lbl.to_string(), Color::Green, true))
         } else if have > 0 {
@@ -2878,29 +2759,27 @@ impl QuestsSnapshot {
             };
             return Some((text, Color::Yellow));
         }
-        if self.active.is_empty() {
-            if let Some(next) = self.next_guided_offer() {
-                return Some((
-                    format!(
-                        "[!] Next Step {}/{}: {} ({}) (F11)",
-                        next.step,
-                        GUIDED_TOUR_KEYS.len(),
-                        next.giver_label,
-                        next.giver_room_name
-                    ),
-                    Color::Yellow,
-                ));
-            }
-            if self.guided_tour_progress().is_some_and(|p| p.all_done) {
-                return Some((
-                    format!(
-                        "[*] Corridor Captain ({}/{}) (F11)",
-                        GUIDED_TOUR_KEYS.len(),
-                        GUIDED_TOUR_KEYS.len()
-                    ),
-                    Color::Green,
-                ));
-            }
+        if let Some(next) = self.next_guided_offer() {
+            return Some((
+                format!(
+                    "[!] Next Step {}/{}: {} ({}) (F11)",
+                    next.step,
+                    GUIDED_TOUR_KEYS.len(),
+                    next.giver_label,
+                    next.giver_room_name
+                ),
+                Color::Yellow,
+            ));
+        }
+        if self.active.is_empty() && self.guided_tour_progress().is_some_and(|p| p.all_done) {
+            return Some((
+                format!(
+                    "[*] Corridor Captain ({}/{}) (F11)",
+                    GUIDED_TOUR_KEYS.len(),
+                    GUIDED_TOUR_KEYS.len()
+                ),
+                Color::Green,
+            ));
         }
         None
     }
@@ -3224,6 +3103,8 @@ pub struct QuestOverlayState {
     pub tab: QuestTab,
     pub selected: usize,
     pub tracked_key: Option<String>,
+    /// The step of the tour that was active in the last frame.
+    tour_key: Option<String>,
     /// The `abandon` or `decline` command that waits for its second press.
     twice: SecondPress<String, Instant>,
     /// The key that asked for a second press.
@@ -3392,34 +3273,34 @@ impl QuestOverlayState {
         self.twice.disarm();
     }
 
-    /// Ensure `tracked_key` points at an active quest, preferring the active Guided Tour
-    /// quest whenever no manual selection is active (or after the tracked quest completes).
+    /// Ensure `tracked_key` points at an active quest. Whoever accepts a step of the tour, or turns
+    /// one in, goes on with the tour. Else what the player picked stays.
     pub fn sync_tracked_for(&mut self, snap: &QuestsSnapshot) {
+        let tour_key = snap.guided_key().map(ToOwned::to_owned);
+        let moved = self.tour_key != tour_key;
+        self.tour_key = tour_key;
         let still_active = self
             .tracked_key
             .as_deref()
             .is_some_and(|k| snap.active.iter().any(|q| q.key == k));
-        if !still_active {
+        if moved || !still_active {
             self.tracked_key = snap.default_tracked_key().map(ToOwned::to_owned);
         }
     }
 
     /// Cycle the HUD-tracked active quest across `snap.active` in a single action.
     pub fn cycle_tracked(&mut self, snap: &QuestsSnapshot) -> Option<&str> {
-        if snap.active.is_empty() {
-            self.tracked_key = None;
-            return None;
-        }
-        if snap.active.len() == 1 {
-            self.tracked_key = Some(snap.active[0].key.clone());
-            return self.tracked_key.as_deref();
-        }
-        let cur = self
-            .tracked_key
-            .as_deref()
-            .and_then(|k| snap.active.iter().position(|q| q.key == k));
-        let next_idx = cur.map_or(1, |i| (i + 1) % snap.active.len());
-        self.tracked_key = Some(snap.active[next_idx].key.clone());
+        let at = |k: &str| snap.active.iter().position(|q| q.key == k);
+        let shown = self.tracked_key.as_deref();
+        let shown = shown.or_else(|| snap.default_tracked_key());
+        let next = shown.and_then(at).map_or(0, |i| i + 1);
+        // After the last one comes the next step of the tour, when it is none of them.
+        let first = snap
+            .active
+            .first()
+            .filter(|_| snap.next_tour_step().is_none());
+        let next = snap.active.get(next).or(first);
+        self.tracked_key = next.map(|q| q.key.clone());
         self.tracked_key.as_deref()
     }
 
@@ -3572,8 +3453,7 @@ impl QuestOverlayState {
                     self.close();
                     return QuestOverlayAction::Prefill("+market/jobs".into());
                 }
-                if snap.active.is_empty()
-                    && current_port.is_some()
+                if current_port.is_some()
                     && let Some(dest) = snap.next_guided_offer_destination(current_port)
                 {
                     self.close();
@@ -3603,6 +3483,38 @@ fn next_step_line(q: &ActiveQuest) -> Option<Line<'static>> {
             Span::raw(q.next_step.clone()),
         ])
     })
+}
+
+/// What else than the quest `tracked` can be turned in here.
+fn ready_here_line(
+    snap: &QuestsSnapshot,
+    tracked: &str,
+    stowage: Option<&QuestStowageTelemetry>,
+) -> Option<Line<'static>> {
+    let recovers = |q: &ActiveQuest| {
+        stowage
+            .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st))
+            .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
+    };
+    let ready = |q: &&ActiveQuest| q.key != tracked && q.can_finish_now && !recovers(q);
+    let ready: Vec<_> = snap.active.iter().filter(ready).collect();
+    let text = match ready.as_slice() {
+        [] => return None,
+        [one] => format!("[?] Ready here: {} (F11)", one.title),
+        more => format!("[?] {} ready to turn in here (F11)", more.len()),
+    };
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    Some(Line::styled(text, bold.fg(Color::Green)))
+}
+
+fn offers_here_line(snap: &QuestsSnapshot) -> Option<Line<'static>> {
+    let text = match snap.available.len() {
+        0 => return None,
+        1 => "[!] 1 offer here (F11 -> a)".to_string(),
+        more => format!("[!] {more} offers here (F11 -> a)"),
+    };
+    let bold = Style::new().add_modifier(Modifier::BOLD);
+    Some(Line::styled(text, bold.fg(Color::Yellow)))
 }
 
 /// Build compact tracker lines for the Scene screen right rail.
@@ -3706,7 +3618,8 @@ pub fn render_quest_tracker_lines_full(
             )));
         }
         for cp in &q.checkpoints {
-            let live_badge = stowage.and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st));
+            let live_badge =
+                stowage.and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st, current_port));
             let (mark, style) = if cp.checked {
                 ("[x] ", Style::default().fg(Color::Green))
             } else if cp.live_ready || live_badge.as_ref().is_some_and(|(_, _, ready)| *ready) {
@@ -3772,42 +3685,13 @@ pub fn render_quest_tracker_lines_full(
                 Span::styled(route_text, Style::default().fg(route_col)),
             ]));
         }
-        let other_ready_here: Vec<&ActiveQuest> = snap
-            .active
-            .iter()
-            .filter(|item| {
-                item.key != q.key
-                    && item.can_finish_now
-                    && !stowage
-                        .and_then(|st| QuestsSnapshot::hold_readiness_line_for(item, st))
-                        .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
-            })
-            .collect();
-        if !other_ready_here.is_empty() {
-            let ready_txt = if other_ready_here.len() == 1 {
-                format!("[?] Ready here: {} (F11)", other_ready_here[0].title)
-            } else {
-                format!("[?] {} ready to turn in here (F11)", other_ready_here.len())
-            };
-            lines.push(Line::from(Span::styled(
-                ready_txt,
-                Style::default()
-                    .fg(Color::Green)
-                    .add_modifier(Modifier::BOLD),
-            )));
-        }
-        if !snap.available.is_empty() {
-            let offer_txt = if snap.available.len() == 1 {
-                "[!] 1 offer here (F11 -> a)".to_string()
-            } else {
-                format!("[!] {} offers here (F11 -> a)", snap.available.len())
-            };
-            lines.push(Line::from(Span::styled(
-                offer_txt,
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            )));
+        lines.extend(ready_here_line(snap, &q.key, stowage));
+        if let Some(offers) = offers_here_line(snap) {
+            // The rail cuts its last lines, and the next step of the tour is not to be missed.
+            let is_tour = snap
+                .prioritized_available_offer()
+                .is_some_and(|offer| is_guided_quest(&offer.key, &offer.category));
+            lines.insert(if is_tour { 0 } else { lines.len() }, offers);
         }
         let pad = snap.pad_step(tracked_key);
         let hint_line = if let Some(command) = pad.as_ref().and_then(|it| it.command.as_ref()) {
@@ -3853,7 +3737,11 @@ pub fn render_quest_tracker_lines_full(
             ))
         };
         lines.push(hint_line);
-    } else if let Some(offer) = snap.prioritized_available_offer() {
+    } else if let Some(offer) = snap
+        .prioritized_available_offer()
+        .filter(|_| snap.next_guided_offer().is_none())
+    {
+        lines.extend(ready_here_line(snap, "", stowage));
         if let Some(ref t) = tour {
             lines.push(Line::from(Span::styled(
                 format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total),
@@ -3887,6 +3775,7 @@ pub fn render_quest_tracker_lines_full(
                 .add_modifier(Modifier::BOLD),
         )));
     } else if let Some(next) = snap.next_guided_offer() {
+        lines.extend(ready_here_line(snap, "", stowage));
         if let Some(ref t) = tour {
             lines.push(Line::from(Span::styled(
                 format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total),
@@ -3950,6 +3839,7 @@ pub fn render_quest_tracker_lines_full(
                 ),
             ]));
         }
+        lines.extend(offers_here_line(snap));
     } else if let Some(t) = tour
         && t.all_done
     {
@@ -4226,7 +4116,10 @@ pub fn render_quest_sheet_lines_full(
                     .add_modifier(Modifier::BOLD),
             )));
         }
-    } else if let Some(offer) = snap.prioritized_available_offer() {
+    } else if let Some(offer) = snap
+        .prioritized_available_offer()
+        .filter(|_| snap.next_guided_offer().is_none())
+    {
         let extra = if snap.available.len() > 1 {
             format!(" (+{} more)", snap.available.len() - 1)
         } else {
@@ -4648,8 +4541,8 @@ pub fn render_quest_overlay_full(
                         .add_modifier(Modifier::BOLD),
                 )));
                 for cp in &q.checkpoints {
-                    let live_badge =
-                        stowage.and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st));
+                    let live_badge = stowage
+                        .and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st, current_port));
                     let (mark, style) = if cp.checked {
                         ("[x] ", Style::default().fg(Color::Green))
                     } else if cp.live_ready
@@ -4955,9 +4848,7 @@ pub fn render_quest_overlay_full(
                     Style::default().fg(Color::Green),
                 )));
                 detail_lines.push(Line::from(""));
-            } else if snap.active.is_empty()
-                && let Some(next) = snap.next_guided_offer()
-            {
+            } else if let Some(next) = snap.next_guided_offer() {
                 detail_lines.push(Line::from(Span::styled(
                     format!(
                         "[!] Next Guided ({}): {} — {} ({})",
@@ -5036,10 +4927,7 @@ pub fn render_quest_overlay_full(
         QuestTab::Completed if snap.guided_tour_progress().is_some_and(|t| t.all_done) => {
             "p: jobs board (+market/jobs)  |  Up/Down: browse history  |  Tab: switch tab  |  Esc: close"
         }
-        QuestTab::Completed
-            if snap.active.is_empty()
-                && snap.next_guided_offer_destination(current_port).is_some() =>
-        {
+        QuestTab::Completed if snap.next_guided_offer_destination(current_port).is_some() => {
             "p: sail to next step  |  Up/Down: browse history  |  Tab: switch tab  |  Esc: close"
         }
         QuestTab::Completed => "Up/Down: browse history  |  Tab: switch tab  |  Esc: close",
@@ -8045,7 +7933,7 @@ mod tests {
             cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 2)],
         };
         assert_eq!(
-            snap.active_objective_room_with_stowage(None, Some(&with_cargo_and_stores)),
+            snap.active_objective_room_with_stowage(None, Some(&with_cargo_and_stores), None),
             Some(("room.c07_exchange".to_string(), false))
         );
 
@@ -8057,7 +7945,7 @@ mod tests {
             cargo_lots: vec![],
         };
         assert_eq!(
-            snap.active_objective_room_with_stowage(None, Some(&stores_only)),
+            snap.active_objective_room_with_stowage(None, Some(&stores_only), None),
             Some(("room.c05_registry".to_string(), false))
         );
 
@@ -8069,7 +7957,7 @@ mod tests {
             cargo_lots: vec![],
         };
         assert_eq!(
-            snap.active_objective_room_with_stowage(None, Some(&cleared_hold)),
+            snap.active_objective_room_with_stowage(None, Some(&cleared_hold), None),
             Some(("room.c05_registry".to_string(), false))
         );
     }
@@ -8109,7 +7997,7 @@ mod tests {
 
         let empty = QuestStowageTelemetry::default();
         assert_eq!(
-            snap.active_objective_room_with_stowage(None, Some(&empty)),
+            snap.active_objective_room_with_stowage(None, Some(&empty), None),
             Some(("room.c08_chandlery".to_string(), false))
         );
 
@@ -8120,7 +8008,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            snap.active_objective_room_with_stowage(None, Some(&prov_done)),
+            snap.active_objective_room_with_stowage(None, Some(&prov_done), None),
             Some(("room.c07_exchange".to_string(), false))
         );
 
@@ -8131,7 +8019,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            snap.active_objective_room_with_stowage(None, Some(&both_done)),
+            snap.active_objective_room_with_stowage(None, Some(&both_done), None),
             Some(("room.c05_registry".to_string(), false))
         );
     }
