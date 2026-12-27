@@ -33,7 +33,11 @@ const AT_120: [Mend; 24] = [
         &["t: track", "Tab: tab", "Esc: close"],
         &["…  Esc"],
     ),
-    ("cargo-hold", &["Locker Closed (o: +locker/open)"], &[]),
+    (
+        "cargo-hold",
+        &["gets its share. It cannot go into a locker."],
+        &[],
+    ),
     ("replay-picture", &["Esc:back"], &[]),
     ("space-bridge", &["v:view", "Esc:close"], &["drawing kitty"]),
     (

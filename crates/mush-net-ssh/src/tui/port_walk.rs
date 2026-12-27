@@ -19102,6 +19102,7 @@ mod tests {
             let mut frame = trade_fixture();
             let hold = &mut frame["ship"]["stowage"];
             hold["charter_locked"] = false.into();
+            hold["stays_aboard"] = Value::Null;
             let item = hold["items"][0].clone();
             let rows = goods.iter().map(|good| {
                 let mut item = item.clone();
