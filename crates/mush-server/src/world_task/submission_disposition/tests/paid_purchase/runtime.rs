@@ -105,6 +105,11 @@ impl Seen {
             .collect()
     }
 }
+/// Whether this tells who is in the room. A tick sends that to every player at a moment of its own: it
+/// answers no command, so it is no line of one. A test that wants it finds it in `events`.
+fn of_the_room(event: &OutputEvent) -> bool {
+    matches!(event, OutputEvent::Panel { feed, .. } if feed == "tacsim.people")
+}
 impl GatewaySink for Recorder {
     fn transmit(&self, sends: Vec<(SendTarget, Arc<OutputEvent>)>) {
         if let Ok(mut state) = self.0.lock() {
@@ -113,12 +118,9 @@ impl GatewaySink for Recorder {
                 if state.events.len() >= MAX_EVENTS {
                     state.events.pop_front();
                 }
-                // A tick sends who is in the room to every player at a moment of its own. It answers no
-                // command, so it is no line of one. A test that wants it finds it in `events`.
-                let of_the_room =
-                    matches!(&*event, OutputEvent::Panel { feed, .. } if feed == "tacsim.people");
+                let people = of_the_room(&event);
                 state.events.push_back((target.clone(), event));
-                if of_the_room {
+                if people {
                     continue;
                 }
                 if text.len() > 16 * 1024 || state.lines.len() >= 4096 {
@@ -580,6 +582,9 @@ impl Running {
         let own = |target: &SendTarget| matches!(target, SendTarget::Conn(id) | SendTarget::Char(id) if *id == u64::from(actor.0));
         let mut seen = Seen::default();
         for (target, event) in self.recorder.drain_events()? {
+            if of_the_room(&event) {
+                continue;
+            }
             let json = serde_json::to_string(&*event)?;
             if own(&target) {
                 seen.own.push(json);
