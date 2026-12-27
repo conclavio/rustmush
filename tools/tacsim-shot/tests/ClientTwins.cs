@@ -96,6 +96,16 @@ namespace TacSim.Net
         public List<MushCharacterSlot> Characters = [];
     }
 
+    internal sealed class MushRoomView
+    {
+        public AtlasRoomAmbient? Atlas;
+        public TacSimRoomAmbient? TacSim;
+    }
+
+    internal sealed class AtlasRoomAmbient { public string? Entry; }
+
+    internal sealed class TacSimRoomAmbient { public string? RoomTemplateId; }
+
     internal sealed class MushWhoEntry
     {
         public string? Name;
@@ -123,6 +133,11 @@ namespace TacSim.UI
 
     internal sealed class TacSimHudController
     {
+        public GameObject? _tradePanel;
+        public int ActiveTradeTab { get; set; }
+        public TacSimEconomyPanels? EconomyPanels { get; set; }
+        public TacSimOpsDirectory? OpsDirectory { get; set; }
+        public UnityEngine.UI.Text? _contextFocusStripText;
         public TacSimDisplayOptions? DisplayOptions { get; set; }
         public TacSimSocialAndMailModal? SocialModal { get; set; }
         public TacSimPlanDraft? _planDraft;
@@ -180,6 +195,16 @@ namespace TacSim.UI
     {
         public string? Picture;
         public List<string> Intents = [];
+    }
+
+    internal sealed class TacSimOpsDirectory { public Net.MushRoomView? _lastRoomView; }
+
+    internal sealed class TacSimEconomyPanels
+    {
+        public GameObject _lotInspectorPanel = new(), _treasuryDeskPanel = new(), _assetsPanel = new(), _vaultsPanel = new();
+        public GameObject _postAskPanel = new(), _postBidPanel = new();
+        public GameObject _operationsPanel = new(), _posturePanel = new(), _corridorAtlasPanel = new(), _benchPanel = new();
+        public GameObject? _frontDesk;
     }
 
     internal sealed class TacSimDisplayOptions

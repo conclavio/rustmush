@@ -37,11 +37,48 @@ public sealed class MemoryWalkTests
         Assert.That(options.Extra["hudDensity"], Is.EqualTo("Cinematic"));
     }
 
+    [TestCase(1, "_treasuryDeskPanel", "TreasuryDesk,LotInspector,PostBid")]
+    [TestCase(1, null, "TreasuryDesk,LotInspector,PostBid")]
+    [TestCase(1, "_lotInspectorPanel", "LotInspector,TreasuryDesk,PostBid")]
+    [TestCase(3, "_treasuryDeskPanel", "Operations,Bench")]
+    [TestCase(0, "_treasuryDeskPanel", "")]
+    public void TheDesksOfTheOpenTab_AreReadWithTheFrontOneFirst(int tab, string? front, string open)
+    {
+        var econ = new TacSimEconomyPanels();
+        foreach (var panel in new[] { econ._lotInspectorPanel, econ._treasuryDeskPanel, econ._postBidPanel, econ._operationsPanel, econ._benchPanel })
+            panel.activeSelf = true;
+        econ._frontDesk = front == null ? econ._vaultsPanel : (GameObject)typeof(TacSimEconomyPanels).GetField(front)!.GetValue(econ)!;
+        var hud = new TacSimHudController { _tradePanel = new GameObject { activeSelf = true }, ActiveTradeTab = tab, EconomyPanels = econ };
+        var trade = Modal(Read(new FakeMonoHeap(), hud), "trade_terminal");
+        string subs = trade.Extra == null ? "" : string.Join(",", (List<string>)trade.Extra["openSubPanels"]!);
+        Assert.That(subs, Is.EqualTo(open));
+    }
+
+    [TestCase("room.c07_exchange", null, "Station Walk | Focus: Vendor [E]", "room.c07_exchange")]
+    [TestCase("", "bridge", "Space Helm | Route -> stickney", "bridge")]
+    [TestCase(null, null, "Station Walk | Room: room.c03_arrivals", "room.c03_arrivals")]
+    public void TheRoom_ComesFromTheLastViewOfIt(string? entry, string? compartment, string strip, string expected)
+    {
+        var hud = new TacSimHudController
+        {
+            _contextFocusStripText = new UnityEngine.UI.Text { m_Text = strip },
+            OpsDirectory = new TacSimOpsDirectory
+            {
+                _lastRoomView = new MushRoomView
+                {
+                    Atlas = new AtlasRoomAmbient { Entry = entry },
+                    TacSim = new TacSimRoomAmbient { RoomTemplateId = compartment }
+                }
+            }
+        };
+        Assert.That(Read(new FakeMonoHeap(), hud).Hud!.RoomId, Is.EqualTo(expected));
+    }
+
     [Test]
     public void ANameThatTheClientDoesNotHave_IsAWarning()
     {
         var result = Read(new FakeMonoHeap(), new TacSimHudController());
-        Assert.That(result.Warnings, Has.Some.Contains("TacSimHudController._tradePanel"));
+        Assert.That(result.Warnings, Has.Some.Contains("TacSimHudController._modalPanel"));
         Assert.That(result.Warnings, Has.None.Contains("<DisplayOptions>"));
     }
 

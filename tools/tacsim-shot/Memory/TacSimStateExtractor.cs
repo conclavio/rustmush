@@ -195,7 +195,7 @@ public static partial class TacSimStateExtractor
     {
         string? location = CleanUiText(reader.ReadUnityUiTextField(hudInst, "_locationText"));
         string? contextFocus = CleanUiText(reader.ReadUnityUiTextField(hudInst, "_contextFocusStripText"));
-        (string? stageLabel, string? roomId) = ParseContextFocusStrip(contextFocus);
+        (string? stageLabel, string? stripRoom) = ParseContextFocusStrip(contextFocus);
 
         bool loginVisible = reader.IsUnityGameObjectFieldActive(hudInst, "_loginPanel");
         string? loginSub = null;
@@ -219,7 +219,7 @@ public static partial class TacSimStateExtractor
             LocationText = location,
             ContextFocusText = contextFocus,
             StageLabel = stageLabel,
-            RoomId = roomId,
+            RoomId = ReadRoomId(reader, hudInst) ?? stripRoom,
             ShipAndClockText = CleanUiText(reader.ReadUnityUiTextField(hudInst, "_shipAndClockText")),
             NetBadgeText = CleanUiText(reader.ReadUnityUiTextField(hudInst, "_netBadgeText")),
             ActiveHullRef = NullIfBlank(reader.ReadStringField(hudInst, "_activeHullRef")),
@@ -273,6 +273,19 @@ public static partial class TacSimStateExtractor
         return hud;
     }
 
+    /// <summary>
+    /// The room in the last view of it, and aboard a ship the kind of compartment. The strip on the screen names the room
+    /// only while the player stands at nothing that they can use.
+    /// </summary>
+    private static string? ReadRoomId(MonoMemoryReader reader, ulong hudInst)
+    {
+        ulong ops = reader.ReadObjectFieldPtr(hudInst, "<OpsDirectory>k__BackingField");
+        ulong room = reader.ReadObjectFieldPtr(ops, "_lastRoomView");
+        ulong atlas = reader.ReadObjectFieldPtr(room, "Atlas");
+        ulong ambient = reader.ReadObjectFieldPtr(room, "TacSim");
+        return NullIfBlank(reader.ReadStringField(atlas, "Entry")) ?? NullIfBlank(reader.ReadStringField(ambient, "RoomTemplateId"));
+    }
+
     private static void AddModalIfRelevant(List<ModalSnapshot> list, ModalSnapshot? modal)
     {
         if (modal != null) list.Add(modal);
@@ -309,11 +322,7 @@ public static partial class TacSimStateExtractor
         ulong econ = reader.ReadObjectFieldPtr(hudInst, "<EconomyPanels>k__BackingField");
         if (open && MonoMemoryReader.IsValidPtr(econ))
         {
-            var openSubs = new List<string>();
-            if (reader.IsUnityGameObjectFieldActive(econ, "_lotInspectorPanel")) openSubs.Add("LotInspector");
-            if (reader.IsUnityGameObjectFieldActive(econ, "_treasuryDeskPanel")) openSubs.Add("TreasuryDesk");
-            if (reader.IsUnityGameObjectFieldActive(econ, "_postBidPanel")) openSubs.Add("PostBid");
-            if (reader.IsUnityGameObjectFieldActive(econ, "_postAskPanel")) openSubs.Add("PostAsk");
+            var openSubs = OpenSubPanels(reader, econ, tab);
             if (openSubs.Count > 0)
                 extra = new Dictionary<string, object?> { ["openSubPanels"] = openSubs };
         }
@@ -327,6 +336,42 @@ public static partial class TacSimStateExtractor
             Subtitle = open ? CleanUiText(reader.ReadUnityUiTextField(hudInst, "_tradeCreditsText")) : null,
             Extra = extra
         };
+    }
+
+    /// <summary>
+    /// The desks that are open on this tab of the trade terminal, the one in front first. A desk stays open when the
+    /// player turns to another tab, where nobody sees it. Of the History desks only one shows, and the others wait behind it.
+    /// </summary>
+    private static List<string> OpenSubPanels(MonoMemoryReader reader, ulong econ, string? tab)
+    {
+        var open = new List<string>();
+        void Add(string name, ulong panel)
+        {
+            if (reader.IsUnityGameObjectActive(panel)) open.Add(name);
+        }
+        if (tab == "History")
+        {
+            ulong front = reader.ReadObjectFieldPtr(econ, "_frontDesk");
+            // Without a front desk that is open, the client shows the last of these.
+            var desks = new List<(string Name, ulong Panel)>
+            {
+                ("Vaults", reader.ReadObjectFieldPtr(econ, "_vaultsPanel")),
+                ("Assets", reader.ReadObjectFieldPtr(econ, "_assetsPanel")),
+                ("TreasuryDesk", reader.ReadObjectFieldPtr(econ, "_treasuryDeskPanel")),
+                ("LotInspector", reader.ReadObjectFieldPtr(econ, "_lotInspectorPanel"))
+            };
+            foreach (var (name, panel) in desks.OrderByDescending(desk => desk.Panel == front)) Add(name, panel);
+            Add("PostAsk", reader.ReadObjectFieldPtr(econ, "_postAskPanel"));
+            Add("PostBid", reader.ReadObjectFieldPtr(econ, "_postBidPanel"));
+        }
+        else if (tab == "Industry")
+        {
+            Add("Operations", reader.ReadObjectFieldPtr(econ, "_operationsPanel"));
+            Add("Posture", reader.ReadObjectFieldPtr(econ, "_posturePanel"));
+            Add("CorridorAtlas", reader.ReadObjectFieldPtr(econ, "_corridorAtlasPanel"));
+            Add("Bench", reader.ReadObjectFieldPtr(econ, "_benchPanel"));
+        }
+        return open;
     }
 
     private static ModalSnapshot ReadQuestDialogModal(MonoMemoryReader reader, ulong hudInst)
