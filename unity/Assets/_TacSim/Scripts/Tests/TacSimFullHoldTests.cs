@@ -509,6 +509,23 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ASideThatAButtonSetHoldsAtAPortWhoseBoardWasNotOpenYet()
+        {
+            OpenWholeBoard();
+            CloseTrade();
+            foreach (var page in new[] { TradeFrame, _server.Frames["port.trade after"] }) page["venue"] = JsonNode.FromString("stickney");
+            _server.Change("port.trade/listings");
+            Frames(3);
+            Assert.AreEqual("stickney", Trade.ActiveVenue);
+            _coord.Hud.InventoryModal.SetOpen(true);
+            Frames(2);
+            _coord.Hud.InventoryModal.SelectItemByGoodId("metal_ore");
+            Press("SELL HERE");
+            Frames(2);
+            Assert.AreEqual(TacSimHudController.ExchangeListingFilter.SellBids, _coord.Hud.ActiveExchangeListingFilter);
+        }
+
+        [Test]
         public void ALineSaysWhatTheFilterHides_AndShowsItAgain()
         {
             OpenWholeBoard();

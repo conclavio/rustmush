@@ -6875,6 +6875,7 @@ namespace TacSim.UI
         public void SelectExchangeListingFilter(ExchangeListingFilter filter)
         {
             _exchangeListingFilter = filter;
+            if (!string.IsNullOrEmpty(_boundTradeState?.ActiveVenue)) _filteredVenue = _boundTradeState.ActiveVenue;
             RefreshExchangeFilterVisuals();
             _lastListingsSignature = null;
             if (_tradePanel != null && _tradePanel.activeSelf)
