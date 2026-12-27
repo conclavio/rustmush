@@ -1192,6 +1192,7 @@ fn propagation_over_the_lot_takes_the_metric_and_the_line_of_sight() {
             w.module_state::<mush_atlas::AtlasState>().expect("atlas"),
             rae,
             domain,
+            &|_| true,
         )
         .expect("frame");
         let cell_of = |id: ObjId| {
@@ -1336,7 +1337,7 @@ fn a_domain_an_arena_holds_is_no_map_for_anybody() {
     let shown = text(&tw, &events, rae);
     assert!(shown.contains("You stand at"), "{shown}");
     assert!(
-        mush_atlas::frame::frame_for(tw.world(), atlas(&tw), rae, domain).is_some(),
+        mush_atlas::frame::frame_for(tw.world(), atlas(&tw), rae, domain, &|_| true).is_some(),
         "the frame answers before the arena takes the ground"
     );
 
@@ -1370,12 +1371,13 @@ fn a_domain_an_arena_holds_is_no_map_for_anybody() {
             who.0
         );
         assert!(
-            mush_atlas::frame::frame_for(tw.world(), atlas(&tw), who, domain).is_none(),
+            mush_atlas::frame::frame_for(tw.world(), atlas(&tw), who, domain, &|_| true).is_none(),
             "#{} could still build the frame",
             who.0
         );
         assert!(
-            mush_atlas::frame::delta_for(tw.world(), atlas(&tw), who, domain, None).is_none(),
+            mush_atlas::frame::delta_for(tw.world(), atlas(&tw), who, domain, None, &|_| true)
+                .is_none(),
             "#{} could still build a delta",
             who.0
         );
@@ -1766,8 +1768,8 @@ fn dark_and_restricted_moves_do_not_disclose_and_move_honors_deployed_exclusion(
         "DARK actor leaked in +map: {}",
         text(&tw, &map_out, rae)
     );
-    let rae_frame =
-        mush_atlas::frame::frame_for(tw.world(), atlas(&tw), rae, domain).expect("rae frame");
+    let rae_frame = mush_atlas::frame::frame_for(tw.world(), atlas(&tw), rae, domain, &|_| true)
+        .expect("rae frame");
     assert!(
         !rae_frame.units.iter().any(|u| u.name.contains("Ghost")),
         "DARK actor leaked in frame_for: {:?}",
@@ -1910,4 +1912,113 @@ fn p2_mod_33_and_72_restricted_grow_and_dark_collision_masked() {
             "DARK actor caused collision oracle: {t}"
         );
     }
+}
+
+/// Hides one person from everybody else, by a `Perceive` hook.
+#[derive(Clone, Default)]
+struct Cloak(Arc<Mutex<Option<ObjId>>>);
+
+impl mush_core::module::EventHook for Cloak {
+    fn perceives(
+        &self,
+        _: &mush_core::HookReadContext<'_>,
+        observer: ObjId,
+        subject: ObjId,
+    ) -> mush_core::Perceive {
+        if observer != subject && *self.0.lock().expect("lock") == Some(subject) {
+            mush_core::Perceive::Conceal
+        } else {
+            mush_core::Perceive::Abstain
+        }
+    }
+}
+
+impl GameModule for Cloak {
+    fn name(&self) -> &'static str {
+        "cloak"
+    }
+
+    fn register(&mut self, reg: &mut Registrar<'_>) -> Result<(), ModError> {
+        reg.hook(mush_core::HookPoint::Perceive, Arc::new(self.clone()));
+        Ok(())
+    }
+}
+
+/// The frame that a client of `viewer` gets when it asks for the map.
+fn asked_map(tw: &mut TestWorld, viewer: ObjId) -> serde_json::Value {
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    tw.engine_mut().step(
+        Inbound::Query {
+            conn: 1,
+            actor: viewer,
+            id: 1,
+            name: SmolStr::new_static(mush_atlas::MAP_FEED),
+            args: serde_json::json!({}),
+        },
+        &mut out,
+        &mut fx,
+    );
+    let answer = out.take().into_iter().find_map(|(_, event)| match event {
+        OutputEvent::Reply { event, .. } => match *event {
+            OutputEvent::Panel { data, .. } => Some(data),
+            _ => None,
+        },
+        _ => None,
+    });
+    answer.expect("the map answers")
+}
+
+/// **The window's map shows the people whom a look into their room would show**: nobody of a dark room,
+/// nobody of an opaque room from outside, and nobody whom a hook hides. The frame, the frame that a
+/// client asks for, the text and the line about a step all keep to it.
+#[test]
+fn a_window_shows_nobody_whom_a_look_would_not_show() {
+    let cloak = Cloak::default();
+    let mut all = modules();
+    all.push(Box::new(cloak.clone()));
+    let mut tw = TestWorld::with_modules(all);
+    // Both are outside, so the two rooms are on one surface.
+    let yard = room_named(&tw, "Forecourt & Bus Stop");
+    let backlot = room_named(&tw, "Backlot");
+    tw.world_mut().move_to(GOD, yard).expect("staff");
+    let (domain, _) = open_over(&mut tw, GOD, &format!("#{},#{}", yard.0, backlot.0));
+    let [rae, kit] = ["Rae", "Kit"].map(|name| tw.spawn_player(name));
+    for (who, room) in [(GOD, yard), (rae, yard), (kit, backlot)] {
+        tw.world_mut().move_to(who, room).expect("to the room");
+        with_ctx(&mut tw, GOD, move |ctx| {
+            mush_atlas::window::place_in_room(ctx, domain, who, room, None)
+        })
+        .expect("placed");
+    }
+    // Whether the text, its frame, the answer to a client and a step of Kit's tell `viewer` of Kit.
+    let tells = |tw: &mut TestWorld, viewer: ObjId| {
+        let names_kit = |frame: &serde_json::Value| {
+            let units = frame["units"].as_array().expect("units");
+            units.iter().any(|u| u["name"] == "Kit")
+        };
+        let events = tw.run(viewer, "+map");
+        let said = text(tw, &events, viewer).contains("Kit");
+        let pushed = panel_frames(&events, viewer, mush_proto::PanelFrameKind::Keyframe);
+        let asked = asked_map(tw, viewer);
+        let mut noted = false;
+        for way in ["north", "south"] {
+            let events = tw.run(kit, &format!("+move {way} 1"));
+            for delta in panel_frames(&events, viewer, mush_proto::PanelFrameKind::Delta) {
+                noted |= delta["note"].as_str().is_some_and(|n| n.contains("Kit"));
+                noted |= names_kit(&delta);
+            }
+        }
+        [said, names_kit(&pushed[0]), names_kit(&asked), noted]
+    };
+    assert_eq!(tells(&mut tw, rae), [true; 4]);
+    for flag in [mush_core::Flags::DARK, mush_core::Flags::OPAQUE] {
+        tw.world_mut().set_flag(backlot, flag, true).expect("set");
+        assert_eq!(tells(&mut tw, rae), [false; 4], "{flag:?}");
+        assert_eq!(tells(&mut tw, GOD), [true; 4], "{flag:?}: staff see in");
+        tw.world_mut().set_flag(backlot, flag, false).expect("set");
+    }
+    *cloak.0.lock().expect("lock") = Some(kit);
+    assert_eq!(tells(&mut tw, rae), [false; 4]);
+    // Kit still has a unit of their own. The text names only the others.
+    assert_eq!(tells(&mut tw, kit), [false, true, true, true]);
 }

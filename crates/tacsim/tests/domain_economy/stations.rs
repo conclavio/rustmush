@@ -2330,12 +2330,12 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
     );
 }
 
-/// **A running world takes the fit-out step of the guided tour**: a world that holds version 6 gets one
-/// more quest and changes the other seven in place, on the people who gave them before.
+/// **A running world takes the new words of the guided tour**: a world that holds version 7 changes the
+/// four quests in place that say otherwise now, on the people who gave them before.
 #[test]
-fn a_running_world_takes_the_new_step_of_the_tour() {
+fn a_running_world_takes_the_new_words_of_the_tour() {
     const TOUR: &str = "tacsim.quests.guided_onboarding";
-    let old = include_str!("../support/history/guided_onboarding_v6.json");
+    let old = include_str!("../support/history/guided_onboarding_v7.json");
     let mut packs = tacsim::composition::boot_pack_list(true, true).expect("the boot list");
     let slot = packs
         .iter_mut()
@@ -2354,35 +2354,24 @@ fn a_running_world_takes_the_new_step_of_the_tour() {
     let objects = live_objects(&tw);
     let (plan, apply) = plan_and_apply(&mut tw, TOUR);
     assert!(
-        apply.contains(&format!("{TOUR}@{now}: 1 created, 7 updated, 0 retired")),
+        apply.contains(&format!("{TOUR}@{now}: 0 created, 4 updated, 0 retired")),
         "{plan}\n{apply}"
     );
     assert_eq!(live_objects(&tw), objects);
-    let rosalind = obj(&tw, CERES_PACK, "npc.qureshi");
-    let offers = tw
-        .world()
-        .attr(rosalind, "quest:definition")
-        .expect("quests");
+    let ilse = obj(&tw, CERES_PACK, "npc.oduya");
+    let offers = tw.world().attr(ilse, "quest:definition").expect("quests");
     let offers = offers
         .as_json()
         .and_then(|v| v.as_array())
         .expect("several");
-    for (step, after) in [
-        (
-            "quest.guide_08_preflight",
-            "quest.guide_05_refit_prospector",
-        ),
-        ("quest.guide_06_surface_mining", "quest.guide_08_preflight"),
-    ] {
-        let quest = offers
-            .iter()
-            .find(|quest| quest["key"] == format!("{TOUR}/{step}"))
-            .expect("on Rosalind");
-        assert_eq!(
-            quest["prerequisite"]["completed"]["quest"],
-            format!("{TOUR}/{after}")
-        );
-    }
+    let metals = offers
+        .iter()
+        .find(|quest| quest["key"] == format!("{TOUR}/quest.guide_03_metals_delivery"))
+        .expect("on Ilse");
+    assert_eq!(
+        metals["checkpoints"][0]["title"],
+        "Buy 60 tonnes of metals at Ceres Exchange Hall"
+    );
 }
 
 /// Whether `text` names a verb: a `+` directly followed by an ASCII letter, at any

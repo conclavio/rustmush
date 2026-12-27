@@ -232,7 +232,7 @@ pub use trade::{
     SELL_PREVIEW, SELL_PREVIEW_ALL, SELL_PREVIEW_NONE, SELL_QUEUE_FULL, SELL_REMEDY, SELL_SHORT,
     SELL_USAGE, SELLS_NOT_BUYS, SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard,
     UNFUNDED, UNSETTLEABLE, WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp,
-    bid_take, bid_units, is_current, may_ask_again, may_quote, may_sell_all, quote,
+    best_bid, bid_take, bid_units, is_current, may_ask_again, may_quote, may_sell_all, quote,
     restage_deliver, restage_draw, sell, sell_into_bid, terms_stand,
 };
 pub use trade::{WHOLE_LOT, sells_quantity};

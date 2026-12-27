@@ -360,14 +360,32 @@ fn goods_changed(w: &mut World, places: &BTreeSet<EndpointRef>) {
         return;
     }
     tell(w, everybody(w), |marks, w, sails| {
-        let reader = sails.actor;
-        let (venue, _) = resolve_actor_venue(w, reader);
-        let room = w.get(reader).and_then(|person| person.location);
-        let ship = sails
-            .active(w, room, venue.as_ref())
-            .is_some_and(|ship| ships.contains(&ship.hull) && sails.may_view_stowage(w, ship.hull));
-        if ship {
-            marks.ship.mark(w, reader);
+        if hold_read(w, sails).is_some_and(|ship| ships.contains(&ship)) {
+            marks.ship.mark(w, sails.actor);
+        }
+    });
+}
+
+/// The ship whose hold `port.trade` shows to whoever sails `sails`.
+fn hold_read(w: &World, sails: &Sails) -> Option<ObjId> {
+    let (venue, _) = resolve_actor_venue(w, sails.actor);
+    let room = w.get(sails.actor).and_then(|person| person.location);
+    let ship = sails.active(w, room, venue.as_ref())?.hull;
+    sails.may_view_stowage(w, ship).then_some(ship)
+}
+
+/// `bid` was posted, sold into or taken down: `bid_here` of the cargo goes by it, for those at its
+/// port who may see it and read the hold of a ship that is docked there.
+pub(crate) fn bid_changed(w: &mut World, bid: &mush_market::Listing) {
+    let sees = |reader: &ObjId| {
+        resolve_actor_venue(w, *reader).0.as_ref() == Some(&bid.market)
+            && mush_market::may_view_listing(w, *reader, bid)
+    };
+    let readers = w.connected().filter(sees).collect();
+    tell(w, readers, |marks, w, sails| {
+        let docked = hold_read(w, sails).and_then(|ship| crate::services::docked_venue(w, ship));
+        if docked.as_ref() == Some(&bid.market) {
+            marks.ship.mark(w, sails.actor);
         }
     });
 }

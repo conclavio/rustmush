@@ -80,6 +80,12 @@ namespace TacSim.Tests
             coord.OnCommandDispatched += sent.Add;
             if (name.EndsWith("Tab")) coord.CycleTargetForTest(name == "Tab" ? 1 : -1);
             else coord.Hud.PressBridgeKey(Named(name));
+            // U would take the ship off her passage, so it alone asks for a second press.
+            if (name == "U" && coord.Hud.FloatingCallouts.LastShownText.StartsWith("Press again"))
+            {
+                Assert.IsEmpty(sent, "the first press of U sends nothing");
+                coord.Hud.PressBridgeKey(Named(name));
+            }
             said = coord.Hud.FloatingCallouts.LastShownText;
             Object.DestroyImmediate(go);
             string lockId = frame["cockpit"]["fire"].Str("lock_id", string.Empty);

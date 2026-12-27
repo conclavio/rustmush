@@ -67,9 +67,11 @@ import {
   resolveCanonicalVenuePortId,
   resolveGoodReferencePriceMinor,
   sellableUnits,
+  shipDockedHere,
   venueNamed,
   type PricedUnits,
 } from "./tradePlans";
+import type { Passage } from "./passage";
 import type { PassageHere, PassagesInView } from "./trade";
 import { type SailingPlan, whyNotFiled } from "./sailingPlan";
 import type { GateButton } from "../stores/portFeeds.svelte";
@@ -1663,14 +1665,6 @@ function collectStowedQuantities(trade: TradeAnalyzerSnapshotLike | null | undef
 export function shipUnitKey(trade: Pick<TradeAnalyzerSnapshotLike, "hullUnit" | "hullClass"> | null | undefined): string {
   const unit = (trade?.hullUnit ?? "").trim().toLowerCase();
   return unit ? unit.slice(unit.lastIndexOf(".") + 1) : (trade?.hullClass ?? "").trim().toLowerCase().replace(/-/g, "_");
-}
-
-/** Whether the feed's ship is docked at this port, so that a sale or a delivery takes from its hold. */
-export function shipDockedHere(trade: TradeAnalyzerSnapshotLike | null | undefined): boolean {
-  return (
-    Boolean(trade?.hullDocked) &&
-    resolveCanonicalVenuePortId(trade?.hullPort) === resolveCanonicalVenuePortId(trade?.venueId)
-  );
 }
 
 /** The player's credits, or null while the server has sent no balance. Zero is a balance. */
@@ -6941,8 +6935,10 @@ function oneSellerBuy(asks: readonly PricedUnits[], qty: number): PricedUnits | 
   return seller ? { unitMinor: seller.unitMinor, qty: most } : null;
 }
 
+/** `passage` is the voyage that she is about to make. The least that dear fuel is bought for is what it is short of. */
 export function buildFuelBunkeringAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
+  passage: Pick<Passage, "tankShortT" | "toName"> | null = null,
 ): FuelBunkeringPlan {
   // A frame with no ship has no limits at all, and there is nothing to fill (53a B-276).
   const hold = trade?.stowage;
@@ -7014,7 +7010,7 @@ export function buildFuelBunkeringAdvisor(
   let buyFuelQty = fuelBuy?.qty ?? 0;
   const orderT = `${buyFuelQty}t (${formatMinorCreditsCompact(buyFuelQty * (fuelHere ?? 0))}${buyFuelQty < fuelOnSaleT ? ", the most that one seller here has" : ""})`;
   let fuelPort: PortAsk | null = cheaper;
-  const transitMinT = Math.min(fuelMissingT, 20, Math.ceil(fuelMaxT * 0.25));
+  const shortT = passage?.tankShortT ?? null;
   if (fuelMissingT === 0) {
     fuelPort = null;
     verdict = storesMissingDays === 0 ? "tanks_full" : "stores_short";
@@ -7029,11 +7025,15 @@ export function buildFuelBunkeringAdvisor(
     verdict = "not_sold_here";
     verdictLabel = "No Fuel Here";
     fuelNote = notHere("No fuel is sold here.", fuelPort, "t");
-  } else if (localFuelMarkupPct > 25 && fuelOnSaleT >= transitMinT && cheaper && CORRIDOR_VENUE_WORD_SET.has(cheaper.portId)) {
+  } else if (localFuelMarkupPct > 25 && fuelOnSaleT >= (shortT ?? fuelMissingT) && cheaper && CORRIDOR_VENUE_WORD_SET.has(cheaper.portId)) {
     verdict = "buy_minimum_only";
-    verdictLabel = `Markup +${localFuelMarkupPct}% — Buy Min`;
-    buyFuelQty = Math.min(buyFuelQty, transitMinT);
-    fuelNote = `Local fuel (${formatMinorCreditsCompact(fuelHere)}/t) is +${localFuelMarkupPct}% above ${cheaper.portName} (${formatMinorCreditsCompact(cheaper.unitMinor)}/t) — buy ${buyFuelQty}t transit minimum here and save ${formatMinorCreditsCompact(fuelFillSavingsMinor)} bunkering at ${cheaper.portName}.`;
+    verdictLabel = `Markup +${localFuelMarkupPct}%${shortT === null ? "" : " — Buy Min"}`;
+    buyFuelQty = Math.min(buyFuelQty, shortT ?? 0);
+    const least =
+      shortT === null
+        ? "Buy here only what your next voyage takes: the sailing plan says how much."
+        : `For ${passage?.toName} she ${shortT === 0 ? "has enough" : `is ${shortT}t short: buy that here`}.`;
+    fuelNote = `Local fuel (${formatMinorCreditsCompact(fuelHere)}/t) is +${localFuelMarkupPct}% above ${cheaper.portName} (${formatMinorCreditsCompact(cheaper.unitMinor)}/t). ${least} A full tank costs ${formatMinorCreditsCompact(fuelFillSavingsMinor)} less there.`;
   } else if (fuelOnSaleT < fuelMissingT && !atExchange) {
     // The bulletin counts only the units at its best price, so what else is on sale here is not known (53a B-041).
     verdict = "not_read";

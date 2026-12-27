@@ -55,7 +55,7 @@ fn g7_a_players_move_is_local_bounded_and_keeps_charter_cargo_and_sales() {
     let (out, queued) = move_metals(&mut rig, pilot, charter_hold, pilot_locker, 5);
     assert!(!queued, "{out}");
     assert!(
-        out.contains(&tacsim::port::market::MOVE_CHARTER_CARGO.replace("{name}", "Brine Lark")),
+        out.contains(tacsim::port::market::MOVE_CHARTER_CARGO),
         "{out}"
     );
     assert_eq!(hold_pool(&mut rig.tw, charter_hold, METALS), 5);
@@ -139,7 +139,7 @@ fn owned_hull_can_move_provisions_and_propellant_between_hold_and_locker() {
     let (out, queued) = move_good(&mut rig, pilot, charter_hold, pilot_locker, "provisions", 4);
     assert!(!queued, "{out}");
     assert!(
-        out.contains(&tacsim::port::market::MOVE_CHARTER_CARGO.replace("{name}", "Salt Sparrow")),
+        out.contains(tacsim::port::market::MOVE_CHARTER_CARGO),
         "{out}"
     );
     assert_eq!(hold_pool(&mut rig.tw, charter_hold, "provisions"), 10);

@@ -223,6 +223,57 @@ fn a_person_who_is_not_seen_has_no_mark_and_no_offer() {
     assert!(!made(&mut rig)[1]);
 }
 
+/// **A person whom a `Perceive` hook hides from the reader is not for hire to them**: `+sortie/crew`,
+/// its section of `port.jobs` and the short hire all leave them out.
+#[test]
+fn a_person_hidden_by_a_hook_is_not_for_hire() {
+    use mush_core::{HookPoint, HookReadContext, Perceive};
+    struct Cloak(ObjId);
+    impl mush_core::EventHook for Cloak {
+        fn perceives(&self, _: &HookReadContext<'_>, observer: ObjId, subject: ObjId) -> Perceive {
+            if subject == self.0 && observer != subject {
+                Perceive::Conceal
+            } else {
+                Perceive::Abstain
+            }
+        }
+    }
+    let mut rig = stocked();
+    let (reader, _) = passengers::charter(&mut rig, "Reader", 941, "Bar Moth");
+    let ma = giver(&rig.tw, "quest.ma_connections");
+    let bar = rig.tw.world().get(ma).unwrap().location.unwrap();
+    let there = format!("@teleport #{}=#{}", reader.0, bar.0);
+    let _ = rig.tw.run(GOD, &there);
+    let listed = |rig: &mut Rig| -> Vec<String> {
+        let feed = pull_feed(
+            &mut rig.tw,
+            reader,
+            "port.jobs",
+            json!({ "sections": ["crew_for_hire"] }),
+        );
+        let rows = feed["crew_for_hire"]["rows"].as_array();
+        let rows = rows.unwrap_or_else(|| panic!("the people for hire: {feed}"));
+        let ids = rows.iter().map(|row| row["person"]["id"].as_str().unwrap());
+        ids.map(str::to_owned).collect()
+    };
+    let hire = |npc: &str| format!("+sortie/hire {npc}");
+    let all = listed(&mut rig);
+    let hidden = all.first().expect("somebody is for hire").clone();
+    let (said, _) = command(&mut rig, reader, "+sortie/crew");
+    assert!(said.contains(&hire(&hidden)), "{said}");
+
+    let who = ObjId(hidden.trim_start_matches('#').parse().unwrap());
+    let registry = &mut rig.tw.engine_mut().registry;
+    mush_core::module::Registrar::new(registry, "cloak")
+        .hook(HookPoint::Perceive, std::sync::Arc::new(Cloak(who)));
+    // They read the terms before, and still cannot take them.
+    let (said, _) = command(&mut rig, reader, &hire(&hidden));
+    assert!(said.contains("Crew or contract unavailable"), "{said}");
+    let (said, _) = command(&mut rig, reader, "+sortie/crew");
+    assert!(!said.contains(&hire(&hidden)), "{said}");
+    assert_eq!(listed(&mut rig), all[1..]);
+}
+
 /// **A room view carries no marks**, so they no longer take the room's 2,048 bytes.
 #[test]
 fn a_room_view_carries_no_marks() {

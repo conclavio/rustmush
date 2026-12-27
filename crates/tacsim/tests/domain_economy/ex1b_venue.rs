@@ -84,7 +84,10 @@ async fn ex1b_a_hull_less_player_buys_into_their_locker() {
     let shown = run(&mut rig.tw, walker, "+locker");
     assert!(shown.contains("+locker/open opens one."), "{shown}");
     let opened = run(&mut rig.tw, walker, "+locker/open");
-    assert!(opened.contains("Your locker at ceres is open."), "{opened}");
+    assert!(
+        opened.contains("Your locker at Ceres Freeport is open."),
+        "{opened}"
+    );
     let again = run(&mut rig.tw, walker, "+locker/open");
     assert!(again.contains("is already open."), "{again}");
     let vault = locker_vault(&rig, walker).expect("the locker is recorded");

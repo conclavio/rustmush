@@ -3,7 +3,7 @@
 //! corridors. Plain text, north up, at most eighty columns; a room the viewer may
 //! not see is absent, not blanked.
 
-use mush_core::{Flags, ObjId, ObjKind, World};
+use mush_core::{Flags, ObjId, ObjKind, World, contents_shown};
 
 use crate::geom::{PointCm, RectCm, Shape, cm};
 use crate::module::AtlasState;
@@ -126,27 +126,36 @@ fn clip(line: String) -> String {
     out
 }
 
-pub(crate) fn occupants(w: &World, room: ObjId, viewer: ObjId) -> Vec<String> {
-    let Some(obj) = w.get(room) else {
-        return Vec::new();
+/// The names of the people whom `viewer` sees in `room`, eight at most: those of
+/// [`contents_shown`], and the viewer's own with `(you)`. `perceives` is
+/// [`can_perceive`](mush_core::can_perceive) for this viewer.
+pub(crate) fn occupants(
+    w: &World,
+    room: ObjId,
+    viewer: ObjId,
+    perceives: impl Fn(ObjId) -> bool,
+) -> Vec<String> {
+    let is_person = |id: ObjId| w.get(id).is_some_and(|o| o.kind.is_actor());
+    let shown = contents_shown(w, viewer, room, |id| is_person(id) && perceives(id));
+    // `contents_shown` leaves the viewer out.
+    let own = |id: ObjId| {
+        id == viewer
+            && w.get(id).is_some_and(|o| {
+                o.kind.is_actor()
+                    && !o.flags.intersects(Flags::DARK | Flags::GOING)
+                    && (o.kind != ObjKind::Player || w.is_connected(id))
+            })
     };
     let mut names: Vec<String> = Vec::new();
-    for id in &obj.contents {
-        let Some(o) = w.get(*id) else {
-            continue;
-        };
-        if !o.kind.is_actor() || o.flags.contains(Flags::DARK) || o.flags.contains(Flags::GOING) {
-            continue;
-        }
-        if o.kind == ObjKind::Player && !w.is_connected(*id) {
-            continue;
-        }
-        let name = mush_core::output::display_name(w, *id);
-        names.push(if *id == viewer {
-            format!("{name} (you)")
+    for &id in w.contents_of(room) {
+        let name = mush_core::output::display_name(w, id);
+        if own(id) {
+            names.push(format!("{name} (you)"));
+        } else if shown.contains(&id) {
+            names.push(name);
         } else {
-            name
-        });
+            continue;
+        }
         if names.len() >= 8 {
             names.push("…".to_string());
             break;
@@ -164,7 +173,8 @@ fn scale_note(grid: &Grid) -> String {
     }
 }
 
-/// Render `nb` for `viewer`.
+/// Render `nb` for `viewer`. `perceives` is [`can_perceive`](mush_core::can_perceive) for whoever
+/// reads it.
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn neighborhood(
@@ -173,6 +183,7 @@ pub fn neighborhood(
     viewer: ObjId,
     nb: &NeighborhoodRec,
     staff: bool,
+    perceives: &dyn Fn(ObjId) -> bool,
 ) -> Vec<String> {
     let r = &state.records;
     let locality = r
@@ -288,7 +299,7 @@ pub fn neighborhood(
         out.extend(canvas.lines());
         for (glyph, geo) in &on_surface {
             let name = mush_core::output::display_name(w, geo.room);
-            let who = occupants(w, geo.room, viewer);
+            let who = occupants(w, geo.room, viewer, perceives);
             let mut line = format!(" {glyph} {name}");
             if geo.access == Access::Restricted {
                 line.push_str(" [restricted]");

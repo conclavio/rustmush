@@ -912,8 +912,8 @@ impl CapacityProvider for PortCapacity {
 /// `@inv/move` with nowhere to stand: no venue here.
 pub const MOVE_NOT_AT_VENUE: &str =
     "You move goods between your stores only where you stand in a port.";
-/// `@inv/move` out of a chartered hold: `{name}`, the hull.
-pub const MOVE_CHARTER_CARGO: &str = "Cargo in {name}'s chartered hold is sold from there, so the Co-op's share is paid; it stays aboard.";
+/// `@inv/move` out of a chartered hold, and `stays_aboard` of `port.trade`.
+pub const MOVE_CHARTER_CARGO: &str = "Cargo on a Co-op charter is sold from the ship, so the Co-op gets its share. It cannot go into a locker.";
 /// `@salvage/recover` with nowhere to stand: no venue here (Q-53-37).
 pub const RECOVER_NOT_AT_VENUE: &str = "The cargo of a lost ship comes in at a port. Go to the one where your hold or your locker is to take it.";
 /// `@salvage/recover` out of a chartered hold: `{name}`, the hull (Q-53-37).
@@ -966,8 +966,8 @@ impl mush_inventory::MovePolicy for PortMovePolicy {
                 .admit(w, actor, &venue, Some(endpoint), Presence::Here)
                 .map_err(|refusal| refusal.line)?;
         }
-        if let Some(name) = chartered_ship_of(w, from) {
-            return Err(MOVE_CHARTER_CARGO.replace("{name}", &name));
+        if crate::port::proceeds::is_chartered_hold(w, from) {
+            return Err(MOVE_CHARTER_CARGO.to_owned());
         }
         takes_goods(w, to)
     }

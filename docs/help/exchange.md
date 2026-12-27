@@ -151,7 +151,8 @@ and paid once your account is funded.
 `@inv/move <vault>/<good>:<n>=<vault>` moves goods between your own stores
 where you stand in a port: the hold of a hull of yours docked there, and your
 locker there. The goods must fit where they go. Cargo in a chartered hold stays
-aboard, since it is sold from there and the Co-op's share is paid on it. A hull
+aboard, since it is sold from there and the Co-op's share is paid on it: free
+the hold with a sale into a bid of the port (`+market/list`). A hull
 you have listed for sale takes nothing more into her hold.
 
 When a ship of yours is lost on the way, the lots aboard are still yours.

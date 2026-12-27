@@ -640,7 +640,7 @@ describe("one cheap listing (B-041)", () => {
         venueId: "stickney", clearedVenues: ["ceres"], asks,
         stowage: { propellantKg: 20_000, propellantMaxKg: 80_000, provisionsCrewDays: 120, provisionsMaxCrewDays: 120 },
         marketBulletins: { byGood: { propellant: elsewhere } },
-      } as Trade);
+      } as Trade, { tankShortT: 20, toName: "Ceres Freeport" });
     const mixed = fuel([ask("propellant", 1, 100), ask("propellant", 500, 6_000)]);
     // The order takes the cheapest seller that has all of it, so the tonne at 1 cr is no part of the price.
     expect(readFileSync(resolve(__dirname, "../../../../crates/mush-market/src/buy.rs"), "utf8")).toContain("No one seller here has {amount} {name}");

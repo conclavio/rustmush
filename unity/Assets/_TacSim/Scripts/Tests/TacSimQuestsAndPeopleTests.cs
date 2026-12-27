@@ -69,6 +69,9 @@ namespace TacSim.Tests
             var hud = Hud();
             string done = $"{{\"key\":\"{FirstPapers}\",\"title\":\"First Papers\"}}";
             hud.QuestJournal.ApplyQuestsPanel(Panel(Quest(SafePassage, "See her safely there", "Record this step"), completed: done));
+            // The next step of the tour stands there until the player picks the side quest.
+            Assert.AreEqual("NEXT GUIDED (2/8) [!] · TOUR 1/8", hud.QuestJournal.PinnedCategory);
+            hud.QuestJournal.CycleTrackedQuest();
             Assert.AreEqual("QUEST (0/1) [J]", hud.QuestJournal.PinnedCategory);
             StringAssert.Contains("Record this step", hud.QuestJournal.TrackerDetailSnapshot);
 

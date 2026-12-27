@@ -145,6 +145,10 @@ namespace TacSim.UI
             return times.Count > 0 ? times.Min() + 1 : (double?)null;
         }
 
+        /// <summary>The goods in `my_orders` that are paid for and may be aboard, and whose purchase has not settled.</summary>
+        public static IEnumerable<string> SettlingGoods(JsonNode orders) =>
+            TacSimFeedWords.Rows(orders).Where(row => row.Str("state") == "paid").Select(row => QuestTradeNeed.NormalizeGoodSlug(row.Str("good")));
+
         /// <summary>The game's clock runs this much faster than the real one.</summary>
         private const double IcRate = 24.0;
 

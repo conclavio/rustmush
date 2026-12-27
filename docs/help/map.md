@@ -28,6 +28,8 @@ bare ground, `"` grass, `~` water, `_` an indoor floor, `=` road, `x` rubble,
 A blank cell is nothing you can see: another floor, the inside of a building
 you are not in, a room you may not enter. The footer names the cells shown
 (`x 0..38  y 23..42`) and your own cell, which `+move <x>,<y>` walks toward.
+Nobody is drawn in a dark room, or in one that is closed to view while you are
+outside it, and somebody who is hidden from you is not drawn anywhere.
 A map wider than the screen is windowed on you; `+map` prints it again.
 
 In the full-screen TUI (`help tui`) the unit screen's **grid** pane is the

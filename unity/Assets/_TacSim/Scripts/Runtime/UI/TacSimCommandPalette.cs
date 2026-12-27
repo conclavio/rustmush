@@ -158,6 +158,7 @@ namespace TacSim.UI
             if (hasHold && !string.IsNullOrEmpty(holdSummary))
             {
                 if (holdSummary.StartsWith("[HOLD READY]", StringComparison.Ordinal)) return "[HOLD READY]";
+                if (holdSummary.StartsWith("[ABOARD]", StringComparison.Ordinal)) return "[ABOARD]";
                 if (holdSummary.StartsWith("[HOLD]", StringComparison.Ordinal)) return "[HOLD]";
                 if (holdSummary.StartsWith("[READY]", StringComparison.Ordinal)) return "[READY]";
                 if (holdSummary.StartsWith("[REFIT CHECK]", StringComparison.Ordinal)) return "[REFIT CHECK]";

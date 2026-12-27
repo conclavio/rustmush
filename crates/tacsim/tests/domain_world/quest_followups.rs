@@ -1252,7 +1252,8 @@ fn the_metals_run_shows_the_purchase_and_ends_while_the_pilot_is_away() {
     assert_eq!(shown["checkpoints"][0]["live_ready"], false, "{shown}");
     let (out, queued) = command(&mut rig, actor, &check);
     assert!(
-        queued.is_empty() && out.contains("Buy at least 60"),
+        queued.is_empty()
+            && out.contains("Buy at least 60 t of metal concentrate at Ceres Freeport"),
         "{out}"
     );
 
@@ -1319,5 +1320,9 @@ fn the_metals_run_shows_the_purchase_and_ends_while_the_pilot_is_away() {
     step(&mut rig, actor, jonas, METALS, "finish");
     let row = progress(&mut rig, METALS, actor, None).unwrap();
     assert!(row["completed"].is_object());
+    assert_eq!(
+        row["checks"][0]["detail_text"],
+        "Paid purchase of 60 t of metal concentrate at Ceres Freeport settled."
+    );
     no_refused_writes(&rig.tw);
 }

@@ -181,7 +181,12 @@ impl PortWalkState {
             _ => ("market_bulletins", self.bulletins.is_some()),
         };
         let page = self.trade_page.map(page_after);
-        let page = page.filter(|_| section == "listings");
+        // The open board reads on by itself, and says so only when a page does not come.
+        let comes = |page: &Params| {
+            let view = feeds.view(PORT_TRADE_FEED, section, page);
+            self.reads_on() && matches!(view, SectionView::Loading)
+        };
+        let page = page.filter(|page| section == "listings" && !comes(page));
         let views = [Some(&whole), page.as_ref()];
         let mut views = views
             .into_iter()
@@ -198,20 +203,24 @@ impl PortWalkState {
         });
     }
 
-    /// The Trade tab opens on the bid that a quest needs, when all that is left to do is to sell. Before
-    /// the board is there this waits for the first answer, as long as the player presses no key.
+    /// The Trade tab opens on the bid that a quest needs, when all that is left to do is to sell here. Before
+    /// the board is there, and while its next page comes by itself, this waits for that bid, as long as the player
+    /// presses no key.
     pub(super) fn show_quest_bid(&mut self) {
         let Some(need) = self.effective_quest_trade_need() else {
             return;
         };
-        self.quest_bid_due = self.bids.is_empty();
-        if need.wants_buy || !need.wants_sell {
+        let on_bid = |bid: &BidRow| need.matches_listing(&bid.good_id, &bid.good_name, true);
+        let at = self.bids.iter().position(on_bid);
+        self.quest_bid_due = self.bids.is_empty() || (at.is_none() && self.reads_on());
+        let sells_elsewhere =
+            self.sells_elsewhere(&need) || self.quest_trade_ready_to_sail_dest().is_some();
+        if need.wants_buy || !need.wants_sell || sells_elsewhere {
             return;
         }
         // The board comes only while it is shown, and the tab may have been left on the hold.
-        self.trade_subtab = usize::from(!self.quest_bid_due);
-        let on_bid = |bid: &BidRow| need.matches_listing(&bid.good_id, &bid.good_name, true);
-        if let Some(at) = self.bids.iter().position(on_bid) {
+        self.trade_subtab = usize::from(!self.bids.is_empty());
+        if let Some(at) = at {
             self.cursor_row = at;
         }
     }
@@ -267,9 +276,9 @@ impl PortWalkState {
             RowDoes::List(list, good) => out.open_list = Some((list, good.map(str::to_owned))),
             RowDoes::Locker => {
                 self.drawer = Some(PortDrawerKind::Trade);
+                self.show_whole_board();
                 self.trade_subtab = 2;
                 self.locker_pane_right = true;
-                self.cursor_row = 0;
                 self.drawer_log_scroll = 0;
             }
         }

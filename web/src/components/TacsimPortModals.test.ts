@@ -2164,7 +2164,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const statusClear = screen.getByRole("status", { name: "npc quest status" });
     expect(statusClear.textContent).toContain("[READY]");
     expect(statusClear.textContent).toContain("Cargo empty");
-    expect(statusClear.classList.contains("ready")).toBe(true);
+    // An empty hold is what the client sees, and not a step that the server has recorded.
+    expect(statusClear.classList.contains("ready")).toBe(false);
   });
 
   it("guards NPC Talk modal against premature Step 3 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {
@@ -2386,7 +2387,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+ship/leave");
   });
 
-  it("highlights Step 3 pre-expedition [RESTOCK] banner, gauges, and asks when stores are empty at Ceres", () => {
+  it("highlights Step 3 pre-expedition [RESTOCK] banner, gauges, and asks when stores are short at Ceres", () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1,
@@ -2414,10 +2415,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       cargoMaxL: 120_000,
       propellantKg: 12_000,
       propellantMaxKg: 80_000,
-      provisionsCrewDays: 0,
+      provisionsCrewDays: 4,
       provisionsMaxCrewDays: 120,
       cargoLines: [],
     });
+    Object.assign(app, { needs: { commons: { burn_t: 1, crew_days: 12 } } });
     app.tacsim.trade.asks = [
       {
         listingId: 201,
@@ -2450,6 +2452,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const banner = screen.getByRole("status", { name: "active quest expedition restock" });
     expect(banner.textContent).toContain("[RESTOCK] Step 4/8");
     expect(banner.textContent).toContain("BUY PROVISIONS");
+    // Twelve crew-days are needed, and four are aboard.
+    expect(banner.textContent).toContain("Set Quest Qty (8)");
     expect(document.body.textContent).toContain("[RESTOCK] Crew Stores");
     const firstAskRow = container.querySelector(".tcol .rows .lrow");
     expect(firstAskRow?.classList.contains("quest-match")).toBe(true);
@@ -2796,6 +2800,22 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(strip.textContent).toContain("Surface pad has no market — return to Ceres Freeport to restock");
     expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
+  });
+
+  it("has the turn-in of an optional quest on the trade board while the next step of the tour waits", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [{ key: "side.assay", title: "Assay Receipt", can_finish_now: true, finish_cmd: "+quest/finish side.assay", checkpoints: [] }],
+      available: [{ key: GUIDED_TOUR_KEYS[7], title: "A Return Load for Ceres", category: "guided", checkpoints: [] }],
+      completed: GUIDED_TOUR_KEYS.slice(0, 7).map((key) => ({ key, title: key })),
+    });
+    expect(quests.trackedQuest).toBeNull();
+    const onCmd = vi.fn();
+    render(TacsimPortModals, { props: { app: makeApp(quests, "trade"), onCmd } });
+    expect(screen.getByRole("status", { name: "active quest ready to turn in" }).textContent).toContain("Assay Receipt");
+    await fireEvent.click(screen.getByRole("button", { name: /Turn In Now \(\?\)/i }));
+    expect(onCmd).toHaveBeenCalledWith("+quest/finish side.assay");
   });
 
   it("surfaces a non-tracked in-room ready turn-in across Exchange and Co-op modals without dropping the tracked quest banner", async () => {
@@ -5316,7 +5336,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(incMetals);
     await fireEvent.click(incMetals);
     expect(document.body.textContent).toContain("Est. +240.00 Cr total at Stickney Yards");
-    expect(document.body.textContent).toContain("Short 100.00 Cr");
+    expect(document.body.textContent).toContain("Short 100 cr");
 
     // 2. Standing Bids show live line revenue, P/L vs cost basis (profit, mined, loss), (none in hold), and Max sell stepper
     expect(document.body.textContent).toContain("Est. +150.00 Cr profit");
@@ -5907,9 +5927,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Post Listing" }));
 
-    // 1. Click hold price-ref chip Metals (10t) -> seeds undercut price 247cr WITHOUT putting bare slug into target input (Review B-58)
+    // 1. Click hold price-ref chip Metals (10 t) -> seeds undercut price 247cr WITHOUT putting bare slug into target input (Review B-58)
     const assistant = screen.getByRole("status", { name: "personal listing pricing assistant" });
-    await fireEvent.click(within(assistant).getByRole("button", { name: "Metals (10t)" }));
+    await fireEvent.click(within(assistant).getByRole("button", { name: "Metals (10 t)" }));
 
     expect(assistant.textContent).toContain("Best Ask 250.00 Cr");
     expect(assistant.textContent).toContain("Best Bid 210.00 Cr");
@@ -7245,7 +7265,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade");
-    app.tacsim.trade = decoded!;
+    app.tacsim.trade = { ...decoded!, hasMore: false, nextAfterId: null };
     const r = render(TacsimPortModals, { props: { app, onCmd } });
     // Blessed fixture hydrates Exchange listings cleanly
     expect(screen.getAllByText(/Exchange/i).length).toBeGreaterThan(0);

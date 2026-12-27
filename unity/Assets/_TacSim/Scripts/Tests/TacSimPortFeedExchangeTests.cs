@@ -62,6 +62,9 @@ namespace TacSim.Tests
             _server.Asked.Clear();
         }
 
+        /// <summary>The open board has no more to read by itself.</summary>
+        private void HasOnePageOfTheBoard() => _server.Frames["port.trade"]["next_after"] = JsonNode.Null;
+
         private void CloseTrade()
         {
             _coord.Hud.TryCloseTopmostModal();
@@ -138,6 +141,7 @@ namespace TacSim.Tests
         [Test]
         public void ALineOfTheGameAsksForNothing_AndChangesNoGauge()
         {
+            HasOnePageOfTheBoard();
             OpenTrade(TradeTerminalTab.Exchange);
             foreach (string line in new[]
             {
@@ -157,6 +161,7 @@ namespace TacSim.Tests
         [Test]
         public void ALaunchAndAnArrivalMoveThePlayerWithTheShip_ThoughTheHintNamesNoMore()
         {
+            HasOnePageOfTheBoard();
             var trade = _server.Frames["port.trade"];
             void Aboard(string dockedAt, string ship)
             {
@@ -453,6 +458,7 @@ namespace TacSim.Tests
         [Test]
         public void TwoPurchasesOfTheExchangeAreOnTheirWay_UntilTheBoardWasReadAfterThem()
         {
+            HasOnePageOfTheBoard();
             HasEmptyTanks();
             OpenTrade(TradeTerminalTab.Exchange);
             Follow();

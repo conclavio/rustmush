@@ -179,7 +179,9 @@ fn cmd_atlas(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 })
         };
         match nb {
-            Some(nb) => view::neighborhood(state, ctx.w, actor, nb, staff),
+            Some(nb) => view::neighborhood(state, ctx.w, actor, nb, staff, &|who| {
+                ctx.can_perceive(actor, who)
+            }),
             None if query.is_empty() => return Err(CmdError::msg(nowhere(here))),
             None => {
                 return Err(CmdError::msg(format!(

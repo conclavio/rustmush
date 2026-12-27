@@ -119,6 +119,8 @@ export interface QuestTradeNeed {
   targetQuantity: number;
   wantsBuy: boolean;
   wantsSell: boolean;
+  /** The quest buys and sells in this one step, so nothing says whether the server has counted the purchase. */
+  buyStepMissing?: boolean;
   roomEntry?: string;
   roomName?: string;
 }
@@ -331,6 +333,7 @@ export function evaluateCheckpointLiveBadge(
       }
     | null
     | undefined,
+  currentPort: string | null = null,
 ): QuestCheckpointLiveBadge | null {
   if (!stowage || cp.checked || cp.liveReady) return null;
   const textLow = `${cp.id} ${cp.title} ${cp.instructions}`.toLowerCase();
@@ -398,9 +401,8 @@ export function evaluateCheckpointLiveBadge(
   });
   if (!readiness) return null;
   if (readiness.ready) {
-    return need.wantsBuy && need.wantsSell
-      ? { kind: "ready", label: "[LOADED -> SAIL]" }
-      : { kind: "ready", label: "[STOWED]" };
+    if (!need.wantsBuy || !need.wantsSell) return { kind: "ready", label: "[STOWED]" };
+    return { kind: "ready", label: isSoldAt(need, currentPort) ? "[SELL HERE]" : "[LOADED -> SAIL]" };
   }
   if (readiness.currentQty > 0) {
     return {
@@ -411,6 +413,10 @@ export function evaluateCheckpointLiveBadge(
   return null;
 }
 
+/**
+ * What the client sees aboard for a quest. Only the server knows whether a step is done, so these words never have the
+ * check mark, and no client shows them in the green, of a step that is.
+ */
 export function formatQuestHoldReadinessSummary(
   quest: ActiveQuestView | null,
   stowage:
@@ -429,7 +435,7 @@ export function formatQuestHoldReadinessSummary(
     const refit = evaluateRefitHoldReadiness(stowage);
     if (!refit) return null;
     const cargoText = refit.cargoEmpty
-      ? "✓ Cargo empty"
+      ? "Cargo empty"
       : `✗ Cargo ${(refit.cargoKg / 1000).toFixed(1)}t`;
     const storesText = `Stores ${refit.provisionsCrewDays}d OK`;
     return {
@@ -468,11 +474,7 @@ export function formatQuestHoldReadinessSummary(
     return {
       kind: "trade",
       tag: ready ? "[ORE HOLD READY]" : recover ? "[RECOVER RIG FIRST]" : "[ORE HOLD]",
-      text: ready
-        ? `✓ ${label}: ${currentQty}/${targetQty} t`
-        : recover
-          ? `○ ${label}: ${currentQty}/${targetQty} t · recover rig (${mining.recoverCommand})`
-          : `○ ${label}: ${currentQty}/${targetQty} t`,
+      text: `${label}: ${currentQty}/${targetQty} t${recover ? ` · recover rig (${mining.recoverCommand})` : ""}`,
       ready,
       primary,
       secondary: [],
@@ -489,7 +491,7 @@ export function formatQuestHoldReadinessSummary(
   // The metals to buy and the metals to deliver are the same load.
   const secondary = items.filter((r) => r !== primary && r.commoditySlug !== primary.commoditySlug);
   const ready = items.every((r) => r.ready);
-  const primaryText = `${primary.ready ? "✓" : "○"} ${primary.label}: ${primary.currentQty}/${primary.targetQty} ${primary.unit}`;
+  const primaryText = `${primary.label}: ${primary.currentQty}/${primary.targetQty} ${primary.unit}`;
   const secondaryText = secondary
     .map((s) => `${s.label} ${s.currentQty}/${s.targetQty}${s.unit}${s.ready ? " OK" : ""}`)
     .join(" · ");
@@ -521,12 +523,10 @@ export function findAllSecondaryReadyTurnIns(
       }
     | null,
 ): ActiveQuestView[] {
-  const ordered = orderedActiveQuests(active, trackedKey ?? null);
-  const tracked = ordered[0] ?? null;
-  if (!tracked) return [];
-  return ordered.filter(
+  const tracked = orderedActiveQuests(active, trackedKey ?? null)[0];
+  return active.filter(
     (item) =>
-      item.key !== tracked.key &&
+      item.key !== tracked?.key &&
       item.canFinishNow &&
       Boolean(item.finishCmd) &&
       formatQuestHoldReadinessSummary(item, stowage)?.tag !== "[RECOVER RIG FIRST]",
@@ -660,11 +660,11 @@ export function resolveQuestPreflightDestination(
   if (dest) {
     const portNorm = normalizeOriginRestockPort(currentPort);
     const isSurfaceMining = extractActiveSurfaceMiningStatus([quest], quest.key) !== null;
-    const sellNeed = extractActiveTradeNeed([quest], quest.key);
+    const sells = extractActiveTradeNeeds([quest], quest.key).some((need) => need.wantsSell);
     if (
       !settledPad &&
       !isSurfaceMining &&
-      sellNeed?.wantsSell &&
+      sells &&
       portNorm !== null &&
       portNorm === dest.portId
     ) {
@@ -700,6 +700,22 @@ export function needsOriginPortProcurement(
   if (need.commoditySlug === "propellant" || need.commoditySlug === "provisions") return false;
   const readiness = evaluateQuestStowageReadiness(need, stowage);
   return readiness !== null && !readiness.ready;
+}
+
+/** Whether what the quest asks for is sold at `port`: that of the step's own room. */
+const isSoldAt = (need: QuestTradeNeed, port: string | null | undefined): boolean =>
+  need.wantsSell && port != null && inferStationPortFromRoomEntry(need.roomEntry) === normalizeOriginRestockPort(port);
+
+/** The room where the goods aboard are sold at `port` for the quest, or null where nothing of them is. */
+function saleRoomAt(
+  quest: ActiveQuestView,
+  stowage: Parameters<typeof evaluateQuestStowageReadiness>[1],
+  port: string | null | undefined,
+): string | null {
+  const need = extractActiveTradeNeeds([quest], quest.key).find(
+    (it) => isSoldAt(it, port) && (evaluateQuestStowageReadiness(it, stowage)?.currentQty ?? 0) > 0,
+  );
+  return need?.roomEntry ?? null;
 }
 
 /**
@@ -841,7 +857,8 @@ export function resolveOriginPortRestockNeed(
   passage: Passage | null = null,
 ): QuestTradeNeed | null {
   if (!stowage) return null;
-  if (active.length === 0 && nextGuidedOffer) {
+  const tracked = orderedActiveQuests(active, trackedKey)[0] ?? null;
+  if (!tracked && nextGuidedOffer) {
     return resolveNextGuidedOfferRestockNeed(nextGuidedOffer, stowage, currentPort, passage);
   }
   const portSlug = normalizeOriginRestockPort(currentPort);
@@ -849,7 +866,6 @@ export function resolveOriginPortRestockNeed(
   const desks = ORIGIN_PORT_RESTOCK_DESKS[portSlug];
   if (!desks) return null;
 
-  const tracked = orderedActiveQuests(active, trackedKey)[0] ?? null;
   if (!tracked || tracked.readyToFinish || tracked.canFinishNow) return null;
   const mining = extractActiveSurfaceMiningStatus([tracked], tracked.key);
   if (mining) {
@@ -911,6 +927,7 @@ export function resolveOriginPortRestockNeed(
  * - Step 6 / multi-item buy quests: advances past buy-only checkpoints already satisfied in live
  *   ship stowage (e.g. Chandlery -> Exchange Hall once 10d provisions are stocked, then -> Co-op
  *   Registry once both provisions and 5t propellant are stowed).
+ * - Where the goods aboard are sold, the room of that step, also while the server still names an earlier one.
  * - Cross-port departures (Steps 7 & 8): when docked at the origin port with cargo loaded but
  *   empty provisions or propellant, routes to the local restock desk before Berth Gallery.
  */
@@ -930,14 +947,16 @@ export function resolveStowageObjectiveRoom(
   nextGuidedOffer: GuidedTourRoadmapStep | null = null,
 ): string | null {
   if (!stowage) return null;
-  if (active.length === 0 && nextGuidedOffer && currentPort) {
+  const tracked = orderedActiveQuests(active, trackedKey)[0] ?? null;
+  if (!tracked && nextGuidedOffer && currentPort) {
     return resolveNextGuidedOfferRestockNeed(nextGuidedOffer, stowage, currentPort)?.roomEntry ?? null;
   }
   const refitRoom = resolveRefitHoldClearRoom(active, trackedKey, stowage);
   if (refitRoom) return refitRoom;
 
-  const tracked = orderedActiveQuests(active, trackedKey)[0] ?? null;
   if (!tracked || tracked.readyToFinish || tracked.canFinishNow) return null;
+  const saleRoom = saleRoomAt(tracked, { ...stowage, cargoLines: stowage.cargoLines ?? [] }, currentPort);
+  if (saleRoom) return saleRoom;
 
   const needs = extractActiveTradeNeeds([tracked], null);
   // A license or a lease in front of the purchases comes first, and the server says where that is.
@@ -1124,6 +1143,9 @@ const STORES_STEP_KEY = "tacsim.quests.guided_onboarding/quest.guide_02_provisio
 
 export const GUIDED_TOUR_KEYS: readonly string[] = GUIDED_TOUR_ROADMAP_META.map((m) => m.key);
 
+/** The `trackedKey` of a player whose next step of the tour is not accepted yet: it comes before the quests that are. */
+export const TOUR_NEXT = "";
+
 /** The step that came into the tour after others had passed its place. The server does not offer it to them. */
 const FIT_OUT_STEP_KEY = "tacsim.quests.guided_onboarding/quest.guide_08_preflight";
 
@@ -1190,22 +1212,29 @@ export function buildGuidedTourRoadmap(
   });
 }
 
+/** The step of the tour that comes next for a player who has begun it, unless they are on one. */
+function nextTourStep(
+  active: readonly ActiveQuestView[],
+  available: readonly AvailableQuestView[],
+  completed: readonly CompletedQuestView[],
+): GuidedTourRoadmapStep | null {
+  const roadmap = buildGuidedTourRoadmap(active, available, completed);
+  if (roadmap.some((s) => s.status === "active") || !roadmap.some((s) => s.status === "completed")) return null;
+  return roadmap.find((s) => s.status === "available") ?? roadmap.find((s) => s.status === "upcoming") ?? null;
+}
+
 /**
- * Between-steps guided tour locator: when the player has completed at least one guided step
- * (and has not yet completed all of them) but currently has no active quest and no offer in the
- * current room, returns the next upcoming guided step so tracker, Quest Log, and station/ship
- * wayfinding guide them straight to the next NPC giver.
+ * Between-steps guided tour locator: the next step of a player who has begun the tour, is on none of its steps and is
+ * not offered it in the current room, so that tracker, Quest Log, and station/ship wayfinding guide them straight to the
+ * next NPC giver. Other quests, active or offered, do not hold it back.
  */
 export function findNextGuidedOffer(
   active: readonly ActiveQuestView[],
   available: readonly AvailableQuestView[],
   completed: readonly CompletedQuestView[],
 ): GuidedTourRoadmapStep | null {
-  if (active.length > 0 || available.length > 0) return null;
-  const roadmap = buildGuidedTourRoadmap(active, available, completed);
-  const completedCount = roadmap.filter((s) => s.status === "completed").length;
-  if (completedCount === 0 || completedCount >= roadmap.length) return null;
-  return roadmap.find((s) => s.status === "upcoming") ?? null;
+  const next = nextTourStep(active, available, completed);
+  return next?.status === "upcoming" ? next : null;
 }
 
 /**
@@ -1384,6 +1413,9 @@ export function extractQuestSuggestedAction(
     }
     return { label: "Recover Rig", command: mining.recoverCommand };
   }
+  if (stowage && saleRoomAt(quest, { ...stowage, cargoLines: stowage.cargoLines ?? [] }, currentPort)) {
+    return { label: "Sell Cargo (+market/list)", command: "+market/list" };
+  }
   if (
     stowage &&
     needsOriginPortProcurement([quest], quest.key, {
@@ -1522,7 +1554,7 @@ function orderedActiveQuests(
   active: readonly ActiveQuestView[],
   trackedKey: string | null,
 ): ActiveQuestView[] {
-  if (active.length === 0) return [];
+  if (active.length === 0 || trackedKey === TOUR_NEXT) return [];
   const tracked = trackedKey ? active.find((q) => q.key === trackedKey) : undefined;
   return tracked ? [tracked, ...active.filter((q) => q !== tracked)] : [...active];
 }
@@ -1582,6 +1614,9 @@ export function extractActiveTradeNeeds(
       if (seen.has(dedupKey)) continue;
       seen.add(dedupKey);
 
+      const hasBuyStep = q.checkpoints.some(
+        ({ objective }) => objective?.kind === "market_purchase" && normalizeGoodSlug(objective.commodity) === slug,
+      );
       const qty =
         cp.objective?.quantity || extractLeadingPositiveInt(cp.title) || extractLeadingPositiveInt(cp.instructions) || 1;
       out.push({
@@ -1591,6 +1626,7 @@ export function extractActiveTradeNeeds(
         targetQuantity: qty,
         wantsBuy,
         wantsSell,
+        ...(cp.objective?.kind === "trade" && !hasBuyStep ? { buyStepMissing: true } : {}),
         roomEntry: cp.roomEntry || undefined,
         roomName: cp.roomName || undefined,
       });
@@ -1822,6 +1858,7 @@ export function resolveQuestShipTargetCompartment(
   if (dockedNorm && !settledPad && tracked) {
     if (!mining || mining.mineDone || tracked.readyToFinish || tracked.canFinishNow) {
       const targetEntry =
+        saleRoomAt(tracked, stowage, dockedNorm) ||
         tracked.nextRoomEntry ||
         tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
         null;
@@ -1879,7 +1916,7 @@ export function resolveQuestShipTargetCompartment(
   if (dest) {
     return "bridge";
   }
-  if (active.length === 0 && nextGuidedOffer) {
+  if (!tracked && nextGuidedOffer) {
     const targetPort = inferStationPortFromRoomEntry(nextGuidedOffer.giverRoomEntry);
     if (dockedNorm && !settledPad && targetPort && targetPort === dockedNorm) {
       return "airlock";
@@ -2223,9 +2260,18 @@ function parseCompleted(raw: unknown): CompletedQuestView[] {
   return out;
 }
 
-function pickDefaultTrackedKey(active: readonly ActiveQuestView[]): string | null {
+const guidedOf = (active: readonly ActiveQuestView[]): ActiveQuestView | undefined =>
+  active.find((q) => GUIDED_TOUR_KEYS.includes(q.key) || q.category === "guided");
+
+/** The tour comes first, also between two of its steps. */
+function pickDefaultTrackedKey(
+  active: readonly ActiveQuestView[],
+  available: readonly AvailableQuestView[],
+  completed: readonly CompletedQuestView[],
+): string | null {
   if (active.length === 0) return null;
-  const guided = active.find((q) => GUIDED_TOUR_KEYS.includes(q.key) || q.category === "guided");
+  const guided = guidedOf(active);
+  if (!guided && nextTourStep(active, available, completed)) return TOUR_NEXT;
   return (guided ?? active[0])?.key ?? null;
 }
 
@@ -2237,6 +2283,7 @@ export class QuestsStore {
   available = $state<AvailableQuestView[]>([]);
   completed = $state<CompletedQuestView[]>([]);
 
+  /** The quest that the tracker follows, or {@link TOUR_NEXT}. */
   trackedKey = $state<string | null>(null);
   trackerCollapsed = $state(false);
   logOpen = $state(false);
@@ -2262,15 +2309,19 @@ export class QuestsStore {
   #seenReady = new Set<string>();
   #seenCompleted = new Set<string>();
   #seenTourAllDone = false;
+  /** The step of the tour that was active in the last frame. */
+  #tourKey: string | null = null;
 
   get trackedQuest(): ActiveQuestView | null {
-    if (this.active.length === 0) return null;
-    if (this.trackedKey !== null) {
-      const found = this.active.find((q) => q.key === this.trackedKey);
-      if (found) return found;
-    }
-    const defKey = pickDefaultTrackedKey(this.active);
-    return (defKey ? this.active.find((q) => q.key === defKey) : null) ?? this.active[0] ?? null;
+    const find = (key: string | null) => this.active.find((q) => q.key === key) ?? null;
+    if (this.trackedKey === TOUR_NEXT) return null;
+    return find(this.trackedKey) ?? find(pickDefaultTrackedKey(this.active, this.available, this.completed));
+  }
+
+  /** What the tracker can go through: the active quests, and the next step of the tour when it is none of them. */
+  get trackable(): string[] {
+    const next = nextTourStep(this.active, this.available, this.completed);
+    return [...this.active.map((q) => q.key), ...(next && this.active.length > 0 ? [TOUR_NEXT] : [])];
   }
 
   get badgeCount(): number {
@@ -2329,7 +2380,7 @@ export class QuestsStore {
   }
 
   get nextGuidedOffer(): GuidedTourRoadmapStep | null {
-    return findNextGuidedOffer(this.active, this.available, this.completed);
+    return this.trackedQuest ? null : findNextGuidedOffer(this.active, this.available, this.completed);
   }
 
   get suggestedAction(): QuestSuggestedAction | null {
@@ -2670,15 +2721,20 @@ export class QuestsStore {
     this.loaded = true;
     this.roomId = asStr(o["room_id"]);
     this.roomName = asStr(o["room_name"]);
+    const accepted = this.available.find((o) => nextActiveKeys.has(o.key) && !this.active.some((q) => q.key === o.key));
     this.active = nextActive;
     this.available = nextAvailable;
     this.completed = nextCompleted;
 
-    if (this.trackedKey !== null && !this.active.some((q) => q.key === this.trackedKey)) {
-      this.trackedKey = pickDefaultTrackedKey(this.active);
-    } else if (this.trackedKey === null && this.active.length > 0) {
-      this.trackedKey = pickDefaultTrackedKey(this.active);
+    // Whoever turns a step of the tour in goes on with the tour. Else what the player picked stays, and an offer that
+    // they accepted, from whichever window, is such a pick.
+    const tourKey = guidedOf(this.active)?.key ?? null;
+    if (accepted) {
+      this.trackedKey = accepted.key;
+    } else if (tourKey !== this.#tourKey || !this.active.some((q) => q.key === this.trackedKey)) {
+      this.trackedKey = pickDefaultTrackedKey(this.active, this.available, this.completed);
     }
+    this.#tourKey = tourKey;
 
     // Wave 162: 1-click "Verify & Turn In" auto-chain (+quest/check -> +quest/finish)
     if (this.pendingAutoFinishKey) {
@@ -2800,17 +2856,12 @@ export class QuestsStore {
   }
 
   cycleTracked(): string | null {
-    if (this.active.length === 0) return null;
-    if (this.active.length === 1) {
-      this.trackedKey = this.active[0]!.key;
-      return this.trackedKey;
-    }
-    const curIdx = this.active.findIndex((q) => q.key === this.trackedKey);
-    const nextIdx = curIdx >= 0 ? (curIdx + 1) % this.active.length : 1;
-    const next = this.active[nextIdx]!;
-    this.trackedKey = next.key;
-    this.trackerCollapsed = false;
-    return next.key;
+    const keys = this.trackable;
+    if (keys.length === 0) return null;
+    const at = Math.max(0, keys.indexOf(this.trackedKey ?? ""));
+    this.trackedKey = keys[(at + 1) % keys.length]!;
+    if (keys.length > 1) this.trackerCollapsed = false;
+    return this.trackedKey;
   }
 
   openNpcDialog(npcId: string): void {
@@ -2850,11 +2901,14 @@ export class QuestsStore {
     this.pendingAutoChainCommand = null;
   }
 
-  armNextStepChain(completedQuestKey: string, npcId?: string | null): void {
+  /** When `line` turns a quest in, what the same person offers next opens by itself, whichever button sent it. */
+  chainTurnIn(line: string): void {
+    const quest = this.active.find((q) => q.finishCmd !== "" && q.finishCmd === line.trim());
+    if (!quest) return;
     this.pendingAutoFinishKey = null;
     this.#pendingAutoFinishSteps = 0;
-    this.#pendingChainNpcId = npcId ?? this.dialogNpcId ?? null;
-    this.#pendingChainCompletedKey = completedQuestKey || null;
+    this.#pendingChainNpcId = quest.turnInId || null;
+    this.#pendingChainCompletedKey = quest.key;
   }
 
   takePendingAutoChainCommand(): string | null {
@@ -2893,6 +2947,7 @@ export class QuestsStore {
     this.available = [];
     this.completed = [];
     this.trackedKey = null;
+    this.#tourKey = null;
     this.dialogOpen = false;
     this.dialogNpcId = null;
     this.dialogQuestKey = null;

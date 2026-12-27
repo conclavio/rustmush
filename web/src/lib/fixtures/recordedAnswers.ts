@@ -42,6 +42,8 @@ export class RecordedAnswers implements WebSocketLike {
   readonly frames: Record<string, Frame | null>;
   /** The answers to a request that names one thing, by the parameter that names it. */
   readonly named: Record<string, Frame>;
+  /** The listings of the board that are not on its first page, which is the `listings` of the frame. */
+  behind: Frame[] = [];
   latencyMs = LATENCY_MS;
   /** Leave requests without an answer. */
   silent = false;
@@ -148,6 +150,12 @@ export class RecordedAnswers implements WebSocketLike {
     if (refusal !== null) return { t: "sys", d: [{ text: refusal }] };
     const sent = Object.entries(frame).filter(([key]) => !known.includes(key) || asked.includes(key));
     const data: Frame = { ...Object.fromEntries(sent), params };
+    if (typeof params["after"] === "number") {
+      const [from, id] = [params["after"], (row: Frame) => row["id"] as number];
+      const rows = this.behind.filter((row) => id(row) < from).sort((a, b) => id(b) - id(a));
+      const listings = rows.slice(0, 20);
+      Object.assign(data, { listings, next_after: rows.length > 20 ? id(listings.at(-1)!) : null });
+    }
     delete data["revisions"];
     delete data["started_utc"];
     if (this.numbersInHeader) {

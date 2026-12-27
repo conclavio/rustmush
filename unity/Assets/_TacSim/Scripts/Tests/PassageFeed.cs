@@ -18,18 +18,22 @@ namespace TacSim.Tests
     {
         /// <summary>What each voyage takes. Any other is a short hop: only an empty tank or an empty locker is too little for it.</summary>
         private static readonly Dictionary<string, (int Burn, int Days, long Secs)> Needs = new Dictionary<string, (int, int, long)>();
+        /// <summary>The tank that is enough once the fuel for it is aboard, of a server that counts what that weighs.</summary>
+        private static readonly Dictionary<string, int> Filled = new Dictionary<string, int>();
         private static readonly Dictionary<string, string> Refused = new Dictionary<string, string>();
         private static Func<string, bool> _clears = _ => true;
 
         public static void Reset()
         {
             Needs.Clear();
+            Filled.Clear();
             Refused.Clear();
             _clears = _ => true;
             TacSimPassages.AnswersForTests = Answer;
         }
 
         public static void Need(string port, int burn, int days, long secs = 86_400) => Needs[port] = (burn, days, secs);
+        public static void NeedOnceFilled(string port, int tank) => Filled[port] = tank;
         /// <summary>There is no such passage, in the server's words.</summary>
         public static void Refuse(string port, string line) => Refused[port] = line;
         public static void ClearsOnlyFor(params string[] ports) => _clears = ports.Contains;
@@ -67,12 +71,13 @@ namespace TacSim.Tests
             int throttle = query.Int("throttle", 1000);
             (burn, days) = (burn * throttle / 1000, days * 1000 / throttle);
             int tank = trade.TankTonnes, stores = trade.StoresCrewDays;
-            int fuelShort = Math.Max(0, burn - tank), storesShort = Math.Max(0, days - stores);
+            int needed = burn > tank && Filled.TryGetValue(to, out int filled) ? filled : burn;
+            int fuelShort = Math.Max(0, needed - tank), storesShort = Math.Max(0, days - stores);
             string blocked = fuelShort > 0 ? @"""The tank is short.""" : storesShort > 0 ? @"""The locker is short.""" : "null";
             frame["passage"] = JsonNode.Parse($@"{{
                 ""to"": {{ ""venue"": ""{to}"", ""port_name"": ""{(Ref.HasPort(to) ? Ref.PortName(to) : to)}"" }},
                 ""burn_t"": {burn}, ""crew_days"": {days}, ""total_ic_secs"": {secs},
-                ""tank_t"": {tank}, ""tank_needed_t"": {burn}, ""tank_short_t"": {fuelShort},
+                ""tank_t"": {tank}, ""tank_needed_t"": {needed}, ""payload_kg"": {trade.HoldMassKg + tank * 1000}, ""tank_short_t"": {fuelShort},
                 ""stores_crew_days"": {stores}, ""stores_needed_crew_days"": {days}, ""stores_short_crew_days"": {storesShort},
                 ""throttle_that_fits"": null, ""duty_estimate_text"": null, ""plan_blocked_text"": null,
                 ""can_depart"": {(blocked == "null" ? "true" : "false")}, ""depart_blocked_text"": {blocked} }}");

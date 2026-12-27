@@ -19270,7 +19270,10 @@ fn p2_tsw3_open_supply_wanted_bid_allows_undock_and_refuses_fill_during_pending_
     );
     teleport(&mut rig.tw, seller, exchange);
     let opened = run(&mut rig.tw, seller, "+locker/open");
-    assert!(opened.contains("Your locker at ceres is open."), "{opened}");
+    assert!(
+        opened.contains("Your locker at Ceres Freeport is open."),
+        "{opened}"
+    );
     let ceres = mush_market::MarketId::new("ceres").expect("ceres");
     let seller_locker = VaultId(
         tacsim::port::locker::locker_of(rig.tw.world(), seller, &ceres)

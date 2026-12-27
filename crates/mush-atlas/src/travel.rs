@@ -1257,7 +1257,8 @@ fn is_hidden(w: &World, who: ObjId) -> bool {
 /// The name of whoever holds a journey, as `reader` may read it. Whoever only stands at a checkpoint
 /// holds what comes by, a hidden person too.
 pub(crate) fn holder_name(w: &World, reader: ObjId, holder: ObjId) -> String {
-    if crate::frame::actor_visible_to(w, reader, holder, None, &BTreeSet::new()) {
+    // This is asked where no registry is at hand, so no `Perceive` hook is asked.
+    if crate::frame::actor_visible_to(w, reader, holder, None, &BTreeSet::new(), &|_| true) {
         display_name(w, holder)
     } else {
         UNSEEN_HOLDER.to_string()

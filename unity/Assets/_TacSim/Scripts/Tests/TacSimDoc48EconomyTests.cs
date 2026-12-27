@@ -375,7 +375,7 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""balance_text"": ""5000.00cr"",
                     ""listings"": [{ ""id"": 101, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""available_qty"": 50, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Freeport"" }],
-                    ""ship"": { ""stowage"": { ""cargo_kg"": 100000, ""cargo_limit_kg"": 100000, ""cargo_l"": 120000, ""cargo_limit_l"": 120000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120 } }
+                    ""ship"": { ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"", ""stowage"": { ""cargo_kg"": 100000, ""cargo_limit_kg"": 100000, ""cargo_l"": 120000, ""cargo_limit_l"": 120000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120 } }
                 }"));
                 var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
                 var cardBefore = listingsRoot.Find("Listing_101").gameObject;
@@ -614,9 +614,11 @@ namespace TacSim.Tests
 
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
 
-                // Listing #63 defaults to BUY 1, shows Owned: 0 and live daily bulletin Stickney resale hint.
-                StringAssert.Contains("[Owned: 0]", hud.FirstExchangeListingTextSnapshot);
-                StringAssert.Contains("Stickney Yards", hud.FirstExchangeListingTextSnapshot);
+                // The bid for what is in the hold stands first. Listing #63 defaults to BUY 1, shows Owned: 0 and live daily bulletin Stickney resale hint.
+                Assert.AreEqual(18UL, hud.FirstExchangeListingIdSnapshot);
+                string metals = string.Join("\n", hud.GetComponentsInChildren<Transform>(true).Single(t => t.name == "Listing_63").GetComponentsInChildren<Text>(true).Select(t => t.text));
+                StringAssert.Contains("[Owned: 0]", metals);
+                StringAssert.Contains("Stickney Yards", metals);
                 Assert.AreEqual(1, hud.GetListingEffectiveQuantityForTests(63UL));
 
                 // Stepping listing #63 up twice moves ONLY listing #63 to 3, leaving listing #18 at 1.

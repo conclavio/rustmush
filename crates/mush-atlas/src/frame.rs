@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use mush_core::output::room_shows_contents;
 use mush_core::{Audience, Ctx, ObjId, PanelFeedHandle, World};
 use mush_proto::{AtlasMapDelta, AtlasMapFrame, MapSchema, MapUnit};
 use mush_sim::{DomainId, Pose};
@@ -141,13 +142,18 @@ pub(crate) fn visible_rooms(
 /// Whether `viewer` may see `subject` (standing in `room`) on the map.
 ///
 /// Enforces `Flags::GOING`, `Flags::DARK` (visible only to self, staff, or
-/// holders of `Powers::SEE_HIDDEN`), and room visibility (`Access::Restricted`).
+/// holders of `Powers::SEE_HIDDEN`), room visibility (`Access::Restricted`), and
+/// what the room shows of its contents ([`room_shows_contents`], which staff pass).
+/// `perceives` is [`can_perceive`](mush_core::can_perceive) for this viewer, and
+/// nobody passes it but the viewer. A person who is not connected stays on the map,
+/// unlike in `look`: their body holds its cell.
 pub(crate) fn actor_visible_to(
     w: &World,
     viewer: ObjId,
     subject: ObjId,
     room: Option<ObjId>,
     visible: &BTreeSet<ObjId>,
+    perceives: &dyn Fn(ObjId) -> bool,
 ) -> bool {
     if subject == viewer {
         return true;
@@ -158,13 +164,15 @@ pub(crate) fn actor_visible_to(
     if o.flags.contains(mush_core::Flags::GOING) {
         return false;
     }
+    let staff = is_staff(w, viewer);
     if o.flags.contains(mush_core::Flags::DARK)
-        && !is_staff(w, viewer)
+        && !staff
         && !mush_core::perm::has_power(w, viewer, mush_core::Powers::SEE_HIDDEN)
     {
         return false;
     }
-    room.is_none_or(|r| visible.contains(&r))
+    room.is_none_or(|r| visible.contains(&r) && (staff || room_shows_contents(w, viewer, r)))
+        && perceives(subject)
 }
 
 /// The units `viewer` sees on `surface`: everyone placed there whose room the
@@ -183,6 +191,7 @@ fn units_for(
     domain: DomainId,
     viewer: ObjId,
     visible: &BTreeSet<ObjId>,
+    perceives: &dyn Fn(ObjId) -> bool,
 ) -> (Vec<MapUnit>, Option<(u32, u32)>) {
     let mut units = Vec::new();
     let mut you = None;
@@ -201,7 +210,7 @@ fn units_for(
         let Some(o) = w.get(obj) else {
             continue;
         };
-        if !actor_visible_to(w, viewer, obj, o.location, visible) {
+        if !actor_visible_to(w, viewer, obj, o.location, visible, perceives) {
             continue;
         }
         let is_you = obj == viewer;
@@ -231,7 +240,8 @@ fn run_length(glyphs: &[char]) -> Vec<(String, u32)> {
 }
 
 /// The frame `viewer` sees of `domain`'s window, or none when the window is
-/// not open or not drawn.
+/// not open or not drawn. `perceives` is [`can_perceive`](mush_core::can_perceive)
+/// for this viewer.
 ///
 /// **16b cut S.2** (doc 16 §3.6 "World-side exclusion"): also none while a
 /// simulation authority holds custody of a unit mustered in `domain` — the arena's
@@ -244,6 +254,7 @@ pub fn frame_for(
     st: &AtlasState,
     viewer: ObjId,
     domain: DomainId,
+    perceives: &dyn Fn(ObjId) -> bool,
 ) -> Option<AtlasMapFrame> {
     if mush_sim::deployed::excluded(w, mush_sim::deployed::Shown::Domain(domain)) {
         return None;
@@ -283,7 +294,7 @@ pub fn frame_for(
         .collect();
     legend.push(("@".to_string(), "you".to_string()));
     legend.push(("o".to_string(), "other".to_string()));
-    let (units, you) = units_for(w, composite, si, domain, viewer, &visible);
+    let (units, you) = units_for(w, composite, si, domain, viewer, &visible, perceives);
     let here = w.get(viewer).and_then(|o| o.location).map_or_else(
         || "the map".to_string(),
         |r| mush_core::output::display_name(w, r),
@@ -318,6 +329,7 @@ pub fn delta_for(
     viewer: ObjId,
     domain: DomainId,
     note: Option<String>,
+    perceives: &dyn Fn(ObjId) -> bool,
 ) -> Option<AtlasMapDelta> {
     if mush_sim::deployed::excluded(w, mush_sim::deployed::Shown::Domain(domain)) {
         return None;
@@ -326,7 +338,7 @@ pub fn delta_for(
     let composite = entry.composite.as_ref()?;
     let si = surface_index(w, st, entry, viewer);
     let visible = visible_rooms(w, st, entry, viewer);
-    let (units, you) = units_for(w, composite, si, domain, viewer, &visible);
+    let (units, you) = units_for(w, composite, si, domain, viewer, &visible, perceives);
     Some(AtlasMapDelta {
         schema: schema(),
         window: domain.0,
@@ -380,9 +392,11 @@ fn audience(w: &World, entry: &WindowEntry, domain: DomainId) -> Vec<ObjId> {
 
 /// Send `viewer` their keyframe of `domain`.
 pub fn send_keyframe(ctx: &mut Ctx<'_>, viewer: ObjId, domain: DomainId) -> bool {
-    let frame = ctx
-        .state::<AtlasState>()
-        .and_then(|st| frame_for(ctx.w, st, viewer, domain));
+    let frame = ctx.state::<AtlasState>().and_then(|st| {
+        frame_for(ctx.w, st, viewer, domain, &|who| {
+            ctx.can_perceive(viewer, who)
+        })
+    });
     let Some(frame) = frame else {
         return false;
     };
@@ -450,14 +464,16 @@ pub fn publish_actor_delta(
         let delta = ctx.state::<AtlasState>().and_then(|st| {
             let entry = st.windows.open.get(&domain.0)?;
             let visible = visible_rooms(ctx.w, st, entry, viewer);
+            let perceives = |who| ctx.can_perceive(viewer, who);
             let show_note = !note.is_empty()
-                && actor_visible_to(ctx.w, viewer, subject, subject_room, &visible);
+                && actor_visible_to(ctx.w, viewer, subject, subject_room, &visible, &perceives);
             delta_for(
                 ctx.w,
                 st,
                 viewer,
                 domain,
                 show_note.then(|| note.to_string()),
+                &perceives,
             )
         });
         if let Some(delta) = delta
@@ -491,6 +507,7 @@ pub fn publish_delta(ctx: &mut Ctx<'_>, domain: DomainId, note: &str) {
                 viewer,
                 domain,
                 (!note.is_empty()).then(|| note.to_string()),
+                &|who| ctx.can_perceive(viewer, who),
             )
         });
         if let Some(delta) = delta
