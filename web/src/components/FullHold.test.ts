@@ -7,8 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
-import { NOT_RECORDED } from "$lib/tacsim/fullHold";
-import { isPurchaseUnrecorded, questPurchase } from "$lib/tacsim/questPurchase";
+import { BOUGHT_BEFORE, NOT_RECORDED } from "$lib/tacsim/fullHold";
+import { purchaseUnrecorded, questPurchase } from "$lib/tacsim/questPurchase";
 import QuestDialogModal from "./QuestDialogModal.svelte";
 import QuestTrackerPanel from "./QuestTrackerPanel.svelte";
 import TacsimPortModals from "./TacsimPortModals.svelte";
@@ -52,18 +52,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-/** `bought` is what the server says of the first step, the purchase. */
-function applyQuest(bought: Json) {
+/** `bought` is what the server says of the first step, the purchase. With null the quest has no such step. */
+function applyQuest(bought: Json | null) {
   const step = (id: string, kind: string, room_entry: string) => ({
     id, title: `${id} 60 metals`, instructions: "", room_entry, room_name: "", checked: false, live_ready: false,
     objective: { kind, mode: "", commodity: "metals", quantity: 60 },
   });
-  const buy = { ...step("buy_metals", "market_purchase", "room.c07_exchange"), ...bought };
+  const buys = bought ? [{ ...step("buy_metals", "market_purchase", "room.c07_exchange"), ...bought }] : [];
   server.app.quests.applyFrame({
     active: [
       {
         key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery", title: "Metals Down the Corridor", next_step: "Buy metals",
-        checkpoints: [buy, step("deliver_metals", "trade", "room.p07_receiving")],
+        checkpoints: [...buys, step("deliver_metals", "trade", "room.p07_receiving")],
       },
     ],
   });
@@ -357,16 +357,22 @@ it("sets what is still missing, and offers no other cargo for the room that the 
   // The purchase is recorded, and only the delivery is left.
   applyQuest({ checked: true });
   await pass();
-  expect(banner().textContent).not.toContain(NOT_RECORDED);
+  expect(banner().textContent).not.toContain(BOUGHT_BEFORE);
   expect(isGreen()).toEqual([true, true]);
+  // A quest that has no step for the purchase never hears that it is recorded.
+  applyQuest(null);
+  await pass();
+  expect(banner().textContent).toContain(BOUGHT_BEFORE);
+  expect(banner().textContent).not.toContain(NOT_RECORDED);
+  expect(isGreen()).toEqual([false, false]);
 });
 
 it("tells of no missing record for fuel, which counts also when it was aboard before", () => {
   const { stowage } = server.app.tacsim.trade;
   const need = (commoditySlug: string) => ({ questTitle: "", checkpointTitle: "", commoditySlug, targetQuantity: 1, wantsBuy: true, wantsSell: false });
   const hold = { ...stowage, propellantKg: 9_000, cargoLines: [{ good: "metals", label: "metals", qty: 1, unit: "t", massKg: 1_000 }] };
-  expect(isPurchaseUnrecorded([need("propellant")], hold)).toBe(false);
-  expect(isPurchaseUnrecorded([need("propellant"), need("metals")], hold)).toBe(true);
+  expect(purchaseUnrecorded([need("propellant")], hold)).toBeNull();
+  expect(purchaseUnrecorded([need("propellant"), need("metals")], hold)).toBe(NOT_RECORDED);
 });
 
 it("shows a step as done only when the server has recorded it", async () => {
@@ -395,4 +401,13 @@ it("shows a step as done only when the server has recorded it", async () => {
   server.app.quests.openLog("active");
   render(QuestDialogModal, { props });
   hold("quest hold progress");
+  // The strip in the window of the person who takes the quest.
+  server.app.quests.active[0]!.turnInName = "Jonas";
+  server.app.tacsim.focusedNpc = { id: "#31", name: "Jonas", bio: "", isNpc: true };
+  server.app.tacsim.openModal("npc");
+  render(TacsimPortModals, { props });
+  await tick();
+  const strip = screen.getByLabelText("npc quest status");
+  expect(strip.textContent).toContain("[HOLD READY]");
+  expect(strip.classList.contains("ready")).toBe(false);
 });

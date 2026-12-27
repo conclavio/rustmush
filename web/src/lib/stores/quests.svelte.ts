@@ -119,6 +119,8 @@ export interface QuestTradeNeed {
   targetQuantity: number;
   wantsBuy: boolean;
   wantsSell: boolean;
+  /** The quest buys and sells in this one step, so nothing says whether the server has counted the purchase. */
+  buyStepMissing?: boolean;
   roomEntry?: string;
   roomName?: string;
 }
@@ -1582,6 +1584,9 @@ export function extractActiveTradeNeeds(
       if (seen.has(dedupKey)) continue;
       seen.add(dedupKey);
 
+      const hasBuyStep = q.checkpoints.some(
+        ({ objective }) => objective?.kind === "market_purchase" && normalizeGoodSlug(objective.commodity) === slug,
+      );
       const qty =
         cp.objective?.quantity || extractLeadingPositiveInt(cp.title) || extractLeadingPositiveInt(cp.instructions) || 1;
       out.push({
@@ -1591,6 +1596,7 @@ export function extractActiveTradeNeeds(
         targetQuantity: qty,
         wantsBuy,
         wantsSell,
+        ...(cp.objective?.kind === "trade" && !hasBuyStep ? { buyStepMissing: true } : {}),
         roomEntry: cp.roomEntry || undefined,
         roomName: cp.roomName || undefined,
       });

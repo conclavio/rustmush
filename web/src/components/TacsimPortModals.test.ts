@@ -2164,7 +2164,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const statusClear = screen.getByRole("status", { name: "npc quest status" });
     expect(statusClear.textContent).toContain("[READY]");
     expect(statusClear.textContent).toContain("Cargo empty");
-    expect(statusClear.classList.contains("ready")).toBe(true);
+    // An empty hold is what the client sees, and not a step that the server has recorded.
+    expect(statusClear.classList.contains("ready")).toBe(false);
   });
 
   it("guards NPC Talk modal against premature Step 3 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {

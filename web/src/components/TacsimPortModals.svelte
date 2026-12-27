@@ -220,8 +220,8 @@
     WORKS_RECIPES,
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
-  import { amount, type BidHere, buyBlock, inTheWay, NOT_RECORDED, sellsHere, unitName } from "$lib/tacsim/fullHold";
-  import { holdSoldHere, isPurchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
+  import { amount, type BidHere, buyBlock, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
+  import { holdSoldHere, purchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
   import {
     buildSimAiClassCommand,
     buildSimMindProfileCommand,
@@ -1704,9 +1704,9 @@
     ),
   );
   const stowageReadiness = $derived(evaluateQuestStowageReadiness(questTradeNeed, st));
-  const purchaseUnrecorded = $derived(isPurchaseUnrecorded(allQuestTradeNeeds, st));
-  /** All that the quest asks for is aboard, and no purchase of it waits to be recorded. */
-  const questHoldReady = $derived(stowageReadiness?.ready === true && !purchaseUnrecorded);
+  const unrecorded = $derived(purchaseUnrecorded(allQuestTradeNeeds, st));
+  /** All that the quest asks for is aboard, and no purchase of it is in doubt. */
+  const questHoldReady = $derived(stowageReadiness?.ready === true && !unrecorded);
   const purchaseFor = (need: typeof questTradeNeed) =>
     questPurchase(need, noHold === null ? st : null, trade, app.tacsim.goodsById, currentVenueId);
   const purchase = $derived(purchaseFor(questTradeNeed));
@@ -3074,7 +3074,7 @@
                 </strong>
                 <span class="muted">— {questTradeNeed.questTitle}</span>
                 {#if purchaseBlocked}<strong>{purchaseBlocked}</strong>{/if}
-                {#if purchaseUnrecorded}<strong>{NOT_RECORDED}</strong>{/if}
+                {#if unrecorded}<strong>{unrecorded}</strong>{/if}
                 {#each secondaryTradeNeeds as extra (extra.commoditySlug)}
                   {@const extraReady = evaluateQuestStowageReadiness(extra, st)?.ready === true}
                   <span class="muted">
@@ -10676,8 +10676,7 @@
             <div
               class="refit-check-strip"
               class:recover={npcRecoverRig}
-              class:ready={!npcRecoverRig &&
-                (npcTurnInUrgent || Boolean(npcActiveHold?.ready))}
+              class:ready={npcTurnInUrgent}
               role="status"
               aria-label="npc quest status"
             >

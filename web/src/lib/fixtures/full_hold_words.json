@@ -64,5 +64,6 @@
       "says": null
     }
   ],
-  "not_recorded": "The purchase is not recorded yet. Goods that you bought before you accepted the quest do not count."
+  "not_recorded": "The purchase is not recorded yet. Goods that you bought before you accepted the quest do not count.",
+  "bought_before": "Goods that you bought before you accepted the quest do not count."
 }
