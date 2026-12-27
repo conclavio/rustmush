@@ -77,8 +77,40 @@ namespace TacSim.Net
         public List<Slot> _slots = [];
     }
 
+    internal sealed class PanelOffers
+    {
+        public List<JsonNode> _offers = [];
+        public HashSet<string> _dismissed = [];
+    }
+
+    internal sealed class MushCharacterSlot
+    {
+        public string? Key;
+        public string? Name;
+    }
+
+    internal sealed class MushAuthSession
+    {
+        public string? BaseHttpUrl;
+        public string? Token;
+        public List<MushCharacterSlot> Characters = [];
+    }
+
+    internal sealed class MushWhoEntry
+    {
+        public string? Name;
+        public int IdleSeconds;
+    }
+
+    internal sealed class MushServerRequest
+    {
+        public string? Prompt;
+    }
+
     internal sealed class MushWsClient
     {
+        public PanelOffers Offers { get; } = new();
+        public MushAuthSession? _activeAuth;
         public PortFeedStore PortFeeds { get; } = new();
         public Dictionary<string, JsonNode> _panelFeeds = [];
         public ulong _lastSeq;
@@ -92,6 +124,62 @@ namespace TacSim.UI
     internal sealed class TacSimHudController
     {
         public TacSimDisplayOptions? DisplayOptions { get; set; }
+        public TacSimSocialAndMailModal? SocialModal { get; set; }
+        public TacSimPlanDraft? _planDraft;
+        public Net.MushServerRequest? _activeServerRequest;
+    }
+
+    internal sealed class TacSimPlanDraft
+    {
+        public enum Stage { Draft, Checking, Checked, Filing, Filed, NoAnswer }
+
+        public Action<string>? _send;
+        public string Label { get; set; } = "";
+        public List<TacSimDraftOrder> Orders { get; } = [];
+        public TacSimPlanAnswer? Answer { get; set; }
+        public Stage State { get; set; }
+    }
+
+    internal sealed class TacSimDraftOrder
+    {
+        public string? Text;
+        public string? Limit;
+    }
+
+    internal sealed class TacSimPlanAnswer
+    {
+        public bool Good;
+        public List<(string Head, string Note, bool Refused)> Rows = [];
+        public long? Rev;
+    }
+
+    internal sealed class TacSimSocialAndMailModal
+    {
+        public List<Net.MushWhoEntry> _whoEntries = [];
+        public string? _activeMailFolder;
+        public string? _selectedChannelName;
+    }
+
+    internal sealed class TacSimMindTerminal
+    {
+        public string? LoadedMindName { get; set; }
+        public Core.JsonNode? LoadedDraft { get; set; }
+        public string? StatusBanner { get; set; }
+        public List<string> _libraryNames = [];
+        public List<MindDiagnosticView> _lastDiagnostics = [];
+        public List<MindPictureReportView> _lastReports = [];
+    }
+
+    internal sealed class MindDiagnosticView
+    {
+        public string? Message;
+        public int? Line;
+    }
+
+    internal sealed class MindPictureReportView
+    {
+        public string? Picture;
+        public List<string> Intents = [];
     }
 
     internal sealed class TacSimDisplayOptions

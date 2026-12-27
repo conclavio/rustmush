@@ -198,7 +198,9 @@ internal sealed class FakeMonoHeap
         var fields = new List<(FieldInfo, int)>();
         int at = 0x10;
         var chain = new Stack<Type>();
-        for (Type? t = type; t != null && t != typeof(object) && t != typeof(ValueType); t = t.BaseType) chain.Push(t);
+        // The fields of a delegate are of no use to a test, and those of .NET are other ones.
+        bool isDelegate = type.IsAssignableTo(typeof(Delegate));
+        for (Type? t = type; !isDelegate && t != null && t != typeof(object) && t != typeof(ValueType); t = t.BaseType) chain.Push(t);
         foreach (Type t in chain)
         {
             foreach (var field in t.GetFields(Declared).Where(f => !f.IsStatic))
@@ -236,7 +238,7 @@ internal sealed class FakeMonoHeap
         ulong own = TypeOf(type, 0);
         Bytes(cls + (ulong)Off.ClassByvalArgOffset, _memory[(int)(own - Base)..(int)(own - Base + 0x10)]);
         if (type.IsValueType) I32(cls + (ulong)Off.ClassInstanceSizeOffset, 0x10 + SizeOf(type));
-        if (type.IsPrimitive || type.IsEnum || type.IsArray || type == typeof(string)) return cls;
+        if (type.IsPrimitive || type.IsEnum || type.IsArray || type == typeof(string) || type.IsAssignableTo(typeof(Delegate))) return cls;
 
         if (type.BaseType is { } parent && parent != typeof(object) && parent != typeof(ValueType))
             U64(cls + (ulong)Off.ClassParentOffset, ClassOf(parent));

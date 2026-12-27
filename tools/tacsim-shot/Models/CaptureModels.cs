@@ -168,6 +168,18 @@ public sealed class PanelsChunk
     public JsonNode? RoomView { get; set; }
     public JsonNode? QuestsPanel { get; set; }
     public JsonNode? TradeAndShipState { get; set; }
+    /// <summary>What the offer buttons are drawn from: the offers, and the ids that the player dismissed.</summary>
+    public JsonNode? Offers { get; set; }
+    /// <summary>The sailing plan that is about to be filed, with the server's answer to it.</summary>
+    public JsonNode? PlanDraft { get; set; }
+    /// <summary>The question that the server waits for an answer to.</summary>
+    public JsonNode? ServerRequest { get; set; }
+    /// <summary>Who is online, the open mail folder and the chosen channel.</summary>
+    public JsonNode? Social { get; set; }
+    /// <summary>The mind workshop: the library, the loaded draft, the diagnostics and the reports.</summary>
+    public JsonNode? MindWorkshop { get; set; }
+    /// <summary>The characters of the login screen.</summary>
+    public JsonNode? LoginCharacters { get; set; }
 
     /// <summary>The feeds with data in this capture: each panel feed, and `feed/section` of the port feeds.</summary>
     public List<string> FeedKeys() =>

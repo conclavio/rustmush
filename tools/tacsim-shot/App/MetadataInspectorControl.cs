@@ -440,6 +440,12 @@ public sealed class MetadataInspectorControl : UserControl
             AddPanelNode("roomView", "roomView (MushRoomView)", root["roomView"]);
             AddPanelNode("questsPanel", "questsPanel (MushQuestsPanel)", root["questsPanel"]);
             AddPanelNode("tradeAndShipState", "tradeAndShipState (market, cargo, ship)", root["tradeAndShipState"]);
+            AddPanelNode("offers", "offers (panel.offers)", root["offers"]);
+            AddPanelNode("planDraft", "planDraft (sailing plan)", root["planDraft"]);
+            AddPanelNode("serverRequest", "serverRequest (question of the server)", root["serverRequest"]);
+            AddPanelNode("social", "social (who, mail folder, channel)", root["social"]);
+            AddPanelNode("mindWorkshop", "mindWorkshop (library, draft, reports)", root["mindWorkshop"]);
+            AddPanelNode("loginCharacters", "loginCharacters", root["loginCharacters"]);
             AddPanelNode("advertisedPanels", "advertisedPanels (server registry)", root["advertisedPanels"]);
 
             if (root["panelFeeds"] is JsonObject feeds)

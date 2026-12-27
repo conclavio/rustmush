@@ -45,6 +45,7 @@ public static partial class TacSimStateExtractor
     internal static readonly string[] HudDensityNames = ["Standard", "Compact", "Cinematic"];
 
     internal static readonly string[] PortSectionStateNames = ["Loading", "NoAnswer", "Refused", "NotHere", "Data"];
+    internal static readonly string[] PlanStageNames = ["Draft", "Checking", "Checked", "Filing", "Filed", "NoAnswer"];
 
     /// <summary>A long session holds many sections: one for each good whose prices were looked at, for example.</summary>
     internal const int MaxPortFeedSlots = 256;
@@ -141,7 +142,7 @@ public static partial class TacSimStateExtractor
             if (!MonoMemoryReader.IsValidPtr(studioInst))
                 result.Warnings.Add("TacSimContentStudioModal was not found, so its window reads as closed.");
 
-            result.Panels = ExtractPanels(reader, wsInst, hudInst, result.Warnings);
+            result.Panels = ExtractPanels(reader, wsInst, hudInst, mindInst, result.Warnings);
         }
         catch (Exception ex)
         {
@@ -533,7 +534,7 @@ public static partial class TacSimStateExtractor
         };
     }
 
-    private static PanelsChunk ExtractPanels(MonoMemoryReader reader, ulong wsInst, ulong hudInst, List<string> warnings)
+    private static PanelsChunk ExtractPanels(MonoMemoryReader reader, ulong wsInst, ulong hudInst, ulong mindInst, List<string> warnings)
     {
         var panels = new PanelsChunk();
 
@@ -563,6 +564,19 @@ public static partial class TacSimStateExtractor
             }
 
             ReadPortFeeds(reader, wsInst, panels, warnings);
+
+            ulong offers = reader.ReadObjectFieldPtr(wsInst, "<Offers>k__BackingField");
+            if (MonoMemoryReader.IsValidPtr(offers))
+            {
+                panels.Offers = new JsonObject
+                {
+                    ["offers"] = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(offers, "_offers")),
+                    ["dismissed"] = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(offers, "_dismissed"))
+                };
+            }
+
+            // Only the characters: the same object holds the token of the session.
+            panels.LoginCharacters = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(activeAuth, "Characters"));
 
             panels.Connection = new ConnectionSnapshot
             {
@@ -600,6 +614,35 @@ public static partial class TacSimStateExtractor
             ulong tradeStatePtr = reader.ReadObjectFieldPtr(hudInst, "_boundTradeState");
             if (MonoMemoryReader.IsValidPtr(tradeStatePtr))
                 panels.TradeAndShipState = reader.SerializeManagedObject(tradeStatePtr, maxDepth: 4, skipFieldNames: TradeStateSkipFields);
+
+            panels.ServerRequest = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(hudInst, "_activeServerRequest"));
+            panels.PlanDraft = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(hudInst, "_planDraft"));
+            if (panels.PlanDraft is JsonObject plan && plan["state"] is JsonValue state && state.TryGetValue(out int stage))
+                plan["state"] = EnumName(PlanStageNames, stage);
+
+            ulong soc = reader.ReadObjectFieldPtr(hudInst, "<SocialModal>k__BackingField");
+            if (MonoMemoryReader.IsValidPtr(soc))
+            {
+                panels.Social = new JsonObject
+                {
+                    ["who"] = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(soc, "_whoEntries")),
+                    ["mailFolder"] = reader.ReadStringField(soc, "_activeMailFolder"),
+                    ["channel"] = reader.ReadStringField(soc, "_selectedChannelName")
+                };
+            }
+        }
+
+        if (MonoMemoryReader.IsValidPtr(mindInst))
+        {
+            panels.MindWorkshop = new JsonObject
+            {
+                ["library"] = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(mindInst, "_libraryNames")),
+                ["loadedMindName"] = reader.ReadStringField(mindInst, "<LoadedMindName>k__BackingField"),
+                ["loadedDraft"] = reader.ReadTacSimJsonNode(reader.ReadObjectFieldPtr(mindInst, "<LoadedDraft>k__BackingField")),
+                ["statusBanner"] = reader.ReadStringField(mindInst, "<StatusBanner>k__BackingField"),
+                ["diagnostics"] = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(mindInst, "_lastDiagnostics")),
+                ["reports"] = reader.SerializeManagedObject(reader.ReadObjectFieldPtr(mindInst, "_lastReports"))
+            };
         }
 
         return panels;

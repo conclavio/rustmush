@@ -94,6 +94,45 @@ public sealed class MemoryWalkTests
     }
 
     [Test]
+    public void StateThatComesInNoPanelFrame_IsRead()
+    {
+        var ws = new MushWsClient
+        {
+            _activeAuth = new MushAuthSession { Token = "never-in-a-capture", Characters = [new MushCharacterSlot { Key = "#7", Name = "Ada" }] }
+        };
+        ws.Offers._offers.Add(JsonNode.Parse("""{"id":"party:3"}"""));
+        ws.Offers._dismissed.Add("party:2");
+        var hud = new TacSimHudController
+        {
+            SocialModal = new TacSimSocialAndMailModal { _activeMailFolder = "sent", _selectedChannelName = "Public" },
+            _activeServerRequest = new MushServerRequest { Prompt = "Leave?" },
+            _planDraft = new TacSimPlanDraft { _send = _ => { }, Label = "Ore run", State = TacSimPlanDraft.Stage.Checked, Answer = new TacSimPlanAnswer { Good = true } }
+        };
+        hud.SocialModal._whoEntries.Add(new MushWhoEntry { Name = "Ada", IdleSeconds = 4 });
+        hud._planDraft.Orders.Add(new TacSimDraftOrder { Text = "buy metals 20", Limit = "210" });
+        hud._planDraft.Answer.Rows.Add(("1. Buy", "It fits.", false));
+        var mind = new TacSimMindTerminal { LoadedMindName = "scout", LoadedDraft = JsonNode.Parse("""{"source":"fn"}"""), StatusBanner = "Ready." };
+        mind._libraryNames.Add("scout");
+        mind._lastDiagnostics.Add(new MindDiagnosticView { Message = "no such call", Line = 3 });
+        mind._lastReports.Add(new MindPictureReportView { Picture = "p1", Intents = ["hold"] });
+
+        var panels = Read(new FakeMonoHeap(), hud, ws, mind).Panels!;
+        string Compact(System.Text.Json.Nodes.JsonNode? node) => node!.ToJsonString(TacSimJsonOptions.Compact);
+        Assert.Multiple(() =>
+        {
+            Assert.That(Compact(panels.Offers), Is.EqualTo("""{"offers":[{"id":"party:3"}],"dismissed":["party:2"]}"""));
+            Assert.That(Compact(panels.LoginCharacters), Is.EqualTo("""[{"key":"#7","name":"Ada"}]"""));
+            Assert.That(Compact(panels.ServerRequest), Is.EqualTo("""{"prompt":"Leave?"}"""));
+            Assert.That(Compact(panels.PlanDraft), Is.EqualTo(
+                """{"label":"Ore run","orders":[{"text":"buy metals 20","limit":"210"}],"answer":{"good":true,"rows":[{"item1":"1. Buy","item2":"It fits.","item3":false}],"rev":null},"state":"Checked"}"""));
+            Assert.That(Compact(panels.Social), Is.EqualTo("""{"who":[{"name":"Ada","idleSeconds":4}],"mailFolder":"sent","channel":"Public"}"""));
+            Assert.That(Compact(panels.MindWorkshop), Is.EqualTo(
+                """{"library":["scout"],"loadedMindName":"scout","loadedDraft":{"source":"fn"},"statusBanner":"Ready.","diagnostics":[{"message":"no such call","line":3}],"reports":[{"picture":"p1","intents":["hold"]}]}"""));
+            Assert.That(System.Text.Json.JsonSerializer.Serialize(panels, TacSimJsonOptions.Compact), Does.Not.Contain("never-in-a-capture"));
+        });
+    }
+
+    [Test]
     public void TheInspector_ListsThePortFeedsAndTakesAnOldCapture()
     {
         var panels = new PanelsChunk
