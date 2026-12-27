@@ -54,6 +54,80 @@ public sealed class MemoryWalkTests
         Assert.That(reader.ReadStaticInt32Field(options, density), Is.EqualTo(2));
     }
 
+    private sealed class Lot
+    {
+        public string Good = "";
+        public long? CostMinor;
+        public ulong? NextId { get; init; }
+        public bool? IsHeld;
+        public string? Note { get; init; }
+        public List<(int Slot, string State)>? Rigs;
+        public (int Id, string? Trouble) Last;
+    }
+
+    private sealed class Tree
+    {
+        public Tree? Up;
+        public Lot? First;
+        public Lot? Second;
+        public List<Tree>? Children;
+        public List<string>? Words;
+        public int[]? Numbers;
+        public Dictionary<string, int>? ByName;
+        public HashSet<string>? Names;
+    }
+
+    private static string Json(object value, int maxDepth = 5)
+    {
+        var heap = new FakeMonoHeap();
+        return heap.Reader().SerializeManagedObject(heap.Put(value), maxDepth)!.ToJsonString(TacSimJsonOptions.Compact);
+    }
+
+    [Test]
+    public void NullablesAndTuples_AreRead()
+    {
+        string json = Json(new Lot { Good = "metals", CostMinor = 21000, IsHeld = false, Rigs = [(1, "bay"), (2, "out")], Last = (7, "no") });
+        Assert.That(json, Is.EqualTo(
+            """{"good":"metals","costMinor":21000,"nextId":null,"isHeld":false,"rigs":[{"item1":1,"item2":"bay"},{"item1":2,"item2":"out"}],"last":{"item1":7,"item2":"no"}}"""));
+    }
+
+    [Test]
+    public void AnObjectInTwoFields_IsWrittenTwiceAndOnlyACycleStops()
+    {
+        var lot = new Lot { Good = "water" };
+        var tree = new Tree { First = lot, Second = lot, Children = [new Tree()] };
+        tree.Children[0].Up = tree;
+        string json = Json(tree);
+        string water = """{"good":"water","costMinor":null,"nextId":null,"isHeld":null,"last":{"item1":0}}""";
+        Assert.That(json, Is.EqualTo($$"""{"first":{{water}},"second":{{water}},"children":[{"up":"<cycle>"}]}"""));
+    }
+
+    [Test]
+    public void TheEndOfTheDepth_IsMarked()
+    {
+        var tree = new Tree { Words = ["a"], Children = [new Tree { Children = [new Tree()] }] };
+        Assert.That(Json(tree, 2), Is.EqualTo("""{"children":[{"children":"<depth>"}],"words":["a"]}"""));
+        Assert.That(Json(tree, 1), Is.EqualTo("""{"children":["<depth>"],"words":["a"]}"""));
+    }
+
+    [Test]
+    public void ACutList_SaysHowManyAreLeft()
+    {
+        var names = Enumerable.Range(0, 300).Select(i => $"n{i}").ToList();
+        var json = System.Text.Json.Nodes.JsonNode.Parse(Json(new Tree
+        {
+            Words = names,
+            Numbers = Enumerable.Range(0, 257).ToArray(),
+            ByName = names.ToDictionary(n => n, _ => 1),
+            Names = [.. names]
+        }))!;
+        Assert.That(json["words"]!.AsArray(), Has.Count.EqualTo(257));
+        Assert.That((string?)json["words"]![256], Is.EqualTo("<+44 more>"));
+        Assert.That((string?)json["numbers"]![256], Is.EqualTo("<+1 more>"));
+        Assert.That((string?)json["byName"]!["<more>"], Is.EqualTo("<+172 more>"));
+        Assert.That((string?)json["names"]![256], Is.EqualTo("<+44 more>"));
+    }
+
     [TestCase("display_options", "options", "Options")]
     [TestCase("trade_terminal", "trade", "Trade Terminal")]
     [TestCase("quest_journal", "journal", "Quest Journal")]

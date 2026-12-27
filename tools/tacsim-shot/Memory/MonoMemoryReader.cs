@@ -41,6 +41,12 @@ public sealed class MonoMemoryReader : IDisposable
     private const byte MONO_TYPE_OBJECT = 0x1C;
     private const byte MONO_TYPE_SZARRAY = 0x1D;
 
+    private const int MaxListItems = 256;
+    private const int MaxDictionaryItems = 128;
+    private const int MaxJsonDepth = 40;
+    /// <summary>The key under which an object says how many of its entries were not read.</summary>
+    private const string MoreKey = "<more>";
+
     public sealed record MonoFieldInfo(
         string Name,
         uint Offset,
@@ -810,12 +816,30 @@ public sealed class MonoMemoryReader : IDisposable
         return result;
     }
 
+    /// <summary>How many entries a Dictionary or a HashSet holds.</summary>
+    public int CountEntries(ulong collectionPtr)
+    {
+        if (!IsValidPtr(collectionPtr)) return 0;
+        var fields = GetFields(GetObjectClass(collectionPtr));
+        int count = fields.TryGetValue("_count", out var fCount) ? ReadI32(collectionPtr + fCount.Offset) : 0;
+        // A dictionary counts the entries that it has freed too.
+        int free = fields.TryGetValue("_freeCount", out var fFree) ? ReadI32(collectionPtr + fFree.Offset) : 0;
+        return Math.Max(0, count - free);
+    }
+
+    // What stands in the JSON where the walk ended, so that it does not look like data that the client does not have.
+    private static JsonNode DepthMark() => JsonValue.Create("<depth>");
+    private static JsonNode CycleMark() => JsonValue.Create("<cycle>");
+    private static JsonNode UnreadMark(string type) => JsonValue.Create($"<unread: {type}>");
+    private static JsonNode MoreMark(int count) => JsonValue.Create($"<+{count} more>");
+
     /// <summary>
     /// Losslessly reconstructs a live TacSim.Core.JsonNode tree from target memory into System.Text.Json.Nodes.JsonNode.
     /// </summary>
     public JsonNode? ReadTacSimJsonNode(ulong nodePtr, int depth = 0)
     {
-        if (!IsValidPtr(nodePtr) || depth > 40) return null;
+        if (!IsValidPtr(nodePtr)) return null;
+        if (depth > MaxJsonDepth) return DepthMark();
         var fields = GetFields(GetObjectClass(nodePtr));
         if (!fields.TryGetValue("<Kind>k__BackingField", out var fKind))
             return null;
@@ -867,6 +891,7 @@ public sealed class MonoMemoryReader : IDisposable
                                     ulong elem = ReadU64(items + (ulong)_off.ArrayDataOffset + (ulong)(i * 8));
                                     arr.Add(ReadTacSimJsonNode(elem, depth + 1));
                                 }
+                                if (sz > n) arr.Add(MoreMark(sz - n));
                             }
                         }
                     }
@@ -882,6 +907,8 @@ public sealed class MonoMemoryReader : IDisposable
                         {
                             obj[kv.Key] = ReadTacSimJsonNode(kv.Value, depth + 1);
                         }
+                        int left = CountEntries(dictObj) - obj.Count;
+                        if (left > 0) obj[MoreKey] = MoreMark(left);
                     }
                     return obj;
                 }
@@ -895,6 +922,8 @@ public sealed class MonoMemoryReader : IDisposable
     /// MushRoomView, MushQuestsPanel, TacSimTradeAndShipState, MarketListingRow, HoldCargoLot, etc.
     /// Automatically handles TacSim.Core.JsonNode, System.String, List&lt;T&gt;, T[], Dictionary&lt;string, T&gt;,
     /// HashSet&lt;string&gt;, structs/valuetypes, enums, and skips delegates/UnityEngine internals.
+    /// Where it stops, it writes &lt;depth&gt;, &lt;cycle&gt;, &lt;unread: type&gt; or &lt;+N more&gt;. A nullable value that
+    /// has none is a null, and any other reference that is null is left out.
     /// </summary>
     public JsonNode? SerializeManagedObject(
         ulong objPtr,
@@ -902,10 +931,7 @@ public sealed class MonoMemoryReader : IDisposable
         HashSet<string>? skipFieldNames = null,
         HashSet<ulong>? visited = null)
     {
-        if (!IsValidPtr(objPtr) || maxDepth < 0) return null;
-        visited ??= new HashSet<ulong>();
-        if (!visited.Add(objPtr)) return null;
-
+        if (!IsValidPtr(objPtr)) return null;
         ulong cls = GetObjectClass(objPtr);
         if (!IsValidPtr(cls)) return null;
 
@@ -915,6 +941,33 @@ public sealed class MonoMemoryReader : IDisposable
         if (clsName == "String" && clsNs == "System")
             return JsonValue.Create(ReadMonoString(objPtr));
 
+        // Skip delegates, events, threads, tasks, sockets, locks, regexes, UnityEngine components
+        if (ShouldSkipClass(clsName, clsNs))
+            return null;
+
+        if (maxDepth < 0) return DepthMark();
+        visited ??= new HashSet<ulong>();
+        if (!visited.Add(objPtr)) return CycleMark();
+        try
+        {
+            return SerializeObjectBody(objPtr, cls, clsName, clsNs, maxDepth, skipFieldNames, visited);
+        }
+        finally
+        {
+            // It holds the way down to this object, and not all that was seen: two fields can hold the same object.
+            visited.Remove(objPtr);
+        }
+    }
+
+    private JsonNode? SerializeObjectBody(
+        ulong objPtr,
+        ulong cls,
+        string clsName,
+        string clsNs,
+        int maxDepth,
+        HashSet<string>? skipFieldNames,
+        HashSet<ulong> visited)
+    {
         if (clsName == "JsonNode" && clsNs == "TacSim.Core")
             return ReadTacSimJsonNode(objPtr);
 
@@ -924,8 +977,10 @@ public sealed class MonoMemoryReader : IDisposable
         if (clsName.StartsWith("HashSet`1", StringComparison.Ordinal))
         {
             var arr = new JsonArray();
-            foreach (var s in ReadStringHashSet(objPtr, 256))
+            foreach (var s in ReadStringHashSet(objPtr, MaxListItems))
                 arr.Add(JsonValue.Create(s));
+            if (arr.Count == MaxListItems && CountEntries(objPtr) > arr.Count)
+                arr.Add(MoreMark(CountEntries(objPtr) - arr.Count));
             return arr;
         }
 
@@ -934,10 +989,6 @@ public sealed class MonoMemoryReader : IDisposable
 
         if (clsName.EndsWith("[]", StringComparison.Ordinal))
             return SerializeManagedArray(objPtr, cls, maxDepth, skipFieldNames, visited);
-
-        // Skip delegates, events, threads, tasks, sockets, locks, regexes, UnityEngine components
-        if (ShouldSkipClass(clsName, clsNs))
-            return null;
 
         var fields = GetFields(cls);
         var jsonObj = new JsonObject();
@@ -952,7 +1003,7 @@ public sealed class MonoMemoryReader : IDisposable
                 continue; // skip C# event delegates
 
             JsonNode? val = ReadTypedValueAtAddress(objPtr + f.Offset, f.TypeCode, f.TypeDataPtr, maxDepth - 1, skipFieldNames, visited);
-            if (val != null)
+            if (val != null || IsNullable(f))
                 jsonObj[ToCamelCase(cleanName)] = val;
         }
 
@@ -966,7 +1017,7 @@ public sealed class MonoMemoryReader : IDisposable
         HashSet<string>? skipFieldNames,
         HashSet<ulong> visited)
     {
-        if (!IsValidPtr(structCls) || maxDepth < 0) return null;
+        if (!IsValidPtr(structCls)) return null;
         if (IsEnum(structCls))
             return JsonValue.Create(ReadI32(valueAddr));
 
@@ -989,7 +1040,7 @@ public sealed class MonoMemoryReader : IDisposable
                 if (scale <= 28)
                     return JsonValue.Create(new decimal(lo, mid, hi, isNeg, scale));
             }
-            return null;
+            return UnreadMark(clsName);
         }
         if (clsName.StartsWith("Nullable`1", StringComparison.Ordinal))
         {
@@ -998,12 +1049,13 @@ public sealed class MonoMemoryReader : IDisposable
             {
                 bool has = ReadU8(valueAddr + fHas.Offset - 0x10) != 0;
                 if (!has) return null;
-                return ReadTypedValueAtAddress(valueAddr + fVal.Offset - 0x10, fVal.TypeCode, fVal.TypeDataPtr, maxDepth - 1, skipFieldNames, visited);
+                return ReadTypedValueAtAddress(valueAddr + fVal.Offset - 0x10, fVal.TypeCode, fVal.TypeDataPtr, maxDepth, skipFieldNames, visited);
             }
-            return null;
+            return UnreadMark(clsName);
         }
         if (ShouldSkipClass(clsName, clsNs))
             return null;
+        if (maxDepth < 0) return DepthMark();
 
         var fields = GetFields(structCls);
         var obj = new JsonObject();
@@ -1017,11 +1069,14 @@ public sealed class MonoMemoryReader : IDisposable
                 continue;
             ulong fieldAddr = valueAddr + (f.Offset - 0x10);
             JsonNode? val = ReadTypedValueAtAddress(fieldAddr, f.TypeCode, f.TypeDataPtr, maxDepth - 1, skipFieldNames, visited);
-            if (val != null)
+            if (val != null || IsNullable(f))
                 obj[ToCamelCase(cleanName)] = val;
         }
         return obj;
     }
+
+    private bool IsNullable(MonoFieldInfo field) =>
+        field.TypeCode == MONO_TYPE_GENERICINST && GetClassName(ReadU64(field.TypeDataPtr)) == "Nullable`1";
 
     private JsonNode? ReadTypedValueAtAddress(
         ulong addr,
@@ -1080,7 +1135,13 @@ public sealed class MonoMemoryReader : IDisposable
                     {
                         ulong genCls = ReadU64(typeDataPtr); // MonoGenericClass.container_class
                         if (IsValidPtr(genCls) && IsValueType(genCls))
-                            return null; // skip inline generic structs unless explicitly handled
+                        {
+                            ulong inst = ReadU64(typeDataPtr + 0x20); // MonoGenericClass.cached_class
+                            string name = GetClassName(genCls);
+                            return IsValueType(inst) && GetClassName(inst) == name
+                                ? SerializeValueTypeAt(addr, inst, maxDepth, skipFieldNames, visited)
+                                : UnreadMark(name);
+                        }
                     }
                     ulong ptr = ReadU64(addr);
                     return IsValidPtr(ptr) ? SerializeManagedObject(ptr, maxDepth, skipFieldNames, visited) : null;
@@ -1102,8 +1163,9 @@ public sealed class MonoMemoryReader : IDisposable
         if (size <= 0 || !IsValidPtr(itemsArr)) return arr;
         ulong itemsCls = GetObjectClass(itemsArr);
         int cap = ReadI32(itemsArr + (ulong)_off.ArrayLengthOffset);
-        int count = Math.Min(Math.Min(size, cap), 256);
+        int count = Math.Min(Math.Min(size, cap), MaxListItems);
         SerializeArrayElements(itemsArr, itemsCls, count, maxDepth, skipFieldNames, visited, arr);
+        if (size > count) arr.Add(MoreMark(size - count));
         return arr;
     }
 
@@ -1111,9 +1173,11 @@ public sealed class MonoMemoryReader : IDisposable
     {
         var arr = new JsonArray();
         if (maxDepth < 0) return arr;
-        int len = Math.Min(ReadI32(arrPtr + (ulong)_off.ArrayLengthOffset), 256);
+        int length = ReadI32(arrPtr + (ulong)_off.ArrayLengthOffset);
+        int len = Math.Min(length, MaxListItems);
         if (len <= 0) return arr;
         SerializeArrayElements(arrPtr, arrCls, len, maxDepth, skipFieldNames, visited, arr);
+        if (length > len) arr.Add(MoreMark(length - len));
         return arr;
     }
 
@@ -1149,7 +1213,7 @@ public sealed class MonoMemoryReader : IDisposable
             for (int i = 0; i < count; i++)
             {
                 ulong elemAddr = arrPtr + (ulong)_off.ArrayDataOffset + (ulong)(i * elemSize);
-                if (elemTypeCode == MONO_TYPE_VALUETYPE)
+                if (elemTypeCode is MONO_TYPE_VALUETYPE or MONO_TYPE_GENERICINST)
                     output.Add(SerializeValueTypeAt(elemAddr, elemCls, maxDepth - 1, skipFieldNames, visited));
                 else
                     output.Add(ReadTypedValueAtAddress(elemAddr, elemTypeCode, elemCls, maxDepth - 1, skipFieldNames, visited));
@@ -1184,11 +1248,17 @@ public sealed class MonoMemoryReader : IDisposable
 
         int stride = Math.Max(16, GetInstanceSize(entryElemCls) - 0x10);
         int arrLen = ReadI32(entriesArr + (ulong)_off.ArrayLengthOffset);
-        int limit = Math.Min(arrLen, Math.Min(count + 64, 256));
+        int limit = Math.Min(arrLen, count);
         var obj = new JsonObject();
 
-        for (int i = 0; i < limit && obj.Count < 128; i++)
+        for (int i = 0; i < limit; i++)
         {
+            if (obj.Count == MaxDictionaryItems)
+            {
+                int left = CountEntries(dictPtr) - obj.Count;
+                if (left > 0) obj[MoreKey] = MoreMark(left);
+                break;
+            }
             ulong ba = entriesArr + (ulong)_off.ArrayDataOffset + (ulong)(i * stride);
             int hc = ReadI32(ba + (fHash.Offset - 0x10));
             if (hc < 0) continue;
