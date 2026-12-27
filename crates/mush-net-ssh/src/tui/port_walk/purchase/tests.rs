@@ -19,6 +19,7 @@ fn need(sells: bool, room_entry: &str) -> QuestTradeNeed {
         target_quantity: 60,
         wants_buy: true,
         wants_sell: sells,
+        buy_step_missing: false,
         room_entry: room_entry.into(),
         room_name: String::new(),
     }
@@ -218,37 +219,70 @@ fn a_board_that_was_left_on_the_bids_opens_on_the_asks_with_no_filter() {
     let _ = press(&mut st, 'm');
     assert_eq!(st.trade_subtab, 0);
     assert!(!drawn(&st).contains("Flt:"), "{}", drawn(&st));
-    // The key of the Sailing tab leads to the same board.
+    // The keys of the other tabs lead to the same board.
+    for (from, key) in [
+        (PortDrawerKind::Sailing, Key::Char('b')),
+        (PortDrawerKind::Npc, Key::Tab),
+        (PortDrawerKind::Jobs, Key::BackTab),
+    ] {
+        left_on_the_bids(&mut st);
+        st.open_drawer(from, &[], &mut Vec::new());
+        st.cursor_row = 2;
+        let _ = st.handle_key(key, false, false, &[], Instant::now());
+        assert_eq!(st.drawer, Some(PortDrawerKind::Trade));
+        assert_eq!((st.trade_subtab, st.cursor_row), (0, 0), "{from:?}");
+        assert!(!drawn(&st).contains("Flt:"), "{}", drawn(&st));
+    }
+    // Where only the sale at this port is left, they lead to its bid.
+    let mut bids = page(None, [40, 30], None);
+    bids["listings"][1]["good"] = "metals".into();
+    let _ = st.observe_port_trade(&bids, Instant::now());
+    let mut sale = need(true, "room.c07_exchange");
+    sale.wants_buy = false;
+    st.observe_quest_trade_needs(vec![sale]);
+    for (from, key) in [
+        (PortDrawerKind::Sailing, Key::Char('b')),
+        (PortDrawerKind::Npc, Key::Tab),
+    ] {
+        st.open_drawer(from, &[], &mut Vec::new());
+        let _ = st.handle_key(key, false, false, &[], Instant::now());
+        assert_eq!(st.trade_subtab, 1, "{from:?}");
+        assert_eq!(st.picked_listing(), Some(30), "{from:?}");
+    }
+    // The locker's row of the Works tab forgets the filter too.
     left_on_the_bids(&mut st);
-    st.open_drawer(PortDrawerKind::Sailing, &[], &mut Vec::new());
-    st.cursor_row = 2;
-    let _ = press(&mut st, 'b');
-    assert_eq!((st.trade_subtab, st.cursor_row), (0, 0));
+    st.press_row(RowDoes::Locker, &mut WalkKeyOutcome::default());
+    assert_eq!((st.trade_subtab, st.locker_pane_right), (2, true));
+    let _ = press(&mut st, 'i');
     assert!(!drawn(&st).contains("Flt:"), "{}", drawn(&st));
+}
+
+/// Only metals are aboard.
+fn holds_metals(metals: i64) -> Value {
+    let mut frame = frame();
+    let hold = &mut frame["ship"]["stowage"];
+    hold["cargo_kg"] = (metals * 1_000).into();
+    hold["cargo_l"] = (metals * 400).into();
+    let items = hold["items"].as_array_mut().expect("items");
+    items.truncate(1);
+    items[0]["qty"] = metals.into();
+    frame
 }
 
 #[test]
 fn the_quests_key_sets_what_is_missing_and_never_the_whole_again() {
-    let hold = |metals: i64| {
-        let mut frame = frame();
-        let hold = &mut frame["ship"]["stowage"];
-        hold["cargo_kg"] = (metals * 1_000).into();
-        hold["cargo_l"] = (metals * 400).into();
-        let items = hold["items"].as_array_mut().expect("items");
-        items.truncate(1);
-        items[0]["qty"] = metals.into();
-        frame
-    };
-    let mut st = at_ceres(&hold(35));
+    let mut st = at_ceres(&holds_metals(35));
     st.open_trade_subtab(0, &[], &mut Vec::new());
     let _ = press(&mut st, 'g');
     assert_eq!(st.active_trade_qty_setting(), 25);
-    let _ = st.observe_port_trade(&hold(76), Instant::now());
+    let _ = st.observe_port_trade(&holds_metals(76), Instant::now());
     st.custom_trade_qty = Some(1);
     let _ = press(&mut st, 'g');
     assert_eq!(st.active_trade_qty_setting(), 1);
 
-    // The same for the fuel and the stores of the voyage.
+    // The same for the fuel and the stores of the voyage: with both short, the first ask of the two says how much.
+    let sale = need(true, "room.p07_receiving");
+    st.observe_quest_trade_needs(vec![sale]);
     st.hops = false;
     st.stowage.reaction_kg = 42_000;
     st.stowage.stores_days = 4;
@@ -258,8 +292,104 @@ fn the_quests_key_sets_what_is_missing_and_never_the_whole_again() {
         quest_title: String::new(),
     });
     st.passages = Passages::needing(59, 12, 42_000, 4);
-    assert_eq!(st.restock_qty("propellant"), 17);
-    assert_eq!(st.restock_qty("provisions"), 8);
+    let mut supplies = page(None, [42, 41], None);
+    for (goods, missing) in [
+        (["propellant", "provisions"], 17),
+        (["provisions", "propellant"], 8),
+    ] {
+        for (row, good) in goods.iter().enumerate() {
+            supplies["listings"][row]["good"] = (*good).into();
+        }
+        let _ = st.observe_port_trade(&supplies, Instant::now());
+        let _ = press(&mut st, 'g');
+        assert_eq!(st.asks[st.cursor_row].good_id, goods[0]);
+        assert_eq!(st.active_trade_qty_setting(), missing, "{goods:?}");
+    }
+}
+
+#[test]
+fn the_board_opens_on_the_asks_where_the_quest_sells_at_another_port() {
+    // The metals are aboard, and Ceres buys ore. The voyage still needs fuel, which stands among the asks.
+    let mut st = at_ceres(&holds_metals(60));
+    let board = page(None, [41, 40, 30], None);
+    let stickney = QuestDestinationHint {
+        port_id: "stickney".into(),
+        port_label: "Stickney Yards".into(),
+        quest_title: String::new(),
+    };
+    // The room of the step says where it sells, or else the port that the quest leads to.
+    for (is_loaded, room, leads_to) in [
+        (true, "room.p07_receiving", None),
+        (false, "room.p07_receiving", None),
+        (true, "", Some(stickney)),
+    ] {
+        st.observe_quest_trade_needs(vec![need(true, room)]);
+        st.quest_dest_port = leads_to;
+        for (from, key) in [
+            (PortDrawerKind::Sailing, Key::Char('b')),
+            (PortDrawerKind::Npc, Key::Tab),
+            (PortDrawerKind::Jobs, Key::BackTab),
+        ] {
+            st.open_drawer(from, &[], &mut Vec::new());
+            if !is_loaded {
+                (st.asks, st.bids) = (Vec::new(), Vec::new());
+            }
+            let _ = st.handle_key(key, false, false, &[], Instant::now());
+            let _ = st.observe_port_trade(&board, Instant::now());
+            assert_eq!(st.bids.len(), 2);
+            assert_eq!(
+                st.picked_listing(),
+                Some(41),
+                "{from:?}, {is_loaded}, {room}"
+            );
+        }
+    }
+    st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
+    assert_eq!(st.picked_listing(), Some(41));
+}
+
+#[test]
+fn goods_aboard_are_not_settled_while_the_server_has_not_recorded_the_purchase() {
+    let mut st = at_ceres(&holds_metals(76));
+    st.quest_dest_port = Some(QuestDestinationHint {
+        port_id: "stickney".into(),
+        port_label: "Stickney Yards".into(),
+        quest_title: String::new(),
+    });
+    // What the key `g` says, what stands above the haul, and which of the two lines are ready.
+    let mut asked = |needs: Vec<QuestTradeNeed>| {
+        st.observe_quest_trade_needs(needs);
+        st.open_trade_subtab(0, &[], &mut Vec::new());
+        st.drawer_log.clear();
+        let shown = drawn(&st);
+        let banner = shown.split_once("[QUEST] ").expect("the quest").1;
+        let banner = banner
+            .split_once("[HAUL]")
+            .map_or(banner, |(above, _)| above);
+        let is_warned = banner.contains("before you accepted the quest");
+        assert!(st.apply_quest_trade_jump());
+        let log: Vec<_> = st.drawer_log.iter().map(|line| line.trim()).collect();
+        let gauges = st.stowage_gauge_lines(true);
+        let gauge = gauges
+            .iter()
+            .find(|line| line.to_string().contains("76/60"));
+        let gauge = gauge.expect("the line of the quest");
+        let is_green = gauge.spans[0].style.fg == Some(Color::Green);
+        assert_eq!(is_green, gauge.to_string().starts_with("[READY]"));
+        let ready = [shown.contains("76/60 [READY]"), is_green];
+        (log.join(" "), is_warned, ready)
+    };
+    let mut trade = need(true, "room.p07_receiving");
+    let said = asked(vec![need(false, "room.c07_exchange"), trade.clone()]);
+    let unrecorded = format!("[QUEST] {NOT_RECORDED}");
+    assert_eq!(said, (unrecorded, true, [false, false]));
+    // The purchase is recorded, and only the delivery is left.
+    let settled = "[QUEST] All that it asks for is aboard.".to_owned();
+    assert_eq!(asked(vec![trade.clone()]), (settled, false, [true, true]));
+    // A quest that has no step for the purchase never hears that it is recorded.
+    trade.buy_step_missing = true;
+    let unsure = format!("[QUEST] {BOUGHT_BEFORE}");
+    assert_eq!(asked(vec![trade]), (unsure, true, [false, false]));
 }
 
 #[test]

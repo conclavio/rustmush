@@ -203,7 +203,7 @@ impl PortWalkState {
         });
     }
 
-    /// The Trade tab opens on the bid that a quest needs, when all that is left to do is to sell. Before
+    /// The Trade tab opens on the bid that a quest needs, when all that is left to do is to sell here. Before
     /// the board is there, and while its next page comes by itself, this waits for that bid, as long as the player
     /// presses no key.
     pub(super) fn show_quest_bid(&mut self) {
@@ -213,7 +213,9 @@ impl PortWalkState {
         let on_bid = |bid: &BidRow| need.matches_listing(&bid.good_id, &bid.good_name, true);
         let at = self.bids.iter().position(on_bid);
         self.quest_bid_due = self.bids.is_empty() || (at.is_none() && self.reads_on());
-        if need.wants_buy || !need.wants_sell {
+        let sells_elsewhere =
+            self.sells_elsewhere(&need) || self.quest_trade_ready_to_sail_dest().is_some();
+        if need.wants_buy || !need.wants_sell || sells_elsewhere {
             return;
         }
         // The board comes only while it is shown, and the tab may have been left on the hold.
@@ -274,9 +276,9 @@ impl PortWalkState {
             RowDoes::List(list, good) => out.open_list = Some((list, good.map(str::to_owned))),
             RowDoes::Locker => {
                 self.drawer = Some(PortDrawerKind::Trade);
+                self.show_whole_board();
                 self.trade_subtab = 2;
                 self.locker_pane_right = true;
-                self.cursor_row = 0;
                 self.drawer_log_scroll = 0;
             }
         }

@@ -521,7 +521,6 @@
             {#if holdReadiness}
               <div
                 class="qsum-readiness"
-                class:ready={holdReadiness.ready}
                 class:recover={holdReadiness.tag === "[RECOVER RIG FIRST]"}
                 aria-label="sheet quest hold readiness"
               >
@@ -1134,12 +1133,6 @@
     color: #fde68a;
     font-family: var(--font-mono);
     font-size: 0.72rem;
-  }
-
-  .qsum-readiness.ready {
-    border-color: rgba(52, 211, 153, 0.55);
-    background: rgba(16, 185, 129, 0.14);
-    color: #a7f3d0;
   }
 
   .qsum-readiness.recover {

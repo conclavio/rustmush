@@ -6,7 +6,7 @@ import {
   matchesQuestTradeRow,
   type QuestTradeNeed,
 } from "../stores/quests.svelte";
-import type { Purchase } from "./fullHold";
+import { BOUGHT_BEFORE, NOT_RECORDED, type Purchase } from "./fullHold";
 import type { CargoLine, StowageSnapshot } from "./spatial";
 import {
   computeRemainingFitUnits,
@@ -62,6 +62,19 @@ export function questPurchase(
     priceMinor: prices.length > 0 ? Math.min(...prices) : null,
     creditsMinor: trade.hasCreditBalance === false ? null : trade.creditsMinor,
   };
+}
+
+/**
+ * What to say while goods that a quest has the player buy are aboard and the server has not said that it recorded the
+ * purchase, or null. It counts only what was bought after the quest was accepted, but fuel and stores also when they
+ * were aboard before.
+ */
+export function purchaseUnrecorded(needs: readonly QuestTradeNeed[], stowage: StowageSnapshot | null): string | null {
+  const unsaid = needs.find((need) => {
+    const has = need.wantsBuy && (!need.wantsSell || need.buyStepMissing) ? evaluateQuestStowageReadiness(need, stowage) : null;
+    return has?.gaugeKind === "cargo" && has.ready;
+  });
+  return unsaid ? (unsaid.wantsSell ? BOUGHT_BEFORE : NOT_RECORDED) : null;
 }
 
 /** The rows of the hold that a sale at this port can take, for {@link inTheWay}: never what the quest has the player buy. */

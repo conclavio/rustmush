@@ -119,6 +119,8 @@ export interface QuestTradeNeed {
   targetQuantity: number;
   wantsBuy: boolean;
   wantsSell: boolean;
+  /** The quest buys and sells in this one step, so nothing says whether the server has counted the purchase. */
+  buyStepMissing?: boolean;
   roomEntry?: string;
   roomName?: string;
 }
@@ -411,6 +413,10 @@ export function evaluateCheckpointLiveBadge(
   return null;
 }
 
+/**
+ * What the client sees aboard for a quest. Only the server knows whether a step is done, so these words never have the
+ * check mark, and no client shows them in the green, of a step that is.
+ */
 export function formatQuestHoldReadinessSummary(
   quest: ActiveQuestView | null,
   stowage:
@@ -429,7 +435,7 @@ export function formatQuestHoldReadinessSummary(
     const refit = evaluateRefitHoldReadiness(stowage);
     if (!refit) return null;
     const cargoText = refit.cargoEmpty
-      ? "✓ Cargo empty"
+      ? "Cargo empty"
       : `✗ Cargo ${(refit.cargoKg / 1000).toFixed(1)}t`;
     const storesText = `Stores ${refit.provisionsCrewDays}d OK`;
     return {
@@ -468,11 +474,7 @@ export function formatQuestHoldReadinessSummary(
     return {
       kind: "trade",
       tag: ready ? "[ORE HOLD READY]" : recover ? "[RECOVER RIG FIRST]" : "[ORE HOLD]",
-      text: ready
-        ? `✓ ${label}: ${currentQty}/${targetQty} t`
-        : recover
-          ? `○ ${label}: ${currentQty}/${targetQty} t · recover rig (${mining.recoverCommand})`
-          : `○ ${label}: ${currentQty}/${targetQty} t`,
+      text: `${label}: ${currentQty}/${targetQty} t${recover ? ` · recover rig (${mining.recoverCommand})` : ""}`,
       ready,
       primary,
       secondary: [],
@@ -489,7 +491,7 @@ export function formatQuestHoldReadinessSummary(
   // The metals to buy and the metals to deliver are the same load.
   const secondary = items.filter((r) => r !== primary && r.commoditySlug !== primary.commoditySlug);
   const ready = items.every((r) => r.ready);
-  const primaryText = `${primary.ready ? "✓" : "○"} ${primary.label}: ${primary.currentQty}/${primary.targetQty} ${primary.unit}`;
+  const primaryText = `${primary.label}: ${primary.currentQty}/${primary.targetQty} ${primary.unit}`;
   const secondaryText = secondary
     .map((s) => `${s.label} ${s.currentQty}/${s.targetQty}${s.unit}${s.ready ? " OK" : ""}`)
     .join(" · ");
@@ -1612,6 +1614,9 @@ export function extractActiveTradeNeeds(
       if (seen.has(dedupKey)) continue;
       seen.add(dedupKey);
 
+      const hasBuyStep = q.checkpoints.some(
+        ({ objective }) => objective?.kind === "market_purchase" && normalizeGoodSlug(objective.commodity) === slug,
+      );
       const qty =
         cp.objective?.quantity || extractLeadingPositiveInt(cp.title) || extractLeadingPositiveInt(cp.instructions) || 1;
       out.push({
@@ -1621,6 +1626,7 @@ export function extractActiveTradeNeeds(
         targetQuantity: qty,
         wantsBuy,
         wantsSell,
+        ...(cp.objective?.kind === "trade" && !hasBuyStep ? { buyStepMissing: true } : {}),
         roomEntry: cp.roomEntry || undefined,
         roomName: cp.roomName || undefined,
       });

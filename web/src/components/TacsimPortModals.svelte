@@ -221,7 +221,7 @@
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
   import { amount, type BidHere, buyBlock, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
-  import { holdSoldHere, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
+  import { holdSoldHere, purchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
   import {
     buildSimAiClassCommand,
     buildSimMindProfileCommand,
@@ -1704,6 +1704,9 @@
     ),
   );
   const stowageReadiness = $derived(evaluateQuestStowageReadiness(questTradeNeed, st));
+  const unrecorded = $derived(purchaseUnrecorded(allQuestTradeNeeds, st));
+  /** All that the quest asks for is aboard, and no purchase of it is in doubt. */
+  const questHoldReady = $derived(stowageReadiness?.ready === true && !unrecorded);
   const purchaseFor = (need: typeof questTradeNeed) =>
     questPurchase(need, noHold === null ? st : null, trade, app.tacsim.goodsById, currentVenueId);
   const purchase = $derived(purchaseFor(questTradeNeed));
@@ -2985,11 +2988,11 @@
           <div
             class="gauge"
             class:quest-target={stowageReadiness?.gaugeKind === "cargo"}
-            class:quest-ready={stowageReadiness?.gaugeKind === "cargo" && stowageReadiness.ready}
+            class:quest-ready={stowageReadiness?.gaugeKind === "cargo" && questHoldReady}
           >
             <div class="gtop">
               <span>
-                {#if stowageReadiness?.gaugeKind === "cargo"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{/if}Hold Mass
+                {#if stowageReadiness?.gaugeKind === "cargo"}<span class="qtag">{questHoldReady ? "[READY]" : "[QUEST]"}</span>{" "}{/if}Hold Mass
               </span>
               <span>{noHold ?? `${(st.cargoKg / 1000).toFixed(1)} / ${(st.cargoMaxKg / 1000).toFixed(0)} t`}</span>
             </div>
@@ -3002,11 +3005,11 @@
           <div
             class="gauge"
             class:quest-target={stowageReadiness?.gaugeKind === "propellant" || needsRestockPropellant}
-            class:quest-ready={stowageReadiness?.gaugeKind === "propellant" && stowageReadiness.ready}
+            class:quest-ready={stowageReadiness?.gaugeKind === "propellant" && questHoldReady}
           >
             <div class="gtop">
               <span>
-                {#if stowageReadiness?.gaugeKind === "propellant"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockPropellant}<span class="qtag">[RESTOCK]</span>{" "}{/if}Reaction Tank
+                {#if stowageReadiness?.gaugeKind === "propellant"}<span class="qtag">{questHoldReady ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockPropellant}<span class="qtag">[RESTOCK]</span>{" "}{/if}Reaction Tank
               </span>
               <span>{noHold ?? `${(st.propellantKg / 1000).toFixed(1)} / ${(st.propellantMaxKg / 1000).toFixed(0)} t`}</span>
             </div>
@@ -3015,11 +3018,11 @@
           <div
             class="gauge"
             class:quest-target={stowageReadiness?.gaugeKind === "provisions" || needsRestockProvisions}
-            class:quest-ready={stowageReadiness?.gaugeKind === "provisions" && stowageReadiness.ready}
+            class:quest-ready={stowageReadiness?.gaugeKind === "provisions" && questHoldReady}
           >
             <div class="gtop">
               <span>
-                {#if stowageReadiness?.gaugeKind === "provisions"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockProvisions}<span class="qtag">[RESTOCK]</span>{" "}{/if}Crew Stores
+                {#if stowageReadiness?.gaugeKind === "provisions"}<span class="qtag">{questHoldReady ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockProvisions}<span class="qtag">[RESTOCK]</span>{" "}{/if}Crew Stores
               </span>
               <span>{noHold ?? `${st.provisionsCrewDays} / ${st.provisionsMaxCrewDays} d`}</span>
             </div>
@@ -3032,10 +3035,10 @@
             {#if stowageReadiness}
               <span
                 class="hold-quest-pill"
-                class:ready={stowageReadiness.ready}
+                class:ready={questHoldReady}
                 aria-label="quest cargo readiness"
               >
-                <span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}
+                <span class="qtag">{questHoldReady ? "[READY]" : "[QUEST]"}</span>{" "}
                 {stowageReadiness.label}: {stowageReadiness.currentQty} / {stowageReadiness.targetQty} {stowageReadiness.unit}
               </span>
             {/if}
@@ -3055,7 +3058,7 @@
           {#if questTradeNeed}
             <div
               class="quest-banner"
-              class:ready={Boolean(stowageReadiness?.ready || questTradeReadyToSail)}
+              class:ready={questHoldReady}
               role="status"
               aria-label="active quest trade guidance"
             >
@@ -3071,6 +3074,7 @@
                 </strong>
                 <span class="muted">— {questTradeNeed.questTitle}</span>
                 {#if purchaseBlocked}<strong>{purchaseBlocked}</strong>{/if}
+                {#if unrecorded}<strong>{unrecorded}</strong>{/if}
                 {#each secondaryTradeNeeds as extra (extra.commoditySlug)}
                   {@const extraReady = evaluateQuestStowageReadiness(extra, st)?.ready === true}
                   <span class="muted">
@@ -10671,8 +10675,7 @@
             <div
               class="refit-check-strip"
               class:recover={npcRecoverRig}
-              class:ready={!npcRecoverRig &&
-                (npcTurnInUrgent || Boolean(npcActiveHold?.ready))}
+              class:ready={npcTurnInUrgent}
               role="status"
               aria-label="npc quest status"
             >

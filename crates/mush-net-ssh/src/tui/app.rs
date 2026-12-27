@@ -74,7 +74,7 @@ use super::port_walk::{
 use super::quests::{
     ActiveQuest, LEASE_COMMAND, LICENSE_COMMAND, MARKS_FEED, MINING_SITES, QUESTS_FEED,
     QuestMarker, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState,
-    QuestTab, QuestsSnapshot, guided_step_badge, is_guided_quest,
+    QuestTab, QuestsSnapshot, guided_step_badge, hold_readiness_style, is_guided_quest,
     parse_frame as parse_quests_frame, port_label, render_quest_overlay_full,
     render_quest_sheet_lines_full, render_quest_tracker_lines_full,
 };
@@ -9071,17 +9071,10 @@ impl TuiApp {
                                 .fg(Color::White)
                                 .add_modifier(Modifier::BOLD),
                         ));
-                        if let Some((hold_txt, hold_ok)) = dock_hold {
-                            let hold_col = if hold_ok {
-                                Color::Green
-                            } else if hold_txt.contains("RECOVER RIG") {
-                                Color::LightRed
-                            } else {
-                                Color::LightYellow
-                            };
+                        if let Some((hold_txt, _)) = dock_hold {
                             spans.push(Span::styled(
                                 format!("{hold_txt}  "),
-                                Style::default().fg(hold_col).add_modifier(Modifier::BOLD),
+                                hold_readiness_style(&hold_txt),
                             ));
                         }
                         spans.push(Span::styled(
@@ -9488,17 +9481,10 @@ impl TuiApp {
                                 .fg(Color::Yellow)
                                 .add_modifier(Modifier::BOLD),
                         ));
-                        if let Some((hold_txt, hold_ok)) = hold_info {
-                            let hold_col = if hold_ok {
-                                Color::Green
-                            } else if hold_txt.contains("RECOVER RIG") {
-                                Color::LightRed
-                            } else {
-                                Color::LightYellow
-                            };
+                        if let Some((hold_txt, _)) = hold_info {
                             status_spans.push(Span::styled(
                                 format!(" · {hold_txt}"),
-                                Style::default().fg(hold_col).add_modifier(Modifier::BOLD),
+                                hold_readiness_style(&hold_txt),
                             ));
                         }
                         (
@@ -9606,17 +9592,10 @@ impl TuiApp {
                                     .fg(Color::Yellow)
                                     .add_modifier(Modifier::BOLD),
                             ));
-                            if let Some((hold_txt, hold_ok)) = hold_info {
-                                let hold_col = if hold_ok {
-                                    Color::Green
-                                } else if hold_txt.contains("RECOVER RIG") {
-                                    Color::LightRed
-                                } else {
-                                    Color::LightYellow
-                                };
+                            if let Some((hold_txt, _)) = hold_info {
                                 status_spans.push(Span::styled(
                                     format!(" · {hold_txt}"),
-                                    Style::default().fg(hold_col).add_modifier(Modifier::BOLD),
+                                    hold_readiness_style(&hold_txt),
                                 ));
                             }
                             (
@@ -18770,6 +18749,22 @@ mod tests {
             live_txt.contains("[QUEST DOCK] [Step 7/8] Stickney Yards — Metals Down the Corridor"),
             "expected live Docking status bar approach hint with Step 7/8:\n{live_txt}"
         );
+        // What the client sees aboard has not the green of what the server has recorded.
+        let hold_fg = |app: &mut TuiApp, said: &str| -> Option<Color> {
+            let buf = painted(app, 180, 34);
+            find_in(&buf, said, 0).map(|at| buf[at].fg)
+        };
+        let items = serde_json::json!([{ "good": "metals", "label": "Metals", "qty": 5 }]);
+        let hold = serde_json::json!({ "cargo_kg": 5000, "items": items });
+        let ship = serde_json::json!({ "hull_id": "#99", "stowage": hold });
+        for (ship, color) in [(ship, Some(Color::Yellow)), (Value::Null, None)] {
+            app.apply_event(&OutputEvent::Panel {
+                feed: "port.trade".into(),
+                kind: PanelFrameKind::Keyframe,
+                data: serde_json::json!({ "enabled": true, "ship": ship }),
+            });
+            assert_eq!(hold_fg(&mut app, "[HOLD READY]"), color);
+        }
 
         // Post-mine Step 3 switches Docking status bar to Ceres Freeport return approach with [Step 4/8]
         app.apply_event(&OutputEvent::Panel {
@@ -18837,6 +18832,7 @@ mod tests {
             step6_ore_txt.contains("[ORE HOLD READY]"),
             "expected [ORE HOLD READY] on live Docking bar:\n{step6_ore_txt}"
         );
+        assert_eq!(hold_fg(&mut app, "[ORE HOLD READY]"), Some(Color::Yellow));
 
         // Text-mode CHART_SCREEN (no Kitty picture) also switches its quest bar to live Quest Dock Approach with [ORE HOLD READY]
         let _ = app.feed_input(b"\x07");
@@ -18849,6 +18845,7 @@ mod tests {
             text_mode_txt.contains("[Step 4/8]") && text_mode_txt.contains("[ORE HOLD READY]"),
             "expected [Step 4/8] and [ORE HOLD READY] on text-mode CHART_SCREEN Quest Dock Approach bar:\n{text_mode_txt}"
         );
+        assert_eq!(hold_fg(&mut app, "[ORE HOLD READY]"), Some(Color::Yellow));
     }
 
     #[test]

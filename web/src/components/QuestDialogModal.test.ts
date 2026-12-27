@@ -1046,7 +1046,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(screen.getByLabelText("surface prospecting quick commands")).toBeTruthy();
     dlg6Recover.unmount();
 
-    // 3. Step 3 post-mine with 1t carbon_ore stowed -> emerald [ORE HOLD READY] + updated Ship Hold, shows [READY TO LEAVE] -> Ceres Freeport, hides redundant Recover Rig prep strip
+    // 3. Step 3 post-mine with 1t carbon_ore stowed -> [ORE HOLD READY] + updated Ship Hold, shows [READY TO LEAVE] -> Ceres Freeport, hides redundant Recover Rig prep strip
     quests.openQuestDialog(GUIDED_TOUR_KEYS[3]!);
     const dlg6Stowed = render(QuestDialogModal, {
       app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]),
@@ -1054,7 +1054,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     });
     const hold6Ok = screen.getByLabelText("quest hold progress");
     expect(hold6Ok.textContent).toContain("[ORE HOLD READY]");
-    expect(hold6Ok.classList.contains("ready")).toBe(true);
+    expect(hold6Ok.classList.contains("ready")).toBe(false);
     expect(hold6Ok.classList.contains("recover")).toBe(false);
     expect(screen.getByLabelText("ship hold telemetry").textContent).toContain("Ship Hold: 1.0t cargo · 10t propellant · 12d provisions");
     const pf6Ready = screen.getByLabelText("quest sailing preflight");

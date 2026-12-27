@@ -2,6 +2,12 @@
 // of the purchase that a quest asks for. The terminal's twin is `tui/full_hold.rs`, and
 // `fixtures/full_hold_words.json` holds both to the same words.
 
+/** What the clients say while the goods of a quest are aboard and the server has not recorded their purchase. */
+export const NOT_RECORDED = "The purchase is not recorded yet. Goods that you bought before you accepted the quest do not count.";
+
+/** The same for a quest that has no step for the purchase: the server counts it, and does not say so. */
+export const BOUGHT_BEFORE = "Goods that you bought before you accepted the quest do not count.";
+
 /** The best bid of this port that the player may sell a good of the hold into (`bid_here`). */
 export interface BidHere {
   listingId: number;
