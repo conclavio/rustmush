@@ -6560,8 +6560,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(fuelSafeCargo.reservedFuelMinor).toBe(160_000);
     expect(fuelSafeCargo.buttonLabel).toBe("Buy 20 Metals · fuel reserved (4000.00cr)");
 
-    // A trade run takes one lot, so the metals that are aboard already do not shorten the purchase.
-    const oneLot = computeVendorQuickBuyPlan({
+    // Purchases add up, so the five that are aboard already shorten the purchase of twelve.
+    const rest = computeVendorQuickBuyPlan({
       ask: asks[2]!,
       slug: "metals",
       isQuestTarget: true,
@@ -6572,7 +6572,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stowage: { ...stowageLowFuel, cargoLines: [{ good: "metals", label: "Metals", qty: 5, movableQty: 5, unit: "t", massKg: 5_000 }] },
       creditsMinor: 560_000,
     });
-    expect(oneLot.qty).toBe(12);
+    expect(rest.qty).toBe(7);
 
     // 2. Rendered NPC Vendor modal: Rosalind boosts Step 5 fuel, Margit reserves fuel credits, Jonas sells to funded bid #501
     let ws: FakeSocket | undefined;

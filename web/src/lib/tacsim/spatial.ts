@@ -6,6 +6,7 @@ import { exitCommand } from "../keys";
 import type { RoomView } from "../proto";
 import { plainText } from "../render";
 import { recoverRigCommand } from "../stores/quests.svelte";
+import type { BidHere } from "./fullHold";
 import { GO_TO_BAY, GO_TO_BRIDGE, type PadStep, type ShipRig } from "./pad";
 
 export interface Vec2 {
@@ -178,11 +179,15 @@ export interface CargoLine {
   /** `purchased`, `mixed`, `mined` or `unknown`. With `unknown` the costs are null. */
   costSource?: string;
   isSupply?: boolean;
+  /** The best bid of this port for it that the player may sell into. Null for none, and not there when nobody has said. */
+  bidHere?: BidHere | null;
 }
 
 export interface StowageSnapshot {
   vaultId?: number | null;
   charterLocked?: boolean;
+  /** Why the cargo cannot go into a locker, in the server's words. */
+  staysAboard?: string | null;
   cargoKg: number;
   cargoMaxKg: number;
   cargoL: number;
@@ -1778,6 +1783,21 @@ export interface StowageGoodMeta {
   referencePriceCr?: number;
 }
 
+function parseBidHere(raw: unknown): BidHere | null {
+  const bid = asObj(raw);
+  const listingId = Math.trunc(asNum(bid?.["listing"], 0));
+  const qty = Math.trunc(asNum(bid?.["qty"], 0));
+  if (!bid || listingId <= 0 || qty <= 0) return null;
+  const net = bid["net_unit_minor"];
+  return {
+    listingId,
+    unitPriceMinor: asNum(bid["unit_price_minor"], 0),
+    priceText: asStr(bid["price_text"]),
+    qty,
+    ...(typeof net === "number" ? { netUnitMinor: net } : {}),
+  };
+}
+
 export function parseStowageItem(
   lnVal: unknown,
   goodsLookup: ReadonlyMap<string, StowageGoodMeta> | undefined,
@@ -1839,6 +1859,7 @@ export function parseStowageItem(
     totalCostText,
     costSource,
     isSupply,
+    ...("bid_here" in ln ? { bidHere: parseBidHere(ln["bid_here"]) } : {}),
   };
 }
 
@@ -1881,6 +1902,7 @@ export function parseStowageNode(
   return {
     vaultId,
     charterLocked,
+    staysAboard: asStr(node["stays_aboard"]) || null,
     cargoKg: asNum(node["cargo_kg"], 0),
     cargoMaxKg: Math.max(
       1,

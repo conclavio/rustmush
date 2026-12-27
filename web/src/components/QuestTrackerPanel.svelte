@@ -8,6 +8,7 @@
     GUIDED_TOUR_KEYS,
     evaluateCheckpointLiveBadge,
     departureCheck,
+    extractActiveTradeNeeds,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
@@ -16,6 +17,7 @@
     inferStationPortFromRoomEntry,
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
+    resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
@@ -31,7 +33,9 @@
     roomsAway,
   } from "$lib/tacsim/spatial";
   import { passageFor, showPassages } from "$lib/tacsim/passage";
-  import { estimateDestinationCargoPayout } from "$lib/tacsim/trade";
+  import { inTheWay } from "$lib/tacsim/fullHold";
+  import { buysAt, holdSoldHere, questPurchase } from "$lib/tacsim/questPurchase";
+  import { estimateDestinationCargoPayout, PORT_TRADE_FEED } from "$lib/tacsim/trade";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
 
   import PassageCheck from "./PassageCheck.svelte";
@@ -148,6 +152,22 @@
     tracked ? Math.max(0, q.active.findIndex((item) => item.key === tracked.key)) : 0,
   );
   const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage, currentPort));
+  const tradeNeed = $derived(
+    tracked && app.tacsim?.trade
+      ? resolveContextualTradeNeed(
+          extractActiveTradeNeeds([tracked], tracked.key), liveStowage, app.tacsim.trade.asks, app.tacsim.trade.bids,
+        )
+      : null,
+  );
+  const purchase = $derived(
+    tradeNeed && questPurchase(tradeNeed, liveStowage, app.tacsim.trade, app.tacsim.goodsById, currentPort),
+  );
+  const buysHere = $derived(
+    Boolean(currentPort) && !onPad && !aboardUnderWay && (purchase !== null || (!liveStowage && buysAt(tradeNeed, currentPort))),
+  );
+  // What lies in the hold and sells here, and what the purchase costs: the first page of the board, and the bulletin for the rest.
+  $effect(() => (buysHere ? app.portFeeds.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship"]) : undefined));
+  const blocked = $derived(purchase && inTheWay(purchase, holdSoldHere(tradeNeed, app.tacsim.trade, currentPort)));
   const holdReadiness = $derived(
     tracked ? formatQuestHoldReadinessSummary(tracked, liveStowage) : null,
   );
@@ -352,6 +372,9 @@
       {/if}
       {#if q.trackerCollapsed}
         <span class="inline-next">{tracked.nextStep}</span>
+        {#if blocked}
+          <span class="hold-pill" role="status" aria-label="What is in the way">{blocked}</span>
+        {/if}
         {#if holdReadiness}
           <span
             class="hold-pill"
@@ -432,9 +455,9 @@
             {@const liveBadge = evaluateCheckpointLiveBadge(cp, liveStowage)}
             <li
               class:done={cp.checked}
-              class:ready={!cp.checked && (cp.liveReady || liveBadge?.kind === "ready")}
+              class:ready={!cp.checked && cp.liveReady}
             >
-              <span class="icon">{cp.checked ? "✓" : cp.liveReady || liveBadge?.kind === "ready" ? "◆" : "○"}</span>
+              <span class="icon">{cp.checked ? "✓" : cp.liveReady ? "◆" : "○"}</span>
               <span class="label">{cp.title}</span>
               {#if liveBadge}
                 <span class="cp-live-badge" data-kind={liveBadge.kind}>{liveBadge.label}</span>
@@ -482,6 +505,7 @@
         <div class="next-row">
           <span class="next-text">
             <strong>Next:</strong> {tracked.nextStep}
+            {#if blocked}{" "}<strong role="status" aria-label="What is in the way">{blocked}</strong>{/if}
             {#if needsRigRecovery && q.padStep?.command !== null}
               {" "}— recover rig in Vehicle Bay ({app.quests.recoverRigCommand})
             {:else if tracked.readyToFinish}
@@ -952,11 +976,6 @@
     border: 1px solid rgba(251, 191, 36, 0.5);
     background: rgba(78, 56, 12, 0.45);
     color: #fde68a;
-  }
-  .cp-live-badge[data-kind="ready"] {
-    border-color: rgba(52, 211, 153, 0.65);
-    background: rgba(16, 74, 52, 0.5);
-    color: #6ee7b7;
   }
   .cp-live-badge[data-kind="blocked"] {
     border-color: rgba(248, 113, 113, 0.55);

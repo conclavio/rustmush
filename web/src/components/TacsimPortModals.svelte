@@ -75,7 +75,6 @@
   import { CONSTANTS, PORT_IDS, portRef, PORTS, withGoodNames } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
-    shipDockedHere,
     buildArbitrageLoopCommands,
     buildPriceChartGeometry,
     BID_COMMODITY_GOODS,
@@ -221,6 +220,8 @@
     WORKS_RECIPES,
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
+  import { amount, type BidHere, buyBlock, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
+  import { holdSoldHere, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
   import {
     buildSimAiClassCommand,
     buildSimMindProfileCommand,
@@ -295,7 +296,10 @@
     cargoLineUnitCostMinor,
     estimateCargoLineNetProfitMinor,
     formatCargoNetPnl,
+    computeRemainingFitUnits,
     matchesExchangeSearchAndFilter,
+    readsOn,
+    shipDockedHere,
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
     planPortLockerBulkMoves,
@@ -725,10 +729,28 @@
 
   let lastAutoSailingPort = "";
 
+  /** The board as it opens: no filter hides a row. */
+  function showWholeBoard(): void {
+    exchangeSearchQuery = "";
+    exchangeQuickFilter = "all";
+    exchangeShowSpreads = false;
+    exchangeSpreadsFromHere = false;
+  }
+  // A filter is for the board where it was set.
+  let boardAt: string | null = null;
+  $effect(() => {
+    const here = currentVenueId;
+    untrack(() => {
+      if (here && boardAt && here !== boardAt) showWholeBoard();
+      boardAt = here ?? boardAt;
+    });
+  });
+
   /** The tab that the button which opens the trade dialog asked for. */
   let wantedTradeView: TradeSubView | null = null;
   function openTrade(view: TradeSubView = "book"): void {
     if (app.tacsim.activeModal !== "trade") wantedTradeView = view;
+    else if (view === "book" && tradeSubView !== "book") showWholeBoard();
     app.tacsim.activeModal = "trade";
     tradeSubView = view;
   }
@@ -748,15 +770,13 @@
       } else if (opened === "trade") {
         tradeSubView = wantedTradeView ?? "book";
         rowQtyOverrides = {};
-        exchangeSearchQuery = "";
-        exchangeQuickFilter = "all";
-        exchangeShowSpreads = false;
-        exchangeSpreadsFromHere = false;
+        showWholeBoard();
         if (app.tacsim.wantsYard) void showYard();
         app.tacsim.wantsYard = false;
       } else if (opened === "inventory") {
         selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
         invCategory = "all";
+        invSellHereOnly = false;
         invSearchQuery = "";
         invSortMode = "default";
         invSubView = wantsLocker ? "locker" : "hold";
@@ -815,6 +835,12 @@
   const board = $derived(app.tacsim.tradePage ?? null);
   $effect(() => (atMarket ? app.portFeeds.show(PORT_TRADE_FEED, TRADE_DESK) : undefined));
   $effect(() => (atMarket && board !== null ? app.portFeeds.show(PORT_TRADE_FEED, ["listings"], { after: board }) : undefined));
+  // The open board reads its further pages by itself, one after another, and begins again when its first page has changed.
+  const readsBoard = $derived(app.tacsim.activeModal === "trade" && readsOn(app.tacsim.trade));
+  $effect(() => {
+    const view = app.portFeeds.view(PORT_TRADE_FEED, "listings");
+    if (readsBoard && board === null && view.state === "data" && !view.old) app.tacsim.loadMoreListings();
+  });
   // The loops of the trade tab go behind the filed plan too.
   const showsPlan = $derived(app.tacsim.activeModal === "sailing" || app.tacsim.activeModal === "trade");
   // The ports that the player's ship can clear for, wherever they stand (unit CL.34).
@@ -1678,6 +1704,25 @@
     ),
   );
   const stowageReadiness = $derived(evaluateQuestStowageReadiness(questTradeNeed, st));
+  const purchaseFor = (need: typeof questTradeNeed) =>
+    questPurchase(need, noHold === null ? st : null, trade, app.tacsim.goodsById, currentVenueId);
+  const purchase = $derived(purchaseFor(questTradeNeed));
+  const purchaseBlocked = $derived(purchase && inTheWay(purchase, holdSoldHere(questTradeNeed, trade, currentVenueId)));
+  /** What the quest's button sets: what is left to buy and can be bought, or all that is to be sold here. */
+  const questQty = $derived.by(() => {
+    if (purchase) return questBuyQuantity(purchase);
+    if (!questTradeNeed || (questTradeNeed.wantsBuy ? stowageReadiness?.ready : sellsElsewhere(questTradeNeed, currentVenueId))) return 0;
+    return questTradeNeed.targetQuantity;
+  });
+  /** Why this purchase cannot work now, or null. The goods go into the hold that lies here. */
+  const whyNoBuy = (row: PortListingRow, qty: number): string | null =>
+    buyBlock({
+      qty,
+      unit: row.unit,
+      room: holdSellsHere && noHold === null ? computeRemainingFitUnits(row, app.tacsim.goodsById, st) : null,
+      priceMinor: row.unitPriceMinor,
+      creditsMinor: trade.hasCreditBalance === false ? null : trade.creditsMinor,
+    });
   const sailingPreflight = $derived(
     departureCheck(questDestPort, questTradeNeed, st, passageFor(app.portFeeds, !portUnderWay && questDestPort ? { to: questDestPort.portId } : null), app.quests?.rigs),
   );
@@ -1708,6 +1753,10 @@
         )
       : null,
   );
+  const restockQty = $derived.by(() => {
+    const restock = purchaseFor(originRestockNeed);
+    return restock ? questBuyQuantity(restock) : (originRestockNeed?.targetQuantity ?? 0);
+  });
   const sailingRestockNeed = $derived(
     !portAshoreBlocked && sailingPreflight && !sailingPreflight.stocked && !questArrivedAtDest
       ? resolveOriginPortRestockNeed(
@@ -1796,16 +1845,14 @@
         ]
       : trade.asks,
   );
+  /** Whether this board has what the open step of the quest buys or sells. */
+  const questOnBoard = $derived(
+    trade.asks.some((r) => matchesQuestTradeRow(questTradeNeed, r, false)) ||
+      trade.bids.some((r) => matchesQuestTradeRow(questTradeNeed, r, true)),
+  );
   const questTradeMissingDeskHint = $derived.by((): string | null => {
-    if (!questTradeNeed || questTradeReadyToSail) return null;
+    if (!questTradeNeed || questTradeReadyToSail || questOnBoard) return null;
     if (trade.asks.length + trade.bids.length === 0) return null;
-    const hasAskMatch =
-      questTradeNeed.wantsBuy &&
-      trade.asks.some((r) => matchesQuestTradeRow(questTradeNeed, r, false));
-    const hasBidMatch =
-      questTradeNeed.wantsSell &&
-      trade.bids.some((r) => matchesQuestTradeRow(questTradeNeed, r, true));
-    if (hasAskMatch || hasBidMatch) return null;
     return formatTradeNeedVenueHint(questTradeNeed);
   });
   const questCoopAction = $derived.by(() => {
@@ -1937,57 +1984,44 @@
     if (!twice.press(sellAllHoldCmds, sellAllHoldNames)) return;
     dispatchPacedBatch(sellAllHoldCmds);
   }
-  const sellableBidIds = $derived(new Set(sellableCargoOffers.map((o) => o.bid.listingId)));
-
-  const orderedBids = $derived(
-    questTradeNeed
-      ? [
-          ...trade.bids.filter((r) => matchesQuestTradeRow(questTradeNeed, r, true)),
-          ...trade.bids.filter((r) => !matchesQuestTradeRow(questTradeNeed, r, true)),
-        ]
-      : refitClearSlugs.size > 0
-        ? [
-            ...trade.bids.filter((r) => isRefitClearBid(r)),
-            ...trade.bids.filter((r) => !isRefitClearBid(r)),
-          ]
-        : sellableBidIds.size > 0
-          ? [
-              ...trade.bids.filter((r) => sellableBidIds.has(r.listingId)),
-              ...trade.bids.filter((r) => !sellableBidIds.has(r.listingId)),
-            ]
-          : trade.bids,
-  );
+  const aboardSlugs = $derived(new Set(st.cargoLines.filter((line) => line.qty > 0).map((line) => normalizeGoodSlug(line.good))));
+  /** The quest's row first, then the bids for what lies in the hold. */
+  const bidPlace = (row: PortListingRow): number =>
+    matchesQuestTradeRow(questTradeNeed, row, true) ? 0 : isRefitClearBid(row) || (row.funded && aboardSlugs.has(normalizeGoodSlug(row.goodId))) ? 1 : 2;
+  const orderedBids = $derived([...trade.bids].sort((a, b) => bidPlace(a) - bidPlace(b)));
   const hasExchangeFilterActive = $derived(
     exchangeSearchQuery.trim().length > 0 || exchangeQuickFilter !== "all",
   );
-  const filteredAsks = $derived(
-    hasExchangeFilterActive
-      ? orderedAsks.filter((r) =>
-          matchesExchangeSearchAndFilter(
-            r,
-            exchangeSearchQuery,
-            exchangeQuickFilter,
-            st,
-            trade,
-            currentVenueId || trade.venueId || trade.venueLabel,
-          ),
-        )
-      : orderedAsks,
-  );
-  const filteredBids = $derived(
-    hasExchangeFilterActive
-      ? orderedBids.filter((r) =>
-          matchesExchangeSearchAndFilter(
-            r,
-            exchangeSearchQuery,
-            exchangeQuickFilter,
-            sellStock,
-            trade,
-            currentVenueId || trade.venueId || trade.venueLabel,
-          ),
-        )
-      : orderedBids,
-  );
+  /** Behind a count of the board: there are more rows than were read. */
+  const moreOnBoard = $derived(trade.hasMore ? "+" : "");
+  /** Whether the filter lets a row through. The quest's row shows also where it pays no profit. */
+  const passesFilter = (row: PortListingRow, stock: typeof st, isBid: boolean): boolean =>
+    matchesExchangeSearchAndFilter(
+      row,
+      exchangeSearchQuery,
+      exchangeQuickFilter === "profitable" && matchesQuestTradeRow(questTradeNeed, row, isBid) ? "all" : exchangeQuickFilter,
+      stock,
+      trade,
+      currentVenueId || trade.venueId || trade.venueLabel,
+    );
+  const filteredAsks = $derived(orderedAsks.filter((r) => passesFilter(r, st, false)));
+  const filteredBids = $derived(orderedBids.filter((r) => passesFilter(r, sellStock, true)));
+  /** What the filter hides, in words, or null. */
+  const hiddenByFilter = $derived.by((): string | null => {
+    const asks = orderedAsks.length - filteredAsks.length;
+    const bids = orderedBids.length - filteredBids.length;
+    if (asks + bids === 0) return null;
+    const search = exchangeSearchQuery.trim();
+    const only = [
+      ...(exchangeQuickFilter === "in_hold" ? ["what is in your hold"] : exchangeQuickFilter === "profitable" ? ["what pays a profit"] : []),
+      ...(search ? [`what matches "${search}"`] : []),
+    ].join(" and ");
+    const hidden = [
+      ...(asks > 0 ? [`${asks} ${asks === 1 ? "offer" : "offers"} to buy`] : []),
+      ...(bids > 0 ? [`${bids} ${bids === 1 ? "bid" : "bids"} to sell to`] : []),
+    ].join(" and ");
+    return `Showing only ${only}. ${hidden} ${asks + bids === 1 ? "is" : "are"} hidden.`;
+  });
   const spreadRows = (passages: PassagesHere | null, searchQuery = "", onlyFromCurrentPort = false): BulletinCommoditySpreadRow[] =>
     computeBulletinSpreadMatrix({
       marketBulletins: trade.marketBulletins,
@@ -2085,9 +2119,10 @@
   const routeSupplyTopUps = $derived(routeSupplyTopUpPlan?.items ?? []);
 
   // Wave 171 + Wave E: Live Daily Bulletin Cross-Port Arbitrage / Trade Runs Planner
-  // (reserves credits for missing route fuel/stores, suppressed during Step 2 refit).
+  // (reserves credits for missing route fuel/stores, suppressed during Step 2 refit, and while the quest needs the hold
+  // for what it trades here).
   const bulletinArbitrageOpportunities = $derived.by(() => {
-    if (refitHoldReadiness && questCoopAction?.kind === "refit") return [];
+    if (questOnBoard || (refitHoldReadiness && questCoopAction?.kind === "refit")) return [];
     const reserveMinor = routeSupplyTopUps.reduce(
       (sum, tu) => sum + Math.max(0, tu.ask.unitPriceMinor * tu.qty),
       0,
@@ -2436,6 +2471,7 @@
   );
   function hasLocalSellBidForItem(item: CargoLine): boolean {
     if (item.isSupply) return false;
+    if (item.bidHere !== undefined) return item.bidHere !== null;
     if (findLocalFundedBidForItem(item) !== null) return true;
     const quotes = getBulletinQuotesForGood(trade, item.good);
     return quotes.some((q) => q.isCurrentPort && q.bestBidMinor !== null && q.bestBidMinor > 0 && q.bidQty > 0);
@@ -2504,6 +2540,9 @@
   const turnaroundStores = $derived(purchaseOf(inventoryTurnaroundPlan.stores));
 
   function findLocalFundedBidForItem(item: CargoLine): PortListingRow | null {
+    // The server names the best one, whichever page of the board it is on.
+    if (item.bidHere === null) return null;
+    if (item.bidHere) return bidRowOf(item, item.bidHere);
     const want = normalizeGoodSlug(item.good) || normalizeGoodSlug(item.label);
     if (!want) return null;
     let best: PortListingRow | null = null;
@@ -2516,6 +2555,22 @@
       }
     }
     return best;
+  }
+
+  function bidRowOf(item: CargoLine, bid: BidHere): PortListingRow {
+    const onBoard = trade.bids.find((row) => row.listingId === bid.listingId);
+    const { vendorName, venue } = onBoard ?? { vendorName: trade.portName, venue: trade.venueLabel };
+    return {
+      listingId: bid.listingId, side: "bid", goodId: item.good, itemName: item.label, vendorName, venue, quantity: bid.qty, unit: item.unit,
+      unitPriceMinor: bid.unitPriceMinor, unitPriceText: bid.priceText, netUnitMinor: bid.netUnitMinor, funded: true,
+    };
+  }
+
+  /** What a sale takes of the item into the best bid here, or null when it can take nothing. */
+  function saleHere(item: CargoLine): { bid: PortListingRow; qty: number } | null {
+    const bid = holdSellsHere ? findLocalFundedBidForItem(item) : null;
+    const qty = bid ? Math.min(sellableUnits(item), bid.quantity) : 0;
+    return bid && qty > 0 ? { bid, qty } : null;
   }
 
   const HOUSE_NEEDS_HOLD_HINT = "A port house buys only from a hold docked here: load the goods into the hold first";
@@ -2733,6 +2788,21 @@
   <button type="button" class={look} class:armed disabled={buyOut} onclick={() => buyAll(items)}>
     {sent ? SENT : armed ? `Confirm ${label}` : label}
   </button>
+{/snippet}
+
+{#snippet sellHereButton(item: CargoLine)}
+  {@const sale = saleHere(item)}
+  {#if sale}
+    <button
+      type="button"
+      class="sellbtn sm"
+      disabled={app.tacsim.batch.out}
+      title={`Sell ${amount(sale.qty, item.unit)} of ${item.label} here (${sale.bid.unitPriceText})`}
+      onclick={() => app.tacsim.sellListing(sale.bid, sale.qty, true)}
+    >
+      Sell {amount(sale.qty, item.unit)}
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet tradeTroubleLine()}
@@ -2975,7 +3045,7 @@
                 (normalizeGoodSlug(lot.good) === questTradeNeed.commoditySlug ||
                   normalizeGoodSlug(lot.label) === questTradeNeed.commoditySlug)}
               <span class="hold-lot-chip" class:quest-lot={isQuestLot}>
-                {#if isQuestLot}<span class="qtag">[Q]</span>{" "}{/if}{lot.label}: {lot.qty} {lot.unit}
+                {#if isQuestLot}<span class="qtag">[Q]</span>{" "}{/if}{lot.label}: {amount(lot.qty, lot.unit)}
               </span>
             {/each}
           </div>
@@ -3000,6 +3070,7 @@
                   {questTradeNeed.targetQuantity} × {questTradeNeed.commoditySlug.replaceAll("_", " ").toUpperCase()}
                 </strong>
                 <span class="muted">— {questTradeNeed.questTitle}</span>
+                {#if purchaseBlocked}<strong>{purchaseBlocked}</strong>{/if}
                 {#each secondaryTradeNeeds as extra (extra.commoditySlug)}
                   {@const extraReady = evaluateQuestStowageReadiness(extra, st)?.ready === true}
                   <span class="muted">
@@ -3045,9 +3116,10 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => applyGlobalQtyPreset(questTradeNeed.targetQuantity)}
+                  disabled={questQty <= 0}
+                  onclick={() => applyGlobalQtyPreset(questQty)}
                 >
-                  Set Quest Qty ({questTradeNeed.targetQuantity})
+                  Set Quest Qty ({questQty})
                 </button>
               </div>
             </div>
@@ -3123,9 +3195,10 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => applyGlobalQtyPreset(originRestockNeed.targetQuantity)}
+                  disabled={restockQty <= 0}
+                  onclick={() => applyGlobalQtyPreset(restockQty)}
                 >
-                  Set Quest Qty ({originRestockNeed.targetQuantity})
+                  Set Quest Qty ({restockQty})
                 </button>
               </div>
             </div>
@@ -3248,10 +3321,10 @@
               <div class="qb-text">
                 <span class="qtag">[SELL CARGO]</span>
                 <strong>
-                  {sellableCargoOffers[0]!.sellQty} {sellableCargoOffers[0]!.unit} {sellableCargoOffers[0]!.bid.itemName} → {sellableCargoOffers[0]!.bid.vendorName}
+                  {amount(sellableCargoOffers[0]!.sellQty, sellableCargoOffers[0]!.unit)} {sellableCargoOffers[0]!.bid.itemName} → {sellableCargoOffers[0]!.bid.vendorName}
                 </strong>
                 <span class="muted">
-                  +{(sellableCargoOffers[0]!.grossMinor / 100).toFixed(2)}cr ({sellableCargoOffers[0]!.bid.unitPriceText}){#if !sellableCargoOffers[0]!.sellAll}{" "}· {sellableCargoOffers[0]!.sellQty} of {sellableCargoOffers[0]!.heldQty} {sellableCargoOffers[0]!.unit} aboard{/if}
+                  +{(sellableCargoOffers[0]!.grossMinor / 100).toFixed(2)}cr ({sellableCargoOffers[0]!.bid.unitPriceText}){#if !sellableCargoOffers[0]!.sellAll}{" "}· {sellableCargoOffers[0]!.sellQty} of {amount(sellableCargoOffers[0]!.heldQty, sellableCargoOffers[0]!.unit)} aboard{/if}
                 </span>
                 {#if holdLiquidation?.hasCostBasis}
                   <span
@@ -3321,7 +3394,7 @@
                         ),
                       )}
                   >
-                    Sell {offer.sellQty} {offer.unit} {offer.bid.itemName} (+{(offer.grossMinor / 100).toFixed(2)}cr)
+                    Sell {amount(offer.sellQty, offer.unit)} {offer.bid.itemName} (+{(offer.grossMinor / 100).toFixed(2)}cr)
                   </button>
                 {/each}
               </div>
@@ -3456,7 +3529,9 @@
                 {lotInspectorOpen ? "Hide Lots" : "Inspect Lots"}
               </button>
               <button type="button" class="ghost sm" onclick={showLocker}>Check Locker</button>
-              <button type="button" class="ghost sm" onclick={openLocker}>Open Locker</button>
+              {#if !st.staysAboard}
+                <button type="button" class="ghost sm" onclick={openLocker}>Open Locker</button>
+              {/if}
               <button type="button" class="ghost sm" onclick={() => openTrade("history")}>Arrears & Debts</button>
             </div>
           </div>
@@ -3588,7 +3663,7 @@
                               }
                             }}
                           >
-                            {holdLot.label} ({holdLot.qty}{holdLot.unit})
+                            {holdLot.label} ({amount(holdLot.qty, holdLot.unit)})
                           </button>
                         {/each}
                       </div>
@@ -4256,27 +4331,22 @@
             </section>
           {/if}
 
+          {#if hiddenByFilter}
+            <p class="act-row" role="status" aria-label="rows that the filter hides">
+              {hiddenByFilter}
+              <button type="button" class="ghost sm" onclick={showWholeBoard}>Show All</button>
+            </p>
+          {/if}
+
           <div class="vendor-split">
             <div class="tables">
               <section class="tcol">
                 <h3>
-                  Port Asks (Buy Into Hold){#if hasExchangeFilterActive}{" "}<span class="muted">({filteredAsks.length}/{orderedAsks.length})</span>{/if}
+                  Port Asks (Buy Into Hold){#if hasExchangeFilterActive}{" "}<span class="muted">({filteredAsks.length}/{orderedAsks.length}{moreOnBoard})</span>{/if}
                 </h3>
                 {#if filteredAsks.length === 0}
                   {#if hasExchangeFilterActive && orderedAsks.length > 0}
-                    <p class="muted">
-                      No asks match current filter.
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => {
-                          exchangeSearchQuery = "";
-                          exchangeQuickFilter = "all";
-                        }}
-                      >
-                        Reset Filter
-                      </button>
-                    </p>
+                    <p class="muted">No asks match current filter.</p>
                   {:else}
                     <p class="muted">{boardRead ? "No active vendor asks at this port venue." : "The board has not been read yet."}</p>
                   {/if}
@@ -4308,6 +4378,7 @@
                       {@const lineTotalMinor = askPreview.lineTotalMinor}
                       {@const buyCmd = formatOneClickAtomicBuyCommand(row, qty)}
                       {@const buyArmed = twice.armed(buyCmd, buyNames(row, qty))}
+                      {@const noBuy = whyNoBuy(row, qty)}
                       <div class="lrow" class:quest-match={isQuestMatch}>
                         <div class="lrow-head">
                           <span class="item-badge" data-tone={badge.tone} title={badge.tag} aria-hidden="true">
@@ -4321,9 +4392,9 @@
                               {/if}
                             </strong>
                             <span class="muted">
-                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if row.soldWhole}{" "}· sold whole{/if}{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {fitsNow} {row.unit}{#if askPreview.exceedsHold}{" "}(Exceeds fit){/if}</span>{/if}
+                              #{row.listingId} · {row.vendorName} · {amount(row.quantity, row.unit)} avail{#if row.soldWhole}{" "}· sold whole{/if}{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {amount(fitsNow, row.unit)}</span>{/if}
                             </span>
-                            {#if marginHint || (qty > 1 && askPreview.projectedProfitMinor) || askPreview.creditShortfallMinor > 0}
+                            {#if marginHint || (qty > 1 && askPreview.projectedProfitMinor)}
                               <div class="lmeta-badges">
                                 {#if marginHint}
                                   <span class="corridor-margin-badge">{marginHint}</span>
@@ -4331,11 +4402,6 @@
                                 {#if qty > 1 && askPreview.projectedProfitMinor && askPreview.projectedProfitMinor > 0}
                                   <span class="pnl-pill" data-tone="profit">
                                     Est. +{formatMinorCredits(askPreview.projectedProfitMinor)} total{#if askPreview.bestRemotePortName}{" "}at {askPreview.bestRemotePortName}{/if}
-                                  </span>
-                                {/if}
-                                {#if askPreview.creditShortfallMinor > 0}
-                                  <span class="short-pill">
-                                    Short {formatMinorCredits(askPreview.creditShortfallMinor)}
                                   </span>
                                 {/if}
                               </div>
@@ -4379,39 +4445,27 @@
                               Max
                             </button>
                           </div>
-                          {#if isTradeMatch && !row.soldWhole && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
-                            {@const heldNow =
-                              questTradeNeed.commoditySlug === "propellant"
-                                ? Math.floor((st.propellantKg ?? 0) / 1000)
-                                : questTradeNeed.commoditySlug === "provisions"
-                                  ? (st.provisionsCrewDays ?? 0)
-                                  : (st.cargoLines ?? []).reduce(
-                                      (acc, l) =>
-                                        normalizeGoodSlug(l.good) === questTradeNeed.commoditySlug
-                                          ? acc + l.qty
-                                          : acc,
-                                      0,
-                                    )}
-                            {@const questRemQty = Math.min(
-                              row.quantity,
-                              Math.max(1, questTradeNeed.targetQuantity - heldNow),
-                            )}
-                            {@render buyButton([{ ask: row, qty: questRemQty }], `Buy ${questRemQty} ${row.unit} (Quest)`)}
+                          {#if isTradeMatch && !row.soldWhole && purchase}
+                            {@const questRemQty = Math.min(row.quantity, questQty)}
+                            {#if questRemQty > 0}
+                              {@render buyButton([{ ask: row, qty: questRemQty }], `Buy ${amount(questRemQty, row.unit)} (Quest)`)}
+                            {/if}
                           {/if}
                           <button
                             type="button"
                             class="buybtn"
                             class:armed={buyArmed}
-                            disabled={qty <= 0 || row.quantity <= 0 || buyOut}
-                            title={lineTotalMinor > 0 ? `Buy ${qty} ${row.unit} for ${formatMinorCredits(lineTotalMinor)}` : "One-click atomic purchase"}
+                            disabled={qty <= 0 || row.quantity <= 0 || buyOut || noBuy !== null}
+                            title={noBuy ?? (lineTotalMinor > 0 ? `Buy ${amount(qty, row.unit)} for ${formatMinorCredits(lineTotalMinor)}` : "One-click atomic purchase")}
                             onclick={() => buy(row, qty)}
                           >
                             {buying.words !== null && buying.words === buyCmd
                               ? SENT
                               : buyArmed
                                 ? `Confirm Buy (${formatMinorCredits(lineTotalMinor)})`
-                                : `Buy ${qty} ${row.unit}`}
+                                : `Buy ${amount(qty, row.unit)}`}
                           </button>
+                          {#if noBuy}<span class="short-pill">{noBuy}</span>{/if}
                           <button
                             type="button"
                             class="ghost sm"
@@ -4434,7 +4488,7 @@
               <section class="tcol">
                 <div class="card-section-head">
                   <h3>
-                    Standing Bids ({activeSellFromVaultId ? `Sell From Locker #${activeSellFromVaultId}` : "Sell From Hold"}){#if hasExchangeFilterActive}{" "}<span class="muted">({filteredBids.length}/{orderedBids.length})</span>{/if}
+                    Standing Bids ({activeSellFromVaultId ? `Sell From Locker #${activeSellFromVaultId}` : "Sell From Hold"}){#if hasExchangeFilterActive}{" "}<span class="muted">({filteredBids.length}/{orderedBids.length}{moreOnBoard})</span>{/if}
                   </h3>
                   {#if trade.locker?.open && trade.locker.vaultId}
                     <div class="act-row" role="group" aria-label="bid sell source vault">
@@ -4462,19 +4516,7 @@
                 {/if}
                 {#if filteredBids.length === 0}
                   {#if hasExchangeFilterActive && orderedBids.length > 0}
-                    <p class="muted">
-                      No standing bids match current filter.
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => {
-                          exchangeSearchQuery = "";
-                          exchangeQuickFilter = "all";
-                        }}
-                      >
-                        Reset Filter
-                      </button>
-                    </p>
+                    <p class="muted">No standing bids match current filter.</p>
                   {:else}
                     <p class="muted">{boardRead ? "No standing buyer bids at this port venue." : "The board has not been read yet."}</p>
                   {/if}
@@ -4514,7 +4556,7 @@
                               {/if}
                             </strong>
                             <span class="muted">
-                              #{row.listingId} · {row.vendorName} · wants {row.wantedQuantity ?? row.quantity} {row.unit}{#if !row.funded}{" "}· (unfunded){:else if (row.wantedQuantity ?? 0) > row.quantity}, buys {row.quantity} {row.unit} now{/if}
+                              #{row.listingId} · {row.vendorName} · wants {amount(row.wantedQuantity ?? row.quantity, row.unit)}{#if !row.funded}{" "}· (unfunded){:else if (row.wantedQuantity ?? 0) > row.quantity}, buys {amount(row.quantity, row.unit)} now{/if}
                             </span>
                             {#if ownedQty > 0 && bidPreview.label}
                               <div class="lmeta-badges">
@@ -4564,7 +4606,7 @@
                             type="button"
                             class="sellbtn"
                             disabled={sellBlock !== null || app.tacsim.batch.out}
-                            title={sellBlock ?? (bidPreview.grossMinor > 0 ? `Sell ${qty} ${row.unit} for +${formatMinorCredits(bidPreview.grossMinor)}${activeSellFromVaultId ? ` from locker #${activeSellFromVaultId}` : ""}` : undefined)}
+                            title={sellBlock ?? (bidPreview.grossMinor > 0 ? `Sell ${amount(qty, row.unit)} for +${formatMinorCredits(bidPreview.grossMinor)}${activeSellFromVaultId ? ` from locker #${activeSellFromVaultId}` : ""}` : undefined)}
                             onclick={() => app.tacsim.sellListing(row, qty, false, activeSellFromVaultId)}
                           >
                             {!row.funded ? "Unfunded" : sellBlock ? (activeSellFromVaultId ? "Hold Only" : "No Ship Here") : activeSellFromVaultId ? `Sell ${qty} (Locker)` : `Sell ${qty}`}
@@ -4622,9 +4664,10 @@
                 <div class="hold-rows">
                   {#each allStowedItems as item (`${item.isSupply ? "s" : "c"}-${item.good}`)}
                     {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
-                    {@const localBid = findLocalFundedBidForItem(item)}
-                    {@const bestRemote = getBestBulletinBid(trade, item.good, true, item.qty)}
-                    {@const localSellQty = localBid && holdSellsHere ? Math.min(sellableUnits(item), localBid.quantity) : 0}
+                    {@const sale = saleHere(item)}
+                    {@const localBid = sale?.bid ?? null}
+                    {@const bestPort = item.bidHere ? null : getBestBulletinBid(trade, item.good, false, item.qty)}
+                    {@const localSellQty = sale?.qty ?? 0}
                     {@const localBidPreview = localBid && localSellQty > 0 ? computeBidProfitPreview(localBid, localSellQty, st) : null}
                     <div class="hold-row">
                       <div class="hold-row-top">
@@ -4632,7 +4675,7 @@
                         <div class="hold-row-meta">
                           <strong>{item.label}</strong>
                           <span class="muted">
-                            {item.qty} {item.unit} · {formatMassKg(item.massKg)}{#if (item.volumeL ?? 0) > 0}{" "}· {formatVolumeL(item.volumeL ?? 0)}{/if}
+                            {amount(item.qty, item.unit)} · {formatMassKg(item.massKg)}{#if (item.volumeL ?? 0) > 0}{" "}· {formatVolumeL(item.volumeL ?? 0)}{/if}
                           </span>
                           {#if item.costSource === "mined"}
                             <span class="hold-cost-line mined">Mined (0.00cr basis)</span>
@@ -4648,9 +4691,11 @@
                               Local sell: {localBidPreview.label}
                             </span>
                           {/if}
-                          {#if bestRemote && bestRemote.bestBidText}
+                          {#if item.bidHere}
+                            <span class="hold-bid-hint">{sellsHere(item.bidHere.priceText, item.unit)}</span>
+                          {:else if bestPort && bestPort.bestBidText}
                             <span class="hold-bid-hint">
-                              Best port bid: {bestRemote.portName} {bestRemote.bestBidText}
+                              Best port bid: {bestPort.portName} {bestPort.bestBidText}
                             </span>
                           {/if}
                         </div>
@@ -4692,7 +4737,7 @@
             </aside>
           </div>
 
-          {#if trade.hasMore && trade.nextAfterId !== null}
+          {#if trade.hasMore && !readsBoard}
             <div class="foot-row">
               <button
                 type="button"
@@ -5609,9 +5654,7 @@
                     <button
                       type="button"
                       class="qbtn-gold"
-                      onclick={() => {
-                        tradeSubView = "book";
-                      }}
+                      onclick={() => openTrade()}
                     >
                       Clear Hold at Exchange
                     </button>
@@ -6788,7 +6831,7 @@
                     <button type="button" class="ghost sm" onclick={showLocker}>
                       Check Locker
                     </button>
-                    {#if liveLockerEconomics.openLockerCommand}
+                    {#if liveLockerEconomics.openLockerCommand && !st.staysAboard}
                       <button type="button" class="buybtn sm" onclick={openLocker}>
                         Open Locker
                       </button>
@@ -11680,7 +11723,7 @@
                   class:selected={activeInventoryItem?.good === seg.lot.good}
                   data-tone={seg.badge.tone}
                   style="width: {seg.widthPct}%"
-                  title={`${seg.lot.label}: ${seg.lot.qty} ${seg.lot.unit} (${formatMassKg(seg.lot.massKg)})`}
+                  title={`${seg.lot.label}: ${amount(seg.lot.qty, seg.lot.unit)} (${formatMassKg(seg.lot.massKg)})`}
                   onclick={() => {
                     invCategory = "all";
                     selectedInvGood = seg.lot.good;
@@ -11857,7 +11900,7 @@
                       {q === "all" ? "All" : `${q}`}
                     </button>
                   {/each}
-                {:else if !lockerUnread}
+                {:else if !lockerUnread && !st.staysAboard}
                   <button
                     type="button"
                     class="buybtn"
@@ -11868,6 +11911,9 @@
                 {/if}
               </div>
             </div>
+            {#if st.staysAboard}
+              <div class="locker-charter-note" role="status">{st.staysAboard}</div>
+            {/if}
             {#if lk?.open}
               {#if lkVal.totalEstValueMinor > 0 || lkVal.hasArrears || lkBulk.weeklyRentMinor > 0}
                 <div
@@ -11905,7 +11951,7 @@
                   {/if}
                 </div>
               {/if}
-              {#if st.charterLocked}
+              {#if st.charterLocked && !st.staysAboard}
                 <div class="locker-charter-note" role="status">
                   Chartered hull cargo must be sold from your hold (buy out your hull to stash cargo into a port locker; loading from locker into hold is always allowed).
                 </div>
@@ -11914,7 +11960,7 @@
                 <div class="locker-pane" aria-label="ship hold transfer list">
                   <div class="locker-pane-head">
                     <h4>Ship Hold ({filteredHoldItems.length} {filteredHoldItems.length === 1 ? "lot" : "lots"})</h4>
-                    {#if filteredHoldItems.length > 0}
+                    {#if filteredHoldItems.length > 0 && !st.staysAboard}
                       <button
                         type="button"
                         class="buybtn sm locker-bulk-btn"
@@ -11949,8 +11995,12 @@
                       <div class="locker-row">
                         <div class="locker-row-meta">
                           <strong>{item.label}</strong>
-                          <span class="muted">{item.qty} {item.unit} ({(item.massKg / 1000).toFixed(1)} t)</span>
+                          <span class="muted">{amount(item.qty, item.unit)} ({(item.massKg / 1000).toFixed(1)} t)</span>
+                          {#if item.bidHere}<span class="hold-bid-hint">{sellsHere(item.bidHere.priceText, item.unit)}</span>{/if}
                         </div>
+                        {#if st.staysAboard}
+                          {@render sellHereButton(item)}
+                        {:else}
                         <button
                           type="button"
                           class="buybtn sm"
@@ -11969,6 +12019,7 @@
                         >
                           Store {moveQty} →
                         </button>
+                        {/if}
                       </div>
                     {/each}
                   {/if}
@@ -12010,7 +12061,7 @@
                         <div class="locker-row-meta">
                           <strong>{item.label}</strong>
                           <span class="muted">
-                            {item.qty} {item.unit} ({(item.massKg / 1000).toFixed(1)} t){#if lotVal && lotVal.estValueMinor > 0}{" "}· ~{formatMinorCredits(lotVal.estValueMinor)}{#if lotVal.bestPortName}{" "}@ {lotVal.bestPortName}{/if}{/if}
+                            {amount(item.qty, item.unit)} ({(item.massKg / 1000).toFixed(1)} t){#if lotVal && lotVal.estValueMinor > 0}{" "}· ~{formatMinorCredits(lotVal.estValueMinor)}{#if lotVal.bestPortName}{" "}@ {lotVal.bestPortName}{/if}{/if}
                           </span>
                         </div>
                         <div class="act-row">
@@ -12051,8 +12102,13 @@
               </div>
             {:else if !lockerUnread}
               <p class="muted sailing-empty-hint">
-                Open a port locker here to store cargo off-ship, stage materials for Works/Shipyard orders, or receive goods when undocked.
+                Open a port locker here to {st.staysAboard ? "" : "store cargo off-ship, "}stage materials for Works/Shipyard orders, or receive goods when undocked.
               </p>
+              {#if st.staysAboard}
+                <div class="act-row">
+                  <button type="button" class="ghost sm" onclick={openLocker}>Open Port Locker</button>
+                </div>
+              {/if}
             {/if}
           </section>
         {:else}
@@ -12196,6 +12252,7 @@
                 {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
                 {@const isSelected = activeInventoryItem?.good === item.good}
                 {@const bestBid = getBestBulletinBid(trade, item.good, false, item.qty)}
+                <div class="inv-row">
                 <button
                   type="button"
                   class="inv-card"
@@ -12206,7 +12263,7 @@
                   <div class="inv-card-body">
                     <div class="inv-card-top">
                       <strong>{item.label}</strong>
-                      <span class="inv-qty-pill">{item.qty} {item.unit}</span>
+                      <span class="inv-qty-pill">{amount(item.qty, item.unit)}</span>
                     </div>
                     <div class="inv-card-sub">
                       <span>{formatMassKg(item.massKg)} · {formatVolumeL(item.volumeL ?? 0)}</span>
@@ -12218,7 +12275,9 @@
                         <span class="inv-paid-tag">Cost unknown</span>
                       {/if}
                     </div>
-                    {#if bestBid && bestBid.bestBidMinor !== null}
+                    {#if item.bidHere}
+                      <div class="inv-card-offer">{sellsHere(item.bidHere.priceText, item.unit)}</div>
+                    {:else if bestBid && bestBid.bestBidMinor !== null}
                       {@const unitCostMinor = cargoLineUnitCostMinor(item)}
                       {@const unitDelta = unitCostMinor !== null ? bestBid.bestBidMinor - unitCostMinor : null}
                       <div class="inv-card-offer">
@@ -12232,6 +12291,8 @@
                     {/if}
                   </div>
                 </button>
+                {#if item.bidHere}{@render sellHereButton(item)}{/if}
+                </div>
               {/each}
             {/if}
           </section>
@@ -12248,7 +12309,7 @@
                 <div>
                   <h3>{item.label}</h3>
                   <div class="muted">
-                    <code>{item.good}</code> · {item.qty} {item.unit} stowed
+                    {amount(item.qty, item.unit)} stowed
                     {#if item.category}· {item.category}{/if}
                   </div>
                   {#if item.note}
@@ -12262,7 +12323,7 @@
                   <span class="inv-metric-k">Weight &amp; Space</span>
                   <strong>{formatMassKg(item.massKg)} · {formatVolumeL(item.volumeL ?? 0)}</strong>
                   <span class="muted">
-                    Per {item.unit}: {formatMassKg(item.unitMassKg ?? 0)} · {formatVolumeL(item.unitVolumeL ?? 0)}
+                    Per {unitName(item.unit)}: {formatMassKg(item.unitMassKg ?? 0)} · {formatVolumeL(item.unitVolumeL ?? 0)}
                   </span>
                   <span class="inv-share-line">{computeItemCapacityShare(item)}</span>
                 </div>
@@ -12271,7 +12332,7 @@
                   <span class="inv-metric-k">Acquisition Cost Basis</span>
                   {#if itemUnitCostMinor !== null && item.avgCostMinor !== null && item.avgCostMinor !== undefined}
                     <strong>
-                      {item.avgCostText ?? formatMinorCredits(item.avgCostMinor)} / {item.unit}
+                      {item.avgCostText ?? formatMinorCredits(item.avgCostMinor)} / {unitName(item.unit)}
                     </strong>
                     <span class="muted">
                       Total paid: {item.totalCostText ?? formatMinorCredits(item.totalCostMinor ?? item.avgCostMinor * item.qty)}
@@ -12281,7 +12342,7 @@
                     <strong>Cost unknown</strong>
                     <span class="muted">
                       {#if item.referenceMinor && item.referenceMinor > 0}
-                        Catalog ref: {formatMinorCredits(item.referenceMinor)}/{item.unit}
+                        Catalog ref: {formatMinorCredits(item.referenceMinor)}/{unitName(item.unit)}
                       {:else}
                         No purchase record on ledger
                       {/if}
@@ -14102,6 +14163,15 @@
     border-radius: 6px;
   }
 
+  .inv-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .inv-row > .inv-card {
+    flex: 1;
+    min-width: 0;
+  }
   .inv-card {
     display: flex;
     align-items: flex-start;

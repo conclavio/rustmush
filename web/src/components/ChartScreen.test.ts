@@ -411,7 +411,7 @@ describe("ChartScreen quest destination guidance", () => {
 
     const r1 = render(ChartScreen, { props: { app } });
     const pfMissing = await screen.findByLabelText("chart sailing preflight");
-    expect(pfMissing.textContent).toContain("[CARGO MISSING]");
+    expect(pfMissing.textContent).toContain("[CARGO MISSING] ✗ metals 0/5 · Fuel");
     expect(pfMissing.textContent).toContain("✗ metals 0/5");
     r1.unmount();
 

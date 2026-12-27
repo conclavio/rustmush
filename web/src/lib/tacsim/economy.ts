@@ -67,6 +67,7 @@ import {
   resolveCanonicalVenuePortId,
   resolveGoodReferencePriceMinor,
   sellableUnits,
+  shipDockedHere,
   venueNamed,
   type PricedUnits,
 } from "./tradePlans";
@@ -1663,14 +1664,6 @@ function collectStowedQuantities(trade: TradeAnalyzerSnapshotLike | null | undef
 export function shipUnitKey(trade: Pick<TradeAnalyzerSnapshotLike, "hullUnit" | "hullClass"> | null | undefined): string {
   const unit = (trade?.hullUnit ?? "").trim().toLowerCase();
   return unit ? unit.slice(unit.lastIndexOf(".") + 1) : (trade?.hullClass ?? "").trim().toLowerCase().replace(/-/g, "_");
-}
-
-/** Whether the feed's ship is docked at this port, so that a sale or a delivery takes from its hold. */
-export function shipDockedHere(trade: TradeAnalyzerSnapshotLike | null | undefined): boolean {
-  return (
-    Boolean(trade?.hullDocked) &&
-    resolveCanonicalVenuePortId(trade?.hullPort) === resolveCanonicalVenuePortId(trade?.venueId)
-  );
 }
 
 /** The player's credits, or null while the server has sent no balance. Zero is a balance. */

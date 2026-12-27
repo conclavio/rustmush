@@ -2659,12 +2659,13 @@ impl QuestsSnapshot {
 
     /// Live per-checkpoint stowage/refit badge for an unchecked checkpoint row in the
     /// HUD Quest Tracker and F11 Quest Overlay (Steps 2, 3, 4, 5, 6, 7).
-    /// Returns `(badge_text, color, is_ready)`.
+    /// Returns `(badge_text, color)`. It is what the client sees aboard, so it never has the green of a step
+    /// that the server has recorded.
     #[must_use]
     pub fn checkpoint_live_badge(
         cp: &QuestCheckpoint,
         st: &QuestStowageTelemetry,
-    ) -> Option<(String, Color, bool)> {
+    ) -> Option<(String, Color)> {
         if cp.checked || cp.live_ready {
             return None;
         }
@@ -2672,9 +2673,9 @@ impl QuestsSnapshot {
         if kind == StepKind::Refit {
             let cargo_empty = st.cargo_kg <= 0 && !st.cargo_lots.iter().any(|(_, _, q)| *q > 0);
             return if cargo_empty {
-                Some(("[HOLD CLEAR]".to_string(), Color::Green, true))
+                Some(("[HOLD CLEAR]".to_string(), Color::Yellow))
             } else {
-                Some(("[CLEAR HOLD]".to_string(), Color::Red, false))
+                Some(("[CLEAR HOLD]".to_string(), Color::Red))
             };
         }
 
@@ -2706,7 +2707,7 @@ impl QuestsSnapshot {
                 .or_else(|| extract_leading_positive_i64(&cp.instructions))
                 .unwrap_or(1)
                 .max(1);
-            return (have >= target).then(|| ("[STOWED]".to_string(), Color::Green, true));
+            return (have >= target).then(|| ("[STOWED]".to_string(), Color::Yellow));
         }
 
         let single = Self {
@@ -2739,9 +2740,9 @@ impl QuestsSnapshot {
             } else {
                 "[STOWED]"
             };
-            Some((lbl.to_string(), Color::Green, true))
+            Some((lbl.to_string(), Color::Yellow))
         } else if have > 0 {
-            Some((format!("[{have}/{target}{unit}]"), Color::Yellow, false))
+            Some((format!("[{have}/{target}{unit}]"), Color::Yellow))
         } else {
             None
         }
@@ -3706,25 +3707,7 @@ pub fn render_quest_tracker_lines_full(
             )));
         }
         for cp in &q.checkpoints {
-            let live_badge = stowage.and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st));
-            let (mark, style) = if cp.checked {
-                ("[x] ", Style::default().fg(Color::Green))
-            } else if cp.live_ready || live_badge.as_ref().is_some_and(|(_, _, ready)| *ready) {
-                ("[*] ", Style::default().fg(Color::Yellow))
-            } else {
-                ("[ ] ", Style::default())
-            };
-            let mut spans = vec![
-                Span::styled(mark, style),
-                Span::styled(cp.title.clone(), style),
-            ];
-            if let Some((badge, col, _)) = live_badge {
-                spans.push(Span::styled(
-                    format!(" {badge}"),
-                    Style::default().fg(col).add_modifier(Modifier::BOLD),
-                ));
-            }
-            lines.push(Line::from(spans));
+            lines.push(step_line(cp, stowage));
         }
         if let Some((hold_txt, hold_ready)) = hold_info {
             let style = hold_readiness_style(&hold_txt, hold_ready);
@@ -4011,6 +3994,29 @@ fn departure_check(
         &desk,
     );
     (line, stocked)
+}
+
+/// A step of a quest: only what the server has recorded marks it, and the badge says what is aboard for it.
+fn step_line(cp: &QuestCheckpoint, stowage: Option<&QuestStowageTelemetry>) -> Line<'static> {
+    let live_badge = stowage.and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st));
+    let (mark, style) = if cp.checked {
+        ("[x] ", Style::default().fg(Color::Green))
+    } else if cp.live_ready {
+        ("[*] ", Style::default().fg(Color::Yellow))
+    } else {
+        ("[ ] ", Style::default())
+    };
+    let mut spans = vec![
+        Span::styled(mark, style),
+        Span::styled(cp.title.clone(), style),
+    ];
+    if let Some((badge, col)) = live_badge {
+        spans.push(Span::styled(
+            format!(" {badge}"),
+            Style::default().fg(col).add_modifier(Modifier::BOLD),
+        ));
+    }
+    Line::from(spans)
 }
 
 fn hold_readiness_style(hold_txt: &str, ready: bool) -> Style {
@@ -4648,28 +4654,7 @@ pub fn render_quest_overlay_full(
                         .add_modifier(Modifier::BOLD),
                 )));
                 for cp in &q.checkpoints {
-                    let live_badge =
-                        stowage.and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st));
-                    let (mark, style) = if cp.checked {
-                        ("[x] ", Style::default().fg(Color::Green))
-                    } else if cp.live_ready
-                        || live_badge.as_ref().is_some_and(|(_, _, ready)| *ready)
-                    {
-                        ("[*] ", Style::default().fg(Color::Yellow))
-                    } else {
-                        ("[ ] ", Style::default())
-                    };
-                    let mut spans = vec![
-                        Span::styled(mark, style),
-                        Span::styled(cp.title.clone(), style),
-                    ];
-                    if let Some((badge, col, _)) = live_badge {
-                        spans.push(Span::styled(
-                            format!(" {badge}"),
-                            Style::default().fg(col).add_modifier(Modifier::BOLD),
-                        ));
-                    }
-                    detail_lines.push(Line::from(spans));
+                    detail_lines.push(step_line(cp, stowage));
                     if let Some(done_text) = &cp.detail_text {
                         detail_lines.push(Line::from(Span::styled(
                             format!("    {done_text}"),
@@ -8294,13 +8279,27 @@ mod tests {
             .map(|l| l.to_string())
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(tracker_txt.contains("[STOWED]"), "{tracker_txt}");
+        // The server has not recorded the step, so it has neither the mark nor the green of one that is done.
+        assert!(
+            tracker_txt.contains("[ ] Buy 10 provisions [STOWED]"),
+            "{tracker_txt}"
+        );
+        let steps = tracker_lines.iter().filter(|line| {
+            let text = line.to_string();
+            text.contains("Buy 10 provisions") || text.contains("Buy 5t propellant")
+        });
+        for span in steps.flat_map(|line| &line.spans) {
+            assert_ne!(span.style.fg, Some(Color::Green), "{span:?}");
+        }
         assert!(tracker_txt.contains("[2/5t]"), "{tracker_txt}");
 
         let mut st = QuestOverlayState::default();
         st.open_tab_index(QuestTab::Active, 0);
         let ov_step2 = render_overlay(&st, &snap, &stow_partial);
-        assert!(ov_step2.contains("[STOWED]"), "{ov_step2}");
+        assert!(
+            ov_step2.contains("[ ] Buy 10 provisions [STOWED]"),
+            "{ov_step2}"
+        );
         assert!(ov_step2.contains("[2/5t]"), "{ov_step2}");
 
         st.open_tab_index(QuestTab::Active, 1);

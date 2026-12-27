@@ -1,0 +1,79 @@
+// The words for a hold that is full (plan PT7): what sells here, why a purchase cannot work, and what stands in the way
+// of the purchase that a quest asks for. The terminal's twin is `tui/full_hold.rs`, and
+// `fixtures/full_hold_words.json` holds both to the same words.
+
+/** The best bid of this port that the player may sell a good of the hold into (`bid_here`). */
+export interface BidHere {
+  listingId: number;
+  unitPriceMinor: number;
+  priceText: string;
+  /** What the bid still takes. */
+  qty: number;
+  netUnitMinor?: number;
+}
+
+const PLURAL: Readonly<Record<string, string>> = { "crew-day": "crew-days", box: "boxes", canister: "canisters", round: "rounds" };
+
+/** The name of a unit, for one of it: `crew-day`. */
+export const unitName = (unit: string): string => unit.replaceAll("_", "-");
+
+/** `51 t` or `117 crew-days`. */
+export function amount(qty: number, unit: string): string {
+  const name = unitName(unit);
+  return `${qty} ${(qty !== 1 && PLURAL[name]) || name}`;
+}
+
+/** A good without the note behind its name: `metal ore` of `metal ore, run-of-mine`. */
+const shortName = (label: string): string => label.split(",")[0]!.trim();
+
+const shortBy = (minor: number): string =>
+  `Short ${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: minor % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 })} cr`;
+
+export const sellsHere = (priceText: string, unit: string): string => `Sells here: ${priceText}/${unitName(unit)}`;
+
+/** What a purchase takes, and what there is for it. Null is what nobody has said, and that holds up nothing. */
+export interface Purchase {
+  qty: number;
+  unit: string;
+  /** How many units still fit. */
+  room: number | null;
+  priceMinor: number | null;
+  creditsMinor: number | null;
+}
+
+const shortfall = ({ qty, priceMinor, creditsMinor }: Purchase): number =>
+  priceMinor === null || creditsMinor === null ? 0 : Math.max(0, qty * priceMinor - creditsMinor);
+
+/** Why a purchase cannot work, or null. */
+export function buyBlock(buy: Purchase): string | null {
+  if (buy.room !== null && buy.qty > buy.room) return `Room for ${amount(buy.room, buy.unit)}`;
+  const short = shortfall(buy);
+  return short > 0 ? shortBy(short) : null;
+}
+
+/** A row of the hold, as far as these words go. */
+export interface HeldRow {
+  label: string;
+  unit: string;
+  qty: number;
+  massKg: number;
+  bidHere?: Pick<BidHere, "qty" | "priceText"> | null;
+}
+
+/** What stands in the way of `buy.qty` more of what a quest asks for, or null. */
+export function inTheWay(buy: Purchase, hold: readonly HeldRow[]): string | null {
+  if (buy.qty <= 0) return null;
+  const said: string[] = [];
+  if (buy.room !== null && buy.qty > buy.room) {
+    said.push(`No room: ${amount(buy.qty, buy.unit)} more to buy, ${amount(buy.room, buy.unit)} free.`);
+  }
+  const short = shortfall(buy);
+  if (short > 0) said.push(`${shortBy(short)}.`);
+  if (said.length === 0) return null;
+  const [first] = hold.filter((row) => row.bidHere).sort((a, b) => b.massKg - a.massKg);
+  if (first?.bidHere) {
+    const { qty, priceText } = first.bidHere;
+    said.push(`Sell ${amount(Math.min(first.qty, qty), first.unit)} of ${shortName(first.label)} here first (${priceText}/${unitName(first.unit)}).`);
+  }
+  return said.join(" ");
+}

@@ -738,7 +738,8 @@
     if (!helmPreflight) return "";
     const parts = [helmPreflight.tag, helmPreflight.supplies];
     if (helmPreflight.cargoRequired) {
-      parts.push(`${helmPreflight.cargoLabel} ${helmPreflight.cargoQty}/${helmPreflight.cargoTarget}`);
+      // What is missing comes right behind the tag that says so.
+      parts.splice(helmPreflight.cargoOk ? 2 : 1, 0, `${helmPreflight.cargoLabel} ${helmPreflight.cargoQty}/${helmPreflight.cargoTarget}`);
     }
     if (helmOriginRestock) {
       parts.push(`Restock ${helmOriginRestock.commoditySlug} at ${helmOriginRestock.roomName} (+ship/leave)`);
