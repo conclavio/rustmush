@@ -1,5 +1,8 @@
 using NUnit.Framework;
+using TacSim.Core;
+using TacSim.Net;
 using TacSim.UI;
+using TacSimShot.App;
 using TacSimShot.Memory;
 using TacSimShot.Models;
 using TacSimShot.Naming;
@@ -52,6 +55,72 @@ public sealed class MemoryWalkTests
         Assert.That(reader.ReadInt32Field(options, density), Is.Null);
         Assert.That(reader.MissingFields, Is.EqualTo(new[] { $"TacSimDisplayOptions.{density}" }));
         Assert.That(reader.ReadStaticInt32Field(options, density), Is.EqualTo(2));
+    }
+
+    private static PortFeedStore.Slot Slot(string feed, string section, PortSectionView view, int shown = 1, string queryParams = "{}") =>
+        new() { Feed = feed, Section = section, View = view, Shown = shown, Params = JsonNode.Parse(queryParams) };
+
+    [Test]
+    public void ThePortFeeds_AreReadWithTheirStateAndOneHeaderForEachAnswer()
+    {
+        var frame = JsonNode.Parse("""{"now_utc":5,"port":{"venue":"ceres"},"balance_minor":900,"ship":{"tank_kg":7},"locker":null,"listings":[{"id":1}]}""");
+        var ws = new MushWsClient();
+        ws._panelFeeds["tacsim.quests"] = JsonNode.Parse("""{"active":[]}""");
+        ws.PortFeeds._slots.AddRange(
+        [
+            Slot("port.jobs", "board", new PortSectionView { State = PortSectionState.Refused, Trouble = "Not here." }, shown: 0),
+            Slot("port.trade", "ship", new PortSectionView { State = PortSectionState.Data, Data = frame["ship"], Frame = frame }),
+            Slot("port.trade", "listings", new PortSectionView { State = PortSectionState.Data, Data = frame["listings"], Frame = frame, Old = true }, queryParams: """{"good":"metals"}"""),
+            Slot("port.trade", "locker", new PortSectionView { State = PortSectionState.NotHere }),
+            Slot("scenes", "", new PortSectionView { State = PortSectionState.Data, Data = frame, Frame = frame })
+        ]);
+
+        var result = Read(new FakeMonoHeap(), ws: ws);
+        var panels = result.Panels!;
+        Assert.That(panels.PortFeeds.Select(p => $"{p.Key} {p.State} {p.Shown}"), Is.EqualTo(new[]
+        {
+            "port.trade/ship Data 1", "port.trade/listings Data 1", "port.trade/locker NotHere 1", "scenes Data 1", "port.jobs/board Refused 0"
+        }));
+        Assert.That(panels.PortFeeds[0].Data!.ToJsonString(), Is.EqualTo("""{"tank_kg":7}"""));
+        Assert.That(panels.PortFeeds[0].Params, Is.Null);
+        Assert.That(panels.PortFeeds[1].Old, Is.True);
+        Assert.That(panels.PortFeeds[1].Params!.ToJsonString(), Is.EqualTo("""{"good":"metals"}"""));
+        Assert.That(panels.PortFeeds[1].Answer, Is.EqualTo(panels.PortFeeds[0].Answer));
+        Assert.That(panels.PortFeeds[4].Trouble, Is.EqualTo("Not here."));
+        Assert.That(panels.PortFeedAnswers, Has.Count.EqualTo(1));
+        Assert.That(panels.PortFeedAnswers[panels.PortFeeds[0].Answer!]!.ToJsonString(),
+            Is.EqualTo("""{"now_utc":5,"port":{"venue":"ceres"},"balance_minor":900}"""));
+        Assert.That(panels.FeedKeys(), Is.EqualTo(new[] { "port.trade/listings", "port.trade/ship", "scenes", "tacsim.quests" }));
+    }
+
+    [Test]
+    public void TheInspector_ListsThePortFeedsAndTakesAnOldCapture()
+    {
+        var panels = new PanelsChunk
+        {
+            PortFeeds =
+            [
+                new PortFeedSnapshot { Feed = "port.trade", Section = "ship", Shown = 1, State = "Data", Old = true, Data = 1 },
+                new PortFeedSnapshot { Feed = "scenes", State = "Loading", Params = System.Text.Json.Nodes.JsonNode.Parse("""{"id":3}""") }
+            ]
+        };
+        string json = System.Text.Json.JsonSerializer.Serialize(panels, TacSimJsonOptions.Compact);
+        Assert.That(MetadataInspectorControl.PortFeedRows(System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject()).Select(r => r.Label),
+            Is.EqualTo(new[] { "port.trade/ship (Data, old, shown)", """scenes {"id":3} (Loading)""" }));
+        Assert.That(MetadataInspectorControl.PortFeedRows([]), Is.Empty);
+    }
+
+    [Test]
+    public void TooManySections_AreCutWithAWarningAndTheShownOnesStay()
+    {
+        var ws = new MushWsClient();
+        var view = new PortSectionView { State = PortSectionState.NotHere };
+        for (int i = 0; i < TacSimStateExtractor.MaxPortFeedSlots; i++) ws.PortFeeds._slots.Add(Slot("port.trade", $"s{i}", view, shown: 0));
+        ws.PortFeeds._slots.Add(Slot("port.trade", "ship", view));
+        var result = Read(new FakeMonoHeap(), ws: ws);
+        Assert.That(result.Panels!.PortFeeds, Has.Count.EqualTo(TacSimStateExtractor.MaxPortFeedSlots));
+        Assert.That(result.Panels.PortFeeds[0].Section, Is.EqualTo("ship"));
+        Assert.That(result.Warnings, Has.Some.EqualTo("Only 256 of 257 sections of the port feeds were read."));
     }
 
     private sealed class Lot

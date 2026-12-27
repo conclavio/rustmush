@@ -44,9 +44,16 @@ public static partial class TacSimStateExtractor
     internal static readonly string[] DisplayModeNames = ["Windowed", "BorderlessFullscreen", "ExclusiveFullscreen"];
     internal static readonly string[] HudDensityNames = ["Standard", "Compact", "Cinematic"];
 
+    internal static readonly string[] PortSectionStateNames = ["Loading", "NoAnswer", "Refused", "NotHere", "Data"];
+
+    /// <summary>A long session holds many sections: one for each good whose prices were looked at, for example.</summary>
+    internal const int MaxPortFeedSlots = 256;
+    private const int MaxPanelFeeds = 512;
+
+    // The store of the port feeds and the whole answers are in PanelsChunk.PortFeeds.
     private static readonly HashSet<string> TradeStateSkipFields = new(StringComparer.Ordinal)
     {
-        "GoodsCatalog", "<GoodsCatalog>k__BackingField"
+        "GoodsCatalog", "<GoodsCatalog>k__BackingField", "_feedStore", "_store", "<Feeds>k__BackingField", "Frame"
     };
 
     [GeneratedRegex("<[^>]+>")]
@@ -535,7 +542,10 @@ public static partial class TacSimStateExtractor
             ulong activeChar = reader.ReadObjectFieldPtr(wsInst, "<ActiveCharacter>k__BackingField");
             ulong activeAuth = reader.ReadObjectFieldPtr(wsInst, "_activeAuth");
 
-            var panelFeedsMap = reader.ReadStringPtrDictionary(reader.ReadObjectFieldPtr(wsInst, "_panelFeeds"), 128);
+            ulong panelFeeds = reader.ReadObjectFieldPtr(wsInst, "_panelFeeds");
+            var panelFeedsMap = reader.ReadStringPtrDictionary(panelFeeds, MaxPanelFeeds);
+            if (reader.CountEntries(panelFeeds) > panelFeedsMap.Count)
+                warnings.Add($"Only {panelFeedsMap.Count} of {reader.CountEntries(panelFeeds)} panel feeds were read.");
             var advertised = reader.ReadStringHashSet(reader.ReadObjectFieldPtr(wsInst, "_advertisedPanels"), 256);
             advertised.Sort(StringComparer.Ordinal);
             panels.AdvertisedPanels = advertised;
@@ -551,6 +561,8 @@ public static partial class TacSimStateExtractor
                     warnings.Add($"Failed reading panelFeed '{kv.Key}': {ex.Message}");
                 }
             }
+
+            ReadPortFeeds(reader, wsInst, panels, warnings);
 
             panels.Connection = new ConnectionSnapshot
             {
@@ -591,6 +603,62 @@ public static partial class TacSimStateExtractor
         }
 
         return panels;
+    }
+
+    /// <summary>
+    /// The sections of the port feeds. The client hands the answer to such a request to its PortFeedStore, and never
+    /// puts it into _panelFeeds.
+    /// </summary>
+    private static void ReadPortFeeds(MonoMemoryReader reader, ulong wsInst, PanelsChunk panels, List<string> warnings)
+    {
+        ulong store = reader.ReadObjectFieldPtr(wsInst, "<PortFeeds>k__BackingField");
+        var rows = reader.ReadObjectPtrList(reader.ReadObjectFieldPtr(store, "_slots"))
+            .Select(slot => (Slot: slot, Row: new PortFeedSnapshot
+            {
+                Feed = reader.ReadStringField(slot, "Feed") ?? string.Empty,
+                Section = NullIfBlank(reader.ReadStringField(slot, "Section")),
+                Shown = reader.ReadInt32Field(slot, "Shown") ?? 0
+            }))
+            .OrderByDescending(row => row.Row.Shown > 0)
+            .ToList();
+        if (rows.Count > MaxPortFeedSlots)
+        {
+            warnings.Add($"Only {MaxPortFeedSlots} of {rows.Count} sections of the port feeds were read.");
+            rows.RemoveRange(MaxPortFeedSlots, rows.Count - MaxPortFeedSlots);
+        }
+
+        // An answer holds the data of all the sections that were asked for at once. Its header is written once, without them.
+        var sections = rows.ToLookup(row => row.Row.Feed, row => row.Row.Section ?? string.Empty);
+        var answers = new Dictionary<ulong, string>();
+        foreach (var (slot, row) in rows)
+        {
+            try
+            {
+                if (reader.ReadTacSimJsonNode(reader.ReadObjectFieldPtr(slot, "Params")) is JsonObject { Count: > 0 } queryParams)
+                    row.Params = queryParams;
+                ulong view = reader.ReadObjectFieldPtr(slot, "View");
+                row.State = EnumName(PortSectionStateNames, reader.ReadInt32Field(view, "State"));
+                row.Old = reader.ReadBoolField(view, "Old") ?? false;
+                row.Trouble = NullIfBlank(reader.ReadStringField(view, "Trouble"));
+                ulong data = reader.ReadObjectFieldPtr(view, "Data");
+                row.Data = reader.ReadTacSimJsonNode(data);
+                ulong frame = reader.ReadObjectFieldPtr(view, "Frame");
+                if (MonoMemoryReader.IsValidPtr(frame) && frame != data)
+                {
+                    if (!answers.TryGetValue(frame, out string? key))
+                    {
+                        answers[frame] = key = $"{row.Feed}#{answers.Count + 1}";
+                        panels.PortFeedAnswers[key] = reader.ReadTacSimJsonNode(frame, skipKeys: sections[row.Feed].ToHashSet());
+                    }
+                    row.Answer = key;
+                }
+            }
+            catch (Exception ex)
+            {
+                warnings.Add($"Failed reading port feed '{row.Key}': {ex.Message}");
+            }
+            panels.PortFeeds.Add(row);
+        }
     }
 
     private static bool IsButtonGameObjectActive(MonoMemoryReader reader, ulong ownerPtr, string buttonFieldName)

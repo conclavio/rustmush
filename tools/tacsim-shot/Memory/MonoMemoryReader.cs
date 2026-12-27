@@ -760,6 +760,21 @@ public sealed class MonoMemoryReader : IDisposable
         return result;
     }
 
+    /// <summary>The addresses of the elements of a List of objects.</summary>
+    public List<ulong> ReadObjectPtrList(ulong listObjPtr)
+    {
+        var result = new List<ulong>();
+        ulong arr = ReadObjectFieldPtr(listObjPtr, "_items");
+        if (!IsValidPtr(arr)) return result;
+        int n = Math.Min(ReadInt32Field(listObjPtr, "_size") ?? 0, ReadI32(arr + (ulong)_off.ArrayLengthOffset));
+        for (int i = 0; i < n; i++)
+        {
+            ulong element = ReadU64(arr + (ulong)_off.ArrayDataOffset + (ulong)(i * 8));
+            if (IsValidPtr(element)) result.Add(element);
+        }
+        return result;
+    }
+
     public List<string> ReadStringHashSet(ulong hashSetPtr, int maxItems = 512)
     {
         var result = new List<string>();
@@ -836,7 +851,8 @@ public sealed class MonoMemoryReader : IDisposable
     /// <summary>
     /// Losslessly reconstructs a live TacSim.Core.JsonNode tree from target memory into System.Text.Json.Nodes.JsonNode.
     /// </summary>
-    public JsonNode? ReadTacSimJsonNode(ulong nodePtr, int depth = 0)
+    /// <param name="skipKeys">Keys of the outermost object that are not read.</param>
+    public JsonNode? ReadTacSimJsonNode(ulong nodePtr, int depth = 0, ICollection<string>? skipKeys = null)
     {
         if (!IsValidPtr(nodePtr)) return null;
         if (depth > MaxJsonDepth) return DepthMark();
@@ -903,11 +919,13 @@ public sealed class MonoMemoryReader : IDisposable
                     if (fields.TryGetValue("_objVal", out var fo))
                     {
                         ulong dictObj = ReadU64(nodePtr + fo.Offset);
-                        foreach (var kv in ReadStringPtrDictionary(dictObj, 4096))
+                        var entries = ReadStringPtrDictionary(dictObj, 4096);
+                        foreach (var kv in entries)
                         {
+                            if (skipKeys?.Contains(kv.Key) == true) continue;
                             obj[kv.Key] = ReadTacSimJsonNode(kv.Value, depth + 1);
                         }
-                        int left = CountEntries(dictObj) - obj.Count;
+                        int left = CountEntries(dictObj) - entries.Count;
                         if (left > 0) obj[MoreKey] = MoreMark(left);
                     }
                     return obj;

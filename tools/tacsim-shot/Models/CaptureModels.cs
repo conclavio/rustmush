@@ -161,9 +161,43 @@ public sealed class PanelsChunk
     public ConnectionSnapshot? Connection { get; set; }
     public List<string> AdvertisedPanels { get; set; } = new();
     public Dictionary<string, JsonNode?> PanelFeeds { get; set; } = new();
+    /// <summary>The sections of the port feeds that the client holds. The ones that a window shows come first.</summary>
+    public List<PortFeedSnapshot> PortFeeds { get; set; } = new();
+    /// <summary>The headers of the answers that the sections came in, by <see cref="PortFeedSnapshot.Answer"/>.</summary>
+    public Dictionary<string, JsonNode?> PortFeedAnswers { get; set; } = new();
     public JsonNode? RoomView { get; set; }
     public JsonNode? QuestsPanel { get; set; }
     public JsonNode? TradeAndShipState { get; set; }
+
+    /// <summary>The feeds with data in this capture: each panel feed, and `feed/section` of the port feeds.</summary>
+    public List<string> FeedKeys() =>
+        PanelFeeds.Keys
+            .Concat(PortFeeds.Where(p => p.Data != null).Select(p => p.Key))
+            .Distinct()
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .ToList();
+}
+
+/// <summary>One section of a port feed, as the client's PortFeedStore holds it.</summary>
+public sealed class PortFeedSnapshot
+{
+    public string Feed { get; set; } = string.Empty;
+    /// <summary>Null for a feed without sections: then the data is the whole answer.</summary>
+    public string? Section { get; set; }
+    public JsonNode? Params { get; set; }
+    /// <summary>How many windows show it.</summary>
+    public int Shown { get; set; }
+    /// <summary>Loading, NoAnswer, Refused, NotHere or Data.</summary>
+    public string? State { get; set; }
+    /// <summary>It may have changed since it was sent.</summary>
+    public bool Old { get; set; }
+    public string? Trouble { get; set; }
+    public JsonNode? Data { get; set; }
+    /// <summary>The key of the answer's header in <see cref="PanelsChunk.PortFeedAnswers"/>.</summary>
+    public string? Answer { get; set; }
+
+    [JsonIgnore]
+    public string Key => string.IsNullOrEmpty(Section) ? Feed : $"{Feed}/{Section}";
 }
 
 public sealed class ConnectionSnapshot

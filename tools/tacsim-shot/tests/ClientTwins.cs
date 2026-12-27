@@ -48,6 +48,43 @@ namespace TacSim.Core
     }
 }
 
+namespace TacSim.Net
+{
+    using TacSim.Core;
+
+    internal enum PortSectionState { Loading, NoAnswer, Refused, NotHere, Data }
+
+    internal sealed class PortSectionView
+    {
+        public PortSectionState State;
+        public JsonNode? Data;
+        public JsonNode? Frame;
+        public bool Old;
+        public string? Trouble;
+    }
+
+    internal sealed class PortFeedStore
+    {
+        internal sealed class Slot
+        {
+            public string? Feed;
+            public string? Section;
+            public JsonNode? Params;
+            public PortSectionView? View;
+            public int Shown;
+        }
+
+        public List<Slot> _slots = [];
+    }
+
+    internal sealed class MushWsClient
+    {
+        public PortFeedStore PortFeeds { get; } = new();
+        public Dictionary<string, JsonNode> _panelFeeds = [];
+        public ulong _lastSeq;
+    }
+}
+
 namespace TacSim.UI
 {
     using UnityEngine;

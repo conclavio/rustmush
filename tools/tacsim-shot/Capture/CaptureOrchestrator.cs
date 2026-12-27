@@ -69,7 +69,7 @@ public static class CaptureOrchestrator
             Chunks = chunkNames
         };
 
-        var panelFeedKeys = mem.Panels?.PanelFeeds.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList() ?? new List<string>();
+        var panelFeedKeys = mem.Panels?.FeedKeys() ?? new List<string>();
 
         var metaChunk = new MetaChunk
         {

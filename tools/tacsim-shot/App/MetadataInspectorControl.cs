@@ -447,6 +447,9 @@ public sealed class MetadataInspectorControl : UserControl
                 foreach (var kv in feeds.OrderBy(k => k.Key, StringComparer.Ordinal))
                     AddPanelNode($"feed:{kv.Key}", $"panelFeeds.{kv.Key}", kv.Value);
             }
+            foreach (var (label, row) in PortFeedRows(root))
+                AddPanelNode($"port:{label}", $"portFeeds.{label}", row);
+            AddPanelNode("portFeedAnswers", "portFeedAnswers (headers of the answers)", root["portFeedAnswers"]);
         }
         catch (Exception ex)
         {
@@ -454,6 +457,21 @@ public sealed class MetadataInspectorControl : UserControl
         }
 
         PopulatePanelList();
+    }
+
+    /// <summary>The sections of the port feeds, each with its parameters and what is known of it. An old capture has none.</summary>
+    internal static IEnumerable<(string Label, JsonNode Row)> PortFeedRows(JsonObject root)
+    {
+        foreach (var row in (root["portFeeds"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            string label = $"{row["feed"]}";
+            if (row["section"] is { } section) label += $"/{section}";
+            if (row["params"] is { } queryParams) label += $" {queryParams.ToJsonString(TacSimJsonOptions.Compact)}";
+            string known = $"{row["state"]}";
+            if (row["old"]?.GetValue<bool>() == true) known += ", old";
+            if (row["shown"]?.GetValue<int>() > 0) known += ", shown";
+            yield return ($"{label} ({known})", row);
+        }
     }
 
     private void AddPanelNode(string key, string label, JsonNode? node)
