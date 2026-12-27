@@ -219,6 +219,62 @@ namespace TacSim.Tests
             Assert.IsNull(Journal.GetTrackedActiveQuest());
         }
 
+        /// <summary>An optional quest that is done, beside the person who takes it.</summary>
+        private static string Ready => Quest(FirstReadings, "optional", string.Empty,
+            @",""turn_in_here"":true,""ready_to_finish"":true,""can_finish_now"":true,""finish_cmd"":""+quest/finish #331=readings""");
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AnOptionalQuestThatIsDone_CanBeTurnedInHereWhileTheTourWaits(bool offeredHere)
+        {
+            Trade.StandAshore();
+            ShipAt("stickney");
+            HasQuests(Ready, offeredHere ? Offer(Return, "guided") : string.Empty, Done(Metals));
+            Assert.IsNull(Journal.GetTrackedActiveQuest());
+            StringAssert.Contains("[?] Ready here: qureshi_first_readings", Journal.TrackerDetailSnapshot);
+            Hud.RefreshContextualQuickActions("room.p07_receiving", isSeatedAtHelm: false);
+            Assert.IsTrue(Bar.Contains("[?] Turn In: qureshi_first_readings"), string.Join("|", Bar));
+            Hud.OpenTradeAndSailingModal("STICKNEY", openSailingTab: false);
+            Assert.AreEqual("TURN IN (?)", Hud.ExchangeSailJumpLabelSnapshot);
+        }
+
+        [Test]
+        public void WhileTheTourWaits_TheBoardAsksForNothingThatAnOptionalQuestBuys()
+        {
+            string fittings = Quest("tacsim.quests.first_steps/quest.dov_fittings", "optional",
+                @"{""id"":""haul"",""title"":""Carry industrial parts"",""checked"":false,""live_ready"":false,
+                   ""objective"":{""kind"":""trade"",""origin"":""stickney"",""destination"":""ceres"",""commodity"":""industrial_parts"",""quantity"":1}}");
+            Trade.StandAshore();
+            ShipAt("stickney");
+            HasQuests(fittings, Offer(Return, "guided"), Done(Metals));
+            Assert.IsFalse(Journal.TryGetActiveTradeNeed(out _));
+            Hud.RefreshContextualQuickActions("room.p07_receiving", isSeatedAtHelm: false);
+            Assert.IsTrue(Bar.Contains("Visual Trade Board"), string.Join("|", Bar));
+
+            // The way to the tour's next person asks for no cargo.
+            Trade.StandAboard("#77", docked: true, settledPad: false, port: "ceres");
+            ShipAt("ceres");
+            HasQuests(fittings, completed: string.Join(",", new[] { "01_coop_enroll", "05_refit_prospector", "08_preflight", "06_surface_mining", "07_sell_mined_ore", "02_provisions_fuel", "03_metals_delivery" }
+                .Select(step => Done($"tacsim.quests.guided_onboarding/quest.guide_{step}"))));
+            Assert.IsTrue(Journal.TryGetSailingPreflightReadiness(Trade, out var readiness));
+            Assert.IsFalse(readiness.CargoRequired);
+
+            // Until the player picks that quest.
+            Journal.CycleTrackedQuest();
+            Assert.IsTrue(Journal.TryGetActiveTradeNeed(out _));
+        }
+
+        [Test]
+        public void AQuestThatIsAcceptedFromAnyWindow_IsTheOneThatThePlayerPicked()
+        {
+            string offer = Offer(FirstReadings, "optional");
+            HasQuests(available: offer, completed: Done(Metals));
+            // As ACCEPT NOW of a person's window and of the palette send it.
+            _coord.ExecutePlayerCommand($"+quest/accept #331={FirstReadings}");
+            HasQuests(Survey, completed: Done(Metals));
+            Assert.AreEqual(FirstReadings, Journal.GetTrackedActiveQuest()?.Key);
+        }
+
         [Test]
         public void OnALandingPad_TheQuestThatBroughtHerThereIsTracked()
         {

@@ -2233,8 +2233,7 @@ namespace TacSim.UI
         /// </summary>
         public MushActiveQuest FindSecondaryReadyTurnInQuest()
         {
-            if (LatestPanel == null || LatestPanel.Active == null || LatestPanel.Active.Count <= 1)
-                return null;
+            if (LatestPanel == null) return null;
             var tracked = GetTrackedActiveQuest();
             string trackedKey = tracked?.Key ?? string.Empty;
             for (int i = 0; i < LatestPanel.Active.Count; i++)
@@ -2269,7 +2268,9 @@ namespace TacSim.UI
 
             var ordered = new List<MushActiveQuest>(LatestPanel.Active.Count);
             var tracked = GetTrackedActiveQuest();
-            if (tracked != null) ordered.Add(tracked);
+            // The next step of the tour has no use for what an optional quest buys.
+            if (tracked == null) return result;
+            ordered.Add(tracked);
             for (int i = 0; i < LatestPanel.Active.Count; i++)
             {
                 if (LatestPanel.Active[i] != tracked)
@@ -3408,11 +3409,13 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// A command goes out. When it turns a quest in, from whichever window has the button, and the same person has another quest
-        /// after it, that offer opens by itself.
+        /// A command goes out, from whichever window has the button. The quest that it accepts is one that the player picked. When it
+        /// turns a quest in and the same person has another quest after it, that offer opens by itself.
         /// </summary>
         public void NoteSent(string command)
         {
+            var offer = LatestPanel?.Available.Find(available => available.AcceptCmd.Length > 0 && available.AcceptCmd == command);
+            if (offer != null) TrackByHand(offer.Key);
             var quest = LatestPanel?.Active.Find(active => active.FinishCmd.Length > 0 && active.FinishCmd == command);
             if (quest != null && quest.Key != _pendingChainCompletedQuestKey) ChainAfter(quest, quest.TurnInId);
         }
@@ -3460,7 +3463,6 @@ namespace TacSim.UI
             var offer = FindAvailableByKey(DialogQuestKey);
             if (offer != null && !string.IsNullOrEmpty(offer.AcceptCmd))
             {
-                TrackByHand(offer.Key);
                 _manualPinActive = false;
                 OnCommandRequested?.Invoke(offer.AcceptCmd);
                 CloseQuestDialog();
@@ -3578,6 +3580,15 @@ namespace TacSim.UI
             if (offers > 0) sb.Append($"<color=#FFDD44><b>[!] {offers} {(offers == 1 ? "offer" : "offers")} here</b></color>\n");
         }
 
+        /// <summary>The quests besides the tracked one that can be turned in to a person in this room.</summary>
+        private void AppendReadyHere(StringBuilder sb, MushActiveQuest tracked)
+        {
+            var ready = LatestPanel.Active.FindAll(quest => quest != tracked && quest.CanFinishNow && !QuestNeedsRigRecovery(quest));
+            if (ready.Count == 0) return;
+            string words = ready.Count == 1 ? $"Ready here: {MushProtocol.EscapeUnityRichText(ready[0].Title)}" : $"{ready.Count} ready to turn in here";
+            sb.Append($"<color=#55EE99><b>[?] {words}</b></color>\n");
+        }
+
         /// <summary>The offer in this room that the tracker shows without a quest to track. The next step of the tour comes before any other.</summary>
         private MushAvailableQuest GetOfferToTrack()
         {
@@ -3651,29 +3662,7 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(FormatTrackerRouteText(_trackerRouteRoomName, _trackerRouteCommand, _trackerRouteHops)))
                       .Append('\n');
                 }
-                int otherReadyCount = 0;
-                MushActiveQuest firstOtherReady = null;
-                for (int i = 0; i < LatestPanel.Active.Count; i++)
-                {
-                    var otherQ = LatestPanel.Active[i];
-                    if (otherQ != null &&
-                        !string.Equals(otherQ.Key, active.Key, StringComparison.Ordinal) &&
-                        otherQ.CanFinishNow &&
-                        !QuestNeedsRigRecovery(otherQ))
-                    {
-                        if (firstOtherReady == null) firstOtherReady = otherQ;
-                        otherReadyCount++;
-                    }
-                }
-                if (otherReadyCount > 0)
-                {
-                    sb.Append("<color=#55EE99><b>[?] ");
-                    if (otherReadyCount == 1)
-                        sb.Append("Ready here: ").Append(MushProtocol.EscapeUnityRichText(firstOtherReady.Title));
-                    else
-                        sb.Append(otherReadyCount).Append(" ready to turn in here");
-                    sb.Append("</b></color>\n");
-                }
+                AppendReadyHere(sb, active);
 
                 string multiPrefix = string.Empty;
                 if (LatestPanel.Active.Count > 1)
@@ -3744,7 +3733,11 @@ namespace TacSim.UI
                 if (_trackerDetailText != null)
                 {
                     string kindWord = isGuided ? "guided" : "optional";
-                    _trackerDetailText.text = $"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(topOffer.Title)}{extraSuffix}{offerStepSuffix}</color></b>\n{MushProtocol.EscapeUnityRichText(topOffer.GiverName)} has a {kindWord} quest.";
+                    var sb = new StringBuilder(160);
+                    sb.Append($"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(topOffer.Title)}{extraSuffix}{offerStepSuffix}</color></b>\n");
+                    AppendReadyHere(sb, null);
+                    sb.Append($"{MushProtocol.EscapeUnityRichText(topOffer.GiverName)} has a {kindWord} quest.");
+                    _trackerDetailText.text = sb.ToString();
                 }
                 if (_trackerActionBtn != null)
                 {
@@ -3780,6 +3773,7 @@ namespace TacSim.UI
                 {
                     var sb = new StringBuilder(160);
                     sb.Append($"<b><color=#FFDD44>[!] {MushProtocol.EscapeUnityRichText(nextOffer.ShortLabel)}</color></b>\n");
+                    AppendReadyHere(sb, null);
                     AppendOffersHere(sb);
                     sb.Append($"<color=#77DDFF>Speak:</color> {MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel)} ({MushProtocol.EscapeUnityRichText(nextOffer.GiverRoomName)})");
                     if (showNextRoute)
@@ -3931,7 +3925,6 @@ namespace TacSim.UI
             {
                 if (!string.IsNullOrEmpty(topOffer.AcceptCmd))
                 {
-                    TrackByHand(topOffer.Key);
                     _manualPinActive = false;
                     OnCommandRequested?.Invoke(topOffer.AcceptCmd);
                     return;
@@ -4737,7 +4730,6 @@ namespace TacSim.UI
                 var offer = LatestPanel.Available[_selectedQuestIndex % LatestPanel.Available.Count];
                 if (!string.IsNullOrEmpty(offer.AcceptCmd))
                 {
-                    TrackByHand(offer.Key);
                     _manualPinActive = false;
                     OnCommandRequested?.Invoke(offer.AcceptCmd);
                 }
