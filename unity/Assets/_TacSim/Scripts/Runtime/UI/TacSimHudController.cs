@@ -7807,10 +7807,10 @@ namespace TacSim.UI
             if (label != null) label.text = text;
         }
 
-        /// <summary>Why a purchase of so many units cannot work, or nothing. With no ship at this port the goods go to the locker, whose room the server checks.</summary>
+        /// <summary>Why a purchase of so many units cannot work, or nothing.</summary>
         private string WhyNoPurchase(MarketListingRow ask, int quantity, long unitMinor)
         {
-            int? room = _boundTradeState.IsShipDockedHere ? _boundTradeState.RoomFor(ask.GoodCode) : null;
+            int? room = _boundTradeState.RoomFor(ask.GoodCode);
             if (!(room < quantity)) return _boundTradeState.ShortText(unitMinor * quantity);
             var good = _boundTradeState.FindGoodByNameOrCode(ask.GoodCode);
             return room == 0 && good?.Stowage != "stow.propellant" && good?.Stowage != "stow.provisions"
@@ -8284,29 +8284,33 @@ namespace TacSim.UI
         {
             if (row == null || !need.MatchesListing(row) || _presetPressedFor == NeedKey(need)) return 0;
             if (row.IsWantedBid) return Mathf.Min(need.TargetQuantity, ComputeMaxStepperQuantity(row));
-            int free = _boundTradeState.ComputeMaxAdditionalUnitsForHold(row.GoodCode);
-            return Mathf.Min(need.StillNeeded(_boundTradeState), Mathf.Min(row.Quantity, free));
+            return Mathf.Min(need.StillNeeded(_boundTradeState), Mathf.Min(row.Quantity, _boundTradeState.RoomFor(row.GoodCode) ?? row.Quantity));
         }
 
         private static string NeedKey(QuestTradeNeed need) => $"{need.QuestTitle}|{need.CheckpointTitle}|{need.CommoditySlug}";
 
         /// <summary>
         /// The quest's quantity on this board: what is still to be bought, as far as there is room for it, or where only bids
-        /// match, what is to be sold. 0 when nothing fits.
+        /// match, what is to be sold. 0 when nothing fits, and when there is nothing to buy or sell for it here.
         /// </summary>
         private int QuestQuantityHere(QuestTradeNeed need)
         {
             var rows = _boundTradeState.Listings.FindAll(need.MatchesListing);
             bool sells = rows.Count > 0 && rows.TrueForAll(row => row.IsWantedBid);
-            int wanted = Mathf.Max(1, sells ? need.TargetQuantity : need.StillNeeded(_boundTradeState));
-            return sells ? wanted : Mathf.Min(wanted, _boundTradeState.RoomFor(need.CommoditySlug) ?? wanted);
+            if (sells) return need.TargetQuantity;
+            int left = LeftToBuy(need);
+            return Mathf.Min(left, _boundTradeState.RoomFor(need.CommoditySlug) ?? left);
         }
+
+        private int LeftToBuy(QuestTradeNeed need) => need.WantsBuy ? need.StillNeeded(_boundTradeState) : 0;
 
         private void DrawQuestQuantityButton(QuestTradeNeed need)
         {
             int quantity = QuestQuantityHere(need);
             if (_exchangeQuestQtyBtnLbl != null) _exchangeQuestQtyBtnLbl.text = quantity > 0 ? $"SET QUEST QTY ({quantity})" : "NO ROOM";
-            if (_exchangeQuestQtyBtn != null) _exchangeQuestQtyBtn.interactable = quantity > 0;
+            if (_exchangeQuestQtyBtn == null) return;
+            _exchangeQuestQtyBtn.gameObject.SetActive(quantity > 0 || LeftToBuy(need) > 0);
+            _exchangeQuestQtyBtn.interactable = quantity > 0;
         }
 
         public void StepListingQuantityForTests(ulong listingId, int delta)
@@ -8337,8 +8341,7 @@ namespace TacSim.UI
             if (!row.IsWantedBid)
             {
                 int maxUnits = row.Quantity > 0 ? row.Quantity : 1;
-                int freeUnits = _boundTradeState.ComputeMaxAdditionalUnitsForHold(row.GoodCode);
-                if (freeUnits > 0) maxUnits = Mathf.Min(maxUnits, freeUnits);
+                if (_boundTradeState.RoomFor(row.GoodCode) is int room && room > 0) maxUnits = Mathf.Min(maxUnits, room);
                 long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
                 // Review B-199: 0 credits with a known balance clamps stepper max to 1 instead of full listing stock.
                 if (_boundTradeState.HasCreditBalance && unitMinor > 0)
@@ -8722,8 +8725,6 @@ namespace TacSim.UI
                 _exchangeQuestBanner.SetActive(showBanner);
                 if (hasQuestNeed)
                 {
-                    if (_exchangeQuestQtyBtn != null)
-                        _exchangeQuestQtyBtn.gameObject.SetActive(true);
                     string verb = questNeed.WantsBuy && questNeed.WantsSell
                         ? "BUY / SELL"
                         : (questNeed.WantsSell ? "SELL" : "BUY");
@@ -8886,8 +8887,6 @@ namespace TacSim.UI
                 }
                 else if (hasPreExpRestock)
                 {
-                    if (_exchangeQuestQtyBtn != null)
-                        _exchangeQuestQtyBtn.gameObject.SetActive(true);
                     DrawQuestQuantityButton(preExpRestock);
                     if (_exchangeSailJumpBtn != null)
                         _exchangeSailJumpBtn.gameObject.SetActive(false);
@@ -9612,9 +9611,9 @@ namespace TacSim.UI
                     _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
                     _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
 
-                int freeUnits = !row.IsWantedBid ? _boundTradeState.ComputeMaxAdditionalUnitsForHold(row.GoodCode) : 0;
+                int? room = !row.IsWantedBid ? _boundTradeState.RoomFor(row.GoodCode) : null;
                 int buyQty = !row.IsWantedBid
-                    ? (useMaxMode ? Mathf.Min(row.Quantity, freeUnits) : Mathf.Min(row.Quantity, desiredQty))
+                    ? Mathf.Min(row.Quantity, useMaxMode ? room ?? row.Quantity : desiredQty)
                     : 0;
                 bool sellAll = row.IsWantedBid && useMaxMode;
                 int maxSellQty = row.IsWantedBid ? ComputeMaxStepperQuantity(row) : 0;
@@ -9660,14 +9659,11 @@ namespace TacSim.UI
                         askGuidance += $"  <color=#66EEAA>{MushProtocol.EscapeUnityRichText(marginHint)}</color>";
                     if (buyQty > 1 && _boundTradeState.TryComputeAskResaleProfit(venueForHint, row, buyQty, out long projProfitMinor, out _) && projProfitMinor > 0)
                         askGuidance += $"  <color=#66EEAA>[Est. +{projProfitMinor / 100.0:0}cr total]</color>";
-                    if (!string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                    if (room.HasValue)
                     {
-                        if (freeUnits >= 0)
-                        {
-                            askGuidance += buyQty > freeUnits
-                                ? $"  <color=#FFAA55>(Fits: {freeUnits} · Tight)</color>"
-                                : $"  <color=#88CCDD>(Fits: {freeUnits})</color>";
-                        }
+                        askGuidance += buyQty > room
+                            ? $"  <color=#FFAA55>(Fits: {room} · Tight)</color>"
+                            : $"  <color=#88CCDD>(Fits: {room})</color>";
                     }
                     if (unitMinor > 0 && buyQty > 0 && _boundTradeState.CreditsMinor >= 0 &&
                         !string.Equals(_boundTradeState.CreditsText, "— cr", StringComparison.Ordinal))
@@ -9712,7 +9708,7 @@ namespace TacSim.UI
 
                 if (!row.IsWantedBid)
                 {
-                    bool canBuy = row.Quantity > 0 && (!useMaxMode || freeUnits > 0) && buyQty > 0 && unitMinor > 0;
+                    bool canBuy = row.Quantity > 0 && buyQty > 0 && unitMinor > 0;
                     string whyNot = canBuy ? WhyNoPurchase(row, buyQty, unitMinor) : string.Empty;
                     if (whyNot.Length > 0) canBuy = false;
                     var capturedRow = row;

@@ -1064,10 +1064,11 @@ namespace TacSim.UI
             long weeklyRentMinor = dailyRentMinor * 7L;
             if (_trade.PortLockerOpen && weeklyRentMinor > 0L)
                 LockerWeeklyRentSummarySnapshot = $"7d Rent: ~{weeklyRentMinor / 100.0:0.00}cr";
-            // Cargo that stays aboard needs no locker, so a new one is not the first thing to press.
+            // Cargo that stays aboard needs no locker, so a new one is not the first thing to press. What is bought at a port
+            // without the ship does.
             bool staysAboard = _trade.StaysAboardText.Length > 0;
             if (_openLockerBtn != null)
-                _openLockerBtn.gameObject.SetActive(!_trade.PortLockerOpen && !_trade.PortLockerUnread && !staysAboard);
+                _openLockerBtn.gameObject.SetActive(!_trade.PortLockerOpen && !_trade.PortLockerUnread && (!staysAboard || _trade.IsShipElsewhere));
             if (_lockerDebtsBtn != null)
                 _lockerDebtsBtn.gameObject.SetActive(HasLockerArrearsWarning);
             if (_lockerSearchInput != null)

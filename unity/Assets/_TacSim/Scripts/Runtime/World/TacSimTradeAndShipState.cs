@@ -854,10 +854,7 @@ namespace TacSim.World
             if (unitMinor <= 0) return false;
 
             grossMinor = unitMinor * sellQty;
-            long refMinor = ResolveGoodReferencePriceMinor(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName, unitMinor);
-            long coopShare = ComputeSaleNetProceeds(unitMinor, sellQty, referenceMinor: refMinor, charterLocked: ShipHoldCharterLocked).CoopShareMinor;
-            // What the port and a duty take is the server's to say (53a B-336). An answer without it shows the price as it is.
-            long netProceeds = Math.Max(0L, (row.NetUnitMinor ?? unitMinor) * sellQty - coopShare);
+            long netProceeds = NetProceeds(row, unitMinor, sellQty);
             if (TryGetHoldCostBasis(row.GoodCode, out long avgBasis, out string src) ||
                 TryGetHoldCostBasis(row.ItemName, out avgBasis, out src))
             {
@@ -868,6 +865,17 @@ namespace TacSim.World
                     : netProceeds - avgBasis * sellQty;
             }
             return true;
+        }
+
+        /// <summary>
+        /// What a sale from the hold into a bid brings, less the Co-op's share. What the port and a duty take is the server's to
+        /// say (53a B-336). An answer without it shows the price as it is.
+        /// </summary>
+        private long NetProceeds(MarketListingRow bid, long unitMinor, int quantity)
+        {
+            long refMinor = ResolveGoodReferencePriceMinor(!string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName, unitMinor);
+            long coopShare = ComputeSaleNetProceeds(unitMinor, quantity, referenceMinor: refMinor, charterLocked: ShipHoldCharterLocked).CoopShareMinor;
+            return Math.Max(0L, (bid.NetUnitMinor ?? unitMinor) * quantity - coopShare);
         }
 
         /// <summary>
@@ -1353,6 +1361,9 @@ namespace TacSim.World
             !string.IsNullOrEmpty(ShipDockedPort) &&
             ResolveCanonicalVenuePortId(ShipDockedPort) == ResolveCanonicalVenuePortId(ActiveVenue);
 
+        /// <summary>The player is at a port without the feed's ship, so goods go to the locker there. Aboard there is no venue.</summary>
+        public bool IsShipElsewhere => ActiveVenue.Length > 0 && !IsShipDockedHere;
+
         /// <summary>
         /// The stock that a sale or a delivery takes from when its command names none, as the server picks
         /// it (`PortVenueGate::endpoint_for`): the hold of the ship docked at this port, else the open locker.
@@ -1584,14 +1595,7 @@ namespace TacSim.World
                         hasCostBasis = true;
                         int matchedQty = Mathf.Min(o.SellQuantity, cb.costedQty);
                         long unitCost = RoundHalfUp((double)cb.totalCostMinor / cb.costedQty);
-                        long refMinor = ResolveGoodReferencePriceMinor(slug, o.Bid.UnitPriceMinor);
-                        long matchedNet = ComputeSaleNetProceeds(
-                            o.Bid.UnitPriceMinor,
-                            matchedQty,
-                            referenceMinor: refMinor,
-                            charterLocked: ShipHoldCharterLocked,
-                            isPersonal: o.Bid.IsPersonal).NetProceedsMinor;
-                        costedGross += matchedNet;
+                        costedGross += NetProceeds(o.Bid, o.Bid.UnitPriceMinor, matchedQty);
                         totalBasis += matchedQty * unitCost;
                     }
                     if (o.Bid != null && o.Bid.UnitPriceMinor > 0 &&
@@ -6684,12 +6688,17 @@ namespace TacSim.World
             return (int)Math.Max(0L, Math.Min(int.MaxValue, Math.Min(byMass, byVol)));
         }
 
-        /// <summary>How many more units of a good the ship can take, or null when there is no ship or her figures are not known.</summary>
+        /// <summary>
+        /// How many more units of a good the ship can take. Null when the hold does not limit a purchase, or the client cannot
+        /// tell, and then the server decides: with no ship here, with figures that are not known, and for what is not in the
+        /// table of goods, for a hull passes by title and takes no room.
+        /// </summary>
         public int? RoomFor(string goodCode)
         {
             string stowage = FindGoodByNameOrCode(goodCode)?.Stowage;
+            if (stowage == null || string.IsNullOrEmpty(ShipHullId) || IsShipElsewhere) return null;
             bool known = stowage == "stow.propellant" ? _knowsTank : stowage == "stow.provisions" ? _knowsStores : _knowsHoldMass && _knowsHoldVolume;
-            return known && !string.IsNullOrEmpty(ShipHullId) ? ComputeMaxAdditionalUnitsForHold(goodCode) : (int?)null;
+            return known ? ComputeMaxAdditionalUnitsForHold(goodCode) : (int?)null;
         }
 
         /// <summary>`Short 6,769 cr` for what the player's money does not cover of a price, or nothing.</summary>

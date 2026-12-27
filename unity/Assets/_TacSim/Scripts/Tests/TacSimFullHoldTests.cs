@@ -339,6 +339,88 @@ namespace TacSim.Tests
             StringAssert.Contains("Metals Down the Corridor", Words("ExchangeQuestNeedBanner"));
         }
 
+        [TestCase(60)]
+        [TestCase(86)]
+        public void WithAllOfTheQuestsGoodsAboardThereIsNoQuantityToSet(int aboard)
+        {
+            OpenFullHold();
+            WantsMetals();
+            Loads(86, Metals(aboard));
+            Assert.IsFalse(QuestQuantity.gameObject.activeSelf, Label(QuestQuantity));
+            Assert.IsFalse(_coord.Hud.ApplyQuestTradeQuantity());
+            Loads(86, Metals(59));
+            Assert.AreEqual(("SET QUEST QTY (1)", true), (Label(QuestQuantity), QuestQuantity.gameObject.activeSelf));
+        }
+
+        [Test]
+        public void AHullTakesNoRoomInTheHold()
+        {
+            FullHoldFeed.Fill(_server);
+            var hull = TradeFrame["listings"].AsArray().First(row => row.Str("side") == "ask").Clone();
+            hull["id"] = JsonNode.FromLong(500);
+            hull["good"] = hull["good_label"] = JsonNode.FromString("hull.dray");
+            hull["available_qty"] = JsonNode.FromLong(1);
+            hull["unit_price_minor"] = JsonNode.FromLong(500_000);
+            TradeFrame["listings"].Add(hull);
+            OpenTrade(TradeTerminalTab.Exchange);
+            Button Buy() => Card("Listing_500").GetComponentsInChildren<Button>(true)[0];
+            Assert.AreEqual(("BUY 1\n(5000cr)", true), (Label(Buy()), Buy().interactable));
+            StringAssert.DoesNotContain("Fits:", Words("Listing_500"));
+            Card("QuantitySelectorBar").GetComponentsInChildren<Button>(true).Single(b => Label(b) == "MAX FIT / ALL").onClick.Invoke();
+            Assert.AreEqual(("BUY 1\n(5000cr)", true), (Label(Buy()), Buy().interactable));
+            Assert.AreEqual(("HOLD FULL", false), (Label(BuyMetals), BuyMetals.interactable));
+            HasMoney(400_000);
+            Assert.AreEqual(("Short 1,000 cr", false), (Label(Buy()), Buy().interactable));
+        }
+
+        [Test]
+        public void AFullShipAtAnotherPortIsInNobodysWay_AndALockerCanBeOpenedHere()
+        {
+            OpenFullHold();
+            WantsMetals();
+            StringAssert.Contains("No room", Journal.TrackerDetailSnapshot);
+            TradeFrame["ship"]["port"] = JsonNode.FromString("stickney_yards");
+            TradeFrame["locker"]["open"] = JsonNode.FromBool(false);
+            _server.Change("port.trade/ship");
+            _server.Change("port.trade/locker");
+            Follow();
+            StringAssert.DoesNotContain("No room", Journal.TrackerDetailSnapshot);
+            StringAssert.DoesNotContain("No room", Words("ExchangeQuestNeedBanner"));
+            Assert.AreEqual(("SET QUEST QTY (25)", true), (Label(QuestQuantity), QuestQuantity.interactable));
+            Assert.AreEqual(("BUY 25\n(5000cr)", true), (Label(BuyMetals), BuyMetals.interactable));
+
+            _coord.Hud.InventoryModal.SetOpen(true);
+            _coord.Hud.InventoryModal.SetLockerViewOpen(true);
+            Follow();
+            CollectionAssert.Contains(Card("PortLockerTransferBody").GetComponentsInChildren<Button>().Select(Label), "OPEN LOCKER");
+        }
+
+        [Test]
+        public void TheShipSaysThatSheIsFullToThoseAboardToo()
+        {
+            OpenFullHold();
+            WantsMetals();
+            foreach (var page in new[] { TradeFrame, _server.Frames["port.trade after"] })
+            {
+                page["venue"] = page["port_name"] = JsonNode.Null;
+                page["aboard_docked_port"] = JsonNode.FromString("Ceres Freeport");
+            }
+            _server.Change("port.trade/ship");
+            Follow();
+            Assert.IsEmpty(Trade.ActiveVenue);
+            StringAssert.Contains("No room: 25 t more to buy, 0 t free.", Journal.TrackerDetailSnapshot);
+        }
+
+        [Test]
+        public void WhatTheHoldBringsHereIsLessThePartOfThePort()
+        {
+            OpenFullHold();
+            Loads(86, Ore(51, FullHoldFeed.OreBid.Replace(@"""net_unit_minor"":7000", @"""net_unit_minor"":6720")));
+            Assert.IsTrue(Trade.TryEvaluateExchangeHoldLiquidation(out var sale));
+            // The Co-op takes a quarter of what the price is above its own, 35 cr.
+            Assert.AreEqual((51 * 7000L, true, 51 * (6720L - 875L)), (sale.TotalGrossMinor, sale.HasCostBasis, sale.EstRealizedNetPnlMinor));
+        }
+
         [Test]
         public void ARunWhoseGoodsAreNotForSaleHereHasNothingInTheWay()
         {
