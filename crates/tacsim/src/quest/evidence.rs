@@ -1513,15 +1513,16 @@ fn quote_actor(q: &Quote) -> Option<ObjId> {
     }
 }
 fn from_quote(w: &World, q: &Quote) -> Option<TradeReceipt> {
-    receipt_of(q).filter(|receipt| paid(w, receipt))
-}
-/// The receipt that a settled quote states, whether or not its payment can be read now.
-fn receipt_of(q: &Quote) -> Option<TradeReceipt> {
     let lot = q.lot.as_ref()?;
     lot.check().ok()?;
     let settled = q.settled?;
     let contract = q.contract?;
-    if !q.activated || q.self_dealt || q.quantity == 0 || q.price.minor() <= 0 {
+    if !q.activated
+        || q.self_dealt
+        || q.quantity == 0
+        || q.price.minor() <= 0
+        || !paid_transaction(w, contract.0, settled.transaction.0, settled.at)
+    {
         return None;
     }
     let (actor, hold, purchase) = match (&q.buyer, &q.seller, lot.kind) {
@@ -2148,7 +2149,7 @@ pub(crate) fn bought_too_early(
     let early: Vec<TradeReceipt> = w
         .module_state::<MarketStore>()?
         .quotes()
-        .filter_map(receipt_of)
+        .filter_map(|quote| from_quote(w, quote))
         .filter(|lot| {
             lot.actor == row.actor
                 && lot.purchase
