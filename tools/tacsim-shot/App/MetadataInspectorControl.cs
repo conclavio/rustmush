@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Drawing;
 using System.Text;
 using System.Text.Json;
@@ -44,7 +45,17 @@ public sealed class MetadataInspectorControl : UserControl
     private Dictionary<string, PngTextChunk> _chunks = new();
     private readonly List<(string Key, string Label, string JsonText)> _panelEntries = new();
 
-    public event Action<int, string, string?>? AnnotationSaveRequested;
+    // Title and note as they were loaded or last saved, and the texts that could not be saved, by PNG path
+    private string _loadedTitle = string.Empty;
+    private string _loadedNote = string.Empty;
+    private readonly Dictionary<string, (string Title, string Note)> _notSaved = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Saves title and note of a shot, and tells whether that worked.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Func<int, string, string?, bool>? AnnotationSaver { get; set; }
+
+    /// <summary>The owner pressed the save button and the text is saved.</summary>
+    public event Action? AnnotationSaved;
     public event Action<string>? ExportChunksRequested;
 
     public MetadataInspectorControl()
@@ -129,8 +140,9 @@ public sealed class MetadataInspectorControl : UserControl
         _btnSaveNote.Click += (_, _) =>
         {
             if (_currentEntry == null) return;
-            AnnotationSaveRequested?.Invoke(_currentEntry.Sequence, _txtTitle.Text.Trim(), _txtDesignNote.Text.Trim());
-            _lblSaveStatus.Text = "Saved!";
+            bool saved = SaveText();
+            if (saved) AnnotationSaved?.Invoke();
+            ShowSaveStatus(saved);
         };
         saveBar.Controls.Add(_btnSaveNote);
         noteBoxRow.Controls.Add(_txtDesignNote, 0, 0);
@@ -301,14 +313,47 @@ public sealed class MetadataInspectorControl : UserControl
         Visible = false
     };
 
+    private bool HasUnsavedText =>
+        _currentEntry != null && (_txtTitle.Text != _loadedTitle || _txtDesignNote.Text != _loadedNote);
+
+    /// <summary>True when a title or note is typed but not saved, here or for another shot.</summary>
+    public bool HasNotSaved => HasUnsavedText || _notSaved.Count > 0;
+
+    /// <summary>
+    /// Saves what is typed and not saved yet. To be called before the shot or its session goes away.
+    /// False when that failed; the text is then kept and is in the boxes when the shot is shown again.
+    /// </summary>
+    public bool SaveUnsavedText() => !HasUnsavedText || SaveText();
+
+    private bool SaveText()
+    {
+        string title = _txtTitle.Text, note = _txtDesignNote.Text;
+        if (AnnotationSaver?.Invoke(_currentEntry!.Sequence, title.Trim(), note.Trim()) != true)
+        {
+            _notSaved[_currentPngPath!] = (title, note);
+            return false;
+        }
+        _loadedTitle = title;
+        _loadedNote = note;
+        _notSaved.Remove(_currentPngPath!);
+        return true;
+    }
+
+    private void ShowSaveStatus(bool saved)
+    {
+        _lblSaveStatus.Text = saved ? "Saved!" : "Not saved";
+        _lblSaveStatus.ForeColor = saved ? DarkTheme.Success : DarkTheme.Danger;
+    }
+
     public void ClearSelection()
     {
+        SaveUnsavedText();
         _currentPngPath = null;
         _currentEntry = null;
         _chunks.Clear();
         _panelEntries.Clear();
-        _txtTitle.Text = string.Empty;
-        _txtDesignNote.Text = string.Empty;
+        _txtTitle.Text = _loadedTitle = string.Empty;
+        _txtDesignNote.Text = _loadedNote = string.Empty;
         _lblSaveStatus.Text = string.Empty;
         _btnSaveNote.Enabled = false;
         _btnExportChunks.Enabled = false;
@@ -323,11 +368,25 @@ public sealed class MetadataInspectorControl : UserControl
 
     public VisionChunk? LoadScreenshot(string pngPath, SessionShotEntry entry)
     {
-        _currentPngPath = pngPath;
+        bool sameShot = string.Equals(_currentPngPath, pngPath, StringComparison.OrdinalIgnoreCase);
+        if (!sameShot) SaveUnsavedText();
+
+        // A capture loads the same shot again while the owner types: what is typed stays
+        if (!sameShot || !HasUnsavedText)
+        {
+            _currentPngPath = pngPath;
+            _lblSaveStatus.Text = string.Empty;
+            _txtTitle.Text = entry.InferredTitle;
+            _txtDesignNote.Text = entry.DesignNote ?? string.Empty;
+            _loadedTitle = _txtTitle.Text;
+            _loadedNote = _txtDesignNote.Text;
+            if (_notSaved.TryGetValue(pngPath, out var kept))
+            {
+                (_txtTitle.Text, _txtDesignNote.Text) = kept;
+                ShowSaveStatus(saved: false);
+            }
+        }
         _currentEntry = entry;
-        _lblSaveStatus.Text = string.Empty;
-        _txtTitle.Text = entry.InferredTitle;
-        _txtDesignNote.Text = entry.DesignNote ?? string.Empty;
         _btnSaveNote.Enabled = true;
         _btnExportChunks.Enabled = File.Exists(pngPath);
 
