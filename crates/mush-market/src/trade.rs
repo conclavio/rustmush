@@ -2592,15 +2592,26 @@ fn held_as_taken(
 /// **The house's rule on a lot's grade** (doc 48 unit PL.8): a port institution's bid asks the
 /// gate ([`crate::module::VenueGate::house_takes`]); any other bid takes every grade.
 fn house_rule<'g>(
-    ctx: &impl Reads,
+    w: &World,
     gate: Option<&'g std::sync::Arc<dyn crate::module::VenueGate>>,
     listing: &Listing,
-) -> Option<&'g std::sync::Arc<dyn crate::module::VenueGate>> {
-    gate.filter(|g| g.port_seller(ctx.world(), &listing.market, &listing.seller))
+    commodity: &'g mush_core::CanonicalId,
+) -> impl Fn(u8) -> bool {
+    let house = gate.filter(|g| g.port_seller(w, &listing.market, &listing.seller));
+    move |grade| house.is_none_or(|g| g.house_takes(commodity, grade))
 }
 
 /// **A sale of an indivisible good names one lot** (doc 39 cut IN.11).
 pub const ONE_LOT_A_SALE: &str = "A part sells one at a time: sell 1.";
+
+/// The most units that one sale of `commodity` can name ([`ONE_LOT_A_SALE`]).
+fn most_a_sale(w: &World, commodity: &mush_core::CanonicalId) -> u64 {
+    if crate::module::sells_as_lots(w, commodity) {
+        1
+    } else {
+        u64::MAX
+    }
+}
 
 /// **The lots of an indivisible `commodity` at `source` free to sell** (doc 39 cut IN.11): held
 /// by no lot hold (a listing, an order) and named by none of the seller's sales still in
@@ -2690,17 +2701,19 @@ fn sale_source(
 }
 
 /// **The bid at `market` that pays `actor` most for `commodity` out of `source` now**, and how many
-/// units it still buys ([`bid_units`]). Only a bid that a sale is not refused into counts: one that they
-/// may see, that is not their own, that the law of the port leaves them, from a place that the port lets
-/// them sell from. The oldest of equal ones.
+/// units it still buys in one sale ([`bid_units`]; one of a part). Only a bid that a sale is not refused
+/// into counts: one that they may see, that is not their own, that the law of the port leaves them, from
+/// a place that the port lets them sell from, and that takes something of what lies there free to sell.
+/// The oldest of equal ones.
 #[must_use]
 pub fn best_bid<'w>(
-    w: &'w World,
+    ctx: &'w impl Reads,
     actor: ObjId,
     market: &crate::MarketId,
     source: mush_inventory::EndpointRef,
     commodity: &mush_core::CanonicalId,
 ) -> Option<(&'w Listing, u64)> {
+    let w = ctx.world();
     let gate = crate::module::venue_gate(w);
     let here = crate::module::Presence::Here;
     let trader = PrincipalId::Object(actor);
@@ -2715,7 +2728,11 @@ pub fn best_bid<'w>(
                     .is_ok()
                 && sale_source(w, actor, gate.as_ref(), l, Some(source), here).is_ok()
         })
-        .map(|l| (l, bid_units(w, l)))
+        .filter(|l| {
+            let takes = house_rule(w, gate.as_ref(), l, commodity);
+            held_for_sale(ctx, actor, source, commodity, &takes).is_ok_and(|held| held > 0)
+        })
+        .map(|l| (l, bid_units(w, l).min(most_a_sale(w, commodity))))
         .filter(|(_, units)| *units > 0)
         .max_by_key(|(l, _)| (crate::fees::bid_net_unit(w, l), l.price, std::cmp::Reverse(l.id)))
 }
@@ -2737,7 +2754,8 @@ pub struct BidTake {
     pub held: u64,
     /// How many whole units the house can fund at the price.
     pub house_units: u64,
-    /// How many units a person's store has room for, when they do not all fit; else no bound.
+    /// How many units one sale can hand over: one of a part ([`ONE_LOT_A_SALE`]), and what a
+    /// person's store has room for when they do not all fit; else no bound.
     pub room: u64,
     /// The source the sale would default to (or the one named).
     pub source: mush_inventory::EndpointRef,
@@ -2814,8 +2832,7 @@ pub fn bid_take(
         presence,
     )?;
     // 11. Doc 48 unit PL.8: the lots a port house's bid takes.
-    let rule = house_rule(ctx, gate.as_ref(), &listing);
-    let takes = |grade: u8| rule.is_none_or(|g| g.house_takes(&commodity, grade));
+    let takes = house_rule(ctx.world(), gate.as_ref(), &listing, &commodity);
     let held = held_as_taken(ctx, actor, source, &commodity, &takes)?;
     if matches!(bidder, BidBuyer::Personal) {
         personal_bid_receives(ctx.world(), &listing, vault)?;
@@ -2836,7 +2853,7 @@ pub fn bid_take(
         remaining: listing.quantity,
         held,
         house_units,
-        room: u64::MAX,
+        room: most_a_sale(ctx.world(), &commodity),
         source,
     };
     if matches!(bidder, BidBuyer::Personal) {
@@ -3009,8 +3026,7 @@ fn agreed_sale(
     }
     // 11. Over-selling: the pool, less every sale from it still in flight. Doc 48 unit PL.8: the
     // lots a port house's bid takes.
-    let rule = house_rule(ctx, gate.as_ref(), listing);
-    let takes = |grade: u8| rule.is_none_or(|g| g.house_takes(commodity, grade));
+    let takes = house_rule(ctx.world(), gate.as_ref(), listing, commodity);
     let held = held_as_taken(ctx, actor, source, commodity, &takes)?;
     let seller = PrincipalId::Object(actor);
     if held < quantity {
