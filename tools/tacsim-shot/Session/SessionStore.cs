@@ -1,5 +1,5 @@
-using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using TacSimShot.Models;
 using TacSimShot.Png;
@@ -12,53 +12,161 @@ namespace TacSimShot.Session;
 /// </summary>
 public sealed partial class SessionStore
 {
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>Folder of a session (or of the root) that keeps what undo and delete took away.</summary>
+    public const string UndoneFolderName = "undone";
+
     private readonly object _gate = new();
     public string OutputDirectory { get; }
     public string ManifestPath => Path.Combine(OutputDirectory, "manifest.json");
     public string IndexHtmlPath => Path.Combine(OutputDirectory, "index.html");
+    public string UndoneDirectory => Path.Combine(OutputDirectory, UndoneFolderName);
     public SessionManifest Manifest { get; private set; }
 
-    [GeneratedRegex(@"^(\d{3,})_.*\.png$", RegexOptions.IgnoreCase)]
+    /// <summary>What was repaired when the session was opened, or null.</summary>
+    public string? Notice { get; }
+
+    /// <summary>What the last write could not do although the shot itself is safe, or null.</summary>
+    public string? LastWarning { get; private set; }
+
+    [GeneratedRegex(@"^(\d{3,})_(.*)\.png$", RegexOptions.IgnoreCase)]
     private static partial Regex SeqFileRegex();
 
     public SessionStore(string outputDirectory, string? sessionName = null, string? description = null)
     {
         OutputDirectory = Path.GetFullPath(outputDirectory);
         Directory.CreateDirectory(OutputDirectory);
-        Manifest = LoadOrInitialize(sessionName ?? Path.GetFileName(OutputDirectory), description);
+        using var pathLock = PathLock.Take(OutputDirectory, LockTimeout);
+        Manifest = LoadManifest(NewManifest(sessionName ?? Path.GetFileName(OutputDirectory), description), out string? notice);
+        Notice = notice;
     }
 
-    private SessionManifest LoadOrInitialize(string sessionName, string? description)
+    /// <summary>
+    /// Reads manifest.json as it is on the disk now and adds the PNG files that it does not list.
+    /// A file that cannot be read is an error, never an empty session. A damaged one is kept
+    /// beside the new one, and <paramref name="basis"/> takes its place.
+    /// </summary>
+    private SessionManifest LoadManifest(SessionManifest basis, out string? notice)
     {
-        SessionManifest manifest;
+        var notices = new List<string>();
+        SessionManifest? manifest = null;
         if (File.Exists(ManifestPath))
         {
+            string json = AtomicFile.Retry(() => File.ReadAllText(ManifestPath));
             try
             {
-                manifest = JsonSerializer.Deserialize<SessionManifest>(
-                    File.ReadAllText(ManifestPath),
-                    TacSimJsonOptions.Pretty) ?? NewManifest(sessionName, description);
+                manifest = JsonSerializer.Deserialize<SessionManifest>(json, TacSimJsonOptions.Pretty);
             }
-            catch
+            catch (JsonException)
             {
-                manifest = NewManifest(sessionName, description);
+                // Damaged; handled below
             }
-        }
-        else
-        {
-            manifest = NewManifest(sessionName, description);
+
+            if (manifest?.Shots == null)
+            {
+                manifest = null;
+                string bad = $"{ManifestPath}.bad-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}";
+                AtomicFile.Retry(() => File.Move(ManifestPath, bad));
+                notices.Add($"manifest.json was damaged and is kept as {Path.GetFileName(bad)}.");
+            }
         }
 
-        // Guarantee NextSequence is strictly greater than any recorded shot or existing NNN_*.png on disk
-        int maxSeq = manifest.Shots.Count > 0 ? manifest.Shots.Max(s => s.Sequence) : 0;
-        foreach (string file in Directory.EnumerateFiles(OutputDirectory, "*.png"))
+        manifest ??= new SessionManifest
         {
-            var m = SeqFileRegex().Match(Path.GetFileName(file));
-            if (m.Success && int.TryParse(m.Groups[1].Value, out int n) && n > maxSeq)
-                maxSeq = n;
-        }
-        manifest.NextSequence = Math.Max(manifest.NextSequence, maxSeq + 1);
+            SchemaVersion = basis.SchemaVersion,
+            SessionName = basis.SessionName,
+            Description = basis.Description,
+            CreatedAtUtc = basis.CreatedAtUtc,
+            UpdatedAtUtc = basis.UpdatedAtUtc,
+            NextSequence = basis.NextSequence,
+            Shots = new List<SessionShotEntry>(basis.Shots)
+        };
+
+        AddUnlistedShots(manifest, notices);
+        notice = notices.Count > 0 ? string.Join(" ", notices) : null;
         return manifest;
+    }
+
+    private void AddUnlistedShots(SessionManifest manifest, List<string> notices)
+    {
+        var listed = new HashSet<string>(manifest.Shots.Select(s => s.FileName), StringComparer.OrdinalIgnoreCase);
+        var found = new List<SessionShotEntry>();
+        int maxSeq = manifest.Shots.Count > 0 ? manifest.Shots.Max(s => s.Sequence) : 0;
+        int damaged = 0;
+
+        foreach (string file in Directory.EnumerateFiles(OutputDirectory, "*.png").Order(StringComparer.OrdinalIgnoreCase))
+        {
+            string name = Path.GetFileName(file);
+            var m = SeqFileRegex().Match(name);
+            if (!m.Success || !int.TryParse(m.Groups[1].Value, out int n)) continue;
+            maxSeq = Math.Max(maxSeq, n);
+            if (listed.Contains(name)) continue;
+            try
+            {
+                found.Add(ReadEntryFromPng(file, n, m.Groups[2].Value));
+            }
+            catch (InvalidDataException)
+            {
+                damaged++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Held by another program; the next load finds it
+            }
+        }
+
+        // A file whose number is taken (put back by hand after the number was used again) goes to the end
+        var taken = manifest.Shots.Select(s => s.Sequence).ToHashSet();
+        foreach (var entry in found)
+        {
+            if (!taken.Add(entry.Sequence))
+                entry.Sequence = ++maxSeq;
+            manifest.Shots.Add(entry);
+        }
+        manifest.Shots.Sort((a, b) => a.Sequence.CompareTo(b.Sequence));
+
+        // Guarantee NextSequence is strictly greater than any recorded shot or existing NNN_*.png on disk
+        manifest.NextSequence = Math.Max(manifest.NextSequence, maxSeq + 1);
+
+        if (found.Count > 0) notices.Add($"{found.Count} PNG file(s) that the list did not have were added to it.");
+        if (damaged > 0) notices.Add($"{damaged} PNG file(s) are damaged and not in the list.");
+    }
+
+    private static SessionShotEntry ReadEntryFromPng(string path, int sequence, string slug)
+    {
+        byte[] png = File.ReadAllBytes(path);
+        if (png.AsSpan().LastIndexOf("IEND"u8) < 0)
+            throw new InvalidDataException("The PNG file is cut off.");
+        var chunks = PngMetadataCodec.ReadTextChunks(png);
+        MetaChunk? meta = null;
+        if (chunks.TryGetValue(PngChunkKeywords.Meta, out var metaChunk))
+        {
+            try { meta = JsonSerializer.Deserialize<MetaChunk>(metaChunk.Text, TacSimJsonOptions.Pretty); }
+            catch (JsonException) { }
+        }
+
+        return new SessionShotEntry
+        {
+            Sequence = sequence,
+            FileName = Path.GetFileName(path),
+            CapturedAtUtc = meta?.CapturedAtUtc ?? File.GetLastWriteTimeUtc(path).ToString("O"),
+            InferredTitle = string.IsNullOrWhiteSpace(meta?.InferredTitle) ? slug : meta.InferredTitle,
+            DesignNote = meta?.DesignNote,
+            Location = meta?.Location ?? string.Empty,
+            RoomId = meta?.RoomId,
+            Stage = meta?.Stage,
+            ActiveScreen = meta?.ActiveScreen,
+            OpenModals = meta?.OpenModals ?? new(),
+            ActiveTabs = meta?.ActiveTabs ?? new(),
+            Tags = meta?.Tags ?? new(),
+            Width = meta?.Window?.Width ?? 0,
+            Height = meta?.Window?.Height ?? 0,
+            FileSizeBytes = png.LongLength,
+            MemoryAttached = meta?.Diagnostics?.MemoryAttached ?? false,
+            PanelFeedKeys = meta?.PanelFeedKeys ?? new(),
+            ChunksPresent = chunks.Keys.ToList()
+        };
     }
 
     private static SessionManifest NewManifest(string sessionName, string? description = null)
@@ -76,151 +184,237 @@ public sealed partial class SessionStore
         };
     }
 
+    /// <summary>
+    /// Every write goes through here: the change is made to the manifest as it is on the disk now,
+    /// so that another tacsim-shot on the same session loses nothing.
+    /// </summary>
+    private T Change<T>(Func<SessionManifest, T> change, bool writeIndex = true)
+    {
+        lock (_gate)
+        {
+            using var pathLock = PathLock.Take(OutputDirectory, LockTimeout);
+            LastWarning = null;
+            var manifest = LoadManifest(Manifest, out string? _);
+            T result = change(manifest);
+            SaveManifest(manifest);
+            Manifest = manifest;
+            if (writeIndex) TryWriteIndexHtml();
+            return result;
+        }
+    }
+
     public int ReserveNextSequence()
     {
         lock (_gate)
         {
-            int seq = Manifest.NextSequence;
-            // Ensure no existing file starts with this sequence prefix
-            while (Directory.EnumerateFiles(OutputDirectory, $"{seq:D3}_*.png").Any())
-                seq++;
-            Manifest.NextSequence = seq + 1;
-            return seq;
-        }
-    }
-
-    public void RecordShot(SessionShotEntry entry)
-    {
-        lock (_gate)
-        {
-            Manifest.Shots.Add(entry);
-            Manifest.Shots.Sort((a, b) => a.Sequence.CompareTo(b.Sequence));
-            Manifest.NextSequence = Math.Max(Manifest.NextSequence, entry.Sequence + 1);
-            Manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
-            SaveManifestAtomic();
-            WriteIndexHtml();
-        }
-    }
-
-    public SessionShotEntry? UndoLastShot()
-    {
-        lock (_gate)
-        {
-            if (Manifest.Shots.Count == 0)
-                return null;
-
-            var last = Manifest.Shots[^1];
-            Manifest.Shots.RemoveAt(Manifest.Shots.Count - 1);
-
-            string pngPath = Path.Combine(OutputDirectory, last.FileName);
-            if (File.Exists(pngPath))
+            int Reserve(SessionManifest manifest)
             {
-                try { File.Delete(pngPath); } catch { }
+                int seq = manifest.NextSequence;
+                // Ensure no existing file starts with this sequence prefix
+                while (Directory.EnumerateFiles(OutputDirectory, $"{seq:D3}_*.png").Any())
+                    seq++;
+                manifest.NextSequence = seq + 1;
+                return seq;
             }
 
-            int maxRemaining = Manifest.Shots.Count > 0 ? Manifest.Shots.Max(s => s.Sequence) : 0;
-            Manifest.NextSequence = maxRemaining + 1;
-            Manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
-            SaveManifestAtomic();
-            WriteIndexHtml();
-            return last;
-        }
-    }
-
-    public SessionShotEntry? DeleteShot(int sequence)
-    {
-        lock (_gate)
-        {
-            int idx = Manifest.Shots.FindIndex(s => s.Sequence == sequence);
-            if (idx < 0) return null;
-
-            var removed = Manifest.Shots[idx];
-            Manifest.Shots.RemoveAt(idx);
-
-            string pngPath = Path.Combine(OutputDirectory, removed.FileName);
-            if (File.Exists(pngPath))
+            try
             {
-                try { File.Delete(pngPath); } catch { }
+                // Saved at once, so that no other tacsim-shot takes the same number
+                return Change(Reserve, writeIndex: false);
             }
-
-            int maxRemaining = Manifest.Shots.Count > 0 ? Manifest.Shots.Max(s => s.Sequence) : 0;
-            Manifest.NextSequence = maxRemaining + 1;
-            Manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
-            SaveManifestAtomic();
-            WriteIndexHtml();
-            return removed;
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Reserve(Manifest); // The picture matters more than the list
+            }
         }
     }
 
-    public bool UpdateShotAnnotation(int sequence, string? newTitle, string? designNote)
+    /// <summary>
+    /// Writes the PNG and lists it. When only the list fails, the shot counts as taken:
+    /// <see cref="LastWarning"/> tells of it, and the next write or start lists the file.
+    /// </summary>
+    public string SaveShot(SessionShotEntry entry, byte[] png)
     {
-        lock (_gate)
+        string path = Path.Combine(OutputDirectory, entry.FileName);
+        AtomicFile.Write(path, png);
+        try
         {
-            var entry = Manifest.Shots.FirstOrDefault(s => s.Sequence == sequence);
+            RecordShot(entry);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            lock (_gate)
+            {
+                AddEntry(Manifest, entry);
+                LastWarning = $"The picture is saved, but manifest.json could not be written: {ex.Message}";
+            }
+        }
+        return path;
+    }
+
+    public void RecordShot(SessionShotEntry entry) => Change(manifest =>
+    {
+        AddEntry(manifest, entry);
+        manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+        return true;
+    });
+
+    private static void AddEntry(SessionManifest manifest, SessionShotEntry entry)
+    {
+        // The load can have added the file already
+        manifest.Shots.RemoveAll(s => s.FileName.Equals(entry.FileName, StringComparison.OrdinalIgnoreCase));
+        manifest.Shots.Add(entry);
+        manifest.Shots.Sort((a, b) => a.Sequence.CompareTo(b.Sequence));
+        manifest.NextSequence = Math.Max(manifest.NextSequence, entry.Sequence + 1);
+    }
+
+    public SessionShotEntry? UndoLastShot() => TakeAway(manifest => manifest.Shots.Count - 1);
+
+    public SessionShotEntry? DeleteShot(int sequence) =>
+        TakeAway(manifest => manifest.Shots.FindIndex(s => s.Sequence == sequence));
+
+    /// <summary>
+    /// Takes a shot out of the list and moves its PNG to the folder "undone", with its manifest
+    /// entry beside it. Nothing is deleted.
+    /// </summary>
+    private SessionShotEntry? TakeAway(Func<SessionManifest, int> find)
+    {
+        Action? putBack = null;
+        try
+        {
+            return Change(manifest =>
+            {
+                int idx = find(manifest);
+                if (idx < 0) return null;
+
+                var removed = manifest.Shots[idx];
+                putBack = MoveToUndone(removed);
+                manifest.Shots.RemoveAt(idx);
+
+                // The number is free again, unless a later one was already given out
+                if (manifest.NextSequence == removed.Sequence + 1)
+                    manifest.NextSequence = manifest.Shots.Count > 0 ? manifest.Shots.Max(s => s.Sequence) + 1 : 1;
+                manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+                return removed;
+            });
+        }
+        catch
+        {
+            putBack?.Invoke();
+            throw;
+        }
+    }
+
+    /// <summary>Returns the action that puts the file back.</summary>
+    private Action MoveToUndone(SessionShotEntry entry)
+    {
+        Directory.CreateDirectory(UndoneDirectory);
+        string stem = Path.GetFileNameWithoutExtension(entry.FileName);
+        string name = stem;
+        for (int i = 2; File.Exists(Path.Combine(UndoneDirectory, name + ".png")) || File.Exists(Path.Combine(UndoneDirectory, name + ".json")); i++)
+            name = $"{stem}-{i}";
+
+        string from = Path.Combine(OutputDirectory, entry.FileName);
+        string png = Path.Combine(UndoneDirectory, name + ".png");
+        string json = Path.Combine(UndoneDirectory, name + ".json");
+        bool hasPng = File.Exists(from);
+
+        void PutBack()
+        {
+            try
+            {
+                if (hasPng && File.Exists(png) && !File.Exists(from)) File.Move(png, from);
+                File.Delete(json);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        AtomicFile.Write(json, JsonSerializer.Serialize(entry, TacSimJsonOptions.Pretty));
+        try
+        {
+            if (hasPng) AtomicFile.Retry(() => File.Move(from, png));
+        }
+        catch
+        {
+            PutBack();
+            throw;
+        }
+        return PutBack;
+    }
+
+    public bool UpdateShotAnnotation(int sequence, string? newTitle, string? designNote) =>
+        UpdateShotAnnotation(sequence, newTitle, designNote, out _);
+
+    /// <summary>
+    /// Saves title and note in the PNG first and then in the list. False when the shot is not in the session.
+    /// <paramref name="savedInPng"/> is false when the file is missing or has no tacsim.meta chunk:
+    /// the text is then in the list only.
+    /// </summary>
+    public bool UpdateShotAnnotation(int sequence, string? newTitle, string? designNote, out bool savedInPng)
+    {
+        bool inPng = false;
+        bool found = Change(manifest =>
+        {
+            var entry = manifest.Shots.FirstOrDefault(s => s.Sequence == sequence);
             if (entry == null) return false;
 
-            if (!string.IsNullOrWhiteSpace(newTitle))
-                entry.InferredTitle = newTitle.Trim();
-            entry.DesignNote = string.IsNullOrWhiteSpace(designNote) ? null : designNote.Trim();
+            string title = string.IsNullOrWhiteSpace(newTitle) ? entry.InferredTitle : newTitle.Trim();
+            string? note = string.IsNullOrWhiteSpace(designNote) ? null : designNote.Trim();
 
             string pngPath = Path.Combine(OutputDirectory, entry.FileName);
             if (File.Exists(pngPath))
             {
-                byte[] pngBytes = File.ReadAllBytes(pngPath);
+                byte[] pngBytes = AtomicFile.Retry(() => File.ReadAllBytes(pngPath));
                 var chunks = PngMetadataCodec.ReadTextChunks(pngBytes);
-                if (chunks.TryGetValue(PngChunkKeywords.Meta, out var metaChunk))
+                if (chunks.TryGetValue(PngChunkKeywords.Meta, out var metaChunk) &&
+                    JsonNode.Parse(metaChunk.Text) is JsonObject meta)
                 {
-                    var meta = JsonSerializer.Deserialize<MetaChunk>(metaChunk.Text, TacSimJsonOptions.Pretty);
-                    if (meta != null)
-                    {
-                        meta.InferredTitle = entry.InferredTitle;
-                        meta.DesignNote = entry.DesignNote;
-                        byte[] updatedPng = PngMetadataCodec.InjectItxtChunks(
-                            pngBytes,
-                            [new PngTextChunk(PngChunkKeywords.Meta, JsonSerializer.Serialize(meta, TacSimJsonOptions.Pretty), Compressed: false)]);
-                        string tmp = pngPath + ".tmp";
-                        File.WriteAllBytes(tmp, updatedPng);
-                        File.Move(tmp, pngPath, overwrite: true);
-                        entry.FileSizeBytes = updatedPng.LongLength;
-                    }
+                    // Only these two are changed, so that fields of a newer version stay
+                    meta["inferredTitle"] = title;
+                    if (note == null) meta.Remove("designNote");
+                    else meta["designNote"] = note;
+                    byte[] updatedPng = PngMetadataCodec.InjectItxtChunks(
+                        pngBytes,
+                        [new PngTextChunk(PngChunkKeywords.Meta, meta.ToJsonString(TacSimJsonOptions.Pretty), Compressed: false)]);
+                    AtomicFile.Write(pngPath, updatedPng);
+                    entry.FileSizeBytes = updatedPng.LongLength;
+                    inPng = true;
                 }
             }
 
-            Manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
-            SaveManifestAtomic();
-            WriteIndexHtml();
+            entry.InferredTitle = title;
+            entry.DesignNote = note;
+            manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
             return true;
-        }
+        });
+        savedInPng = inPng;
+        return found;
     }
 
-    public void UpdateSessionDetails(string newName, string? description)
+    public void UpdateSessionDetails(string newName, string? description) => Change(manifest =>
     {
-        lock (_gate)
+        if (!string.IsNullOrWhiteSpace(newName))
+            manifest.SessionName = newName.Trim();
+        manifest.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
+        return true;
+    });
+
+    public void RebuildIndex() => Change(_ => true);
+
+    private void SaveManifest(SessionManifest manifest) =>
+        AtomicFile.Write(ManifestPath, JsonSerializer.Serialize(manifest, TacSimJsonOptions.Pretty));
+
+    private void TryWriteIndexHtml()
+    {
+        try
         {
-            if (!string.IsNullOrWhiteSpace(newName))
-                Manifest.SessionName = newName.Trim();
-            Manifest.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
-            Manifest.UpdatedAtUtc = DateTime.UtcNow.ToString("O");
-            SaveManifestAtomic();
             WriteIndexHtml();
         }
-    }
-
-    public void RebuildIndex()
-    {
-        lock (_gate)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            SaveManifestAtomic();
-            WriteIndexHtml();
+            LastWarning = $"index.html could not be written: {ex.Message}";
         }
-    }
-
-    private void SaveManifestAtomic()
-    {
-        string tmp = ManifestPath + ".tmp";
-        string json = JsonSerializer.Serialize(Manifest, TacSimJsonOptions.Pretty);
-        File.WriteAllText(tmp, json, new UTF8Encoding(false));
-        File.Move(tmp, ManifestPath, overwrite: true);
     }
 
     private void WriteIndexHtml()
@@ -465,8 +659,6 @@ renderGrid();
 </body>
 </html>
 """;
-        string tmp = IndexHtmlPath + ".tmp";
-        File.WriteAllText(tmp, html, new UTF8Encoding(false));
-        File.Move(tmp, IndexHtmlPath, overwrite: true);
+        AtomicFile.Write(IndexHtmlPath, html);
     }
 }
