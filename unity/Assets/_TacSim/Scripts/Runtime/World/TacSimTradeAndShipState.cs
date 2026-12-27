@@ -5566,6 +5566,7 @@ namespace TacSim.World
                 if (atBerth && IsVoyageUnderWay) ClearVoyageState();
                 if (arrived) NoteArrival();
             }
+            NoteUnseenArrival();
             OnStateChanged?.Invoke();
             return wasAboard;
         }
@@ -5592,8 +5593,40 @@ namespace TacSim.World
         /// <summary>The arrival card. A pad is no port to trade in, and a ship that stopped on the way has not arrived.</summary>
         private void NoteArrival()
         {
+            ForgetAway();
             if (BerthState == "settled") return;
             RecentArrivalPort = ShipPortName.Length > 0 ? ShipPortName : FormatArrivalPortDisplayName(ShipDockedPort);
+        }
+
+        /// <summary>
+        /// This computer keeps that the player was aboard this ship while she was away from a port, until it sees them at one. A
+        /// client that starts after she came in has the arrival card by it.
+        /// </summary>
+        private string AwayKey => $"TacSim_Away_{ShipHullId}";
+        private static bool KeepsAway => Application.isPlaying || PlayerPrefs.InMemory != null;
+
+        private void NoteAway()
+        {
+            if (!KeepsAway || PlayerPrefs.HasKey(AwayKey)) return;
+            PlayerPrefs.SetInt(AwayKey, 1);
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>True when it was kept.</summary>
+        private bool ForgetAway()
+        {
+            if (!KeepsAway || !PlayerPrefs.HasKey(AwayKey)) return false;
+            PlayerPrefs.DeleteKey(AwayKey);
+            PlayerPrefs.Save();
+            return true;
+        }
+
+        private void NoteUnseenArrival()
+        {
+            if (ShipHullId.Length == 0 || IsOfOtherShip) return;
+            if (!AtBerth) { if (IsAboard) NoteAway(); }
+            else if (IsAboard) { if (ForgetAway()) NoteArrival(); }
+            else if (AboardDockedPortHint.Length == 0) ForgetAway();
         }
 
         private bool _hasHydratedPortTradeBaseline;
@@ -6365,6 +6398,7 @@ namespace TacSim.World
             }
             if (!AtBerth) RecentArrivalPort = string.Empty;
             else if (IsAboard && !wasAtBerth) NoteArrival();
+            NoteUnseenArrival();
             if (shipObj.IsObject && shipObj["stowage"].IsObject)
             {
                 var st = shipObj["stowage"];

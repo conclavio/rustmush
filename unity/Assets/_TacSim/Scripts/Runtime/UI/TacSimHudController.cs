@@ -1289,6 +1289,14 @@ namespace TacSim.UI
             return null;
         }
 
+        /// <summary>
+        /// Where AUTOPILOT takes her: the port of the passage that she is on or has left, which is not the one behind her. Without
+        /// one, the port where the player was last.
+        /// </summary>
+        private string AutopilotPort =>
+            _boundTradeState != null && TacSimTradeAndShipState.VenueNamed(_boundTradeState.VoyageDestination, out _) is { Length: > 0 } bound ? bound
+            : string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint;
+
         public string ResolveDockTarget()
         {
             if (_boundTradeState != null)
@@ -2157,7 +2165,7 @@ namespace TacSim.UI
             var holoBtn = AddOpsCtrlBtn(controlsRowBot.transform, "HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.10f);
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
             _helmDecoupleBtn = AddOpsCtrlBtn(controlsRowBot.transform, "DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 1.00f);
-            _helmAutopilotBtn = AddOpsCtrlBtn(controlsRowBot.transform, "AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(string.IsNullOrEmpty(_activePortHint) ? "ceres" : _activePortHint)), 1.04f);
+            _helmAutopilotBtn = AddOpsCtrlBtn(controlsRowBot.transform, "AUTOPILOT", new Color(0.14f, 0.42f, 0.46f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.BuildAutopilotCommand(AutopilotPort)), 1.04f);
             _helmRunPicketBtn = AddOpsCtrlBtn(controlsRowBot.transform, "RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () =>
             {
                 if (_twice.Press("+helm/run", string.Empty, _helmRunPicketBtn, "RUN PICKET", "CONFIRM RUN"))
@@ -5461,6 +5469,7 @@ namespace TacSim.UI
         private DockedStepAshoreReason _lastQuickActionStepAshoreReason;
         private string _lastQuickActionSecondaryTurnInKey;
         private bool _lastQuickActionOnPad;
+        private bool _lastQuickActionAtPort;
         private bool? _lastQuickActionBerthLowSupplies;
         private bool? _lastQuickActionBerthLowFuel;
         private bool? _lastQuickActionBerthReady;
@@ -5943,6 +5952,7 @@ namespace TacSim.UI
             bool onPadNow = _boundTradeState != null && _boundTradeState.IsOnPad;
             bool ashoreBlockedNow = hullWreckedNow || dockingActiveNow || isUnderWayNow || onPadNow;
             bool sailBlockedNow = hullWreckedNow || dockingActiveNow;
+            bool atPortNow = !ashoreBlockedNow && _boundTradeState != null && _boundTradeState.AtBerth && _boundTradeState.ShipDockedPort.Length > 0;
             bool refitHoldBlockedNow = ComputeRegistryRefitHoldBlocked();
             ComputeStep6MiningReadiness(out bool needsRigRecoveryNow, out bool oreHoldReadyNow);
             ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow, out var stepAshoreReasonNow);
@@ -5975,6 +5985,7 @@ namespace TacSim.UI
                 _lastQuickActionSeated == isSeatedAtHelm &&
                 _lastQuickActionUnderWay == isUnderWayNow &&
                 _lastQuickActionOnPad == onPadNow &&
+                _lastQuickActionAtPort == atPortNow &&
                 _lastQuickActionHullWrecked == hullWreckedNow &&
                 _lastQuickActionDockingActive == dockingActiveNow &&
                 _lastQuickActionRefitBlocked == refitHoldBlockedNow &&
@@ -6002,6 +6013,7 @@ namespace TacSim.UI
             _lastQuickActionSeated = isSeatedAtHelm;
             _lastQuickActionUnderWay = isUnderWayNow;
             _lastQuickActionOnPad = onPadNow;
+            _lastQuickActionAtPort = atPortNow;
             _lastQuickActionHullWrecked = hullWreckedNow;
             _lastQuickActionDockingActive = dockingActiveNow;
             _lastQuickActionRefitBlocked = refitHoldBlockedNow;
@@ -6076,6 +6088,9 @@ namespace TacSim.UI
                 else if (hasStepAshoreNow)
                     AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
                 if (!isUnderWay)
+                else if (atPortNow)
+                    AddQuickBtn(interiorSellCrNow > 0 ? $"Step Ashore — Sell ~{interiorSellCrNow}cr" : "Step Ashore",
+                        () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: interiorSellCrNow > 0 ? QuickActionTone.Ready : QuickActionTone.Default);
                 {
                     AddQuickBtn(
                         sailQ ? "[Q] Sailing Plan" : "Sailing Plan",
