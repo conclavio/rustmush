@@ -14,7 +14,7 @@ namespace TacSim.Tests
     public sealed class TacSimQuestProgressTests
     {
         private const string Return = "tacsim.quests.guided_onboarding/quest.guide_04_return_haul";
-        private const string Milling = "tacsim.quests.first_steps/quest.dov_milling";
+        private const string Milling = "tacsim.quests.guided_onboarding/quest.dov_milling";
         private const string Reading = "tacsim.passengers.stickney/quest.leila_second_reading";
         private const string Ceres = "neighborhood.ceres_freeport";
         private const string Exchange = "room.c07_exchange", Chandlery = "room.c08_chandlery", Registry = "room.c05_registry", Arrivals = "room.c03_arrivals";

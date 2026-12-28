@@ -92,7 +92,7 @@ namespace TacSim.Tests
         private static void OrderAtTheWorks(ScreenStage stage) => stage.Server.Frames["tacsim.quests"] = JsonNode.Parse(@"{""schema"":1,""available"":[],""completed"":[],""active"":[
             {""key"":""tacsim.quests.guided_onboarding/quest.guide_04_return_haul"",""title"":""A Return Load for Ceres"",""category"":""guided"",""turn_in_name"":""Ilse Oduya-Brandt"",""ready_to_finish"":true,
              ""next_step"":""Turn in to Ilse Oduya-Brandt"",""next_room_entry"":""room.c05_registry"",""next_room_name"":""Registry & Co-op Desk"",""checkpoints"":[{""id"":""haul"",""title"":""Haul 20 tonnes of yard fittings"",""checked"":true}]},
-            {""key"":""tacsim.quests.first_steps/quest.dov_milling"",""title"":""Make your ore worth more"",""category"":""optional"",""turn_in_name"":""Dov Akintola"",""next_step"":""Have 5 runs of metal ore milled"",
+            {""key"":""tacsim.quests.guided_onboarding/quest.dov_milling"",""title"":""Make your ore worth more"",""category"":""optional"",""turn_in_name"":""Dov Akintola"",""next_step"":""Have 5 runs of metal ore milled"",
              ""next_room_entry"":""room.c08_chandlery"",""next_room_name"":""Co-op Chandlery"",""checkpoints"":[
              {""id"":""mill"",""title"":""Have 5 runs of metal ore milled at the Freeport Works"",""room_entry"":""room.c08_chandlery"",""checked"":false,""live_ready"":false,""also_rooms"":[],
               ""progress"":{""have"":0,""need"":5,""pending"":5,""stage"":""supply""},""objective"":{""kind"":""works_order"",""market"":""ceres"",""recipe"":""metals"",""runs"":5}},
