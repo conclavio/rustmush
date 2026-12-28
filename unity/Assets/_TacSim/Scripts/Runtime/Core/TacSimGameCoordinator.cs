@@ -3919,7 +3919,8 @@ namespace TacSim.Core
                     int suggestedShopQty = 0;
                     string questGoodSlug = string.Empty;
                     if (Hud?.QuestJournal != null && TradeState != null && !isQuestElsewhere &&
-                        Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var vqNeed, out _, shops.Count > 0 ? shops[0].Id : null))
+                        Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var vqNeed, out _, shops.Count > 0 ? shops[0].Id : null) &&
+                        !vqNeed.CountsElsewhere(TradeState))
                     {
                         questGoodSlug = vqNeed.CommoditySlug ?? string.Empty;
                         questWantsSellHere = vqNeed.WantsSell && !vqNeed.WantsBuy;

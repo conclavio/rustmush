@@ -308,11 +308,24 @@ namespace TacSim.Tests
         [TestCase("market_sale", "metals", "Sold at Ceres")]
         public void AStepOfAnotherPortLeadsToNoShopHere(string kind, string good, string where)
         {
+            // What all keepers offer. For a sale the goods are aboard, and the stores for the trip.
+            string Offers()
+            {
+                if (kind == "market_sale") IsAt("stickney", Lot(good, 30));
+                else IsAt("stickney", stores: 0);
+                return string.Join("|", Trade.Shops.ToList().SelectMany(shop =>
+                {
+                    TalksTo(shop.KeeperName);
+                    return Talk;
+                }));
+            }
             IsAt("stickney", stores: 0);
             StandsIn("room.p01_arrivals", Stickney);
             Assert.IsTrue(Trade.Listings.Exists(row => row.GoodCode == good && row.IsWantedBid == (kind == "market_sale")), "Stickney trades it");
             WantsOf(kind, "stickney", (good, 30));
             Assert.IsNotNull(Hud.PickShop());
+            StringAssert.Contains(kind == "market_sale" ? "[QUEST SELL]" : "[QUEST BUY]", Offers());
+            IsAt("stickney", stores: 0);
             WantsOf(kind, "ceres", (good, 30));
             Assert.IsNull(Hud.PickShop());
             Hud.OpenTradeAndSailingModal("PORT", openSailingTab: false, "rounds");
@@ -320,8 +333,20 @@ namespace TacSim.Tests
             Hud.ShowShop(null);
             Assert.AreEqual(0, Hud.HighlightedQuestListingCount);
             StringAssert.Contains(where, Named("ExchangeQuestNeedBanner").GetComponentInChildren<Text>().text);
-            TalksTo(Wren);
-            StringAssert.DoesNotContain("[Q] Open shop", string.Join("|", Talk));
+            string offers = Offers();
+            StringAssert.DoesNotContain("[Q] Open shop", offers);
+            StringAssert.DoesNotContain("[QUEST", offers);
+            Assert.IsFalse(Hud.QuestJournal.TradesIn(Trade, "room.p08_exchange"));
+
+            // Too little money to buy it here is not in the way.
+            var poor = Frame("stickney", stores: 0);
+            poor["balance_minor"] = JsonNode.FromLong(0);
+            poor["market_bulletins"] = JsonNode.Parse($@"{{""published_ic_day"":24,""age_ic_hours"":1,""cadence"":""daily"",""by_good"":{{""{good}"":[
+                {{""venue"":""stickney"",""port_id"":""stickney"",""port_name"":""Stickney Yards"",""best_ask_minor"":28000,""best_ask_text"":""280.00cr"",""best_ask_qty"":40,""is_current_port"":true}}]}}}}");
+            Trade.ApplyPortTradeFeed(poor);
+            Hud.OpenTradeAndSailingModal("PORT", openSailingTab: false);
+            StringAssert.Contains(where, Named("ExchangeQuestNeedBanner").GetComponentInChildren<Text>().text);
+            StringAssert.DoesNotContain("Short ", Hud.QuestJournal.TrackerDetailSnapshot);
         }
 
         [Test]

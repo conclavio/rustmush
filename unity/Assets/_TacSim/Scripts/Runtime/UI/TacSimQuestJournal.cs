@@ -97,6 +97,7 @@ namespace TacSim.UI
         /// </summary>
         public bool IsTradedIn(string roomEntry, TacSimTradeAndShipState trade)
         {
+            if (CountsElsewhere(trade)) return false;
             string here = TacSimQuestJournal.InferStationPortFromRoomEntry(roomEntry);
             if (here == null || RoomEntry.Length == 0) return true;
             if (roomEntry == RoomEntry && !IsBoughtFirst(trade)) return true;
@@ -110,6 +111,8 @@ namespace TacSim.UI
         /// </summary>
         public string InTheWay(TacSimTradeAndShipState trade)
         {
+            // What the server counts at another port is not to be bought here.
+            if (CountsElsewhere(trade)) return string.Empty;
             var need = this;
             var asks = trade.Listings.Where(row => need.MatchesListing(row, trade) && !row.IsWantedBid && row.Quantity > 0 && row.UnitPriceMinor > 0L).ToList();
             // A run that is sold as well as bought is bought where the goods are for sale. Elsewhere its rest is on the way or sold.
