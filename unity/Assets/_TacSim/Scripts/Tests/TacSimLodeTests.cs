@@ -96,6 +96,10 @@ namespace TacSim.Tests
             // With no clear sign it can be a last core of 1 t, which nothing crushes.
             Assert.AreEqual("GO DEEPER · 82% OF FULL CORES", Says("none", 82));
             Assert.AreEqual("GO DEEPER", Says("none", 0));
+            // The longest label breaks into lines, and only smaller letters let all of them stand on the button.
+            var words = Ground.GetComponentsInChildren<Button>(true).Single(button => button.gameObject.name == "Btn_CORE / DRILL").GetComponentInChildren<Text>();
+            Assert.IsTrue(words.resizeTextForBestFit);
+            Assert.AreEqual((7, 12), (words.resizeTextMinSize, words.resizeTextMaxSize));
         }
 
         [Test]
