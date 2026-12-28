@@ -5478,6 +5478,8 @@ namespace TacSim.UI
         private static readonly Color QuestActionColor = new Color(0.42f, 0.30f, 0.08f, 0.98f);
 
         private string _lastQuickActionKey;
+        private bool _lastQuickActionQuestTrade;
+        private bool _lastQuickActionQuestWorks;
         private bool? _lastQuickActionSeated;
         private bool? _lastQuickActionUnderWay;
         private bool? _lastQuickActionHullWrecked;
@@ -6009,7 +6011,12 @@ namespace TacSim.UI
             BerthBoardingSummarySnapshot = berthSummaryNow;
             IsBerthLowSuppliesWarning = berthLowSuppliesNow;
             string arrivalNow = atPortNow && !isSeatedAtHelm ? ArrivalMarkup(_boundTradeState) : string.Empty;
+            // A walk is ahead of the server: what can be done in the room is known once the server has the player there.
+            bool questWantsTrade = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TradesIn(_boundTradeState, normalizedKey);
+            bool questWantsWorks = QuestJournal != null && QuestJournal.WantsWorksIn(normalizedKey);
             if (_lastQuickActionKey == normalizedKey &&
+                _lastQuickActionQuestTrade == questWantsTrade &&
+                _lastQuickActionQuestWorks == questWantsWorks &&
                 _lastQuickActionArrival == arrivalNow &&
                 _lastQuickActionSeated == isSeatedAtHelm &&
                 _lastQuickActionUnderWay == isUnderWayNow &&
@@ -6039,6 +6046,8 @@ namespace TacSim.UI
                 return;
             }
             _lastQuickActionKey = normalizedKey;
+            _lastQuickActionQuestTrade = questWantsTrade;
+            _lastQuickActionQuestWorks = questWantsWorks;
             _lastQuickActionSeated = isSeatedAtHelm;
             _lastQuickActionUnderWay = isUnderWayNow;
             _lastQuickActionOnPad = onPadNow;
@@ -6086,10 +6095,9 @@ namespace TacSim.UI
             bool questWantsEnroll = hasSuggested && suggestedCmd.StartsWith("+coop/enroll", StringComparison.OrdinalIgnoreCase);
             bool questWantsRefit = hasSuggested && suggestedCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase);
 
-            bool questWantsTrade = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out _, out _);
             // A captain who stands in the port that the quest names does not sail for it, unless they have
             // still to fetch the goods that they sell there.
-            bool questWantsSailing = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var questPort) &&
+            bool questWantsSailing = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var questPort) && questPort.QuestTitle == activeQuest?.Title &&
                 (!string.Equals(questPort.PortId, TacSimQuestJournal.InferStationPortFromRoomEntry(roomOrModeKey), StringComparison.OrdinalIgnoreCase) ||
                  (QuestJournal.TryGetActiveTradeNeed(out var questGoods) && questGoods.WantsSell && questGoods.QuestTitle == questPort.QuestTitle &&
                   (_boundTradeState?.GetHoldCommodityQuantity(questGoods.CommoditySlug) ?? 0) < questGoods.TargetQuantity));
@@ -6163,6 +6171,10 @@ namespace TacSim.UI
             bool crumbIsBay = string.Equals(_questBreadcrumbCommand, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
                               string.Equals(_questBreadcrumbCommand, "+tv/bay", StringComparison.OrdinalIgnoreCase);
 
+            // The works takes orders from every room of its port, so this marks no desk.
+            if (questWantsWorks)
+                AddQuickBtn("[Q] Works Desk", () => OnCommandSubmitted?.Invoke(TacSimQuestProgress.OpenWorks), isQuestHighlight: true);
+
             int firstRoomSlot = _quickSlotLabels.Count;
             switch (onPadNow && AddPadDeckButtons(roomOrModeKey) ? string.Empty : roomOrModeKey)
             {
@@ -6229,8 +6241,10 @@ namespace TacSim.UI
                     // These open a window whose buttons ask for a second press, so a number key spends nothing (Q-53-7).
                     bool wantsLicense = QuestJournal != null && QuestJournal.Wants(TacSimQuestJournal.LicenseStep);
                     bool wantsRig = QuestJournal != null && QuestJournal.Wants(TacSimQuestJournal.RigStep);
-                    if (wantsLicense) AddQuickBtn("[Q] Buy License", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), isQuestHighlight: true);
-                    if (wantsRig) AddQuickBtn("[Q] Lease Rig", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), isQuestHighlight: true);
+                    bool licenseNow = wantsLicense && QuestJournal.Wants(TacSimQuestJournal.LicenseStep, tracked: true);
+                    bool rigNow = wantsRig && QuestJournal.Wants(TacSimQuestJournal.RigStep, tracked: true);
+                    if (wantsLicense) AddQuickBtn(licenseNow ? "[Q] Buy License" : "Buy License", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), licenseNow);
+                    if (wantsRig) AddQuickBtn(rigNow ? "[Q] Lease Rig" : "Lease Rig", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut), rigNow);
                     if (!wantsLicense && !wantsRig && HasProspectorWithoutRig) AddQuickBtn("License & Rig", () => OnCommandSubmitted?.Invoke(TacSimQuestJournal.OpenFitOut));
                     AddQuickBtn("Credits", () => OnCommandSubmitted?.Invoke("+credit"));
                     AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
