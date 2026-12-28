@@ -1371,7 +1371,7 @@ namespace TacSim.UI
                                 _trade.HasMarketBulletin
                                     ? $"{localPay.ItemSummary} — Funded bids in the daily bulletin at {localPay.DestinationLabel} Exchange"
                                     : $"{localPay.ItemSummary} — Reference prices at {localPay.DestinationLabel} Exchange, no bid was read",
-                                () => OnCommandRequested?.Invoke("ui:open_exchange"),
+                                () => OnCommandRequested?.Invoke(TacSimShops.OpenWholePort),
                                 $"sell cargo payday exchange market {localPay.DestinationLabel} {localPay.ItemSummary}"));
                         }
                     }
@@ -1388,7 +1388,7 @@ namespace TacSim.UI
                             string detail = $"{passage.Supplies} for {destLabel}{eta}";
                             string keywords = $"fuel refuel stores provisions resupply supply exchange market ashore {destLabel}";
                             if (!aboardShipForCorridor)
-                                _allEntries.Add(new PaletteEntry("SUPPLY", $"Top Up Supplies ({passage.Missing}) at Exchange", detail, () => OnCommandRequested?.Invoke("ui:open_exchange"), keywords));
+                                _allEntries.Add(new PaletteEntry("SUPPLY", $"Top Up Supplies ({passage.Missing}) at Exchange", detail, () => OnCommandRequested?.Invoke(TacSimShops.OpenWholePort), keywords));
                             else if (!paletteAshoreBlocked && !HasQuestCommandAlready("+ship/leave"))
                                 _allEntries.Add(new PaletteEntry("SUPPLY", $"Step Ashore — Resupply ({passage.Missing})", $"{detail} · +ship/leave", () => OnCommandRequested?.Invoke("+ship/leave"), keywords));
                         }
@@ -1415,7 +1415,7 @@ namespace TacSim.UI
             _allEntries.Add(new PaletteEntry("UI", "Open Mission, Passage, Survey & Claims Journal [J]", "Active quests, passages, surveys, claims & HUD objective pin", () => OnUiActionRequested?.Invoke("ui:journal")));
             _allEntries.Add(new PaletteEntry("UI", "Open RP Scene Tracker & Signal Contacts Intel [L]", "Active timestop scene turn order, recap & light-delay signal contacts", () => OnUiActionRequested?.Invoke("ui:scene_intel")));
             _allEntries.Add(new PaletteEntry("UI", "Open Controls, Keybinds & Macros [?]", "Keybind reference & F5-F8 custom macros", () => OnUiActionRequested?.Invoke("ui:keybinds")));
-            _allEntries.Add(new PaletteEntry("UI", "Open Port Commodity Exchange", "Live market book, cargo gauges & trade", () => OnCommandRequested?.Invoke("ui:open_exchange")));
+            _allEntries.Add(new PaletteEntry("UI", "Open Port Commodity Exchange", "Live market book, cargo gauges & trade", () => OnCommandRequested?.Invoke(TacSimShops.OpenWholePort)));
             _allEntries.Add(new PaletteEntry("UI", "Open Sailing Plan Builder", "Plot corridor fuel burn & departure orders", () => OnCommandRequested?.Invoke("ui:open_sailing")));
             _allEntries.Add(new PaletteEntry("UI", "Open Display, Audio & Camera Options", "Window size, UI scale, audio mixer, camera FOV & HUD density", () => OnUiActionRequested?.Invoke("ui:options")));
             _allEntries.Add(new PaletteEntry("UI", "Toggle Cinematic HUD Mode [F9]", "Hide/restore non-essential HUD chrome for clean immersion", () => OnUiActionRequested?.Invoke("ui:toggle_cinematic_hud")));

@@ -20,7 +20,7 @@ namespace TacSim.Tests
         private const string Nadia = "Nadia Okafor-Sato";
         private const string Bar = "room.c10_slack_line";
         private const string Concourse = "room.c04_concourse";
-        private const string Neighbor = "#892";
+        private const string Neighbor = "#893";
 
         private static string Sample()
         {
@@ -43,7 +43,7 @@ namespace TacSim.Tests
                 .Select(o => $@"{{ ""id"": ""{o.Id}"", ""name"": ""{o.Name.Replace("\"", "\\\"")}"" }}");
             return JsonNode.Parse($@"{{ ""rooms"": [{{ ""room_id"": ""{row.Str("room_id", "")}"",
                 ""contents"": [{string.Join(",", left)}],
-                ""occupants"": {{ ""npcs"": [""#325"", ""#802"", ""#803"", ""#804"", ""#805""], ""players"": [""#891""] }} }}] }}");
+                ""occupants"": {{ ""npcs"": [""#325"", ""#803"", ""#804"", ""#805"", ""#806""], ""players"": [""#892""] }} }}] }}");
         }
 
         private static void Deliver(TacSimGameCoordinator coord, JsonNode data) =>
@@ -92,16 +92,16 @@ namespace TacSim.Tests
             coord.Player.transform.position = stood;
 
             Deliver(coord, all);
-            CollectionAssert.AreEquivalent(new[] { "#325", "#802", "#803", "#804", "#805", "#891" }, Figures());
+            CollectionAssert.AreEquivalent(new[] { "#325", "#803", "#804", "#805", "#806", "#892" }, Figures());
             CollectionAssert.Contains(coord.Hud.RoomNpcNames, Nadia);
 
             // The talk goes on while somebody else leaves, and ends with the one it is with.
             coord.Hud.ShowDetailModal(Nadia, "At the bar", npcName: Nadia);
             Deliver(coord, Without("Guest"));
             Assert.AreEqual(Nadia, coord.Hud.OpenTalkName);
-            CollectionAssert.DoesNotContain(Figures(), "#891");
+            CollectionAssert.DoesNotContain(Figures(), "#892");
             Deliver(coord, Without(Nadia));
-            CollectionAssert.DoesNotContain(Figures(), "#805");
+            CollectionAssert.DoesNotContain(Figures(), "#806");
             CollectionAssert.DoesNotContain(coord.Hud.RoomNpcNames, Nadia);
             Assert.IsFalse(coord.Hud.IsDetailModalOpen);
             StringAssert.Contains($"{Nadia} is no longer here.", string.Join("\n", coord.Hud.GetRecentCommsLogLines()));
@@ -137,7 +137,7 @@ namespace TacSim.Tests
             string roomId = all["rooms"][0].Str("room_id", string.Empty);
             var ship = new TacSimRoomAmbient { Mode = "interior", RoomTemplateId = "crew", HullName = "Tether Cairn 52", Unit = "dray", Docked = true };
             coord.SimulateServerRoomViewForTests(View(roomId, ship));
-            bool Aboard() => coord.ShipInterior.GetActiveCompartmentTargetables().Any(w => w.actorId == "#805");
+            bool Aboard() => coord.ShipInterior.GetActiveCompartmentTargetables().Any(w => w.actorId == "#806");
             Assert.IsFalse(Aboard());
             Deliver(coord, all);
             Assert.IsTrue(Aboard());
@@ -349,15 +349,15 @@ namespace TacSim.Tests
             Transform Body(string id) => InStation(coord)[id].GetComponentsInChildren<Transform>(true)
                 .First(t => t.gameObject != InStation(coord)[id] && t.GetComponentInParent<WorldBillboard>() == null);
             string look = all["next"][0]["looks"].Str(Neighbor, string.Empty);
-            var plain = Body("#891");
+            var plain = Body("#892");
             var dressed = Body(Neighbor);
 
             // Each step brings a look again, and "none" for whoever has none.
-            coord.ApplyServerAvatarPanel(JsonNode.Parse($@"{{ ""updates"": {{ ""#891"": null, ""{Neighbor}"": ""{look}"" }} }}"));
+            coord.ApplyServerAvatarPanel(JsonNode.Parse($@"{{ ""updates"": {{ ""#892"": null, ""{Neighbor}"": ""{look}"" }} }}"));
             coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{ ""avatars"": {} }"));
             coord.SimulateServerRoomViewForTests(ViewOf(all, Bar));
             Deliver(coord, all);
-            Assert.AreSame(plain, Body("#891"));
+            Assert.AreSame(plain, Body("#892"));
             Assert.AreSame(dressed, Body(Neighbor));
             Assert.IsTrue(coord.StationWorld.HasRemoteAvatarForTests(Neighbor));
 

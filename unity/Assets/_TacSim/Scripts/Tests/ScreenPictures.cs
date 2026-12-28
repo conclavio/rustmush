@@ -209,6 +209,7 @@ namespace TacSim.Tests
         private static readonly ScreenPicture[] TradeWindow =
         {
             Trade("trade-exchange", "Exchange", "LOT QTY:", null, null),
+            Trade("trade-exchange-whole-port", "Exchange", "Ice and fuel, Exchange Hall", null, null, "WHOLE PORT"),
             Trade("trade-exchange-loading", "Exchange", "Loading...", null, stage => stage.Server.Silent = true),
             new ScreenPicture
             {

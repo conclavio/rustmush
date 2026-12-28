@@ -24,6 +24,8 @@ namespace TacSim.World
         public decimal UnitPriceMajor;
         public string Venue;
         public string VendorName;
+        /// <summary>The shop that deals in this good, or null when none does or the server has no shops.</summary>
+        public string Shop;
         public bool IsPersonal;
         public bool IsWantedBid;
         public bool IsFunded = true;
@@ -377,6 +379,23 @@ namespace TacSim.World
         public string AboardDockedPortHint { get; private set; } = string.Empty;
         public string ShipDockedPort { get; private set; } = string.Empty;
         public ulong? NextAfterListingId { get; private set; }
+
+        /// <summary>
+        /// The shops of the port where the player stands, in the order to show them. There are none aboard, away from a port, and
+        /// from an older server.
+        /// </summary>
+        public IReadOnlyList<TacSimShop> Shops { get; private set; } = Array.Empty<TacSimShop>();
+        /// <summary>The shop that the Trade window was opened for, or null for the whole port.</summary>
+        public string OpenShopId { get; set; }
+        /// <summary>The shop whose rows the Trade window lists, or null while it lists the whole port.</summary>
+        public TacSimShop OpenShop => ShopNamed(OpenShopId);
+        public TacSimShop ShopNamed(string id) => Shops.FirstOrDefault(shop => shop.Id == id);
+        /// <summary>The rows of one shop, or of the whole port for null.</summary>
+        public List<MarketListingRow> RowsOf(TacSimShop shop) => shop == null ? Listings : Listings.FindAll(row => row.Shop == shop.Id);
+        /// <summary>The rows that say where a good is traded: those of the board, and what the houses post while it is not read to its end.</summary>
+        internal IEnumerable<MarketListingRow> RowsToFind() => NextAfterListingId.HasValue && Shops.Count > 0
+            ? Listings.Concat(TacSimShops.PostedRows(ActiveVenue).Where(posted => !Listings.Exists(row => row.IsWantedBid == posted.IsWantedBid && row.GoodCode == posted.GoodCode)))
+            : Listings;
 
         // Review B-88: Shared half-up rounding helpers matching JS `Math.round()`, below zero too (53a B-231),
         // so Unity and Web agree on every `.50` midpoint credit/percent.
@@ -5721,6 +5740,8 @@ namespace TacSim.World
             _chartAskedFor = string.Empty;
             AboardDockedPortHint = string.Empty;
             NextAfterListingId = null;
+            Shops = Array.Empty<TacSimShop>();
+            OpenShopId = null;
             HasAuthoritativeStowage = false;
             HoldMassKg = 0L;
             HoldMassLimitKg = 0L;
@@ -5820,7 +5841,10 @@ namespace TacSim.World
             : lot.IsCostOfPart ? "of a part unknown"
             : "unknown";
 
-        /// <summary>The client reads the board on by itself up to so many listings. After that the player asks for more.</summary>
+        /// <summary>
+        /// The client reads the board on by itself up to so many listings, of which only those of the open shop count. After that the
+        /// player asks for more.
+        /// </summary>
         public const int BoardReadsUpTo = 100;
 
         /// <summary>
@@ -5829,7 +5853,7 @@ namespace TacSim.World
         /// </summary>
         private void ReadFurtherPages()
         {
-            if (!NextAfterListingId.HasValue || Listings.Count >= BoardReadsUpTo || _boardRead.Count == 0) return;
+            if (!NextAfterListingId.HasValue || RowsOf(OpenShop).Count >= BoardReadsUpTo || _boardRead.Count == 0) return;
             ulong next = NextAfterListingId.Value;
             if (_barFeed.Asks("listings") || _pages.Exists(page => page.After == next || page.Feed.Asks("listings"))) return;
             AskFurtherPage(next);
@@ -6155,7 +6179,10 @@ namespace TacSim.World
                 ulong next = NextPageOf(data);
                 NextAfterListingId = next > 0UL ? next : (ulong?)null;
                 if (!appendPage)
+                {
                     Listings.Clear();
+                    Shops = TacSimShops.Read(data["shops"]);
+                }
                 for (int i = 0; i < listArr.Count; i++)
                 {
                     var l = listArr[i];
@@ -6183,6 +6210,7 @@ namespace TacSim.World
                         UnitPriceMajor = priceMinor / 100m,
                         Venue = data.Str("venue", ActiveVenue),
                         VendorName = vendor,
+                        Shop = l.Str("shop", null),
                         IsPersonal = l.Bool("is_personal", false),
                         NetUnitMinor = l["net_unit_minor"].IsNumber ? l.Long("net_unit_minor") : (long?)null,
                         IsWantedBid = isBid,
