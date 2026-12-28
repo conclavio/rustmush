@@ -7,7 +7,7 @@
 import type { SectionView } from "../stores/portFeeds.svelte";
 import type { Passage, Voyage } from "./passage";
 import { sailingPlan } from "./sailingPlan";
-import { IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
 
 const DAY_SECS = 86_400;
 
@@ -47,7 +47,7 @@ export function leavesAtOnce(hulls: SectionView): boolean | null {
  */
 export function leavingWords(it: Passage, nowUtc: number, hasHour: boolean, atOnce = true): string {
   if (!it.toName || it.icSecs === null || !it.time) return "";
-  const there = Math.floor(nowUtc + it.icSecs / IC_RATE);
+  const there = Math.floor(nowUtc + it.icSecs / icRate());
   const days = Math.floor(there / DAY_SECS) - Math.floor(nowUtc / DAY_SECS);
   const day = days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
   const hour = new Date(there * 1_000).toISOString().slice(11, 16);

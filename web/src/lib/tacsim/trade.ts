@@ -13,6 +13,7 @@ import {
   type StowageSnapshot,
 } from "./spatial";
 
+import { icRate } from "./icRate.svelte";
 import {
   bestPostedBid,
   BODIES,
@@ -549,9 +550,6 @@ export function emptyPortTradeSnapshot(): PortTradeSnapshot {
     simulator: null,
   };
 }
-
-/** Seconds of the game's clock in a real one: an IC day is a real hour. */
-export const IC_RATE = 24;
 
 export function formatMinorCredits(minor: number): string {
   const cr = minor / 100;
@@ -1824,10 +1822,9 @@ export function pickCheapestVendorAsk(
   return best;
 }
 
-export function formatRealTransitDuration(icSeconds: number, icRate = IC_RATE): string {
+export function formatRealTransitDuration(icSeconds: number): string {
   if (!Number.isFinite(icSeconds) || icSeconds <= 0) return "";
-  const rate = icRate > 0 ? icRate : IC_RATE;
-  const realSec = Math.max(60, Math.round(icSeconds / rate));
+  const realSec = Math.max(60, Math.round(icSeconds / icRate()));
   const totalMin = Math.round(realSec / 60);
   const hours = Math.floor(totalMin / 60);
   const mins = totalMin % 60;

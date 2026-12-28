@@ -1,7 +1,7 @@
 // What a rig does now, from when to when: `doing` of a `tv.status` and of a rig of `site.map`. The bar, the pad and each button
 // that orders a rig read it here. The terminal's twin is `tui/rig_doing.rs`.
 
-import { IC_RATE } from "./trade";
+import { hearIcRate, icRate } from "./icRate.svelte";
 
 export interface RigDoing {
   /** In the server's word: `launch`, `drive`, `scan`, `sound`, `mine`, `recover`, `unload`, `dump`. */
@@ -59,7 +59,7 @@ const FINISHING = "finishing";
 /** The real time that is left, as `1:10` or `1 h 05 m`, or that the server has yet to say what is next. */
 function left(doing: RigDoing, nowIc: number | null): string {
   if (nowIc === null) return "";
-  const secs = Math.ceil((doing.dueIc - nowIc) / IC_RATE);
+  const secs = Math.ceil((doing.dueIc - nowIc) / icRate());
   const two = (n: number): string => String(n).padStart(2, "0");
   if (secs <= 0) return FINISHING;
   return secs < 3_600 ? `${Math.floor(secs / 60)}:${two(secs % 60)}` : `${Math.floor(secs / 3_600)} h ${two(Math.floor((secs % 3_600) / 60))} m`;
@@ -117,9 +117,13 @@ export function isRefused(line: string, doing: RigDoing): boolean {
   }
 }
 
+/** The server counts whole seconds, so what it says is up to a second old. One that is this far behind is a correction. */
+const CORRECTED_SECS = 2;
+
 /**
- * The clock of the game. The server says it with each room. Between two rooms it runs on here, at the rate of the game, by the
- * time that the server stamps on each frame: so one that comes late, or again after a break, does not set the clock back.
+ * The clock of the game. The server says it with each room and with each answer of a port feed. Between two of them it runs on
+ * here, at the rate of the game, by the time that the server stamps on each frame: so one that comes late, or again after a
+ * break, does not set the clock back.
  */
 export class GameClock {
   #read: { ic: number; ts: number } | null = null;
@@ -134,11 +138,25 @@ export class GameClock {
   /** The server said at `ts` that the game was at `ic`. */
   read(ic: number, ts: number): void {
     this.hear(ts);
-    if (this.#read === null || ts >= this.#read.ts) this.#read = { ic, ts };
+    if (this.#read !== null && ts < this.#read.ts) return;
+    const known = this.#at(ts) ?? ic;
+    this.#read = { ic: known - ic >= CORRECTED_SECS * icRate() ? ic : Math.max(known, ic), ts };
+  }
+
+  /** What a frame that was sent at `ts` says of the time and of the rate. Up to then the clock ran at the rate of before. */
+  readFrame(frame: unknown, ts: number): void {
+    const { now_ic: ic, ic_rate: told } = rowOf(frame) ?? {};
+    if (typeof ic !== "number") return;
+    this.read(ic, ts);
+    if (this.#read?.ts === ts) hearIcRate(told);
+  }
+
+  #at(ts: number): number | null {
+    return this.#read && this.#read.ic + ((ts - this.#read.ts) / 1_000) * icRate();
   }
 
   /** Null while nobody has said. */
   get now(): number | null {
-    return this.#read && this.#read.ic + ((performance.now() + this.#ahead - this.#read.ts) / 1_000) * IC_RATE;
+    return this.#at(performance.now() + this.#ahead);
   }
 }

@@ -8,6 +8,7 @@ import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { RecordedServer } from "$lib/fixtures/recordedServer";
+import { hearIcRate } from "$lib/tacsim/icRate.svelte";
 import Game from "./Game.svelte";
 import RigProgress from "./RigProgress.svelte";
 import TacsimPortModals from "./TacsimPortModals.svelte";
@@ -17,6 +18,7 @@ beforeEach(() => void vi.useFakeTimers({ toFake: ["Date", "performance", "setInt
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  hearIcRate(24);
 });
 
 // jsdom draws no `<dialog>`.
@@ -85,6 +87,26 @@ it("does not go back when the server corrects the clock, and begins anew with th
   says(server, 1, { ...SCAN, started_ic: NOW + 240, due_ic: NOW + 840 });
   await tick();
   expect(bars()).toEqual(["Rig 1: Scanning 0:25 left 0"]);
+});
+
+it("goes by the clock and the rate of every frame that has them", async () => {
+  const server = boot();
+  server.deliver("room", roomOf(411, OUT));
+  render(RigProgress, { props: { app: server.app } });
+  says(server, 1, SCAN);
+  await tick();
+  const panel = (data: object) => ({ t: "panel", d: { feed: "port.fleet", kind: "keyframe", data } });
+  const sends = (ts: number, event: object): void => void server.onmessage?.({ data: JSON.stringify({ seq: 0, ts, ...event }) });
+  // Staff let the clock run ahead: ten seconds at once.
+  sends(1, { t: "reply", d: { id: 0, event: panel({ now_ic: NOW + 240, ic_rate: 24 }) } });
+  await pass(1);
+  expect(bars()).toEqual(["Rig 1: Scanning 0:14 left 44"]);
+  sends(1_001, panel({ now_ic: NOW + 264, ic_rate: 48 }));
+  await pass(1);
+  expect(bars()).toEqual(["Rig 1: Scanning 0:06 left 52"]);
+  sends(2_001, panel({ now_ic: NOW + 3_600, ic_rate: 48 }));
+  await pass(1);
+  expect(bars()).toEqual(["Rig 1: Scanning finishing 100"]);
 });
 
 it("has a bar for each rig of the ship where the player is, also when the frame comes before the room", async () => {

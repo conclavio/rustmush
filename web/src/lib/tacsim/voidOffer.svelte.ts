@@ -1,5 +1,5 @@
 import type { PortFeedStore } from "../stores/portFeeds.svelte";
-import { IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
 import { asRow, numberIn, OPERATIONS_FEED, type Row } from "./worldFeeds";
 
 const SECTION = "active_fields";
@@ -68,5 +68,5 @@ export class VoidOffer {
 /** How many real seconds an offer has left when its answer was made. Null when the server did not say. */
 export function secondsLeft(offer: unknown, frame: Row): number | null {
   const [until, now] = [numberIn(asRow(offer)["until_ic"]), numberIn(frame["now_ic"])];
-  return until === null || now === null ? null : (until - now) / IC_RATE;
+  return until === null || now === null ? null : (until - now) / icRate();
 }

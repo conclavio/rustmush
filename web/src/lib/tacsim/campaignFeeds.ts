@@ -8,7 +8,7 @@ import { gateButton } from "../stores/portFeeds.svelte";
 import { formatOpJoinCommand } from "./economy";
 import { buildMusterLockCommand } from "./relayFoundryAndMuster";
 import { type Act, actOf, givesUpSeat } from "./squadFeeds";
-import { IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
 import { buildSeatAcceptCommand, buildSeatActivateCommand, buildSeatLeaveCommand } from "./travelSeatsOrders";
 import { asRow, cutLine, listOf, numberIn, said, UNKNOWN, type Row } from "./worldFeeds";
 
@@ -41,7 +41,7 @@ const seatAt = (row: Row): string => `${said(row["unit_name"], "a unit that is g
 /** The real seconds from an answer until the offer of a seat runs out. */
 function secondsLeft(row: Row, frame: Row): number | null {
   const [at, now] = [numberIn(row["expires_ic"]), numberIn(frame["now_ic"])];
-  return at === null || now === null ? null : (at - now) / IC_RATE;
+  return at === null || now === null ? null : (at - now) / icRate();
 }
 
 /** The lock of a roster keeps a seat whose offer has run out. Then `act` is on. */

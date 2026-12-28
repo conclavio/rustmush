@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
-import { IC_RATE } from "$lib/tacsim/trade";
+import { icRate } from "$lib/tacsim/icRate.svelte";
 import { TREASURY, TREASURY_WORDS } from "$lib/tacsim/treasury";
 
 type Row = Record<string, unknown>;
@@ -364,8 +364,8 @@ describe("the license beside another desk", () => {
     const operations = server.frames["port.operations"]!;
     Object.assign(operations["license"] as Row, {
       status: "in_force",
-      expires_ic: (operations["now_ic"] as number) + secs * IC_RATE,
-      lapses_ic: (operations["now_ic"] as number) + 10 * secs * IC_RATE,
+      expires_ic: (operations["now_ic"] as number) + secs * icRate(),
+      lapses_ic: (operations["now_ic"] as number) + 10 * secs * icRate(),
     });
     await open("rig");
     expect(screen.queryByRole("region", { name: "prospecting license" })).toBeNull();
