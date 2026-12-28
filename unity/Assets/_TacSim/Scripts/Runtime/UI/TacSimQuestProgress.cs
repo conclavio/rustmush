@@ -21,6 +21,9 @@ namespace TacSim.UI
 
         public static bool IsWorks(MushQuestCheckpoint step) => step?.Objective?.Kind == WorksStep;
 
+        /// <summary>Whether the server says of a run that its goods are not all bought. It counts only what was bought for the quest.</summary>
+        public static bool IsBuying(MushQuestCheckpoint step) => step?.Objective?.Kind == "trade" && step.Progress?.Stage == "buy";
+
         /// <summary>Whether the server speaks of goods that are sold now, not of their purchase.</summary>
         private static bool Sells(MushQuestCheckpoint step) =>
             step.Objective?.Kind == "market_sale" || (step.Objective?.Kind == "trade" && step.Progress?.Stage == "sell");

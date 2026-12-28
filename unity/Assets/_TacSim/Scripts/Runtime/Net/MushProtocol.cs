@@ -268,6 +268,8 @@ namespace TacSim.Net
         public string Kind = string.Empty;
         public string Commodity = string.Empty;
         public int Quantity;
+        /// <summary>Of a trade: the port where the goods are bought.</summary>
+        public string Origin = string.Empty;
         /// <summary>The port where the goods are sold, or empty when nothing is.</summary>
         public string SalePort = string.Empty;
         /// <summary>Of a survey: `scan` or `sound`.</summary>
@@ -1122,6 +1124,7 @@ namespace TacSim.Net
                         Kind = o["objective"].Str("kind", string.Empty),
                         Commodity = o["objective"].Str("commodity", string.Empty),
                         Quantity = o["objective"].Int("quantity", 0),
+                        Origin = o["objective"].Str("origin", string.Empty),
                         SalePort = o["objective"].Str("kind", string.Empty) switch
                         {
                             "trade" => o["objective"].Str("destination", string.Empty),

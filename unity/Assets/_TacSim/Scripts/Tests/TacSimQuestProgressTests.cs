@@ -84,8 +84,8 @@ namespace TacSim.Tests
         private void StandsIn(string room) => _coord.SimulateServerRoomViewForTests(MushProtocol.ParseRoomView(JsonNode.Parse(
             $@"{{""id"":""{Id(room)}"",""name"":""{room}"",""ambient"":{{""atlas"":{{""entry"":""{room}"",""neighborhood_pack"":""{Ceres}""}}}}}}")));
 
-        private void HasAboard(string good, int tonnes) => Trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 1000000, ""listings"": [],
-            ""ship"": {{ ""hull_id"": ""#77"", ""unit"": ""tacsim.unit.dray_p"", ""docked"": true, ""berth_state"": ""docked"", ""port"": ""ceres"", ""voyage"": null,
+        private void HasAboard(string good, int tonnes, string port = "ceres", string listings = "") => Trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""{port}"", ""credits_minor"": 1000000, ""listings"": [{listings}],
+            ""ship"": {{ ""hull_id"": ""#77"", ""unit"": ""tacsim.unit.dray_p"", ""docked"": true, ""berth_state"": ""docked"", ""port"": ""{port}"", ""voyage"": null,
                 ""stowage"": {{ ""cargo_kg"": {tonnes * 1000}, ""cargo_limit_kg"": 86000, ""tank_kg"": 20000, ""tank_limit_kg"": 80000, ""stores_days"": 100, ""stores_limit_days"": 120,
                     ""items"": [{(tonnes == 0 ? string.Empty : $@"{{ ""good"": ""{good}"", ""label"": ""{good}"", ""qty"": {tonnes}, ""movable_qty"": {tonnes}, ""unit"": ""t"", ""unit_mass_kg"": 1000 }}")}] }} }} }}"));
 
@@ -204,6 +204,71 @@ namespace TacSim.Tests
             Assert.AreEqual(sellsHere ? room : Chandlery, Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()));
             Assert.AreEqual(sellsHere, HasMark);
             Assert.AreEqual(sellsHere, Journal.TrackerActionLabelSnapshot == "SELL HERE", Journal.TrackerActionLabelSnapshot);
+        }
+
+        /// <summary>Goods that were bought before the quest do not count, and neither does their sale (review of 2026-12-28).</summary>
+        [TestCase(Exchange, 20)]
+        [TestCase(Chandlery, 20)]
+        [TestCase(Exchange, 0)]
+        [TestCase(Chandlery, 0)]
+        public void ARunWhoseGoodsAreYetToBeBought_IsSoldNowhere(string room, int aboard)
+        {
+            HasAboard("industrial_parts", aboard, listings: Bid);
+            StandsIn(room);
+            HasQuests(Haul(Count(0, 20, 0, "buy"), also: $"{IdOf(Exchange)},{IdOf(Chandlery)}").Replace(@"""instructions"":""""", @"""instructions"":""Come home with +ship/plan ceres."""));
+            StringAssert.Contains("0/20 bought", Card);
+            StringAssert.DoesNotContain("[SELL HERE]", Card);
+            StringAssert.DoesNotContain("[HOLD READY]", Card);
+            StringAssert.Contains("[HOLD] INDUSTRIAL PARTS: 0/20", Card);
+            Assert.AreNotEqual("SELL HERE", Journal.TrackerActionLabelSnapshot);
+            Assert.IsFalse(HasMark);
+            Assert.IsFalse(Bar.Contains("[Q] Visual Trade Board"), string.Join("|", Bar));
+            Assert.AreEqual(Chandlery, Journal.ResolveObjectiveRoomEntry(Journal.GetTrackedActiveQuest()), "the server's room, as before");
+
+            // The board does not ask for the sale either.
+            Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: false);
+            Hud.RefreshTradeTerminal();
+            StringAssert.StartsWith("[QUEST] INDUSTRIAL PARTS: 0/20", Hud.TradeStowageQuestSummarySnapshot);
+            Assert.AreEqual(Trade.SelectedTradeQuantity, Hud.GetListingEffectiveQuantityForTests(91));
+            string board = string.Join("\n", Hud.GetComponentsInChildren<Text>(true).Select(text => text.text));
+            StringAssert.Contains("[QUEST]</color> BUY <b>20</b>", board);
+            StringAssert.DoesNotContain("Not listed here", board);
+            Hud.OpenTradeAndSailingModal(string.Empty, openSailingTab: true);
+            StringAssert.StartsWith("[QUEST ARRIVED] AT CERES", Hud.SailingQuestBannerText);
+            StringAssert.DoesNotContain("Sell", Hud.SailingQuestBannerText);
+        }
+
+        private const string Bid = @"{ ""id"": 91, ""side"": ""bid"", ""good"": ""industrial_parts"", ""available_qty"": 500, ""unit_price_minor"": 90000, ""price_text"": ""900.00cr"", ""funded"": true }";
+
+        [Test]
+        public void ARunIsBoughtWhereItBegins_WhateverElseIsAboard()
+        {
+            HasAboard("industrial_parts", 20, "stickney");
+            HasQuests(Haul(Count(0, 20, 0, "buy")));
+            Assert.IsTrue(Journal.TryResolveContextualTradeNeed(Trade, out var need, out _));
+            Assert.AreEqual((true, 20), (need.WantsBuy, need.StillNeeded(Trade)));
+            Assert.IsTrue(Journal.NeedsOriginPortProcurement(Trade));
+            StringAssert.DoesNotContain("[HOLD READY]", Card);
+            Assert.IsTrue(Journal.TradesIn(Trade, "room.p08_exchange"));
+            Assert.IsFalse(Journal.TradesIn(Trade, "room.l02_exchange"), "a third port");
+
+            // They are bought, and the payment is on its way.
+            HasQuests(Haul(Count(0, 20, 20, "buy")));
+            StringAssert.Contains("[HOLD READY] INDUSTRIAL PARTS: 20/20", Card);
+            Assert.IsFalse(Journal.NeedsOriginPortProcurement(Trade));
+        }
+
+        /// <summary>Of 32 t aboard the server counts 12.</summary>
+        [Test]
+        public void APartOfTheLoadThatCounts_IsSoldWhereItCanBe()
+        {
+            HasAboard("industrial_parts", 32);
+            StandsIn(Exchange);
+            HasQuests(Haul(Count(12, 20, 0, "buy")));
+            StringAssert.Contains("12/20 bought [SELL HERE]", Card);
+            StringAssert.Contains("[HOLD] INDUSTRIAL PARTS: 12/20", Card);
+            Assert.AreEqual("SELL HERE", Journal.TrackerActionLabelSnapshot);
+            Assert.IsTrue(HasMark);
         }
 
         // ---- The mark over a desk ----

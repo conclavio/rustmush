@@ -62,14 +62,30 @@ namespace TacSim.UI
             !WantsBuy ? TargetQuantity : Step?.Progress?.Left ?? Mathf.Max(0, TargetQuantity - trade.GetHoldCommodityQuantity(CommoditySlug));
 
         /// <summary>
-        /// Whether the desk of a room is where this is traded, as far as the room of its step says. Goods for another port are bought at any desk of this one, and sold
-        /// at none. Aboard there is no such desk, and a step without a room of its own does not say.
+        /// How much of this good is aboard and counts for the step. Of a run whose purchase is open the server says how much it
+        /// counts: goods that were bought before the quest was accepted are aboard, and it is no use to sell them.
         /// </summary>
-        public bool IsTradedIn(string roomEntry)
+        public int Aboard(TacSimTradeAndShipState trade)
+        {
+            int held = trade?.GetHoldCommodityQuantity(CommoditySlug) ?? 0;
+            return TacSimQuestProgress.IsBuying(Step) ? Mathf.Min(held, Step.Progress.Need - Step.Progress.Left) : held;
+        }
+
+        /// <summary>Whether this run has nothing to sell yet: its goods are to be bought first, at the port where it begins.</summary>
+        public bool IsBoughtFirst(TacSimTradeAndShipState trade) => TacSimQuestProgress.IsBuying(Step) && Aboard(trade) == 0;
+
+        /// <summary>
+        /// Whether the desk of a room is where this is traded, as far as the room of its step says. Goods for another port are bought
+        /// at any desk of the port where the run begins, and sold at none. Aboard there is no such desk, and a step without a room of
+        /// its own does not say.
+        /// </summary>
+        public bool IsTradedIn(string roomEntry, TacSimTradeAndShipState trade)
         {
             string here = TacSimQuestJournal.InferStationPortFromRoomEntry(roomEntry);
-            if (here == null || RoomEntry.Length == 0 || roomEntry == RoomEntry) return true;
-            return WantsBuy && here != TacSimQuestJournal.InferStationPortFromRoomEntry(RoomEntry);
+            if (here == null || RoomEntry.Length == 0) return true;
+            if (roomEntry == RoomEntry && !IsBoughtFirst(trade)) return true;
+            string origin = Step?.Objective?.Origin;
+            return WantsBuy && (string.IsNullOrEmpty(origin) ? here != TacSimQuestJournal.InferStationPortFromRoomEntry(RoomEntry) : here == origin);
         }
 
         /// <summary>
@@ -78,7 +94,8 @@ namespace TacSim.UI
         /// </summary>
         public string InTheWay(TacSimTradeAndShipState trade)
         {
-            var asks = trade.Listings.Where(MatchesListing).Where(row => !row.IsWantedBid && row.Quantity > 0 && row.UnitPriceMinor > 0L).ToList();
+            var need = this;
+            var asks = trade.Listings.Where(row => need.MatchesListing(row, trade) && !row.IsWantedBid && row.Quantity > 0 && row.UnitPriceMinor > 0L).ToList();
             // A run that is sold as well as bought is bought where the goods are for sale. Elsewhere its rest is on the way or sold.
             if (!WantsBuy || (WantsSell && asks.Count == 0)) return string.Empty;
             int left = StillNeeded(trade);
@@ -142,10 +159,10 @@ namespace TacSim.UI
             return string.Empty;
         }
 
-        public bool MatchesListing(MarketListingRow row)
+        public bool MatchesListing(MarketListingRow row, TacSimTradeAndShipState trade)
         {
             if (row == null || string.IsNullOrEmpty(CommoditySlug)) return false;
-            bool sideMatch = row.IsWantedBid ? WantsSell : WantsBuy;
+            bool sideMatch = row.IsWantedBid ? WantsSell && !IsBoughtFirst(trade) : WantsBuy;
             if (!sideMatch) return false;
 
             string code = NormalizeGoodSlug(row.GoodCode);
@@ -628,13 +645,17 @@ namespace TacSim.UI
             return TryGetSaleHere(quest, out var sale) && sale.Progress != null && IsRoomOf(sale, _shownRoomEntry);
         }
 
-        /// <summary>Whether a step can be done in this room.</summary>
+        /// <summary>Whether a step is a run whose goods are to be bought first. The server names the rooms where they are sold after that.</summary>
+        private bool IsBoughtFirst(MushQuestCheckpoint step) =>
+            TryExtractTradeNeedFromCheckpoint(string.Empty, step, out var need) && need.IsBoughtFirst(_boundTradeState);
+
+        /// <summary>Whether a step can be done in this room now.</summary>
         private bool IsRoomOf(MushQuestCheckpoint step, string roomEntry) =>
-            !string.IsNullOrEmpty(roomEntry) && (roomEntry == step.RoomEntry || step.AlsoRooms.Contains(roomEntry) || (roomEntry == _shownRoomEntry && IsAlsoHere(step)));
+            !string.IsNullOrEmpty(roomEntry) && !IsBoughtFirst(step) && (roomEntry == step.RoomEntry || step.AlsoRooms.Contains(roomEntry) || (roomEntry == _shownRoomEntry && IsAlsoHere(step)));
 
         /// <summary>Whether the player stands in one of the other rooms of a step. The server names them by their id.</summary>
         private bool IsAlsoHere(MushQuestCheckpoint step) =>
-            _shownRoomEntry.Length > 0 && (step.AlsoRooms.Contains(_shownRoomId) || step.AlsoRooms.Contains(_shownRoomEntry));
+            _shownRoomEntry.Length > 0 && !IsBoughtFirst(step) && (step.AlsoRooms.Contains(_shownRoomId) || step.AlsoRooms.Contains(_shownRoomEntry));
 
         /// <summary>The room that a step leads to: the one where the player stands when it is done there too, and else the server's.</summary>
         private string RoomOf(MushQuestCheckpoint step, string roomEntry) =>
@@ -655,7 +676,7 @@ namespace TacSim.UI
         /// <summary>Whether the desk of this room trades what the tracked quest wants now. Another quest has no mark there.</summary>
         public bool TradesIn(TacSimTradeAndShipState trade, string roomEntry) =>
             TryResolveContextualTradeNeed(trade, out var need, out _) && need.QuestTitle == GetTrackedActiveQuest()?.Title &&
-            (need.IsTradedIn(roomEntry) || (need.Step != null && IsRoomOf(need.Step, roomEntry)));
+            (need.IsTradedIn(roomEntry, trade) || (need.Step != null && IsRoomOf(need.Step, roomEntry)));
 
         /// <summary>Whether the tracked quest has something to do at the works, and it can be done in this room.</summary>
         public bool WantsWorksIn(string roomEntry)
@@ -1140,7 +1161,7 @@ namespace TacSim.UI
                 cargoNeedsBuy = need.WantsBuy;
                 cargoLabel = need.CommoditySlug.Replace('_', ' ');
                 cargoTarget = Mathf.Max(1, need.TargetQuantity);
-                cargoQty = trade.GetHoldCommodityQuantity(need.CommoditySlug);
+                cargoQty = need.Aboard(trade);
             }
 
             readiness = new QuestSailingPreflightReadiness(
@@ -1168,14 +1189,14 @@ namespace TacSim.UI
             {
                 return false;
             }
-            return trade.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity);
+            return need.Aboard(trade) < Mathf.Max(1, need.TargetQuantity);
         }
 
-        /// <summary>Whether the ship lies at the port where this step sells its goods, and some of them are aboard.</summary>
+        /// <summary>Whether the ship lies at the port where this step sells its goods, and some that count are aboard.</summary>
         private bool SellsHere(MushQuestCheckpoint step, QuestTradeNeed need)
         {
             var trade = _boundTradeState;
-            if (!need.WantsSell || trade == null || !trade.AtBerth || trade.IsOnPad || trade.HasPassage || trade.GetHoldCommodityQuantity(need.CommoditySlug) <= 0) return false;
+            if (!need.WantsSell || trade == null || !trade.AtBerth || trade.IsOnPad || trade.HasPassage || need.Aboard(trade) <= 0) return false;
             string here = TacSimTradeAndShipState.VenueNamed(trade.ShipDockedPort, out _);
             string sold = !string.IsNullOrEmpty(step.Objective?.SalePort) ? step.Objective.SalePort : InferStationPortFromRoomEntry(step.RoomEntry);
             return here.Length > 0 && here == sold && (trade.ActiveVenue.Length == 0 || TacSimTradeAndShipState.VenueNamed(trade.ActiveVenue, out _) == here);
@@ -1276,7 +1297,7 @@ namespace TacSim.UI
             int primaryIdx = 0;
             for (int i = 0; i < qNeeds.Count; i++)
             {
-                int curI = _boundTradeState.GetHoldCommodityQuantity(qNeeds[i].CommoditySlug);
+                int curI = qNeeds[i].Aboard(_boundTradeState);
                 int tgtI = Mathf.Max(1, qNeeds[i].TargetQuantity);
                 if (curI < tgtI)
                 {
@@ -1286,7 +1307,7 @@ namespace TacSim.UI
             }
 
             var need = qNeeds[primaryIdx];
-            int current = _boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug);
+            int current = need.Aboard(_boundTradeState);
             int target = Mathf.Max(1, need.TargetQuantity);
             string unit = string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase)
                 ? "t"
@@ -1307,7 +1328,7 @@ namespace TacSim.UI
                     var ex = qNeeds[i];
                     // The metals to buy and the metals to deliver are the same load.
                     if (i == primaryIdx || ex.CommoditySlug == qNeeds[primaryIdx].CommoditySlug) continue;
-                    int exCur = _boundTradeState.GetHoldCommodityQuantity(ex.CommoditySlug);
+                    int exCur = ex.Aboard(_boundTradeState);
                     int exTgt = Mathf.Max(1, ex.TargetQuantity);
                     string exUnit = string.Equals(ex.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase)
                         ? "t"
@@ -1379,7 +1400,7 @@ namespace TacSim.UI
                 !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
             {
                 int target = Mathf.Max(1, need.TargetQuantity);
-                int have = _boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug);
+                int have = need.Aboard(_boundTradeState);
                 if (have < target)
                 {
                     cargoOk = false;
@@ -2470,7 +2491,7 @@ namespace TacSim.UI
                     bool onBook = false;
                     for (int j = 0; j < trade.Listings.Count; j++)
                     {
-                        if (pool[i].MatchesListing(trade.Listings[j]))
+                        if (pool[i].MatchesListing(trade.Listings[j], trade))
                         {
                             onBook = true;
                             break;
@@ -2487,7 +2508,7 @@ namespace TacSim.UI
             if (trade != null &&
                 picked.WantsBuy &&
                 picked.WantsSell &&
-                trade.GetHoldCommodityQuantity(picked.CommoditySlug) >= Mathf.Max(1, picked.TargetQuantity))
+                picked.Aboard(trade) >= Mathf.Max(1, picked.TargetQuantity))
             {
                 picked = new QuestTradeNeed(
                     picked.QuestTitle,
@@ -3100,7 +3121,7 @@ namespace TacSim.UI
                     !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (_boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity))
+                    if (need.Aboard(_boundTradeState) < Mathf.Max(1, need.TargetQuantity))
                         return false;
                     break;
                 }
@@ -4650,7 +4671,7 @@ namespace TacSim.UI
                         !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (_boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity))
+                        if (need.Aboard(_boundTradeState) < Mathf.Max(1, need.TargetQuantity))
                         {
                             if (need.WantsBuy)
                             {
