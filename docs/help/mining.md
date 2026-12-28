@@ -315,7 +315,8 @@ home and sells it once every rig is parked — or after at most 288 IC hours
 `help orders` has the queue.
 
 A rig left on the ground with nothing to do for 24 IC hours comes home and
-parks by itself, unloading what it carries. One that cannot reach the ramp on
+parks by itself, unloading what it carries (one that waits for your answer about a
+core waits longer, see the trial below). One that cannot reach the ramp on
 its charge is parked where it stands, and you are told once.
 
 **While you were off watch.** Offline, a rig tells you one line a trip — its
@@ -432,6 +433,42 @@ nothing; it costs nothing. The same instrument from any other cell always runs.
 
 Soundings you hear name where they came from and how far, nothing else: "A
 sounding thumps through the ground from the southeast, over 1 km off."
+
+## A trial: echoes at Ahuna Flank
+
+A server can run a trial at Ahuna Flank. While it runs, a sounding there tells an
+echo and not a class: `C117 metals: strong metallic echo, deep`. On every other
+site, and while no trial runs, nothing changes.
+
+Metallic and heavy are metal ore (1 pocket in 10 is heavy), briny is ice ore and
+dark is carbon ore. Shallow is a pocket of 3 to 6 t, deep is 12 t and more, and no
+word is between the two. An odd echo, 1 pocket in 25, matches nothing: 29 in 100 are
+a find, 10 are the best ground there is from that depth down, and 61 are only a slab
+of rock. On the map `!` is a strong echo, `;` a faint one and `*` an odd one.
+
+`+tv/1 mine go` takes one core of 2 or 3 t there, in 720 IC s on any ground, and
+always needs 3 t of room. One tonne of it comes up sorted: ten cases of 100 kg, of
+five minerals from junk to a prize. The rest is plain ore. How good the first core
+is, in 100 pockets:
+
+| Echo | Dull | Fair | Good | Rich |
+| --- | --- | --- | --- | --- |
+| Faint | 74 | 19 | 6 | 1 or less |
+| Strong | 57 | 27 | 14 | 2 |
+
+From 2 t down the ground is a grade better in 95 of 100 cores, and from 5 t down in
+50. After each core the drill tells what lies below, and what it says is always
+true: richer, the same or leaner, in 68 of 100 cores. In the others it gives no clear
+sign. When something hard rings on the bit, it is a find about one time in two.
+
+The deeper you go, the hotter the drill: from 2 t it crushes 47 cores in 100, from
+5 t 82 and from 8 t 92. A crushed core is ten cases of the cheapest mineral. A find
+is never crushed. To go deeper, type the order that the question ends with; to leave,
+do anything else. The rig waits 28 IC days for your answer. A quest that wants one
+ore has it cored first when you name none.
+
+A plan digs plain ore, as everywhere, and crushes what it passes. Ceres buys all of
+it at the Exchange Hall, each house its own trade.
 
 ## Still to come
 
