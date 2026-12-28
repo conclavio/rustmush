@@ -190,6 +190,20 @@ Occator's ordinary payment and reputation effects are separate. Commissions
 remain available without either of her quests. Abandoning the quest leaves any
 commission in place; canceling one uses the ordinary `+survey/cancel` command.
 
+## Two people who ask for a mineral
+
+While a server runs the trial at Ahuna Flank (`help mining`), two people at Ceres can
+ask you for a mineral, once you have finished the mining step of the guided series:
+
+  +quest/offer Dov=tacsim.quests.ahuna_minerals/quest.dov_smelling_salt
+  +quest/offer Yusra=tacsim.quests.ahuna_minerals/quest.ma_bone_phosphate
+
+Dov wants 5 cases of smelling salt, from briny ground. Ma asks for 3 cases of bone
+phosphate for one of her regulars, from dark ground. Sell them to Matthias Kalu at
+the Registry & Co-op Desk (`+market/list shop=assay`): his bid is the pay. Sales add
+up, and only those after you accept count. Then record it with your giver and hand
+it in with the commands of your journal.
+
 ## People who keep the port moving
 
 Ma also offers an independent introduction to two people at Ceres: Dov at the
@@ -439,5 +453,7 @@ introductions without changing any station NPC's identity or ordinary services.
 it adds Ma's passage favor to her existing catalog.
 `tacsim.quests.survey_work@4` requires Ceres v4 and the first-steps pack v4;
 it adds Rosalind's paid-work follow-up without changing the commission board.
+`tacsim.quests.ahuna_minerals@1` requires Ceres v4. No boot installs it: staff apply
+it with the trial at Ahuna Flank and retire it with the trial.
 
 See also: `help passengers`, `help npc`.

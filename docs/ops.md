@@ -1967,14 +1967,20 @@ default. The goods, the shop `assay` and the odds come with the server; the bids
 
 4. Sound at Ahuna Flank. The answer must name an echo and no class. If it names a class, the log has one
    error with the reason: a table that fails its checks leaves the site as every other one.
+5. `@atlas/pack plan tacsim.quests.ahuna_minerals` must create two quests and retire none. Then apply it with
+   the fingerprint that it prints. Dov Akintola now asks for five cases of smelling salt, and Ma Petrossian for
+   three cases of bone phosphate, whoever has done the mining step of the tour. No boot applies this pack, on a
+   new world either: without the trial nobody can mine a case.
 
 **To tune the odds** without a build, copy `crates/tacsim/content/surface/lode_ahuna.json` to the box, set
 `trial_table = "<path>"` beside `trial_site`, change the copy, and restart. A new table changes what lies
 in the holes that nobody emptied, and never their tonnes. Prices and intakes are in the lane pack. Each core
 writes one line to the log, `a core of the lode test`, with the depth, the sign, the grade and the worth.
 
-**Off:** remove both keys and restart. A core in flight ends as plain ore. Leave the packs as they are, so
-that players can sell what they hold.
+**Off:** first `@atlas/pack retire tacsim.quests.ahuna_minerals`, so that nobody new is asked for a mineral;
+whoever has accepted one of the two quests can still finish or abandon it. Then remove both keys and restart. A
+core in flight ends as plain ore. Leave the other packs as they are, so that players can sell what they hold. To
+switch the trial on again, plan and apply the quest pack again too.
 
 **Back to an older server** needs three things first. Remove both keys, since an older server refuses a config
 with a key that it does not know. Unload every hopper and land every ship: an older server cannot read an

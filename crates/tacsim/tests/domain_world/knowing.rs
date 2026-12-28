@@ -55,6 +55,9 @@ mod quest_followups;
 #[path = "quest_milling.rs"]
 mod quest_milling;
 
+#[path = "quest_minerals.rs"]
+mod quest_minerals;
+
 #[path = "quest_progress.rs"]
 mod quest_progress;
 

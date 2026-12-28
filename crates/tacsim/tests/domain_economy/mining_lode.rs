@@ -642,6 +642,169 @@ fn a_hopper_of_every_kind_comes_home() {
     no_refused_writes(&rig.tw);
 }
 
+/// **What two people ask for lies in the ground that they name, and its sale is what they count**: staff
+/// apply their pack, a pilot takes one core of each ground, flies home, accepts, sells at Matthias Kalu's
+/// counter by the commands that the text prints, and hands both favors in.
+#[test]
+fn the_minerals_that_two_people_ask_for_are_mined_sold_and_counted() {
+    let mut rig = trial();
+    let pack = tacsim::quest::packs::AHUNA_MINERALS_PACK;
+    let plan = run(&mut rig.tw, GOD, &format!("@atlas/pack plan {pack}"));
+    let fingerprint = plan
+        .split("@atlas/pack apply ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("{plan}"));
+    let _ = run(
+        &mut rig.tw,
+        GOD,
+        &format!("@atlas/pack apply {fingerprint}"),
+    );
+    let (pilot, row, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let truth = Truth::of(&rig.tw);
+    let all = picks(&mut rig.tw, AHUNA);
+    launched(&mut rig, pilot, 1, tv);
+    let hop = hopper(&rig.tw, tv);
+    // How many cases of it one core of that grade has: `cases_by_rank` of the table.
+    let asked = [
+        (
+            "quest.dov_smelling_salt",
+            "Dov",
+            OreFamily::Volatiles,
+            "briny",
+            "fair",
+            ("smelling_salt_ore", "smelling salt", 5),
+        ),
+        (
+            "quest.ma_bone_phosphate",
+            "Yusra",
+            OreFamily::CarbonFeedstock,
+            "dark",
+            "good",
+            ("bone_phosphate_ore", "bone phosphate", 3),
+        ),
+    ];
+    for (name, _, family, ground, grade, (good, _, need)) in asked {
+        let at = pick(&all, name, |p| {
+            p.footing != Footing::Rock
+                && p.families() == 1
+                && truth
+                    .ask(p, family, Lode::cores)
+                    .first()
+                    .is_some_and(|core| core.tonnes >= 2 && core.grade.word() == grade)
+        });
+        let heard = sounded_at(&mut rig, pilot, 1, tv, &at);
+        assert!(
+            heard.contains(&at.addr) && heard.contains(&format!("{ground} echo")),
+            "{heard}"
+        );
+        let _ = act_go(&mut rig, pilot, "+tv/1 mine go");
+        let _ = cycle(&mut rig, tv, pilot);
+        assert_eq!(pool(&mut rig.tw, hop, good), need, "{name}");
+    }
+    recovered(&mut rig, pilot, tv);
+    let hull = ObjId(row.hull);
+    let ticket = file_and_launch(&mut rig, pilot, hull, "+ship/undock ceres");
+    let _ = to_ic(&mut rig, ticket.plan.depart_ic + ticket.plan.total_s);
+    let hold = hold_vault(&rig.tw, &row);
+    let _ = run(&mut rig.tw, pilot, "+ship/leave");
+
+    for (name, first, _, _, _, (good, label, need)) in asked {
+        let key = format!("{pack}/{name}");
+        let npc = rig
+            .tw
+            .world()
+            .iter()
+            .find(|o| {
+                let quests = o.attrs.get("quest:definition");
+                let quests = quests.and_then(|quests| quests.as_json());
+                quests.is_some_and(|quests| quests.to_string().contains(&key))
+            })
+            .expect("the giver")
+            .id;
+        // The mining step of the tour has its own story (`domain_world`).
+        let mut attr = rig
+            .tw
+            .world()
+            .attr(npc, "quest:definition")
+            .expect("quests")
+            .clone();
+        let mut quests = attr.as_json().expect("JSON").clone();
+        let mut only = [quests.take()];
+        let listed = match &mut only {
+            [Value::Array(all)] => all.as_mut_slice(),
+            one => one.as_mut_slice(),
+        };
+        let quest = listed
+            .iter_mut()
+            .find(|quest| quest["key"] == key.as_str())
+            .expect("the quest");
+        quest["prerequisite"] = json!("open");
+        let told = quest["checkpoints"][0]["instructions"]
+            .as_str()
+            .expect("a text")
+            .to_owned();
+        let [quests] = only;
+        attr.value = mush_core::Attr::json(quests, GOD).value;
+        rig.tw
+            .world_mut()
+            .set_attr(npc, "quest:definition", attr)
+            .expect("amended");
+
+        let room = rig.tw.world().get(npc).and_then(|o| o.location);
+        let room = room.expect("a room");
+        teleport(&mut rig.tw, pilot, room);
+        let (offer, _) = command(&mut rig, pilot, &format!("+quest/offer {first}={key}"));
+        let token = offer
+            .split("+quest/accept ")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .unwrap_or_else(|| panic!("{offer}"))
+            .trim_end_matches(['.', '`']);
+        let (out, queued) = command(&mut rig, pilot, &format!("+quest/accept {token}"));
+        assert_eq!(queued.len(), 1, "{out}");
+        land_all(&mut rig, &queued);
+
+        assert_eq!(pool(&mut rig.tw, hold, good), need);
+        let desk = station_room(&rig.tw, "ceres_port", "room.c05_registry");
+        teleport(&mut rig.tw, pilot, desk);
+        assert!(told.contains("+market/list shop=assay"), "{told}");
+        let board = run(&mut rig.tw, pilot, "+market/list shop=assay");
+        let number = board
+            .lines()
+            .find(|line| line.contains(label))
+            .and_then(|line| line.trim_start_matches('#').split_whitespace().next())
+            .unwrap_or_else(|| panic!("{board}"));
+        let sell = format!("+market/sell <number>={need}");
+        assert!(told.contains(&sell), "{told}");
+        let (out, queued) = command(&mut rig, pilot, &sell.replace("<number>", number));
+        assert_eq!(queued.len(), 1, "{out}");
+        land_all(&mut rig, &queued);
+        for _ in 0..12 {
+            let next = ic_now(&rig.tw) + 61;
+            let (_, queued) = advance_to(&mut rig, next);
+            land_quietly(&mut rig, &queued);
+        }
+        teleport(&mut rig.tw, pilot, room);
+        for switch in ["check", "finish"] {
+            let line = format!("+quest/{switch} {first}={key}");
+            assert!(told.contains(&line), "{told}");
+            let (out, queued) = command(&mut rig, pilot, &line);
+            assert_eq!(queued.len(), 1, "{line}: {out}");
+            land_all(&mut rig, &queued);
+        }
+        for _ in 0..3 {
+            let (_, queued) = fire(&mut rig);
+            land_quietly(&mut rig, &queued);
+        }
+        let host = rig.tw.world().module_state::<mush_npc::NpcHostState>();
+        let bond = host.expect("the people").relationships.personal(npc, pilot);
+        assert_eq!((bond.trust, bond.disposition), (10, 5), "{name}");
+    }
+    no_refused_writes(&rig.tw);
+}
+
 /// **A number counts the first good in its own unit**: a mineral that comes first is counted in
 /// cases, in both refusals and in what moves.
 #[test]

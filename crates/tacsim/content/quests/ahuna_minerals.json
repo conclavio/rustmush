@@ -1,0 +1,72 @@
+{
+  "manifest": {
+    "id": "tacsim.quests.ahuna_minerals",
+    "version": 1,
+    "kind": "campaign_seed",
+    "digest": "72c4b9033396285a4b14b0e81c840b0debd67840a322b4878ddd1d275d632450",
+    "requires": [
+      { "id": "neighborhood.ceres_freeport", "version": 4 }
+    ]
+  },
+  "brief": {
+    "prose": "Two optional favors for the trial at Ahuna Flank: Dov Akintola and a regular of the Slack Line each ask for a mineral that only the trial brings up. No boot applies this pack. Staff apply it when they switch the trial on, and retire it when they switch the trial off. Each favor counts paid sales at Ceres after it was accepted. The money is that of the bid; completion adds only the giver's usual once-only personal relationship bonus."
+  },
+  "entries": {
+    "quest.dov_smelling_salt": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.akintola",
+        "npc_pack": "neighborhood.ceres_freeport",
+        "prerequisite": { "completed": { "quest": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining" } },
+        "reward_summary": "What Matthias Kalu pays for the salt (+10 trust, +5 disposition with Dov Akintola)",
+        "title": "An empty jar",
+        "introduction": "One breath of smelling salt wakes a pilot, and my jar is empty. A rig brings it up at Ahuna Flank, in the ground where the sounding says briny. Sell five cases to Matthias Kalu at the Registry & Co-op Desk: he pays you, and I fill my jar at his counter.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "sell_salt",
+            "title": "Sell 5 cases of smelling salt on Ceres",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c08_chandlery",
+            "instructions": "Take cores from pockets with a briny echo at Ahuna Flank (help mining, \"A trial\") and bring the cases to Ceres in your hold. With your ship docked, open Minerals and finds at the Registry & Co-op Desk: +market/list shop=assay has the bid for smelling salt with its number. Sell with +market/sell <number>=5, or in one click at the terminal. Sales add up, and only those after you accept count. When the payment has settled, come back here: +quest/check Dov=tacsim.quests.ahuna_minerals/quest.dov_smelling_salt, then +quest/finish Dov=tacsim.quests.ahuna_minerals/quest.dov_smelling_salt.",
+            "objective": {
+              "kind": "market_sale",
+              "market": "ceres",
+              "commodity": "smelling_salt_ore",
+              "quantity": 5
+            }
+          }
+        ],
+        "completion": "The captain sold five cases of smelling salt at Matthias Kalu's counter, and I filled my jar from them. One breath, and I counted the whole shelf twice."
+      }
+    },
+    "quest.ma_bone_phosphate": {
+      "kind": "quest",
+      "def": {
+        "npc": "npc.petrossian",
+        "npc_pack": "neighborhood.ceres_freeport",
+        "prerequisite": { "completed": { "quest": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining" } },
+        "reward_summary": "What Matthias Kalu pays for the phosphate (+10 trust, +5 disposition with Ma Petrossian)",
+        "title": "Beans under a lamp",
+        "introduction": "One of my regulars grows beans under a lamp now, crew, and the beans want bone phosphate. A rig brings it up at Ahuna Flank, in the ground where the sounding says dark. Sell three cases to Matthias Kalu at the Registry & Co-op Desk: he pays you, and my grower picks them up there.",
+        "destination": "ceres",
+        "checkpoints": [
+          {
+            "id": "sell_phosphate",
+            "title": "Sell 3 cases of bone phosphate on Ceres",
+            "room_pack": "neighborhood.ceres_freeport",
+            "room_entry": "room.c10_slack_line",
+            "instructions": "Take cores from pockets with a dark echo at Ahuna Flank (help mining, \"A trial\") and bring the cases to Ceres in your hold. With your ship docked, open Minerals and finds at the Registry & Co-op Desk: +market/list shop=assay has the bid for bone phosphate with its number. Sell with +market/sell <number>=3, or in one click at the terminal. Sales add up, and only those after you accept count. When the payment has settled, come back to the Slack Line: +quest/check Yusra=tacsim.quests.ahuna_minerals/quest.ma_bone_phosphate, then +quest/finish Yusra=tacsim.quests.ahuna_minerals/quest.ma_bone_phosphate.",
+            "objective": {
+              "kind": "market_sale",
+              "market": "ceres",
+              "commodity": "bone_phosphate_ore",
+              "quantity": 3
+            }
+          }
+        ],
+        "completion": "The captain sold three cases of bone phosphate at Matthias Kalu's counter, and my regular carried them home. The beans are green again, and somebody has promised me soup."
+      }
+    }
+  }
+}

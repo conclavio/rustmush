@@ -246,6 +246,12 @@ fn shipped_docs() -> Vec<DocSpec> {
             family: "quest",
             bytes: crate::quest::packs::GUIDED_ONBOARDING_JSON,
         },
+        DocSpec {
+            id: crate::quest::packs::AHUNA_MINERALS_PACK,
+            repo_path: "quests/ahuna_minerals.json",
+            family: "quest",
+            bytes: crate::quest::packs::AHUNA_MINERALS_JSON,
+        },
         // Components & Rules Definitions
         DocSpec {
             id: "tacsim.pack.cannon_105",
