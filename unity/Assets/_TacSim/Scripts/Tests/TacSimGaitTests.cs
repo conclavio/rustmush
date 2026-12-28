@@ -249,6 +249,77 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheFirstStepFadesOutWhatTheyDidAsTheyStood(
+            [Values(CharacterIdleFidgetKind.ConcourseScan, CharacterIdleFidgetKind.WristSlateCheck, CharacterIdleFidgetKind.WeightShift)] CharacterIdleFidgetKind fidget)
+        {
+            const float Dt = 1f / 120f;
+            var root = new GameObject("Gait");
+            try
+            {
+                var figure = root.AddComponent<CharacterVisualSpawner>();
+                figure.BuildPlayerVisual(null, TacSim.Core.PlayerAvatarPreset.StellarTrooperMale);
+                figure.TriggerIdleFidget(fidget, 2.4f);
+                for (int i = 0; i < 100; i++) figure.UpdateLocomotion(0f, false, false, Dt);
+                Assert.AreEqual(1f, figure.CurrentIdleFidgetBlend, 0.01f);
+
+                Transform[] joints = { Joint(root, "LeftArm"), Joint(root, "LeftElbow"), Joint(root, "HeadPivot"), Joint(root, "TorsoPivot") };
+                var last = System.Array.ConvertAll(joints, joint => joint.localRotation);
+                float speed = 0f;
+                for (int i = 0; i < 60; i++)
+                {
+                    speed = Mathf.MoveTowards(speed, 4.6f, 22f * Dt);
+                    figure.UpdateLocomotion(speed, false, false, Dt);
+                    for (int j = 0; j < joints.Length; j++)
+                    {
+                        Assert.Less(Quaternion.Angle(last[j], joints[j].localRotation), 8f, $"degrees of {joints[j].name} in frame {i}");
+                        last[j] = joints[j].localRotation;
+                    }
+                }
+                Assert.AreEqual(CharacterIdleFidgetKind.None, figure.ActiveIdleFidget);
+                Assert.AreEqual(0f, figure.CurrentIdleFidgetLeftArmPitchDeg);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void TheElbowsOfTheMannequinStayClearOfItsTrunk()
+        {
+            var root = new GameObject("Gait");
+            try
+            {
+                var figure = root.AddComponent<CharacterVisualSpawner>();
+                figure.BuildPlayerVisual(null, TacSim.Core.PlayerAvatarPreset.StellarTrooperMale);
+                Transform left = Joint(root, "LeftArm"), right = Joint(root, "RightArm");
+                // Where the way down the arm goes to the side. The left shoulder is at minus x.
+                float Aside(Transform arm)
+                {
+                    var turn = arm.localRotation;
+                    return -2f * (turn.x * turn.y - turn.w * turn.z);
+                }
+                Drive(figure, 2f, 4f, (clock, _) =>
+                {
+                    float least = clock > 1.5f && clock < 4.9f ? 0.1f : 0f;
+                    Assert.Less(Aside(left), -least, $"the left elbow at {clock:0.00} s");
+                    Assert.Greater(Aside(right), least, $"the right elbow at {clock:0.00} s");
+                });
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        private static Transform Joint(GameObject root, string name)
+        {
+            foreach (var joint in root.GetComponentsInChildren<Transform>(true))
+                if (joint.name == name) return joint;
+            throw new AssertionException($"no joint {name}");
+        }
+
+        [Test]
         public void AStepSoundsWhenAFootLands()
         {
             var root = new GameObject("Gait");

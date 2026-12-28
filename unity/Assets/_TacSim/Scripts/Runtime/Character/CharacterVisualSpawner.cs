@@ -22,7 +22,7 @@ namespace TacSim.Character
 
     /// <summary>
     /// Wave 206: Contextual living idle fidgets layered softly when standing still,
-    /// smoothly cancelling the instant the character walks, sprints, sits, or emotes.
+    /// fading out from the instant the character walks, sprints, sits, or emotes.
     /// </summary>
     public enum CharacterIdleFidgetKind
     {
@@ -658,7 +658,8 @@ namespace TacSim.Character
             if (!canRunIdleFidget)
             {
                 _idleStillSeconds = 0f;
-                if (_activeIdleFidget != CharacterIdleFidgetKind.None)
+                // It stays the one that it is until it has faded out, or the arm would drop in one frame.
+                if (_activeIdleFidget != CharacterIdleFidgetKind.None && _idleFidgetBlend <= 0.001f)
                 {
                     _activeIdleFidget = CharacterIdleFidgetKind.None;
                     _idleFidgetElapsed = 0f;
@@ -983,8 +984,8 @@ namespace TacSim.Character
 
             float armOut = Mathf.Lerp(3.5f, _gait.ArmsOut, stride) + _landingRecoilBlend * 9f;
             float eKeep = 1f - _emoteBlend * 0.85f;
-            if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(-_gait.LeftArm * stride * eKeep + _emoteLeftArmPitchDeg + _idleFidgetLeftArmPitchDeg, 0f, armOut);
-            if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-_gait.RightArm * stride * eKeep + _emoteRightArmPitchDeg, 0f, -armOut + _emoteRightArmRollDeg);
+            if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(-_gait.LeftArm * stride * eKeep + _emoteLeftArmPitchDeg + _idleFidgetLeftArmPitchDeg, 0f, -armOut);
+            if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-_gait.RightArm * stride * eKeep + _emoteRightArmPitchDeg, 0f, armOut + _emoteRightArmRollDeg);
             if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-_leftElbowFlexDeg * eKeep - (4f * idleRelax) - _emoteLeftElbowFlexDeg - _idleFidgetLeftElbowFlexDeg, 0f, 0f);
             if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-_rightElbowFlexDeg * eKeep - (4f * idleRelax) - _emoteRightElbowFlexDeg, 0f, 0f);
         }
@@ -1067,26 +1068,23 @@ namespace TacSim.Character
             Vector3 forwardAxis = transform.forward;
             Vector3 upAxis = Vector3.up;
             bool strides = !_hasAuthoredLocomotionClips && _locoBlend > 0.001f;
-            if (strides)
+            if (!_hasAuthoredLocomotionClips)
             {
-                StrideHumanoid(pitchAxis, forwardAxis);
-            }
-            else if (!_hasAuthoredLocomotionClips && _locoBlend <= 0.001f)
-            {
-                // Subtle alive idle breathing, contrapposto fidgets & target attention look when standing still
-                float breath = Mathf.Sin(_idleBreathPhase);
+                // Subtle alive idle breathing, contrapposto fidgets & target attention look when standing still.
+                // A fidget that a first step cuts short fades out over the stride.
                 if (_hips != null && Mathf.Abs(_idleFidgetHipRollDeg) > 0.1f)
                     _hips.Rotate(forwardAxis, _idleFidgetHipRollDeg, UnityEngine.Space.World);
-                if (_chest != null)
-                {
-                    _chest.Rotate(pitchAxis, -breath * 1.0f, UnityEngine.Space.World);
-                    if (Mathf.Abs(_idleFidgetHeadYawDeg) > 0.1f)
-                        _chest.Rotate(upAxis, _idleFidgetHeadYawDeg * 0.20f, UnityEngine.Space.World);
-                }
+                if (strides)
+                    StrideHumanoid(pitchAxis, forwardAxis);
+                else if (_chest != null)
+                    _chest.Rotate(pitchAxis, -Mathf.Sin(_idleBreathPhase) * 1.0f, UnityEngine.Space.World);
+                if (_chest != null && Mathf.Abs(_idleFidgetHeadYawDeg) > 0.1f)
+                    _chest.Rotate(upAxis, _idleFidgetHeadYawDeg * 0.20f, UnityEngine.Space.World);
                 if (_head != null)
                 {
-                    float combinedYaw = _headLookYawDeg + _idleFidgetHeadYawDeg;
-                    float combinedPitch = _headLookPitchDeg + _idleFidgetHeadPitchDeg;
+                    // The stride turns the head to what it looks at itself.
+                    float combinedYaw = (strides ? 0f : _headLookYawDeg) + _idleFidgetHeadYawDeg;
+                    float combinedPitch = (strides ? 0f : _headLookPitchDeg) + _idleFidgetHeadPitchDeg;
                     if (Mathf.Abs(combinedYaw) > 0.2f)
                         _head.Rotate(upAxis, combinedYaw, UnityEngine.Space.World);
                     if (Mathf.Abs(combinedPitch) > 0.2f)

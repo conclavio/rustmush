@@ -27235,8 +27235,9 @@ namespace TacSim.Tests
                 Assert.Greater(spawner.CurrentHeadLookPitchDeg, 4f);
                 Assert.AreEqual("Checking Slate", spawner.CurrentPostureLabel);
 
-                // 3. Starting to walk immediately cancels the idle fidget
-                spawner.UpdateLocomotion(4.2f, false, false, 0.08f);
+                // 3. Starting to walk ends the idle fidget, which fades out first
+                for (int i = 0; i < 4; i++)
+                    spawner.UpdateLocomotion(4.2f, false, false, 0.08f);
                 Assert.AreEqual(TacSim.Character.CharacterIdleFidgetKind.None, spawner.ActiveIdleFidget);
 
                 // 4. Step-down landing arrest triggers knee-compression landing recoil & Bracing posture

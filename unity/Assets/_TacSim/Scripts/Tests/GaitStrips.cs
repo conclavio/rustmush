@@ -68,7 +68,7 @@ namespace TacSim.Tests
                     Floor(slope);
                     var figure = new Figure(build);
                     string file = Path.Combine(folder, $"{name}-{speed}.png");
-                    if (speed == "ramp") Ramp(figure, file);
+                    if (speed == "ramp") report.AppendLine($"{name} ramp: {Ramp(figure, file)}");
                     else if (slope != 0f) report.AppendLine($"{name} {speed} stairs: {Stride(figure, 3.4f, file, slope)}");
                     else report.AppendLine($"{name} {speed} m/s: {Stride(figure, float.Parse(speed, System.Globalization.CultureInfo.InvariantCulture), file)}");
                 }
@@ -131,13 +131,16 @@ namespace TacSim.Tests
             return $"{1f / period:0.00} strides a second; {seen}";
         }
 
-        /// <summary>From standing to a walk, a sprint and a stop, as the keys of the player do it: a frame each fifteenth of a second.</summary>
-        private static void Ramp(Figure figure, string file)
+        /// <summary>From a look at the slate to a walk, a sprint and a stop, as the keys of the player do it: a frame each fifteenth of a second.</summary>
+        private static string Ramp(Figure figure, string file)
         {
             const int across = 16, rows = 5;
             var picture = new Picture(across, rows);
             for (int i = 0; i < 120; i++) figure.Pass(0f, false, 1f / 60f);
-            float speed = 0f;
+            figure.Spawner.TriggerIdleFidget(CharacterIdleFidgetKind.WristSlateCheck);
+            for (int i = 0; i < 40; i++) figure.Pass(0f, false, 1f / 60f);
+            float speed = 0f, fastest = 0f;
+            Vector3 last = figure.LeftForearm;
             for (int frame = 0; frame < across * rows; frame++)
             {
                 picture.Draw(figure, Views[0].from, frame % across, frame / across);
@@ -148,9 +151,12 @@ namespace TacSim.Tests
                 {
                     speed = Mathf.MoveTowards(speed, wanted, (wanted > speed ? 22f : 28f) / 60f);
                     figure.Pass(speed, sprints && speed > 5.1f, 1f / 60f);
+                    fastest = Mathf.Max(fastest, Vector3.Angle(last, figure.LeftForearm));
+                    last = figure.LeftForearm;
                 }
             }
             picture.Save(file);
+            return figure.Animator == null ? "not measured" : $"the left forearm turns at most {fastest:0} degrees in a sixtieth of a second";
         }
 
         private sealed class Figure
@@ -176,6 +182,9 @@ namespace TacSim.Tests
                     Skins.Add((skin, mesh, shown.transform));
                 }
             }
+
+            internal Vector3 LeftForearm => Animator == null ? Vector3.down :
+                Animator.GetBoneTransform(HumanBodyBones.LeftHand).position - Animator.GetBoneTransform(HumanBodyBones.LeftLowerArm).position;
 
             internal void Bake()
             {
