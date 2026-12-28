@@ -538,7 +538,7 @@ fn the_drawer_under_the_walk_says_which_key_shows_what_the_port_is() {
 }
 
 /// The panel under the picture of the solar chart has no room for the texts. It has the kind of each place, and says
-/// which key shows the rest. An older server sends no text, and then it says nothing.
+/// which keys show the rest, also at the helm. An older server sends no text, and then it says nothing.
 #[test]
 fn the_panel_under_the_solar_chart_has_the_kind_of_each_place_and_the_key_for_the_rest() {
     let chart = include_str!("../../../../../../web/src/lib/fixtures/chart/sky_chart.json");
@@ -563,14 +563,29 @@ fn the_panel_under_the_solar_chart_has_the_kind_of_each_place_and_the_key_for_th
         });
         app.pixel.probe_sent(Instant::now());
         app.pixel.graphics_reply(true);
-        app.feed_input(b"\x1bc\x07");
+        // At the helm Ctrl+G goes back to the room, which has no texts.
+        app.apply_event(&room_with_exits());
+        app.port_walk.set_seated_at_helm(true);
+        app.feed_input(b"\x07vv");
+        assert_eq!(app.active_screen(), ScreenId(1));
+        assert!(app.pixel_active());
+        assert_eq!(app.pixel_kind(), PictureKind::Chart);
+        let text = frame_text(&mut app, 120, 40);
+        let words = "the window (Ctrl+G, then Alt+c: what each place is, and why to go)";
+        assert_eq!(text.contains(words), has_texts, "{text}");
+        app.feed_input(b"\x07");
+        assert!(!frame_text(&mut app, 120, 40).contains("The Concord's port"));
+        app.feed_input(b"\x1bc");
+        let text = frame_text(&mut app, 120, 40);
+        assert_eq!(text.contains("The Concord's port"), has_texts, "{text}");
+        app.feed_input(b"\x07");
         assert!(app.pixel_active());
         assert_eq!(app.pixel_kind(), PictureKind::Chart);
         let text = frame_text(&mut app, 120, 40);
         assert!(text.contains("The window for Ahuna Flank"), "{text}");
         for words in [
             "Ahuna Flank: Orbital port over the Moon",
-            "the window (Ctrl+G: what each place is, and why one goes there)",
+            "the window (Ctrl+G: what each place is, and why to go)",
         ] {
             assert_eq!(text.contains(words), has_texts, "{words}\n{text}");
         }

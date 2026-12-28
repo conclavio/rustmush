@@ -5105,8 +5105,8 @@ pub struct ChartQuestContext<'a> {
     pub preflight_line: Option<String>,
     pub ore_stowed: Option<bool>,
     pub voyage_transit_line: Option<String>,
-    /// Whether the pane has room for what each port and site is. Without it there is only its kind.
-    pub tells_places: bool,
+    /// For a pane without room for what each port and site is: the keys that show it. The pane then has only its kind.
+    pub places_keys: Option<&'static str>,
 }
 
 /// Wave 215: Classifies practical Belt comms link regime from one-way light lag (seconds).
@@ -5458,11 +5458,10 @@ pub fn render_chart_table_rows_with_quest_context(
         let lines = [format!("The window for {name} from"), format!("{name}:")];
         (route, name.to_owned(), lines.to_vec())
     }));
-    let mut rest = if qc.tells_places {
-        ""
-    } else {
-        places.only_kinds()
-    };
+    let mut rest = qc
+        .places_keys
+        .map(|keys| places.only_kinds(keys))
+        .unwrap_or_default();
     let mut body_rows = 0usize;
     // The window first — the trader's question — then the sky table, which the
     // picture beside it already draws.

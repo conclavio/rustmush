@@ -47,15 +47,15 @@ impl Places {
     }
 
     /// Only the name and the kind of each, for a pane that cuts its lines and does not scroll. The words for its
-    /// heading say where the rest is, and are empty when no place has a text.
-    pub fn only_kinds(&mut self) -> &'static str {
+    /// heading name the `keys` that show the rest, and are empty when no place has a text.
+    pub fn only_kinds(&mut self, keys: &str) -> String {
         for (_, text) in &mut self.0 {
             text.truncate(1);
         }
         if self.0.is_empty() {
-            ""
+            String::new()
         } else {
-            " (Ctrl+G: what each place is, and why one goes there)"
+            format!(" ({keys}: what each place is, and why to go)")
         }
     }
 
