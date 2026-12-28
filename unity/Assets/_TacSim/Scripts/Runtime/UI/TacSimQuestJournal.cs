@@ -2026,12 +2026,20 @@ namespace TacSim.UI
             var closeBtn = CreateButton(_questDialogRoot.transform, "CLOSE [ESC]", new Color(0.42f, 0.16f, 0.18f), CloseQuestDialog);
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-110f, -46f), new Vector2(-14f, -16f));
 
-            var bodyPanel = CreatePanel(_questDialogRoot.transform, "DialogBody", Vector2.zero, Vector2.one, new Vector2(18f, 108f), new Vector2(-18f, -74f), new Color(0.02f, 0.04f, 0.08f, 0.95f));
-            _dlgBodyText = CreateText(bodyPanel.transform, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.90f, 0.95f, 1f));
+            _dlgBody = CreatePanel(_questDialogRoot.transform, "DialogBody", Vector2.zero, Vector2.one, new Vector2(18f, DialogBodyBottom), new Vector2(-18f, -74f), new Color(0.02f, 0.04f, 0.08f, 0.95f));
+            _dlgBodyText = CreateText(_dlgBody.transform, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.90f, 0.95f, 1f));
             _dlgBodyText.supportRichText = true;
             _dlgBodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _dlgBodyText.verticalOverflow = VerticalWrapMode.Truncate;
             SetRect(_dlgBodyText.rectTransform, Vector2.zero, Vector2.one, new Vector2(14f, 12f), new Vector2(-14f, -12f));
+
+            _dlgShopRow = CreatePanel(_questDialogRoot.transform, "DialogShops", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, DialogBodyBottom), new Vector2(-18f, DialogBodyBottom + 32f), Color.clear);
+            var shopHlg = _dlgShopRow.AddComponent<HorizontalLayoutGroup>();
+            shopHlg.spacing = 8f;
+            shopHlg.childControlWidth = true;
+            shopHlg.childControlHeight = true;
+            shopHlg.childForceExpandWidth = true;
+            _dlgShopRow.SetActive(false);
 
             var rewardPanel = CreatePanel(_questDialogRoot.transform, "RewardBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, 62f), new Vector2(-18f, 100f), new Color(0.14f, 0.11f, 0.05f, 0.95f));
             _dlgRewardText = CreateText(rewardPanel.transform, "REWARD: —", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.44f));
@@ -2053,6 +2061,39 @@ namespace TacSim.UI
             CreateButton(btnRow.transform, "NOT NOW", new Color(0.20f, 0.24f, 0.30f), CloseQuestDialog);
 
             _questDialogRoot.SetActive(false);
+        }
+
+        /// <summary>The shops that a person keeps, and what opens one of them.</summary>
+        public Func<string, List<TacSimShop>> ShopsOfKeeper;
+        public event Action<TacSimShop> OnOpenShopRequested;
+        private const float DialogBodyBottom = 108f;
+        private GameObject _dlgBody;
+        private GameObject _dlgShopRow;
+        private readonly List<(Button Button, Text Label)> _dlgShopBtns = new List<(Button Button, Text Label)>();
+        private List<TacSimShop> _dlgShops = new List<TacSimShop>();
+
+        /// <summary>A keeper with a quest still has their shop: a button for each stands under the words of the quest.</summary>
+        private void DrawDialogShops()
+        {
+            _dlgShops = ShopsOfKeeper?.Invoke(DialogNpcId) ?? new List<TacSimShop>();
+            while (_dlgShopBtns.Count < _dlgShops.Count)
+            {
+                int at = _dlgShopBtns.Count;
+                var button = CreateLabeledButton(_dlgShopRow.transform, "OPEN SHOP", new Color(0.14f, 0.44f, 0.56f), () =>
+                {
+                    var shop = _dlgShops[at];
+                    CloseQuestDialog();
+                    OnOpenShopRequested?.Invoke(shop);
+                }, out var label);
+                _dlgShopBtns.Add((button, label));
+            }
+            for (int i = 0; i < _dlgShopBtns.Count; i++)
+            {
+                _dlgShopBtns[i].Button.gameObject.SetActive(i < _dlgShops.Count);
+                if (i < _dlgShops.Count) _dlgShopBtns[i].Label.text = MushProtocol.EscapeUnityRichText($"Open shop: {_dlgShops[i].Name}");
+            }
+            _dlgShopRow.SetActive(_dlgShops.Count > 0);
+            _dlgBody.GetComponent<RectTransform>().offsetMin = new Vector2(18f, _dlgShops.Count > 0 ? DialogBodyBottom + 38f : DialogBodyBottom);
         }
 
         /// <summary>A `tacsim.marks` frame: the marks over the people in one room.</summary>
@@ -2473,7 +2514,8 @@ namespace TacSim.UI
         ///   item actually listed on the current venue's book.
         /// - Narrows dual buy+sell delivery runs to SELL-only once required cargo is loaded.
         /// </summary>
-        public bool TryResolveContextualTradeNeed(TacSimTradeAndShipState trade, out QuestTradeNeed need, out List<QuestTradeNeed> allNeeds)
+        /// <param name="shop">A good that this shop of the port trades goes before the others.</param>
+        public bool TryResolveContextualTradeNeed(TacSimTradeAndShipState trade, out QuestTradeNeed need, out List<QuestTradeNeed> allNeeds, string shop = null)
         {
             allNeeds = GetActiveTradeNeeds();
             need = default;
@@ -2513,6 +2555,8 @@ namespace TacSim.UI
                         break;
                     }
                 }
+                int ofShop = shop == null ? -1 : pool.FindIndex(one => trade.Listings.Exists(row => row.Shop == shop && one.MatchesListing(row, trade)));
+                if (ofShop >= 0) picked = pool[ofShop];
             }
 
             if (trade != null &&
@@ -4783,6 +4827,7 @@ namespace TacSim.UI
             var active = FindActiveByKey(DialogQuestKey);
             var offer = active == null ? FindAvailableByKey(DialogQuestKey) : null;
             var npcKeys = CollectNpcDialogKeys(DialogNpcId);
+            if (_dlgShopRow != null) DrawDialogShops();
 
             if (_dlgCycleBtn != null)
             {

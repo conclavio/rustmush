@@ -565,7 +565,7 @@ namespace TacSim.Core
             {
                 if (Hud.SendsTypedLine || !IsRigInTheWay(cmd)) ExecutePlayerCommand(cmd);
             };
-            Hud.OnQuestDeskRoomChanged += room => StationWorld?.MarkQuestDesk(room);
+            Hud.OnQuestDeskChanged += (room, good) => StationWorld?.MarkQuestDesk(room, good);
             Hud.OnComposingChanged += active =>
             {
                 if (_ws != null && _ws.IsConnected)
@@ -1067,6 +1067,8 @@ namespace TacSim.Core
             {
                 Hud.QuestJournal.OnCommandRequested += cmd => GivePanelCommand(cmd);
                 Hud.QuestJournal.OnRefreshRequested += AskQuests;
+                Hud.QuestJournal.ShopsOfKeeper = Hud.ShopsOfKeeper;
+                Hud.QuestJournal.OnOpenShopRequested += shop => OpenShop(shop);
                 Hud.QuestJournal.OnPrefillCommandRequested += cmd => Hud?.PrefillChatInput(cmd);
                 Hud.QuestJournal.OnWayfinderRoomRequested += targetRoom =>
                 {
@@ -3895,13 +3897,29 @@ namespace TacSim.Core
                 // Direct 1-click vendor shop integration: interacting with a merchant NPC offers
                 // immediate 1-click buy buttons for their key/quest goods plus a direct shop shortcut
                 // so players never have to hunt for a separate console or type +market/accept.
-                if (TryResolveVendorShopInfo(displayName, out string vendorShopTitle, out string[] vendorGoods))
+                // The server says who keeps which shop. The names here are for an older one.
+                var shops = Hud.ShopsOfKeeper(wi.actorId);
+                string vendorShopTitle = string.Empty;
+                string[] vendorGoods = Array.Empty<string>();
+                var questRow = Hud.QuestRow(shops.Count > 0 ? shops[0].Id : null);
+                bool isQuestElsewhere = questRow != null && !shops.Exists(shop => shop.Id == questRow.Shop);
+                if (shops.Count > 0 && isQuestElsewhere)
                 {
+                    var other = TradeState.ShopNamed(questRow.Shop);
+                    questStatusNote += $"<color=#FFDD44>{MushProtocol.EscapeUnityRichText(TacSimShops.QuestLine(questRow, other))}</color>\n";
+                    topics.Add(($"[Q] Open shop: {other.Name}", () => OpenShop(other)));
+                }
+                if (shops.Count > 0 || ((TradeState == null || TradeState.Shops.Count == 0) && TryResolveVendorShopInfo(displayName, out vendorShopTitle, out vendorGoods)))
+                {
+                    var vendorRows = TradeState == null ? new List<MarketListingRow>()
+                        : shops.Count == 0 ? TradeState.Listings
+                        : TradeState.Listings.FindAll(row => shops.Exists(shop => shop.Id == row.Shop));
+                    if (shops.Count > 0) vendorGoods = vendorRows.Where(row => !row.IsWantedBid).Select(row => row.GoodCode).Distinct().ToArray();
                     bool questWantsSellHere = false;
                     int suggestedShopQty = 0;
                     string questGoodSlug = string.Empty;
-                    if (Hud?.QuestJournal != null && TradeState != null &&
-                        Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var vqNeed, out _))
+                    if (Hud?.QuestJournal != null && TradeState != null && !isQuestElsewhere &&
+                        Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var vqNeed, out _, shops.Count > 0 ? shops[0].Id : null))
                     {
                         questGoodSlug = vqNeed.CommoditySlug ?? string.Empty;
                         questWantsSellHere = vqNeed.WantsSell && !vqNeed.WantsBuy;
@@ -3936,7 +3954,7 @@ namespace TacSim.Core
                             if (shownSellGoods.Contains(slug)) continue;
                             int heldQty = TradeState.GetHoldCommodityQuantity(slug);
                             if (heldQty <= 0) continue;
-                            MarketListingRow bidRow = FindBestVendorBidListing(TradeState.Listings, slug);
+                            MarketListingRow bidRow = FindBestVendorBidListing(vendorRows, slug);
                             if (bidRow == null || bidRow.Quantity <= 0) continue;
                             shownSellGoods.Add(slug);
 
@@ -3996,7 +4014,7 @@ namespace TacSim.Core
                         {
                             string slug = candidateGoods[g];
                             if (shownGoods.Contains(slug)) continue;
-                            MarketListingRow askRow = FindBestVendorAskListing(TradeState.Listings, slug, displayName);
+                            MarketListingRow askRow = FindBestVendorAskListing(vendorRows, slug, displayName);
                             if (askRow == null || askRow.Quantity <= 0) continue;
                             shownGoods.Add(slug);
 
@@ -4075,10 +4093,18 @@ namespace TacSim.Core
                         ? TacSimHudController.ExchangeListingFilter.SellBids
                         : TacSimHudController.ExchangeListingFilter.BuyAsks;
                     int capturedSuggestedQty = suggestedShopQty;
-                    topics.Add(($"[SHOP] Buy & Sell — {capturedShopTitle}", () =>
+                    if (shops.Count == 0)
                     {
-                        OpenVendorShop(capturedShopTitle, defaultShopFilter, capturedSuggestedQty);
-                    }));
+                        topics.Add(($"[SHOP] Buy & Sell — {capturedShopTitle}", () =>
+                        {
+                            OpenVendorShop(capturedShopTitle, defaultShopFilter, capturedSuggestedQty);
+                        }));
+                    }
+                    foreach (var shop in shops)
+                    {
+                        int suggestedQty = shop.Id == questRow?.Shop ? capturedSuggestedQty : 0;
+                        topics.Add(($"Open shop: {shop.Name}", () => OpenShop(shop, suggestedQty)));
+                    }
                 }
 
                 if (name.IndexOf("Ilse", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -4124,6 +4150,11 @@ namespace TacSim.Core
                 {
                     topics.Add(("Ask about provisions cases", () => ExecutePlayerCommand($"say {name}, how many cases of provisions do I need for Stickney?")));
                     topics.Add(("Ask about bunkering schedule", () => ExecutePlayerCommand($"say {name}, how do I put reaction mass on my loading schedule?")));
+                }
+                else if (name.IndexOf("Zabala", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    topics.Add(("What do you pay for a sound part?", () => ExecutePlayerCommand($"say {name}, what do you pay for a sound part?")));
+                    topics.Add(("Which rounds fit my rig?", () => ExecutePlayerCommand($"say {name}, which rounds fit my rig?")));
                 }
                 else if (name.IndexOf("Halvorsen", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
@@ -4437,6 +4468,10 @@ namespace TacSim.Core
                     OpenCrewShipLogModal();
                     break;
 
+                case string shopDesk when shopDesk.StartsWith(TacSimShops.Desk, StringComparison.Ordinal):
+                    OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false, shopDesk.Substring(TacSimShops.Desk.Length));
+                    break;
+
                 default:
                     ExecutePlayerCommand(deskKey);
                     break;
@@ -4575,9 +4610,10 @@ namespace TacSim.Core
                 OnCommandDispatched?.Invoke(ceresExitCmd);
         }
 
-        private void OpenVisualTradeTerminal(string title, bool openSailingTab)
+        /// <param name="shopId">The shop whose rows the board lists, or null for the whole port.</param>
+        private void OpenVisualTradeTerminal(string title, bool openSailingTab, string shopId = null)
         {
-            Hud.OpenTradeAndSailingModal(title, openSailingTab);
+            Hud.OpenTradeAndSailingModal(title, openSailingTab, shopId);
             if ((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests)
                 return;
 
@@ -4754,9 +4790,12 @@ namespace TacSim.Core
             return best;
         }
 
-        private void OpenVendorShop(string title, TacSimHudController.ExchangeListingFilter defaultFilter, int suggestedQty)
+        private void OpenShop(TacSimShop shop, int suggestedQty = 0) =>
+            OpenVendorShop("PORT EXCHANGE & SHIP LOGISTICS", TacSimHudController.ExchangeListingFilter.All, suggestedQty, shop.Id);
+
+        private void OpenVendorShop(string title, TacSimHudController.ExchangeListingFilter defaultFilter, int suggestedQty, string shopId = null)
         {
-            Hud.OpenVendorShopModal(title, defaultFilter, suggestedQty);
+            Hud.OpenVendorShopModal(title, defaultFilter, suggestedQty, shopId);
             if (_ws == null || !_ws.IsConnected)
                 return;
 
@@ -4960,6 +4999,12 @@ namespace TacSim.Core
                 return;
             }
             if (cmd == "ui:open_exchange")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                OpenVisualTradeTerminal("PORT EXCHANGE & HOLD LOGISTICS", openSailingTab: false, Hud.PickShop());
+                return;
+            }
+            if (cmd == TacSimShops.OpenWholePort)
             {
                 if (Audio != null) Audio.PlayUiClick();
                 OpenVisualTradeTerminal("PORT EXCHANGE & HOLD LOGISTICS", openSailingTab: false);
