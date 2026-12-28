@@ -3,7 +3,7 @@
     "id": "tacsim.quests.guided_onboarding",
     "version": 9,
     "kind": "campaign_seed",
-    "digest": "e729bfbe37d19ed346cbee43a1f19162fbef6020f50124452dc7ed5fb0a53e67",
+    "digest": "270c80dd23c798293d2952ea0eb5f55b812f05c2506c7a6b3b0f9aa256de8d92",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 5 }
@@ -420,7 +420,7 @@
         },
         "reward_summary": "The profit on your own ore (+10 trust, +5 disposition with Dov Akintola)",
         "title": "Make Your Ore Worth More",
-        "introduction": "You sold your first ore as it came out of the ground. The Exchange pays about 70 cr a tonne for metal ore. Freeport Works, here on Ceres, mills that ore into metals (the board calls them metal concentrate) and refines the metals into structural alloy, and the Exchange buys the alloy at about 520 cr a tonne. So 50 tonnes of metal ore bring you about 3,060 cr as they are, or about 5,800 cr as 16 tonnes of alloy: that is with the Co-op's share and the fees of the works, about 2,030 cr, taken off. No long haul and no fuel for one. The works goes on while you are logged off. You need the ore first: dig it at Ahuna Flank as before, in as many trips as you like. If you gave your rig back, lease one again in the Exchange Hall (+tv/lease go), and see with +license whether your license still runs. Refine all the metals: nobody on Ceres buys them, and a small load does not pay for a flight. Accept this first: only orders and sales after that count.",
+        "introduction": "You sold your first ore as it came out of the ground. The Exchange pays about 70 cr a tonne for metal ore. Freeport Works, here on Ceres, mills that ore into metals (the board calls them metal concentrate) and refines the metals into structural alloy, and the Exchange buys the alloy at about 520 cr a tonne. So 50 tonnes of metal ore bring you about 3,060 cr as they are, or about 5,800 cr as 16 tonnes of alloy: that is with the Co-op's share and the fees of the works, about 2,030 cr, taken off. No long haul and no fuel for one. The works goes on while you are logged off, but do not leave a finished order there: storage is free for 28 real hours, and then costs 847 cr an hour. You need the ore first: dig it at Ahuna Flank as before, in as many trips as you like. If you gave your rig back, lease one again in the Exchange Hall (+tv/lease go): 1,400 cr, and a deposit of 5,000 cr that you get back. See with +license whether your license still runs: a new one costs 2,500 cr. The 5,800 cr do not have these costs taken off, so use the lease for more than one load. Refine all the metals: nobody on Ceres buys them, and a small load does not pay for a flight. Accept this first: only orders and sales after that count.",
         "destination": "ceres",
         "checkpoints": [
           {
@@ -428,7 +428,7 @@
             "title": "Have 50 tonnes of metal ore milled at the Freeport Works",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "Bring 50 tonnes of metal ore to Ceres in your ship. At any public counter, such as this one, type +works/order metals 5. The answer has the number of your order. The works holds a booking fee of 847 cr and gives it back when the order is done. With your ship docked here, +works/deliver <order>=all brings in the ore. If you have less, deliver what you have and the rest later, or order fewer runs: 10 tonnes make one run, and orders add up. The work starts when all the ore of the order is in and one of the two slots is free. It costs 441 cr and takes about half an hour. Log off if you like. +works says when it is ready. Then +works/collect <order> puts 20 tonnes of metals into your docked ship. Record it here with +quest/check Dov, now or together with the next steps.",
+            "instructions": "Bring 50 tonnes of metal ore to Ceres in your ship. At any public counter, such as this one, type +works/order metals 5. The answer has the number of your order. The works holds a booking fee of 847 cr and gives it back when the order is done. With your ship docked here, +works/deliver <order>=all brings in the ore. If you have less, deliver what you have and the rest later, or order fewer runs: 10 tonnes make one run, and orders add up. The work starts when all the ore of the order is in and one of the two slots is free. It costs 441 cr and takes about half an hour. Log off if you like. +works says when it is ready. Then +works/collect <order> puts 20 tonnes of metals into your docked ship. Collect within 28 real hours after it is ready: after that the works charges 847 cr an hour for storage, and keeps the goods when your account cannot pay. Record it here with +quest/check Dov, now or together with the next steps.",
             "objective": {
               "kind": "works_order",
               "market": "ceres",
@@ -441,7 +441,7 @@
             "title": "Have the 20 tonnes of metals refined into structural alloy",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "Type +works/order structural_alloys 4, and bring in the metals from your docked ship with +works/deliver <order>=all. The booking fee is held and given back as before. This work costs 1,588 cr and takes about an hour and a half, and it goes on while you are logged off. Then +works/collect <order> puts 16 tonnes of structural alloy into your docked ship. Record it here with +quest/check Dov, now or together with the sale.",
+            "instructions": "Type +works/order structural_alloys 4, and bring in the metals from your docked ship with +works/deliver <order>=all. The booking fee is held and given back as before. This work costs 1,588 cr and takes about an hour and a half, and it goes on while you are logged off. Then +works/collect <order> puts 16 tonnes of structural alloy into your docked ship. Collect within 28 real hours after it is ready: after that the works charges 847 cr an hour for storage, and keeps the goods when your account cannot pay. Record it here with +quest/check Dov, now or together with the sale.",
             "objective": {
               "kind": "works_order",
               "market": "ceres",

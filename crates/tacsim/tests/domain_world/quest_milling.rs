@@ -186,9 +186,20 @@ fn made(
         told.contains(&format!("costs {} cr", grouped(fee))),
         "{told}"
     );
+    assert!(told.contains(&storage_terms(booking)), "{told}");
     let berth = cash - balance(rig, actor) - fee * 100;
     let a_day = i64::try_from(tacsim::port::berth::BERTH_CR_PER_DAY).unwrap() * 100;
     assert!((0..=3 * a_day).contains(&berth), "{berth}");
+}
+
+/// Until when a finished order waits for free, and what each hour costs after it.
+fn storage_terms(booking: i64) -> String {
+    // A real hour is a day of the game.
+    let hours = tacsim::port::works::STORAGE_GRACE_SECS / 86_400;
+    format!(
+        "within {hours} real hours after it is ready: after that the works charges {} cr an hour",
+        grouped(booking)
+    )
 }
 
 /// A figure as the text writes it: `1,588`.
@@ -319,6 +330,29 @@ fn ore_is_worth_more_milled_and_refined() {
     let intro = quest["introduction"].as_str().unwrap();
     for figure in ["about 3,060 cr", "about 5,800 cr", "about 2,030 cr"] {
         assert!(intro.contains(figure), "{figure}: {intro}");
+    }
+    // What a pilot pays who gave the rig back, and what a late one pays.
+    let lane = lane();
+    let Some(PackEntry::Port(port)) = lane.entry(&cid("ceres_port")) else {
+        panic!("ceres_port is a port");
+    };
+    let rigs = port.vehicles.as_ref().unwrap();
+    let license = port.licence.as_ref().unwrap();
+    let [lease, deposit, license] = [rigs.fee_major, rigs.deposit_major, license.fee_major]
+        .map(|cr| grouped(i64::try_from(cr).unwrap()));
+    let hours = tacsim::port::works::STORAGE_GRACE_SECS / 86_400;
+    for terms in [
+        format!("{lease} cr, and a deposit of {deposit} cr that you get back"),
+        format!("a new one costs {license} cr"),
+        format!("free for {hours} real hours, and then costs 847 cr an hour"),
+    ] {
+        assert!(intro.contains(&terms), "{terms}: {intro}");
+    }
+    let help = include_str!("../../../../docs/help/quests.md");
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    let costs = format!("lease costs {lease} cr, and a deposit of {deposit} cr that you get back");
+    for terms in [storage_terms(847).replace("it is", "an order is"), costs] {
+        assert!(help.contains(&terms), "{terms}");
     }
     no_refused_writes(&rig.tw);
 }

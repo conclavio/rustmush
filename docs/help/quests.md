@@ -104,8 +104,14 @@ You can do all of it at Dov's counter, with your ship docked at Ceres. The ore c
 come from several trips and go into several orders. Only what you order and sell
 after you took the job counts. The works goes on while you are logged off: the
 milling takes about half a real hour and the refining about an hour and a half.
+Collect within 28 real hours after an order is ready: after that the works charges
+847 cr an hour for storage, and keeps the goods when your account cannot pay.
+
 After the fees of the works and the Co-op's share you keep about 5,800 cr. The
-same ore, sold as it is, brings about 3,060 cr. `help works` has the commands.
+same ore, sold as it is, brings about 3,060 cr. If you gave your rig back, a new
+lease costs 1,400 cr, and a deposit of 5,000 cr that you get back; a new license, if
+yours has run out, costs 2,500 cr. The 5,800 cr do not have these taken off.
+`help works` has the commands.
 
 ## Independent invitations at Ceres
 
