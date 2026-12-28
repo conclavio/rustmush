@@ -152,7 +152,7 @@ namespace TacSim.UI
         /// </summary>
         public static double? ExtractsIn(JsonNode status, JsonNode frame)
         {
-            double? left = TacSimTravelFeeds.SecondsTo(status["location"]["extract_from_ic"], frame["now_ic"], TacSimVoidOffer.IcRate, 0);
+            double? left = TacSimTravelFeeds.SecondsTo(status["location"]["extract_from_ic"], frame["now_ic"], TacSimIcRate.Now, 0);
             return left > 0 ? left : null;
         }
 
