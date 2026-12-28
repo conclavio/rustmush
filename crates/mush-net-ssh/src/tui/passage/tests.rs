@@ -40,6 +40,7 @@ impl Passages {
             venue: (*venue).to_owned(),
             name: (*name).to_owned(),
             is_site: false,
+            about: None,
         };
         let ports: Vec<_> = KNOWN_DESTINATIONS.iter().map(port).collect();
         Passages {
@@ -172,6 +173,11 @@ fn asked(server: &RecordedServer) -> Vec<Value> {
 #[test]
 fn the_sailing_tab_shows_the_verdict_and_the_reason_and_lets_her_leave_only_when_the_server_does() {
     let mut server = loaded_ship();
+    // An older server says nothing of what a port is.
+    let ports = server.frames.get_mut(PASSAGE_FEED).expect("a frame");
+    for port in ports["destinations"].as_array_mut().expect("the ports") {
+        port["about"] = Value::Null;
+    }
     server.press(SAILING);
     server.pass(ANSWERED);
     let _ = server.screen();
@@ -221,6 +227,68 @@ fn the_sailing_tab_shows_the_verdict_and_the_reason_and_lets_her_leave_only_when
     }
     server.press(b"u");
     assert_eq!(server.commands, ["+ship/undock ceres"]);
+}
+
+/// The text of a place, as each frame has it.
+fn place(venue: &str) -> Value {
+    let places = include_str!("../../../../../web/src/lib/fixtures/places.json");
+    let places: Value = serde_json::from_str(places).expect("the places");
+    places[venue].clone()
+}
+
+/// The text of the screen without the lines and the edges that break it.
+fn unbroken(screen: &str) -> String {
+    let words = screen.split(|c: char| c.is_whitespace() || c == '║');
+    words
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn the_sailing_tab_says_what_each_port_is_and_why_one_goes_to_the_one_that_it_is_on() {
+    let mut server = RecordedServer::new();
+    without_a_plan(&mut server);
+    let ports = &mut server.frames.get_mut(PASSAGE_FEED).expect("a frame")["destinations"];
+    // The longest text there is, a port without one, and a site.
+    ports[0]["about"] = place("luna");
+    ports[1]["about"] = Value::Null;
+    let site = json!({ "venue": "ahuna", "port_name": "Ahuna Flank", "is_site": true, "via_options": [], "about": place("ahuna") });
+    ports.as_array_mut().expect("the ports").push(site);
+    let screen = sailing_tab(&mut server);
+    for row in [
+        "> Ceres Freeport      Orbital port over the Moon",
+        "  Isidis Concession   port",
+        "  Ahuna Flank         Mining ground, ice volcano",
+    ] {
+        assert!(screen.contains(row), "{row:?} is not on\n{screen}");
+    }
+    let said = |screen: &str, venue: &str| {
+        let text = place(venue);
+        let [about, why] = ["about", "why"].map(|key| text[key].as_str().expect(key).to_owned());
+        unbroken(screen).contains(&format!("{about} {why}"))
+    };
+    assert!(said(&screen, "luna"), "{screen}");
+    assert!(!said(&screen, "ahuna"), "{screen}");
+    let at = |text: &str| screen.find(text).expect(text);
+    assert!(
+        at("The Concord's port") < at("[READY TO LEAVE]"),
+        "{screen}"
+    );
+    // Short of room, the reason goes first, and no sentence is cut.
+    let rows = |rows| server.app.port_walk.place_lines(100, rows).0.len();
+    assert_eq!(
+        [rows(9), rows(5), rows(4), rows(3), rows(2)],
+        [5, 5, 3, 3, 0]
+    );
+
+    server.press(b"j");
+    let screen = server.screen();
+    assert!(screen.contains("> Isidis Concession   port"), "{screen}");
+    assert!(!said(&screen, "luna"), "{screen}");
+    server.press(b"j");
+    let screen = server.screen();
+    assert!(said(&screen, "ahuna"), "{screen}");
 }
 
 #[test]

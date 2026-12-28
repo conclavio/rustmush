@@ -27,6 +27,7 @@ use crate::port::coop::name_of;
 use crate::port::def::PortDef;
 use crate::port::families::PassagePlan;
 use crate::port::passage::HomeReserve;
+use crate::port::places::text_of_venue;
 use crate::port::ship::{
     Berth, HullView, Sails, berth_of, command_refusal, hull_view, no_charter, readings_of,
 };
@@ -134,7 +135,7 @@ impl PassageQuery {
             Ok((_, def)) => (Some(def.venue.as_str()), build_destinations_json(w, def)),
             Err(_) => (None, json!([])),
         };
-        frame.put("from", port_of_venue_word(w, from));
+        frame.put("from", place_of_venue_word(w, from));
         frame.put("destinations", destinations);
         let passage = berthed.and_then(|(view, def)| {
             let Some(to) = &params.to else {
@@ -182,6 +183,12 @@ fn build_places_json(w: &World, places: &[CanonicalId]) -> Value {
     places.iter().map(place).collect()
 }
 
+/// [`port_of_venue_word`] with what the place is and why one goes there: null for one with no text.
+fn place_of_venue_word(w: &World, venue: Option<&str>) -> Value {
+    let about = venue.and_then(|venue| text_of_venue(w, venue));
+    merged(port_of_venue_word(w, venue), json!({ "about": about }))
+}
+
 /// The ports that `def` clears for, in the order in which `+ship/plan` prints them.
 fn build_destinations_json(w: &World, def: &PortDef) -> Value {
     voyage::destinations(w, def)
@@ -189,7 +196,7 @@ fn build_destinations_json(w: &World, def: &PortDef) -> Value {
         .map(|dest| {
             let places = voyage::via_options(w, &dest.routes);
             merged(
-                port_of_venue_word(w, Some(dest.venue.as_str())),
+                place_of_venue_word(w, Some(dest.venue.as_str())),
                 json!({
                     "is_site": voyage::site_port(w, &dest.venue).is_some(),
                     "via_options": build_places_json(w, &places),

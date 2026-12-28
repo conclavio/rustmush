@@ -2162,7 +2162,7 @@ fn sm3b_departure_is_refused_with_a_rig_out_or_a_loaded_hopper() {
     assert_eq!(out.trim(), launching);
     assert!(queued.is_empty());
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
-    assert_eq!(plan.lines().nth(1), Some(launching.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(launching.as_str()), "{plan}");
     assert!(voyage(&rig.tw, hull).and_then(|v| v.pending).is_none());
     let _ = finish(&mut rig, tv, pilot);
     let out_line = TV_OUT
@@ -2170,7 +2170,7 @@ fn sm3b_departure_is_refused_with_a_rig_out_or_a_loaded_hopper() {
         .replace("{site}", "Ahuna Flank")
         .replace("{name}", "Salt Moth");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
-    assert_eq!(plan.lines().nth(1), Some(out_line.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(out_line.as_str()), "{plan}");
     let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres");
     // Doc 32 cut CF.5 (Q-H10): a live departure names the confirmation it needs.
     assert_eq!(
@@ -2248,7 +2248,7 @@ fn sm3b_departure_is_refused_with_a_rig_out_or_a_loaded_hopper() {
         .replace("{t}", "3")
         .replace("{name}", "Salt Moth");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
-    assert_eq!(plan.lines().nth(1), Some(loaded.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(loaded.as_str()), "{plan}");
     let (out, queued) = command(&mut rig, pilot, "+ship/lift ceres");
     assert_eq!(out.trim(), loaded);
     assert!(queued.is_empty());
@@ -3782,7 +3782,7 @@ fn sm3b_a_rig_still_logged_out_holds_the_return_and_the_hull_at_a_port() {
     );
     assert!(queued.is_empty());
     let plan = run(&mut rig.tw, pilot, "+ship/plan ahuna");
-    assert_eq!(plan.lines().nth(1), Some(away.as_str()), "{plan}");
+    assert_eq!(plan.lines().nth(3), Some(away.as_str()), "{plan}");
     // No site can be named: the rig on Ceres's own ground, no excursion open.
     let mut idle = logged.clone();
     idle.excursion = None;

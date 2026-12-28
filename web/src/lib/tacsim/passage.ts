@@ -4,6 +4,7 @@
 // `passage.rs`, and `fixtures/passage.json` has the same words for all three.
 
 import { PASSAGE_FEED, type PortFeedStore, type SectionView, type Shown, WHOLE } from "../stores/portFeeds.svelte";
+import { type PlaceAbout, placeAbout } from "./placeAbout";
 import { formatRealTransitDuration } from "./trade";
 import { asRow, listOf, numberIn, said, UNKNOWN } from "./worldFeeds";
 
@@ -21,6 +22,7 @@ export interface Destination {
   venue: string;
   name: string;
   isSite: boolean;
+  about: PlaceAbout | null;
   via: { id: string; label: string }[];
 }
 
@@ -104,6 +106,7 @@ export function destinationsIn(frame: Record<string, unknown>): Destination[] | 
     venue: said(row["venue"]),
     name: said(row["port_name"], UNKNOWN),
     isSite: row["is_site"] === true,
+    about: placeAbout(row["about"]),
     via: (listOf(row["via_options"]) ?? []).map((way) => ({ id: said(way["via"]), label: said(way["via_label"], UNKNOWN) })),
   }));
 }

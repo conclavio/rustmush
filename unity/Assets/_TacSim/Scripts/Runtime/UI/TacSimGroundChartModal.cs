@@ -28,6 +28,8 @@ namespace TacSim.UI
         public string Site = string.Empty;
         public string Entry = string.Empty;
         public string Venue = string.Empty;
+        /// <summary>What the site is, or null.</summary>
+        public TacSimPlaceAbout About;
         public int LatMdeg;
         public int LonMdeg;
         public string Survey = string.Empty;
@@ -144,6 +146,7 @@ namespace TacSim.UI
                         Site = s.Str("site", string.Empty),
                         Entry = s.Str("entry", string.Empty),
                         Venue = s.Str("venue", string.Empty),
+                        About = TacSimPlaceAbout.Of(s),
                         LatMdeg = s.Int("lat_mdeg", 0),
                         LonMdeg = s.Int("lon_mdeg", 0),
                         Survey = s.Str("survey", string.Empty),
@@ -1138,6 +1141,8 @@ namespace TacSim.UI
         {
             SelectedSiteVenue = venue ?? string.Empty;
             SelectedSiteLetter = letter ?? string.Empty;
+            // The text begins with what the site is, so it shows from its first line.
+            if (_dossierText != null) _dossierText.rectTransform.anchoredPosition = Vector2.zero;
             RefreshSiteRowsAndDossier();
             RedrawMapTexture();
         }
@@ -1659,6 +1664,7 @@ namespace TacSim.UI
                 MushProtocol.EscapeUnityRichText(active.Letter),
                 MushProtocol.EscapeUnityRichText(active.Site),
                 MushProtocol.EscapeUnityRichText(active.Venue));
+            sb.Append(active.About?.MarkupWithKind);
             sb.AppendFormat(CultureInfo.InvariantCulture, "COORDS: <b>{0:0.0}° lat, {1:0.0}° lon</b>", active.LatMdeg / 1000.0, active.LonMdeg / 1000.0);
             if (!string.IsNullOrEmpty(active.Tenure))
                 sb.AppendFormat("   |   TENURE: <b>{0}</b>", MushProtocol.EscapeUnityRichText(active.Tenure));

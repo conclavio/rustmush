@@ -360,8 +360,9 @@ fn sm9_the_rigs_and_readings_panes_read_the_frames_words() {
             "log",
         ]
     );
-    // The ground view's Right pane: the ground frame's list.
-    let ground = json_of(BODY_GROUND);
+    // The ground view's Right pane: the ground frame's list, from a server that says nothing of the places.
+    let mut ground = json_of(BODY_GROUND);
+    tell_places(&mut ground, &json!({}));
     let _ = app.apply_event(&keyframe("body.ground", ground.clone()));
     let _ = app.feed_input(b"z");
     let _ = app.feed_input(b"z");
@@ -813,4 +814,41 @@ fn ud3b_a_designs_look_is_asked_for_once_and_installed() {
         mush_pixel::look::for_unit(unit).map(|l| l.label.as_str()),
         Some("TUI probe")
     );
+}
+
+/// Gives each site of a ground frame its text in `places`, and none where there is none.
+fn tell_places(ground: &mut Value, places: &Value) {
+    for site in ground["ground"]["sites"].as_array_mut().expect("the sites") {
+        let venue = site["venue"].as_str().expect("a venue").to_owned();
+        site["about"] = places[&venue].clone();
+    }
+}
+
+/// **The ground view says what each site is** and why a pilot goes there, over the lines with its coordinates and its
+/// tenure. A site without a text keeps its lines as they are.
+#[test]
+fn the_ground_view_says_what_each_site_is_over_its_coordinates() {
+    let places = json_of(include_str!("../../../web/src/lib/fixtures/places.json"));
+    let mut app = app_with(&BOTH);
+    let _ = app.feed_input(b"\x1bqzz");
+    let mut ground = json_of(BODY_GROUND);
+    tell_places(&mut ground, &places);
+    let _ = app.apply_event(&keyframe("body.ground", ground.clone()));
+    let right = pane_rows(&app, &json!({}), (28, 80), render_quarry_side_rows);
+    let mut expected = Vec::new();
+    for line in texts(&ground, "/ground/lines", None) {
+        for (site, venue) in [("A Ahuna Flank", "ahuna"), ("K Kerwan Floor", "kerwan")] {
+            if line.starts_with(&format!("  {site}")) {
+                let said = |key: &str| places[venue][key].as_str().expect(key).to_owned();
+                let head = format!("{site}: {}", said("kind"));
+                expected.extend([head, said("about"), said("why")]);
+            }
+        }
+        expected.push(line);
+    }
+    assert_eq!(
+        expected.len(),
+        texts(&ground, "/ground/lines", None).len() + 6
+    );
+    assert_eq!(right, expected);
 }

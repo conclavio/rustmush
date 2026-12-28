@@ -725,6 +725,7 @@ namespace TacSim.UI
                 ? explicitPortId
                 : CurrentFrame.FindRouteForBodyOrPort(bodyId)?.PortId;
             _routePicked = SelectedPortId != null;
+            ShowDossierFromTop();
             RebuildSidebarList();
             RefreshSelectedDossier();
             _dirty = true;
@@ -740,10 +741,17 @@ namespace TacSim.UI
             }
             _focusAwaitsFrame = portSlug.Trim().ToLowerInvariant();
             PickPort(_focusAwaitsFrame);
+            ShowDossierFromTop();
             SetOpen(true);
             RefreshSelectedDossier();
             _dirty = true;
             RedrawOrreryTexture();
+        }
+
+        /// <summary>The text of what is picked begins with what the place is.</summary>
+        private void ShowDossierFromTop()
+        {
+            if (_dossierText != null) _dossierText.rectTransform.anchoredPosition = Vector2.zero;
         }
 
         private void PickPort(string slug)
@@ -1296,6 +1304,21 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>
+        /// What the port or site is that is picked. Without a route it is the port where the ship lies, when its body is picked. A
+        /// belt is no place with a text.
+        /// </summary>
+        private string PlaceBlock(SolarChartRoute route, SolarChartBody body)
+        {
+            if (!string.IsNullOrEmpty(SelectedClusterId)) return string.Empty;
+            var here = CurrentFrame.Vantage;
+            bool isHere = route == null && body != null && string.Equals(body.Id, here.Body, StringComparison.OrdinalIgnoreCase) &&
+                (string.IsNullOrEmpty(SelectedPortId) || string.Equals(SelectedPortId, body.Id, StringComparison.OrdinalIgnoreCase));
+            var about = route != null ? route.About : isHere ? here.About : null;
+            if (about == null) return string.Empty;
+            return $"<color=#FFDD66><b>{MushProtocol.EscapeUnityRichText(route != null ? route.To : here.Port)}</b></color>\n{about.MarkupWithKind}\n";
+        }
+
         private void RefreshSelectedDossier()
         {
             if (_dossierText == null) return;
@@ -1468,7 +1491,7 @@ namespace TacSim.UI
                     break;
                 }
             }
-            _dossierText.text = clusterDossierBlock + questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
+            _dossierText.text = PlaceBlock(route, body) + clusterDossierBlock + questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
             RefreshPreflightDrawer(route);
 
             bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.PortId, out _, maxLen: 48);

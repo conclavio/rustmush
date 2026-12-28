@@ -63,7 +63,7 @@ before anything is charged.
                           by volume, the payload, the burn of reaction mass,
                           the stores in crew-days and the passage time. With no
                           port it plans every port this berth clears for. It
-                          writes nothing.
+                          says what each place is, and writes nothing.
   +ship/undock <port>     from aboard, docked: file the passage and take her
                           out now
   +ship/lift <port>       the same as +ship/undock: the word for lifting off a
@@ -320,5 +320,5 @@ posture (`help field`).
 To lift with a rig or a detachment unit still out on the ground, name it with
 `leave=` on a live `+ship/lift` or `+ship/undock` (`help field`).
 
-See also: `help orders`, `help ports`, `help trade`, `help coop`, `help mining`,
-`help field`.
+See also: `help orders`, `help ports`, `help travel-places`, `help trade`,
+`help coop`, `help mining`, `help field`.

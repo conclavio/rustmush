@@ -57,8 +57,8 @@ survey of its province (the same for everyone) and its tenure: commons, open,
 or held by an org.
 
 `+chart/ground` lists the sites of the body you are on (or the one you name) by
-letter: each one's survey, its tenure, the passage there now for your hull and
-your own best reading of it. `+chart/ground map` draws that body flat, 56 by 28,
+letter: what each one is, its survey, its tenure, the passage there now for your
+hull and your own best reading of it. `help travel-places` tells more of each. `+chart/ground map` draws that body flat, 56 by 28,
 washed by the survey of one kind of ore (`.` barren, `-` lean, `+` fair, `*`
 rich), with the port and the sites by letter.
 
@@ -438,4 +438,5 @@ sounding thumps through the ground from the southeast, over 1 km off."
 
 Occator's mill and its drones.
 
-See also: `help ships`, `help coop`, `help travel`, `help trade`, `help field`.
+See also: `help ships`, `help coop`, `help travel`, `help travel-places`,
+`help trade`, `help field`.
