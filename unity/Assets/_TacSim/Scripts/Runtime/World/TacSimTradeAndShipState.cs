@@ -1585,7 +1585,9 @@ namespace TacSim.World
         {
             summary = default;
             var offers = ComputeSellableCargoOffers();
-            if (offers == null || offers.Count == 0)
+            // A find is sold by itself, and never by the way.
+            offers.RemoveAll(offer => TacSimLode.IsFind(CanonicalCargoGoodSlug(offer.Bid?.GoodCode)));
+            if (offers.Count == 0)
                 return false;
 
             // Pre-aggregate weighted unit cost per canonical cargo slug
