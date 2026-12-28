@@ -414,7 +414,19 @@ fn work(rig: &mut Rig, actor: ObjId, tv: ObjId, line: &str) {
 /// tells the pilot, and nobody else, where the rig is.
 #[test]
 fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
-    let mut rig = stocked();
+    the_mining_step(stocked(), "+tv/1 mine carbon 1 go");
+}
+
+/// **The same step while the lode test runs at Ahuna Flank**, by its text and by the bare order: a
+/// quest that wants one ore has it cored where the pocket has it. The plain part of the core counts.
+#[test]
+fn the_mining_step_is_done_on_the_trial_site_too() {
+    for order in ["+tv/1 mine carbon 1 go", "+tv/1 mine go"] {
+        the_mining_step(stocked_on(Roster { lode: true }, true, false), order);
+    }
+}
+
+fn the_mining_step(mut rig: Rig, order: &str) {
     let (actor, hull) = prospector(&mut rig, "PadWorker", 866, "Pad Worker");
     lease_one(&mut rig, actor);
     let tv = rigs_of(&rig.tw, actor)[0];
@@ -509,7 +521,7 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
         pocket["m"], there["m"]
     );
     assert_eq!(there["m"], 0, "a drive to a pocket ends on it");
-    work(&mut rig, actor, tv, "+tv/1 mine carbon 1 go");
+    work(&mut rig, actor, tv, order);
     recorded(&mut rig, 3);
     work(&mut rig, actor, tv, "+tv/1 recover go");
     assert_eq!(ambient(&rig, actor)["rigs"], in_bay);

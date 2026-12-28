@@ -1157,7 +1157,7 @@ fn ordinal_of(tw: &mut TestWorld, tv: ObjId) -> u32 {
 // ---------------------------------------------------------------------------
 
 /// Drop every connection of `who` and end their session (`orders.rs`'s helper).
-fn disconnect(tw: &mut TestWorld, who: ObjId) {
+pub(crate) fn disconnect(tw: &mut TestWorld, who: ObjId) {
     let mut out = mush_core::Outbox::new();
     let mut fx = mush_core::Effects::new();
     let conns: Vec<u64> = (1..=64)

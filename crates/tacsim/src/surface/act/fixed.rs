@@ -235,6 +235,9 @@ pub(super) struct MineFixed {
         skip_serializing_if = "crate::surface::excursion::is_shipped_side"
     )]
     pub(super) side: u16,
+    /// The depth a core of the lode test begins at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) core_from_t: Option<u32>,
 }
 
 impl MineFixed {
@@ -263,6 +266,7 @@ impl MineFixed {
             drawn: plan.drawn,
             outstanding: plan.outstanding.clone(),
             side: plan.side,
+            core_from_t: plan.core_from_t,
         }
     }
 }
@@ -811,6 +815,10 @@ pub(super) struct DoneRig {
     /// leaves the bay (`crate::surface::black_box::epoch_facts`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) epoch: Option<crate::surface::black_box::EpochFacts>,
+    /// **What the running core of the lode test puts into the hopper**, drawn at landing: the
+    /// finish sorts nothing without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) core: Option<crate::surface::lode::Sorted>,
 }
 
 /// A rig's hopper, as the finish's offer fixes it (doc 20 cut SM.8).

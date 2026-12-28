@@ -204,6 +204,31 @@ pub const MAX_TACSIM_PACK_BYTES: u64 = 512 * 1_024;
 /// exists.
 pub const TACSIM_INTERLOCK_REFUSED: &str = "[tacsim.surface].registry_interlock = false is not supported: the Registry interlock is phase 1's only claim enforcement until the fight exists (doc 20 §9.4).";
 
+/// **`[tacsim.surface].trial_site` and `trial_table`**, the table's bytes read here. A table that
+/// cannot be read is one error in the log and no trial: it never stops a boot.
+fn lode_trial(
+    cfg: &mush_config::config::TacsimSurfaceCfg,
+) -> Option<tacsim::surface::lode::LodeTrial> {
+    let site = cfg.trial_site.as_deref().map(str::trim)?;
+    if site.is_empty() {
+        return None;
+    }
+    let table = match cfg.trial_table.as_deref() {
+        None => None,
+        Some(path) => match read_pack_file(path, "[tacsim.surface].trial_table") {
+            Ok((_, text)) => Some(text),
+            Err(error) => {
+                tracing::error!(%error, "the lode table cannot be read; the trial is off");
+                return None;
+            }
+        },
+    };
+    Some(tacsim::surface::lode::LodeTrial {
+        site: site.to_owned(),
+        table,
+    })
+}
+
 /// The layer-facing `[tacsim]` config (E7 cut 1, 10b §7 and §3.1's OPEN 1).
 ///
 /// **The host reads the bytes; the ruleset owns parse, digest and validation.** This
@@ -501,6 +526,7 @@ pub fn tacsim_config(cfg: &TacsimCfg) -> Result<tacsim::TacsimConfig, String> {
             // Doc 48 unit PL.10: the re-roll delay, banded by `validate` below.
             ore_reroll_ic_days: cfg.surface.ore_reroll_ic_days,
         },
+        lode: lode_trial(&cfg.surface),
         // Doc 17h cut M8f: the procurement policy's defaults, mapped straight across and banded
         // by `validate` below.
         procurement: tacsim::config::ProcurementConfig {
@@ -1351,6 +1377,22 @@ mod tests {
             let typed = tacsim_config(&cfg).expect("a banded delay boots");
             assert_eq!(typed.surface.ore_reroll_ic_days, days);
         }
+        // The lode test: off by default; a table that is not there leaves it off and boots.
+        let trial = |text: &str| tacsim_config(&tacsim_cfg(text)).expect("boots").lode;
+        assert_eq!(trial(""), None);
+        assert_eq!(
+            trial("[tacsim.surface]\ntrial_site = \"ahuna_port\"\n"),
+            Some(tacsim::surface::lode::LodeTrial {
+                site: "ahuna_port".to_owned(),
+                table: None,
+            })
+        );
+        assert_eq!(
+            trial(
+                "[tacsim.surface]\ntrial_site = \"ahuna_port\"\ntrial_table = \"no/such.json\"\n"
+            ),
+            None
+        );
         let cfg = tacsim_cfg("[tacsim.surface]\nore_reroll_ic_days = 366\n");
         assert_eq!(
             tacsim_config(&cfg).expect_err("past the band"),

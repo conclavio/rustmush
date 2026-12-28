@@ -862,6 +862,7 @@ fn mine(
                     family: Some(f),
                     word: Some(f.id().into()),
                     cycles: Some(1),
+                    ..crate::surface::mine::MineChoice::default()
                 },
                 "1",
                 true,

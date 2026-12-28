@@ -690,6 +690,14 @@ pub const MINE_NO_ORE: &str = "Your reading of {addr} shows no {ore}.";
 pub const MINE_ALL_BARREN: &str = "Your reading of {addr} is barren: nothing to mine here.";
 /// The run changed between the preview and its start.
 pub const MINE_CHANGED: &str = "That run changed since its preview; preview it again.";
+/// The order names a hole and its depth (`at=C117:7`), and that is not the one under the rig now.
+pub const MINE_HOLE_CHANGED: &str = "That hole has changed; look again.";
+/// **A core's preview at the trial site**, from the operator's own reading: `{n}`, `{mark}`,
+/// `{addr}`, `{ore}`, `{echo}`, `{secs}`, `{real}`, `{room}`, `{now}`, `{after}`, `{home}`, `{heat}`,
+/// `{arg}`.
+pub const CORE_PREVIEW: &str = "Rig {n} ({mark}) would core {addr} for {ore}, {echo}: 1 core, {secs} IC s{real}; {room} t of room needed; charge {now} → {after} % ({home} % after the trip home). The drill is {heat}. To start it, type: +tv/{n} mine{arg} go";
+/// A count above one at the trial site: `{site}`.
+pub const ONE_CORE: &str = "At {site} a rig takes one core at a time.";
 /// The grammar: `{n}`.
 pub const MINE_USAGE: &str = "Mine how? +tv/{n} mine [family] [cycles] [go], or +tv/{n} mine stop.";
 /// `stop` with no run: `{n}`.
@@ -814,6 +822,9 @@ pub const PLAN_PREVIEW_FAR: &str = " ({k} of its pockets you read lie beyond wha
 /// The preview's tail: `{name}`, `{room}`, `{shared}` ([`PLAN_SHARED`] per other rig), `{hours}`,
 /// `{n}`, `{list}`.
 pub const PLAN_PREVIEW_TAIL: &str = "Between them it drives, recovers and unloads at every full hopper, and parks when no cycle fits the {name}'s hold ({room} t unreserved{shared}) or the list is worked out: at least {hours} IC h of work. To file it, type: +tv/{n} plan {list} go";
+/// The tail at the trial site, which gives no hours: they would tell what a pocket holds. The same
+/// places as [`PLAN_PREVIEW_TAIL`] but `{hours}`.
+pub const PLAN_PREVIEW_TAIL_LODE: &str = "Between them it drives, recovers and unloads at every full hopper, and parks when no cycle fits the {name}'s hold ({room} t unreserved{shared}) or the list is worked out. A plan digs plain ore. It crushes what it passes. To file it, type: +tv/{n} plan {list} go";
 /// Another rig's live plan draws on the hold: `{m}`.
 pub const PLAN_SHARED: &str = "; rig {m}'s plan draws on it too";
 /// Filed: `{n}`, `{no}`, `{when}`.
@@ -1751,6 +1762,8 @@ enum Act {
         family: Option<String>,
         /// The count named, `1..=99`.
         cycles: Option<u8>,
+        /// `at=C117:7`: the hole and the depth that a question of the lode test was about.
+        at: Option<(String, u32)>,
         /// Committed.
         go: bool,
     },
@@ -2036,7 +2049,7 @@ fn parse_parts(has: &dyn Fn(&str) -> bool, raw: &str) -> Result<(Option<u8>, Act
                 }
                 return Ok((slot, Act::MineStop));
             }
-            let (mut family, mut cycles, mut go) = (None, None, false);
+            let (mut family, mut cycles, mut at, mut go) = (None, None, None, false);
             while let Some(word) = next.take() {
                 if go {
                     return Err(mine_usage());
@@ -2052,6 +2065,14 @@ fn parse_parts(has: &dyn Fn(&str) -> bool, raw: &str) -> Result<(Option<u8>, Act
                         (Some(count), None) => cycles = Some(count),
                         _ => return Err(mine_usage()),
                     }
+                } else if let Some(hole) = word.strip_prefix("at=") {
+                    let hole = hole.split_once(':').and_then(|(addr, depth_t)| {
+                        Some((addr.to_ascii_uppercase(), depth_t.parse::<u32>().ok()?))
+                    });
+                    if hole.is_none() || at.is_some() {
+                        return Err(mine_usage());
+                    }
+                    at = hole;
                 } else if family.is_none() {
                     family = Some(word);
                 } else {
@@ -2059,7 +2080,15 @@ fn parse_parts(has: &dyn Fn(&str) -> bool, raw: &str) -> Result<(Option<u8>, Act
                 }
                 next = words.next();
             }
-            return Ok((slot, Act::Mine { family, cycles, go }));
+            return Ok((
+                slot,
+                Act::Mine {
+                    family,
+                    cycles,
+                    at,
+                    go,
+                },
+            ));
         }
         // Doc 36 cut GC.4: `tow [#unit|name] [go]`, `release [go]`, `load [go]`.
         "tow" | "release" | "load" => {
@@ -2417,7 +2446,12 @@ pub(crate) fn tv_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             crate::port::site_map::map_cmd(ctx, slot, site, family.as_deref())
         }
         // Doc 20 cut SM.7 (§6, §10; the brief's 3.4 and 3.6).
-        Act::Mine { family, cycles, go } => {
+        Act::Mine {
+            family,
+            cycles,
+            at,
+            go,
+        } => {
             let rig = select(ctx, slot, crate::surface::excursion::ActKind::Mine)
                 .map_err(CmdError::msg)?;
             crate::surface::site_record::field_gate(ctx, rig.hull)?;
@@ -2438,6 +2472,8 @@ pub(crate) fn tv_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 family: named,
                 word: family,
                 cycles,
+                core: true,
+                at,
             };
             crate::surface::act::mine_cmd(ctx, &rig, &choice, &words.join(" "), go)
         }
@@ -6623,6 +6659,7 @@ mod tests {
         let mine = |family: Option<&str>, cycles: Option<u8>, go| Act::Mine {
             family: family.map(str::to_owned),
             cycles,
+            at: None,
             go,
         };
         assert_eq!(
@@ -6642,6 +6679,19 @@ mod tests {
             Ok((None, mine(Some("metals"), Some(4), false)))
         );
         assert_eq!(parse(&[], "mine 3"), Ok((None, mine(None, Some(3), false))));
+        // The order that a question of the lode test carries names its hole and its depth.
+        assert_eq!(
+            parse(&["1"], "mine metals at=C117:7 go"),
+            Ok((
+                Some(1),
+                Act::Mine {
+                    family: Some("metals".to_owned()),
+                    cycles: None,
+                    at: Some(("C117".to_owned(), 7)),
+                    go: true,
+                }
+            ))
+        );
         assert_eq!(parse(&["1", "mine"], "stop"), Ok((Some(1), Act::MineStop)));
         assert_eq!(parse(&[], "drill stop"), Ok((None, Act::MineStop)));
         let usage1 = MINE_USAGE.replace("{n}", "1");
@@ -6653,6 +6703,8 @@ mod tests {
             (&["1", "mine"][..], "100", &usage1),
             (&["1", "mine"][..], "go 3", &usage1),
             (&["1", "mine"][..], "stop go", &usage1),
+            (&["1", "mine"][..], "at=C117", &usage1),
+            (&["1", "mine"][..], "at=C117:x", &usage1),
             (&[][..], "mine stop now", &usage),
         ] {
             assert_eq!(
@@ -6717,6 +6769,9 @@ mod tests {
                 ("{stop}", RUN_STOP_CLAUSE),
                 ("{c}", "8"),
                 ("{word}", "strategic"),
+                ("{echo}", "strong metallic echo, shallow"),
+                ("{heat}", "very hot"),
+                ("{site}", "Ahuna Flank"),
             ]
             .iter()
             .fold(template.to_owned(), |text, (key, value)| {
@@ -6725,6 +6780,9 @@ mod tests {
         };
         for template in [
             MINE_PREVIEW,
+            CORE_PREVIEW,
+            ONE_CORE,
+            MINE_HOLE_CHANGED,
             MINE_ALSO,
             MINE_PREVIEW_BLIND,
             MINE_FILED,

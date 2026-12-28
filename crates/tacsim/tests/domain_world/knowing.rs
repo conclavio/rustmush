@@ -136,7 +136,10 @@ fn cid(word: &str) -> CanonicalId {
 /// The composition: `commerce.rs`'s bare roster (no sheet, the test world's layer, the
 /// shipped game content).
 #[derive(Clone, Copy, Default)]
-struct Roster;
+struct Roster {
+    /// Ahuna Flank is the lode test's trial site.
+    lode: bool,
+}
 
 impl Roster {
     fn modules(self, passenger_v1: bool) -> Vec<Box<dyn mush_core::GameModule>> {
@@ -145,6 +148,10 @@ impl Roster {
         let game = tacsim::GameEconomyConfig::default();
         let cfg = TacsimConfig {
             enabled: true,
+            lode: self.lode.then(|| tacsim::surface::lode::LodeTrial {
+                site: AHUNA.to_owned(),
+                table: None,
+            }),
             ..TacsimConfig::default()
         };
         let (mut mods, inventory) = comp::domain_modules_with_economy(
@@ -223,17 +230,18 @@ fn boot_over(
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     keyed: bool,
 ) -> TestWorld {
-    boot_over_with_passenger(world, store, keyed, false)
+    boot_over_with_passenger(Roster::default(), world, store, keyed, false)
 }
 
 fn boot_over_with_passenger(
+    roster: Roster,
     world: World,
     store: HashMap<SmolStr, mush_core::ModuleBootData>,
     keyed: bool,
     passenger_v1: bool,
 ) -> TestWorld {
     let (_, registry) = mush_testkit::boot_world();
-    let mut engine = mush_core::Engine::with_modules(world, registry, Roster.modules(passenger_v1))
+    let mut engine = mush_core::Engine::with_modules(world, registry, roster.modules(passenger_v1))
         .expect("the roster composes");
     if keyed {
         assert!(tacsim::surface::install_geology(
@@ -256,8 +264,12 @@ fn stocked_with(keyed: bool) -> Rig {
 }
 
 fn stocked_with_passenger(keyed: bool, passenger_v1: bool) -> Rig {
+    stocked_on(Roster::default(), keyed, passenger_v1)
+}
+
+fn stocked_on(roster: Roster, keyed: bool, passenger_v1: bool) -> Rig {
     let (world, _) = mush_testkit::boot_world();
-    let mut tw = boot_over_with_passenger(world, HashMap::new(), keyed, passenger_v1);
+    let mut tw = boot_over_with_passenger(roster, world, HashMap::new(), keyed, passenger_v1);
     with_offer_keys(&mut tw);
     let oracle = Arc::new(MapOracle::default());
     install_oracle(&mut tw, &oracle);

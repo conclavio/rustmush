@@ -898,6 +898,9 @@ pub struct Mined {
     /// How the run ended with this cycle; `None` when it re-armed for the next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<RunEnd>,
+    /// The cycle was a core of the lode test that began at this depth, tonnes. Skipped when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_from_t: Option<u32>,
 }
 
 /// **Why a run ended** (doc 20 cut SM.7; §6, §8 "rights are per act"; the brief's reviewer
@@ -1085,6 +1088,10 @@ pub struct Run {
     /// omitted at the shipped side, so a 256 site's run is byte-identical to SM.7's.
     #[serde(default = "shipped_side", skip_serializing_if = "is_shipped_side")]
     pub side: u16,
+    /// The run is one core of the lode test that begins at this depth, tonnes. Only a start at the
+    /// trial site sets it, and only then the finish sorts what it lifts. Skipped when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_from_t: Option<u32>,
 }
 
 impl Run {
@@ -1916,6 +1923,27 @@ impl RigRecord {
     #[must_use]
     pub fn live_plan_for(&self, lessee: ObjId) -> Option<&FillPlan> {
         self.plan.as_ref().filter(|plan| plan.live_for(lessee))
+    }
+
+    /// **The instant an idle rig out drives home by itself**: an IC day after [`Self::idle_since`],
+    /// or 28 IC days when its last act was a core of the lode test with ore left below it. The rig
+    /// then waits on its pilot's answer, and any wait on a player is at least 28 IC days.
+    #[must_use]
+    pub fn idle_due(&self) -> Option<i64> {
+        let asks = self
+            .last
+            .as_ref()
+            .and_then(|last| last.mined.as_ref())
+            .is_some_and(|mined| {
+                mined.core_from_t.is_some()
+                    && !matches!(mined.end, Some(RunEnd::WorkedOut | RunEnd::Refused))
+            });
+        let wait = if asks {
+            crate::surface::plan::CORE_WAIT_IC_SECS
+        } else {
+            crate::surface::plan::IDLE_PARK_IC_SECS
+        };
+        self.idle_since()?.checked_add(wait)
     }
 
     /// **The instant the rig last acted or its plan ended** (doc 20 cut SM.11; the brief's 3.6
@@ -3842,6 +3870,7 @@ mod tests {
             .unwrap_or_else(|| panic!("a pocket"));
         Run {
             side: 256,
+            core_from_t: None,
             ordinal,
             operator: ObjId(42),
             hull: ObjId(500),
@@ -3992,6 +4021,7 @@ mod tests {
             tonnes: 2,
             blind: false,
             end: None,
+            core_from_t: None,
         };
         assert_eq!(outcome(ActKind::Mine, Some(mined.clone())).check(), Ok(()));
         assert!(outcome(ActKind::Mine, None).check().is_err());
@@ -4091,6 +4121,7 @@ mod tests {
                 tonnes: 0,
                 blind: true,
                 end: Some(end),
+                core_from_t: None,
             };
             let wire = serde_json::to_value(&mined).unwrap_or_else(|e| panic!("{e}"));
             let back: Mined = serde_json::from_value(wire).unwrap_or_else(|e| panic!("{e}"));
