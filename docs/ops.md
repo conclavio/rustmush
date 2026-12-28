@@ -1970,7 +1970,7 @@ default. The goods, the shop `assay` and the odds come with the server; the bids
 5. `@atlas/pack plan tacsim.quests.ahuna_minerals` must create two quests and retire none. Then apply it with
    the fingerprint that it prints. Dov Akintola now asks for five cases of smelling salt, and Ma Petrossian for
    three cases of bone phosphate, whoever has done the mining step of the tour. No boot applies this pack, on a
-   new world either: without the trial nobody can mine a case.
+   new world either: without the trial nobody can mine a case. It requires version 10 of the tour.
 
 **To tune the odds** without a build, copy `crates/tacsim/content/surface/lode_ahuna.json` to the box, set
 `trial_table = "<path>"` beside `trial_site`, change the copy, and restart. A new table changes what lies

@@ -453,7 +453,7 @@ introductions without changing any station NPC's identity or ordinary services.
 it adds Ma's passage favor to her existing catalog.
 `tacsim.quests.survey_work@4` requires Ceres v4 and the first-steps pack v4;
 it adds Rosalind's paid-work follow-up without changing the commission board.
-`tacsim.quests.ahuna_minerals@1` requires Ceres v4. No boot installs it: staff apply
-it with the trial at Ahuna Flank and retire it with the trial.
+`tacsim.quests.ahuna_minerals@1` requires Ceres v4 and the tour v10. No boot installs
+it: staff apply it with the trial at Ahuna Flank and retire it with the trial.
 
 See also: `help passengers`, `help npc`.

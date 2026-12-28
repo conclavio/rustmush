@@ -3,9 +3,10 @@
     "id": "tacsim.quests.ahuna_minerals",
     "version": 1,
     "kind": "campaign_seed",
-    "digest": "72c4b9033396285a4b14b0e81c840b0debd67840a322b4878ddd1d275d632450",
+    "digest": "8ad7714beb104e2d8527c814265355e90efac03660dfbfe026de42cfd2d87afe",
     "requires": [
-      { "id": "neighborhood.ceres_freeport", "version": 4 }
+      { "id": "neighborhood.ceres_freeport", "version": 4 },
+      { "id": "tacsim.quests.guided_onboarding", "version": 10 }
     ]
   },
   "brief": {
