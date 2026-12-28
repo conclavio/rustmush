@@ -223,14 +223,31 @@ pub trait VenueGate: Send + Sync + std::fmt::Debug {
     ) -> bool;
     /// The name of the person who signs for `seller` at `market`, when the gate
     /// knows one (doc 18 cut IC14 row 52; §4.3; Q-18-47): `+market/accept`'s success
-    /// line names them. Default: nobody, so every gate that does not answer keeps
-    /// the line unchanged.
+    /// line names them. A house may have one person for one `good` and another for the rest.
+    /// Default: nobody, so every gate that does not answer keeps the line unchanged.
     fn signatory(
         &self,
         _w: &mush_core::World,
         _market: &crate::MarketId,
         _seller: &PrincipalId,
+        _good: &mush_economy::CatalogRef,
     ) -> Option<String> {
+        None
+    }
+    /// **Whether the shop `shop` of `venue` deals in `good`**: what `+market/list shop=<id>`
+    /// shows. A shop is a view over the venue's board, and refuses no trade. Default: no, so a
+    /// composition without shops has none to list.
+    fn shop_takes(
+        &self,
+        _w: &mush_core::World,
+        _venue: &crate::MarketId,
+        _shop: &str,
+        _good: &mush_economy::CatalogRef,
+    ) -> bool {
+        false
+    }
+    /// The line that names the shops of `venue`, which ends `+market/list`. Default: none.
+    fn shops_line(&self, _w: &mush_core::World, _venue: &crate::MarketId) -> Option<String> {
         None
     }
     /// **What anyone may read of `venue`'s board from elsewhere** (Q-53-10), as the lines to

@@ -15,7 +15,6 @@ use mush_core::{
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use crate::api::MarketFilter;
 use crate::ids::{ListingId, QuoteId};
 use crate::store::MarketStore;
 use crate::trade::{QuoteRequest, QuoteWindow};
@@ -35,7 +34,7 @@ impl InterfaceAbilityProvider for MarketInterface {
         vec![
             InterfaceAbility {
                 name: SmolStr::new_static("market.list"),
-                description: "What is for sale where the asker stands, as +market/list prints it; an optional filter word (legal=<class>, tag=<tag>, or market=<venue>, which reads another port's daily bulletin)."
+                description: "What is for sale where the asker stands, as +market/list prints it; an optional filter word (legal=<class>, tag=<tag>, shop=<id>, one shop of the port where the asker stands, or market=<venue>, which reads another port's daily bulletin)."
                     .to_string(),
                 params_schema: json!({
                     "type": "object",
@@ -74,7 +73,7 @@ impl InterfaceAbilityProvider for MarketInterface {
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|f| !f.is_empty());
-                let filter = word.map(MarketFilter::parse);
+                let filter = word.map(|word| crate::commands::list_filter(ctx, word));
                 let narrowed = word.map(|word| format!(" {word}")).unwrap_or_default();
                 // The command context's actor is the asker, so the board is read from where
                 // they stand.

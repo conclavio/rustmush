@@ -4,10 +4,11 @@
 //! The rooms 18a puts a board in show, on `look`, what is left: each ask's remaining
 //! stock and price, `SOLD OUT` once the last tonne is drawn, and each standing bid's
 //! price and intake still wanted, or "not buying" when the bidder cannot fund a
-//! unit. Which room shows which line is content: each ask and bid in lane v3 names
-//! the room roles whose board carries it (`boards`), and the applier records each
-//! role's room in the port map, so this hook finds its rooms in the map and never
-//! scans the atlas at look time. `SOLD OUT` reads the port map and the stock
+//! unit. Which room shows which line is content: a good hangs in the rooms of the shop that
+//! deals in it ([`crate::port::shops`]), and one that no shop deals in where the lane
+//! says (`boards`). The applier records the room of each role that `boards` names in the
+//! port map, so this hook finds its rooms in the map and never scans the atlas at look
+//! time. `SOLD OUT` reads the port map and the stock
 //! receipts, which the market cannot see — which is why the board is the game's and
 //! `+market/list` stays the market's own render.
 //!
@@ -31,10 +32,12 @@ use mush_proto::RichText;
 use crate::definitions::GoodsTable;
 use crate::definitions::content::LANE_PACK;
 use crate::economy::CREDIT;
+use crate::port::coop::name_of;
 use crate::port::def::{BidDef, PortDef};
 use crate::port::families::{PortHandles, StockIssueId};
 use crate::port::map::{PortMap, VendorRow};
 use crate::port::readiness::report_ports;
+use crate::port::shops::{shop_of, signatory_of};
 use crate::port::stock::{ask_reading, receipt_at};
 use crate::port_tick::read_pool_in;
 use crate::store::TacsimStore;
@@ -108,12 +111,6 @@ pub(crate) fn money(w: &World, amount: Amount) -> String {
         }
         _ => format!("{}", amount.minor()),
     }
-}
-
-/// An object's name, or nothing.
-fn name_of(w: &World, obj: u32) -> String {
-    w.get(ObjId(obj))
-        .map_or_else(String::new, |o| o.name.clone())
 }
 
 /// **The name a house trades under** (doc 18 cut IC8's board, factored for cut IC10's
@@ -218,8 +215,21 @@ fn rows_seeded(
     Some((seeded, total))
 }
 
+/// Whether the row of `good` hangs in a room of `roles`: where its shop has a counter
+/// ([`crate::port::shops`]), so that a room's board is that of its shops. A good that no shop deals in
+/// hangs where its `boards` say.
+fn hangs_in(
+    def: &PortDef,
+    good: &CanonicalId,
+    boards: &[CanonicalId],
+    roles: &[CanonicalId],
+) -> bool {
+    let rooms = shop_of(def, good.as_str()).map_or(boards, |shop| &shop.rooms);
+    rooms.iter().any(|room| roles.contains(room))
+}
+
 /// **The board lines one room shows** (lead ruling L15): every ask, then every bid, of
-/// every vendor in authored order whose `boards` names one of `roles`.
+/// every vendor in authored order that [`hangs_in`] one of `roles`.
 #[allow(clippy::too_many_arguments)]
 fn port_lines(
     hook: &HookReadContext<'_>,
@@ -233,17 +243,21 @@ fn port_lines(
 ) {
     let w = hook.world();
     let house_of = |org: &CanonicalId| house_name(def, org, None);
+    let signs = |org: &CanonicalId, good: &CanonicalId| {
+        signatory_of(w, def, map, org, good.as_str())
+            .map_or_else(String::new, |who| name_of(w, who))
+    };
     for vendor in &def.vendors {
         let Some(row) = map.vendors.get(&vendor.org) else {
             continue;
         };
         let house = house_of(&vendor.org);
-        let signatory = name_of(w, row.signatory);
         for ask in vendor
             .asks
             .iter()
-            .filter(|a| a.boards.iter().any(|b| roles.contains(b)))
+            .filter(|a| hangs_in(def, &a.good, &a.boards, roles))
         {
+            let signatory = signs(&vendor.org, &ask.good);
             let label = label_of(goods, &ask.good);
             let unit = unit_of(goods, &ask.good);
             let reading = ask_reading(market, row.vault, &ask.good);
@@ -276,13 +290,13 @@ fn port_lines(
         let Some(row) = map.vendors.get(&vendor.org) else {
             continue;
         };
-        let signatory = name_of(w, row.signatory);
         let mut bid_lines = 0_usize;
         for bid in vendor
             .bids
             .iter()
-            .filter(|b| b.boards.iter().any(|r| roles.contains(r)))
+            .filter(|b| hangs_in(def, &b.good, &b.boards, roles))
         {
+            let signatory = signs(&vendor.org, &bid.good);
             let label = label_of(goods, &bid.good);
             let unit = unit_of(goods, &bid.good);
             let house = house_name(def, &vendor.org, Some(bid));

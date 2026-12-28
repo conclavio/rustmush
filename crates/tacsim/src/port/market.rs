@@ -728,20 +728,43 @@ impl VenueGate for PortVenueGate {
         !(crate::port_tick::is_part(commodity) && grade == crate::hardware::bay::WORN_GRADE)
     }
 
-    /// Doc 18 cut IC14 row 52 (§4.3; Q-18-47): the signatory NPC the port map
-    /// records for the vendor whose org is `seller`, by name.
-    fn signatory(&self, w: &World, market: &MarketId, seller: &PrincipalId) -> Option<String> {
+    /// Doc 18 cut IC14 row 52 (§4.3; Q-18-47): who signs for the vendor whose org is `seller` in
+    /// a sale of `good` (`crate::port::shops::signatory_of`), by name.
+    fn signatory(
+        &self,
+        w: &World,
+        market: &MarketId,
+        seller: &PrincipalId,
+        good: &mush_economy::CatalogRef,
+    ) -> Option<String> {
         let PrincipalId::Organization(org) = seller else {
             return None;
         };
-        let (_, map) = port_of_venue(w, market)?;
+        let (def, map) = port_of_venue(w, market)?;
         let map = map?;
-        let row = map
+        let id = map
             .vendors
-            .iter()
-            .find(|(id, _)| map.orgs.get(*id).is_some_and(|o| OrgId(o.org) == *org))
-            .map(|(_, row)| row)?;
-        w.get(ObjId(row.signatory)).map(|o| o.name.clone())
+            .keys()
+            .find(|id| map.orgs.get(*id).is_some_and(|o| OrgId(o.org) == *org))?;
+        let signs = crate::port::shops::signatory_of(w, def, map, id, good.code.as_str())?;
+        w.get(signs).map(|o| o.name.clone())
+    }
+
+    fn shop_takes(
+        &self,
+        w: &World,
+        venue: &MarketId,
+        shop: &str,
+        good: &mush_economy::CatalogRef,
+    ) -> bool {
+        port_of_venue(w, venue)
+            .and_then(|(def, _)| crate::port::shops::shop_of(def, good.code.as_str()))
+            .is_some_and(|dealer| dealer.id.as_str() == shop)
+    }
+
+    fn shops_line(&self, w: &World, venue: &MarketId) -> Option<String> {
+        let (def, map) = port_of_venue(w, venue)?;
+        crate::port::shops::shops_line(w, def, map)
     }
 }
 
