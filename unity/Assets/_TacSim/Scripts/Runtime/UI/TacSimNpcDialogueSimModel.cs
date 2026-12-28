@@ -742,6 +742,7 @@ namespace TacSim.UI
                 case "trade":
                 case "market_purchase":
                 case "market_sale":
+                case "works_order":
                 case "passenger":
                 case "paid_passage":
                     return "trade";
@@ -1036,6 +1037,7 @@ namespace TacSim.UI
                 case "coop_enrolment": return 2.5;
                 case "market_purchase": return 2.5;
                 case "market_sale": return 2.5;
+                case "works_order": return 3.0;
                 case "ship_refit": return 3.0;
                 case "trade": return 3.5;
                 case "passenger": return 4.5;
