@@ -99,4 +99,5 @@ full tank, two hours with a full hold — and Rheasilvia Commons is a passage of
 days away on Vesta. `+ship/plan <site>` and `+ship/undock <site>`
 fly to them as to any port, a ship settles on the pad instead of docking, and
 `+ship/lift ceres` brings her home ("help ships"). `+chart` lists each site with
-its Registry survey and its tenure. `help mining` is what you do there.
+its Registry survey and its tenure. `help mining` is what you do there, and
+`help travel-places` says what each port and site is and why you would go there.
