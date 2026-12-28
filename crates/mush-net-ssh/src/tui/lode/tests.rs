@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use serde_json::json;
 
 use super::super::recorded_server::sample;
