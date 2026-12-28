@@ -128,10 +128,12 @@ port (`help orders`):
   +chart                  the sky now from the port where your ship is docked, or
                           else from the port you stand at: every body's
                           distance, longitude and latitude, the light lag, and
-                          each port's passage now (this load, empty, and the
-                          direct chord beside the listed route)
-  +chart <port>           the window: that passage planned on every IC day of
-                          the next year — the fastest, the cheapest, the worst
+                          each port's passage now (at your ship's load, with a
+                          full hold, and the direct chord beside the listed
+                          route)
+  +chart <port>           the window: that passage, with a full hold, planned
+                          on every IC day of the next year — the fastest, the
+                          cheapest, the worst
   +chart/body <body>      one body and the elements it moves on
   +chart/ground [<body>]  the Registry's survey of a body: its sites by letter,
                           each with the survey's words, its tenure, the passage
@@ -142,6 +144,13 @@ port (`help orders`):
   +chart/map              the sky as a flat map: the Sun, every orbit, the bodies
                           by letter, the listed routes dotted, you at @ — what the
                           TUI's chart screen (Alt+c) and the web's chart tab draw
+
+The charts weigh your own ship while she is docked, with what is aboard, and with
+the fuel and the stores that the passage takes when they are not aboard yet. A full
+hold is all the cargo that a hull of her kind takes, one soul, and the fuel for that
+passage. Without a ship of yours docked, everything is for a Dray with a full hold.
+Where a full tank is not enough for the soonest arrival, the chart shows the soonest
+one on a full tank: she coasts on the way.
 
 `+ship/undock` files a clearance: the port checks the plan, the tank and the
 locker, and on its next tick the burn is committed and the ship launches. If the

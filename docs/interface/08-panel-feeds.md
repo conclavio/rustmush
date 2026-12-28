@@ -2468,7 +2468,27 @@ used to read out of them:
 | | `site.readings` | The player's own readings of the family, the 12 nearest first. In the drive view too they are of the whole site, so `cell` can be off the map that is shown. `m` is from the rig there, and from the pad in the site view |
 | | A row of `site.readings` | `family`, a word that the `family` parameter takes, and `grade`, which is `"lean"`, `"fair"` or `"rich"`. A field can read two words, with the truth one of them: `grade_low` is then the worse one, which can be `"barren"`, and otherwise the same |
 | | A row of `site.ground` | `number`, which `+tv/<slot> pickup` and `+tv/<slot> scrap` take. Null for a wreck, and for what is only remembered |
-| `body.ground` | A row of `ground.sites` | `passage_ic_secs`, `passage_burn_t` and `passage_loaded` (at the player's own load, or empty), null when no passage is planned. `best_family`, `best_grade` and `best_grade_low` of the player's best reading, where `best_grade` can also be `"barren"`, and null means that they have none. `open_block_count`, `commons_block_count`, `claimed_block_count` and `held_block_count`, 16 in all. `about` is [what the site is](#what-a-place-is) |
+| `body.ground` | A row of `ground.sites` | `passage_ic_secs`, `passage_burn_t` and `passage_loaded` (true at the load of the player's own ship, false with a full hold, as in [`sky.chart`](#skychart)), null when no passage is planned. `best_family`, `best_grade` and `best_grade_low` of the player's best reading, where `best_grade` can also be `"barren"`, and null means that they have none. `open_block_count`, `commons_block_count`, `claimed_block_count` and `held_block_count`, 16 in all. `about` is [what the site is](#what-a-place-is) |
+
+## sky.chart
+
+The solar chart. **Every time and every burn in it is for a ship with cargo or fuel aboard,** and none
+burns more than a full tank: where the soonest arrival would, it is the soonest one on a full tank, with a
+coast. Only `loaded` to a mining site is not cut to the tank, since the departure holds the leg home back
+too: ask `port.passage` whether she can go.
+
+| Key of `chart` | Meaning |
+| --- | --- |
+| `vantage.load` | `"aboard"` when `loaded` is for the player's own ship, which lies at this port and is theirs to command. `"full"` when they have none here, or when their ship cannot be read: `loaded` is then the same as `full` |
+| `vantage.hull` | The name of that ship, or the design of the hull with the full hold |
+| `vantage.payload_kg` | What is aboard of her now. With a full hold, the cargo and one soul, without the fuel |
+| `routes[].loaded` | `total_s`, `burn_t` and `crew_days` of the passage now, for the weight that she leaves with, as in [`port.passage`](#a-voyage-before-it-is-filed) |
+| `routes[].full` | The same with a full hold and the fuel for that trip, and in `cargo_t` that hold. It is for a hull of the player's own ship while she lies here, else for a Dray. **Take a trade run from this one.** To a mining site it is the way out alone |
+| `routes[].direct` | The straight way at the weight of `loaded`. Null on the same body, and beside a passage on a full tank |
+| `window[]` | `now`, `fastest`, `cheapest` and `worst` of the next 365 IC days, all with a full hold |
+| `routes[].empty` | Only for clients from before: a hull with nothing aboard. Show it nowhere as the time of a trip |
+
+A passage that cannot be planned is null. Nothing in the frame is of another player's ship.
 
 ## port.trade
 
