@@ -93,4 +93,23 @@ describe("what the people and quest editors start a new entry with (B-414)", () 
     const [next] = Object.values(await added(QuestStudio, doc, /New Quest/));
     expect(next!.def).toMatchObject({ npc: "npc.yard_boss", npc_pack: STICKNEY, checkpoints: [{ room_entry: "room.p07_slip" }] });
   });
+
+  it("an order at the works has its recipe, its runs and its port, and a strange prerequisite is shown", async () => {
+    const step = { id: "mill", title: "Mill", room_pack: STICKNEY, room_entry: "room.p07_slip", instructions: "Go.", objective: { kind: "works_order", market: "stickney", recipe: "metals", runs: 5 } };
+    const def = {
+      npc: "npc.yard_boss", npc_pack: STICKNEY, prerequisite: { not_yet: { quest: "tacsim.quests.a/quest.b" } }, title: "A", destination: "stickney",
+      introduction: "B", completion: "C", checkpoints: [step],
+    };
+    const doc = { ...questPack, entries: { "quest.one": { kind: "quest", def } } };
+    const set = (label: string, value: string) => async () => {
+      expect(screen.getByLabelText<HTMLSelectElement>("Prerequisite Mode").value).toBe("not_yet");
+      expect(screen.getByLabelText<HTMLInputElement>("Market Port").value).toBe("stickney");
+      const field = screen.getByLabelText(label);
+      await (field.tagName === "SELECT" ? fireEvent.change(field, { target: { value } }) : fireEvent.input(field, { target: { value } }));
+    };
+    for (const [label, value, saved] of [["Recipe of the Works", "structural_alloys", { recipe: "structural_alloys" }], ["Runs", "4", { runs: 4 }]] as const) {
+      const [quest] = Object.values(await added(QuestStudio, doc, set(label, value)));
+      expect(quest!.def).toEqual({ ...def, checkpoints: [{ ...step, objective: { ...step.objective, ...saved } }] });
+    }
+  });
 });

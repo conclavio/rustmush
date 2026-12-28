@@ -13,6 +13,9 @@ use tacsim::surface::geology::{OreFamily, Word};
 const PREFLIGHT: &str = "tacsim.quests.guided_onboarding/quest.guide_08_preflight";
 const MINING: &str = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining";
 
+const READINGS: &str = "tacsim.quests.first_steps/quest.qureshi_first_readings";
+const SIGNED: &str = "tacsim.quests.survey_work/quest.qureshi_signed_work";
+
 /// Rosalind, who offers both steps to anybody who asks.
 fn rosalind(rig: &mut Rig) -> ObjId {
     let npc = giver(&rig.tw, "quest.qureshi_first_readings");
@@ -420,7 +423,13 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
     let tv = rigs_of(&rig.tw, actor)[0];
     load(&mut rig, &hull, 5, 10, 98_660);
     let npc = rosalind(&mut rig);
+    // Her practice with the same scan and sounding is for a pilot who does without this step.
+    visit(&mut rig, actor, npc);
+    let offers = |rig: &mut Rig, quest| offer(rig, actor, npc, quest).contains("+quest/accept ");
+    assert!(offers(&mut rig, READINGS));
     accept(&mut rig, actor, npc, MINING);
+    assert!(!offers(&mut rig, READINGS), "while it is under way");
+    assert!(!offers(&mut rig, SIGNED));
     board(&mut rig, actor);
     let in_bay = json!([{"slot": 1, "state": "bay"}]);
     assert_eq!(ambient(&rig, actor)["rigs"], in_bay);
@@ -523,6 +532,10 @@ fn the_mining_step_is_done_and_recorded_aboard_on_the_pad() {
     step(&mut rig, actor, npc, MINING, "finish");
     let row = progress(&mut rig, MINING, actor, None).unwrap();
     assert!(row["completed"].is_object());
+    assert!(!offers(&mut rig, READINGS), "and when it is done");
+    accept(&mut rig, actor, npc, SIGNED);
+    let signed = progress(&mut rig, SIGNED, actor, None).unwrap();
+    assert_eq!(signed["prerequisite_receipt"]["source"], MINING);
     let mined = &row["checks"][2]["proof"]["receipt"];
     assert!((1..=3).contains(&mined["quantity"].as_u64().unwrap()));
     no_refused_writes(&rig.tw);

@@ -2273,7 +2273,11 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
     );
     let mut after = made(&tw);
     for (entry, object) in &before {
-        assert_eq!(after.remove(entry).as_ref(), Some(object), "{entry}");
+        let (pack, id) = entry.split_once(' ').expect("a pack and an entry");
+        // What a later version has no more is gone from the record of the pack.
+        let kept = ships(pack).entries().keys().any(|kept| kept.as_str() == id);
+        let expected = kept.then_some(object);
+        assert_eq!(after.remove(entry).as_ref(), expected, "{entry}");
     }
     for window in STICKNEY_WINDOWS {
         let entry = format!("{STICKNEY_PACK} {window}");
@@ -2333,7 +2337,8 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
 }
 
 /// **A running world takes the new words of the guided tour**: a world that holds version 7 changes the
-/// four quests in place that say otherwise now, on the people who gave them before.
+/// four quests in place that say otherwise now, on the people who gave them before, and Dov Akintola gets
+/// the job that comes after it.
 #[test]
 fn a_running_world_takes_the_new_words_of_the_tour() {
     const TOUR: &str = "tacsim.quests.guided_onboarding";
@@ -2356,7 +2361,7 @@ fn a_running_world_takes_the_new_words_of_the_tour() {
     let objects = live_objects(&tw);
     let (plan, apply) = plan_and_apply(&mut tw, TOUR);
     assert!(
-        apply.contains(&format!("{TOUR}@{now}: 0 created, 4 updated, 0 retired")),
+        apply.contains(&format!("{TOUR}@{now}: 1 created, 4 updated, 0 retired")),
         "{plan}\n{apply}"
     );
     assert_eq!(live_objects(&tw), objects);

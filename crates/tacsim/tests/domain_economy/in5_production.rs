@@ -25,13 +25,14 @@ use mush_industry::IndustryStore;
 use mush_inventory::record::EndpointRef;
 use mush_market::MarketStore;
 use tacsim::port::HullRow;
-use tacsim::port::works::{WorksContract, WorksState};
 
 use crate::driving_rig::{
     Rig, board, cid, drain, file_and_launch, fire, hold_pool, hold_vault_of, ic_now, land_all,
     land_quietly, load, no_refused_writes, port_map, prospector, run, station_room, stocked, store,
     sweep, teleport, to_ic,
 };
+
+pub(crate) use crate::works_rig::{contract, ic_to, works, works_fire};
 
 const CERES: &str = "ceres_port";
 const STICKNEY: &str = "stickney_port";
@@ -186,100 +187,6 @@ fn settle(rig: &mut Rig, contract: ContractId) {
     panic!("contract #{contract} did not settle: {:?}", state(rig));
 }
 
-/// **Every due production occurrence**, landed as the server's schedule driver lands it (the
-/// test world drives no schedule source of its own; IN.3's `produce`).
-pub(crate) fn produce(rig: &mut Rig) {
-    for _ in 0..4_096 {
-        let page = rig
-            .tw
-            .engine()
-            .discover_scheduled_actions(mush_core::ScheduleDriveCause::Live, None, 64)
-            .expect("the due schedules");
-        let Some(candidate) = page
-            .candidates()
-            .iter()
-            .find(|c| c.action().key().owner.as_str() == "industry")
-            .cloned()
-        else {
-            return;
-        };
-        let ingress =
-            mush_core::scheduled_action_ingress(candidate.action(), candidate.advance(), 1)
-                .expect("the schedule's ingress");
-        let plan = rig
-            .tw
-            .engine()
-            .plan_scheduled_action(&candidate, &ingress)
-            .expect("the schedule's plan");
-        let (_, invocation, _) = plan.into_parts();
-        let token = crate::driving_rig::next_token();
-        let (prepared, _) = rig
-            .tw
-            .engine_mut()
-            .prepare_registered_scheduled_authoritative_action(
-                &candidate,
-                &invocation,
-                mush_core::CommitToken::from_bytes(token),
-            )
-            .expect("the occurrence prepares");
-        let (ops, install) = prepared.into_parts();
-        rig.tw
-            .engine_mut()
-            .install_prepared_action(install)
-            .expect("the occurrence installs");
-        crate::driving_rig::keep(rig, ops);
-    }
-}
-
-/// Every submission staged, the industry's included (the rig's `drain` keeps tacsim's,
-/// inventory's and the market's only), landed in order; the refusals.
-pub(crate) fn pump(rig: &mut Rig) -> Vec<String> {
-    let mut queued = Vec::new();
-    while let Some(submit) = rig.tw.engine_mut().take_authoritative_submit() {
-        queued.push(*submit);
-    }
-    queued
-        .iter()
-        .filter_map(|submit| {
-            crate::driving_rig::land(rig, submit)
-                .err()
-                .map(|e| format!("{}: {e}", submit.action.key().id))
-        })
-        .collect()
-}
-
-/// One port fire (6 s on), production landed, everything staged landed.
-pub(crate) fn works_fire(rig: &mut Rig) -> Vec<String> {
-    let t = rig.tw.world().now().saturating_add(6);
-    rig.tw.set_now(t);
-    let _ = rig.tw.fire_due(t.saturating_mul(1_000));
-    produce(rig);
-    pump(rig)
-}
-
-/// The IC clock to `target`, everything staged on the way landed (production included).
-pub(crate) fn ic_to(rig: &mut Rig, target: i64) {
-    let rate = i64::from(crate::driving_rig::world_rate(&rig.tw).max(1));
-    let ahead = target.saturating_sub(ic_now(&rig.tw)).max(0);
-    let real = ((ahead + rate - 1) / rate).max(1);
-    let t = rig.tw.world().now().saturating_add(real);
-    rig.tw.set_now(t);
-    let _ = rig.tw.fire_due(t.saturating_mul(1_000));
-    let _ = pump(rig);
-    produce(rig);
-}
-
-/// A `+works` command, its submissions landed and `fires` works fires after it.
-pub(crate) fn works(rig: &mut Rig, who: ObjId, line: &str, fires: usize) -> String {
-    let out = run(&mut rig.tw, who, line);
-    let refused = pump(rig);
-    assert!(refused.is_empty(), "{line}: {refused:?}\n{out}");
-    for _ in 0..fires {
-        let _ = works_fire(rig);
-    }
-    out
-}
-
 fn order_of(rig: &mut Rig, id: u64) -> Option<mush_industry::WorkOrder> {
     let order = contract(rig, id).order?;
     let families = rig
@@ -294,13 +201,6 @@ fn order_of(rig: &mut Rig, id: u64) -> Option<mush_industry::WorkOrder> {
         &families.work_orders,
         &mush_industry::WorkOrderId(order),
     )
-}
-
-pub(crate) fn contract(rig: &Rig, id: u64) -> WorksContract {
-    match store(&rig.tw).works_contract(id) {
-        Some(WorksState::Present(c)) => (**c).clone(),
-        other => panic!("contract {id}: {other:?}"),
-    }
 }
 
 /// Sail `row` from where it lies to `entry` (its propellant and provisions loaded), docked.

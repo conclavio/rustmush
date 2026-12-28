@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.quests.first_steps",
-    "version": 3,
+    "version": 4,
     "kind": "campaign_seed",
-    "digest": "a654803cbb00352d2ac552e80b376f38bce0093879eae3b45262cbaad591ff82",
+    "digest": "1a37aa6f72aa8eeefdb999335357adb1e4514b6e4aebe8923105bc3e307186f4",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 5 },
@@ -11,7 +11,7 @@
     ]
   },
   "brief": {
-    "prose": "Four independent invitations to try existing services: a Co-op charter, a small fittings trade, meeting a real traveler and ordinary surface readings. Each can be declined or left alone. None unlocks another or gates the services it explains. Verified completion gives a one-time personal relationship bonus with its giver, not credits or faction standing. Existing NPC identities, profiles and authority remain their own."
+    "prose": "Three independent invitations to try existing services: a Co-op charter, meeting a real traveler and ordinary surface readings. Each can be declined or left alone. None unlocks another or gates the services it explains. The surface readings are for a captain who does without the guided tour, which has the same scan and sounding. Verified completion gives a one-time personal relationship bonus with its giver, not credits or faction standing. Existing NPC identities, profiles and authority remain their own."
   },
   "entries": {
     "quest.oduya_first_hull": {
@@ -34,28 +34,6 @@
           }
         ],
         "completion": "The captain brought their own completed Co-op enrollment back to my desk. Their papers came through the actual program, and I have recorded that follow-through."
-      }
-    },
-    "quest.dov_fittings": {
-      "kind": "quest",
-      "def": {
-        "npc": "npc.akintola",
-        "npc_pack": "neighborhood.ceres_freeport",
-        "prerequisite": "open",
-        "title": "A small useful cargo",
-        "introduction": "The fleet uses the Yard's crated fittings. If a Stickney run fits your plans, try buying one tonne there and selling it into our bid here. Read both live boards and your ship's plan; I am not promising a price or profit. Take any other work you like as well. This is an optional bit of practice, not a sailing order.",
-        "destination": "ceres",
-        "checkpoints": [
-          {
-            "id": "fittings_trade",
-            "title": "Complete a Stickney-to-Ceres fittings trade",
-            "room_pack": "neighborhood.ceres_freeport",
-            "room_entry": "room.c08_chandlery",
-            "instructions": "At Stickney's Materials Exchange or Service Counter, use +market/list to find crated fittings (industrial_parts), then +market/quote <listing>=1 and accept the exact quote with +market/accept. +ship/plan ceres checks the voyage; allow for fuel and provisions. At Ceres's Co-op Chandlery, read +market/list and sell at least one tonne to the Co-op bid with +market/sell <listing>=1. Let delivery and payment finish, then +quest/check Dov and +quest/finish Dov here. Existing cargo or an unaccepted quote is not proof of this trade.",
-            "objective": { "kind": "trade", "origin": "stickney", "destination": "ceres", "commodity": "industrial_parts", "quantity": 1 }
-          }
-        ],
-        "completion": "The captain completed a real purchase of the Yard's fittings at Stickney and a delivered sale to the Co-op at Ceres. They came back to the chandlery with that small piece of trade behind them."
       }
     },
     "quest.ma_connections": {
@@ -85,7 +63,7 @@
       "def": {
         "npc": "npc.qureshi",
         "npc_pack": "neighborhood.ceres_freeport",
-        "prerequisite": "open",
+        "prerequisite": { "not_completed": { "quest": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining" } },
         "title": "Wide first, then close",
         "introduction": "A scan gives you the broad reading; a sounding examines the pockets beneath it. Try both on a real site and bring the work back to me. This is practice with your own instruments, not one of Occator's paid survey commissions, and it needs no commission slot. The ground and your chart remain your business.",
         "destination": "ceres",

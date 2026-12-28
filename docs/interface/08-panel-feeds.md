@@ -2252,11 +2252,37 @@ step asks for, as data. A client takes its buttons and its places from it, and n
 | --- | --- |
 | `market_purchase`, `market_sale` | `market`, `commodity`, `quantity` |
 | `trade` | `origin`, `destination`, `commodity`, `quantity` |
+| `works_order` | `market`, `recipe`, `runs`: so many runs of that recipe, ordered at the works of that port and collected |
 | `ship_refit` | `unit` |
 | `survey` | `mode`, which is `"scan"` or `"sound"` |
 | `surface_mine` | `commodity`, `quantity` |
 | `paid_passage` | `origin`, `destination` |
 | `prospecting_license`, `rig_aboard`, `coop_enrolment`, `survey_commission`, `observation`, `contact`, `passenger` | None. A person whom the step names is in its words |
+
+Each row of `checkpoints` in `active` has two more keys:
+
+```json
+"also_rooms": ["#211", "#214"],
+"progress": { "have": 12, "need": 20, "pending": 8, "stage": "sell" }
+```
+
+- **`also_rooms`** has the ids of the other rooms where the step can be done, in the form of `room_id`. For a
+  `market_sale` and for the sale of a `trade` they are the rooms of that port where its bid takes the goods. For a
+  `works_order` they are the rooms where the works is served. For every other step the list is empty. A player who
+  stands in one of them needs no way to another room. The check of a step that is met can still need the room of
+  the step: `next_room_name` and `can_check_now` say so.
+- **`progress`** is there for `market_purchase`, `market_sale`, `trade`, `works_order` and `surface_mine`, and
+  null for every other kind.
+  - `have` is what the server counts now, by the rule that decides the step, and never more than `need`.
+  - `pending` is what is on its way: a purchase or a sale that is agreed and not settled, or runs that are ordered
+    and not collected. It is never more than what is missing. A mined load has none.
+  - `stage` of a `trade` is `buy` or `sell`: which side the numbers speak of. A trade is of one hold, so they
+    are of the hold that is furthest. Of a `works_order` it is what the player does next: `collect` a finished
+    order, `supply` one whose bill is not covered, `order` the runs that are missing, or `working` when there is
+    nothing to do but wait. It is null for the other kinds, and once `have` is `need`.
+
+The server pushes the feed when any of these numbers changes, with the write that moves the goods. It is the
+reader's own business and nobody else gets it.
 
 The steps can be met in any order. `live_ready` of a row says that it is met now, and the server pushes the
 feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the

@@ -129,7 +129,7 @@ fn return_to_giver(rig: &mut Rig, actor: ObjId, npc: ObjId) {
 fn passenger_v1_paid_journey_survives_explicit_quest_pack_upgrade() {
     const PACK: &str = "tacsim.passengers.stickney";
     let (mut rig, captain, npc, booking) =
-        passengers::paid_arrival_at_ceres_from(stocked_with_passenger(true, true));
+        passengers::paid_arrival_at_ceres_from(stocked_with_packs(true, Packs::PassengerV1));
     let version = |rig: &Rig| {
         rig.tw
             .world()

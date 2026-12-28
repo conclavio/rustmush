@@ -255,7 +255,7 @@
   });
 
   const questReturnDest = $derived.by(() => {
-    if (!questMining?.mineDone) return null;
+    if (!questMining?.mineDone || app.quests?.settling) return null;
     if (app.quests?.activeDestinationPort) return app.quests.activeDestinationPort;
     const inferred = inferStationPortFromRoomEntry(app.quests?.trackedQuest?.nextRoomEntry) ?? "ceres";
     return {

@@ -3,7 +3,7 @@
   // Quest cards, intra-pack & cross-pack prerequisite/choice DAG visualizer,
   // Giver NPC picker with MAX_QUESTS_PER_NPC = 8 & "quest" interface check,
   // 1-8 checkpoint builder with live room & atlas:detail:<kw> dropdowns,
-  // all 8 SourceObjective forms, and Quest LLM Assist.
+  // a form for each SourceObjective, and Quest LLM Assist.
   import { onDestroy } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
@@ -22,6 +22,7 @@
     moveQuestCheckpoint,
     nextUniqueCheckpointId,
     OBJECTIVE_KINDS,
+    PREREQUISITE_KINDS,
     type ObjectiveKind,
     QUEST_BOUNDS,
     QUEST_TEMPLATES,
@@ -50,6 +51,7 @@
     healQuestPackIntegrity,
     type QuestCoveragePackInput,
   } from "$lib/content/quest-integrity-audit";
+  import { WORKS_RECIPES } from "$lib/tacsim/reference";
 
   let {
     packId,
@@ -323,6 +325,21 @@
     }
   }
 </script>
+
+{#snippet marketPort(quest: QuestEditorModel, cp: QuestCheckpointModel, idx: number)}
+  <label class="field-label">
+    <span>Market Port</span>
+    <input
+      type="text"
+      value={cp.objective.market ?? "ceres"}
+      oninput={(e) =>
+        updateCheckpoint(quest, idx, {
+          ...cp,
+          objective: { ...cp.objective, market: (e.currentTarget as HTMLInputElement).value },
+        })}
+    />
+  </label>
+{/snippet}
 
 <div class="quest-studio">
   <!-- Quest LLM Co-Authoring Bar (D-34-8) -->
@@ -768,21 +785,24 @@
               onchange={(e) =>
                 commitQuest({
                   ...activeQuest,
-                  prerequisiteKind: (e.currentTarget as HTMLSelectElement).value as
-                    | "open"
-                    | "completed"
-                    | "paid_passage",
+                  prerequisiteKind: (e.currentTarget as HTMLSelectElement).value,
                 })}
             >
-              <option value="open">open (always available)</option>
-              <option value="completed">completed quest prerequisite</option>
-              <option value="paid_passage">paid passage prerequisite</option>
+              {#each Object.entries(PREREQUISITE_KINDS) as [kind, label] (kind)}
+                <option value={kind}>{label}</option>
+              {/each}
+              {#if activeQuest.otherPrerequisite !== undefined}
+                {@const [kind] = Object.keys(activeQuest.otherPrerequisite as object)}
+                <option value={kind}>{kind?.replaceAll("_", " ")} (kept as the file has it)</option>
+              {/if}
             </select>
           </label>
 
-          {#if activeQuest.prerequisiteKind === "completed"}
+          {#if ["completed", "any_of", "not_completed"].includes(activeQuest.prerequisiteKind)}
             <label class="field-label">
-              <span>Required Quest Reference (`&lt;pack&gt;/quest.&lt;slug&gt;`)</span>
+              <span>
+                {activeQuest.prerequisiteKind === "any_of" ? "Quest References, with commas" : "Quest Reference"} (`&lt;pack&gt;/quest.&lt;slug&gt;`)
+              </span>
               <input
                 type="text"
                 placeholder="tacsim.quests.first_steps/quest.qureshi_first_readings"
@@ -872,7 +892,7 @@
           ></textarea>
         </div>
 
-        <!-- Ordered Checkpoints (1-8) & All 8 SourceObjective Forms -->
+        <!-- Ordered Checkpoints (1-8) & SourceObjective Forms -->
         <div class="checkpoints-box">
           <div class="section-head">
             <strong>
@@ -992,7 +1012,7 @@
                 </label>
 
                 <label class="field-label">
-                  <span>Objective Kind (12 SourceObjective variants)</span>
+                  <span>Objective Kind</span>
                   <select
                     value={cp.objective.kind}
                     onchange={(e) =>
@@ -1096,22 +1116,38 @@
                     />
                   </label>
                   {#if cp.objective.kind === "market_purchase" || cp.objective.kind === "market_sale"}
-                    <label class="field-label">
-                      <span>Market Port</span>
-                      <input
-                        type="text"
-                        value={cp.objective.market ?? "ceres"}
-                        oninput={(e) =>
-                          updateCheckpoint(activeQuest, idx, {
-                            ...cp,
-                            objective: {
-                              ...cp.objective,
-                              market: (e.currentTarget as HTMLInputElement).value,
-                            },
-                          })}
-                      />
-                    </label>
+                    {@render marketPort(activeQuest, cp, idx)}
                   {/if}
+                {:else if cp.objective.kind === "works_order"}
+                  <label class="field-label">
+                    <span>Recipe of the Works</span>
+                    <select
+                      value={cp.objective.recipe ?? "metals"}
+                      onchange={(e) =>
+                        updateCheckpoint(activeQuest, idx, {
+                          ...cp,
+                          objective: { ...cp.objective, recipe: (e.currentTarget as HTMLSelectElement).value },
+                        })}
+                    >
+                      {#each WORKS_RECIPES as [id, recipe] (id)}
+                        <option value={id}>{id} ({recipe.label})</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <label class="field-label">
+                    <span>Runs</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={cp.objective.runs ?? 1}
+                      oninput={(e) =>
+                        updateCheckpoint(activeQuest, idx, {
+                          ...cp,
+                          objective: { ...cp.objective, runs: Number((e.currentTarget as HTMLInputElement).value) || 1 },
+                        })}
+                    />
+                  </label>
+                  {@render marketPort(activeQuest, cp, idx)}
                 {:else if cp.objective.kind === "ship_refit"}
                   <label class="field-label">
                     <span>Refit Target Unit</span>
