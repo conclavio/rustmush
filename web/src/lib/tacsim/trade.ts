@@ -107,6 +107,12 @@ export type BerthState = (typeof BERTH_STATES)[number];
 const berthStateOf = (word: unknown): BerthState | null =>
   BERTH_STATES.find((known) => known === word) ?? null;
 
+/** A part of a passage: the drive burns, is off, or brakes, until so long after the departure. */
+export interface FlightPhase {
+  kind: "burn" | "coast" | "brake";
+  untilIcSecs: number;
+}
+
 export interface PortVoyageSnapshot {
   status: "under_way" | "departing";
   origin?: string | null;
@@ -116,6 +122,8 @@ export interface PortVoyageSnapshot {
   etaIcDays: string;
   etaRealSeconds?: number | null;
   progressPermille?: number;
+  /** The whole passage in order, all legs together. Null when she flies no plan of her own. */
+  phases?: readonly FlightPhase[] | null;
   capturedAtMs?: number;
   /** Her clearance is filed and the passage cannot begin. Null when the server did not say. */
   isHeld?: boolean | null;
@@ -956,6 +964,7 @@ export function decodePortTradeFeed(
         etaIcDays,
         etaRealSeconds,
         progressPermille,
+        phases: flightPhases(vObj["phases"]),
         capturedAtMs: Date.now(),
         isHeld: typeof vObj["is_held"] === "boolean" ? vObj["is_held"] : null,
       };
@@ -1309,7 +1318,38 @@ export function formatOneClickSellCommand(
   return base;
 }
 
-export type OrbitalFlipBurnPhase = "departing" | "accel" | "flip" | "brake" | "approach";
+/** The `phases` of a feed, or null when it has none. */
+export function flightPhases(value: unknown): FlightPhase[] | null {
+  const phases = (asArr(value) ?? []).flatMap((entry): FlightPhase[] => {
+    const { kind, until_ic_secs: until } = asObj(entry) ?? {};
+    return (kind === "burn" || kind === "coast" || kind === "brake") && typeof until === "number" ? [{ kind, untilIcSecs: until }] : [];
+  });
+  return phases.length > 0 ? phases : null;
+}
+
+/** The part of the passage that she is in at `progress01`: the first one that is not over. */
+function phaseAt(phases: readonly FlightPhase[], progress01: number): { at: number; index: number } {
+  const at = progress01 * phases.at(-1)!.untilIcSecs;
+  const index = phases.findIndex((phase) => at < phase.untilIcSecs);
+  return { at, index: index < 0 ? phases.length - 1 : index };
+}
+
+/**
+ * What she does now and what comes next, or null when nobody sent her phases. `fixtures/passage.json` has the same words
+ * for all three clients.
+ */
+export function flightWords(phases: readonly FlightPhase[] | null | undefined, progress01: number): string | null {
+  if (!phases?.length) return null;
+  const { at, index } = phaseAt(phases, progress01);
+  const { kind, untilIcSecs } = phases[index]!;
+  if (kind === "brake") return "Brake";
+  const minutes = Math.max(1, Math.floor((untilIcSecs - at) / icRate() / 60));
+  const left = minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+  if (kind === "coast") return `Coast, brakes in ${left}`;
+  return `Burn, ${phases[index + 1]?.kind === "coast" ? "drive off" : "turns"} in ${left}`;
+}
+
+export type OrbitalFlipBurnPhase = "departing" | "accel" | "coast" | "flip" | "brake" | "approach";
 
 export interface OrbitalFlipBurnTelemetry {
   phase: OrbitalFlipBurnPhase;
@@ -1321,6 +1361,42 @@ export interface OrbitalFlipBurnTelemetry {
   plumeScale: number;
 }
 
+const ACCEL = { phase: "accel", label: "Accel burn", shortTag: "ACCEL BURN", yawDeg: 0, plumeScale: 0.96 } as const;
+const BRAKE = { phase: "brake", label: "Braking burn", shortTag: "BRAKING BURN", yawDeg: 180, plumeScale: 1.04 } as const;
+const APPROACH = { phase: "approach", label: "Final approach", shortTag: "FINAL APPROACH", yawDeg: 180, plumeScale: 0.58 } as const;
+
+/** How far she has turned at `t` of the turn, in degrees. */
+const turnedDeg = (t: number): number => Math.round(t * t * (3 - 2 * t) * 180 * 10) / 10;
+
+/** The turn from the burn to the brake, at `t` of it. */
+const flipAt = (t: number): OrbitalFlipBurnTelemetry => ({
+  phase: "flip",
+  label: "Flip turnover",
+  shortTag: "FLIP TURNOVER",
+  yawDeg: turnedDeg(t),
+  // Dip fusion plume cleanly at exact 50% midpoint turnover (t = 0.5).
+  plumeScale: 0.2 + Math.abs(t - 0.5) * 2 * 0.65,
+});
+
+/** The phase as the server's plan has it. She turns in the last tenth of a coast, or about the middle of a leg without one. */
+function phaseOfPlan(phases: readonly FlightPhase[], progress01: number): OrbitalFlipBurnTelemetry {
+  const { at, index } = phaseAt(phases, progress01);
+  const startOf = (of: number): number => phases[of - 1]?.untilIcSecs ?? 0;
+  const { kind, untilIcSecs } = phases[index]!;
+  if (kind === "coast") {
+    const done = (at - startOf(index)) / (untilIcSecs - startOf(index));
+    return { phase: "coast", label: "Coast", shortTag: "COAST", yawDeg: turnedDeg(Math.max(0, done - 0.9) * 10), plumeScale: 0 };
+  }
+  /** Where `at` lies in the turn about the end of the burn `burn`: 6% of its leg, and outside 0 to 1 when she does not turn. */
+  const turn = (burn: number): number => {
+    const width = (phases[burn + 1]!.untilIcSecs - startOf(burn)) * 0.06;
+    return (at - phases[burn]!.untilIcSecs) / width + 0.5;
+  };
+  if (kind === "burn") return phases[index + 1]?.kind === "brake" && turn(index) >= 0 ? flipAt(turn(index)) : ACCEL;
+  if (phases[index - 1]?.kind === "burn" && turn(index - 1) < 1) return flipAt(turn(index - 1));
+  return index === phases.length - 1 && progress01 >= 0.9 ? APPROACH : BRAKE;
+}
+
 /**
  * Classifies a corridor voyage's brachistochrone flip-and-burn flight phase from normalized
  * progress `[0, 1]` (Wave 169):
@@ -1329,10 +1405,13 @@ export interface OrbitalFlipBurnTelemetry {
  *   - `flip` (`[0.47, 0.53)`): midpoint 180 deg turnover, torch throttled down
  *   - `brake` (`[0.53, 0.90)`): deceleration torch burn retrograde (`180 deg` yaw)
  *   - `approach` (`[0.90, 1.00]`): final braking approach to destination station (`180 deg` yaw)
+ *
+ * These limits are for a passage without `phases`. One that has them goes by them ({@link phaseOfPlan}).
  */
 export function classifyFlipBurnPhase(
   isDeparting: boolean,
   progress01: number,
+  phases?: readonly FlightPhase[] | null,
 ): OrbitalFlipBurnTelemetry {
   const p = Number.isFinite(progress01) ? Math.max(0, Math.min(1, progress01)) : 0;
   if (isDeparting) {
@@ -1344,44 +1423,10 @@ export function classifyFlipBurnPhase(
       plumeScale: 1.28,
     };
   }
-  if (p < 0.47) {
-    return {
-      phase: "accel",
-      label: "Accel burn",
-      shortTag: "Accel burn".toUpperCase(),
-      yawDeg: 0,
-      plumeScale: 0.96,
-    };
-  }
-  if (p < 0.53) {
-    const t = (p - 0.47) / 0.06;
-    const smooth = t * t * (3 - 2 * t);
-    // Dip fusion plume cleanly at exact 50% midpoint turnover (t = 0.5).
-    const distFromMid = Math.abs(t - 0.5) * 2;
-    return {
-      phase: "flip",
-      label: "Flip turnover",
-      shortTag: "Flip turnover".toUpperCase(),
-      yawDeg: Math.round(smooth * 180 * 10) / 10,
-      plumeScale: 0.2 + distFromMid * 0.65,
-    };
-  }
-  if (p < 0.9) {
-    return {
-      phase: "brake",
-      label: "Braking burn",
-      shortTag: "Braking burn".toUpperCase(),
-      yawDeg: 180,
-      plumeScale: 1.04,
-    };
-  }
-  return {
-    phase: "approach",
-    label: "Final approach",
-    shortTag: "Final approach".toUpperCase(),
-    yawDeg: 180,
-    plumeScale: 0.58,
-  };
+  if (phases?.length) return phaseOfPlan(phases, p);
+  if (p < 0.47) return ACCEL;
+  if (p < 0.53) return flipAt((p - 0.47) / 0.06);
+  return p < 0.9 ? BRAKE : APPROACH;
 }
 
 export interface FlipBurnCountdown {

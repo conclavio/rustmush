@@ -5458,7 +5458,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const hud = screen.getByRole("status", { name: "orbital transit view" });
     expect(hud.textContent).toContain("Flip turnover");
     expect(hud.textContent).toContain("50%");
-    expect(hud.querySelector('[aria-label="50% flip turnover midpoint"]')).not.toBeNull();
+    expect(hud.querySelector('[aria-label="where she begins to brake"]')).not.toBeNull();
 
     // Advance past midpoint into braking burn
     app.tacsim.observePortTrade({
@@ -5483,6 +5483,15 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(hud.textContent).toContain("Braking burn");
     expect(hud.textContent).toContain("72%");
+
+    // With the plan that she flies, the words and the mark go by its parts (doc 54 unit DP.2).
+    const { voyage } = app.tacsim.trade;
+    const phases = [{ kind: "burn", untilIcSecs: 105_988 }, { kind: "coast", untilIcSecs: 585_212 }, { kind: "brake", untilIcSecs: 691_200 }] as const;
+    app.tacsim.trade = { ...app.tacsim.trade, voyage: { ...voyage!, progressPermille: 500, etaRealSeconds: null, phases } };
+    await tick();
+    expect(hud.textContent).toContain("Coast, brakes in 2h 46m");
+    expect(hud.textContent).not.toMatch(/Flip|Decel/);
+    expect((hud.querySelector('[aria-label="where she begins to brake"]') as HTMLElement).style.left).toMatch(/^84\.6/);
     deck.unmount();
   });
 

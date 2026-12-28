@@ -23,7 +23,7 @@ import {
   resolveAvatarTrimHex,
   type AvatarProfile,
 } from "./avatar";
-import { classifyFlipBurnPhase, type OrbitalFlipBurnPhase } from "./trade";
+import { classifyFlipBurnPhase, type FlightPhase, type OrbitalFlipBurnPhase } from "./trade";
 import { sealedLock } from "./pad";
 import { portRef } from "./reference";
 import {
@@ -1253,6 +1253,7 @@ export class TacsimStage3D {
   private orbitalModeActive = false;
   private orbitalDepartureStartedAtMs: number | null = null;
   private orbitalProgress01 = 0;
+  private orbitalPhases: readonly FlightPhase[] | null = null;
   private orbitalBurning = false;
   private orbitalTransitPhaseState: OrbitalFlipBurnPhase = "accel";
   private orbitalShipYawDegState = 0;
@@ -1717,6 +1718,7 @@ export class TacsimStage3D {
       departureStartedAtMs: number | null;
       destination: string | null;
       progress01?: number;
+      phases?: readonly FlightPhase[] | null;
       /** Whether her drive burns, on her passage or by the throttle. A departure burns by itself. */
       burning: boolean;
     };
@@ -1796,6 +1798,7 @@ export class TacsimStage3D {
     this.orbitalModeActive = wantOrbital;
     this.orbitalDepartureStartedAtMs = orbitalMode?.departureStartedAtMs ?? null;
     this.orbitalProgress01 = Math.max(0, Math.min(1, orbitalMode?.progress01 ?? 0));
+    this.orbitalPhases = orbitalMode?.phases ?? null;
     this.orbitalBurning = orbitalMode?.burning ?? false;
     if (wantOrbital && !this.orbitalStageBuilt) {
       this.buildOrbitalTransitStage();
@@ -1806,7 +1809,7 @@ export class TacsimStage3D {
           ? Math.max(0, (Date.now() - this.orbitalDepartureStartedAtMs) / 1000)
           : 999;
       const isDepartingNow = this.orbitalDepartureStartedAtMs !== null && elapsedDepSec < 10.5;
-      const flip = classifyFlipBurnPhase(isDepartingNow, this.orbitalProgress01);
+      const flip = classifyFlipBurnPhase(isDepartingNow, this.orbitalProgress01, this.orbitalPhases);
       this.orbitalTransitPhaseState = flip.phase;
       this.orbitalShipYawDegState = flip.yawDeg;
       if (this.orbitalShipGroup) {
@@ -5010,7 +5013,7 @@ export class TacsimStage3D {
     const elapsedDepSec = depStart !== null ? Math.max(0, (Date.now() - depStart) / 1000) : 999;
     const isDeparting = depStart !== null && elapsedDepSec < 10.5;
     const depProg = isDeparting ? Math.min(1, elapsedDepSec / 10.5) : 1;
-    const flip = classifyFlipBurnPhase(isDeparting, this.orbitalProgress01);
+    const flip = classifyFlipBurnPhase(isDeparting, this.orbitalProgress01, this.orbitalPhases);
     this.orbitalTransitPhaseState = flip.phase;
     this.orbitalShipYawDegState = flip.yawDeg;
     const isFinalApproach = flip.phase === "approach";
@@ -5067,7 +5070,7 @@ export class TacsimStage3D {
 
     if (this.orbitalPlumeMesh) {
       const plumeAllowed =
-        (isDeparting || this.orbitalBurning) && !this.lastHolotankHullWrecked && !this.lastHolotankDockingActive;
+        (isDeparting || this.orbitalBurning) && flip.phase !== "coast" && !this.lastHolotankHullWrecked && !this.lastHolotankDockingActive;
       this.orbitalPlumeMesh.visible = plumeAllowed;
       if (plumeAllowed) {
         const baseScale = isDeparting ? 1.28 + depProg * 0.22 : flip.plumeScale;
