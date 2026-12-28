@@ -471,7 +471,7 @@
     if (!app.quests) return null;
     const direct = extractActiveDestinationPort(app.quests.active, app.quests.trackedKey);
     if (direct) return direct;
-    if (questMining?.mineDone) {
+    if (questMining?.mineDone && !app.quests.settling) {
       const slug = inferStationPortFromRoomEntry(trackedQuest?.nextRoomEntry) ?? "ceres";
       return {
         questTitle: questMining.questTitle,

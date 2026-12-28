@@ -1746,7 +1746,8 @@ export function extractActiveTradeNeeds(
         roomName: cp.roomName || undefined,
       });
     }
-    if (out.length > 0) return out;
+    // While a payment settles, no other quest speaks for the tracked one.
+    if (out.length > 0 || isQuestSettling(q)) return out;
   }
   return [];
 }
@@ -1841,6 +1842,7 @@ export function extractActiveDestinationPort(
   trackedKey: string | null,
 ): QuestDestinationHint | null {
   for (const q of orderedActiveQuests(active, trackedKey)) {
+    if (isQuestSettling(q)) return null;
     const mining = extractActiveSurfaceMiningStatus([q], q.key);
     if (mining && !groundWorkDone(mining)) {
       if (q.ship && q.ship.at !== "station") return null;
@@ -2444,6 +2446,11 @@ export class QuestsStore {
     const find = (key: string | null) => this.active.find((q) => q.key === key) ?? null;
     if (this.trackedKey === TOUR_NEXT) return null;
     return find(this.trackedKey) ?? find(pickDefaultTrackedKey(this.active, this.available, this.completed));
+  }
+
+  /** Whether the tracked quest waits for a payment to settle. */
+  get settling(): boolean {
+    return this.trackedQuest !== null && isQuestSettling(this.trackedQuest);
   }
 
   /** What the tracker can go through: the active quests, and the next step of the tour when it is none of them. */

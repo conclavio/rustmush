@@ -2686,7 +2686,7 @@ export class GameApp {
                 tone: "recover",
               });
             }
-          } else if (!tracked.canFinishNow && !tracked.turnInHere) {
+          } else if (!tracked.canFinishNow && !tracked.turnInHere && !this.quests.settling) {
             let returnDest = extractActiveDestinationPort([tracked], tracked.key);
             if (!returnDest) {
               const turnInRoom =
