@@ -276,7 +276,7 @@ fn the_sailing_tab_says_what_each_port_is_and_why_one_goes_to_the_one_that_it_is
         "{screen}"
     );
     // Short of room, the reason goes first, and no sentence is cut.
-    let rows = |rows| server.app.port_walk.place_lines(100, rows).len();
+    let rows = |rows| server.app.port_walk.place_lines(100, rows).0.len();
     assert_eq!(
         [rows(9), rows(5), rows(4), rows(3), rows(2)],
         [5, 5, 3, 3, 0]

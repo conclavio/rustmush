@@ -46,6 +46,19 @@ impl Places {
         Places(told.collect())
     }
 
+    /// Only the name and the kind of each, for a pane that cuts its lines and does not scroll. The words for its
+    /// heading say where the rest is, and are empty when no place has a text.
+    pub fn only_kinds(&mut self) -> &'static str {
+        for (_, text) in &mut self.0 {
+            text.truncate(1);
+        }
+        if self.0.is_empty() {
+            ""
+        } else {
+            " (Ctrl+G: what each place is, and why one goes there)"
+        }
+    }
+
     /// What stands over `line`: the text of its place, once.
     pub fn over(&mut self, line: &str) -> Vec<PaneRow> {
         let line = line.trim_start();

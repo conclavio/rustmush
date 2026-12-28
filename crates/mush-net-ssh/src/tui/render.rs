@@ -5105,7 +5105,7 @@ pub struct ChartQuestContext<'a> {
     pub preflight_line: Option<String>,
     pub ore_stowed: Option<bool>,
     pub voyage_transit_line: Option<String>,
-    /// Whether the pane has room for what each port and site is.
+    /// Whether the pane has room for what each port and site is. Without it there is only its kind.
     pub tells_places: bool,
 }
 
@@ -5452,13 +5452,17 @@ pub fn render_chart_table_rows_with_quest_context(
         let plabel = dest.port_label.to_ascii_lowercase();
         (!pid.is_empty() && low.contains(&pid)) || (!plabel.is_empty() && low.contains(&plabel))
     };
-    let routes = data["chart"]["routes"].as_array();
-    let routes = routes.filter(|_| qc.tells_places).into_iter().flatten();
+    let routes = data["chart"]["routes"].as_array().into_iter().flatten();
     let mut places = Places::new(routes.map(|route| {
         let name = route["to"].as_str().unwrap_or_default();
         let lines = [format!("The window for {name} from"), format!("{name}:")];
         (route, name.to_owned(), lines.to_vec())
     }));
+    let mut rest = if qc.tells_places {
+        ""
+    } else {
+        places.only_kinds()
+    };
     let mut body_rows = 0usize;
     // The window first — the trader's question — then the sky table, which the
     // picture beside it already draws.
@@ -5473,7 +5477,7 @@ pub fn render_chart_table_rows_with_quest_context(
             continue;
         }
         rows.push(PaneRow::plain(Line::from(Span::styled(
-            head.to_owned(),
+            format!("{head}{}", std::mem::take(&mut rest)),
             system,
         ))));
         for line in list.iter().filter_map(Value::as_str) {

@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use super::*;
+use crate::tui::frame_text;
 use crate::tui::recorded_server::{ANSWERED, RecordedServer};
 
 #[test]
@@ -492,5 +493,90 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
         server.app.cleared = server.app.scrollback_len();
         show(&mut server);
         assert!(!server.screen().contains("Only Ann reads this."), "{desk}");
+    }
+}
+
+/// A place with the longest text there is, as a frame has it.
+fn aitken() -> serde_json::Value {
+    let places = include_str!("../../../../../../web/src/lib/fixtures/places.json");
+    let mut places: serde_json::Value = serde_json::from_str(places).expect("the places");
+    places["luna"].take()
+}
+
+/// The text of a port has no room in the drawer under the picture of the walk. The edge says which key shows it, and
+/// that key does.
+#[test]
+fn the_drawer_under_the_walk_says_which_key_shows_what_the_port_is() {
+    let mut server = RecordedServer::new();
+    let passage = server.frames.get_mut("port.passage").expect("a frame");
+    let has_text = |server: &mut RecordedServer| {
+        let text = frame_text(&mut server.app, 120, 40);
+        let words = text.split(|c: char| c.is_whitespace() || c == '║');
+        let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+        let place = aitken();
+        let said = ["about", "why"].map(|key| place[key].as_str().expect(key).to_owned());
+        (words.join(" ").contains(&said.join(" ")), text)
+    };
+    for port in passage["destinations"].as_array_mut().expect("the ports") {
+        port["about"] = aitken();
+    }
+    server.app.apply_event(&room_with_exits());
+    server.app.pixel.probe_sent(Instant::now());
+    server.app.pixel.graphics_reply(true);
+    server.press(b"\x07k");
+    server.pass(ANSWERED);
+    let _ = has_text(&mut server);
+    server.pass(ANSWERED);
+    assert_eq!(server.app.pixel_kind(), PictureKind::StationWalk);
+    assert!(server.app.pixel_active());
+    let (whole, text) = has_text(&mut server);
+    assert!(!whole && text.contains("> Ceres Freeport "), "{text}");
+    assert!(text.contains("Ctrl+G: about this port "), "{text}");
+    server.press(b"\x07");
+    let (whole, text) = has_text(&mut server);
+    assert!(whole && !text.contains("about this port"), "{text}");
+}
+
+/// The panel under the picture of the solar chart has no room for the texts. It has the kind of each place, and says
+/// which key shows the rest. An older server sends no text, and then it says nothing.
+#[test]
+fn the_panel_under_the_solar_chart_has_the_kind_of_each_place_and_the_key_for_the_rest() {
+    let chart = include_str!("../../../../../../web/src/lib/fixtures/chart/sky_chart.json");
+    for has_texts in [true, false] {
+        let mut data: serde_json::Value = serde_json::from_str(chart).expect("a chart");
+        for route in data["chart"]["routes"].as_array_mut().expect("the routes") {
+            route["about"] = if has_texts {
+                aitken()
+            } else {
+                serde_json::Value::Null
+            };
+        }
+        let mut app = app();
+        app.set_manifest(TuiManifest {
+            panels: vec![CHART_FEED.into()],
+            ..TuiManifest::default()
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: CHART_FEED.into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        });
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.feed_input(b"\x1bc\x07");
+        assert!(app.pixel_active());
+        assert_eq!(app.pixel_kind(), PictureKind::Chart);
+        let text = frame_text(&mut app, 120, 40);
+        assert!(text.contains("The window for Ahuna Flank"), "{text}");
+        for words in [
+            "Ahuna Flank: Orbital port over the Moon",
+            "the window (Ctrl+G: what each place is, and why one goes there)",
+        ] {
+            assert_eq!(text.contains(words), has_texts, "{words}\n{text}");
+        }
+        app.feed_input(b"\x07");
+        let text = frame_text(&mut app, 120, 40);
+        assert_eq!(text.contains("The Concord's port"), has_texts, "{text}");
+        assert!(!text.contains("(Ctrl+G"), "{text}");
     }
 }
