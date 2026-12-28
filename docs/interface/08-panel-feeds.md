@@ -502,6 +502,7 @@ Every frame starts with the same keys, whatever sections were asked for.
 | `revisions` | The number of each section in this answer, by the names of [`panel.changed`](#when-to-ask-again-panelchanged). It is 0 for a section that has not changed or has no number. |
 | `started_utc` | When the server began to count for this player, as in `panel.changed`. |
 | `now_ic`, `now_utc` | The two clocks when the frame was made. |
+| `ic_rate` | How many seconds of game time pass in one second of real time: 24 in play. Count down with it and do not write 24 into a client. It is the rate of the clock now, so take the last frame's. |
 | `port`, `venue`, `port_name` | The port the player stands in, or three nulls. |
 | `aboard_docked_port_name` | The name of the port, when the player is aboard a ship that is docked there. |
 

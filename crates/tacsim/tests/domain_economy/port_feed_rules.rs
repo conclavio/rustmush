@@ -557,6 +557,7 @@ fn an_empty_request_gets_the_header_alone() {
     let header = [
         "aboard_docked_port_name",
         "enabled",
+        "ic_rate",
         "now_ic",
         "now_utc",
         "params",
