@@ -148,12 +148,14 @@ impl MarketWatch for FinanceWatch {
         if let PrincipalId::Object(person) = buyer {
             mark(w, &[|c| &c.my_orders], |_| vec![*person]);
             crate::panel_marks::open_quotes_changed(w, *person);
+            crate::quest::panel::own_business_changed(w, *person);
         }
     }
 
     fn sales_changed(&self, w: &mut World, seller: &PrincipalId) {
         if let PrincipalId::Object(person) = seller {
             mark(w, &[|c| &c.my_sales], |_| vec![*person]);
+            crate::quest::panel::own_business_changed(w, *person);
         }
     }
 }

@@ -4,7 +4,7 @@
 // the three to the same words. The strip of the ship that the player is aboard is `voyageStrip.ts`.
 
 import { type BayGroup, type BayLine, bayTitle, line } from "./bayDesk";
-import { IC_RATE } from "./trade";
+import { icRate } from "./icRate.svelte";
 import { secondsTo } from "./travelFeeds";
 import { arrivesIn } from "./voyageStrip";
 import { asRow, listOf, said, type Row } from "./worldFeeds";
@@ -31,7 +31,7 @@ function passage(voyage: Row, frame: Row, passed: number): BayLine[] {
   const ends = (leg: Row): string => {
     if (leg["is_done"] === true) return "passed";
     if (leg["is_done"] !== false) return "whether she has passed it is unknown";
-    return stopped ? "not reached" : arrivesIn(secondsTo(leg["due_ic"], frame["now_ic"], IC_RATE, passed));
+    return stopped ? "not reached" : arrivesIn(secondsTo(leg["due_ic"], frame["now_ic"], icRate(), passed));
   };
   return [...lines, ...legs.map((leg, at) => line(`Leg ${at + 1} to ${said(leg["to_name"])}: ${ends(leg)}`))];
 }
@@ -39,7 +39,7 @@ function passage(voyage: Row, frame: Row, passed: number): BayLine[] {
 /** In how many seconds after the answer to ask again, or null when no leg has its end ahead. */
 export function nextLegIn(hulls: unknown, frame: Row): number | null {
   const legs = (listOf(hulls) ?? []).flatMap((row) => listOf(asRow(row["voyage"])["legs"]) ?? []);
-  const times = legs.flatMap((leg) => secondsTo(leg["due_ic"], frame["now_ic"], IC_RATE, 0) ?? []);
+  const times = legs.flatMap((leg) => secondsTo(leg["due_ic"], frame["now_ic"], icRate(), 0) ?? []);
   const ahead = times.map(Math.floor).filter((left) => left > 0);
   return ahead.length > 0 ? Math.min(...ahead) + MOVED_ON_SECS : null;
 }

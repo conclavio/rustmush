@@ -20,6 +20,7 @@ mod locker;
 mod market_bulletins;
 mod open_quotes;
 mod ship;
+mod shops;
 mod simulator;
 mod simulator_history;
 
@@ -40,6 +41,7 @@ use self::locker::build_locker_section;
 use self::market_bulletins::build_bulletins_section;
 use self::open_quotes::build_open_quotes_json;
 use self::ship::build_ship_json;
+use self::shops::build_shops_json;
 use self::simulator::build_simulator_section;
 use self::simulator_history::build_simulator_history_section;
 use crate::client_sync::{SCHEMA_VERSION, check_keyframe_size};
@@ -158,11 +160,10 @@ fn build_port_trade_frame(
     let sections = asked.sections.or_all(&TRADE_SECTIONS);
     let (balance_minor, balance_text) = actor_credit_balance(w, actor);
     let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
-    let port_label = venue
-        .as_ref()
-        .and_then(|v| port_of_venue(w, v))
-        .map(|(def, _)| port_name(def));
+    let port = venue.as_ref().and_then(|v| port_of_venue(w, v));
+    let port_label = port.map(|(def, _)| port_name(def));
     let mut frame = FeedFrame::empty(&sections);
+    let actor_room = w.get(actor).and_then(|o| o.location);
     let venue = venue.as_ref();
     let venue_word = venue.map(mush_market::MarketId::as_str);
     frame.put(
@@ -181,15 +182,16 @@ fn build_port_trade_frame(
     frame.put("balance_text", json!(balance_text));
 
     if sections.asks("listings") {
-        let (listings, next_after) = build_listings_json(w, store, actor, venue, asked.after);
+        let def = port.map(|(def, _)| def);
+        let (listings, next_after) = build_listings_json(w, store, actor, venue, def, asked.after);
         frame.put("listings", json!(listings));
         frame.put("next_after", json!(next_after));
+        frame.put("shops", json!(build_shops_json(w, port, actor_room)));
     }
     frame.section("open_quotes", || {
         let market = w.module_state::<MarketStore>();
         json!(market.map_or_else(Vec::new, |market| build_open_quotes_json(w, market, actor)))
     });
-    let actor_room = w.get(actor).and_then(|o| o.location);
     frame.section("market_bulletins", || {
         build_bulletins_section(w, venue_word)
     });

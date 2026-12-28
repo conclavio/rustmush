@@ -162,7 +162,7 @@ import {
   resolveOriginPortRestockNeed,
   resolveQuestPreflightDestination,
   resolveQuestShipTargetCompartment,
-  resolveStowageObjectiveRoom,
+  questRoom,
   tourStep,
 } from "./stores/quests.svelte";
 import {
@@ -732,7 +732,11 @@ export class GameApp {
 
   #wire(): void {
     const c = this.client;
-    c.onAny((env) => this.quests.clock.hear(env.ts));
+    c.onAny((env) => {
+      this.quests.clock.hear(env.ts);
+      const event = env.t === "reply" ? env.d.event : env;
+      if (event.t === "panel") this.quests.clock.readFrame(event.d.data, env.ts);
+    });
     c.on("hello", (env) => {
       this.#clearMinds();
       this.session.applyHello(env.d);
@@ -1070,16 +1074,8 @@ export class GameApp {
         this.tacsim.ambient?.port ??
         this.tacsim.trade?.hullPort ??
         null;
-      const objRoom =
-        resolveStowageObjectiveRoom(
-          this.quests.active,
-          this.quests.trackedKey,
-          liveStowage,
-          currentPort,
-        ) ||
-        tracked?.nextRoomEntry ||
-        tracked?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-        "";
+      // Many rooms can serve the step, and only its own rings the bell.
+      const objRoom = questRoom(this.quests.active, this.quests.trackedKey, liveStowage, currentPort, null) ?? "";
       const localTarget = tracked
         ? resolveLocalStationQuestTarget(
             this.tacsim.stationPack,
@@ -2596,16 +2592,8 @@ export class GameApp {
           (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
           this.tacsim.serverStationRoomEntry;
         palettePort = inferStationPortFromRoomEntry(currentEntry) ?? palettePort;
-        const targetEntry =
-          resolveStowageObjectiveRoom(
-            this.quests.active,
-            this.quests.trackedKey,
-            liveStowage,
-            palettePort,
-          ) ||
-          tracked.nextRoomEntry ||
-          tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-          null;
+        const here = { entry: currentEntry, id: this.quests.roomId };
+        const targetEntry = questRoom(this.quests.active, this.quests.trackedKey, liveStowage, palettePort, here);
         const needsOriginExchange = needsOriginPortProcurement(
           this.quests.active,
           this.quests.trackedKey,
@@ -2702,7 +2690,7 @@ export class GameApp {
                 tone: "recover",
               });
             }
-          } else if (!tracked.canFinishNow && !tracked.turnInHere) {
+          } else if (!tracked.canFinishNow && !tracked.turnInHere && !this.quests.settling) {
             let returnDest = extractActiveDestinationPort([tracked], tracked.key);
             if (!returnDest) {
               const turnInRoom =
@@ -3538,6 +3526,8 @@ export class GameApp {
     }
     if (entry.questAction) {
       if (entry.questAction.modal) {
+        // The palette names no shop.
+        this.tacsim.wantsShop = null;
         this.tacsim.activeModal = entry.questAction.modal;
         return;
       }

@@ -394,6 +394,24 @@ fn n2_a_catch_up_after_a_clock_jump_lands_in_one_move_with_no_narration() {
     assert!(journey_of(&tw, alice).is_none());
 }
 
+/// While staff skip the clock ahead a second is an IC hour, so whoever arrives in it arrives now, and
+/// the room sees them come in.
+#[test]
+fn an_arrival_during_a_skip_is_seen() {
+    let mut tw = valley();
+    let (west_gate, east_gate) = (room(&tw, "West Gate"), room(&tw, "East Gate"));
+    let alice = player(&mut tw, "Alice", west_gate);
+    let bob = player(&mut tw, "Bob", east_gate);
+    let _ = run(&mut tw, alice, "+travel East End");
+    let mut skipping = tw.world().world_timeline().clone();
+    skipping.start_skip(T0, 7_200).expect("a skip");
+    tw.world_mut().set_world_timeline(skipping);
+    let events = tick_at(&mut tw, T0 + 1);
+    assert_eq!(loc(&tw, alice), Some(east_gate));
+    let bob_saw = seen(&tw, &events, bob);
+    assert!(bob_saw.contains("Alice"), "{bob_saw}");
+}
+
 #[test]
 fn n3_a_watcher_at_a_checkpoint_sees_the_traveler_even_in_a_catch_up() {
     let mut tw = valley();

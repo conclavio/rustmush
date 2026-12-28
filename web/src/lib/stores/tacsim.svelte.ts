@@ -45,6 +45,7 @@ import {
   type QuickActionQuestContext,
   type ShipUnitTemplate,
   type VisibleRoomActor,
+  SHOP_DESK,
 } from "../tacsim/spatial";
 import {
   buildFallbackGoodsTable,
@@ -160,8 +161,10 @@ export class TacsimPortStore {
   focusedNpc = $state<{ id: string; name: string; bio: string; isNpc: boolean } | null>(null);
   detailModal = $state<{ title: string; body: string } | null>(null);
   modalLog = $state<string[]>([]);
-  /** The trade dialog opens on the Co-op's yard, where a refit is confirmed. */
-  wantsYard = false;
+  /** What the trade dialog opens on: the Co-op's yard, where a refit is confirmed, or the works desk. */
+  wantsDesk: "yard" | "works" | null = null;
+  /** The shop that the trade dialog opens on, by its id. Null is the whole port, and undefined leaves it to the dialog. */
+  wantsShop: string | null | undefined = undefined;
   /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
   /** The run of several acts that go out one by one. */
@@ -735,7 +738,7 @@ export class TacsimPortStore {
     const append = typeof after === "number";
     // A further page goes under the ones before it. When the first one was read again meanwhile, it can leave a gap.
     if (append && after !== prevTrade.nextAfterId) return;
-    const updated = this.#withClearedVenues(this.#ofShipAboard(decodePortTradeFeed(data, this.goodsById, prevTrade, append, this.activeModal === "trade")));
+    const updated = this.#withClearedVenues(this.#ofShipAboard(decodePortTradeFeed(data, this.goodsById, prevTrade, append, this.activeModal === "trade" || this.activeModal === "npc")));
     // The first page begins at the newest listing again, so the further ones are asked for again. A page that has come
     // is not asked for with a changed first page. Those of another port go.
     if ((frame !== null && "listings" in frame) || updated.venueId !== prevTrade.venueId) this.tradePage = null;
@@ -1018,7 +1021,8 @@ export class TacsimPortStore {
     return !this.isAboardShip && (this.serverStationRoomEntry ?? "").toLowerCase() === "room.simulator_lobby";
   }
 
-  openModal(kind: TacsimModalKind): void {
+  openModal(kind: TacsimModalKind, shop?: string | null): void {
+    this.wantsShop = shop;
     this.activeModal = kind;
     this.modalLog = [];
     this.ensurePacksSynced();
@@ -1262,8 +1266,12 @@ export class TacsimPortStore {
       this.openModal("trade");
       return;
     }
-    if (action === "ui:open_yard") {
-      this.wantsYard = true;
+    if (action.startsWith(SHOP_DESK)) {
+      this.openModal("trade", action.slice(SHOP_DESK.length));
+      return;
+    }
+    if (action === "ui:open_yard" || action === "ui:open_works") {
+      this.wantsDesk = action === "ui:open_yard" ? "yard" : "works";
       this.openModal("trade");
       return;
     }

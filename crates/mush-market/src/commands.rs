@@ -68,10 +68,11 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    \x20                                 the jobs posted on this board: what \
                    each pays, any bond its taker escrows, when it is due, and the command \
                    that takes it.\n\
-                   +market/list [legal=<class>|tag=<tag>|market=<venue>] [after=<id>]\n\
+                   +market/list [legal=<class>|tag=<tag>|shop=<id>|market=<venue>] [after=<id>]\n\
                    \x20                                 what is for sale, newest first, one \
                    bounded page at a time. A filter you may not use simply shows nothing. \
-                   With no filter, where you stand in a port, you see that port's board. \
+                   With no filter, where you stand in a port, you see that port's board, \
+                   and last the shops there: shop= shows one of them. \
                    market= another port shows its daily bulletin: the best prices, how much is \
                    on offer at each, and how old they are.\n\
                    +market/show <listing>             one listing.\n\
@@ -346,6 +347,11 @@ pub(crate) fn board_page(
     }
 }
 
+/// The filter that one word of `+market/list` names, for a reader who stands where the actor does.
+pub(crate) fn list_filter(ctx: &Ctx<'_>, word: &str) -> MarketFilter {
+    MarketFilter::parse(word, gate_venue(ctx).as_ref())
+}
+
 fn list(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // The whole argument, not `lhs()`: this verb's grammar is `key=value` words and
     // `ArgShape::EqPair` splits on the first `=`, so `legal=restricted` would arrive
@@ -360,10 +366,11 @@ fn list(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         } else {
             // An unknown filter word parses to `MarketFilter::Nothing`, which matches
             // nothing — an EMPTY LIST, never a refusal (08a decision 13).
-            filter = Some(MarketFilter::parse(word));
+            filter = Some(list_filter(ctx, word));
             narrowed = format!(" {word}");
         }
     }
+    let whole_board = filter.is_none();
     let page = board_page(ctx, filter, MARKET_PAGE, after);
     let mut out = page.lines;
     // **The cursor is unconditional on the walk, never on the match** (independent
@@ -379,6 +386,11 @@ fn list(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
     // The 2026-11-24 playtest: the page ends saying how to buy, with its own numbers.
     out.extend(crate::buy::list_footer(ctx, &page.shown));
+    if whole_board && let Some(venue) = gate_venue(ctx) {
+        out.extend(
+            crate::module::venue_gate(ctx.w).and_then(|gate| gate.shops_line(ctx.w, &venue)),
+        );
+    }
     lines(ctx, out);
     Ok(())
 }
@@ -1002,8 +1014,12 @@ fn accept_signatory(ctx: &Ctx<'_>, id: QuoteId) -> Option<(String, String)> {
     let quote = store.quote(id)?;
     let listing = store.listing(quote.listing)?;
     let shop = store.vendor(listing.vendor)?.name.to_string();
-    let signatory =
-        crate::module::venue_gate(ctx.w)?.signatory(ctx.w, &quote.market, &quote.seller)?;
+    let signatory = crate::module::venue_gate(ctx.w)?.signatory(
+        ctx.w,
+        &quote.market,
+        &quote.seller,
+        &listing.catalog,
+    )?;
     Some((signatory, shop))
 }
 

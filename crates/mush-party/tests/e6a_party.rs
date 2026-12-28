@@ -1822,6 +1822,7 @@ fn a_client_asks_for_sections_by_name() {
             "can_create",
             "create_blocked_text",
             "enabled",
+            "ic_rate",
             "now_ic",
             "now_utc",
             "params",

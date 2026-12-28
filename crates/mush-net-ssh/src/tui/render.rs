@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use super::fit::{column, cut};
 use super::panels::{ARENA_MAP_FEED, ChanMsg, PanelStore, rich_plain};
+use super::place_about::Places;
 use super::port_walk::QuestExitBreadcrumb;
 use super::quests::{QuestMarker, recover_rig_command};
 use super::replay::{self, Picture};
@@ -5104,6 +5105,8 @@ pub struct ChartQuestContext<'a> {
     pub preflight_line: Option<String>,
     pub ore_stowed: Option<bool>,
     pub voyage_transit_line: Option<String>,
+    /// For a pane without room for what each port and site is: the keys that show it. The pane then has only its kind.
+    pub places_keys: Option<&'static str>,
 }
 
 /// Wave 215: Classifies practical Belt comms link regime from one-way light lag (seconds).
@@ -5449,6 +5452,16 @@ pub fn render_chart_table_rows_with_quest_context(
         let plabel = dest.port_label.to_ascii_lowercase();
         (!pid.is_empty() && low.contains(&pid)) || (!plabel.is_empty() && low.contains(&plabel))
     };
+    let routes = data["chart"]["routes"].as_array().into_iter().flatten();
+    let mut places = Places::new(routes.map(|route| {
+        let name = route["to"].as_str().unwrap_or_default();
+        let lines = [format!("The window for {name} from"), format!("{name}:")];
+        (route, name.to_owned(), lines.to_vec())
+    }));
+    let mut rest = qc
+        .places_keys
+        .map(|keys| places.only_kinds(keys))
+        .unwrap_or_default();
     let mut body_rows = 0usize;
     // The window first — the trader's question — then the sky table, which the
     // picture beside it already draws.
@@ -5463,11 +5476,12 @@ pub fn render_chart_table_rows_with_quest_context(
             continue;
         }
         rows.push(PaneRow::plain(Line::from(Span::styled(
-            head.to_owned(),
+            format!("{head}{}", std::mem::take(&mut rest)),
             system,
         ))));
         for line in list.iter().filter_map(Value::as_str) {
             body_rows += 1;
+            rows.extend(places.over(line));
             if matches_dest(line) {
                 rows.push(PaneRow::plain(Line::from(vec![
                     Span::styled("[Q] ", quest_style),
@@ -6126,7 +6140,16 @@ pub fn render_quarry_side_rows_with_quest_context(
                     .collect()
             })
             .unwrap_or_default();
-        rows.extend(line_rows(&lines));
+        let sites = frame["ground"]["sites"].as_array().into_iter().flatten();
+        let mut places = Places::new(sites.map(|site| {
+            let said = |key: &str| site[key].as_str().unwrap_or_default();
+            let name = format!("{} {}", said("letter"), said("site"));
+            (site, name.clone(), vec![name])
+        }));
+        for line in &lines {
+            rows.extend(places.over(line));
+            rows.push(PaneRow::plain(Line::from(clean(line))));
+        }
         return PaneRows { rows };
     }
     if data.is_null() {

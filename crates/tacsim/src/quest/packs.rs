@@ -85,20 +85,26 @@ mod tests {
     }
 
     #[test]
-    fn four_optional_jobs_bind_existing_givers_without_rewriting_profiles() {
+    fn three_optional_jobs_bind_existing_givers_without_rewriting_profiles() {
         let document: serde_json::Value = serde_json::from_str(JSON).unwrap();
         let entries = document["entries"].as_object().unwrap();
-        assert_eq!(entries.len(), 4);
-        for (key, npc) in [
-            ("quest.oduya_first_hull", "npc.oduya"),
-            ("quest.dov_fittings", "npc.akintola"),
-            ("quest.ma_connections", "npc.petrossian"),
-            ("quest.qureshi_first_readings", "npc.qureshi"),
+        assert_eq!(entries.len(), 3);
+        let without_the_tour = serde_json::json!({
+            "not_completed": {"quest": format!("{GUIDED_ONBOARDING_PACK}/quest.guide_06_surface_mining")}
+        });
+        for (key, npc, prerequisite) in [
+            ("quest.oduya_first_hull", "npc.oduya", &"open".into()),
+            ("quest.ma_connections", "npc.petrossian", &"open".into()),
+            (
+                "quest.qureshi_first_readings",
+                "npc.qureshi",
+                &without_the_tour,
+            ),
         ] {
             let def = &entries[key]["def"];
             assert_eq!(def["npc"], npc);
             assert_eq!(def["npc_pack"], "neighborhood.ceres_freeport");
-            assert_eq!(def["prerequisite"], "open");
+            assert_eq!(&def["prerequisite"], prerequisite);
             assert!(def.get("profile").is_none());
         }
         let meet = &entries["quest.ma_connections"]["def"]["checkpoints"][0]["objective"];
@@ -158,9 +164,9 @@ mod tests {
     }
 
     #[test]
-    fn leilas_choice_extends_the_existing_person_after_the_exact_first_quest() {
+    fn leilas_followup_extends_the_existing_person_after_the_exact_first_quest() {
         let pack = mush_content::load_pack(LEILA_JSON).unwrap();
-        assert_eq!(pack.entries().len(), 2);
+        assert_eq!(pack.entries().len(), 1);
         assert!(
             pack.entries()
                 .values()
@@ -172,30 +178,30 @@ mod tests {
                 .iter()
                 .any(|dependency| dependency.id.as_str() == "tacsim.passengers.stickney")
         );
-        for (entry, path, room) in [
-            ("quest.leila_trade", "trade", "room.c08_chandlery"),
-            ("quest.leila_survey", "survey", "room.c07_exchange"),
-        ] {
-            let value = pack
-                .entry(&CanonicalId::new(entry).unwrap())
-                .unwrap()
-                .def_value();
-            assert_eq!(value["npc_pack"], "tacsim.passengers.stickney");
-            assert_eq!(value["npc"], "npc.leila_mensah_kovacs");
-            assert_eq!(
-                value["prerequisite"]["completed"]["quest"],
-                "tacsim.passengers.stickney/quest.leila_second_reading"
-            );
-            assert_eq!(value["choice"]["group"], "tacsim.leila_next_work");
-            assert_eq!(value["choice"]["path"], path);
+        let value = pack
+            .entry(&CanonicalId::new("quest.leila_survey").unwrap())
+            .unwrap()
+            .def_value();
+        assert_eq!(value["npc_pack"], "tacsim.passengers.stickney");
+        assert_eq!(value["npc"], "npc.leila_mensah_kovacs");
+        assert_eq!(
+            value["prerequisite"]["completed"]["quest"],
+            "tacsim.passengers.stickney/quest.leila_second_reading"
+        );
+        assert!(value.get("choice").is_none());
+        for words in ["fittings", "alternative", "either", "Neither"] {
             assert!(
-                value["checkpoints"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|checkpoint| checkpoint["room_entry"] == room)
+                !value["introduction"].to_string().contains(words),
+                "{words}"
             );
         }
+        assert!(
+            value["checkpoints"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|checkpoint| checkpoint["room_entry"] == "room.c07_exchange")
+        );
     }
 
     #[test]
@@ -272,8 +278,11 @@ mod tests {
             .def_value();
         assert_eq!(def["npc"], "npc.qureshi");
         assert_eq!(
-            def["prerequisite"]["completed"]["quest"],
-            "tacsim.quests.first_steps/quest.qureshi_first_readings"
+            def["prerequisite"]["any_of"]["quests"],
+            serde_json::json!([
+                "tacsim.quests.first_steps/quest.qureshi_first_readings",
+                format!("{GUIDED_ONBOARDING_PACK}/quest.guide_06_surface_mining"),
+            ])
         );
         assert!(def.get("choice").is_none());
         let checkpoints = def["checkpoints"].as_array().unwrap();
@@ -291,7 +300,7 @@ mod tests {
         assert_eq!(packs.len(), 1);
         let pack = &packs[0];
         assert_eq!(pack.manifest().id().as_str(), GUIDED_ONBOARDING_PACK);
-        assert_eq!(pack.entries().len(), 9);
+        assert_eq!(pack.entries().len(), 10);
         let maren = pack
             .entry(&CanonicalId::new("npc.maren_halvorsen").unwrap())
             .unwrap();
@@ -329,6 +338,14 @@ mod tests {
                 );
             }
         }
+        // And one job after it, which is no step of the tour.
+        let dov = quest("quest.dov_milling");
+        assert_eq!(dov["npc"], "npc.akintola");
+        assert!(dov.get("category").is_none());
+        assert_eq!(
+            dov["prerequisite"]["completed"]["quest"],
+            format!("{GUIDED_ONBOARDING_PACK}/{}", expected_chain[7])
+        );
     }
 
     fn quest(id: &str) -> serde_json::Value {
@@ -382,6 +399,67 @@ mod tests {
                 assert!(!step.contains(good), "{good}: {step}");
             }
         }
+    }
+
+    /// **A step says at which shop, and with whom, its good is bought or sold.** The words are those of
+    /// `content/market/shops.json` and of the cast, so neither can change alone.
+    #[test]
+    fn a_step_names_the_shop_of_its_good_and_the_keeper() {
+        use crate::port::shops::{SHOPS_JSON, ShopTable};
+
+        let table = ShopTable::load("shops", SHOPS_JSON).unwrap();
+        let casts = [
+            include_str!("../../content/cast/ceres_freeport.json"),
+            include_str!("../../content/cast/stickney_yards.json"),
+        ]
+        .map(|cast| mush_content::load_pack(cast).unwrap());
+        for (step, checkpoint, venue, good) in [
+            ("quest.guide_08_preflight", 2, "ceres", "provisions"),
+            ("quest.guide_08_preflight", 3, "ceres", "propellant"),
+            ("quest.guide_07_sell_mined_ore", 0, "ceres", "carbon_ore"),
+            ("quest.guide_07_sell_mined_ore", 0, "ceres", "metal_ore"),
+            ("quest.guide_07_sell_mined_ore", 0, "ceres", "ice_ore"),
+            ("quest.guide_02_provisions_fuel", 0, "ceres", "provisions"),
+            ("quest.guide_02_provisions_fuel", 1, "ceres", "propellant"),
+            ("quest.guide_03_metals_delivery", 0, "ceres", "metals"),
+            ("quest.guide_03_metals_delivery", 1, "stickney", "metals"),
+            (
+                "quest.guide_04_return_haul",
+                0,
+                "stickney",
+                "industrial_parts",
+            ),
+            ("quest.guide_04_return_haul", 0, "ceres", "industrial_parts"),
+            ("quest.dov_milling", 2, "ceres", "structural_alloys"),
+        ] {
+            let def = quest(step);
+            let told = def["checkpoints"][checkpoint]["instructions"]
+                .as_str()
+                .unwrap();
+            let shop = table.at(venue).iter().find(|shop| shop.takes(good));
+            let shop = shop.unwrap();
+            let keeper = casts.iter().find_map(|cast| cast.entry(&shop.keeper));
+            let keeper = keeper.unwrap().def_value();
+            let keeper = keeper["name"].as_str().unwrap();
+            let first = keeper.split(' ').next().unwrap();
+            for words in [shop.name.as_str(), first] {
+                assert!(told.contains(words), "{step} {good}: {words}: {told}");
+            }
+        }
+        for step in [
+            "quest.guide_08_preflight",
+            "quest.guide_02_provisions_fuel",
+            "quest.guide_03_metals_delivery",
+            "quest.guide_04_return_haul",
+            "quest.dov_milling",
+        ] {
+            assert!(quest(step).to_string().contains("WHOLE PORT"), "{step}");
+        }
+        assert!(
+            quest("quest.guide_07_sell_mined_ore")
+                .to_string()
+                .contains("SELL ALL, in either shop, sells all three ores at once.")
+        );
     }
 
     /// **Purchases and sales add up**, and the text of a step says nothing else.

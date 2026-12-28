@@ -44,6 +44,7 @@ mod marks;
 mod offers;
 mod overlays;
 pub(crate) mod people;
+mod quest_way;
 mod voyage;
 
 use super::action_bar::{
@@ -74,8 +75,8 @@ use super::port_walk::{
 use super::quests::{
     ActiveQuest, LEASE_COMMAND, LICENSE_COMMAND, MARKS_FEED, MINING_SITES, QUESTS_FEED,
     QuestMarker, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState,
-    QuestTab, QuestsSnapshot, guided_step_badge, hold_readiness_style, is_guided_quest,
-    parse_frame as parse_quests_frame, port_label, render_quest_overlay_full,
+    QuestTab, QuestsSnapshot, WORKS_COMMAND, guided_step_badge, hold_readiness_style,
+    is_guided_quest, parse_frame as parse_quests_frame, port_label, render_quest_overlay_full,
     render_quest_sheet_lines_full, render_quest_tracker_lines_full,
 };
 use super::render::{
@@ -2765,7 +2766,7 @@ impl TuiApp {
 
     /// The bars of the rigs run on by themselves: each second while there is one, they are drawn anew.
     fn follow_rigs(&mut self, now: i64) -> bool {
-        !self.quests_snap.ship.at_work().is_empty()
+        (!self.quests_snap.ship.at_work().is_empty() || self.works_run_on())
             && std::mem::replace(&mut self.rigs_drawn, now) != now
     }
 
@@ -2795,6 +2796,7 @@ impl TuiApp {
             self.port_feeds
                 .show("Drawer", self.port_walk.drawer_shows());
             self.port_feeds.show("Quest", self.port_walk.quest_shows());
+            self.port_feeds.show("Works", self.works_shows());
             self.port_feeds
                 .show("Voyage", self.port_walk.voyage_shows());
             let ports = self.passage_ports();
@@ -2823,7 +2825,10 @@ impl TuiApp {
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
-        let counts = self.follow_voyage(now)
+        let sold = self.port_walk.follow_hold_sale(&mut self.port_feeds, now);
+        self.say_trade_deltas();
+        let counts = sold
+            | self.follow_voyage(now)
             | self.follow_legs(utc)
             | self.follow_match_clock(utc)
             | self.follow_rigs(utc);
@@ -2881,6 +2886,12 @@ impl TuiApp {
     fn forget_port_feeds(&mut self) {
         self.port_feeds.clear();
         self.port_walk.forget_port_trade();
+    }
+
+    fn say_trade_deltas(&mut self) {
+        for delta_msg in self.port_walk.drain_trade_deltas() {
+            self.push_local_line(&format!("[Trade] {delta_msg}"));
+        }
     }
 
     /// After an act in the drawer, and where the player stands somewhere else.
@@ -3098,7 +3109,7 @@ impl TuiApp {
                             self.push_local_line(&notice);
                             self.sounds.play("power_online", Instant::now());
                         } else if let Some((local_room, is_boarding)) =
-                            self.port_walk.resolved_station_quest_target()
+                            self.arrives_on_the_way(stowage.as_ref())
                             && atlas_entry.eq_ignore_ascii_case(&local_room)
                         {
                             let notice = if is_boarding {
@@ -3247,9 +3258,7 @@ impl TuiApp {
                             self.quests_snap.observe_ship(|it| it.move_to(at));
                             queries.extend(self.pad_map_ask(false));
                         }
-                        for delta_msg in self.port_walk.drain_trade_deltas() {
-                            self.push_local_line(&format!("[Trade] {delta_msg}"));
-                        }
+                        self.say_trade_deltas();
                         self.sync_port_walk_quest_state();
                         let stowage = self.port_walk.quest_stowage_telemetry();
                         let milestones = self
@@ -3636,6 +3645,8 @@ impl TuiApp {
                 self.workshop.reset();
                 self.market.reset();
                 self.port_feeds.connected();
+                self.port_walk
+                    .stop_hold_sale("The connection to the game was lost.");
                 self.offers.connected();
                 self.quest_milestones.reset();
                 self.manifest.panels.clone_from(panels);
@@ -4457,7 +4468,7 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd),
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd, r),
                 QuestOverlayAction::Submit(cmd) => {
                     // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
@@ -4600,7 +4611,9 @@ impl TuiApp {
         }
         let opens = out.open_list.is_some() || out.open_treasury || out.open_jobs.is_some();
         let room = opens && self.room_for_a_desk();
-        if let Some((tab, good)) = out.open_list.filter(|_| room) {
+        if let Some((ExchangeTab::Works, _)) = out.open_list {
+            self.open_works(r);
+        } else if let Some((tab, good)) = out.open_list.filter(|_| room) {
             let row = good.map(|good| exchange_desk::row_of_good(&good));
             let out = self.exchange_desk.open_on_row(tab, row);
             self.desk_outcome(out, r);
@@ -4709,7 +4722,7 @@ impl TuiApp {
                 stowage.as_ref(),
             ) {
                 QuestOverlayAction::None | QuestOverlayAction::Close => {}
-                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd),
+                QuestOverlayAction::Prefill(cmd) => self.prefill_from_quests(&cmd, r),
                 QuestOverlayAction::Submit(cmd) => {
                     // The dialog has asked for what ends a quest.
                     r.push_submit(cmd);
@@ -5157,7 +5170,8 @@ impl TuiApp {
     /// `Rig 1: Mining, 1:10.`
     fn rig_busy(&self, line: &str) -> Option<String> {
         let (slot, doing) = self.quests_snap.ship.busy_for(line)?;
-        let words = doing.busy_words(self.game_clock.at(self.now()));
+        let clock = &self.game_clock;
+        let words = doing.busy_words(clock.at(self.now()), clock.rate());
         Some(format!("Rig {slot}: {words}."))
     }
 
@@ -6359,8 +6373,11 @@ impl TuiApp {
         self.line.set(text);
     }
 
-    /// Puts the next command of a quest in the box, or says what its rig does instead.
-    fn prefill_from_quests(&mut self, cmd: &str) {
+    /// Puts the next command of a quest in the box, or says what its rig does instead. The works have a desk for it.
+    fn prefill_from_quests(&mut self, cmd: &str, r: &mut InputResult) {
+        if cmd == WORKS_COMMAND {
+            return self.open_works(r);
+        }
         if let Some(why) = self.rig_busy(cmd) {
             self.push_local_line(&why);
             return;
@@ -6683,13 +6700,8 @@ impl TuiApp {
             .observe_quest_guidance(trade_needs.first().cloned(), dest_port);
         self.port_walk.observe_quest_trade_needs(trade_needs);
         let stowage = self.port_walk.quest_stowage_telemetry();
-        self.port_walk.observe_quest_objective_room(
-            self.quests_snap.active_objective_room_with_stowage(
-                tracked,
-                stowage.as_ref(),
-                self.port_walk.current_port_slug(),
-            ),
-        );
+        self.port_walk
+            .observe_quest_objective_room(self.quest_room(tracked, stowage.as_ref()));
         self.port_walk.observe_quest_ship_target(
             self.quests_snap
                 .active_ship_target_compartment_for_location_with_stowage(
@@ -6708,7 +6720,7 @@ impl TuiApp {
             .as_ref()
             .and_then(|s| s.active.first())
             .and_then(QuestsSnapshot::suggested_action_for)
-            .filter(|act| [LICENSE_COMMAND, LEASE_COMMAND].contains(&act.command.as_str()));
+            .filter(|act| self.does_from_the_walk(act));
         self.port_walk.observe_quest_fit_out(fit_out);
         self.port_walk.observe_rig_out(
             self.quests_snap.rig_to_recover(),
@@ -8460,7 +8472,7 @@ impl TuiApp {
                     && spec.id == PaneId("tables")
                     && let Some(data) = self.panels.get(feed)
                 {
-                    return self.render_chart_table_rows_with_context(data, &ctx);
+                    return self.render_chart_table_rows_with_context(data, &ctx, None);
                 }
                 match self.panels.get(feed) {
                     Some(data) => render(data, &ctx),
@@ -9741,6 +9753,12 @@ impl TuiApp {
                             pane: Some((w, h)),
                             ..ctx
                         },
+                        // This panel cuts its lines and does not scroll. At the helm Ctrl+G goes back to the room.
+                        Some(if self.active == CHART_SCREEN {
+                            "Ctrl+G"
+                        } else {
+                            "Ctrl+G, then Alt+c"
+                        }),
                     )
                 },
                 &comms,
@@ -9979,7 +9997,12 @@ impl TuiApp {
 
     /// Shared quest + underway transit-bar chart table renderer used by both
     /// text Screen `c` and Kitty `PictureKind::Chart`.
-    fn render_chart_table_rows_with_context(&self, data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
+    fn render_chart_table_rows_with_context(
+        &self,
+        data: &Value,
+        ctx: &RenderCtx<'_>,
+        places_keys: Option<&'static str>,
+    ) -> PaneRows {
         let tracked = self.quests_overlay.tracked_key.as_deref();
         let tracked_q = self.quests_snap.ordered_active(tracked).into_iter().next();
         let cur_port = data
@@ -10079,6 +10102,7 @@ impl TuiApp {
                 preflight_line,
                 ore_stowed,
                 voyage_transit_line,
+                places_keys,
             },
         )
     }
@@ -10581,7 +10605,15 @@ impl TuiApp {
         let [rest, bars] =
             Layout::vertical([Constraint::Min(0), Constraint::Length(rows)]).areas(area);
         let color = !matches!(self.caps.color, mush_proto::ColorDepth::None);
-        rig_doing::draw(frame, bars, &rigs, self.game_clock.at(self.now()), color);
+        let clock = &self.game_clock;
+        rig_doing::draw(
+            frame,
+            bars,
+            &rigs,
+            clock.at(self.now()),
+            clock.rate(),
+            color,
+        );
         rest
     }
 
@@ -10658,15 +10690,17 @@ impl TuiApp {
             let areas = Layout::vertical(shares).split(column);
             let mut mins: Vec<u16> = in_slot.iter().map(|p| p.min_h + 2).collect();
             // The WHO pane takes from its neighbors the rows that the first two lines of the quest
-            // rail need, the next step and the title, under two people, a rule and the frame.
+            // rail need, the next step and the title, and what else is done, under two people, a rule
+            // and the frame.
             let spare = column.height.saturating_sub(mins.iter().sum());
             for (spec, min) in in_slot.iter().zip(&mut mins) {
                 if matches!(spec.content, PaneContent::Who) {
                     let width = usize::from(column.width.saturating_sub(2));
-                    let head: usize = self
-                        .quest_rail_lines()
+                    let lines = self.quest_rail_lines();
+                    let is_done = |line: &&Line<'_>| line.to_string().starts_with("[?] ");
+                    let head: usize = lines
                         .iter()
-                        .take(2)
+                        .take(2 + lines.iter().filter(is_done).count())
                         .map(|line| wrap_spans_count(&line.spans, width))
                         .sum();
                     let want = u16::try_from(head + 5).unwrap_or(u16::MAX);
@@ -10703,11 +10737,15 @@ impl TuiApp {
             stowage.as_ref(),
             cur_port,
         );
+        let next = lines
+            .iter()
+            .position(|line| line.to_string().starts_with("Next: "));
+        if let Some((words, line)) = self.works_line().zip(next.and_then(|at| lines.get_mut(at))) {
+            line.spans.truncate(1);
+            line.push_span(words);
+        }
         // What stands in the way of the next step comes right behind it.
         if let Some(words) = self.port_walk.quest_in_the_way() {
-            let next = lines
-                .iter()
-                .position(|line| line.to_string().starts_with("Next: "));
             let bold = Style::new().add_modifier(Modifier::BOLD);
             let words = Line::styled(words, bold.fg(Color::LightYellow));
             lines.insert(next.map_or(0, |at| at + 1), words);
@@ -11278,6 +11316,7 @@ mod tests {
     mod offer_bar;
     mod pad;
     mod picture_clicks;
+    mod quest_way;
     mod recover_rig;
     mod rig_bars;
     mod sticky_prefill;
@@ -16576,7 +16615,8 @@ mod tests {
         let start = Instant::now();
         let _ = app.port_feeds_tick(start);
         let (asked, _) = app.port_feeds_tick(start + super::super::port_feeds::GATHER);
-        let sections = serde_json::json!({ "sections": ["ship", "berth", "simulator"] });
+        let sections =
+            serde_json::json!({ "sections": ["ship", "berth", "simulator", "listings"] });
         assert_eq!((asked.len(), &asked[0].params), (1, &sections));
 
         let kitty_cutaway = app.pixel_paint();

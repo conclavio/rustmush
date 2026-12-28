@@ -1887,7 +1887,8 @@ fn step(ctx: &mut Ctx<'_>, id: JourneyId, now: &ClockStamp) -> Step {
     if due > now.at {
         return Step::Skipped;
     }
-    let live = now.at.saturating_sub(due) <= LIVE_GRACE_S.saturating_mul(i64::from(rate_of(ctx.w)));
+    let live =
+        now.at.saturating_sub(due) <= LIVE_GRACE_S.saturating_mul(ctx.w.world_timeline().pace());
     let mut advanced = journey;
     advanced.cursor = advanced.cursor.saturating_add(1);
     advanced.advanced_at = now.clone();

@@ -1,6 +1,7 @@
 // Doc 48 (`EX.1`–`EX.8`, `PL.1`–`PL.9`) Economy, 24-Week Price History, Open Jobs,
 // Shipyards, Works, Bay & Parts Market helpers for the Web Corridor Port UI.
 
+import { icRate } from "./icRate.svelte";
 import { buildStationCommand } from "./quartersAndRelay";
 import {
   bestPostedAsk,
@@ -10487,9 +10488,8 @@ export function buildGroundMunitionsRefitAdvisor(
   };
 }
 
-/** How long a Co-op ship may lie at a berth before the charter ends. An IC day is a real hour (24:1). */
+/** How long a Co-op ship may lie at a berth before the charter ends. */
 const COOP_DORMANCY_REAL_DAYS = COOP.dormancy_real_days;
-const COOP_DORMANCY_IC_DAYS = COOP_DORMANCY_REAL_DAYS * 24;
 const COOP_FORFEIT_WARN_MINOR = 50_000; // 500.00cr
 
 export interface CoopReleaseGateRow {
@@ -10590,30 +10590,31 @@ export function buildCoopDormancyAndReleaseGuard(
 
   let status: CoopDormancyAndReleaseGuardPlan["status"] = "release_ready_low_forfeit";
   let statusLabel = "Release Ready · Low Forfeit";
-  let advisoryNote = `Co-op charter recalls after ${COOP_DORMANCY_REAL_DAYS} real days (${COOP_DORMANCY_IC_DAYS} IC days) without a departure (your stake stays yours, but ${propellantTonnesAboard}t fuel + ${provisionsDaysAboard}d stores = ${formatMinorCreditsCompact(forfeitValueMinor)} stay aboard). All Ceres return gates are clear.`;
+  const dormancyIcDays = COOP_DORMANCY_REAL_DAYS * icRate();
+  let advisoryNote = `Co-op charter recalls after ${COOP_DORMANCY_REAL_DAYS} real days (${dormancyIcDays} IC days) without a departure (your stake stays yours, but ${propellantTonnesAboard}t fuel + ${provisionsDaysAboard}d stores = ${formatMinorCreditsCompact(forfeitValueMinor)} stay aboard). All Ceres return gates are clear.`;
 
   if (charterStatus === "bought_out") {
     status = "graduated_or_owned";
     statusLabel = "Graduated · Dormancy Immune";
-    advisoryNote = `Charter bought out — hull title is yours and exempt from the ${COOP_DORMANCY_REAL_DAYS} real-day (${COOP_DORMANCY_IC_DAYS} IC-day) Co-op dormancy recall clock.`;
+    advisoryNote = `Charter bought out — hull title is yours and exempt from the ${COOP_DORMANCY_REAL_DAYS} real-day (${dormancyIcDays} IC-day) Co-op dormancy recall clock.`;
   } else if (coop?.noCharter || charterStatus === "ended") {
     status = "no_active_charter";
     statusLabel = "No Active Charter";
-    advisoryNote = `No live First Captain charter detected. Co-op charters recall after ${COOP_DORMANCY_REAL_DAYS} real days (${COOP_DORMANCY_IC_DAYS} IC days) without departure; stake stays yours while fuel & stores stay with the hull.`;
+    advisoryNote = `No live First Captain charter detected. Co-op charters recall after ${COOP_DORMANCY_REAL_DAYS} real days (${dormancyIcDays} IC days) without departure; stake stays yours while fuel & stores stay with the hull.`;
   } else if (blockerCount > 0) {
     status = "release_blocked";
     statusLabel = `${blockerCount} Release Gate(s) Open`;
     const blockedLabels = gates.filter((g) => !g.passed).map((g) => g.label).join(", ");
-    advisoryNote = `Charter recall/release clock is ${COOP_DORMANCY_REAL_DAYS} real days (${COOP_DORMANCY_IC_DAYS} IC days) without departure; ${blockerCount} return gate(s) open (${blockedLabels}). Onboard fuel (${propellantTonnesAboard}t) + stores (${provisionsDaysAboard}d) worth ${formatMinorCreditsCompact(forfeitValueMinor)} would stay with the hull.`;
+    advisoryNote = `Charter recall/release clock is ${COOP_DORMANCY_REAL_DAYS} real days (${dormancyIcDays} IC days) without departure; ${blockerCount} return gate(s) open (${blockedLabels}). Onboard fuel (${propellantTonnesAboard}t) + stores (${provisionsDaysAboard}d) worth ${formatMinorCreditsCompact(forfeitValueMinor)} would stay with the hull.`;
   } else if (forfeitValueMinor >= COOP_FORFEIT_WARN_MINOR) {
     status = "high_forfeit_exposure";
     statusLabel = `Forfeit Risk ${formatMinorCreditsCompact(forfeitValueMinor)}`;
-    advisoryNote = `Docked at Ceres with empty hold, but ${propellantTonnesAboard}t fuel + ${provisionsDaysAboard}d stores (${formatMinorCreditsCompact(forfeitValueMinor)}) are forfeit inside the hull on +coop/release or ${COOP_DORMANCY_REAL_DAYS}d (${COOP_DORMANCY_IC_DAYS} IC-day) dormancy recall — burn down or depart first!`;
+    advisoryNote = `Docked at Ceres with empty hold, but ${propellantTonnesAboard}t fuel + ${provisionsDaysAboard}d stores (${formatMinorCreditsCompact(forfeitValueMinor)}) are forfeit inside the hull on +coop/release or ${COOP_DORMANCY_REAL_DAYS}d (${dormancyIcDays} IC-day) dormancy recall — burn down or depart first!`;
   }
 
   return {
     dormancyRealDays: COOP_DORMANCY_REAL_DAYS,
-    dormancyIcDays: COOP_DORMANCY_IC_DAYS,
+    dormancyIcDays,
     charterStatus,
     isAtCeres,
     nonConsumableCargoUnits,

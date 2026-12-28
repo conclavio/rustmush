@@ -369,14 +369,18 @@ cockpit picture are in `help cockpit`, and those of a ship's bridge in `help spa
                          hold or the locker.
   i, a                   Your own goods, or the arbitrage list; again to go
                          back.
-  v, c                   Another kind of goods on the board, or among your
-                         own. When the hold is ready for the refit of your
-                         quest, c on the board opens the Co-op tab.
+  v, c                   Another kind of goods on the board. On your own
+                         goods, c does that and v sells every lot that has
+                         a bid here: the first press lists the lots and the
+                         total, the second sells. When the hold is ready for
+                         the refit of your quest, c on the board opens the
+                         Co-op tab.
   [ ]                    Less or more.
   m                      As much as fits.
   b, s, Enter            Buy, sell, or what the row does.
   u                      Fill the tank and the stores.
-  o                      Open a locker, on your own goods.
+  o                      On the board, this shop or the whole port. On your
+                         own goods, open a locker.
   p, >                   The next page of the board.
   e                      The Exchange desk.
   r                      Ask again.

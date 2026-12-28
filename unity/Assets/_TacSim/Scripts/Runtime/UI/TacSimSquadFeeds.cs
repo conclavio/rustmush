@@ -475,7 +475,7 @@ namespace TacSim.UI
             {
                 double ends = row.Long("term_ends_ic");
                 if (row.Long("terms_due") > 0) ends += row.Long("terms_due") * (ends - row.Long("leased_at_ic")) / row.Long("terms_paid");
-                return (ends - rigs.Frame.Long("now_ic")) / TacSimVoidOffer.IcRate;
+                return (ends - rigs.Frame.Long("now_ic")) / TacSimIcRate.Now;
             }));
 
         /// <summary>What a return comes to, or null when the server did not say all of it. Plain text.</summary>

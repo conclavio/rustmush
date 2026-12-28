@@ -82,8 +82,9 @@ const text = () => document.body.textContent!.replace(/\s+/g, " ");
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 const pages = () => server.asked.filter(({ feed, params }) => feed === "port.trade" && "after" in params).map(({ params }) => params["after"]);
 
-async function open(kind: "trade" | "inventory") {
-  server.app.tacsim.openModal(kind);
+/** With `null` it opens on the whole port, and else on the shop with the quest's good. */
+async function open(kind: "trade" | "inventory", shop?: null) {
+  server.app.tacsim.openModal(kind, shop);
   render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.press(cmd) } });
   await pass(6);
 }
@@ -106,7 +107,7 @@ it("reads no more than a hundred by itself, and says that there are more", async
   server.behind = Array.from({ length: 150 }, (_, i) => ({ ...server.behind[1]!, id: i + 1 }));
   trade()["next_after"] = 151;
   for (const listing of trade()["listings"] as Json[]) listing["id"] = (listing["id"] as number) + 100;
-  await open("trade");
+  await open("trade", null);
   const count = () => server.app.tacsim.trade.asks.length + server.app.tacsim.trade.bids.length;
   const read = count();
   expect(read).toBe((trade()["listings"] as Json[]).length + 80);
@@ -269,7 +270,7 @@ async function type(words: string) {
 }
 
 it("says what a filter hides, and shows it again with one press", async () => {
-  await open("trade");
+  await open("trade", null);
   const rows = () => document.querySelectorAll(".lrow").length;
   const all = rows();
   expect(hidden()).toBeUndefined();

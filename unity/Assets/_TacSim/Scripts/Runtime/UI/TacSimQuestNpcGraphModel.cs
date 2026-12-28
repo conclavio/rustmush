@@ -135,44 +135,42 @@ namespace TacSim.UI
             for (int i = 0; i < quests.Count; i++)
             {
                 var q = quests[i];
-                if (!string.Equals(q.PrerequisiteKind, "completed", StringComparison.Ordinal))
-                    continue;
-                string raw = (q.PrerequisiteQuest ?? string.Empty).Trim();
-                if (string.IsNullOrEmpty(raw)) continue;
-
-                bool crossPack = false;
-                string target = raw;
-                int slash = raw.IndexOf('/');
-                if (slash >= 0)
+                foreach (string raw in q.OpensAfter)
                 {
-                    string p = raw.Substring(0, slash);
-                    string e = raw.Substring(slash + 1);
-                    if (string.Equals(p, packId, StringComparison.Ordinal) && !string.IsNullOrEmpty(e))
-                        target = e;
+                    bool crossPack = false;
+                    string target = raw;
+                    int slash = raw.IndexOf('/');
+                    if (slash >= 0)
+                    {
+                        string p = raw.Substring(0, slash);
+                        string e = raw.Substring(slash + 1);
+                        if (string.Equals(p, packId, StringComparison.Ordinal) && !string.IsNullOrEmpty(e))
+                            target = e;
+                        else
+                            crossPack = true;
+                    }
                     else
-                        crossPack = true;
-                }
-                else
-                {
-                    result.Warnings.Add($"Unqualified bare prerequisite (must use pack_id/entry_id): {q.EntryId} -> {raw}");
-                }
+                    {
+                        result.Warnings.Add($"Unqualified bare prerequisite (must use pack_id/entry_id): {q.EntryId} -> {raw}");
+                    }
 
-                if (crossPack)
-                {
-                    if (!externalIds.Contains(target)) externalIds.Add(target);
-                    parentOf[q.EntryId] = target;
-                    result.Edges.Add(new StudioQuestDagEdge { From = target, To = q.EntryId, CrossPack = true });
-                }
-                else if (!localIds.Contains(target))
-                {
-                    string msg = q.EntryId + " -> " + target;
-                    result.DanglingPrereqs.Add(msg);
-                    result.Warnings.Add("Missing intra-pack prerequisite: " + msg);
-                }
-                else
-                {
-                    parentOf[q.EntryId] = target;
-                    result.Edges.Add(new StudioQuestDagEdge { From = target, To = q.EntryId, CrossPack = false });
+                    if (crossPack)
+                    {
+                        if (!externalIds.Contains(target)) externalIds.Add(target);
+                        parentOf[q.EntryId] = target;
+                        result.Edges.Add(new StudioQuestDagEdge { From = target, To = q.EntryId, CrossPack = true });
+                    }
+                    else if (!localIds.Contains(target))
+                    {
+                        string msg = q.EntryId + " -> " + target;
+                        result.DanglingPrereqs.Add(msg);
+                        result.Warnings.Add("Missing intra-pack prerequisite: " + msg);
+                    }
+                    else
+                    {
+                        parentOf[q.EntryId] = target;
+                        result.Edges.Add(new StudioQuestDagEdge { From = target, To = q.EntryId, CrossPack = false });
+                    }
                 }
             }
 

@@ -13,6 +13,8 @@ namespace TacSim.World
         public string Venue = string.Empty;
         public string Name = string.Empty;
         public bool IsSite;
+        /// <summary>What the place is, or null.</summary>
+        public TacSimPlaceAbout About;
         public readonly List<(string Id, string Label)> Via = new List<(string, string)>();
     }
 
@@ -109,7 +111,7 @@ namespace TacSim.World
         public string LeavingWords(DateTime nowUtc, bool hasHour, bool atOnce)
         {
             if (ToName.Length == 0 || Time.Length == 0) return string.Empty;
-            var there = nowUtc.AddSeconds(IcSecs.Value / (double)TacSim.UI.TacSimVoidOffer.IcRate);
+            var there = nowUtc.AddSeconds(IcSecs.Value / TacSimIcRate.Now);
             int days = (there.Date - nowUtc.Date).Days;
             string day = days <= 0 ? "today" : days == 1 ? "tomorrow" : $"in {days} days";
             var takes = new List<string>();
@@ -187,7 +189,7 @@ namespace TacSim.World
             var rows = frame["destinations"].AsArray();
             return rows?.ConvertAll(row =>
             {
-                var port = new TacSimDestination { Venue = row.Str("venue") ?? string.Empty, Name = row.Str("port_name") ?? "unknown", IsSite = row.Bool("is_site") };
+                var port = new TacSimDestination { Venue = row.Str("venue") ?? string.Empty, Name = row.Str("port_name") ?? "unknown", IsSite = row.Bool("is_site"), About = TacSimPlaceAbout.Of(row) };
                 foreach (var way in row["via_options"].AsArray() ?? new List<JsonNode>())
                     port.Via.Add((way.Str("via") ?? string.Empty, way.Str("via_label") ?? "unknown"));
                 return port;

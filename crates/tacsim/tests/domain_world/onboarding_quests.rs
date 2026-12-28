@@ -2,8 +2,12 @@
 use super::*;
 use serde_json::{Value, json};
 
+/// Who gives the quest with the entry `role`.
 pub(super) fn giver(tw: &TestWorld, role: &str) -> ObjId {
-    let source = format!("tacsim.quests.first_steps/{role}");
+    let named = |def: &Value| {
+        let entry = def["key"].as_str().and_then(|key| key.split_once('/'));
+        entry.is_some_and(|(_, entry)| entry == role)
+    };
     tw.world()
         .iter()
         .find(|o| {
@@ -11,11 +15,7 @@ pub(super) fn giver(tw: &TestWorld, role: &str) -> ObjId {
                 .get("quest:definition")
                 .and_then(|a| a.as_json())
                 .is_some_and(|v| {
-                    v["key"].as_str() == Some(source.as_str())
-                        || v.as_array().is_some_and(|defs| {
-                            defs.iter()
-                                .any(|def| def["key"].as_str() == Some(source.as_str()))
-                        })
+                    named(v) || v.as_array().is_some_and(|defs| defs.iter().any(named))
                 })
         })
         .expect("authored quest giver")
@@ -95,13 +95,12 @@ fn relationship(tw: &TestWorld, npc: ObjId, actor: ObjId) -> (i16, i16) {
 }
 
 #[test]
-fn four_opportunities_are_independent_and_acceptance_grants_no_gameplay_prerequisites() {
+fn three_opportunities_are_independent_and_acceptance_grants_no_gameplay_prerequisites() {
     let mut rig = stocked();
     let actor = pilot(&mut rig, "Independent", 801);
     for role in [
         "quest.qureshi_first_readings",
         "quest.ma_connections",
-        "quest.dov_fittings",
         "quest.oduya_first_hull",
     ] {
         let npc = giver(&rig.tw, role);
@@ -115,7 +114,6 @@ fn four_opportunities_are_independent_and_acceptance_grants_no_gameplay_prerequi
     let (journal, _) = command(&mut rig, actor, "+quest");
     for role in [
         "quest.oduya_first_hull",
-        "quest.dov_fittings",
         "quest.ma_connections",
         "quest.qureshi_first_readings",
     ] {

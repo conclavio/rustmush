@@ -513,6 +513,9 @@ export function computeInterFloorStairPlacement(
   };
 }
 
+/** What the desk of a shop does, with the id of the shop behind it. */
+export const SHOP_DESK = "ui:open_shop:";
+
 export interface StationDeskSpec {
   deskKey: string;
   title: string;
@@ -2742,6 +2745,8 @@ export interface QuickActionQuestContext {
   /** The next step is the prospecting license, or the lease of a rig. */
   wantsLicense?: boolean;
   wantsRig?: boolean;
+  /** The next step is an order at the works of this port. */
+  wantsWorks?: boolean;
   needsOriginRestock?: boolean;
   dockedAtStationPort?: boolean;
   stepAshoreReason?: DockedStepAshoreReason | null;
@@ -3210,6 +3215,9 @@ export function contextualQuickActions(
       ];
     }
     return [
+      ...(questCtx?.wantsWorks
+        ? [{ label: "[Q] Open the Works", action: "ui:open_works", accent: true, tone: "quest" as const }]
+        : []),
       ...(questCtx?.wantsLicense && entry.includes("exchange")
         ? [{ label: "[Q] Buy License", action: "ui:open_rig", accent: true, tone: "quest" as const }]
         : []),

@@ -13,6 +13,7 @@ import {
   type StowageSnapshot,
 } from "./spatial";
 
+import { icRate } from "./icRate.svelte";
 import {
   bestPostedBid,
   BODIES,
@@ -73,6 +74,19 @@ export interface PortListingRow {
   /** The server sells this lot only whole (`is_exact_lot`). */
   soldWhole?: boolean;
   isPrivate?: boolean;
+  /** The shop that deals in the good, by its id. Null when no shop does, or the server says no shops. */
+  shop?: string | null;
+}
+
+/** A shop of the port: a name, a keeper and rooms for some of its goods. */
+export interface PortShop {
+  id: string;
+  name: string;
+  /** Null while the person is not in this world. */
+  keeperId: string | null;
+  keeperName: string | null;
+  /** The first room is the keeper's. */
+  rooms: { roomEntry: string; roomName: string }[];
 }
 
 export interface BerthGallerySnapshot {
@@ -375,6 +389,8 @@ export interface PortTradeSnapshot {
   hasCreditBalance?: boolean;
   asks: PortListingRow[];
   bids: PortListingRow[];
+  /** The shops of the port, none away from one or from an older server. */
+  shops?: readonly PortShop[];
   hasMore: boolean;
   nextAfterId: number | null;
   stowage: StowageSnapshot;
@@ -550,9 +566,6 @@ export function emptyPortTradeSnapshot(): PortTradeSnapshot {
   };
 }
 
-/** Seconds of the game's clock in a real one: an IC day is a real hour. */
-export const IC_RATE = 24;
-
 export function formatMinorCredits(minor: number): string {
   const cr = minor / 100;
   return `${cr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cr`;
@@ -614,8 +627,24 @@ function parseListingRow(
     isPersonal: asBool(r["is_personal"], false),
     soldWhole: asBool(r["is_exact_lot"], false),
     isPrivate: asBool(r["is_private"], false),
+    shop: asStr(r["shop"]) || null,
   };
 }
+
+const parseShops = (raw: unknown): PortShop[] =>
+  (asArr(raw) ?? []).flatMap((item) => {
+    const shop = asObj(item);
+    const id = shop ? asStr(shop["id"]) : "";
+    if (!shop || !id) return [];
+    const rooms = (asArr(shop["rooms"]) ?? []).map(asObj);
+    return {
+      id,
+      name: asStr(shop["name"], id),
+      keeperId: asStr(shop["keeper_id"]) || null,
+      keeperName: asStr(shop["keeper_name"]) || null,
+      rooms: rooms.flatMap((room) => (room ? { roomEntry: asStr(room["room_entry"]), roomName: asStr(room["room_name"]) } : [])),
+    };
+  });
 
 /**
  * Decodes a `port.trade` keyframe as the server builds it
@@ -691,7 +720,7 @@ export function decodePortTradeFeed(
   const held =
     venueId === previous.venueId
       ? previous
-      : { asks: [], bids: [], hasMore: false, nextAfterId: null, locker: null };
+      : { asks: [], bids: [], shops: [], hasMore: false, nextAfterId: null, locker: null };
   // A page goes from its `after` down to its `next_after`, and says all that is on the board there.
   const from = appendPage ? asNum(asObj(root["params"])?.["after"], 0) : Number.POSITIVE_INFINITY;
   const to = asNum(root["next_after"], 0);
@@ -699,6 +728,7 @@ export function decodePortTradeFeed(
   const below = ({ listingId }: PortListingRow): boolean => hasListingsField && (appendPage || keepsRows) && listingId < to;
   const asks: PortListingRow[] = held.asks.filter(above);
   const bids: PortListingRow[] = held.bids.filter(above);
+  const shops = Array.isArray(root["listings"]) ? parseShops(root["shops"]) : (held.shops ?? []);
   const seenIds = new Set<number>([...asks.map((a) => a.listingId), ...bids.map((b) => b.listingId)]);
 
   for (const item of asArr(root["listings"]) ?? []) {
@@ -1035,6 +1065,7 @@ export function decodePortTradeFeed(
     hasCreditBalance,
     asks,
     bids,
+    shops,
     hasMore,
     nextAfterId,
     stowage,
@@ -1824,10 +1855,9 @@ export function pickCheapestVendorAsk(
   return best;
 }
 
-export function formatRealTransitDuration(icSeconds: number, icRate = IC_RATE): string {
+export function formatRealTransitDuration(icSeconds: number): string {
   if (!Number.isFinite(icSeconds) || icSeconds <= 0) return "";
-  const rate = icRate > 0 ? icRate : IC_RATE;
-  const realSec = Math.max(60, Math.round(icSeconds / rate));
+  const realSec = Math.max(60, Math.round(icSeconds / icRate()));
   const totalMin = Math.round(realSec / 60);
   const hours = Math.floor(totalMin / 60);
   const mins = totalMin % 60;

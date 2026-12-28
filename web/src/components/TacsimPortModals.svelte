@@ -16,6 +16,7 @@
   import { PAD_LOCK_REASON } from "$lib/tacsim/pad";
   import PassageCheck from "./PassageCheck.svelte";
   import PlanDraftDesk from "./PlanDraftDesk.svelte";
+  import PlaceText from "./PlaceText.svelte";
   import SailingPlanDesk from "./SailingPlanDesk.svelte";
   import VoyageLegs from "./VoyageLegs.svelte";
   import { destinationsOf, leavesFrom, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
@@ -69,10 +70,12 @@
     resolveQuestPreflightDestination,
     isMiningSite,
     tourStep,
+    worksStep,
   } from "$lib/stores/quests.svelte";
   import { departPorts, FLEET_FEED, planEndsAt, sailingPlan, stoppedText, whyNotFiled } from "$lib/tacsim/sailingPlan";
   import { jobFacts, JOBS_FEED, opensJobs, rosterFacts } from "$lib/tacsim/jobsDesk";
   import { CONSTANTS, PORT_IDS, portRef, PORTS, withGoodNames } from "$lib/tacsim/reference";
+  import { canonicalCargoGoodSlug } from "$lib/tacsim/trade";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
     buildArbitrageLoopCommands,
@@ -222,6 +225,7 @@
   } from "$lib/tacsim/economy";
   import { amount, type BidHere, buyBlock, inTheWay, sellsHere, unitName } from "$lib/tacsim/fullHold";
   import { holdSoldHere, purchaseUnrecorded, questBuyQuantity, questPurchase, sellsElsewhere } from "$lib/tacsim/questPurchase";
+  import { questShop, shopOfRoom, shopPlace, shopsKeptBy, shopTitle, stapleAsk } from "$lib/tacsim/shops";
   import {
     buildSimAiClassCommand,
     buildSimMindProfileCommand,
@@ -312,6 +316,7 @@
     type InventoryCategory,
     type InventorySortMode,
     PORT_TRADE_FEED,
+    type PortShop,
     type PortListingRow,
     type TournamentBoardScope,
   } from "$lib/tacsim/tradePlans";
@@ -746,11 +751,42 @@
     });
   });
 
+  /** The shop that the board shows, by its id. Null is the whole port. */
+  let shopId = $state<string | null>(null);
+  /** The last shop that was open, for the way back from the whole port. */
+  let lastShopId = $state<string | null>(null);
+  /** The dialog has opened before the board has said which shop to show. */
+  let shopDue = $state(false);
+  const shops = $derived(app.tacsim.trade.shops ?? []);
+  const openShop = $derived(app.tacsim.activeModal === "trade" ? (shops.find((shop) => shop.id === shopId) ?? null) : null);
+  const lastShop = $derived(shops.find((shop) => shop.id === lastShopId) ?? null);
+  const inShop = (row: PortListingRow): boolean => openShop === null || row.shop === openShop.id;
+  /** Behind a row of the whole port: its shop and where that is. */
+  function placeOf(row: PortListingRow): string {
+    const shop = openShop ? undefined : shops.find(({ id }) => id === row.shop);
+    return shop ? ` · ${shopPlace(shop)}` : "";
+  }
+  function showShop(id: string | null): void {
+    shopId = id;
+    if (id !== null) {
+      lastShopId = id;
+      // The runs are about the goods of every shop.
+      exchangeShowSpreads = false;
+    }
+  }
+  function setShop(id: string | null): void {
+    shopDue = false;
+    showShop(id);
+  }
+
   /** The tab that the button which opens the trade dialog asked for. */
   let wantedTradeView: TradeSubView | null = null;
-  function openTrade(view: TradeSubView = "book"): void {
-    if (app.tacsim.activeModal !== "trade") wantedTradeView = view;
-    else if (view === "book" && tradeSubView !== "book") showWholeBoard();
+  /** `shop` is as in `wantsShop` of the store. */
+  function openTrade(view: TradeSubView = "book", shop?: string | null): void {
+    if (app.tacsim.activeModal !== "trade") {
+      wantedTradeView = view;
+      app.tacsim.wantsShop = shop;
+    } else if (view === "book" && tradeSubView !== "book") showWholeBoard();
     app.tacsim.activeModal = "trade";
     tradeSubView = view;
   }
@@ -771,8 +807,11 @@
         tradeSubView = wantedTradeView ?? "book";
         rowQtyOverrides = {};
         showWholeBoard();
-        if (app.tacsim.wantsYard) void showYard();
-        app.tacsim.wantsYard = false;
+        setShop(app.tacsim.wantsShop ?? null);
+        shopDue = app.tacsim.wantsShop === undefined;
+        if (app.tacsim.wantsDesk === "yard") void showYard();
+        else if (app.tacsim.wantsDesk === "works") void showWorks();
+        app.tacsim.wantsDesk = null;
       } else if (opened === "inventory") {
         selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
         invCategory = "all";
@@ -785,6 +824,7 @@
       }
       wantedTradeView = null;
       wantedTab = null;
+      app.tacsim.wantsShop = undefined;
     });
   });
 
@@ -836,7 +876,11 @@
   $effect(() => (atMarket ? app.portFeeds.show(PORT_TRADE_FEED, TRADE_DESK) : undefined));
   $effect(() => (atMarket && board !== null ? app.portFeeds.show(PORT_TRADE_FEED, ["listings"], { after: board }) : undefined));
   // The open board reads its further pages by itself, one after another, and begins again when its first page has changed.
-  const readsBoard = $derived(app.tacsim.activeModal === "trade" && readsOn(app.tacsim.trade));
+  // Only the rows of the open shop count toward the limit.
+  const readsBoard = $derived(
+    (app.tacsim.activeModal === "trade" || app.tacsim.activeModal === "npc") &&
+      readsOn({ ...app.tacsim.trade, asks: app.tacsim.trade.asks.filter(inShop), bids: app.tacsim.trade.bids.filter(inShop) }),
+  );
   $effect(() => {
     const view = app.portFeeds.view(PORT_TRADE_FEED, "listings");
     if (readsBoard && board === null && view.state === "data" && !view.old) app.tacsim.loadMoreListings();
@@ -945,6 +989,11 @@
     exchangeShowSpreads = false;
     exchangeQuickFilter = preferInHold ? "in_hold" : "all";
     exchangeSearchQuery = goodSlug;
+    // The rows of a shop alone could hide the good.
+    const { asks, bids } = app.tacsim.trade;
+    const isGood = (row: PortListingRow): boolean =>
+      canonicalCargoGoodSlug(row.goodId) === goodSlug || canonicalCargoGoodSlug(row.itemName) === goodSlug;
+    setShop((preferInHold ? bids : [...asks, ...bids]).find(isGood)?.shop ?? null);
   }
   const hasKnownTradeBalance = $derived(
     Boolean(
@@ -1150,6 +1199,15 @@
   function askQuote(recipe: string, quantity: number): void {
     if (!onIndustry) openTrade("industry");
     quoted = { recipe, quantity };
+    worksDeskCard?.scrollIntoView?.({ block: "start" });
+  }
+  /** Shows the works desk, with what the order of the tracked quest takes. */
+  async function showWorks(): Promise<void> {
+    openTrade("industry");
+    const { objective, progress } = worksStep(app.quests.trackedQuest) ?? {};
+    const runs = progress ? progress.need - progress.have - progress.pending : 0;
+    quoted = objective?.recipe && runs > 0 ? { recipe: objective.recipe, quantity: runs } : null;
+    await tick();
     worksDeskCard?.scrollIntoView?.({ block: "start" });
   }
   let yardCard = $state<HTMLElement | null>(null);
@@ -1677,14 +1735,15 @@
   const portAshoreBlocked = $derived(portHullWrecked || portDockingActive || portUnderWay || onPad);
   const portSailBlocked = $derived(portHullWrecked || portDockingActive);
   const sailTo = $derived(nextPort(orderedDestinations, app.tacsim.selectedDestination));
-  const sailWays = $derived(orderedDestinations.find((port) => port.venue === sailTo)?.via ?? []);
+  const sailPort = $derived(orderedDestinations.find((port) => port.venue === sailTo));
+  const sailWays = $derived(sailPort?.via ?? []);
   const sailVia = $derived(sailWays.find((way) => way.id === sailViaDraft)?.id ?? null);
   const onSailing = $derived(app.tacsim.activeModal === "sailing");
   $effect(() =>
     onSailing && sailTo ? app.portFeeds.show(...passageShown({ to: sailTo, via: sailVia, throttle: sailThrottle })) : undefined,
   );
   const sailPassage = $derived(passageFor(app.portFeeds, sailTo ? { to: sailTo, via: sailVia, throttle: sailThrottle } : null));
-  const sailName = $derived(orderedDestinations.find((port) => port.venue === sailTo)?.name ?? "");
+  const sailName = $derived(sailPort?.name ?? "");
   const legPorts = $derived(departPorts(plan, portUnderWay, orderedDestinations));
   /** Where the departure of the leg builder goes: the port of the desk, until the player picks another one. */
   const legDest = $derived(legPorts.find((port) => port.venue === legDestDraft)?.venue ?? sailTo ?? "");
@@ -1836,23 +1895,34 @@
     return false;
   }
   const hasRestockAskHere = $derived(trade.asks.some((r) => isRestockAsk(r)));
-  const orderedAsks = $derived(
-    questTradeNeed || originRestockNeed
+  const orderedAsks = $derived.by(() => {
+    const asks = trade.asks.filter(inShop);
+    return questTradeNeed || originRestockNeed
       ? [
-          ...trade.asks.filter(
-            (r) => matchesQuestTradeRow(questTradeNeed, r, false) || isRestockAsk(r),
-          ),
-          ...trade.asks.filter(
-            (r) => !matchesQuestTradeRow(questTradeNeed, r, false) && !isRestockAsk(r),
-          ),
+          ...asks.filter((r) => matchesQuestTradeRow(questTradeNeed, r, false) || isRestockAsk(r)),
+          ...asks.filter((r) => !matchesQuestTradeRow(questTradeNeed, r, false) && !isRestockAsk(r)),
         ]
-      : trade.asks,
-  );
+      : asks;
+  });
   /** Whether this board has what the open step of the quest buys or sells. */
   const questOnBoard = $derived(
     trade.asks.some((r) => matchesQuestTradeRow(questTradeNeed, r, false)) ||
       trade.bids.some((r) => matchesQuestTradeRow(questTradeNeed, r, true)),
   );
+  /** The shop of the port that deals in what the quest trades here. */
+  const questsShop = $derived(questTradeReadyToSail ? null : questShop(questTradeNeed, trade, currentVenueId));
+  // Nobody named a shop: it is that of the quest's good, else the one whose own room this is, else the whole port. A
+  // hold that must be empty can hold the goods of any shop. The quest's good can stand on a page that is still to come.
+  $effect(() => {
+    if (!shopDue || app.tacsim.activeModal !== "trade" || shops.length === 0) return;
+    const clearsHold = refitHoldReadiness !== null && !refitHoldReadiness.ready;
+    const first = clearsHold ? null : (questsShop?.shop ?? shopOfRoom(shops, app.tacsim.serverStationRoomEntry));
+    const waits = questsShop === null && readsBoard;
+    untrack(() => {
+      showShop(first?.id ?? null);
+      if (!waits) shopDue = false;
+    });
+  });
   const questTradeMissingDeskHint = $derived.by((): string | null => {
     if (!questTradeNeed || questTradeReadyToSail || questOnBoard) return null;
     if (trade.asks.length + trade.bids.length === 0) return null;
@@ -1991,7 +2061,7 @@
   /** The quest's row first, then the bids for what lies in the hold. */
   const bidPlace = (row: PortListingRow): number =>
     matchesQuestTradeRow(questTradeNeed, row, true) ? 0 : isRefitClearBid(row) || (row.funded && aboardSlugs.has(normalizeGoodSlug(row.goodId))) ? 1 : 2;
-  const orderedBids = $derived([...trade.bids].sort((a, b) => bidPlace(a) - bidPlace(b)));
+  const orderedBids = $derived(trade.bids.filter(inShop).sort((a, b) => bidPlace(a) - bidPlace(b)));
   const hasExchangeFilterActive = $derived(
     exchangeSearchQuery.trim().length > 0 || exchangeQuickFilter !== "all",
   );
@@ -2007,6 +2077,12 @@
       trade,
       currentVenueId || trade.venueId || trade.venueLabel,
     );
+  /** What stands in place of the rows of a side that has none. A page that is still to come can have rows of the shop. */
+  const emptySide = (words: string, does: string): string =>
+    !boardRead ? "The board has not been read yet."
+    : !openShop ? words
+    : trade.hasMore ? "Reading the board..."
+    : `${openShop.name} ${does} nothing here now.`;
   const filteredAsks = $derived(orderedAsks.filter((r) => passesFilter(r, st, false)));
   const filteredBids = $derived(orderedBids.filter((r) => passesFilter(r, sellStock, true)));
   /** What the filter hides, in words, or null. */
@@ -2139,7 +2215,7 @@
       creditsMinor: trade.creditsMinor,
       routeReserveMinor: reserveMinor,
       maxResults: 3,
-    });
+    }).filter(({ ask }) => inShop(ask));
   });
   const profitableCorridorLoad = $derived(bulletinArbitrageOpportunities[0] ?? null);
   const liveClaimWorkFloorReserve = $derived(
@@ -2808,6 +2884,13 @@
   {/if}
 {/snippet}
 
+{#snippet questIsElsewhere(quests: { shop: PortShop; good: string }, open: (id: string) => void)}
+  <p class="act-row" role="status" aria-label="where the quest's good is">
+    Your quest's {quests.good} is at {shopPlace(quests.shop)}.
+    <button type="button" class="ghost sm" onclick={() => open(quests.shop.id)}>Open {quests.shop.name}</button>
+  </p>
+{/snippet}
+
 {#snippet tradeTroubleLine()}
   {#if tradeTrouble}
     <PortSection view={tradeTrouble} onRefresh={() => app.tacsim.requestPortTrade()}>
@@ -2899,7 +2982,7 @@
       {#if modal === "trade" || modal === "sailing"}
         <header class="mhead">
           <div>
-            <h2>{(sailsWithoutPort ? "Sailing Plan & Route" : trade.venueLabel).toUpperCase()}</h2>
+            <h2>{openShop && tradeSubView === "book" ? shopTitle(openShop) : (sailsWithoutPort ? "Sailing Plan & Route" : trade.venueLabel).toUpperCase()}</h2>
             <span class="sub">Liquid Balance: <strong class="cr">{trade.creditsText}</strong></span>
           </div>
           <div class="tab-switch">
@@ -4125,15 +4208,22 @@
                   {chip.label}
                 </button>
               {/each}
-              <button
-                type="button"
-                class="qchip spreads-toggle"
-                class:on={exchangeShowSpreads}
-                aria-pressed={exchangeShowSpreads}
-                onclick={() => (exchangeShowSpreads = !exchangeShowSpreads)}
-              >
-                Spreads ({allBulletinSpreads.length})
-              </button>
+              {#if openShop}
+                <button type="button" class="qchip" onclick={() => setShop(null)}>Whole Port</button>
+              {:else}
+                {#if lastShop}
+                  <button type="button" class="qchip" onclick={() => setShop(lastShop.id)}>Shop: {lastShop.name}</button>
+                {/if}
+                <button
+                  type="button"
+                  class="qchip spreads-toggle"
+                  class:on={exchangeShowSpreads}
+                  aria-pressed={exchangeShowSpreads}
+                  onclick={() => (exchangeShowSpreads = !exchangeShowSpreads)}
+                >
+                  Spreads ({allBulletinSpreads.length})
+                </button>
+              {/if}
             </div>
           </div>
 
@@ -4335,6 +4425,9 @@
             </section>
           {/if}
 
+          {#if openShop && questsShop && questsShop.shop.id !== openShop.id}
+            {@render questIsElsewhere(questsShop, setShop)}
+          {/if}
           {#if hiddenByFilter}
             <p class="act-row" role="status" aria-label="rows that the filter hides">
               {hiddenByFilter}
@@ -4352,7 +4445,7 @@
                   {#if hasExchangeFilterActive && orderedAsks.length > 0}
                     <p class="muted">No asks match current filter.</p>
                   {:else}
-                    <p class="muted">{boardRead ? "No active vendor asks at this port venue." : "The board has not been read yet."}</p>
+                    <p class="muted">{emptySide("No active vendor asks at this port venue.", "sells")}</p>
                   {/if}
                 {:else}
                   <div class="rows">
@@ -4396,7 +4489,7 @@
                               {/if}
                             </strong>
                             <span class="muted">
-                              #{row.listingId} · {row.vendorName} · {amount(row.quantity, row.unit)} avail{#if row.soldWhole}{" "}· sold whole{/if}{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {amount(fitsNow, row.unit)}</span>{/if}
+                              #{row.listingId} · {row.vendorName} · {amount(row.quantity, row.unit)} avail{#if row.soldWhole}{" "}· sold whole{/if}{#if fitsNow !== null}{" "}· <span class="fits-hint" class:tight={askPreview.exceedsHold}>Fits: {amount(fitsNow, row.unit)}</span>{/if}{placeOf(row)}
                             </span>
                             {#if marginHint || (qty > 1 && askPreview.projectedProfitMinor)}
                               <div class="lmeta-badges">
@@ -4522,7 +4615,7 @@
                   {#if hasExchangeFilterActive && orderedBids.length > 0}
                     <p class="muted">No standing bids match current filter.</p>
                   {:else}
-                    <p class="muted">{boardRead ? "No standing buyer bids at this port venue." : "The board has not been read yet."}</p>
+                    <p class="muted">{emptySide("No standing buyer bids at this port venue.", "buys")}</p>
                   {/if}
                 {:else}
                   <div class="rows">
@@ -4560,7 +4653,7 @@
                               {/if}
                             </strong>
                             <span class="muted">
-                              #{row.listingId} · {row.vendorName} · wants {amount(row.wantedQuantity ?? row.quantity, row.unit)}{#if !row.funded}{" "}· (unfunded){:else if (row.wantedQuantity ?? 0) > row.quantity}, buys {amount(row.quantity, row.unit)} now{/if}
+                              #{row.listingId} · {row.vendorName} · wants {amount(row.wantedQuantity ?? row.quantity, row.unit)}{#if !row.funded}{" "}· (unfunded){:else if (row.wantedQuantity ?? 0) > row.quantity}, buys {amount(row.quantity, row.unit)} now{/if}{placeOf(row)}
                             </span>
                             {#if ownedQty > 0 && bidPreview.label}
                               <div class="lmeta-badges">
@@ -9619,7 +9712,7 @@
                   <strong>
                     {#if isQuestDest}<span class="qtag">[QUEST]</span> {/if}{port.name}
                   </strong>
-                  <span>{port.isSite ? "mining site" : "port"}</span>
+                  <span>{port.about?.kind ?? (port.isSite ? "mining site" : "port")}</span>
                 </button>
               {:else}
                 <p class="muted">
@@ -9628,6 +9721,7 @@
               {/each}
             </div>
             {#if sailTo}
+              <PlaceText name={sailName} place={sailPort?.about ?? null} />
               <div class="via-route-row" role="group" aria-label="corridor routing mode">
                 <span class="via-label">Route:</span>
                 <button type="button" class="via-pill" class:on={!sailVia} aria-pressed={!sailVia} onclick={() => (sailViaDraft = null)}>
@@ -10415,7 +10509,11 @@
         )}
         {@const npcHasQuest = npcQuestMarker !== null || npcOffer !== null || npcActive !== null}
         {@const npcOfferFirstStep = npcOffer?.checkpoints?.[0]?.title ?? ""}
-        {@const isVendorNpc =
+        {@const kept = shopsKeptBy(shops, npc.id, questsShop?.shop)}
+        {@const keptAsks = shops.length > 0 ? trade.asks.filter((row) => kept.some(({ id }) => id === row.shop)) : trade.asks}
+        {@const keptBids = shops.length > 0 ? trade.bids.filter((row) => kept.some(({ id }) => id === row.shop)) : trade.bids}
+        <!-- The names are for an older server, which says no shops. -->
+        {@const isVendorNpc = shops.length > 0 ? kept.length > 0 :
           npcNameLow.includes("dov") ||
           npcNameLow.includes("akintola") ||
           npcNameLow.includes("margit") ||
@@ -10428,7 +10526,7 @@
           npcNameLow.includes("wren") ||
           npcNameLow.includes("castillo") ||
           npcNameLow.includes("okonkwo")}
-        {@const vendorPreferredSlug =
+        {@const vendorPreferredSlug = shops.length > 0 ? stapleAsk(keptAsks, kept, trade.venueId) :
           npcNameLow.includes("dov") || npcNameLow.includes("okonkwo")
             ? "provisions"
             : npcNameLow.includes("rosalind") || npcNameLow.includes("qureshi")
@@ -10440,15 +10538,15 @@
                   : ""}
         {@const vendorQuickAsk = isVendorNpc
           ? ((questTradeNeed?.wantsBuy
-              ? pickCheapestVendorAsk(trade.asks, questTradeNeed.commoditySlug)
+              ? pickCheapestVendorAsk(keptAsks, questTradeNeed.commoditySlug)
               : null) ??
             (vendorPreferredSlug
-              ? pickCheapestVendorAsk(trade.asks, vendorPreferredSlug)
+              ? pickCheapestVendorAsk(keptAsks, vendorPreferredSlug)
               : null))
           : null}
         {@const vendorQuickBid = isVendorNpc && holdSellsHere
           ? pickBestFundedVendorBid(
-              trade.bids,
+              keptBids,
               st,
               questTradeNeed?.wantsSell && !questTradeNeed.wantsBuy
                 ? questTradeNeed.commoditySlug
@@ -10504,14 +10602,23 @@
                 </span>
               {/if}
             {/if}
-            <button
-              type="button"
-              class="sellbtn"
-              onclick={() => app.tacsim.openModal("trade")}
-            >
-              Open Shop (Buy & Sell)
-            </button>
+            {#each kept as shop (shop.id)}
+              <button type="button" class="sellbtn" onclick={() => app.tacsim.openModal("trade", shop.id)}>
+                Open shop: {shop.name}
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="sellbtn"
+                onclick={() => app.tacsim.openModal("trade")}
+              >
+                Open Shop (Buy & Sell)
+              </button>
+            {/each}
           </div>
+          {#if kept.length > 0 && questsShop && !kept.includes(questsShop.shop)}
+            {@render questIsElsewhere(questsShop, (id) => app.tacsim.openModal("trade", id))}
+          {/if}
         {/if}
         {#if npcHasQuest}
           <div class="act-row">
@@ -11642,7 +11749,7 @@
               type="button"
               class="tbtn"
               onclick={() => {
-                openTrade();
+                openTrade("book", null);
               }}
             >
               Commodity Exchange
@@ -11764,7 +11871,7 @@
                     type="button"
                     class="turn-btn ghost-turn"
                     onclick={() => {
-                      openTrade();
+                      openTrade("book", null);
                     }}
                   >
                     Fuel -{inventoryTurnaroundPlan.fuel.missingQty}t (Open Exchange)
@@ -11783,7 +11890,7 @@
                     type="button"
                     class="turn-btn ghost-turn"
                     onclick={() => {
-                      openTrade();
+                      openTrade("book", null);
                     }}
                   >
                     Stores -{inventoryTurnaroundPlan.stores.missingQty}d (Open Exchange)
@@ -12243,7 +12350,7 @@
                   type="button"
                   class="buybtn"
                   onclick={() => {
-                    openTrade();
+                    openTrade("book", null);
                   }}
                 >
                   Open Commodity Exchange
@@ -12469,7 +12576,7 @@
                                 type="button"
                                 class="sellbtn sm"
                                 onclick={() => {
-                                  openTrade();
+                                  openTrade("book", trade.bids.find((bid) => bid.goodId === item.good)?.shop ?? null);
                                 }}
                               >
                                 Sell Here

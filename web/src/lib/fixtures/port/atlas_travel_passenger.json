@@ -1,5 +1,6 @@
 {
   "enabled": true,
+  "ic_rate": 24,
   "journey": {
     "arrival_ic": null,
     "at": "Water Tower",

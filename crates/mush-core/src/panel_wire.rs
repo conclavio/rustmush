@@ -172,6 +172,7 @@ impl<'a> FeedFrame<'a> {
         frame.put("enabled", json!(true));
         frame.put("now_ic", json!(w.world_ic_now().at));
         frame.put("now_utc", json!(w.now()));
+        frame.put("ic_rate", json!(w.world_timeline().current().rate));
         frame.put_revisions(w, actor, feed, None);
         frame
     }
@@ -464,6 +465,10 @@ mod tests {
     #[test]
     fn a_frame_has_the_header_and_the_sections_asked_for() {
         let mut w = World::new_minimal();
+        w.set_game_clock(crate::clock::GameClock {
+            ic_ratio: 24,
+            epoch_offset: 0,
+        });
         w.set_now(1_000);
         let ann = someone(&mut w, ObjKind::Player, "Ann");
         w.panel_changes.arrive(ann, 1_000);
@@ -489,6 +494,7 @@ mod tests {
             "params": { "sections": ["homes"] },
             "now_ic": w.world_ic_now().at,
             "now_utc": 1_000,
+            "ic_rate": 24,
             "revisions": { "home/homes": 2 },
             "started_utc": 1_000,
         });

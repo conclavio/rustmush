@@ -48,6 +48,8 @@ mod site_record_rig;
 mod support;
 #[path = "support/vertex.rs"]
 mod vertex;
+#[path = "support/field/works_rig.rs"]
+mod works_rig;
 
 #[path = "domain_economy/claims.rs"]
 mod claims;
@@ -205,10 +207,14 @@ mod sale;
 mod salvage_recover_cl48;
 #[path = "domain_economy/security_t1b_port.rs"]
 mod security_t1b_port;
+#[path = "domain_economy/shops.rs"]
+mod shops;
 #[path = "domain_economy/sites.rs"]
 mod sites;
 #[path = "domain_economy/stations.rs"]
 mod stations;
+#[path = "domain_economy/time_skip.rs"]
+mod time_skip;
 #[path = "domain_economy/tycho_house_rs6a.rs"]
 mod tycho_house_rs6a;
 #[path = "domain_economy/unloading.rs"]

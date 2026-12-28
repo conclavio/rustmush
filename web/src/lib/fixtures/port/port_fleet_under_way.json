@@ -168,6 +168,7 @@
     "total": 1,
     "truncated": false
   },
+  "ic_rate": 24,
   "no_ship_text": null,
   "now_ic": 293107,
   "now_utc": 293107,

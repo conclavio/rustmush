@@ -6,7 +6,7 @@
 //! lane; the current room's atlas key is a single indexed lookup. No migration
 //! or additional authority over berths is introduced.
 
-use mush_core::{ClockRef, ClockStamp, EventHook, Flags, HookReadContext, ObjId, World};
+use mush_core::{ClockStamp, EventHook, Flags, HookReadContext, ObjId, World};
 use mush_economy::EconomyStore;
 use mush_org::{OrgState, PrincipalId};
 use mush_proto::RichText;
@@ -50,20 +50,8 @@ fn hour(w: &World, at: i64) -> String {
 }
 
 fn departure(w: &World, stamp: &ClockStamp) -> String {
-    let ClockRef::WorldIc { generation } = stamp.clock else {
-        return "unavailable".to_owned();
-    };
     w.world_timeline()
-        .epochs()
-        .iter()
-        .find(|epoch| epoch.generation == generation && epoch.rate > 0)
-        .and_then(|epoch| {
-            stamp.at.checked_sub(epoch.ic_anchor).and_then(|delta| {
-                epoch
-                    .real_anchor
-                    .checked_add(delta.div_euclid(i64::from(epoch.rate)))
-            })
-        })
+        .real_at(stamp)
         .map_or_else(|| "unavailable".to_owned(), |at| hour(w, at))
 }
 

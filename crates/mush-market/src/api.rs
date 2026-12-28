@@ -1969,7 +1969,7 @@ pub(crate) fn visible_from(
     let matches = |l: &Listing| {
         !crate::projection::lapsed(l.expires.at, l.expires.clock, now)
             && store.entry_of(&l.catalog).is_some()
-            && filter.is_none_or(|f| f.matches(store, l))
+            && filter.is_none_or(|f| f.matches(w, store, l))
             && may_view_listing(w, viewer, l)
     };
     for l in walk {
@@ -2003,15 +2003,23 @@ pub enum MarketFilter {
     Tag(SmolStr),
     /// Only this market.
     Market(MarketId),
+    /// Only the goods of this shop of this market.
+    Shop(MarketId, SmolStr),
     /// A filter the actor may not use, or one this server does not know.
     Nothing,
 }
 
 impl MarketFilter {
-    /// Parse one `key=value` filter word.
+    /// Parse one `key=value` filter word of a reader who stands at `venue`, whose shops
+    /// `shop=<id>` names. Away from every venue it names none.
     #[must_use]
-    pub fn parse(s: &str) -> MarketFilter {
+    pub fn parse(s: &str, venue: Option<&MarketId>) -> MarketFilter {
         let s = s.trim();
+        if let Some(rest) = s.strip_prefix("shop=") {
+            return venue.map_or(MarketFilter::Nothing, |venue| {
+                MarketFilter::Shop(venue.clone(), SmolStr::new(rest))
+            });
+        }
         if let Some(rest) = s.strip_prefix("legal=") {
             return Legality::parse(rest).map_or(MarketFilter::Nothing, MarketFilter::Legal);
         }
@@ -2028,10 +2036,15 @@ impl MarketFilter {
         MarketFilter::Nothing
     }
 
-    fn matches(&self, store: &MarketStore, l: &Listing) -> bool {
+    fn matches(&self, w: &World, store: &MarketStore, l: &Listing) -> bool {
         match self {
             MarketFilter::Nothing => false,
             MarketFilter::Market(m) => l.market == *m,
+            MarketFilter::Shop(m, shop) => {
+                l.market == *m
+                    && crate::module::venue_gate(w)
+                        .is_some_and(|gate| gate.shop_takes(w, m, shop, &l.catalog))
+            }
             MarketFilter::Legal(want) => store
                 .entry_of(&l.catalog)
                 .is_some_and(|e| e.legality == *want),

@@ -386,7 +386,8 @@ The accepted effects stay fixed; these four offers have no rival-faction penalty
 Older commissions accepted before reputation terms existed retain their original
 terms and do not gain retroactive effects. Chart contents remain private.
 
-After her optional **Wide first, then close** quest, Rosalind offers **Work worth
+After her optional **Wide first, then close** quest, or the mining step of the
+guided series, Rosalind offers **Work worth
 signing**: complete any commission after accepting her invitation, receive its
 payment and return to the Exchange for a separate personal relationship bonus.
 An already accepted, unfinished commission can qualify. The quest reserves no

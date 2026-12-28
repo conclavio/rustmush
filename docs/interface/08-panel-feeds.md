@@ -230,7 +230,15 @@ The server pushes `panel.changed`. It carries no data. It says which sections ch
 
 The header of an answer carries `revisions` too, with the number of each section in it. The answers
 of the port feeds, of `home`, `atlas.travel`, `campaign` and `build` have `started_utc` as well, and those of `party` do not. They were read together
-with the data. These sections have a number:
+with the data.
+
+**Every number goes up at once** when staff change the rate of the game's clock, when they begin to skip
+it ahead, every 10 seconds while it runs ahead, and when it stops: every countdown on the screen is wrong
+then. Ask again for what you show. While the clock still runs ahead, a frame has a `now_ic` that is far
+past what you counted from the last one: take it, and never count from it backward. It moves one IC hour
+a second, so what you count between two answers is up to ten IC hours behind.
+
+These sections have a number:
 
 | Section | Its number goes up when |
 | --- | --- |
@@ -503,6 +511,7 @@ Every frame starts with the same keys, whatever sections were asked for.
 | `revisions` | The number of each section in this answer, by the names of [`panel.changed`](#when-to-ask-again-panelchanged). It is 0 for a section that has not changed or has no number. |
 | `started_utc` | When the server began to count for this player, as in `panel.changed`. |
 | `now_ic`, `now_utc` | The two clocks when the frame was made. |
+| `ic_rate` | How many seconds of game time pass in one second of real time: 24 in play. Count down with it and do not write 24 into a client. It is the rate of the clock now, so take the last frame's. |
 | `port`, `venue`, `port_name` | The port the player stands in, or three nulls. |
 | `aboard_docked_port_name` | The name of the port, when the player is aboard a ship that is docked there. |
 
@@ -2279,11 +2288,37 @@ step asks for, as data. A client takes its buttons and its places from it, and n
 | --- | --- |
 | `market_purchase`, `market_sale` | `market`, `commodity`, `quantity` |
 | `trade` | `origin`, `destination`, `commodity`, `quantity` |
+| `works_order` | `market`, `recipe`, `runs`: so many runs of that recipe, ordered at the works of that port and collected |
 | `ship_refit` | `unit` |
 | `survey` | `mode`, which is `"scan"` or `"sound"` |
 | `surface_mine` | `commodity`, `quantity` |
 | `paid_passage` | `origin`, `destination` |
 | `prospecting_license`, `rig_aboard`, `coop_enrolment`, `survey_commission`, `observation`, `contact`, `passenger` | None. A person whom the step names is in its words |
+
+Each row of `checkpoints` in `active` has two more keys:
+
+```json
+"also_rooms": ["#211", "#214"],
+"progress": { "have": 12, "need": 20, "pending": 8, "stage": "sell" }
+```
+
+- **`also_rooms`** has the ids of the other rooms where the step can be done, in the form of `room_id`. For a
+  `market_sale` and for the sale of a `trade` they are the rooms of that port where its bid takes the goods. For a
+  `works_order` they are the rooms where the works is served. For every other step the list is empty. A player who
+  stands in one of them needs no way to another room. The check of a step that is met can still need the room of
+  the step: `next_room_name` and `can_check_now` say so.
+- **`progress`** is there for `market_purchase`, `market_sale`, `trade`, `works_order` and `surface_mine`, and
+  null for every other kind.
+  - `have` is what the server counts now, by the rule that decides the step, and never more than `need`.
+  - `pending` is what is on its way: a purchase or a sale that is agreed and not settled, or runs that are ordered
+    and not collected. It is never more than what is missing. A mined load has none.
+  - `stage` of a `trade` is `buy` or `sell`: which side the numbers speak of. A trade is of one hold, so they
+    are of the hold that is furthest. Of a `works_order` it is what the player does next: `collect` a finished
+    order, `supply` one whose bill is not covered, `order` the runs that are missing, or `working` when there is
+    nothing to do but wait. It is null for the other kinds, and once `have` is `need`.
+
+The server pushes the feed when any of these numbers changes, with the write that moves the goods. It is the
+reader's own business and nobody else gets it.
 
 The steps can be met in any order. `live_ready` of a row says that it is met now, and the server pushes the
 feed when that changes for any row. A step that is met is recorded by `check_cmd`, in the order of the
@@ -2508,6 +2543,15 @@ A passage that cannot be planned is null. Nothing in the frame is of another pla
 - **Times.** An open quote's `expires_at` does not say its clock. It is UTC.
 - **Lists.** They are plain arrays, and `listings` comes in pages. Send `next_after` back as the
   parameter `after` for the next one.
+- **Shops.** `shops` comes with `listings`: the shops of the port where the player stands, in the order to
+  show them, and `[]` aboard, on a pad and away from every port. A shop is a view over the goods of the
+  port. `shop` of a row is the `id` of the one that deals in its good, whoever posted the row, and null when
+  none does. A shop has its `name`, `keeper_id` and `keeper_name`, its `rooms` (`room_id`, `room_entry`, the
+  entry of the station's pack, and `room_name`), the keeper's first, and `is_here`, whether the player
+  stands in one of them. The keeper is null while this world does not have that person. **No shop refuses a
+  trade:** every row can be traded from any room of the port, so `is_here` is for the look of a window and
+  not for a button. An answer without `shops` is from an older server, which has none. The shops of every port
+  are also in the clients' reference data, under `ports.<venue>.shops`, with the goods of each.
 - **Size.** A frame that is too large is refused, not cut.
 - **A bid's quantity.** `available_qty` of a bid is what its buyer takes and can pay for now, the
   `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is

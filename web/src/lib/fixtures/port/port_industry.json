@@ -185,6 +185,7 @@
       "storage_grace_ic_days": 28
     }
   },
+  "ic_rate": 24,
   "max_open_contracts": 16,
   "now_ic": 292535,
   "now_utc": 292535,

@@ -45,6 +45,11 @@ impl Spending {
     }
 }
 
+/// What waits for the second press: the commands, and what the player reads of them.
+pub(super) fn press_of(sends: &str, terms: &str) -> String {
+    format!("{sends}\n{terms}")
+}
+
 impl PortWalkState {
     /// Whether `press` was the last first press, and in time.
     pub(super) fn is_armed(&self, press: &str, now: Instant) -> bool {
@@ -85,12 +90,15 @@ impl PortWalkState {
         changes: &[&'static str],
         now: Instant,
     ) -> bool {
-        let press = format!("{sends}\n{terms}");
+        let press = press_of(sends, terms);
         let second = self.is_second(&press, now);
         if self.spending.key.repeats(now) {
             return false;
         }
         self.spending.key.press(now);
+        if self.is_selling_hold() {
+            return false;
+        }
         let quoted = self
             .pending_quote
             .as_ref()

@@ -208,6 +208,7 @@
   },
   "enabled": true,
   "end_user": null,
+  "ic_rate": 24,
   "license": {
     "authorized": true,
     "buy_blocked_text": null,

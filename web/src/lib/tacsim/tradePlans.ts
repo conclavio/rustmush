@@ -1079,6 +1079,12 @@ export function buildNpcTopics(npcName: string): Array<{ label: string; command:
       { label: "Ask about bunkering schedule", command: `say ${npcName}, how do I put reaction mass on my loading schedule?` },
     ];
   }
+  if (low.includes("zabala")) {
+    return [
+      { label: "What do you pay for a sound part?", command: `say ${npcName}, what do you pay for a sound part?` },
+      { label: "Which rounds fit my rig?", command: `say ${npcName}, which rounds fit my rig?` },
+    ];
+  }
   if (low.includes("halvorsen")) {
     return [
       { label: "Ask about Clearing & +credit", command: `say ${npcName}, how does Ceres Clearing handle pilot accounts?` },

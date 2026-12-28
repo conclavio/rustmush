@@ -364,6 +364,7 @@
     "total": 15,
     "truncated": false
   },
+  "ic_rate": 24,
   "isidis_operation": {
     "bid": null,
     "clocks": [

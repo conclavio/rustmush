@@ -242,6 +242,24 @@ namespace TacSim.Net
         public string DetailText = string.Empty;
         /// <summary>What meets it, or null of a server that does not say.</summary>
         public MushQuestObjective Objective;
+        /// <summary>The other rooms where this step can be done as well as in <see cref="RoomEntry"/>.</summary>
+        public List<string> AlsoRooms = new List<string>();
+        /// <summary>What the server counts of it, or null: it counts nothing here, or the server does not say.</summary>
+        public MushQuestProgress Progress;
+    }
+
+    /// <summary>How far a step is that counts something.</summary>
+    public sealed class MushQuestProgress
+    {
+        public int Have;
+        public int Need;
+        /// <summary>What is on its way: a trade that is agreed and not settled, or runs that are ordered and not collected.</summary>
+        public int Pending;
+        /// <summary>Of a trade `buy` or `sell`. Of the works `order`, `supply`, `working` or `collect`. Else empty.</summary>
+        public string Stage = string.Empty;
+
+        /// <summary>What the player has still to do.</summary>
+        public int Left => Math.Max(0, Need - Have - Pending);
     }
 
     /// <summary>What meets a step: its kind, and what that kind goes by.</summary>
@@ -250,10 +268,16 @@ namespace TacSim.Net
         public string Kind = string.Empty;
         public string Commodity = string.Empty;
         public int Quantity;
+        /// <summary>Of a trade: the port where the goods are bought.</summary>
+        public string Origin = string.Empty;
         /// <summary>The port where the goods are sold, or empty when nothing is.</summary>
         public string SalePort = string.Empty;
         /// <summary>Of a survey: `scan` or `sound`.</summary>
         public string Mode = string.Empty;
+        /// <summary>Of an order at the works: at which port, of what, and how often.</summary>
+        public string Market = string.Empty;
+        public string Recipe = string.Empty;
+        public int Runs;
     }
 
     public sealed class MushActiveQuest
@@ -1100,13 +1124,25 @@ namespace TacSim.Net
                         Kind = o["objective"].Str("kind", string.Empty),
                         Commodity = o["objective"].Str("commodity", string.Empty),
                         Quantity = o["objective"].Int("quantity", 0),
+                        Origin = o["objective"].Str("origin", string.Empty),
                         SalePort = o["objective"].Str("kind", string.Empty) switch
                         {
                             "trade" => o["objective"].Str("destination", string.Empty),
                             "market_sale" => o["objective"].Str("market", string.Empty),
                             _ => string.Empty
                         },
-                        Mode = o["objective"].Str("mode", string.Empty)
+                        Mode = o["objective"].Str("mode", string.Empty),
+                        Market = o["objective"].Str("market", string.Empty),
+                        Recipe = o["objective"].Str("recipe", string.Empty),
+                        Runs = o["objective"].Int("runs", 0)
+                    },
+                    AlsoRooms = o["also_rooms"].AsArray()?.ConvertAll(room => room.AsString(string.Empty)) ?? new List<string>(),
+                    Progress = !o["progress"].IsObject ? null : new MushQuestProgress
+                    {
+                        Have = o["progress"].Int("have", 0),
+                        Need = o["progress"].Int("need", 0),
+                        Pending = o["progress"].Int("pending", 0),
+                        Stage = o["progress"].Str("stage", string.Empty)
                     }
                 });
             }

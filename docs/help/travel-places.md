@@ -38,10 +38,11 @@ could overrule it. The townships pay the best prices for alloy and instrument
 boards. Carbon billet goes the other way. It is a long voyage: check fuel and
 provisions twice.
 
-**Isidis Concession** (`isidis`): Belt enclave on Mars. A landing field on the
-plains of Isidis that the Belt runs by an old treaty and the Republic wants
-back. Hired guards hold the gate. The only place on Mars where Belt cargo lands
-without tariff. The tank farm buys reaction mass.
+**Isidis Concession** (`isidis`): Treaty enclave on Mars. A landing field on the
+plains of Isidis, granted to the Belt by an old treaty that the Republic has
+never accepted. Hired guards hold the gate. The tank farm buys reaction mass.
+The Freeport takes no duty on Belt cargo sold here; if the Republic holds the
+place, it does.
 
 ## On the way
 
@@ -55,7 +56,7 @@ pickets watch the approaches. A stop on the way between Ceres and Mars.
 `+chart/ground` has the Registry's survey of each one, who holds it and the
 passage there.
 
-**Freeport Commons** (`commons`): Mining ground, beside the Freeport. The
+**Freeport Commons** (`commons`): Mining ground, Freeport. The
 oldest diggings on Ceres, five kilometers from the Freeport's lights. Anyone
 with a license may dig, and everyone has: much of the ore is gone. Close, open
 to all and never claimed: good ground to learn on.
@@ -65,7 +66,7 @@ largest crater on Ceres, almost 300 kilometers wide. A thin gray dust lies over
 ground so hard that it rings under the drill. Stony, open ground with room to
 stake a claim.
 
-**Ahuna Flank** (`ahuna`): Mining ground on an ice volcano, Ceres. The lower
+**Ahuna Flank** (`ahuna`): Mining ground, ice volcano. The lower
 slope of Ahuna Mons, an ice volcano four kilometers high and the only mountain
 of its kind on Ceres. It was built by salty slush in place of lava, and bright
 salt still streaks its sides. Open ground where what came up from deep below

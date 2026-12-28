@@ -10,6 +10,7 @@ import {
 } from "./npc-editor";
 import {
   extractQuestModels,
+  opensAfter,
   QUEST_BOUNDS,
   type QuestEditorModel,
 } from "./quest-editor";
@@ -171,8 +172,8 @@ export function buildQuestDagLayout(
   const rawEdges: Array<{ fromId: string; toId: string; crossPack: boolean }> = [];
 
   for (const q of quests) {
-    if (q.prerequisiteKind === "completed" && q.prerequisiteQuest.trim()) {
-      const norm = normalizePrereqTarget(packId, q.prerequisiteQuest, localIds);
+    for (const quest of opensAfter(q)) {
+      const norm = normalizePrereqTarget(packId, quest, localIds);
       if (norm.unqualified) {
         unqualifiedPrereqs.push(`${q.entryId} -> ${norm.targetId}`);
       }

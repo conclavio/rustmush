@@ -26,7 +26,7 @@
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestShipTargetCompartment,
-    resolveStowageObjectiveRoom,
+    questRoom,
     tourStep,
   } from "$lib/stores/quests.svelte";
   import { GO_TO_BAY, PAD_LOCK_REASON, sealedLock, type PadStep } from "$lib/tacsim/pad";
@@ -386,18 +386,14 @@
       app.tacsim.ambient?.port ??
       app.tacsim.trade?.hullPort ??
       null;
-    const rawTarget =
-      resolveStowageObjectiveRoom(
-        quests.active,
-        quests.trackedKey,
-        liveStowage,
-        currentPort,
-        !trackedQuest ? quests.nextGuidedOffer : null,
-      ) ||
-      trackedQuest?.nextRoomEntry ||
-      trackedQuest?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-      (!trackedQuest ? quests.nextGuidedOffer?.giverRoomEntry : null) ||
-      null;
+    const rawTarget = questRoom(
+      quests.active,
+      quests.trackedKey,
+      liveStowage,
+      currentPort,
+      { entry: currentEntry, id: quests.roomId },
+      !trackedQuest ? quests.nextGuidedOffer : null,
+    );
     const resolved = resolveLocalStationQuestTarget(
       pack,
       rawTarget,
@@ -475,7 +471,7 @@
     if (!app.quests) return null;
     const direct = extractActiveDestinationPort(app.quests.active, app.quests.trackedKey);
     if (direct) return direct;
-    if (questMining?.mineDone) {
+    if (questMining?.mineDone && !app.quests.settling) {
       const slug = inferStationPortFromRoomEntry(trackedQuest?.nextRoomEntry) ?? "ceres";
       return {
         questTitle: questMining.questTitle,
@@ -865,6 +861,7 @@
       padStep,
       wantsLicense: cmdLow === "+license/buy",
       wantsRig: cmdLow === "+tv/lease",
+      wantsWorks: cmdLow === "+works",
       planSite: sug && cmdLow.startsWith("+ship/plan") ? sug : null,
       needsOriginRestock,
       dockedAtStationPort,

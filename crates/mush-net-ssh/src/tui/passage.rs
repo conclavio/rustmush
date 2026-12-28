@@ -10,9 +10,10 @@ use std::collections::BTreeMap;
 use ratatui::style::{Color, Modifier, Style};
 use serde_json::{Value, json};
 
+use super::place_about::PlaceAbout;
 use super::port_feeds::{Params, PortFeedStore, PortSections, SectionView, Trouble};
 use super::render::{clean, hhmm};
-use super::void_offer::IC_RATE;
+use super::rig_doing::ic_rate;
 
 pub const PASSAGE_FEED: &str = "port.passage";
 /// The one part of an answer that can be `null`. A request names no sections.
@@ -29,6 +30,7 @@ pub struct Destination {
     pub venue: String,
     pub name: String,
     pub is_site: bool,
+    pub about: Option<PlaceAbout>,
 }
 
 /// One voyage, as the server has it for her now.
@@ -56,7 +58,8 @@ pub struct Passage {
     pub tank: Option<i64>,
     pub crew_days: Option<i64>,
     pub stores: Option<i64>,
-    pub ic_secs: Option<i64>,
+    /// How long she takes by the player's own clock.
+    pub real_secs: Option<i64>,
     pub duty: String,
 }
 
@@ -84,7 +87,7 @@ impl Passage {
             tank: None,
             crew_days: None,
             stores: None,
-            ic_secs: None,
+            real_secs: None,
             duty: String::new(),
         }
     }
@@ -122,6 +125,7 @@ impl Passage {
             .unwrap_or_default();
         let (tank, stores) = (number("tank_t"), number("stores_crew_days"));
         let ic_secs = number("total_ic_secs");
+        let rate = ic_rate(frame);
         let supplies = if tank_needed.is_none() && stores_needed.is_none() {
             String::new()
         } else {
@@ -144,7 +148,7 @@ impl Passage {
         Passage {
             tag: tag_of(can_depart, tank_short, stores_short),
             supplies,
-            time: ic_secs.map_or_else(String::new, time_words),
+            time: ic_secs.map_or_else(String::new, |secs| time_words(secs, rate)),
             reason,
             advice,
             can_depart,
@@ -157,7 +161,7 @@ impl Passage {
             tank,
             crew_days: number("crew_days"),
             stores,
-            ic_secs,
+            real_secs: ic_secs.map(|secs| secs / rate),
             duty: words(row, "duty_estimate_text").unwrap_or_default(),
         }
     }
@@ -168,10 +172,10 @@ impl Passage {
     /// Nothing while the port or the time is unknown, and the question never waits for it.
     #[must_use]
     pub fn leaving_words(&self, now_utc: i64, has_hour: bool, at_once: bool) -> String {
-        let Some(secs) = self.ic_secs.filter(|_| !self.name.is_empty()) else {
+        let Some(secs) = self.real_secs.filter(|_| !self.name.is_empty()) else {
             return String::new();
         };
-        let there = now_utc.saturating_add(secs / IC_RATE);
+        let there = now_utc.saturating_add(secs);
         let days = there
             .div_euclid(86_400)
             .saturating_sub(now_utc.div_euclid(86_400));
@@ -351,6 +355,7 @@ fn destination(row: &Value) -> Destination {
         venue: said("venue"),
         name: said("port_name"),
         is_site: row["is_site"] == true,
+        about: PlaceAbout::of(row),
     }
 }
 
@@ -380,15 +385,15 @@ fn supply(have: Option<i64>, need: Option<i64>, short: Option<i64>, unit: &str) 
     format!("{}/{} {unit}{short}", known(have), known(need))
 }
 
-/// A day of the game is an hour of the player.
-fn time_words(secs: i64) -> String {
+/// The time of the game, and that of the player at this rate.
+fn time_words(secs: i64, rate: i64) -> String {
     let secs = secs.max(0);
     let days = format!(
         "{}.{} IC days",
         (secs + 4_320) / 86_400,
         (secs + 4_320) % 86_400 / 8_640
     );
-    let minutes = ((secs + 720) / 1_440).max(1);
+    let minutes = ((secs + 30 * rate) / (60 * rate)).max(1);
     let real = match (minutes / 60, minutes % 60) {
         (0, minutes) => format!("~{minutes}m real"),
         (hours, 0) => format!("~{hours}h real"),

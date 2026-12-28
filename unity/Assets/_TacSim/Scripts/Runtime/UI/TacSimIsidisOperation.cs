@@ -38,7 +38,7 @@ namespace TacSim.UI
             if (!row[key].IsNumber || !now.IsNumber) return AtUnknownTime;
             long left = row.Long(key) - now.AsLong();
             if (left <= 0) return "now";
-            long hours = (long)(left / TacSimVoidOffer.IcRate / 3600);
+            long hours = (long)(left / TacSimIcRate.Now / 3600);
             string real = hours < 1 ? "less than one real hour" : $"about {hours} real {(hours == 1 ? "hour" : "hours")}";
             return $"in {Span(left)} (IC), {real}";
         }
@@ -201,7 +201,7 @@ namespace TacSim.UI
             var op = view.Data["operation"];
             long now = view.Frame.Long("now_ic");
             var left = new[] { "opens_ic", "closes_ic" }.Where(key => op[key].IsNumber && op.Long(key) > now)
-                .Select(key => (op.Long(key) - now) / (double)TacSimVoidOffer.IcRate).ToList();
+                .Select(key => (op.Long(key) - now) / TacSimIcRate.Now).ToList();
             return left.Count > 0 ? left.Min() + MovedOnSeconds : (double?)null;
         }
 

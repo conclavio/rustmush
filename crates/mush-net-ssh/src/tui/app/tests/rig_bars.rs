@@ -145,6 +145,18 @@ fn a_terminal_that_opens_while_a_rig_works_has_its_bar() {
     assert_eq!(words(&mut app), ["Rig 1: Scanning 0:15 left"]);
 }
 
+#[test]
+fn the_time_that_is_left_goes_by_the_rate_that_the_server_says() {
+    let mut app = landed();
+    enters(&mut app, ship(411, &[1]));
+    says(&mut app, 411, 1, scan());
+    let header = json!({ "now_ic": IC + 120, "ic_rate": 48 });
+    hears(&mut app, PORT_TRADE_FEED, header);
+    assert_eq!(words(&mut app), ["Rig 1: Scanning 0:10 left"]);
+    let busy = app.rig_busy("+tv/1 scan go");
+    assert_eq!(busy.as_deref(), Some("Rig 1: Scanning, 0:10."));
+}
+
 /// The server says what the rigs do, then who plays, and then the room.
 #[test]
 fn a_terminal_that_comes_back_keeps_what_it_was_just_told() {

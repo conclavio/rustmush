@@ -583,6 +583,17 @@ impl World {
         *self.world_timeline = timeline;
     }
 
+    /// Take the step that a skip of the clock owes this second ([`WorldTimeline::step_skip`]).
+    /// Returns whether it was the last.
+    pub(crate) fn step_world_clock_skip(&mut self) -> bool {
+        if self.world_timeline.skip().is_none() {
+            return false;
+        }
+        let ended = self.world_timeline.step_skip(self.now);
+        self.game_clock = game_clock_for_timeline(&self.world_timeline, self.now);
+        ended
+    }
+
     /// Record a durable checkpoint on the world timeline at the current wall-clock
     /// timestamp (`W-clock`).
     pub fn record_world_clock_checkpoint(&mut self) -> crate::clock::WorldClockCheckpoint {

@@ -21,9 +21,9 @@
     },
     {
       "about": {
-        "about": "A landing field on the plains of Isidis that the Belt runs by an old treaty and the Republic wants back. Hired guards hold the gate.",
-        "kind": "Belt enclave on Mars",
-        "why": "The only place on Mars where Belt cargo lands without tariff. The tank farm buys reaction mass."
+        "about": "A landing field on the plains of Isidis, granted to the Belt by an old treaty that the Republic has never accepted. Hired guards hold the gate.",
+        "kind": "Treaty enclave on Mars",
+        "why": "The tank farm buys reaction mass. The Freeport takes no duty on Belt cargo sold here; if the Republic holds the place, it does."
       },
       "is_site": false,
       "port": "isidis_port",
@@ -45,17 +45,18 @@
   },
   "hull_id": "#449",
   "hull_name": "Passenger Moth",
-  "now_ic": 293089,
-  "now_utc": 293089,
+  "ic_rate": 24,
+  "now_ic": 293027,
+  "now_utc": 293027,
   "params": {
     "to": "ceres",
     "via": "kirkwood"
   },
   "passage": {
-    "arrival_ic": 643867,
+    "arrival_ic": 643805,
     "arrivals": [
       {
-        "arrival_ic": 643867,
+        "arrival_ic": 643805,
         "arrive": null,
         "burn_t": 51,
         "coast_ic_secs": 0,

@@ -46,6 +46,7 @@
   } from "$lib/stores/quests.svelte";
   import { passageFor, showPassages } from "$lib/tacsim/passage";
   import PassageCheck from "./PassageCheck.svelte";
+  import PlaceText from "./PlaceText.svelte";
   import {
     computeDockedTurnaroundPlan,
     estimateDestinationCargoNetPnl,
@@ -72,7 +73,7 @@
   });
   const questDest = $derived.by(() => {
     if (app.quests?.activeDestinationPort) return app.quests.activeDestinationPort;
-    if (questMining?.mineDone) {
+    if (questMining?.mineDone && !app.quests?.settling) {
       const inferred = inferStationPortFromRoomEntry(app.quests?.trackedQuest?.nextRoomEntry) ?? "ceres";
       return {
         questTitle: questMining.questTitle,
@@ -770,6 +771,8 @@
                 </button>
               </div>
             </div>
+
+            <PlaceText name={pf.destName} place={pf.item.route?.about ?? null} />
 
             <div class="drawer-checklist" aria-label="route preflight checklist">
               {#if pf.check}

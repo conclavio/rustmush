@@ -44,6 +44,8 @@ mod site_record_rig;
 mod support;
 #[path = "support/vertex.rs"]
 mod vertex;
+#[path = "support/field/works_rig.rs"]
+mod works_rig;
 
 #[path = "domain_world/chart.rs"]
 mod chart;

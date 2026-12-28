@@ -59,6 +59,7 @@ use crate::port::coop::{EnrolmentStatus, name_of, programme_port, trust_lease_on
 use crate::port::def::PortDef;
 use crate::port::map::{PortMap, PortMapState};
 use crate::port::market::{governed_hold, port_of_venue};
+use crate::port::shops::signatory_of;
 use crate::store::{TacsimStore, put_enrolment};
 
 /// The sale line for an enrolled hold (doc 18 §6, adapted; owner item O1). `{qty}`,
@@ -349,11 +350,8 @@ fn coop_proceeds(w: &World, sale: &SaleTerms<'_>) -> Result<Proceeds, ProceedsRe
     let vendor = house.def.vendors.iter().find(|v| v.org == house.org);
     let bid = vendor.and_then(|v| v.bids.iter().find(|b| &b.good == sale.commodity));
     let house_label = house_name(house.def, &house.org, bid);
-    let signatory = house
-        .map
-        .vendors
-        .get(&house.org)
-        .map_or_else(String::new, |row| name_of(w, ObjId(row.signatory)));
+    let signatory = signatory_of(w, house.def, house.map, &house.org, sale.commodity.as_str())
+        .map_or_else(String::new, |who| name_of(w, who));
     let qty = group_thousands(sale.quantity);
     let fill = |template: &str| {
         template

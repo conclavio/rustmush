@@ -44,6 +44,8 @@ namespace TacSim.Tests
                     foreach (string file in Directory.GetFiles(Content(dir), "*.json").OrderBy(f => f, StringComparer.Ordinal))
                         if (Path.GetFileName(file) != "golden.json") Add($"{dir}/{Path.GetFileName(file)}", File.ReadAllText(file));
                 Add("resolution.json", File.ReadAllText(Path.Combine(Content("."), "resolution.json")));
+                // A quest names the traveler of this pack.
+                Add("passengers/ceres.json", File.ReadAllText(Path.Combine(Content("passengers"), "ceres.json")));
                 foreach (string file in Directory.GetFiles(Content("../../mush-pixel/looks"), "*.json"))
                     Add("crates/mush-pixel/looks/" + Path.GetFileName(file), File.ReadAllText(file));
                 change?.Invoke(this);

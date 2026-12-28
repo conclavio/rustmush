@@ -117,6 +117,10 @@
             {
               "at": "/entries/npc.wen/def/profile/persona",
               "value": " Keeps a spare seal."
+            },
+            {
+              "at": "/entries/npc.zabala_quinn/def/profile/persona",
+              "value": "level, exact, unhurried. Was a loader on a convoy escort and has counted rounds since; trusts a number that she has counted twice. Takes a mount apart while she talks, and asks what a captain expects to meet before she says a price. Does not brag about her goods and does not like people who do. Keeps a spare seal."
             }
           ]
         },
@@ -315,14 +319,6 @@
               "value": "Confirm your own Co-op enrollment again"
             },
             {
-              "at": "/entries/quest.dov_fittings/def/title",
-              "value": "A small useful cargo again"
-            },
-            {
-              "at": "/entries/quest.dov_fittings/def/checkpoints/0/title",
-              "value": "Complete a Stickney-to-Ceres fittings trade again"
-            },
-            {
               "at": "/entries/quest.ma_connections/def/title",
               "value": "Someone at the next table again"
             },
@@ -411,6 +407,14 @@
             {
               "at": "/entries/quest.guide_04_return_haul/def/checkpoints/0/title",
               "value": "Haul 20 tonnes of yard fittings (industrial parts) from Stickney back to Ceres again"
+            },
+            {
+              "at": "/entries/quest.dov_milling/def/title",
+              "value": "Make Your Ore Worth More again"
+            },
+            {
+              "at": "/entries/quest.dov_milling/def/checkpoints/0/title",
+              "value": "Have 50 tonnes of metal ore milled at the Freeport Works again"
             }
           ]
         },
@@ -418,14 +422,6 @@
           "id": "tacsim.quests.leila_followup",
           "repo_path": "quests/leila_followup.json",
           "adds": [
-            {
-              "at": "/entries/quest.leila_trade/def/title",
-              "value": "A useful consignment again"
-            },
-            {
-              "at": "/entries/quest.leila_trade/def/checkpoints/0/title",
-              "value": "Account for the fittings trade at Dov's chandlery again"
-            },
             {
               "at": "/entries/quest.leila_survey/def/title",
               "value": "Two scales of looking again"

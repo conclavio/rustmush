@@ -13,18 +13,21 @@
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
     extractSurfaceMiningPrepActions,
+    findReadyToHandIn,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
+    questRoom,
+    readyToHandInWords,
     resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
     resolveQuestPreflightDestination,
     resolveQuestShipTargetCompartment,
-    resolveStowageObjectiveRoom,
     tourStep,
     windowOf,
+    worksStep,
   } from "$lib/stores/quests.svelte";
   import {
     computeNextQuestExitBreadcrumb,
@@ -34,9 +37,12 @@
   } from "$lib/tacsim/spatial";
   import { passageFor, showPassages } from "$lib/tacsim/passage";
   import { inTheWay } from "$lib/tacsim/fullHold";
+  import { INDUSTRY_FEED } from "$lib/tacsim/bayDesk";
+  import { worksWords } from "$lib/tacsim/questProgress";
   import { buysAt, holdSoldHere, questPurchase } from "$lib/tacsim/questPurchase";
   import { estimateDestinationCargoPayout, PORT_TRADE_FEED } from "$lib/tacsim/trade";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
+  import { EVERY_ORDER } from "$lib/tacsim/worksDesk";
 
   import PassageCheck from "./PassageCheck.svelte";
 
@@ -76,6 +82,7 @@
         formatQuestHoldReadinessSummary(item, liveStowage)?.tag !== "[RECOVER RIG FIRST]",
     ),
   );
+  const readyElsewhere = $derived(findReadyToHandIn(q.active, tracked?.key, liveStowage));
   const nextOffer = $derived(q.nextGuidedOffer);
   const currentPort = $derived(
     app.tacsim?.ambient?.port ??
@@ -206,6 +213,25 @@
       ? extractSurfaceMiningPrepActions(trackedMining)
       : [],
   );
+  // An order at the works, with the player's orders there as the works desk reads them.
+  const atWorks = $derived(worksStep(tracked));
+  const worksHere = $derived(Boolean(atWorks?.objective && currentPort?.toLowerCase().includes(atWorks.objective.market)));
+  $effect(() => (worksHere ? app.portFeeds.show(INDUSTRY_FEED, ["orders"], EVERY_ORDER) : undefined));
+  const isWorking = $derived(worksHere && atWorks?.progress?.stage === "working");
+  $effect(() => {
+    if (!isWorking) return;
+    q.tick();
+    const ticks = setInterval(() => q.tick(), 1_000);
+    return () => clearInterval(ticks);
+  });
+  const nextStep = $derived.by(() => {
+    if (!tracked) return "";
+    const view = worksHere ? app.portFeeds.view(INDUSTRY_FEED, "orders", EVERY_ORDER) : null;
+    const facts = view?.state === "data" ? { orders: view.data, answeredIc: view.frame["now_ic"], nowIc: q.nowIc } : null;
+    // Another line of the server stands: what the step asks for may be done, and only wait to be recorded.
+    const isWorksLine = atWorks !== null && tracked.nextStep === worksWords(atWorks);
+    return (isWorksLine && facts && worksWords(atWorks, facts)) || tracked.nextStep;
+  });
   /** Whoever sits at the helm is where the way to the bridge ends, and is shown the way out alone. */
   const isWayFromHelm = (to: string | null): boolean => to === "airlock" || !app.tacsim?.seatedAtBridgeHelm;
   const routeCrumb = $derived.by(() => {
@@ -265,13 +291,9 @@
       if (crumb && isBlockedTrackerCmd(crumb.nextExitCommand)) return null;
       return crumb;
     }
-    const targetEntry =
-      resolveStowageObjectiveRoom(q.active, q.trackedKey, liveStowage, currentPort) ||
-      tracked.nextRoomEntry ||
-      tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-      null;
     const currentEntry =
       (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverStationRoomEntry;
+    const targetEntry = questRoom(q.active, q.trackedKey, liveStowage, currentPort, { entry: currentEntry, id: q.roomId });
     const needsOriginExchange = needsOriginPortProcurement(q.active, q.trackedKey, liveStowage);
     const needsShipExpedition = needsSurfaceExpeditionBoarding(
       q.active,
@@ -312,6 +334,16 @@
       [?] {otherReadyHere.length === 1
         ? `Turn In: ${otherReadyHere[0]!.title}`
         : `${otherReadyHere.length} ready to turn in`}
+    </button>
+  {/if}
+  {#if readyElsewhere.length > 0}
+    <button
+      type="button"
+      class="ready-here-pill"
+      onclick={() => q.track(readyElsewhere[0]!.key)}
+      title="Track this quest and show the way"
+    >
+      [?] {readyToHandInWords(readyElsewhere)}
     </button>
   {/if}
 {/snippet}
@@ -387,7 +419,7 @@
       {@render readyHere()}
       {@render offersHere()}
       {#if q.trackerCollapsed}
-        <span class="inline-next">{tracked.nextStep}</span>
+        <span class="inline-next">{nextStep}</span>
         {#if blocked}
           <span class="hold-pill" role="status" aria-label="What is in the way">{blocked}</span>
         {/if}
@@ -516,7 +548,7 @@
         {/if}
         <div class="next-row">
           <span class="next-text">
-            <strong>Next:</strong> {tracked.nextStep}
+            <strong>Next:</strong> {nextStep}
             {#if blocked}{" "}<strong role="status" aria-label="What is in the way">{blocked}</strong>{/if}
             {#if needsRigRecovery && q.padStep?.command !== null}
               {" "}— recover rig in Vehicle Bay ({app.quests.recoverRigCommand})

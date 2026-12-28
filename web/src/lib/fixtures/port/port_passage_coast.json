@@ -129,6 +129,7 @@
   },
   "hull_id": "#411",
   "hull_name": "Salt Moth",
+  "ic_rate": 24,
   "now_ic": 486,
   "now_utc": 394,
   "params": {

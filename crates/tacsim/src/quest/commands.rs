@@ -278,17 +278,21 @@ fn basis_for(
                 .into(),
         );
     }
-    let prerequisite_receipt = match &def.prerequisite {
-        Prerequisite::Completed { quest } => Some(
-            own.iter()
-                .find(|row| {
-                    row.key.source == *quest && row.completed.is_some() && row.closed.is_none()
-                })
-                .ok_or(UNAVAILABLE)?
-                .key
-                .clone(),
-        ),
-        _ => None,
+    if let Prerequisite::NotCompleted { quest } = &def.prerequisite
+        && own
+            .iter()
+            .any(|row| row.key.source == *quest && row.closed.is_none())
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    let follows = def.prerequisite.follows();
+    let prerequisite_receipt = if follows.is_empty() {
+        None
+    } else {
+        let done = own.iter().find(|row| {
+            follows.contains(&row.key.source) && row.completed.is_some() && row.closed.is_none()
+        });
+        Some(done.ok_or(UNAVAILABLE)?.key.clone())
     };
     Ok(Basis {
         definition: def,

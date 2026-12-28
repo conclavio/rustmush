@@ -284,14 +284,33 @@ mod tests {
                 calls.flat_map(|route| crate::port::passage::waypoints_of(&lane, route));
             check!(places.any(|place| place.as_str() == "kirkwood_depot"));
         }
-        // Isidis is the one port on Mars.
-        let on_mars = lane.entries().iter().filter(|(_, entry)| {
-            matches!(entry, PackEntry::Location(at) if at.body.as_ref().is_some_and(|b| b.as_str() == "mars"))
+        Ok(())
+    }
+
+    /// Who holds Isidis can change while a world runs, and the duty with it. The text says what
+    /// each holder takes, as the lane's terms have it.
+    #[test]
+    fn the_text_of_isidis_is_true_under_either_holder() -> TestResult {
+        let why = &text("isidis_concession")?.why;
+        check!(why.contains(
+            "The Freeport takes no duty on Belt cargo sold here; if the Republic holds the place, it does."
+        ));
+        let lane = lane()?;
+        let mut rows = lane.entries().values().flat_map(|entry| match entry {
+            PackEntry::Regions(def) => def.rows.as_slice(),
+            _ => &[],
         });
-        check_eq!(
-            on_mars.map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
-            ["isidis_concession"]
-        );
+        let isidis = rows.find(|row| {
+            let mut places = row.places.iter();
+            places.any(|place| place.as_str() == "isidis_concession")
+        });
+        let terms = &isidis.ok_or("no region of Isidis")?.terms;
+        let duty = |tag: &str| -> Result<_, Box<dyn std::error::Error>> {
+            let row = terms.get(&CanonicalId::new(tag)?);
+            Ok(row.map_or(0, |row| row.import_duty_permille))
+        };
+        check_eq!(duty("freeport")?, 0);
+        check!(duty("republic")? > 0);
         Ok(())
     }
 
