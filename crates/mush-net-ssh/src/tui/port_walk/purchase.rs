@@ -47,22 +47,30 @@ impl PortWalkState {
     /// The board as it opens: on the asks, or on the quest's bid when only its sale at this port is left.
     pub(super) fn show_board(&mut self) {
         self.show_whole_board();
+        self.show_first_shop();
         self.show_quest_bid();
     }
 
-    /// The asks, with no filter. The tab that a key of another drawer picked is not kept.
+    /// The asks of the whole port, with no filter. The tab that a key of another drawer picked is not kept.
     pub(super) fn show_whole_board(&mut self) {
         self.trade_subtab = 0;
         self.trade_filter = super::super::trade_desk::TradeFilterKind::All;
         self.inv_category = super::super::trade_desk::InventoryCategoryFilter::All;
         self.locker_pane_right = false;
         self.cursor_row = 0;
+        self.quest_bid_due = false;
+        self.shop_due = false;
+        self.set_shop(None);
     }
 
-    /// Whether the open board reads its next page by itself. The rows behind a changed page do not count.
+    /// Whether the open board reads its next page by itself. The rows behind a changed page do not count, and those of
+    /// another shop than the open one do not either.
     pub(super) fn reads_on(&self) -> bool {
-        let asks = self.asks.iter().map(|ask| ask.listing_id);
-        let ids = asks.chain(self.bids.iter().map(|bid| bid.listing_id));
+        let asks = self.asks.iter().map(|ask| (ask.listing_id, &ask.shop));
+        let rows = asks.chain(self.bids.iter().map(|bid| (bid.listing_id, &bid.shop)));
+        let ids = rows
+            .filter(|(_, shop)| self.is_shown(shop.as_ref()))
+            .map(|(id, _)| id);
         self.trade_next_after
             .map(listing_id)
             .is_some_and(|next| ids.filter(|&id| id >= next).count() < BOARD_READS)
@@ -71,22 +79,32 @@ impl PortWalkState {
     /// The listing that the cursor stands on.
     pub(super) fn picked_listing(&self) -> Option<i64> {
         match self.trade_subtab {
-            0 => self.asks.get(self.cursor_row).map(|ask| ask.listing_id),
-            1 => self.bids.get(self.cursor_row).map(|bid| bid.listing_id),
+            0 => self
+                .shown_asks()
+                .get(self.cursor_row)
+                .map(|ask| ask.listing_id),
+            1 => self
+                .shown_bids()
+                .get(self.cursor_row)
+                .map(|bid| bid.listing_id),
             _ => None,
         }
     }
 
-    /// Puts the quest's row at the top of each list, and behind it the bids for what lies in the hold. The cursor stays
-    /// on `picked`, or the next key would trade another listing.
+    /// Puts the rows of the open shop at the top of each list, first of them the quest's, and behind it the bids for what
+    /// lies in the hold. The cursor stays on `picked`, or the next key would trade another listing.
     pub(super) fn sort_trade_listings(&mut self, picked: Option<i64>) {
         let need = self.effective_quest_trade_need();
         let asked = |id: &str, name: &str, is_bid: bool| {
             need.as_ref()
                 .is_some_and(|need| need.matches_listing(id, name, is_bid))
         };
-        self.asks
-            .sort_by_key(|a| !asked(&a.good_id, &a.good_name, false));
+        let open = self.shop.clone();
+        let is_shown = |shop: &Option<String>| open.is_none() || open == *shop;
+        self.asks.sort_by_key(|a| {
+            let is_quests = asked(&a.good_id, &a.good_name, false);
+            (!is_shown(&a.shop), !is_quests)
+        });
         let aboard: HashSet<&str> = self
             .cargo_lots
             .iter()
@@ -94,11 +112,12 @@ impl PortWalkState {
             .collect();
         self.bids.sort_by_key(|b| {
             let sells = b.funded != Some(false) && aboard.contains(b.good_id.as_str());
-            match (asked(&b.good_id, &b.good_name, true), sells) {
+            let place = match (asked(&b.good_id, &b.good_name, true), sells) {
                 (true, _) => 0,
                 (false, true) => 1,
                 (false, false) => 2,
-            }
+            };
+            (!is_shown(&b.shop), place)
         });
         let row = picked.and_then(|id| match self.trade_subtab {
             0 => self.asks.iter().position(|ask| ask.listing_id == id),
@@ -140,6 +159,63 @@ impl PortWalkState {
             item.label,
             bid.listing
         ));
+    }
+
+    /// Every lot of the hold that a funded bid of this port takes, in whatever shop, and how much of it.
+    fn sellable_lots(&self) -> Vec<(&StowageItemDetail, &BidHere, i64)> {
+        let sold = |item: &StowageItemDetail, bid: &BidHere| item.qty.min(bid.qty);
+        self.stowage_details
+            .iter()
+            .filter_map(|item| Some((item, item.bid_here.as_ref()?)))
+            .map(|(item, bid)| (item, bid, sold(item, bid)))
+            .collect()
+    }
+
+    /// `sell all 3 lots here for 4200.00 cr`, or `None` when nothing of the hold sells here.
+    pub(super) fn sells_here(&self) -> Option<String> {
+        let lots = self.sellable_lots();
+        let paid = |(_, bid, qty): &(_, &BidHere, i64)| bid.unit_price_minor.saturating_mul(*qty);
+        let total = format_credits(lots.iter().map(paid).sum());
+        match lots.len() {
+            0 => None,
+            1 => Some(format!("sell the 1 lot that sells here for {total}")),
+            count => Some(format!("sell the {count} lots that sell here for {total}")),
+        }
+    }
+
+    /// The first press says the lots and the total, and the second one sells them all.
+    pub(super) fn sell_every_lot(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
+        let Some(terms) = self.sells_here() else {
+            self.push_drawer_log("[SELL] Nothing in the hold sells here.".to_owned());
+            return;
+        };
+        let (mut commands, mut said) = (Vec::new(), Vec::new());
+        for (item, bid, qty) in self.sellable_lots() {
+            // Parts sell one at a time: the server refuses `=all` of two or more.
+            if item.good.contains("tacsim.part.") {
+                commands.extend((0..qty).map(|_| format!("+market/sell {}=1", bid.listing)));
+            } else {
+                commands.push(format!("+market/sell {}=all", bid.listing));
+            }
+            said.push(format!(
+                "[SELL] {} of {} for {}",
+                amount(qty, &item.unit),
+                item.label,
+                format_credits(bid.unit_price_minor.saturating_mul(qty))
+            ));
+        }
+        let sends = commands.join("\n");
+        let terms = format!("It will {terms}");
+        if !self.is_armed(&spending::press_of(&sends, &terms), now) {
+            for lot in said {
+                self.push_drawer_log(lot);
+            }
+        }
+        if self.confirms(&sends, &terms, spending::BOARD, now) {
+            self.spending.went_out(spending::BOARD);
+            out.commands.extend(commands);
+            out.refresh_trade = true;
+        }
     }
 
     /// How many units of a good still fit: in the hold, the tank or the locker of stores. `None` when nobody has said.

@@ -16597,7 +16597,8 @@ mod tests {
         let start = Instant::now();
         let _ = app.port_feeds_tick(start);
         let (asked, _) = app.port_feeds_tick(start + super::super::port_feeds::GATHER);
-        let sections = serde_json::json!({ "sections": ["ship", "berth", "simulator"] });
+        let sections =
+            serde_json::json!({ "sections": ["ship", "berth", "simulator", "listings"] });
         assert_eq!((asked.len(), &asked[0].params), (1, &sections));
 
         let kitty_cutaway = app.pixel_paint();

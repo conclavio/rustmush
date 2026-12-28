@@ -20,6 +20,7 @@ pub struct BidHere {
     pub listing: i64,
     /// What the bid still takes.
     pub qty: i64,
+    pub unit_price_minor: i64,
     pub price_text: String,
 }
 
@@ -30,6 +31,7 @@ impl BidHere {
         Some(Self {
             listing: number("listing")?,
             qty: number("qty")?,
+            unit_price_minor: number("unit_price_minor").unwrap_or(0),
             price_text: raw["price_text"].as_str().map(sanitize).unwrap_or_default(),
         })
     }
@@ -195,6 +197,7 @@ mod tests {
                     let bid = BidHere {
                         listing: 1,
                         qty: bid["qty"].as_i64().expect("qty"),
+                        unit_price_minor: 0,
                         price_text: text(bid, "price_text"),
                     };
                     (row, bid)

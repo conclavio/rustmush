@@ -31,6 +31,7 @@ mod goods_meta;
 mod matches;
 mod plan;
 mod purchase;
+mod shops;
 mod spending;
 mod voyage;
 
@@ -358,6 +359,8 @@ struct InteractableTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum InteractAction {
     OpenDrawer(PortDrawerKind),
+    /// The Trade tab on this shop of the port.
+    OpenShop(String),
     OpenNpc {
         id: String,
         name: String,
@@ -777,6 +780,8 @@ pub struct AskRow {
     pub good_id: String,
     pub good_name: String,
     pub vendor_name: String,
+    /// The shop that deals in the good, by its id. `None` when no shop does, or the server says no shops.
+    pub shop: Option<String>,
     /// `None` when the server did not say, and so for the price.
     pub quantity: Option<i64>,
     /// The server sells this lot only whole (`is_exact_lot`).
@@ -792,6 +797,7 @@ pub struct BidRow {
     pub good_id: String,
     pub good_name: String,
     pub vendor_name: String,
+    pub shop: Option<String>,
     pub quantity_wanted: Option<i64>,
     pub unit_price_minor: Option<i64>,
     pub funded: Option<bool>,
@@ -1119,6 +1125,11 @@ pub struct PortWalkState {
     // Trade & Goods
     /// The Trade tab has opened before its board: see [`Self::show_quest_bid`].
     quest_bid_due: bool,
+    /// The Trade tab has opened before the board has said which shop to show: see [`Self::show_first_shop`].
+    shop_due: bool,
+    shops: Vec<shops::Shop>,
+    /// The shop that the board shows, by its id. `None` is the whole port.
+    shop: Option<String>,
     goods_meta: HashMap<String, (String, i64, i64)>, // id -> (label, mass_kg, vol_l)
     /// What the goods are counted in, by their id, once the table of the server has come.
     goods_units: HashMap<String, String>,
@@ -1289,6 +1300,9 @@ impl PortWalkState {
             interactables: Vec::new(),
             focus_idx: 0,
             quest_bid_due: false,
+            shop_due: false,
+            shops: Vec::new(),
+            shop: None,
             goods_meta: default_goods_meta(),
             goods_units: HashMap::new(),
             credits_minor: None,
@@ -1582,7 +1596,7 @@ impl PortWalkState {
         queries: &mut Vec<(String, Value)>,
     ) {
         self.open_drawer(PortDrawerKind::Trade, manifest_panels, queries);
-        self.quest_bid_due = false;
+        self.show_whole_board();
         self.trade_subtab = subtab.min(3);
         self.cursor_row = 0;
     }
@@ -1704,6 +1718,7 @@ impl PortWalkState {
         self.drawer_log_scroll = 0;
         self.editing_hull_name = false;
         self.quest_bid_due = false;
+        self.shop_due = false;
         if kind == PortDrawerKind::Sailing {
             self.apply_quest_destination_jump();
         } else if kind == PortDrawerKind::Trade {
@@ -2887,16 +2902,14 @@ impl PortWalkState {
                 .iter()
                 .position(|a| need.matches_listing(&a.good_id, &a.good_name, false))
         {
-            self.trade_subtab = 0;
-            self.cursor_row = idx;
+            self.show_row(0, idx);
         } else if need.wants_sell
             && let Some(idx) = self
                 .bids
                 .iter()
                 .position(|b| need.matches_listing(&b.good_id, &b.good_name, true))
         {
-            self.trade_subtab = 1;
-            self.cursor_row = idx;
+            self.show_row(1, idx);
         }
         self.push_drawer_log(format!(
             "[QUEST] Target {} x {target_qty} ({})",
@@ -3034,6 +3047,7 @@ impl PortWalkState {
                 if is_bay_quest || is_hop_cmd { 1 } else { 3 }
             }
             InteractAction::PlanSite | InteractAction::PadStep => 1,
+            InteractAction::OpenShop(shop) if self.quest_shop() == Some(shop) => 1,
             InteractAction::GoTo(room) if self.quest_ship_target.as_deref() == Some(*room) => 1,
             _ => 3,
         }
@@ -3096,6 +3110,12 @@ impl PortWalkState {
                         })
                         .is_none_or(|a| a.npc);
                     let next_label = self.format_npc_interact_label(id, name, is_npc);
+                    if target.label != next_label {
+                        updates.push((idx, next_label));
+                    }
+                }
+                InteractAction::OpenShop(shop) => {
+                    let next_label = self.shop_label(shop);
                     if target.label != next_label {
                         updates.push((idx, next_label));
                     }
@@ -3607,6 +3627,7 @@ impl PortWalkState {
         let mut visual_changed = false;
         let venue_before = self.current_venue.clone();
         let picked = self.picked_listing();
+        let desks = self.shop_desks();
 
         let balance = obj
             .get("balance_minor")
@@ -4036,6 +4057,7 @@ impl PortWalkState {
 
         // Live `port.trade.listings[]` (`client_sync.rs:1280-1292`; 48e L8, clients:G3)
         if let Some(listings_arr) = obj.get("listings").and_then(Value::as_array) {
+            self.decode_shops(obj.get("shops"));
             // A further page belongs to the list only where the list ends. A refresh may have been
             // answered since that page was asked for, and it begins the list anew.
             let after = data["params"]["after"].as_u64();
@@ -4097,6 +4119,7 @@ impl PortWalkState {
                     .or_else(|| item.get("price_minor"))
                     .and_then(Value::as_i64);
                 let funded = item.get("funded").and_then(Value::as_bool);
+                let shop = item.get("shop").and_then(Value::as_str).map(sanitize);
                 if side == "bid" {
                     if !self.bids.iter().any(|b| b.listing_id == lid) && self.bids.len() < 256 {
                         self.bids.push(BidRow {
@@ -4104,6 +4127,7 @@ impl PortWalkState {
                             good_id: gid,
                             good_name: gname,
                             vendor_name,
+                            shop,
                             quantity_wanted: qty,
                             unit_price_minor: price,
                             funded,
@@ -4115,6 +4139,7 @@ impl PortWalkState {
                         good_id: gid,
                         good_name: gname,
                         vendor_name,
+                        shop,
                         quantity: qty,
                         sold_whole: item.get("is_exact_lot").and_then(Value::as_bool) == Some(true),
                         unit_price_minor: price,
@@ -4164,6 +4189,7 @@ impl PortWalkState {
                         good_id: gid,
                         good_name: gname,
                         vendor_name: String::new(),
+                        shop: None,
                         quantity: qty,
                         sold_whole: false,
                         unit_price_minor: price,
@@ -4205,6 +4231,7 @@ impl PortWalkState {
                         good_id: gid,
                         good_name: gname,
                         vendor_name: String::new(),
+                        shop: None,
                         quantity_wanted: qty,
                         unit_price_minor: price,
                         funded: None,
@@ -4307,6 +4334,10 @@ impl PortWalkState {
         }
 
         self.sort_trade_listings(picked);
+        if self.shop_due && obj.contains_key("listings") {
+            self.show_first_shop();
+            self.shop_due &= self.reads_on();
+        }
         if self.quest_bid_due && obj.contains_key("listings") {
             self.show_quest_bid();
             self.quest_bid_due &= self.reads_on();
@@ -4339,6 +4370,7 @@ impl PortWalkState {
         }
         if (self.aboard_ship && self.active_location_key == "bay")
             || self.quest_mining_status.is_some()
+            || self.shop_desks() != desks
         {
             self.rebuild_last_room_interactions();
         }
@@ -5465,7 +5497,7 @@ impl PortWalkState {
             .filter_map(|it| {
                 let kind = match &it.action {
                     InteractAction::OpenDrawer(PortDrawerKind::Sim) => "pod",
-                    InteractAction::OpenDrawer(_) => "desk",
+                    InteractAction::OpenDrawer(_) | InteractAction::OpenShop(_) => "desk",
                     InteractAction::TakeBridgeHelm => "helm",
                     InteractAction::Command(c) if c.starts_with("+ship/") => "airlock",
                     InteractAction::GoTo(_) => "airlock",
@@ -6236,6 +6268,7 @@ impl PortWalkState {
             return out;
         }
         self.quest_bid_due = false;
+        self.shop_due = false;
 
         // Free-text hull name editing inside Co-op drawer
         if kind == PortDrawerKind::Coop && self.editing_hull_name {
@@ -6268,7 +6301,7 @@ impl PortWalkState {
             ) | (PortDrawerKind::Coop, Key::Enter)
                 | (
                     PortDrawerKind::Trade,
-                    Key::Enter | Key::Char('b' | 'B' | 'u' | 'U')
+                    Key::Enter | Key::Char('b' | 'B' | 'u' | 'U' | 'v' | 'V')
                 )
         );
         if !keep_arm {
@@ -6333,10 +6366,16 @@ impl PortWalkState {
                     Key::Char('a' | 'A') => {
                         self.trade_subtab = if self.trade_subtab == 3 { 0 } else { 3 };
                         self.cursor_row = 0;
+                        // The list is of the goods of every shop.
+                        self.set_shop(None);
                     }
                     Key::Char('v' | 'V') if self.trade_subtab <= 1 => {
+                        self.let_go_of_the_first();
                         self.trade_filter = self.trade_filter.cycle();
                         self.cursor_row = 0;
+                    }
+                    Key::Char('v' | 'V') if self.trade_subtab == 2 => {
+                        self.sell_every_lot(now, &mut out);
                     }
                     Key::Char('m' | 'M') => {
                         self.custom_trade_qty = None;
@@ -6349,6 +6388,7 @@ impl PortWalkState {
                             || self.stowage.stores_days < self.stowage.max_stores_days;
                         self.top_up(need_fuel, need_stores, now, &mut out);
                     }
+                    Key::Char('o' | 'O') if self.trade_subtab <= 1 => self.switch_shop(),
                     Key::Char('o' | 'O') if self.trade_subtab == 2 => {
                         out.commands.push("+locker/open".to_string());
                         self.push_drawer_log("> +locker/open".to_string());
@@ -6378,18 +6418,16 @@ impl PortWalkState {
                             || self.origin_port_restock_desk().is_some())
                             && let Some(idx) = self.asks.iter().position(|a| self.is_restock_ask(a))
                         {
-                            self.trade_subtab = 0;
-                            self.cursor_row = idx;
                             // With both short, the quantity is that of the row, and not of the desk to walk to.
                             let supply = supply_of(&self.asks[idx]);
                             self.custom_trade_qty = supply.map(|slug| self.restock_qty(slug));
+                            self.show_row(0, idx);
                         } else if !self.apply_quest_trade_jump()
                             && self.quest_refit_hold_readiness().is_some_and(|r| !r.ready)
                             && let Some(idx) =
                                 self.bids.iter().position(|b| self.is_refit_clear_bid(b))
                         {
-                            self.trade_subtab = 1;
-                            self.cursor_row = idx;
+                            self.show_row(1, idx);
                         }
                     }
                     Key::Char('c' | 'C') => {
@@ -6862,7 +6900,8 @@ impl PortWalkState {
                     self.cursor_row = self.cursor_row.saturating_sub(1);
                 }
                 Key::Down | Key::Char('j') => {
-                    self.cursor_row = (self.cursor_row + 1).min(NPC_TOPICS.len() - 1);
+                    let rows = self.keepers_shops().len() + NPC_TOPICS.len();
+                    self.cursor_row = (self.cursor_row + 1).min(rows - 1);
                 }
                 Key::Char('n') => {
                     if !self.actors.is_empty() {
@@ -6925,7 +6964,14 @@ impl PortWalkState {
                     out.prefill_input = Some(prefill);
                 }
                 Key::Enter => {
-                    if let Some(&(_, question)) = NPC_TOPICS.get(self.cursor_row) {
+                    let shops = self.keepers_shops();
+                    if let Some(shop) = shops.get(self.cursor_row) {
+                        let shop = shop.id.clone();
+                        self.open_drawer(PortDrawerKind::Trade, manifest_panels, &mut out.queries);
+                        self.open_shop(shop);
+                    } else if let Some(&(_, question)) =
+                        NPC_TOPICS.get(self.cursor_row - shops.len())
+                    {
                         let cmd = if self.selected_npc_name.is_empty() {
                             format!("say {question}")
                         } else {
@@ -6944,8 +6990,8 @@ impl PortWalkState {
     /// The rows of the Trade drawer's open list.
     fn trade_row_count(&self) -> usize {
         match self.trade_subtab {
-            0 => self.asks.len(),
-            1 => self.bids.len(),
+            0 => self.shown_asks().len(),
+            1 => self.shown_bids().len(),
             2 if self.locker_pane_right => self.locker.as_ref().map_or(0, |l| l.items.len()),
             2 => self.filtered_hold_items().len(),
             _ => self.current_arbitrage_opps().len(),
@@ -6953,7 +6999,7 @@ impl PortWalkState {
     }
 
     fn execute_trade_buy(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
-        let Some(ask) = self.asks.get(self.cursor_row).cloned() else {
+        let Some(ask) = self.shown_asks().get(self.cursor_row).cloned() else {
             return;
         };
         let (Some(stock), Some(price)) = (ask.quantity, ask.unit_price_minor) else {
@@ -7021,7 +7067,7 @@ impl PortWalkState {
     }
 
     fn execute_trade_sell(&mut self, out: &mut WalkKeyOutcome) {
-        let Some(bid) = self.bids.get(self.cursor_row).cloned() else {
+        let Some(bid) = self.shown_bids().get(self.cursor_row).cloned() else {
             return;
         };
         let Some(wanted) = bid.quantity_wanted else {
@@ -7270,6 +7316,10 @@ impl PortWalkState {
         match action {
             InteractAction::OpenDrawer(kind) => {
                 self.open_drawer(kind, manifest_panels, &mut out.queries);
+            }
+            InteractAction::OpenShop(shop) => {
+                self.open_drawer(PortDrawerKind::Trade, manifest_panels, &mut out.queries);
+                self.open_shop(shop);
             }
             InteractAction::OpenNpc { id, name } => {
                 if let Some(m) = self.find_quest_marker(&id, &name)
@@ -8083,16 +8133,15 @@ impl PortWalkState {
                     },
                 );
             } else if is_market_room(key) {
-                self.interactables.insert(
-                    0,
-                    InteractableTarget {
-                        label: "Port Commodity Exchange Board".to_string(),
-                        x_m: rcx,
-                        y_m: rmax_y - 1.8,
-                        floor: rfloor,
-                        action: InteractAction::OpenDrawer(PortDrawerKind::Trade),
-                    },
-                );
+                // Where the server says the shops of the room, each has a desk of its own, below.
+                let board = self.shop_desks().is_empty().then(|| InteractableTarget {
+                    label: "Port Commodity Exchange Board".to_string(),
+                    x_m: rcx,
+                    y_m: rmax_y - 1.8,
+                    floor: rfloor,
+                    action: InteractAction::OpenDrawer(PortDrawerKind::Trade),
+                });
+                self.interactables.splice(0..0, board);
                 self.interactables.push(InteractableTarget {
                     label: "Port Works, Shipyard & 24-Wk Trends".to_string(),
                     x_m: (rcx + 3.0).min(rmax_x - 1.5),
@@ -8197,6 +8246,20 @@ impl PortWalkState {
                     },
                 );
             }
+            // Side by side along the counter, which stays first for its other desks.
+            let desks = self.shop_desks().into_iter().enumerate();
+            let desks: Vec<_> = desks
+                .map(|(n, (id, label))| InteractableTarget {
+                    label,
+                    x_m: (rcx - 3.0 * (n + 1) as f64).max(rmin_x + 1.5),
+                    y_m: rmax_y - 1.8,
+                    floor: rfloor,
+                    action: InteractAction::OpenShop(id),
+                })
+                .collect();
+            let at = usize::from(!is_market_room(&self.active_location_key));
+            let at = at.min(self.interactables.len());
+            self.interactables.splice(at..at, desks);
         }
 
         self.sort_interactables_quest_first(false);
@@ -8567,13 +8630,20 @@ impl PortWalkState {
             .border_style(Style::default().fg(Color::Cyan))
             .title(Line::from(title_spans));
         let own_key = match active {
-            PortDrawerKind::Trade => " e: prices, depth, your listings, orders and debts ",
-            PortDrawerKind::Sim if self.matches.open => "",
-            PortDrawerKind::Sim if self.simulator.as_ref().is_some_and(|sim| sim.is_ship_sim) => {
-                " H: the last runs "
+            PortDrawerKind::Trade => {
+                let desk = "e: prices, depth, your listings, orders and debts";
+                match self.sells_here() {
+                    Some(sale) if self.trade_subtab == 2 => format!(" v: {sale} | {desk} "),
+                    Some(sale) => format!(" i, v: {sale} | {desk} "),
+                    None => format!(" {desk} "),
+                }
             }
-            PortDrawerKind::Sim => " H: the last matches and their replays ",
-            _ => "",
+            PortDrawerKind::Sim if self.matches.open => String::new(),
+            PortDrawerKind::Sim if self.simulator.as_ref().is_some_and(|sim| sim.is_ship_sim) => {
+                " H: the last runs ".to_owned()
+            }
+            PortDrawerKind::Sim => " H: the last matches and their replays ".to_owned(),
+            _ => String::new(),
         };
         if !own_key.is_empty() {
             block = block.title_bottom(own_key);
@@ -8667,13 +8737,17 @@ impl PortWalkState {
                 let count_tag = match self.trade_subtab {
                     0 => format!(
                         "{}/{}{and_more}",
-                        self.cursor_row.saturating_add(1).min(self.asks.len()),
-                        self.asks.len()
+                        self.cursor_row
+                            .saturating_add(1)
+                            .min(self.shown_asks().len()),
+                        self.shown_asks().len()
                     ),
                     1 => format!(
                         "{}/{}{and_more}",
-                        self.cursor_row.saturating_add(1).min(self.bids.len()),
-                        self.bids.len()
+                        self.cursor_row
+                            .saturating_add(1)
+                            .min(self.shown_bids().len()),
+                        self.shown_bids().len()
                     ),
                     _ => {
                         let n = self.trade_row_count();
@@ -8705,6 +8779,8 @@ impl PortWalkState {
                         Style::default().fg(Color::Cyan),
                     ),
                 ]));
+
+                lines.extend(self.shop_lines(inner_w));
 
                 let effective_need = self.effective_quest_trade_need();
                 if let Some(ref need) = effective_need {
@@ -8869,15 +8945,17 @@ impl PortWalkState {
                 lines.extend(self.trade_note.clone());
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 if self.trade_subtab == 0 {
-                    if self.asks.is_empty() {
+                    if self.shown_asks().is_empty() {
                         if self.trade_note.is_none() {
                             lines.push(Line::from(Span::styled(
-                                "No asks loaded (press r at a port exchange).",
+                                self.empty_board(),
                                 Style::default().fg(Color::DarkGray),
                             )));
                         }
                     } else {
-                        for idx in visible_window(self.asks.len(), self.cursor_row, list_rows) {
+                        for idx in
+                            visible_window(self.shown_asks().len(), self.cursor_row, list_rows)
+                        {
                             if let Some(ask) = self.asks.get(idx) {
                                 let sel = idx == self.cursor_row;
                                 let q_match = effective_need.as_ref().is_some_and(|n| {
@@ -8950,11 +9028,12 @@ impl PortWalkState {
                                 let whole_tag = if ask.sold_whole { "sold whole " } else { "" };
                                 let name_w = (16 + name_room).saturating_sub(qtag.len()).max(16);
                                 let row = format!(
-                                    "{mark}{qtag}#{:<4} {:<name_w$} {:>5} {:>10} {whole_tag}{fit_text}{owned_tag}{why_text}",
+                                    "{mark}{qtag}#{:<4} {:<name_w$} {:>5} {:>10} {whole_tag}{fit_text}{owned_tag}{why_text}{}",
                                     ask.listing_id,
                                     truncate_str(&ask.good_name, name_w),
                                     or_dashes(ask.quantity, |n| n.to_string()),
-                                    or_dashes(ask.unit_price_minor, format_credits)
+                                    or_dashes(ask.unit_price_minor, format_credits),
+                                    self.shop_of_row(ask.shop.as_deref())
                                 );
                                 lines.push(Line::from(Span::styled(
                                     truncate_str(&row, inner_w),
@@ -8964,15 +9043,17 @@ impl PortWalkState {
                         }
                     }
                 } else if self.trade_subtab == 1 {
-                    if self.bids.is_empty() {
+                    if self.shown_bids().is_empty() {
                         if self.trade_note.is_none() {
                             lines.push(Line::from(Span::styled(
-                                "No bids loaded (press r at a port exchange).",
+                                self.empty_board(),
                                 Style::default().fg(Color::DarkGray),
                             )));
                         }
                     } else {
-                        for idx in visible_window(self.bids.len(), self.cursor_row, list_rows) {
+                        for idx in
+                            visible_window(self.shown_bids().len(), self.cursor_row, list_rows)
+                        {
                             if let Some(bid) = self.bids.get(idx) {
                                 let sel = idx == self.cursor_row;
                                 let q_match = effective_need.as_ref().is_some_and(|n| {
@@ -9056,11 +9137,12 @@ impl PortWalkState {
                                 };
                                 let name_w = (14 + name_room).saturating_sub(qtag.len()).max(14);
                                 let row = format!(
-                                    "{mark}{qtag}#{:<4} {:<name_w$} {:>5} {:>9} hold:{hold_text}{pl_suffix}",
+                                    "{mark}{qtag}#{:<4} {:<name_w$} {:>5} {:>9} hold:{hold_text}{pl_suffix}{}",
                                     bid.listing_id,
                                     truncate_str(&bid.good_name, name_w),
                                     or_dashes(bid.quantity_wanted, |n| n.to_string()),
-                                    or_dashes(bid.unit_price_minor, format_credits)
+                                    or_dashes(bid.unit_price_minor, format_credits),
+                                    self.shop_of_row(bid.shop.as_deref())
                                 );
                                 lines.push(Line::from(Span::styled(
                                     truncate_str(&row, inner_w),
@@ -10322,9 +10404,14 @@ impl PortWalkState {
                     )));
                 }
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
-                let cur = self.cursor_row.min(NPC_TOPICS.len() - 1);
-                for idx in visible_window(NPC_TOPICS.len(), cur, list_rows) {
-                    if let Some(&(topic, q)) = NPC_TOPICS.get(idx) {
+                let shops = self.keepers_shops().into_iter();
+                let rows: Vec<String> = shops
+                    .map(|shop| format!("Open shop: {}", shop.name))
+                    .chain(NPC_TOPICS.map(|(topic, q)| format!("{topic:<20} \"{q}\"")))
+                    .collect();
+                let cur = self.cursor_row.min(rows.len() - 1);
+                for idx in visible_window(rows.len(), cur, list_rows) {
+                    if let Some(text) = rows.get(idx) {
                         let sel = idx == cur;
                         let mark = if sel { "> " } else { "  " };
                         let st = if sel {
@@ -10334,7 +10421,7 @@ impl PortWalkState {
                         } else {
                             Style::default().fg(Color::Gray)
                         };
-                        let row = format!("{mark}{topic:<20} \"{q}\"");
+                        let row = format!("{mark}{text}");
                         lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
                     }
                 }
@@ -15606,6 +15693,7 @@ mod tests {
             good_id: "tacsim:silicates".into(),
             good_name: "Silicates".into(),
             vendor_name: "Ceres Works".into(),
+            shop: None,
             quantity_wanted: Some(20),
             unit_price_minor: Some(1200),
             funded: Some(true),
@@ -15615,6 +15703,7 @@ mod tests {
             good_id: "tacsim:provisions".into(),
             good_name: "Provisions".into(),
             vendor_name: "Co-op Chandlery".into(),
+            shop: None,
             quantity_wanted: Some(30),
             unit_price_minor: Some(400),
             funded: Some(true),
@@ -15624,6 +15713,7 @@ mod tests {
             good_id: "tacsim:metals".into(),
             good_name: "Metals".into(),
             vendor_name: "Ceres Exchange".into(),
+            shop: None,
             quantity_wanted: Some(25),
             unit_price_minor: Some(900),
             funded: Some(true),
@@ -15961,6 +16051,7 @@ mod tests {
             good_id: "tacsim:provisions".into(),
             good_name: "Provisions".into(),
             vendor_name: "Co-op Chandlery".into(),
+            shop: None,
             quantity: Some(40),
             sold_whole: false,
             unit_price_minor: Some(500),
@@ -15995,6 +16086,7 @@ mod tests {
             good_id: "tacsim:propellant".into(),
             good_name: "Propellant".into(),
             vendor_name: "Exchange Hall".into(),
+            shop: None,
             quantity: Some(50),
             sold_whole: false,
             unit_price_minor: Some(800),
@@ -17102,6 +17194,7 @@ mod tests {
             good_id: "tacsim:metals".into(),
             good_name: "Metals".into(),
             vendor_name: "Freeport".into(),
+            shop: None,
             quantity: Some(20),
             sold_whole: false,
             unit_price_minor: Some(2000),
@@ -17135,6 +17228,7 @@ mod tests {
             good_id: "tacsim:provisions".into(),
             good_name: "Voyage Provisions".into(),
             vendor_name: "Ceres Co-op".into(),
+            shop: None,
             quantity: Some(50),
             sold_whole: false,
             unit_price_minor: Some(1000),
