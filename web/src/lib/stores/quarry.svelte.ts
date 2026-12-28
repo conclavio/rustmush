@@ -14,6 +14,7 @@ import {
   type QuarryMode,
   type SiteFrame,
 } from "../quarry";
+import { LodeNews } from "../tacsim/lode";
 
 export class QuarryStore {
   site = $state<SiteFrame | null>(null);
@@ -30,6 +31,8 @@ export class QuarryStore {
    * `site.map` frame no longer lists that slot (a reason frame lists none).
    */
   rig = $state<number | null>(null);
+  /** What the rigs have brought up, for the line and the sound of a find. */
+  readonly news = new LodeNews();
 
   /**
    * Hold one `site.map` keyframe. Returns whether it was a reason frame (one that lists no
@@ -96,5 +99,6 @@ export class QuarryStore {
     this.mode = "drive";
     this.family = null;
     this.rig = null;
+    this.news.clear();
   }
 }

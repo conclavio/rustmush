@@ -18,7 +18,7 @@ export interface BidHere {
   netUnitMinor?: number;
 }
 
-const PLURAL: Readonly<Record<string, string>> = { "crew-day": "crew-days", box: "boxes", canister: "canisters", round: "rounds" };
+const PLURAL: Readonly<Record<string, string>> = { "crew-day": "crew-days", box: "boxes", case: "cases", canister: "canisters", round: "rounds" };
 
 /** The name of a unit, for one of it: `crew-day`. */
 export const unitName = (unit: string): string => unit.replaceAll("_", "-");

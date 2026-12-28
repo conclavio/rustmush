@@ -930,11 +930,20 @@ pub fn evaluate_quarry_pipeline(
         mark(4, "Recover & Sell")
     );
 
-    // The readings come nearest first: offer the nearest rich one, else the nearest fair one.
+    // The readings come nearest first: offer the nearest odd echo, else a strong one, a rich pocket, a fair one.
     let nearest = |rank: usize| readings.iter().find(|reading| grade_rank(reading) == rank);
-    let nearest_pocket_hint = nearest(0).or_else(|| nearest(1)).and_then(|reading| {
+    let echo = |strength: &str| {
+        let mut readings = readings.iter();
+        readings.find(|reading| reading["hint"]["strength"] == strength)
+    };
+    let best = echo("odd").or_else(|| echo("strong"));
+    let best = best.or_else(|| nearest(0)).or_else(|| nearest(1));
+    let nearest_pocket_hint = best.and_then(|reading| {
         let target = reading["target"].as_str()?;
-        let grade = grade_words(reading);
+        let grade = match reading["hint"]["strength"].as_str() {
+            Some(strength) => format!("{} echo", super::sheet::capitalize(strength)),
+            None => grade_words(reading),
+        };
         Some(format!(
             "Best Pocket [{target}] ({grade}): +tv/1 drive {target}  |  +claim / +registry"
         ))
@@ -1242,6 +1251,30 @@ mod tests {
             "Best Pocket [C7] (Rich)",
         );
         assert_eq!(hint(&[("A1", "lean"), ("A2", "barren")]), None);
+    }
+
+    #[test]
+    fn the_best_echo_is_the_odd_one_and_then_a_strong_one() {
+        let echo = |target: &str, strength: &str| json!({ "target": target, "grade": null, "hint": { "strength": strength } });
+        let hint = |readings: Value| {
+            let frame = json!({ "site": { "readings": readings } });
+            evaluate_quarry_pipeline(&frame, None).and_then(|p| p.nearest_pocket_hint)
+        };
+        let said = hint(json!([
+            echo("A1", "faint"),
+            echo("A2", "strong"),
+            echo("A3", "odd")
+        ]));
+        assert!(
+            said.expect("a hint")
+                .starts_with("Best Pocket [A3] (Odd echo)")
+        );
+        let said = hint(json!([echo("A1", "faint"), echo("A2", "strong")]));
+        assert!(
+            said.expect("a hint")
+                .starts_with("Best Pocket [A2] (Strong echo)")
+        );
+        assert_eq!(hint(json!([echo("A1", "faint")])), None);
     }
 
     /// The terminal says a grade as the other clients do (CL.38b).

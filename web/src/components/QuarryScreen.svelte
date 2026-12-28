@@ -15,6 +15,8 @@
   import PassageCheck from "./PassageCheck.svelte";
   import PlaceText from "./PlaceText.svelte";
   import {
+    badgeOf,
+    drillOrder,
     filterGroundSites,
     filterSiteReadingsByGrade,
     glyphColour,
@@ -25,6 +27,7 @@
     icNow,
     isValidSurfacePlanAddress,
     matchGroundSiteClaim,
+    oreWanted,
     pickBestSurfaceReading,
     placedRows,
     projectSoundingPins,
@@ -52,6 +55,7 @@
     formatSurfaceTargetedMineCommand,
   } from "$lib/tacsim/economyLines";
   import { canRenew, claimFacts, claimsAt, claimsDesk, claimSites, OWN_CLAIMS, registryDesk, rigPlaces } from "$lib/tacsim/fieldDesk";
+  import { deeperLabel, hopperWords } from "$lib/tacsim/lode";
   import { OPERATIONS_FEED } from "$lib/tacsim/worldFeeds";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
@@ -132,14 +136,15 @@
     const nextIdx = !scanDone ? 0 : !soundDone ? 1 : !drillDone ? 2 : !recoverDone ? 3 : 4;
     // On a pad the rule of the pad says what is next, and its act stands in the bar.
     const activeIdx = padStep ? -1 : nextIdx;
+    const rigSlot = activeRig?.slot ?? q.selectedRig ?? 1;
     const stages = [
-      { idx: 0, label: "1. Scan", verb: "scan go", done: scanDone, active: activeIdx === 0, urgent: false },
-      { idx: 1, label: "2. Sound", verb: "sound go", done: soundDone, active: activeIdx === 1, urgent: false },
-      { idx: 2, label: "3. Drill", verb: "mine go", done: drillDone, active: activeIdx === 2, urgent: false },
+      { idx: 0, label: "1. Scan", command: rigPrefill(rigSlot, "scan go"), done: scanDone, active: activeIdx === 0, urgent: false },
+      { idx: 1, label: "2. Sound", command: rigPrefill(rigSlot, "sound go"), done: soundDone, active: activeIdx === 1, urgent: false },
+      { idx: 2, label: "3. Drill", command: drillOrder(block, rigSlot, oreWanted(questMining)), done: drillDone, active: activeIdx === 2, urgent: false },
       {
         idx: 3,
         label: "4. Recover",
-        verb: "recover go",
+        command: rigPrefill(rigSlot, "recover go"),
         done: recoverDone,
         active: activeIdx === 3,
         urgent:
@@ -149,7 +154,7 @@
       },
     ];
     return {
-      rigSlot: activeRig?.slot ?? q.selectedRig ?? 1,
+      rigSlot,
       hopperT,
       hopperCapT,
       hopperUnread: activeRig !== null && hopper === null,
@@ -448,6 +453,8 @@
   }
   const siteOreMarket = $derived.by(() => {
     if (q.mode === "ground" || !block) return null;
+    // The ore of a pocket is the least of what a core brings up at a site with echoes.
+    if (block.echoes) return null;
     return resolveSurfaceReadingOreMarket(
       null,
       block.family,
@@ -465,7 +472,7 @@
       score: number;
     } | null = null;
     for (const r of block.readings) {
-      if (!r?.target) continue;
+      if (!r?.target || r.hint) continue;
       const mkt = resolveSurfaceReadingOreMarket(r.family, block.family, app.tacsim?.trade, liveStowage);
       if (!mkt || mkt.bestBidMinor <= 0) continue;
       const mult = r.grade === "rich" ? 1.5 : r.grade === "fair" ? 1.0 : 0.6;
@@ -559,8 +566,10 @@
     const remToFillT = Math.max(0, freeHoldT - fleetLoadedT);
     const estLoadsToFill =
       remToFillT > 0 && unitCapT > 0 ? Math.ceil(remToFillT / unitCapT) : 0;
-    const fleetValueCr =
-      siteOreMarket && siteOreMarket.bestBidMinor > 0 && fleetLoadedT > 0
+    const mixWorths = block.rigs.flatMap((rig) => rig.hopper_worth_cr ?? []);
+    const fleetValueCr = mixWorths.length > 0
+      ? mixWorths.reduce((sum, worth) => sum + worth, 0)
+      : siteOreMarket && siteOreMarket.bestBidMinor > 0 && fleetLoadedT > 0
         ? Math.round(oreSaleMinor(siteOreMarket, fleetLoadedT) / 100)
         : 0;
     return {
@@ -649,6 +658,7 @@
   const quarryActionSlots = $derived.by((): ContextActionSlot[] => {
     const rig = q.selectedRig ?? 1;
     const retDest = questReturnDest;
+    const drill = drillOrder(block, rig, oreWanted(questMining));
     const canReturn = Boolean(retDest && questMiningHoldState !== "recover");
     const padAct = padStep?.command ?? null;
     // On a pad the rule of the pad says what is next.
@@ -675,7 +685,7 @@
       {
         id: "rig.mine",
         label: "Core / Drill",
-        title: surfaceDrillBlockedReason ?? rigPrefill(rig, "mine go"),
+        title: surfaceDrillBlockedReason ?? drill,
         tone: surfaceDrillBlockedReason
           ? "warn"
           : next === "mine"
@@ -692,7 +702,7 @@
                 : undefined,
         disabled: surfaceDrillBlockedReason !== null,
         onTrigger: () => {
-          if (!surfaceDrillBlockedReason) prefill(rigPrefill(rig, "mine go"));
+          if (!surfaceDrillBlockedReason) prefill(drill);
         },
       },
       {
@@ -1004,6 +1014,33 @@
                   }}
                 >
                   {r.run.stop ? "Stopping..." : "Stop Run"}
+                </button>
+              </div>
+            {/if}
+            {#if r.contents && r.contents.length > 0}
+              <div class="sub" role="status" aria-label={`hopper of rig ${r.slot}`}>
+                {hopperWords(r.contents)}{#if r.hopper_worth_cr !== null}{" "}· about {r.hopper_worth_cr} cr{/if}
+              </div>
+            {/if}
+            {#if r.find}
+              <div class="rig-find" role="status" aria-label={`find of rig ${r.slot}`}>
+                <strong>{r.find.title}</strong>
+                {#each r.find.lines as line, li (li)}<p>{line}</p>{/each}
+              </div>
+            {/if}
+            {#if r.ask}
+              {@const yes = r.ask.yes}
+              <div class="sub rig-op-row" role="group" aria-label={`next core of rig ${r.slot}`}>
+                <span>{r.ask.text}</span>
+                <button
+                  type="button"
+                  class="sp-auto-btn ready"
+                  disabled={yes === null}
+                  title={yes ?? r.ask.text}
+                  {...app.quests.rigOrder(yes)}
+                  onclick={() => yes && app.press(yes)}
+                >
+                  {deeperLabel(r.ask)}
                 </button>
               </div>
             {/if}
@@ -1369,9 +1406,9 @@
                 class:done={stg.done}
                 class:active={stg.active && !stg.urgent}
                 class:urgent={stg.urgent}
-                title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, stg.verb)}`}
-                {...app.quests.rigOrder(rigPrefill(surfacePipeline.rigSlot, stg.verb))}
-                onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, stg.verb))}
+                title={`Prefill ${stg.command}`}
+                {...app.quests.rigOrder(stg.command)}
+                onclick={() => prefill(stg.command)}
               >
                 {#if stg.done}✓{:else if stg.active}▸{/if}{" "}{stg.label}
               </button>
@@ -1453,7 +1490,8 @@
               {:else if activeRigPlace === "ground" && autoFillPlanCommand}
                 <button
                   type="button"
-                  class="sp-auto-btn ready"
+                  class="sp-auto-btn"
+                  class:ready={!block.echoes}
                   disabled={surfacePipeline.chargePct <= 0}
                   title={surfacePipeline.chargePct <= 0
                     ? "Battery depleted (0%) — recover rig to recharge before filing fill plan"
@@ -1464,7 +1502,7 @@
                     if (surfacePipeline.chargePct > 0 && autoFillPlanCommand) prefill(autoFillPlanCommand);
                   }}
                 >
-                  Auto-Fill Plan ({autoFillPlanTargets.join(",")})
+                  {block.echoes ? "Plan (plain ore)" : "Auto-Fill Plan"} ({autoFillPlanTargets.join(",")})
                 </button>
               {/if}
               {#if activeSurfaceRig?.run}
@@ -1791,8 +1829,8 @@
         <ul>
           {#each filteredOrderedReadings as r, i (i)}
             {@const isQuestReading = isQuestReadingMatch(r, block.family)}
-            {@const rGrade = yieldBadge(r.grade, r.grade_low)}
-            {@const rMarket = resolveSurfaceReadingOreMarket(r.family, block.family, app.tacsim?.trade, liveStowage)}
+            {@const rGrade = badgeOf(r)}
+            {@const rMarket = r.hint ? null : resolveSurfaceReadingOreMarket(r.family, block.family, app.tacsim?.trade, liveStowage)}
             <li class="reading-row-item">
               <button
                 type="button"
@@ -1822,7 +1860,7 @@
                     title={`Queue ${r.target} into custom +tv/${q.selectedRig ?? 1} plan`}
                     onclick={() => togglePlanTarget(r.target)}
                   >
-                    {queuedPlanTargets.includes(r.target.trim().toUpperCase()) ? "Queued" : "+Plan"}
+                    {queuedPlanTargets.includes(r.target.trim().toUpperCase()) ? "Queued" : block.echoes ? "+Plan (plain ore)" : "+Plan"}
                   </button>
                   <!-- `mine` takes no address and works where the rig stands. A plan drives to this reading first. -->
                   {@const mineHere = formatSurfaceRoutePlanCommand(
@@ -1831,17 +1869,19 @@
                     normalizeCanonicalFamilyWord(block.family || block.family_word),
                     true,
                   )}
-                  <button
-                    type="button"
-                    class="mini-pin-btn mine"
-                    disabled={surfaceDrillBlockedReason !== null}
-                    title={surfaceDrillBlockedReason ?? `Prefill a plan for this reading alone: ${mineHere}`}
-                    onclick={() => {
-                      if (!surfaceDrillBlockedReason) prefill(mineHere);
-                    }}
-                  >
-                    Mine
-                  </button>
+                  {#if !block.echoes}
+                    <button
+                      type="button"
+                      class="mini-pin-btn mine"
+                      disabled={surfaceDrillBlockedReason !== null}
+                      title={surfaceDrillBlockedReason ?? `Prefill a plan for this reading alone: ${mineHere}`}
+                      onclick={() => {
+                        if (!surfaceDrillBlockedReason) prefill(mineHere);
+                      }}
+                    >
+                      Mine
+                    </button>
+                  {/if}
                 {/if}
               </div>
             </li>
@@ -1854,7 +1894,7 @@
         {@const surfaceMindLaunchCmd = formatSurfaceMindLaunchCommand(activeSlot, surfaceMindDraft, surfaceMindOrgDraft, true)}
         {@const scrapWreckCmd = formatSurfaceFieldRecoveryCommand(activeSlot, "scrap", surfaceRecoveryTargetDraft, true)}
         {@const forgetSiteCmd = formatSurfaceForgetCommand(activeRegistrySiteSlug, true)}
-        {@const parsedCycles = Number.parseInt(surfaceMineCyclesDraft, 10)}
+        {@const parsedCycles = block.echoes ? NaN : Number.parseInt(surfaceMineCyclesDraft, 10)}
         {@const planGoCmd = formatSurfaceRoutePlanCommand(activeSlot, queuedPlanTargets, surfaceMineFamilyDraft, true)}
         {@const planPreviewCmd = formatSurfaceRoutePlanCommand(activeSlot, queuedPlanTargets, surfaceMineFamilyDraft, false)}
         <section class="claims-portfolio surface-depth-panel" aria-label="surface mining depth and field recovery">
@@ -1920,7 +1960,7 @@
                 class="mini-pin-btn mine"
                 onclick={() => { if (planGoCmd) prefill(planGoCmd); }}
               >
-                Run Plan
+                {block.echoes ? "Run Plan (plain ore)" : "Run Plan"}
               </button>
               <button
                 type="button"
@@ -1940,13 +1980,15 @@
               <option value="carbon">carbon</option>
               <option value="strategic">strategic</option>
             </select>
-            <select class="mini-pin-btn" aria-label="mine cycles" bind:value={surfaceMineCyclesDraft}>
-              <option value="">Cycles: Max</option>
-              <option value="1">1 cycle</option>
-              <option value="2">2 cycles</option>
-              <option value="4">4 cycles</option>
-              <option value="8">8 cycles</option>
-            </select>
+            {#if !block.echoes}
+              <select class="mini-pin-btn" aria-label="mine cycles" bind:value={surfaceMineCyclesDraft}>
+                <option value="">Cycles: Max</option>
+                <option value="1">1 cycle</option>
+                <option value="2">2 cycles</option>
+                <option value="4">4 cycles</option>
+                <option value="8">8 cycles</option>
+              </select>
+            {/if}
             <button
               type="button"
               class="mini-pin-btn mine"
@@ -2588,6 +2630,17 @@
     border-color: #fbbf24;
     background: #78350f;
     color: #fef3c7;
+  }
+  .rig-find {
+    margin: 0.25rem 0;
+    padding: 0.35rem 0.5rem;
+    border-radius: 4px;
+    border: 1px solid #e879f9;
+    background: rgba(60, 16, 72, 0.6);
+    font-size: 0.76rem;
+  }
+  .rig-find p {
+    margin: 0.2rem 0 0;
   }
   .site-sub-row {
     display: flex;

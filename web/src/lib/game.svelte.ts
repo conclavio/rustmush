@@ -54,7 +54,7 @@ import {
   SPACE_DOCKING_FEED,
   SPACE_HOLOTANK_FEED,
 } from "./picture";
-import { BODY_GROUND_FEED, SITE_MAP_FEED, TV_STATUS_FEED, groundParams, parseSiteFrame, rigPrefill, siteParams } from "./quarry";
+import { BODY_GROUND_FEED, SITE_MAP_FEED, TV_STATUS_FEED, drillOrder, groundParams, oreWanted, parseSiteFrame, rigPrefill, siteParams } from "./quarry";
 import { QuarryStore } from "./stores/quarry.svelte";
 import { HOLDINGS_FEED, MARKET_FEED, OFFLINE, PENDING, marketActionError } from "./market";
 import { MarketStore } from "./stores/market.svelte";
@@ -136,6 +136,7 @@ import { WsClient, type EnvelopeOf, type WebSocketLike } from "./ws";
 import { parseResolutionOutcome } from "./view";
 import { TacsimPortStore } from "./stores/tacsim.svelte";
 import { tacsimAudio } from "./tacsim/audio";
+import { readFind } from "./tacsim/lode";
 import { actOf } from "./tacsim/acts";
 import { AVATAR_FEED } from "./tacsim/avatar";
 import { mayGo, SecondPress } from "./tacsim/secondPress.svelte";
@@ -1419,6 +1420,10 @@ export class GameApp {
       // while the quarry is the screen, so it is not held until the next push or `r`.
       if (d.kind === "keyframe") {
         const site = parseSiteFrame(d.data)?.site ?? null;
+        for (const rig of site?.rigs ?? []) {
+          this.#tellLode(this.quarry.news.find(rig.mark, rig.slot, rig.find));
+          this.#tellLode(this.quarry.news.prize(rig.mark, rig.slot, rig.contents));
+        }
         // The quarry keeps the ore that the player picked: a map of the quest's own is then for the quest alone.
         const forQuest = site !== null && site.family_word === this.quests.padFamily && this.#quarryShowsOther(site.family_word);
         const cleared = !forQuest && this.quarry.applySite(d.data, Date.now());
@@ -1437,6 +1442,7 @@ export class GameApp {
       // by the ground, which has not changed while the rig still works.
       if (d.kind === "keyframe") {
         this.quests.observeRigStatus(d.data);
+        this.#tellFind(d.data);
         const shown = this.screens.active === QUARRY_SCREEN.def.id;
         if (shown) this.refreshQuarrySite();
         if (this.quests.padStep?.command && (!shown || this.#quarryShowsOther(this.quests.padFamily))) this.#askPadMap();
@@ -1978,7 +1984,11 @@ export class GameApp {
       case "prefillRig":
         // Doc 20 cut SM.9 (lead ruling 6): the act's line for the quarry's rig; nothing is
         // sent until the pilot adds the target and `go`.
-        this.#orderRig(rigPrefill(this.quarry.selectedRig, b.action.act));
+        this.#orderRig(
+          b.action.act === "mine" && this.quarry.site?.site?.echoes
+            ? drillOrder(this.quarry.site.site, this.quarry.selectedRig, oreWanted(this.quests.surfaceMiningStatus))
+            : rigPrefill(this.quarry.selectedRig, b.action.act),
+        );
         return true;
       case "run":
         this.submit(b.action.cmd);
@@ -1988,6 +1998,21 @@ export class GameApp {
         return true;
       default:
         return false;
+    }
+  }
+
+  /** What a rig brought up that is news, with a sound. */
+  #tellLode(news: string | null): void {
+    if (!news) return;
+    this.toast(news);
+    tacsimAudio.playMarketFillChime();
+  }
+
+  /** The find in a `tv.status`, which comes on every screen. */
+  #tellFind(data: unknown): void {
+    const rig = (data as { rig?: { tv?: unknown; slot?: unknown; find?: unknown } } | null)?.rig;
+    if (typeof rig?.tv === "number" && typeof rig.slot === "number") {
+      this.#tellLode(this.quarry.news.find(`#${rig.tv}`, rig.slot, readFind(rig.find)));
     }
   }
 
