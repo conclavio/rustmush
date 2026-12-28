@@ -197,3 +197,18 @@ fn the_times_count_down_and_the_ships_are_asked_for_once_when_one_has_passed() {
     }
     assert!(server.screen().contains("due now"));
 }
+
+#[test]
+fn a_leg_goes_by_the_rate_that_the_server_says() {
+    let mut case = json!({ "sample": "port_fleet_under_way" });
+    let header = frame(&case);
+    let (utc, ic) = (header["now_utc"].as_i64(), header["now_ic"].as_i64());
+    let (utc, ic) = (utc.expect("a clock"), ic.expect("a clock"));
+    case["set"] = json!({ "/hulls/rows/0/voyage/legs/0/due_ic": ic + 100 * 48 });
+    let mut fleet = frame(&case);
+    fleet["ic_rate"] = json!(48);
+    let server = tab(fleet, || 0);
+    let lines = lines(view(&server), utc);
+    let says = |(line, _): &LegLine| line.ends_with("arrives in 01:40");
+    assert!(lines.iter().any(says), "{lines:?}");
+}

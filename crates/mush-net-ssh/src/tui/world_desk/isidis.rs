@@ -3,7 +3,7 @@
 
 use super::super::desk::grouped_rows;
 use super::super::port_feeds::Section;
-use super::super::void_offer::IC_RATE;
+use super::super::rig_doing::ic_rate;
 use super::*;
 
 pub(super) const SECTION: &str = "isidis_operation";
@@ -20,7 +20,10 @@ pub(super) fn lines(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
     section_rows("Isidis Concession Operation", view, |section| {
         let now = ic_now(section, feeds.now);
         let held = section.data();
-        let mut lines = vec![operation(held, now), concession(held, now)];
+        let mut lines = vec![
+            operation(held, now, ic_rate(section.frame())),
+            concession(held, now),
+        ];
         lines.extend(work(held));
         lines.extend(past(held, now));
         lines
@@ -39,7 +42,7 @@ pub(super) fn ran_out(feeds: DeskFeeds<'_>) -> Option<i64> {
         .filter_map(|key| operation[*key].as_i64())
         .filter(|at| *at > now_ic)
         .map(|at| {
-            let left = at.saturating_sub(now_ic).div_euclid(IC_RATE);
+            let left = at.saturating_sub(now_ic).div_euclid(ic_rate(header));
             read.saturating_add(left).saturating_add(MOVED_ON_SECS)
         })
         .filter(|at| *at <= feeds.now)
@@ -52,7 +55,7 @@ fn ic_now(section: &Section, now: i64) -> Option<i64> {
     let then = header["now_ic"].as_i64()?;
     let since = header["now_utc"].as_i64();
     let since = since.map_or(0, |read| now.saturating_sub(read).max(0));
-    Some(then.saturating_add(since.saturating_mul(IC_RATE)))
+    Some(then.saturating_add(since.saturating_mul(ic_rate(header))))
 }
 
 /// `3d ago (IC)`.
@@ -64,7 +67,7 @@ fn ago(row: &Value, key: &str, now: Option<i64>) -> String {
 }
 
 /// When a moment of the IC clock comes, by that clock and by the player's own.
-fn ahead(row: &Value, key: &str, now: Option<i64>) -> String {
+fn ahead(row: &Value, key: &str, now: Option<i64>, rate: i64) -> String {
     let Some((at, now)) = row[key].as_i64().zip(now) else {
         return format!("at an {UNKNOWN} time");
     };
@@ -72,7 +75,7 @@ fn ahead(row: &Value, key: &str, now: Option<i64>) -> String {
     if left <= 0 {
         return "now".to_owned();
     }
-    let real = match left / IC_RATE / 3_600 {
+    let real = match left / rate / 3_600 {
         0 => "less than one real hour".to_owned(),
         1 => "about 1 real hour".to_owned(),
         hours => format!("about {hours} real hours"),
@@ -118,7 +121,7 @@ fn read_row<'a>(key: &str, label: String, title: String, detail: Vec<String>) ->
 
 /// Whose operation it is, when, and what is at stake. **Only one in its notice or its window goes on:** a
 /// decided one stays here for months.
-fn operation<'a>(held: &Value, now: Option<i64>) -> DeskLine<'a> {
+fn operation<'a>(held: &Value, now: Option<i64>, rate: i64) -> DeskLine<'a> {
     let op = match held.get("operation") {
         Some(Value::Null) => {
             let title = "No operation is declared at Isidis".to_owned();
@@ -133,12 +136,15 @@ fn operation<'a>(held: &Value, now: Option<i64>) -> DeskLine<'a> {
     };
     let (phase, when) = match op["phase"].as_str() {
         Some("notice") => {
-            let (opens, closes) = (ahead(op, "opens_ic", now), ahead(op, "closes_ic", now));
+            let (opens, closes) = (
+                ahead(op, "opens_ic", now, rate),
+                ahead(op, "closes_ic", now, rate),
+            );
             let when = format!("The window opens {opens}, and closes {closes}.");
             ("Notice", when)
         }
         Some("open") => {
-            let closes = ahead(op, "closes_ic", now);
+            let closes = ahead(op, "closes_ic", now, rate);
             ("Open", format!("The window is open. It closes {closes}."))
         }
         Some("settling") => (

@@ -7,7 +7,8 @@
 import { fmtDuration } from "../render";
 import { gateButton, type FeedParams, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
 import { act, line, type BayGroup } from "./bayDesk";
-import { formatMinorCredits, IC_RATE, type MarketBulletinSnapshot } from "./trade";
+import { icRate } from "./icRate.svelte";
+import { formatMinorCredits, type MarketBulletinSnapshot } from "./trade";
 import { asRow, cutLine, emptyLine, isCut, listOf, namedGate, numberIn, payOf, said, UNKNOWN, type Row } from "./worldFeeds";
 
 /** What the desks of the trade window read of `port.trade`. The balance is in the header of every answer. */
@@ -452,7 +453,7 @@ export function nextCharge(obligations: unknown, frame: Row): number | null {
     (listOf(obligations) ?? []).flatMap((debt) => {
       const due = asRow(debt["due"]);
       const at = numberIn(due["at"]);
-      const [now, rate] = due["clock"] === "ic" ? [frame["now_ic"], IC_RATE] : [frame["now_utc"], 1];
+      const [now, rate] = due["clock"] === "ic" ? [frame["now_ic"], icRate()] : [frame["now_utc"], 1];
       const known = due["clock"] === "ic" || due["clock"] === "utc";
       return known && at !== null && typeof now === "number" ? [(at - now) / rate + CHARGE_TAKEN_SECS] : [];
     }),

@@ -695,3 +695,20 @@ fn the_quest_on_the_card_is_asked_about_though_another_one_is_tracked() {
         ("[UNKNOWN]", "")
     );
 }
+
+#[test]
+fn the_time_of_the_player_goes_by_the_rate_that_the_server_says() {
+    let passage = |header: Value| {
+        let mut frame =
+            json!({ "passage": { "to": { "port_name": "Ceres" }, "total_ic_secs": 86_400 } });
+        frame["ic_rate"] = header;
+        let it = Passage::of(&frame);
+        (it.leaving_words(0, false, true), it.time)
+    };
+    let (leaves, time) = passage(Value::Null);
+    assert_eq!(time, "1.0 IC days, ~1h real");
+    assert!(leaves.contains("there about 01:00 UTC today"), "{leaves}");
+    let (leaves, time) = passage(json!(48));
+    assert_eq!(time, "1.0 IC days, ~30m real");
+    assert!(leaves.contains("there about 00:30 UTC today"), "{leaves}");
+}

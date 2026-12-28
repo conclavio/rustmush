@@ -12,7 +12,7 @@ import QuarryScreen from "./QuarryScreen.svelte";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
-import { IC_RATE } from "$lib/tacsim/trade";
+import { icRate } from "$lib/tacsim/icRate.svelte";
 
 type Frame = Record<string, unknown>;
 
@@ -98,7 +98,7 @@ describe("the pilot's condition", () => {
 
   it("shows a captive when they may ask for extraction, by itself, and asks for it once", async () => {
     const now = fleet()["now_ic"] as number;
-    const held = { kind: "captured", carrier_id: "#9", carrier_name: "Red Moth", captor_id: "#8", captor_name: "Bob", since_ic: 0, extract_from_ic: now + 60 * IC_RATE };
+    const held = { kind: "captured", carrier_id: "#9", carrier_name: "Red Moth", captor_id: "#8", captor_name: "Bob", since_ic: 0, extract_from_ic: now + 60 * icRate() };
     Object.assign(fleet()["crew_status"] as Frame, { location: held, can_extract: false, extract_blocked_text: "You are held aboard the Red Moth." });
     await open("coop");
     const extract = (): HTMLButtonElement => within(strip()).getByRole("button", { name: /^(Request|Confirm|Sent)/ }) as HTMLButtonElement;
@@ -106,7 +106,7 @@ describe("the pilot's condition", () => {
     expect(strip().textContent).toContain("You are held aboard the Red Moth.");
     await pass(50_000);
     expect(asks("crew_status")).toBe(0);
-    Object.assign(fleet(), { now_ic: now + 61 * IC_RATE, now_utc: (fleet()["now_utc"] as number) + 61 });
+    Object.assign(fleet(), { now_ic: now + 61 * icRate(), now_utc: (fleet()["now_utc"] as number) + 61 });
     Object.assign(fleet()["crew_status"] as Frame, { can_extract: true, extract_blocked_text: null });
     await pass(15_000);
     expect(asks("crew_status")).toBe(1);

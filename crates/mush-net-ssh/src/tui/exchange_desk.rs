@@ -18,6 +18,7 @@ use super::port_feeds::{
     Gate, Params, PortFeedStore, PortSections, Section, SectionView, section_lines,
 };
 use super::render::clean;
+use super::rig_doing::ic_rate;
 use super::sailing_plan::{self, FLEET_FEED, HULLS, SailingPlan};
 use super::trade_desk::{format_minor_credits, render_sparkline};
 use super::world_desk::WorldDeskTab;
@@ -182,8 +183,6 @@ fn is_over(row: &Value, now: i64) -> bool {
 
 /// The server takes what is due every half minute, so the answer is new one minute after the date.
 const CHARGE_TAKEN_SECS: i64 = 60;
-/// The game's clock runs this much faster than the real one.
-const IC_RATE: i64 = 24;
 
 /// When the last charge was taken or missed that fell due after the answer: no hint says that one which
 /// repeats was. The twins are `nextCharge` in `tradeFeeds.ts` and Unity's `NextTimeIn`.
@@ -194,7 +193,10 @@ fn last_charge(view: &SectionView, now: i64) -> Option<i64> {
     let read = section.frame()["now_utc"].as_i64()?;
     let taken = rows_of(section.data()).filter_map(|debt| {
         let (from, rate) = match debt["due"]["clock"].as_str()? {
-            "ic" => (section.frame()["now_ic"].as_i64()?, IC_RATE),
+            "ic" => (
+                section.frame()["now_ic"].as_i64()?,
+                ic_rate(section.frame()),
+            ),
             "utc" => (read, 1),
             _ => return None,
         };

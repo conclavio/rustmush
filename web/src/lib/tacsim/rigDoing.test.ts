@@ -1,5 +1,6 @@
 /** What a rig does, in words and in real time, and which orders the server refuses meanwhile. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hearIcRate, icRate } from "./icRate.svelte";
 import { busyWords, doingWords, doneOf, GameClock, isRefused, readDoing, rigOrdered, timeLeft, type RigDoing } from "./rigDoing";
 
 const doing = (more: object, run?: object): RigDoing => readDoing({ doing: { kind: "scan", started_ic: 1_000, due_ic: 1_600, ...more }, run })!;
@@ -49,7 +50,10 @@ describe("an order for a busy rig", () => {
 
 describe("the clock of the game", () => {
   beforeEach(() => void vi.useFakeTimers({ now: 1_000_000, toFake: ["Date", "performance", "setInterval", "setTimeout"] }));
-  afterEach(() => void vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    hearIcRate(24);
+  });
 
   it("runs on between two rooms, 24 seconds in each", () => {
     const clock = new GameClock();
@@ -68,5 +72,54 @@ describe("the clock of the game", () => {
     clock.hear(669_000);
     clock.read(100, 60_000);
     expect(clock.now).toBeCloseTo(5_000 + 600 * 24);
+  });
+
+  it("takes the rate from the server, and does not jump when it changes", () => {
+    expect(icRate()).toBe(24);
+    const clock = new GameClock();
+    clock.readFrame({ now_ic: 5_000, ic_rate: 24 }, 70_000);
+    vi.advanceTimersByTime(10_000);
+    clock.readFrame({ now_ic: 5_240, ic_rate: 100 }, 80_000);
+    expect(clock.now).toBeCloseTo(5_240);
+    vi.advanceTimersByTime(1_000);
+    expect(clock.now).toBeCloseTo(5_340);
+    expect(timeLeft(doing({ due_ic: 5_340 + 700 }), clock.now)).toBe("0:07 left");
+    // One of before that comes once more, and one that is no rate.
+    clock.readFrame({ now_ic: 5_000, ic_rate: 24 }, 70_000);
+    for (const none of [undefined, null, 0, -24, "24", Number.NaN]) clock.readFrame({ now_ic: 5_340, ic_rate: none }, 81_000);
+    expect(icRate()).toBe(100);
+  });
+
+  it("is not earlier than the begin of what a rig does", () => {
+    const clock = new GameClock();
+    const begins = (ic: number, ts: number): void => clock.readFrame({ rig: { doing: { kind: "scan", started_ic: ic, due_ic: ic + 600 } } }, ts);
+    // It may have begun long ago, so it does not say what time it is.
+    begins(10, 70_000);
+    expect(clock.now).toBeNull();
+    clock.read(5_000, 70_000);
+    begins(10, 70_000);
+    expect(clock.now).toBeCloseTo(5_000);
+    begins(216_000, 70_000);
+    expect(clock.now).toBeCloseTo(216_000);
+    // One of before that comes once more.
+    begins(300_000, 60_000);
+    expect(clock.now).toBeCloseTo(216_000);
+    expect(icRate()).toBe(24);
+  });
+
+  it("follows a clock that staff let run ahead, and does not flicker", () => {
+    const clock = new GameClock();
+    let shown = 0;
+    for (let half = 0; half < 40; half += 1) {
+      // Two frames in each second of the server, which counts whole ones.
+      clock.readFrame({ now_ic: 5_000 + Math.floor(half / 2) * 3_600, ic_rate: 24 }, 70_000 + half * 500);
+      expect(clock.now).toBeGreaterThanOrEqual(5_000 + Math.floor(half / 2) * 3_600);
+      expect(clock.now).toBeGreaterThan(shown);
+      shown = clock.now!;
+      vi.advanceTimersByTime(500);
+    }
+    // A clock that the server corrects is taken over.
+    clock.readFrame({ now_ic: 9_000 }, 90_000);
+    expect(clock.now).toBeCloseTo(9_000);
   });
 });
