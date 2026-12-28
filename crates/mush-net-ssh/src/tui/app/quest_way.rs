@@ -20,15 +20,34 @@ impl TuiApp {
         let (room, turn_in) = self
             .quests_snap
             .active_objective_room_with_stowage(tracked, stowage, port)?;
-        let here = self.room.as_ref().map_or("", |room| room.id.as_str());
-        let serves =
-            !self.port_walk.is_aboard_ship() && self.quests_snap.serves_too(tracked, &room, here);
-        let room = if serves {
+        let room = if self.serves_too(tracked, &room) {
             self.port_walk.active_location_key().to_owned()
         } else {
             room
         };
         Some((room, turn_in))
+    }
+
+    /// Whether the player stands in another room that serves the step of the room `entry`.
+    fn serves_too(&self, tracked: Option<&str>, entry: &str) -> bool {
+        let here = self.room.as_ref().map_or("", |room| room.id.as_str());
+        !self.port_walk.is_aboard_ship() && self.quests_snap.serves_too(tracked, entry, here)
+    }
+
+    /// The room that the player came to when it leads on: to the ship, or to a desk that comes first. Many rooms can
+    /// serve a step, and only its own is told as the one where it is done.
+    pub(super) fn arrives_on_the_way(
+        &self,
+        stowage: Option<&QuestStowageTelemetry>,
+    ) -> Option<(String, bool)> {
+        let tracked = self.quests_overlay.tracked_key.as_deref();
+        let port = self.port_walk.current_port_slug();
+        let step = self
+            .quests_snap
+            .active_objective_room_with_stowage(tracked, stowage, port);
+        let target = self.port_walk.resolved_station_quest_target()?;
+        let is_beside = step.is_some_and(|(room, _)| self.serves_too(tracked, &room));
+        (!is_beside).then_some(target)
     }
 
     /// Whether the one key of the walk does this act of the quest: the works only where the player can order.
@@ -81,6 +100,13 @@ impl TuiApp {
             answered_ic: section.frame()["now_ic"].as_i64(),
             now_ic: self.game_clock.at(self.now()),
         })
+    }
+
+    /// Whether the line of the works has a time that runs on.
+    pub(super) fn works_run_on(&self) -> bool {
+        let step = self.quest_at_the_works().and_then(ActiveQuest::works_step);
+        let progress = step.and_then(|step| step.progress.as_ref());
+        progress.is_some_and(|it| it.stage == "working")
     }
 
     /// Opens the works desk, with what the order of the tracked quest takes.

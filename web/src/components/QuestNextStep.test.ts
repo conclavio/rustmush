@@ -10,7 +10,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RoomView } from "$lib/proto";
 import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
-import { evaluateCheckpointLiveBadge, GUIDED_TOUR_KEYS } from "$lib/stores/quests.svelte";
+import {
+  evaluateCheckpointLiveBadge,
+  GUIDED_TOUR_KEYS,
+  resolveQuestPreflightDestination,
+  resolveQuestShipTargetCompartment,
+} from "$lib/stores/quests.svelte";
 import { parseNeighborhoodPack } from "$lib/tacsim/spatial";
 import QuestTrackerPanel from "./QuestTrackerPanel.svelte";
 import RoomBand from "./RoomBand.svelte";
@@ -80,8 +85,15 @@ it("a sale whose payment settles is no sale to do again", async () => {
   await pass();
   expect(text()).toContain("Next: Sold, payment settling...");
   expect(text()).not.toMatch(/\b0\/20\b/);
-  expect(text()).not.toMatch(/Buy Cargo|Sell Cargo|Plan Ceres|Walk →/);
+  expect(text()).not.toMatch(/Buy Cargo|Sell Cargo|Plan Ceres|Check Progress|Walk →/);
   expect(way()).toBeNull();
+
+  // Nor does the deck of her ship, with a part of the goods aboard, or a voyage.
+  quests([returnLoad({ have: 0, need: 20, pending: 15, stage: "sell" })]);
+  const { active, trackedKey, trackedQuest } = server.app.quests;
+  const aboard = { propellantKg: 6_000, provisionsCrewDays: 111, cargoLines: [{ good: "industrial_parts", label: "", qty: 5 }] };
+  expect(resolveQuestShipTargetCompartment(active, trackedKey, "ceres", false, null, aboard)).toBeNull();
+  expect(resolveQuestPreflightDestination(trackedQuest, "stickney")).toBeNull();
 
   // A part of it is counted, and the rest is aboard.
   hold(8);

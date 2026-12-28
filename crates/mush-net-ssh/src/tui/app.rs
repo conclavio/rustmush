@@ -2766,7 +2766,7 @@ impl TuiApp {
 
     /// The bars of the rigs run on by themselves: each second while there is one, they are drawn anew.
     fn follow_rigs(&mut self, now: i64) -> bool {
-        (!self.quests_snap.ship.at_work().is_empty() || self.works_line().is_some())
+        (!self.quests_snap.ship.at_work().is_empty() || self.works_run_on())
             && std::mem::replace(&mut self.rigs_drawn, now) != now
     }
 
@@ -3100,7 +3100,7 @@ impl TuiApp {
                             self.push_local_line(&notice);
                             self.sounds.play("power_online", Instant::now());
                         } else if let Some((local_room, is_boarding)) =
-                            self.port_walk.resolved_station_quest_target()
+                            self.arrives_on_the_way(stowage.as_ref())
                             && atlas_entry.eq_ignore_ascii_case(&local_room)
                         {
                             let notice = if is_boarding {

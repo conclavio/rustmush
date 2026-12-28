@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::tui::exchange_desk::ExchangeTab;
+use crate::tui::frame_text;
 use crate::tui::quests::GUIDED_TOUR_KEYS;
 use crate::tui::recorded_server::{ANSWERED, RecordedServer};
 use serde_json::json;
@@ -110,6 +111,21 @@ fn a_sale_whose_payment_settles_is_no_sale_to_do_again() {
         .active_ship_target_compartment_for_port(None, Some("ceres"));
     assert_eq!(deck, None);
 
+    // Nor does the deck of her ship, with a part of the goods aboard, or a voyage.
+    hold(&mut app, "industrial_parts", 5);
+    quests(&mut app, &[return_load(progress(0, 15), json!([]))], &[]);
+    let aboard = app.port_walk.quest_stowage_telemetry();
+    let deck = app
+        .quests_snap
+        .active_ship_target_compartment_for_location_with_stowage(
+            None,
+            Some("ceres"),
+            false,
+            aboard.as_ref(),
+        );
+    assert_eq!(deck, None);
+    assert_eq!(app.quests_snap.active_destination_port(None), None);
+
     // A part of it is counted, and the rest is aboard.
     hold(&mut app, "industrial_parts", 8);
     quests(&mut app, &[return_load(progress(12, 0), json!([]))], &[]);
@@ -121,19 +137,28 @@ fn a_sale_whose_payment_settles_is_no_sale_to_do_again() {
 
 #[test]
 fn every_counter_of_the_port_that_takes_the_goods_is_the_right_one() {
-    let mut app = app();
-    hold(&mut app, "industrial_parts", 20);
     let progress = json!({ "have": 0, "need": 20, "pending": 0, "stage": "sell" });
     // An older server names no other room.
     for (progress, also, right) in [
         (progress, json!(["#87"]), true),
         (Value::Null, Value::Null, false),
     ] {
+        let mut app = app();
+        hold(&mut app, "industrial_parts", 20);
         quests(&mut app, &[return_load(progress, also)], &[]);
-        for (room, leads) in [(EXCHANGE, !right), (CHANDLERY, false), (REGISTRY, true)] {
+        for (room, leads) in [
+            (EXCHANGE, !right),
+            (CHANDLERY, false),
+            (REGISTRY, true),
+            (EXCHANGE, !right),
+        ] {
             stand(&mut app, room);
             let text = rail(&app);
             assert!(text.contains("[SELL HERE]"), "{room}: {text}");
+            // Only the room of the step is told as the place to be.
+            let told = frame_text(&mut app, 200, 60);
+            let arrived = told.contains(&format!("Arrived at objective: {room}"));
+            assert_eq!(arrived, room == CHANDLERY, "{room}: {told}");
             assert_eq!(
                 app.port_walk.next_quest_hop().is_some(),
                 leads,
