@@ -54,27 +54,27 @@ fn sm3b_every_refusal_word_has_a_message() {
             n: 1,
             q: 9,
             fit: 3,
-            ore: "Metal ore".to_owned(),
+            load: "3 t of Metal ore".to_owned(),
         }
         .line(),
-        "9 t do not fit: rig 1 can unload 3 t of Metal ore now — +tv/1 unload 3, or +tv/1 \
+        "9 do not fit: rig 1 can unload 3 t of Metal ore now — +tv/1 unload 3, or +tv/1 \
          unload with no number."
     );
     assert_eq!(
         Refusal::UnloadNoStock {
             n: 1,
             fit: 4,
-            ore: "ice ore".to_owned(),
+            load: "4 cases of amber tar".to_owned(),
         }
         .line(),
-        "Rig 1's hopper holds only 4 t of ice ore: +tv/1 unload 4, or +tv/1 unload with no \
-         number."
+        "Rig 1's hopper holds only 4 cases of amber tar: +tv/1 unload 4, or +tv/1 unload with \
+         no number."
     );
     assert_eq!(
         Refusal::UnloadNoStock {
             n: 1,
             fit: 4,
-            ore: String::new(),
+            load: String::new(),
         }
         .code(),
         "the hopper holds less than that"

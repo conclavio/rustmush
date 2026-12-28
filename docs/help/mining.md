@@ -204,11 +204,11 @@ says what stays in the hopper; a dump empties the rest.
 
 `+tv/1 unload` previews the same unload by hand, for a rig in the bay with ore in
 its hopper: every kind of ore the hold has room for, the first kind first.
-`+tv/1 unload 3` unloads 3 t of the first kind only; a number past what the
-hopper holds of it, or past what the hold has room for, is refused, and the
-refusal names the most you can unload. Any act you file for the rig
-before its own unload starts — a dump, a launch, your own `+tv/1 unload go` —
-takes its place. `+ship/lift ceres` lifts the Dray-P off the pad once every rig is
+`+tv/1 unload 3` unloads 3 of the first kind only: 3 t of an ore, or 3 cases of a
+mineral from the trial at Ahuna Flank. A number past what the hopper holds of it,
+or past what the hold has room for, is refused, and the refusal names the most you
+can unload. Any act you file for the rig before its own unload starts — a dump, a
+launch, your own `+tv/1 unload go` — takes its place. `+ship/lift ceres` lifts the Dray-P off the pad once every rig is
 in her bay and every hopper is empty (`help ships`).
 
 If the rig cannot get home, or its queued unload is stuck after a change of helm,
@@ -222,8 +222,8 @@ staff receive the reason and can correct the problem or cancel the request.
   +tv/<n> recover [go]     back up the ramp into the bay; from further off the
                            rig drives to the ramp first, in the same act; a
                            loaded hopper then unloads into the hold
-  +tv/<n> unload [<t>] [go]  the hopper into the hold, or <t> tonnes of the
-                           first kind of ore
+  +tv/<n> unload [<t>] [go]  the hopper into the hold, or <t> of the first
+                           kind: tonnes of an ore, cases of a mineral
   +tv/<n> dump [go]        empty the hopper onto the site's spoil, for good
 
 **10. Stake.** A block you have read yourself can be yours. Stand a rig in an

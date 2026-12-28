@@ -55,26 +55,28 @@ pub(super) fn hopper_contents(
     Ok(out)
 }
 
-/// `{load}`: `"{q} t of {good label}"` per good, or `"{q} cases of …"` of a good counted in cases,
-/// joined as a list ([`and_list`]: `a`, `a and b`, `a, b and c`). The SM.8 lead's pre-commit round, item 5: goods v3's labels carry commas
+/// `{load}`: each good's [`good_words`], joined as a list ([`and_list`]: `a`, `a and b`, `a, b and c`). The SM.8 lead's pre-commit round, item 5: goods v3's labels carry commas
 /// ("ice ore, run-of-mine"), so a plain `", "` join read two ores as four words.
 #[must_use]
 pub(crate) fn load_words(w: &World, goods: &BTreeMap<CanonicalId, u64>) -> String {
-    let table = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
     let words: Vec<String> = goods
         .iter()
-        .map(|(good, qty)| {
-            table.and_then(|table| table.good(good)).map_or_else(
-                || format!("{qty} t of {good}"),
-                |def| match def.ledger_unit.as_str() {
-                    "t" => format!("{qty} t of {}", def.label),
-                    unit if *qty == 1 => format!("1 {unit} of {}", def.label),
-                    unit => format!("{qty} {unit}s of {}", def.label),
-                },
-            )
-        })
+        .map(|(good, qty)| good_words(w, good, *qty))
         .collect();
     and_list(&words)
+}
+
+/// `"{q} t of {good label}"`, or `"{q} cases of …"` of a good counted in cases.
+fn good_words(w: &World, good: &CanonicalId, qty: u64) -> String {
+    let table = w.module_state::<TacsimStore>().and_then(TacsimStore::goods);
+    table.and_then(|table| table.good(good)).map_or_else(
+        || format!("{qty} t of {good}"),
+        |def| match def.ledger_unit.as_str() {
+            "t" => format!("{qty} t of {}", def.label),
+            unit if qty == 1 => format!("1 {unit} of {}", def.label),
+            unit => format!("{qty} {unit}s of {}", def.label),
+        },
+    )
 }
 
 /// `a`, `a and b`, `a, b and c` — the goods a load line names (the cockpit's `join_names` shape);
@@ -927,22 +929,21 @@ pub(crate) fn unload_cmd(
         Ok(split) => split,
         Err(Short { fit: 0, .. }) => return Err(no_room()),
         Err(Short { fit, bound }) => {
-            let first = hopper.keys().next().cloned().ok_or_else(dark)?;
-            // SM.7's `{ore}` (`ore_words`: `metal ore`), the mining lines' own word.
-            let ore = tv::ore_words(first.as_str());
+            let first = hopper.keys().next().ok_or_else(dark)?;
+            let load = good_words(w, first, fit);
             // The lead's pre-commit round, item 4: the line names the term that bound the fit
             // — the hopper's own stock, or the hold's room.
             let refusal = match bound {
                 ShortBound::Stock => Refusal::UnloadNoStock {
                     n: rig.slot,
                     fit,
-                    ore,
+                    load,
                 },
                 ShortBound::Room => Refusal::UnloadNoFit {
                     n: rig.slot,
                     q: qty.unwrap_or(0),
                     fit,
-                    ore,
+                    load,
                 },
             };
             return Err(CmdError::msg(refusal.line()));

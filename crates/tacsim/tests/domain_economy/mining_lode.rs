@@ -642,6 +642,39 @@ fn a_hopper_of_every_kind_comes_home() {
     no_refused_writes(&rig.tw);
 }
 
+/// **A number counts the first good in its own unit**: a mineral that comes first is counted in
+/// cases, in both refusals and in what moves.
+#[test]
+fn a_part_unload_counts_a_mineral_in_cases() {
+    let mut rig = stocked();
+    let (pilot, row, tvs) = on_pad(&mut rig, 1);
+    let tv = tvs[0];
+    let (hop, hold) = (hopper(&rig.tw, tv), hold_vault(&rig.tw, &row));
+    seed_pool(&mut rig, hop, "amber_tar_ore", 4, LotId(9_600));
+    seed_pool(&mut rig, hop, "carbon_ore", 3, LotId(9_601));
+    let (heard, _) = command(&mut rig, pilot, "+tv/1 unload 5");
+    assert!(
+        heard.contains("holds only 4 cases of amber tar: +tv/1 unload 4,"),
+        "{heard}"
+    );
+    let _ = act_go(&mut rig, pilot, "+tv/1 unload 2 go");
+    let _ = finish(&mut rig, tv, pilot);
+    assert_eq!(
+        ["amber_tar_ore", "carbon_ore"].map(|good| pool(&mut rig.tw, hop, good)),
+        [2, 3]
+    );
+    assert_eq!(pool(&mut rig.tw, hold, "amber_tar_ore"), 2);
+    // A hold of 86 t with 85 t and 9 cases aboard: room for one case.
+    seed_pool(&mut rig, hold, "metal_ore", 85, LotId(9_602));
+    seed_pool(&mut rig, hold, "star_iron_ore", 7, LotId(9_603));
+    let (heard, _) = command(&mut rig, pilot, "+tv/1 unload 2");
+    assert!(
+        heard.contains("2 do not fit: rig 1 can unload 1 case of amber tar now"),
+        "{heard}"
+    );
+    no_refused_writes(&rig.tw);
+}
+
 /// **The sample frame of the three clients**: `site.map` with an odd, a strong and a faint echo, a
 /// rig that stands over a question, a mixed hopper, and a find just brought up. It is a real frame:
 /// `TACSIM_BLESS=1` writes it, every other run compares it byte for byte.

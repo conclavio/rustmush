@@ -88,7 +88,7 @@ A lease past its term is re-debited at your next +tv/lease, or the deposit is fo
 +tv/<n> drive <target> [go]  drive rig n over the ground to a pocket (C117), a field (C-NW), a block (C), a site cell (140,96) or a bearing (ne 300); the preview names the charge left after the trip home.
 +tv[/<n>]/map [site] [family]  the site map around rig n, or the whole site: your own readings, the rigs and the hull.
 +tv/<n> dump [go]  empty rig n's hopper onto the site's spoil, for good.
-+tv/<n> unload [<t>] [go]  with rig n in the bay on a site's pad: move its hopper's ore into the hold, as much as the hold has room for (600 IC s), or <t> tonnes of the first ore.
++tv/<n> unload [<t>] [go]  with rig n in the bay on a site's pad: move its hopper's ore into the hold, as much as the hold has room for (600 IC s), or <t> units of the first kind: tonnes of an ore, cases of a mineral.
 +tv/<n> scan [go]  (alias survey) read the nine fields around rig n by richness, sharper from rock than from regolith; nothing from ice (600 IC s, 1,000 cu).
 +tv/<n> sound [quiet] [go]  read every pocket of the field rig n stands in, heard across the site; quiet reads a quarter of it and nobody hears (1,200 IC s, 2,000 cu).
 +tv/<n> mine [family] [cycles] [go]  (alias drill) mine the pocket rig n stands on, from your own reading of it: the family you name, else the one with most tonnes left; no number runs until the pocket, the hopper or the hold's room gives out (at most eight cycles). An unread pocket is cored one cycle (1,800 IC s, 3,600 on rock; 2,000 cu a cycle).
@@ -725,9 +725,8 @@ pub const RUN_STOP_REMEDY: &str = " +tv/{n} mine stop ends the run after this cy
 // list — `a`, `a and b`, `a, b and c` (`crate::surface::act::load_words`; goods v3's labels carry
 // commas, so a plain ", " join was ambiguous — the lead's pre-commit round, item 5), `{room}` the hold's unreserved mass after the unload in
 // whole tonnes (floored), `{hop0}`/`{hop1}`/`{cap}` the hopper before and after and its limit in
-// whole tonnes (floored), `{q}` the tonnes named, `{fit}` the tonnes that fit (always ≥ 1),
-// `{ore}` SM.7's ore words (`ore_words`: `metal ore`), `{arg}` the count as typed with a leading
-// space (or empty), `{then}` a recover preview's unload clause (or empty).
+// whole tonnes (floored), `{q}` the number named and `{fit}` the most that fits (always ≥ 1), both
+// in the first good's own unit, `{arg}` the count as typed with a leading space (or empty), `{then}` a recover preview's unload clause (or empty).
 
 /// **The recover's unload clause** (doc 20 §1 beat 9; lead ruling 1): `{then}` in every recover
 /// preview when the hopper holds ore and the hold's room takes all of it: `{load}`, `{room}`.
@@ -769,13 +768,14 @@ pub const UNLOAD_OUT: &str = "Rig {n} is out on {site}; it unloads from the bay:
 /// The hold takes nothing of it (decision R18): `{name}`, `{n}`, `{load}`.
 pub const UNLOAD_NO_ROOM: &str =
     "The {name}'s hold has no room for rig {n}'s {load}: +tv/{n} dump empties it onto the spoil.";
-/// A named tonnage that does not fit, `{fit}` ≥ 1 (decisions R10, R18): `{q}`, `{n}`, `{fit}`,
-/// `{ore}`.
-pub const UNLOAD_NO_FIT: &str = "{q} t do not fit: rig {n} can unload {fit} t of {ore} now — +tv/{n} unload {fit}, or +tv/{n} unload with no number.";
-/// **A named tonnage past the hopper's own stock**, `{fit}` ≥ 1 (the lead's pre-commit round,
+/// A named number that does not fit, `{fit}` ≥ 1 (decisions R10, R18): `{q}`, `{n}`, `{fit}`,
+/// `{load}`.
+pub const UNLOAD_NO_FIT: &str = "{q} do not fit: rig {n} can unload {load} now — +tv/{n} unload {fit}, or +tv/{n} unload with no number.";
+/// **A named number past the hopper's own stock**, `{fit}` ≥ 1 (the lead's pre-commit round,
 /// item 4: the stock, not the hold's room, bound the fit, so [`UNLOAD_NO_FIT`]'s "do not fit"
-/// would be wrong): `{n}`, `{fit}`, `{ore}`.
-pub const UNLOAD_NO_STOCK: &str = "Rig {n}'s hopper holds only {fit} t of {ore}: +tv/{n} unload {fit}, or +tv/{n} unload with no number.";
+/// would be wrong): `{n}`, `{fit}`, `{load}`.
+pub const UNLOAD_NO_STOCK: &str =
+    "Rig {n}'s hopper holds only {load}: +tv/{n} unload {fit}, or +tv/{n} unload with no number.";
 /// The hopper or the hold's room changed between the preview and its start: `{n}`.
 pub const UNLOAD_CHANGED: &str =
     "Rig {n}'s hopper or the hold's room changed since the preview; preview it again.";
@@ -785,7 +785,7 @@ pub const UNLOAD_CHANGED: &str =
 pub const UNLOAD_MARKERS: &str =
     "Rig {n}'s unload log is full; its hopper unloads by itself once the log frees.";
 /// The grammar: `{n}`.
-pub const UNLOAD_USAGE: &str = "Unload how? +tv/{n} unload [tonnes] [go].";
+pub const UNLOAD_USAGE: &str = "Unload how? +tv/{n} unload [number] [go].";
 /// `ACT_FAILED`'s `{why}` for an unload whose rig left the bay.
 pub const WHY_LEFT_BAY: &str = "it left the bay before it finished";
 /// `ACT_FAILED`'s `{why}` for an unload the hold would not take (decision R8).
@@ -7050,8 +7050,8 @@ mod tests {
                 .replace("{q}", "5")
                 .replace("{n}", "1")
                 .replace("{fit}", "3")
-                .replace("{ore}", "Metal ore"),
-            "5 t do not fit: rig 1 can unload 3 t of Metal ore now — +tv/1 unload 3, or +tv/1 \
+                .replace("{load}", "3 t of Metal ore"),
+            "5 do not fit: rig 1 can unload 3 t of Metal ore now — +tv/1 unload 3, or +tv/1 \
              unload with no number."
         );
     }
