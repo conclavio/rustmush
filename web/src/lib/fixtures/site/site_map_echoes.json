@@ -2554,7 +2554,8 @@
       "label": "sky silver",
       "unit": "case",
       "qty": 2,
-      "worth_cr": 400
+      "worth_cr": 400,
+      "prize": true
      },
      {
       "good": "metal_ore",

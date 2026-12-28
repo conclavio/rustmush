@@ -1430,7 +1430,7 @@ export class GameApp {
         const site = parseSiteFrame(d.data)?.site ?? null;
         for (const rig of site?.rigs ?? []) {
           this.#tellLode(this.quarry.news.find(rig.mark, rig.slot, rig.find));
-          this.#tellLode(this.quarry.news.prize(rig.mark, rig.slot, rig.contents, rig.find));
+          this.#tellLode(this.quarry.news.prize(rig.mark, rig.slot, rig.contents));
         }
         // The quarry keeps the ore that the player picked: a map of the quest's own is then for the quest alone.
         const forQuest = site !== null && site.family_word === this.quests.padFamily && this.#quarryShowsOther(site.family_word);

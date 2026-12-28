@@ -108,6 +108,10 @@ describe("the order to drill", () => {
     expect(drillOrder(site((s) => Object.assign(s.rigs[0]!, { ask: null })), 1, null)).toBe("+tv/1 mine go");
   });
 
+  it("names the hole and its depth when the quest wants the very ore that the drill asks about", () => {
+    expect(drillOrder(site(), 1, "metals")).toBe("+tv/1 mine metals at=G71:7 go");
+  });
+
   it("names the ore of the quest when the pocket under the rig has it", () => {
     expect(drillOrder(site(alsoCarbon), 1, "carbon")).toBe("+tv/1 mine carbon go");
     // Another pocket has it, 16 cells away.

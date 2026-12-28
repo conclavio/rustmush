@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type DrillFind, type HopperGood, LodeNews, readAsk, readContents, readFind, readHint } from "./lode";
 
 const find = (id: string): DrillFind => ({ id, good: "recorder", title: "FLIGHT RECORDER", lines: [] });
-const it1 = (good: string, qty: number, worthCr: number, unit = "case"): HopperGood => ({ good, label: good, unit, qty, worthCr });
+const it1 = (good: string, qty: number, worthCr: number, prize = true): HopperGood => ({ good, label: good, unit: "case", qty, worthCr, prize });
 
 describe("the news of a rig", () => {
   it("tells a find once, and not one that was there at login", () => {
@@ -18,15 +18,14 @@ describe("the news of a rig", () => {
     expect(news.find("#40", 1, find("40-11"))).toBeNull();
   });
 
-  it("tells the best mineral that is new, and no ore, no cheap one and no find", () => {
+  it("tells the best mineral that is new, by the mark of the server and not by its price", () => {
     const news = new LodeNews();
-    const prize = (contents: HopperGood[] | null, found: DrillFind | null = null) => news.prize("TV-01", 1, contents, found);
-    expect(prize([it1("silver", 1, 200)])).toBeNull();
-    expect(prize([it1("silver", 3, 600)])).toBe("Rig 1 brought up 2 cases silver, about 400 cr");
-    expect(prize([it1("silver", 3, 600)])).toBeNull();
+    const prize = (contents: HopperGood[] | null) => news.prize("TV-01", 1, contents);
+    expect(prize([it1("silver", 1, 160)])).toBeNull();
+    expect(prize([it1("silver", 3, 480)])).toBe("Rig 1 brought up 2 cases silver, about 320 cr");
+    expect(prize([it1("silver", 3, 480)])).toBeNull();
     expect(prize(null)).toBeNull();
-    expect(prize([it1("silver", 3, 600), it1("strategic", 4, 3_280, "t"), it1("cobalt", 9, 540)])).toBeNull();
-    expect(prize([it1("recorder", 1, 2_000), it1("silver", 3, 600)], find("1-1"))).toBeNull();
+    expect(prize([it1("wire gold", 2, 480, false), it1("silver", 3, 480)])).toBeNull();
   });
 });
 
@@ -34,6 +33,7 @@ describe("what a frame says of a core", () => {
   it("is nothing where the server does not say it", () => {
     expect([readHint(undefined), readContents(undefined), readAsk(null), readFind(null)]).toEqual([null, null, null, null]);
     expect(readContents([])).toEqual([]);
+    expect(readContents([{ good: "silver", prize: true }, { good: "ore" }])?.map((it) => it.prize)).toEqual([true, false]);
     expect(readHint({ group: null, strength: "loud" })).toBeNull();
   });
 });

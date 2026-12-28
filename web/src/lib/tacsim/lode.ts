@@ -23,6 +23,8 @@ export interface HopperGood {
   readonly unit: string;
   readonly qty: number;
   readonly worthCr: number;
+  /** The server marks the best mineral of each group. */
+  readonly prize: boolean;
 }
 
 /** What the drill says of the next core. `yes` is the order for it, or null when the rig cannot take it now. */
@@ -54,7 +56,7 @@ export function readContents(v: unknown): HopperGood[] | null {
     const row = rowOf(it);
     const good = strOf(row?.["good"]);
     if (!row || !good) return [];
-    return [{ good, label: strOf(row["label"]) || good, unit: strOf(row["unit"]), qty: numOf(row["qty"]), worthCr: numOf(row["worth_cr"]) }];
+    return [{ good, label: strOf(row["label"]) || good, unit: strOf(row["unit"]), qty: numOf(row["qty"]), worthCr: numOf(row["worth_cr"]), prize: row["prize"] === true }];
   });
 }
 
@@ -90,10 +92,6 @@ export function hopperWords(contents: readonly HopperGood[]): string {
 /** The button that takes the next core names its risk. */
 export const deeperLabel = (ask: DrillAsk): string => (ask.crushPct > 0 ? `Go deeper (${ask.crushPct} in 100 crushed)` : "Go deeper");
 
-/** From this worth on, a case of a mineral is news. A tonne of ore is none. */
-const PRIZE_CR = 200;
-const isPrize = (it: HopperGood): boolean => it.unit !== "t" && it.qty > 0 && it.worthCr >= PRIZE_CR * it.qty;
-
 /**
  * What a rig has brought up that the player has not been told of. What a rig holds when it is first heard of, as at login,
  * is no news. A rig is named by the caller: a `site.map` has its mark, and a `tv.status` its own number.
@@ -112,15 +110,15 @@ export class LodeNews {
     return known ? `Rig ${slot} brought up a find: ${find.title}` : null;
   }
 
-  /** The news of the best mineral that is new in a hopper, or null. A find has its own. */
-  prize(rig: string, slot: number, contents: readonly HopperGood[] | null, find: DrillFind | null): string | null {
+  /** The news of the best mineral that is new in a hopper, of those that the server marks as a prize, or null. */
+  prize(rig: string, slot: number, contents: readonly HopperGood[] | null): string | null {
     if (!contents) return null;
     const before = this.#held.get(rig);
     this.#held.set(rig, new Map(contents.map((it) => [it.good, it.qty])));
     if (!before) return null;
     for (const it of contents) {
       const more = it.qty - (before.get(it.good) ?? 0);
-      if (more > 0 && isPrize(it) && it.good !== find?.good) {
+      if (more > 0 && it.prize) {
         return `Rig ${slot} brought up ${amount(more, it.unit)} ${it.label}, about ${Math.round((it.worthCr * more) / it.qty)} cr`;
       }
     }

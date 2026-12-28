@@ -450,7 +450,8 @@ export function rigPrefill(slot: number | null, act: string): string {
 
 /**
  * The order to drill that a button gives. At a site with echoes it names the ore that the tracked quest wants, when the
- * pocket under the rig has it, and else takes the core that the drill asks about.
+ * pocket under the rig has it, and else takes the core that the drill asks about. The next core of that same ore is the one
+ * that the drill asks about.
  */
 export function drillOrder(site: SiteBlock | null, slot: number | null, wants: string | null): string {
   const rig = site?.echoes ? site.rigs.find((r) => r.slot === slot) : undefined;
@@ -458,8 +459,9 @@ export function drillOrder(site: SiteBlock | null, slot: number | null, wants: s
   // A rig works a pocket from one cell away.
   const near = (r: SiteReading): boolean =>
     at !== null && at !== undefined && r.hint !== null && Math.max(Math.abs(r.cell[0] - at[0]), Math.abs(r.cell[1] - at[1])) <= 1;
-  if (wants && site?.readings.some((r) => r.family === wants && near(r))) return rigPrefill(slot, `mine ${wants} go`);
-  return rig?.ask?.yes ?? rigPrefill(slot, "mine go");
+  const yes = rig?.ask?.yes;
+  if (wants && !yes?.includes(` mine ${wants} at=`) && site?.readings.some((r) => r.family === wants && near(r))) return rigPrefill(slot, `mine ${wants} go`);
+  return yes ?? rigPrefill(slot, "mine go");
 }
 
 /** The ore that a mining quest still asks for. */
