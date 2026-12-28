@@ -131,7 +131,7 @@ namespace TacSim.Tests
 
         private static readonly object[] Counts =
         {
-            new object[] { "ceres", "metals 7, ice 3, stores 2, arms 17" },
+            new object[] { "ceres", "metals 7, ice 3, stores 2, arms 17, assay 22" },
             new object[] { "stickney", "metals 8, parts 15, rounds 8, stores 1" },
             new object[] { "luna", "metals 3, instruments 2, ice 2, stores 2" },
             new object[] { "deimos", "reserve 4, bonded 2" },
@@ -173,8 +173,8 @@ namespace TacSim.Tests
 
             Assert.AreEqual("WHOLE PORT", Label(ShopButton));
             ShopButton.onClick.Invoke();
-            Assert.AreEqual(((string)null, "PORT EXCHANGE & SHIP LOGISTICS", 29), Window);
-            Assert.AreEqual("ALL (29)", Pill("All"));
+            Assert.AreEqual(((string)null, "PORT EXCHANGE & SHIP LOGISTICS", 51), Window);
+            Assert.AreEqual("ALL (51)", Pill("All"));
             Assert.IsTrue(Named("ExchangeFilter_Spreads").gameObject.activeSelf);
             Assert.IsTrue(Rows.Any(row => row.text.Contains("[A house · Ice and fuel, Exchange Hall]")), Rows[0].text);
 
@@ -188,7 +188,7 @@ namespace TacSim.Tests
         {
             Trade.ApplyPortTradeFeed(Frame("ceres", withShops: false));
             Invoke("OpenServiceDeskModal", "desk:shop:arms");
-            Assert.AreEqual(((string)null, "PORT EXCHANGE & SHIP LOGISTICS", 29), Window);
+            Assert.AreEqual(((string)null, "PORT EXCHANGE & SHIP LOGISTICS", 51), Window);
             Assert.IsFalse(ShopButton.gameObject.activeSelf);
             Assert.IsTrue(Named("ExchangeFilter_Spreads").gameObject.activeSelf);
             TalksTo(Dov);
@@ -268,7 +268,7 @@ namespace TacSim.Tests
             Asks("ui:open_exchange");
             Assert.AreEqual("ice", Window.Shop);
             Asks(TacSimShops.OpenWholePort);
-            Assert.AreEqual(((string)null, 29), (Window.Shop, Window.Rows));
+            Assert.AreEqual(((string)null, 51), (Window.Shop, Window.Rows));
         }
 
         [Test]
@@ -402,7 +402,7 @@ namespace TacSim.Tests
 
         [TestCase(Ceres, Exchange, "desk:shop:metals|desk:shop:ice")]
         [TestCase(Ceres, Dockmaster, "desk:dockmaster|desk:shop:arms")]
-        [TestCase(Ceres, "room.c05_registry", "desk:coop")]
+        [TestCase(Ceres, "room.c05_registry", "desk:coop|desk:shop:assay")]
         [TestCase(Stickney, "room.p11_service", "desk:refit|desk:shop:parts|desk:shop:rounds")]
         [TestCase(Stickney, "room.p08_exchange", "desk:shop:metals|desk:shop:parts")]
         [TestCase("neighborhood.isidis_concession", "room.i04_tank_farm", "desk:shop:fuel")]

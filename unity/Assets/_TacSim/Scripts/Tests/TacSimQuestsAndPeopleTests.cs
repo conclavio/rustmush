@@ -110,8 +110,9 @@ namespace TacSim.Tests
             Assert.AreEqual("[Q] Enroll Charter Hull", hud.GetQuickActionLabelForTests(1));
             Assert.IsNotNull(Mark());
             Assert.IsTrue(coord.StationWorld.TryGetRoomCounterFootprint("room.c05_registry", out var desk));
+            // The west half of the counter is the desk of the Co-op, and the other half is a shop.
             Assert.AreEqual(
-                coord.StationWorld.AtlasToUnity(desk.CenterAtlasX, desk.TopWorldY + 1.15f, desk.CenterAtlasY),
+                coord.StationWorld.AtlasToUnity(desk.CenterAtlasX - desk.HalfWidthX * 0.5f, desk.TopWorldY + 1.15f, desk.CenterAtlasY),
                 Mark().position);
 
             // A station that is built again keeps it.
