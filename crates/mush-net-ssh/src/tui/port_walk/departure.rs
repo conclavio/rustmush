@@ -167,7 +167,7 @@ impl PortWalkState {
         let quest = self.sailing_quest_target_code();
         let is_quest = |port: &Destination| Some(port.venue.as_str()) == quest;
         let mut ports = self.passages().ports.clone().unwrap_or_default();
-        if self.queue_depart && (self.place.passage().is_some() || self.filed.departs()) {
+        if self.is_later_leg() {
             for (venue, name, _) in KNOWN_DESTINATIONS {
                 if !ports.iter().any(|port| port.venue == venue) {
                     ports.push(Destination {
@@ -235,6 +235,8 @@ impl PortWalkState {
                 passage.tag,
                 passage.why()
             ));
+        } else if self.drops_old_hour(&passage, out) {
+            // The next press reads the new answer.
         } else if self.is_held_down(&arm_key, now) {
             // The first press waits on.
         } else if self.is_second(&arm_key, now) {
@@ -259,6 +261,13 @@ impl PortWalkState {
             self.push_drawer_log(format!("[Sailing] {}", self.no_port()));
             return;
         };
+        // After another departure on the plan, the figures of this berth are those of another leg.
+        let at_once = self.filed.leaves_at_once();
+        let at_once = at_once.filter(|_| self.clears_for(&to.venue));
+        let passage = self.passage_to(&to);
+        if at_once == Some(true) && self.drops_old_hour(&passage, out) {
+            return;
+        }
         let port = self.port_words(&to);
         let command = format!("+ship/order depart {port}");
         let arm_key = format!("sailing:depart:{port}");
@@ -272,15 +281,9 @@ impl PortWalkState {
             out.commands.push(command);
             return;
         }
-        // After another departure on the plan, the figures of this berth are those of another leg.
-        let at_once = self.filed.leaves_at_once();
-        let figures = match at_once.filter(|_| self.clears_for(&to.venue)) {
-            Some(at_once) => {
-                let passage = self.passage_to(&to);
-                passage.leaving_words(system_clock(), false, at_once)
-            }
-            None => String::new(),
-        };
+        let figures = at_once.map_or_else(String::new, |at_once| {
+            passage.leaving_words(system_clock(), false, at_once)
+        });
         self.ask_again(arm_key, &figures, "Enter", &command, now);
     }
 
@@ -358,7 +361,12 @@ impl PortWalkState {
         let quest = self.quest_departure();
         let quest = quest.filter(|_| Some(port.venue.as_str()) == self.sailing_quest_target_code());
         let gap = quest.map(|quest| quest.cargo_gap).unwrap_or_default();
-        let passage = self.passage_to(&port);
+        // An arrival for a later leg says nothing of this berth.
+        let passage = if self.is_later_leg() {
+            self.passages().to(&port.venue)
+        } else {
+            self.passage_to(&port)
+        };
         let arrival = self.arrival_lines(&port, width);
         let why = passage.why();
         let head = Passage {

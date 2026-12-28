@@ -2803,6 +2803,9 @@ impl TuiApp {
             self.port_feeds
                 .show("Passage", self.port_walk.passages_shown(&ports));
         }
+        if self.port_walk.hour_grows_old(now) {
+            self.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
+        }
         let utc = self.now();
         self.void_offer.tick(&mut self.port_feeds, utc);
         let feeds = DeskFeeds {

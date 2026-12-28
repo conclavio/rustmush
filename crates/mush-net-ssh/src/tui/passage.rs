@@ -65,6 +65,8 @@ pub struct Passage {
     pub real_secs: Option<i64>,
     /// The second when she is there, for an hour of the clock that was asked for and can be kept.
     pub arrives_utc: Option<i64>,
+    /// The second of the answer when an hour of the clock was asked for. Its figures change as time passes.
+    pub hour_said_utc: Option<i64>,
     pub duty: String,
     /// What she can choose instead, the soonest first. It does not depend on what was asked.
     pub arrivals: Vec<Arrival>,
@@ -98,6 +100,7 @@ impl Passage {
             stores: None,
             real_secs: None,
             arrives_utc: None,
+            hour_said_utc: None,
             duty: String::new(),
             arrivals: Vec::new(),
             saves: String::new(),
@@ -116,11 +119,16 @@ impl Passage {
     }
 
     fn of(frame: &Value) -> Passage {
+        let now_utc = frame["now_utc"].as_i64().unwrap_or(0);
+        let arrive = frame["params"]["arrive"].as_str().unwrap_or_default();
+        let by_the_clock = arrive.starts_with(|c: char| c.is_ascii_digit());
+        let hour_said_utc = by_the_clock.then_some(now_utc);
         let row = match frame.get("passage") {
             None => return Passage::waits("unknown"),
             Some(Value::Null) => {
                 return Passage {
                     tag: "[NO PASSAGE]".to_owned(),
+                    hour_said_utc,
                     ..Passage::waits(&words(frame, "refused_text").unwrap_or_default())
                 };
             }
@@ -149,7 +157,6 @@ impl Passage {
         };
         let fits = &row["throttle_that_fits"];
         let arrivals = Arrival::list(row, rate);
-        let now_utc = frame["now_utc"].as_i64().unwrap_or(0);
         let is_short = tank_short.max(stores_short).is_some_and(|short| short > 0);
         // The line with which `+ship/undock` refuses for want of fuel says what fits too.
         let is_said = |line: &str| line.starts_with("Arrival:") || line.starts_with("Throttle:");
@@ -164,8 +171,6 @@ impl Passage {
             let fits = is_short.then(|| Arrival::fits_words(&arrivals, now_utc));
             fits.flatten().unwrap_or_default()
         };
-        let arrive = frame["params"]["arrive"].as_str().unwrap_or_default();
-        let by_the_clock = arrive.starts_with(|c: char| c.is_ascii_digit());
         let real_secs = ic_secs.map(|secs| secs / rate);
         Passage {
             tag: tag_of(can_depart, tank_short, stores_short),
@@ -187,6 +192,7 @@ impl Passage {
             arrives_utc: real_secs
                 .filter(|_| by_the_clock)
                 .map(|secs| now_utc.saturating_add(secs)),
+            hour_said_utc,
             duty: words(row, "duty_estimate_text").unwrap_or_default(),
             saves: saves_words(&arrivals, ic_secs, number("burn_t"), rate),
             arrivals,
@@ -383,6 +389,12 @@ impl Passages {
             aimed,
             ports: list.map(|rows| rows.iter().map(destination).collect()),
         }
+    }
+
+    /// When the server answered for the hour that the player wrote.
+    #[must_use]
+    pub fn hour_said_utc(&self) -> Option<i64> {
+        self.aimed.as_ref()?.1.hour_said_utc
     }
 
     /// Unknown, without a reason, for a port that nobody asks about.

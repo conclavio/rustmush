@@ -2,6 +2,8 @@
 //! `a` steps through those that the server says, and `h` takes an hour that the player writes. Every hour is UTC, for
 //! nobody here knows the player's own time.
 
+use std::time::Duration;
+
 use super::super::app::system_clock;
 use super::super::passage::arrivals::{LATER_ARRIVALS, arrival_name};
 use super::super::passage::{Aim, Destination, Passage};
@@ -15,6 +17,20 @@ pub(super) struct ArrivalChoice {
     arrive: String,
     /// The hour that is being written.
     writes: Option<String>,
+    /// The last answer for an hour of the clock. It outlives the choice.
+    hour: Option<HourAnswer>,
+}
+
+/// How long the figures for an hour of the clock hold: she has less time for the way with every minute at the berth.
+const HOUR_HOLDS: Duration = Duration::from_secs(60);
+
+/// The last answer for an hour of the clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HourAnswer {
+    said_utc: i64,
+    /// When it was first seen, or when the server was last asked again.
+    since: Instant,
+    is_old: bool,
 }
 
 /// `07:10` of what was written, or nothing.
@@ -26,9 +42,50 @@ fn hour_of(written: &str) -> Option<String> {
 }
 
 impl PortWalkState {
+    /// Whether the departure is filed to leave from another port than this one, with a load that nobody knows yet.
+    pub(super) fn is_later_leg(&self) -> bool {
+        self.queue_depart && (self.place.passage().is_some() || self.filed.departs())
+    }
+
+    /// Whether an answer for an hour of the clock has become old, so that the server is to be asked again.
+    pub fn hour_grows_old(&mut self, now: Instant) -> bool {
+        let Some(said_utc) = self.passages.hour_said_utc() else {
+            return false;
+        };
+        let held = self.arrival.hour.filter(|held| held.said_utc == said_utc);
+        let held = held.unwrap_or(HourAnswer {
+            said_utc,
+            since: now,
+            is_old: false,
+        });
+        let asks = now.saturating_duration_since(held.since) >= HOUR_HOLDS;
+        self.arrival.hour = Some(HourAnswer {
+            said_utc,
+            since: if asks { now } else { held.since },
+            is_old: held.is_old || asks,
+        });
+        asks
+    }
+
+    /// Whether this passage is for an hour of the clock and its answer is old. Then the first press is dropped, and the
+    /// server is asked again.
+    pub(super) fn drops_old_hour(&mut self, passage: &Passage, out: &mut WalkKeyOutcome) -> bool {
+        let old = self.arrival.hour.filter(|held| held.is_old);
+        let is_old = old.is_some_and(|held| passage.hour_said_utc == Some(held.said_utc));
+        if is_old {
+            self.armed_drawer_action.disarm();
+            out.ask_passages = true;
+            self.push_wrapped_log(
+                "[Sailing] The figures for that hour are old. The server was asked again."
+                    .to_owned(),
+            );
+        }
+        is_old
+    }
+
     /// What `arrive=` can take for this port, the soonest first, which is nothing. None when there is no choice.
     fn arrivals_to(&self, port: &Destination) -> Vec<String> {
-        let rows: Vec<String> = if self.clears_for(&port.venue) {
+        let rows: Vec<String> = if self.clears_for(&port.venue) && !self.is_later_leg() {
             let rows = self.passages().to(&port.venue).arrivals;
             rows.into_iter().map(|row| row.arrive).collect()
         } else {
@@ -69,7 +126,7 @@ impl PortWalkState {
 
     /// The soonest again: she has left or her departure is filed, or the port is another one.
     pub(super) fn forget_arrival(&mut self) {
-        self.arrival = ArrivalChoice::default();
+        self.choose_arrival(String::new(), String::new());
     }
 
     /// Another port has no arrival that was chosen for the one before.
@@ -85,6 +142,7 @@ impl PortWalkState {
             venue,
             arrive,
             writes: None,
+            hour: self.arrival.hour,
         };
     }
 
@@ -92,10 +150,14 @@ impl PortWalkState {
     fn port_of_choice(&mut self) -> Option<Destination> {
         let port = self.sail_to()?;
         if self.arrivals_to(&port).is_empty() {
-            self.push_drawer_log(format!(
-                "[Sailing] There is one arrival at {}, and nothing to choose.",
-                port.name
-            ));
+            let soonest = self.passages().to(&port.venue);
+            let name = port.name;
+            self.push_wrapped_log(if soonest.arrivals.is_empty() {
+                let why = soonest.why();
+                format!("[Sailing] The arrivals at {name} are not known. {why}")
+            } else {
+                format!("[Sailing] There is one arrival at {name}, and nothing to choose.")
+            });
             return None;
         }
         Some(port)
@@ -158,10 +220,8 @@ impl PortWalkState {
             return vec![Line::styled(truncate_str(&line, width), style)];
         }
         let arrive = self.arrive_to(port);
-        // After another departure on the plan she has another load than here.
-        let is_later = self.queue_depart && self.filed.departs();
         let (mut words, mut saves) = (arrival_name(arrive), String::new());
-        if !is_later {
+        if !self.is_later_leg() {
             let rows = self.passages().to(&port.venue).arrivals;
             if let Some(row) = rows.iter().find(|row| row.arrive == arrive) {
                 words = row.words(system_clock());

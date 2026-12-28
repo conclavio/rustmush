@@ -277,6 +277,85 @@ fn an_arrival_behind_another_departure_has_no_figures() {
     assert!(screen.contains("Arrival: 4 h: 21 t"), "{screen}");
 }
 
+/// The leg from the port before has its own times, whatever the way from this berth has.
+#[test]
+fn a_leg_behind_another_departure_has_its_choices_though_the_way_from_here_has_one_time() {
+    let mut server = RecordedServer::new();
+    let screen = sailing_tab(&mut server);
+    assert!(screen.contains("> Ceres Freeport"), "{screen}");
+    assert!(screen.contains("Arrival: Soonest  (a: next"), "{screen}");
+    let refused = json!({ "to": "ceres", "arrive": "+6h" });
+    let mut hop = sample("port_passage.json");
+    hop["passage"] = Value::Null;
+    hop["refused_text"] = json!("The hop to Ceres has one time.");
+    server.named.insert("arrive", hop);
+    server.press(b"aa");
+    let screen = answered(&mut server);
+    assert!(asked(&server).contains(&refused), "{:?}", asked(&server));
+    assert!(screen.contains("Arrival: 6 h  (a: next"), "{screen}");
+    // The refusal is of the way from here.
+    assert!(!screen.contains("has one time"), "{screen}");
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+ship/order depart ceres arrive=+6h"]);
+}
+
+#[test]
+fn arrivals_that_were_not_read_are_not_said_to_be_one() {
+    let mut server = coasting_ship(true);
+    let mut none = server.frames[PASSAGE_FEED].clone();
+    none["passage"] = Value::Null;
+    none["refused_text"] = json!("No way leads there today.");
+    server.frames.insert(PASSAGE_FEED.to_owned(), none);
+    server.change(&["port.trade/ship"]);
+    server.pass(ANSWERED);
+    let _ = answered(&mut server);
+    server.press(b"a");
+    let screen = unbroken(&server.screen());
+    assert!(screen.contains("are not known."), "{screen}");
+    assert!(screen.contains("No way leads there today."), "{screen}");
+    assert!(!screen.contains("There is one arrival"), "{screen}");
+}
+
+/// Each minute at the berth leaves her less time for the way, and then the hour is one of tomorrow.
+#[test]
+fn the_figures_for_an_hour_of_the_clock_are_read_again_and_no_press_takes_old_ones() {
+    for key in [b"u", b"\r"] {
+        let mut server = coasting_ship(true);
+        server.press(b"h07:10\r");
+        let _ = answered(&mut server);
+        let hour = json!({ "to": "stickney", "arrive": "07:10" });
+        let count =
+            |server: &RecordedServer| asked(server).iter().filter(|ask| **ask == hour).count();
+        assert_eq!(count(&server), 1);
+        server.press(key);
+        assert!(server.screen().contains("again to run"));
+        // The server does not answer when it is asked again.
+        server.silent = true;
+        server.pass(Duration::from_secs(61));
+        let _ = server.screen();
+        assert_eq!(count(&server), 2);
+        server.press(key);
+        server.press(key);
+        assert!(server.commands.is_empty(), "{:?}", server.commands);
+        let screen = unbroken(&server.screen());
+        assert!(
+            screen.contains("The figures for that hour are old."),
+            "{screen}"
+        );
+        // Then it does.
+        server.silent = false;
+        let later = server.named.get_mut("arrive").expect("a frame");
+        later["now_utc"] = json!(later["now_utc"].as_i64().expect("a second") + 80);
+        server.press(b"u");
+        server.pass(Duration::from_secs(15));
+        let _ = answered(&mut server);
+        server.press(key);
+        assert!(server.commands.is_empty(), "{:?}", server.commands);
+        server.press(key);
+        assert_eq!(server.commands.len(), 1, "{:?}", server.commands);
+    }
+}
+
 #[test]
 fn an_hour_is_written_in_utc_and_any_other_text_is_refused() {
     let mut server = coasting_ship(true);
