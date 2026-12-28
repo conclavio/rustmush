@@ -1,8 +1,8 @@
 //! Authenticated quest commands commit exact ordered receipts through typed state.
 use super::evidence::SurveyEvidenceBook;
 use super::model::{
-    CheckEvidence, ClosedQuest, ClosureKind, MAX_QUESTS, MAX_REVISION, Prerequisite, QuestIndex,
-    QuestIndexKey, QuestKey, QuestRecord, Stamp,
+    CheckEvidence, ClosedQuest, ClosureKind, MAX_QUESTS, MAX_REVISION, QuestIndex, QuestIndexKey,
+    QuestKey, QuestRecord, Stamp,
 };
 pub use super::model::{MAX_INDEX_BYTES, MAX_RECORD_BYTES};
 use crate::port::families::PortHandles;
@@ -596,12 +596,10 @@ struct Gates {
     choices_hash: Option<String>,
 }
 fn prerequisite_valid(next: &QuestRecord, prerequisite: &QuestRecord) -> bool {
-    let Prerequisite::Completed { quest } = &next.definition.prerequisite else {
-        return false;
-    };
+    let follows = next.definition.prerequisite.follows();
     prerequisite.check().is_ok()
         && next.prerequisite_receipt.as_ref() == Some(&prerequisite.key)
-        && prerequisite.key.source == *quest
+        && follows.contains(&prerequisite.key.source)
         && prerequisite.actor == next.actor
         && prerequisite.closed.is_none()
         && prerequisite.completed.as_ref().is_some_and(|completed| {
@@ -1425,7 +1423,7 @@ impl ActionProvider for Provider {
 
 #[cfg(test)]
 mod tests {
-    use super::super::model::{detail_hash, tests::record};
+    use super::super::model::{Prerequisite, detail_hash, tests::record};
     use super::*;
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -1524,7 +1522,7 @@ mod tests {
         row.key.booking = None;
         row.key.actor = Some(row.actor);
         row.passage = None;
-        row.definition.prerequisite = super::super::model::Prerequisite::Open;
+        row.definition.prerequisite = Prerequisite::Open;
         row.check()?;
         let order = Order {
             before: None,
@@ -1580,7 +1578,7 @@ mod tests {
     fn unreadable_character_scope_does_not_hide_healthy_connected_journals() -> TestResult {
         let legacy = record();
         let mut first = legacy.clone();
-        first.definition.prerequisite = super::super::model::Prerequisite::Open;
+        first.definition.prerequisite = Prerequisite::Open;
         first.key.booking = None;
         first.key.actor = Some(first.actor);
         first.passage = None;
