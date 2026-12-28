@@ -1,8 +1,11 @@
 # 54. Ports, distance and prices — a sky worth reading, proposed
 
-Draft 0.1, 2026-12-28, docs only. Read against `main` at `c8209e6c1` (lane v56, goods v11). It rests on three read-only surveys (the economy as built,
-the setting, the player's day), three proposals (the ports, the prices, the captain's tools) and a price simulation. Nothing here is ruled. The
-questions are in §9.
+Draft 0.2, 2026-12-28, docs only. Read against `main` at `c8209e6c1` (lane v56, goods v11). It rests on three read-only surveys (the economy as built,
+the setting, the player's day), three proposals (the ports, the prices, the captain's tools) and a price simulation. The questions are in §9.
+
+**Draft 0.2, the same day, records the owner's rulings.** The six questions of §9.1 (Q-54-1, -3, -4, -8, -12 and -14) are ruled at option A. The nine of
+§9.2 stand as working defaults, open to the owner at any time, except Q-54-9, which waits: Ceres keeps smelting alloy for now, because a new quest
+teaches it.
 
 **How to read the figures.** Hours are **real hours** unless a line says otherwise. The live clock runs at 24:1, so one IC day is one real hour. Each
 figure is one of four kinds. **Read** comes from a file, with its place. **Calculated** is worked out with a copy of the passage formulas over the
@@ -182,7 +185,7 @@ What the table says:
 **Ceres and its orbit: always open.** Hops of half an hour to an hour.
 - **Ceres Freeport** (exists). *Busy, neutral, proud.* The main source of ice; it alone sells claims and charters. It makes no food, no alloy and no
   fittings. Shops: Occator for ice and reaction mass; the Exchange for ore and metals; the Co-op's chandlery for provisions; the arms dealer; the
-  Works. Besides trade: six mining grounds, the simulator. Its public works stop smelting alloy (Q-54-9).
+  Works. Besides trade: six mining grounds, the simulator. Whether its public works go on smelting alloy waits (Q-54-9).
 - **Kirkwood Depot** (canon place). *The filling station where wrecks end up.* It rides two degrees behind Ceres. It sells salvage lots and a few
   cheap fittings from old hulls. The lots are the paid cargo home: 150 cr a tonne, half a cubic meter, about one load a real day for each active
   captain. The Exchange at Ceres buys them, at about 172 under §5, and breaks them for metals. These figures are guesses. It needs ice for its tank
@@ -652,9 +655,9 @@ the free hourly bulletin (Q-53-10); house minds never trade; the look of windows
 
 Option A is always the proposed default. *Later* says what it costs to change the answer afterwards.
 
-### 9.1 Needs your word
+### 9.1 Ruled (owner, 2026-12-28): option A in all six
 
-**Q-54-1. How should fuel gate the flight?** Under A and B nobody is forced to coast. Full burn to Stickney stays possible and costs about 1,700 cr of
+**Q-54-1. How should fuel gate the flight?** *Ruled: A.* Under A and B nobody is forced to coast. Full burn to Stickney stays possible and costs about 1,700 cr of
 profit. If far flights should be longer for everyone, choose C.
 - **A:** burn, coast, burn; the captain names the arrival; tank and fuel price stay as they are.
 - **B:** the same, with reaction mass at 60 instead of 40. More pressure to coast, and a price nearer to what it costs to make. The far run beats a
@@ -663,35 +666,35 @@ profit. If far flights should be longer for everyone, choose C.
 - **D:** a drive of 0.3 g with a booster to buy. Nearly the same hours as the coast, but a beginner without the booster has slow short hops.
 - *Later:* A to B is one number. C and D touch every ship and every text about fuel.
 
-**Q-54-3. May the game invent small ports on the same orbit as a big one?** Palermo Gardens (Ceres), Marcia Drift (Vesta) and Olbers Reach (Pallas).
+**Q-54-3. May the game invent small ports on the same orbit as a big one?** *Ruled: A.* Palermo Gardens (Ceres), Marcia Drift (Vesta) and Olbers Reach (Pallas).
 Kirkwood already works so.
 - **A:** yes, all three.
 - **B:** only Kirkwood. Then Vesta and the far side have almost no day play: a paying run under two hours 7% of the time at Vesta and 1 to 3% at
   Pallas.
 - *Later:* easy to add, awkward to remove once players live there.
 
-**Q-54-4. In which order do the ports open?**
+**Q-54-4. In which order do the ports open?** *Ruled: A.*
 - **A:** Stickney-Luna route, Kirkwood, Vesta, Palermo, Venus, Marcia, Pallas with Olbers, Juno with Hygiea.
 - **B:** Vesta first, because it is close now and drifts away for most of 37 real weeks. The first day trade then has an end date, and the tour has no
   lasting near port.
 - **C:** the far side before Venus. The owner named it; Venus gives more day play for less work.
 - *Later:* the order can change at any step, but Vesta's close weeks do not wait.
 
-**Q-54-14. Who runs Vesta, and why did the Pallas trade stop?** Canon gives the Syndicate the metals of Vesta and Pallas, and the Registry the open
+**Q-54-14. Who runs Vesta, and why did the Pallas trade stop?** *Ruled: A.* Canon gives the Syndicate the metals of Vesta and Pallas, and the Registry the open
 ground at Rheasilvia. No text says who runs a town there, or why the trade stopped.
 - **A:** the town belongs to independent claim-holders under Registry paper, with the Syndicate buying them out. The Pallas trade stopped over a quarrel
   that players can end, and that opens the port.
 - **B:** a Syndicate town at Vesta, or a plain opening at Pallas.
 - *Later:* lore, hard to take back once told.
 
-**Q-54-12. Is the new tour right?** Its order is choose, then fuel. A run passes if it sold for more than it cost, even if fuel ate the profit; the bill
+**Q-54-12. Is the new tour right?** *Ruled: A.* Its order is choose, then fuel. A run passes if it sold for more than it cost, even if fuel ate the profit; the bill
 says so.
 - **A:** yes, and it waits for Kirkwood.
 - **B:** ship it now, with "the nearest ports there are", 4 to 6 hours away on most days.
 - **C:** fail a run that lost money after fuel.
 - *Later:* cheap.
 
-**Q-54-8. May yard goods leave Stickney straight for Luna?** Today the lore gives no such route.
+**Q-54-8. May yard goods leave Stickney straight for Luna?** *Ruled: A.* Today the lore gives no such route.
 - **A:** yes. Concord goods still enter Mars in bond at Voltaire; Martian fittings may leave from the yard.
 - **B:** only by way of Voltaire. It keeps the text and costs a stop.
 - *Later:* cheap. A route, a help page, and the test that lists the routes.
@@ -704,7 +707,7 @@ says so.
 | **Q-54-5** Bids | may fall below the authored price, and move a little each IC day; the 5% a week stays | authored price as a floor: near pairs then keep more of their premium than the 26% that is left on ice now | moderate |
 | **Q-54-6** Delivery slip | yes, after the first slice | no: about 1 trip in 75 loses money at the proposed demand, and the cargo stays aboard | moderate; a new record |
 | **Q-54-7** Demand | 240 t a real day for each active captain in all, and at each near port one load in and one out for each | fixed amounts set by hand: a machine earns over 10,000 a day when few play | numbers |
-| **Q-54-9** Alloy at Ceres | the public works stop smelting it; the loop without a flight ends | keep it, with Ceres's alloy bid under the local cost of making it | cheap; check Dov's milling quest |
+| **Q-54-9** Alloy at Ceres | **waits**; proposed: the public works stop smelting it, and the loop without a flight ends. Until then Ceres keeps smelting, and the quest about it stays true. | keep it, with Ceres's alloy bid under the local cost of making it | cheap; check Dov's milling quest |
 | **Q-54-10** Titan | a prize with a small daily intake | an ordinary far port, or as today at about 40,000 cr a trip | numbers |
 | **Q-54-11** Bulk food | a new good without a family, from about 320 cr a tonne; only houses turn it into provisions | trade provisions, at 2,500 cr a tonne too dear for thin margins | moderate once lots exist |
 | **Q-54-13** Sailing plan | stays at 16 orders, three or four legs | more orders | easy to raise, hard to lower |
@@ -721,15 +724,15 @@ goes on to Luna in the morning, and learns it from the tour.
 | Unit | What | Waits on |
 |---|---|---|
 | **DP.1 Honest figures** | loaded times in every panel; all destinations of a good; no BEST SELL; loop finders check every leg's route | - |
-| **DP.2 The coast** | burn, coast, burn in the planner; `arrive=` and `fuel=` for plans and departures; the ticket records it; the other hulls; a check of the server's hours against §3 | Q-54-1 |
+| **DP.2 The coast** | burn, coast, burn in the planner; `arrive=` and `fuel=` for plans and departures; the ticket records it; the other hulls; a check of the server's hours against §3 | - |
 | **DP.3 The runs list and the row of days** | one server answer for all ports and any two ports; the three clients; the "Tonight" form; both show the room left at the buyer | DP.1, DP.2 |
-| **DP.4 Routes, producers and consumers** | Stickney to Luna; a bid for heavy fittings at Aitken with a daily use and a purse; producers for goods that run dry; a daily use for the four rows of §2 that fill once; fuel and ice mills sized; Ceres smelting; Titan's intake | Q-54-8 to Q-54-10 |
-| **DP.5 Kirkwood market, and tour steps 6 to 8** | three more rooms and three or four people (2 rooms exist); salvage lots with a daily output and their buyer at Ceres, a condition for opening; hand-set prices near §5.2; room for one load in and one out a real day for each captain expected; the new quest objectives; room set aside for step 8; the price on the trade receipt; the passage receipt | DP.2 to DP.4, Q-54-12 |
+| **DP.4 Routes, producers and consumers** | Stickney to Luna; a bid for heavy fittings at Aitken with a daily use and a purse; producers for goods that run dry; a daily use for the four rows of §2 that fill once; fuel and ice mills sized; Titan's intake | - |
+| **DP.5 Kirkwood market, and tour steps 6 to 8** | three more rooms and three or four people (2 rooms exist); salvage lots with a daily output and their buyer at Ceres, a condition for opening; hand-set prices near §5.2; room for one load in and one out a real day for each captain expected; the new quest objectives; room set aside for step 8; the price on the trade receipt; the passage receipt | DP.2 to DP.4 |
 | **DP.6 The simulator in the tree** | the price simulation as a tool that reads the lane and the server's planner; the acceptance figures of §5.4 to §5.6 as its report, with the test of the evening at Ceres and the time for emergency bids | DP.2 |
 | **DP.7 The price law** | §5.2, daily steps, the faucet at the price paid, emergency bids by stock, the sweep of sellers' cash with its money test, haulers by need and by number of ports | DP.6, Q-54-2, Q-54-5, Q-54-7 |
-| **DP.8 Vesta Landing** | a full port; the Assay House; the Carrying Company's home. It lands with DP.7. | DP.4, Q-54-14 |
+| **DP.8 Vesta Landing** | a full port; the Assay House; the Carrying Company's home. It lands with DP.7. | DP.4 |
 | **DP.9 The delivery slip** | the promise at departure | DP.7, Q-54-6 |
-| **DP.10 Palermo Gardens and bulk food** | a small port and the new good | DP.8, Q-54-3, Q-54-11 |
+| **DP.10 Palermo Gardens and bulk food** | a small port and the new good | DP.8, Q-54-11 |
 | **DP.11 Jobs by the sky** | house hauls, season orders, the log of ports, notes on arrival | DP.7, Q-54-15 |
 | **DP.12 Venus** | a full port in orbit; composites | DP.10 |
 | **DP.13 Marcia Drift** | a small port | DP.8 |
