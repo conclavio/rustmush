@@ -112,7 +112,8 @@ fn the_charts_have_the_passages_of_her_own_load() {
 }
 
 /// **The figures of a full hold are what she takes with one**, and they are the figures of a captain whose
-/// hold is full.
+/// hold is full. To the far site that is the way out at the weight of its own fuel, in `port.passage` too:
+/// she cannot carry the fuel for the leg home as well.
 #[test]
 fn a_full_hold_is_what_the_chart_says_it_is() {
     let mut rig = moving();
@@ -121,7 +122,7 @@ fn a_full_hold_is_what_the_chart_says_it_is() {
     let told = chart(&mut rig, pilot);
     seed_pool(&mut rig, hold, "metals", 100, LotId(901));
     let full = chart(&mut rig, pilot);
-    for venue in ["stickney", "luna", "ahuna"] {
+    for venue in ["stickney", "luna", "ahuna", "rheasilvia"] {
         let (told, full) = (route(&told, venue), route(&full, venue));
         let near = |a: &Value, b: &Value, by: i64| {
             let (a, b) = (a.as_i64().expect("a figure"), b.as_i64().expect("a figure"));
@@ -135,6 +136,13 @@ fn a_full_hold_is_what_the_chart_says_it_is() {
         near(&told["full"]["total_s"], &full["loaded"]["total_s"], 120);
         assert_eq!(told["full"]["burn_t"], full["full"]["burn_t"]);
     }
+    let passage = feed_passage(&mut rig, pilot, json!({ "to": "rheasilvia" }))["passage"].clone();
+    let burn = &route(&full, "rheasilvia")["loaded"]["burn_t"];
+    assert_eq!(&passage["burn_t"], burn, "{passage}");
+    assert!(
+        passage["tank_needed_t"].as_u64() > burn.as_u64(),
+        "the leg home is still asked for: {passage}"
+    );
 }
 
 /// **No figure of a chart takes more than a full tank** (doc 54 section 5.1): Titan from Luna with a full

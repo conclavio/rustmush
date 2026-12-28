@@ -3235,9 +3235,17 @@ fn is_over_the_tank(
 ) -> Result<bool, &FillError> {
     match needs {
         Ok(needs) => Ok(needs.as_ref().is_some_and(|needs| needs.tank > tank)),
-        Err(FillError::Plan(PlanError::Overloaded { .. }) | FillError::NoFixedPoint) => Ok(true),
+        Err(error) if is_too_heavy(error) => Ok(true),
         Err(error) => Err(error),
     }
+}
+
+/// Whether [`leaving`] found nothing because she cannot carry the fuel for it.
+fn is_too_heavy(error: &FillError) -> bool {
+    matches!(
+        error,
+        FillError::Plan(PlanError::Overloaded { .. }) | FillError::NoFixedPoint
+    )
 }
 
 /// The soonest arrival on `fuel_t`, for the rest as `bare`.
@@ -3340,8 +3348,8 @@ impl From<FillTargets> for Leaving {
     }
 }
 
-/// [`leaving`], or the passage as she is loaded where the fuel for it cannot be worked out: where she
-/// cannot carry so much.
+/// [`leaving`], or, where she cannot carry the fuel for the leg home from a `site` too, the way out at the
+/// weight of its own fuel. Where she cannot carry that either, the passage as she is loaded.
 ///
 /// # Errors
 ///
@@ -3353,13 +3361,24 @@ pub(crate) fn passage_leaving(
     plan: &Planned<'_>,
     site: Option<(&PortDef, &CanonicalId)>,
 ) -> Result<Leaving, PlanError> {
-    match leaving(w, basis, readings, plan, site) {
+    let way_out = match leaving(w, basis, readings, plan, site) {
         Ok(Some(needs)) => return Ok(needs.into()),
         Err(FillError::Plan(error)) if error.is_of_what_was_asked() => return Err(error),
-        Ok(None) | Err(_) => {}
-    }
-    let (sky, pack) = lane_sky_of(w, basis.version)?;
-    let plan = plan((&sky, pack), basis)?;
+        Err(error) if site.is_some() && is_too_heavy(&error) => {
+            match leaving(w, basis, readings, plan, None) {
+                Err(FillError::Plan(error)) if error.is_of_what_was_asked() => return Err(error),
+                way_out => way_out.ok().flatten(),
+            }
+        }
+        Ok(None) | Err(_) => None,
+    };
+    let (plan, payload_kg) = match way_out {
+        Some(needs) => (needs.plan, needs.payload_kg),
+        None => {
+            let (sky, pack) = lane_sky_of(w, basis.version)?;
+            (plan((&sky, pack), basis)?, basis.payload)
+        }
+    };
     let home = match site {
         Some((site, from)) => {
             let reserve = site_reserve(w, basis, &plan, site, from, PLAN_WINDOW_DAYS)?;
@@ -3373,7 +3392,7 @@ pub(crate) fn passage_leaving(
         locker: basis
             .locker
             .max(u64::from(plan.crew_days).saturating_add(home.1)),
-        payload_kg: basis.payload,
+        payload_kg,
         plan,
     })
 }

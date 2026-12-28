@@ -2475,7 +2475,8 @@ used to read out of them:
 The solar chart. **Every time and every burn in it is for a ship with cargo or fuel aboard,** and none
 burns more than a full tank: where the soonest arrival would, it is the soonest one on a full tank, with a
 coast. Only `loaded` to a mining site is not cut to the tank, since the departure holds the leg home back
-too: ask `port.passage` whether she can go.
+too: ask `port.passage` whether she can go. Where she cannot carry the fuel for both ways, it is the way out
+alone.
 
 | Key of `chart` | Meaning |
 | --- | --- |
