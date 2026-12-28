@@ -82,6 +82,13 @@ pub const MIN_WORLD_TIME_RATE: u32 = 1;
 /// second advances the IC calendar by 136 years.
 pub const MAX_WORLD_TIME_RATE: u32 = 3_600;
 
+/// IC seconds that pass in one real second while a skip runs: the fastest rate there is, at which
+/// the tests run whole worlds.
+pub const SKIP_IC_SECS_PER_STEP: i64 = MAX_WORLD_TIME_RATE as i64;
+
+/// The longest skip, IC seconds: 30 IC days.
+pub const MAX_SKIP_IC_SECS: i64 = 30 * SECS_PER_DAY;
+
 /// Persistence namespace reserved for engine-owned clock state.
 pub const WORLD_TIMELINE_NAMESPACE: &str = "rustmush_kernel_time";
 
@@ -149,6 +156,18 @@ pub struct WorldClockFreeze {
     pub kind: WorldClockFreezeKind,
 }
 
+/// **A skip under way**: the clock runs ahead to `until_ic_unix` in steps, within one generation and
+/// at an unchanged rate ([`WorldTimeline::step_skip`]). A generation of its own would make every
+/// work order that runs stale.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorldClockSkip {
+    /// World-IC second at which it began.
+    pub from_ic_unix: i64,
+    /// World-IC second at which it ends.
+    pub until_ic_unix: i64,
+}
+
 const fn default_timeline_state_schema() -> u16 {
     WorldTimelineState::SCHEMA_VERSION
 }
@@ -169,6 +188,10 @@ pub struct WorldTimelineState {
     /// Active freeze state, if the world clock is currently frozen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze: Option<WorldClockFreeze>,
+    /// The skip that ran when this was written. **It says so and no more**: a boot goes on from
+    /// the checkpoint and does not take the skip up again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip: Option<WorldClockSkip>,
 }
 
 impl Default for WorldTimelineState {
@@ -178,6 +201,7 @@ impl Default for WorldTimelineState {
             reanchors: Vec::new(),
             checkpoint: None,
             freeze: None,
+            skip: None,
         }
     }
 }
@@ -327,6 +351,7 @@ pub struct WorldTimeline {
     reanchors: std::collections::BTreeMap<u64, WorldClockReanchor>,
     checkpoint: Option<WorldClockCheckpoint>,
     freeze: Option<WorldClockFreeze>,
+    skip: Option<WorldClockSkip>,
 }
 
 impl Default for WorldTimeline {
@@ -350,6 +375,7 @@ impl WorldTimeline {
             reanchors: std::collections::BTreeMap::new(),
             checkpoint: None,
             freeze: None,
+            skip: None,
         }
     }
 
@@ -359,7 +385,7 @@ impl WorldTimeline {
     }
 
     /// Validate and construct a persisted contiguous epoch log paired with mutable
-    /// checkpoint, re-anchor, and freeze state (`W-clock`).
+    /// checkpoint, re-anchor, and freeze state (`W-clock`). A skip that ran is over.
     pub fn from_epochs_and_state(
         epochs: Vec<WorldTimelineEpoch>,
         state: WorldTimelineState,
@@ -448,6 +474,7 @@ impl WorldTimeline {
             reanchors,
             checkpoint: state.checkpoint,
             freeze: state.freeze,
+            skip: None,
         })
     }
 
@@ -507,7 +534,105 @@ impl WorldTimeline {
             reanchors: self.reanchors.values().copied().collect(),
             checkpoint: self.checkpoint,
             freeze: self.freeze,
+            skip: self.skip,
         }
+    }
+
+    /// The skip that runs, if one does.
+    #[must_use]
+    pub fn skip(&self) -> Option<WorldClockSkip> {
+        self.skip
+    }
+
+    /// IC seconds that pass in a real second now: the rate, or a skip's step while one runs. For
+    /// how late something is found, never for how long a wait is: a skip is over in minutes.
+    #[must_use]
+    pub fn pace(&self) -> i64 {
+        match self.skip {
+            Some(_) => SKIP_IC_SECS_PER_STEP,
+            None => i64::from(self.current().rate),
+        }
+    }
+
+    /// Begin to skip `ic_secs` ahead of the clock at `real_unix`. The clock itself moves with
+    /// [`Self::step_skip`].
+    ///
+    /// # Errors
+    ///
+    /// While the clock is frozen, while a skip runs, for a span outside `1..=`[`MAX_SKIP_IC_SECS`],
+    /// and where the clock already runs as fast as a skip.
+    pub fn start_skip(
+        &mut self,
+        real_unix: i64,
+        ic_secs: i64,
+    ) -> Result<WorldClockSkip, WorldTimelineError> {
+        self.check_free()?;
+        if !(1..=MAX_SKIP_IC_SECS).contains(&ic_secs) {
+            return Err(WorldTimelineError::SkipOutOfBand { ic_secs });
+        }
+        let current = self.current();
+        if i64::from(current.rate) >= SKIP_IC_SECS_PER_STEP {
+            return Err(WorldTimelineError::SkipNoFaster { rate: current.rate });
+        }
+        let from = current.ic_at(real_unix);
+        let skip = WorldClockSkip {
+            from_ic_unix: from,
+            until_ic_unix: from.saturating_add(ic_secs),
+        };
+        self.skip = Some(skip);
+        Ok(skip)
+    }
+
+    /// Take the skip's step for the second `real_unix`: re-anchor this generation so that the clock
+    /// reads what it would have read anyway and as much more as makes
+    /// [`SKIP_IC_SECS_PER_STEP`] of one second, up to the end. **It only adds**, so the clock
+    /// never goes back. One step a second however often it is called, and one step however many
+    /// seconds have passed, so that a world which stalled takes no longer stride.
+    ///
+    /// Returns whether this step was the last.
+    pub fn step_skip(&mut self, real_unix: i64) -> bool {
+        let Some(skip) = self.skip else {
+            return false;
+        };
+        let current = self.current();
+        if real_unix <= current.real_anchor {
+            return false;
+        }
+        let now = current.ic_at(real_unix);
+        let more = SKIP_IC_SECS_PER_STEP.saturating_sub(i64::from(current.rate));
+        let left = skip.until_ic_unix.saturating_sub(now).max(0);
+        self.reanchors.insert(
+            current.generation,
+            WorldClockReanchor {
+                generation: current.generation,
+                real_anchor: real_unix,
+                ic_anchor: now.saturating_add(more.min(left)),
+            },
+        );
+        if left <= more {
+            self.skip = None;
+        }
+        self.skip.is_none()
+    }
+
+    /// End the skip where the clock is now.
+    ///
+    /// # Errors
+    ///
+    /// When none runs.
+    pub fn stop_skip(&mut self) -> Result<WorldClockSkip, WorldTimelineError> {
+        self.skip.take().ok_or(WorldTimelineError::NoSkip)
+    }
+
+    /// Refuse what cannot be done to a clock that is frozen or skips ahead.
+    fn check_free(&self) -> Result<(), WorldTimelineError> {
+        if self.freeze.is_some() {
+            return Err(WorldTimelineError::ClockFrozen);
+        }
+        if self.skip.is_some() {
+            return Err(WorldTimelineError::SkipRunning);
+        }
+        Ok(())
     }
 
     /// Current world-IC value and generation at `real_unix`.
@@ -526,6 +651,51 @@ impl WorldTimeline {
                 generation: current.generation,
             },
             at,
+        }
+    }
+
+    /// World-IC second at real second `real_unix`, by the epoch then in force: the last that began by
+    /// then, else the first. Of the times that an epoch was re-anchored only the last is known, so
+    /// a moment before it can come out too early, and never later than that anchor.
+    #[must_use]
+    pub fn ic_at_real(&self, real_unix: i64) -> i64 {
+        let epoch = self
+            .epochs
+            .iter()
+            .rev()
+            .find(|epoch| epoch.real_anchor <= real_unix)
+            .or_else(|| self.epochs.first());
+        epoch.map_or(0, |epoch| match self.reanchors.get(&epoch.generation) {
+            Some(moved) if moved.real_anchor <= real_unix => WorldTimelineEpoch {
+                real_anchor: moved.real_anchor,
+                ic_anchor: moved.ic_anchor,
+                ..*epoch
+            }
+            .ic_at(real_unix),
+            Some(moved) => epoch.ic_at(real_unix).min(moved.ic_anchor),
+            None => epoch.ic_at(real_unix),
+        })
+    }
+
+    /// Real second at which the clock read `stamp`, by the same rule as [`Self::ic_at_real`]: a stamp
+    /// from before the last re-anchor can come out too late, and never later than that anchor.
+    /// `None` for another clock, a generation there is not, and one that stands still.
+    #[must_use]
+    pub fn real_at(&self, stamp: &ClockStamp) -> Option<i64> {
+        let ClockRef::WorldIc { generation } = stamp.clock else {
+            return None;
+        };
+        let epoch = self.epochs.iter().find(|e| e.generation == generation)?;
+        let since = |real: i64, ic: i64| {
+            let passed = stamp.at.checked_sub(ic)?;
+            real.checked_add(passed.checked_div_euclid(i64::from(epoch.rate))?)
+        };
+        match self.reanchors.get(&generation) {
+            Some(moved) if moved.ic_anchor <= stamp.at => since(moved.real_anchor, moved.ic_anchor),
+            Some(moved) => {
+                since(epoch.real_anchor, epoch.ic_anchor).map(|real| real.min(moved.real_anchor))
+            }
+            None => since(epoch.real_anchor, epoch.ic_anchor),
         }
     }
 
@@ -550,6 +720,7 @@ impl WorldTimeline {
         if self.freeze.is_some() {
             return Err(WorldTimelineError::AlreadyFrozen);
         }
+        self.check_free()?;
         let current = self.current();
         if real_unix < current.real_anchor {
             return Err(WorldTimelineError::AnchorMovedBackward {
@@ -680,9 +851,7 @@ impl WorldTimeline {
         real_anchor: i64,
         rate: u32,
     ) -> Result<WorldTimelineEpoch, WorldTimelineError> {
-        if self.freeze.is_some() {
-            return Err(WorldTimelineError::ClockFrozen);
-        }
+        self.check_free()?;
         let current = self.current();
         // **The band, in the kernel** (independent verify fold, C9/B10; owner decision
         // F9(a)): the verb was not the only caller, and a rate is not something a
@@ -724,9 +893,7 @@ impl WorldTimeline {
     /// Append one exact prepared epoch.  Re-validating the transition keeps
     /// persisted hydration and live mutation on the same invariant path.
     pub fn append(&mut self, epoch: WorldTimelineEpoch) -> Result<(), WorldTimelineError> {
-        if self.freeze.is_some() {
-            return Err(WorldTimelineError::ClockFrozen);
-        }
+        self.check_free()?;
         if self.epochs.len() >= MAX_WORLD_TIMELINE_EPOCHS {
             return Err(WorldTimelineError::TooMany {
                 actual: self.epochs.len() + 1,
@@ -843,9 +1010,27 @@ pub enum WorldTimelineError {
     /// The world IC clock is not frozen (`W-clock`).
     #[error("world timeline is not frozen")]
     NotFrozen,
-    /// Rate changes are refused while the world IC clock is frozen (`W-clock`).
-    #[error("world timeline is frozen; resume the clock before changing its rate")]
+    /// Rate changes and skips are refused while the world IC clock is frozen (`W-clock`).
+    #[error("world timeline is frozen; resume the clock first")]
     ClockFrozen,
+    /// A skip runs: nothing else may move the clock.
+    #[error("the world's clock is skipping ahead; stop the skip first")]
+    SkipRunning,
+    /// There is no skip to stop.
+    #[error("no skip runs")]
+    NoSkip,
+    /// The span of a skip is outside `1..=`[`MAX_SKIP_IC_SECS`].
+    #[error("a skip is from 1 to {MAX_SKIP_IC_SECS} IC seconds, not {ic_secs}")]
+    SkipOutOfBand {
+        /// The span that was asked for.
+        ic_secs: i64,
+    },
+    /// The clock already runs as fast as a skip would.
+    #[error("the clock already runs at {rate} IC seconds per real second, as fast as a skip")]
+    SkipNoFaster {
+        /// The live rate.
+        rate: u32,
+    },
     /// Persisted state schema version is unsupported.
     #[error("unsupported world timeline state schema {0}")]
     UnsupportedStateSchema(u16),
@@ -989,7 +1174,42 @@ impl crate::cmd::Ctx<'_> {
             let state_op = world_timeline_state_op(self.w.world_timeline())?;
             self.persist_engine_owned(state_op);
         }
+        // Every time that a client shows was counted at the old rate.
+        crate::panel_changes::mark_all(self.w, self.reg);
         Ok(epoch)
+    }
+
+    /// Begin to skip `ic_secs` ahead. The engine takes the steps, one a second, before the ticks of
+    /// that second ([`crate::Engine::fire_due`]), and writes the end.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`WorldTimeline::start_skip`], and a state that does not encode.
+    pub fn start_world_time_skip(
+        &mut self,
+        ic_secs: i64,
+    ) -> Result<WorldClockSkip, WorldTimelineChangeError> {
+        let mut next = self.w.world_timeline().clone();
+        let skip = next.start_skip(self.w.now(), ic_secs)?;
+        let state_op = world_timeline_state_op(&next)?;
+        self.persist_engine_owned(state_op);
+        self.w.set_world_timeline(next);
+        Ok(skip)
+    }
+
+    /// End the skip where the clock is now.
+    ///
+    /// # Errors
+    ///
+    /// When none runs, and for a state that does not encode.
+    pub fn stop_world_time_skip(&mut self) -> Result<WorldClockSkip, WorldTimelineChangeError> {
+        let mut next = self.w.world_timeline().clone();
+        let skip = next.stop_skip()?;
+        let state_op = world_timeline_state_op(&next)?;
+        self.persist_engine_owned(state_op);
+        self.w.set_world_timeline(next);
+        crate::panel_changes::mark_all(self.w, self.reg);
+        Ok(skip)
     }
 
     /// Deliberately freeze the shared world-IC clock at the current wall-clock
@@ -1784,5 +2004,145 @@ mod tests {
         assert_eq!(lost, Some(15));
         assert_eq!(timeline.stamp_at(115).at, 12_400);
         assert_eq!(timeline.stamp_at(116).at, 12_424);
+    }
+
+    /// The clock at 24:1, a real minute before the skips of these tests begin.
+    fn at_play_rate() -> WorldTimeline {
+        WorldTimeline::from_game_clock(GameClock {
+            ic_ratio: 24,
+            epoch_offset: 0,
+        })
+    }
+
+    /// **A skip**: one IC hour a second to its exact end, in one generation and at one rate, and the
+    /// usual pace from there.
+    #[test]
+    fn a_skip_goes_an_hour_a_second_to_its_end_and_opens_no_generation() {
+        let mut timeline = at_play_rate();
+        let skip = timeline.start_skip(1_000, 2 * 3_600 + 100).unwrap();
+        assert_eq!((skip.from_ic_unix, skip.until_ic_unix), (24_000, 31_300));
+        assert_eq!(timeline.pace(), 3_600);
+        assert_eq!(timeline.stamp_at(1_000).at, 24_000, "it has not moved yet");
+
+        assert!(!timeline.step_skip(1_001));
+        assert_eq!(timeline.stamp_at(1_001).at, 27_600);
+        assert!(!timeline.step_skip(1_001), "one step a second");
+        assert_eq!(timeline.stamp_at(1_001).at, 27_600);
+        assert!(!timeline.step_skip(1_000), "none for a second gone by");
+        assert!(!timeline.step_skip(1_002));
+        assert!(timeline.step_skip(1_003), "the last");
+        assert_eq!(timeline.stamp_at(1_003).at, 31_300);
+        assert_eq!((timeline.skip(), timeline.pace()), (None, 24));
+        assert!(!timeline.step_skip(1_004));
+        assert_eq!(timeline.stamp_at(1_004).at, 31_324);
+        let current = timeline.current();
+        assert_eq!((current.generation, current.rate), (1, 24));
+        assert_eq!(timeline.epochs().len(), 1);
+    }
+
+    /// A world that stalled takes one step and no longer stride, and time that passed anyway counts
+    /// toward the end. The clock never goes back.
+    #[test]
+    fn a_skip_after_a_stall_neither_leaps_nor_goes_back() {
+        let mut timeline = at_play_rate();
+        timeline.start_skip(1_000, 10 * 3_600).unwrap();
+        assert!(!timeline.step_skip(1_010));
+        assert_eq!(timeline.stamp_at(1_010).at, 24_000 + 10 * 24 + 3_576);
+        // Longer than the rest of the skip: the clock is past the end by itself.
+        let before = timeline.stamp_at(4_000).at;
+        assert!(timeline.step_skip(4_000));
+        assert_eq!(timeline.stamp_at(4_000).at, before);
+    }
+
+    #[test]
+    fn a_skip_is_refused_where_the_clock_is_not_free() {
+        let mut timeline = at_play_rate();
+        for ic_secs in [0, -1, MAX_SKIP_IC_SECS + 1] {
+            let refused = Err(WorldTimelineError::SkipOutOfBand { ic_secs });
+            assert_eq!(timeline.start_skip(1_000, ic_secs), refused);
+        }
+        assert_eq!(timeline.stop_skip(), Err(WorldTimelineError::NoSkip));
+        let mut frozen = timeline.clone();
+        frozen.freeze_deliberate(1_000).unwrap();
+        let refused = Err(WorldTimelineError::ClockFrozen);
+        assert_eq!(frozen.start_skip(1_000, 60), refused);
+        let mut fast = timeline.clone();
+        fast.append(fast.next_rate_epoch(1_000, 3_600).unwrap())
+            .unwrap();
+        let refused = Err(WorldTimelineError::SkipNoFaster { rate: 3_600 });
+        assert_eq!(fast.start_skip(1_000, 60), refused);
+
+        // And nothing else moves the clock while it runs.
+        let epoch = timeline.next_rate_epoch(1_001, 48).unwrap();
+        timeline.start_skip(1_000, MAX_SKIP_IC_SECS).unwrap();
+        let running = WorldTimelineError::SkipRunning;
+        assert_eq!(timeline.start_skip(1_000, 60), Err(running.clone()));
+        assert_eq!(timeline.freeze_deliberate(1_000), Err(running.clone()));
+        assert_eq!(timeline.next_rate_epoch(1_001, 48), Err(running.clone()));
+        assert_eq!(timeline.append(epoch), Err(running));
+        timeline.step_skip(1_001);
+        let here = timeline.stamp_at(1_001).at;
+        timeline.stop_skip().unwrap();
+        assert_eq!(timeline.stamp_at(1_001).at, here, "stopped where it was");
+        assert!(timeline.next_rate_epoch(1_002, 48).is_ok());
+    }
+
+    /// The state says that a skip ran, and whoever reads it back goes on without one, no earlier than
+    /// the checkpoint. A later generation still follows from the moved anchor.
+    #[test]
+    fn a_skip_is_over_for_whoever_reads_the_state_back() {
+        let mut timeline = at_play_rate();
+        let skip = timeline.start_skip(1_000, SECS_PER_DAY).unwrap();
+        timeline.step_skip(1_001);
+        let checkpoint = timeline.record_checkpoint(1_001);
+        assert_eq!(checkpoint.ic_unix, 27_600);
+        let state = timeline.state();
+        assert_eq!(state.skip, Some(skip));
+        let read = |state| WorldTimeline::from_epochs_and_state(at_play_rate().epochs, state);
+        let mut booted = read(state).unwrap();
+        assert_eq!(booted.skip(), None);
+        assert_eq!(booted.stamp_at(1_001).at, 27_600);
+        booted.reanchor_from_checkpoint(1_011).unwrap();
+        assert!(!booted.step_skip(1_012));
+        assert_eq!(booted.stamp_at(1_012).at, 27_624);
+        assert_eq!(booted.state().skip, None);
+
+        let next = booted.next_rate_epoch(1_012, 48).unwrap();
+        booted.append(next).unwrap();
+        let again =
+            WorldTimeline::from_epochs_and_state(booted.epochs().to_vec(), booted.state()).unwrap();
+        assert_eq!(again, booted);
+        // A state without a skip reads as it did before there were any.
+        let old = serde_json::to_value(booted.state()).unwrap();
+        assert!(old.get("skip").is_none(), "{old}");
+    }
+
+    /// The two readings of the past know the moved anchor: a skip an hour ago does not make last
+    /// week's voyages old, and a departure is not dated by the whole length of the skip too late.
+    #[test]
+    fn the_past_is_read_around_a_skip() {
+        let mut timeline = at_play_rate();
+        timeline.start_skip(1_000, 7_200).unwrap();
+        timeline.step_skip(1_001);
+        timeline.step_skip(1_002);
+        assert_eq!(timeline.ic_at_real(500), 12_000, "before it");
+        assert_eq!(timeline.ic_at_real(1_002), 31_200);
+        assert_eq!(timeline.ic_at_real(1_102), 31_200 + 2_400);
+        let stamp = |at| ClockStamp {
+            clock: ClockRef::WorldIc { generation: 1 },
+            at,
+        };
+        assert_eq!(timeline.real_at(&stamp(12_000)), Some(500));
+        assert_eq!(timeline.real_at(&stamp(33_600)), Some(1_102));
+        // Skipped over: never later than the last step.
+        assert_eq!(timeline.real_at(&stamp(30_000)), Some(1_002));
+        let other = ClockRef::WorldIc { generation: 2 };
+        assert_eq!(
+            timeline.real_at(&ClockStamp {
+                clock: other,
+                at: 1
+            }),
+            None
+        );
     }
 }

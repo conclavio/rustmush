@@ -4157,6 +4157,15 @@ impl Engine {
         // back-pressure refusal ([`Outbox::authoritative_pending`]). The note
         // is cleared after the one drain below.
         out.note_pending_authoritative(self.authoritative_submits.keys().copied());
+        // A skip steps here and nowhere else, so what came due in a step fires in it, and the clock
+        // stands while no tick may run.
+        if self.world.step_world_clock_skip() {
+            match crate::clock::world_timeline_state_op(self.world.world_timeline()) {
+                Ok(op) => out.defer(Deferred::Persist(op)),
+                Err(error) => tracing::error!(%error, "the end of the skip was not encoded"),
+            }
+            crate::panel_changes::mark_all(&mut self.world, &self.registry);
+        }
         let mut actor_wait_fires: HashMap<ObjId, usize> = HashMap::new();
         let mut deferred_waits: Vec<ScheduledKind> = Vec::new();
         for kind in self.sched.pop_due(now_ms) {

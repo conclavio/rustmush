@@ -79,6 +79,18 @@ impl PanelSectionHandle {
     }
 }
 
+/// Say that every section changed, to everybody who is on: the clock is not where their client counted
+/// it to be, so every time that it shows is wrong. It tells nobody of any row.
+pub(crate) fn mark_all(w: &mut World, reg: &Registry) {
+    let readers: Vec<ObjId> = w.panel_changes.readers.keys().copied().collect();
+    for (section, _) in reg.panel_sections() {
+        let section = PanelSectionHandle::new(section.clone());
+        for reader in &readers {
+            section.mark(w, *reader);
+        }
+    }
+}
+
 /// The number of `section` for `reader` now, which the next frame will carry: 0 when nothing
 /// changed since the count began, when nobody counts for them, and always for a section that no
 /// module registers.
@@ -283,6 +295,8 @@ mod tests {
         }
     }
 
+    type Act = fn(&mut Ctx<'_>) -> Result<(), crate::clock::WorldTimelineChangeError>;
+
     struct Rig {
         engine: Engine,
         now: i64,
@@ -457,6 +471,80 @@ mod tests {
         rig.mark(&work, ann);
         let both = json!({ "port.fleet/hulls": 2, "port.jobs/work": 2 });
         assert_eq!(rig.second(), [(ann, frame(START, &both))]);
+    }
+
+    /// **A skip steps before the ticks of its second**, for the calendar as for everybody else, and
+    /// however often the engine fires in one second. At its end, and after a change of the rate, every
+    /// section is told to everybody who is on, for the times on their screens are wrong.
+    #[test]
+    fn the_end_of_a_skip_and_a_new_rate_ask_every_client_to_read_again() {
+        #[derive(Clone, Default)]
+        struct Seen(Vec<(i64, i64)>);
+        let mut registry = Registry::new();
+        register(&mut registry).unwrap();
+        let mut toy = Registrar::new(&mut registry, "toy");
+        let hulls = toy.panel_section("port.fleet/hulls").unwrap();
+        let work = toy.panel_section("port.jobs/work").unwrap();
+        toy.state(Seen::default());
+        toy.tick(
+            "look",
+            TickCadence::Coarse(Duration::from_secs(1)),
+            Arc::new(|ctx: &mut Ctx<'_>, _: &str, _: Option<SceneId>| {
+                let calendar = ctx.w.game_clock().ic_unix(ctx.w.now());
+                let clock = ctx.world_ic_now().at;
+                if let Some(seen) = ctx.w.module_state_mut::<Seen>() {
+                    seen.0.push((clock, calendar));
+                }
+            }),
+        )
+        .unwrap();
+        for (name, act) in [
+            (
+                "+skip",
+                (|ctx| ctx.start_world_time_skip(7_200).map(drop)) as Act,
+            ),
+            ("+stop", |ctx| ctx.stop_world_time_skip().map(drop)),
+            ("+rate", |ctx| ctx.change_world_time_rate(24).map(drop)),
+        ] {
+            let spec = CommandSpec {
+                name: name.into(),
+                ..CommandSpec::default()
+            };
+            let handler = move |ctx: &mut Ctx<'_>| {
+                act(ctx).map_err(|error| crate::cmd::CmdError::msg(error.to_string()))
+            };
+            toy.command(spec, Arc::new(handler)).unwrap();
+        }
+        let mut rig = Rig::over(registry, hulls.clone(), work);
+        let (ann, ben) = (rig.ann, rig.ben);
+        rig.connect(1, ann);
+        rig.second();
+        let seen = |rig: &Rig| rig.engine.world.module_state::<Seen>().unwrap().0.clone();
+        let say = |rig: &mut Rig, line: &str| {
+            let line = line.into();
+            let (conn, actor) = (1, rig.ann);
+            rig.step(Inbound::Cmd { conn, actor, line });
+        };
+        let every = |n: u64| json!({ "port.fleet/hulls": n, "port.jobs/work": n });
+
+        say(&mut rig, "+skip");
+        assert_eq!(rig.second(), [], "it has only begun");
+        let _ = rig.fire();
+        assert_eq!(rig.second(), [(ann, frame(START, &every(1)))]);
+        assert_eq!(rig.second(), []);
+        let hours: Vec<i64> = [1, 3_601, 7_201, 7_202].map(|ic| ic + START).into();
+        let clocks: Vec<(i64, i64)> = hours.into_iter().map(|ic| (ic, ic)).collect();
+        assert_eq!(seen(&rig), clocks, "the clock and the calendar");
+
+        say(&mut rig, "+skip");
+        let _ = rig.second();
+        say(&mut rig, "+stop");
+        assert_eq!(rig.second(), [(ann, frame(START, &every(2)))]);
+        say(&mut rig, "+rate");
+        assert_eq!(rig.second(), [(ann, frame(START, &every(3)))]);
+        assert_eq!(hulls.revision(&rig.engine.world, ben), 0, "who is not on");
+        let clocks = seen(&rig);
+        assert!(clocks.is_sorted(), "{clocks:?}");
     }
 
     /// The world loop sends while the clock is frozen, and the tick can follow it in the same

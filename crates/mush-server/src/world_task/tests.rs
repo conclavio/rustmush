@@ -13060,6 +13060,73 @@ async fn w_clock_a_batch_carries_the_checkpoint_of_its_second_so_a_restart_never
     );
 }
 
+/// **A skip and a restart in its middle**: a step moves the clock inside a second whose checkpoint is
+/// written already, so the batch that follows the step carries another. The store never holds a write
+/// from after its checkpoint, the clock goes on from there, and the skip is over.
+#[tokio::test]
+async fn a_restart_in_the_middle_of_a_skip_goes_on_from_the_last_write() {
+    use crate::timeline::{OutagePolicy, apply_boot_outage_policy, hydrate_world_timeline};
+    use mush_store::{InMemoryStore, WriteBatch};
+
+    let store = InMemoryStore::new();
+    let clock = mush_core::GameClock {
+        ic_ratio: 24,
+        epoch_offset: 0,
+    };
+    let mut world = World::new_minimal();
+    hydrate_world_timeline(&mut world, &store, clock)
+        .await
+        .unwrap();
+    apply_boot_outage_policy(&mut world, &store, 1_000, OutagePolicy::default())
+        .await
+        .unwrap();
+    let mut engine = Engine::new(world, base_registry());
+    engine.set_now(1_000);
+    let mut timeline = engine.world.world_timeline().clone();
+    timeline.start_skip(1_000, 86_400).unwrap();
+    engine.world.set_world_timeline(timeline);
+
+    engine.set_now(1_001);
+    let write = |engine: &mut Engine| world_clock_checkpoint_rider(engine);
+    let first = write(&mut engine).expect("the second's checkpoint");
+    assert!(write(&mut engine).is_none(), "one is enough");
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    engine.fire_due(1_001_000, &mut out, &mut fx);
+    let stamp = engine.world.world_ic_now().at;
+    assert_eq!(stamp, 24_000 + 3_600);
+    let second = write(&mut engine).expect("another after the step");
+    assert!(write(&mut engine).is_none(), "one a step");
+    for (serial, op) in [(1, first), (2, second)] {
+        let batch = WriteBatch {
+            serial,
+            module_ops: vec![op],
+            durable: true,
+            ..WriteBatch::default()
+        };
+        store.write(batch).await.unwrap();
+    }
+
+    // The same second, a short stop and a long one.
+    for (boot, frozen) in [(1_001, false), (1_015, false), (1_100, true)] {
+        let mut booted = World::new_minimal();
+        hydrate_world_timeline(&mut booted, &store, clock)
+            .await
+            .unwrap();
+        let store = InMemoryStore::new();
+        apply_boot_outage_policy(&mut booted, &store, boot, OutagePolicy::default())
+            .await
+            .unwrap();
+        assert_eq!(booted.world_ic_now().at, stamp, "boot at {boot}");
+        assert_eq!(booted.world_timeline().skip(), None);
+        let mut engine = Engine::new(booted, base_registry());
+        engine.set_now(boot + 1);
+        engine.fire_due((boot + 1) * 1_000, &mut out, &mut fx);
+        let next = stamp + if frozen { 0 } else { 24 };
+        assert_eq!(engine.world.world_ic_now().at, next, "boot at {boot}");
+        assert_eq!(engine.world.game_clock().ic_unix(boot + 1), next);
+    }
+}
+
 /// 27a WC-1: the K3 prepared-action lane carries no module ops, so the
 /// checkpoint of its second rides a checkpoint-only legacy batch queued just
 /// ahead of the closed bundle. A restart after a K3 commit and before any
