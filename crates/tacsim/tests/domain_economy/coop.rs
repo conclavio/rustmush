@@ -3610,7 +3610,7 @@ fn b499_the_buyout_gap_is_only_there_while_she_can_be_bought() {
 }
 
 /// **B-491: the order book is whole at a shipped port.** Ceres prices 27 goods and the list stopped
-/// at 24, so water ice, the last by its code, never had a row.
+/// at 24, so water ice, then the last by its code, never had a row. The last is now wire gold.
 #[test]
 fn b491_the_order_book_has_every_good_ceres_prices() {
     let (mut rig, who) = enrolled();
@@ -3623,7 +3623,8 @@ fn b491_the_order_book_has_every_good_ceres_prices() {
     let book = &frame["order_depth"];
     let rows = book["rows"].as_array().expect("the order book");
     let last = rows.last().map(|row| &row["good_label"]);
-    assert_eq!(last, Some(&serde_json::json!("water ice")), "{book}");
+    assert_eq!(last, Some(&serde_json::json!("wire gold")), "{book}");
+    assert!(rows.iter().any(|row| row["good_label"] == "water ice"));
     assert_eq!(book["total"], serde_json::json!(rows.len()));
     assert_eq!(book["truncated"], false);
 }

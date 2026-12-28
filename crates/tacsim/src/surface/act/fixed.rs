@@ -1344,13 +1344,13 @@ mod pl0_tests {
             &cid("metal_ore"),
         )
         .expect("the Dray-P hold has one ore compartment");
-        let bulk = table
+        let stowed = table
             .goods
             .iter()
-            .filter(|good| good.stowage.as_str() == "stow.bulk")
+            .filter(|good| matches!(good.stowage.as_str(), "stow.bulk" | "stow.ore"))
             .count();
-        assert_eq!(hold_goods(&table, &compartment).count(), bulk + 4);
-        assert!(bulk + 4 > 64, "past the old list's cap");
+        assert_eq!(hold_goods(&table, &compartment).count(), stowed);
+        assert!(stowed > 64, "past the old list's cap");
         let aboard = |good: &CanonicalId| -> Result<u64, ActionError> {
             Ok(u64::from(good.as_str().starts_with("pl0_bulk_")))
         };

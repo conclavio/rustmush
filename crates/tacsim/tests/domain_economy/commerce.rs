@@ -701,6 +701,35 @@ fn look_in(tw: &mut TestWorld, who: ObjId, room: ObjId) -> String {
     run(tw, who, "look")
 }
 
+/// `lines` without the bids for the goods of the lode test, which are counted in cases.
+fn without_cases(tw: &TestWorld, lines: Vec<String>) -> Vec<String> {
+    let goods = store(tw).goods().expect("the goods table");
+    let cases: Vec<String> = goods
+        .goods
+        .iter()
+        .filter(|good| good.ledger_unit == "case")
+        .map(|good| format!("  wanted, {}: ", good.label))
+        .collect();
+    lines
+        .into_iter()
+        .filter(|line| !cases.iter().any(|case| line.starts_with(case)))
+        .collect()
+}
+
+/// Every page of `+market/list` as `who` reads it.
+fn whole_list(tw: &mut TestWorld, who: ObjId) -> String {
+    let mut list = run(tw, who, "+market/list");
+    loop {
+        let more = list
+            .split_once("(more: ")
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .map(|(line, _)| line.to_owned());
+        let Some(more) = more else { return list };
+        list = list.replace("(more: ", "(then: ");
+        list.push_str(&run(tw, who, &more));
+    }
+}
+
 /// The board block of a `look`: the heading and the lines after it.
 fn board(out: &str) -> Vec<String> {
     out.lines()
@@ -1476,6 +1505,9 @@ fn ic8_the_board_counts_down_to_sold_out() {
     // alloy bid and (doc 20 cut SM.5) the four ore intakes; doc 39 cut IN.11: Freeport Works'
     // strategic-ore ask.
     let lines = board(&out);
+    // The lode test: and a bid for each of its 22 goods, among those of its house.
+    assert_eq!(lines.len(), 32, "{out}");
+    let lines = without_cases(&rig.tw, lines);
     assert_eq!(lines.len(), 10, "{out}");
     assert!(
         lines[1].starts_with("  water ice: 100.00cr/t, 9,600 t left (Occator"),
@@ -2180,11 +2212,11 @@ fn ic8_wanted_bids_are_posted_and_render_not_buying_when_unfunded() {
     let row = format!(
         "#{bid} structural alloy stock — wanted 7000 × 520.00cr [ceres] by Freeport Exchange"
     );
-    let list = run(&mut rig.tw, who, "+market/list");
+    let list = whole_list(&mut rig.tw, who);
     assert!(list.contains(&format!("{row} — not buying")), "{list}");
     // The boards before the capital settles and before any tick (fixer T10).
     let out = run(&mut rig.tw, who, "look");
-    let lines = board(&out);
+    let lines = without_cases(&rig.tw, board(&out));
     assert_eq!(
         lines,
         vec![
@@ -2219,7 +2251,7 @@ fn ic8_wanted_bids_are_posted_and_render_not_buying_when_unfunded() {
     );
     teleport(&mut rig.tw, who, exchange);
     sweep(&mut rig.tw, 120);
-    let list = run(&mut rig.tw, who, "+market/list");
+    let list = whole_list(&mut rig.tw, who);
     let line = list
         .lines()
         .find(|l| l.contains(&row))
@@ -2285,11 +2317,12 @@ fn ic8_retire_withdraws_draws_and_bids_and_a_later_apply_posts_the_bids_afresh()
         .flat_map(|row| row.bids.values().map(|b| ListingId(b.listing)))
         .collect();
     // Doc 20 cut SM.5: and the four ore intakes. Doc 48 unit PL.8: and Occator's thirteen part
-    // bids.
+    // bids. The lode test: and the 22 for its minerals and finds.
     assert_eq!(
         bids.len(),
-        19,
-        "the alloy and fittings bids, the four ore intakes and the thirteen part bids"
+        41,
+        "the alloy and fittings bids, the four ore intakes, the thirteen part bids and the 22 of \
+         the lode test"
     );
     // A buyer's Draw from the Exchange, accepted into their own crate and unsettled.
     let buyer = rig.tw.spawn_player("Buyer");
@@ -2410,8 +2443,8 @@ fn ic8_retire_withdraws_draws_and_bids_and_a_later_apply_posts_the_bids_afresh()
     // part bids.
     assert_eq!(
         reposted.len(),
-        19,
-        "both bids, the four ore intakes and the thirteen part bids recorded again"
+        41,
+        "both bids, the four ore intakes the thirteen part bids and the 22 of the lode test recorded again"
     );
     for listing in &reposted {
         assert!(

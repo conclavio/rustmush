@@ -3181,6 +3181,7 @@ fn ic2_the_goods_table_is_pinned() {
                 good.reference_major,
             )
         })
+        .filter(|row| row.4 != "case")
         .collect();
     assert_eq!(
         rows,
@@ -3845,6 +3846,117 @@ fn ic2_the_goods_table_is_pinned() {
          four, doc 36 cut GC.7's four, doc 39 cut IN.1's thirteen parts and cut IN.9's five \
          hull kits, doc 48 unit PL.3's three space munitions, doc 53 unit CL.13b's decoy \
          canister and doc 48 unit PL.2b's relay blank, in its order"
+    );
+    // The lode test's 18 minerals and four finds, all of them cases of 100 kg that stow as ore: id,
+    // label, family, litres, credits, and whether it is a prize or a find.
+    let cases: Vec<_> = table
+        .goods
+        .iter()
+        .filter(|good| good.ledger_unit == "case")
+        .map(|good| {
+            assert_eq!(
+                (good.class, good.stowage.as_str(), good.mass_kg_per_unit()),
+                (GoodClass::Trade, "stow.ore", Some(100)),
+                "{}",
+                good.id
+            );
+            (
+                good.id.as_str(),
+                good.label.as_str(),
+                good.family.as_ref().map_or("", |family| family.as_str()),
+                good.per_unit(&cid("si.volume_l")).unwrap_or(0),
+                good.reference_major,
+                match (good.prize, good.is_find) {
+                    (false, false) => "",
+                    (true, false) => "prize",
+                    (false, true) => "find",
+                    (true, true) => "both",
+                },
+            )
+        })
+        .collect();
+    assert_eq!(
+        cases,
+        [
+            ("rust_cake_ore", "rust cake", "metals", 40, 1, ""),
+            ("star_iron_ore", "star iron", "metals", 40, 4, ""),
+            ("penny_copper_ore", "penny copper", "metals", 40, 17, ""),
+            ("cobalt_bloom_ore", "cobalt bloom", "metals", 40, 32, ""),
+            ("sky_silver_ore", "sky silver", "metals", 40, 265, "prize"),
+            ("magnet_sand_ore", "magnet sand", "metals", 40, 14, ""),
+            ("wire_gold_ore", "wire gold", "metals", 40, 36, ""),
+            (
+                "iridium_shot_ore",
+                "iridium shot",
+                "metals",
+                40,
+                290,
+                "prize"
+            ),
+            ("soda_streak_ore", "soda streak", "volatiles", 90, 6, ""),
+            ("smelling_salt_ore", "smelling salt", "volatiles", 90, 9, ""),
+            (
+                "bluewater_ice_ore",
+                "bluewater ice",
+                "volatiles",
+                90,
+                22,
+                ""
+            ),
+            ("lithium_rime_ore", "lithium rime", "volatiles", 90, 37, ""),
+            ("ice_opal_ore", "ice opal", "volatiles", 90, 270, "prize"),
+            ("boot_clay_ore", "boot clay", "carbon_feedstock", 110, 5, ""),
+            (
+                "lamp_shale_ore",
+                "lamp shale",
+                "carbon_feedstock",
+                110,
+                8,
+                ""
+            ),
+            (
+                "amber_tar_ore",
+                "amber tar",
+                "carbon_feedstock",
+                110,
+                21,
+                ""
+            ),
+            (
+                "bone_phosphate_ore",
+                "bone phosphate",
+                "carbon_feedstock",
+                110,
+                36,
+                ""
+            ),
+            (
+                "black_diamond_ore",
+                "black diamond",
+                "carbon_feedstock",
+                110,
+                275,
+                "prize"
+            ),
+            (
+                "survey_rover",
+                "lost survey rover",
+                "metals",
+                40,
+                90,
+                "find"
+            ),
+            ("sealed_crate", "sealed crate", "metals", 40, 150, "find"),
+            (
+                "flight_recorder",
+                "flight recorder",
+                "metals",
+                40,
+                600,
+                "find"
+            ),
+            ("star_window", "star window", "metals", 40, 750, "find"),
+        ]
     );
     // Doc 36 cut GC.7 (Q-36-36): every shipped ammunition but beam charge is exactly one
     // munitions good, and every munitions good names a shipped ammunition. Doc 48 unit PL.3:

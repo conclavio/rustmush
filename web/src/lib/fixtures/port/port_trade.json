@@ -85,7 +85,7 @@
       "good": "strategic_ore",
       "good_label": "strategic ore, run-of-mine",
       "grade": null,
-      "id": 72,
+      "id": 94,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -103,7 +103,7 @@
       "good": "carbon_ore",
       "good_label": "carbon ore, run-of-mine",
       "grade": null,
-      "id": 71,
+      "id": 93,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -121,7 +121,7 @@
       "good": "ammo_missile",
       "good_label": "anti-armor missiles, canistered",
       "grade": null,
-      "id": 70,
+      "id": 92,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -139,7 +139,7 @@
       "good": "ammo_he_105",
       "good_label": "105 mm HE rounds",
       "grade": null,
-      "id": 69,
+      "id": 91,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -157,7 +157,7 @@
       "good": "ammo_ball_762",
       "good_label": "7.62 mm ball, boxed",
       "grade": null,
-      "id": 68,
+      "id": 90,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -175,7 +175,7 @@
       "good": "ammo_ap_30",
       "good_label": "30 mm AP rounds",
       "grade": null,
-      "id": 67,
+      "id": 89,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -193,7 +193,7 @@
       "good": "provisions",
       "good_label": "voyage provisions",
       "grade": null,
-      "id": 66,
+      "id": 88,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -211,7 +211,7 @@
       "good": "propellant",
       "good_label": "reaction mass",
       "grade": null,
-      "id": 65,
+      "id": 87,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -229,7 +229,7 @@
       "good": "volatiles",
       "good_label": "water ice",
       "grade": null,
-      "id": 64,
+      "id": 86,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -247,7 +247,7 @@
       "good": "metals",
       "good_label": "metal concentrate",
       "grade": null,
-      "id": 63,
+      "id": 85,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -260,12 +260,174 @@
       "wanted_qty": null
     },
     {
+      "available_qty": 20,
+      "funded": true,
+      "good": "black_diamond_ore",
+      "good_label": "black diamond",
+      "grade": null,
+      "id": 40,
+      "is_exact_lot": false,
+      "is_personal": false,
+      "is_private": false,
+      "net_unit_minor": 27500,
+      "price_text": "275.00cr",
+      "side": "bid",
+      "supply_kind": "wanted",
+      "unit_price_minor": 27500,
+      "vendor_name": "Freeport Works",
+      "wanted_qty": 20
+    },
+    {
+      "available_qty": 80,
+      "funded": true,
+      "good": "bone_phosphate_ore",
+      "good_label": "bone phosphate",
+      "grade": null,
+      "id": 39,
+      "is_exact_lot": false,
+      "is_personal": false,
+      "is_private": false,
+      "net_unit_minor": 3600,
+      "price_text": "36.00cr",
+      "side": "bid",
+      "supply_kind": "wanted",
+      "unit_price_minor": 3600,
+      "vendor_name": "Freeport Works",
+      "wanted_qty": 80
+    },
+    {
+      "available_qty": 200,
+      "funded": true,
+      "good": "amber_tar_ore",
+      "good_label": "amber tar",
+      "grade": null,
+      "id": 38,
+      "is_exact_lot": false,
+      "is_personal": false,
+      "is_private": false,
+      "net_unit_minor": 2100,
+      "price_text": "21.00cr",
+      "side": "bid",
+      "supply_kind": "wanted",
+      "unit_price_minor": 2100,
+      "vendor_name": "Freeport Works",
+      "wanted_qty": 200
+    },
+    {
+      "available_qty": 400,
+      "funded": true,
+      "good": "lamp_shale_ore",
+      "good_label": "lamp shale",
+      "grade": null,
+      "id": 37,
+      "is_exact_lot": false,
+      "is_personal": false,
+      "is_private": false,
+      "net_unit_minor": 800,
+      "price_text": "8.00cr",
+      "side": "bid",
+      "supply_kind": "wanted",
+      "unit_price_minor": 800,
+      "vendor_name": "Freeport Works",
+      "wanted_qty": 400
+    },
+    {
+      "available_qty": 600,
+      "funded": true,
+      "good": "boot_clay_ore",
+      "good_label": "boot clay",
+      "grade": null,
+      "id": 36,
+      "is_exact_lot": false,
+      "is_personal": false,
+      "is_private": false,
+      "net_unit_minor": 500,
+      "price_text": "5.00cr",
+      "side": "bid",
+      "supply_kind": "wanted",
+      "unit_price_minor": 500,
+      "vendor_name": "Freeport Works",
+      "wanted_qty": 600
+    },
+    {
+      "available_qty": 4,
+      "funded": true,
+      "good": "star_window",
+      "good_label": "star window",
+      "grade": null,
+      "id": 35,
+      "is_exact_lot": false,
+      "is_personal": false,
+      "is_private": false,
+      "net_unit_minor": 75000,
+      "price_text": "750.00cr",
+      "side": "bid",
+      "supply_kind": "wanted",
+      "unit_price_minor": 75000,
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": 4
+    },
+    {
+      "available_qty": 4,
+      "funded": true,
+      "good": "flight_recorder",
+      "good_label": "flight recorder",
+      "grade": null,
+      "id": 34,
+      "is_exact_lot": false,
+      "is_personal": false,
+      "is_private": false,
+      "net_unit_minor": 60000,
+      "price_text": "600.00cr",
+      "side": "bid",
+      "supply_kind": "wanted",
+      "unit_price_minor": 60000,
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": 4
+    },
+    {
+      "available_qty": 8,
+      "funded": true,
+      "good": "sealed_crate",
+      "good_label": "sealed crate",
+      "grade": null,
+      "id": 33,
+      "is_exact_lot": false,
+      "is_personal": false,
+      "is_private": false,
+      "net_unit_minor": 15000,
+      "price_text": "150.00cr",
+      "side": "bid",
+      "supply_kind": "wanted",
+      "unit_price_minor": 15000,
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": 8
+    },
+    {
+      "available_qty": 8,
+      "funded": true,
+      "good": "survey_rover",
+      "good_label": "lost survey rover",
+      "grade": null,
+      "id": 32,
+      "is_exact_lot": false,
+      "is_personal": false,
+      "is_private": false,
+      "net_unit_minor": 9000,
+      "price_text": "90.00cr",
+      "side": "bid",
+      "supply_kind": "wanted",
+      "unit_price_minor": 9000,
+      "vendor_name": "Belt Carriers' Cooperative",
+      "wanted_qty": 8
+    },
+    {
       "available_qty": 5166,
       "funded": true,
       "good": "industrial_parts",
       "good_label": "yard fittings, crated",
       "grade": null,
-      "id": 18,
+      "id": 31,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -276,168 +438,6 @@
       "unit_price_minor": 60000,
       "vendor_name": "Belt Carriers' Cooperative",
       "wanted_qty": 5400
-    },
-    {
-      "available_qty": 4,
-      "funded": true,
-      "good": "tacsim.part.plant.hauler_mk1",
-      "good_label": "hauler power plant",
-      "grade": null,
-      "id": 17,
-      "is_exact_lot": false,
-      "is_personal": false,
-      "is_private": false,
-      "net_unit_minor": 1800000,
-      "price_text": "18000.00cr",
-      "side": "bid",
-      "supply_kind": "wanted",
-      "unit_price_minor": 1800000,
-      "vendor_name": "Occator Water & Propellant",
-      "wanted_qty": 4
-    },
-    {
-      "available_qty": 4,
-      "funded": true,
-      "good": "tacsim.part.plant.walker_mk1",
-      "good_label": "walker power plant",
-      "grade": null,
-      "id": 16,
-      "is_exact_lot": false,
-      "is_personal": false,
-      "is_private": false,
-      "net_unit_minor": 1560000,
-      "price_text": "15600.00cr",
-      "side": "bid",
-      "supply_kind": "wanted",
-      "unit_price_minor": 1560000,
-      "vendor_name": "Occator Water & Propellant",
-      "wanted_qty": 4
-    },
-    {
-      "available_qty": 4,
-      "funded": true,
-      "good": "tacsim.part.plant.vehicle_mk1",
-      "good_label": "vehicle power plant",
-      "grade": null,
-      "id": 15,
-      "is_exact_lot": false,
-      "is_personal": false,
-      "is_private": false,
-      "net_unit_minor": 1320000,
-      "price_text": "13200.00cr",
-      "side": "bid",
-      "supply_kind": "wanted",
-      "unit_price_minor": 1320000,
-      "vendor_name": "Occator Water & Propellant",
-      "wanted_qty": 4
-    },
-    {
-      "available_qty": 4,
-      "funded": true,
-      "good": "tacsim.part.plant.light_mk1",
-      "good_label": "light power plant",
-      "grade": null,
-      "id": 14,
-      "is_exact_lot": false,
-      "is_personal": false,
-      "is_private": false,
-      "net_unit_minor": 300000,
-      "price_text": "3000.00cr",
-      "side": "bid",
-      "supply_kind": "wanted",
-      "unit_price_minor": 300000,
-      "vendor_name": "Occator Water & Propellant",
-      "wanted_qty": 4
-    },
-    {
-      "available_qty": 4,
-      "funded": true,
-      "good": "tacsim.part.sensor.eccm_mk1",
-      "good_label": "counter-jamming pod, mark 1",
-      "grade": null,
-      "id": 13,
-      "is_exact_lot": false,
-      "is_personal": false,
-      "is_private": false,
-      "net_unit_minor": 1200000,
-      "price_text": "12000.00cr",
-      "side": "bid",
-      "supply_kind": "wanted",
-      "unit_price_minor": 1200000,
-      "vendor_name": "Occator Water & Propellant",
-      "wanted_qty": 4
-    },
-    {
-      "available_qty": 4,
-      "funded": true,
-      "good": "tacsim.part.sensor.ecm_mk1",
-      "good_label": "jamming pod, mark 1",
-      "grade": null,
-      "id": 12,
-      "is_exact_lot": false,
-      "is_personal": false,
-      "is_private": false,
-      "net_unit_minor": 1440000,
-      "price_text": "14400.00cr",
-      "side": "bid",
-      "supply_kind": "wanted",
-      "unit_price_minor": 1440000,
-      "vendor_name": "Occator Water & Propellant",
-      "wanted_qty": 4
-    },
-    {
-      "available_qty": 4,
-      "funded": true,
-      "good": "tacsim.part.sensor.thermal_mk1",
-      "good_label": "thermal sight, mark 1",
-      "grade": null,
-      "id": 11,
-      "is_exact_lot": false,
-      "is_personal": false,
-      "is_private": false,
-      "net_unit_minor": 1080000,
-      "price_text": "10800.00cr",
-      "side": "bid",
-      "supply_kind": "wanted",
-      "unit_price_minor": 1080000,
-      "vendor_name": "Occator Water & Propellant",
-      "wanted_qty": 4
-    },
-    {
-      "available_qty": 4,
-      "funded": true,
-      "good": "tacsim.part.sensor.visual_mk1",
-      "good_label": "visual sight, mark 1",
-      "grade": null,
-      "id": 10,
-      "is_exact_lot": false,
-      "is_personal": false,
-      "is_private": false,
-      "net_unit_minor": 540000,
-      "price_text": "5400.00cr",
-      "side": "bid",
-      "supply_kind": "wanted",
-      "unit_price_minor": 540000,
-      "vendor_name": "Occator Water & Propellant",
-      "wanted_qty": 4
-    },
-    {
-      "available_qty": 4,
-      "funded": true,
-      "good": "tacsim.part.weapon.mg_coax",
-      "good_label": "coaxial machine gun",
-      "grade": null,
-      "id": 9,
-      "is_exact_lot": false,
-      "is_personal": false,
-      "is_private": false,
-      "net_unit_minor": 150000,
-      "price_text": "1500.00cr",
-      "side": "bid",
-      "supply_kind": "wanted",
-      "unit_price_minor": 150000,
-      "vendor_name": "Occator Water & Propellant",
-      "wanted_qty": 4
     }
   ],
   "locker": {
@@ -457,6 +457,22 @@
   "market_bulletins": {
     "age_ic_hours": 0,
     "by_good": {
+      "amber_tar_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 2100,
+          "best_bid_qty": 200,
+          "best_bid_text": "21.00cr",
+          "bid_qty": 200,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
       "ammo_ap_30": [
         {
           "ask_qty": 4800,
@@ -577,6 +593,70 @@
           "venue": "stickney"
         }
       ],
+      "black_diamond_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 27500,
+          "best_bid_qty": 20,
+          "best_bid_text": "275.00cr",
+          "bid_qty": 20,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "bluewater_ice_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 2200,
+          "best_bid_qty": 200,
+          "best_bid_text": "22.00cr",
+          "bid_qty": 200,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "bone_phosphate_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 3600,
+          "best_bid_qty": 80,
+          "best_bid_text": "36.00cr",
+          "bid_qty": 80,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "boot_clay_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 500,
+          "best_bid_qty": 600,
+          "best_bid_text": "5.00cr",
+          "bid_qty": 600,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
       "carbon_feedstock": [
         {
           "ask_qty": 0,
@@ -665,6 +745,22 @@
           "venue": "ceres"
         }
       ],
+      "cobalt_bloom_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 3200,
+          "best_bid_qty": 80,
+          "best_bid_text": "32.00cr",
+          "bid_qty": 80,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
       "decoy_canister": [
         {
           "ask_qty": 8,
@@ -679,6 +775,38 @@
           "port_id": "stickney",
           "port_name": "Stickney Yards",
           "venue": "stickney"
+        }
+      ],
+      "flight_recorder": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 60000,
+          "best_bid_qty": 4,
+          "best_bid_text": "600.00cr",
+          "bid_qty": 4,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "ice_opal_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 27000,
+          "best_bid_qty": 20,
+          "best_bid_text": "270.00cr",
+          "bid_qty": 20,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
         }
       ],
       "ice_ore": [
@@ -799,6 +927,70 @@
           "venue": "stickney"
         }
       ],
+      "iridium_shot_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 29000,
+          "best_bid_qty": 8,
+          "best_bid_text": "290.00cr",
+          "bid_qty": 8,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "lamp_shale_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 800,
+          "best_bid_qty": 400,
+          "best_bid_text": "8.00cr",
+          "bid_qty": 400,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "lithium_rime_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 3700,
+          "best_bid_qty": 80,
+          "best_bid_text": "37.00cr",
+          "bid_qty": 80,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "magnet_sand_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 1400,
+          "best_bid_qty": 200,
+          "best_bid_text": "14.00cr",
+          "bid_qty": 200,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
       "metal_ore": [
         {
           "ask_qty": 0,
@@ -873,6 +1065,22 @@
           "port_id": "stickney",
           "port_name": "Stickney Yards",
           "venue": "stickney"
+        }
+      ],
+      "penny_copper_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 1700,
+          "best_bid_qty": 200,
+          "best_bid_text": "17.00cr",
+          "bid_qty": 200,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
         }
       ],
       "propellant": [
@@ -1033,6 +1241,86 @@
           "venue": "titan"
         }
       ],
+      "rust_cake_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 100,
+          "best_bid_qty": 600,
+          "best_bid_text": "1.00cr",
+          "bid_qty": 600,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "sealed_crate": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 15000,
+          "best_bid_qty": 8,
+          "best_bid_text": "150.00cr",
+          "bid_qty": 8,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "sky_silver_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 26500,
+          "best_bid_qty": 20,
+          "best_bid_text": "265.00cr",
+          "bid_qty": 20,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "smelling_salt_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 900,
+          "best_bid_qty": 400,
+          "best_bid_text": "9.00cr",
+          "bid_qty": 400,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "soda_streak_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 600,
+          "best_bid_qty": 600,
+          "best_bid_text": "6.00cr",
+          "bid_qty": 600,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
       "spinal_round": [
         {
           "ask_qty": 48,
@@ -1047,6 +1335,38 @@
           "port_id": "stickney",
           "port_name": "Stickney Yards",
           "venue": "stickney"
+        }
+      ],
+      "star_iron_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 400,
+          "best_bid_qty": 400,
+          "best_bid_text": "4.00cr",
+          "bid_qty": 400,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      ],
+      "star_window": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 75000,
+          "best_bid_qty": 4,
+          "best_bid_text": "750.00cr",
+          "bid_qty": 4,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
         }
       ],
       "strategic_ore": [
@@ -1163,6 +1483,22 @@
           "port_id": "luna",
           "port_name": "Aitken Highport",
           "venue": "luna"
+        }
+      ],
+      "survey_rover": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 9000,
+          "best_bid_qty": 8,
+          "best_bid_text": "90.00cr",
+          "bid_qty": 8,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
         }
       ],
       "tacsim.part.plant.hauler_mk1": [
@@ -1642,18 +1978,34 @@
           "port_name": "Ceres Freeport",
           "venue": "ceres"
         }
+      ],
+      "wire_gold_ore": [
+        {
+          "ask_qty": 0,
+          "best_ask_minor": null,
+          "best_ask_qty": 0,
+          "best_ask_text": null,
+          "best_bid_minor": 3600,
+          "best_bid_qty": 40,
+          "best_bid_text": "36.00cr",
+          "bid_qty": 40,
+          "is_current_port": true,
+          "port_id": "ceres",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
       ]
     },
     "cadence": "daily",
     "published_ic_day": 0,
     "published_ic_secs": 390
   },
-  "next_after": 9,
+  "next_after": 31,
   "open_quotes": [
     {
       "expires_at": 3990,
       "good": "carbon_ore",
-      "listing_id": 71,
+      "listing_id": 93,
       "market": "ceres",
       "price_text": "60.00cr",
       "quantity": 2,
